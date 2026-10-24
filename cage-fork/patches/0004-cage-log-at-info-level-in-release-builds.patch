@@ -1,0 +1,27 @@
+From 97b5965e3830970c188a39ccd7178ceb1db144f0 Mon Sep 17 00:00:00 2001
+From: heyngra <heyngra.wspolpraca@gmail.com>
+Date: Sat, 24 Oct 2026 20:51:50 +0200
+Subject: [PATCH] cage: log at info level in release builds
+
+Release builds only logged errors, which hid the selected output mode, the adaptive sync state and
+the touch device mapping. Log info by default and debug with CAGE_DEBUG=1.
+---
+ cage.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/cage.c b/cage.c
+index ff21f18..8d8d733 100644
+--- a/cage.c
++++ b/cage.c
+@@ -291,7 +291,7 @@ main(int argc, char *argv[])
+ #ifdef DEBUG
+ 	wlr_log_init(WLR_DEBUG, NULL);
+ #else
+-	wlr_log_init(WLR_ERROR, NULL);
++	wlr_log_init(getenv("CAGE_DEBUG") != NULL ? WLR_DEBUG : WLR_INFO, NULL);
+ #endif
+ 
+ 	/* Wayland requires XDG_RUNTIME_DIR to be set. */
+-- 
+2.55.0.windows.3
+
