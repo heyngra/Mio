@@ -1,0 +1,10 @@
+/target
+/spikes/**/*.log
+/build
+/mkosi.output
+/mkosi.cache
+*.img
+*.img.xz
+/.local
+/cage-fork/out
+__pycache__/
