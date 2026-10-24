@@ -1,0 +1,15 @@
+#!/bin/sh
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case "$1" in
+prereqs) prereqs; exit 0 ;;
+esac
+
+for moddir in "${DESTDIR}"/usr/lib/modules/*/kernel "${DESTDIR}"/lib/modules/*/kernel; do
+	[ -d "$moddir" ] || continue
+	for d in drivers/gpu drivers/media drivers/bluetooth drivers/infiniband drivers/staging 		drivers/net/wireless drivers/net/ethernet drivers/net/phy drivers/accessibility 		drivers/video drivers/iio drivers/comedi drivers/misc/cardreader sound net/bluetooth net/wireless net/mac80211; do
+		rm -rf "$moddir/$d"
+	done
+done
+rm -rf "${DESTDIR}"/usr/lib/firmware/* "${DESTDIR}"/lib/firmware/* 2>/dev/null
+exit 0
