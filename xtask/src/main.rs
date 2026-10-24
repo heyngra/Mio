@@ -62,6 +62,9 @@ fn image_test(_: &[String]) -> Result<(), String> {
     for mode in ["--secure-boot", "--no-secure-boot"] {
         linux(&format!("python3 image/test-boot.py {BUILD_DIR}/animeos-{VERSION}-test.img {mode}"))?;
     }
+    for damage in ["end", "end-no-trailer"] {
+        linux(&format!("python3 image/test-boot.py {BUILD_DIR}/animeos-{VERSION}-test.img --corrupt {damage}"))?;
+    }
     publish_image()
 }
 
