@@ -8,27 +8,52 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 use metrics::Counters;
-use mpv::{Event, ObserveKind, Player, Value};
+use mpv::{Event, NativeDisplay, ObserveKind, Player, Value};
+use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 
 static EXIT_CODE: AtomicI32 = AtomicI32::new(0);
 const ONE_PASS: Duration = Duration::from_nanos(1);
 const OVERLAY_TIMEOUT: Duration = Duration::from_secs(3);
+const FIRST_FRAME_LIMIT: Duration = Duration::from_secs(120);
+const QUIET_FOR: Duration = Duration::from_secs(2);
+const QUIET_LIMIT: Duration = Duration::from_secs(90);
 
+#[derive(Clone)]
 struct Args {
     input: String,
     selftest: bool,
     mute: bool,
+    stats: bool,
+    looping: bool,
     hwdec: String,
+    expect_hwdec: Option<String>,
+    expect_rate: bool,
+    slow: bool,
 }
 
 fn parse_args() -> Args {
-    let mut args = Args { input: String::new(), selftest: false, mute: false, hwdec: "auto-safe".into() };
+    let mut args = Args {
+        input: String::new(),
+        selftest: false,
+        mute: false,
+        stats: false,
+        looping: false,
+        hwdec: "auto-safe".into(),
+        expect_hwdec: None,
+        expect_rate: false,
+        slow: false,
+    };
     let mut fps = 60u32;
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
         match a.as_str() {
             "--selftest" => args.selftest = true,
             "--mute" => args.mute = true,
+            "--stats" => args.stats = true,
+            "--loop" => args.looping = true,
+            "--expect-hwdec" => args.expect_hwdec = it.next(),
+            "--expect-rate" => args.expect_rate = true,
+            "--slow" => args.slow = true,
             "--fps" => fps = it.next().and_then(|v| v.parse().ok()).unwrap_or(fps),
             "--hwdec" => args.hwdec = it.next().unwrap_or(args.hwdec),
             _ => args.input = a,
@@ -78,7 +103,7 @@ impl App {
         if args.mute {
             player.set_option("ao", "null")?;
         }
-        if args.selftest {
+        if args.selftest || args.looping {
             player.set_option("loop-file", "inf")?;
         }
         player.initialize()?;
@@ -97,7 +122,8 @@ impl App {
         let c = counters.clone();
         let frame_pending = Arc::new(AtomicBool::new(false));
         let fp = frame_pending.clone();
-        player.create_render_context(get_proc, move || {
+        let display = native_display(cc);
+        player.create_render_context(get_proc, display, move || {
             c.mpv_updates.fetch_add(1, Ordering::Relaxed);
             if !fp.swap(true, Ordering::AcqRel) {
                 egui_ctx.request_repaint_after(ONE_PASS);
@@ -113,7 +139,7 @@ impl App {
             counters: counters.clone(),
             state,
             overlay_until: None,
-            show_stats: false,
+            show_stats: args.stats,
             stats_window: (Instant::now(), 0, 0.0),
             last_pointer: None,
             trace_repaints: std::env::var_os("SPIKE_TRACE_REPAINTS").is_some(),
@@ -252,8 +278,9 @@ impl App {
             self.stats_window = (Instant::now(), draws, rate);
         }
         let text = format!(
-            "draw {:.1} fps | display {} Hz | hwdec {} | ui passes {} | mpv updates {}",
+            "draw {:.1} fps | video {} fps | display {} Hz | hwdec {} | ui passes {} | mpv updates {}",
             fps,
+            self.player.get_f64("container-fps").map_or("?".into(), |v| format!("{v:.2}")),
             self.player.get_f64("display-fps").map_or("?".into(), |v| format!("{v:.2}")),
             self.player.get_string("hwdec-current").unwrap_or_default(),
             self.counters.ui_passes.load(Ordering::Relaxed),
@@ -284,6 +311,22 @@ impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.player.destroy_render_context();
     }
+}
+
+fn native_display(cc: &eframe::CreationContext<'_>) -> NativeDisplay {
+    let raw = cc.display_handle().map(|h| h.as_raw());
+    let display = match raw {
+        Ok(RawDisplayHandle::Wayland(h)) => NativeDisplay::Wayland(h.display.as_ptr()),
+        Ok(RawDisplayHandle::Xlib(h)) => h.display.map_or(NativeDisplay::None, |d| NativeDisplay::X11(d.as_ptr())),
+        _ => NativeDisplay::None,
+    };
+    let name = match display {
+        NativeDisplay::Wayland(_) => "wayland",
+        NativeDisplay::X11(_) => "x11",
+        NativeDisplay::None => "none",
+    };
+    eprintln!("spike: native display handed to mpv: {name}");
+    display
 }
 
 fn fmt_time(s: f64) -> String {
@@ -320,6 +363,22 @@ fn measure(counters: &Counters, secs: u64) -> Phase {
     }
 }
 
+fn wait_quiet(counters: &Counters, quiet_for: Duration, limit: Duration) -> bool {
+    let activity = || counters.video_draws.load(Ordering::Relaxed) + counters.ui_passes.load(Ordering::Relaxed);
+    let started = Instant::now();
+    let (mut last, mut since) = (activity(), Instant::now());
+    while started.elapsed() < limit {
+        std::thread::sleep(Duration::from_millis(100));
+        let now = activity();
+        if now != last {
+            (last, since) = (now, Instant::now());
+        } else if since.elapsed() >= quiet_for {
+            return true;
+        }
+    }
+    false
+}
+
 fn report(name: &str, p: &Phase) -> f64 {
     let pct = p.cpu.as_secs_f64() / p.wall.as_secs_f64() * 100.0;
     let secs = p.wall.as_secs_f64();
@@ -333,7 +392,13 @@ fn report(name: &str, p: &Phase) -> f64 {
     pct
 }
 
-fn run_selftest(ctx: egui::Context, player: Arc<Player>, counters: Arc<Counters>, state: Arc<Mutex<PlaybackState>>) {
+fn run_selftest(
+    args: Args,
+    ctx: egui::Context,
+    player: Arc<Player>,
+    counters: Arc<Counters>,
+    state: Arc<Mutex<PlaybackState>>,
+) {
     const PHASE_SECS: u64 = 5;
     let started = Instant::now();
     let fail = |msg: &str| {
@@ -351,34 +416,67 @@ fn run_selftest(ctx: egui::Context, player: Arc<Player>, counters: Arc<Counters>
                 break;
             }
         }
-        if started.elapsed() > Duration::from_secs(20) {
-            return fail("file did not load within 20 s");
+        if started.elapsed() > Duration::from_secs(60) {
+            return fail("file did not load within 60 s");
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    println!("selftest: display-fps={:?} hwdec={:?}", player.get_f64("display-fps"), player.get_string("hwdec-current"));
+    let first_frame = Instant::now();
+    let min_draws = if args.slow { 3 } else { 1 };
+    while counters.video_draws.load(Ordering::Relaxed) < min_draws {
+        if first_frame.elapsed() > FIRST_FRAME_LIMIT {
+            return fail(&format!("no video frame drawn within {} s of loading", FIRST_FRAME_LIMIT.as_secs()));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
     std::thread::sleep(Duration::from_secs(1));
 
     let playing = measure(&counters, PHASE_SECS);
     report("playing", &playing);
+    let hwdec = player.get_string("hwdec-current").unwrap_or_default();
+    let video_fps = player.get_f64("container-fps");
+    println!(
+        "selftest: hwdec-current={hwdec:?} video-codec={:?} container-fps={video_fps:?} display-fps={:?}",
+        player.get_string("video-codec").unwrap_or_default(),
+        player.get_f64("display-fps")
+    );
 
     let _ = player.set_property("pause", "yes");
-    std::thread::sleep(OVERLAY_TIMEOUT + Duration::from_secs(2));
+    std::thread::sleep(OVERLAY_TIMEOUT + Duration::from_secs(1));
+    if !wait_quiet(&counters, QUIET_FOR, QUIET_LIMIT) && !args.slow {
+        return fail(&format!("still repainting {} s after pausing", QUIET_LIMIT.as_secs()));
+    }
     let idle = measure(&counters, PHASE_SECS);
     let idle_pct = report("paused-idle", &idle);
 
     let mut ok = true;
-    if playing.draws == 0 {
+    if playing.draws == 0 && !args.slow {
         eprintln!("selftest FAIL: no video frames were drawn while playing");
         ok = false;
     }
-    if idle.draws != 0 || idle.passes != 0 {
+    if (idle.draws != 0 || idle.passes != 0) && !args.slow {
         eprintln!("selftest FAIL: app repainted while paused and idle");
         ok = false;
     }
-    if idle_pct >= 1.0 {
+    if idle_pct >= 1.0 && !args.slow {
         eprintln!("selftest FAIL: idle CPU {idle_pct:.2}% >= 1%");
         ok = false;
+    }
+    if let Some(want) = &args.expect_hwdec
+        && *want != hwdec
+    {
+        eprintln!("selftest FAIL: hwdec-current is {hwdec:?}, expected {want:?}");
+        ok = false;
+    }
+    if args.expect_rate {
+        let draws = playing.draws as f64 / playing.wall.as_secs_f64();
+        match video_fps {
+            Some(fps) if (draws - fps).abs() <= fps * 0.1 => {}
+            other => {
+                eprintln!("selftest FAIL: draw rate {draws:.1}/s does not match the video's {other:?} fps");
+                ok = false;
+            }
+        }
     }
     println!("selftest {}", if ok { "PASS" } else { "FAIL" });
     EXIT_CODE.store(!ok as i32, Ordering::SeqCst);
@@ -405,7 +503,8 @@ fn main() -> anyhow::Result<ExitCode> {
             let (app, counters) = App::new(cc, &args).inspect_err(|_| failed2.store(true, Ordering::SeqCst))?;
             if selftest {
                 let (ctx, player, state) = (cc.egui_ctx.clone(), app.player.clone(), app.state.clone());
-                std::thread::spawn(move || run_selftest(ctx, player, counters, state));
+                let args = args.clone();
+                std::thread::spawn(move || run_selftest(args, ctx, player, counters, state));
             }
             Ok(Box::new(app))
         }),

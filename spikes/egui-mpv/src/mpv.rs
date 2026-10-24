@@ -19,6 +19,8 @@ const RENDER_PARAM_API_TYPE: c_int = 1;
 const RENDER_PARAM_OPENGL_INIT_PARAMS: c_int = 2;
 const RENDER_PARAM_OPENGL_FBO: c_int = 3;
 const RENDER_PARAM_FLIP_Y: c_int = 4;
+const RENDER_PARAM_X11_DISPLAY: c_int = 8;
+const RENDER_PARAM_WL_DISPLAY: c_int = 9;
 const RENDER_PARAM_ADVANCED_CONTROL: c_int = 10;
 const RENDER_PARAM_BLOCK_FOR_TARGET_TIME: c_int = 12;
 
@@ -136,6 +138,13 @@ pub enum Event {
 type Notify = Box<dyn Fn() + Send + Sync>;
 
 pub type GlResolver = Arc<dyn Fn(&CStr) -> *const c_void + Send + Sync>;
+
+#[derive(Clone, Copy)]
+pub enum NativeDisplay {
+    None,
+    Wayland(*mut c_void),
+    X11(*mut c_void),
+}
 
 pub struct Player {
     api: Api,
@@ -330,6 +339,7 @@ impl Player {
     pub fn create_render_context(
         &self,
         get_proc_address: GlResolver,
+        display: NativeDisplay,
         on_update: impl Fn() + Send + Sync + 'static,
     ) -> Result<()> {
         unsafe extern "C" fn resolve(ctx: *mut c_void, name: *const c_char) -> *mut c_void {
@@ -346,12 +356,17 @@ impl Player {
         };
         let api_type = CString::new("opengl")?;
         let mut advanced: c_int = 1;
-        let mut params = [
+        let mut params = vec![
             RenderParam { kind: RENDER_PARAM_API_TYPE, data: api_type.as_ptr() as *mut c_void },
             RenderParam { kind: RENDER_PARAM_OPENGL_INIT_PARAMS, data: &mut init as *mut _ as *mut c_void },
             RenderParam { kind: RENDER_PARAM_ADVANCED_CONTROL, data: &mut advanced as *mut _ as *mut c_void },
-            RenderParam { kind: 0, data: ptr::null_mut() },
         ];
+        match display {
+            NativeDisplay::Wayland(d) => params.push(RenderParam { kind: RENDER_PARAM_WL_DISPLAY, data: d }),
+            NativeDisplay::X11(d) => params.push(RenderParam { kind: RENDER_PARAM_X11_DISPLAY, data: d }),
+            NativeDisplay::None => {}
+        }
+        params.push(RenderParam { kind: 0, data: ptr::null_mut() });
         let mut ctx: *mut c_void = ptr::null_mut();
         let rc = unsafe { (self.api.mpv_render_context_create)(&mut ctx, self.handle, params.as_mut_ptr()) };
         self.check(rc, "mpv_render_context_create")?;

@@ -4236,6 +4236,7 @@ dependencies = [
  "egui_glow",
  "env_logger",
  "libloading 0.9.0",
+ "raw-window-handle",
 ]
 
 [[package]]

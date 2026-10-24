@@ -10,4 +10,5 @@ eframe = { version = "*", default-features = false, features = ["glow", "default
 libloading = "*"
 anyhow = "*"
 egui_glow = "*"
+raw-window-handle = "0.6"
 env_logger = "*"
