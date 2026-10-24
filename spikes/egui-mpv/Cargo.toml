@@ -1,0 +1,14 @@
+[package]
+name = "spike-egui-mpv"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Phase 0 spike: egui (glow) + libmpv render API in one GL context"
+
+[dependencies]
+eframe = { version = "*", default-features = false, features = ["glow", "default_fonts", "wayland", "x11"] }
+libloading = "*"
+anyhow = "*"
+egui_glow = "*"
+env_logger = "*"
