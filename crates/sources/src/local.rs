@@ -28,7 +28,8 @@ fn is_hidden(name: &str) -> bool {
 }
 
 pub fn list_dir(dir: &Path) -> Result<Vec<DirEntry>> {
-    let read = fs::read_dir(dir).with_context(|| format!("cannot read folder {}", dir.display()))?;
+    let read =
+        fs::read_dir(dir).with_context(|| format!("cannot read folder {}", dir.display()))?;
     let mut entries = Vec::new();
     for entry in read.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();

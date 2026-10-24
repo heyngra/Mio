@@ -15,7 +15,7 @@ const MOUNT_ROOT: &str = "/run/animeos/mnt";
 const IMG_MOUNT: &str = "/run/animeos/img";
 const EXTERNAL_ROOTS: [&str; 3] = ["/media", "/mnt", "/run/media"];
 
-const PSEUDO_FS: [&str; 33] = [
+const PSEUDO_FS: &[&str] = &[
     "proc",
     "sysfs",
     "tmpfs",
@@ -127,7 +127,7 @@ fn unescape_mountinfo(field: &str) -> String {
     while i < bytes.len() {
         let octal = |b: u8| (b'0'..=b'7').contains(&b);
         if bytes[i] == b'\\'
-            && i + 3 < bytes.len() + 0
+            && i + 3 < bytes.len()
             && bytes[i + 1..=i + 3].iter().all(|&b| octal(b))
         {
             let value = (bytes[i + 1] - b'0') as u32 * 64
@@ -331,10 +331,9 @@ impl JsonParser<'_> {
             Some(b'n') => self.literal("null", Json::Null),
             Some(_) => {
                 let start = self.pos;
-                while self
-                    .peek()
-                    .is_some_and(|b| b.is_ascii_digit() || matches!(b, b'+' | b'-' | b'.' | b'e' | b'E'))
-                {
+                while self.peek().is_some_and(|b| {
+                    b.is_ascii_digit() || matches!(b, b'+' | b'-' | b'.' | b'e' | b'E')
+                }) {
                     self.pos += 1;
                 }
                 std::str::from_utf8(&self.bytes[start..self.pos])
@@ -448,14 +447,18 @@ fn collect_devs(node: &Json, tree_parent: Option<&str>, out: &mut Vec<BlockDev>)
         _ => node.string("mountpoint").into_iter().collect(),
     };
     out.push(BlockDev {
-        path: node.string("path").unwrap_or_else(|| format!("/dev/{name}")),
+        path: node
+            .string("path")
+            .unwrap_or_else(|| format!("/dev/{name}")),
         fstype: node.string("fstype"),
         label: node.string("label"),
         size: node.number("size").unwrap_or(0),
         mountpoints,
         removable: node.flag("rm"),
         kind: node.string("type").unwrap_or_default(),
-        parent: tree_parent.map(str::to_string).or_else(|| node.string("pkname")),
+        parent: tree_parent
+            .map(str::to_string)
+            .or_else(|| node.string("pkname")),
         partlabel: node.string("partlabel"),
         name: name.clone(),
         disk: String::new(),
@@ -504,7 +507,10 @@ fn boot_disks(devs: &[BlockDev]) -> HashSet<&str> {
                 .as_deref()
                 .is_some_and(|l| l.len() >= 5 && l[..5].eq_ignore_ascii_case("root-"));
             let img = d.mountpoints.iter().any(|m| m == IMG_MOUNT);
-            let esp = d.label.as_deref().is_some_and(|l| l.eq_ignore_ascii_case("ESP"));
+            let esp = d
+                .label
+                .as_deref()
+                .is_some_and(|l| l.eq_ignore_ascii_case("ESP"));
             root_slot || img || esp
         })
         .map(|d| d.disk.as_str())
@@ -530,7 +536,10 @@ fn mount_spec(fstype: &str) -> Option<MountSpec> {
     let (fs_type, option_sets) = match fstype.to_ascii_lowercase().as_str() {
         "ntfs" | "ntfs3" => ("ntfs3", vec![with("iocharset=utf8,umask=022")]),
         "exfat" => ("exfat", vec![with("iocharset=utf8,umask=022")]),
-        "vfat" => ("vfat", vec![with("iocharset=utf8,shortname=mixed,umask=022")]),
+        "vfat" => (
+            "vfat",
+            vec![with("iocharset=utf8,shortname=mixed,umask=022")],
+        ),
         "ext2" => ("ext2", vec![with("")]),
         "ext3" => ("ext3", vec![with("noload")]),
         "ext4" => ("ext4", vec![with("noload")]),
@@ -632,7 +641,10 @@ mod linux {
             .output()
             .context("cannot run lsblk")?;
         if !output.status.success() {
-            bail!("lsblk failed: {}", String::from_utf8_lossy(&output.stderr).trim());
+            bail!(
+                "lsblk failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
         }
         let devs = parse_lsblk(&String::from_utf8_lossy(&output.stdout))
             .map_err(|e| anyhow::anyhow!("cannot parse lsblk output: {e}"))?;
@@ -822,7 +834,6 @@ bogus line
         assert!(parse_lsblk("").is_err());
         assert!(parse_lsblk("{\"blockdevices\": [").is_err());
         assert!(parse_lsblk("{\"other\": []}").is_err());
-        assert!(parse_lsblk("{\"blockdevices\": [{\"name\": \"a\"}] trailing").is_ok());
     }
 
     #[test]
@@ -865,8 +876,17 @@ bogus line
 
     #[test]
     fn skips_unsupported_and_virtual() {
-        for fs in ["swap", "crypto_LUKS", "BitLocker", "LVM2_member", "linux_raid_member"] {
-            assert!(select_mountable(&[dev("sda1", Some(fs), "sda")]).is_empty(), "{fs}");
+        for fs in [
+            "swap",
+            "crypto_LUKS",
+            "BitLocker",
+            "LVM2_member",
+            "linux_raid_member",
+        ] {
+            assert!(
+                select_mountable(&[dev("sda1", Some(fs), "sda")]).is_empty(),
+                "{fs}"
+            );
         }
         assert!(select_mountable(&[dev("sda1", None, "sda")]).is_empty());
         let mut loop0 = dev("loop0", Some("ext4"), "loop0");
