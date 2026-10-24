@@ -1,0 +1,57 @@
+From 1f5566ad923b1d8a38ec65bb5b47b88181057ee3 Mon Sep 17 00:00:00 2001
+From: heyngra <heyngra.wspolpraca@gmail.com>
+Date: Sat, 24 Oct 2026 17:42:39 +0200
+Subject: [PATCH] output: enable adaptive sync (VRR) when the output supports
+ it
+
+Opt out with CAGE_NO_VRR=1. The chosen mode and VRR state are logged at info level.
+---
+ output.c | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/output.c b/output.c
+index 706c9ea..b344b52 100644
+--- a/output.c
++++ b/output.c
+@@ -279,6 +279,19 @@ output_set_fastest_mode(struct wlr_output *wlr_output, struct wlr_output_mode *p
+ 	return false;
+ }
+ 
++static void
++output_try_adaptive_sync(struct wlr_output *wlr_output, struct wlr_output_state *state)
++{
++	if (getenv("CAGE_NO_VRR") != NULL || !wlr_output->adaptive_sync_supported) {
++		return;
++	}
++	wlr_output_state_set_adaptive_sync_enabled(state, true);
++	if (!wlr_output_test_state(wlr_output, state)) {
++		wlr_log(WLR_INFO, "Output %s rejected adaptive sync", wlr_output->name);
++		wlr_output_state_set_adaptive_sync_enabled(state, false);
++	}
++}
++
+ void
+ handle_new_output(struct wl_listener *listener, void *data)
+ {
+@@ -341,6 +354,8 @@ handle_new_output(struct wl_listener *listener, void *data)
+ 		}
+ 	}
+ 
++	output_try_adaptive_sync(wlr_output, &state);
++
+ 	if (server->output_mode == CAGE_MULTI_OUTPUT_MODE_LAST && wl_list_length(&server->outputs) > 1) {
+ 		struct cg_output *next = wl_container_of(output->link.next, next, link);
+ 		output_disable(next);
+@@ -353,6 +368,9 @@ handle_new_output(struct wl_listener *listener, void *data)
+ 
+ 	wlr_log(WLR_DEBUG, "Enabling new output %s", wlr_output->name);
+ 	if (wlr_output_commit_state(wlr_output, &state)) {
++		wlr_log(WLR_INFO, "Output %s: %dx%d @ %.3f Hz, adaptive sync %s", wlr_output->name, wlr_output->width,
++			wlr_output->height, wlr_output->refresh / 1000.0,
++			wlr_output->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED ? "on" : "off");
+ 		output_layout_add_auto(output);
+ 	}
+ 
+-- 
+2.55.0.windows.3
+

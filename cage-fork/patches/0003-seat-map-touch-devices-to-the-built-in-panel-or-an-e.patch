@@ -1,0 +1,131 @@
+From 4c762e6e3ab005d857cbf115cb390683c85cb9a9 Mon Sep 17 00:00:00 2001
+From: heyngra <heyngra.wspolpraca@gmail.com>
+Date: Sat, 24 Oct 2026 17:43:51 +0200
+Subject: [PATCH] seat: map touch devices to the built-in panel or an enabled
+ output
+
+libinput rarely reports which output a touchscreen belongs to, so touch coordinates stretched over
+the whole layout. Map touch devices to the output they name, else the built-in panel (eDP/LVDS/DSI),
+else any enabled output, and redo the mapping when outputs appear or disappear.
+
+Also clear server.seat after seat_destroy: outputs are torn down afterwards and must not see a
+dangling seat.
+---
+ cage.c   |  1 +
+ output.c |  6 ++++++
+ seat.c   | 51 ++++++++++++++++++++++++++++++++++++++++++++++++++-
+ seat.h   |  1 +
+ 4 files changed, 58 insertions(+), 1 deletion(-)
+
+diff --git a/cage.c b/cage.c
+index 26ab9ef..ff21f18 100644
+--- a/cage.c
++++ b/cage.c
+@@ -613,6 +613,7 @@ end:
+ 		wl_event_source_remove(sigchld_source);
+ 	}
+ 	seat_destroy(server.seat);
++	server.seat = NULL;
+ 	/* This function is not null-safe, but we only ever get here
+ 	   with a proper wl_display. */
+ 	wl_display_destroy(server.wl_display);
+diff --git a/output.c b/output.c
+index b344b52..64d3e34 100644
+--- a/output.c
++++ b/output.c
+@@ -240,6 +240,10 @@ output_destroy(struct cg_output *output)
+ 
+ 	free(output);
+ 
++	if (server->seat) {
++		seat_map_touch_devices(server->seat);
++	}
++
+ 	if (wl_list_empty(&server->outputs) && was_nested_output) {
+ 		server_terminate(server);
+ 	} else if (server->output_mode == CAGE_MULTI_OUTPUT_MODE_LAST && !wl_list_empty(&server->outputs)) {
+@@ -380,6 +384,7 @@ handle_new_output(struct wl_listener *listener, void *data)
+ 
+ 	view_position_all(output->server);
+ 	update_output_manager_config(output->server);
++	seat_map_touch_devices(server->seat);
+ }
+ 
+ void
+diff --git a/seat.c b/seat.c
+index cdf8798..9b0cc16 100644
+--- a/seat.c
++++ b/seat.c
+@@ -134,6 +134,48 @@ update_capabilities(struct cg_seat *seat)
+ 	}
+ }
+ 
++static bool
++output_is_internal_panel(const char *name)
++{
++	return strncmp(name, "eDP", 3) == 0 || strncmp(name, "LVDS", 4) == 0 || strncmp(name, "DSI", 3) == 0;
++}
++
++static struct wlr_output *
++touch_target_output(struct cg_seat *seat, const char *output_name)
++{
++	struct wlr_output *internal = NULL;
++	struct wlr_output *first = NULL;
++	struct cg_output *output;
++	wl_list_for_each (output, &seat->server->outputs, link) {
++		struct wlr_output *wlr_output = output->wlr_output;
++		if (!wlr_output->enabled) {
++			continue;
++		}
++		if (output_name && strcmp(output_name, wlr_output->name) == 0) {
++			return wlr_output;
++		}
++		if (!first) {
++			first = wlr_output;
++		}
++		if (!internal && output_is_internal_panel(wlr_output->name)) {
++			internal = wlr_output;
++		}
++	}
++	return internal ? internal : first;
++}
++
++void
++seat_map_touch_devices(struct cg_seat *seat)
++{
++	struct cg_touch *touch;
++	wl_list_for_each (touch, &seat->touch, link) {
++		struct wlr_input_device *device = &touch->touch->base;
++		struct wlr_output *target = touch_target_output(seat, touch->touch->output_name);
++		wlr_cursor_map_input_to_output(seat->cursor, device, target);
++		wlr_log(WLR_INFO, "Touch device %s mapped to output %s", device->name, target ? target->name : "(none)");
++	}
++}
++
+ static void
+ map_input_device_to_output(struct cg_seat *seat, struct wlr_input_device *device, const char *output_name)
+ {
+@@ -186,7 +228,7 @@ handle_new_touch(struct cg_seat *seat, struct wlr_touch *wlr_touch)
+ 	touch->destroy.notify = handle_touch_destroy;
+ 	wl_signal_add(&wlr_touch->base.events.destroy, &touch->destroy);
+ 
+-	map_input_device_to_output(seat, &wlr_touch->base, wlr_touch->output_name);
++	seat_map_touch_devices(seat);
+ }
+ 
+ static void
+diff --git a/seat.h b/seat.h
+index 4b7bfda..1537151 100644
+--- a/seat.h
++++ b/seat.h
+@@ -87,6 +87,7 @@ struct cg_drag_icon {
+ 	struct wl_listener destroy;
+ };
+ 
++void seat_map_touch_devices(struct cg_seat *seat);
+ struct cg_seat *seat_create(struct cg_server *server, struct wlr_backend *backend);
+ void seat_destroy(struct cg_seat *seat);
+ struct cg_view *seat_get_focus(struct cg_seat *seat);
+-- 
+2.55.0.windows.3
+

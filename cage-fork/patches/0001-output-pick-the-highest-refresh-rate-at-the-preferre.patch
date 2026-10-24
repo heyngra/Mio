@@ -1,0 +1,193 @@
+From 047ef6978dacea0e19afb55c6827c909a5e00a03 Mon Sep 17 00:00:00 2001
+From: heyngra <heyngra.wspolpraca@gmail.com>
+Date: Sat, 24 Oct 2026 17:42:04 +0200
+Subject: [PATCH] output: pick the highest refresh rate at the preferred
+ resolution
+
+EDID-preferred modes are frequently 60 Hz even on high refresh rate panels. Walk the modes with the
+preferred width/height from fastest to slowest and take the first one the output accepts, falling
+back to the stock behaviour. The selection is a pure function with a unit test.
+---
+ meson.build             |  9 ++++++++
+ mode_select.c           | 17 ++++++++++++++
+ mode_select.h           | 16 +++++++++++++
+ output.c                | 28 ++++++++++++++++++++++-
+ test/mode_select_test.c | 50 +++++++++++++++++++++++++++++++++++++++++
+ 5 files changed, 119 insertions(+), 1 deletion(-)
+ create mode 100644 mode_select.c
+ create mode 100644 mode_select.h
+ create mode 100644 test/mode_select_test.c
+
+diff --git a/meson.build b/meson.build
+index 7b58cd8..e89cf4a 100644
+--- a/meson.build
++++ b/meson.build
+@@ -113,6 +113,7 @@ endif
+ cage_sources = [
+   'cage.c',
+   'idle_inhibit_v1.c',
++  'mode_select.c',
+   'output.c',
+   'seat.c',
+   'view.c',
+@@ -124,6 +125,7 @@ cage_headers = [
+                  output: 'config.h',
+                  configuration: conf_data),
+   'idle_inhibit_v1.h',
++  'mode_select.h',
+   'output.h',
+   'seat.h',
+   'server.h',
+@@ -157,3 +159,10 @@ summary = [
+   ''
+ ]
+ message('\n'.join(summary))
++
++mode_select_test = executable(
++  'mode_select_test',
++  ['test/mode_select_test.c', 'mode_select.c'],
++  dependencies: [wlroots, wayland_server],
++)
++test('mode_select', mode_select_test)
+diff --git a/mode_select.c b/mode_select.c
+new file mode 100644
+index 0000000..dfbe6fe
+--- /dev/null
++++ b/mode_select.c
+@@ -0,0 +1,17 @@
++#include "mode_select.h"
++
++struct wlr_output_mode *
++mode_select_next(struct wl_list *modes, const struct wlr_output_mode *ref, int32_t below)
++{
++	struct wlr_output_mode *best = NULL;
++	struct wlr_output_mode *mode;
++	wl_list_for_each (mode, modes, link) {
++		if (mode->width != ref->width || mode->height != ref->height || mode->refresh >= below) {
++			continue;
++		}
++		if (!best || mode->refresh > best->refresh) {
++			best = mode;
++		}
++	}
++	return best;
++}
+diff --git a/mode_select.h b/mode_select.h
+new file mode 100644
+index 0000000..c8d558a
+--- /dev/null
++++ b/mode_select.h
+@@ -0,0 +1,10 @@
++#ifndef CG_MODE_SELECT_H
++#define CG_MODE_SELECT_H
++
++#include <stdint.h>
++#include <wayland-server-core.h>
++#include <wlr/types/wlr_output.h>
++
++struct wlr_output_mode *mode_select_next(struct wl_list *modes, const struct wlr_output_mode *ref, int32_t below);
++
++#endif
+diff --git a/output.c b/output.c
+index f1c0419..706c9ea 100644
+--- a/output.c
++++ b/output.c
+@@ -33,6 +33,7 @@
+ #include <wlr/util/log.h>
+ #include <wlr/util/region.h>
+ 
++#include "mode_select.h"
+ #include "output.h"
+ #include "seat.h"
+ #include "server.h"
+@@ -255,6 +256,24 @@ handle_output_destroy(struct wl_listener *listener, void *data)
+ 	output_destroy(output);
+ }
+ 
++static bool
++output_set_fastest_mode(struct wlr_output *wlr_output, struct wlr_output_mode *preferred_mode, struct wlr_output_state *state)
++{
++	if (!preferred_mode) {
++		return false;
++	}
++	int32_t below = INT32_MAX;
++	struct wlr_output_mode *mode;
++	while ((mode = mode_select_next(&wlr_output->modes, preferred_mode, below)) != NULL) {
++		wlr_output_state_set_mode(state, mode);
++		if (wlr_output_test_state(wlr_output, state)) {
++			return true;
++		}
++		below = mode->refresh;
++	}
++	return false;
++}
++
+ void
+ handle_new_output(struct wl_listener *listener, void *data)
+ {
+@@ -297,7 +316,8 @@ handle_new_output(struct wl_listener *listener, void *data)
+ 	wlr_output_state_set_enabled(&state, true);
+ 	if (!wl_list_empty(&wlr_output->modes)) {
+ 		struct wlr_output_mode *preferred_mode = wlr_output_preferred_mode(wlr_output);
+-		if (preferred_mode) {
++		if (output_set_fastest_mode(wlr_output, preferred_mode, &state)) {
++		} else if (preferred_mode) {
+ 			wlr_output_state_set_mode(&state, preferred_mode);
+ 		}
+ 		if (!wlr_output_test_state(wlr_output, &state)) {
+diff --git a/test/mode_select_test.c b/test/mode_select_test.c
+new file mode 100644
+index 0000000..04764f6
+--- /dev/null
++++ b/test/mode_select_test.c
+@@ -0,0 +1,47 @@
++#include <assert.h>
++#include <stdint.h>
++#include <stdio.h>
++
++#include "../mode_select.h"
++
++static struct wlr_output_mode
++mode(int w, int h, int32_t mhz)
++{
++	struct wlr_output_mode m = {.width = w, .height = h, .refresh = mhz};
++	return m;
++}
++
++int
++main(void)
++{
++	struct wlr_output_mode m60 = mode(1920, 1080, 60000);
++	struct wlr_output_mode m144 = mode(1920, 1080, 144000);
++	struct wlr_output_mode m165 = mode(1920, 1080, 165000);
++	struct wlr_output_mode other = mode(2560, 1440, 240000);
++	struct wlr_output_mode low = mode(1280, 720, 300000);
++
++	struct wl_list modes;
++	wl_list_init(&modes);
++	wl_list_insert(modes.prev, &m60.link);
++	wl_list_insert(modes.prev, &other.link);
++	wl_list_insert(modes.prev, &m165.link);
++	wl_list_insert(modes.prev, &low.link);
++	wl_list_insert(modes.prev, &m144.link);
++
++	struct wlr_output_mode *a = mode_select_next(&modes, &m60, INT32_MAX);
++	assert(a == &m165);
++	struct wlr_output_mode *b = mode_select_next(&modes, &m60, a->refresh);
++	assert(b == &m144);
++	struct wlr_output_mode *c = mode_select_next(&modes, &m60, b->refresh);
++	assert(c == &m60);
++	assert(mode_select_next(&modes, &m60, c->refresh) == NULL);
++
++	struct wl_list one;
++	wl_list_init(&one);
++	wl_list_insert(one.prev, &low.link);
++	assert(mode_select_next(&one, &low, INT32_MAX) == &low);
++	assert(mode_select_next(&one, &low, low.refresh) == NULL);
++
++	puts("mode_select_test: ok");
++	return 0;
++}
+-- 
+2.55.0.windows.3
+
