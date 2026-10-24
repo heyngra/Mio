@@ -116,14 +116,14 @@ pub fn parse_filename(file_name: &str) -> ParsedName {
         if parsed.resolution.is_none() {
             parsed.resolution = find_resolution(inner);
         }
-        if bracket_episode.is_none() {
-            if let Some(c) = BRACKET_EPISODE.captures(inner) {
-                bracket_episode = c[1].parse().ok().map(|number| EpisodeNumber {
-                    number,
-                    last: None,
-                    version: c.get(2).and_then(|v| v.as_str().parse().ok()),
-                });
-            }
+        if bracket_episode.is_none()
+            && let Some(c) = BRACKET_EPISODE.captures(inner)
+        {
+            bracket_episode = c[1].parse().ok().map(|number| EpisodeNumber {
+                number,
+                last: None,
+                version: c.get(2).and_then(|v| v.as_str().parse().ok()),
+            });
         }
     }
 
