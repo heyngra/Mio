@@ -1,0 +1,171 @@
+mod memory;
+mod sqlite;
+
+use std::path::{Path, PathBuf};
+
+use animeos_core::media::MediaKey;
+use anyhow::Result;
+
+pub use memory::MemoryStore;
+pub use sqlite::SqliteStore;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WatchRecord {
+    pub key: MediaKey,
+    pub title: String,
+    pub position: f64,
+    pub duration: f64,
+    pub updated_at: i64,
+}
+
+pub trait Store: Send + Sync {
+    fn is_persistent(&self) -> bool;
+    fn watch(&self, key: &MediaKey) -> Result<Option<WatchRecord>>;
+    fn save_watch(&self, record: &WatchRecord) -> Result<()>;
+    fn history(&self, limit: usize) -> Result<Vec<WatchRecord>>;
+    fn forget_watch(&self, key: &MediaKey) -> Result<()>;
+    fn folders(&self) -> Result<Vec<PathBuf>>;
+    fn add_folder(&self, path: PathBuf) -> Result<()>;
+    fn remove_folder(&self, path: &Path) -> Result<()>;
+    fn setting(&self, name: &str) -> Result<Option<String>>;
+    fn set_setting(&self, name: &str, value: &str) -> Result<()>;
+}
+
+fn folder_string(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+
+    fn record(key: &str, title: &str, position: f64, updated_at: i64) -> WatchRecord {
+        WatchRecord {
+            key: MediaKey(key.into()),
+            title: title.into(),
+            position,
+            duration: 1400.0,
+            updated_at,
+        }
+    }
+
+    fn contract(store: &dyn Store) {
+        let a = MediaKey("/mnt/a/ep1.mkv".into());
+        assert_eq!(store.watch(&a).unwrap(), None);
+        assert!(store.history(10).unwrap().is_empty());
+
+        let first = record("/mnt/a/ep1.mkv", "Show - 01", 120.5, 100);
+        store.save_watch(&first).unwrap();
+        assert_eq!(store.watch(&a).unwrap(), Some(first.clone()));
+
+        let overwritten = record("/mnt/a/ep1.mkv", "Show - 01", 600.25, 200);
+        store.save_watch(&overwritten).unwrap();
+        assert_eq!(store.watch(&a).unwrap(), Some(overwritten.clone()));
+        assert_eq!(store.history(10).unwrap(), vec![overwritten.clone()]);
+
+        let b = record("/mnt/a/ep2.mkv", "Show - 02", 10.0, 300);
+        let c = record("/mnt/a/ep3.mkv", "Show - 03", 20.0, 150);
+        let d = record("/mnt/a/ep4.mkv", "Show - 04", 30.0, 400);
+        for r in [&b, &c, &d] {
+            store.save_watch(r).unwrap();
+        }
+        assert_eq!(
+            store.history(10).unwrap(),
+            vec![d.clone(), b.clone(), overwritten.clone(), c.clone()]
+        );
+        assert_eq!(store.history(2).unwrap(), vec![d.clone(), b.clone()]);
+        assert!(store.history(0).unwrap().is_empty());
+
+        let tie_x = record("/tie/x.mkv", "X", 1.0, 400);
+        store.save_watch(&tie_x).unwrap();
+        assert_eq!(store.history(2).unwrap(), vec![d.clone(), tie_x.clone()]);
+        store.forget_watch(&tie_x.key).unwrap();
+
+        store.forget_watch(&b.key).unwrap();
+        assert_eq!(store.watch(&b.key).unwrap(), None);
+        assert_eq!(store.history(10).unwrap(), vec![d, overwritten, c]);
+        store.forget_watch(&b.key).unwrap();
+
+        let unicode = record(
+            "/mnt/アニメ/第1話 \u{1F338}.mkv",
+            "進撃の巨人 - 第1話 \"quote\" 'q'; --",
+            1.5,
+            500,
+        );
+        store.save_watch(&unicode).unwrap();
+        assert_eq!(store.watch(&unicode.key).unwrap(), Some(unicode.clone()));
+        assert_eq!(store.history(1).unwrap(), vec![unicode]);
+    }
+
+    fn folders_contract(store: &dyn Store) {
+        assert!(store.folders().unwrap().is_empty());
+        store.add_folder(PathBuf::from("/media/b")).unwrap();
+        store.add_folder(PathBuf::from("/media/a")).unwrap();
+        store.add_folder(PathBuf::from("/media/c")).unwrap();
+        store.add_folder(PathBuf::from("/media/b")).unwrap();
+        let expected: Vec<PathBuf> = ["/media/b", "/media/a", "/media/c"]
+            .map(PathBuf::from)
+            .into();
+        assert_eq!(store.folders().unwrap(), expected);
+
+        store.add_folder(PathBuf::from("D:\\Anime\\Shows")).unwrap();
+        store.add_folder(PathBuf::from("D:/Anime/Shows")).unwrap();
+        assert_eq!(store.folders().unwrap().len(), 4);
+        assert_eq!(store.folders().unwrap()[3], PathBuf::from("D:/Anime/Shows"));
+
+        store.remove_folder(Path::new("/media/a")).unwrap();
+        store.remove_folder(Path::new("/not/there")).unwrap();
+        store.remove_folder(Path::new("D:\\Anime\\Shows")).unwrap();
+        let expected: Vec<PathBuf> = ["/media/b", "/media/c"].map(PathBuf::from).into();
+        assert_eq!(store.folders().unwrap(), expected);
+
+        store.add_folder(PathBuf::from("/media/a")).unwrap();
+        let expected: Vec<PathBuf> = ["/media/b", "/media/c", "/media/a"]
+            .map(PathBuf::from)
+            .into();
+        assert_eq!(store.folders().unwrap(), expected);
+    }
+
+    fn settings_contract(store: &dyn Store) {
+        assert_eq!(store.setting("volume").unwrap(), None);
+        store.set_setting("volume", "80").unwrap();
+        assert_eq!(store.setting("volume").unwrap().as_deref(), Some("80"));
+        store.set_setting("volume", "35").unwrap();
+        assert_eq!(store.setting("volume").unwrap().as_deref(), Some("35"));
+        store.set_setting("lang", "日本語").unwrap();
+        store.set_setting("empty", "").unwrap();
+        assert_eq!(store.setting("lang").unwrap().as_deref(), Some("日本語"));
+        assert_eq!(store.setting("empty").unwrap().as_deref(), Some(""));
+        assert_eq!(store.setting("volume").unwrap().as_deref(), Some("35"));
+    }
+
+    fn run_all(store: &dyn Store) {
+        contract(store);
+        folders_contract(store);
+        settings_contract(store);
+    }
+
+    #[test]
+    fn memory_store_contract() {
+        let store = MemoryStore::new();
+        assert!(!store.is_persistent());
+        run_all(&store);
+    }
+
+    #[test]
+    fn sqlite_store_contract() {
+        let store = SqliteStore::open_in_memory().unwrap();
+        assert!(store.is_persistent());
+        run_all(&store);
+    }
+
+    #[test]
+    fn stores_are_object_safe_and_shareable() {
+        fn assert_send_sync<T: Send + Sync + ?Sized>() {}
+        assert_send_sync::<dyn Store>();
+        let boxed: Box<dyn Store> = Box::new(MemoryStore::new());
+        assert!(!boxed.is_persistent());
+    }
+}
