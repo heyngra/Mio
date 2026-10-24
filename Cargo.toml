@@ -1,11 +1,31 @@
 [workspace]
 resolver = "3"
-members = ["spikes/egui-mpv", "spikes/torrent-ram", "xtask"]
+members = [
+    "crates/core",
+    "crates/store",
+    "crates/player",
+    "crates/sources",
+    "crates/ui",
+    "crates/animeos",
+    "spikes/egui-mpv",
+    "spikes/torrent-ram",
+    "xtask",
+]
 
 [workspace.package]
 edition = "2024"
 license = "GPL-3.0-only"
 publish = false
+
+[workspace.dependencies]
+anyhow = "1"
+regex = "1"
+rusqlite = { version = "0.37", features = ["bundled"] }
+animeos-core = { path = "crates/core" }
+animeos-store = { path = "crates/store" }
+animeos-player = { path = "crates/player" }
+animeos-sources = { path = "crates/sources" }
+animeos-ui = { path = "crates/ui" }
 
 [patch.crates-io]
 librqbit = { path = "vendor/librqbit" }
