@@ -34,12 +34,14 @@ ROOT="$(ls -d "$WORK"/mkosi.output/animeos* 2>/dev/null | head -n1)"
 [ -d "$ROOT" ] || { echo "mkosi did not produce a root tree in $WORK/mkosi.output" >&2; exit 1; }
 
 echo "== 3/5 root image"
+sed -i 's/^root:[^:]*:/root:x:/' "$ROOT/etc/passwd"
 if grep -q '^root:' "$ROOT/etc/shadow"; then
     sed -i 's/^root:[^:]*:/root::/' "$ROOT/etc/shadow"
 else
     sed -i '1i root::20746:0:99999:7:::' "$ROOT/etc/shadow"
 fi
-grep -q '^root::' "$ROOT/etc/shadow" || { echo "could not clear the root password" >&2; exit 1; }
+grep -q '^root:x:' "$ROOT/etc/passwd" && grep -q '^root::' "$ROOT/etc/shadow"     || { echo "could not clear the root password" >&2; exit 1; }
+
 KERNEL="$(ls "$ROOT"/boot/vmlinuz-* | sort -V | tail -n1)"
 INITRD="$ROOT/boot/initrd.img-${KERNEL##*/vmlinuz-}"
 [ -f "$INITRD" ] || { echo "missing $INITRD" >&2; exit 1; }
@@ -95,9 +97,9 @@ SFDISK
 }
 
 echo "== 4/5 flashable image (ESP + disk)"
-make_disk "animeos-$VERSION" "console=tty0"
+make_disk "animeos-$VERSION" "console=tty0 audit=0"
 if [ "$WITH_TEST" = 1 ]; then
     echo "== 5/5 test image (serial console, powers off after the self-check)"
-    make_disk "animeos-$VERSION-test" "console=tty0 console=ttyS0,115200 animeos.test=poweroff"
+    make_disk "animeos-$VERSION-test" "console=tty0 console=ttyS0,115200 audit=0 animeos.test=poweroff"
 fi
 echo "done: $OUT/animeos-$VERSION.img"

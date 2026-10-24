@@ -7,6 +7,7 @@ say "LOCKDOWN $(cat /sys/kernel/security/lockdown 2>/dev/null || echo unknown)"
 say "ROOT_FS $(findmnt -n -o FSTYPE,SOURCE /)"
 say "BOOT_MODE $(cat /run/animeos/boot-mode 2>/dev/null || echo unknown)"
 say "ROOT_IMAGE_BYTES $(stat -c %s /run/animeos/img/root.sfs 2>/dev/null || echo 0)"
+say "LOGIN bin=$([ -x /bin/login ] && echo ok || echo MISSING) pam=$([ -f /etc/pam.d/login ] && echo ok || echo MISSING) root_pw=$(awk -F: '$1=="root"{print ($2=="x"||$2=="")?"unlockable":"LOCKED"}' /etc/passwd)"
 say "MEM $(grep -E 'MemTotal|MemAvailable' /proc/meminfo | tr -s ' ' | tr '\n' ' ')"
 
 if [ -x /usr/bin/cage ] && ls /dev/dri/card* >/dev/null 2>&1; then

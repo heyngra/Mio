@@ -129,6 +129,7 @@ def main():
         print("   ", line)
     check("booted to userspace", "BOOT_OK" in results)
     check("root image copied to RAM", results.get("BOOT_MODE") == "ram", results.get("BOOT_MODE", ""))
+    check("console login possible (login binary, PAM, root unlocked)", results.get("LOGIN", "") == "bin=ok pam=ok root_pw=unlockable", results.get("LOGIN", ""))
     check("root is an overlay", results.get("ROOT_FS", "").startswith("overlay"), results.get("ROOT_FS", ""))
     sb_on = "enabled" in results.get("SECUREBOOT", "").lower()
     check("secure boot state matches the VM", sb_on == args.sb, results.get("SECUREBOOT", ""))
