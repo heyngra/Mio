@@ -1,0 +1,13 @@
+[package]
+name = "spike-torrent-ram"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Phase 0 spike: RAM-only librqbit storage with playhead-based eviction, streamed to mpv over HTTP"
+
+[dependencies]
+librqbit = { version = "9.0.1", default-features = false, features = ["rust-tls"] }
+librqbit-core = { version = "9.0.1", default-features = false }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync", "signal"] }
+anyhow = "1"
