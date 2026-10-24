@@ -39,6 +39,24 @@ def qmp(f, cmd, **args):
             return line
 
 
+def make_corrupt_copy(image, tmp, wipe_trailer):
+    out = os.path.join(tmp, "corrupt.img")
+    shutil.copyfile(image, out)
+    dump = subprocess.run(["sfdisk", "-d", out], capture_output=True, text=True, check=True).stdout
+    start = next(int(re.search(r"start=\s*(\d+)", l).group(1)) for l in dump.splitlines() if "root-a" in l or "img2" in l)
+    base = start * 512
+    with open(out, "r+b") as f:
+        f.seek(base + 40)
+        used = int.from_bytes(f.read(8), "little")
+        f.seek(base + used - 8192)
+        f.write(bytes((i * 37 + 11) & 0xFF for i in range(8192)))
+        if wipe_trailer:
+            mib = 1 << 20
+            f.seek(base + ((used + mib - 1) // mib) * mib)
+            f.write(bytes(4096))
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("image")
@@ -48,10 +66,16 @@ def main():
     ap.add_argument("--no-pull", action="store_true", help="do not unplug the stick")
     ap.add_argument("--memory", default="3G")
     ap.add_argument("--timeout", type=int, default=600)
+    ap.add_argument("--corrupt", choices=["end", "end-no-trailer"],
+                    help="damage the end of the root image (squashfs tables) on a temporary copy and expect the "
+                         "initramfs to explain what is wrong instead of a cryptic mount error")
     args = ap.parse_args()
 
     tmp = tempfile.mkdtemp(prefix="animeos-qemu-")
     serial_log = os.path.join(tmp, "serial.log")
+    if args.corrupt:
+        args.image = make_corrupt_copy(args.image, tmp, wipe_trailer=(args.corrupt == "end-no-trailer"))
+        args.no_pull = True
     qmp_sock = os.path.join(tmp, "qmp.sock")
     code = f"{OVMF_DIR}/OVMF_CODE_4M.secboot.fd" if args.sb else f"{OVMF_DIR}/OVMF_CODE_4M.fd"
     vars_src = f"{OVMF_DIR}/OVMF_VARS_4M.ms.fd" if args.sb else f"{OVMF_DIR}/OVMF_VARS_4M.fd"
@@ -110,6 +134,8 @@ def main():
                 alive_after_pull = sum(1 for a in alive if a > pulled_at_alive)
             if "TEST_DONE" in results:
                 break
+            if args.corrupt and re.search(r"animeos: CHECK: (checksum MISMATCH|no checksum trailer|the root image on the stick is intact)", text):
+                break
         time.sleep(2)
         with open(serial_log, "r", errors="replace") as f:
             text = f.read()
@@ -119,6 +145,16 @@ def main():
         qemu.wait()
 
     failures = []
+    if args.corrupt:
+        want = "checksum MISMATCH" if args.corrupt == "end" else "no checksum trailer"
+        lines = re.findall(r"animeos: .*", text)
+        for line in lines:
+            print("   ", line)
+        ok = want in text
+        print(f"[test] {'PASS' if ok else 'FAIL'}  damaged image is diagnosed as '{want}'")
+        shutil.rmtree(tmp, ignore_errors=True) if ok else print(f"[test] serial log kept: {serial_log}")
+        print("[test] RESULT:", "PASS" if ok else "FAIL")
+        return 0 if ok else 1
 
     def check(name, ok, detail=""):
         print(f"[test] {'PASS' if ok else 'FAIL'}  {name} {detail}")

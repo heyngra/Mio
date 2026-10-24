@@ -49,6 +49,9 @@ rm -f "$WORK/root.sfs"
 mksquashfs "$ROOT" "$WORK/root.sfs" -comp zstd -Xcompression-level 19 -b 1M -noappend -no-progress \
     -wildcards -e 'boot/*' 'var/cache/*' 'var/lib/apt/lists/*' >/dev/null
 SFS_BYTES=$(stat -c %s "$WORK/root.sfs")
+SFS_USED=$(od -An -v -tu8 -j 40 -N 8 "$WORK/root.sfs" | tr -d ' ')
+SFS_COPY_MIB=$(( (SFS_USED + MIB - 1) / MIB ))
+SFS_SHA=$(head -c "$SFS_USED" "$WORK/root.sfs" | sha256sum | cut -d' ' -f1)
 echo "root image: $((SFS_BYTES / MIB)) MiB, kernel: ${KERNEL##*/}, initramfs: $(( $(stat -c %s "$INITRD") / MIB )) MiB"
 
 make_disk() {
@@ -79,6 +82,7 @@ GRUBCFG
     mcopy -s -i "$WORK/esp.img" "$esp_tree"/* ::
 
     slot_mib=$(( (SFS_BYTES * 5 / 4 + MIB - 1) / MIB ))
+    [ "$slot_mib" -ge $((SFS_COPY_MIB + 1)) ] || slot_mib=$((SFS_COPY_MIB + 1))
     rm -f "$disk" "$disk.xz"
     total_mib=$((1 + esp_mib + slot_mib + 1))
     truncate -s "${total_mib}M" "$disk"
@@ -92,6 +96,8 @@ size=$((slot_mib * 2048)), type=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709, name="root
 SFDISK
     dd if="$WORK/esp.img" of="$disk" bs=1M seek=1 conv=notrunc status=none
     dd if="$WORK/root.sfs" of="$disk" bs=1M seek=$((1 + esp_mib)) conv=notrunc status=none
+    echo "animeos-root-sha256 $SFS_SHA $SFS_USED" \
+        | dd of="$disk" bs=1M seek=$((1 + esp_mib + SFS_COPY_MIB)) conv=notrunc status=none
     sfdisk --list "$disk" | sed 's/^/    /'
     echo "built $disk"
 }

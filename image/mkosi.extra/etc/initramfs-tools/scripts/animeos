@@ -35,6 +35,29 @@ animeos_squashfs_size()
 	echo $(($1 + ($2 << 8) + ($3 << 16) + ($4 << 24) + ($5 << 32) + ($6 << 40)))
 }
 
+animeos_diagnose()
+{
+	d_dev="$1"
+	d_bytes="$2"
+	d_want="$3"
+	d_trailer=$(dd if="$d_dev" bs=1M skip=$((d_want / 1048576)) count=1 iflag=fullblock 2>/dev/null | head -c 200 | head -n 1 | tr -cd 'a-z0-9 -')
+	set -- $d_trailer
+	if [ "$1" != animeos-root-sha256 ]; then
+		animeos_say "CHECK: no checksum trailer after the root image: the image on the stick is incomplete or damaged."
+		animeos_say "CHECK: re-flash it (Rufus: close and reopen it first, so it re-reads the file size)."
+		return
+	fi
+	d_expected="$2"
+	d_size="$3"
+	animeos_say "CHECK: verifying the root image checksum (a few seconds)"
+	d_actual=$(head -c "$d_size" "$d_dev" | sha256sum | cut -d' ' -f1)
+	if [ "$d_actual" = "$d_expected" ]; then
+		animeos_say "CHECK: the root image on the stick is intact (checksum matches); the failure has another cause."
+	else
+		animeos_say "CHECK: checksum MISMATCH: the root image on the stick is corrupt. Re-flash it, or try another stick."
+	fi
+}
+
 mountroot()
 {
 	. /scripts/functions
@@ -103,13 +126,17 @@ mountroot()
 			animeos_say "root image is in RAM ($copied bytes)"
 		else
 			animeos_say "WARNING: could not use the RAM copy ($copied of $want bytes): running from the stick, do not remove it"
+			animeos_diagnose "$dev" "$bytes" "$want"
 			mode=usb
 			rm -f "$src"
 			umount "$work/img" 2>/dev/null
 		fi
 	fi
 	if [ "$mode" = usb ]; then
-		mount -t squashfs -o ro "$dev" "$work/ro" || panic "animeos: cannot mount the root image from $dev"
+		if ! mount -t squashfs -o ro "$dev" "$work/ro"; then
+			animeos_diagnose "$dev" "$bytes" "$((((bytes + 1048575) / 1048576) * 1048576))"
+			panic "animeos: cannot mount the root image from $dev"
+		fi
 	fi
 	echo "$mode" >"$work/boot-mode"
 
