@@ -1,0 +1,207 @@
+const UNWATCHED_BELOW: f64 = 10.0;
+const WATCHED_FRACTION: f64 = 0.9;
+const WATCHED_REMAINING: f64 = 60.0;
+const SHORT_DURATION: f64 = 120.0;
+const SHORT_WATCHED_FRACTION: f64 = 0.95;
+const REWIND: f64 = 3.0;
+const SAVE_MIN_POSITION: f64 = 5.0;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Progress {
+    pub position: f64,
+    pub duration: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ResumeState {
+    Unwatched,
+    InProgress { position: f64 },
+    Watched,
+}
+
+pub fn classify(progress: Option<Progress>) -> ResumeState {
+    let Some(Progress { position, duration }) = progress else {
+        return ResumeState::Unwatched;
+    };
+    if !position.is_finite()
+        || !duration.is_finite()
+        || duration <= 0.0
+        || position < UNWATCHED_BELOW
+    {
+        return ResumeState::Unwatched;
+    }
+    let watched = if duration < SHORT_DURATION {
+        position >= duration * SHORT_WATCHED_FRACTION
+    } else {
+        position >= duration * WATCHED_FRACTION || duration - position < WATCHED_REMAINING
+    };
+    if watched {
+        ResumeState::Watched
+    } else {
+        ResumeState::InProgress { position }
+    }
+}
+
+pub fn resume_position(progress: Option<Progress>) -> f64 {
+    match classify(progress) {
+        ResumeState::InProgress { position } => (position - REWIND).max(0.0),
+        ResumeState::Unwatched | ResumeState::Watched => 0.0,
+    }
+}
+
+pub fn worth_saving(progress: Progress) -> bool {
+    progress.position.is_finite()
+        && progress.duration.is_finite()
+        && progress.duration > 0.0
+        && progress.position >= SAVE_MIN_POSITION
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(position: f64, duration: f64) -> Option<Progress> {
+        Some(Progress { position, duration })
+    }
+
+    #[test]
+    fn none_is_unwatched() {
+        assert_eq!(classify(None), ResumeState::Unwatched);
+        assert_eq!(resume_position(None), 0.0);
+    }
+
+    #[test]
+    fn start_boundary() {
+        assert_eq!(classify(p(9.99, 1400.0)), ResumeState::Unwatched);
+        assert_eq!(
+            classify(p(10.0, 1400.0)),
+            ResumeState::InProgress { position: 10.0 }
+        );
+    }
+
+    #[test]
+    fn invalid_duration_is_unwatched() {
+        assert_eq!(classify(p(100.0, 0.0)), ResumeState::Unwatched);
+        assert_eq!(classify(p(100.0, -5.0)), ResumeState::Unwatched);
+    }
+
+    #[test]
+    fn watched_by_fraction() {
+        assert_eq!(
+            classify(p(1259.9, 1400.0)),
+            ResumeState::InProgress { position: 1259.9 }
+        );
+        assert_eq!(classify(p(1260.0, 1400.0)), ResumeState::Watched);
+    }
+
+    #[test]
+    fn watched_by_remaining_time() {
+        assert_eq!(
+            classify(p(3000.0, 3600.0)),
+            ResumeState::InProgress { position: 3000.0 }
+        );
+        assert_eq!(
+            classify(p(240.0, 300.0)),
+            ResumeState::InProgress { position: 240.0 }
+        );
+        assert_eq!(classify(p(240.1, 300.0)), ResumeState::Watched);
+        assert_eq!(classify(p(7140.0, 7200.0)), ResumeState::Watched);
+    }
+
+    #[test]
+    fn short_media_needs_95_percent() {
+        assert_eq!(
+            classify(p(100.0, 119.0)),
+            ResumeState::InProgress { position: 100.0 }
+        );
+        assert_eq!(
+            classify(p(113.0, 119.0)),
+            ResumeState::InProgress { position: 113.0 }
+        );
+        assert_eq!(classify(p(114.0, 119.0)), ResumeState::Watched);
+        assert_eq!(
+            classify(p(60.0, 90.0)),
+            ResumeState::InProgress { position: 60.0 }
+        );
+        assert_eq!(classify(p(86.0, 90.0)), ResumeState::Watched);
+        assert_eq!(
+            classify(p(85.0, 90.0)),
+            ResumeState::InProgress { position: 85.0 }
+        );
+    }
+
+    #[test]
+    fn duration_exactly_120_uses_regular_rules() {
+        assert_eq!(classify(p(108.0, 120.0)), ResumeState::Watched);
+        assert_eq!(classify(p(60.1, 120.0)), ResumeState::Watched);
+        assert_eq!(
+            classify(p(60.0, 120.0)),
+            ResumeState::InProgress { position: 60.0 }
+        );
+    }
+
+    #[test]
+    fn non_finite_is_unwatched() {
+        assert_eq!(classify(p(f64::NAN, 1400.0)), ResumeState::Unwatched);
+        assert_eq!(classify(p(100.0, f64::NAN)), ResumeState::Unwatched);
+        assert_eq!(classify(p(f64::INFINITY, 1400.0)), ResumeState::Unwatched);
+        assert_eq!(classify(p(100.0, f64::INFINITY)), ResumeState::Unwatched);
+        assert_eq!(
+            classify(p(f64::NEG_INFINITY, 1400.0)),
+            ResumeState::Unwatched
+        );
+    }
+
+    #[test]
+    fn resume_rewinds_three_seconds() {
+        assert_eq!(resume_position(p(300.0, 1400.0)), 297.0);
+        assert_eq!(resume_position(p(10.0, 1400.0)), 7.0);
+    }
+
+    #[test]
+    fn resume_is_zero_when_not_in_progress() {
+        assert_eq!(resume_position(p(5.0, 1400.0)), 0.0);
+        assert_eq!(resume_position(p(1390.0, 1400.0)), 0.0);
+        assert_eq!(resume_position(p(f64::NAN, 1400.0)), 0.0);
+    }
+
+    #[test]
+    fn worth_saving_boundaries() {
+        assert!(!worth_saving(Progress {
+            position: 4.99,
+            duration: 1400.0
+        }));
+        assert!(worth_saving(Progress {
+            position: 5.0,
+            duration: 1400.0
+        }));
+        assert!(!worth_saving(Progress {
+            position: 100.0,
+            duration: 0.0
+        }));
+        assert!(!worth_saving(Progress {
+            position: 100.0,
+            duration: -1.0
+        }));
+    }
+
+    #[test]
+    fn worth_saving_rejects_non_finite() {
+        assert!(!worth_saving(Progress {
+            position: f64::NAN,
+            duration: 1400.0
+        }));
+        assert!(!worth_saving(Progress {
+            position: f64::INFINITY,
+            duration: 1400.0
+        }));
+        assert!(!worth_saving(Progress {
+            position: 100.0,
+            duration: f64::NAN
+        }));
+        assert!(!worth_saving(Progress {
+            position: 100.0,
+            duration: f64::INFINITY
+        }));
+    }
+}
