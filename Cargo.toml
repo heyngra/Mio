@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["spikes/egui-mpv", "spikes/torrent-ram"]
+members = ["spikes/egui-mpv", "spikes/torrent-ram", "xtask"]
 
 [workspace.package]
 edition = "2024"

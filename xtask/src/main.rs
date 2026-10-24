@@ -1,0 +1,182 @@
+use std::env;
+use std::path::PathBuf;
+use std::process::{Command, ExitCode};
+
+const VERSION: &str = "0.0.0-spike";
+const DEFAULT_DISTRO: &str = "animeos-build";
+const BUILD_DIR: &str = "/var/tmp/animeos-build/out";
+const BBB_MAGNET: &str = "magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c&dn=Big+Buck+Bunny&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337&tr=udp%3A%2F%2Fexplodie.org%3A6969";
+
+struct Task {
+    name: &'static str,
+    help: &'static str,
+    run: fn(&[String]) -> Result<(), String>,
+}
+
+const TASKS: &[Task] = &[
+    Task { name: "image", help: "Build the OS image -> dist/animeos-<version>.img (flash this with Rufus)", run: image },
+    Task { name: "image-test", help: "Build the image and boot it in QEMU: Secure Boot on and off, USB stick pulled", run: image_test },
+    Task { name: "cage", help: "Build and unit-test the cage fork (in Debian)", run: cage },
+    Task { name: "video", help: "Play a video in the egui+libmpv spike. Args: [FILE|URL] (default: the test clip)", run: video },
+    Task { name: "test-video", help: "egui+libmpv self-test: idle CPU and repaint checks. Args: [FILE]", run: test_video },
+    Task { name: "torrent", help: "Stream a torrent into RAM and print a local URL. Args: [MAGNET|FILE.torrent] [options]", run: torrent },
+    Task { name: "test-torrent", help: "Torrent RAM-streaming end-to-end test", run: test_torrent },
+    Task { name: "test", help: "All Rust tests", run: test },
+    Task { name: "all", help: "test + test-video + image-test", run: all },
+];
+
+fn main() -> ExitCode {
+    let args: Vec<String> = env::args().skip(1).collect();
+    let Some(name) = args.first() else {
+        print_help();
+        return ExitCode::SUCCESS;
+    };
+    let Some(task) = TASKS.iter().find(|t| t.name == name) else {
+        eprintln!("unknown task '{name}'\n");
+        print_help();
+        return ExitCode::FAILURE;
+    };
+    match (task.run)(&args[1..]) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("\nxtask {name} failed: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn print_help() {
+    println!("Usage: cargo x <task> [args]\n\nTasks:");
+    for t in TASKS {
+        println!("  {:<13} {}", t.name, t.help);
+    }
+}
+
+fn image(_: &[String]) -> Result<(), String> {
+    linux(&format!("VERSION={VERSION} bash image/build.sh"))?;
+    publish_image()
+}
+
+fn image_test(_: &[String]) -> Result<(), String> {
+    linux(&format!("VERSION={VERSION} bash image/build.sh --with-test-image"))?;
+    for mode in ["--secure-boot", "--no-secure-boot"] {
+        linux(&format!("python3 image/test-boot.py {BUILD_DIR}/animeos-{VERSION}-test.img {mode}"))?;
+    }
+    publish_image()
+}
+
+fn cage(_: &[String]) -> Result<(), String> {
+    linux("bash cage-fork/build.sh /tmp/animeos-cage-out")
+}
+
+fn video(args: &[String]) -> Result<(), String> {
+    let input = if args.is_empty() { vec![default_clip()?] } else { args.to_vec() };
+    let mut cmd = cargo(&["run", "--release", "-p", "spike-egui-mpv", "--"]);
+    cmd.args(input);
+    with_libmpv(&mut cmd)?;
+    run(&mut cmd)
+}
+
+fn test_video(args: &[String]) -> Result<(), String> {
+    let input = if args.is_empty() { vec![default_clip()?] } else { args.to_vec() };
+    let mut cmd = cargo(&["run", "--release", "-p", "spike-egui-mpv", "--", "--selftest", "--mute"]);
+    cmd.args(input);
+    with_libmpv(&mut cmd)?;
+    run(&mut cmd)
+}
+
+fn torrent(args: &[String]) -> Result<(), String> {
+    let mut cmd = cargo(&["run", "--release", "-p", "spike-torrent-ram", "--"]);
+    if args.is_empty() {
+        cmd.args(["--budget-mb", "96", "--keep-behind-mb", "16", BBB_MAGNET]);
+    } else {
+        cmd.args(args);
+    }
+    println!("Play the printed URL with: cargo x video <url>");
+    run(&mut cmd)
+}
+
+fn test_torrent(_: &[String]) -> Result<(), String> {
+    run(&mut cargo(&["test", "-p", "spike-torrent-ram", "--", "--nocapture"]))
+}
+
+fn test(_: &[String]) -> Result<(), String> {
+    run(&mut cargo(&["test", "--workspace"]))
+}
+
+fn all(_: &[String]) -> Result<(), String> {
+    test(&[])?;
+    match test_video(&[]) {
+        Err(e) if e.contains("libmpv") || e.contains("test clip") => println!("skipping test-video: {e}"),
+        other => other?,
+    }
+    image_test(&[])
+}
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().expect("xtask lives in the repo").to_path_buf()
+}
+
+fn cargo(args: &[&str]) -> Command {
+    let mut c = Command::new(env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
+    c.args(args).current_dir(root());
+    c
+}
+
+fn run(cmd: &mut Command) -> Result<(), String> {
+    println!("$ {cmd:?}");
+    let status = cmd.status().map_err(|e| format!("cannot start {:?}: {e}", cmd.get_program()))?;
+    if status.success() { Ok(()) } else { Err(format!("exit status {status}")) }
+}
+
+fn default_clip() -> Result<String, String> {
+    let clip = root().join(".local/media/bbb_1080_h264.mp4");
+    if clip.exists() {
+        Ok(clip.display().to_string())
+    } else {
+        Err("test clip not found at .local/media/bbb_1080_h264.mp4; pass a file: cargo x video <FILE>".into())
+    }
+}
+
+fn with_libmpv(cmd: &mut Command) -> Result<(), String> {
+    if env::var_os("LIBMPV_PATH").is_some() {
+        return Ok(());
+    }
+    let lib = if cfg!(windows) { "libmpv-2.dll" } else { "libmpv.so.2" };
+    let local = root().join(".local/mpv").join(lib);
+    if local.exists() {
+        cmd.env("LIBMPV_PATH", local);
+        Ok(())
+    } else if cfg!(windows) {
+        Err("libmpv not found: put libmpv-2.dll in .local/mpv/ or set LIBMPV_PATH".into())
+    } else {
+        Ok(())
+    }
+}
+
+fn linux(script: &str) -> Result<(), String> {
+    if cfg!(windows) {
+        let distro = env::var("ANIMEOS_DISTRO").unwrap_or_else(|_| DEFAULT_DISTRO.into());
+        let win_root = root().display().to_string().replace('\\', "/");
+        let out = Command::new("wsl")
+            .args(["-d", &distro, "--", "wslpath", "-a", &win_root])
+            .output()
+            .map_err(|e| format!("cannot start wsl: {e}"))?;
+        let wsl_root = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if !out.status.success() || wsl_root.is_empty() {
+            return Err(format!(
+                "WSL distro '{distro}' is not available. Create it as described in image/README.md, or set ANIMEOS_DISTRO."
+            ));
+        }
+        run(Command::new("wsl").args(["-d", &distro, "--", "bash", "-c", &format!("set -e; cd '{wsl_root}'; {script}")]))
+    } else {
+        run(Command::new("bash").args(["-c", &format!("set -e; cd '{}'; {script}", root().display())]))
+    }
+}
+
+fn publish_image() -> Result<(), String> {
+    linux(&format!("mkdir -p dist && cp {BUILD_DIR}/animeos-{VERSION}.img dist/"))?;
+    let img = root().join("dist").join(format!("animeos-{VERSION}.img"));
+    println!("\nDone. Flash this file with Rufus (choose 'DD Image' mode when asked):\n  {}", img.display());
+    Ok(())
+}
