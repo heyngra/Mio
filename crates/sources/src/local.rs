@@ -1,0 +1,262 @@
+use std::cmp::Ordering;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use animeos_core::library::is_video_file;
+use animeos_core::media::FileEntry;
+use anyhow::{Context, Result};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntryKind {
+    Dir,
+    Video,
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DirEntry {
+    pub name: String,
+    pub path: PathBuf,
+    pub kind: EntryKind,
+    pub size: u64,
+}
+
+const SYSTEM_ENTRIES: [&str; 2] = ["System Volume Information", "$RECYCLE.BIN"];
+
+fn is_hidden(name: &str) -> bool {
+    name.starts_with('.') || SYSTEM_ENTRIES.iter().any(|s| name.eq_ignore_ascii_case(s))
+}
+
+pub fn list_dir(dir: &Path) -> Result<Vec<DirEntry>> {
+    let read = fs::read_dir(dir).with_context(|| format!("cannot read folder {}", dir.display()))?;
+    let mut entries = Vec::new();
+    for entry in read.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if is_hidden(&name) {
+            continue;
+        }
+        let path = entry.path();
+        let Ok(meta) = fs::metadata(&path) else {
+            continue;
+        };
+        let (kind, size) = if meta.is_dir() {
+            (EntryKind::Dir, 0)
+        } else if is_video_file(&path) {
+            (EntryKind::Video, meta.len())
+        } else {
+            (EntryKind::Other, meta.len())
+        };
+        entries.push(DirEntry {
+            name,
+            path,
+            kind,
+            size,
+        });
+    }
+    entries.sort_by(|a, b| {
+        let a_file = a.kind != EntryKind::Dir;
+        let b_file = b.kind != EntryKind::Dir;
+        a_file
+            .cmp(&b_file)
+            .then_with(|| natural_cmp(&a.name, &b.name))
+    });
+    Ok(entries)
+}
+
+pub fn scan_videos(root: &Path, max_depth: usize) -> Vec<FileEntry> {
+    let mut found = Vec::new();
+    let mut stack = vec![(root.to_path_buf(), 0usize)];
+    while let Some((dir, depth)) = stack.pop() {
+        let Ok(read) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in read.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if is_hidden(&name) {
+                continue;
+            }
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            let path = entry.path();
+            if file_type.is_dir() {
+                if depth < max_depth {
+                    stack.push((path, depth + 1));
+                }
+                continue;
+            }
+            if !is_video_file(&path) {
+                continue;
+            }
+            let Ok(meta) = fs::metadata(&path) else {
+                continue;
+            };
+            if meta.is_file() {
+                found.push(FileEntry {
+                    path,
+                    size: meta.len(),
+                });
+            }
+        }
+    }
+    found.sort_by(|a, b| a.path.cmp(&b.path));
+    found
+}
+
+fn chunks(s: &str) -> impl Iterator<Item = (bool, &str)> {
+    let mut rest = s;
+    std::iter::from_fn(move || {
+        let first = rest.chars().next()?;
+        let digit = first.is_ascii_digit();
+        let end = rest
+            .find(|c: char| c.is_ascii_digit() != digit)
+            .unwrap_or(rest.len());
+        let (head, tail) = rest.split_at(end);
+        rest = tail;
+        Some((digit, head))
+    })
+}
+
+fn natural_cmp(a: &str, b: &str) -> Ordering {
+    let mut left = chunks(a);
+    let mut right = chunks(b);
+    loop {
+        let ord = match (left.next(), right.next()) {
+            (None, None) => return a.cmp(b),
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some((true, x)), Some((true, y))) => {
+                let x = x.trim_start_matches('0');
+                let y = y.trim_start_matches('0');
+                x.len().cmp(&y.len()).then_with(|| x.cmp(y))
+            }
+            (Some((_, x)), Some((_, y))) => x.to_lowercase().cmp(&y.to_lowercase()),
+        };
+        if ord != Ordering::Equal {
+            return ord;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names(entries: &[DirEntry]) -> Vec<&str> {
+        entries.iter().map(|e| e.name.as_str()).collect()
+    }
+
+    #[test]
+    fn natural_order() {
+        let mut v = vec!["Ep 10", "ep 2", "Ep 1", "abc", "Abd"];
+        v.sort_by(|a, b| natural_cmp(a, b));
+        assert_eq!(v, ["abc", "Abd", "Ep 1", "ep 2", "Ep 10"]);
+    }
+
+    #[test]
+    fn natural_order_is_total_on_equal_numbers() {
+        assert_ne!(natural_cmp("a01", "a1"), Ordering::Equal);
+        assert_eq!(natural_cmp("a1", "a1"), Ordering::Equal);
+        assert_eq!(natural_cmp("a", "a1"), Ordering::Less);
+    }
+
+    #[test]
+    fn lists_dirs_first_and_hides_system_entries() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::create_dir(root.join("Zeta")).unwrap();
+        fs::create_dir(root.join("alpha 10")).unwrap();
+        fs::create_dir(root.join("alpha 2")).unwrap();
+        fs::create_dir(root.join(".hidden")).unwrap();
+        fs::create_dir(root.join("System Volume Information")).unwrap();
+        fs::create_dir(root.join("$RECYCLE.BIN")).unwrap();
+        fs::write(root.join("b.txt"), b"hello").unwrap();
+        fs::write(root.join("A.nfo"), b"").unwrap();
+        fs::write(root.join(".secret"), b"").unwrap();
+
+        let entries = list_dir(root).unwrap();
+        assert_eq!(
+            names(&entries),
+            ["alpha 2", "alpha 10", "Zeta", "A.nfo", "b.txt"]
+        );
+        assert!(
+            entries[..3]
+                .iter()
+                .all(|e| e.kind == EntryKind::Dir && e.size == 0)
+        );
+        assert_eq!(entries[4].kind, EntryKind::Other);
+        assert_eq!(entries[4].size, 5);
+        assert_eq!(entries[4].path, root.join("b.txt"));
+    }
+
+    #[test]
+    fn video_kind_follows_core() {
+        let tmp = tempfile::tempdir().unwrap();
+        let video = tmp.path().join("ep.mkv");
+        fs::write(&video, b"1234").unwrap();
+        let entries = list_dir(tmp.path()).unwrap();
+        let expected = if is_video_file(&video) {
+            EntryKind::Video
+        } else {
+            EntryKind::Other
+        };
+        assert_eq!(entries[0].kind, expected);
+        assert_eq!(entries[0].size, 4);
+    }
+
+    #[test]
+    fn unreadable_dir_is_error() {
+        let tmp = tempfile::tempdir().unwrap();
+        let err = list_dir(&tmp.path().join("missing")).unwrap_err();
+        assert!(err.to_string().contains("missing"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_dir_counts_as_dir_and_is_not_scanned() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::create_dir(root.join("real")).unwrap();
+        fs::write(root.join("real").join("a.mkv"), b"x").unwrap();
+        std::os::unix::fs::symlink(root.join("real"), root.join("link")).unwrap();
+        std::os::unix::fs::symlink(root, root.join("real").join("loop")).unwrap();
+
+        let entries = list_dir(root).unwrap();
+        assert!(entries.iter().all(|e| e.kind == EntryKind::Dir));
+        assert_eq!(entries.len(), 2);
+
+        let found = scan_videos(root, 10);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].path, root.join("real").join("a.mkv"));
+    }
+
+    #[test]
+    fn scan_respects_depth_hidden_and_sorts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let deep = root.join("a").join("b");
+        fs::create_dir_all(&deep).unwrap();
+        fs::create_dir_all(root.join(".hid")).unwrap();
+        for p in [
+            root.join("z.mkv"),
+            root.join("a").join("one.mkv"),
+            deep.join("two.mp4"),
+            root.join(".hid").join("no.mkv"),
+            root.join("note.txt"),
+        ] {
+            fs::write(p, b"data").unwrap();
+        }
+
+        let all = scan_videos(root, 5);
+        let paths: Vec<_> = all.iter().map(|f| f.path.clone()).collect();
+        let mut sorted = paths.clone();
+        sorted.sort();
+        assert_eq!(paths, sorted);
+        assert_eq!(paths.len(), 3);
+        assert!(all.iter().all(|f| f.size == 4));
+
+        assert_eq!(scan_videos(root, 0).len(), 1);
+        assert_eq!(scan_videos(root, 1).len(), 2);
+        assert!(scan_videos(&root.join("nope"), 3).is_empty());
+    }
+}
