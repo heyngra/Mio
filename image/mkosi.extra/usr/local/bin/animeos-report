@@ -13,7 +13,7 @@ show "panel modes (first 3)" sh -c 'head -n 3 /sys/class/drm/card*-eDP-*/modes'
 show "vainfo" sh -c 'vainfo --display drm --device /dev/dri/renderD128 | grep -E "Driver version|VAProfile(H264High|HEVCMain|HEVCMain10|VP9Profile0).*VLD|error"'
 echo "== selftest"
 if [ -f "$RUN/selftest.log" ]; then
-	grep -E '^(spike:|selftest)' "$RUN/selftest.log"
+	grep -E '^(spike:|animeos:|selftest)' "$RUN/selftest.log"
 	echo "== cage"
 	grep -E '\[INFO\].*(Output|Touch|adaptive)|\[ERROR\]' "$RUN/selftest.log" | cut -d' ' -f2- | sort -u | head -n 8
 	echo "== mpv warnings (first 8)"

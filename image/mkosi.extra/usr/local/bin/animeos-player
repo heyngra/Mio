@@ -5,21 +5,21 @@ RUN=/run/animeos
 DATA=/usr/share/animeos
 mkdir -p "$RUN" /run/user/0
 chmod 700 /run/user/0
-export XDG_RUNTIME_DIR=/run/user/0 LIBSEAT_BACKEND=builtin RUST_BACKTRACE=1
+export XDG_RUNTIME_DIR=/run/user/0 LIBSEAT_BACKEND=builtin RUST_BACKTRACE=1 ANIMEOS_DATA=/var/lib/animeos
 
 if grep -q 'animeos.player=test' /proc/cmdline; then
 	test_mode=1
 	export WLR_BACKENDS=headless WLR_RENDERER=pixman LIBGL_ALWAYS_SOFTWARE=1
 	clip="$DATA/testclip-small.mp4"
-	selftest_args="--selftest --mute --slow"
+	selftest_args="--selftest --mute --slow --data /tmp/animeos-selftest"
 else
 	test_mode=0
 	clip="$DATA/testclip-1080p30.mp4"
-	selftest_args="--selftest --mute --expect-hwdec vaapi --expect-rate"
+	selftest_args="--selftest --mute --expect-hwdec vaapi --expect-rate --data /tmp/animeos-selftest"
 fi
 
 say "PLAYER_START test_mode=$test_mode clip=$clip"
-/usr/bin/cage -s -- /usr/bin/animeos-spike $selftest_args "$clip" >"$RUN/selftest.log" 2>&1
+/usr/bin/cage -s -- /usr/bin/animeos $selftest_args "$clip" >"$RUN/selftest.log" 2>&1
 rc=$?
 say "PLAYER_RESULT rc=$rc"
 grep -m1 'native display' "$RUN/selftest.log" | sed 's/^/ANIMEOS: PLAYER_DISPLAY /'
@@ -34,5 +34,5 @@ if [ "$test_mode" = 1 ]; then
 	exit 0
 fi
 
-/usr/bin/cage -s -- /usr/bin/animeos-spike --stats --mute --loop "$clip" >"$RUN/player.log" 2>&1
+/usr/bin/cage -s -- /usr/bin/animeos --stats >"$RUN/player.log" 2>&1
 say "PLAYER_EXIT rc=$?"

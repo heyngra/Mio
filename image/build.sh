@@ -23,13 +23,9 @@ build_app() {
     rm -rf "$WORK/app-root"
     mkdir -p "$WORK/app-root/usr/bin" "$share"
     PATH="$HOME/.cargo/bin:$PATH" CARGO_TARGET_DIR="$WORK/target" \
-        cargo build --release --manifest-path "$REPO/Cargo.toml" -p spike-egui-mpv
-    install -m 755 "$WORK/target/release/spike-egui-mpv" "$WORK/app-root/usr/bin/animeos-spike"
-    ffmpeg -v error -y -f lavfi -i "testsrc2=size=1920x1080:rate=30" \
-        -t 20 -c:v libx264 -preset veryfast -crf 26 -pix_fmt yuv420p -g 30 "$share/testclip-1080p30.mp4"
-    ffmpeg -v error -y -f lavfi -i "testsrc2=size=640x360:rate=24" \
-        -t 10 -c:v libx264 -preset veryfast -crf 28 -pix_fmt yuv420p "$share/testclip-small.mp4"
-    ls -l "$share"
+        cargo build --release --manifest-path "$REPO/Cargo.toml" -p animeos
+    install -m 755 "$WORK/target/release/animeos" "$WORK/app-root/usr/bin/animeos"
+    bash "$HERE/make-test-clips.sh" "$share"
 }
 
 echo "== 1/6 app (spike binary, test clips)"
