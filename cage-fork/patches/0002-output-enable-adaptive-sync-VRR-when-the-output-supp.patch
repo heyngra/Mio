@@ -1,19 +1,19 @@
-From 1f5566ad923b1d8a38ec65bb5b47b88181057ee3 Mon Sep 17 00:00:00 2001
+From ec63a5a193186c916c1d1f2b6cbd91651ee83935 Mon Sep 17 00:00:00 2001
 From: heyngra <heyngra.wspolpraca@gmail.com>
-Date: Sat, 24 Oct 2026 17:42:39 +0200
+Date: Sat, 24 Oct 2026 22:25:02 +0200
 Subject: [PATCH] output: enable adaptive sync (VRR) when the output supports
  it
 
 Opt out with CAGE_NO_VRR=1. The chosen mode and VRR state are logged at info level.
 ---
- output.c | 22 ++++++++++++++++++++++
- 1 file changed, 22 insertions(+)
+ output.c | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
 
 diff --git a/output.c b/output.c
-index 706c9ea..b344b52 100644
+index 414679a..05216ff 100644
 --- a/output.c
 +++ b/output.c
-@@ -279,6 +279,19 @@ output_set_fastest_mode(struct wlr_output *wlr_output, struct wlr_output_mode *p
+@@ -274,6 +274,19 @@ output_set_fastest_mode(struct wlr_output *wlr_output, struct wlr_output_mode *p
  	return false;
  }
  
@@ -33,7 +33,7 @@ index 706c9ea..b344b52 100644
  void
  handle_new_output(struct wl_listener *listener, void *data)
  {
-@@ -341,6 +354,8 @@ handle_new_output(struct wl_listener *listener, void *data)
+@@ -335,6 +348,8 @@ handle_new_output(struct wl_listener *listener, void *data)
  		}
  	}
  
@@ -42,7 +42,7 @@ index 706c9ea..b344b52 100644
  	if (server->output_mode == CAGE_MULTI_OUTPUT_MODE_LAST && wl_list_length(&server->outputs) > 1) {
  		struct cg_output *next = wl_container_of(output->link.next, next, link);
  		output_disable(next);
-@@ -353,6 +368,9 @@ handle_new_output(struct wl_listener *listener, void *data)
+@@ -347,6 +362,9 @@ handle_new_output(struct wl_listener *listener, void *data)
  
  	wlr_log(WLR_DEBUG, "Enabling new output %s", wlr_output->name);
  	if (wlr_output_commit_state(wlr_output, &state)) {

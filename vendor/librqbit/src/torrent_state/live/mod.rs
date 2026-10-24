@@ -835,8 +835,6 @@ impl TorrentStateLive {
             )
     }
 
-    /// ANIMEOS PATCH: mark a piece as no longer available because the (RAM-only) storage dropped
-    /// it. Call this BEFORE freeing the data. Returns false if the piece is in flight or unknown.
     pub fn evict_piece(&self, piece: u32) -> anyhow::Result<bool> {
         let Some(idx) = self.metadata.lengths().validate_piece_index(piece) else {
             return Ok(false);
@@ -846,7 +844,6 @@ impl TorrentStateLive {
         Ok(pieces.unmark_piece_downloaded(idx, &self.metadata.file_infos))
     }
 
-    /// ANIMEOS PATCH: stop background in-order downloading, leaving only stream priority pieces.
     pub fn clear_background_queue(&self) -> anyhow::Result<()> {
         let mut g = self.lock_write("clear_background_queue");
         g.get_pieces_mut()?.clear_queue();

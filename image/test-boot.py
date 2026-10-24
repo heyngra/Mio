@@ -12,7 +12,6 @@ import time
 
 OVMF_DIR = "/usr/share/OVMF"
 
-
 def qmp_connect(path, timeout=30):
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -29,7 +28,6 @@ def qmp_connect(path, timeout=30):
             time.sleep(0.5)
     raise RuntimeError("could not connect to QMP")
 
-
 def qmp(f, cmd, **args):
     f.write(json.dumps({"execute": cmd, "arguments": args}) + "\n")
     f.flush()
@@ -37,7 +35,6 @@ def qmp(f, cmd, **args):
         line = json.loads(f.readline())
         if "return" in line or "error" in line:
             return line
-
 
 def make_corrupt_copy(image, tmp, wipe_trailer):
     out = os.path.join(tmp, "corrupt.img")
@@ -55,7 +52,6 @@ def make_corrupt_copy(image, tmp, wipe_trailer):
             f.seek(base + ((used + mib - 1) // mib) * mib)
             f.write(bytes(4096))
     return out
-
 
 def main():
     ap = argparse.ArgumentParser()
@@ -181,7 +177,6 @@ def main():
     shutil.rmtree(tmp, ignore_errors=True) if not failures else print(f"[test] serial log kept: {serial_log}")
     print("[test] RESULT:", "PASS" if not failures else "FAIL (" + ", ".join(failures) + ")")
     return 1 if failures else 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

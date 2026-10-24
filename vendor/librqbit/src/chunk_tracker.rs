@@ -269,10 +269,6 @@ impl ChunkTracker {
         }
     }
 
-    /// ANIMEOS PATCH: forget a verified piece whose data was dropped from RAM-only storage.
-    ///
-    /// Returns false if the piece wasn't marked as had. The piece is deliberately NOT put back in
-    /// the background queue: it is only re-fetched when a stream needs it again (priority pieces).
     pub fn unmark_piece_downloaded(&mut self, idx: ValidPieceIndex, file_infos: &FileInfos) -> bool {
         let id = idx.get() as usize;
         if !self.have.as_slice()[id] {
@@ -298,7 +294,6 @@ impl ChunkTracker {
         true
     }
 
-    /// ANIMEOS PATCH: stop background (in-order) downloading; only stream priority pieces remain.
     pub fn clear_queue(&mut self) {
         self.queue_pieces.fill(false);
     }

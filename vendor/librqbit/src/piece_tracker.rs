@@ -97,7 +97,6 @@ impl PieceTracker {
         &self.chunks
     }
 
-    /// ANIMEOS PATCH: see [`ChunkTracker::unmark_piece_downloaded`].
     pub fn unmark_piece_downloaded(
         &mut self,
         piece: ValidPieceIndex,
@@ -109,7 +108,6 @@ impl PieceTracker {
         self.chunks.unmark_piece_downloaded(piece, file_infos)
     }
 
-    /// ANIMEOS PATCH: see [`ChunkTracker::clear_queue`].
     pub fn clear_queue(&mut self) {
         self.chunks.clear_queue();
     }

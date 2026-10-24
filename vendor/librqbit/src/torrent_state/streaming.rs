@@ -28,7 +28,6 @@ type StreamId = usize;
 // 32 mb lookahead by default.
 const PER_STREAM_BUF_DEFAULT: u64 = 32 * 1024 * 1024;
 
-/// ANIMEOS PATCH: how far ahead of the playhead streams prefetch. Process-wide.
 static STREAM_LOOKAHEAD: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(PER_STREAM_BUF_DEFAULT);
 

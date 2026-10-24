@@ -1,6 +1,6 @@
-From 047ef6978dacea0e19afb55c6827c909a5e00a03 Mon Sep 17 00:00:00 2001
+From ec998e3816b824ad677edb21b393e3183fcb02cc Mon Sep 17 00:00:00 2001
 From: heyngra <heyngra.wspolpraca@gmail.com>
-Date: Sat, 24 Oct 2026 17:42:04 +0200
+Date: Sat, 24 Oct 2026 22:25:01 +0200
 Subject: [PATCH] output: pick the highest refresh rate at the preferred
  resolution
 
@@ -9,11 +9,11 @@ preferred width/height from fastest to slowest and take the first one the output
 back to the stock behaviour. The selection is a pure function with a unit test.
 ---
  meson.build             |  9 ++++++++
- mode_select.c           | 17 ++++++++++++++
- mode_select.h           | 16 +++++++++++++
- output.c                | 28 ++++++++++++++++++++++-
- test/mode_select_test.c | 50 +++++++++++++++++++++++++++++++++++++++++
- 5 files changed, 119 insertions(+), 1 deletion(-)
+ mode_select.c           | 17 +++++++++++++++
+ mode_select.h           | 10 +++++++++
+ output.c                | 22 ++++++++++++++++++-
+ test/mode_select_test.c | 47 +++++++++++++++++++++++++++++++++++++++++
+ 5 files changed, 104 insertions(+), 1 deletion(-)
  create mode 100644 mode_select.c
  create mode 100644 mode_select.h
  create mode 100644 test/mode_select_test.c
@@ -74,7 +74,7 @@ index 0000000..dfbe6fe
 +}
 diff --git a/mode_select.h b/mode_select.h
 new file mode 100644
-index 0000000..c8d558a
+index 0000000..07e3f26
 --- /dev/null
 +++ b/mode_select.h
 @@ -0,0 +1,10 @@
@@ -89,7 +89,7 @@ index 0000000..c8d558a
 +
 +#endif
 diff --git a/output.c b/output.c
-index f1c0419..706c9ea 100644
+index f1c0419..414679a 100644
 --- a/output.c
 +++ b/output.c
 @@ -33,6 +33,7 @@
@@ -137,7 +137,7 @@ index f1c0419..706c9ea 100644
  		if (!wlr_output_test_state(wlr_output, &state)) {
 diff --git a/test/mode_select_test.c b/test/mode_select_test.c
 new file mode 100644
-index 0000000..04764f6
+index 0000000..19b267c
 --- /dev/null
 +++ b/test/mode_select_test.c
 @@ -0,0 +1,47 @@
