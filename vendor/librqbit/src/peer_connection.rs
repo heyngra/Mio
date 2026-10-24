@@ -58,6 +58,17 @@ pub trait PeerConnectionHandler {
 }
 
 #[derive(Debug)]
+pub(crate) struct ChunkNotAvailable;
+
+impl std::fmt::Display for ChunkNotAvailable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("chunk is no longer available")
+    }
+}
+
+impl std::error::Error for ChunkNotAvailable {}
+
+#[derive(Debug)]
 pub enum WriterRequest {
     Message(Message<'static>),
     UtMetadata(UtMetadata<ByteBufOwned>),
@@ -430,13 +441,20 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
                         let preamble_len = serialize_piece_preamble(&chunk, &mut *write_buf);
                         let full_len = preamble_len + chunk.size as usize;
                         if !skip_reading_for_e2e_tests {
-                            self.spawner
+                            let read = self
+                                .spawner
                                 .block_in_place_with_semaphore(|| {
                                     self.handler
                                         .read_chunk(&chunk, &mut write_buf[preamble_len..full_len])
                                 })
-                                .await
-                                .map_err(Error::ReadChunk)?;
+                                .await;
+                            if let Err(e) = read {
+                                if e.downcast_ref::<ChunkNotAvailable>().is_some() {
+                                    trace!(?chunk, "chunk was evicted before it could be uploaded, skipping");
+                                    continue;
+                                }
+                                return Err(Error::ReadChunk(e));
+                            }
                         }
 
                         uploaded_add = Some(chunk.size);

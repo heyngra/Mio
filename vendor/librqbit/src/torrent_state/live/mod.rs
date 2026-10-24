@@ -89,6 +89,7 @@ use crate::{
     file_ops::FileOps,
     limits::Limits,
     peer_connection::{
+        ChunkNotAvailable,
         PeerConnection, PeerConnectionHandler, PeerConnectionOptions, WriterRequest,
     },
     piece_tracker::{AcquireRequest, AcquireResult, PieceTracker},
@@ -844,6 +845,17 @@ impl TorrentStateLive {
         Ok(pieces.unmark_piece_downloaded(idx, &self.metadata.file_infos))
     }
 
+    pub(crate) fn chunk_is_available(&self, chunk: &ChunkInfo) -> bool {
+        self.lock_read("chunk_is_available")
+            .get_chunks()
+            .map(|c| c.is_chunk_ready_to_upload(chunk))
+            .unwrap_or(false)
+    }
+
+    pub(crate) fn notify_new_pieces(&self) {
+        self.new_pieces_notify.notify_waiters();
+    }
+
     pub fn clear_background_queue(&self) -> anyhow::Result<()> {
         let mut g = self.lock_write("clear_background_queue");
         g.get_pieces_mut()?.clear_queue();
@@ -1164,7 +1176,14 @@ impl PeerConnectionHandler for &'_ PeerHandler {
     }
 
     fn read_chunk(&self, chunk: &ChunkInfo, buf: &mut [u8]) -> anyhow::Result<()> {
-        self.state.file_ops().read_chunk(self.addr, chunk, buf)
+        if !self.state.chunk_is_available(chunk) {
+            return Err(ChunkNotAvailable.into());
+        }
+        match self.state.file_ops().read_chunk(self.addr, chunk, buf) {
+            Ok(()) => Ok(()),
+            Err(_) if !self.state.chunk_is_available(chunk) => Err(ChunkNotAvailable.into()),
+            Err(e) => Err(e),
+        }
     }
 
     fn on_extended_handshake(&self, hs: &ExtendedHandshake<ByteBuf>) -> anyhow::Result<()> {
@@ -1523,10 +1542,11 @@ impl PeerHandler {
             .get_chunks()?
             .is_chunk_ready_to_upload(&chunk_info)
         {
-            anyhow::bail!(
-                "got request for a chunk that is not ready to upload. chunk {:?}",
+            trace!(
+                "ignoring request for a chunk we no longer have. chunk {:?}",
                 chunk_info
             );
+            return Ok(());
         }
 
         self.state

@@ -223,18 +223,34 @@ impl AsyncRead for FileStream {
         let buf = &mut buf[..bytes_to_read];
 
         let start = Instant::now();
-        poll_try_io!(poll_try_io!(self.torrent.shared.spawner.block_in_place(
-            || {
-                self.torrent.with_storage_and_file(
-                    self.file_id,
-                    |files, _fi| {
-                        files.pread_exact(self.file_id, self.position, buf)?;
-                        Ok::<_, anyhow::Error>(())
-                    },
-                    &self.metadata,
-                )
+        let read = poll_try_io!(self.torrent.shared.spawner.block_in_place(|| {
+            self.torrent.with_storage_and_file(
+                self.file_id,
+                |files, _fi| {
+                    files.pread_exact(self.file_id, self.position, buf)?;
+                    Ok::<_, anyhow::Error>(())
+                },
+                &self.metadata,
+            )
+        }));
+        if let Err(e) = read {
+            let have = poll_try_io!(self.torrent.with_chunk_tracker(|ct| {
+                let have = ct.get_have_pieces().as_slice()[current.id.get() as usize];
+                if !have {
+                    self.streams
+                        .register_waker(self.stream_id, cx.waker().clone());
+                }
+                have
+            }));
+            if have {
+                return Poll::Ready(Err(std::io::Error::other(e)));
             }
-        )));
+            debug!(stream_id = self.stream_id, piece_id = %current.id, "piece was evicted during the read, waiting for it to be downloaded again");
+            if let Some(live) = self.torrent.live() {
+                live.notify_new_pieces();
+            }
+            return Poll::Pending;
+        }
 
         trace!(
             buflen = buf.len(),
