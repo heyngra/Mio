@@ -152,6 +152,7 @@ pub struct Player {
     api: Api,
     handle: Handle,
     render: AtomicPtr<c_void>,
+    #[allow(clippy::vec_box)]
     notifiers: Mutex<Vec<Box<Notify>>>,
     resolver: Mutex<Option<Box<GlResolver>>>,
     _lib: Library,
