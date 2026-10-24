@@ -1,0 +1,38 @@
+#!/bin/sh
+say() { echo "ANIMEOS: $*"; }
+
+RUN=/run/animeos
+DATA=/usr/share/animeos
+mkdir -p "$RUN" /run/user/0
+chmod 700 /run/user/0
+export XDG_RUNTIME_DIR=/run/user/0 LIBSEAT_BACKEND=builtin RUST_BACKTRACE=1
+
+if grep -q 'animeos.player=test' /proc/cmdline; then
+	test_mode=1
+	export WLR_BACKENDS=headless WLR_RENDERER=pixman LIBGL_ALWAYS_SOFTWARE=1
+	clip="$DATA/testclip-small.mp4"
+	selftest_args="--selftest --mute --slow"
+else
+	test_mode=0
+	clip="$DATA/testclip-1080p30.mp4"
+	selftest_args="--selftest --mute --expect-hwdec vaapi --expect-rate"
+fi
+
+say "PLAYER_START test_mode=$test_mode clip=$clip"
+/usr/bin/cage -s -- /usr/bin/animeos-spike $selftest_args "$clip" >"$RUN/selftest.log" 2>&1
+rc=$?
+say "PLAYER_RESULT rc=$rc"
+grep -m1 'native display' "$RUN/selftest.log" | sed 's/^/ANIMEOS: PLAYER_DISPLAY /'
+grep -m1 'selftest playing' "$RUN/selftest.log" | sed 's/^/ANIMEOS: PLAYER_PLAYING /'
+grep -m1 'hwdec-current' "$RUN/selftest.log" | sed 's/^/ANIMEOS: PLAYER_HWDEC /'
+grep -m1 'selftest paused-idle' "$RUN/selftest.log" | sed 's/^/ANIMEOS: PLAYER_IDLE /'
+grep -E 'selftest (PASS|FAIL)' "$RUN/selftest.log" | sed 's/^/ANIMEOS: PLAYER_VERDICT /'
+
+if [ "$test_mode" = 1 ]; then
+	tail -n 30 "$RUN/selftest.log" | sed 's/^/ANIMEOS: PLAYER_LOG /'
+	touch "$RUN/player-done"
+	exit 0
+fi
+
+/usr/bin/cage -s -- /usr/bin/animeos-spike --stats --mute --loop "$clip" >"$RUN/player.log" 2>&1
+say "PLAYER_EXIT rc=$?"

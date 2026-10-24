@@ -8,7 +8,7 @@ Type=oneshot
 ExecStart=/usr/local/bin/animeos-boot-check
 StandardOutput=journal+console
 StandardError=journal+console
-TimeoutStartSec=300
+TimeoutStartSec=900
 
 [Install]
 WantedBy=multi-user.target

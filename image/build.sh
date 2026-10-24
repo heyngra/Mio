@@ -18,22 +18,40 @@ done
 mkdir -p "$WORK" "$OUT"
 MIB=$((1024 * 1024))
 
-echo "== 1/5 cage fork"
+build_app() {
+    local share="$WORK/app-root/usr/share/animeos"
+    rm -rf "$WORK/app-root"
+    mkdir -p "$WORK/app-root/usr/bin" "$share"
+    PATH="$HOME/.cargo/bin:$PATH" CARGO_TARGET_DIR="$WORK/target" \
+        cargo build --release --manifest-path "$REPO/Cargo.toml" -p spike-egui-mpv
+    install -m 755 "$WORK/target/release/spike-egui-mpv" "$WORK/app-root/usr/bin/animeos-spike"
+    ffmpeg -v error -y -f lavfi -i "testsrc2=size=1920x1080:rate=30" \
+        -t 20 -c:v libx264 -preset veryfast -crf 26 -pix_fmt yuv420p -g 30 "$share/testclip-1080p30.mp4"
+    ffmpeg -v error -y -f lavfi -i "testsrc2=size=640x360:rate=24" \
+        -t 10 -c:v libx264 -preset veryfast -crf 28 -pix_fmt yuv420p "$share/testclip-small.mp4"
+    ls -l "$share"
+}
+
+echo "== 1/6 app (spike binary, test clips)"
+build_app
+
+echo "== 2/6 cage fork"
 rm -rf "$WORK/cage-root"
 WORK="$WORK/cage-build" "$REPO/cage-fork/build.sh" "$WORK/cage-root"
 
-echo "== 2/5 root tree (mkosi)"
+echo "== 3/6 root tree (mkosi)"
 rm -rf "$WORK/mkosi.output"
 mkosi --directory "$HERE" \
     --force \
     --output-directory "$WORK/mkosi.output" \
     --cache-directory "$WORK/mkosi.cache" \
     --extra-tree "$WORK/cage-root:/" \
+    --extra-tree "$WORK/app-root:/" \
     build
 ROOT="$(ls -d "$WORK"/mkosi.output/animeos* 2>/dev/null | head -n1)"
 [ -d "$ROOT" ] || { echo "mkosi did not produce a root tree in $WORK/mkosi.output" >&2; exit 1; }
 
-echo "== 3/5 root image"
+echo "== 4/6 root image"
 sed -i 's/^root:[^:]*:/root:x:/' "$ROOT/etc/passwd"
 if grep -q '^root:' "$ROOT/etc/shadow"; then
     sed -i 's/^root:[^:]*:/root::/' "$ROOT/etc/shadow"
@@ -55,7 +73,7 @@ SFS_SHA=$(head -c "$SFS_USED" "$WORK/root.sfs" | sha256sum | cut -d' ' -f1)
 echo "root image: $((SFS_BYTES / MIB)) MiB, kernel: ${KERNEL##*/}, initramfs: $(( $(stat -c %s "$INITRD") / MIB )) MiB"
 
 make_disk() {
-    local name="$1" cmdline="$2"
+    local name="$1" cmdline="$2" player_cmdline="$3" timeout="$4"
     local esp_tree="$WORK/esp-tree"
     rm -rf "$esp_tree"
     mkdir -p "$esp_tree/EFI/BOOT" "$esp_tree/EFI/debian"
@@ -65,9 +83,13 @@ make_disk() {
     cp "$KERNEL" "$esp_tree/vmlinuz"
     cp "$INITRD" "$esp_tree/initrd.img"
     cat >"$esp_tree/EFI/debian/grub.cfg" <<GRUBCFG
-set timeout=0
+set timeout=$timeout
 set default=0
-menuentry "Anime OS" {
+menuentry "Anime OS: player test (cage + video)" {
+    linux /vmlinuz boot=animeos ro $cmdline $player_cmdline
+    initrd /initrd.img
+}
+menuentry "Anime OS: console only" {
     linux /vmlinuz boot=animeos ro $cmdline
     initrd /initrd.img
 }
@@ -102,10 +124,11 @@ SFDISK
     echo "built $disk"
 }
 
-echo "== 4/5 flashable image (ESP + disk)"
-make_disk "animeos-$VERSION" "console=tty0 audit=0"
+echo "== 5/6 flashable image (ESP + disk)"
+make_disk "animeos-$VERSION" "console=tty0 audit=0" "animeos.mode=player" 10
 if [ "$WITH_TEST" = 1 ]; then
-    echo "== 5/5 test image (serial console, powers off after the self-check)"
-    make_disk "animeos-$VERSION-test" "console=tty0 console=ttyS0,115200 audit=0 animeos.test=poweroff"
+    echo "== 6/6 test image (serial console, software-rendered headless player test, powers off after the self-check)"
+    make_disk "animeos-$VERSION-test" "console=tty0 console=ttyS0,115200 audit=0 animeos.test=poweroff" \
+        "animeos.mode=player animeos.player=test" 0
 fi
 echo "done: $OUT/animeos-$VERSION.img"

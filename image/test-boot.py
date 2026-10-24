@@ -61,7 +61,7 @@ def main():
     group.add_argument("--no-secure-boot", dest="sb", action="store_false")
     ap.add_argument("--no-pull", action="store_true", help="do not unplug the stick")
     ap.add_argument("--memory", default="3G")
-    ap.add_argument("--timeout", type=int, default=600)
+    ap.add_argument("--timeout", type=int, default=1200)
     ap.add_argument("--corrupt", choices=["end", "end-no-trailer"],
                     help="damage the end of the root image (squashfs tables) on a temporary copy and expect the "
                          "initramfs to explain what is wrong instead of a cryptic mount error")
@@ -164,6 +164,11 @@ def main():
     check("console login possible (login binary, PAM, root unlocked)", results.get("LOGIN", "") == "bin=ok pam=ok root_pw=unlockable", results.get("LOGIN", ""))
     check("device firmware installed (iwlwifi, i915)", "iwlwifi=ok i915=ok" in results.get("FIRMWARE", ""), results.get("FIRMWARE", ""))
     check("root is an overlay", results.get("ROOT_FS", "").startswith("overlay"), results.get("ROOT_FS", ""))
+    if "PLAYER_START" in results:
+        check("player: wayland display handed to mpv", "wayland" in results.get("PLAYER_DISPLAY", ""), results.get("PLAYER_DISPLAY", ""))
+        check("player: selftest finished and passed", results.get("PLAYER_VERDICT", "") == "selftest PASS", results.get("PLAYER_VERDICT", ""))
+        print(f"[test] info  QEMU/TCG cannot judge speed: no GPU, software GL in an emulated CPU. Idle CPU and draw rate are checked on the laptop and natively under cage in WSL, not here.")
+        print(f"[test] info  {results.get('PLAYER_HWDEC', '')}")
     sb_on = "enabled" in results.get("SECUREBOOT", "").lower()
     check("secure boot state matches the VM", sb_on == args.sb, results.get("SECUREBOOT", ""))
     if args.sb:

@@ -11,6 +11,15 @@ say "LOGIN bin=$([ -x /bin/login ] && echo ok || echo MISSING) pam=$([ -f /etc/p
 say "FIRMWARE iwlwifi=$(ls /lib/firmware/iwlwifi-8265* >/dev/null 2>&1 && echo ok || echo MISSING) i915=$(ls /lib/firmware/i915/kbl_dmc* >/dev/null 2>&1 && echo ok || echo MISSING)"
 say "MEM $(grep -E 'MemTotal|MemAvailable' /proc/meminfo | tr -s ' ' | tr '\n' ' ')"
 
+if grep -q 'animeos.player=test' /proc/cmdline; then
+	i=0
+	while [ ! -e /run/animeos/player-done ] && [ "$i" -lt 360 ]; do
+		sleep 2
+		i=$((i + 1))
+	done
+	[ -e /run/animeos/player-done ] || say "PLAYER_TIMEOUT"
+fi
+
 if [ -x /usr/bin/cage ] && ls /dev/dri/card* >/dev/null 2>&1; then
 	mkdir -p /run/user/0 && chmod 700 /run/user/0
 	XDG_RUNTIME_DIR=/run/user/0 LIBSEAT_BACKEND=builtin WLR_RENDERER_ALLOW_SOFTWARE=1 timeout 20 /usr/bin/cage -- sleep 2 >/run/cage-check.log 2>&1
