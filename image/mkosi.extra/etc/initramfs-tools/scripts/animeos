@@ -84,11 +84,31 @@ mountroot()
 	if [ "$mode" = ram ]; then
 		mount -t tmpfs -o "size=$((bytes / 1024 + 4096))k,mode=0700" tmpfs "$work/img" || panic "animeos: cannot create the RAM disk"
 		animeos_say "copying the root image to RAM"
-		blocks=$(((bytes + 1048575) / 1048576))
-		dd if="$dev" of="$work/img/root.sfs" bs=1M count="$blocks" 2>/dev/null || panic "animeos: copy to RAM failed"
 		src="$work/img/root.sfs"
-		mount -t squashfs -o ro,loop "$src" "$work/ro" || panic "animeos: cannot mount the root image"
-	else
+		want=$((((bytes + 1048575) / 1048576) * 1048576))
+		copied=0
+		try=1
+		while [ $try -le 3 ]; do
+			dd if="$dev" of="$src" bs=1M iflag=fullblock,count_bytes count="$want" 2>/dev/null
+			copied=$(wc -c <"$src")
+			magic=$(dd if="$src" bs=1 count=4 2>/dev/null)
+			if [ "$copied" -eq "$want" ] && [ "$magic" = hsqs ]; then
+				break
+			fi
+			animeos_say "copy attempt $try failed: got $copied of $want bytes"
+			rm -f "$src"
+			try=$((try + 1))
+		done
+		if [ "$copied" -eq "$want" ] && [ "$magic" = hsqs ] && mount -t squashfs -o ro,loop "$src" "$work/ro"; then
+			animeos_say "root image is in RAM ($copied bytes)"
+		else
+			animeos_say "WARNING: could not use the RAM copy ($copied of $want bytes): running from the stick, do not remove it"
+			mode=usb
+			rm -f "$src"
+			umount "$work/img" 2>/dev/null
+		fi
+	fi
+	if [ "$mode" = usb ]; then
 		mount -t squashfs -o ro "$dev" "$work/ro" || panic "animeos: cannot mount the root image from $dev"
 	fi
 	echo "$mode" >"$work/boot-mode"
