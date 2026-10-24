@@ -92,12 +92,12 @@ impl App {
             }
         });
 
-        let get_proc = cc.get_proc_address.as_ref().ok_or_else(|| anyhow::anyhow!("no GL get_proc_address"))?;
+        let get_proc = cc.get_proc_address.clone().ok_or_else(|| anyhow::anyhow!("no GL get_proc_address"))?;
         let egui_ctx = cc.egui_ctx.clone();
         let c = counters.clone();
         let frame_pending = Arc::new(AtomicBool::new(false));
         let fp = frame_pending.clone();
-        player.create_render_context(&**get_proc, move || {
+        player.create_render_context(get_proc, move || {
             c.mpv_updates.fetch_add(1, Ordering::Relaxed);
             if !fp.swap(true, Ordering::AcqRel) {
                 egui_ctx.request_repaint_after(ONE_PASS);

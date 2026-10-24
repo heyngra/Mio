@@ -1,7 +1,7 @@
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::PathBuf;
 use std::ptr;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 use anyhow::{Context, Result, bail};
@@ -135,11 +135,14 @@ pub enum Event {
 
 type Notify = Box<dyn Fn() + Send + Sync>;
 
+pub type GlResolver = Arc<dyn Fn(&CStr) -> *const c_void + Send + Sync>;
+
 pub struct Player {
     api: Api,
     handle: Handle,
     render: AtomicPtr<c_void>,
     notifiers: Mutex<Vec<Box<Notify>>>,
+    resolver: Mutex<Option<Box<GlResolver>>>,
     _lib: Library,
 }
 
@@ -201,6 +204,7 @@ impl Player {
             handle,
             render: AtomicPtr::new(ptr::null_mut()),
             notifiers: Mutex::new(Vec::new()),
+            resolver: Mutex::new(None),
             _lib: lib,
         })
     }
@@ -325,18 +329,20 @@ impl Player {
 
     pub fn create_render_context(
         &self,
-        get_proc_address: &(dyn Fn(&CStr) -> *const c_void + '_),
+        get_proc_address: GlResolver,
         on_update: impl Fn() + Send + Sync + 'static,
     ) -> Result<()> {
         unsafe extern "C" fn resolve(ctx: *mut c_void, name: *const c_char) -> *mut c_void {
-            let f = unsafe { &*(ctx as *const &dyn Fn(&CStr) -> *const c_void) };
+            let f = unsafe { &*(ctx as *const GlResolver) };
             f(unsafe { CStr::from_ptr(name) }) as *mut c_void
         }
 
-        let mut resolver: &(dyn Fn(&CStr) -> *const c_void + '_) = get_proc_address;
+        let resolver = Box::new(get_proc_address);
+        let resolver_ctx = &*resolver as *const GlResolver as *mut c_void;
+        *self.resolver.lock().unwrap() = Some(resolver);
         let mut init = OpenGlInitParams {
             get_proc_address: resolve,
-            get_proc_address_ctx: &mut resolver as *mut _ as *mut c_void,
+            get_proc_address_ctx: resolver_ctx,
         };
         let api_type = CString::new("opengl")?;
         let mut advanced: c_int = 1;
