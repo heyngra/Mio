@@ -16,6 +16,7 @@ struct Task {
 const TASKS: &[Task] = &[
     Task { name: "image", help: "Build the OS image -> dist/animeos-<version>.img (flash this with Rufus)", run: image },
     Task { name: "image-test", help: "Build the image and boot it in QEMU: Secure Boot on and off, USB stick pulled", run: image_test },
+    Task { name: "test-cage", help: "Run the egui+libmpv self-test on Wayland under the cage fork (headless, software GL, in Debian). Needs cargo x image first", run: test_cage },
     Task { name: "cage", help: "Build and unit-test the cage fork (in Debian)", run: cage },
     Task { name: "video", help: "Play a video in the egui+libmpv spike. Args: [FILE|URL] (default: the test clip)", run: video },
     Task { name: "test-video", help: "egui+libmpv self-test: idle CPU and repaint checks. Args: [FILE]", run: test_video },
@@ -66,6 +67,11 @@ fn image_test(_: &[String]) -> Result<(), String> {
         linux(&format!("python3 image/test-boot.py {BUILD_DIR}/animeos-{VERSION}-test.img --corrupt {damage}"))?;
     }
     publish_image()
+}
+
+fn test_cage(args: &[String]) -> Result<(), String> {
+    let extra: Vec<String> = args.iter().map(|a| format!("{a:?}")).collect();
+    linux(&format!("bash image/test-cage.sh {}", extra.join(" ")))
 }
 
 fn cage(_: &[String]) -> Result<(), String> {
