@@ -1,10 +1,11 @@
 use std::io::SeekFrom;
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context, Result, bail};
 use librqbit::ManagedTorrent;
+
+use crate::playhead::Playhead;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
@@ -15,7 +16,7 @@ pub struct Source {
     pub file_len: u64,
     pub file_abs_offset: u64,
     pub content_type: &'static str,
-    pub playhead: Arc<AtomicU64>,
+    pub playhead: Arc<Playhead>,
 }
 
 pub fn content_type(name: &str) -> &'static str {
@@ -112,12 +113,12 @@ async fn handle(mut sock: TcpStream, src: Arc<Source>) -> Result<()> {
         return Ok(());
     }
 
+    let reader = src.playhead.open_reader(start);
     let mut stream = src.torrent.clone().stream(src.file_id).await?;
     stream.seek(SeekFrom::Start(start)).await?;
     let mut pos = start;
     let mut remaining = body_len;
     let mut chunk = vec![0u8; 64 * 1024];
-    src.playhead.store(src.file_abs_offset + pos, Ordering::Relaxed);
     while remaining > 0 {
         let want = chunk.len().min(remaining as usize);
         let n = stream.read(&mut chunk[..want]).await?;
@@ -127,7 +128,7 @@ async fn handle(mut sock: TcpStream, src: Arc<Source>) -> Result<()> {
         sock.write_all(&chunk[..n]).await?;
         pos += n as u64;
         remaining -= n as u64;
-        src.playhead.store(src.file_abs_offset + pos, Ordering::Relaxed);
+        reader.set(pos);
     }
     Ok(())
 }

@@ -50,8 +50,8 @@ async fn main() -> Result<()> {
         }
         let stats = stream.torrent.stats();
         println!(
-            "playhead {:>5} MiB | RAM {:>5} MiB (peak {} MiB) | evicted {} pieces | {}",
-            (stream.playhead.load(Ordering::Relaxed) >> 20),
+            "readers {:<14} | RAM {:>5} MiB (peak {} MiB) | evicted {} pieces | {}",
+            format!("{:?}", stream.playhead.reader_offsets().iter().map(|o| o >> 20).collect::<Vec<_>>()),
             stream.store.used_bytes() >> 20,
             stream.store.peak_bytes() >> 20,
             stream.stats.evictions.load(Ordering::Relaxed),

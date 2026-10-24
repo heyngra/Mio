@@ -9,6 +9,8 @@ use librqbit::{FileInfos, ManagedTorrentShared, TorrentMetadata};
 use librqbit_core::lengths::Lengths;
 use tokio::sync::Notify;
 
+pub type ReadHook = Arc<dyn Fn(u32) + Send + Sync>;
+
 pub struct RamStore {
     lengths: Lengths,
     file_infos: FileInfos,
@@ -16,6 +18,8 @@ pub struct RamStore {
     used: AtomicU64,
     peak: AtomicU64,
     allocations: AtomicU64,
+    read_misses: AtomicU64,
+    read_hook: RwLock<Option<ReadHook>>,
     allocated: Arc<Notify>,
 }
 
@@ -29,6 +33,8 @@ impl RamStore {
             used: AtomicU64::new(0),
             peak: AtomicU64::new(0),
             allocations: AtomicU64::new(0),
+            read_misses: AtomicU64::new(0),
+            read_hook: RwLock::new(None),
             allocated,
         }
     }
@@ -43,6 +49,14 @@ impl RamStore {
 
     pub fn allocations(&self) -> u64 {
         self.allocations.load(Ordering::Relaxed)
+    }
+
+    pub fn read_misses(&self) -> u64 {
+        self.read_misses.load(Ordering::Relaxed)
+    }
+
+    pub fn set_read_hook(&self, hook: Option<ReadHook>) {
+        *self.read_hook.write().unwrap() = hook;
     }
 
     pub fn stored_pieces(&self) -> Vec<u32> {
@@ -103,10 +117,17 @@ impl TorrentStorage for RamStorage {
 
     fn pread_exact(&self, file_id: usize, offset: u64, buf: &mut [u8]) -> anyhow::Result<()> {
         let segments = self.segments(self.abs(file_id, offset)?, buf.len())?;
+        let hook = self.read_hook.read().unwrap().clone();
+        if let Some(hook) = hook {
+            for (piece, _, _) in &segments {
+                hook(*piece);
+            }
+        }
         let pieces = self.pieces.read().unwrap();
         let mut done = 0;
         for (piece, in_piece, n) in segments {
             let Some(Some(data)) = pieces.get(piece as usize) else {
+                self.read_misses.fetch_add(1, Ordering::Relaxed);
                 bail!("piece {piece} is not in RAM");
             };
             buf[done..done + n].copy_from_slice(&data[in_piece..in_piece + n]);

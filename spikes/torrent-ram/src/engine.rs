@@ -7,12 +7,13 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use librqbit::{
     AddTorrent, AddTorrentOptions, AddTorrentResponse, DhtSessionConfig, ListenerMode, ListenerOptions, ManagedTorrent,
-    Session, SessionOptions, set_stream_lookahead,
+    Session, SessionOptions, TorrentStateLive, set_stream_lookahead,
 };
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
 use crate::http::{self, Source};
+use crate::playhead::Playhead;
 use crate::policy::{WindowConfig, eviction_order};
 use crate::ram::{RamStorageFactory, RamStore};
 
@@ -69,8 +70,37 @@ pub struct Stream {
     pub store: Arc<RamStore>,
     pub torrent: Arc<ManagedTorrent>,
     pub stats: Arc<ManagerStats>,
-    pub playhead: Arc<AtomicU64>,
+    pub playhead: Arc<Playhead>,
     tasks: Vec<JoinHandle<()>>,
+}
+
+#[derive(Clone)]
+pub struct Evictor {
+    store: Arc<RamStore>,
+    live: Arc<TorrentStateLive>,
+    stats: Arc<ManagerStats>,
+}
+
+impl Evictor {
+    pub fn evict(&self, piece: u32) -> bool {
+        if !self.live.evict_piece(piece).unwrap_or(false) {
+            return false;
+        }
+        let freed = self.store.drop_piece(piece);
+        self.stats.evictions.fetch_add(1, Ordering::Relaxed);
+        self.stats.evicted_bytes.fetch_add(freed, Ordering::Relaxed);
+        true
+    }
+}
+
+impl Stream {
+    pub fn evictor(&self) -> Result<Evictor> {
+        Ok(Evictor {
+            store: self.store.clone(),
+            live: self.torrent.live().context("torrent is not live")?,
+            stats: self.stats.clone(),
+        })
+    }
 }
 
 impl Drop for Stream {
@@ -147,9 +177,9 @@ impl Engine {
             keep_behind_bytes: self.cfg.keep_behind_bytes,
             piece_len,
         };
-        set_stream_lookahead(window.lookahead_bytes());
+        set_stream_lookahead(window.lookahead_bytes(1));
 
-        let playhead = Arc::new(AtomicU64::new(file_abs_offset));
+        let playhead = Playhead::new(file_abs_offset, file_len);
         let stats = Arc::new(ManagerStats::default());
         let manager = tokio::spawn(manage(
             store.clone(),
@@ -187,32 +217,40 @@ impl Engine {
 async fn manage(
     store: Arc<RamStore>,
     torrent: Arc<ManagedTorrent>,
-    playhead: Arc<AtomicU64>,
+    playhead: Arc<Playhead>,
     window: WindowConfig,
     allocated: Arc<Notify>,
     stats: Arc<ManagerStats>,
 ) {
     let mut tick = tokio::time::interval(Duration::from_millis(250));
+    let mut streams = 1;
     loop {
         tokio::select! {
             () = allocated.notified() => {}
             _ = tick.tick() => {}
         }
+        let readers = playhead.reader_count().max(1);
+        if readers != streams {
+            streams = readers;
+            set_stream_lookahead(window.lookahead_bytes(streams));
+        }
         if store.used_bytes() <= window.budget_bytes {
             continue;
         }
         let Some(live) = torrent.live() else { continue };
-        let head = (playhead.load(Ordering::Relaxed) / window.piece_len) as u32;
-        let order = eviction_order(&store.stored_pieces(), head, window.keep_behind_pieces(), window.ahead_pieces());
+        let evictor = Evictor { store: store.clone(), live, stats: stats.clone() };
+        let heads: Vec<u32> = playhead.heads().iter().map(|offset| (offset / window.piece_len) as u32).collect();
+        let order = eviction_order(
+            &store.stored_pieces(),
+            &heads,
+            window.keep_behind_pieces(),
+            window.ahead_pieces(streams),
+        );
         for piece in order {
             if store.used_bytes() <= window.budget_bytes {
                 break;
             }
-            if live.evict_piece(piece).unwrap_or(false) {
-                let freed = store.drop_piece(piece);
-                stats.evictions.fetch_add(1, Ordering::Relaxed);
-                stats.evicted_bytes.fetch_add(freed, Ordering::Relaxed);
-            }
+            evictor.evict(piece);
         }
     }
 }
