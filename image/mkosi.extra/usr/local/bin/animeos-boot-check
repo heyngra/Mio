@@ -12,10 +12,10 @@ say "MEM $(grep -E 'MemTotal|MemAvailable' /proc/meminfo | tr -s ' ' | tr '\n' '
 
 if [ -x /usr/bin/cage ] && ls /dev/dri/card* >/dev/null 2>&1; then
 	mkdir -p /run/user/0 && chmod 700 /run/user/0
-	XDG_RUNTIME_DIR=/run/user/0 LIBSEAT_BACKEND=builtin WLR_RENDERER_ALLOW_SOFTWARE=1 timeout 20 /usr/bin/cage -d -- sleep 2 >/run/cage-check.log 2>&1
+	XDG_RUNTIME_DIR=/run/user/0 LIBSEAT_BACKEND=builtin WLR_RENDERER_ALLOW_SOFTWARE=1 timeout 20 /usr/bin/cage -- sleep 2 >/run/cage-check.log 2>&1
 	rc=$?
 	grep -E "\[INFO\].*(Output|Touch)|\[ERROR\]" /run/cage-check.log | cut -d' ' -f2- | sort -u | head -n 12 | sed 's/^/ANIMEOS: CAGE /'
-	say "CAGE_EXIT $rc"
+	say "CAGE_EXIT $rc info_lines=$(grep -c '\[INFO\]' /run/cage-check.log)"
 fi
 
 i=1
