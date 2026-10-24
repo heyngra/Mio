@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+
+chmod 755 /usr/local/bin/animeos-boot-check
+
+update-initramfs -c -k all
+
+systemctl enable animeos-boot-check.service
+systemctl enable seatd.service 2>/dev/null || true
+
+: >/etc/machine-id

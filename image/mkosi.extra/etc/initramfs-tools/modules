@@ -1,0 +1,9 @@
+loop
+squashfs
+overlay
+vfat
+nls_cp437
+nls_ascii
+usb_storage
+uas
+xhci_pci
