@@ -6,10 +6,10 @@ REPO="$(cd "$HERE/.." && pwd)"
 WORK="${WORK:-/var/tmp/animeos-build}"
 OUT="${OUT:-$WORK/out}"
 VERSION="${VERSION:-0.0.0-spike}"
-CMDLINE_EXTRA="console=tty0 console=ttyS0,115200"
+WITH_TEST=0
 for arg in "$@"; do
     case "$arg" in
-    --test-cmdline) CMDLINE_EXTRA="$CMDLINE_EXTRA animeos.test=poweroff" ;;
+    --with-test-image) WITH_TEST=1 ;;
     *) echo "unknown argument $arg" >&2; exit 2 ;;
     esac
 done
@@ -43,49 +43,55 @@ mksquashfs "$ROOT" "$WORK/root.sfs" -comp zstd -Xcompression-level 19 -b 1M -noa
 SFS_BYTES=$(stat -c %s "$WORK/root.sfs")
 echo "root image: $((SFS_BYTES / MIB)) MiB, kernel: ${KERNEL##*/}, initramfs: $(( $(stat -c %s "$INITRD") / MIB )) MiB"
 
-echo "== 4/5 EFI system partition"
-ESP_TREE="$WORK/esp-tree"
-rm -rf "$ESP_TREE"
-mkdir -p "$ESP_TREE/EFI/BOOT" "$ESP_TREE/EFI/debian"
-cp /usr/lib/shim/shimx64.efi.signed "$ESP_TREE/EFI/BOOT/BOOTX64.EFI"
-cp /usr/lib/shim/mmx64.efi.signed "$ESP_TREE/EFI/BOOT/mmx64.efi"
-cp /usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed "$ESP_TREE/EFI/BOOT/grubx64.efi"
-cp "$KERNEL" "$ESP_TREE/vmlinuz"
-cp "$INITRD" "$ESP_TREE/initrd.img"
-cat >"$ESP_TREE/EFI/debian/grub.cfg" <<EOF
+make_disk() {
+    local name="$1" cmdline="$2"
+    local esp_tree="$WORK/esp-tree"
+    rm -rf "$esp_tree"
+    mkdir -p "$esp_tree/EFI/BOOT" "$esp_tree/EFI/debian"
+    cp /usr/lib/shim/shimx64.efi.signed "$esp_tree/EFI/BOOT/BOOTX64.EFI"
+    cp /usr/lib/shim/mmx64.efi.signed "$esp_tree/EFI/BOOT/mmx64.efi"
+    cp /usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed "$esp_tree/EFI/BOOT/grubx64.efi"
+    cp "$KERNEL" "$esp_tree/vmlinuz"
+    cp "$INITRD" "$esp_tree/initrd.img"
+    cat >"$esp_tree/EFI/debian/grub.cfg" <<GRUBCFG
 set timeout=0
 set default=0
 menuentry "Anime OS" {
-    linux /vmlinuz boot=animeos ro $CMDLINE_EXTRA
+    linux /vmlinuz boot=animeos ro $cmdline
     initrd /initrd.img
 }
-EOF
-ESP_CONTENT=$(du -sb "$ESP_TREE" | cut -f1)
-ESP_MIB=$(( (ESP_CONTENT * 3 + MIB - 1) / MIB ))
-[ "$ESP_MIB" -ge 256 ] || ESP_MIB=256
-rm -f "$WORK/esp.img"
-truncate -s "${ESP_MIB}M" "$WORK/esp.img"
-mkfs.vfat -F 32 -n ESP "$WORK/esp.img" >/dev/null
-mcopy -s -i "$WORK/esp.img" "$ESP_TREE"/* ::
+GRUBCFG
+    local esp_content esp_mib slot_mib total_mib disk="$OUT/$name.img"
+    esp_content=$(du -sb "$esp_tree" | cut -f1)
+    esp_mib=$(( (esp_content * 3 + MIB - 1) / MIB ))
+    [ "$esp_mib" -ge 256 ] || esp_mib=256
+    rm -f "$WORK/esp.img"
+    truncate -s "${esp_mib}M" "$WORK/esp.img"
+    mkfs.vfat -F 32 -n ESP "$WORK/esp.img" >/dev/null
+    mcopy -s -i "$WORK/esp.img" "$esp_tree"/* ::
 
-echo "== 5/5 disk image"
-SLOT_MIB=$(( (SFS_BYTES * 5 / 4 + MIB - 1) / MIB ))
-DISK="$OUT/animeos-$VERSION.img"
-rm -f "$DISK" "$DISK.xz"
-TOTAL_MIB=$((1 + ESP_MIB + SLOT_MIB + 1))
-truncate -s "${TOTAL_MIB}M" "$DISK"
-sfdisk --quiet "$DISK" <<EOF
+    slot_mib=$(( (SFS_BYTES * 5 / 4 + MIB - 1) / MIB ))
+    rm -f "$disk" "$disk.xz"
+    total_mib=$((1 + esp_mib + slot_mib + 1))
+    truncate -s "${total_mib}M" "$disk"
+    sfdisk --quiet "$disk" <<SFDISK
 label: gpt
 unit: sectors
 first-lba: 2048
 
-start=2048, size=$((ESP_MIB * 2048)), type=U, name="ESP"
-size=$((SLOT_MIB * 2048)), type=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709, name="root-a"
-EOF
-dd if="$WORK/esp.img" of="$DISK" bs=1M seek=1 conv=notrunc status=none
-dd if="$WORK/root.sfs" of="$DISK" bs=1M seek=$((1 + ESP_MIB)) conv=notrunc status=none
-sfdisk --list "$DISK" | sed 's/^/    /'
+start=2048, size=$((esp_mib * 2048)), type=U, name="ESP"
+size=$((slot_mib * 2048)), type=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709, name="root-a"
+SFDISK
+    dd if="$WORK/esp.img" of="$disk" bs=1M seek=1 conv=notrunc status=none
+    dd if="$WORK/root.sfs" of="$disk" bs=1M seek=$((1 + esp_mib)) conv=notrunc status=none
+    sfdisk --list "$disk" | sed 's/^/    /'
+    echo "built $disk"
+}
 
-xz -T0 -k -3 "$DISK"
-ls -l "$DISK" "$DISK.xz"
-echo "done: $DISK"
+echo "== 4/5 flashable image (ESP + disk)"
+make_disk "animeos-$VERSION" "console=tty0"
+if [ "$WITH_TEST" = 1 ]; then
+    echo "== 5/5 test image (serial console, powers off after the self-check)"
+    make_disk "animeos-$VERSION-test" "console=tty0 console=ttyS0,115200 animeos.test=poweroff"
+fi
+echo "done: $OUT/animeos-$VERSION.img"

@@ -8,3 +8,4 @@
 /.local
 /cage-fork/out
 __pycache__/
+/dist
