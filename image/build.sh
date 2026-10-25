@@ -7,9 +7,11 @@ WORK="${WORK:-/var/tmp/animeos-build}"
 OUT="${OUT:-$WORK/out}"
 VERSION="${VERSION:-0.0.0-spike}"
 WITH_TEST=0
+FULL=0
 for arg in "$@"; do
     case "$arg" in
     --with-test-image) WITH_TEST=1 ;;
+    --full) FULL=1 ;;
     *) echo "unknown argument $arg" >&2; exit 2 ;;
     esac
 done
@@ -18,6 +20,21 @@ done
 mkdir -p "$WORK" "$OUT"
 MIB=$((1024 * 1024))
 
+inputs_hash() {
+    (cd "$REPO" && cat image/mkosi.conf image/mkosi.postinst.chroot cage-fork/build.sh cage-fork/patches/*.patch \
+        $(find image/mkosi.extra/etc/initramfs-tools -type f | sort)) | sha256sum | cut -d' ' -f1
+}
+
+make_clips() {
+    local sum
+    sum=$(sha256sum "$HERE/make-test-clips.sh" | cut -d' ' -f1)
+    if [ "$(cat "$WORK/clips/.sha" 2>/dev/null)" != "$sum" ]; then
+        rm -rf "$WORK/clips"
+        bash "$HERE/make-test-clips.sh" "$WORK/clips"
+        echo "$sum" >"$WORK/clips/.sha"
+    fi
+}
+
 build_app() {
     local share="$WORK/app-root/usr/share/animeos"
     rm -rf "$WORK/app-root"
@@ -25,25 +42,48 @@ build_app() {
     PATH="$HOME/.cargo/bin:$PATH" CARGO_TARGET_DIR="$WORK/target" \
         cargo build --release --manifest-path "$REPO/Cargo.toml" -p animeos
     install -m 755 "$WORK/target/release/animeos" "$WORK/app-root/usr/bin/animeos"
-    bash "$HERE/make-test-clips.sh" "$share"
+    make_clips
+    cp -a "$WORK/clips/." "$share/"
+    rm -f "$share/.sha"
 }
 
-echo "== 1/6 app (spike binary, test clips)"
+QUICK=0
+if [ "$FULL" != 1 ] && [ "$(cat "$WORK/inputs.sha" 2>/dev/null)" = "$(inputs_hash)" ] \
+    && [ -d "$WORK/cage-root" ] && ls -d "$WORK"/mkosi.output/animeos* >/dev/null 2>&1; then
+    QUICK=1
+    echo "reusing the cage build and the Debian root tree (pass --full to rebuild them)"
+fi
+
+echo "== 1/6 app (binary, test clips)"
 build_app
 
 echo "== 2/6 cage fork"
-rm -rf "$WORK/cage-root"
-WORK="$WORK/cage-build" "$REPO/cage-fork/build.sh" "$WORK/cage-root"
+if [ "$QUICK" = 1 ]; then
+    echo "reused"
+else
+    rm -rf "$WORK/cage-root"
+    WORK="$WORK/cage-build" "$REPO/cage-fork/build.sh" "$WORK/cage-root"
+fi
 
 echo "== 3/6 root tree (mkosi)"
-rm -rf "$WORK/mkosi.output"
-mkosi --directory "$HERE" \
-    --force \
-    --output-directory "$WORK/mkosi.output" \
-    --cache-directory "$WORK/mkosi.cache" \
-    --extra-tree "$WORK/cage-root:/" \
-    --extra-tree "$WORK/app-root:/" \
-    build
+if [ "$QUICK" = 1 ]; then
+    ROOT="$(ls -d "$WORK"/mkosi.output/animeos* | head -n1)"
+    cp -a "$HERE/mkosi.extra/." "$ROOT/"
+    cp -a "$WORK/cage-root/." "$ROOT/"
+    cp -a "$WORK/app-root/." "$ROOT/"
+    chmod 755 "$ROOT"/usr/local/bin/animeos-*
+    chmod 644 "$ROOT"/etc/systemd/system/animeos-*.service
+else
+    rm -rf "$WORK/mkosi.output" "$WORK/inputs.sha"
+    mkosi --directory "$HERE" \
+        --force \
+        --output-directory "$WORK/mkosi.output" \
+        --cache-directory "$WORK/mkosi.cache" \
+        --extra-tree "$WORK/cage-root:/" \
+        --extra-tree "$WORK/app-root:/" \
+        build
+    inputs_hash >"$WORK/inputs.sha"
+fi
 ROOT="$(ls -d "$WORK"/mkosi.output/animeos* 2>/dev/null | head -n1)"
 [ -d "$ROOT" ] || { echo "mkosi did not produce a root tree in $WORK/mkosi.output" >&2; exit 1; }
 
