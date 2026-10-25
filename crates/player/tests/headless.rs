@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use animeos_player::{Player, PlayerConfig, State};
 
 fn config() -> PlayerConfig {
-    PlayerConfig { hwdec: "no".into(), mute: true, loop_file: false }
+    PlayerConfig { hwdec: "no".into(), mute: true, loop_file: false, ..PlayerConfig::default() }
 }
 
 fn new_player(wakes: Arc<AtomicUsize>) -> Option<Player> {
@@ -84,7 +84,7 @@ fn real_clip_loads_with_metadata() {
 
     player.set_pause(true);
     player.seek_relative(1.0);
-    player.seek_absolute(2.0);
+    player.seek_absolute(1.0);
     player.set_audio_track(None);
     player.set_sub_track(None);
     player.set_display_fps(60.0);
@@ -123,5 +123,38 @@ fn drop_is_clean_with_and_without_activity() {
         drop(player);
         let _ = clone.pump();
         drop(clone);
+    }
+}
+
+fn position_near(player: &Player, target: f64, timeout: Duration) -> Option<f64> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        player.pump();
+        if let Some(p) = player.position()
+            && (p - target).abs() < 1.5
+        {
+            return Some(p);
+        }
+        if Instant::now() >= deadline {
+            return player.position();
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn position_follows_seeks_in_both_directions() {
+    let Some(clip) = clip() else { return };
+    let Some(player) = new_player(Arc::new(AtomicUsize::new(0))) else { return };
+    player.load(&clip, 0.0).unwrap();
+    poll_until(&player, Duration::from_secs(10), |s| s.loaded);
+    for paused in [true, false] {
+        player.set_pause(paused);
+        player.seek_absolute(7.0);
+        let forward = position_near(&player, 7.0, Duration::from_secs(5));
+        assert!(forward.is_some_and(|p| (p - 7.0).abs() < 1.5), "paused={paused}: forward seek reported {forward:?}");
+        player.seek_absolute(1.0);
+        let back = position_near(&player, 1.0, Duration::from_secs(5));
+        assert!(back.is_some_and(|p| (p - 1.0).abs() < 1.5), "paused={paused}: backward seek reported {back:?}");
     }
 }

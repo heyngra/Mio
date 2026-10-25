@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use animeos_core::chapters::Chapter;
 use anyhow::{Result, anyhow};
@@ -19,11 +20,12 @@ pub struct PlayerConfig {
     pub hwdec: String,
     pub mute: bool,
     pub loop_file: bool,
+    pub video_sync: String,
 }
 
 impl Default for PlayerConfig {
     fn default() -> Self {
-        Self { hwdec: "auto-safe".into(), mute: false, loop_file: false }
+        Self { hwdec: "auto-safe".into(), mute: false, loop_file: false, video_sync: "audio".into() }
     }
 }
 
@@ -71,6 +73,8 @@ pub struct Player {
 
 const PLAYING_POLL: f64 = 0.25;
 const IDLE_POLL: f64 = 5.0;
+const SETTLE_POLL: f64 = 0.05;
+const SEEK_SETTLE: Duration = Duration::from_millis(1500);
 
 struct Inner {
     core: Arc<Core>,
@@ -247,8 +251,9 @@ impl Core {
         true
     }
 
-    fn set_position(&self, position: Option<f64>) {
-        self.position.store(position.unwrap_or(f64::NAN).to_bits(), Ordering::Release);
+    fn set_position(&self, position: Option<f64>) -> bool {
+        let bits = position.unwrap_or(f64::NAN).to_bits();
+        self.position.swap(bits, Ordering::AcqRel) != bits
     }
 
     fn refresh_info(&self) {
@@ -261,7 +266,7 @@ impl Core {
         let result = match command {
             Command::Load { path, start } => {
                 self.state.lock().unwrap().reset_for_load();
-                self.set_position(None);
+                let _ = self.set_position(None);
                 *self.info.lock().unwrap() = Info::default();
                 let result = if start > 0.5 {
                     let options = format!("start={start}");
@@ -289,13 +294,27 @@ impl Core {
     }
 
     fn run(&self) {
+        let mut settle_until: Option<Instant> = None;
         while !self.quit.load(Ordering::Acquire) {
             loop {
                 let next = self.commands.lock().unwrap().pop_front();
                 let Some(command) = next else { break };
+                if matches!(command, Command::SeekRelative(_) | Command::SeekAbsolute(_)) {
+                    settle_until = Some(Instant::now() + SEEK_SETTLE);
+                }
                 self.exec(command);
             }
-            let timeout = if self.playing.load(Ordering::Acquire) { PLAYING_POLL } else { IDLE_POLL };
+            let settling = settle_until.is_some_and(|t| t > Instant::now());
+            if !settling {
+                settle_until = None;
+            }
+            let timeout = if settling {
+                SETTLE_POLL
+            } else if self.playing.load(Ordering::Acquire) {
+                PLAYING_POLL
+            } else {
+                IDLE_POLL
+            };
             let mut events = Vec::new();
             self.mpv.wait_events(timeout, |event| events.push(event));
             let settled = events.iter().any(|e| matches!(e, Event::PlaybackRestart | Event::FileLoaded));
@@ -313,10 +332,11 @@ impl Core {
             if settled || (loaded && self.info.lock().unwrap().hwdec.is_none()) {
                 self.refresh_info();
             }
-            if playing || any {
-                self.set_position(self.mpv.get_f64("time-pos"));
+            let mut moved = false;
+            if playing || any || settling {
+                moved = self.set_position(self.mpv.get_f64("time-pos"));
             }
-            if changed {
+            if changed || (moved && !playing) {
                 self.notify();
             }
         }
@@ -348,7 +368,7 @@ impl Player {
         let mpv = Mpv::new()?;
         mpv.set_option("vo", vo)?;
         mpv.set_option("hwdec", &config.hwdec)?;
-        mpv.set_option("video-sync", "display-resample")?;
+        mpv.set_option("video-sync", &config.video_sync)?;
         mpv.set_option("keep-open", "yes")?;
         mpv.set_option("idle", "yes")?;
         mpv.set_option("terminal", "no")?;
