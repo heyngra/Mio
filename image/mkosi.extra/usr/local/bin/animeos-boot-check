@@ -32,7 +32,7 @@ fi
 
 count=12 pause=2
 if grep -q 'animeos.test=poweroff' /proc/cmdline; then
-	count=3 pause=1
+	count=3 pause=0.5
 fi
 i=1
 while [ "$i" -le "$count" ]; do
@@ -40,7 +40,7 @@ while [ "$i" -le "$count" ]; do
 	files=$(find /usr/bin -type f 2>/dev/null | wc -l)
 	say "ALIVE $i stick=$stick usr_bin_files=$files"
 	i=$((i + 1))
-	sleep "$pause"
+	[ "$i" -gt "$count" ] || sleep "$pause"
 done
 
 if grep -q 'animeos.test=poweroff' /proc/cmdline; then

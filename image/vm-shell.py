@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Boot the test image in QEMU and run shell commands on it over the serial console, for debugging.
 
-Fast because it skips what a debug run does not need: the kernel is booted directly (no UEFI, no GRUB), and files
-changed since the last build are put on top of the root at boot instead of rebuilding the image. They go in a cpio
-appended to the initramfs, which the initramfs copies over the root (see scripts/animeos). That covers everything
-under image/mkosi.extra except the initramfs itself, and with --app the freshly built player binary.
+Fast because it skips what a debug run does not need: the kernel is booted directly (no UEFI, no GRUB), the root runs
+from the stick instead of being copied to RAM first (unless --copy), and files changed since the last build are put on
+top of the root at boot instead of rebuilding the image. They go in a cpio appended to the initramfs, which the
+initramfs copies over the root (see scripts/animeos). That covers everything under image/mkosi.extra except the
+initramfs itself, and with --app the freshly built player binary.
 
     python3 image/vm-shell.py 'systemctl is-active getty@tty1' 'journalctl -b -u getty@tty1 | tail -3'
     python3 image/vm-shell.py --entry player --wait-for PLAYER_RESULT --screenshot /tmp/shot.png 'cat /run/animeos/selftest.log'
@@ -145,6 +146,20 @@ def qmp(path, *commands):
     return replies[1:]
 
 
+def pick_accel():
+    if not os.access("/dev/kvm", os.W_OK):
+        for module in ("kvm_amd", "kvm_intel"):
+            subprocess.run(["modprobe", module], stderr=subprocess.DEVNULL)
+        for _ in range(20):
+            if os.access("/dev/kvm", os.W_OK):
+                break
+            time.sleep(0.05)
+    if os.access("/dev/kvm", os.W_OK):
+        return "kvm"
+    print("[vm] WARNING: no /dev/kvm, so QEMU emulates the CPU (TCG), about 3 times slower", file=sys.stderr)
+    return "tcg"
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("commands", nargs="*", help="shell commands, run one after another as root")
@@ -156,7 +171,8 @@ def main():
     ap.add_argument("--app", action="store_true", help="build the player (cargo, release) and use it as /usr/bin/animeos")
     ap.add_argument("--file", action="append", default=[], metavar="LOCAL:REMOTE", help="also put this file on the root")
     ap.add_argument("--wait-for", metavar="REGEX", help="before the commands, wait until this appears on the serial console")
-    ap.add_argument("--pull", action="store_true", help="unplug the USB stick before the commands")
+    ap.add_argument("--pull", action="store_true", help="unplug the USB stick before the commands (implies --copy)")
+    ap.add_argument("--copy", action="store_true", help="copy the root image to RAM as on a real boot (about 5 s); without it the root runs from the stick (animeos.nocopy)")
     ap.add_argument("--screenshot", metavar="PNG", help="save the screen after the commands")
     ap.add_argument("--timeout", type=int, default=120, help="seconds for the boot, --wait-for and each command")
     ap.add_argument("--memory", default="3G")
@@ -176,6 +192,8 @@ def main():
     cmdline = kernel_cmdline(grub_cfg, args.entry)
     if "console=ttyS0" not in cmdline:
         cmdline += " console=ttyS0,115200"
+    if not (args.copy or args.pull):
+        cmdline += " animeos.nocopy"
     cmdline = f"{cmdline} {args.append}".strip()
 
     files = {}
@@ -195,7 +213,7 @@ def main():
         print(f"[vm] on top of the image: {', '.join(sorted(files))}")
 
     serial_sock, qmp_sock = os.path.join(tmp, "serial.sock"), os.path.join(tmp, "qmp.sock")
-    accel = "kvm" if os.access("/dev/kvm", os.W_OK) else "tcg"
+    accel = pick_accel()
     cmd = [
         "qemu-system-x86_64", "-machine", f"q35,accel={accel}", "-cpu", "host" if accel == "kvm" else "max",
         "-smp", "4", "-m", args.memory,

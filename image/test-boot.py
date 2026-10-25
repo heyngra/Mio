@@ -71,6 +71,19 @@ def run_suite(image):
     print("[suite] RESULT:", "PASS" if not failed else "FAIL (" + ", ".join(failed) + ")")
     return 1 if failed else 0
 
+def pick_accel():
+    if not os.access("/dev/kvm", os.W_OK):
+        for module in ("kvm_amd", "kvm_intel"):
+            subprocess.run(["modprobe", module], stderr=subprocess.DEVNULL)
+        for _ in range(20):
+            if os.access("/dev/kvm", os.W_OK):
+                break
+            time.sleep(0.05)
+    if os.access("/dev/kvm", os.W_OK):
+        return "kvm"
+    print("[test] WARNING: no /dev/kvm, so QEMU emulates the CPU (TCG), about 3 times slower", file=sys.stderr)
+    return "tcg"
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("image")
@@ -97,7 +110,7 @@ def main():
     vars_copy = os.path.join(tmp, "vars.fd")
     shutil.copy(f"{OVMF_DIR}/OVMF_VARS_4M.fd", vars_copy)
 
-    accel = "kvm" if os.access("/dev/kvm", os.W_OK) else "tcg"
+    accel = pick_accel()
     gpu = "virtio-gpu-pci,xres=1920,yres=1080"
     cmd = [
         "qemu-system-x86_64",
