@@ -109,6 +109,9 @@ impl PlayerView {
         let any_key = keys.up || keys.down || keys.left || keys.right || keys.enter || keys.back || letters.any();
 
         self.paint_video(ui, c);
+        if !c.state.loaded && c.state.error.is_none() {
+            loading_label(ui);
+        }
 
         let rect = ui.max_rect();
         let video = ui.interact(rect, ui.scope_id().with("video-surface"), Sense::click_and_drag());
@@ -430,6 +433,14 @@ impl Letters {
     fn any(&self) -> bool {
         self.space || self.audio || self.subs || self.chapters || self.skip || self.next || self.fullscreen || self.stats
     }
+}
+
+fn loading_label(ui: &Ui) {
+    egui::Area::new(ui.scope_id().with("loading")).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ui.ctx(), |ui| {
+        egui::Frame::popup(ui.style()).show(ui, |ui| {
+            ui.label(egui::RichText::new("Loading...").heading().color(theme::TEXT));
+        });
+    });
 }
 
 fn ui_skip_button(ui: &mut Ui) -> bool {
