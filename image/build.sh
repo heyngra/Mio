@@ -8,10 +8,12 @@ OUT="${OUT:-$WORK/out}"
 VERSION="${VERSION:-0.0.0-spike}"
 WITH_TEST=0
 FULL=0
+SFS_LEVEL=19
 for arg in "$@"; do
     case "$arg" in
     --with-test-image) WITH_TEST=1 ;;
     --full) FULL=1 ;;
+    --fast) SFS_LEVEL=3 ;;
     *) echo "unknown argument $arg" >&2; exit 2 ;;
     esac
 done
@@ -101,13 +103,13 @@ KERNEL="$(ls "$ROOT"/boot/vmlinuz-* | sort -V | tail -n1)"
 INITRD="$ROOT/boot/initrd.img-${KERNEL##*/vmlinuz-}"
 [ -f "$INITRD" ] || { echo "missing $INITRD" >&2; exit 1; }
 rm -f "$WORK/root.sfs"
-mksquashfs "$ROOT" "$WORK/root.sfs" -comp zstd -Xcompression-level 19 -b 1M -noappend -no-progress \
+mksquashfs "$ROOT" "$WORK/root.sfs" -comp zstd -Xcompression-level "$SFS_LEVEL" -b 1M -noappend -no-progress \
     -wildcards -e 'boot/*' 'var/cache/*' 'var/lib/apt/lists/*' >/dev/null
 SFS_BYTES=$(stat -c %s "$WORK/root.sfs")
 SFS_USED=$(od -An -v -tu8 -j 40 -N 8 "$WORK/root.sfs" | tr -d ' ')
 SFS_COPY_MIB=$(( (SFS_USED + MIB - 1) / MIB ))
 SFS_SHA=$(head -c "$SFS_USED" "$WORK/root.sfs" | sha256sum | cut -d' ' -f1)
-echo "root image: $((SFS_BYTES / MIB)) MiB, kernel: ${KERNEL##*/}, initramfs: $(( $(stat -c %s "$INITRD") / MIB )) MiB"
+echo "root image: $((SFS_BYTES / MIB)) MiB (zstd $SFS_LEVEL), kernel: ${KERNEL##*/}, initramfs: $(( $(stat -c %s "$INITRD") / MIB )) MiB"
 
 make_disk() {
     local name="$1" cmdline="$2" player_cmdline="$3" timeout="$4"
@@ -169,7 +171,7 @@ echo "== 5/6 flashable image (ESP + disk)"
 make_disk "animeos-$VERSION" "console=tty0 audit=0" "animeos.mode=player" 10
 if [ "$WITH_TEST" = 1 ]; then
     echo "== 6/6 test image (serial console, software-rendered headless player test, powers off after the self-check)"
-    make_disk "animeos-$VERSION-test" "console=tty0 console=ttyS0,115200 audit=0 animeos.test=poweroff" \
+    make_disk "animeos-$VERSION-test" "console=tty0 console=ttyS0,115200 audit=0 usb-storage.delay_use=0 animeos.test=poweroff" \
         "animeos.mode=player animeos.player=test" 0
 fi
 echo "done: $OUT/animeos-$VERSION.img"

@@ -15,7 +15,8 @@ struct Task {
 
 const TASKS: &[Task] = &[
     Task { name: "image", help: "Build the OS image -> dist/animeos-<version>.img (flash this with Rufus). Reuses cage and the Debian tree when their inputs are unchanged; --full rebuilds them", run: image },
-    Task { name: "image-test", help: "Build the image and boot it in QEMU with KVM: USB stick pulled, corrupt-image checks (no Secure Boot)", run: image_test },
+    Task { name: "image-test", help: "Build the image (fast compression, about 11% larger) and boot it in QEMU with KVM: USB stick pulled, corrupt-image checks (no Secure Boot), in parallel", run: image_test },
+    Task { name: "vm", help: "Boot the test image in QEMU and run shell commands on it, with image/mkosi.extra changes applied without a rebuild. Args: see image/vm-shell.py --help", run: vm },
     Task { name: "test-cage", help: "Run the egui+libmpv self-test on Wayland under the cage fork (headless, software GL, in Debian). Needs cargo x image first", run: test_cage },
     Task { name: "cage", help: "Build and unit-test the cage fork (in Debian)", run: cage },
     Task { name: "app", help: "Run the app. Args are passed to animeos, e.g. a FILE or --add-folder DIR (default: the Home screen)", run: app },
@@ -59,13 +60,25 @@ fn image(args: &[String]) -> Result<(), String> {
 }
 
 fn image_test(_: &[String]) -> Result<(), String> {
-    linux(&format!("VERSION={VERSION} bash image/build.sh --with-test-image"))?;
-    linux("modprobe kvm_amd 2>/dev/null || modprobe kvm_intel 2>/dev/null || true")?;
-    linux(&format!("python3 image/test-boot.py {BUILD_DIR}/animeos-{VERSION}-test.img"))?;
-    for damage in ["end", "end-no-trailer"] {
-        linux(&format!("python3 image/test-boot.py {BUILD_DIR}/animeos-{VERSION}-test.img --corrupt {damage}"))?;
-    }
-    publish_image()
+    linux(&format!("VERSION={VERSION} bash image/build.sh --fast --with-test-image"))?;
+    load_kvm()?;
+    linux(&format!(
+        "mkdir -p dist; cp {BUILD_DIR}/animeos-{VERSION}.img dist/ & cp_pid=$!; \
+         rc=0; python3 image/test-boot.py {BUILD_DIR}/animeos-{VERSION}-test.img --suite || rc=$?; \
+         wait $cp_pid; exit $rc"
+    ))?;
+    print_published();
+    Ok(())
+}
+
+fn vm(args: &[String]) -> Result<(), String> {
+    load_kvm()?;
+    let quoted: Vec<String> = args.iter().map(|a| format!("'{}'", a.replace('\'', r"'\''"))).collect();
+    linux(&format!("python3 image/vm-shell.py {}", quoted.join(" ")))
+}
+
+fn load_kvm() -> Result<(), String> {
+    linux("modprobe kvm_amd 2>/dev/null || modprobe kvm_intel 2>/dev/null || true")
 }
 
 fn test_cage(args: &[String]) -> Result<(), String> {
@@ -176,7 +189,7 @@ fn linux(script: &str) -> Result<(), String> {
                 "WSL distro '{distro}' is not available. Create it as described in image/README.md, or set ANIMEOS_DISTRO."
             ));
         }
-        run(Command::new("wsl").args(["-d", &distro, "--", "bash", "-c", &format!("set -e; cd '{wsl_root}'; {script}")]))
+        run(Command::new("wsl").args(["-d", &distro, "--exec", "bash", "-c", &format!("set -e; cd '{wsl_root}'; {script}")]))
     } else {
         run(Command::new("bash").args(["-c", &format!("set -e; cd '{}'; {script}", root().display())]))
     }
@@ -184,7 +197,11 @@ fn linux(script: &str) -> Result<(), String> {
 
 fn publish_image() -> Result<(), String> {
     linux(&format!("mkdir -p dist && cp {BUILD_DIR}/animeos-{VERSION}.img dist/"))?;
+    print_published();
+    Ok(())
+}
+
+fn print_published() {
     let img = root().join("dist").join(format!("animeos-{VERSION}.img"));
     println!("\nDone. Flash this file with Rufus (choose 'DD Image' mode when asked):\n  {}", img.display());
-    Ok(())
 }

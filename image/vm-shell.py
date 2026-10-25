@@ -1,0 +1,271 @@
+#!/usr/bin/env python3
+"""Boot the test image in QEMU and run shell commands on it over the serial console, for debugging.
+
+Fast because it skips what a debug run does not need: the kernel is booted directly (no UEFI, no GRUB), and files
+changed since the last build are put on top of the root at boot instead of rebuilding the image. They go in a cpio
+appended to the initramfs, which the initramfs copies over the root (see scripts/animeos). That covers everything
+under image/mkosi.extra except the initramfs itself, and with --app the freshly built player binary.
+
+    python3 image/vm-shell.py 'systemctl is-active getty@tty1' 'journalctl -b -u getty@tty1 | tail -3'
+    python3 image/vm-shell.py --entry player --wait-for PLAYER_RESULT --screenshot /tmp/shot.png 'cat /run/animeos/selftest.log'
+"""
+import argparse
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+EXTRA = os.path.join(REPO, "image", "mkosi.extra")
+WORK = os.environ.get("WORK", "/var/tmp/animeos-build")
+DEFAULT_IMAGE = f"{WORK}/out/animeos-{os.environ.get('VERSION', '0.0.0-spike')}-test.img"
+ENTRIES = {"console": "console only", "player": "player test", "slint": "Slint spike"}
+ANSI = re.compile(rb"\x1b\[[0-9;?]*[a-zA-Z]|\x1b[()][0-9A-Za-z]|\r")
+
+
+def esp_file(image, name, dest):
+    subprocess.run(["mcopy", "-n", "-i", f"{image}@@1M", f"::{name}", dest], check=True)
+
+
+def kernel_cmdline(grub_cfg, entry):
+    text = open(grub_cfg).read()
+    for m in re.finditer(r'menuentry "([^"]*)" \{(.*?)\}', text, re.S):
+        if ENTRIES[entry].lower() in m.group(1).lower():
+            line = re.search(r"^\s*linux\s+\S+\s+(.*)$", m.group(2), re.M).group(1)
+            return " ".join(a for a in line.split() if a != "animeos.test=poweroff")
+    raise SystemExit(f"no '{ENTRIES[entry]}' entry in the image's grub.cfg")
+
+
+def cpio(files):
+    out, ino = bytearray(), 1
+
+    def add(name, mode, data=b""):
+        nonlocal ino
+        name_b = name.encode() + b"\0"
+        fields = [ino, mode, 0, 0, 2 if mode & 0o040000 else 1, int(time.time()), len(data), 0, 0, 0, 0, len(name_b), 0]
+        out.extend(b"070701" + b"".join(b"%08X" % f for f in fields) + name_b)
+        out.extend(b"\0" * (-len(out) % 4))
+        out.extend(data)
+        out.extend(b"\0" * (-len(out) % 4))
+        ino += 1
+
+    dirs = {"animeos-dev"}
+    for path in files:
+        parts = ("animeos-dev/" + path.strip("/")).split("/")[:-1]
+        dirs.update("/".join(parts[:i]) for i in range(1, len(parts) + 1))
+    for d in sorted(dirs):
+        add(d, 0o040755)
+    for path, (data, mode) in sorted(files.items()):
+        add("animeos-dev/" + path.strip("/"), 0o100000 | mode, data)
+    add("TRAILER!!!", 0)
+    return bytes(out)
+
+
+def changed_extra_files(since, everything):
+    files, skipped = {}, []
+    for top, _, names in os.walk(EXTRA):
+        for n in names:
+            local = os.path.join(top, n)
+            rel = os.path.relpath(local, EXTRA).replace(os.sep, "/")
+            if not everything and os.path.getmtime(local) <= since:
+                continue
+            if rel.startswith("etc/initramfs-tools/"):
+                skipped.append(rel)
+                continue
+            mode = 0o755 if rel.startswith("usr/local/bin/") else 0o644
+            files[rel] = (open(local, "rb").read(), mode)
+    return files, skipped
+
+
+def build_app():
+    env = dict(os.environ, CARGO_TARGET_DIR=f"{WORK}/target", PATH=os.path.expanduser("~/.cargo/bin") + ":" + os.environ["PATH"])
+    subprocess.run(["cargo", "build", "--release", "--manifest-path", f"{REPO}/Cargo.toml", "-p", "animeos"], env=env, check=True)
+    return open(f"{WORK}/target/release/animeos", "rb").read()
+
+
+class Serial:
+    def __init__(self, path, log):
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.connect(path)
+        self.sock.settimeout(0.2)
+        self.buf = b""
+        self.log = open(log, "wb")
+
+    def pump(self):
+        try:
+            data = self.sock.recv(65536)
+        except socket.timeout:
+            return
+        if data:
+            self.buf += data
+            self.log.write(data)
+            self.log.flush()
+
+    def wait_for(self, pattern, seconds, start=0):
+        end = time.time() + seconds
+        while time.time() < end:
+            m = re.search(pattern, self.buf[start:])
+            if m:
+                return start + m.end()
+            self.pump()
+        return None
+
+    def run(self, command, seconds):
+        token = f"@@vm-shell-{time.time_ns()}@@"
+        mark = len(self.buf)
+        self.sock.sendall(f"{command}; printf '\\n%s %s\\n' '{token[:6]}''{token[6:]}' \"$?\"\n".encode())
+        end = self.wait_for(re.escape(token.encode()) + rb" (\d+)", seconds, mark)
+        if end is None:
+            return None, ANSI.sub(b"", self.buf[mark:]).decode(errors="replace")
+        body = self.buf[mark:end]
+        rc = int(re.search(rb" (\d+)$", body).group(1))
+        body = ANSI.sub(b"", body[: body.rfind(token.encode())]).decode(errors="replace")
+        return rc, re.sub(r"^root@animeos[^\n]*# ?$\n?", "", body, flags=re.M).strip("\n")
+
+
+def qmp(path, *commands):
+    s = socket.socket(socket.AF_UNIX)
+    s.connect(path)
+    f = s.makefile("rw")
+    f.readline()
+    replies = []
+    for cmd, args in (("qmp_capabilities", {}),) + commands:
+        f.write(json.dumps({"execute": cmd, "arguments": args}) + "\n")
+        f.flush()
+        while True:
+            line = json.loads(f.readline())
+            if "return" in line or "error" in line:
+                replies.append(line)
+                break
+    s.close()
+    return replies[1:]
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("commands", nargs="*", help="shell commands, run one after another as root")
+    ap.add_argument("--image", default=DEFAULT_IMAGE)
+    ap.add_argument("--entry", choices=ENTRIES, default="console", help="boot menu entry to take the kernel command line from")
+    ap.add_argument("--append", default="", help="extra kernel command line arguments")
+    ap.add_argument("--all-extra", action="store_true", help="put all of image/mkosi.extra on top, not only files changed since the build")
+    ap.add_argument("--no-extra", action="store_true", help="boot the image as built")
+    ap.add_argument("--app", action="store_true", help="build the player (cargo, release) and use it as /usr/bin/animeos")
+    ap.add_argument("--file", action="append", default=[], metavar="LOCAL:REMOTE", help="also put this file on the root")
+    ap.add_argument("--wait-for", metavar="REGEX", help="before the commands, wait until this appears on the serial console")
+    ap.add_argument("--pull", action="store_true", help="unplug the USB stick before the commands")
+    ap.add_argument("--screenshot", metavar="PNG", help="save the screen after the commands")
+    ap.add_argument("--timeout", type=int, default=120, help="seconds for the boot, --wait-for and each command")
+    ap.add_argument("--memory", default="3G")
+    ap.add_argument("-q", "--quiet", action="store_true", help="do not print the ANIMEOS boot lines")
+    args = ap.parse_args()
+
+    t0 = time.time()
+    if not os.path.exists(args.image):
+        raise SystemExit(f"{args.image} not found: build it with 'bash image/build.sh --fast --with-test-image'")
+    tmp = tempfile.mkdtemp(prefix="vm-shell-", dir="/tmp")
+    serial_log = os.path.join(tmp, "serial.log")
+
+    kernel, initrd, grub_cfg = (os.path.join(tmp, n) for n in ("vmlinuz", "initrd.img", "grub.cfg"))
+    esp_file(args.image, "vmlinuz", kernel)
+    esp_file(args.image, "initrd.img", initrd)
+    esp_file(args.image, "EFI/debian/grub.cfg", grub_cfg)
+    cmdline = kernel_cmdline(grub_cfg, args.entry)
+    if "console=ttyS0" not in cmdline:
+        cmdline += " console=ttyS0,115200"
+    cmdline = f"{cmdline} {args.append}".strip()
+
+    files = {}
+    if not args.no_extra:
+        files, skipped = changed_extra_files(os.path.getmtime(args.image), args.all_extra)
+        for rel in skipped:
+            print(f"[vm] NOT applied (needs an image rebuild): {rel}")
+    if args.app:
+        files["usr/bin/animeos"] = (build_app(), 0o755)
+    for spec in args.file:
+        local, remote = spec.rsplit(":", 1)
+        files[remote] = (open(local, "rb").read(), 0o755 if os.access(local, os.X_OK) or "/bin/" in remote else 0o644)
+    if files:
+        with open(initrd, "ab") as f:
+            f.write(b"\0" * (-f.tell() % 4))
+            f.write(cpio(files))
+        print(f"[vm] on top of the image: {', '.join(sorted(files))}")
+
+    serial_sock, qmp_sock = os.path.join(tmp, "serial.sock"), os.path.join(tmp, "qmp.sock")
+    accel = "kvm" if os.access("/dev/kvm", os.W_OK) else "tcg"
+    cmd = [
+        "qemu-system-x86_64", "-machine", f"q35,accel={accel}", "-cpu", "host" if accel == "kvm" else "max",
+        "-smp", "4", "-m", args.memory,
+        "-kernel", kernel, "-initrd", initrd, "-append", cmdline,
+        "-device", "qemu-xhci,id=xhci",
+        "-drive", f"if=none,id=stick,format=raw,file={args.image},snapshot=on",
+        "-device", "usb-storage,bus=xhci.0,drive=stick,id=stickdev",
+        "-vga", "none", "-device", "virtio-gpu-pci,xres=1920,yres=1080", "-device", "usb-tablet",
+        "-audiodev", "none,id=snd0", "-device", "intel-hda", "-device", "hda-duplex,audiodev=snd0",
+        "-nic", "none", "-display", "none",
+        "-serial", f"unix:{serial_sock},server=on,wait=off", "-qmp", f"unix:{qmp_sock},server=on,wait=off",
+    ]
+    print(f"[vm] {accel}, entry '{args.entry}': {cmdline}")
+    qemu = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    rc = 0
+    try:
+        serial = None
+        for _ in range(100):
+            if qemu.poll() is not None:
+                raise SystemExit("qemu exited: " + qemu.stderr.read().decode(errors="replace"))
+            try:
+                serial = Serial(serial_sock, serial_log)
+                break
+            except OSError:
+                time.sleep(0.05)
+        if serial is None:
+            raise SystemExit("no serial socket")
+
+        if serial.wait_for(rb"root@animeos[^\n]*# ", args.timeout) is None:
+            print(ANSI.sub(b"", serial.buf[-3000:]).decode(errors="replace"))
+            raise SystemExit(f"[vm] no root shell on the serial console after {args.timeout} s; log: {serial_log}")
+        print(f"[vm] root shell after {time.time() - t0:.1f} s")
+        serial.run("stty -echo; dmesg -n 1", 10)
+        if args.wait_for and serial.wait_for(args.wait_for.encode(), args.timeout) is None:
+            print(f"[vm] '{args.wait_for}' did not appear within {args.timeout} s")
+            rc = 1
+        if not args.quiet:
+            text = ANSI.sub(b"", serial.buf).decode(errors="replace")
+            for line in re.findall(r"(?:ANIMEOS|animeos): .*", text):
+                print("   ", re.sub(r"^.*?(ANIMEOS|animeos): ", r"\1: ", line))
+        if args.pull:
+            print("[vm] unplugging the USB stick:", qmp(qmp_sock, ("device_del", {"id": "stickdev"}))[0])
+            time.sleep(1)
+
+        for command in args.commands:
+            print(f"$ {command}")
+            code, out = serial.run(command, args.timeout)
+            if out:
+                print(out)
+            if code is None:
+                print(f"[vm] timed out after {args.timeout} s")
+                rc = 1
+                break
+            if code != 0:
+                print(f"[vm] exit status {code}")
+                rc = rc or code
+
+        if args.screenshot:
+            ppm = os.path.join(tmp, "screen.ppm")
+            qmp(qmp_sock, ("screendump", {"filename": ppm}))
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", ppm, args.screenshot], check=True)
+            print(f"[vm] screen saved to {args.screenshot}")
+    finally:
+        qemu.kill()
+        qemu.wait()
+        for n in ("vmlinuz", "initrd.img"):
+            os.remove(os.path.join(tmp, n))
+    print(f"[vm] done in {time.time() - t0:.1f} s; serial log: {serial_log}")
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())

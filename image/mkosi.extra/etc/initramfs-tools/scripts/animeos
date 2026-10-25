@@ -145,5 +145,9 @@ mountroot()
 	mount -t overlay overlay -o "lowerdir=$work/ro,upperdir=$work/rw/upper,workdir=$work/rw/work" "${rootmnt}" \
 		|| panic "animeos: cannot mount the root overlay"
 
+	if [ -d /animeos-dev ]; then
+		cp -a /animeos-dev/. "${rootmnt}/" && animeos_say "development files applied over the root"
+	fi
+
 	animeos_say "root ready (mode: $mode)"
 }

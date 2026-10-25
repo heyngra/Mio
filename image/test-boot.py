@@ -37,21 +37,39 @@ def qmp(f, cmd, **args):
             return line
 
 def make_corrupt_copy(image, tmp, wipe_trailer):
-    out = os.path.join(tmp, "corrupt.img")
-    shutil.copyfile(image, out)
-    dump = subprocess.run(["sfdisk", "-d", out], capture_output=True, text=True, check=True).stdout
+    out = os.path.join(tmp, "corrupt.qcow2")
+    subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-b", os.path.abspath(image), "-F", "raw", out], check=True)
+    dump = subprocess.run(["sfdisk", "-d", image], capture_output=True, text=True, check=True).stdout
     start = next(int(re.search(r"start=\s*(\d+)", l).group(1)) for l in dump.splitlines() if "root-a" in l or "img2" in l)
     base = start * 512
-    with open(out, "r+b") as f:
+    with open(image, "rb") as f:
         f.seek(base + 40)
         used = int.from_bytes(f.read(8), "little")
-        f.seek(base + used - 8192)
+    pattern = os.path.join(tmp, "damage.bin")
+    with open(pattern, "wb") as f:
         f.write(bytes((i * 37 + 11) & 0xFF for i in range(8192)))
-        if wipe_trailer:
-            mib = 1 << 20
-            f.seek(base + ((used + mib - 1) // mib) * mib)
-            f.write(bytes(4096))
+    writes = ["-c", f"write -q -s {pattern} {base + used - 8192} 8192"]
+    if wipe_trailer:
+        mib = 1 << 20
+        writes += ["-c", f"write -q -z {base + ((used + mib - 1) // mib) * mib} 4096"]
+    subprocess.run(["qemu-io", "-f", "qcow2", *writes, out], check=True)
     return out
+
+def run_suite(image):
+    me = os.path.abspath(__file__)
+    runs = [("boot, stick pulled", []), ("damaged root image", ["--corrupt", "end"]),
+            ("damaged root image, no trailer", ["--corrupt", "end-no-trailer"])]
+    procs = [(name, subprocess.Popen([sys.executable, me, image, *extra], stdout=subprocess.PIPE,
+                                     stderr=subprocess.STDOUT, text=True)) for name, extra in runs]
+    failed = []
+    for name, p in procs:
+        out, _ = p.communicate()
+        print(f"[suite] ==== {name}")
+        print(out, end="")
+        if p.returncode != 0:
+            failed.append(name)
+    print("[suite] RESULT:", "PASS" if not failed else "FAIL (" + ", ".join(failed) + ")")
+    return 1 if failed else 0
 
 def main():
     ap = argparse.ArgumentParser()
@@ -62,12 +80,17 @@ def main():
     ap.add_argument("--corrupt", choices=["end", "end-no-trailer"],
                     help="damage the end of the root image (squashfs tables) on a temporary copy and expect the "
                          "initramfs to explain what is wrong instead of a cryptic mount error")
+    ap.add_argument("--suite", action="store_true", help="run the normal boot and both --corrupt checks in parallel")
     args = ap.parse_args()
+    if args.suite:
+        return run_suite(args.image)
 
     tmp = tempfile.mkdtemp(prefix="animeos-qemu-")
     serial_log = os.path.join(tmp, "serial.log")
+    stick = f"if=none,id=stick,format=raw,file={args.image},snapshot=on"
     if args.corrupt:
-        args.image = make_corrupt_copy(args.image, tmp, wipe_trailer=(args.corrupt == "end-no-trailer"))
+        overlay = make_corrupt_copy(args.image, tmp, wipe_trailer=(args.corrupt == "end-no-trailer"))
+        stick = f"if=none,id=stick,format=qcow2,file={overlay}"
         args.no_pull = True
     qmp_sock = os.path.join(tmp, "qmp.sock")
     code = f"{OVMF_DIR}/OVMF_CODE_4M.fd"
@@ -78,13 +101,12 @@ def main():
     gpu = "virtio-gpu-pci,xres=1920,yres=1080"
     cmd = [
         "qemu-system-x86_64",
-        "-machine", f"q35,smm=on,accel={accel}",
-        "-cpu", "max", "-smp", "2", "-m", args.memory,
-        "-global", "driver=cfi.pflash01,property=secure,value=on",
+        "-machine", f"q35,accel={accel}",
+        "-cpu", "host" if accel == "kvm" else "max", "-smp", "2" if args.corrupt else "4", "-m", args.memory,
         "-drive", f"if=pflash,format=raw,unit=0,file={code},readonly=on",
         "-drive", f"if=pflash,format=raw,unit=1,file={vars_copy}",
         "-device", "qemu-xhci,id=xhci",
-        "-drive", f"if=none,id=stick,format=raw,file={args.image},snapshot=on",
+        "-drive", stick,
         "-device", "usb-storage,bus=xhci.0,drive=stick,id=stickdev,bootindex=0",
         "-device", gpu,
         "-device", "usb-tablet",
@@ -100,13 +122,11 @@ def main():
     try:
         q = qmp_connect(qmp_sock)
         started = time.time()
-        pulled = False
-        pulled_at_alive = None
+        pulled_at = None
         alive_after_pull = 0
-        seen = 0
         text = ""
         while time.time() - started < args.timeout:
-            time.sleep(1)
+            time.sleep(0.25)
             if qemu.poll() is not None:
                 break
             try:
@@ -116,15 +136,14 @@ def main():
                 continue
             for m in re.finditer(r"ANIMEOS: (\S+) ?(.*)", text):
                 results.setdefault(m.group(1), m.group(2).strip())
-            alive = [int(x) for x in re.findall(r"ANIMEOS: ALIVE (\d+) ", text)]
-            if not args.no_pull and not pulled and alive and alive[-1] >= 2:
+            if not args.no_pull and pulled_at is None and "BOOT_OK" in results:
                 print("[test] hot-unplugging the USB stick")
                 r = qmp(q, "device_del", id="stickdev")
                 if "error" in r:
                     print("[test] device_del failed:", r["error"])
-                pulled, pulled_at_alive = True, alive[-1]
-            if pulled:
-                alive_after_pull = sum(1 for a in alive if a > pulled_at_alive)
+                pulled_at = len(text)
+            if pulled_at is not None:
+                alive_after_pull = len(re.findall(r"ANIMEOS: ALIVE \d+ ", text[pulled_at:]))
             if "TEST_DONE" in results:
                 break
             if args.corrupt and re.search(r"animeos: CHECK: (checksum MISMATCH|no checksum trailer|the root image on the stick is intact)", text):
@@ -133,11 +152,18 @@ def main():
             shot = serial_log + ".ppm"
             qmp(q, "screendump", filename=shot)
             print(f"[test] no output on serial; screen saved to {shot}")
-        time.sleep(2)
+        if "TEST_DONE" in results:
+            try:
+                qemu.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                pass
+        else:
+            time.sleep(0.5)
         with open(serial_log, "r", errors="replace") as f:
             text = f.read()
     finally:
-        if qemu.poll() is None:
+        powered_off = qemu.poll() is not None
+        if not powered_off:
             qemu.kill()
         qemu.wait()
 
@@ -178,7 +204,7 @@ def main():
         check("kept running after the stick was pulled", alive_after_pull >= 3, f"({alive_after_pull} ALIVE lines after unplug)")
         check("stick really gone from the guest", re.search(r"ALIVE \d+ stick=no", text) is not None)
         check("no I/O errors after unplug", not re.search(r"I/O error|Buffer I/O|squashfs.*error", text, re.I))
-    check("clean power-off", "TEST_DONE" in results)
+    check("clean power-off", "TEST_DONE" in results and powered_off)
 
     shutil.rmtree(tmp, ignore_errors=True) if not failures else print(f"[test] serial log kept: {serial_log}")
     print("[test] RESULT:", "PASS" if not failures else "FAIL (" + ", ".join(failures) + ")")
