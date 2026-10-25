@@ -1,7 +1,12 @@
-const OPENING_KEYWORDS: [&str; 4] = ["opening", "intro", "オープニング", "op"];
-const OPENING_MIN_LEN: f64 = 20.0;
-const OPENING_MAX_LEN: f64 = 240.0;
+const OPENING_WORDS: [&str; 3] = ["op", "opening", "ncop"];
+const WEAK_OPENING_WORDS: [&str; 1] = ["intro"];
+const OPENING_PREFIXED_NUMBERS: [&str; 3] = ["op", "opening", "ncop"];
+const OPENING_PHRASES: [&str; 5] = ["オープニング", "片头曲", "片頭曲", "片头", "片頭"];
+const NOT_AN_OPENING: [&str; 6] = ["ending", "ed", "nced", "preview", "next", "recap"];
+const OPENING_MIN_LEN: f64 = 15.0;
+const OPENING_MAX_LEN: f64 = 300.0;
 const SKIP_LEAD_IN: f64 = 1.0;
+const ADJACENT_GAP: f64 = 1.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Chapter {
@@ -10,27 +15,63 @@ pub struct Chapter {
     pub end: f64,
 }
 
-fn is_opening_title(title: &str) -> bool {
-    let title = title.trim().to_lowercase();
-    OPENING_KEYWORDS.iter().any(|keyword| {
-        title.strip_prefix(keyword).is_some_and(|rest| {
-            let rest = rest.trim_start_matches(|c: char| c.is_ascii_digit());
-            rest.chars().next().is_none_or(|c| !c.is_alphanumeric())
+fn is_opening_token(token: &str) -> bool {
+    OPENING_WORDS.contains(&token)
+        || OPENING_PREFIXED_NUMBERS.iter().any(|word| {
+            token.strip_prefix(word).is_some_and(|digits| !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()))
         })
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Match {
+    Strong,
+    Weak,
+}
+
+fn match_title(title: &str) -> Option<Match> {
+    let title = title.to_lowercase();
+    let tokens: Vec<&str> = title.split(|c: char| !c.is_alphanumeric()).filter(|t| !t.is_empty()).collect();
+    if tokens.iter().any(|t| NOT_AN_OPENING.contains(t)) {
+        return None;
+    }
+    if tokens.iter().any(|t| is_opening_token(t)) || OPENING_PHRASES.iter().any(|phrase| title.contains(phrase)) {
+        Some(Match::Strong)
+    } else if tokens.iter().any(|t| WEAK_OPENING_WORDS.contains(t)) {
+        Some(Match::Weak)
+    } else {
+        None
+    }
+}
+
+fn matched_openings(chapters: &[Chapter]) -> impl Iterator<Item = (&Chapter, Match)> {
+    chapters.iter().filter_map(|chapter| {
+        let len = chapter.end - chapter.start;
+        let plausible = (OPENING_MIN_LEN..=OPENING_MAX_LEN).contains(&len);
+        plausible.then(|| match_title(&chapter.title).map(|m| (chapter, m))).flatten()
     })
 }
 
 pub fn opening(chapters: &[Chapter]) -> Option<&Chapter> {
-    chapters.iter().find(|chapter| {
-        let len = chapter.end - chapter.start;
-        (OPENING_MIN_LEN..=OPENING_MAX_LEN).contains(&len) && is_opening_title(&chapter.title)
-    })
+    matched_openings(chapters).next().map(|(chapter, _)| chapter)
+}
+
+fn opening_runs(chapters: &[Chapter]) -> Vec<(f64, f64)> {
+    let mut runs: Vec<(f64, f64, bool)> = Vec::new();
+    for (chapter, kind) in matched_openings(chapters) {
+        let strong = kind == Match::Strong;
+        match runs.last_mut() {
+            Some(last) if strong && last.2 && chapter.start - last.1 <= ADJACENT_GAP => last.1 = last.1.max(chapter.end),
+            _ => runs.push((chapter.start, chapter.end, strong)),
+        }
+    }
+    runs.into_iter().map(|(start, end, _)| (start, end)).collect()
 }
 
 pub fn skip_target(chapters: &[Chapter], position: f64) -> Option<f64> {
-    let opening = opening(chapters)?;
-    (position >= opening.start - SKIP_LEAD_IN && position <= opening.end - SKIP_LEAD_IN)
-        .then_some(opening.end)
+    opening_runs(chapters)
+        .into_iter()
+        .find(|(start, end)| position >= start - SKIP_LEAD_IN && position <= end - SKIP_LEAD_IN)
+        .map(|(_, end)| end)
 }
 
 #[cfg(test)]
@@ -38,11 +79,7 @@ mod tests {
     use super::*;
 
     fn ch(title: &str, start: f64, end: f64) -> Chapter {
-        Chapter {
-            title: title.into(),
-            start,
-            end,
-        }
+        Chapter { title: title.into(), start, end }
     }
 
     fn matches(title: &str) -> bool {
@@ -50,7 +87,7 @@ mod tests {
     }
 
     #[test]
-    fn matches_opening_titles() {
+    fn matches_common_opening_titles() {
         for title in [
             "OP",
             "op",
@@ -61,10 +98,24 @@ mod tests {
             "OP1",
             "op9",
             "Opening 1",
+            "Opening2",
             "Opening Credits",
+            "Opening Theme",
+            "OP Theme",
             "OP - Song Name",
             "Intro: cold open",
             "OP2 (Creditless)",
+            "NCOP",
+            "NCOP1",
+            "[OP]",
+            "(Opening)",
+            "Op.",
+            "Chapter OP",
+            "Episode 3 - Opening",
+            "Anime Opening Sequence",
+            "OP/Title",
+            "片头曲",
+            "オープニングテーマ",
         ] {
             assert!(matches(title), "{title}");
         }
@@ -80,11 +131,17 @@ mod tests {
             "Prologue",
             "Ending",
             "ED",
+            "NCED",
             "Episode",
             "Preview",
-            "Chapter OP",
-            "",
+            "Next Episode Preview",
+            "Recap",
+            "OP and ED",
+            "Stop",
+            "Hop",
             "OP1a",
+            "Chapter 01",
+            "",
         ] {
             assert!(!matches(title), "{title}");
         }
@@ -92,21 +149,46 @@ mod tests {
 
     #[test]
     fn length_bounds() {
-        assert!(opening(&[ch("OP", 0.0, 19.9)]).is_none());
-        assert!(opening(&[ch("OP", 0.0, 20.0)]).is_some());
-        assert!(opening(&[ch("OP", 10.0, 250.0)]).is_some());
-        assert!(opening(&[ch("OP", 0.0, 240.1)]).is_none());
+        assert!(opening(&[ch("OP", 0.0, 14.9)]).is_none());
+        assert!(opening(&[ch("OP", 0.0, 15.0)]).is_some());
+        assert!(opening(&[ch("OP", 10.0, 310.0)]).is_some());
+        assert!(opening(&[ch("OP", 0.0, 300.1)]).is_none());
         assert!(opening(&[ch("OP", 50.0, 40.0)]).is_none());
     }
 
     #[test]
-    fn first_match_wins() {
+    fn an_opening_can_be_anywhere_in_the_file() {
+        let late = [ch("Part A", 0.0, 400.0), ch("OP", 400.0, 490.0), ch("Part B", 490.0, 1300.0)];
+        assert_eq!(opening(&late), Some(&late[1]));
+        assert_eq!(skip_target(&late, 450.0), Some(490.0));
+        assert_eq!(skip_target(&late, 10.0), None);
+    }
+
+    #[test]
+    fn a_cold_open_called_intro_does_not_hide_the_real_opening() {
+        let chapters = [ch("Intro", 0.0, 80.0), ch("Opening", 80.0, 170.0), ch("Part A", 170.0, 700.0)];
+        assert_eq!(skip_target(&chapters, 10.0), Some(80.0));
+        assert_eq!(skip_target(&chapters, 120.0), Some(170.0));
+    }
+
+    #[test]
+    fn several_openings_each_get_their_own_window() {
         let chapters = [
-            ch("Intro", 0.0, 10.0),
-            ch("Opening", 10.0, 100.0),
-            ch("OP", 200.0, 290.0),
+            ch("OP1", 0.0, 90.0),
+            ch("Part A", 90.0, 600.0),
+            ch("OP2", 600.0, 690.0),
+            ch("Part B", 690.0, 1400.0),
         ];
-        assert_eq!(opening(&chapters), Some(&chapters[1]));
+        assert_eq!(skip_target(&chapters, 30.0), Some(90.0));
+        assert_eq!(skip_target(&chapters, 300.0), None);
+        assert_eq!(skip_target(&chapters, 650.0), Some(690.0));
+    }
+
+    #[test]
+    fn adjacent_opening_chapters_skip_to_the_end_of_the_run() {
+        let chapters = [ch("Part A", 0.0, 60.0), ch("OP part 1", 60.0, 100.0), ch("OP part 2", 100.0, 150.0), ch("Part B", 150.0, 600.0)];
+        assert_eq!(skip_target(&chapters, 70.0), Some(150.0));
+        assert_eq!(skip_target(&chapters, 120.0), Some(150.0));
     }
 
     #[test]
@@ -117,11 +199,7 @@ mod tests {
 
     #[test]
     fn skip_target_window() {
-        let chapters = [
-            ch("Part A", 0.0, 60.0),
-            ch("OP", 60.0, 150.0),
-            ch("Part B", 150.0, 600.0),
-        ];
+        let chapters = [ch("Part A", 0.0, 60.0), ch("OP", 60.0, 150.0), ch("Part B", 150.0, 600.0)];
         assert_eq!(skip_target(&chapters, 58.9), None);
         assert_eq!(skip_target(&chapters, 59.0), Some(150.0));
         assert_eq!(skip_target(&chapters, 100.0), Some(150.0));
