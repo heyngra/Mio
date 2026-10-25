@@ -109,6 +109,10 @@ enum Command {
     Audio(Option<i64>),
     Sub(Option<i64>),
     DisplayFps(f64),
+    VideoSync(String),
+    Volume(f64),
+    Mute(bool),
+    SubVisibility(bool),
 }
 
 fn parse_track_id(s: &str) -> Option<i64> {
@@ -287,6 +291,10 @@ impl Core {
             Command::Audio(id) => self.mpv.set_property("aid", &track_value(id)),
             Command::Sub(id) => self.mpv.set_property("sid", &track_value(id)),
             Command::DisplayFps(hz) => self.mpv.set_property("display-fps-override", &hz.to_string()),
+            Command::VideoSync(mode) => self.mpv.set_property("video-sync", &mode),
+            Command::Volume(v) => self.mpv.set_property("volume", &v.clamp(0.0, 130.0).to_string()),
+            Command::Mute(m) => self.mpv.set_property("mute", if m { "yes" } else { "no" }),
+            Command::SubVisibility(v) => self.mpv.set_property("sub-visibility", if v { "yes" } else { "no" }),
         };
         if let Err(e) = result {
             eprintln!("animeos: mpv command failed: {e:#}");
@@ -446,6 +454,15 @@ impl Player {
         core.state.lock().unwrap().clone()
     }
 
+    pub fn poll_state(&self) -> Option<State> {
+        let core = &self.inner.core;
+        core.events_pending.swap(false, Ordering::AcqRel).then(|| core.state.lock().unwrap().clone())
+    }
+
+    pub fn frame_pending(&self) -> bool {
+        self.inner.core.frame_pending.load(Ordering::Acquire)
+    }
+
     pub fn load(&self, path: &Path, start: f64) -> Result<()> {
         let path = path.to_str().ok_or_else(|| anyhow!("path is not valid UTF-8: {}", path.display()))?;
         self.send(Command::Load { path: path.to_owned(), start });
@@ -483,6 +500,22 @@ impl Player {
 
     pub fn set_display_fps(&self, hz: f64) {
         self.send(Command::DisplayFps(hz));
+    }
+
+    pub fn set_video_sync(&self, mode: &str) {
+        self.send(Command::VideoSync(mode.to_owned()));
+    }
+
+    pub fn set_volume(&self, percent: f64) {
+        self.send(Command::Volume(percent));
+    }
+
+    pub fn set_mute(&self, muted: bool) {
+        self.send(Command::Mute(muted));
+    }
+
+    pub fn set_sub_visibility(&self, visible: bool) {
+        self.send(Command::SubVisibility(visible));
     }
 
     pub fn hwdec_current(&self) -> Option<String> {
