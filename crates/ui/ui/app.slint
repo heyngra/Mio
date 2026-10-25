@@ -30,6 +30,7 @@ export component AppWindow inherits Window {
     in property <bool> cannot-save: false;
     in property <string> banner;
     in property <bool> search-visible: false;
+    in property <string> input-hint: "Search the library";
     in property <string> search-text;
     in property <bool> osk-visible: false;
 
@@ -150,7 +151,7 @@ export component AppWindow inherits Window {
                     Text {
                         x: Theme.gap;
                         width: parent.width - 2 * Theme.gap;
-                        text: root.search-text == "" ? "Search the library" : root.search-text + (root.osk-visible ? "|" : "");
+                        text: root.search-text == "" ? root.input-hint : root.search-text + (root.osk-visible ? "|" : "");
                         color: root.search-text == "" ? Theme.dim : Theme.text;
                         font-size: Theme.font;
                         vertical-alignment: center;

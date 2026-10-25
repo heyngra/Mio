@@ -13,6 +13,9 @@ use animeos_player::{NativeDisplay, Player, PlayerConfig, State};
 use animeos_sources::drives::{self, Place};
 use animeos_sources::local;
 use animeos_store::{Store, WatchRecord};
+use animeos_system::Backlight;
+use animeos_system::stick::Stick;
+use animeos_system::wifi::{Network, Wifi};
 use anyhow::Result;
 use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
@@ -28,10 +31,14 @@ use crate::nav::ListNav;
 use crate::rows::{Marker, Row, model_index};
 use crate::screen::{Action, BrowseMode, Screen};
 use crate::series::SeriesState;
-use crate::settings::{FoldersState, Outcome, Prefs, SettingsState};
+use crate::onboarding;
+use crate::settings::{Adjusted, DataState, FoldersState, Outcome, Prefs, SettingsState, SettingsView};
 use crate::tracks::{Menu, next_in_cycle};
 use crate::video::Video;
+use crate::wifi_screen::{self, NetAction, WifiState};
 use crate::{AppWindow, RowData};
+
+mod system;
 
 const SCAN_DEPTH: usize = 8;
 const HISTORY_LIMIT: usize = 50;
@@ -47,13 +54,20 @@ const VOLUME_STEP: i32 = 5;
 pub struct Deps {
     pub store: Arc<dyn Store>,
     pub player_config: PlayerConfig,
-    pub video_sync_forced: bool,
     pub open: Option<PathBuf>,
     pub show_stats: bool,
     pub esc_quits: bool,
     pub ignore_input: bool,
+    pub stick: Option<Stick>,
+    pub data: DataState,
     pub snapshots: Option<PathBuf>,
     pub snapshot_clip: Option<PathBuf>,
+}
+
+pub static RESTART: AtomicBool = AtomicBool::new(false);
+
+pub fn refresh() {
+    post(App::store_detached);
 }
 
 thread_local! {
@@ -109,6 +123,7 @@ struct Search {
     typing: bool,
     osk: bool,
 }
+
 
 struct PlayerView {
     back_to: Screen,
@@ -166,17 +181,35 @@ pub struct App {
     overlay_timer: Timer,
     tick_timer: Timer,
     prefs_timer: Timer,
+    stick: Option<Stick>,
+    data: DataState,
+    backlight: Option<Backlight>,
+    wifi: WifiState,
+    wifi_client: Option<Wifi>,
+    wifi_refreshing: bool,
+    wifi_timer: Timer,
+    password_for: Option<Network>,
+    net_status: String,
+    onboarding: Option<onboarding::Step>,
+    ejecting: bool,
+    layouts: ListNav,
 }
 
 pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
+    if let Some(want) = deps.store.setting("kb_layout").ok().flatten()
+        && want != animeos_system::current_layout()
+        && let Ok(true) = animeos_system::request_layout(&want)
+    {
+        RESTART.store(true, Ordering::SeqCst);
+        return Ok(());
+    }
     let ui = AppWindow::new()?;
     let snapshots = deps.snapshots.clone();
     let clip = deps.snapshot_clip.clone();
     let prefs = Prefs::load(&*deps.store);
-    let mut config = deps.player_config;
-    if !deps.video_sync_forced {
-        config.video_sync = prefs.video_sync.clone();
-    }
+    let config = deps.player_config;
+    let hardware = system::Hardware::probe();
+    let stick_attached = deps.data == DataState::Stick;
 
     let queued = Arc::new(AtomicBool::new(false));
     let wake = {
@@ -212,7 +245,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         home: HomeState::default(),
         series: None,
         browser: None,
-        settings: SettingsState::new(),
+        settings: SettingsState::new(hardware.backlight.is_some(), stick_attached),
         folders: FoldersState::new(Vec::new()),
         search: Search::default(),
         rows: Vec::new(),
@@ -228,8 +261,21 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         overlay_timer: Timer::default(),
         tick_timer: Timer::default(),
         prefs_timer: Timer::default(),
+        stick: deps.stick,
+        data: deps.data,
+        backlight: hardware.backlight,
+        wifi: WifiState::new(),
+        wifi_client: None,
+        wifi_refreshing: false,
+        wifi_timer: Timer::default(),
+        password_for: None,
+        net_status: String::new(),
+        onboarding: None,
+        ejecting: false,
+        layouts: ListNav::new(animeos_system::LAYOUTS.len()),
     };
     app.apply_prefs_to_player();
+    app.init_system();
     app.rebuild_home();
     app.start_scan();
     if std::env::var_os("ANIMEOS_AUTOMOUNT").is_some() {
@@ -881,7 +927,6 @@ impl App {
         self.player.set_volume(self.prefs.volume as f64);
         self.player.set_mute(self.prefs.muted);
         self.player.set_sub_visibility(self.prefs.subtitles);
-        self.player.set_video_sync(&self.prefs.video_sync);
     }
 
     fn save_prefs(&mut self) {
@@ -1077,13 +1122,46 @@ impl App {
                 None => (String::new(), Vec::new(), 0, vec![("Back", Action::Back)], String::new()),
             },
             Screen::Settings => {
-                let rows = self.settings.rows(
-                    &self.prefs,
-                    self.store.folders().map_or(0, |f| f.len()),
-                    self.store.is_persistent(),
-                );
+                let network = self.network_summary();
+                let layout = self.layout_name();
+                let view = SettingsView {
+                    prefs: &self.prefs,
+                    folders: self.store.folders().map_or(0, |f| f.len()),
+                    data: self.data,
+                    network: &network,
+                    layout: &layout,
+                    brightness: self.brightness_now(),
+                    confirm_forget: self.settings.confirm_forget,
+                };
+                let rows = self.settings.rows(&view);
                 let selected = model_index(&rows, self.settings.nav.index());
                 ("Settings".to_string(), rows, selected, vec![("Back", Action::Back)], String::new())
+            }
+            Screen::Wifi => {
+                let rows = self.wifi.rows();
+                let selected = model_index(&rows, self.wifi.nav.index());
+                let mut toolbar = if self.onboarding.is_some() {
+                    vec![("Skip", Action::OnboardingNext)]
+                } else {
+                    vec![("Back", Action::Back)]
+                };
+                toolbar.push(("Rescan", Action::RescanWifi));
+                if self.wifi.selected().is_some_and(|n| n.known) {
+                    toolbar.push(("Forget this network", Action::ForgetNetwork));
+                }
+                let title = if self.onboarding.is_some() { "Connect to Wi-Fi" } else { "Wi-Fi" };
+                (title.to_string(), rows, selected, toolbar, self.wifi.note())
+            }
+            Screen::Keyboard => {
+                let current = self.store.setting("kb_layout").ok().flatten().unwrap_or_else(|| self.current_layout_code());
+                let rows = wifi_screen::layout_rows(&current);
+                let selected = self.layouts.index();
+                let (title, toolbar, note) = if self.onboarding.is_some() {
+                    ("Welcome to Anime OS", vec![("Keep the current layout", Action::OnboardingNext)], "Choose your keyboard layout.")
+                } else {
+                    ("Keyboard layout", vec![("Back", Action::Back)], "Changing it restarts the player for a moment.")
+                };
+                (title.to_string(), rows, selected, toolbar, note.to_string())
             }
             Screen::Folders => {
                 let rows = self.folders.rows();
@@ -1109,21 +1187,46 @@ impl App {
         ui.set_selected(selected as i32);
         self.rows = rows;
         ui.set_note(note.into());
+        let data_notice = if matches!(self.screen, Screen::Home | Screen::Settings) { self.data.notice() } else { "" };
         let banner = if self.ignore_input {
             "Self-test running, input is ignored. The app starts when it ends."
         } else if self.screen == Screen::Browser && self.browser.as_ref().is_some_and(|b| b.mounting) {
             "Looking for drives..."
         } else {
-            ""
+            data_notice
         };
         ui.set_banner(banner.into());
-        let error = self.browser.as_ref().filter(|_| self.screen == Screen::Browser).and_then(|b| b.error.clone());
+        let error = match self.screen {
+            Screen::Browser => self.browser.as_ref().and_then(|b| b.error.clone()),
+            Screen::Wifi => self.wifi.error.clone(),
+            _ => None,
+        };
         ui.set_warn(error.unwrap_or_else(|| self.notice.clone()).into());
         ui.set_cannot_save(!self.store.is_persistent() || self.save_failed);
-        let searching = self.screen == Screen::Home && (self.search.typing || !self.search.query.is_empty());
+        let password = self.screen == Screen::Wifi && self.password_for.is_some();
+        let searching = password || (self.screen == Screen::Home && (self.search.typing || !self.search.query.is_empty()));
         ui.set_search_visible(searching);
-        ui.set_search_text(self.search.query.clone().into());
-        ui.set_osk_visible(self.screen == Screen::Home && self.search.typing && self.search.osk);
+        if let (true, Some(network)) = (password, &self.password_for) {
+            ui.set_input_hint(format!("Password for {}", network.ssid).into());
+            ui.set_search_text("\u{2022}".repeat(self.search.query.chars().count()).into());
+        } else {
+            ui.set_input_hint("Search the library".into());
+            ui.set_search_text(self.search.query.clone().into());
+        }
+        let typing_screen = password || self.screen == Screen::Home;
+        ui.set_osk_visible(typing_screen && self.search.typing && self.search.osk);
+        if std::env::var_os("ANIMEOS_LOG_UI").is_some() {
+            eprintln!(
+                "ui: screen={:?} rows={} selected={} input={} osk={} banner={:?} warn={:?}",
+                self.screen,
+                self.rows.len(),
+                selected,
+                searching,
+                typing_screen && self.search.typing && self.search.osk,
+                banner,
+                self.notice
+            );
+        }
     }
 
     fn row_clicked(&mut self, model_index: usize) {
@@ -1160,6 +1263,8 @@ impl App {
             }
             Screen::Settings => self.settings.nav.select(item),
             Screen::Folders => self.folders.nav.select(item),
+            Screen::Wifi => self.wifi.nav.select(item),
+            Screen::Keyboard => self.layouts.select(item),
             Screen::Player => {}
         }
     }
@@ -1181,6 +1286,20 @@ impl App {
                 }
             },
             Screen::Folders => self.folders.activate(item),
+            Screen::Wifi => {
+                match self.wifi.activate(item)? {
+                    NetAction::Connect(network) => self.connect_network(network, None),
+                    NetAction::Disconnect => self.disconnect_network(),
+                    NetAction::AskPassword(network) => {
+                        self.password_for = Some(network);
+                        self.search.query.clear();
+                        self.search.typing = true;
+                        self.search.osk = true;
+                    }
+                }
+                None
+            }
+            Screen::Keyboard => animeos_system::LAYOUTS.get(item).map(|l| Action::SelectLayout(l.code)),
             Screen::Player => None,
         }
     }
@@ -1199,6 +1318,8 @@ impl App {
             Screen::Browser => self.browser.as_mut().map(|b| &mut b.nav),
             Screen::Settings => Some(&mut self.settings.nav),
             Screen::Folders => Some(&mut self.folders.nav),
+            Screen::Wifi => Some(&mut self.wifi.nav),
+            Screen::Keyboard => Some(&mut self.layouts),
             Screen::Player => None,
         }
     }
@@ -1225,7 +1346,7 @@ impl App {
     }
 
     fn input_list(&mut self, input: Input) -> Option<Action> {
-        if self.screen == Screen::Home && self.search.typing {
+        if self.search.typing && (self.screen == Screen::Home || self.password_for.is_some()) {
             return self.input_search(input);
         }
         if let Some(nav) = self.nav_mut()
@@ -1259,11 +1380,20 @@ impl App {
             (Screen::Settings, Key::Enter) => self.activate(index),
             (Screen::Settings, Key::Left | Key::Right) => {
                 let delta = if input.key == Key::Right { 1 } else { -1 };
-                if self.settings.adjust(index, delta, &mut self.prefs) {
-                    self.apply_prefs_to_player();
-                    self.save_prefs();
+                match self.settings.adjust(index, delta, &mut self.prefs) {
+                    Adjusted::Prefs => {
+                        self.apply_prefs_to_player();
+                        self.save_prefs();
+                    }
+                    Adjusted::Brightness(step) => self.step_brightness(step),
+                    Adjusted::Nothing => {}
                 }
                 None
+            }
+            (Screen::Wifi | Screen::Keyboard, Key::Enter) => self.activate(index),
+            (Screen::Wifi, Key::Char(c)) if c.eq_ignore_ascii_case(&'r') => Some(Action::RescanWifi),
+            (Screen::Wifi | Screen::Keyboard, Key::Escape | Key::Backspace) => {
+                if self.onboarding.is_some() { Some(Action::OnboardingNext) } else { Some(Action::Back) }
             }
             (Screen::Browser, Key::Enter) => self.activate(index),
             (Screen::Browser, Key::Escape | Key::Backspace) => {
@@ -1278,6 +1408,7 @@ impl App {
     }
 
     fn input_search(&mut self, input: Input) -> Option<Action> {
+        let password = self.password_for.is_some();
         let mut query = self.search.query.clone();
         match input.key {
             Key::Char(c) => query.push(c),
@@ -1286,21 +1417,35 @@ impl App {
                 query.pop();
             }
             Key::Enter => {
-                self.search.typing = false;
-                self.search.osk = false;
+                if password {
+                    self.submit_password();
+                } else {
+                    self.search.typing = false;
+                    self.search.osk = false;
+                }
                 return None;
             }
             Key::Escape => {
-                self.search = Search::default();
-                self.rebuild_home();
+                if password {
+                    self.cancel_password();
+                } else {
+                    self.search = Search::default();
+                    self.rebuild_home();
+                }
                 return None;
             }
             _ => {
-                self.home.nav.apply(input);
+                if !password {
+                    self.home.nav.apply(input);
+                }
                 return None;
             }
         }
-        self.set_query(query);
+        if password {
+            self.search.query = query;
+        } else {
+            self.set_query(query);
+        }
         None
     }
 
@@ -1322,6 +1467,10 @@ impl App {
     }
 
     fn close_osk(&mut self) {
+        if self.password_for.is_some() {
+            self.cancel_password();
+            return;
+        }
         self.search.typing = false;
         self.search.osk = false;
         self.show_screen();
@@ -1332,6 +1481,9 @@ impl App {
             return;
         }
         self.notice.clear();
+        if self.handle_system(action.clone()) {
+            return;
+        }
         match action {
             Action::Play { path, series } => self.start(path, series),
             Action::OpenSeries(i) => {
@@ -1347,8 +1499,9 @@ impl App {
                 self.show_screen();
             }
             Action::OpenSettings => {
-                self.settings = SettingsState::new();
+                self.settings = SettingsState::new(self.backlight.is_some(), self.data == DataState::Stick);
                 self.screen = Screen::Settings;
+                self.refresh_net_status();
                 self.show_screen();
             }
             Action::OpenFolders => {
@@ -1390,7 +1543,12 @@ impl App {
             }
             Action::Back => match self.screen {
                 Screen::Player => self.stop(),
-                Screen::Folders => {
+                Screen::Folders | Screen::Keyboard => {
+                    self.screen = Screen::Settings;
+                    self.show_screen();
+                }
+                Screen::Wifi => {
+                    self.leave_wifi();
                     self.screen = Screen::Settings;
                     self.show_screen();
                 }
@@ -1404,6 +1562,14 @@ impl App {
             Action::Quit => {
                 let _ = slint::quit_event_loop();
             }
+            Action::OpenWifi
+            | Action::OpenKeyboard
+            | Action::SelectLayout(_)
+            | Action::EjectStick
+            | Action::ForgetDevice
+            | Action::RescanWifi
+            | Action::ForgetNetwork
+            | Action::OnboardingNext => {}
         }
     }
 

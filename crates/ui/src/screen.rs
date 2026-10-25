@@ -9,6 +9,8 @@ pub enum Screen {
     Browser,
     Settings,
     Folders,
+    Wifi,
+    Keyboard,
     Player,
 }
 
@@ -25,6 +27,14 @@ pub enum Action {
     OpenBrowser(BrowseMode),
     OpenSettings,
     OpenFolders,
+    OpenWifi,
+    OpenKeyboard,
+    SelectLayout(&'static str),
+    EjectStick,
+    ForgetDevice,
+    RescanWifi,
+    ForgetNetwork,
+    OnboardingNext,
     AddFolder(PathBuf),
     RemoveFolder(PathBuf),
     RefreshDrives,

@@ -9,6 +9,7 @@ mod home;
 mod input;
 mod metrics;
 mod nav;
+mod onboarding;
 mod rows;
 mod screen;
 mod series;
@@ -16,6 +17,8 @@ mod settings;
 mod snapshot;
 mod tracks;
 mod video;
+mod wifi_screen;
 
-pub use app::{Deps, Remote, run};
+pub use app::{Deps, RESTART, Remote, refresh, run};
+pub use settings::DataState;
 pub use metrics::{Counters, process_cpu_time};
