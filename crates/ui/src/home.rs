@@ -16,6 +16,7 @@ const CONTINUE_LIMIT: usize = 8;
 #[derive(Debug, Clone, PartialEq)]
 pub enum Item {
     AddFolder,
+    Quit,
     Browse,
     Continue { record: WatchRecord, series: Option<usize> },
     Series(usize),
@@ -25,11 +26,15 @@ pub enum Item {
 pub struct HomeState {
     pub nav: ListNav,
     pub items: Vec<Item>,
+    pub allow_quit: bool,
 }
 
 impl HomeState {
-    pub fn build(history: &[WatchRecord], library: &Library, previous: Option<&HomeState>) -> Self {
+    pub fn build(history: &[WatchRecord], library: &Library, previous: Option<&HomeState>, allow_quit: bool) -> Self {
         let mut items = vec![Item::AddFolder, Item::Browse];
+        if allow_quit {
+            items.push(Item::Quit);
+        }
         let resumable = history.iter().filter(|r| {
             !matches!(classify(Some(Progress { position: r.position, duration: r.duration })), ResumeState::Watched)
         });
@@ -42,13 +47,14 @@ impl HomeState {
         if let Some(prev) = previous {
             nav.select(prev.nav.index());
         }
-        Self { nav, items }
+        Self { nav, items, allow_quit }
     }
 
     pub fn activate(&self, index: usize, library: &Library) -> Option<Action> {
         match self.items.get(index)? {
             Item::AddFolder => Some(Action::OpenBrowser(BrowseMode::PickFolder)),
             Item::Browse => Some(Action::OpenBrowser(BrowseMode::Play)),
+            Item::Quit => Some(Action::Quit),
             Item::Continue { record, series } => {
                 Some(Action::Play { path: PathBuf::from(&record.key.0), series: *series })
             }
@@ -60,6 +66,9 @@ impl HomeState {
 pub fn show(ui: &mut Ui, state: &mut HomeState, keys: &Keys, library: &Library, scanning: bool) -> Option<Action> {
     let moved = keys.apply(&mut state.nav);
     let mut action = if keys.enter { state.activate(state.nav.index(), library) } else { None };
+    if keys.back && state.allow_quit {
+        action = Some(Action::Quit);
+    }
     let selected = state.nav.index();
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         widgets::heading(ui, "Anime OS");
@@ -77,6 +86,7 @@ pub fn show(ui: &mut Ui, state: &mut HomeState, keys: &Keys, library: &Library, 
             let response = match item {
                 Item::AddFolder => widgets::row(ui, i == selected, moved, Row::new("Add folder to library")),
                 Item::Browse => widgets::row(ui, i == selected, moved, Row::new("Browse files and drives")),
+                Item::Quit => widgets::row(ui, i == selected, moved, Row::new("Exit to console")),
                 Item::Continue { record, .. } => {
                     let fraction = if record.duration > 0.0 { (record.position / record.duration) as f32 } else { 0.0 };
                     let left = fmt::time((record.duration - record.position).max(0.0));
@@ -136,7 +146,7 @@ mod tests {
     fn items_are_actions_then_continue_then_series() {
         let lib = library();
         let hist = vec![record("D:/anime/[G] Show A - 01.mkv", 300.0, 1400.0), record("D:/anime/done.mkv", 1390.0, 1400.0)];
-        let state = HomeState::build(&hist, &lib, None);
+        let state = HomeState::build(&hist, &lib, None, false);
         assert_eq!(state.items.len(), 2 + 1 + 2);
         assert!(matches!(state.items[2], Item::Continue { series: Some(0), .. }));
         assert!(matches!(state.items[3], Item::Series(0)));
@@ -145,7 +155,7 @@ mod tests {
     #[test]
     fn activation_maps_to_actions() {
         let lib = library();
-        let state = HomeState::build(&[], &lib, None);
+        let state = HomeState::build(&[], &lib, None, false);
         assert_eq!(state.activate(0, &lib), Some(Action::OpenBrowser(BrowseMode::PickFolder)));
         assert_eq!(state.activate(1, &lib), Some(Action::OpenBrowser(BrowseMode::Play)));
         assert_eq!(state.activate(2, &lib), Some(Action::OpenSeries(0)));
@@ -155,9 +165,24 @@ mod tests {
     #[test]
     fn rebuild_keeps_the_selection() {
         let lib = library();
-        let mut state = HomeState::build(&[], &lib, None);
+        let mut state = HomeState::build(&[], &lib, None, false);
         state.nav.select(3);
-        let rebuilt = HomeState::build(&[], &lib, Some(&state));
+        let rebuilt = HomeState::build(&[], &lib, Some(&state), false);
         assert_eq!(rebuilt.nav.index(), 3);
+    }
+}
+
+#[cfg(test)]
+mod quit_tests {
+    use super::*;
+
+    #[test]
+    fn exit_row_exists_only_when_quitting_is_allowed() {
+        let lib = Library::default();
+        let without = HomeState::build(&[], &lib, None, false);
+        assert!(!without.items.contains(&Item::Quit));
+        let with = HomeState::build(&[], &lib, None, true);
+        assert_eq!(with.items[2], Item::Quit);
+        assert_eq!(with.activate(2, &lib), Some(Action::Quit));
     }
 }

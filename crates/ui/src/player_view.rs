@@ -84,13 +84,15 @@ impl PlayerView {
         let ctx = ui.ctx().clone();
         let mut action = None;
 
-        let (pointer_active, letters) = ui.input(|i| {
+        let visible_before = self.overlay_visible(c.state.paused);
+        let (mouse_moved, released, letters) = ui.input(|i| {
             let pos = i.pointer.latest_pos();
-            let active = pos != self.last_pointer || i.pointer.any_down() || i.any_touches();
+            let moved = pos.is_some() && pos != self.last_pointer && !i.any_touches();
             self.last_pointer = pos;
             let k = |key| i.key_pressed(key);
             (
-                active,
+                moved,
+                i.pointer.any_released(),
                 Letters {
                     space: k(Key::Space),
                     audio: k(Key::A),
@@ -105,20 +107,19 @@ impl PlayerView {
             )
         });
         let any_key = keys.up || keys.down || keys.left || keys.right || keys.enter || keys.back || letters.any();
-        if pointer_active || any_key {
-            self.poke(&ctx);
-        }
 
         self.paint_video(ui, c);
 
         let rect = ui.max_rect();
         let video = ui.interact(rect, ui.scope_id().with("video-surface"), Sense::click_and_drag());
         if video.clicked() {
-            if self.overlay_visible(c.state.paused) && !c.state.paused {
+            if visible_before && !c.state.paused {
                 self.overlay_until = None;
             } else {
                 self.poke(&ctx);
             }
+        } else if mouse_moved || released || any_key || video.dragged() {
+            self.poke(&ctx);
         }
         let mut preview = None;
         if video.dragged() {
@@ -512,5 +513,69 @@ mod tests {
         t.title = Some("Commentary".into());
         t.lang = Some("eng".into());
         assert_eq!(track_label(&t), "Commentary  eng");
+    }
+}
+
+#[cfg(test)]
+mod touch_tests {
+    use super::*;
+    use animeos_player::PlayerConfig;
+    use egui::{Event, PointerButton, RawInput, TouchDeviceId, TouchId, TouchPhase, pos2, vec2};
+
+    fn raw(events: Vec<Event>) -> RawInput {
+        RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 720.0))),
+            events,
+            ..Default::default()
+        }
+    }
+
+    fn touch(phase: TouchPhase, pos: egui::Pos2) -> Event {
+        Event::Touch { device_id: TouchDeviceId(0), id: TouchId(0), phase, pos, force: None }
+    }
+
+    fn frame(ctx: &egui::Context, view: &mut PlayerView, player: &Player, input: RawInput) {
+        let state = State { loaded: true, duration: 90.0, ..State::default() };
+        let counters = Arc::new(Counters::default());
+        let pctx = PlayCtx { player, state: &state, counters: &counters, title: "t", next: None };
+        let mut output = ctx.run_ui(input, |ui| {
+            let keys = Keys::read(&ui.input(|i| i.clone()));
+            view.show(ui, &pctx, &keys);
+        });
+        output.textures_delta.clear();
+    }
+
+    #[test]
+    fn tapping_the_video_shows_the_hidden_overlay_and_keeps_it() {
+        let Ok(player) = Player::new_headless(PlayerConfig::default(), || {}) else {
+            eprintln!("skipped: libmpv is not available");
+            return;
+        };
+        let ctx = egui::Context::default();
+        let mut view = PlayerView::new(false);
+        view.overlay_until = None;
+        let at = pos2(640.0, 200.0);
+
+        frame(&ctx, &mut view, &player, raw(vec![]));
+        assert!(!view.overlay_visible(false));
+
+        let press = vec![
+            Event::PointerMoved(at),
+            touch(TouchPhase::Start, at),
+            Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: true, modifiers: Default::default() },
+        ];
+        frame(&ctx, &mut view, &player, raw(press));
+        assert!(!view.overlay_visible(false), "pressing alone must not show the overlay");
+
+        let release = vec![
+            touch(TouchPhase::End, at),
+            Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: false, modifiers: Default::default() },
+            Event::PointerGone,
+        ];
+        frame(&ctx, &mut view, &player, raw(release));
+        assert!(view.overlay_visible(false), "a tap must leave the overlay visible");
+
+        frame(&ctx, &mut view, &player, raw(vec![]));
+        assert!(view.overlay_visible(false), "the overlay must stay after the finger is lifted");
     }
 }

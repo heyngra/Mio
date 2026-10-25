@@ -49,7 +49,7 @@ fn settle(ctx: &egui::Context, mut f: impl FnMut(&mut egui::Ui, &Keys)) {
 fn home_arrows_move_and_enter_opens_the_series() {
     let ctx = egui::Context::default();
     let lib = library();
-    let mut state = HomeState::build(&[], &lib, None);
+    let mut state = HomeState::build(&[], &lib, None, false);
     let show = |keys: &[Key], state: &mut HomeState| frame(&ctx, keys, |ui, k| home::show(ui, state, k, &lib, false)).0;
 
     assert_eq!(show(&[], &mut state), None);
@@ -107,7 +107,7 @@ fn browser_is_usable_without_a_mouse() {
 fn static_screens_ask_for_no_repaint() {
     let ctx = egui::Context::default();
     let lib = library();
-    let mut home_state = HomeState::build(&[], &lib, None);
+    let mut home_state = HomeState::build(&[], &lib, None, false);
     settle(&ctx, |ui, k| {
         home::show(ui, &mut home_state, k, &lib, false);
     });
@@ -125,4 +125,15 @@ fn static_screens_ask_for_no_repaint() {
         series::show(ui, &mut series_state, k, &lib.series[0]);
     });
     assert!(delay >= Duration::from_secs(3600), "series asked for a repaint after {delay:?}");
+}
+
+#[test]
+fn escape_on_home_quits_only_when_allowed() {
+    let ctx = egui::Context::default();
+    let lib = library();
+    for (allow, expected) in [(false, None), (true, Some(Action::Quit))] {
+        let mut state = HomeState::build(&[], &lib, None, allow);
+        let (action, _) = frame(&ctx, &[Key::Escape], |ui, k| home::show(ui, &mut state, k, &lib, false));
+        assert_eq!(action, expected, "allow_quit = {allow}");
+    }
 }

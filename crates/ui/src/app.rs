@@ -36,6 +36,7 @@ pub struct Deps {
     pub player_config: PlayerConfig,
     pub open: Option<PathBuf>,
     pub show_stats: bool,
+    pub esc_quits: bool,
 }
 
 enum Command {
@@ -88,6 +89,7 @@ pub struct App {
     playing: Option<Playing>,
     pstate: State,
     save_failed: bool,
+    esc_quits: bool,
 }
 
 impl App {
@@ -124,6 +126,7 @@ impl App {
             playing: None,
             pstate: State::default(),
             save_failed: false,
+            esc_quits: deps.esc_quits,
         };
         app.rebuild_home();
         app.start_scan(&cc.egui_ctx);
@@ -142,7 +145,7 @@ impl App {
 
     fn rebuild_home(&mut self) {
         let history = self.store.history(HISTORY_LIMIT).unwrap_or_default();
-        self.home = HomeState::build(&history, &self.library, Some(&self.home));
+        self.home = HomeState::build(&history, &self.library, Some(&self.home), self.esc_quits);
     }
 
     fn start_scan(&mut self, ctx: &egui::Context) {
