@@ -51,6 +51,7 @@ fn main() -> anyhow::Result<ExitCode> {
                 open: if args.selftest { None } else { args.input.clone() },
                 show_stats: args.stats,
                 esc_quits: args.esc_quits,
+                ignore_input: args.selftest,
             };
             let (app, remote) = App::new(cc, deps)?;
             if args.selftest {

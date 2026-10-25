@@ -37,6 +37,7 @@ pub struct Deps {
     pub open: Option<PathBuf>,
     pub show_stats: bool,
     pub esc_quits: bool,
+    pub ignore_input: bool,
 }
 
 enum Command {
@@ -90,6 +91,7 @@ pub struct App {
     pstate: State,
     save_failed: bool,
     esc_quits: bool,
+    ignore_input: bool,
 }
 
 impl App {
@@ -127,6 +129,7 @@ impl App {
             pstate: State::default(),
             save_failed: false,
             esc_quits: deps.esc_quits,
+            ignore_input: deps.ignore_input,
         };
         app.rebuild_home();
         app.start_scan(&cc.egui_ctx);
@@ -413,8 +416,21 @@ impl eframe::App for App {
         if self.screen != Screen::Player {
             self.banner(ui);
         }
+        if self.ignore_input {
+            egui::Area::new(ui.scope_id().with("selftest")).anchor(egui::Align2::CENTER_TOP, [0.0, 8.0]).show(&ctx, |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.colored_label(theme::WARN, "Self-test running, input is ignored. The app starts when it ends.");
+                });
+            });
+        }
         if let Some(action) = action {
             self.handle(&ctx, action);
+        }
+    }
+
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        if self.ignore_input {
+            raw_input.events.retain(|e| !matches!(e, egui::Event::Key { .. } | egui::Event::Text(_) | egui::Event::PointerMoved(_) | egui::Event::PointerButton { .. } | egui::Event::Touch { .. } | egui::Event::MouseWheel { .. }));
         }
     }
 
