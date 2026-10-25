@@ -78,7 +78,7 @@ def main():
     vars_copy = os.path.join(tmp, "vars.fd")
     shutil.copy(vars_src, vars_copy)
 
-    accel = "kvm" if os.access("/dev/kvm", os.W_OK) else "tcg"
+    accel = os.environ.get("ANIMEOS_QEMU_ACCEL") or ("kvm" if os.access("/dev/kvm", os.W_OK) else "tcg")
     gpu = "virtio-gpu-pci,xres=1920,yres=1080"
     cmd = [
         "qemu-system-x86_64",
