@@ -59,6 +59,13 @@ pub fn places() -> Vec<Place> {
     if let Ok(text) = std::fs::read_to_string("/proc/self/mountinfo") {
         out.extend(places_from_mountinfo(&text));
     }
+    #[cfg(target_os = "linux")]
+    {
+        let demo = PathBuf::from("/usr/share/animeos/demo");
+        if demo.is_dir() {
+            out.push(Place { name: "Demo clips".into(), path: demo });
+        }
+    }
     if let Some(home) = home_dir() {
         #[cfg(windows)]
         {
