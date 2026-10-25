@@ -13,15 +13,17 @@ export component AppWindow inherits Window {
     Rectangle {
         x: 0px;
         y: 0px;
-        width: 240px;
-        height: 96px;
+        width: 560px;
+        height: 120px;
         background: #ff0000;
         Text {
             x: 8px;
             y: 8px;
+            width: 540px;
             text: root.status-text;
             color: #ffffff;
-            font-size: 14px;
+            font-size: 16px;
+            wrap: word-wrap;
         }
     }
 }

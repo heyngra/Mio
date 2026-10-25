@@ -106,6 +106,7 @@ enum Phase {
     Playing(Instant),
     Settle(Instant),
     Idle { start: Instant, frames: u64, cpu: Duration },
+    Done,
 }
 
 fn process_cpu() -> Duration {
@@ -242,7 +243,7 @@ fn main() -> anyhow::Result<()> {
                     let mut overlay = [0u8; 4];
                     let mut video = [0u8; 4];
                     unsafe {
-                        (gl.read_pixels)(120 * scale, h - 80 * scale, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, overlay.as_mut_ptr() as *mut c_void);
+                        (gl.read_pixels)(540 * scale, h - 110 * scale, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, overlay.as_mut_ptr() as *mut c_void);
                         (gl.read_pixels)(w / 2, h / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, video.as_mut_ptr() as *mut c_void);
                     }
                     let red = overlay[0] > 200 && overlay[1] < 40 && overlay[2] < 40;
@@ -270,9 +271,7 @@ fn main() -> anyhow::Result<()> {
     let mut last_frames = 0u64;
     let mut last_print = Instant::now();
     timer.start(slint::TimerMode::Repeated, Duration::from_millis(100), move || {
-        if ui_weak.upgrade().is_none() {
-            return;
-        }
+        let Some(ui) = ui_weak.upgrade() else { return };
         let frames = counters_t.frames.get();
         let now = Instant::now();
         if now.duration_since(last_print) >= Duration::from_secs(1) {
@@ -305,9 +304,18 @@ fn main() -> anyhow::Result<()> {
                 let cpu = (process_cpu() - c0).as_secs_f64() / 5.0 * 100.0;
                 let overlay_ok = counters_t.overlay_ok.get() == Some(true);
                 let pass = idle_frames == 0 && cpu < 1.0 && overlay_ok;
+                let verdict = if pass { "PASS" } else { "FAIL" };
+                let hwdec = player_t.hwdec_current().unwrap_or_else(|| "none".into());
                 println!("[selftest] idle 5s: mpv frames={idle_frames} cpu={cpu:.2}% of one core");
-                println!("[selftest] overlay_on_top={overlay_ok} result={}", if pass { "PASS" } else { "FAIL" });
-                std::process::exit(if pass { 0 } else { 1 });
+                println!("[selftest] overlay_on_top={overlay_ok} hwdec={hwdec} result={verdict}");
+                ui.set_status_text(
+                    format!(
+                        "SELFTEST {verdict}\nidle 5 s: {idle_frames} mpv frames, {cpu:.2}% CPU\nhwdec {hwdec}, overlay on top: {}",
+                        if overlay_ok { "yes" } else { "no" }
+                    )
+                    .into(),
+                );
+                Some(Phase::Done)
             }
             _ => None,
         };
