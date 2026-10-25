@@ -1,0 +1,321 @@
+use std::path::Path;
+
+pub const IWD_DIR: &str = "/var/lib/iwd";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Network {
+    pub ssid: String,
+    pub secured: bool,
+    pub bars: u8,
+    pub known: bool,
+    pub connected: bool,
+    pub path: String,
+}
+
+pub fn bars(centi_dbm: i16) -> u8 {
+    match centi_dbm {
+        s if s >= -5500 => 4,
+        s if s >= -6500 => 3,
+        s if s >= -7500 => 2,
+        s if s >= -8500 => 1,
+        _ => 0,
+    }
+}
+
+pub fn profile_file_name(ssid: &str, kind: &str) -> String {
+    let plain = !ssid.is_empty() && ssid.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '_'));
+    if plain {
+        format!("{ssid}.{kind}")
+    } else {
+        let hex: String = ssid.bytes().map(|b| format!("{b:02x}")).collect();
+        format!("={hex}.{kind}")
+    }
+}
+
+pub fn valid_passphrase(passphrase: &str) -> bool {
+    (8..=63).contains(&passphrase.len()) && passphrase.bytes().all(|b| (0x20..0x7f).contains(&b))
+}
+
+pub fn setting_name(ssid: &str) -> String {
+    let hex: String = ssid.bytes().map(|b| format!("{b:02x}")).collect();
+    format!("wifi.{hex}")
+}
+
+pub fn ssid_from_setting(name: &str) -> Option<String> {
+    let hex = name.strip_prefix("wifi.")?;
+    if hex.is_empty() || hex.len() % 2 != 0 {
+        return None;
+    }
+    let bytes: Option<Vec<u8>> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok()).collect();
+    String::from_utf8(bytes?).ok()
+}
+
+pub fn profile_text(passphrase: &str) -> String {
+    format!("[Security]\nPassphrase={passphrase}\n")
+}
+
+pub fn write_profile(dir: &Path, ssid: &str, passphrase: &str) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join(profile_file_name(ssid, "psk"));
+    std::fs::write(&path, profile_text(passphrase))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+    }
+    Ok(())
+}
+
+pub fn remove_profile(dir: &Path, ssid: &str) {
+    for kind in ["psk", "open"] {
+        let _ = std::fs::remove_file(dir.join(profile_file_name(ssid, kind)));
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub use iwd::Wifi;
+#[cfg(not(target_os = "linux"))]
+pub use other::Wifi;
+
+#[cfg(target_os = "linux")]
+mod iwd {
+    use std::collections::HashMap;
+    use std::time::{Duration, Instant};
+
+    use anyhow::{Context, Result, anyhow, bail};
+    use zbus::blocking::{Connection, Proxy};
+    use zbus::zvariant::{OwnedObjectPath, OwnedValue};
+
+    use super::{Network, bars};
+
+    const SERVICE: &str = "net.connman.iwd";
+    const DEVICE: &str = "net.connman.iwd.Device";
+    const STATION: &str = "net.connman.iwd.Station";
+    const NETWORK: &str = "net.connman.iwd.Network";
+    const KNOWN: &str = "net.connman.iwd.KnownNetwork";
+
+    type Props = HashMap<String, OwnedValue>;
+    type Managed = HashMap<OwnedObjectPath, HashMap<String, Props>>;
+
+    #[derive(Clone)]
+    pub struct Wifi {
+        conn: Connection,
+        station: OwnedObjectPath,
+    }
+
+    fn string(props: &Props, name: &str) -> Option<String> {
+        props.get(name).and_then(|v| String::try_from(v.clone()).ok())
+    }
+
+    fn flag(props: &Props, name: &str) -> bool {
+        props.get(name).and_then(|v| bool::try_from(v.clone()).ok()).unwrap_or(false)
+    }
+
+    impl Wifi {
+        pub fn open() -> Result<Self> {
+            let conn = Connection::system().context("the system bus is not available")?;
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                let managed = managed(&conn)?;
+                if let Some((path, _)) = managed.iter().find(|(_, ifaces)| ifaces.contains_key(STATION)) {
+                    return Ok(Self { conn, station: path.clone() });
+                }
+                if let Some((path, ifaces)) = managed.iter().find(|(_, ifaces)| ifaces.contains_key(DEVICE)) {
+                    if !flag(&ifaces[DEVICE], "Powered") {
+                        let proxy = Proxy::new(&conn, SERVICE, path.clone(), DEVICE)?;
+                        proxy.set_property("Powered", true).map_err(|e| anyhow!("cannot switch Wi-Fi on: {e}"))?;
+                    }
+                } else if Instant::now() > deadline {
+                    bail!("no Wi-Fi adapter");
+                }
+                if Instant::now() > deadline {
+                    bail!("the Wi-Fi adapter did not come up");
+                }
+                std::thread::sleep(Duration::from_millis(250));
+            }
+        }
+
+        fn station(&self) -> Result<Proxy<'_>> {
+            Ok(Proxy::new(&self.conn, SERVICE, self.station.clone(), STATION)?)
+        }
+
+        pub fn scan(&self) -> Result<()> {
+            match self.station()?.call_method("Scan", &()) {
+                Ok(_) => Ok(()),
+                Err(e) if e.to_string().contains("Busy") => Ok(()),
+                Err(e) => Err(anyhow!("scan failed: {e}")),
+            }
+        }
+
+        pub fn networks(&self) -> Result<Vec<Network>> {
+            let ordered: Vec<(OwnedObjectPath, i16)> = self.station()?.call("GetOrderedNetworks", &())?;
+            let managed = managed(&self.conn)?;
+            let mut out: Vec<Network> = Vec::new();
+            for (path, signal) in ordered {
+                let Some(props) = managed.get(&path).and_then(|i| i.get(NETWORK)) else { continue };
+                let kind = string(props, "Type").unwrap_or_default();
+                if kind != "open" && kind != "psk" {
+                    continue;
+                }
+                let Some(ssid) = string(props, "Name").filter(|n| !n.is_empty()) else { continue };
+                if out.iter().any(|n| n.ssid == ssid) {
+                    continue;
+                }
+                out.push(Network {
+                    ssid,
+                    secured: kind == "psk",
+                    bars: bars(signal),
+                    known: props.contains_key("KnownNetwork"),
+                    connected: flag(props, "Connected"),
+                    path: path.to_string(),
+                });
+            }
+            Ok(out)
+        }
+
+        pub fn connect(&self, network: &Network) -> Result<()> {
+            let path = OwnedObjectPath::try_from(network.path.as_str())?;
+            let proxy = Proxy::new(&self.conn, SERVICE, path, NETWORK)?;
+            proxy.call_method("Connect", &()).map(|_| ()).map_err(|e| anyhow!("{}", friendly(&e.to_string())))
+        }
+
+        pub fn disconnect(&self) -> Result<()> {
+            self.station()?.call_method("Disconnect", &()).map(|_| ()).map_err(|e| anyhow!("{e}"))
+        }
+
+        pub fn forget(&self, network: &Network) -> Result<()> {
+            let managed = managed(&self.conn)?;
+            let known = managed
+                .get(&OwnedObjectPath::try_from(network.path.as_str())?)
+                .and_then(|i| i.get(NETWORK))
+                .and_then(|p| p.get("KnownNetwork"))
+                .and_then(|v| OwnedObjectPath::try_from(v.clone()).ok());
+            let Some(known) = known else { return Ok(()) };
+            let proxy = Proxy::new(&self.conn, SERVICE, known, KNOWN)?;
+            proxy.call_method("Forget", &()).map(|_| ()).map_err(|e| anyhow!("{e}"))
+        }
+
+        pub fn connected_ssid(&self) -> Result<Option<String>> {
+            let managed = managed(&self.conn)?;
+            let station = managed.get(&self.station).and_then(|i| i.get(STATION));
+            let Some(path) = station.and_then(|p| p.get("ConnectedNetwork")).and_then(|v| OwnedObjectPath::try_from(v.clone()).ok())
+            else {
+                return Ok(None);
+            };
+            Ok(managed.get(&path).and_then(|i| i.get(NETWORK)).and_then(|p| string(p, "Name")))
+        }
+    }
+
+    fn managed(conn: &Connection) -> Result<Managed> {
+        let proxy = Proxy::new(conn, SERVICE, "/", "org.freedesktop.DBus.ObjectManager")
+            .map_err(|e| anyhow!("iwd is not running: {e}"))?;
+        proxy.call("GetManagedObjects", &()).map_err(|e| anyhow!("iwd is not running: {e}"))
+    }
+
+    fn friendly(error: &str) -> &'static str {
+        if error.contains("Aborted") {
+            "the connection was cancelled"
+        } else if error.contains("NotConfigured") || error.contains("InvalidFormat") {
+            "iwd has no settings for this network"
+        } else if error.contains("Failed") || error.contains("OperationFailed") {
+            "could not connect: wrong password, or the network is out of reach"
+        } else if error.contains("InProgress") || error.contains("Busy") {
+            "already busy connecting"
+        } else {
+            "could not connect"
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+mod other {
+    use anyhow::{Result, bail};
+
+    use super::Network;
+
+    #[derive(Clone)]
+    pub struct Wifi;
+
+    impl Wifi {
+        pub fn open() -> Result<Self> {
+            bail!("Wi-Fi is only available on the Anime OS image")
+        }
+
+        pub fn scan(&self) -> Result<()> {
+            Ok(())
+        }
+
+        pub fn networks(&self) -> Result<Vec<Network>> {
+            Ok(Vec::new())
+        }
+
+        pub fn connect(&self, _network: &Network) -> Result<()> {
+            bail!("Wi-Fi is only available on the Anime OS image")
+        }
+
+        pub fn disconnect(&self) -> Result<()> {
+            Ok(())
+        }
+
+        pub fn forget(&self, _network: &Network) -> Result<()> {
+            Ok(())
+        }
+
+        pub fn connected_ssid(&self) -> Result<Option<String>> {
+            Ok(None)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn signal_maps_to_bars() {
+        assert_eq!(bars(-3000), 4);
+        assert_eq!(bars(-6000), 3);
+        assert_eq!(bars(-7000), 2);
+        assert_eq!(bars(-8000), 1);
+        assert_eq!(bars(-9500), 0);
+    }
+
+    #[test]
+    fn profile_names_follow_iwd() {
+        assert_eq!(profile_file_name("Home WiFi_5-G", "psk"), "Home WiFi_5-G.psk");
+        assert_eq!(profile_file_name("caf\u{e9}", "psk"), "=636166c3a9.psk");
+        assert_eq!(profile_file_name("a/b", "open"), "=612f62.open");
+        assert_eq!(profile_file_name("", "psk"), "=.psk");
+    }
+
+    #[test]
+    fn settings_names_round_trip() {
+        let name = setting_name("caf\u{e9} Wi-Fi");
+        assert_eq!(name, "wifi.636166c3a92057692d4669");
+        assert_eq!(ssid_from_setting(&name).as_deref(), Some("caf\u{e9} Wi-Fi"));
+        assert_eq!(ssid_from_setting("wifi."), None);
+        assert_eq!(ssid_from_setting("wifi.zz"), None);
+        assert_eq!(ssid_from_setting("volume"), None);
+    }
+
+    #[test]
+    fn passphrases_are_checked_before_they_reach_iwd() {
+        assert!(valid_passphrase("12345678"));
+        assert!(!valid_passphrase("short"));
+        assert!(!valid_passphrase(&"x".repeat(64)));
+        assert!(!valid_passphrase("pass\nword!"));
+        assert!(!valid_passphrase("passw\u{f6}rd1"));
+    }
+
+    #[test]
+    fn profiles_are_written_and_removed() {
+        let dir = std::env::temp_dir().join(format!("animeos-iwd-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        write_profile(&dir, "Home", "hunter2hunter2").unwrap();
+        let text = std::fs::read_to_string(dir.join("Home.psk")).unwrap();
+        assert_eq!(text, "[Security]\nPassphrase=hunter2hunter2\n");
+        remove_profile(&dir, "Home");
+        assert!(!dir.join("Home.psk").exists());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}
