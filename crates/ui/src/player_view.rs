@@ -34,6 +34,7 @@ pub struct PlayCtx<'a> {
     pub counters: &'a Arc<Counters>,
     pub title: &'a str,
     pub next: Option<&'a Path>,
+    pub display_hz: Option<f64>,
 }
 
 pub struct PlayerView {
@@ -407,7 +408,7 @@ impl PlayerView {
             "draw {:.1} fps | video {} fps | display {} Hz | hwdec {} | ui passes {}",
             fps,
             c.player.container_fps().map_or("?".into(), |v| format!("{v:.2}")),
-            "?",
+            c.display_hz.map_or("?".into(), |v| format!("{v:.2}")),
             c.player.hwdec_current().unwrap_or_default(),
             c.counters.ui_passes.load(Ordering::Relaxed),
         );
@@ -548,7 +549,7 @@ mod touch_tests {
     fn frame(ctx: &egui::Context, view: &mut PlayerView, player: &Player, input: RawInput) {
         let state = State { loaded: true, duration: 90.0, ..State::default() };
         let counters = Arc::new(Counters::default());
-        let pctx = PlayCtx { player, state: &state, counters: &counters, title: "t", next: None };
+        let pctx = PlayCtx { player, state: &state, counters: &counters, title: "t", next: None, display_hz: None };
         let mut output = ctx.run_ui(input, |ui| {
             let keys = Keys::read(&ui.input(|i| i.clone()));
             view.show(ui, &pctx, &keys);

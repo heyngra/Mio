@@ -1,6 +1,7 @@
 mod action;
 mod app;
 mod browser;
+mod display;
 mod fmt;
 mod gesture;
 #[cfg(test)]

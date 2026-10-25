@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -17,6 +17,7 @@ use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 
 use crate::action::Action;
 use crate::browser::{self, BrowserState};
+use crate::display;
 use crate::fmt;
 use crate::home::{self, HomeState};
 use crate::metrics::Counters;
@@ -51,12 +52,17 @@ pub struct Remote {
     pub player: Player,
     pub counters: Arc<Counters>,
     pub state: Arc<Mutex<State>>,
+    display_hz: Arc<AtomicU64>,
 }
 
 impl Remote {
     pub fn open(&self, path: PathBuf) {
         let _ = self.tx.send(Command::Open(path));
         self.ctx.request_repaint_after(ONE_PASS);
+    }
+
+    pub fn display_hz(&self) -> Option<f64> {
+        Some(f64::from_bits(self.display_hz.load(Ordering::Acquire))).filter(|v| !v.is_nan())
     }
 
     pub fn close(&self) {
@@ -91,6 +97,7 @@ pub struct App {
     pstate: State,
     save_failed: bool,
     esc_quits: bool,
+    display_hz: Arc<AtomicU64>,
     ignore_input: bool,
 }
 
@@ -100,16 +107,38 @@ impl App {
         let ctx = cc.egui_ctx.clone();
         let player = Player::new(deps.player_config, move || ctx.request_repaint_after(ONE_PASS))?;
         let get_proc = cc.get_proc_address.clone().ok_or_else(|| anyhow::anyhow!("no GL get_proc_address"))?;
-        player.create_render_context(get_proc, native_display(cc))?;
-        if let Some(hz) = std::env::var("ANIMEOS_DISPLAY_HZ").ok().and_then(|v| v.parse::<f64>().ok()) {
-            player.set_display_fps(hz);
+        let display = native_display(cc);
+        player.create_render_context(get_proc, display)?;
+        let display_hz = Arc::new(AtomicU64::new(f64::NAN.to_bits()));
+        let forced = std::env::var("ANIMEOS_DISPLAY_HZ").ok().and_then(|v| v.parse::<f64>().ok());
+        match (forced, display) {
+            (Some(hz), _) => {
+                player.set_display_fps(hz);
+                display_hz.store(hz.to_bits(), Ordering::Release);
+            }
+            (None, NativeDisplay::Wayland(_)) => {
+                let (player, shared, ctx) = (player.clone(), display_hz.clone(), cc.egui_ctx.clone());
+                display::watch_wayland(move |hz| {
+                    player.set_display_fps(hz);
+                    shared.store(hz.to_bits(), Ordering::Release);
+                    ctx.request_repaint_after(ONE_PASS);
+                });
+            }
+            _ => {}
         }
 
         let counters = Arc::new(Counters::default());
         let shared = Arc::new(Mutex::new(State::default()));
         let (tx, commands) = mpsc::channel();
         let remote =
-            Remote { tx, ctx: cc.egui_ctx.clone(), player: player.clone(), counters: counters.clone(), state: shared.clone() };
+            Remote {
+            tx,
+            ctx: cc.egui_ctx.clone(),
+            player: player.clone(),
+            counters: counters.clone(),
+            state: shared.clone(),
+            display_hz: display_hz.clone(),
+        };
 
         let mut app = Self {
             store: deps.store,
@@ -129,6 +158,7 @@ impl App {
             pstate: State::default(),
             save_failed: false,
             esc_quits: deps.esc_quits,
+            display_hz,
             ignore_input: deps.ignore_input,
         };
         app.rebuild_home();
@@ -405,6 +435,7 @@ impl eframe::App for App {
                         counters: &self.counters,
                         title: &playing.title,
                         next: playing.next.as_deref(),
+                        display_hz: Some(f64::from_bits(self.display_hz.load(Ordering::Acquire))).filter(|v| !v.is_nan()),
                     };
                     let action = self.view.show(ui, &pctx, &keys);
                     self.player_error(ui);
