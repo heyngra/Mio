@@ -88,6 +88,7 @@ def main():
         "-device", "usb-storage,bus=xhci.0,drive=stick,id=stickdev,bootindex=0",
         "-device", gpu,
         "-device", "usb-tablet",
+        "-audiodev", "none,id=snd0", "-device", "intel-hda", "-device", "hda-duplex,audiodev=snd0",
         "-nic", "none",
         "-display", "none",
         "-serial", f"file:{serial_log}",
@@ -164,6 +165,8 @@ def main():
     check("console login possible (login binary, PAM, root unlocked)", results.get("LOGIN", "") == "bin=ok pam=ok root_pw=unlockable", results.get("LOGIN", ""))
     check("device firmware installed (iwlwifi, i915)", "iwlwifi=ok i915=ok" in results.get("FIRMWARE", ""), results.get("FIRMWARE", ""))
     check("root is an overlay", results.get("ROOT_FS", "").startswith("overlay"), results.get("ROOT_FS", ""))
+    check("audio: PipeWire socket up", results.get("AUDIO_SOCKET") == "ok", results.get("AUDIO_SOCKET", ""))
+    check("audio: PipeWire sees a sound card (sink)", int(results.get("AUDIO_SINKS", "0") or 0) >= 1, results.get("AUDIO_SINKS", ""))
     if "PLAYER_START" in results:
         check("player: wayland display handed to mpv", "wayland" in results.get("PLAYER_DISPLAY", ""), results.get("PLAYER_DISPLAY", ""))
         check("player: selftest finished and passed", results.get("PLAYER_VERDICT", "") == "selftest PASS", results.get("PLAYER_VERDICT", ""))
