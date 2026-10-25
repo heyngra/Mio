@@ -7,6 +7,13 @@ mkdir -p "$RUN" /run/user/0
 chmod 700 /run/user/0
 export XDG_RUNTIME_DIR=/run/user/0 LIBSEAT_BACKEND=builtin RUST_BACKTRACE=1 ANIMEOS_DATA=/var/lib/animeos ANIMEOS_AUTOMOUNT=1
 
+if grep -q 'animeos.player=slint' /proc/cmdline; then
+	say "SLINT_SPIKE_START clip=$DATA/testclip-1080p30.mp4"
+	/usr/bin/cage -s -- /usr/bin/animeos-slint-spike --selftest "$DATA/testclip-1080p30.mp4" >"$RUN/slint.log" 2>&1
+	say "SLINT_SPIKE_EXIT rc=$?"
+	exit 0
+fi
+
 if grep -q 'animeos.player=test' /proc/cmdline; then
 	test_mode=1
 	export WLR_BACKENDS=headless WLR_RENDERER=pixman LIBGL_ALWAYS_SOFTWARE=1

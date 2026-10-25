@@ -40,8 +40,9 @@ build_app() {
     rm -rf "$WORK/app-root"
     mkdir -p "$WORK/app-root/usr/bin" "$share"
     PATH="$HOME/.cargo/bin:$PATH" CARGO_TARGET_DIR="$WORK/target" \
-        cargo build --release --manifest-path "$REPO/Cargo.toml" -p animeos
+        cargo build --release --manifest-path "$REPO/Cargo.toml" -p animeos -p spike-slint-mpv
     install -m 755 "$WORK/target/release/animeos" "$WORK/app-root/usr/bin/animeos"
+    install -m 755 "$WORK/target/release/spike-slint-mpv" "$WORK/app-root/usr/bin/animeos-slint-spike"
     make_clips
     cp -a "$WORK/clips/." "$share/"
     rm -f "$share/.sha"
@@ -123,6 +124,10 @@ set timeout=$timeout
 set default=0
 menuentry "Anime OS: player test (cage + video)" {
     linux /vmlinuz boot=animeos ro $cmdline $player_cmdline
+    initrd /initrd.img
+}
+menuentry "Anime OS: Slint spike (cage + video)" {
+    linux /vmlinuz boot=animeos ro $cmdline animeos.mode=player animeos.player=slint
     initrd /initrd.img
 }
 menuentry "Anime OS: console only" {
