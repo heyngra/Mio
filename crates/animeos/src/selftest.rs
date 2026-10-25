@@ -93,7 +93,7 @@ pub fn run(args: Args, remote: Remote, input: Option<PathBuf>) {
     }
     let home = measure(&counters, HOME_SECS);
     let home_pct = report("home-idle", &home);
-    if home.passes != 0 || (home_pct >= IDLE_CPU_LIMIT && !args.slow) {
+    if (home.passes != 0 || home_pct >= IDLE_CPU_LIMIT) && !args.slow {
         eprintln!("selftest FAIL: the home screen is not idle (ui passes {}, cpu {home_pct:.2}%)", home.passes);
         ok = false;
     }

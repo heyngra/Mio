@@ -50,6 +50,7 @@ fn main() -> anyhow::Result<ExitCode> {
                 player_config,
                 open: if args.selftest { None } else { args.input.clone() },
                 show_stats: args.stats,
+                esc_quits: args.esc_quits,
             };
             let (app, remote) = App::new(cc, deps)?;
             if args.selftest {
