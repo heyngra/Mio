@@ -11,7 +11,7 @@ say "LOGIN bin=$([ -x /bin/login ] && echo ok || echo MISSING) pam=$([ -f /etc/p
 say "FIRMWARE iwlwifi=$(ls /lib/firmware/iwlwifi-8265* >/dev/null 2>&1 && echo ok || echo MISSING) i915=$(ls /lib/firmware/i915/kbl_dmc* >/dev/null 2>&1 && echo ok || echo MISSING)"
 say "MEM $(grep -E 'MemTotal|MemAvailable' /proc/meminfo | tr -s ' ' | tr '\n' ' ')"
 
-grep -q 'animeos.mode=player' /proc/cmdline || exit 0
+grep -q 'animeos.mode=player' /proc/cmdline || { systemctl start --no-block getty@tty1.service; exit 0; }
 
 if grep -q 'animeos.player=test' /proc/cmdline; then
 	i=0
