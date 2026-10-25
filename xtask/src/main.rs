@@ -18,8 +18,8 @@ const TASKS: &[Task] = &[
     Task { name: "image-test", help: "Build the image and boot it in QEMU: Secure Boot on and off, USB stick pulled", run: image_test },
     Task { name: "test-cage", help: "Run the egui+libmpv self-test on Wayland under the cage fork (headless, software GL, in Debian). Needs cargo x image first", run: test_cage },
     Task { name: "cage", help: "Build and unit-test the cage fork (in Debian)", run: cage },
-    Task { name: "video", help: "Play a video in the egui+libmpv spike. Args: [FILE|URL] (default: the test clip)", run: video },
-    Task { name: "test-video", help: "egui+libmpv self-test: idle CPU and repaint checks. Args: [FILE]", run: test_video },
+    Task { name: "app", help: "Run the app. Args are passed to animeos, e.g. a FILE or --add-folder DIR (default: the Home screen)", run: app },
+    Task { name: "test-video", help: "App self-test: idle CPU, repaints and draw rate on a clip. Args: [FILE]", run: test_video },
     Task { name: "torrent", help: "Stream a torrent into RAM and print a local URL. Args: [MAGNET|FILE.torrent] [options]", run: torrent },
     Task { name: "test-torrent", help: "Torrent RAM-streaming end-to-end test", run: test_torrent },
     Task { name: "test", help: "All Rust tests", run: test },
@@ -78,18 +78,18 @@ fn cage(_: &[String]) -> Result<(), String> {
     linux("bash cage-fork/build.sh /tmp/animeos-cage-out")
 }
 
-fn video(args: &[String]) -> Result<(), String> {
-    let input = if args.is_empty() { vec![default_clip()?] } else { args.to_vec() };
-    let mut cmd = cargo(&["run", "--release", "-p", "spike-egui-mpv", "--"]);
-    cmd.args(input);
+fn app(args: &[String]) -> Result<(), String> {
+    let mut cmd = cargo(&["run", "--release", "-p", "animeos", "--"]);
+    cmd.args(args);
     with_libmpv(&mut cmd)?;
     run(&mut cmd)
 }
 
 fn test_video(args: &[String]) -> Result<(), String> {
     let input = if args.is_empty() { vec![default_clip()?] } else { args.to_vec() };
-    let mut cmd = cargo(&["run", "--release", "-p", "spike-egui-mpv", "--", "--selftest", "--mute"]);
-    cmd.args(input);
+    let data = env::temp_dir().join("animeos-selftest");
+    let mut cmd = cargo(&["run", "--release", "-p", "animeos", "--", "--selftest", "--mute", "--data"]);
+    cmd.arg(data).args(input);
     with_libmpv(&mut cmd)?;
     run(&mut cmd)
 }
@@ -101,7 +101,7 @@ fn torrent(args: &[String]) -> Result<(), String> {
     } else {
         cmd.args(args);
     }
-    println!("Play the printed URL with: cargo x video <url>");
+    println!("Play the printed URL with: cargo x app <url>");
     run(&mut cmd)
 }
 
@@ -143,7 +143,7 @@ fn default_clip() -> Result<String, String> {
     if clip.exists() {
         Ok(clip.display().to_string())
     } else {
-        Err("test clip not found at .local/media/bbb_1080_h264.mp4; pass a file: cargo x video <FILE>".into())
+        Err("test clip not found at .local/media/bbb_1080_h264.mp4; pass a file: cargo x test-video <FILE>".into())
     }
 }
 
