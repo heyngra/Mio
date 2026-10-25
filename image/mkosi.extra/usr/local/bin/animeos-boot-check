@@ -22,7 +22,7 @@ if grep -q 'animeos.player=test' /proc/cmdline; then
 	[ -e /run/animeos/player-done ] || { say "PLAYER_TIMEOUT"; tail -n 25 /run/animeos/selftest.log 2>/dev/null | sed "s/^/ANIMEOS: PLAYER_LOG /"; }
 fi
 
-if ! grep -q 'animeos.player=test' /proc/cmdline && [ -x /usr/bin/cage ] && ls /dev/dri/card* >/dev/null 2>&1; then
+if ! grep -q 'animeos.player=test\|animeos.player=prod' /proc/cmdline && [ -x /usr/bin/cage ] && ls /dev/dri/card* >/dev/null 2>&1; then
 	mkdir -p /run/user/0 && chmod 700 /run/user/0
 	XDG_RUNTIME_DIR=/run/user/0 LIBSEAT_BACKEND=builtin WLR_RENDERER_ALLOW_SOFTWARE=1 timeout 20 /usr/bin/cage -- sleep 2 >/run/cage-check.log 2>&1
 	rc=$?

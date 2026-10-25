@@ -42,9 +42,8 @@ build_app() {
     rm -rf "$WORK/app-root"
     mkdir -p "$WORK/app-root/usr/bin" "$share"
     PATH="$HOME/.cargo/bin:$PATH" CARGO_TARGET_DIR="$WORK/target" \
-        cargo build --release --manifest-path "$REPO/Cargo.toml" -p animeos -p spike-slint-mpv
+        cargo build --release --manifest-path "$REPO/Cargo.toml" -p animeos
     install -m 755 "$WORK/target/release/animeos" "$WORK/app-root/usr/bin/animeos"
-    install -m 755 "$WORK/target/release/spike-slint-mpv" "$WORK/app-root/usr/bin/animeos-slint-spike"
     make_clips
     cp -a "$WORK/clips/." "$share/"
     rm -f "$share/.sha"
@@ -112,7 +111,13 @@ SFS_SHA=$(head -c "$SFS_USED" "$WORK/root.sfs" | sha256sum | cut -d' ' -f1)
 echo "root image: $((SFS_BYTES / MIB)) MiB (zstd $SFS_LEVEL), kernel: ${KERNEL##*/}, initramfs: $(( $(stat -c %s "$INITRD") / MIB )) MiB"
 
 make_disk() {
-    local name="$1" cmdline="$2" player_cmdline="$3" timeout="$4"
+    local name="$1" cmdline="$2" player_cmdline="$3" timeout="$4" prod_entry=""
+    if [ "$player_cmdline" = "animeos.mode=player" ]; then
+        prod_entry="menuentry \"Anime OS\" {
+    linux /vmlinuz boot=animeos ro $cmdline animeos.mode=player animeos.player=prod
+    initrd /initrd.img
+}"
+    fi
     local esp_tree="$WORK/esp-tree"
     rm -rf "$esp_tree"
     mkdir -p "$esp_tree/EFI/BOOT" "$esp_tree/EFI/debian"
@@ -124,12 +129,9 @@ make_disk() {
     cat >"$esp_tree/EFI/debian/grub.cfg" <<GRUBCFG
 set timeout=$timeout
 set default=0
-menuentry "Anime OS: player test (cage + video)" {
+$prod_entry
+menuentry "Anime OS: player test (cage + video, self-test first, Esc exits)" {
     linux /vmlinuz boot=animeos ro $cmdline $player_cmdline
-    initrd /initrd.img
-}
-menuentry "Anime OS: Slint spike (cage + video)" {
-    linux /vmlinuz boot=animeos ro $cmdline animeos.mode=player animeos.player=slint
     initrd /initrd.img
 }
 menuentry "Anime OS: console only" {

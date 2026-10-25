@@ -24,7 +24,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXTRA = os.path.join(REPO, "image", "mkosi.extra")
 WORK = os.environ.get("WORK", "/var/tmp/animeos-build")
 DEFAULT_IMAGE = f"{WORK}/out/animeos-{os.environ.get('VERSION', '0.0.0-spike')}-test.img"
-ENTRIES = {"console": "console only", "player": "player test", "slint": "Slint spike"}
+ENTRIES = {"console": "console only", "player": "player test"}
 ANSI = re.compile(rb"\x1b\[[0-9;?]*[a-zA-Z]|\x1b[()][0-9A-Za-z]|\r")
 
 
