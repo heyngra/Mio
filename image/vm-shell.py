@@ -179,6 +179,10 @@ def run_script(script, qmp_sock, serial, tmp):
             for keys in type_keys(rest):
                 qmp(qmp_sock, ("send-key", {"keys": keys}))
                 time.sleep(0.15)
+        elif verb == "unplug":
+            print("[vm] unplug:", qmp(qmp_sock, ("device_del", {"id": "stickdev"}))[0])
+        elif verb == "plug":
+            print("[vm] plug:", qmp(qmp_sock, ("device_add", {"driver": "usb-storage", "bus": "xhci.0", "drive": "stick", "id": "stickdev"}))[0])
         elif verb == "shot":
             ppm = os.path.join(tmp, "screen.ppm")
             qmp(qmp_sock, ("screendump", {"filename": ppm}))
@@ -268,19 +272,21 @@ def main():
 
     serial_sock, qmp_sock = os.path.join(tmp, "serial.sock"), os.path.join(tmp, "qmp.sock")
     drive = f"if=none,id=stick,format=raw,file={args.image},snapshot=on"
+    blockdev = False
     if args.disk_mib or args.keep:
         overlay = args.keep or os.path.join(tmp, "stick.qcow2")
         if not os.path.exists(overlay):
             size = f"{args.disk_mib}M" if args.disk_mib else []
             subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-b", os.path.abspath(args.image), "-F", "raw", overlay] + ([size] if size else []), check=True)
-        drive = f"if=none,id=stick,format=qcow2,file={overlay}"
+        drive = f"driver=qcow2,node-name=stick,file.driver=file,file.filename={overlay}"
+        blockdev = True
     accel = pick_accel()
     cmd = [
         "qemu-system-x86_64", "-machine", f"q35,accel={accel}", "-cpu", "host" if accel == "kvm" else "max",
         "-smp", str(args.cpus or cpu_budget()), "-m", args.memory,
         "-kernel", kernel, "-initrd", initrd, "-append", cmdline,
         "-device", "qemu-xhci,id=xhci",
-        "-drive", drive,
+        "-blockdev" if blockdev else "-drive", drive,
         "-device", "usb-storage,bus=xhci.0,drive=stick,id=stickdev",
         "-vga", "none", "-device", "virtio-gpu-pci,xres=1920,yres=1080", "-device", "usb-tablet",
         "-audiodev", "none,id=snd0", "-device", "intel-hda", "-device", "hda-duplex,audiodev=snd0",

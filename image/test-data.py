@@ -52,9 +52,20 @@ def main():
     check("a pulled stick is unmounted", "\n0\n" in third)
     check("the app keeps running without the stick", after_pull is not None, after_pull.group(1) if after_pull else "")
 
+    fourth = vm(
+        image, ["--keep", stick, "--app", "--copy"],
+        [f"grep -c /run/animeos/stick /proc/mounts; stat -c %Y {MACHINES}/*/store.bin"],
+        script=f"sleep 9; sh stat -c %Y {MACHINES}/*/store.bin; unplug; sleep 14; sh grep -c /run/animeos/stick /proc/mounts; plug; sleep 12",
+    )
+    nums = [int(ln) for ln in fourth.splitlines() if re.fullmatch(r"\d+", ln.strip())]
+    ok = len(nums) == 4
+    check("a pulled stick is unmounted before it comes back", ok and nums[1] == 0, str(nums))
+    check("a stick plugged in again is mounted once", ok and nums[2] == 1, str(nums))
+    check("the app saved to it again", ok and nums[3] > nums[0], str(nums))
+
     if failures:
         print("[data] logs kept in", tmp)
-        for name, text in (("first", first), ("second", second), ("third", third)):
+        for name, text in (("first", first), ("second", second), ("third", third), ("fourth", fourth)):
             print(f"----- {name} boot -----\n{text[-1500:]}")
     else:
         shutil.rmtree(tmp, ignore_errors=True)
