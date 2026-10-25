@@ -1,4 +1,5 @@
 mod backlight;
+pub mod keys;
 mod keyboard;
 mod net;
 mod power;

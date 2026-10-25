@@ -33,6 +33,9 @@ impl App {
             eprintln!("animeos: cannot set the brightness: {e:#}");
         }
         self.restore_wifi_profiles();
+        if let Err(e) = animeos_system::keys::watch(|key| post(move |app| app.media_key(key))) {
+            eprintln!("animeos: media keys unavailable: {e:#}");
+        }
         if self.data == DataState::Stick
             && let Some(stick) = self.stick.clone()
             && let Err(e) = stick.watch(|| post(App::stick_removed))
@@ -345,6 +348,20 @@ impl App {
                 });
             }
             Err(e) => self.notice = format!("Could not change the brightness: {e:#}"),
+        }
+    }
+
+    fn media_key(&mut self, key: animeos_system::keys::MediaKey) {
+        use animeos_system::keys::MediaKey::*;
+        match key {
+            BrightnessUp => self.step_brightness(5),
+            BrightnessDown => self.step_brightness(-5),
+            VolumeUp => self.step_volume(5),
+            VolumeDown => self.step_volume(-5),
+            Mute => self.toggle_mute(),
+        }
+        if matches!(key, BrightnessUp | BrightnessDown) {
+            self.show_screen();
         }
     }
 
