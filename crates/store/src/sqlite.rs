@@ -170,6 +170,18 @@ impl Store for SqliteStore {
         )?;
         Ok(())
     }
+
+    fn remove_setting(&self, name: &str) -> Result<()> {
+        self.conn().execute("DELETE FROM setting WHERE name = ?1", params![name])?;
+        Ok(())
+    }
+
+    fn settings_with_prefix(&self, prefix: &str) -> Result<Vec<(String, String)>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare("SELECT name, value FROM setting WHERE substr(name, 1, length(?1)) = ?1 ORDER BY name")?;
+        let rows = stmt.query_map(params![prefix], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
 }
 
 #[cfg(test)]

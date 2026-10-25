@@ -1,5 +1,7 @@
+pub mod crypt;
 pub mod machine_id;
 mod memory;
+mod secure;
 mod sqlite;
 
 use std::path::{Path, PathBuf};
@@ -7,7 +9,9 @@ use std::path::{Path, PathBuf};
 use animeos_core::media::MediaKey;
 use anyhow::Result;
 
+pub use crypt::{DeviceKeys, Salt, derive, load_or_create_salt};
 pub use memory::MemoryStore;
+pub use secure::SecureStore;
 pub use sqlite::SqliteStore;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -30,6 +34,13 @@ pub trait Store: Send + Sync {
     fn remove_folder(&self, path: &Path) -> Result<()>;
     fn setting(&self, name: &str) -> Result<Option<String>>;
     fn set_setting(&self, name: &str, value: &str) -> Result<()>;
+    fn remove_setting(&self, name: &str) -> Result<()>;
+    fn settings_with_prefix(&self, prefix: &str) -> Result<Vec<(String, String)>>;
+    fn detach(&self) {}
+    fn reattach(&self) {}
+    fn forget_device(&self) -> Result<()> {
+        anyhow::bail!("this store has nothing to forget")
+    }
 }
 
 fn folder_string(path: &Path) -> String {
@@ -37,7 +48,7 @@ fn folder_string(path: &Path) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::path::Path;
 
     use super::*;
@@ -122,9 +133,18 @@ mod tests {
         assert_eq!(store.setting("lang").unwrap().as_deref(), Some("日本語"));
         assert_eq!(store.setting("empty").unwrap().as_deref(), Some(""));
         assert_eq!(store.setting("volume").unwrap().as_deref(), Some("35"));
+        store.set_setting("wifi.b", "2").unwrap();
+        store.set_setting("wifi.a", "1").unwrap();
+        store.set_setting("wifiX", "no").unwrap();
+        let found = store.settings_with_prefix("wifi.").unwrap();
+        assert_eq!(found, vec![("wifi.a".to_string(), "1".to_string()), ("wifi.b".to_string(), "2".to_string())]);
+        store.remove_setting("wifi.a").unwrap();
+        store.remove_setting("wifi.nothing").unwrap();
+        assert_eq!(store.setting("wifi.a").unwrap(), None);
+        assert_eq!(store.settings_with_prefix("wifi.").unwrap().len(), 1);
     }
 
-    fn run_all(store: &dyn Store) {
+    pub(crate) fn run_all(store: &dyn Store) {
         contract(store);
         folders_contract(store);
         settings_contract(store);

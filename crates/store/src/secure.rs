@@ -1,0 +1,353 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard};
+
+use animeos_core::media::MediaKey;
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+
+use crate::crypt::{self, DeviceKeys};
+use crate::{MemoryStore, Store, WatchRecord};
+
+const FILE_NAME: &str = "store.bin";
+
+#[derive(Serialize, Deserialize, Default)]
+struct Snapshot {
+    watch: Vec<Watch>,
+    folders: Vec<String>,
+    settings: BTreeMap<String, String>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Watch {
+    key: String,
+    title: String,
+    position: f64,
+    duration: f64,
+    updated_at: i64,
+}
+
+type DetachHook = Box<dyn Fn() + Send + Sync>;
+
+pub struct SecureStore {
+    dir: PathBuf,
+    key: [u8; 32],
+    mem: MemoryStore,
+    attached: AtomicBool,
+    on_detach: Mutex<Option<DetachHook>>,
+    pub recovered: bool,
+}
+
+impl SecureStore {
+    pub fn open(dir: &Path, keys: &DeviceKeys) -> Result<Self> {
+        fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+        let file = dir.join(FILE_NAME);
+        let mem = MemoryStore::new();
+        let mut recovered = false;
+        match fs::read(&file) {
+            Ok(bytes) => match crypt::open(&keys.key, &bytes).and_then(|plain| Ok(serde_json::from_slice::<Snapshot>(&plain)?)) {
+                Ok(snapshot) => restore(&mem, snapshot),
+                Err(e) => {
+                    eprintln!("animeos: {}: {e:#}; starting empty and keeping the old file as store.bad", file.display());
+                    let _ = fs::rename(&file, dir.join("store.bad"));
+                    recovered = true;
+                }
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e).with_context(|| format!("reading {}", file.display())),
+        }
+        Ok(Self {
+            dir: dir.to_path_buf(),
+            key: keys.key,
+            mem,
+            attached: AtomicBool::new(true),
+            on_detach: Mutex::new(None),
+            recovered,
+        })
+    }
+
+    pub fn set_on_detach(&self, hook: impl Fn() + Send + Sync + 'static) {
+        *self.hook() = Some(Box::new(hook));
+    }
+
+    fn hook(&self) -> MutexGuard<'_, Option<DetachHook>> {
+        self.on_detach.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn file(&self) -> PathBuf {
+        self.dir.join(FILE_NAME)
+    }
+
+    fn persist(&self) {
+        if !self.attached.load(Ordering::Acquire) {
+            return;
+        }
+        let result = serde_json::to_vec(&snapshot(&self.mem))
+            .map_err(anyhow::Error::from)
+            .and_then(|plain| crypt::seal(&self.key, &plain))
+            .and_then(|sealed| crypt::write_atomic(&self.file(), &sealed));
+        if let Err(e) = result {
+            eprintln!("animeos: cannot save to the stick: {e:#}");
+            self.detach();
+        }
+    }
+}
+
+fn snapshot(mem: &MemoryStore) -> Snapshot {
+    let data = mem.data();
+    let mut watch: Vec<Watch> = data
+        .watch
+        .values()
+        .map(|r| Watch {
+            key: r.key.0.clone(),
+            title: r.title.clone(),
+            position: r.position,
+            duration: r.duration,
+            updated_at: r.updated_at,
+        })
+        .collect();
+    watch.sort_by(|a, b| a.key.cmp(&b.key));
+    Snapshot { watch, folders: data.folders.clone(), settings: data.settings.iter().map(|(k, v)| (k.clone(), v.clone())).collect() }
+}
+
+fn restore(mem: &MemoryStore, snapshot: Snapshot) {
+    let mut data = mem.data();
+    for w in snapshot.watch {
+        let key = MediaKey(w.key);
+        data.watch.insert(
+            key.clone(),
+            WatchRecord { key, title: w.title, position: w.position, duration: w.duration, updated_at: w.updated_at },
+        );
+    }
+    data.folders = snapshot.folders;
+    data.settings = snapshot.settings.into_iter().collect();
+}
+
+impl Store for SecureStore {
+    fn is_persistent(&self) -> bool {
+        self.attached.load(Ordering::Acquire)
+    }
+
+    fn watch(&self, key: &MediaKey) -> Result<Option<WatchRecord>> {
+        self.mem.watch(key)
+    }
+
+    fn save_watch(&self, record: &WatchRecord) -> Result<()> {
+        self.mem.save_watch(record)?;
+        self.persist();
+        Ok(())
+    }
+
+    fn history(&self, limit: usize) -> Result<Vec<WatchRecord>> {
+        self.mem.history(limit)
+    }
+
+    fn forget_watch(&self, key: &MediaKey) -> Result<()> {
+        self.mem.forget_watch(key)?;
+        self.persist();
+        Ok(())
+    }
+
+    fn folders(&self) -> Result<Vec<PathBuf>> {
+        self.mem.folders()
+    }
+
+    fn add_folder(&self, path: PathBuf) -> Result<()> {
+        self.mem.add_folder(path)?;
+        self.persist();
+        Ok(())
+    }
+
+    fn remove_folder(&self, path: &Path) -> Result<()> {
+        self.mem.remove_folder(path)?;
+        self.persist();
+        Ok(())
+    }
+
+    fn setting(&self, name: &str) -> Result<Option<String>> {
+        self.mem.setting(name)
+    }
+
+    fn set_setting(&self, name: &str, value: &str) -> Result<()> {
+        self.mem.set_setting(name, value)?;
+        self.persist();
+        Ok(())
+    }
+
+    fn remove_setting(&self, name: &str) -> Result<()> {
+        self.mem.remove_setting(name)?;
+        self.persist();
+        Ok(())
+    }
+
+    fn settings_with_prefix(&self, prefix: &str) -> Result<Vec<(String, String)>> {
+        self.mem.settings_with_prefix(prefix)
+    }
+
+    fn detach(&self) {
+        if self.attached.swap(false, Ordering::AcqRel)
+            && let Some(hook) = self.hook().as_ref()
+        {
+            hook();
+        }
+    }
+
+    fn reattach(&self) {
+        self.attached.store(true, Ordering::Release);
+    }
+
+    fn forget_device(&self) -> Result<()> {
+        {
+            let mut data = self.mem.data();
+            *data = Default::default();
+        }
+        if self.attached.load(Ordering::Acquire) {
+            match fs::remove_dir_all(&self.dir) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e).with_context(|| format!("deleting {}", self.dir.display())),
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicUsize;
+
+    use super::*;
+    use crate::crypt::{SALT_LEN, derive};
+    use crate::machine_id::MachineId;
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("animeos-secure-{name}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn keys(byte: u8) -> DeviceKeys {
+        derive(Some(&MachineId { digest: [byte; 32], sources: vec!["product_uuid"] }), &[5u8; SALT_LEN])
+    }
+
+    fn record(key: &str) -> WatchRecord {
+        WatchRecord { key: MediaKey(key.into()), title: "進撃の巨人".into(), position: 12.5, duration: 1400.0, updated_at: 9 }
+    }
+
+    #[test]
+    fn data_survives_reopen_and_is_not_plain_text() {
+        let dir = TempDir::new("reopen");
+        let keys = keys(1);
+        {
+            let store = SecureStore::open(&dir.0, &keys).unwrap();
+            assert!(store.is_persistent());
+            store.save_watch(&record("/mnt/アニメ/ep1.mkv")).unwrap();
+            store.add_folder(PathBuf::from("/mnt/anime")).unwrap();
+            store.set_setting("wifi.6162", "hunter2-password").unwrap();
+        }
+        let raw = fs::read(dir.0.join(FILE_NAME)).unwrap();
+        let text = String::from_utf8_lossy(&raw);
+        assert!(!text.contains("hunter2") && !text.contains("anime") && !text.contains("進撃"));
+        assert!(!dir.0.join("store.tmp").exists());
+
+        let store = SecureStore::open(&dir.0, &keys).unwrap();
+        assert!(!store.recovered);
+        assert_eq!(store.watch(&MediaKey("/mnt/アニメ/ep1.mkv".into())).unwrap(), Some(record("/mnt/アニメ/ep1.mkv")));
+        assert_eq!(store.folders().unwrap(), vec![PathBuf::from("/mnt/anime")]);
+        assert_eq!(store.setting("wifi.6162").unwrap().as_deref(), Some("hunter2-password"));
+    }
+
+    #[test]
+    fn another_machines_key_cannot_read_it_and_the_file_is_kept() {
+        let dir = TempDir::new("otherkey");
+        {
+            let store = SecureStore::open(&dir.0, &keys(1)).unwrap();
+            store.set_setting("a", "b").unwrap();
+        }
+        let other = SecureStore::open(&dir.0, &keys(2)).unwrap();
+        assert!(other.recovered);
+        assert_eq!(other.setting("a").unwrap(), None);
+        assert!(dir.0.join("store.bad").exists());
+    }
+
+    #[test]
+    fn a_damaged_file_is_set_aside() {
+        let dir = TempDir::new("damaged");
+        fs::write(dir.0.join(FILE_NAME), b"garbage garbage garbage garbage").unwrap();
+        let store = SecureStore::open(&dir.0, &keys(1)).unwrap();
+        assert!(store.recovered);
+        store.set_setting("x", "y").unwrap();
+        assert!(SecureStore::open(&dir.0, &keys(1)).is_ok_and(|s| s.setting("x").unwrap().is_some()));
+    }
+
+    #[test]
+    fn a_failed_write_detaches_once_and_keeps_working_in_ram() {
+        let dir = TempDir::new("detach");
+        let store = SecureStore::open(&dir.0, &keys(1)).unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let seen = calls.clone();
+        store.set_on_detach(move || {
+            seen.fetch_add(1, Ordering::SeqCst);
+        });
+        store.set_setting("before", "1").unwrap();
+        fs::remove_dir_all(&dir.0).unwrap();
+        fs::write(&dir.0, b"not a folder any more").unwrap();
+        store.set_setting("after", "2").unwrap();
+        assert!(!store.is_persistent());
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        store.set_setting("later", "3").unwrap();
+        store.detach();
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(store.setting("after").unwrap().as_deref(), Some("2"));
+        assert_eq!(store.setting("later").unwrap().as_deref(), Some("3"));
+        fs::remove_file(&dir.0).unwrap();
+        fs::create_dir_all(&dir.0).unwrap();
+    }
+
+    #[test]
+    fn detaching_stops_writes() {
+        let dir = TempDir::new("stop");
+        let store = SecureStore::open(&dir.0, &keys(1)).unwrap();
+        store.set_setting("a", "1").unwrap();
+        store.detach();
+        store.set_setting("b", "2").unwrap();
+        let reopened = SecureStore::open(&dir.0, &keys(1)).unwrap();
+        assert_eq!(reopened.setting("a").unwrap().as_deref(), Some("1"));
+        assert_eq!(reopened.setting("b").unwrap(), None);
+    }
+
+    #[test]
+    fn forgetting_the_device_deletes_its_folder_and_starts_clean() {
+        let dir = TempDir::new("forget");
+        let machine = dir.0.join("machines").join("abc");
+        let store = SecureStore::open(&machine, &keys(1)).unwrap();
+        store.set_setting("a", "1").unwrap();
+        assert!(machine.join(FILE_NAME).exists());
+        store.forget_device().unwrap();
+        assert!(!machine.exists());
+        assert_eq!(store.setting("a").unwrap(), None);
+        store.set_setting("b", "2").unwrap();
+        assert!(machine.join(FILE_NAME).exists());
+    }
+
+    #[test]
+    fn it_honours_the_store_contract() {
+        let dir = TempDir::new("contract");
+        let store = SecureStore::open(&dir.0, &keys(1)).unwrap();
+        crate::tests::run_all(&store);
+    }
+}

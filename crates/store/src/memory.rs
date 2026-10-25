@@ -8,10 +8,10 @@ use anyhow::Result;
 use crate::{Store, WatchRecord, folder_string};
 
 #[derive(Default)]
-struct Data {
-    watch: HashMap<MediaKey, WatchRecord>,
-    folders: Vec<String>,
-    settings: HashMap<String, String>,
+pub(crate) struct Data {
+    pub watch: HashMap<MediaKey, WatchRecord>,
+    pub folders: Vec<String>,
+    pub settings: HashMap<String, String>,
 }
 
 #[derive(Default)]
@@ -24,7 +24,7 @@ impl MemoryStore {
         Self::default()
     }
 
-    fn data(&self) -> MutexGuard<'_, Data> {
+    pub(crate) fn data(&self) -> MutexGuard<'_, Data> {
         self.data.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
@@ -81,5 +81,17 @@ impl Store for MemoryStore {
     fn set_setting(&self, name: &str, value: &str) -> Result<()> {
         self.data().settings.insert(name.to_owned(), value.to_owned());
         Ok(())
+    }
+
+    fn remove_setting(&self, name: &str) -> Result<()> {
+        self.data().settings.remove(name);
+        Ok(())
+    }
+
+    fn settings_with_prefix(&self, prefix: &str) -> Result<Vec<(String, String)>> {
+        let mut found: Vec<(String, String)> =
+            self.data().settings.iter().filter(|(name, _)| name.starts_with(prefix)).map(|(k, v)| (k.clone(), v.clone())).collect();
+        found.sort();
+        Ok(found)
     }
 }
