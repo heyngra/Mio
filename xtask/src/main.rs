@@ -2,6 +2,10 @@ use std::env;
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 
+mod flash;
+mod gpt;
+mod usb;
+
 const VERSION: &str = "0.0.0-spike";
 const DEFAULT_DISTRO: &str = "animeos-build";
 const BUILD_DIR: &str = "/var/tmp/animeos-build/out";
@@ -16,6 +20,7 @@ struct Task {
 const TASKS: &[Task] = &[
     Task { name: "image", help: "Build the OS image -> dist/animeos-<version>.img (flash this with Rufus). Reuses cage and the Debian tree when their inputs are unchanged; --full rebuilds them", run: image },
     Task { name: "image-test", help: "Build the image (fast compression, about 11% larger) and boot it in QEMU with KVM: USB stick pulled, corrupt-image checks (no Secure Boot), in parallel", run: image_test },
+    Task { name: "flash", help: "Write dist/animeos-<version>.img to a USB stick, keeping its other partitions (such as the saved data). Args: [--disk N] [--image FILE] [--yes]", run: flash::run },
     Task { name: "vm", help: "Boot the test image in QEMU and run shell commands on it, with image/mkosi.extra changes applied without a rebuild. Args: see image/vm-shell.py --help", run: vm },
     Task { name: "test-cage", help: "Run the app self-test on Wayland under the cage fork (headless, software GL, in Debian). Needs cargo x image first", run: test_cage },
     Task { name: "cage", help: "Build and unit-test the cage fork (in Debian)", run: cage },
@@ -205,5 +210,9 @@ fn publish_image() -> Result<(), String> {
 
 fn print_published() {
     let img = root().join("dist").join(format!("animeos-{VERSION}.img"));
-    println!("\nDone. Flash this file with Rufus (choose 'DD Image' mode when asked):\n  {}", img.display());
+    println!(
+        "\nDone: {}\nFlash it with `cargo x flash`, which keeps the saved data on the stick. Rufus in 'DD Image' mode also works, \
+         but it rewrites the whole stick and deletes saved data.",
+        img.display()
+    );
 }
