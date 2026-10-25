@@ -300,14 +300,15 @@ impl Core {
             self.mpv.wait_events(timeout, |event| events.push(event));
             let settled = events.iter().any(|e| matches!(e, Event::PlaybackRestart | Event::FileLoaded));
             let any = !events.is_empty();
-            let (changed, loaded, playing) = {
-                let mut state = self.state.lock().unwrap();
-                let mut changed = false;
-                for event in events {
-                    changed |= self.apply(&mut state, event);
-                }
-                (changed, state.loaded, state.loaded && !state.paused && !state.ended)
-            };
+            let mut state = self.state.lock().unwrap().clone();
+            let mut changed = false;
+            for event in events {
+                changed |= self.apply(&mut state, event);
+            }
+            let (loaded, playing) = (state.loaded, state.loaded && !state.paused && !state.ended);
+            if changed {
+                *self.state.lock().unwrap() = state;
+            }
             self.playing.store(playing, Ordering::Release);
             if settled || (loaded && self.info.lock().unwrap().hwdec.is_none()) {
                 self.refresh_info();
