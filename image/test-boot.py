@@ -132,6 +132,10 @@ def main():
                 break
             if args.corrupt and re.search(r"animeos: CHECK: (checksum MISMATCH|no checksum trailer|the root image on the stick is intact)", text):
                 break
+        if not results:
+            shot = serial_log + ".ppm"
+            qmp(q, "screendump", filename=shot)
+            print(f"[test] no output on serial; screen saved to {shot}")
         time.sleep(2)
         with open(serial_log, "r", errors="replace") as f:
             text = f.read()
