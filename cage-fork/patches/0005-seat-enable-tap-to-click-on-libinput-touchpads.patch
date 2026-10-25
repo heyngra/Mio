@@ -1,0 +1,74 @@
+From 3b3fb6690eb45c43e5ed62476adc7845274d9ed8 Mon Sep 17 00:00:00 2001
+From: animeos <dev@animeos.local>
+Date: Sun, 25 Oct 2026 15:49:29 +0100
+Subject: [PATCH] seat: enable tap to click on libinput touchpads
+
+---
+ meson.build |  2 ++
+ seat.c      | 16 ++++++++++++++++
+ 2 files changed, 18 insertions(+)
+
+diff --git a/meson.build b/meson.build
+index e89cf4a..f1e5d08 100644
+--- a/meson.build
++++ b/meson.build
+@@ -39,6 +39,7 @@ wlroots        = dependency('wlroots-0.18', fallback: ['wlroots', 'wlroots'])
+ wayland_protos = dependency('wayland-protocols', version: '>=1.14')
+ wayland_server = dependency('wayland-server')
+ xkbcommon      = dependency('xkbcommon')
++libinput       = dependency('libinput')
+ math           = cc.find_library('m')
+ 
+ wl_protocol_dir = wayland_protos.get_variable('pkgdatadir')
+@@ -145,6 +146,7 @@ executable(
+     server_protos,
+     wayland_server,
+     wlroots,
++    libinput,
+     xkbcommon,
+     math,
+   ],
+diff --git a/seat.c b/seat.c
+index 40687c6..195b820 100644
+--- a/seat.c
++++ b/seat.c
+@@ -17,6 +17,8 @@
+ #include <wayland-server-core.h>
+ #include <wlr/backend.h>
+ #include <wlr/backend/multi.h>
++#include <libinput.h>
++#include <wlr/backend/libinput.h>
+ #include <wlr/backend/session.h>
+ #include <wlr/types/wlr_cursor.h>
+ #include <wlr/types/wlr_data_device.h>
+@@ -245,6 +247,19 @@ handle_pointer_destroy(struct wl_listener *listener, void *data)
+ 	update_capabilities(seat);
+ }
+ 
++static void
++enable_tap_to_click(struct wlr_input_device *device)
++{
++	if (!wlr_input_device_is_libinput(device)) {
++		return;
++	}
++	struct libinput_device *handle = wlr_libinput_get_device_handle(device);
++	if (handle && libinput_device_config_tap_get_finger_count(handle) > 0) {
++		libinput_device_config_tap_set_enabled(handle, LIBINPUT_CONFIG_TAP_ENABLED);
++		wlr_log(WLR_INFO, "Pointer %s: tap to click enabled", device->name);
++	}
++}
++
+ static void
+ handle_new_pointer(struct cg_seat *seat, struct wlr_pointer *wlr_pointer)
+ {
+@@ -257,6 +272,7 @@ handle_new_pointer(struct cg_seat *seat, struct wlr_pointer *wlr_pointer)
+ 	pointer->seat = seat;
+ 	pointer->pointer = wlr_pointer;
+ 	wlr_cursor_attach_input_device(seat->cursor, &wlr_pointer->base);
++	enable_tap_to_click(&wlr_pointer->base);
+ 
+ 	wl_list_insert(&seat->pointers, &pointer->link);
+ 	pointer->destroy.notify = handle_pointer_destroy;
+-- 
+2.47.3
+
