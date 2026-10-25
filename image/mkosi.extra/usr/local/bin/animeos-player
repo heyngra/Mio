@@ -34,5 +34,5 @@ if [ "$test_mode" = 1 ]; then
 	exit 0
 fi
 
-/usr/bin/cage -s -- /usr/bin/animeos --stats >"$RUN/player.log" 2>&1
+/usr/bin/cage -s -- /usr/bin/animeos --stats --esc-quits >"$RUN/player.log" 2>&1
 say "PLAYER_EXIT rc=$?"
