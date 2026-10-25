@@ -60,6 +60,7 @@ fn image(args: &[String]) -> Result<(), String> {
 
 fn image_test(_: &[String]) -> Result<(), String> {
     linux(&format!("VERSION={VERSION} bash image/build.sh --with-test-image"))?;
+    linux("modprobe kvm_amd 2>/dev/null || modprobe kvm_intel 2>/dev/null || true")?;
     for mode in ["--secure-boot", "--no-secure-boot"] {
         linux(&format!("python3 image/test-boot.py {BUILD_DIR}/animeos-{VERSION}-test.img {mode}"))?;
     }
