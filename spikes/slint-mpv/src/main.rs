@@ -3,7 +3,7 @@ slint::include_modules!();
 use std::cell::{Cell, RefCell};
 use std::ffi::{CStr, c_void};
 use std::num::NonZeroU32;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -103,9 +103,9 @@ struct Counters {
 #[derive(Clone, Copy)]
 enum Phase {
     Loading,
-    Playing(Instant),
-    Settle(Instant),
-    Idle { start: Instant, frames: u64, cpu: Duration },
+    Playing { start: Instant, frames0: u64 },
+    Settle { start: Instant, play_fps: f64 },
+    Idle { start: Instant, frames: u64, cpu: Duration, play_fps: f64 },
     Done,
 }
 
@@ -138,6 +138,84 @@ fn process_cpu() -> Duration {
     }
 }
 
+fn dump_frame(gl: &Gl, fbo: u32, w: u32, h: u32, path: &Path) {
+    let row = w as usize * 4;
+    let mut pixels = vec![0u8; row * h as usize];
+    let mut saved = 0i32;
+    unsafe {
+        (gl.get_integerv)(GL_FRAMEBUFFER_BINDING, &mut saved);
+        (gl.bind_framebuffer)(GL_FRAMEBUFFER, fbo);
+        (gl.read_pixels)(0, 0, w as i32, h as i32, GL_RGBA, GL_UNSIGNED_BYTE, pixels.as_mut_ptr() as *mut c_void);
+        (gl.bind_framebuffer)(GL_FRAMEBUFFER, saved as u32);
+    }
+    let mut top_down = Vec::with_capacity(pixels.len());
+    for y in (0..h as usize).rev() {
+        top_down.extend_from_slice(&pixels[y * row..(y + 1) * row]);
+    }
+    let total: u64 = top_down
+        .chunks(row)
+        .collect::<Vec<_>>()
+        .windows(2)
+        .map(|pair| pair[0].iter().zip(pair[1]).map(|(a, b)| a.abs_diff(*b) as u64).sum::<u64>())
+        .sum();
+    let jitter = total as f64 / ((h as usize - 1) * row) as f64;
+    println!("[dump] row_jitter={jitter:.2} file={}", path.display());
+    if let Err(e) = write_png(path, w, h, &top_down) {
+        eprintln!("[dump] png: {e}");
+    }
+}
+
+fn write_png(path: &Path, w: u32, h: u32, rgba_top_down: &[u8]) -> std::io::Result<()> {
+    fn crc32(data: &[u8]) -> u32 {
+        let mut crc = !0u32;
+        for &byte in data {
+            crc ^= byte as u32;
+            for _ in 0..8 {
+                crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+            }
+        }
+        !crc
+    }
+    fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+        out.extend((data.len() as u32).to_be_bytes());
+        let start = out.len();
+        out.extend(kind);
+        out.extend(data);
+        let crc = crc32(&out[start..]);
+        out.extend(crc.to_be_bytes());
+    }
+    let row = w as usize * 4;
+    let mut raw = Vec::with_capacity((row + 1) * h as usize);
+    for line in rgba_top_down.chunks(row) {
+        raw.push(0);
+        raw.extend_from_slice(line);
+    }
+    let mut z = vec![0x78, 0x01];
+    let mut blocks = raw.chunks(65535).peekable();
+    while let Some(block) = blocks.next() {
+        z.push(blocks.peek().is_none() as u8);
+        z.extend((block.len() as u16).to_le_bytes());
+        z.extend((!(block.len() as u16)).to_le_bytes());
+        z.extend(block);
+    }
+    let (mut a, mut b) = (1u32, 0u32);
+    for &byte in &raw {
+        a = (a + byte as u32) % 65521;
+        b = (b + a) % 65521;
+    }
+    z.extend(((b << 16) | a).to_be_bytes());
+
+    let mut out = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    let mut ihdr = Vec::new();
+    ihdr.extend(w.to_be_bytes());
+    ihdr.extend(h.to_be_bytes());
+    ihdr.extend([8, 6, 0, 0, 0]);
+    chunk(&mut out, b"IHDR", &ihdr);
+    chunk(&mut out, b"IDAT", &z);
+    chunk(&mut out, b"IEND", &[]);
+    std::fs::write(path, out)
+}
+
 fn wayland_display(ui: &AppWindow) -> Option<*mut c_void> {
     use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
     match ui.window().window_handle().display_handle().ok()?.as_raw() {
@@ -168,7 +246,12 @@ fn main() -> anyhow::Result<()> {
             }
         });
     };
-    let player = Rc::new(Player::new(PlayerConfig::default(), wake)?);
+    let mut config = PlayerConfig::default();
+    if let Ok(hwdec) = std::env::var("SPIKE_HWDEC") {
+        config.hwdec = hwdec;
+    }
+    let dump_dir = std::env::var_os("SPIKE_DUMP").map(PathBuf::from);
+    let player = Rc::new(Player::new(config, wake)?);
     let counters = Rc::new(Counters::default());
     let phase = Rc::new(RefCell::new(Phase::Loading));
 
@@ -239,6 +322,13 @@ fn main() -> anyhow::Result<()> {
                         player.render(t.fbo as i32, t.w as i32, t.h as i32);
                         unsafe { (gl.bind_framebuffer)(GL_FRAMEBUFFER, saved as u32) };
                         counters.frames.set(counters.frames.get() + 1);
+                        if counters.frames.get() == 90 {
+                            if let Some(dir) = &dump_dir {
+                                let hwdec = player.hwdec_current().unwrap_or_else(|| "none".into());
+                                let path = dir.join(format!("frame-{hwdec}.png"));
+                                dump_frame(gl, t.fbo, t.w, t.h, &path);
+                            }
+                        }
                     }
                 }
                 S::AfterRendering => {
@@ -252,7 +342,7 @@ fn main() -> anyhow::Result<()> {
                     let mut overlay = [0u8; 4];
                     let mut video = [0u8; 4];
                     unsafe {
-                        (gl.read_pixels)(540 * scale, h - 110 * scale, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, overlay.as_mut_ptr() as *mut c_void);
+                        (gl.read_pixels)(540 * scale, h - 130 * scale, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, overlay.as_mut_ptr() as *mut c_void);
                         (gl.read_pixels)(w / 2, h / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, video.as_mut_ptr() as *mut c_void);
                     }
                     let red = overlay[0] > 200 && overlay[1] < 40 && overlay[2] < 40;
@@ -300,26 +390,30 @@ fn main() -> anyhow::Result<()> {
             return;
         }
         let next = match *phase_t.borrow() {
-            Phase::Loading if player_t.position().is_some() => Some(Phase::Playing(now)),
-            Phase::Playing(t) if now.duration_since(t) >= Duration::from_secs(6) => {
+            Phase::Loading if player_t.position().is_some() => Some(Phase::Playing { start: now, frames0: frames }),
+            Phase::Playing { start, frames0 } if now.duration_since(start) >= Duration::from_secs(6) => {
                 player_t.set_pause(true);
-                Some(Phase::Settle(now))
+                let play_fps = (frames - frames0) as f64 / now.duration_since(start).as_secs_f64();
+                Some(Phase::Settle { start: now, play_fps })
             }
-            Phase::Settle(t) if now.duration_since(t) >= Duration::from_secs(1) => {
-                Some(Phase::Idle { start: now, frames, cpu: process_cpu() })
+            Phase::Settle { start, play_fps } if now.duration_since(start) >= Duration::from_secs(1) => {
+                Some(Phase::Idle { start: now, frames, cpu: process_cpu(), play_fps })
             }
-            Phase::Idle { start, frames: f0, cpu: c0 } if now.duration_since(start) >= Duration::from_secs(5) => {
+            Phase::Idle { start, frames: f0, cpu: c0, play_fps } if now.duration_since(start) >= Duration::from_secs(5) => {
                 let idle_frames = frames - f0;
                 let cpu = (process_cpu() - c0).as_secs_f64() / 5.0 * 100.0;
+                let clip_fps = player_t.container_fps().unwrap_or(0.0);
+                let play_ok = clip_fps > 0.0 && (play_fps - clip_fps).abs() <= 0.05 * clip_fps;
                 let overlay_ok = counters_t.overlay_ok.get() == Some(true);
-                let pass = idle_frames == 0 && cpu < 1.0 && overlay_ok;
+                let pass = idle_frames == 0 && cpu < 1.0 && overlay_ok && play_ok;
                 let verdict = if pass { "PASS" } else { "FAIL" };
                 let hwdec = player_t.hwdec_current().unwrap_or_else(|| "none".into());
+                println!("[selftest] playing 6s: {play_fps:.1} frames/s (clip {clip_fps:.1} fps)");
                 println!("[selftest] idle 5s: mpv frames={idle_frames} cpu={cpu:.2}% of one core");
                 println!("[selftest] overlay_on_top={overlay_ok} hwdec={hwdec} result={verdict}");
                 ui.set_status_text(
                     format!(
-                        "SELFTEST {verdict}\nidle 5 s: {idle_frames} mpv frames, {cpu:.2}% CPU\nhwdec {hwdec}, overlay on top: {}",
+                        "SELFTEST {verdict}\nplay 6 s: {play_fps:.1} frames/s (clip {clip_fps:.1} fps)\nidle 5 s: {idle_frames} mpv frames, {cpu:.2}% CPU\nhwdec {hwdec}, overlay on top: {}",
                         if overlay_ok { "yes" } else { "no" }
                     )
                     .into(),
