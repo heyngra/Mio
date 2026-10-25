@@ -1,0 +1,186 @@
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::time::{Duration, Instant};
+
+use animeos_ui::{Counters, Remote, process_cpu_time};
+
+use crate::args::Args;
+
+pub static EXIT_CODE: AtomicI32 = AtomicI32::new(0);
+
+const PHASE_SECS: u64 = 5;
+const HOME_SECS: u64 = 3;
+const LOAD_LIMIT: Duration = Duration::from_secs(60);
+const SLOW_LOAD_LIMIT: Duration = Duration::from_secs(300);
+const FIRST_FRAME_LIMIT: Duration = Duration::from_secs(120);
+const QUIET_FOR: Duration = Duration::from_secs(2);
+const QUIET_LIMIT: Duration = Duration::from_secs(90);
+const IDLE_CPU_LIMIT: f64 = 1.0;
+
+struct Phase {
+    cpu: Duration,
+    wall: Duration,
+    draws: u64,
+    passes: u64,
+}
+
+fn measure(counters: &Counters, secs: u64) -> Phase {
+    let load = || {
+        (
+            counters.video_draws.load(Ordering::Relaxed),
+            counters.ui_passes.load(Ordering::Relaxed),
+        )
+    };
+    let (d0, p0) = load();
+    let (cpu0, t0) = (process_cpu_time(), Instant::now());
+    std::thread::sleep(Duration::from_secs(secs));
+    let (d1, p1) = load();
+    Phase {
+        cpu: process_cpu_time() - cpu0,
+        wall: t0.elapsed(),
+        draws: d1 - d0,
+        passes: p1 - p0,
+    }
+}
+
+fn cpu_percent(p: &Phase) -> f64 {
+    p.cpu.as_secs_f64() / p.wall.as_secs_f64() * 100.0
+}
+
+fn report(name: &str, p: &Phase) -> f64 {
+    let pct = cpu_percent(p);
+    let secs = p.wall.as_secs_f64();
+    println!(
+        "selftest {name}: cpu={pct:.2}% of one core, video draws={} ({:.1}/s), ui passes={}",
+        p.draws,
+        p.draws as f64 / secs,
+        p.passes,
+    );
+    pct
+}
+
+fn wait_quiet(counters: &Counters, quiet_for: Duration, limit: Duration) -> bool {
+    let activity = || counters.video_draws.load(Ordering::Relaxed) + counters.ui_passes.load(Ordering::Relaxed);
+    let started = Instant::now();
+    let (mut last, mut since) = (activity(), Instant::now());
+    while started.elapsed() < limit {
+        std::thread::sleep(Duration::from_millis(100));
+        let now = activity();
+        if now != last {
+            (last, since) = (now, Instant::now());
+        } else if since.elapsed() >= quiet_for {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn run(args: Args, remote: Remote, input: Option<PathBuf>) {
+    let fail = |msg: &str| {
+        eprintln!("selftest FAIL: {msg}");
+        EXIT_CODE.store(1, Ordering::SeqCst);
+        remote.close();
+    };
+    let Some(input) = input else {
+        return fail("--selftest needs a video file");
+    };
+    let t0 = Instant::now();
+    let counters = remote.counters.clone();
+    let mut ok = true;
+
+    if !wait_quiet(&counters, QUIET_FOR, QUIET_LIMIT) {
+        return fail("the home screen never went idle");
+    }
+    let home = measure(&counters, HOME_SECS);
+    let home_pct = report("home-idle", &home);
+    if home.passes != 0 || (home_pct >= IDLE_CPU_LIMIT && !args.slow) {
+        eprintln!("selftest FAIL: the home screen is not idle (ui passes {}, cpu {home_pct:.2}%)", home.passes);
+        ok = false;
+    }
+
+    println!("selftest: step opening the file (+{:.1}s)", t0.elapsed().as_secs_f64());
+    remote.open(input);
+    let started = Instant::now();
+    loop {
+        let (loaded, error) = remote.state.lock().map(|s| (s.loaded, s.error.clone())).unwrap_or_default();
+        if let Some(e) = error {
+            return fail(&format!("mpv could not play the input: {e}"));
+        }
+        if loaded {
+            break;
+        }
+        if started.elapsed() > if args.slow { SLOW_LOAD_LIMIT } else { LOAD_LIMIT } {
+            return fail(&format!("file did not load within {} s", LOAD_LIMIT.as_secs()));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    {
+        let st = remote.state.lock().map(|s| s.clone()).unwrap_or_default();
+        println!(
+            "selftest: tracks audio={} sub={} chapters={} opening={:?}",
+            st.audio_tracks.len(),
+            st.sub_tracks.len(),
+            st.chapters.len(),
+            animeos_core::chapters::opening(&st.chapters).map(|c| c.title.clone())
+        );
+    }
+    println!("selftest: step file loaded (+{:.1}s)", t0.elapsed().as_secs_f64());
+    let first_frame = Instant::now();
+    let min_draws = if args.slow { 3 } else { 1 };
+    while counters.video_draws.load(Ordering::Relaxed) < min_draws {
+        if first_frame.elapsed() > FIRST_FRAME_LIMIT {
+            return fail(&format!("no video frame drawn within {} s of loading", FIRST_FRAME_LIMIT.as_secs()));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    std::thread::sleep(Duration::from_secs(1));
+
+    println!("selftest: step frames are being drawn (+{:.1}s)", t0.elapsed().as_secs_f64());
+    let playing = measure(&counters, PHASE_SECS);
+    report("playing", &playing);
+    let hwdec = remote.player.hwdec_current().unwrap_or_default();
+    let video_fps = remote.player.container_fps();
+    println!("selftest: hwdec-current={hwdec:?} container-fps={video_fps:?}");
+
+    println!("selftest: step pausing (+{:.1}s)", t0.elapsed().as_secs_f64());
+    remote.player.set_pause(true);
+    std::thread::sleep(Duration::from_secs(1));
+    if !wait_quiet(&counters, QUIET_FOR, QUIET_LIMIT) && !args.slow {
+        return fail(&format!("still repainting {} s after pausing", QUIET_LIMIT.as_secs()));
+    }
+    println!("selftest: step measuring idle (+{:.1}s)", t0.elapsed().as_secs_f64());
+    let idle = measure(&counters, PHASE_SECS);
+    let idle_pct = report("paused-idle", &idle);
+
+    if playing.draws == 0 && !args.slow {
+        eprintln!("selftest FAIL: no video frames were drawn while playing");
+        ok = false;
+    }
+    if (idle.draws != 0 || idle.passes != 0) && !args.slow {
+        eprintln!("selftest FAIL: app repainted while paused and idle");
+        ok = false;
+    }
+    if idle_pct >= IDLE_CPU_LIMIT && !args.slow {
+        eprintln!("selftest FAIL: idle CPU {idle_pct:.2}% >= {IDLE_CPU_LIMIT}%");
+        ok = false;
+    }
+    if let Some(want) = &args.expect_hwdec
+        && *want != hwdec
+    {
+        eprintln!("selftest FAIL: hwdec-current is {hwdec:?}, expected {want:?}");
+        ok = false;
+    }
+    if args.expect_rate {
+        let draws = playing.draws as f64 / playing.wall.as_secs_f64();
+        match video_fps {
+            Some(fps) if (draws - fps).abs() <= fps * 0.1 => {}
+            other => {
+                eprintln!("selftest FAIL: draw rate {draws:.1}/s does not match the video's {other:?} fps");
+                ok = false;
+            }
+        }
+    }
+    println!("selftest {}", if ok { "PASS" } else { "FAIL" });
+    EXIT_CODE.store(!ok as i32, Ordering::SeqCst);
+    remote.close();
+}
