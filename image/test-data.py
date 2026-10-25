@@ -42,7 +42,7 @@ def main():
     second = vm(image, ["--keep", stick], [f"ls -la {MACHINES}/*/store.bin", "lsblk -no PARTLABEL /dev/sda"])
     check("second boot mounts the same partition", "DATA mounted" in second)
     check("second boot does not create another", "DATA creating" not in second)
-    check("the store survived the reboot", re.search(r"-rw[-r]+ .* store\.bin", second) is not None)
+    check("the store survived the reboot", re.search(r"-rw[-r]+ .*/store\.bin", second) is not None)
 
     third = vm(
         image, ["--keep", stick, "--pull"], ["grep -c /run/animeos/stick /proc/mounts; pgrep -x animeos | head -1"],
