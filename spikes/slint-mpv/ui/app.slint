@@ -1,0 +1,27 @@
+export component AppWindow inherits Window {
+    title: "animeos slint-mpv spike";
+    preferred-width: 1280px;
+    preferred-height: 720px;
+    in property <string> status-text: "";
+    in property <image> video;
+    Image {
+        width: 100%;
+        height: 100%;
+        source: root.video;
+    }
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 240px;
+        height: 96px;
+        background: #ff0000;
+        Text {
+            x: 8px;
+            y: 8px;
+            text: root.status-text;
+            color: #ffffff;
+            font-size: 14px;
+        }
+    }
+}
