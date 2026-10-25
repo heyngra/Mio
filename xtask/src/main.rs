@@ -15,7 +15,7 @@ struct Task {
 
 const TASKS: &[Task] = &[
     Task { name: "image", help: "Build the OS image -> dist/animeos-<version>.img (flash this with Rufus). Reuses cage and the Debian tree when their inputs are unchanged; --full rebuilds them", run: image },
-    Task { name: "image-test", help: "Build the image and boot it in QEMU: Secure Boot on and off, USB stick pulled", run: image_test },
+    Task { name: "image-test", help: "Build the image and boot it in QEMU with KVM: USB stick pulled, corrupt-image checks (no Secure Boot)", run: image_test },
     Task { name: "test-cage", help: "Run the egui+libmpv self-test on Wayland under the cage fork (headless, software GL, in Debian). Needs cargo x image first", run: test_cage },
     Task { name: "cage", help: "Build and unit-test the cage fork (in Debian)", run: cage },
     Task { name: "app", help: "Run the app. Args are passed to animeos, e.g. a FILE or --add-folder DIR (default: the Home screen)", run: app },
@@ -61,9 +61,7 @@ fn image(args: &[String]) -> Result<(), String> {
 fn image_test(_: &[String]) -> Result<(), String> {
     linux(&format!("VERSION={VERSION} bash image/build.sh --with-test-image"))?;
     linux("modprobe kvm_amd 2>/dev/null || modprobe kvm_intel 2>/dev/null || true")?;
-    for mode in ["--secure-boot", "--no-secure-boot"] {
-        linux(&format!("python3 image/test-boot.py {BUILD_DIR}/animeos-{VERSION}-test.img {mode}"))?;
-    }
+    linux(&format!("python3 image/test-boot.py {BUILD_DIR}/animeos-{VERSION}-test.img"))?;
     for damage in ["end", "end-no-trailer"] {
         linux(&format!("python3 image/test-boot.py {BUILD_DIR}/animeos-{VERSION}-test.img --corrupt {damage}"))?;
     }

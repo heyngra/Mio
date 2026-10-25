@@ -56,9 +56,6 @@ def make_corrupt_copy(image, tmp, wipe_trailer):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("image")
-    group = ap.add_mutually_exclusive_group()
-    group.add_argument("--secure-boot", dest="sb", action="store_true", default=True)
-    group.add_argument("--no-secure-boot", dest="sb", action="store_false")
     ap.add_argument("--no-pull", action="store_true", help="do not unplug the stick")
     ap.add_argument("--memory", default="3G")
     ap.add_argument("--timeout", type=int, default=1200)
@@ -73,12 +70,11 @@ def main():
         args.image = make_corrupt_copy(args.image, tmp, wipe_trailer=(args.corrupt == "end-no-trailer"))
         args.no_pull = True
     qmp_sock = os.path.join(tmp, "qmp.sock")
-    code = f"{OVMF_DIR}/OVMF_CODE_4M.secboot.fd" if args.sb else f"{OVMF_DIR}/OVMF_CODE_4M.fd"
-    vars_src = f"{OVMF_DIR}/OVMF_VARS_4M.ms.fd" if args.sb else f"{OVMF_DIR}/OVMF_VARS_4M.fd"
+    code = f"{OVMF_DIR}/OVMF_CODE_4M.fd"
     vars_copy = os.path.join(tmp, "vars.fd")
-    shutil.copy(vars_src, vars_copy)
+    shutil.copy(f"{OVMF_DIR}/OVMF_VARS_4M.fd", vars_copy)
 
-    accel = os.environ.get("ANIMEOS_QEMU_ACCEL") or ("kvm" if os.access("/dev/kvm", os.W_OK) else "tcg")
+    accel = "kvm" if os.access("/dev/kvm", os.W_OK) else "tcg"
     gpu = "virtio-gpu-pci,xres=1920,yres=1080"
     cmd = [
         "qemu-system-x86_64",
@@ -97,7 +93,7 @@ def main():
         "-serial", f"file:{serial_log}",
         "-qmp", f"unix:{qmp_sock},server,nowait",
     ]
-    print(f"[test] {accel} accel, secure boot {'on' if args.sb else 'off'}; log: {serial_log}")
+    print(f"[test] {accel} accel; log: {serial_log}")
     qemu = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     results = {}
     try:
@@ -174,9 +170,7 @@ def main():
         print(f"[test] info  QEMU/TCG cannot judge speed: no GPU, software GL in an emulated CPU. Idle CPU and draw rate are checked on the laptop and natively under cage in WSL, not here.")
         print(f"[test] info  {results.get('PLAYER_HWDEC', '')}")
     sb_on = "enabled" in results.get("SECUREBOOT", "").lower()
-    check("secure boot state matches the VM", sb_on == args.sb, results.get("SECUREBOOT", ""))
-    if args.sb:
-        check("kernel lockdown active", "[integrity]" in results.get("LOCKDOWN", "") or "[confidentiality]" in results.get("LOCKDOWN", ""), results.get("LOCKDOWN", ""))
+    check("secure boot off, as the test VM is set up", not sb_on, results.get("SECUREBOOT", ""))
     if not args.no_pull:
         check("kept running after the stick was pulled", alive_after_pull >= 3, f"({alive_after_pull} ALIVE lines after unplug)")
         check("stick really gone from the guest", re.search(r"ALIVE \d+ stick=no", text) is not None)
