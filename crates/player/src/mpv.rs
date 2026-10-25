@@ -29,6 +29,7 @@ const EVENT_SHUTDOWN: c_int = 1;
 const EVENT_LOG_MESSAGE: c_int = 2;
 const EVENT_END_FILE: c_int = 7;
 const EVENT_FILE_LOADED: c_int = 8;
+const EVENT_PLAYBACK_RESTART: c_int = 21;
 const EVENT_PROPERTY_CHANGE: c_int = 22;
 
 const END_FILE_REASON_EOF: c_int = 0;
@@ -109,6 +110,7 @@ api! {
     mpv_free: unsafe extern "C" fn(*mut c_void),
     mpv_wait_event: unsafe extern "C" fn(Handle, f64) -> *mut RawEvent,
     mpv_set_wakeup_callback: unsafe extern "C" fn(Handle, Option<Callback>, *mut c_void),
+    mpv_wakeup: unsafe extern "C" fn(Handle),
     mpv_request_log_messages: unsafe extern "C" fn(Handle, *const c_char) -> c_int,
     mpv_error_string: unsafe extern "C" fn(c_int) -> *const c_char,
     mpv_render_context_create:
@@ -133,6 +135,7 @@ pub enum Event {
     Property { name: String, value: Value },
     Log(String),
     FileLoaded,
+    PlaybackRestart,
     EndFile { eof: bool, error: Option<String> },
     Shutdown,
 }
@@ -243,7 +246,7 @@ impl Player {
 
     pub fn initialize(&self) -> Result<()> {
         self.check(unsafe { (self.api.mpv_initialize)(self.handle) }, "mpv_initialize")?;
-        let level = CString::new("warn")?;
+        let level = CString::new(std::env::var("ANIMEOS_MPV_LOG").unwrap_or_else(|_| "warn".into()))?;
         unsafe { (self.api.mpv_request_log_messages)(self.handle, level.as_ptr()) };
         Ok(())
     }
@@ -291,20 +294,20 @@ impl Player {
         Some(out)
     }
 
-    pub fn set_wakeup_callback(&self, notify: impl Fn() + Send + Sync + 'static) {
-        let boxed: Box<Notify> = Box::new(Box::new(notify));
-        let data = &*boxed as *const Notify as *mut c_void;
-        self.notifiers.lock().unwrap().push(boxed);
-        unsafe { (self.api.mpv_set_wakeup_callback)(self.handle, Some(trampoline), data) };
+    pub fn wakeup(&self) {
+        unsafe { (self.api.mpv_wakeup)(self.handle) };
     }
 
-    pub fn poll_events(&self, mut f: impl FnMut(Event)) {
+    pub fn wait_events(&self, timeout: f64, mut f: impl FnMut(Event)) {
+        let mut timeout = timeout;
         loop {
-            let ev = unsafe { &*(self.api.mpv_wait_event)(self.handle, 0.0) };
+            let ev = unsafe { &*(self.api.mpv_wait_event)(self.handle, timeout) };
+            timeout = 0.0;
             let decoded = match ev.id {
                 0 => break,
                 EVENT_SHUTDOWN => Event::Shutdown,
                 EVENT_FILE_LOADED => Event::FileLoaded,
+                EVENT_PLAYBACK_RESTART => Event::PlaybackRestart,
                 EVENT_LOG_MESSAGE if !ev.data.is_null() => {
                     let m = unsafe { &*(ev.data as *const EventLogMessage) };
                     let (p, t) = unsafe { (cstr(m.prefix), cstr(m.text)) };
