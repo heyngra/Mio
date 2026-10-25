@@ -17,7 +17,7 @@ if grep -q 'animeos.player=test' /proc/cmdline; then
 		sleep 2
 		i=$((i + 1))
 	done
-	[ -e /run/animeos/player-done ] || say "PLAYER_TIMEOUT"
+	[ -e /run/animeos/player-done ] || { say "PLAYER_TIMEOUT"; tail -n 25 /run/animeos/selftest.log 2>/dev/null | sed "s/^/ANIMEOS: PLAYER_LOG /"; }
 fi
 
 if [ -x /usr/bin/cage ] && ls /dev/dri/card* >/dev/null 2>&1; then

@@ -5,7 +5,7 @@ RUN=/run/animeos
 DATA=/usr/share/animeos
 mkdir -p "$RUN" /run/user/0
 chmod 700 /run/user/0
-export XDG_RUNTIME_DIR=/run/user/0 LIBSEAT_BACKEND=builtin RUST_BACKTRACE=1 ANIMEOS_DATA=/var/lib/animeos
+export XDG_RUNTIME_DIR=/run/user/0 LIBSEAT_BACKEND=builtin RUST_BACKTRACE=1 ANIMEOS_DATA=/var/lib/animeos ANIMEOS_AUTOMOUNT=1
 
 if grep -q 'animeos.player=test' /proc/cmdline; then
 	test_mode=1
