@@ -1,3 +1,4 @@
+pub mod machine_id;
 mod memory;
 mod sqlite;
 
