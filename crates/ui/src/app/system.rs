@@ -3,6 +3,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use animeos_system::wifi::{self, IWD_DIR, Network, Wifi};
+use animeos_system::stick::Stick;
 use animeos_system::{Backlight, LAYOUTS, current_layout, request_layout, wired_up};
 use slint::{Timer, TimerMode};
 
@@ -41,6 +42,11 @@ impl App {
             && let Err(e) = stick.watch(|| post(App::stick_removed))
         {
             eprintln!("animeos: cannot watch the stick: {e:#}");
+        }
+        if let Some(stick) = &self.stick
+            && let Err(e) = Stick::watch_return(&stick.mount, |back| post(move |app| app.stick_returned(back)))
+        {
+            eprintln!("animeos: cannot watch for the stick coming back: {e:#}");
         }
         self.refresh_net_status();
         let onboarded = self.store.setting(onboarding::ONBOARDED).ok().flatten().is_some();
@@ -270,6 +276,31 @@ impl App {
         if let Some(stick) = self.stick.clone() {
             std::thread::spawn(move || stick.cleanup());
         }
+        self.rebuild_settings();
+        self.show_screen();
+    }
+
+    pub(super) fn stick_returned(&mut self, back: Stick) {
+        if !matches!(self.data, DataState::Removed | DataState::Ejected) {
+            return;
+        }
+        if self.stick.as_ref().is_none_or(|old| old.id != back.id) {
+            eprintln!("animeos: a different stick was plugged in, so it is not used");
+            std::thread::spawn(move || {
+                let _ = back.eject();
+            });
+            return;
+        }
+        if let Err(e) = back.watch(|| post(App::stick_removed)) {
+            eprintln!("animeos: cannot watch the stick: {e:#}");
+        }
+        self.stick = Some(back);
+        self.data = DataState::Stick;
+        self.store.reattach();
+        if !self.store.is_persistent() {
+            return;
+        }
+        self.notice.clear();
         self.rebuild_settings();
         self.show_screen();
     }

@@ -195,7 +195,9 @@ impl Store for SecureStore {
     }
 
     fn reattach(&self) {
+        let _ = fs::create_dir_all(&self.dir);
         self.attached.store(true, Ordering::Release);
+        self.persist();
     }
 
     fn forget_device(&self) -> Result<()> {
