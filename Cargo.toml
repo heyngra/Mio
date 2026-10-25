@@ -7,7 +7,6 @@ members = [
     "crates/sources",
     "crates/ui",
     "crates/animeos",
-    "spikes/egui-mpv",
     "spikes/torrent-ram",
     "xtask",
 ]
