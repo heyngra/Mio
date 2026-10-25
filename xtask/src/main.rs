@@ -14,7 +14,7 @@ struct Task {
 }
 
 const TASKS: &[Task] = &[
-    Task { name: "image", help: "Build the OS image -> dist/animeos-<version>.img (flash this with Rufus)", run: image },
+    Task { name: "image", help: "Build the OS image -> dist/animeos-<version>.img (flash this with Rufus). Reuses cage and the Debian tree when their inputs are unchanged; --full rebuilds them", run: image },
     Task { name: "image-test", help: "Build the image and boot it in QEMU: Secure Boot on and off, USB stick pulled", run: image_test },
     Task { name: "test-cage", help: "Run the egui+libmpv self-test on Wayland under the cage fork (headless, software GL, in Debian). Needs cargo x image first", run: test_cage },
     Task { name: "cage", help: "Build and unit-test the cage fork (in Debian)", run: cage },
@@ -53,8 +53,8 @@ fn print_help() {
     }
 }
 
-fn image(_: &[String]) -> Result<(), String> {
-    linux(&format!("VERSION={VERSION} bash image/build.sh"))?;
+fn image(args: &[String]) -> Result<(), String> {
+    linux(&format!("VERSION={VERSION} bash image/build.sh {}", args.join(" ")))?;
     publish_image()
 }
 
