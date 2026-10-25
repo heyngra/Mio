@@ -59,14 +59,20 @@ fn report(name: &str, p: &Phase) -> f64 {
     pct
 }
 
+const BUSY_CPU_PER_POLL: Duration = Duration::from_millis(5);
+
 fn wait_quiet(counters: &Counters, quiet_for: Duration, limit: Duration) -> bool {
     let activity = || counters.video_draws.load(Ordering::Relaxed) + counters.ui_passes.load(Ordering::Relaxed);
     let started = Instant::now();
     let (mut last, mut since) = (activity(), Instant::now());
+    let mut last_cpu = process_cpu_time();
     while started.elapsed() < limit {
         std::thread::sleep(Duration::from_millis(100));
         let now = activity();
-        if now != last {
+        let cpu = process_cpu_time();
+        let busy = cpu.saturating_sub(last_cpu) > BUSY_CPU_PER_POLL;
+        last_cpu = cpu;
+        if now != last || busy {
             (last, since) = (now, Instant::now());
         } else if since.elapsed() >= quiet_for {
             return true;
