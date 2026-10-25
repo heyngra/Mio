@@ -6,6 +6,7 @@ pub struct Args {
     pub data: Option<PathBuf>,
     pub add_folders: Vec<PathBuf>,
     pub hwdec: Option<String>,
+    pub video_sync: Option<String>,
     pub mute: bool,
     pub stats: bool,
     pub looping: bool,
@@ -30,6 +31,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Args {
             "--expect-rate" => out.expect_rate = true,
             "--expect-hwdec" => out.expect_hwdec = it.next(),
             "--hwdec" => out.hwdec = it.next(),
+            "--video-sync" => out.video_sync = it.next(),
             "--data" => out.data = it.next().map(PathBuf::from),
             "--add-folder" => out.add_folders.extend(it.next().map(PathBuf::from)),
             _ => out.input = Some(PathBuf::from(a)),
@@ -62,7 +64,8 @@ mod tests {
 
     #[test]
     fn parses_flags_and_input() {
-        let a = parse_str("--selftest --mute --expect-hwdec vaapi --expect-rate --data /tmp/x clip.mp4");
+        let a = parse_str("--selftest --mute --expect-hwdec vaapi --expect-rate --video-sync display-resample --data /tmp/x clip.mp4");
+        assert_eq!(a.video_sync.as_deref(), Some("display-resample"));
         assert!(a.selftest && a.mute && a.expect_rate);
         assert_eq!(a.expect_hwdec.as_deref(), Some("vaapi"));
         assert_eq!(a.data, Some(PathBuf::from("/tmp/x")));

@@ -148,7 +148,8 @@ pub fn run(args: Args, remote: Remote, input: Option<PathBuf>) {
     report("playing", &playing);
     let hwdec = remote.player.hwdec_current().unwrap_or_default();
     let video_fps = remote.player.container_fps();
-    println!("selftest: hwdec-current={hwdec:?} container-fps={video_fps:?}");
+    let display_hz = remote.display_hz();
+    println!("selftest: hwdec-current={hwdec:?} container-fps={video_fps:?} display-hz={display_hz:?}");
 
     println!("selftest: step pausing (+{:.1}s)", t0.elapsed().as_secs_f64());
     remote.player.set_pause(true);
@@ -183,12 +184,10 @@ pub fn run(args: Args, remote: Remote, input: Option<PathBuf>) {
     }
     if args.expect_rate {
         let draws = playing.draws as f64 / playing.wall.as_secs_f64();
-        match video_fps {
-            Some(fps) if (draws - fps).abs() <= fps * 0.1 => {}
-            other => {
-                eprintln!("selftest FAIL: draw rate {draws:.1}/s does not match the video's {other:?} fps");
-                ok = false;
-            }
+        let near = |target: f64| (draws - target).abs() <= target * 0.1;
+        if !(video_fps.is_some_and(near) || display_hz.is_some_and(near)) {
+            eprintln!("selftest FAIL: draw rate {draws:.1}/s matches neither the video's {video_fps:?} fps nor the display's {display_hz:?} Hz");
+            ok = false;
         }
     }
     println!("selftest {}", if ok { "PASS" } else { "FAIL" });

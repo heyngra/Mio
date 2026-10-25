@@ -34,6 +34,7 @@ fn main() -> anyhow::Result<ExitCode> {
         hwdec: args.hwdec.clone().unwrap_or_else(|| PlayerConfig::default().hwdec),
         mute: args.mute,
         loop_file: args.looping || args.selftest,
+        video_sync: args.video_sync.clone().unwrap_or_else(|| PlayerConfig::default().video_sync),
     };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size([1280.0, 720.0]).with_title("Anime OS"),
