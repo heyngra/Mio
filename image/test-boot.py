@@ -55,10 +55,16 @@ def make_corrupt_copy(image, tmp, wipe_trailer):
     subprocess.run(["qemu-io", "-f", "qcow2", *writes, out], check=True)
     return out
 
+def cpu_budget():
+    return max(2, int(os.environ.get("ANIMEOS_VM_CPUS") or 0) or (os.cpu_count() or 4) // 2)
+
 def run_suite(image):
     me = os.path.abspath(__file__)
-    runs = [("boot, stick pulled", []), ("damaged root image", ["--corrupt", "end"]),
-            ("damaged root image, no trailer", ["--corrupt", "end-no-trailer"])]
+    budget = cpu_budget()
+    main_cpus, corrupt_cpus = str(max(2, budget - 2)), "1"
+    print(f"[suite] {budget} CPUs for the VMs: {main_cpus} for the full boot, {corrupt_cpus} for each damaged-image boot")
+    runs = [("boot, stick pulled", ["--cpus", main_cpus]), ("damaged root image", ["--corrupt", "end", "--cpus", corrupt_cpus]),
+            ("damaged root image, no trailer", ["--corrupt", "end-no-trailer", "--cpus", corrupt_cpus])]
     procs = [(name, subprocess.Popen([sys.executable, me, image, *extra], stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, text=True)) for name, extra in runs]
     failed = []
@@ -89,6 +95,7 @@ def main():
     ap.add_argument("image")
     ap.add_argument("--no-pull", action="store_true", help="do not unplug the stick")
     ap.add_argument("--memory", default="3G")
+    ap.add_argument("--cpus", type=int, help="VM CPUs (default: half of this machine's threads)")
     ap.add_argument("--timeout", type=int, default=1200)
     ap.add_argument("--corrupt", choices=["end", "end-no-trailer"],
                     help="damage the end of the root image (squashfs tables) on a temporary copy and expect the "
@@ -115,7 +122,7 @@ def main():
     cmd = [
         "qemu-system-x86_64",
         "-machine", f"q35,accel={accel}",
-        "-cpu", "host" if accel == "kvm" else "max", "-smp", "2" if args.corrupt else "4", "-m", args.memory,
+        "-cpu", "host" if accel == "kvm" else "max", "-smp", str(args.cpus or cpu_budget()), "-m", args.memory,
         "-drive", f"if=pflash,format=raw,unit=0,file={code},readonly=on",
         "-drive", f"if=pflash,format=raw,unit=1,file={vars_copy}",
         "-device", "qemu-xhci,id=xhci",

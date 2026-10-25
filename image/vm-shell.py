@@ -160,6 +160,10 @@ def pick_accel():
     return "tcg"
 
 
+def cpu_budget():
+    return max(2, int(os.environ.get("ANIMEOS_VM_CPUS") or 0) or (os.cpu_count() or 4) // 2)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("commands", nargs="*", help="shell commands, run one after another as root")
@@ -176,6 +180,7 @@ def main():
     ap.add_argument("--screenshot", metavar="PNG", help="save the screen after the commands")
     ap.add_argument("--timeout", type=int, default=120, help="seconds for the boot, --wait-for and each command")
     ap.add_argument("--memory", default="3G")
+    ap.add_argument("--cpus", type=int, help="VM CPUs (default: half of this machine's threads)")
     ap.add_argument("-q", "--quiet", action="store_true", help="do not print the ANIMEOS boot lines")
     args = ap.parse_args()
 
@@ -216,7 +221,7 @@ def main():
     accel = pick_accel()
     cmd = [
         "qemu-system-x86_64", "-machine", f"q35,accel={accel}", "-cpu", "host" if accel == "kvm" else "max",
-        "-smp", "4", "-m", args.memory,
+        "-smp", str(args.cpus or cpu_budget()), "-m", args.memory,
         "-kernel", kernel, "-initrd", initrd, "-append", cmdline,
         "-device", "qemu-xhci,id=xhci",
         "-drive", f"if=none,id=stick,format=raw,file={args.image},snapshot=on",
