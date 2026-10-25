@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_IMAGE = os.environ.get("ANIMEOS_TEST_IMAGE", "/var/tmp/animeos-build/out/animeos-0.0.0-spike-test.img")
+BOOT = ["--entry", "console", "--append", "animeos.mode=player animeos.player=prod", "--wait-for", "PLAYER_START prod"]
+MACHINES = "/run/animeos/stick/animeos/machines"
+
+
+def vm(image, extra, commands, script=None):
+    cmd = [sys.executable, os.path.join(HERE, "vm-shell.py"), "--image", image, *BOOT, *extra]
+    if script:
+        cmd += ["--script", script]
+    out = subprocess.run(cmd + commands, capture_output=True, text=True, timeout=300)
+    return out.stdout + out.stderr
+
+
+def main():
+    image = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_IMAGE
+    tmp = tempfile.mkdtemp(prefix="animeos-data-")
+    stick = os.path.join(tmp, "stick.qcow2")
+    failures = []
+
+    def check(name, ok, detail=""):
+        print(f"[data] {'PASS' if ok else 'FAIL'}  {name} {detail}")
+        if not ok:
+            failures.append(name)
+
+    first = vm(
+        image, ["--disk-mib", "1536", "--keep", stick], [f"grep -c /run/animeos/stick /proc/mounts", f"ls {MACHINES}/*/store.bin"],
+        script="sleep 9; keys esc; sleep 1.5; keys esc; sleep 3",
+    )
+    check("first boot creates the data partition", "DATA creating the data partition" in first)
+    check("first boot mounts it", "DATA mounted" in first)
+    check("the app saved its store on the stick", re.search(r"machines/\S+/store\.bin", first) is not None)
+
+    second = vm(image, ["--keep", stick], [f"ls -la {MACHINES}/*/store.bin", "lsblk -no PARTLABEL /dev/sda"])
+    check("second boot mounts the same partition", "DATA mounted" in second)
+    check("second boot does not create another", "DATA creating" not in second)
+    check("the store survived the reboot", re.search(r"-rw[-r]+ .* store\.bin", second) is not None)
+
+    third = vm(
+        image, ["--keep", stick, "--pull"], ["grep -c /run/animeos/stick /proc/mounts; pgrep -x animeos | head -1"],
+        script="sleep 6",
+    )
+    after_pull = re.search(r"\n0\n(\d+)\n", third)
+    check("a pulled stick is unmounted", "\n0\n" in third)
+    check("the app keeps running without the stick", after_pull is not None, after_pull.group(1) if after_pull else "")
+
+    if failures:
+        print("[data] logs kept in", tmp)
+        for name, text in (("first", first), ("second", second), ("third", third)):
+            print(f"----- {name} boot -----\n{text[-1500:]}")
+    else:
+        shutil.rmtree(tmp, ignore_errors=True)
+    print("[data] RESULT:", "PASS" if not failures else "FAIL (" + ", ".join(failures) + ")")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

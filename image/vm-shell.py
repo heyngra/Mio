@@ -146,6 +146,52 @@ def qmp(path, *commands):
     return replies[1:]
 
 
+QCODES = {" ": "spc", "\n": "ret", "-": "minus", "=": "equal", ".": "dot", ",": "comma", "/": "slash", ";": "semicolon"}
+
+
+def type_keys(text):
+    presses = []
+    for ch in text:
+        if ch.isalpha() and ch.isascii():
+            keys = [ch.lower()] + (["shift"] if ch.isupper() else [])
+        elif ch.isdigit():
+            keys = [ch]
+        elif ch in QCODES:
+            keys = [QCODES[ch]]
+        else:
+            raise SystemExit(f"cannot type {ch!r}")
+        presses.append([{"type": "qcode", "data": k} for k in keys])
+    return presses
+
+
+def run_script(script, qmp_sock, serial, tmp):
+    for step in (s.strip() for s in script.split(";")):
+        if not step:
+            continue
+        verb, _, rest = step.partition(" ")
+        if verb == "sleep":
+            time.sleep(float(rest))
+        elif verb == "keys":
+            for chord in rest.split():
+                qmp(qmp_sock, ("send-key", {"keys": [{"type": "qcode", "data": k} for k in chord.split("-")]}))
+                time.sleep(0.4)
+        elif verb == "type":
+            for keys in type_keys(rest):
+                qmp(qmp_sock, ("send-key", {"keys": keys}))
+                time.sleep(0.15)
+        elif verb == "shot":
+            ppm = os.path.join(tmp, "screen.ppm")
+            qmp(qmp_sock, ("screendump", {"filename": ppm}))
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", ppm, rest], check=True)
+            print(f"[vm] screen saved to {rest}")
+        elif verb == "sh":
+            print(f"$ {rest}")
+            code, out = serial.run(rest, 60)
+            print(out or "")
+        else:
+            raise SystemExit(f"unknown script step: {step}")
+
+
 def pick_accel():
     if not os.access("/dev/kvm", os.W_OK):
         for module in ("kvm_amd", "kvm_intel"):
@@ -175,6 +221,9 @@ def main():
     ap.add_argument("--app", action="store_true", help="build the player (cargo, release) and use it as /usr/bin/animeos")
     ap.add_argument("--file", action="append", default=[], metavar="LOCAL:REMOTE", help="also put this file on the root")
     ap.add_argument("--wait-for", metavar="REGEX", help="before the commands, wait until this appears on the serial console")
+    ap.add_argument("--disk-mib", type=int, help="make the stick this big (MiB), so the first boot has room to create the data partition")
+    ap.add_argument("--keep", metavar="FILE", help="keep the stick's changes in this qcow2 file between runs (made with --disk-mib on first use)")
+    ap.add_argument("--script", metavar="STEPS", help="after boot, run steps separated by semicolons: sleep N; keys ret down shift-a; type TEXT; shot FILE.png; sh COMMAND")
     ap.add_argument("--pull", action="store_true", help="unplug the USB stick before the commands (implies --copy)")
     ap.add_argument("--copy", action="store_true", help="copy the root image to RAM as on a real boot (about 5 s); without it the root runs from the stick (animeos.nocopy)")
     ap.add_argument("--screenshot", metavar="PNG", help="save the screen after the commands")
@@ -218,13 +267,20 @@ def main():
         print(f"[vm] on top of the image: {', '.join(sorted(files))}")
 
     serial_sock, qmp_sock = os.path.join(tmp, "serial.sock"), os.path.join(tmp, "qmp.sock")
+    drive = f"if=none,id=stick,format=raw,file={args.image},snapshot=on"
+    if args.disk_mib or args.keep:
+        overlay = args.keep or os.path.join(tmp, "stick.qcow2")
+        if not os.path.exists(overlay):
+            size = f"{args.disk_mib}M" if args.disk_mib else []
+            subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-b", os.path.abspath(args.image), "-F", "raw", overlay] + ([size] if size else []), check=True)
+        drive = f"if=none,id=stick,format=qcow2,file={overlay}"
     accel = pick_accel()
     cmd = [
         "qemu-system-x86_64", "-machine", f"q35,accel={accel}", "-cpu", "host" if accel == "kvm" else "max",
         "-smp", str(args.cpus or cpu_budget()), "-m", args.memory,
         "-kernel", kernel, "-initrd", initrd, "-append", cmdline,
         "-device", "qemu-xhci,id=xhci",
-        "-drive", f"if=none,id=stick,format=raw,file={args.image},snapshot=on",
+        "-drive", drive,
         "-device", "usb-storage,bus=xhci.0,drive=stick,id=stickdev",
         "-vga", "none", "-device", "virtio-gpu-pci,xres=1920,yres=1080", "-device", "usb-tablet",
         "-audiodev", "none,id=snd0", "-device", "intel-hda", "-device", "hda-duplex,audiodev=snd0",
@@ -262,6 +318,9 @@ def main():
         if args.pull:
             print("[vm] unplugging the USB stick:", qmp(qmp_sock, ("device_del", {"id": "stickdev"}))[0])
             time.sleep(1)
+
+        if args.script:
+            run_script(args.script, qmp_sock, serial, tmp)
 
         for command in args.commands:
             print(f"$ {command}")

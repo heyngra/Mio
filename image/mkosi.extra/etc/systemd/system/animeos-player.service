@@ -1,8 +1,8 @@
 [Unit]
 Description=Anime OS player under cage (phase 1 spike)
 ConditionKernelCommandLine=animeos.mode=player
-After=systemd-user-sessions.service systemd-udev-settle.service getty@tty1.service
-Wants=systemd-udev-settle.service
+After=systemd-user-sessions.service systemd-udev-settle.service getty@tty1.service animeos-data.service iwd.service
+Wants=systemd-udev-settle.service animeos-data.service iwd.service
 Conflicts=getty@tty1.service
 
 [Service]

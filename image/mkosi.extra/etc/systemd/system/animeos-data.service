@@ -1,0 +1,14 @@
+[Unit]
+Description=Anime OS data partition on the boot stick
+ConditionKernelCommandLine=animeos.mode=player
+After=systemd-udev-settle.service local-fs.target
+Wants=systemd-udev-settle.service
+Before=animeos-player.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/animeos-data
+StandardOutput=journal+console
+StandardError=journal+console
+TimeoutStartSec=180

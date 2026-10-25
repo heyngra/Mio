@@ -1,12 +1,15 @@
 #!/bin/sh
 set -eu
 
-chmod 755 /usr/local/bin/animeos-boot-check /usr/local/bin/animeos-player /usr/local/bin/animeos-report
+chmod 755 /usr/local/bin/animeos-boot-check /usr/local/bin/animeos-player /usr/local/bin/animeos-report /usr/local/bin/animeos-data
 
 update-initramfs -c -k all
 
 systemctl enable animeos-boot-check.service
 systemctl enable animeos-player.service
 systemctl enable seatd.service 2>/dev/null || true
+systemctl enable iwd.service systemd-networkd.service systemd-resolved.service 2>/dev/null || true
+ln -sf ../run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
+fc-cache -f 2>/dev/null || true
 
 : >/etc/machine-id

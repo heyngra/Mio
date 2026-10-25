@@ -5,7 +5,21 @@ RUN=/run/animeos
 DATA=/usr/share/animeos
 mkdir -p "$RUN" /run/user/0
 chmod 700 /run/user/0
-export XDG_RUNTIME_DIR=/run/user/0 LIBSEAT_BACKEND=builtin RUST_BACKTRACE=1 ANIMEOS_DATA=/var/lib/animeos ANIMEOS_AUTOMOUNT=1
+export XDG_RUNTIME_DIR=/run/user/0 LIBSEAT_BACKEND=builtin RUST_BACKTRACE=1 ANIMEOS_STICK=/run/animeos/stick ANIMEOS_AUTOMOUNT=1
+grep -q animeos.log_ui /proc/cmdline && export ANIMEOS_LOG_UI=1
+
+systemd-detect-virt -q 2>/dev/null && export WLR_DRM_NO_ATOMIC=1
+
+run_app() {
+	while :; do
+		layout=$(cat "$RUN/xkb-layout" 2>/dev/null)
+		[ -n "$layout" ] && export XKB_DEFAULT_LAYOUT="$layout"
+		/usr/bin/cage -s -- /usr/bin/animeos "$@"
+		rc=$?
+		[ "$rc" = 10 ] || return "$rc"
+		say "SESSION_RESTART layout=$(cat "$RUN/xkb-layout" 2>/dev/null)"
+	done
+}
 
 /usr/bin/pipewire >"$RUN/pipewire.log" 2>&1 &
 /usr/bin/wireplumber >"$RUN/wireplumber.log" 2>&1 &
@@ -26,7 +40,7 @@ say "AUDIO_SINKS $(sinks)"
 if grep -q 'animeos.player=prod' /proc/cmdline; then
 	say "PLAYER_START prod"
 	while :; do
-		/usr/bin/cage -s -- /usr/bin/animeos >>"$RUN/player.log" 2>&1
+		run_app >>"$RUN/player.log" 2>&1
 		rc=$?
 		say "PLAYER_EXIT rc=$rc"
 		[ "$rc" = 0 ] && exit 0

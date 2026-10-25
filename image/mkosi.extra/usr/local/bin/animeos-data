@@ -1,0 +1,73 @@
+#!/bin/sh
+say() { echo "ANIMEOS: $*"; }
+
+MNT=/run/animeos/stick
+MIB=2048
+MIN_DATA=$((256 * MIB))
+FS_TYPE_LINUX=0FC63DAF-8483-4772-8E79-3D69D8477DE4
+
+mkdir -p "$MNT"
+
+root=$(readlink -f /dev/disk/by-partlabel/root-a 2>/dev/null)
+if [ -z "$root" ] || [ ! -b "$root" ]; then
+	say "DATA none (no root-a partition, not booted from a stick)"
+	exit 0
+fi
+disk="/dev/$(lsblk -no pkname "$root" | head -n1)"
+[ -b "$disk" ] || { say "DATA none (cannot find the disk of $root)"; exit 0; }
+
+data=$(readlink -f /dev/disk/by-partlabel/data 2>/dev/null)
+if [ -z "$data" ] || [ ! -b "$data" ]; then
+	last_end=0
+	root_size=0
+	table=/run/animeos/partitions.txt
+	sfdisk -d "$disk" 2>/dev/null | sed -n 's/^\/dev\/[^ ]* *: *//p' | sed 's/,/ /g; s/= */=/g' \
+		| awk '{ for (i = 1; i <= NF; i++) { split($i, kv, "="); v[kv[1]] = kv[2] } gsub(/"/, "", v["name"]); print v["start"], v["size"], v["name"] }' >"$table"
+	while read -r start size name; do
+		end=$((start + size))
+		[ "$end" -gt "$last_end" ] && last_end=$end
+		[ "$name" = root-a ] && root_size=$size
+	done <"$table"
+	total=$(blockdev --getsz "$disk")
+	usable_end=$((total - 34))
+	free=$((usable_end - last_end))
+	if [ "$free" -lt "$MIN_DATA" ]; then
+		say "DATA none (only $((free / MIB)) MiB free on $disk, no room for saved data)"
+		exit 0
+	fi
+	start=$last_end
+	if [ "$root_size" -gt 0 ] && [ "$free" -ge $((root_size + MIN_DATA)) ]; then
+		start=$((last_end + root_size))
+	fi
+	start=$(( (start + MIB - 1) / MIB * MIB ))
+	say "DATA creating the data partition on $disk from sector $start"
+	if ! echo "start=$start, type=$FS_TYPE_LINUX, name=data" | sfdisk --append --quiet --no-reread "$disk" >/run/animeos/sfdisk.log 2>&1; then
+		say "DATA none (sfdisk failed: $(tail -n1 /run/animeos/sfdisk.log))"
+		exit 0
+	fi
+	partx -u "$disk" >/dev/null 2>&1 || blockdev --rereadpt "$disk" >/dev/null 2>&1
+	udevadm settle --timeout=10 2>/dev/null
+	i=0
+	while [ ! -b /dev/disk/by-partlabel/data ] && [ "$i" -lt 50 ]; do
+		sleep 0.2
+		i=$((i + 1))
+	done
+	data=$(readlink -f /dev/disk/by-partlabel/data 2>/dev/null)
+	if [ -z "$data" ] || [ ! -b "$data" ]; then
+		say "DATA none (the new partition did not appear)"
+		exit 0
+	fi
+	if ! mkfs.ext4 -q -F -L animeos-data -m 0 -E lazy_itable_init=1,lazy_journal_init=1 "$data" >/run/animeos/mkfs.log 2>&1; then
+		say "DATA none (mkfs failed: $(tail -n1 /run/animeos/mkfs.log))"
+		exit 0
+	fi
+else
+	e2fsck -p "$data" >/run/animeos/fsck.log 2>&1 || say "DATA fsck says: $(tail -n1 /run/animeos/fsck.log)"
+fi
+
+if mount -o rw,noatime,nodev,nosuid,noexec,errors=remount-ro,commit=5 "$data" "$MNT"; then
+	say "DATA mounted $data at $MNT ($(df -h --output=avail "$MNT" | tail -n1 | tr -d ' ') free)"
+else
+	say "DATA none (could not mount $data)"
+fi
+exit 0
