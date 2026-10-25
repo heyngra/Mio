@@ -15,9 +15,7 @@ pub struct Chapter {
 
 fn is_opening_token(token: &str) -> bool {
     OPENING_WORDS.iter().any(|word| {
-        token
-            .strip_prefix(word)
-            .is_some_and(|digits| digits.is_empty() || digits.chars().all(|c| c.is_ascii_digit()))
+        token.strip_prefix(word).is_some_and(|digits| digits.is_empty() || digits.chars().all(|c| c.is_ascii_digit()))
     })
 }
 
@@ -170,12 +168,8 @@ mod tests {
 
     #[test]
     fn several_openings_each_get_their_own_window() {
-        let chapters = [
-            ch("OP1", 0.0, 90.0),
-            ch("Part A", 90.0, 600.0),
-            ch("OP2", 600.0, 690.0),
-            ch("Part B", 690.0, 1400.0),
-        ];
+        let chapters =
+            [ch("OP1", 0.0, 90.0), ch("Part A", 90.0, 600.0), ch("OP2", 600.0, 690.0), ch("Part B", 690.0, 1400.0)];
         assert_eq!(skip_target(&chapters, 30.0), Some(90.0));
         assert_eq!(skip_target(&chapters, 300.0), None);
         assert_eq!(skip_target(&chapters, 650.0), Some(690.0));
@@ -183,7 +177,12 @@ mod tests {
 
     #[test]
     fn adjacent_opening_chapters_skip_to_the_end_of_the_run() {
-        let chapters = [ch("Part A", 0.0, 60.0), ch("OP part 1", 60.0, 100.0), ch("OP part 2", 100.0, 150.0), ch("Part B", 150.0, 600.0)];
+        let chapters = [
+            ch("Part A", 0.0, 60.0),
+            ch("OP part 1", 60.0, 100.0),
+            ch("OP part 2", 100.0, 150.0),
+            ch("Part B", 150.0, 600.0),
+        ];
         assert_eq!(skip_target(&chapters, 70.0), Some(150.0));
         assert_eq!(skip_target(&chapters, 120.0), Some(150.0));
     }

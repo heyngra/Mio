@@ -9,7 +9,6 @@ impl ListNav {
         Self { len, index: 0 }
     }
 
-
     pub fn is_empty(&self) -> bool {
         self.len == 0
     }
@@ -17,7 +16,6 @@ impl ListNav {
     pub fn index(&self) -> usize {
         self.index
     }
-
 
     pub fn select(&mut self, index: usize) {
         self.index = index.min(self.len.saturating_sub(1));

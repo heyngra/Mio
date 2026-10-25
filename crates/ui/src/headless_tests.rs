@@ -21,9 +21,16 @@ fn library() -> Library {
 }
 
 fn input(keys: &[Key]) -> RawInput {
-    let mut raw = RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 720.0))), ..Default::default() };
+    let mut raw =
+        RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 720.0))), ..Default::default() };
     for key in keys {
-        raw.events.push(Event::Key { key: *key, physical_key: Some(*key), pressed: true, repeat: false, modifiers: Modifiers::NONE });
+        raw.events.push(Event::Key {
+            key: *key,
+            physical_key: Some(*key),
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        });
     }
     raw
 }
@@ -68,9 +75,8 @@ fn series_enter_plays_and_escape_goes_back() {
     let lib = library();
     let store = animeos_store::MemoryStore::new();
     let mut state = SeriesState::open(0, &lib.series[0], &store);
-    let show = |keys: &[Key], state: &mut SeriesState| {
-        frame(&ctx, keys, |ui, k| series::show(ui, state, k, &lib.series[0])).0
-    };
+    let show =
+        |keys: &[Key], state: &mut SeriesState| frame(&ctx, keys, |ui, k| series::show(ui, state, k, &lib.series[0])).0;
 
     show(&[], &mut state);
     let second = show(&[Key::ArrowDown, Key::Enter], &mut state);

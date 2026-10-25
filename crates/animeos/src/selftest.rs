@@ -25,12 +25,7 @@ struct Phase {
 }
 
 fn measure(counters: &Counters, secs: u64, label: &str) -> Phase {
-    let load = || {
-        (
-            counters.video_draws.load(Ordering::Relaxed),
-            counters.ui_passes.load(Ordering::Relaxed),
-        )
-    };
+    let load = || (counters.video_draws.load(Ordering::Relaxed), counters.ui_passes.load(Ordering::Relaxed));
     let (d0, p0) = load();
     let (cpu0, t0) = (process_cpu_time(), Instant::now());
     let mut per_second = Vec::new();
@@ -43,12 +38,7 @@ fn measure(counters: &Counters, secs: u64, label: &str) -> Phase {
     }
     let (d1, p1) = load();
     println!("selftest: {label} draws per second {per_second:?}");
-    Phase {
-        cpu: process_cpu_time() - cpu0,
-        wall: t0.elapsed(),
-        draws: d1 - d0,
-        passes: p1 - p0,
-    }
+    Phase { cpu: process_cpu_time() - cpu0, wall: t0.elapsed(), draws: d1 - d0, passes: p1 - p0 }
 }
 
 fn cpu_percent(p: &Phase) -> f64 {
@@ -161,7 +151,10 @@ pub fn run(args: Args, remote: Remote, input: Option<PathBuf>) {
     let paused_before = remote.state.lock().map(|s| s.paused).unwrap_or(false);
     let idle = measure(&counters, PHASE_SECS, "paused");
     let paused_after = remote.state.lock().map(|s| s.paused).unwrap_or(false);
-    println!("selftest: pause state before={paused_before} after={paused_after} position={:?}", remote.player.position());
+    println!(
+        "selftest: pause state before={paused_before} after={paused_after} position={:?}",
+        remote.player.position()
+    );
     let idle_pct = report("paused-idle", &idle);
 
     if playing.draws == 0 && !args.slow {
@@ -186,7 +179,9 @@ pub fn run(args: Args, remote: Remote, input: Option<PathBuf>) {
         let draws = playing.draws as f64 / playing.wall.as_secs_f64();
         let near = |target: f64| (draws - target).abs() <= target * 0.1;
         if !(video_fps.is_some_and(near) || display_hz.is_some_and(near)) {
-            eprintln!("selftest FAIL: draw rate {draws:.1}/s matches neither the video's {video_fps:?} fps nor the display's {display_hz:?} Hz");
+            eprintln!(
+                "selftest FAIL: draw rate {draws:.1}/s matches neither the video's {video_fps:?} fps nor the display's {display_hz:?} Hz"
+            );
             ok = false;
         }
     }

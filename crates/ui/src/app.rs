@@ -130,8 +130,7 @@ impl App {
         let counters = Arc::new(Counters::default());
         let shared = Arc::new(Mutex::new(State::default()));
         let (tx, commands) = mpsc::channel();
-        let remote =
-            Remote {
+        let remote = Remote {
             tx,
             ctx: cc.egui_ctx.clone(),
             player: player.clone(),
@@ -374,21 +373,27 @@ impl App {
         if self.store.is_persistent() && !self.save_failed {
             return;
         }
-        egui::Area::new(ui.scope_id().with("banner")).anchor(egui::Align2::RIGHT_TOP, [-12.0, 8.0]).show(ui.ctx(), |ui| {
-            egui::Frame::popup(ui.style()).show(ui, |ui| {
-                ui.colored_label(theme::WARN, "Changes can't be saved");
-            });
-        });
+        egui::Area::new(ui.scope_id().with("banner")).anchor(egui::Align2::RIGHT_TOP, [-12.0, 8.0]).show(
+            ui.ctx(),
+            |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.colored_label(theme::WARN, "Changes can't be saved");
+                });
+            },
+        );
     }
 
     fn player_error(&self, ui: &mut egui::Ui) {
         if let Some(error) = &self.pstate.error {
-            egui::Area::new(ui.scope_id().with("error")).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ui.ctx(), |ui| {
-                egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.colored_label(theme::WARN, format!("Could not play this file: {error}"));
-                    widgets::note(ui, "Press Esc to go back");
-                });
-            });
+            egui::Area::new(ui.scope_id().with("error")).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(
+                ui.ctx(),
+                |ui| {
+                    egui::Frame::popup(ui.style()).show(ui, |ui| {
+                        ui.colored_label(theme::WARN, format!("Could not play this file: {error}"));
+                        widgets::note(ui, "Press Esc to go back");
+                    });
+                },
+            );
         }
     }
 }
@@ -435,7 +440,8 @@ impl eframe::App for App {
                         counters: &self.counters,
                         title: &playing.title,
                         next: playing.next.as_deref(),
-                        display_hz: Some(f64::from_bits(self.display_hz.load(Ordering::Acquire))).filter(|v| !v.is_nan()),
+                        display_hz: Some(f64::from_bits(self.display_hz.load(Ordering::Acquire)))
+                            .filter(|v| !v.is_nan()),
                     };
                     let action = self.view.show(ui, &pctx, &keys);
                     self.player_error(ui);
@@ -448,11 +454,17 @@ impl eframe::App for App {
             self.banner(ui);
         }
         if self.ignore_input {
-            egui::Area::new(ui.scope_id().with("selftest")).anchor(egui::Align2::CENTER_TOP, [0.0, 8.0]).show(&ctx, |ui| {
-                egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.colored_label(theme::WARN, "Self-test running, input is ignored. The app starts when it ends.");
-                });
-            });
+            egui::Area::new(ui.scope_id().with("selftest")).anchor(egui::Align2::CENTER_TOP, [0.0, 8.0]).show(
+                &ctx,
+                |ui| {
+                    egui::Frame::popup(ui.style()).show(ui, |ui| {
+                        ui.colored_label(
+                            theme::WARN,
+                            "Self-test running, input is ignored. The app starts when it ends.",
+                        );
+                    });
+                },
+            );
         }
         if let Some(action) = action {
             self.handle(&ctx, action);
@@ -461,7 +473,17 @@ impl eframe::App for App {
 
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         if self.ignore_input {
-            raw_input.events.retain(|e| !matches!(e, egui::Event::Key { .. } | egui::Event::Text(_) | egui::Event::PointerMoved(_) | egui::Event::PointerButton { .. } | egui::Event::Touch { .. } | egui::Event::MouseWheel { .. }));
+            raw_input.events.retain(|e| {
+                !matches!(
+                    e,
+                    egui::Event::Key { .. }
+                        | egui::Event::Text(_)
+                        | egui::Event::PointerMoved(_)
+                        | egui::Event::PointerButton { .. }
+                        | egui::Event::Touch { .. }
+                        | egui::Event::MouseWheel { .. }
+                )
+            });
         }
     }
 
@@ -494,4 +516,3 @@ fn native_display(cc: &eframe::CreationContext<'_>) -> NativeDisplay {
     eprintln!("animeos: native display handed to mpv: {name}");
     display
 }
-

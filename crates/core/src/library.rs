@@ -4,9 +4,8 @@ use std::path::Path;
 use crate::media::{FileEntry, MediaKey};
 use crate::parse::{Kind, ParsedName, parse_filename};
 
-const VIDEO_EXTENSIONS: &[&str] = &[
-    "mkv", "mp4", "avi", "webm", "mov", "m4v", "ts", "m2ts", "wmv", "flv", "ogv", "mpg", "mpeg",
-];
+const VIDEO_EXTENSIONS: &[&str] =
+    &["mkv", "mp4", "avi", "webm", "mov", "m4v", "ts", "m2ts", "wmv", "flv", "ogv", "mpg", "mpeg"];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Episode {
@@ -50,10 +49,10 @@ pub fn series_key(title: &str) -> String {
 pub fn build_library(files: impl IntoIterator<Item = FileEntry>) -> Library {
     let mut groups: BTreeMap<String, Vec<Episode>> = BTreeMap::new();
     for file in files {
-        let name = file.path.file_name().map_or_else(
-            || file.path.to_string_lossy().into_owned(),
-            |name| name.to_string_lossy().into_owned(),
-        );
+        let name = file
+            .path
+            .file_name()
+            .map_or_else(|| file.path.to_string_lossy().into_owned(), |name| name.to_string_lossy().into_owned());
         let parsed = parse_filename(&name);
         let mut key = series_key(&parsed.title);
         if key.is_empty() {
@@ -67,11 +66,7 @@ pub fn build_library(files: impl IntoIterator<Item = FileEntry>) -> Library {
         .map(|(key, mut episodes)| {
             episodes.sort_by_cached_key(episode_order);
             let title = common_title(&episodes);
-            Series {
-                key,
-                title,
-                episodes,
-            }
+            Series { key, title, episodes }
         })
         .collect();
     series.sort_by_cached_key(|s| (s.title.to_lowercase(), s.title.clone(), s.key.clone()));
@@ -86,12 +81,7 @@ fn episode_order(episode: &Episode) -> EpisodeOrder {
         Kind::Episode => String::new(),
         Kind::Special(label) => label.clone(),
     };
-    let file_name = episode
-        .file
-        .path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let file_name = episode.file.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     (
         matches!(parsed.kind, Kind::Special(_)),
         parsed.season.unwrap_or(1),
@@ -131,25 +121,30 @@ mod tests {
     use super::*;
 
     fn file(path: &str) -> FileEntry {
-        FileEntry {
-            path: PathBuf::from(path),
-            size: 1,
-        }
+        FileEntry { path: PathBuf::from(path), size: 1 }
     }
 
     fn names(series: &Series) -> Vec<String> {
-        series
-            .episodes
-            .iter()
-            .map(|e| e.file.path.file_name().unwrap().to_string_lossy().into_owned())
-            .collect()
+        series.episodes.iter().map(|e| e.file.path.file_name().unwrap().to_string_lossy().into_owned()).collect()
     }
 
     #[test]
     fn video_extensions_are_recognised_case_insensitively() {
         for name in [
-            "a.mkv", "a.MP4", "a.avi", "a.webm", "a.MOV", "a.m4v", "a.ts", "a.m2ts", "a.wmv",
-            "a.flv", "a.ogv", "a.mpg", "a.MPEG", "/x/y/z.Mkv",
+            "a.mkv",
+            "a.MP4",
+            "a.avi",
+            "a.webm",
+            "a.MOV",
+            "a.m4v",
+            "a.ts",
+            "a.m2ts",
+            "a.wmv",
+            "a.flv",
+            "a.ogv",
+            "a.mpg",
+            "a.MPEG",
+            "/x/y/z.Mkv",
         ] {
             assert!(is_video_file(Path::new(name)), "{name}");
         }
@@ -227,20 +222,13 @@ mod tests {
 
     #[test]
     fn numeric_titles_are_not_merged() {
-        let lib = build_library([
-            file("/m/Steins;Gate 0 - 01.mkv"),
-            file("/m/Steins;Gate - 01.mkv"),
-        ]);
+        let lib = build_library([file("/m/Steins;Gate 0 - 01.mkv"), file("/m/Steins;Gate - 01.mkv")]);
         assert_eq!(lib.series.len(), 2);
     }
 
     #[test]
     fn episodes_sort_numerically_not_lexically() {
-        let lib = build_library([
-            file("/m/Show - 10.mkv"),
-            file("/m/Show - 2.mkv"),
-            file("/m/Show - 1.mkv"),
-        ]);
+        let lib = build_library([file("/m/Show - 10.mkv"), file("/m/Show - 2.mkv"), file("/m/Show - 1.mkv")]);
         assert_eq!(names(&lib.series[0]), ["Show - 1.mkv", "Show - 2.mkv", "Show - 10.mkv"]);
     }
 
@@ -269,10 +257,7 @@ mod tests {
 
     #[test]
     fn same_episode_ties_break_by_file_name() {
-        let lib = build_library([
-            file("/m/[B] Show - 01.mkv"),
-            file("/m/[A] Show - 01.mkv"),
-        ]);
+        let lib = build_library([file("/m/[B] Show - 01.mkv"), file("/m/[A] Show - 01.mkv")]);
         assert_eq!(names(&lib.series[0]), ["[A] Show - 01.mkv", "[B] Show - 01.mkv"]);
     }
 
@@ -300,15 +285,9 @@ mod tests {
 
     #[test]
     fn series_title_ties_break_alphabetically() {
-        let lib = build_library([
-            file("/m/Steins;Gate - 01.mkv"),
-            file("/m/Steins Gate - 02.mkv"),
-        ]);
+        let lib = build_library([file("/m/Steins;Gate - 01.mkv"), file("/m/Steins Gate - 02.mkv")]);
         assert_eq!(lib.series[0].title, "Steins Gate");
-        let reversed = build_library([
-            file("/m/Steins Gate - 02.mkv"),
-            file("/m/Steins;Gate - 01.mkv"),
-        ]);
+        let reversed = build_library([file("/m/Steins Gate - 02.mkv"), file("/m/Steins;Gate - 01.mkv")]);
         assert_eq!(lib, reversed);
     }
 
@@ -342,11 +321,7 @@ mod tests {
 
     #[test]
     fn next_after_returns_following_episode() {
-        let lib = build_library([
-            file("/m/Show - 01.mkv"),
-            file("/m/Show - 02.mkv"),
-            file("/m/Show - 03.mkv"),
-        ]);
+        let lib = build_library([file("/m/Show - 01.mkv"), file("/m/Show - 02.mkv"), file("/m/Show - 03.mkv")]);
         let series = &lib.series[0];
         let next = series.next_after(Path::new("/m/Show - 01.mkv")).unwrap();
         assert_eq!(next.file.path, PathBuf::from("/m/Show - 02.mkv"));
@@ -379,11 +354,7 @@ mod tests {
 
     #[test]
     fn next_after_on_empty_series_is_none() {
-        let series = Series {
-            key: String::new(),
-            title: String::new(),
-            episodes: Vec::new(),
-        };
+        let series = Series { key: String::new(), title: String::new(), episodes: Vec::new() };
         assert!(series.next_after(Path::new("/m/a.mkv")).is_none());
     }
 }

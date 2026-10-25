@@ -53,25 +53,18 @@ impl SqliteStore {
 
     fn init(mut conn: Connection) -> Result<Self> {
         migrate(&mut conn)?;
-        Ok(Self {
-            conn: Mutex::new(conn),
-        })
+        Ok(Self { conn: Mutex::new(conn) })
     }
 
     fn conn(&self) -> MutexGuard<'_, Connection> {
-        self.conn
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.conn.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
 
 fn migrate(conn: &mut Connection) -> Result<()> {
     let version: usize = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     if version > MIGRATIONS.len() {
-        bail!(
-            "database schema version {version} is newer than supported {}",
-            MIGRATIONS.len()
-        );
+        bail!("database schema version {version} is newer than supported {}", MIGRATIONS.len());
     }
     for (index, sql) in MIGRATIONS.iter().enumerate().skip(version) {
         let tx = conn.transaction()?;
@@ -117,13 +110,7 @@ impl Store for SqliteStore {
                 position = excluded.position,
                 duration = excluded.duration,
                 updated_at = excluded.updated_at",
-            params![
-                record.key.0,
-                record.title,
-                record.position,
-                record.duration,
-                record.updated_at
-            ],
+            params![record.key.0, record.title, record.position, record.duration, record.updated_at],
         )?;
         Ok(())
     }
@@ -135,15 +122,12 @@ impl Store for SqliteStore {
             "SELECT key, title, position, duration, updated_at FROM watch
              ORDER BY updated_at DESC, key ASC LIMIT ?1",
         )?;
-        let records = stmt
-            .query_map(params![limit], watch_from_row)?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let records = stmt.query_map(params![limit], watch_from_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(records)
     }
 
     fn forget_watch(&self, key: &MediaKey) -> Result<()> {
-        self.conn()
-            .execute("DELETE FROM watch WHERE key = ?1", params![key.0])?;
+        self.conn().execute("DELETE FROM watch WHERE key = ?1", params![key.0])?;
         Ok(())
     }
 
@@ -167,21 +151,14 @@ impl Store for SqliteStore {
     }
 
     fn remove_folder(&self, path: &Path) -> Result<()> {
-        self.conn().execute(
-            "DELETE FROM folder WHERE path = ?1",
-            params![folder_string(path)],
-        )?;
+        self.conn().execute("DELETE FROM folder WHERE path = ?1", params![folder_string(path)])?;
         Ok(())
     }
 
     fn setting(&self, name: &str) -> Result<Option<String>> {
         Ok(self
             .conn()
-            .query_row(
-                "SELECT value FROM setting WHERE name = ?1",
-                params![name],
-                |row| row.get(0),
-            )
+            .query_row("SELECT value FROM setting WHERE name = ?1", params![name], |row| row.get(0))
             .optional()?)
     }
 
@@ -221,13 +198,7 @@ mod tests {
     }
 
     fn record(key: &str, updated_at: i64) -> WatchRecord {
-        WatchRecord {
-            key: MediaKey(key.into()),
-            title: "Title".into(),
-            position: 42.5,
-            duration: 1400.0,
-            updated_at,
-        }
+        WatchRecord { key: MediaKey(key.into()), title: "Title".into(), position: 42.5, duration: 1400.0, updated_at }
     }
 
     #[test]
@@ -244,10 +215,7 @@ mod tests {
         }
         let store = SqliteStore::open(&path).unwrap();
         assert_eq!(store.watch(&saved.key).unwrap(), Some(saved));
-        assert_eq!(
-            store.folders().unwrap(),
-            vec![PathBuf::from("/media/one"), PathBuf::from("/media/two")]
-        );
+        assert_eq!(store.folders().unwrap(), vec![PathBuf::from("/media/one"), PathBuf::from("/media/two")]);
         assert_eq!(store.setting("volume").unwrap().as_deref(), Some("55"));
         store.add_folder(PathBuf::from("/media/three")).unwrap();
         assert_eq!(store.folders().unwrap().len(), 3);
@@ -256,10 +224,7 @@ mod tests {
     #[test]
     fn schema_version_is_set() {
         let store = SqliteStore::open_in_memory().unwrap();
-        let version: usize = store
-            .conn()
-            .query_row("PRAGMA user_version", [], |row| row.get(0))
-            .unwrap();
+        let version: usize = store.conn().query_row("PRAGMA user_version", [], |row| row.get(0)).unwrap();
         assert_eq!(version, MIGRATIONS.len());
     }
 
@@ -269,8 +234,7 @@ mod tests {
         let path = dir.0.join("animeos.db");
         drop(SqliteStore::open(&path).unwrap());
         let conn = Connection::open(&path).unwrap();
-        conn.pragma_update(None, "user_version", MIGRATIONS.len() + 1)
-            .unwrap();
+        conn.pragma_update(None, "user_version", MIGRATIONS.len() + 1).unwrap();
         drop(conn);
         assert!(SqliteStore::open(&path).is_err());
     }
@@ -279,11 +243,7 @@ mod tests {
     fn corrupt_file_is_an_error() {
         let dir = TempDir::new("corrupt");
         let path = dir.0.join("animeos.db");
-        fs::write(
-            &path,
-            b"this is definitely not a sqlite database, just text".repeat(100),
-        )
-        .unwrap();
+        fs::write(&path, b"this is definitely not a sqlite database, just text".repeat(100)).unwrap();
         assert!(SqliteStore::open(&path).is_err());
     }
 

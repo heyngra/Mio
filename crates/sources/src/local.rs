@@ -28,8 +28,7 @@ fn is_hidden(name: &str) -> bool {
 }
 
 pub fn list_dir(dir: &Path) -> Result<Vec<DirEntry>> {
-    let read =
-        fs::read_dir(dir).with_context(|| format!("cannot read folder {}", dir.display()))?;
+    let read = fs::read_dir(dir).with_context(|| format!("cannot read folder {}", dir.display()))?;
     let mut entries = Vec::new();
     for entry in read.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -47,19 +46,12 @@ pub fn list_dir(dir: &Path) -> Result<Vec<DirEntry>> {
         } else {
             (EntryKind::Other, meta.len())
         };
-        entries.push(DirEntry {
-            name,
-            path,
-            kind,
-            size,
-        });
+        entries.push(DirEntry { name, path, kind, size });
     }
     entries.sort_by(|a, b| {
         let a_file = a.kind != EntryKind::Dir;
         let b_file = b.kind != EntryKind::Dir;
-        a_file
-            .cmp(&b_file)
-            .then_with(|| natural_cmp(&a.name, &b.name))
+        a_file.cmp(&b_file).then_with(|| natural_cmp(&a.name, &b.name))
     });
     Ok(entries)
 }
@@ -93,10 +85,7 @@ pub fn scan_videos(root: &Path, max_depth: usize) -> Vec<FileEntry> {
                 continue;
             };
             if meta.is_file() {
-                found.push(FileEntry {
-                    path,
-                    size: meta.len(),
-                });
+                found.push(FileEntry { path, size: meta.len() });
             }
         }
     }
@@ -109,9 +98,7 @@ fn chunks(s: &str) -> impl Iterator<Item = (bool, &str)> {
     std::iter::from_fn(move || {
         let first = rest.chars().next()?;
         let digit = first.is_ascii_digit();
-        let end = rest
-            .find(|c: char| c.is_ascii_digit() != digit)
-            .unwrap_or(rest.len());
+        let end = rest.find(|c: char| c.is_ascii_digit() != digit).unwrap_or(rest.len());
         let (head, tail) = rest.split_at(end);
         rest = tail;
         Some((digit, head))
@@ -176,15 +163,8 @@ mod tests {
         fs::write(root.join(".secret"), b"").unwrap();
 
         let entries = list_dir(root).unwrap();
-        assert_eq!(
-            names(&entries),
-            ["alpha 2", "alpha 10", "Zeta", "A.nfo", "b.txt"]
-        );
-        assert!(
-            entries[..3]
-                .iter()
-                .all(|e| e.kind == EntryKind::Dir && e.size == 0)
-        );
+        assert_eq!(names(&entries), ["alpha 2", "alpha 10", "Zeta", "A.nfo", "b.txt"]);
+        assert!(entries[..3].iter().all(|e| e.kind == EntryKind::Dir && e.size == 0));
         assert_eq!(entries[4].kind, EntryKind::Other);
         assert_eq!(entries[4].size, 5);
         assert_eq!(entries[4].path, root.join("b.txt"));
@@ -196,11 +176,7 @@ mod tests {
         let video = tmp.path().join("ep.mkv");
         fs::write(&video, b"1234").unwrap();
         let entries = list_dir(tmp.path()).unwrap();
-        let expected = if is_video_file(&video) {
-            EntryKind::Video
-        } else {
-            EntryKind::Other
-        };
+        let expected = if is_video_file(&video) { EntryKind::Video } else { EntryKind::Other };
         assert_eq!(entries[0].kind, expected);
         assert_eq!(entries[0].size, 4);
     }

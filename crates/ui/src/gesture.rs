@@ -16,7 +16,6 @@ impl DragSeek {
         self.active.then(|| delta_seconds(self.total_px, width_px))
     }
 
-
     pub fn finish(&mut self, width_px: f32) -> Option<f64> {
         let out = self.active.then(|| delta_seconds(self.total_px, width_px));
         *self = Self::default();

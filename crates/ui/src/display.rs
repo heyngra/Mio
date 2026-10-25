@@ -1,4 +1,3 @@
-
 #[cfg(any(target_os = "linux", test))]
 pub fn refresh_hz(current_mhz: impl IntoIterator<Item = i32>) -> Option<f64> {
     current_mhz.into_iter().filter(|m| *m > 0).map(|m| m as f64 / 1000.0).reduce(f64::max)
@@ -94,7 +93,9 @@ mod linux {
         });
         let outputs: Vec<wl_output::WlOutput> = wanted
             .into_iter()
-            .map(|(name, version)| globals.registry().bind::<wl_output::WlOutput, _, _>(name, version.min(OUTPUT_VERSION), &qh, ()))
+            .map(|(name, version)| {
+                globals.registry().bind::<wl_output::WlOutput, _, _>(name, version.min(OUTPUT_VERSION), &qh, ())
+            })
             .collect();
         queue.roundtrip(&mut state).map_err(|e| e.to_string())?;
         while queue.blocking_dispatch(&mut state).is_ok() {}

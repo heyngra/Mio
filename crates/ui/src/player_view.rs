@@ -247,7 +247,9 @@ impl PlayerView {
         self.menu = Some(menu);
         let (len, current) = match menu {
             Menu::Audio => (state.audio_tracks.len(), index_of(&state.audio_tracks, state.audio_id)),
-            Menu::Subs => (state.sub_tracks.len() + 1, index_of(&state.sub_tracks, state.sub_id).map(|i| i + 1).or(Some(0))),
+            Menu::Subs => {
+                (state.sub_tracks.len() + 1, index_of(&state.sub_tracks, state.sub_id).map(|i| i + 1).or(Some(0)))
+            }
             Menu::Chapters => (state.chapters.len(), None),
         };
         self.menu_nav = ListNav::new(len);
@@ -264,7 +266,9 @@ impl PlayerView {
     fn pick(&mut self, menu: Menu, index: usize, c: &PlayCtx) {
         match menu {
             Menu::Audio => c.player.set_audio_track(c.state.audio_tracks.get(index).map(|t| t.id)),
-            Menu::Subs => c.player.set_sub_track(index.checked_sub(1).and_then(|i| c.state.sub_tracks.get(i)).map(|t| t.id)),
+            Menu::Subs => {
+                c.player.set_sub_track(index.checked_sub(1).and_then(|i| c.state.sub_tracks.get(i)).map(|t| t.id))
+            }
             Menu::Chapters => {
                 if let Some(ch) = c.state.chapters.get(index) {
                     c.player.seek_absolute(ch.start);
@@ -360,7 +364,9 @@ impl PlayerView {
             Menu::Chapters => state
                 .chapters
                 .iter()
-                .map(|ch| format!("{}  {}", fmt::time(ch.start), if ch.title.is_empty() { "Chapter" } else { &ch.title }))
+                .map(|ch| {
+                    format!("{}  {}", fmt::time(ch.start), if ch.title.is_empty() { "Chapter" } else { &ch.title })
+                })
                 .collect(),
         }
     }
@@ -432,7 +438,14 @@ struct Letters {
 
 impl Letters {
     fn any(&self) -> bool {
-        self.space || self.audio || self.subs || self.chapters || self.skip || self.next || self.fullscreen || self.stats
+        self.space
+            || self.audio
+            || self.subs
+            || self.chapters
+            || self.skip
+            || self.next
+            || self.fullscreen
+            || self.stats
     }
 }
 
@@ -470,11 +483,7 @@ pub fn track_label(t: &Track) -> String {
     if let Some(codec) = &t.codec {
         parts.push(codec.clone());
     }
-    if parts.is_empty() {
-        format!("Track {}", t.id)
-    } else {
-        parts.join("  ")
-    }
+    if parts.is_empty() { format!("Track {}", t.id) } else { parts.join("  ") }
 }
 
 pub fn next_in_cycle(tracks: &[Track], current: Option<i64>, allow_off: bool) -> Option<i64> {
@@ -492,7 +501,6 @@ fn cycle(tracks: &[Track], current: Option<i64>, allow_off: bool, set: impl FnOn
     }
     set(next_in_cycle(tracks, current, allow_off));
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -574,14 +582,24 @@ mod touch_tests {
         let press = vec![
             Event::PointerMoved(at),
             touch(TouchPhase::Start, at),
-            Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: true, modifiers: Default::default() },
+            Event::PointerButton {
+                pos: at,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Default::default(),
+            },
         ];
         frame(&ctx, &mut view, &player, raw(press));
         assert!(!view.overlay_visible(false), "pressing alone must not show the overlay");
 
         let release = vec![
             touch(TouchPhase::End, at),
-            Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: false, modifiers: Default::default() },
+            Event::PointerButton {
+                pos: at,
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Default::default(),
+            },
             Event::PointerGone,
         ];
         frame(&ctx, &mut view, &player, raw(release));

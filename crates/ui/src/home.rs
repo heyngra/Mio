@@ -8,8 +8,8 @@ use egui::Ui;
 use crate::action::{Action, BrowseMode};
 use crate::fmt;
 use crate::nav::{Keys, ListNav};
-use crate::widgets::{self, Row};
 use crate::theme;
+use crate::widgets::{self, Row};
 
 const CONTINUE_LIMIT: usize = 8;
 
@@ -111,7 +111,10 @@ pub fn show(ui: &mut Ui, state: &mut HomeState, keys: &Keys, library: &Library, 
             if scanning {
                 widgets::note(ui, "Scanning your folders...");
             } else {
-                widgets::note(ui, "No library yet. Choose \"Add folder to library\" and pick a folder with your anime.");
+                widgets::note(
+                    ui,
+                    "No library yet. Choose \"Add folder to library\" and pick a folder with your anime.",
+                );
             }
         } else if scanning {
             ui.label(egui::RichText::new("Scanning for changes...").color(theme::DIM));
@@ -145,7 +148,8 @@ mod tests {
     #[test]
     fn items_are_actions_then_continue_then_series() {
         let lib = library();
-        let hist = vec![record("D:/anime/[G] Show A - 01.mkv", 300.0, 1400.0), record("D:/anime/done.mkv", 1390.0, 1400.0)];
+        let hist =
+            vec![record("D:/anime/[G] Show A - 01.mkv", 300.0, 1400.0), record("D:/anime/done.mkv", 1390.0, 1400.0)];
         let state = HomeState::build(&hist, &lib, None, false);
         assert_eq!(state.items.len(), 2 + 1 + 2);
         assert!(matches!(state.items[2], Item::Continue { series: Some(0), .. }));

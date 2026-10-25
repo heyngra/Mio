@@ -42,9 +42,8 @@ pub fn first_to_watch(states: &[ResumeState]) -> usize {
 pub fn show(ui: &mut Ui, state: &mut SeriesState, keys: &Keys, series: &Series) -> Option<Action> {
     let moved = keys.apply(&mut state.nav);
     let index = state.index;
-    let play = |i: usize| {
-        series.episodes.get(i).map(|e| Action::Play { path: e.file.path.clone(), series: Some(index) })
-    };
+    let play =
+        |i: usize| series.episodes.get(i).map(|e| Action::Play { path: e.file.path.clone(), series: Some(index) });
     let mut action = None;
     if keys.back {
         action = Some(Action::Back);

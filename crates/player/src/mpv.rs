@@ -1,8 +1,8 @@
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::PathBuf;
 use std::ptr;
-use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicPtr, Ordering};
+use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, bail};
 use libloading::Library;
@@ -204,10 +204,7 @@ impl Player {
             }
         }
         let Some(lib) = lib else {
-            bail!(
-                "could not load libmpv (set LIBMPV_PATH): {}",
-                last_err.map(|e| e.to_string()).unwrap_or_default()
-            );
+            bail!("could not load libmpv (set LIBMPV_PATH): {}", last_err.map(|e| e.to_string()).unwrap_or_default());
         };
         let api = unsafe { Api::load(&lib)? };
         let handle = unsafe { (api.mpv_create)() };
@@ -330,9 +327,7 @@ impl Player {
                         match p.format {
                             FORMAT_DOUBLE => Value::F64(unsafe { *(p.data as *const f64) }),
                             FORMAT_FLAG => Value::Bool(unsafe { *(p.data as *const c_int) } != 0),
-                            FORMAT_STRING => {
-                                Value::Str(unsafe { cstr(*(p.data as *const *const c_char)) })
-                            }
+                            FORMAT_STRING => Value::Str(unsafe { cstr(*(p.data as *const *const c_char)) }),
                             _ => Value::Unavailable,
                         }
                     };
@@ -358,10 +353,7 @@ impl Player {
         let resolver = Box::new(get_proc_address);
         let resolver_ctx = &*resolver as *const GlResolver as *mut c_void;
         *self.resolver.lock().unwrap() = Some(resolver);
-        let mut init = OpenGlInitParams {
-            get_proc_address: resolve,
-            get_proc_address_ctx: resolver_ctx,
-        };
+        let mut init = OpenGlInitParams { get_proc_address: resolve, get_proc_address_ctx: resolver_ctx };
         let api_type = CString::new("opengl")?;
         let mut advanced: c_int = 1;
         let mut params = vec![
@@ -435,9 +427,5 @@ pub enum ObserveKind {
 }
 
 unsafe fn cstr(p: *const c_char) -> String {
-    if p.is_null() {
-        String::new()
-    } else {
-        unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
-    }
+    if p.is_null() { String::new() } else { unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned() }
 }

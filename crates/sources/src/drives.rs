@@ -71,16 +71,10 @@ pub fn places() -> Vec<Place> {
         {
             let videos = home.join("Videos");
             if videos.is_dir() {
-                out.push(Place {
-                    name: "Videos".into(),
-                    path: videos,
-                });
+                out.push(Place { name: "Videos".into(), path: videos });
             }
         }
-        out.push(Place {
-            name: "Home".into(),
-            path: home,
-        });
+        out.push(Place { name: "Home".into(), path: home });
     }
     out
 }
@@ -112,10 +106,7 @@ fn windows_drives() -> Vec<Place> {
         .filter(|i| mask & (1 << i) != 0)
         .map(|i| {
             let letter = char::from(b'A' + i);
-            Place {
-                name: format!("{letter}:"),
-                path: PathBuf::from(format!("{letter}:\\")),
-            }
+            Place { name: format!("{letter}:"), path: PathBuf::from(format!("{letter}:\\")) }
         })
         .collect()
 }
@@ -133,13 +124,9 @@ fn unescape_mountinfo(field: &str) -> String {
     let mut i = 0;
     while i < bytes.len() {
         let octal = |b: u8| (b'0'..=b'7').contains(&b);
-        if bytes[i] == b'\\'
-            && i + 3 < bytes.len()
-            && bytes[i + 1..=i + 3].iter().all(|&b| octal(b))
-        {
-            let value = (bytes[i + 1] - b'0') as u32 * 64
-                + (bytes[i + 2] - b'0') as u32 * 8
-                + (bytes[i + 3] - b'0') as u32;
+        if bytes[i] == b'\\' && i + 3 < bytes.len() && bytes[i + 1..=i + 3].iter().all(|&b| octal(b)) {
+            let value =
+                (bytes[i + 1] - b'0') as u32 * 64 + (bytes[i + 2] - b'0') as u32 * 8 + (bytes[i + 3] - b'0') as u32;
             out.push(value as u8);
             i += 4;
         } else {
@@ -158,11 +145,7 @@ fn parse_mountinfo(text: &str) -> Vec<MountEntry> {
             let mount_point = unescape_mountinfo(fields.get(4)?);
             let fstype = (*fields.get(sep + 1)?).to_string();
             let source = fields.get(sep + 2).map(|s| unescape_mountinfo(s));
-            Some(MountEntry {
-                mount_point,
-                fstype,
-                source: source.unwrap_or_default(),
-            })
+            Some(MountEntry { mount_point, fstype, source: source.unwrap_or_default() })
         })
         .collect()
 }
@@ -180,24 +163,15 @@ fn places_from_mountinfo(text: &str) -> Vec<Place> {
         let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else {
             continue;
         };
-        let place = Place {
-            name,
-            path: path.to_path_buf(),
-        };
+        let place = Place { name, path: path.to_path_buf() };
         if path.parent() == Some(Path::new(MOUNT_ROOT)) {
             ours.push(place);
-        } else if EXTERNAL_ROOTS
-            .iter()
-            .any(|root| path.starts_with(root) && path != Path::new(root))
-        {
+        } else if EXTERNAL_ROOTS.iter().any(|root| path.starts_with(root) && path != Path::new(root)) {
             others.push(place);
         }
     }
     let mut seen = HashSet::new();
-    ours.into_iter()
-        .chain(others)
-        .filter(|p| seen.insert(p.path.clone()))
-        .collect()
+    ours.into_iter().chain(others).filter(|p| seen.insert(p.path.clone())).collect()
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -213,10 +187,7 @@ enum Json {
 impl Json {
     fn get(&self, key: &str) -> Option<&Json> {
         match self {
-            Json::Obj(fields) => fields
-                .iter()
-                .find(|(k, _)| k.eq_ignore_ascii_case(key))
-                .map(|(_, v)| v),
+            Json::Obj(fields) => fields.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| v),
             _ => None,
         }
     }
@@ -338,9 +309,7 @@ impl JsonParser<'_> {
             Some(b'n') => self.literal("null", Json::Null),
             Some(_) => {
                 let start = self.pos;
-                while self.peek().is_some_and(|b| {
-                    b.is_ascii_digit() || matches!(b, b'+' | b'-' | b'.' | b'e' | b'E')
-                }) {
+                while self.peek().is_some_and(|b| b.is_ascii_digit() || matches!(b, b'+' | b'-' | b'.' | b'e' | b'E')) {
                     self.pos += 1;
                 }
                 std::str::from_utf8(&self.bytes[start..self.pos])
@@ -387,9 +356,7 @@ impl JsonParser<'_> {
                         b'f' => out.push(12),
                         b'u' => {
                             let mut code = self.hex(4).unwrap_or(0xFFFD);
-                            if (0xD800..0xDC00).contains(&code)
-                                && self.bytes[self.pos..].starts_with(b"\\u")
-                            {
+                            if (0xD800..0xDC00).contains(&code) && self.bytes[self.pos..].starts_with(b"\\u") {
                                 let save = self.pos;
                                 self.pos += 2;
                                 match self.hex(4) {
@@ -416,10 +383,7 @@ impl JsonParser<'_> {
 }
 
 fn parse_json(text: &str) -> Result<Json, String> {
-    let mut parser = JsonParser {
-        bytes: text.as_bytes(),
-        pos: 0,
-    };
+    let mut parser = JsonParser { bytes: text.as_bytes(), pos: 0 };
     parser.value(0)
 }
 
@@ -454,18 +418,14 @@ fn collect_devs(node: &Json, tree_parent: Option<&str>, out: &mut Vec<BlockDev>)
         _ => node.string("mountpoint").into_iter().collect(),
     };
     out.push(BlockDev {
-        path: node
-            .string("path")
-            .unwrap_or_else(|| format!("/dev/{name}")),
+        path: node.string("path").unwrap_or_else(|| format!("/dev/{name}")),
         fstype: node.string("fstype"),
         label: node.string("label"),
         size: node.number("size").unwrap_or(0),
         mountpoints,
         removable: node.flag("rm"),
         kind: node.string("type").unwrap_or_default(),
-        parent: tree_parent
-            .map(str::to_string)
-            .or_else(|| node.string("pkname")),
+        parent: tree_parent.map(str::to_string).or_else(|| node.string("pkname")),
         partlabel: node.string("partlabel"),
         name: name.clone(),
         disk: String::new(),
@@ -487,10 +447,7 @@ fn parse_lsblk(text: &str) -> Result<Vec<BlockDev>, String> {
     for node in nodes {
         collect_devs(node, None, &mut devs);
     }
-    let parents: HashMap<String, Option<String>> = devs
-        .iter()
-        .map(|d| (d.name.clone(), d.parent.clone()))
-        .collect();
+    let parents: HashMap<String, Option<String>> = devs.iter().map(|d| (d.name.clone(), d.parent.clone())).collect();
     let with_children: HashSet<String> = devs.iter().filter_map(|d| d.parent.clone()).collect();
     for dev in &mut devs {
         let mut disk = dev.name.clone();
@@ -509,15 +466,10 @@ fn parse_lsblk(text: &str) -> Result<Vec<BlockDev>, String> {
 fn boot_disks(devs: &[BlockDev]) -> HashSet<&str> {
     devs.iter()
         .filter(|d| {
-            let root_slot = d
-                .partlabel
-                .as_deref()
-                .is_some_and(|l| l.len() >= 5 && l[..5].eq_ignore_ascii_case("root-"));
+            let root_slot =
+                d.partlabel.as_deref().is_some_and(|l| l.len() >= 5 && l[..5].eq_ignore_ascii_case("root-"));
             let img = d.mountpoints.iter().any(|m| m == IMG_MOUNT);
-            let esp = d
-                .label
-                .as_deref()
-                .is_some_and(|l| l.eq_ignore_ascii_case("ESP"));
+            let esp = d.label.as_deref().is_some_and(|l| l.eq_ignore_ascii_case("ESP"));
             root_slot || img || esp
         })
         .map(|d| d.disk.as_str())
@@ -534,19 +486,12 @@ const BASE_OPTIONS: &str = "ro,nosuid,nodev,noexec,noatime";
 
 fn mount_spec(fstype: &str) -> Option<MountSpec> {
     let with = |extra: &str| {
-        if extra.is_empty() {
-            BASE_OPTIONS.to_string()
-        } else {
-            format!("{BASE_OPTIONS},{extra}")
-        }
+        if extra.is_empty() { BASE_OPTIONS.to_string() } else { format!("{BASE_OPTIONS},{extra}") }
     };
     let (fs_type, option_sets) = match fstype.to_ascii_lowercase().as_str() {
         "ntfs" | "ntfs3" => ("ntfs3", vec![with("iocharset=utf8,umask=022")]),
         "exfat" => ("exfat", vec![with("iocharset=utf8,umask=022")]),
-        "vfat" => (
-            "vfat",
-            vec![with("iocharset=utf8,shortname=mixed,umask=022")],
-        ),
+        "vfat" => ("vfat", vec![with("iocharset=utf8,shortname=mixed,umask=022")]),
         "ext2" => ("ext2", vec![with("")]),
         "ext3" => ("ext3", vec![with("noload")]),
         "ext4" => ("ext4", vec![with("noload")]),
@@ -558,23 +503,15 @@ fn mount_spec(fstype: &str) -> Option<MountSpec> {
         "udf" => ("udf", vec![with("")]),
         _ => return None,
     };
-    Some(MountSpec {
-        fs_type,
-        option_sets,
-    })
+    Some(MountSpec { fs_type, option_sets })
 }
 
 fn is_virtual_dev(dev: &BlockDev) -> bool {
-    matches!(dev.kind.as_str(), "loop" | "ram")
-        || ["loop", "ram", "zram"]
-            .iter()
-            .any(|p| dev.name.starts_with(p))
+    matches!(dev.kind.as_str(), "loop" | "ram") || ["loop", "ram", "zram"].iter().any(|p| dev.name.starts_with(p))
 }
 
 fn is_host_efi_partition(dev: &BlockDev) -> bool {
-    dev.partlabel
-        .as_deref()
-        .is_some_and(|l| l.eq_ignore_ascii_case("EFI system partition"))
+    dev.partlabel.as_deref().is_some_and(|l| l.eq_ignore_ascii_case("EFI system partition"))
 }
 
 fn select_mountable(devs: &[BlockDev]) -> Vec<(&BlockDev, MountSpec)> {
@@ -591,21 +528,9 @@ fn select_mountable(devs: &[BlockDev]) -> Vec<(&BlockDev, MountSpec)> {
 }
 
 fn sanitize_dir_name(raw: &str) -> String {
-    let mapped: String = raw
-        .chars()
-        .map(|c| {
-            if c.is_alphanumeric() || matches!(c, '-' | '_' | '.') {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    mapped
-        .trim_matches(|c| c == '.' || c == '_')
-        .chars()
-        .take(48)
-        .collect()
+    let mapped: String =
+        raw.chars().map(|c| if c.is_alphanumeric() || matches!(c, '-' | '_' | '.') { c } else { '_' }).collect();
+    mapped.trim_matches(|c| c == '.' || c == '_').chars().take(48).collect()
 }
 
 fn unique_dir_name(dev: &BlockDev, used: &HashSet<String>) -> String {
@@ -632,26 +557,15 @@ mod linux {
 
     use anyhow::{Context, Result, bail};
 
-    use super::{
-        MOUNT_ROOT, MountSpec, Place, parse_lsblk, parse_mountinfo, select_mountable,
-        unique_dir_name,
-    };
+    use super::{MOUNT_ROOT, MountSpec, Place, parse_lsblk, parse_mountinfo, select_mountable, unique_dir_name};
 
     pub fn mount_all() -> Result<Vec<Place>> {
         let output = Command::new("lsblk")
-            .args([
-                "-J",
-                "-b",
-                "-o",
-                "NAME,PATH,FSTYPE,LABEL,SIZE,MOUNTPOINTS,RM,TYPE,PKNAME,PARTLABEL",
-            ])
+            .args(["-J", "-b", "-o", "NAME,PATH,FSTYPE,LABEL,SIZE,MOUNTPOINTS,RM,TYPE,PKNAME,PARTLABEL"])
             .output()
             .context("cannot run lsblk")?;
         if !output.status.success() {
-            bail!(
-                "lsblk failed: {}",
-                String::from_utf8_lossy(&output.stderr).trim()
-            );
+            bail!("lsblk failed: {}", String::from_utf8_lossy(&output.stderr).trim());
         }
         let devs = parse_lsblk(&String::from_utf8_lossy(&output.stdout))
             .map_err(|e| anyhow::anyhow!("cannot parse lsblk output: {e}"))?;
@@ -683,10 +597,7 @@ mod linux {
             match mount_readonly(&dev.path, &dir, &spec) {
                 Ok(()) => {
                     used.insert(dir_name.to_lowercase());
-                    places.push(Place {
-                        name: dev.label.clone().unwrap_or(dir_name),
-                        path: dir,
-                    });
+                    places.push(Place { name: dev.label.clone().unwrap_or(dir_name), path: dir });
                 }
                 Err(e) => {
                     eprintln!("animeos-sources: cannot mount {} read-only: {e}", dev.path);
@@ -768,10 +679,7 @@ bogus line
     #[test]
     fn places_from_mountinfo_filters_and_orders() {
         let places = places_from_mountinfo(MOUNTINFO);
-        let summary: Vec<_> = places
-            .iter()
-            .map(|p| (p.name.as_str(), p.path.to_string_lossy().into_owned()))
-            .collect();
+        let summary: Vec<_> = places.iter().map(|p| (p.name.as_str(), p.path.to_string_lossy().into_owned())).collect();
         assert_eq!(
             summary,
             [
@@ -852,14 +760,8 @@ bogus line
     #[test]
     fn selects_only_safe_host_filesystems() {
         let devs = parse_lsblk(LSBLK).unwrap();
-        let picked: Vec<_> = select_mountable(&devs)
-            .into_iter()
-            .map(|(d, s)| (d.name.as_str(), s.fs_type))
-            .collect();
-        assert_eq!(
-            picked,
-            [("sda2", "ntfs3"), ("sdc", "exfat"), ("sr0", "iso9660")]
-        );
+        let picked: Vec<_> = select_mountable(&devs).into_iter().map(|(d, s)| (d.name.as_str(), s.fs_type)).collect();
+        assert_eq!(picked, [("sda2", "ntfs3"), ("sdc", "exfat"), ("sr0", "iso9660")]);
     }
 
     #[test]
@@ -874,26 +776,14 @@ bogus line
         let data = dev("sdy3", Some("ext4"), "sdy");
         let other = dev("sdz1", Some("ext4"), "sdz");
         let devs = [root, data, other];
-        let picked: Vec<_> = select_mountable(&devs)
-            .into_iter()
-            .map(|(d, _)| d.name.as_str())
-            .collect();
+        let picked: Vec<_> = select_mountable(&devs).into_iter().map(|(d, _)| d.name.as_str()).collect();
         assert_eq!(picked, ["sdz1"]);
     }
 
     #[test]
     fn skips_unsupported_and_virtual() {
-        for fs in [
-            "swap",
-            "crypto_LUKS",
-            "BitLocker",
-            "LVM2_member",
-            "linux_raid_member",
-        ] {
-            assert!(
-                select_mountable(&[dev("sda1", Some(fs), "sda")]).is_empty(),
-                "{fs}"
-            );
+        for fs in ["swap", "crypto_LUKS", "BitLocker", "LVM2_member", "linux_raid_member"] {
+            assert!(select_mountable(&[dev("sda1", Some(fs), "sda")]).is_empty(), "{fs}");
         }
         assert!(select_mountable(&[dev("sda1", None, "sda")]).is_empty());
         let mut loop0 = dev("loop0", Some("ext4"), "loop0");
@@ -905,8 +795,8 @@ bogus line
     #[test]
     fn options_are_always_read_only() {
         for fs in [
-            "ntfs", "ntfs3", "exfat", "vfat", "ext2", "ext3", "ext4", "xfs", "btrfs", "f2fs",
-            "hfsplus", "iso9660", "udf",
+            "ntfs", "ntfs3", "exfat", "vfat", "ext2", "ext3", "ext4", "xfs", "btrfs", "f2fs", "hfsplus", "iso9660",
+            "udf",
         ] {
             let spec = mount_spec(fs).unwrap();
             assert!(!spec.option_sets.is_empty());
