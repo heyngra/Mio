@@ -138,6 +138,14 @@ fn process_cpu() -> Duration {
     }
 }
 
+fn wayland_display(ui: &AppWindow) -> Option<*mut c_void> {
+    use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
+    match ui.window().window_handle().display_handle().ok()?.as_raw() {
+        RawDisplayHandle::Wayland(handle) => Some(handle.display.as_ptr()),
+        _ => None,
+    }
+}
+
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let selftest = args.iter().any(|a| a == "--selftest");
@@ -189,7 +197,8 @@ fn main() -> anyhow::Result<()> {
                     unsafe impl Sync for Resolve {}
                     let resolve = Arc::new(Resolve(ptr));
                     let resolver: GlResolver = Arc::new(move |name: &CStr| unsafe { (*resolve.0)(name) });
-                    if let Err(e) = player.create_render_context(resolver, NativeDisplay::None) {
+                    let display = ui_weak.upgrade().and_then(|ui| wayland_display(&ui)).map_or(NativeDisplay::None, NativeDisplay::Wayland);
+                    if let Err(e) = player.create_render_context(resolver, display) {
                         eprintln!("render context: {e:#}");
                         std::process::exit(2);
                     }

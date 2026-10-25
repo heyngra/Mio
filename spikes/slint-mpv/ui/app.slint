@@ -3,6 +3,7 @@ export component AppWindow inherits Window {
     preferred-width: 1280px;
     preferred-height: 720px;
     in property <string> status-text: "";
+    in-out property <int> taps: 0;
     in property <image> video;
     Image {
         width: 100%;
@@ -24,6 +25,19 @@ export component AppWindow inherits Window {
             color: #ffffff;
             font-size: 16px;
             wrap: word-wrap;
+        }
+        Text {
+            x: 8px;
+            y: 92px;
+            text: "taps: \{root.taps}";
+            color: #ffffff;
+            font-size: 16px;
+        }
+    }
+
+    TouchArea {
+        clicked => {
+            root.taps += 1;
         }
     }
 }

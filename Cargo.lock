@@ -5945,6 +5945,7 @@ dependencies = [
  "num-traits",
  "once_cell",
  "pin-weak",
+ "raw-window-handle",
  "slint-macros",
  "unicode-segmentation",
  "vtable",
@@ -6102,6 +6103,7 @@ version = "0.0.0"
 dependencies = [
  "animeos-player",
  "anyhow",
+ "raw-window-handle",
  "slint",
  "slint-build",
 ]
