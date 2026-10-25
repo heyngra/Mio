@@ -11,4 +11,5 @@ animeos-store.workspace = true
 animeos-player.workspace = true
 animeos-sources.workspace = true
 animeos-ui.workspace = true
+animeos-system.workspace = true
 anyhow.workspace = true
