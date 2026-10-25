@@ -1,0 +1,32 @@
+export global Theme {
+    in-out property <float> k: 1.0;
+    out property <color> bg: #121218;
+    out property <color> row: #1c1c26;
+    out property <color> row-hover: #282836;
+    out property <color> row-selected: #3454a0;
+    out property <color> text: #ebebf5;
+    out property <color> dim: #9696aa;
+    out property <color> accent: #6ea0ff;
+    out property <color> warn: #f0b446;
+    out property <color> done: #5ab478;
+    out property <color> panel: #1e1e28;
+    out property <color> scrim: #000000b0;
+    out property <length> row-h: 72px * k;
+    out property <length> gap: 12px * k;
+    out property <length> pad: 24px * k;
+    out property <length> radius: 10px * k;
+    out property <length> font: 24px * k;
+    out property <length> font-small: 18px * k;
+    out property <length> font-title: 36px * k;
+    out property <length> button-h: 52px * k;
+    out property <length> osk-h: 4 * 56px * k + 3 * 6px * k + 2 * gap;
+}
+
+export struct RowData {
+    title: string,
+    subtitle: string,
+    trailing: string,
+    progress: float,
+    marker: int,
+    kind: int,
+}

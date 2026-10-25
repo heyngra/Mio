@@ -1,0 +1,172 @@
+import { Theme, RowData } from "theme.slint";
+import { ListView } from "std-widgets.slint";
+
+export component Btn inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary: false;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: Theme.button-h;
+    min-width: label.preferred-width + 2 * Theme.pad;
+    border-radius: Theme.radius;
+    opacity: root.enabled ? 1.0 : 0.4;
+    background: area.pressed ? Theme.row-selected : area.has-hover ? Theme.row-hover : root.primary ? #2b4a8c : Theme.row;
+    label := Text {
+        text: root.text;
+        color: Theme.text;
+        font-size: Theme.font;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    area := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component ItemRow inherits Rectangle {
+    in property <RowData> data;
+    in property <bool> selected;
+    callback clicked();
+    height: Theme.row-h;
+    if root.data.kind == 1: Text {
+        x: Theme.gap;
+        y: parent.height - self.height - 4px * Theme.k;
+        text: root.data.title;
+        color: Theme.text;
+        font-size: Theme.font-title * 0.8;
+        font-weight: 700;
+    }
+    if root.data.kind == 0: Rectangle {
+        y: 2px * Theme.k;
+        height: parent.height - 4px * Theme.k;
+        border-radius: Theme.radius;
+        clip: true;
+        background: root.selected ? Theme.row-selected : area.has-hover ? Theme.row-hover : Theme.row;
+        HorizontalLayout {
+            padding-left: Theme.pad;
+            padding-right: Theme.pad;
+            spacing: Theme.gap;
+            alignment: stretch;
+            if root.data.marker > 0: Rectangle {
+                width: 12px * Theme.k;
+                Rectangle {
+                    width: 12px * Theme.k;
+                    height: 12px * Theme.k;
+                    border-radius: 6px * Theme.k;
+                    background: root.data.marker == 1 ? Theme.accent : root.data.marker == 2 ? Theme.done : Theme.dim;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Text {
+                    text: root.data.title;
+                    color: Theme.text;
+                    font-size: Theme.font;
+                    overflow: elide;
+                }
+                if root.data.subtitle != "": Text {
+                    text: root.data.subtitle;
+                    color: Theme.dim;
+                    font-size: Theme.font-small;
+                    overflow: elide;
+                }
+            }
+            if root.data.trailing != "": Text {
+                text: root.data.trailing;
+                color: Theme.dim;
+                font-size: Theme.font-small;
+                vertical-alignment: center;
+                horizontal-stretch: 0;
+            }
+        }
+        if root.data.progress >= 0: Rectangle {
+            x: 8px * Theme.k;
+            y: parent.height - 7px * Theme.k;
+            width: parent.width - 16px * Theme.k;
+            height: 3px * Theme.k;
+            background: #ffffff19;
+            Rectangle {
+                x: 0px;
+                width: parent.width * clamp(root.data.progress, 0.0, 1.0);
+                background: Theme.accent;
+            }
+        }
+        area := TouchArea {
+            clicked => {
+                root.clicked();
+            }
+        }
+    }
+}
+
+export component ItemList inherits Rectangle {
+    in property <[RowData]> rows;
+    in property <int> selected;
+    callback clicked(int);
+    list := ListView {
+        for row[i] in root.rows: ItemRow {
+            data: row;
+            selected: i == root.selected;
+            clicked => {
+                root.clicked(i);
+            }
+        }
+    }
+    public function reveal() {
+        if (root.selected < 0) {
+            return;
+        }
+        if (root.selected * Theme.row-h < -list.content-y) {
+            list.content-y = -root.selected * Theme.row-h;
+        } else if ((root.selected + 1) * Theme.row-h > -list.content-y + list.visible-height) {
+            list.content-y = -((root.selected + 1) * Theme.row-h - list.visible-height);
+        }
+    }
+    changed selected => {
+        root.reveal();
+    }
+}
+
+export component Bar inherits Rectangle {
+    in property <float> value;
+    in property <color> fill: Theme.accent;
+    callback scrub(float);
+    callback commit(float);
+    height: 36px * Theme.k;
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 8px * Theme.k;
+        border-radius: 4px * Theme.k;
+        background: #ffffff30;
+        Rectangle {
+            x: 0px;
+            width: parent.width * clamp(root.value, 0.0, 1.0);
+            border-radius: 4px * Theme.k;
+            background: root.fill;
+        }
+    }
+    Rectangle {
+        x: parent.width * clamp(root.value, 0.0, 1.0) - self.width / 2;
+        y: (parent.height - self.height) / 2;
+        width: 20px * Theme.k;
+        height: 20px * Theme.k;
+        border-radius: 10px * Theme.k;
+        background: Theme.text;
+    }
+    touch := TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.scrub(clamp(touch.mouse-x / touch.width, 0.0, 1.0));
+            } else if e.kind == PointerEventKind.up {
+                root.commit(clamp(touch.mouse-x / touch.width, 0.0, 1.0));
+            }
+        }
+        moved => {
+            root.scrub(clamp(touch.mouse-x / touch.width, 0.0, 1.0));
+        }
+    }
+}

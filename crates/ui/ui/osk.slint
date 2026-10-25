@@ -1,0 +1,112 @@
+import { Theme } from "theme.slint";
+
+component Key inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+    callback pressed();
+    horizontal-stretch: 1;
+    border-radius: Theme.radius;
+    background: area.pressed ? Theme.row-selected : root.active ? #2b4a8c : area.has-hover ? Theme.row-hover : Theme.row;
+    Text {
+        text: root.label;
+        color: Theme.text;
+        font-size: Theme.font;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    area := TouchArea {
+        clicked => {
+            root.pressed();
+        }
+    }
+}
+
+export component Osk inherits Rectangle {
+    callback typed(string);
+    callback close();
+    in-out property <bool> shift: false;
+    in-out property <bool> symbols: false;
+    property <[string]> letters-low: ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "a", "s", "d", "f", "g", "h", "j", "k", "l", "'", "z", "x", "c", "v", "b", "n", "m", ".", "-", "_"];
+    property <[string]> letters-up: ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "A", "S", "D", "F", "G", "H", "J", "K", "L", "'", "Z", "X", "C", "V", "B", "N", "M", ".", "-", "_"];
+    property <[string]> syms: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "@", "#", "&", "(", ")", ":", ";", "/", "!", "?", "+", "=", "%", "*", "\"", ",", "~", "[", "]", "$"];
+    property <[string]> keys: root.symbols ? root.syms : root.shift ? root.letters-up : root.letters-low;
+    property <length> key-h: 56px * Theme.k;
+    property <length> gap: 6px * Theme.k;
+    height: Theme.osk-h;
+    background: Theme.panel;
+    VerticalLayout {
+        padding: Theme.gap;
+        spacing: root.gap;
+        for r in [0, 1]: HorizontalLayout {
+            spacing: root.gap;
+            for i in 10: Key {
+                label: root.keys[r * 10 + i];
+                pressed => {
+                    root.typed(root.keys[r * 10 + i]);
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: root.gap;
+            Key {
+                horizontal-stretch: 1.4;
+                label: root.symbols ? "" : "Shift";
+                active: root.shift;
+                pressed => {
+                    root.shift = !root.shift;
+                }
+            }
+            for i in 7: Key {
+                label: root.keys[20 + i];
+                pressed => {
+                    root.typed(root.keys[20 + i]);
+                }
+            }
+            Key {
+                horizontal-stretch: 1.4;
+                label: "Del";
+                pressed => {
+                    root.typed("\u{8}");
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: root.gap;
+            Key {
+                horizontal-stretch: 1.4;
+                label: root.symbols ? "abc" : "123";
+                pressed => {
+                    root.symbols = !root.symbols;
+                }
+            }
+            for i in 2: Key {
+                label: root.keys[27 + i];
+                pressed => {
+                    root.typed(root.keys[27 + i]);
+                }
+            }
+            Key {
+                horizontal-stretch: 4;
+                label: "space";
+                pressed => {
+                    root.typed(" ");
+                }
+            }
+            Key {
+                horizontal-stretch: 1.4;
+                label: "Hide";
+                pressed => {
+                    root.close();
+                }
+            }
+            Key {
+                horizontal-stretch: 1.4;
+                label: "Enter";
+                active: true;
+                pressed => {
+                    root.typed("\n");
+                }
+            }
+        }
+    }
+}
