@@ -1,3 +1,5 @@
+use crate::input::{Input, Key};
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ListNav {
     len: usize,
@@ -57,60 +59,17 @@ impl ListNav {
 
 const PAGE_ROWS: isize = 8;
 
-#[derive(Debug, Clone, Copy, Default)]
-pub struct Keys {
-    pub up: bool,
-    pub down: bool,
-    pub left: bool,
-    pub right: bool,
-    pub page_up: bool,
-    pub page_down: bool,
-    pub home: bool,
-    pub end: bool,
-    pub enter: bool,
-    pub back: bool,
-    pub shift: bool,
-}
-
-impl Keys {
-    pub fn read(input: &egui::InputState) -> Self {
-        let pressed = |k| input.key_pressed(k);
-        Self {
-            up: pressed(egui::Key::ArrowUp),
-            down: pressed(egui::Key::ArrowDown),
-            left: pressed(egui::Key::ArrowLeft),
-            right: pressed(egui::Key::ArrowRight),
-            page_up: pressed(egui::Key::PageUp),
-            page_down: pressed(egui::Key::PageDown),
-            home: pressed(egui::Key::Home),
-            end: pressed(egui::Key::End),
-            enter: pressed(egui::Key::Enter),
-            back: pressed(egui::Key::Escape) || pressed(egui::Key::Backspace),
-            shift: input.modifiers.shift,
+impl ListNav {
+    pub fn apply(&mut self, input: Input) -> bool {
+        match input.key {
+            Key::Up => self.up(),
+            Key::Down => self.down(),
+            Key::PageUp => self.page(-PAGE_ROWS),
+            Key::PageDown => self.page(PAGE_ROWS),
+            Key::Home => self.home(),
+            Key::End => self.end(),
+            _ => false,
         }
-    }
-
-    pub fn apply(&self, nav: &mut ListNav) -> bool {
-        let mut moved = false;
-        if self.up {
-            moved |= nav.up();
-        }
-        if self.down {
-            moved |= nav.down();
-        }
-        if self.page_up {
-            moved |= nav.page(-PAGE_ROWS);
-        }
-        if self.page_down {
-            moved |= nav.page(PAGE_ROWS);
-        }
-        if self.home {
-            moved |= nav.home();
-        }
-        if self.end {
-            moved |= nav.end();
-        }
-        moved
     }
 }
 
@@ -151,12 +110,10 @@ mod tests {
     #[test]
     fn keys_drive_the_nav() {
         let mut nav = ListNav::new(5);
-        let keys = Keys { down: true, ..Keys::default() };
-        assert!(keys.apply(&mut nav));
+        assert!(nav.apply(Input::plain(Key::Down)));
         assert_eq!(nav.index(), 1);
-        let keys = Keys { end: true, ..Keys::default() };
-        assert!(keys.apply(&mut nav));
+        assert!(nav.apply(Input::plain(Key::End)));
         assert_eq!(nav.index(), 4);
-        assert!(!Keys::default().apply(&mut nav));
+        assert!(!nav.apply(Input::plain(Key::Left)));
     }
 }

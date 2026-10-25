@@ -1,9 +1,11 @@
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use animeos_core::chapters::{opening, skip_target};
 use animeos_core::library::{Library, build_library};
 use animeos_core::media::MediaKey;
 use animeos_core::resume::{Progress, resume_position, worth_saving};
@@ -12,43 +14,66 @@ use animeos_sources::drives::{self, Place};
 use animeos_sources::local;
 use animeos_store::{Store, WatchRecord};
 use anyhow::Result;
-use egui::Key;
 use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
+use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
-use crate::action::Action;
-use crate::browser::{self, BrowserState};
+use crate::browser::{BrowserState, Location};
 use crate::display;
 use crate::fmt;
-use crate::home::{self, HomeState};
+use crate::gesture::{self, DragSeek, TapEffect};
+use crate::home::HomeState;
+use crate::input::{self, Input, Key};
 use crate::metrics::Counters;
-use crate::nav::Keys;
-use crate::player_view::{NEXT_PROMPT, PlayCtx, PlayerView};
-use crate::screen::Screen;
-use crate::series::{self, SeriesState};
-use crate::theme;
-use crate::widgets;
+use crate::nav::ListNav;
+use crate::rows::{Marker, Row, model_index};
+use crate::screen::{Action, BrowseMode, Screen};
+use crate::series::SeriesState;
+use crate::settings::{FoldersState, Outcome, Prefs, SettingsState};
+use crate::tracks::{Menu, next_in_cycle};
+use crate::video::Video;
+use crate::{AppWindow, RowData};
 
-const ONE_PASS: Duration = Duration::from_nanos(1);
 const SCAN_DEPTH: usize = 8;
 const HISTORY_LIMIT: usize = 50;
+const OVERLAY_TIMEOUT: Duration = Duration::from_secs(3);
+const NEXT_PROMPT: Duration = Duration::from_secs(5);
+const TICK: Duration = Duration::from_millis(250);
+const POKE_THROTTLE: Duration = Duration::from_millis(200);
+const PREFS_SAVE_DELAY: Duration = Duration::from_secs(1);
+const SEEK_STEP: f64 = 5.0;
+const SEEK_STEP_LONG: f64 = 30.0;
+const VOLUME_STEP: i32 = 5;
 
 pub struct Deps {
     pub store: Arc<dyn Store>,
     pub player_config: PlayerConfig,
+    pub video_sync_forced: bool,
     pub open: Option<PathBuf>,
     pub show_stats: bool,
     pub esc_quits: bool,
     pub ignore_input: bool,
+    pub snapshots: Option<PathBuf>,
+    pub snapshot_clip: Option<PathBuf>,
 }
 
-enum Command {
-    Open(PathBuf),
+thread_local! {
+    static APP: RefCell<Option<Rc<RefCell<App>>>> = const { RefCell::new(None) };
+}
+
+pub(crate) fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
+    let app = APP.with(|a| a.borrow().clone())?;
+    let mut guard = app.try_borrow_mut().ok()?;
+    Some(f(&mut guard))
+}
+
+fn post(f: impl FnOnce(&mut App) + Send + 'static) {
+    let _ = slint::invoke_from_event_loop(move || {
+        with_app(f);
+    });
 }
 
 #[derive(Clone)]
 pub struct Remote {
-    tx: Sender<Command>,
-    ctx: egui::Context,
     pub player: Player,
     pub counters: Arc<Counters>,
     pub state: Arc<Mutex<State>>,
@@ -57,8 +82,7 @@ pub struct Remote {
 
 impl Remote {
     pub fn open(&self, path: PathBuf) {
-        let _ = self.tx.send(Command::Open(path));
-        self.ctx.request_repaint_after(ONE_PASS);
+        post(move |app| app.start(path, None));
     }
 
     pub fn display_hz(&self) -> Option<f64> {
@@ -66,7 +90,7 @@ impl Remote {
     }
 
     pub fn close(&self) {
-        self.ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        let _ = slint::quit_event_loop();
     }
 }
 
@@ -79,162 +103,404 @@ struct Playing {
     was_paused: bool,
 }
 
+#[derive(Default)]
+struct Search {
+    query: String,
+    typing: bool,
+    osk: bool,
+}
+
+struct PlayerView {
+    back_to: Screen,
+    overlay_shown: bool,
+    last_poke: Instant,
+    menu: Option<(Menu, ListNav)>,
+    drag: DragSeek,
+    scrub: Option<f32>,
+    next_deadline: Option<Instant>,
+    stats_window: (Instant, u64, f64),
+}
+
+impl PlayerView {
+    fn new() -> Self {
+        Self {
+            back_to: Screen::Home,
+            overlay_shown: false,
+            last_poke: Instant::now(),
+            menu: None,
+            drag: DragSeek::default(),
+            scrub: None,
+            next_deadline: None,
+            stats_window: (Instant::now(), 0, 0.0),
+        }
+    }
+}
+
 pub struct App {
+    ui: slint::Weak<AppWindow>,
     store: Arc<dyn Store>,
     player: Player,
     counters: Arc<Counters>,
     shared: Arc<Mutex<State>>,
-    commands: Receiver<Command>,
+    display_hz: Arc<AtomicU64>,
+    prefs: Prefs,
     library: Library,
-    scan_rx: Option<Receiver<Library>>,
-    places_rx: Option<Receiver<Vec<Place>>>,
+    scanning: bool,
     screen: Screen,
     home: HomeState,
     series: Option<SeriesState>,
     browser: Option<BrowserState>,
+    settings: SettingsState,
+    folders: FoldersState,
+    search: Search,
+    rows: Vec<Row>,
+    toolbar: Vec<Action>,
+    notice: String,
     view: PlayerView,
     playing: Option<Playing>,
     pstate: State,
     save_failed: bool,
+    show_stats: bool,
     esc_quits: bool,
-    display_hz: Arc<AtomicU64>,
     ignore_input: bool,
+    overlay_timer: Timer,
+    tick_timer: Timer,
+    prefs_timer: Timer,
 }
 
-impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>, deps: Deps) -> Result<(Self, Remote)> {
-        theme::apply(&cc.egui_ctx);
-        let ctx = cc.egui_ctx.clone();
-        let player = Player::new(deps.player_config, move || ctx.request_repaint_after(ONE_PASS))?;
-        let get_proc = cc.get_proc_address.clone().ok_or_else(|| anyhow::anyhow!("no GL get_proc_address"))?;
-        let display = native_display(cc);
-        player.create_render_context(get_proc, display)?;
-        let display_hz = Arc::new(AtomicU64::new(f64::NAN.to_bits()));
-        let forced = std::env::var("ANIMEOS_DISPLAY_HZ").ok().and_then(|v| v.parse::<f64>().ok());
-        match (forced, display) {
-            (Some(hz), _) => {
-                player.set_display_fps(hz);
-                display_hz.store(hz.to_bits(), Ordering::Release);
-            }
-            (None, NativeDisplay::Wayland(_)) => {
-                let (player, shared, ctx) = (player.clone(), display_hz.clone(), cc.egui_ctx.clone());
-                display::watch_wayland(move |hz| {
-                    player.set_display_fps(hz);
-                    shared.store(hz.to_bits(), Ordering::Release);
-                    ctx.request_repaint_after(ONE_PASS);
+pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
+    let ui = AppWindow::new()?;
+    let snapshots = deps.snapshots.clone();
+    let clip = deps.snapshot_clip.clone();
+    let prefs = Prefs::load(&*deps.store);
+    let mut config = deps.player_config;
+    if !deps.video_sync_forced {
+        config.video_sync = prefs.video_sync.clone();
+    }
+
+    let queued = Arc::new(AtomicBool::new(false));
+    let wake = {
+        let queued = queued.clone();
+        move || {
+            if !queued.swap(true, Ordering::AcqRel) {
+                let queued = queued.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    queued.store(false, Ordering::Release);
+                    with_app(App::on_wake);
                 });
+            }
+        }
+    };
+    let player = Player::new(config, wake)?;
+    let counters = Arc::new(Counters::default());
+    let shared = Arc::new(Mutex::new(State::default()));
+    let display_hz = Arc::new(AtomicU64::new(f64::NAN.to_bits()));
+
+    install_video(&ui, &player, &counters, &display_hz);
+
+    let mut app = App {
+        ui: ui.as_weak(),
+        store: deps.store,
+        player: player.clone(),
+        counters: counters.clone(),
+        shared: shared.clone(),
+        display_hz: display_hz.clone(),
+        prefs,
+        library: Library::default(),
+        scanning: false,
+        screen: Screen::Home,
+        home: HomeState::default(),
+        series: None,
+        browser: None,
+        settings: SettingsState::new(),
+        folders: FoldersState::new(Vec::new()),
+        search: Search::default(),
+        rows: Vec::new(),
+        toolbar: Vec::new(),
+        notice: String::new(),
+        view: PlayerView::new(),
+        playing: None,
+        pstate: State::default(),
+        save_failed: false,
+        show_stats: deps.show_stats,
+        esc_quits: deps.esc_quits,
+        ignore_input: deps.ignore_input,
+        overlay_timer: Timer::default(),
+        tick_timer: Timer::default(),
+        prefs_timer: Timer::default(),
+    };
+    app.apply_prefs_to_player();
+    app.rebuild_home();
+    app.start_scan();
+    if std::env::var_os("ANIMEOS_AUTOMOUNT").is_some() {
+        app.refresh_drives();
+    }
+    if let Some(path) = deps.open {
+        app.start(path, None);
+    }
+    APP.with(|a| *a.borrow_mut() = Some(Rc::new(RefCell::new(app))));
+    wire_callbacks(&ui);
+    if let Some(dir) = snapshots {
+        crate::snapshot::start(&ui, dir, crate::snapshot::script(clip));
+    }
+    with_app(App::on_wake);
+    on_ready(Remote { player, counters, state: shared, display_hz });
+
+    ui.run()?;
+    with_app(App::shutdown);
+    APP.with(|a| *a.borrow_mut() = None);
+    Ok(())
+}
+
+fn install_video(ui: &AppWindow, player: &Player, counters: &Arc<Counters>, display_hz: &Arc<AtomicU64>) {
+    let (player, counters, display_hz) = (player.clone(), counters.clone(), display_hz.clone());
+    let weak = ui.as_weak();
+    let mut video: Option<Video> = None;
+    let result = ui.window().set_rendering_notifier(move |state, api| {
+        use slint::RenderingState as S;
+        match state {
+            S::RenderingSetup => {
+                let display = || {
+                    let native = weak.upgrade().map_or(NativeDisplay::None, |ui| native_display(&ui));
+                    watch_refresh_rate(&player, &display_hz, &native);
+                    native
+                };
+                match Video::setup(api, &player, display) {
+                    Ok(v) => video = Some(v),
+                    Err(e) => {
+                        eprintln!("animeos: cannot set up video: {e}");
+                        std::process::exit(2);
+                    }
+                }
+            }
+            S::BeforeRendering => {
+                if let (Some(video), Some(ui)) = (video.as_mut(), weak.upgrade()) {
+                    video.before_rendering(&ui, &player, &counters);
+                }
+            }
+            S::RenderingTeardown => {
+                if let Some(mut v) = video.take() {
+                    v.teardown(&player);
+                }
             }
             _ => {}
         }
+    });
+    if let Err(e) = result {
+        eprintln!("animeos: cannot install the video renderer: {e}");
+        std::process::exit(2);
+    }
+}
 
-        let counters = Arc::new(Counters::default());
-        let shared = Arc::new(Mutex::new(State::default()));
-        let (tx, commands) = mpsc::channel();
-        let remote = Remote {
-            tx,
-            ctx: cc.egui_ctx.clone(),
-            player: player.clone(),
-            counters: counters.clone(),
-            state: shared.clone(),
-            display_hz: display_hz.clone(),
-        };
+fn native_display(ui: &AppWindow) -> NativeDisplay {
+    let display = match ui.window().window_handle().display_handle().map(|h| h.as_raw()) {
+        Ok(RawDisplayHandle::Wayland(h)) => NativeDisplay::Wayland(h.display.as_ptr()),
+        Ok(RawDisplayHandle::Xlib(h)) => h.display.map_or(NativeDisplay::None, |d| NativeDisplay::X11(d.as_ptr())),
+        _ => NativeDisplay::None,
+    };
+    let name = match display {
+        NativeDisplay::Wayland(_) => "wayland",
+        NativeDisplay::X11(_) => "x11",
+        NativeDisplay::None => "none",
+    };
+    eprintln!("animeos: native display handed to mpv: {name}");
+    display
+}
 
-        let mut app = Self {
-            store: deps.store,
-            player,
-            counters,
-            shared,
-            commands,
-            library: Library::default(),
-            scan_rx: None,
-            places_rx: None,
-            screen: Screen::Home,
-            home: HomeState::default(),
-            series: None,
-            browser: None,
-            view: PlayerView::new(deps.show_stats),
-            playing: None,
-            pstate: State::default(),
-            save_failed: false,
-            esc_quits: deps.esc_quits,
-            display_hz,
-            ignore_input: deps.ignore_input,
-        };
-        app.rebuild_home();
-        app.start_scan(&cc.egui_ctx);
-        if std::env::var_os("ANIMEOS_AUTOMOUNT").is_some() {
-            app.refresh_drives(&cc.egui_ctx);
+fn watch_refresh_rate(player: &Player, display_hz: &Arc<AtomicU64>, display: &NativeDisplay) {
+    let forced = std::env::var("ANIMEOS_DISPLAY_HZ").ok().and_then(|v| v.parse::<f64>().ok());
+    match (forced, display) {
+        (Some(hz), _) => {
+            player.set_display_fps(hz);
+            display_hz.store(hz.to_bits(), Ordering::Release);
         }
-        if let Some(path) = deps.open {
-            app.start(path, None);
+        (None, NativeDisplay::Wayland(_)) => {
+            let (player, shared) = (player.clone(), display_hz.clone());
+            display::watch_wayland(move |hz| {
+                player.set_display_fps(hz);
+                shared.store(hz.to_bits(), Ordering::Release);
+            });
         }
-        Ok((app, remote))
+        _ => {}
+    }
+}
+
+fn wire_callbacks(ui: &AppWindow) {
+    ui.on_key(|text, shift| with_app(|a| a.key(text.as_str(), shift)).unwrap_or(false));
+    ui.on_row_clicked(|i| {
+        with_app(|a| a.row_clicked(i as usize));
+    });
+    ui.on_toolbar_clicked(|i| {
+        with_app(|a| a.toolbar_clicked(i as usize));
+    });
+    ui.on_search_clicked(|| {
+        with_app(|a| a.handle(Action::Search));
+    });
+    ui.on_osk_typed(|text| {
+        with_app(|a| a.osk_typed(text.as_str()));
+    });
+    ui.on_osk_close(|| {
+        with_app(App::close_osk);
+    });
+    ui.on_pointer_moved(|| {
+        with_app(App::pointer_moved);
+    });
+    ui.on_video_down(|| {
+        with_app(|a| a.view.drag.cancel());
+    });
+    ui.on_video_drag(|dx, width| {
+        with_app(|a| a.video_drag(dx, width));
+    });
+    ui.on_video_up(|dx, width| {
+        with_app(|a| a.video_up(dx, width));
+    });
+    ui.on_video_cancel(|| {
+        with_app(App::video_cancel);
+    });
+    ui.on_seek_scrub(|f| {
+        with_app(|a| a.seek_scrub(f));
+    });
+    ui.on_seek_commit(|f| {
+        with_app(|a| a.seek_commit(f));
+    });
+    ui.on_volume_set(|f| {
+        with_app(|a| a.set_volume_fraction(f));
+    });
+    ui.on_toggle_pause(|| {
+        with_app(App::toggle_pause);
+    });
+    ui.on_toggle_mute(|| {
+        with_app(App::toggle_mute);
+    });
+    ui.on_open_menu(|i| {
+        with_app(|a| {
+            let menu = match i {
+                0 => Menu::Audio,
+                1 => Menu::Subs,
+                _ => Menu::Chapters,
+            };
+            a.toggle_menu(menu);
+        });
+    });
+    ui.on_menu_clicked(|i| {
+        with_app(|a| a.pick(i as usize));
+    });
+    ui.on_close_menu(|| {
+        with_app(App::close_menu);
+    });
+    ui.on_next_now(|| {
+        with_app(App::play_next);
+    });
+    ui.on_next_cancel(|| {
+        with_app(App::cancel_next);
+    });
+    ui.on_skip(|| {
+        with_app(App::skip);
+    });
+    ui.on_go_back(|| {
+        with_app(|a| a.handle(Action::Back));
+    });
+    ui.on_go_next(|| {
+        with_app(App::play_next);
+    });
+}
+
+fn to_model(rows: &[Row]) -> ModelRc<RowData> {
+    let data: Vec<RowData> = rows
+        .iter()
+        .map(|r| RowData {
+            title: r.title.clone().into(),
+            subtitle: r.subtitle.clone().into(),
+            trailing: r.trailing.clone().into(),
+            progress: r.progress.unwrap_or(-1.0),
+            marker: match r.marker {
+                Marker::None => 0,
+                Marker::Accent => 1,
+                Marker::Done => 2,
+                Marker::Dim => 3,
+            },
+            kind: r.item.is_none() as i32,
+        })
+        .collect();
+    ModelRc::new(VecModel::from(data))
+}
+
+impl App {
+    fn ui(&self) -> Option<AppWindow> {
+        self.ui.upgrade()
     }
 
-    pub fn counters(&self) -> Arc<Counters> {
-        self.counters.clone()
+    fn on_wake(&mut self) {
+        if let Some(state) = self.player.poll_state() {
+            self.apply_state(state);
+        }
+        if self.screen == Screen::Player
+            && self.player.frame_pending()
+            && let Some(ui) = self.ui()
+        {
+            ui.window().request_redraw();
+        }
     }
 
-    fn rebuild_home(&mut self) {
-        let history = self.store.history(HISTORY_LIMIT).unwrap_or_default();
-        self.home = HomeState::build(&history, &self.library, Some(&self.home), self.esc_quits);
+    fn apply_state(&mut self, state: State) {
+        self.pstate = state;
+        if let Ok(mut shared) = self.shared.lock() {
+            *shared = self.pstate.clone();
+        }
+        self.after_state();
+        if self.screen == Screen::Player {
+            self.sync_player();
+            self.retime();
+        }
     }
 
-    fn start_scan(&mut self, ctx: &egui::Context) {
+    fn start_scan(&mut self) {
         let roots = self.store.folders().unwrap_or_default();
         if roots.is_empty() {
             self.library = Library::default();
-            self.scan_rx = None;
+            self.scanning = false;
             self.rebuild_home();
             return;
         }
-        let (tx, rx) = mpsc::channel();
-        let ctx = ctx.clone();
+        self.scanning = true;
         std::thread::spawn(move || {
             let files = roots.iter().flat_map(|root| local::scan_videos(root, SCAN_DEPTH));
-            let _ = tx.send(build_library(files));
-            ctx.request_repaint();
+            let library = build_library(files);
+            post(move |app| app.finish_scan(library));
         });
-        self.scan_rx = Some(rx);
     }
 
-    fn refresh_drives(&mut self, ctx: &egui::Context) {
+    fn finish_scan(&mut self, library: Library) {
+        self.library = library;
+        self.scanning = false;
+        self.series = None;
+        if self.screen == Screen::Series {
+            self.screen = Screen::Home;
+        }
+        self.rebuild_home();
+        self.show_screen();
+    }
+
+    fn refresh_drives(&mut self) {
         if let Some(b) = &mut self.browser {
             b.mounting = true;
         }
-        let (tx, rx) = mpsc::channel();
-        let ctx = ctx.clone();
-        std::thread::spawn(move || {
+        std::thread::spawn(|| {
             if let Err(e) = drives::mount_host_drives_readonly() {
                 eprintln!("animeos: mounting drives failed: {e:#}");
             }
-            let _ = tx.send(drives::places());
-            ctx.request_repaint();
+            let places = drives::places();
+            post(move |app| app.finish_mount(places));
         });
-        self.places_rx = Some(rx);
+        self.show_screen();
     }
 
-    fn poll_background(&mut self) {
-        if let Some(rx) = &self.scan_rx
-            && let Ok(library) = rx.try_recv()
-        {
-            self.library = library;
-            self.scan_rx = None;
-            self.series = None;
-            if self.screen == Screen::Series {
-                self.screen = Screen::Home;
-            }
-            self.rebuild_home();
+    fn finish_mount(&mut self, places: Vec<Place>) {
+        if let Some(b) = &mut self.browser {
+            b.mounting = false;
+            b.set_places(places);
         }
-        if let Some(rx) = &self.places_rx
-            && let Ok(places) = rx.try_recv()
-        {
-            self.places_rx = None;
-            if let Some(b) = &mut self.browser {
-                b.mounting = false;
-                b.set_places(places);
-            }
-        }
+        self.show_screen();
     }
 
     fn find_series(&self, path: &Path) -> Option<usize> {
@@ -249,6 +515,7 @@ impl App {
             Ok(Some(r)) => resume_position(Some(Progress { position: r.position, duration: r.duration })),
             _ => 0.0,
         };
+        self.player.set_sub_visibility(self.prefs.subtitles);
         if let Err(e) = self.player.load(&path, start) {
             eprintln!("animeos: cannot load {}: {e:#}", path.display());
         }
@@ -258,7 +525,7 @@ impl App {
             .and_then(|s| s.next_after(&path))
             .map(|e| e.file.path.clone());
         let back_to = if self.screen == Screen::Player { self.view.back_to } else { self.screen };
-        self.view.reset(back_to);
+        self.view = PlayerView { back_to, overlay_shown: true, ..PlayerView::new() };
         self.playing = Some(Playing {
             title: fmt::display_title(&path),
             key,
@@ -269,14 +536,28 @@ impl App {
         });
         self.pstate = State::default();
         self.screen = Screen::Player;
+        if let Some(ui) = self.ui() {
+            ui.set_player_screen(true);
+        }
+        self.sync_player();
+        self.poke_overlay(true);
     }
 
     fn stop(&mut self) {
         self.save_progress(false);
         self.player.stop();
         self.playing = None;
+        self.overlay_timer.stop();
+        self.tick_timer.stop();
         self.screen = self.view.back_to;
+        if let Some(ui) = self.ui() {
+            ui.set_player_screen(false);
+            ui.set_menu_open(false);
+            ui.set_next_prompt(false);
+            ui.set_preview_text(SharedString::new());
+        }
         self.refresh_after_playback();
+        self.show_screen();
     }
 
     fn refresh_after_playback(&mut self) {
@@ -284,7 +565,9 @@ impl App {
         if let Some(s) = &mut self.series {
             let index = s.index;
             if let Some(series) = self.library.series.get(index) {
+                let nav = s.nav.index();
                 *s = SeriesState::open(index, series, &*self.store);
+                s.nav.select(nav);
             }
         }
     }
@@ -311,7 +594,7 @@ impl App {
         }
     }
 
-    fn after_pump(&mut self, ctx: &egui::Context) {
+    fn after_state(&mut self) {
         if self.screen != Screen::Player {
             return;
         }
@@ -330,12 +613,725 @@ impl App {
         } else if loaded && due {
             self.save_progress(false);
         }
-        if loaded && !paused && !ended {
-            ctx.request_repaint_after(fmt::SAVE_EVERY);
+    }
+
+    fn play_next(&mut self) {
+        let next = self.playing.as_ref().and_then(|p| p.next.clone());
+        if let Some(path) = next {
+            self.start(path, None);
         }
     }
 
-    fn handle(&mut self, ctx: &egui::Context, action: Action) {
+    fn cancel_next(&mut self) {
+        self.view.next_deadline = None;
+        self.sync_player();
+        self.retime();
+    }
+
+    fn skip(&mut self) {
+        let position = self.player.position().unwrap_or(0.0);
+        if let Some(to) = skip_target(&self.pstate.chapters, position) {
+            self.player.seek_absolute(to);
+        }
+    }
+
+    fn toggle_pause(&mut self) {
+        self.player.set_pause(!self.pstate.paused);
+        self.poke_overlay(true);
+    }
+
+    fn overlay_visible(&self) -> bool {
+        self.pstate.paused || self.view.menu.is_some() || self.view.overlay_shown
+    }
+
+    fn poke_overlay(&mut self, force: bool) {
+        if !force && self.view.overlay_shown && self.view.last_poke.elapsed() < POKE_THROTTLE {
+            return;
+        }
+        self.view.last_poke = Instant::now();
+        self.view.overlay_shown = true;
+        self.overlay_timer.start(TimerMode::SingleShot, OVERLAY_TIMEOUT, || {
+            with_app(App::hide_overlay);
+        });
+        self.sync_player();
+        self.retime();
+    }
+
+    fn hide_overlay(&mut self) {
+        self.view.overlay_shown = false;
+        self.sync_player();
+        self.retime();
+    }
+
+    fn retime(&mut self) {
+        let playing = self.pstate.loaded && !self.pstate.paused && !self.pstate.ended;
+        let needed = self.screen == Screen::Player
+            && (self.view.next_deadline.is_some()
+                || (playing
+                    && (self.overlay_visible() || self.show_stats || opening(&self.pstate.chapters).is_some())));
+        if needed && !self.tick_timer.running() {
+            self.tick_timer.start(TimerMode::Repeated, TICK, || {
+                with_app(App::tick);
+            });
+        } else if !needed {
+            self.tick_timer.stop();
+        }
+    }
+
+    fn tick(&mut self) {
+        if self.screen != Screen::Player {
+            return;
+        }
+        if let Some(deadline) = self.view.next_deadline
+            && deadline <= Instant::now()
+        {
+            self.play_next();
+            return;
+        }
+        let playing = self.pstate.loaded && !self.pstate.paused && !self.pstate.ended;
+        if let Some(p) = &self.playing
+            && playing
+            && p.last_save.elapsed() >= fmt::SAVE_EVERY
+        {
+            self.save_progress(false);
+        }
+        self.sync_player();
+    }
+
+    fn stats_text(&mut self) -> String {
+        let draws = self.counters.video_draws.load(Ordering::Relaxed);
+        let (t0, d0, _) = self.view.stats_window;
+        if t0.elapsed() >= Duration::from_secs(1) {
+            let rate = (draws - d0) as f64 / t0.elapsed().as_secs_f64();
+            self.view.stats_window = (Instant::now(), draws, rate);
+        }
+        let fps = self.view.stats_window.2;
+        format!(
+            "draw {fps:.1} fps | video {} fps | display {} Hz | hwdec {} | ui passes {}",
+            self.player.container_fps().map_or("?".into(), |v| format!("{v:.2}")),
+            Some(f64::from_bits(self.display_hz.load(Ordering::Acquire)))
+                .filter(|v| !v.is_nan())
+                .map_or("?".into(), |v| format!("{v:.2}")),
+            self.player.hwdec_current().unwrap_or_default(),
+            self.counters.ui_passes.load(Ordering::Relaxed),
+        )
+    }
+
+    fn sync_player(&mut self) {
+        let Some(ui) = self.ui() else { return };
+        let Some(title) = self.playing.as_ref().map(|p| p.title.clone()) else { return };
+        let position = self.player.position().unwrap_or(0.0);
+        let duration = self.pstate.duration;
+        let fraction = match self.view.scrub {
+            Some(f) => f,
+            None if duration > 0.0 => (position / duration).clamp(0.0, 1.0) as f32,
+            None => 0.0,
+        };
+        let shown = match self.view.scrub {
+            Some(f) => f as f64 * duration,
+            None => position,
+        };
+        ui.set_title_text(title.into());
+        ui.set_paused(self.pstate.paused);
+        ui.set_loading(!self.pstate.loaded);
+        ui.set_error(self.pstate.error.clone().unwrap_or_default().into());
+        ui.set_overlay(self.overlay_visible());
+        ui.set_position(fraction);
+        ui.set_time_text(format!("{} / {}", fmt::time(shown), fmt::time(duration)).into());
+        ui.set_volume(self.prefs.volume as f32 / 100.0);
+        ui.set_muted(self.prefs.muted);
+        ui.set_has_next(self.playing.as_ref().is_some_and(|p| p.next.is_some()));
+        ui.set_skip_visible(skip_target(&self.pstate.chapters, position).is_some());
+        let stats = if self.show_stats { self.stats_text() } else { String::new() };
+        ui.set_stats_text(stats.into());
+
+        let next = self.playing.as_ref().and_then(|p| p.next.as_deref());
+        match (self.view.next_deadline, next) {
+            (Some(deadline), Some(next)) => {
+                let left = deadline.saturating_duration_since(Instant::now());
+                ui.set_next_prompt(true);
+                ui.set_next_seconds(left.as_secs() as i32 + 1);
+                ui.set_next_title(fmt::display_title(next).into());
+            }
+            _ => ui.set_next_prompt(false),
+        }
+    }
+
+    fn sync_menu(&self) {
+        let Some(ui) = self.ui() else { return };
+        match &self.view.menu {
+            Some((menu, nav)) => {
+                let rows = menu.rows(&self.pstate);
+                ui.set_menu_title(menu.title().into());
+                ui.set_menu_rows(to_model(&rows));
+                ui.set_menu_selected(nav.index() as i32);
+                ui.set_menu_open(true);
+            }
+            None => ui.set_menu_open(false),
+        }
+    }
+
+    fn pointer_moved(&mut self) {
+        if self.ignore_input || self.screen != Screen::Player {
+            return;
+        }
+        self.poke_overlay(false);
+    }
+
+    fn video_drag(&mut self, dx: f32, width: f32) {
+        if self.ignore_input || self.view.scrub.is_some() {
+            return;
+        }
+        let Some(delta) = self.view.drag.drag(dx, width) else { return };
+        let position = self.player.position().unwrap_or(0.0);
+        let target = gesture::target(position, delta, self.pstate.duration);
+        if let Some(ui) = self.ui() {
+            let text = format!("{}   {}", fmt::signed_time(target - position), fmt::time(target));
+            ui.set_preview_text(text.into());
+        }
+        self.poke_overlay(false);
+    }
+
+    fn video_up(&mut self, dx: f32, width: f32) {
+        if let Some(ui) = self.ui() {
+            ui.set_preview_text(SharedString::new());
+        }
+        if self.ignore_input {
+            return;
+        }
+        match self.view.drag.finish(dx, width) {
+            Some(delta) => {
+                let target = gesture::target(self.player.position().unwrap_or(0.0), delta, self.pstate.duration);
+                self.player.seek_absolute(target);
+                self.poke_overlay(true);
+            }
+            None => self.tapped(),
+        }
+    }
+
+    fn video_cancel(&mut self) {
+        self.view.drag.cancel();
+        if let Some(ui) = self.ui() {
+            ui.set_preview_text(SharedString::new());
+        }
+    }
+
+    fn tapped(&mut self) {
+        let just_now = self.view.last_poke.elapsed() < POKE_THROTTLE;
+        match gesture::tap_effect(self.view.overlay_shown, self.pstate.paused, just_now, self.view.menu.is_some()) {
+            TapEffect::Ignore => {}
+            TapEffect::HideControls => {
+                self.view.overlay_shown = false;
+                self.overlay_timer.stop();
+                self.sync_player();
+                self.retime();
+            }
+            TapEffect::ShowControls => self.poke_overlay(true),
+        }
+    }
+
+    fn seek_scrub(&mut self, fraction: f32) {
+        if self.ignore_input {
+            return;
+        }
+        self.view.scrub = Some(fraction);
+        self.view.last_poke = Instant::now();
+        self.overlay_timer.start(TimerMode::SingleShot, OVERLAY_TIMEOUT, || {
+            with_app(App::hide_overlay);
+        });
+        self.sync_player();
+    }
+
+    fn seek_commit(&mut self, fraction: f32) {
+        if self.view.scrub.take().is_some() && self.pstate.duration > 0.0 {
+            self.player.seek_absolute(fraction as f64 * self.pstate.duration);
+        }
+        self.poke_overlay(true);
+    }
+
+    fn set_volume_fraction(&mut self, fraction: f32) {
+        self.prefs.volume = (fraction * 100.0).round().clamp(0.0, 100.0) as u8;
+        self.prefs.muted = false;
+        self.volume_changed();
+    }
+
+    fn step_volume(&mut self, delta: i32) {
+        self.prefs.step_volume(delta);
+        self.volume_changed();
+    }
+
+    fn toggle_mute(&mut self) {
+        self.prefs.muted = !self.prefs.muted;
+        self.volume_changed();
+    }
+
+    fn volume_changed(&mut self) {
+        self.apply_prefs_to_player();
+        self.prefs_timer.start(TimerMode::SingleShot, PREFS_SAVE_DELAY, || {
+            with_app(App::save_prefs);
+        });
+        if self.screen == Screen::Player {
+            self.poke_overlay(true);
+        } else {
+            self.show_screen();
+        }
+    }
+
+    fn apply_prefs_to_player(&self) {
+        self.player.set_volume(self.prefs.volume as f64);
+        self.player.set_mute(self.prefs.muted);
+        self.player.set_sub_visibility(self.prefs.subtitles);
+        self.player.set_video_sync(&self.prefs.video_sync);
+    }
+
+    fn save_prefs(&mut self) {
+        if !self.prefs.save(&*self.store) {
+            self.save_failed = true;
+        }
+    }
+
+    fn toggle_menu(&mut self, menu: Menu) {
+        if matches!(&self.view.menu, Some((m, _)) if *m == menu) {
+            self.close_menu();
+            return;
+        }
+        self.view.menu = Some((menu, menu.nav(&self.pstate)));
+        self.sync_menu();
+        self.sync_player();
+    }
+
+    fn close_menu(&mut self) {
+        self.view.menu = None;
+        self.sync_menu();
+        self.poke_overlay(true);
+    }
+
+    fn pick(&mut self, index: usize) {
+        let Some((menu, _)) = self.view.menu else { return };
+        let state = &self.pstate;
+        match menu {
+            Menu::Audio => self.player.set_audio_track(state.audio_tracks.get(index).map(|t| t.id)),
+            Menu::Subs => {
+                let id = index.checked_sub(1).and_then(|i| state.sub_tracks.get(i)).map(|t| t.id);
+                self.show_chosen_subtitles(id);
+                self.player.set_sub_track(id);
+            }
+            Menu::Chapters => {
+                if let Some(ch) = state.chapters.get(index) {
+                    self.player.seek_absolute(ch.start);
+                }
+            }
+        }
+        self.close_menu();
+    }
+
+    fn input_player(&mut self, input: Input) -> Option<Action> {
+        if self.view.menu.is_some() {
+            return self.input_menu(input);
+        }
+        self.poke_overlay(false);
+        let step = if input.shift { SEEK_STEP_LONG } else { SEEK_STEP };
+        match input.key {
+            Key::Space => self.toggle_pause(),
+            Key::Enter => {
+                if self.view.next_deadline.is_some() {
+                    self.play_next();
+                } else {
+                    self.toggle_pause();
+                }
+            }
+            Key::Left => self.player.seek_relative(-step),
+            Key::Right => self.player.seek_relative(step),
+            Key::Up => self.step_volume(VOLUME_STEP),
+            Key::Down => self.step_volume(-VOLUME_STEP),
+            Key::Escape | Key::Backspace => {
+                if self.view.next_deadline.is_some() {
+                    self.cancel_next();
+                } else {
+                    return Some(Action::Back);
+                }
+            }
+            Key::Char(c) => match c.to_ascii_lowercase() {
+                'm' => self.toggle_mute(),
+                'a' => self.cycle_audio(),
+                'v' => self.cycle_subs(),
+                'c' => self.toggle_menu(Menu::Chapters),
+                's' => self.skip(),
+                'n' => self.play_next(),
+                'f' => self.toggle_fullscreen(),
+                'i' => {
+                    self.show_stats = !self.show_stats;
+                    self.sync_player();
+                    self.retime();
+                }
+                'q' if self.esc_quits => return Some(Action::Quit),
+                _ => {}
+            },
+            _ => {}
+        }
+        None
+    }
+
+    fn input_menu(&mut self, input: Input) -> Option<Action> {
+        if input.is_back() {
+            self.close_menu();
+            return None;
+        }
+        let Some((menu, nav)) = &mut self.view.menu else { return None };
+        match input.key {
+            Key::Enter => {
+                let index = nav.index();
+                self.pick(index);
+            }
+            Key::Char(c) if c.eq_ignore_ascii_case(&'c') && *menu == Menu::Chapters => self.close_menu(),
+            _ => {
+                if nav.apply(input) {
+                    self.sync_menu();
+                }
+            }
+        }
+        None
+    }
+
+    fn cycle_audio(&self) {
+        let s = &self.pstate;
+        if !s.audio_tracks.is_empty() {
+            self.player.set_audio_track(next_in_cycle(&s.audio_tracks, s.audio_id, false));
+        }
+    }
+
+    fn show_chosen_subtitles(&self, id: Option<i64>) {
+        if id.is_some() {
+            self.player.set_sub_visibility(true);
+        }
+    }
+
+    fn cycle_subs(&self) {
+        let s = &self.pstate;
+        if !s.sub_tracks.is_empty() {
+            let id = next_in_cycle(&s.sub_tracks, s.sub_id, true);
+            self.show_chosen_subtitles(id);
+            self.player.set_sub_track(id);
+        }
+    }
+
+    fn toggle_fullscreen(&self) {
+        if let Some(ui) = self.ui() {
+            let window = ui.window();
+            window.set_fullscreen(!window.is_fullscreen());
+        }
+    }
+
+    fn rebuild_home(&mut self) {
+        let history = self.store.history(HISTORY_LIMIT).unwrap_or_default();
+        self.home = HomeState::build(&history, &self.library, Some(&self.home), self.esc_quits, &self.search.query);
+    }
+
+    fn show_screen(&mut self) {
+        let Some(ui) = self.ui() else { return };
+        if self.screen == Screen::Player {
+            return;
+        }
+        let (title, rows, selected, toolbar, note) = match self.screen {
+            Screen::Home => {
+                let rows = self.home.rows(&self.library);
+                let selected = self.home.selected_row(&rows);
+                let note = if self.library.series.is_empty() {
+                    if self.scanning {
+                        "Scanning your folders..."
+                    } else {
+                        "No library yet. Choose \"Add folder to library\" and pick a folder with your anime."
+                    }
+                } else if self.scanning {
+                    "Scanning for changes..."
+                } else if self.home.items.len() == 1 && !self.search.query.is_empty() {
+                    "Nothing matches that."
+                } else {
+                    ""
+                };
+                ("Anime OS".to_string(), rows, selected, Vec::new(), note.to_string())
+            }
+            Screen::Series => match (&self.series, self.series.as_ref().and_then(|s| self.library.series.get(s.index)))
+            {
+                (Some(state), Some(series)) => {
+                    let rows = state.rows(series);
+                    let selected = model_index(&rows, state.nav.index());
+                    (series.title.clone(), rows, selected, vec![("Back", Action::Back)], String::new())
+                }
+                _ => (String::new(), Vec::new(), 0, vec![("Back", Action::Back)], String::new()),
+            },
+            Screen::Browser => match &self.browser {
+                Some(b) => {
+                    let rows = b.rows();
+                    let selected = model_index(&rows, b.nav.index());
+                    let mut toolbar = vec![("Back", Action::Back), ("Refresh drives", Action::RefreshDrives)];
+                    if let Some(dir) = b.current_dir() {
+                        toolbar.push(("Add this folder to library", Action::AddFolder(dir.to_path_buf())));
+                    }
+                    let note = match (&b.location, b.places.is_empty()) {
+                        (Location::Places, true) => "No drives found. Plug one in and choose Refresh drives.",
+                        _ => "",
+                    };
+                    (b.title(), rows, selected, toolbar, note.to_string())
+                }
+                None => (String::new(), Vec::new(), 0, vec![("Back", Action::Back)], String::new()),
+            },
+            Screen::Settings => {
+                let rows = self.settings.rows(
+                    &self.prefs,
+                    self.store.folders().map_or(0, |f| f.len()),
+                    self.store.is_persistent(),
+                );
+                let selected = model_index(&rows, self.settings.nav.index());
+                ("Settings".to_string(), rows, selected, vec![("Back", Action::Back)], String::new())
+            }
+            Screen::Folders => {
+                let rows = self.folders.rows();
+                let selected = model_index(&rows, self.folders.nav.index());
+                let note =
+                    if rows.is_empty() { "No folders yet." } else { "Choose a folder to remove it from the library." };
+                (
+                    "Library folders".to_string(),
+                    rows,
+                    selected,
+                    vec![("Back", Action::Back), ("Add folder", Action::OpenBrowser(BrowseMode::PickFolder))],
+                    note.to_string(),
+                )
+            }
+            Screen::Player => return,
+        };
+        ui.set_list_title(title.into());
+        ui.set_toolbar(ModelRc::new(VecModel::from(
+            toolbar.iter().map(|(label, _)| SharedString::from(*label)).collect::<Vec<_>>(),
+        )));
+        self.toolbar = toolbar.into_iter().map(|(_, action)| action).collect();
+        ui.set_rows(to_model(&rows));
+        ui.set_selected(selected as i32);
+        self.rows = rows;
+        ui.set_note(note.into());
+        let banner = if self.ignore_input {
+            "Self-test running, input is ignored. The app starts when it ends."
+        } else if self.screen == Screen::Browser && self.browser.as_ref().is_some_and(|b| b.mounting) {
+            "Looking for drives..."
+        } else {
+            ""
+        };
+        ui.set_banner(banner.into());
+        let error = self.browser.as_ref().filter(|_| self.screen == Screen::Browser).and_then(|b| b.error.clone());
+        ui.set_warn(error.unwrap_or_else(|| self.notice.clone()).into());
+        ui.set_cannot_save(!self.store.is_persistent() || self.save_failed);
+        let searching = self.screen == Screen::Home && (self.search.typing || !self.search.query.is_empty());
+        ui.set_search_visible(searching);
+        ui.set_search_text(self.search.query.clone().into());
+        ui.set_osk_visible(self.screen == Screen::Home && self.search.typing && self.search.osk);
+    }
+
+    fn row_clicked(&mut self, model_index: usize) {
+        if self.ignore_input || self.screen == Screen::Player {
+            return;
+        }
+        let Some(item) = self.rows.get(model_index).and_then(|r| r.item) else { return };
+        self.select(item);
+        let action = self.activate(item);
+        self.after_action(action);
+    }
+
+    fn toolbar_clicked(&mut self, index: usize) {
+        if self.ignore_input {
+            return;
+        }
+        if let Some(action) = self.toolbar.get(index).cloned() {
+            self.handle(action);
+        }
+    }
+
+    fn select(&mut self, item: usize) {
+        match self.screen {
+            Screen::Home => self.home.nav.select(item),
+            Screen::Series => {
+                if let Some(s) = &mut self.series {
+                    s.nav.select(item);
+                }
+            }
+            Screen::Browser => {
+                if let Some(b) = &mut self.browser {
+                    b.nav.select(item);
+                }
+            }
+            Screen::Settings => self.settings.nav.select(item),
+            Screen::Folders => self.folders.nav.select(item),
+            Screen::Player => {}
+        }
+    }
+
+    fn activate(&mut self, item: usize) -> Option<Action> {
+        match self.screen {
+            Screen::Home => self.home.activate(item, &self.library),
+            Screen::Series => {
+                let s = self.series.as_ref()?;
+                s.activate(item, self.library.series.get(s.index)?)
+            }
+            Screen::Browser => self.browser.as_mut()?.activate(item),
+            Screen::Settings => match self.settings.activate(item, &mut self.prefs)? {
+                Outcome::Action(action) => Some(action),
+                Outcome::PrefsChanged => {
+                    self.apply_prefs_to_player();
+                    self.save_prefs();
+                    None
+                }
+            },
+            Screen::Folders => self.folders.activate(item),
+            Screen::Player => None,
+        }
+    }
+
+    fn after_action(&mut self, action: Option<Action>) {
+        match action {
+            Some(action) => self.handle(action),
+            None => self.show_screen(),
+        }
+    }
+
+    fn nav_mut(&mut self) -> Option<&mut ListNav> {
+        match self.screen {
+            Screen::Home => Some(&mut self.home.nav),
+            Screen::Series => self.series.as_mut().map(|s| &mut s.nav),
+            Screen::Browser => self.browser.as_mut().map(|b| &mut b.nav),
+            Screen::Settings => Some(&mut self.settings.nav),
+            Screen::Folders => Some(&mut self.folders.nav),
+            Screen::Player => None,
+        }
+    }
+
+    fn key(&mut self, text: &str, shift: bool) -> bool {
+        let Some(input) = input::parse(text, shift) else { return false };
+        if input.key == Key::F11 {
+            self.toggle_fullscreen();
+            return true;
+        }
+        if self.ignore_input {
+            return true;
+        }
+        if self.screen == Screen::Player {
+            let action = self.input_player(input);
+            if let Some(action) = action {
+                self.handle(action);
+            }
+            return true;
+        }
+        let action = self.input_list(input);
+        self.after_action(action);
+        true
+    }
+
+    fn input_list(&mut self, input: Input) -> Option<Action> {
+        if self.screen == Screen::Home && self.search.typing {
+            return self.input_search(input);
+        }
+        if let Some(nav) = self.nav_mut()
+            && nav.apply(input)
+        {
+            return None;
+        }
+        let index = self.nav_mut().map_or(0, |n| n.index());
+        match (self.screen, input.key) {
+            (Screen::Home, Key::Enter) => self.activate(index),
+            (Screen::Home, Key::Escape | Key::Backspace) => {
+                if !self.search.query.is_empty() {
+                    self.set_query(String::new());
+                    None
+                } else if self.esc_quits {
+                    Some(Action::Quit)
+                } else {
+                    None
+                }
+            }
+            (Screen::Home, Key::Char(c)) if !c.is_whitespace() => {
+                self.search.typing = true;
+                self.search.osk = false;
+                let mut query = self.search.query.clone();
+                query.push(c);
+                self.set_query(query);
+                None
+            }
+            (Screen::Series, Key::Enter) | (Screen::Folders, Key::Enter) => self.activate(index),
+            (Screen::Series | Screen::Settings | Screen::Folders, Key::Escape | Key::Backspace) => Some(Action::Back),
+            (Screen::Settings, Key::Enter) => self.activate(index),
+            (Screen::Settings, Key::Left | Key::Right) => {
+                let delta = if input.key == Key::Right { 1 } else { -1 };
+                if self.settings.adjust(index, delta, &mut self.prefs) {
+                    self.apply_prefs_to_player();
+                    self.save_prefs();
+                }
+                None
+            }
+            (Screen::Browser, Key::Enter) => self.activate(index),
+            (Screen::Browser, Key::Escape | Key::Backspace) => {
+                let went_up = self.browser.as_mut().is_some_and(|b| b.go_up());
+                if went_up { None } else { Some(Action::Back) }
+            }
+            (Screen::Browser, Key::Char(c)) if c.eq_ignore_ascii_case(&'a') => {
+                self.browser.as_ref().and_then(|b| b.current_dir()).map(|d| Action::AddFolder(d.to_path_buf()))
+            }
+            _ => None,
+        }
+    }
+
+    fn input_search(&mut self, input: Input) -> Option<Action> {
+        let mut query = self.search.query.clone();
+        match input.key {
+            Key::Char(c) => query.push(c),
+            Key::Space => query.push(' '),
+            Key::Backspace => {
+                query.pop();
+            }
+            Key::Enter => {
+                self.search.typing = false;
+                self.search.osk = false;
+                return None;
+            }
+            Key::Escape => {
+                self.search = Search::default();
+                self.rebuild_home();
+                return None;
+            }
+            _ => {
+                self.home.nav.apply(input);
+                return None;
+            }
+        }
+        self.set_query(query);
+        None
+    }
+
+    fn set_query(&mut self, query: String) {
+        self.search.query = query;
+        self.home.nav.select(0);
+        self.rebuild_home();
+        self.home.nav.select(0);
+    }
+
+    fn osk_typed(&mut self, text: &str) {
+        if self.ignore_input {
+            return;
+        }
+        if let Some(input) = input::parse(text, false) {
+            let action = self.input_search(input);
+            self.after_action(action);
+        }
+    }
+
+    fn close_osk(&mut self) {
+        self.search.typing = false;
+        self.search.osk = false;
+        self.show_screen();
+    }
+
+    fn handle(&mut self, action: Action) {
+        if self.ignore_input {
+            return;
+        }
+        self.notice.clear();
         match action {
             Action::Play { path, series } => self.start(path, series),
             Action::OpenSeries(i) => {
@@ -343,10 +1339,22 @@ impl App {
                     self.series = Some(SeriesState::open(i, series, &*self.store));
                     self.screen = Screen::Series;
                 }
+                self.show_screen();
             }
             Action::OpenBrowser(mode) => {
                 self.browser = Some(BrowserState::new(mode, drives::places()));
                 self.screen = Screen::Browser;
+                self.show_screen();
+            }
+            Action::OpenSettings => {
+                self.settings = SettingsState::new();
+                self.screen = Screen::Settings;
+                self.show_screen();
+            }
+            Action::OpenFolders => {
+                self.folders = FoldersState::new(self.store.folders().unwrap_or_default());
+                self.screen = Screen::Folders;
+                self.show_screen();
             }
             Action::AddFolder(path) => {
                 if let Err(e) = self.store.add_folder(path) {
@@ -354,165 +1362,82 @@ impl App {
                     self.save_failed = true;
                 }
                 self.screen = Screen::Home;
-                self.start_scan(ctx);
+                self.start_scan();
+                self.show_screen();
             }
-            Action::RefreshDrives => self.refresh_drives(ctx),
+            Action::RemoveFolder(path) => {
+                if let Err(e) = self.store.remove_folder(&path) {
+                    eprintln!("animeos: cannot remove folder: {e:#}");
+                    self.save_failed = true;
+                }
+                let selected = self.folders.nav.index();
+                self.folders = FoldersState::new(self.store.folders().unwrap_or_default());
+                self.folders.nav.select(selected);
+                self.start_scan();
+                self.show_screen();
+            }
+            Action::RefreshDrives => self.refresh_drives(),
+            Action::Search => {
+                self.search.typing = true;
+                self.search.osk = true;
+                self.show_screen();
+            }
+            Action::Power(power) => {
+                if let Err(e) = animeos_system::power(power) {
+                    self.notice = format!("{e:#}");
+                }
+                self.show_screen();
+            }
             Action::Back => match self.screen {
                 Screen::Player => self.stop(),
-                Screen::Series | Screen::Browser => {
+                Screen::Folders => {
+                    self.screen = Screen::Settings;
+                    self.show_screen();
+                }
+                Screen::Series | Screen::Browser | Screen::Settings => {
                     self.screen = Screen::Home;
                     self.rebuild_home();
+                    self.show_screen();
                 }
                 Screen::Home => {}
             },
-            Action::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            Action::Quit => {
+                let _ = slint::quit_event_loop();
+            }
         }
     }
 
-    fn banner(&self, ui: &egui::Ui) {
-        if self.store.is_persistent() && !self.save_failed {
-            return;
-        }
-        egui::Area::new(ui.scope_id().with("banner")).anchor(egui::Align2::RIGHT_TOP, [-12.0, 8.0]).show(
-            ui.ctx(),
-            |ui| {
-                egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.colored_label(theme::WARN, "Changes can't be saved");
-                });
-            },
-        );
-    }
-
-    fn player_error(&self, ui: &mut egui::Ui) {
-        if let Some(error) = &self.pstate.error {
-            egui::Area::new(ui.scope_id().with("error")).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(
-                ui.ctx(),
-                |ui| {
-                    egui::Frame::popup(ui.style()).show(ui, |ui| {
-                        ui.colored_label(theme::WARN, format!("Could not play this file: {error}"));
-                        widgets::note(ui, "Press Esc to go back");
-                    });
-                },
-            );
-        }
-    }
-}
-
-impl eframe::App for App {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        self.counters.ui_passes.fetch_add(1, Ordering::Relaxed);
-        let ctx = ui.ctx().clone();
-        while let Ok(Command::Open(path)) = self.commands.try_recv() {
-            self.start(path, None);
-        }
-        self.poll_background();
-        self.pstate = self.player.pump();
-        if let Ok(mut shared) = self.shared.lock() {
-            *shared = self.pstate.clone();
-        }
-        self.after_pump(&ctx);
-
-        let keys = ui.input(Keys::read);
-        let (fullscreen, add_key) = ui.input(|i| (i.key_pressed(Key::F11), i.key_pressed(Key::A)));
-        if fullscreen {
-            let fs = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
-            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!fs));
-        }
-
-        let action = match self.screen {
-            Screen::Home => home::show(ui, &mut self.home, &keys, &self.library, self.scan_rx.is_some()),
-            Screen::Series => match &mut self.series {
-                Some(s) => match self.library.series.get(s.index) {
-                    Some(series) => series::show(ui, s, &keys, series),
-                    None => Some(Action::Back),
-                },
-                None => Some(Action::Back),
-            },
-            Screen::Browser => match &mut self.browser {
-                Some(b) => browser::show(ui, b, &keys, add_key),
-                None => Some(Action::Back),
-            },
-            Screen::Player => match &self.playing {
-                Some(playing) => {
-                    let pctx = PlayCtx {
-                        player: &self.player,
-                        state: &self.pstate,
-                        counters: &self.counters,
-                        title: &playing.title,
-                        next: playing.next.as_deref(),
-                        display_hz: Some(f64::from_bits(self.display_hz.load(Ordering::Acquire)))
-                            .filter(|v| !v.is_nan()),
-                    };
-                    let action = self.view.show(ui, &pctx, &keys);
-                    self.player_error(ui);
-                    action
-                }
-                None => Some(Action::Back),
-            },
-        };
-        if self.screen != Screen::Player {
-            self.banner(ui);
-        }
-        if self.ignore_input {
-            egui::Area::new(ui.scope_id().with("selftest")).anchor(egui::Align2::CENTER_TOP, [0.0, 8.0]).show(
-                &ctx,
-                |ui| {
-                    egui::Frame::popup(ui.style()).show(ui, |ui| {
-                        ui.colored_label(
-                            theme::WARN,
-                            "Self-test running, input is ignored. The app starts when it ends.",
-                        );
-                    });
-                },
-            );
-        }
-        if let Some(action) = action {
-            self.handle(&ctx, action);
-        }
-    }
-
-    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
-        if self.ignore_input {
-            raw_input.events.retain(|e| {
-                !matches!(
-                    e,
-                    egui::Event::Key { .. }
-                        | egui::Event::Text(_)
-                        | egui::Event::PointerMoved(_)
-                        | egui::Event::PointerButton { .. }
-                        | egui::Event::Touch { .. }
-                        | egui::Event::MouseWheel { .. }
-                )
-            });
-        }
-    }
-
-    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        if self.screen == Screen::Player {
-            [0.0, 0.0, 0.0, 1.0]
-        } else {
-            let c = theme::BG;
-            [c.r() as f32 / 255.0, c.g() as f32 / 255.0, c.b() as f32 / 255.0, 1.0]
-        }
-    }
-
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+    fn shutdown(&mut self) {
         self.save_progress(false);
-        self.player.destroy_render_context();
+        self.save_prefs();
     }
 }
 
-fn native_display(cc: &eframe::CreationContext<'_>) -> NativeDisplay {
-    let display = match cc.display_handle().map(|h| h.as_raw()) {
-        Ok(RawDisplayHandle::Wayland(h)) => NativeDisplay::Wayland(h.display.as_ptr()),
-        Ok(RawDisplayHandle::Xlib(h)) => h.display.map_or(NativeDisplay::None, |d| NativeDisplay::X11(d.as_ptr())),
-        _ => NativeDisplay::None,
-    };
-    let name = match display {
-        NativeDisplay::Wayland(_) => "wayland",
-        NativeDisplay::X11(_) => "x11",
-        NativeDisplay::None => "none",
-    };
-    eprintln!("animeos: native display handed to mpv: {name}");
-    display
+#[derive(Debug, Clone)]
+pub(crate) enum Step {
+    Wait,
+    Keys(&'static [&'static str]),
+    OpenKeyboard,
+    Play(PathBuf),
+    Quit,
+}
+
+impl App {
+    pub(crate) fn run_step(&mut self, step: Step) {
+        let was_ignoring = std::mem::replace(&mut self.ignore_input, false);
+        match step {
+            Step::Wait => {}
+            Step::Keys(keys) => {
+                for key in keys {
+                    self.key(key, false);
+                }
+            }
+            Step::OpenKeyboard => self.handle(Action::Search),
+            Step::Play(path) => self.start(path, None),
+            Step::Quit => {
+                let _ = slint::quit_event_loop();
+            }
+        }
+        self.ignore_input = was_ignoring;
+    }
 }

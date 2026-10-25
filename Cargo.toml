@@ -4,6 +4,7 @@ members = [
     "crates/core",
     "crates/store",
     "crates/player",
+    "crates/system",
     "crates/sources",
     "crates/ui",
     "crates/animeos",
@@ -26,6 +27,7 @@ animeos-store = { path = "crates/store" }
 animeos-player = { path = "crates/player" }
 animeos-sources = { path = "crates/sources" }
 animeos-ui = { path = "crates/ui" }
+animeos-system = { path = "crates/system" }
 
 [patch.crates-io]
 librqbit = { path = "vendor/librqbit" }

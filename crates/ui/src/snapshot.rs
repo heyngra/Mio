@@ -1,0 +1,124 @@
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use slint::{ComponentHandle, Timer, TimerMode};
+
+use crate::AppWindow;
+use crate::app::{Step, with_app};
+
+pub fn script(clip: Option<PathBuf>) -> Vec<(Step, Option<&'static str>)> {
+    use Step::*;
+    let mut steps = vec![
+        (Wait, Some("home")),
+        (Keys(&["\u{f701}"]), None),
+        (Keys(&["\u{f701}", "\u{f701}", "\u{f701}", "\u{f701}", "\u{f701}"]), Some("home-selected")),
+        (Keys(&["\n"]), Some("series")),
+        (Keys(&["\u{1b}"]), None),
+        (Keys(&["f"]), Some("search-typing")),
+        (OpenKeyboard, Some("search-osk")),
+        (Keys(&["\u{1b}"]), None),
+        (Keys(&["\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}"]), None),
+        (Keys(&["\u{f701}", "\u{f701}", "\u{f701}", "\n"]), Some("settings")),
+        (Keys(&["\u{f701}", "\u{f701}", "\u{f701}", "\n"]), Some("folders")),
+        (Keys(&["\u{1b}", "\u{1b}"]), None),
+        (Keys(&["\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}"]), None),
+        (Keys(&["\u{f701}", "\u{f701}", "\n"]), Some("browser")),
+        (Keys(&["\u{1b}"]), None),
+    ];
+    if let Some(clip) = clip {
+        steps.push((Play(clip), None));
+        steps.push((Wait, None));
+        steps.push((Wait, None));
+        steps.push((Wait, Some("player")));
+        steps.push((Keys(&["c"]), Some("player-chapters")));
+        steps.push((Keys(&["\u{1b}"]), None));
+        steps.push((Keys(&["i"]), Some("player-stats")));
+    }
+    steps.push((Quit, None));
+    steps
+}
+
+pub fn start(ui: &AppWindow, dir: PathBuf, steps: Vec<(Step, Option<&'static str>)>) {
+    let _ = std::fs::create_dir_all(&dir);
+    let weak = ui.as_weak();
+    let mut queue = steps.into_iter();
+    let timer = Timer::default();
+    timer.start(TimerMode::Repeated, Duration::from_millis(1200), move || {
+        let Some((step, name)) = queue.next() else { return };
+        with_app(|app| app.run_step(step));
+        if let Some(name) = name {
+            let weak = weak.clone();
+            let path = dir.join(format!("{name}.png"));
+            Timer::single_shot(Duration::from_millis(600), move || {
+                if let Some(ui) = weak.upgrade() {
+                    capture(&ui, &path);
+                }
+            });
+        }
+    });
+    std::mem::forget(timer);
+}
+
+fn capture(ui: &AppWindow, path: &Path) {
+    match ui.window().take_snapshot() {
+        Ok(buffer) => {
+            let (w, h) = (buffer.width(), buffer.height());
+            match write_png(path, w, h, buffer.as_bytes()) {
+                Ok(()) => println!("snapshot: {} ({w}x{h})", path.display()),
+                Err(e) => eprintln!("snapshot: cannot write {}: {e}", path.display()),
+            }
+        }
+        Err(e) => eprintln!("snapshot: {e}"),
+    }
+}
+
+fn write_png(path: &Path, w: u32, h: u32, rgba: &[u8]) -> std::io::Result<()> {
+    fn crc32(data: &[u8]) -> u32 {
+        let mut crc = !0u32;
+        for &byte in data {
+            crc ^= byte as u32;
+            for _ in 0..8 {
+                crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+            }
+        }
+        !crc
+    }
+    fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+        out.extend((data.len() as u32).to_be_bytes());
+        let start = out.len();
+        out.extend(kind);
+        out.extend(data);
+        let crc = crc32(&out[start..]);
+        out.extend(crc.to_be_bytes());
+    }
+    let row = w as usize * 4;
+    let mut raw = Vec::with_capacity((row + 1) * h as usize);
+    for line in rgba.chunks(row) {
+        raw.push(0);
+        raw.extend_from_slice(line);
+    }
+    let mut z = vec![0x78, 0x01];
+    let mut blocks = raw.chunks(65535).peekable();
+    while let Some(block) = blocks.next() {
+        z.push(blocks.peek().is_none() as u8);
+        z.extend((block.len() as u16).to_le_bytes());
+        z.extend((!(block.len() as u16)).to_le_bytes());
+        z.extend(block);
+    }
+    let (mut a, mut b) = (1u32, 0u32);
+    for &byte in &raw {
+        a = (a + byte as u32) % 65521;
+        b = (b + a) % 65521;
+    }
+    z.extend(((b << 16) | a).to_be_bytes());
+
+    let mut out = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    let mut ihdr = Vec::new();
+    ihdr.extend(w.to_be_bytes());
+    ihdr.extend(h.to_be_bytes());
+    ihdr.extend([8, 6, 0, 0, 0]);
+    chunk(&mut out, b"IHDR", &ihdr);
+    chunk(&mut out, b"IDAT", &z);
+    chunk(&mut out, b"IEND", &[]);
+    std::fs::write(path, out)
+}

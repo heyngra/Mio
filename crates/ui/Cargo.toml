@@ -4,17 +4,20 @@ version = "0.0.0"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+build = "build.rs"
 
 [dependencies]
 animeos-core.workspace = true
 animeos-store.workspace = true
 animeos-player.workspace = true
 animeos-sources.workspace = true
+animeos-system.workspace = true
 anyhow.workspace = true
-eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts", "wayland", "x11"] }
-egui = "0.37"
-egui_glow = "0.37"
+slint = { version = "1.18", default-features = false, features = ["std", "compat-1-2", "renderer-femtovg", "backend-winit", "backend-winit-wayland", "backend-winit-x11", "raw-window-handle-06"] }
 raw-window-handle = "0.6"
+
+[build-dependencies]
+slint-build = "1.18"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 wayland-client = { version = "0.31", features = ["system", "dlopen"] }

@@ -2,13 +2,10 @@ use std::path::{Path, PathBuf};
 
 use animeos_sources::drives::Place;
 use animeos_sources::local::{self, DirEntry, EntryKind};
-use egui::Ui;
 
-use crate::action::{Action, BrowseMode};
-use crate::nav::{Keys, ListNav};
-use crate::theme;
-use crate::widgets::{self, Row};
-
+use crate::nav::ListNav;
+use crate::rows::{Marker, Row};
+use crate::screen::{Action, BrowseMode};
 #[derive(Debug, Clone, PartialEq)]
 pub enum Location {
     Places,
@@ -47,7 +44,7 @@ impl BrowserState {
         }
     }
 
-    pub fn rows(&self) -> usize {
+    pub fn row_count(&self) -> usize {
         match &self.location {
             Location::Places => self.places.len(),
             Location::Dir(_) => self.entries.len() + 1,
@@ -55,7 +52,7 @@ impl BrowserState {
     }
 
     fn refresh_nav(&mut self) {
-        self.nav = ListNav::new(self.rows());
+        self.nav = ListNav::new(self.row_count());
     }
 
     pub fn enter_dir(&mut self, dir: PathBuf) {
@@ -96,7 +93,38 @@ impl BrowserState {
         }
     }
 
-    fn activate(&mut self, index: usize) -> Option<Action> {
+    pub fn title(&self) -> String {
+        match (&self.location, self.mode) {
+            (Location::Places, BrowseMode::PickFolder) => "Pick a folder".to_string(),
+            (Location::Places, BrowseMode::Play) => "Files and drives".to_string(),
+            (Location::Dir(d), _) => d.display().to_string(),
+        }
+    }
+
+    pub fn rows(&self) -> Vec<Row> {
+        match &self.location {
+            Location::Places => self
+                .places
+                .iter()
+                .enumerate()
+                .map(|(i, place)| Row::new(i, place.name.clone()).subtitle(place.path.display().to_string()))
+                .collect(),
+            Location::Dir(_) => {
+                let up = std::iter::once(Row::new(0, ".."));
+                let entries = self.entries.iter().enumerate().map(|(i, entry)| {
+                    let row = Row::new(i + 1, entry.name.clone());
+                    match entry.kind {
+                        EntryKind::Dir => row.marker(Marker::Accent),
+                        EntryKind::Video => row.marker(Marker::Done).trailing(human_size(entry.size)),
+                        EntryKind::Other => row.marker(Marker::Dim).trailing(human_size(entry.size)),
+                    }
+                });
+                up.chain(entries).collect()
+            }
+        }
+    }
+
+    pub fn activate(&mut self, index: usize) -> Option<Action> {
         match &self.location {
             Location::Places => {
                 let path = self.places.get(index)?.path.clone();
@@ -127,89 +155,6 @@ fn parent_of(dir: &Path, places: &[Place]) -> Option<PathBuf> {
         return None;
     }
     dir.parent().filter(|p| !p.as_os_str().is_empty()).map(Path::to_path_buf)
-}
-
-pub fn show(ui: &mut Ui, state: &mut BrowserState, keys: &Keys, add_key: bool) -> Option<Action> {
-    let moved = keys.apply(&mut state.nav);
-    let mut action = None;
-    if keys.back && !state.go_up() {
-        action = Some(Action::Back);
-    }
-    if keys.enter {
-        let index = state.nav.index();
-        action = state.activate(index).or(action);
-    }
-    if add_key && let Some(dir) = state.current_dir() {
-        action = Some(Action::AddFolder(dir.to_path_buf()));
-    }
-    let selected = state.nav.index();
-    egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            if ui.button("Back").clicked() {
-                action = Some(Action::Back);
-            }
-            if ui.button("Refresh drives").clicked() {
-                action = Some(Action::RefreshDrives);
-            }
-            if let Some(dir) = state.current_dir()
-                && ui.button("Add this folder to library (A)").clicked()
-            {
-                action = Some(Action::AddFolder(dir.to_path_buf()));
-            }
-        });
-        let title = match (&state.location, state.mode) {
-            (Location::Places, BrowseMode::PickFolder) => "Pick a folder".to_string(),
-            (Location::Places, BrowseMode::Play) => "Files and drives".to_string(),
-            (Location::Dir(d), _) => d.display().to_string(),
-        };
-        ui.label(egui::RichText::new(title).heading().color(theme::TEXT));
-        if state.mounting {
-            widgets::note(ui, "Looking for drives...");
-        }
-        if let Some(error) = &state.error {
-            ui.colored_label(theme::WARN, error);
-        }
-        let mut clicked = None;
-        match &state.location {
-            Location::Places => {
-                for (i, place) in state.places.iter().enumerate() {
-                    let path = place.path.display().to_string();
-                    let response = widgets::row(ui, i == selected, moved, Row::new(&place.name).subtitle(&path));
-                    if response.clicked() {
-                        clicked = Some(i);
-                    }
-                }
-                if state.places.is_empty() {
-                    widgets::note(ui, "No drives found. Plug one in and choose Refresh drives.");
-                }
-            }
-            Location::Dir(_) => {
-                if widgets::row(ui, selected == 0, moved, Row::new("..")).clicked() {
-                    clicked = Some(0);
-                }
-                for (i, entry) in state.entries.iter().enumerate() {
-                    let row_index = i + 1;
-                    let (marker, trailing) = match entry.kind {
-                        EntryKind::Dir => (theme::ACCENT, String::new()),
-                        EntryKind::Video => (theme::DONE, human_size(entry.size)),
-                        EntryKind::Other => (theme::DIM, human_size(entry.size)),
-                    };
-                    let mut row = Row::new(&entry.name).marker(marker);
-                    if !trailing.is_empty() {
-                        row = row.trailing(&trailing);
-                    }
-                    if widgets::row(ui, row_index == selected, moved, row).clicked() {
-                        clicked = Some(row_index);
-                    }
-                }
-            }
-        }
-        if let Some(i) = clicked {
-            state.nav.select(i);
-            action = state.activate(i).or(action.take());
-        }
-    });
-    action
 }
 
 pub fn human_size(bytes: u64) -> String {
@@ -253,9 +198,9 @@ mod tests {
         std::fs::write(dir.join("notes.txt"), b"x").unwrap();
 
         let mut state = BrowserState::new(BrowseMode::Play, vec![place("tmp", dir.to_str().unwrap())]);
-        assert_eq!(state.rows(), 1);
+        assert_eq!(state.row_count(), 1);
         assert!(state.activate(0).is_none());
-        assert_eq!(state.rows(), 4);
+        assert_eq!(state.row_count(), 4);
         assert!(state.activate(1).is_none());
         assert_eq!(state.current_dir().unwrap(), dir.join("sub"));
         assert!(state.go_up());
