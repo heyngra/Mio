@@ -64,7 +64,9 @@ fn image_test(_: &[String]) -> Result<(), String> {
     load_kvm()?;
     linux(&format!(
         "mkdir -p dist; cp {BUILD_DIR}/animeos-{VERSION}.img dist/ & cp_pid=$!; \
+         python3 image/test-data.py {BUILD_DIR}/animeos-{VERSION}-test.img > /tmp/animeos-test-data.log 2>&1 & data_pid=$!; \
          rc=0; python3 image/test-boot.py {BUILD_DIR}/animeos-{VERSION}-test.img --suite || rc=$?; \
+         wait $data_pid || rc=$?; cat /tmp/animeos-test-data.log; \
          wait $cp_pid; exit $rc"
     ))?;
     print_published();
