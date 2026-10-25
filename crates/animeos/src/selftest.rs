@@ -24,7 +24,7 @@ struct Phase {
     passes: u64,
 }
 
-fn measure(counters: &Counters, secs: u64) -> Phase {
+fn measure(counters: &Counters, secs: u64, label: &str) -> Phase {
     let load = || {
         (
             counters.video_draws.load(Ordering::Relaxed),
@@ -33,8 +33,16 @@ fn measure(counters: &Counters, secs: u64) -> Phase {
     };
     let (d0, p0) = load();
     let (cpu0, t0) = (process_cpu_time(), Instant::now());
-    std::thread::sleep(Duration::from_secs(secs));
+    let mut per_second = Vec::new();
+    let mut last = d0;
+    for _ in 0..secs {
+        std::thread::sleep(Duration::from_secs(1));
+        let now = load().0;
+        per_second.push(now - last);
+        last = now;
+    }
     let (d1, p1) = load();
+    println!("selftest: {label} draws per second {per_second:?}");
     Phase {
         cpu: process_cpu_time() - cpu0,
         wall: t0.elapsed(),
@@ -91,7 +99,7 @@ pub fn run(args: Args, remote: Remote, input: Option<PathBuf>) {
     if !wait_quiet(&counters, QUIET_FOR, QUIET_LIMIT) {
         return fail("the home screen never went idle");
     }
-    let home = measure(&counters, HOME_SECS);
+    let home = measure(&counters, HOME_SECS, "home");
     let home_pct = report("home-idle", &home);
     if (home.passes != 0 || home_pct >= IDLE_CPU_LIMIT) && !args.slow {
         eprintln!("selftest FAIL: the home screen is not idle (ui passes {}, cpu {home_pct:.2}%)", home.passes);
@@ -136,7 +144,7 @@ pub fn run(args: Args, remote: Remote, input: Option<PathBuf>) {
     std::thread::sleep(Duration::from_secs(1));
 
     println!("selftest: step frames are being drawn (+{:.1}s)", t0.elapsed().as_secs_f64());
-    let playing = measure(&counters, PHASE_SECS);
+    let playing = measure(&counters, PHASE_SECS, "playing");
     report("playing", &playing);
     let hwdec = remote.player.hwdec_current().unwrap_or_default();
     let video_fps = remote.player.container_fps();
@@ -149,7 +157,10 @@ pub fn run(args: Args, remote: Remote, input: Option<PathBuf>) {
         return fail(&format!("still repainting {} s after pausing", QUIET_LIMIT.as_secs()));
     }
     println!("selftest: step measuring idle (+{:.1}s)", t0.elapsed().as_secs_f64());
-    let idle = measure(&counters, PHASE_SECS);
+    let paused_before = remote.state.lock().map(|s| s.paused).unwrap_or(false);
+    let idle = measure(&counters, PHASE_SECS, "paused");
+    let paused_after = remote.state.lock().map(|s| s.paused).unwrap_or(false);
+    println!("selftest: pause state before={paused_before} after={paused_after} position={:?}", remote.player.position());
     let idle_pct = report("paused-idle", &idle);
 
     if playing.draws == 0 && !args.slow {
