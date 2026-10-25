@@ -1,6 +1,4 @@
 const OPENING_WORDS: [&str; 3] = ["op", "opening", "ncop"];
-const WEAK_OPENING_WORDS: [&str; 1] = ["intro"];
-const OPENING_PREFIXED_NUMBERS: [&str; 3] = ["op", "opening", "ncop"];
 const OPENING_PHRASES: [&str; 5] = ["オープニング", "片头曲", "片頭曲", "片头", "片頭"];
 const NOT_AN_OPENING: [&str; 6] = ["ending", "ed", "nced", "preview", "next", "recap"];
 const OPENING_MIN_LEN: f64 = 15.0;
@@ -16,55 +14,42 @@ pub struct Chapter {
 }
 
 fn is_opening_token(token: &str) -> bool {
-    OPENING_WORDS.contains(&token)
-        || OPENING_PREFIXED_NUMBERS.iter().any(|word| {
-            token.strip_prefix(word).is_some_and(|digits| !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()))
-        })
+    OPENING_WORDS.iter().any(|word| {
+        token
+            .strip_prefix(word)
+            .is_some_and(|digits| digits.is_empty() || digits.chars().all(|c| c.is_ascii_digit()))
+    })
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Match {
-    Strong,
-    Weak,
-}
-
-fn match_title(title: &str) -> Option<Match> {
+fn is_opening_title(title: &str) -> bool {
     let title = title.to_lowercase();
     let tokens: Vec<&str> = title.split(|c: char| !c.is_alphanumeric()).filter(|t| !t.is_empty()).collect();
     if tokens.iter().any(|t| NOT_AN_OPENING.contains(t)) {
-        return None;
+        return false;
     }
-    if tokens.iter().any(|t| is_opening_token(t)) || OPENING_PHRASES.iter().any(|phrase| title.contains(phrase)) {
-        Some(Match::Strong)
-    } else if tokens.iter().any(|t| WEAK_OPENING_WORDS.contains(t)) {
-        Some(Match::Weak)
-    } else {
-        None
-    }
+    tokens.iter().any(|t| is_opening_token(t)) || OPENING_PHRASES.iter().any(|phrase| title.contains(phrase))
 }
 
-fn matched_openings(chapters: &[Chapter]) -> impl Iterator<Item = (&Chapter, Match)> {
-    chapters.iter().filter_map(|chapter| {
+fn openings(chapters: &[Chapter]) -> impl Iterator<Item = &Chapter> {
+    chapters.iter().filter(|chapter| {
         let len = chapter.end - chapter.start;
-        let plausible = (OPENING_MIN_LEN..=OPENING_MAX_LEN).contains(&len);
-        plausible.then(|| match_title(&chapter.title).map(|m| (chapter, m))).flatten()
+        (OPENING_MIN_LEN..=OPENING_MAX_LEN).contains(&len) && is_opening_title(&chapter.title)
     })
 }
 
 pub fn opening(chapters: &[Chapter]) -> Option<&Chapter> {
-    matched_openings(chapters).next().map(|(chapter, _)| chapter)
+    openings(chapters).next()
 }
 
 fn opening_runs(chapters: &[Chapter]) -> Vec<(f64, f64)> {
-    let mut runs: Vec<(f64, f64, bool)> = Vec::new();
-    for (chapter, kind) in matched_openings(chapters) {
-        let strong = kind == Match::Strong;
+    let mut runs: Vec<(f64, f64)> = Vec::new();
+    for chapter in openings(chapters) {
         match runs.last_mut() {
-            Some(last) if strong && last.2 && chapter.start - last.1 <= ADJACENT_GAP => last.1 = last.1.max(chapter.end),
-            _ => runs.push((chapter.start, chapter.end, strong)),
+            Some(last) if chapter.start - last.1 <= ADJACENT_GAP => last.1 = last.1.max(chapter.end),
+            _ => runs.push((chapter.start, chapter.end)),
         }
     }
-    runs.into_iter().map(|(start, end, _)| (start, end)).collect()
+    runs
 }
 
 pub fn skip_target(chapters: &[Chapter], position: f64) -> Option<f64> {
@@ -93,7 +78,6 @@ mod tests {
             "op",
             " Opening ",
             "OPENING",
-            "Intro",
             "オープニング",
             "OP1",
             "op9",
@@ -103,7 +87,6 @@ mod tests {
             "Opening Theme",
             "OP Theme",
             "OP - Song Name",
-            "Intro: cold open",
             "OP2 (Creditless)",
             "NCOP",
             "NCOP1",
@@ -127,6 +110,9 @@ mod tests {
             "Operation",
             "Open Season",
             "Introduction",
+            "Intro",
+            "Intro: cold open",
+            "Prologue (Intro)",
             "Opera",
             "Prologue",
             "Ending",
@@ -165,10 +151,21 @@ mod tests {
     }
 
     #[test]
-    fn a_cold_open_called_intro_does_not_hide_the_real_opening() {
-        let chapters = [ch("Intro", 0.0, 80.0), ch("Opening", 80.0, 170.0), ch("Part A", 170.0, 700.0)];
-        assert_eq!(skip_target(&chapters, 10.0), Some(80.0));
-        assert_eq!(skip_target(&chapters, 120.0), Some(170.0));
+    fn an_intro_before_the_opening_is_not_an_opening() {
+        let chapters = [
+            ch("Intro", 0.0, 163.0),
+            ch("OP", 163.0, 252.0),
+            ch("Episode", 252.0, 1434.0),
+            ch("ED", 1434.0, 1524.0),
+            ch("Preview", 1524.0, 1560.0),
+        ];
+        assert_eq!(opening(&chapters), Some(&chapters[1]));
+        assert_eq!(skip_target(&chapters, 10.0), None);
+        assert_eq!(skip_target(&chapters, 161.9), None);
+        assert_eq!(skip_target(&chapters, 162.0), Some(252.0));
+        assert_eq!(skip_target(&chapters, 200.0), Some(252.0));
+        assert_eq!(skip_target(&chapters, 252.0), None);
+        assert_eq!(skip_target(&chapters, 1500.0), None);
     }
 
     #[test]
