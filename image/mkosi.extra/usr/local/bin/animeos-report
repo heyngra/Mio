@@ -15,7 +15,9 @@ echo "== selftest"
 if [ -f "$RUN/selftest.log" ]; then
 	grep -E '^(spike:|animeos:|selftest)' "$RUN/selftest.log"
 	echo "== cage"
-	grep -E '\[INFO\].*(Output|Touch|adaptive)|\[ERROR\]' "$RUN/selftest.log" | cut -d' ' -f2- | sort -u | head -n 8
+	grep -E '\[INFO\].*(Output|Touch|adaptive|Input device|tap to click)|\[ERROR\]' "$RUN/selftest.log" | cut -d' ' -f2- | sort -u | head -n 8
+	echo "== input devices"
+	grep -E '^N: Name=' /proc/bus/input/devices | cut -d'"' -f2 | head -n 12
 	echo "== mpv warnings (first 8)"
 	grep -E '^mpv:' "$RUN/selftest.log" | head -n 8
 else
