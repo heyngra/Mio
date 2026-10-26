@@ -6,7 +6,7 @@ component Key inherits Rectangle {
     callback pressed();
     horizontal-stretch: 1;
     border-radius: Theme.radius;
-    background: area.pressed ? Theme.row-selected : root.active ? #2b4a8c : area.has-hover ? Theme.row-hover : Theme.row;
+    background: area.pressed ? Theme.surface-3 : root.active ? Theme.accent : area.has-hover ? Theme.surface-2 : Theme.surface;
     Text {
         text: root.label;
         color: Theme.text;
@@ -30,10 +30,10 @@ export component Osk inherits Rectangle {
     property <[string]> letters-up: ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "A", "S", "D", "F", "G", "H", "J", "K", "L", "'", "Z", "X", "C", "V", "B", "N", "M", ".", "-", "_"];
     property <[string]> syms: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "@", "#", "&", "(", ")", ":", ";", "/", "!", "?", "+", "=", "%", "*", "\"", ",", "~", "[", "]", "$"];
     property <[string]> keys: root.symbols ? root.syms : root.shift ? root.letters-up : root.letters-low;
-    property <length> key-h: 56px * Theme.k;
-    property <length> gap: 6px * Theme.k;
+    property <length> key-h: 56px;
+    property <length> gap: 6px;
     height: Theme.osk-h;
-    background: Theme.panel;
+    background: Theme.surface-2;
     VerticalLayout {
         padding: Theme.gap;
         spacing: root.gap;
@@ -50,7 +50,7 @@ export component Osk inherits Rectangle {
             spacing: root.gap;
             Key {
                 horizontal-stretch: 1.4;
-                label: root.symbols ? "" : "Shift";
+                label: root.symbols ? "" : @tr("Shift");
                 active: root.shift;
                 pressed => {
                     root.shift = !root.shift;
@@ -64,7 +64,7 @@ export component Osk inherits Rectangle {
             }
             Key {
                 horizontal-stretch: 1.4;
-                label: "Del";
+                label: @tr("Del");
                 pressed => {
                     root.typed("\u{8}");
                 }
@@ -94,14 +94,14 @@ export component Osk inherits Rectangle {
             }
             Key {
                 horizontal-stretch: 1.4;
-                label: "Hide";
+                label: @tr("Hide");
                 pressed => {
                     root.close();
                 }
             }
             Key {
                 horizontal-stretch: 1.4;
-                label: "Enter";
+                label: @tr("Enter");
                 active: true;
                 pressed => {
                     root.typed("\n");
