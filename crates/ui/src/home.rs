@@ -18,7 +18,10 @@ pub enum Item {
     Browse,
     Settings,
     Quit,
-    Continue { record: WatchRecord, series: Option<usize> },
+    Continue {
+        record: WatchRecord,
+        series: Option<usize>,
+    },
     Series(usize),
 }
 
@@ -44,11 +47,23 @@ impl HomeState {
                 items.push(Item::Quit);
             }
             let resumable = history.iter().filter(|r| {
-                !matches!(classify(Some(Progress { position: r.position, duration: r.duration })), ResumeState::Watched)
+                !matches!(
+                    classify(Some(Progress {
+                        position: r.position,
+                        duration: r.duration
+                    })),
+                    ResumeState::Watched
+                )
             });
             for record in resumable.take(CONTINUE_LIMIT) {
-                let series = library.series.iter().position(|s| s.episodes.iter().any(|e| e.file.key() == record.key));
-                items.push(Item::Continue { record: record.clone(), series });
+                let series = library
+                    .series
+                    .iter()
+                    .position(|s| s.episodes.iter().any(|e| e.file.key() == record.key));
+                items.push(Item::Continue {
+                    record: record.clone(),
+                    series,
+                });
             }
         }
         let needle = query.trim().to_lowercase();
@@ -74,9 +89,10 @@ impl HomeState {
             Item::Browse => Some(Action::OpenBrowser(BrowseMode::Play)),
             Item::Settings => Some(Action::OpenSettings),
             Item::Quit => Some(Action::Quit),
-            Item::Continue { record, series } => {
-                Some(Action::Play { path: PathBuf::from(&record.key.0), series: *series })
-            }
+            Item::Continue { record, series } => Some(Action::Play {
+                path: PathBuf::from(&record.key.0),
+                series: *series,
+            }),
             Item::Series(i) => library.series.get(*i).map(|_| Action::OpenSeries(*i)),
         }
     }
@@ -101,14 +117,19 @@ impl HomeState {
                 Item::Settings => Row::new(i, "Settings"),
                 Item::Quit => Row::new(i, "Exit to console"),
                 Item::Continue { record, .. } => {
-                    let fraction = if record.duration > 0.0 { (record.position / record.duration) as f32 } else { 0.0 };
+                    let fraction = if record.duration > 0.0 {
+                        (record.position / record.duration) as f32
+                    } else {
+                        0.0
+                    };
                     let left = fmt::time((record.duration - record.position).max(0.0));
-                    Row::new(i, record_title(record)).trailing(format!("{left} left")).progress(fraction)
+                    Row::new(i, record_title(record))
+                        .trailing(format!("{left} left"))
+                        .progress(fraction)
                 }
                 Item::Series(idx) => match library.series.get(*idx) {
-                    Some(series) => {
-                        Row::new(i, series.title.clone()).trailing(format!("{} files", series.episodes.len()))
-                    }
+                    Some(series) => Row::new(i, series.title.clone())
+                        .trailing(format!("{} files", series.episodes.len())),
                     None => continue,
                 },
             };
@@ -123,7 +144,11 @@ impl HomeState {
 }
 
 fn record_title(record: &WatchRecord) -> String {
-    if record.title.is_empty() { fmt::display_title(std::path::Path::new(&record.key.0)) } else { record.title.clone() }
+    if record.title.is_empty() {
+        fmt::display_title(std::path::Path::new(&record.key.0))
+    } else {
+        record.title.clone()
+    }
 }
 
 #[cfg(test)]
@@ -134,14 +159,27 @@ mod tests {
 
     fn library() -> Library {
         build_library(
-            ["[G] Show A - 01.mkv", "[G] Show A - 02.mkv", "[G] Show B - 01.mkv"]
-                .into_iter()
-                .map(|n| FileEntry { path: PathBuf::from(format!("D:/anime/{n}")), size: 1 }),
+            [
+                "[G] Show A - 01.mkv",
+                "[G] Show A - 02.mkv",
+                "[G] Show B - 01.mkv",
+            ]
+            .into_iter()
+            .map(|n| FileEntry {
+                path: PathBuf::from(format!("D:/anime/{n}")),
+                size: 1,
+            }),
         )
     }
 
     fn record(path: &str, position: f64, duration: f64) -> WatchRecord {
-        WatchRecord { key: MediaKey(path.into()), title: "x".into(), position, duration, updated_at: 1 }
+        WatchRecord {
+            key: MediaKey(path.into()),
+            title: "x".into(),
+            position,
+            duration,
+            updated_at: 1,
+        }
     }
 
     fn build(hist: &[WatchRecord], lib: &Library, query: &str) -> HomeState {
@@ -151,11 +189,19 @@ mod tests {
     #[test]
     fn items_are_actions_then_continue_then_series() {
         let lib = library();
-        let hist =
-            vec![record("D:/anime/[G] Show A - 01.mkv", 300.0, 1400.0), record("D:/anime/done.mkv", 1390.0, 1400.0)];
+        let hist = vec![
+            record("D:/anime/[G] Show A - 01.mkv", 300.0, 1400.0),
+            record("D:/anime/done.mkv", 1390.0, 1400.0),
+        ];
         let state = build(&hist, &lib, "");
         assert_eq!(state.items.len(), 4 + 1 + 2);
-        assert!(matches!(state.items[4], Item::Continue { series: Some(0), .. }));
+        assert!(matches!(
+            state.items[4],
+            Item::Continue {
+                series: Some(0),
+                ..
+            }
+        ));
         assert!(matches!(state.items[5], Item::Series(0)));
     }
 
@@ -164,8 +210,14 @@ mod tests {
         let lib = library();
         let state = build(&[], &lib, "");
         assert_eq!(state.activate(0, &lib), Some(Action::Search));
-        assert_eq!(state.activate(1, &lib), Some(Action::OpenBrowser(BrowseMode::PickFolder)));
-        assert_eq!(state.activate(2, &lib), Some(Action::OpenBrowser(BrowseMode::Play)));
+        assert_eq!(
+            state.activate(1, &lib),
+            Some(Action::OpenBrowser(BrowseMode::PickFolder))
+        );
+        assert_eq!(
+            state.activate(2, &lib),
+            Some(Action::OpenBrowser(BrowseMode::Play))
+        );
         assert_eq!(state.activate(3, &lib), Some(Action::OpenSettings));
         assert_eq!(state.activate(4, &lib), Some(Action::OpenSeries(0)));
         assert_eq!(state.activate(99, &lib), None);
@@ -205,7 +257,11 @@ mod tests {
         let hist = vec![record("D:/anime/[G] Show A - 01.mkv", 300.0, 1400.0)];
         let state = build(&hist, &lib, "");
         let rows = state.rows(&lib);
-        let headings: Vec<&str> = rows.iter().filter(|r| r.item.is_none()).map(|r| r.title.as_str()).collect();
+        let headings: Vec<&str> = rows
+            .iter()
+            .filter(|r| r.item.is_none())
+            .map(|r| r.title.as_str())
+            .collect();
         assert_eq!(headings, ["Continue watching", "Library"]);
     }
 }

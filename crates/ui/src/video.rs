@@ -89,10 +89,22 @@ impl Target {
             );
             (gl.gen_framebuffers)(1, &mut fbo);
             (gl.bind_framebuffer)(GL_FRAMEBUFFER, fbo);
-            (gl.framebuffer_texture_2d)(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+            (gl.framebuffer_texture_2d)(
+                GL_FRAMEBUFFER,
+                GL_COLOR_ATTACHMENT0,
+                GL_TEXTURE_2D,
+                tex,
+                0,
+            );
             (gl.bind_framebuffer)(GL_FRAMEBUFFER, 0);
         }
-        Self { tex, fbo, w, h, drawn: false }
+        Self {
+            tex,
+            fbo,
+            w,
+            h,
+            drawn: false,
+        }
     }
 
     fn free(&self, gl: &Gl) {
@@ -131,8 +143,14 @@ impl Video {
         let resolver: GlResolver = Arc::new(move |name: &CStr| {
             unsafe { (*resolve.0)(name) }
         });
-        player.create_render_context(resolver, display()).map_err(|e| format!("{e:#}"))?;
-        Ok(Self { gl, target: None, was_visible: false })
+        player
+            .create_render_context(resolver, display())
+            .map_err(|e| format!("{e:#}"))?;
+        Ok(Self {
+            gl,
+            target: None,
+            was_visible: false,
+        })
     }
 
     pub fn before_rendering(&mut self, ui: &AppWindow, player: &Player, counters: &Counters) {
@@ -148,7 +166,11 @@ impl Video {
             return;
         }
         let gl = &self.gl;
-        if self.target.as_ref().is_none_or(|t| (t.w, t.h) != (size.width, size.height)) {
+        if self
+            .target
+            .as_ref()
+            .is_none_or(|t| (t.w, t.h) != (size.width, size.height))
+        {
             if let Some(old) = self.target.take() {
                 old.free(gl);
             }
@@ -163,7 +185,9 @@ impl Video {
             ui.set_video(image);
             self.target = Some(target);
         }
-        let Some(target) = self.target.as_mut() else { return };
+        let Some(target) = self.target.as_mut() else {
+            return;
+        };
         if player.frame_pending() || !target.drawn || entered {
             target.drawn = true;
             let mut saved = 0i32;

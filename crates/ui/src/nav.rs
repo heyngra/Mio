@@ -44,7 +44,8 @@ impl ListNav {
     }
 
     fn step(&mut self, delta: isize) -> bool {
-        let target = (self.index as isize + delta).clamp(0, self.len.saturating_sub(1) as isize) as usize;
+        let target =
+            (self.index as isize + delta).clamp(0, self.len.saturating_sub(1) as isize) as usize;
         self.jump(target)
     }
 

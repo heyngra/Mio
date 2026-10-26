@@ -101,7 +101,12 @@ pub enum TapEffect {
     HideControls,
 }
 
-pub fn tap_effect(controls_up: bool, paused: bool, shown_just_now: bool, menu_open: bool) -> TapEffect {
+pub fn tap_effect(
+    controls_up: bool,
+    paused: bool,
+    shown_just_now: bool,
+    menu_open: bool,
+) -> TapEffect {
     if menu_open {
         TapEffect::Ignore
     } else if controls_up && !paused && !shown_just_now {
@@ -117,22 +122,34 @@ mod tap_tests {
 
     #[test]
     fn a_tap_shows_hidden_controls() {
-        assert_eq!(tap_effect(false, false, false, false), TapEffect::ShowControls);
+        assert_eq!(
+            tap_effect(false, false, false, false),
+            TapEffect::ShowControls
+        );
     }
 
     #[test]
     fn a_tap_hides_the_controls_of_a_playing_video() {
-        assert_eq!(tap_effect(true, false, false, false), TapEffect::HideControls);
+        assert_eq!(
+            tap_effect(true, false, false, false),
+            TapEffect::HideControls
+        );
     }
 
     #[test]
     fn controls_raised_by_the_touch_itself_stay() {
-        assert_eq!(tap_effect(true, false, true, false), TapEffect::ShowControls);
+        assert_eq!(
+            tap_effect(true, false, true, false),
+            TapEffect::ShowControls
+        );
     }
 
     #[test]
     fn paused_video_keeps_its_controls_and_menus_swallow_taps() {
-        assert_eq!(tap_effect(true, true, false, false), TapEffect::ShowControls);
+        assert_eq!(
+            tap_effect(true, true, false, false),
+            TapEffect::ShowControls
+        );
         assert_eq!(tap_effect(true, false, false, true), TapEffect::Ignore);
     }
 }

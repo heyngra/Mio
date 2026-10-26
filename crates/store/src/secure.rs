@@ -47,10 +47,15 @@ impl SecureStore {
         let mem = MemoryStore::new();
         let mut recovered = false;
         match fs::read(&file) {
-            Ok(bytes) => match crypt::open(&keys.key, &bytes).and_then(|plain| Ok(serde_json::from_slice::<Snapshot>(&plain)?)) {
+            Ok(bytes) => match crypt::open(&keys.key, &bytes)
+                .and_then(|plain| Ok(serde_json::from_slice::<Snapshot>(&plain)?))
+            {
                 Ok(snapshot) => restore(&mem, snapshot),
                 Err(e) => {
-                    eprintln!("animeos: {}: {e:#}; starting empty and keeping the old file as store.bad", file.display());
+                    eprintln!(
+                        "animeos: {}: {e:#}; starting empty and keeping the old file as store.bad",
+                        file.display()
+                    );
                     let _ = fs::rename(&file, dir.join("store.bad"));
                     recovered = true;
                 }
@@ -109,7 +114,15 @@ fn snapshot(mem: &MemoryStore) -> Snapshot {
         })
         .collect();
     watch.sort_by(|a, b| a.key.cmp(&b.key));
-    Snapshot { watch, folders: data.folders.clone(), settings: data.settings.iter().map(|(k, v)| (k.clone(), v.clone())).collect() }
+    Snapshot {
+        watch,
+        folders: data.folders.clone(),
+        settings: data
+            .settings
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
+    }
 }
 
 fn restore(mem: &MemoryStore, snapshot: Snapshot) {
@@ -118,7 +131,13 @@ fn restore(mem: &MemoryStore, snapshot: Snapshot) {
         let key = MediaKey(w.key);
         data.watch.insert(
             key.clone(),
-            WatchRecord { key, title: w.title, position: w.position, duration: w.duration, updated_at: w.updated_at },
+            WatchRecord {
+                key,
+                title: w.title,
+                position: w.position,
+                duration: w.duration,
+                updated_at: w.updated_at,
+            },
         );
     }
     data.folders = snapshot.folders;
@@ -209,7 +228,9 @@ impl Store for SecureStore {
             match fs::remove_dir_all(&self.dir) {
                 Ok(()) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(e).with_context(|| format!("deleting {}", self.dir.display())),
+                Err(e) => {
+                    return Err(e).with_context(|| format!("deleting {}", self.dir.display()));
+                }
             }
         }
         Ok(())
@@ -229,7 +250,8 @@ mod tests {
 
     impl TempDir {
         fn new(name: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!("animeos-secure-{name}-{}", std::process::id()));
+            let dir =
+                std::env::temp_dir().join(format!("animeos-secure-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).unwrap();
             Self(dir)
@@ -243,11 +265,23 @@ mod tests {
     }
 
     fn keys(byte: u8) -> DeviceKeys {
-        derive(Some(&MachineId { digest: [byte; 32], sources: vec!["product_uuid"] }), &[5u8; SALT_LEN])
+        derive(
+            Some(&MachineId {
+                digest: [byte; 32],
+                sources: vec!["product_uuid"],
+            }),
+            &[5u8; SALT_LEN],
+        )
     }
 
     fn record(key: &str) -> WatchRecord {
-        WatchRecord { key: MediaKey(key.into()), title: "進撃の巨人".into(), position: 12.5, duration: 1400.0, updated_at: 9 }
+        WatchRecord {
+            key: MediaKey(key.into()),
+            title: "進撃の巨人".into(),
+            position: 12.5,
+            duration: 1400.0,
+            updated_at: 9,
+        }
     }
 
     #[test]
@@ -268,9 +302,17 @@ mod tests {
 
         let store = SecureStore::open(&dir.0, &keys).unwrap();
         assert!(!store.recovered);
-        assert_eq!(store.watch(&MediaKey("/mnt/アニメ/ep1.mkv".into())).unwrap(), Some(record("/mnt/アニメ/ep1.mkv")));
+        assert_eq!(
+            store
+                .watch(&MediaKey("/mnt/アニメ/ep1.mkv".into()))
+                .unwrap(),
+            Some(record("/mnt/アニメ/ep1.mkv"))
+        );
         assert_eq!(store.folders().unwrap(), vec![PathBuf::from("/mnt/anime")]);
-        assert_eq!(store.setting("wifi.6162").unwrap().as_deref(), Some("hunter2-password"));
+        assert_eq!(
+            store.setting("wifi.6162").unwrap().as_deref(),
+            Some("hunter2-password")
+        );
     }
 
     #[test]
@@ -293,7 +335,9 @@ mod tests {
         let store = SecureStore::open(&dir.0, &keys(1)).unwrap();
         assert!(store.recovered);
         store.set_setting("x", "y").unwrap();
-        assert!(SecureStore::open(&dir.0, &keys(1)).is_ok_and(|s| s.setting("x").unwrap().is_some()));
+        assert!(
+            SecureStore::open(&dir.0, &keys(1)).is_ok_and(|s| s.setting("x").unwrap().is_some())
+        );
     }
 
     #[test]

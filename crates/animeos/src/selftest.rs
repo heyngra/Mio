@@ -27,7 +27,12 @@ struct Phase {
 }
 
 fn measure(counters: &Counters, secs: u64, label: &str) -> Phase {
-    let load = || (counters.video_draws.load(Ordering::Relaxed), counters.ui_passes.load(Ordering::Relaxed));
+    let load = || {
+        (
+            counters.video_draws.load(Ordering::Relaxed),
+            counters.ui_passes.load(Ordering::Relaxed),
+        )
+    };
     let (d0, p0) = load();
     let (cpu0, t0) = (process_cpu_time(), Instant::now());
     let mut per_second = Vec::new();
@@ -40,7 +45,12 @@ fn measure(counters: &Counters, secs: u64, label: &str) -> Phase {
     }
     let (d1, p1) = load();
     println!("selftest: {label} draws per second {per_second:?}");
-    Phase { cpu: process_cpu_time() - cpu0, wall: t0.elapsed(), draws: d1 - d0, passes: p1 - p0 }
+    Phase {
+        cpu: process_cpu_time() - cpu0,
+        wall: t0.elapsed(),
+        draws: d1 - d0,
+        passes: p1 - p0,
+    }
 }
 
 fn cpu_percent(p: &Phase) -> f64 {
@@ -62,7 +72,9 @@ fn report(name: &str, p: &Phase) -> f64 {
 const BUSY_CPU_PER_POLL: Duration = Duration::from_millis(5);
 
 fn wait_quiet(counters: &Counters, quiet_for: Duration, limit: Duration) -> bool {
-    let activity = || counters.video_draws.load(Ordering::Relaxed) + counters.ui_passes.load(Ordering::Relaxed);
+    let activity = || {
+        counters.video_draws.load(Ordering::Relaxed) + counters.ui_passes.load(Ordering::Relaxed)
+    };
     let started = Instant::now();
     let (mut last, mut since) = (activity(), Instant::now());
     let mut last_cpu = process_cpu_time();
@@ -94,8 +106,11 @@ pub fn run(args: Args, remote: Remote, input: Option<PathBuf>) {
     let counters = remote.counters.clone();
     let mut ok = true;
 
-    let (home_secs, phase_secs, quiet_for) =
-        if args.slow { (SLOW_PHASE_SECS, SLOW_PHASE_SECS, SLOW_QUIET_FOR) } else { (HOME_SECS, PHASE_SECS, QUIET_FOR) };
+    let (home_secs, phase_secs, quiet_for) = if args.slow {
+        (SLOW_PHASE_SECS, SLOW_PHASE_SECS, SLOW_QUIET_FOR)
+    } else {
+        (HOME_SECS, PHASE_SECS, QUIET_FOR)
+    };
 
     if !wait_quiet(&counters, quiet_for, QUIET_LIMIT) {
         return fail("the home screen never went idle");
@@ -103,23 +118,42 @@ pub fn run(args: Args, remote: Remote, input: Option<PathBuf>) {
     let home = measure(&counters, home_secs, "home");
     let home_pct = report("home-idle", &home);
     if (home.passes != 0 || home_pct >= IDLE_CPU_LIMIT) && !args.slow {
-        eprintln!("selftest FAIL: the home screen is not idle (ui passes {}, cpu {home_pct:.2}%)", home.passes);
+        eprintln!(
+            "selftest FAIL: the home screen is not idle (ui passes {}, cpu {home_pct:.2}%)",
+            home.passes
+        );
         ok = false;
     }
 
-    println!("selftest: step opening the file (+{:.1}s)", t0.elapsed().as_secs_f64());
+    println!(
+        "selftest: step opening the file (+{:.1}s)",
+        t0.elapsed().as_secs_f64()
+    );
     remote.open(input);
     let started = Instant::now();
     loop {
-        let (loaded, error) = remote.state.lock().map(|s| (s.loaded, s.error.clone())).unwrap_or_default();
+        let (loaded, error) = remote
+            .state
+            .lock()
+            .map(|s| (s.loaded, s.error.clone()))
+            .unwrap_or_default();
         if let Some(e) = error {
             return fail(&format!("mpv could not play the input: {e}"));
         }
         if loaded {
             break;
         }
-        if started.elapsed() > if args.slow { SLOW_LOAD_LIMIT } else { LOAD_LIMIT } {
-            return fail(&format!("file did not load within {} s", LOAD_LIMIT.as_secs()));
+        if started.elapsed()
+            > if args.slow {
+                SLOW_LOAD_LIMIT
+            } else {
+                LOAD_LIMIT
+            }
+        {
+            return fail(&format!(
+                "file did not load within {} s",
+                LOAD_LIMIT.as_secs()
+            ));
         }
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -133,32 +167,52 @@ pub fn run(args: Args, remote: Remote, input: Option<PathBuf>) {
             animeos_core::chapters::opening(&st.chapters).map(|c| c.title.clone())
         );
     }
-    println!("selftest: step file loaded (+{:.1}s)", t0.elapsed().as_secs_f64());
+    println!(
+        "selftest: step file loaded (+{:.1}s)",
+        t0.elapsed().as_secs_f64()
+    );
     let first_frame = Instant::now();
     let min_draws = if args.slow { 3 } else { 1 };
     while counters.video_draws.load(Ordering::Relaxed) < min_draws {
         if first_frame.elapsed() > FIRST_FRAME_LIMIT {
-            return fail(&format!("no video frame drawn within {} s of loading", FIRST_FRAME_LIMIT.as_secs()));
+            return fail(&format!(
+                "no video frame drawn within {} s of loading",
+                FIRST_FRAME_LIMIT.as_secs()
+            ));
         }
         std::thread::sleep(Duration::from_millis(50));
     }
     std::thread::sleep(Duration::from_secs(1));
 
-    println!("selftest: step frames are being drawn (+{:.1}s)", t0.elapsed().as_secs_f64());
+    println!(
+        "selftest: step frames are being drawn (+{:.1}s)",
+        t0.elapsed().as_secs_f64()
+    );
     let playing = measure(&counters, phase_secs, "playing");
     report("playing", &playing);
     let hwdec = remote.player.hwdec_current().unwrap_or_default();
     let video_fps = remote.player.container_fps();
     let display_hz = remote.display_hz();
-    println!("selftest: hwdec-current={hwdec:?} container-fps={video_fps:?} display-hz={display_hz:?}");
+    println!(
+        "selftest: hwdec-current={hwdec:?} container-fps={video_fps:?} display-hz={display_hz:?}"
+    );
 
-    println!("selftest: step pausing (+{:.1}s)", t0.elapsed().as_secs_f64());
+    println!(
+        "selftest: step pausing (+{:.1}s)",
+        t0.elapsed().as_secs_f64()
+    );
     remote.player.set_pause(true);
     std::thread::sleep(Duration::from_secs(1));
     if !args.slow && !wait_quiet(&counters, QUIET_FOR, QUIET_LIMIT) {
-        return fail(&format!("still repainting {} s after pausing", QUIET_LIMIT.as_secs()));
+        return fail(&format!(
+            "still repainting {} s after pausing",
+            QUIET_LIMIT.as_secs()
+        ));
     }
-    println!("selftest: step measuring idle (+{:.1}s)", t0.elapsed().as_secs_f64());
+    println!(
+        "selftest: step measuring idle (+{:.1}s)",
+        t0.elapsed().as_secs_f64()
+    );
     let paused_before = remote.state.lock().map(|s| s.paused).unwrap_or(false);
     let idle = measure(&counters, phase_secs, "paused");
     let paused_after = remote.state.lock().map(|s| s.paused).unwrap_or(false);

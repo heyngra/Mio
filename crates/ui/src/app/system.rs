@@ -2,8 +2,8 @@ use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use animeos_system::wifi::{self, IWD_DIR, Network, Wifi};
 use animeos_system::stick::Stick;
+use animeos_system::wifi::{self, IWD_DIR, Network, Wifi};
 use animeos_system::{Backlight, LAYOUTS, current_layout, request_layout, wired_up};
 use slint::{Timer, TimerMode};
 
@@ -22,7 +22,9 @@ pub struct Hardware {
 
 impl Hardware {
     pub fn probe() -> Self {
-        Self { backlight: Backlight::find() }
+        Self {
+            backlight: Backlight::find(),
+        }
     }
 }
 
@@ -44,12 +46,19 @@ impl App {
             eprintln!("animeos: cannot watch the stick: {e:#}");
         }
         if let Some(stick) = &self.stick
-            && let Err(e) = Stick::watch_return(&stick.mount, |back| post(move |app| app.stick_returned(back)))
+            && let Err(e) = Stick::watch_return(&stick.mount, |back| {
+                post(move |app| app.stick_returned(back))
+            })
         {
             eprintln!("animeos: cannot watch for the stick coming back: {e:#}");
         }
         self.refresh_net_status();
-        let onboarded = self.store.setting(onboarding::ONBOARDED).ok().flatten().is_some();
+        let onboarded = self
+            .store
+            .setting(onboarding::ONBOARDED)
+            .ok()
+            .flatten()
+            .is_some();
         let saved = self.store.setting(onboarding::STEP).ok().flatten();
         if let Some(step) = onboarding::start_step(onboarded, saved.as_deref()) {
             self.begin_onboarding(step);
@@ -57,7 +66,11 @@ impl App {
     }
 
     pub(super) fn network_summary(&self) -> String {
-        if wired_up() { "Wired".into() } else { self.net_status.clone() }
+        if wired_up() {
+            "Wired".into()
+        } else {
+            self.net_status.clone()
+        }
     }
 
     pub(super) fn refresh_net_status(&mut self) {
@@ -87,10 +100,16 @@ impl App {
         if !cfg!(target_os = "linux") {
             return;
         }
-        let Ok(saved) = self.store.settings_with_prefix("wifi.") else { return };
+        let Ok(saved) = self.store.settings_with_prefix("wifi.") else {
+            return;
+        };
         for (name, passphrase) in saved {
-            let Some(ssid) = wifi::ssid_from_setting(&name) else { continue };
-            if !Path::new(IWD_DIR).join(wifi::profile_file_name(&ssid, "psk")).exists()
+            let Some(ssid) = wifi::ssid_from_setting(&name) else {
+                continue;
+            };
+            if !Path::new(IWD_DIR)
+                .join(wifi::profile_file_name(&ssid, "psk"))
+                .exists()
                 && let Err(e) = wifi::write_profile(Path::new(IWD_DIR), &ssid, &passphrase)
             {
                 eprintln!("animeos: cannot restore the Wi-Fi profile for {ssid}: {e}");
@@ -110,9 +129,10 @@ impl App {
         Timer::single_shot(FIRST_RESULTS, || {
             with_app(App::wifi_refresh);
         });
-        self.wifi_timer.start(TimerMode::Repeated, WIFI_REFRESH, || {
-            with_app(App::wifi_refresh);
-        });
+        self.wifi_timer
+            .start(TimerMode::Repeated, WIFI_REFRESH, || {
+                with_app(App::wifi_refresh);
+            });
     }
 
     pub(super) fn leave_wifi(&mut self) {
@@ -170,13 +190,17 @@ impl App {
                 self.wifi_client = None;
             }
         }
-        if self.screen == Screen::Wifi && before != (self.wifi.networks.clone(), self.wifi.adapter.clone()) {
+        if self.screen == Screen::Wifi
+            && before != (self.wifi.networks.clone(), self.wifi.adapter.clone())
+        {
             self.show_screen();
         }
     }
 
     pub(super) fn connect_network(&mut self, network: Network, passphrase: Option<String>) {
-        let Some(client) = self.wifi_client.clone() else { return };
+        let Some(client) = self.wifi_client.clone() else {
+            return;
+        };
         self.wifi.busy = Some(format!("Connecting to {}...", network.ssid));
         self.wifi.error = None;
         self.show_screen();
@@ -186,12 +210,19 @@ impl App {
         });
     }
 
-    fn connected(&mut self, network: Network, passphrase: Option<String>, result: Result<(), String>) {
+    fn connected(
+        &mut self,
+        network: Network,
+        passphrase: Option<String>,
+        result: Result<(), String>,
+    ) {
         self.wifi.busy = None;
         match result {
             Ok(()) => {
                 if let Some(p) = passphrase
-                    && let Err(e) = self.store.set_setting(&wifi::setting_name(&network.ssid), &p)
+                    && let Err(e) = self
+                        .store
+                        .set_setting(&wifi::setting_name(&network.ssid), &p)
                 {
                     eprintln!("animeos: cannot save the Wi-Fi password: {e:#}");
                 }
@@ -218,7 +249,9 @@ impl App {
     }
 
     pub(super) fn disconnect_network(&mut self) {
-        let Some(client) = self.wifi_client.clone() else { return };
+        let Some(client) = self.wifi_client.clone() else {
+            return;
+        };
         std::thread::spawn(move || {
             let _ = client.disconnect();
             post(|app| {
@@ -230,13 +263,19 @@ impl App {
     }
 
     pub(super) fn forget_network(&mut self) {
-        let Some(network) = self.wifi.selected().cloned() else { return };
+        let Some(network) = self.wifi.selected().cloned() else {
+            return;
+        };
         if !network.known {
             return;
         }
-        let _ = self.store.remove_setting(&wifi::setting_name(&network.ssid));
+        let _ = self
+            .store
+            .remove_setting(&wifi::setting_name(&network.ssid));
         wifi::remove_profile(Path::new(IWD_DIR), &network.ssid);
-        let Some(client) = self.wifi_client.clone() else { return };
+        let Some(client) = self.wifi_client.clone() else {
+            return;
+        };
         std::thread::spawn(move || {
             let _ = client.forget(&network);
             post(|app| {
@@ -247,12 +286,15 @@ impl App {
     }
 
     pub(super) fn submit_password(&mut self) {
-        let Some(network) = self.password_for.take() else { return };
+        let Some(network) = self.password_for.take() else {
+            return;
+        };
         let passphrase = std::mem::take(&mut self.search.query);
         self.search.typing = false;
         self.search.osk = false;
         if !wifi::valid_passphrase(&passphrase) {
-            self.wifi.error = Some("A Wi-Fi password has 8 to 63 characters, with no accents.".into());
+            self.wifi.error =
+                Some("A Wi-Fi password has 8 to 63 characters, with no accents.".into());
             self.show_screen();
             return;
         }
@@ -312,7 +354,9 @@ impl App {
     }
 
     pub(super) fn eject_stick(&mut self) {
-        let Some(stick) = self.stick.clone() else { return };
+        let Some(stick) = self.stick.clone() else {
+            return;
+        };
         if self.data != DataState::Stick {
             return;
         }
@@ -344,7 +388,10 @@ impl App {
 
     pub(super) fn rebuild_settings(&mut self) {
         let selected = self.settings.nav.index();
-        self.settings = crate::settings::SettingsState::new(self.backlight.is_some(), self.data == DataState::Stick);
+        self.settings = crate::settings::SettingsState::new(
+            self.backlight.is_some(),
+            self.data == DataState::Stick,
+        );
         self.settings.nav.select(selected);
     }
 
@@ -374,9 +421,10 @@ impl App {
         match light.step(delta) {
             Ok(percent) => {
                 self.prefs.brightness = Some(percent);
-                self.prefs_timer.start(TimerMode::SingleShot, super::PREFS_SAVE_DELAY, || {
-                    with_app(App::save_prefs);
-                });
+                self.prefs_timer
+                    .start(TimerMode::SingleShot, super::PREFS_SAVE_DELAY, || {
+                        with_app(App::save_prefs);
+                    });
             }
             Err(e) => self.notice = format!("Could not change the brightness: {e:#}"),
         }
@@ -401,8 +449,16 @@ impl App {
     }
 
     pub(super) fn layout_name(&self) -> String {
-        let code = self.store.setting("kb_layout").ok().flatten().unwrap_or_else(current_layout);
-        LAYOUTS.iter().find(|l| l.code == code).map_or(code.clone(), |l| l.name.to_string())
+        let code = self
+            .store
+            .setting("kb_layout")
+            .ok()
+            .flatten()
+            .unwrap_or_else(current_layout);
+        LAYOUTS
+            .iter()
+            .find(|l| l.code == code)
+            .map_or(code.clone(), |l| l.name.to_string())
     }
 
     pub(super) fn current_layout_code(&self) -> String {
@@ -508,10 +564,15 @@ impl App {
     }
 }
 
-fn connect_blocking(client: &Wifi, network: &Network, passphrase: Option<&str>) -> Result<(), String> {
+fn connect_blocking(
+    client: &Wifi,
+    network: &Network,
+    passphrase: Option<&str>,
+) -> Result<(), String> {
     let mut target = network.clone();
     if let Some(p) = passphrase {
-        wifi::write_profile(Path::new(IWD_DIR), &network.ssid, p).map_err(|e| format!("cannot save the password: {e}"))?;
+        wifi::write_profile(Path::new(IWD_DIR), &network.ssid, p)
+            .map_err(|e| format!("cannot save the password: {e}"))?;
         for _ in 0..20 {
             std::thread::sleep(Duration::from_millis(250));
             if let Ok(list) = client.networks()

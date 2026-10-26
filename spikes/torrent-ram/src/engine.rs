@@ -6,8 +6,9 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use librqbit::{
-    AddTorrent, AddTorrentOptions, AddTorrentResponse, DhtSessionConfig, ListenerMode, ListenerOptions, ManagedTorrent,
-    Session, SessionOptions, TorrentStateLive, set_stream_lookahead,
+    AddTorrent, AddTorrentOptions, AddTorrentResponse, DhtSessionConfig, ListenerMode,
+    ListenerOptions, ManagedTorrent, Session, SessionOptions, TorrentStateLive,
+    set_stream_lookahead,
 };
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
@@ -43,12 +44,16 @@ impl Default for Config {
 pub fn default_budget_bytes() -> u64 {
     const RESERVE: u64 = 512 << 20;
     const FALLBACK: u64 = 1 << 30;
-    let Ok(meminfo) = std::fs::read_to_string("/proc/meminfo") else { return FALLBACK };
+    let Ok(meminfo) = std::fs::read_to_string("/proc/meminfo") else {
+        return FALLBACK;
+    };
     meminfo
         .lines()
         .find_map(|l| l.strip_prefix("MemAvailable:"))
         .and_then(|v| v.split_whitespace().next()?.parse::<u64>().ok())
-        .map_or(FALLBACK, |kib| (kib * 1024).saturating_sub(RESERVE).max(128 << 20))
+        .map_or(FALLBACK, |kib| {
+            (kib * 1024).saturating_sub(RESERVE).max(128 << 20)
+        })
 }
 
 #[derive(Default)]
@@ -116,7 +121,10 @@ impl Engine {
         let opts = SessionOptions {
             persistence: None,
             fastresume: false,
-            dht: cfg.dht.then(|| DhtSessionConfig { persistence: None, ..Default::default() }),
+            dht: cfg.dht.then(|| DhtSessionConfig {
+                persistence: None,
+                ..Default::default()
+            }),
             disable_trackers: cfg.disable_trackers,
             disable_local_service_discovery: true,
             listen: cfg.listen.map(|listen_addr| ListenerOptions {
@@ -140,7 +148,8 @@ impl Engine {
                 Some(AddTorrentOptions {
                     storage_factory: Some(factory.boxed_factory()),
                     only_files_regex: Some(r"(?i)\.(mkv|mp4|m4v|webm|avi)$".into()),
-                    initial_peers: (!self.cfg.initial_peers.is_empty()).then(|| self.cfg.initial_peers.clone()),
+                    initial_peers: (!self.cfg.initial_peers.is_empty())
+                        .then(|| self.cfg.initial_peers.clone()),
                     ..Default::default()
                 }),
             )
@@ -151,26 +160,33 @@ impl Engine {
         };
         torrent.wait_until_initialized().await?;
 
-        let (file_id, file_len, file_abs_offset, file_name, piece_len) = torrent.with_metadata(|m| {
-            m.file_infos
-                .iter()
-                .enumerate()
-                .filter(|(_, f)| http::content_type(&f.relative_filename.to_string_lossy()) != "application/octet-stream")
-                .max_by_key(|(_, f)| f.len)
-                .map(|(i, f)| {
-                    (
-                        i,
-                        f.len,
-                        f.offset_in_torrent,
-                        f.relative_filename.to_string_lossy().into_owned(),
-                        u64::from(m.lengths().default_piece_length()),
-                    )
-                })
-        })?
-        .context("the torrent contains no video file")?;
+        let (file_id, file_len, file_abs_offset, file_name, piece_len) = torrent
+            .with_metadata(|m| {
+                m.file_infos
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, f)| {
+                        http::content_type(&f.relative_filename.to_string_lossy())
+                            != "application/octet-stream"
+                    })
+                    .max_by_key(|(_, f)| f.len)
+                    .map(|(i, f)| {
+                        (
+                            i,
+                            f.len,
+                            f.offset_in_torrent,
+                            f.relative_filename.to_string_lossy().into_owned(),
+                            u64::from(m.lengths().default_piece_length()),
+                        )
+                    })
+            })?
+            .context("the torrent contains no video file")?;
 
         let store = factory.store().context("storage was not created")?;
-        torrent.live().context("torrent is not live")?.clear_background_queue()?;
+        torrent
+            .live()
+            .context("torrent is not live")?
+            .clear_background_queue()?;
 
         let window = WindowConfig {
             budget_bytes: self.cfg.budget_bytes,
@@ -238,8 +254,16 @@ async fn manage(
             continue;
         }
         let Some(live) = torrent.live() else { continue };
-        let evictor = Evictor { store: store.clone(), live, stats: stats.clone() };
-        let heads: Vec<u32> = playhead.heads().iter().map(|offset| (offset / window.piece_len) as u32).collect();
+        let evictor = Evictor {
+            store: store.clone(),
+            live,
+            stats: stats.clone(),
+        };
+        let heads: Vec<u32> = playhead
+            .heads()
+            .iter()
+            .map(|offset| (offset / window.piece_len) as u32)
+            .collect();
         let order = eviction_order(
             &store.stored_pieces(),
             &heads,

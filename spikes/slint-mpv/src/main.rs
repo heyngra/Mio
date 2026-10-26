@@ -77,13 +77,35 @@ impl Target {
             (gl.bind_texture)(GL_TEXTURE_2D, tex);
             (gl.tex_parameteri)(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
             (gl.tex_parameteri)(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-            (gl.tex_image_2d)(GL_TEXTURE_2D, 0, GL_RGBA8, w as i32, h as i32, 0, GL_RGBA, GL_UNSIGNED_BYTE, std::ptr::null());
+            (gl.tex_image_2d)(
+                GL_TEXTURE_2D,
+                0,
+                GL_RGBA8,
+                w as i32,
+                h as i32,
+                0,
+                GL_RGBA,
+                GL_UNSIGNED_BYTE,
+                std::ptr::null(),
+            );
             (gl.gen_framebuffers)(1, &mut fbo);
             (gl.bind_framebuffer)(GL_FRAMEBUFFER, fbo);
-            (gl.framebuffer_texture_2d)(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+            (gl.framebuffer_texture_2d)(
+                GL_FRAMEBUFFER,
+                GL_COLOR_ATTACHMENT0,
+                GL_TEXTURE_2D,
+                tex,
+                0,
+            );
             (gl.bind_framebuffer)(GL_FRAMEBUFFER, 0);
         }
-        Self { tex, fbo, w, h, seq: u64::MAX }
+        Self {
+            tex,
+            fbo,
+            w,
+            h,
+            seq: u64::MAX,
+        }
     }
 
     fn free(&self, gl: &Gl) {
@@ -103,9 +125,20 @@ struct Counters {
 #[derive(Clone, Copy)]
 enum Phase {
     Loading,
-    Playing { start: Instant, frames0: u64 },
-    Settle { start: Instant, play_fps: f64 },
-    Idle { start: Instant, frames: u64, cpu: Duration, play_fps: f64 },
+    Playing {
+        start: Instant,
+        frames0: u64,
+    },
+    Settle {
+        start: Instant,
+        play_fps: f64,
+    },
+    Idle {
+        start: Instant,
+        frames: u64,
+        cpu: Duration,
+        play_fps: f64,
+    },
     Done,
 }
 
@@ -121,9 +154,20 @@ fn process_cpu() -> Duration {
         #[link(name = "kernel32")]
         unsafe extern "system" {
             fn GetCurrentProcess() -> isize;
-            fn GetProcessTimes(h: isize, c: *mut FileTime, e: *mut FileTime, k: *mut FileTime, u: *mut FileTime) -> i32;
+            fn GetProcessTimes(
+                h: isize,
+                c: *mut FileTime,
+                e: *mut FileTime,
+                k: *mut FileTime,
+                u: *mut FileTime,
+            ) -> i32;
         }
-        let (mut c, mut e, mut k, mut u) = (FileTime::default(), FileTime::default(), FileTime::default(), FileTime::default());
+        let (mut c, mut e, mut k, mut u) = (
+            FileTime::default(),
+            FileTime::default(),
+            FileTime::default(),
+            FileTime::default(),
+        );
         unsafe { GetProcessTimes(GetCurrentProcess(), &mut c, &mut e, &mut k, &mut u) };
         let ticks = |f: &FileTime| ((f.high as u64) << 32 | f.low as u64) as f64 * 100e-9;
         Duration::from_secs_f64(ticks(&k) + ticks(&u))
@@ -131,7 +175,12 @@ fn process_cpu() -> Duration {
     #[cfg(not(windows))]
     {
         let stat = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
-        let fields: Vec<&str> = stat.rsplit(')').next().unwrap_or("").split_whitespace().collect();
+        let fields: Vec<&str> = stat
+            .rsplit(')')
+            .next()
+            .unwrap_or("")
+            .split_whitespace()
+            .collect();
         let ticks: f64 = fields.get(11).and_then(|v| v.parse().ok()).unwrap_or(0.0)
             + fields.get(12).and_then(|v| v.parse().ok()).unwrap_or(0.0);
         Duration::from_secs_f64(ticks / 100.0)
@@ -145,7 +194,15 @@ fn dump_frame(gl: &Gl, fbo: u32, w: u32, h: u32, path: &Path) {
     unsafe {
         (gl.get_integerv)(GL_FRAMEBUFFER_BINDING, &mut saved);
         (gl.bind_framebuffer)(GL_FRAMEBUFFER, fbo);
-        (gl.read_pixels)(0, 0, w as i32, h as i32, GL_RGBA, GL_UNSIGNED_BYTE, pixels.as_mut_ptr() as *mut c_void);
+        (gl.read_pixels)(
+            0,
+            0,
+            w as i32,
+            h as i32,
+            GL_RGBA,
+            GL_UNSIGNED_BYTE,
+            pixels.as_mut_ptr() as *mut c_void,
+        );
         (gl.bind_framebuffer)(GL_FRAMEBUFFER, saved as u32);
     }
     let mut top_down = Vec::with_capacity(pixels.len());
@@ -156,7 +213,13 @@ fn dump_frame(gl: &Gl, fbo: u32, w: u32, h: u32, path: &Path) {
         .chunks(row)
         .collect::<Vec<_>>()
         .windows(2)
-        .map(|pair| pair[0].iter().zip(pair[1]).map(|(a, b)| a.abs_diff(*b) as u64).sum::<u64>())
+        .map(|pair| {
+            pair[0]
+                .iter()
+                .zip(pair[1])
+                .map(|(a, b)| a.abs_diff(*b) as u64)
+                .sum::<u64>()
+        })
         .sum();
     let jitter = total as f64 / ((h as usize - 1) * row) as f64;
     println!("[dump] row_jitter={jitter:.2} file={}", path.display());
@@ -171,7 +234,11 @@ fn write_png(path: &Path, w: u32, h: u32, rgba_top_down: &[u8]) -> std::io::Resu
         for &byte in data {
             crc ^= byte as u32;
             for _ in 0..8 {
-                crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+                crc = if crc & 1 != 0 {
+                    (crc >> 1) ^ 0xEDB8_8320
+                } else {
+                    crc >> 1
+                };
             }
         }
         !crc

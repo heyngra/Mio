@@ -6,7 +6,9 @@ pub fn wired_up() -> bool {
 }
 
 fn wired_up_in(root: &Path) -> bool {
-    let Ok(entries) = fs::read_dir(root) else { return false };
+    let Ok(entries) = fs::read_dir(root) else {
+        return false;
+    };
     entries.filter_map(|e| e.ok()).any(|entry| {
         let dir = entry.path();
         let name = entry.file_name().to_string_lossy().into_owned();

@@ -1,6 +1,6 @@
 mod backlight;
-pub mod keys;
 mod keyboard;
+pub mod keys;
 mod net;
 mod power;
 pub mod stick;

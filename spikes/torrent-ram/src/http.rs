@@ -20,7 +20,12 @@ pub struct Source {
 }
 
 pub fn content_type(name: &str) -> &'static str {
-    match name.rsplit('.').next().map(str::to_ascii_lowercase).as_deref() {
+    match name
+        .rsplit('.')
+        .next()
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
         Some("mkv") => "video/x-matroska",
         Some("mp4" | "m4v") => "video/mp4",
         Some("webm") => "video/webm",
@@ -34,7 +39,9 @@ pub async fn serve(source: Arc<Source>) -> Result<(SocketAddr, JoinHandle<()>)> 
     let addr = listener.local_addr()?;
     let task = tokio::spawn(async move {
         loop {
-            let Ok((sock, _)) = listener.accept().await else { return };
+            let Ok((sock, _)) = listener.accept().await else {
+                return;
+            };
             let source = source.clone();
             tokio::spawn(async move {
                 let _ = handle(sock, source).await;
@@ -63,7 +70,9 @@ async fn read_head(sock: &mut TcpStream) -> Result<String> {
 }
 
 fn parse_range(header: Option<&str>, len: u64) -> Result<Option<(u64, u64)>, ()> {
-    let Some(spec) = header.and_then(|h| h.trim().strip_prefix("bytes=")) else { return Ok(None) };
+    let Some(spec) = header.and_then(|h| h.trim().strip_prefix("bytes=")) else {
+        return Ok(None);
+    };
     let spec = spec.split(',').next().unwrap_or("");
     let (a, b) = spec.split_once('-').ok_or(())?;
     let (start, end) = match (a.trim(), b.trim()) {
@@ -72,9 +81,18 @@ fn parse_range(header: Option<&str>, len: u64) -> Result<Option<(u64, u64)>, ()>
             (len.saturating_sub(n), len.saturating_sub(1))
         }
         (start, "") => (start.parse().map_err(|_| ())?, len.saturating_sub(1)),
-        (start, end) => (start.parse().map_err(|_| ())?, end.parse::<u64>().map_err(|_| ())?.min(len.saturating_sub(1))),
+        (start, end) => (
+            start.parse().map_err(|_| ())?,
+            end.parse::<u64>()
+                .map_err(|_| ())?
+                .min(len.saturating_sub(1)),
+        ),
     };
-    if len == 0 || start > end || start >= len { Err(()) } else { Ok(Some((start, end))) }
+    if len == 0 || start > end || start >= len {
+        Err(())
+    } else {
+        Ok(Some((start, end)))
+    }
 }
 
 async fn handle(mut sock: TcpStream, src: Arc<Source>) -> Result<()> {
@@ -99,13 +117,20 @@ async fn handle(mut sock: TcpStream, src: Arc<Source>) -> Result<()> {
             return Ok(());
         }
     };
-    let body_len = if src.file_len == 0 { 0 } else { end - start + 1 };
+    let body_len = if src.file_len == 0 {
+        0
+    } else {
+        end - start + 1
+    };
     let mut response = format!(
         "HTTP/1.1 {status}\r\nContent-Type: {}\r\nAccept-Ranges: bytes\r\nContent-Length: {body_len}\r\nConnection: close\r\n",
         src.content_type
     );
     if status.starts_with("206") {
-        response.push_str(&format!("Content-Range: bytes {start}-{end}/{}\r\n", src.file_len));
+        response.push_str(&format!(
+            "Content-Range: bytes {start}-{end}/{}\r\n",
+            src.file_len
+        ));
     }
     response.push_str("\r\n");
     sock.write_all(response.as_bytes()).await?;

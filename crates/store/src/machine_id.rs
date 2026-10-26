@@ -31,7 +31,12 @@ pub fn clean_uuid(raw: &str) -> Option<String> {
             8 | 13 | 18 | 23 => b == b'-',
             _ => b.is_ascii_hexdigit(),
         });
-    let all_same = value.bytes().filter(|b| *b != b'-').collect::<std::collections::BTreeSet<u8>>().len() == 1;
+    let all_same = value
+        .bytes()
+        .filter(|b| *b != b'-')
+        .collect::<std::collections::BTreeSet<u8>>()
+        .len()
+        == 1;
     (well_formed && !all_same).then_some(value)
 }
 
@@ -40,7 +45,10 @@ pub fn clean_serial(raw: &str) -> Option<String> {
     if is_placeholder(&value.to_ascii_lowercase()) {
         return None;
     }
-    let distinct = value.bytes().collect::<std::collections::BTreeSet<u8>>().len();
+    let distinct = value
+        .bytes()
+        .collect::<std::collections::BTreeSet<u8>>()
+        .len();
     (distinct > 1).then(|| value.to_string())
 }
 
@@ -94,7 +102,11 @@ pub fn machine_id(ids: &HardwareIds) -> Option<MachineId> {
         hasher.update(b"\n");
         sources.push("board_serial");
     }
-    if let Some(mac) = ids.nics.iter().find_map(|(address, usb)| clean_mac(address, *usb)) {
+    if let Some(mac) = ids
+        .nics
+        .iter()
+        .find_map(|(address, usb)| clean_mac(address, *usb))
+    {
         hasher.update(b"nic_mac=");
         hasher.update(mac);
         hasher.update(b"\n");
@@ -103,7 +115,10 @@ pub fn machine_id(ids: &HardwareIds) -> Option<MachineId> {
     if sources.is_empty() {
         return None;
     }
-    Some(MachineId { digest: hasher.finalize().into(), sources })
+    Some(MachineId {
+        digest: hasher.finalize().into(),
+        sources,
+    })
 }
 
 #[cfg(target_os = "linux")]
@@ -111,7 +126,11 @@ pub fn read_hardware_ids() -> HardwareIds {
     use std::fs;
     let read = |path: &str| fs::read_to_string(path).ok();
     let mut names: Vec<String> = fs::read_dir("/sys/class/net")
-        .map(|entries| entries.filter_map(|e| e.ok()?.file_name().into_string().ok()).collect())
+        .map(|entries| {
+            entries
+                .filter_map(|e| e.ok()?.file_name().into_string().ok())
+                .collect()
+        })
         .unwrap_or_default();
     names.sort();
     let nics = names
@@ -166,14 +185,26 @@ mod tests {
 
     #[test]
     fn serial_placeholders_are_dropped() {
-        for garbage in ["To be filled by O.E.M.", "Default string", "System Serial Number", "None", "0123456789", "  ", "00000000", "FFFFFFFF"] {
+        for garbage in [
+            "To be filled by O.E.M.",
+            "Default string",
+            "System Serial Number",
+            "None",
+            "0123456789",
+            "  ",
+            "00000000",
+            "FFFFFFFF",
+        ] {
             assert_eq!(clean_serial(garbage), None, "accepted {garbage:?}");
         }
     }
 
     #[test]
     fn serial_valid_value_is_kept_trimmed() {
-        assert_eq!(clean_serial("  L1HF6AC0ABC  "), Some("L1HF6AC0ABC".to_string()));
+        assert_eq!(
+            clean_serial("  L1HF6AC0ABC  "),
+            Some("L1HF6AC0ABC".to_string())
+        );
     }
 
     #[test]
@@ -190,7 +221,10 @@ mod tests {
     #[test]
     fn mac_usb_nic_is_dropped_even_when_valid() {
         assert_eq!(clean_mac("00:1a:2b:3c:4d:5e", true), None);
-        assert_eq!(clean_mac("00:1a:2b:3c:4d:5e", false), Some([0x00, 0x1a, 0x2b, 0x3c, 0x4d, 0x5e]));
+        assert_eq!(
+            clean_mac("00:1a:2b:3c:4d:5e", false),
+            Some([0x00, 0x1a, 0x2b, 0x3c, 0x4d, 0x5e])
+        );
     }
 
     #[test]
@@ -222,7 +256,10 @@ mod tests {
             nics: vec![("00:1a:2b:3c:4d:5e".into(), false)],
         };
         let with_dongle = HardwareIds {
-            nics: vec![("00:e0:4c:99:88:77".into(), true), ("00:1a:2b:3c:4d:5e".into(), false)],
+            nics: vec![
+                ("00:e0:4c:99:88:77".into(), true),
+                ("00:1a:2b:3c:4d:5e".into(), false),
+            ],
             ..base.clone()
         };
         assert_eq!(machine_id(&base), machine_id(&with_dongle));
@@ -230,15 +267,33 @@ mod tests {
 
     #[test]
     fn identity_differs_between_machines() {
-        let a = HardwareIds { product_uuid: Some("4c4c4544-0056-4a10-8038-b6c04f4d5832".into()), ..Default::default() };
-        let b = HardwareIds { product_uuid: Some("4c4c4544-0056-4a10-8038-b6c04f4d5833".into()), ..Default::default() };
-        assert_ne!(machine_id(&a).unwrap().digest, machine_id(&b).unwrap().digest);
+        let a = HardwareIds {
+            product_uuid: Some("4c4c4544-0056-4a10-8038-b6c04f4d5832".into()),
+            ..Default::default()
+        };
+        let b = HardwareIds {
+            product_uuid: Some("4c4c4544-0056-4a10-8038-b6c04f4d5833".into()),
+            ..Default::default()
+        };
+        assert_ne!(
+            machine_id(&a).unwrap().digest,
+            machine_id(&b).unwrap().digest
+        );
     }
 
     #[test]
     fn uuid_and_serial_with_the_same_text_do_not_collide() {
-        let as_uuid = HardwareIds { product_uuid: Some("4c4c4544-0056-4a10-8038-b6c04f4d5832".into()), ..Default::default() };
-        let as_serial = HardwareIds { board_serial: Some("4c4c4544-0056-4a10-8038-b6c04f4d5832".into()), ..Default::default() };
-        assert_ne!(machine_id(&as_uuid).unwrap().digest, machine_id(&as_serial).unwrap().digest);
+        let as_uuid = HardwareIds {
+            product_uuid: Some("4c4c4544-0056-4a10-8038-b6c04f4d5832".into()),
+            ..Default::default()
+        };
+        let as_serial = HardwareIds {
+            board_serial: Some("4c4c4544-0056-4a10-8038-b6c04f4d5832".into()),
+            ..Default::default()
+        };
+        assert_ne!(
+            machine_id(&as_uuid).unwrap().digest,
+            machine_id(&as_serial).unwrap().digest
+        );
     }
 }

@@ -14,7 +14,11 @@ async fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut mb = |what: &str| -> Result<u64> {
-            Ok(args.next().and_then(|v| v.parse::<u64>().ok()).with_context(|| format!("{what} needs a number"))? << 20)
+            Ok(args
+                .next()
+                .and_then(|v| v.parse::<u64>().ok())
+                .with_context(|| format!("{what} needs a number"))?
+                << 20)
         };
         match a.as_str() {
             "--budget-mb" => cfg.budget_bytes = mb("--budget-mb")?,
@@ -32,12 +36,23 @@ async fn main() -> Result<()> {
         AddTorrent::from_url(source)
     };
 
-    println!("RAM budget: {} MiB, keep-behind: {} MiB", cfg.budget_bytes >> 20, cfg.keep_behind_bytes >> 20);
+    println!(
+        "RAM budget: {} MiB, keep-behind: {} MiB",
+        cfg.budget_bytes >> 20,
+        cfg.keep_behind_bytes >> 20
+    );
     let engine = Engine::new(cfg).await?;
     let stream = engine.start(add).await?;
-    println!("streaming {} ({} MiB)\n{}", stream.file_name, stream.file_len >> 20, stream.url);
+    println!(
+        "streaming {} ({} MiB)\n{}",
+        stream.file_name,
+        stream.file_len >> 20,
+        stream.url
+    );
 
-    let mut player = mpv.map(|bin| Command::new(bin).arg(&stream.url).spawn()).transpose()?;
+    let mut player = mpv
+        .map(|bin| Command::new(bin).arg(&stream.url).spawn())
+        .transpose()?;
     loop {
         tokio::select! {
             _ = tokio::signal::ctrl_c() => break,
@@ -51,11 +66,22 @@ async fn main() -> Result<()> {
         let stats = stream.torrent.stats();
         println!(
             "readers {:<14} | RAM {:>5} MiB (peak {} MiB) | evicted {} pieces | {}",
-            format!("{:?}", stream.playhead.reader_offsets().iter().map(|o| o >> 20).collect::<Vec<_>>()),
+            format!(
+                "{:?}",
+                stream
+                    .playhead
+                    .reader_offsets()
+                    .iter()
+                    .map(|o| o >> 20)
+                    .collect::<Vec<_>>()
+            ),
             stream.store.used_bytes() >> 20,
             stream.store.peak_bytes() >> 20,
             stream.stats.evictions.load(Ordering::Relaxed),
-            stats.live.as_ref().map_or("not live".into(), |l| format!("down {}", l.download_speed)),
+            stats
+                .live
+                .as_ref()
+                .map_or("not live".into(), |l| format!("down {}", l.download_speed)),
         );
     }
     Ok(())

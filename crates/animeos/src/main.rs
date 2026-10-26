@@ -35,7 +35,9 @@ fn open_stick_store(mount: &Path) -> (Arc<dyn Store>, DataState, Option<Stick>) 
         let salt = load_or_create_salt(&root.join("install-salt"))?;
         let machine = machine_id(&read_hardware_ids());
         if machine.is_none() {
-            eprintln!("animeos: this machine has no usable hardware ID, so its data is not bound to it");
+            eprintln!(
+                "animeos: this machine has no usable hardware ID, so its data is not bound to it"
+            );
         }
         let keys = derive(machine.as_ref(), &salt);
         SecureStore::open(&root.join("machines").join(&keys.dir_name), &keys)
@@ -58,7 +60,11 @@ fn open_store(args: &args::Args) -> (Arc<dyn Store>, DataState, Option<Stick>) {
     {
         return open_stick_store(&mount);
     }
-    (open_folder_store(&args::data_dir(args.data.clone())), DataState::Desktop, None)
+    (
+        open_folder_store(&args::data_dir(args.data.clone())),
+        DataState::Desktop,
+        None,
+    )
 }
 
 fn main() -> anyhow::Result<ExitCode> {
@@ -70,22 +76,36 @@ fn main() -> anyhow::Result<ExitCode> {
         }
     }
     let player_config = PlayerConfig {
-        hwdec: args.hwdec.clone().unwrap_or_else(|| PlayerConfig::default().hwdec),
+        hwdec: args
+            .hwdec
+            .clone()
+            .unwrap_or_else(|| PlayerConfig::default().hwdec),
         mute: args.mute,
         loop_file: args.looping || args.selftest,
-        video_sync: args.video_sync.clone().unwrap_or_else(|| PlayerConfig::default().video_sync),
+        video_sync: args
+            .video_sync
+            .clone()
+            .unwrap_or_else(|| PlayerConfig::default().video_sync),
     };
     let deps = Deps {
         store,
         player_config,
-        open: if args.selftest || args.snapshots.is_some() { None } else { args.input.clone() },
+        open: if args.selftest || args.snapshots.is_some() {
+            None
+        } else {
+            args.input.clone()
+        },
         show_stats: args.stats,
         esc_quits: args.esc_quits,
         ignore_input: args.selftest,
         stick,
         data,
         snapshots: args.snapshots.clone(),
-        snapshot_clip: args.snapshots.is_some().then(|| args.input.clone()).flatten(),
+        snapshot_clip: args
+            .snapshots
+            .is_some()
+            .then(|| args.input.clone())
+            .flatten(),
     };
     let selftest_input = args.selftest.then(|| args.input.clone()).flatten();
     animeos_ui::run(deps, |remote| {
@@ -97,5 +117,7 @@ fn main() -> anyhow::Result<ExitCode> {
     if animeos_ui::RESTART.load(Ordering::SeqCst) {
         return Ok(ExitCode::from(EXIT_RESTART));
     }
-    Ok(ExitCode::from(selftest::EXIT_CODE.load(Ordering::SeqCst) as u8))
+    Ok(ExitCode::from(
+        selftest::EXIT_CODE.load(Ordering::SeqCst) as u8
+    ))
 }

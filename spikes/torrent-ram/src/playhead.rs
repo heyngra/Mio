@@ -30,12 +30,19 @@ impl Playhead {
 
     pub fn open_reader(self: &Arc<Self>, file_offset: u64) -> ReaderGuard {
         let id = self.next_reader.fetch_add(1, Ordering::Relaxed);
-        self.readers.lock().unwrap().insert(id, file_offset.min(self.file_len));
-        ReaderGuard { playhead: self.clone(), id }
+        self.readers
+            .lock()
+            .unwrap()
+            .insert(id, file_offset.min(self.file_len));
+        ReaderGuard {
+            playhead: self.clone(),
+            id,
+        }
     }
 
     pub fn set_playback_offset(&self, file_offset: u64) {
-        self.player.store(file_offset.min(self.file_len), Ordering::Relaxed);
+        self.player
+            .store(file_offset.min(self.file_len), Ordering::Relaxed);
     }
 
     pub fn set_playback_time(&self, time_pos_secs: f64, duration_secs: f64) {
@@ -75,7 +82,10 @@ impl Playhead {
         }
         heads.sort_unstable();
         heads.dedup();
-        heads.into_iter().map(|offset| self.file_abs_offset + offset).collect()
+        heads
+            .into_iter()
+            .map(|offset| self.file_abs_offset + offset)
+            .collect()
     }
 }
 

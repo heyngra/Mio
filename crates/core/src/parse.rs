@@ -27,8 +27,9 @@ pub struct ParsedName {
     pub kind: Kind,
 }
 
-const VIDEO_EXTENSIONS: &[&str] =
-    &["mkv", "mp4", "avi", "webm", "mov", "m4v", "ts", "m2ts", "wmv", "flv", "ogv", "mpg", "mpeg"];
+const VIDEO_EXTENSIONS: &[&str] = &[
+    "mkv", "mp4", "avi", "webm", "mov", "m4v", "ts", "m2ts", "wmv", "flv", "ogv", "mpg", "mpeg",
+];
 const SUBTITLE_EXTENSIONS: &[&str] = &["srt", "ass", "ssa", "vtt", "sub", "idx", "sup"];
 const BRACKET_CHARS: &str = "[](){}【】";
 
@@ -36,31 +37,38 @@ fn re(pattern: &str) -> Regex {
     Regex::new(pattern).expect("static regex is valid")
 }
 
-static BRACKETS: LazyLock<Regex> = LazyLock::new(|| re(r"\[[^\]]*\]|\([^)]*\)|\{[^}]*\}|【[^】]*】"));
+static BRACKETS: LazyLock<Regex> =
+    LazyLock::new(|| re(r"\[[^\]]*\]|\([^)]*\)|\{[^}]*\}|【[^】]*】"));
 static LEADING_GROUP: LazyLock<Regex> = LazyLock::new(|| re(r"^\s*\[([^\]]*)\]"));
 static CODEC_DOT: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b([hx])\.26([45])\b"));
 static YEAR: LazyLock<Regex> = LazyLock::new(|| re(r"^(?:19|20)\d{2}$"));
 static CRC: LazyLock<Regex> = LazyLock::new(|| re(r"^[0-9A-Fa-f]{8}$"));
 static BRACKET_EPISODE: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)^(\d{1,4})(?:v(\d{1,2}))?$"));
-static RESOLUTION: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)^(?:(\d{3,4})[pi]|(\d{3,4})x(\d{3,4})|(4k))$"));
+static RESOLUTION: LazyLock<Regex> =
+    LazyLock::new(|| re(r"(?i)^(?:(\d{3,4})[pi]|(\d{3,4})x(\d{3,4})|(4k))$"));
 static TECH: LazyLock<Regex> = LazyLock::new(|| {
     re(
         r"(?i)^(?:\d{3,4}[pi]|\d{3,4}x\d{3,4}|4k|x26[45]|h26[45]|hevc|avc|av1|10bits?|8bits?|hi10p?|web-?dl|webrip|bluray|blu-ray|bdrip|brrip|bd|bdmv|dvdrip|hdtv|flac|aac|ac3|eac3|dts)(?:[-_.].*)?$",
     )
 });
-static SXE: LazyLock<Regex> =
-    LazyLock::new(|| re(r"(?i)(?:^|\s)(?:S(\d{1,2})\s?)?E(\d{1,4})(?:v(\d{1,2}))?(?:\s?[-~]\s?E?(\d{1,4}))?(?:\s|$)"));
+static SXE: LazyLock<Regex> = LazyLock::new(|| {
+    re(r"(?i)(?:^|\s)(?:S(\d{1,2})\s?)?E(\d{1,4})(?:v(\d{1,2}))?(?:\s?[-~]\s?E?(\d{1,4}))?(?:\s|$)")
+});
 static SPECIAL_DASH: LazyLock<Regex> = LazyLock::new(|| {
-    re(r"(?i)\s-\s+(?:(NCOP|NCED|OVA|OAD|SPECIALS?|SP|EXTRA)\s*(\d{1,3})?|(OP|ED|PV|CM)\s*(\d{1,3}))(?:\s+-\s.*)?$")
+    re(
+        r"(?i)\s-\s+(?:(NCOP|NCED|OVA|OAD|SPECIALS?|SP|EXTRA)\s*(\d{1,3})?|(OP|ED|PV|CM)\s*(\d{1,3}))(?:\s+-\s.*)?$",
+    )
 });
 static SPECIAL_BARE: LazyLock<Regex> =
     LazyLock::new(|| re(r"(?i)\s(NCOP|NCED|OVA|OAD|SPECIALS?|EXTRA)\s*(\d{1,3})?(?:\s+-\s.*)?$"));
 static EPISODE_WORD: LazyLock<Regex> =
     LazyLock::new(|| re(r"(?i)(?:^|\s)(?:episode|ep)\.?\s*(\d{1,4})(?:v(\d{1,2}))?(?:\s|$)"));
-static DASH_NUMBER: LazyLock<Regex> =
-    LazyLock::new(|| re(r"(?i)(?:^|\s)-\s*(\d{1,4})(?:v(\d{1,2}))?(?:\s?[-~]\s?(\d{1,4}))?(?:v\d{1,2})?(?:\s|$)"));
-static SEASON_SUFFIX: LazyLock<Regex> =
-    LazyLock::new(|| re(r"(?i)\s+(?:(\d{1,2})(?:st|nd|rd|th)\s+season|season\s+(\d{1,2})|s(\d{1,2}))$"));
+static DASH_NUMBER: LazyLock<Regex> = LazyLock::new(|| {
+    re(r"(?i)(?:^|\s)-\s*(\d{1,4})(?:v(\d{1,2}))?(?:\s?[-~]\s?(\d{1,4}))?(?:v\d{1,2})?(?:\s|$)")
+});
+static SEASON_SUFFIX: LazyLock<Regex> = LazyLock::new(|| {
+    re(r"(?i)\s+(?:(\d{1,2})(?:st|nd|rd|th)\s+season|season\s+(\d{1,2})|s(\d{1,2}))$")
+});
 
 struct Hit {
     end: usize,
@@ -96,7 +104,10 @@ pub fn parse_filename(file_name: &str) -> ParsedName {
         if Some(m.end()) == group_end {
             continue;
         }
-        let inner = m.as_str().trim_matches(|c| BRACKET_CHARS.contains(c)).trim();
+        let inner = m
+            .as_str()
+            .trim_matches(|c| BRACKET_CHARS.contains(c))
+            .trim();
         if YEAR.is_match(inner) {
             if parsed.year.is_none() {
                 parsed.year = inner.parse().ok();
@@ -143,7 +154,9 @@ pub fn parse_filename(file_name: &str) -> ParsedName {
         let start = m.get(0).map_or(0, |m| m.start());
         if start > 0 {
             if season.is_none() {
-                season = (1..=3).filter_map(|i| m.get(i)).find_map(|v| v.as_str().parse().ok());
+                season = (1..=3)
+                    .filter_map(|i| m.get(i))
+                    .find_map(|v| v.as_str().parse().ok());
             }
             title = clean_title(&title[..start]);
         }
@@ -169,7 +182,8 @@ fn strip_extension(name: &str) -> &str {
     }
     if SUBTITLE_EXTENSIONS.contains(&ext.as_str()) {
         if let Some((rest, lang)) = stem.rsplit_once('.') {
-            let is_lang = (2..=3).contains(&lang.len()) && lang.chars().all(|c| c.is_ascii_alphabetic());
+            let is_lang =
+                (2..=3).contains(&lang.len()) && lang.chars().all(|c| c.is_ascii_alphabetic());
             if is_lang && rest.chars().any(|c| c.is_ascii_digit()) {
                 return rest;
             }
@@ -184,7 +198,9 @@ fn collapse(s: &str) -> String {
 }
 
 fn clean_title(s: &str) -> String {
-    collapse(s).trim_matches(|c: char| c.is_whitespace() || c == '-').to_string()
+    collapse(s)
+        .trim_matches(|c: char| c.is_whitespace() || c == '-')
+        .to_string()
 }
 
 fn normalize_resolution(token: &str) -> Option<String> {
@@ -197,11 +213,14 @@ fn normalize_resolution(token: &str) -> Option<String> {
 }
 
 fn find_resolution(text: &str) -> Option<String> {
-    text.split(|c: char| !c.is_alphanumeric()).find_map(normalize_resolution)
+    text.split(|c: char| !c.is_alphanumeric())
+        .find_map(normalize_resolution)
 }
 
 fn is_tag(inner: &str) -> bool {
-    inner.chars().all(|c| c.is_ascii_digit()) || CRC.is_match(inner) || find_resolution(inner).is_some()
+    inner.chars().all(|c| c.is_ascii_digit())
+        || CRC.is_match(inner)
+        || find_resolution(inner).is_some()
 }
 
 fn tech_start(core: &str) -> Option<usize> {
@@ -220,23 +239,43 @@ fn parse_u32(m: Option<regex::Match<'_>>) -> Option<u32> {
 }
 
 fn find_episode(core: &str) -> Option<Hit> {
-    [sxe(core), special(core), episode_word(core), dash_number(core)].into_iter().flatten().min_by_key(|hit| hit.end)
+    [
+        sxe(core),
+        special(core),
+        episode_word(core),
+        dash_number(core),
+    ]
+    .into_iter()
+    .flatten()
+    .min_by_key(|hit| hit.end)
 }
 
 fn ranged(number: u32, last: Option<u32>, version: Option<u32>) -> EpisodeNumber {
-    EpisodeNumber { number, last: last.filter(|&l| l > number), version }
+    EpisodeNumber {
+        number,
+        last: last.filter(|&l| l > number),
+        version,
+    }
 }
 
 fn sxe(core: &str) -> Option<Hit> {
     let caps = SXE.captures(core)?;
     let number = parse_u32(caps.get(2))?;
     let season = parse_u32(caps.get(1));
-    let kind = if season == Some(0) { Kind::Special("SPECIAL".to_string()) } else { Kind::Episode };
+    let kind = if season == Some(0) {
+        Kind::Special("SPECIAL".to_string())
+    } else {
+        Kind::Episode
+    };
     Some(Hit {
         end: caps.get(0)?.start(),
         season,
         kind,
-        episode: Some(ranged(number, parse_u32(caps.get(4)), parse_u32(caps.get(3)))),
+        episode: Some(ranged(
+            number,
+            parse_u32(caps.get(4)),
+            parse_u32(caps.get(3)),
+        )),
     })
 }
 
@@ -248,7 +287,11 @@ fn special(core: &str) -> Option<Hit> {
     });
     let bare = SPECIAL_BARE.captures(core).and_then(|c| {
         let label = c.get(1)?;
-        Some((c.get(0)?.start(), label.as_str().to_string(), parse_u32(c.get(2))))
+        Some((
+            c.get(0)?.start(),
+            label.as_str().to_string(),
+            parse_u32(c.get(2)),
+        ))
     });
     let (end, label, number) = [dash, bare].into_iter().flatten().min_by_key(|h| h.0)?;
     let mut label = label.to_uppercase();
@@ -281,7 +324,11 @@ fn dash_number(core: &str) -> Option<Hit> {
         end: caps.get(0)?.start(),
         season: None,
         kind: Kind::Episode,
-        episode: Some(ranged(number, parse_u32(caps.get(3)), parse_u32(caps.get(2)))),
+        episode: Some(ranged(
+            number,
+            parse_u32(caps.get(3)),
+            parse_u32(caps.get(2)),
+        )),
     })
 }
 
@@ -307,7 +354,11 @@ mod tests {
         ParsedName {
             title: title.to_string(),
             season,
-            episode: episode.map(|(number, last, version)| EpisodeNumber { number, last, version }),
+            episode: episode.map(|(number, last, version)| EpisodeNumber {
+                number,
+                last,
+                version,
+            }),
             group: opt(group),
             resolution: opt(resolution),
             year,
@@ -316,7 +367,15 @@ mod tests {
     }
 
     fn ep(title: &str, n: u32) -> ParsedName {
-        expect(title, None, Some((n, None, None)), "", "", None, Kind::Episode)
+        expect(
+            title,
+            None,
+            Some((n, None, None)),
+            "",
+            "",
+            None,
+            Kind::Episode,
+        )
     }
 
     #[test]
@@ -324,42 +383,114 @@ mod tests {
         let cases: Vec<(&str, ParsedName)> = vec![
             (
                 "[SubsPlease] Sousou no Frieren - 05 (1080p) [ABCD1234].mkv",
-                expect("Sousou no Frieren", None, Some((5, None, None)), "SubsPlease", "1080p", None, Kind::Episode),
+                expect(
+                    "Sousou no Frieren",
+                    None,
+                    Some((5, None, None)),
+                    "SubsPlease",
+                    "1080p",
+                    None,
+                    Kind::Episode,
+                ),
             ),
             (
                 "[Erai-raws] Title - 12 [1080p][Multiple Subtitle].mkv",
-                expect("Title", None, Some((12, None, None)), "Erai-raws", "1080p", None, Kind::Episode),
+                expect(
+                    "Title",
+                    None,
+                    Some((12, None, None)),
+                    "Erai-raws",
+                    "1080p",
+                    None,
+                    Kind::Episode,
+                ),
             ),
             (
                 "[Group] Title S02E05 [1080p HEVC].mkv",
-                expect("Title", Some(2), Some((5, None, None)), "Group", "1080p", None, Kind::Episode),
+                expect(
+                    "Title",
+                    Some(2),
+                    Some((5, None, None)),
+                    "Group",
+                    "1080p",
+                    None,
+                    Kind::Episode,
+                ),
             ),
             (
                 "Title - S02E05 - Episode name.mkv",
-                expect("Title", Some(2), Some((5, None, None)), "", "", None, Kind::Episode),
+                expect(
+                    "Title",
+                    Some(2),
+                    Some((5, None, None)),
+                    "",
+                    "",
+                    None,
+                    Kind::Episode,
+                ),
             ),
             (
                 "Title.S01E03.1080p.WEB-DL.x264-GRP.mkv",
-                expect("Title", Some(1), Some((3, None, None)), "", "1080p", None, Kind::Episode),
+                expect(
+                    "Title",
+                    Some(1),
+                    Some((3, None, None)),
+                    "",
+                    "1080p",
+                    None,
+                    Kind::Episode,
+                ),
             ),
             (
                 "[Group] Title - 05v2 [BD 1080p FLAC]",
-                expect("Title", None, Some((5, None, Some(2))), "Group", "1080p", None, Kind::Episode),
+                expect(
+                    "Title",
+                    None,
+                    Some((5, None, Some(2))),
+                    "Group",
+                    "1080p",
+                    None,
+                    Kind::Episode,
+                ),
             ),
             (
                 "[Group] Title - 01-12 (BD 1080p)",
-                expect("Title", None, Some((1, Some(12), None)), "Group", "1080p", None, Kind::Episode),
+                expect(
+                    "Title",
+                    None,
+                    Some((1, Some(12), None)),
+                    "Group",
+                    "1080p",
+                    None,
+                    Kind::Episode,
+                ),
             ),
             (
                 "[Group] Title (2019) - 03",
-                expect("Title", None, Some((3, None, None)), "Group", "", Some(2019), Kind::Episode),
+                expect(
+                    "Title",
+                    None,
+                    Some((3, None, None)),
+                    "Group",
+                    "",
+                    Some(2019),
+                    Kind::Episode,
+                ),
             ),
             ("Title Episode 7", ep("Title", 7)),
             ("Title - 07 - Some Name", ep("Title", 7)),
             ("86 - 03.mkv", ep("86", 3)),
             (
                 "[Group] 86 - 03 [720p].mkv",
-                expect("86", None, Some((3, None, None)), "Group", "720p", None, Kind::Episode),
+                expect(
+                    "86",
+                    None,
+                    Some((3, None, None)),
+                    "Group",
+                    "720p",
+                    None,
+                    Kind::Episode,
+                ),
             ),
             (
                 "[Group] Re:Zero kara Hajimeru Isekai Seikatsu - 25 [1080p].mkv",
@@ -378,71 +509,272 @@ mod tests {
             ("K-On! - 03.mkv", ep("K-On!", 3)),
             (
                 "Link Click S2 - 05.mkv",
-                expect("Link Click", Some(2), Some((5, None, None)), "", "", None, Kind::Episode),
+                expect(
+                    "Link Click",
+                    Some(2),
+                    Some((5, None, None)),
+                    "",
+                    "",
+                    None,
+                    Kind::Episode,
+                ),
             ),
-            ("[Group] Title - NCOP1", expect("Title", None, Some((1, None, None)), "Group", "", None, special("NCOP"))),
+            (
+                "[Group] Title - NCOP1",
+                expect(
+                    "Title",
+                    None,
+                    Some((1, None, None)),
+                    "Group",
+                    "",
+                    None,
+                    special("NCOP"),
+                ),
+            ),
             (
                 "[Group] Title - NCED2 [1080p].mkv",
-                expect("Title", None, Some((2, None, None)), "Group", "1080p", None, special("NCED")),
+                expect(
+                    "Title",
+                    None,
+                    Some((2, None, None)),
+                    "Group",
+                    "1080p",
+                    None,
+                    special("NCED"),
+                ),
             ),
-            ("[Group] Title - OVA", expect("Title", None, None, "Group", "", None, special("OVA"))),
+            (
+                "[Group] Title - OVA",
+                expect("Title", None, None, "Group", "", None, special("OVA")),
+            ),
             (
                 "[Group] Title - OVA 2.mkv",
-                expect("Title", None, Some((2, None, None)), "Group", "", None, special("OVA")),
+                expect(
+                    "Title",
+                    None,
+                    Some((2, None, None)),
+                    "Group",
+                    "",
+                    None,
+                    special("OVA"),
+                ),
             ),
-            ("[Group] Title - SP2.mkv", expect("Title", None, Some((2, None, None)), "Group", "", None, special("SP"))),
-            ("Title Special 3.mkv", expect("Title", None, Some((3, None, None)), "", "", None, special("SPECIAL"))),
-            ("Title - Special.mkv", expect("Title", None, None, "", "", None, special("SPECIAL"))),
-            ("Title - S00E02.mkv", expect("Title", Some(0), Some((2, None, None)), "", "", None, special("SPECIAL"))),
-            ("Title 2nd Season - 05.mkv", expect("Title", Some(2), Some((5, None, None)), "", "", None, Kind::Episode)),
-            ("Title Season 3 - 08.mkv", expect("Title", Some(3), Some((8, None, None)), "", "", None, Kind::Episode)),
+            (
+                "[Group] Title - SP2.mkv",
+                expect(
+                    "Title",
+                    None,
+                    Some((2, None, None)),
+                    "Group",
+                    "",
+                    None,
+                    special("SP"),
+                ),
+            ),
+            (
+                "Title Special 3.mkv",
+                expect(
+                    "Title",
+                    None,
+                    Some((3, None, None)),
+                    "",
+                    "",
+                    None,
+                    special("SPECIAL"),
+                ),
+            ),
+            (
+                "Title - Special.mkv",
+                expect("Title", None, None, "", "", None, special("SPECIAL")),
+            ),
+            (
+                "Title - S00E02.mkv",
+                expect(
+                    "Title",
+                    Some(0),
+                    Some((2, None, None)),
+                    "",
+                    "",
+                    None,
+                    special("SPECIAL"),
+                ),
+            ),
+            (
+                "Title 2nd Season - 05.mkv",
+                expect(
+                    "Title",
+                    Some(2),
+                    Some((5, None, None)),
+                    "",
+                    "",
+                    None,
+                    Kind::Episode,
+                ),
+            ),
+            (
+                "Title Season 3 - 08.mkv",
+                expect(
+                    "Title",
+                    Some(3),
+                    Some((8, None, None)),
+                    "",
+                    "",
+                    None,
+                    Kind::Episode,
+                ),
+            ),
             (
                 "[Group] Title 3rd Season - 08 (720p).mkv",
-                expect("Title", Some(3), Some((8, None, None)), "Group", "720p", None, Kind::Episode),
+                expect(
+                    "Title",
+                    Some(3),
+                    Some((8, None, None)),
+                    "Group",
+                    "720p",
+                    None,
+                    Kind::Episode,
+                ),
             ),
-            ("Some Movie (2016).mkv", expect("Some Movie", None, None, "", "", Some(2016), Kind::Episode)),
-            ("Some Movie.mkv", expect("Some Movie", None, None, "", "", None, Kind::Episode)),
+            (
+                "Some Movie (2016).mkv",
+                expect("Some Movie", None, None, "", "", Some(2016), Kind::Episode),
+            ),
+            (
+                "Some Movie.mkv",
+                expect("Some Movie", None, None, "", "", None, Kind::Episode),
+            ),
             (
                 "[Group] Title [05] [1080p].mkv",
-                expect("Title", None, Some((5, None, None)), "Group", "1080p", None, Kind::Episode),
+                expect(
+                    "Title",
+                    None,
+                    Some((5, None, None)),
+                    "Group",
+                    "1080p",
+                    None,
+                    Kind::Episode,
+                ),
             ),
             (
                 "[Group]_Title_-_05_[720p].mkv",
-                expect("Title", None, Some((5, None, None)), "Group", "720p", None, Kind::Episode),
+                expect(
+                    "Title",
+                    None,
+                    Some((5, None, None)),
+                    "Group",
+                    "720p",
+                    None,
+                    Kind::Episode,
+                ),
             ),
             (
                 "Some.Show.Name.S03E10.720p.HDTV.x264-GRP.mkv",
-                expect("Some Show Name", Some(3), Some((10, None, None)), "", "720p", None, Kind::Episode),
+                expect(
+                    "Some Show Name",
+                    Some(3),
+                    Some((10, None, None)),
+                    "",
+                    "720p",
+                    None,
+                    Kind::Episode,
+                ),
             ),
             (
                 "Show.Name.S01E03.H.264.mkv",
-                expect("Show Name", Some(1), Some((3, None, None)), "", "", None, Kind::Episode),
+                expect(
+                    "Show Name",
+                    Some(1),
+                    Some((3, None, None)),
+                    "",
+                    "",
+                    None,
+                    Kind::Episode,
+                ),
             ),
-            ("Title S01E05-E06.mkv", expect("Title", Some(1), Some((5, Some(6), None)), "", "", None, Kind::Episode)),
+            (
+                "Title S01E05-E06.mkv",
+                expect(
+                    "Title",
+                    Some(1),
+                    Some((5, Some(6), None)),
+                    "",
+                    "",
+                    None,
+                    Kind::Episode,
+                ),
+            ),
             (
                 "[Group] Title - 1000 [1080p].mkv",
-                expect("Title", None, Some((1000, None, None)), "Group", "1080p", None, Kind::Episode),
+                expect(
+                    "Title",
+                    None,
+                    Some((1000, None, None)),
+                    "Group",
+                    "1080p",
+                    None,
+                    Kind::Episode,
+                ),
             ),
             (
                 "[Group] Title - 07 [2160p HEVC 10bit].mkv",
-                expect("Title", None, Some((7, None, None)), "Group", "2160p", None, Kind::Episode),
+                expect(
+                    "Title",
+                    None,
+                    Some((7, None, None)),
+                    "Group",
+                    "2160p",
+                    None,
+                    Kind::Episode,
+                ),
             ),
             (
                 "[Group] Title - 07 [4K AV1].mkv",
-                expect("Title", None, Some((7, None, None)), "Group", "4K", None, Kind::Episode),
+                expect(
+                    "Title",
+                    None,
+                    Some((7, None, None)),
+                    "Group",
+                    "4K",
+                    None,
+                    Kind::Episode,
+                ),
             ),
             (
                 "[Group] Title - 07 [1920x1080 x264].mkv",
-                expect("Title", None, Some((7, None, None)), "Group", "1080p", None, Kind::Episode),
+                expect(
+                    "Title",
+                    None,
+                    Some((7, None, None)),
+                    "Group",
+                    "1080p",
+                    None,
+                    Kind::Episode,
+                ),
             ),
             (
                 "[Group] Title - 07 [DEADBEEF].mkv",
-                expect("Title", None, Some((7, None, None)), "Group", "", None, Kind::Episode),
+                expect(
+                    "Title",
+                    None,
+                    Some((7, None, None)),
+                    "Group",
+                    "",
+                    None,
+                    Kind::Episode,
+                ),
             ),
             ("Title EP05.mkv", ep("Title", 5)),
             (
                 "[Group] Title - 05 \u{2013} Episode Name [1080p].MKV",
-                expect("Title", None, Some((5, None, None)), "Group", "1080p", None, Kind::Episode),
+                expect(
+                    "Title",
+                    None,
+                    Some((5, None, None)),
+                    "Group",
+                    "1080p",
+                    None,
+                    Kind::Episode,
+                ),
             ),
             (
                 "[Group] \u{846c}\u{9001}\u{306e}\u{30d5}\u{30ea}\u{30fc}\u{30ec}\u{30f3} - 05 [1080p].mkv",
@@ -460,7 +792,10 @@ mod tests {
             ("Ed Edd n Eddy - 05.mkv", ep("Ed Edd n Eddy", 5)),
             ("Title - Ed Edd - 05.mkv", ep("Title - Ed Edd", 5)),
             ("Title - 05 - Special Feature.mkv", ep("Title", 5)),
-            ("Title: The Animation - 12 (END).mkv", ep("Title: The Animation", 12)),
+            (
+                "Title: The Animation - 12 (END).mkv",
+                ep("Title: The Animation", 12),
+            ),
             ("Sword  Art   Online  -  03.mkv", ep("Sword Art Online", 3)),
         ];
         for (name, want) in cases {
@@ -535,19 +870,34 @@ mod tests {
     #[test]
     fn range_with_equal_or_lower_end_is_not_a_batch() {
         let parsed = parse_filename("Title - 05-03.mkv");
-        assert_eq!(parsed.episode, Some(EpisodeNumber { number: 5, last: None, version: None }));
+        assert_eq!(
+            parsed.episode,
+            Some(EpisodeNumber {
+                number: 5,
+                last: None,
+                version: None
+            })
+        );
     }
 
     #[test]
     fn extension_is_case_insensitive_and_unknown_extension_is_kept() {
         assert_eq!(parse_filename("Title - 05.MP4").title, "Title");
-        assert_eq!(parse_filename("Title - 05.MP4").episode.map(|e| e.number), Some(5));
+        assert_eq!(
+            parse_filename("Title - 05.MP4").episode.map(|e| e.number),
+            Some(5)
+        );
         assert_eq!(parse_filename("Vol.1").title, "Vol 1");
     }
 
     #[test]
     fn title_is_never_padded() {
-        for name in ["  Title  - 05  ", "Title -  05", "-Title- - 05", "Title - 05 -"] {
+        for name in [
+            "  Title  - 05  ",
+            "Title -  05",
+            "-Title- - 05",
+            "Title - 05 -",
+        ] {
             let parsed = parse_filename(name);
             assert_eq!(parsed.title, parsed.title.trim(), "input: {name:?}");
             assert!(!parsed.title.contains("  "), "input: {name:?}");

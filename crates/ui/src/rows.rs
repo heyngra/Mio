@@ -19,11 +19,18 @@ pub enum Marker {
 
 impl Row {
     pub fn new(item: usize, title: impl Into<String>) -> Self {
-        Self { title: title.into(), item: Some(item), ..Self::default() }
+        Self {
+            title: title.into(),
+            item: Some(item),
+            ..Self::default()
+        }
     }
 
     pub fn heading(title: impl Into<String>) -> Self {
-        Self { title: title.into(), ..Self::default() }
+        Self {
+            title: title.into(),
+            ..Self::default()
+        }
     }
 
     pub fn subtitle(mut self, text: impl Into<String>) -> Self {

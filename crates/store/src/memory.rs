@@ -25,7 +25,9 @@ impl MemoryStore {
     }
 
     pub(crate) fn data(&self) -> MutexGuard<'_, Data> {
-        self.data.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.data
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
 
@@ -45,7 +47,11 @@ impl Store for MemoryStore {
 
     fn history(&self, limit: usize) -> Result<Vec<WatchRecord>> {
         let mut records: Vec<WatchRecord> = self.data().watch.values().cloned().collect();
-        records.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then_with(|| a.key.cmp(&b.key)));
+        records.sort_by(|a, b| {
+            b.updated_at
+                .cmp(&a.updated_at)
+                .then_with(|| a.key.cmp(&b.key))
+        });
         records.truncate(limit);
         Ok(records)
     }
@@ -79,7 +85,9 @@ impl Store for MemoryStore {
     }
 
     fn set_setting(&self, name: &str, value: &str) -> Result<()> {
-        self.data().settings.insert(name.to_owned(), value.to_owned());
+        self.data()
+            .settings
+            .insert(name.to_owned(), value.to_owned());
         Ok(())
     }
 
@@ -89,8 +97,13 @@ impl Store for MemoryStore {
     }
 
     fn settings_with_prefix(&self, prefix: &str) -> Result<Vec<(String, String)>> {
-        let mut found: Vec<(String, String)> =
-            self.data().settings.iter().filter(|(name, _)| name.starts_with(prefix)).map(|(k, v)| (k.clone(), v.clone())).collect();
+        let mut found: Vec<(String, String)> = self
+            .data()
+            .settings
+            .iter()
+            .filter(|(name, _)| name.starts_with(prefix))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
         found.sort();
         Ok(found)
     }

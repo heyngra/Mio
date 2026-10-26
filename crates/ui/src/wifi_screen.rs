@@ -69,7 +69,10 @@ impl WifiState {
                 } else {
                     Marker::Dim
                 };
-                Row::new(i, n.ssid.clone()).marker(marker).subtitle(format!("Signal {} of 4", n.bars)).trailing(state)
+                Row::new(i, n.ssid.clone())
+                    .marker(marker)
+                    .subtitle(format!("Signal {} of 4", n.bars))
+                    .trailing(state)
             })
             .collect()
     }
@@ -92,7 +95,9 @@ impl WifiState {
         match &self.adapter {
             Adapter::Looking => "Looking for Wi-Fi...".into(),
             Adapter::Missing(why) => why.clone(),
-            Adapter::Ready if self.networks.is_empty() => "No networks found yet. Scanning...".into(),
+            Adapter::Ready if self.networks.is_empty() => {
+                "No networks found yet. Scanning...".into()
+            }
             Adapter::Ready => "Choose a network. A saved network connects on its own.".into(),
         }
     }
@@ -104,7 +109,11 @@ pub fn layout_rows(current: &str) -> Vec<Row> {
         .enumerate()
         .map(|(i, l)| {
             let row = Row::new(i, l.name).subtitle(l.code);
-            if l.code == current { row.marker(Marker::Done).trailing("Current") } else { row }
+            if l.code == current {
+                row.marker(Marker::Done).trailing("Current")
+            } else {
+                row
+            }
         })
         .collect()
 }
@@ -114,7 +123,14 @@ mod tests {
     use super::*;
 
     fn net(ssid: &str, secured: bool, known: bool, connected: bool) -> Network {
-        Network { ssid: ssid.into(), secured, bars: 3, known, connected, path: format!("/net/{ssid}") }
+        Network {
+            ssid: ssid.into(),
+            secured,
+            bars: 3,
+            known,
+            connected,
+            path: format!("/net/{ssid}"),
+        }
     }
 
     fn state() -> WifiState {
@@ -143,7 +159,10 @@ mod tests {
     fn refreshing_keeps_the_selected_network() {
         let mut s = state();
         s.nav.select(2);
-        s.set_networks(vec![net("Neighbour", true, false, false), net("Home", true, true, true)]);
+        s.set_networks(vec![
+            net("Neighbour", true, false, false),
+            net("Home", true, true, true),
+        ]);
         assert_eq!(s.selected().unwrap().ssid, "Neighbour");
         s.set_networks(vec![net("Other", false, false, false)]);
         assert_eq!(s.nav.index(), 0);
@@ -174,7 +193,11 @@ mod tests {
     #[test]
     fn the_current_layout_is_marked() {
         let rows = layout_rows("de");
-        let marked: Vec<&str> = rows.iter().filter(|r| r.trailing == "Current").map(|r| r.subtitle.as_str()).collect();
+        let marked: Vec<&str> = rows
+            .iter()
+            .filter(|r| r.trailing == "Current")
+            .map(|r| r.subtitle.as_str())
+            .collect();
         assert_eq!(marked, ["de"]);
         assert!(layout_rows("zz").iter().all(|r| r.trailing.is_empty()));
     }

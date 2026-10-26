@@ -25,13 +25,27 @@ pub fn eviction_order(stored: &[u32], heads: &[u32], keep_behind: u32, ahead: u3
     let rank_for = |p: u32, head: u32| -> (u8, i64) {
         if p < head {
             let behind = i64::from(head - p);
-            if behind > i64::from(keep_behind) { (0, -behind) } else { (2, -behind) }
+            if behind > i64::from(keep_behind) {
+                (0, -behind)
+            } else {
+                (2, -behind)
+            }
         } else {
             let distance = i64::from(p - head);
-            if distance > i64::from(ahead) { (1, -distance) } else { (3, -distance) }
+            if distance > i64::from(ahead) {
+                (1, -distance)
+            } else {
+                (3, -distance)
+            }
         }
     };
-    let rank = |p: u32| heads.iter().map(|&head| rank_for(p, head)).max().unwrap_or((0, 0));
+    let rank = |p: u32| {
+        heads
+            .iter()
+            .map(|&head| rank_for(p, head))
+            .max()
+            .unwrap_or((0, 0))
+    };
     let mut order = stored.to_vec();
     order.sort_by_key(|&p| rank(p));
     order
@@ -59,14 +73,22 @@ mod tests {
 
     #[test]
     fn lookahead_never_collapses() {
-        let cfg = WindowConfig { budget_bytes: 1, keep_behind_bytes: 10, piece_len: 4 };
+        let cfg = WindowConfig {
+            budget_bytes: 1,
+            keep_behind_bytes: 10,
+            piece_len: 4,
+        };
         assert_eq!(cfg.lookahead_bytes(1), 8);
         assert_eq!(cfg.lookahead_bytes(3), 8);
     }
 
     #[test]
     fn lookahead_is_shared_between_streams() {
-        let cfg = WindowConfig { budget_bytes: 1000, keep_behind_bytes: 100, piece_len: 10 };
+        let cfg = WindowConfig {
+            budget_bytes: 1000,
+            keep_behind_bytes: 100,
+            piece_len: 10,
+        };
         assert_eq!(cfg.lookahead_bytes(1), 1000 - 120);
         assert_eq!(cfg.lookahead_bytes(2), (1000 - 240) / 2);
         assert!(cfg.lookahead_bytes(2) < cfg.lookahead_bytes(1));

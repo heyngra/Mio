@@ -22,7 +22,10 @@ pub enum BrowseMode {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
-    Play { path: PathBuf, series: Option<usize> },
+    Play {
+        path: PathBuf,
+        series: Option<usize>,
+    },
     OpenSeries(usize),
     OpenBrowser(BrowseMode),
     OpenSettings,

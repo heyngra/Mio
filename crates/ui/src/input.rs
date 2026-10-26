@@ -83,7 +83,13 @@ mod tests {
         assert_eq!(parse(&up, false), Some(Input::plain(Key::Up)));
         let esc = char::from(SlintKey::Escape).to_string();
         assert_eq!(parse(&esc, false).map(|i| i.is_back()), Some(true));
-        assert_eq!(parse("\n", true), Some(Input { key: Key::Enter, shift: true }));
+        assert_eq!(
+            parse("\n", true),
+            Some(Input {
+                key: Key::Enter,
+                shift: true
+            })
+        );
         assert_eq!(parse(" ", false), Some(Input::plain(Key::Space)));
         assert_eq!(parse("\u{8}", false), Some(Input::plain(Key::Backspace)));
     }

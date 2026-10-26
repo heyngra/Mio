@@ -61,11 +61,19 @@ impl RamStore {
 
     pub fn stored_pieces(&self) -> Vec<u32> {
         let g = self.pieces.read().unwrap();
-        g.iter().enumerate().filter(|(_, p)| p.is_some()).map(|(i, _)| i as u32).collect()
+        g.iter()
+            .enumerate()
+            .filter(|(_, p)| p.is_some())
+            .map(|(i, _)| i as u32)
+            .collect()
     }
 
     pub fn has_piece(&self, piece: u32) -> bool {
-        self.pieces.read().unwrap().get(piece as usize).is_some_and(Option::is_some)
+        self.pieces
+            .read()
+            .unwrap()
+            .get(piece as usize)
+            .is_some_and(Option::is_some)
     }
 
     pub fn drop_piece(&self, piece: u32) -> u64 {
@@ -90,7 +98,10 @@ impl RamStore {
         let mut out = Vec::new();
         while len > 0 {
             let piece = u32::try_from(abs / dpl)?;
-            let valid = self.lengths.validate_piece_index(piece).context("offset past the end")?;
+            let valid = self
+                .lengths
+                .validate_piece_index(piece)
+                .context("offset past the end")?;
             let in_piece = (abs % dpl) as usize;
             let n = (self.lengths.piece_length(valid) as usize - in_piece).min(len);
             out.push((piece, in_piece, n));
@@ -142,7 +153,10 @@ impl TorrentStorage for RamStorage {
         let mut done = 0;
         let mut allocated = false;
         for (piece, in_piece, n) in segments {
-            let valid = self.lengths.validate_piece_index(piece).context("bad piece")?;
+            let valid = self
+                .lengths
+                .validate_piece_index(piece)
+                .context("bad piece")?;
             let data = pieces[piece as usize].get_or_insert_with(|| {
                 let len = self.lengths.piece_length(valid) as usize;
                 let now = self.used.fetch_add(len as u64, Ordering::Relaxed) + len as u64;
@@ -205,8 +219,16 @@ impl RamStorageFactory {
 impl StorageFactory for RamStorageFactory {
     type Storage = RamStorage;
 
-    fn create(&self, _: &ManagedTorrentShared, metadata: &TorrentMetadata) -> anyhow::Result<RamStorage> {
-        let store = Arc::new(RamStore::new(*metadata.lengths(), metadata.file_infos.clone(), self.allocated.clone()));
+    fn create(
+        &self,
+        _: &ManagedTorrentShared,
+        metadata: &TorrentMetadata,
+    ) -> anyhow::Result<RamStorage> {
+        let store = Arc::new(RamStore::new(
+            *metadata.lengths(),
+            metadata.file_infos.clone(),
+            self.allocated.clone(),
+        ));
         Ok(RamStorage(self.store.get_or_init(|| store).clone()))
     }
 

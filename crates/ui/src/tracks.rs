@@ -23,27 +23,47 @@ impl Menu {
     pub fn labels(self, state: &State) -> Vec<String> {
         match self {
             Menu::Audio => state.audio_tracks.iter().map(track_label).collect(),
-            Menu::Subs => std::iter::once("Off".to_string()).chain(state.sub_tracks.iter().map(track_label)).collect(),
+            Menu::Subs => std::iter::once("Off".to_string())
+                .chain(state.sub_tracks.iter().map(track_label))
+                .collect(),
             Menu::Chapters => state
                 .chapters
                 .iter()
                 .map(|ch| {
-                    format!("{}  {}", fmt::time(ch.start), if ch.title.is_empty() { "Chapter" } else { &ch.title })
+                    format!(
+                        "{}  {}",
+                        fmt::time(ch.start),
+                        if ch.title.is_empty() {
+                            "Chapter"
+                        } else {
+                            &ch.title
+                        }
+                    )
                 })
                 .collect(),
         }
     }
 
     pub fn rows(self, state: &State) -> Vec<Row> {
-        self.labels(state).into_iter().enumerate().map(|(i, l)| Row::new(i, l)).collect()
+        self.labels(state)
+            .into_iter()
+            .enumerate()
+            .map(|(i, l)| Row::new(i, l))
+            .collect()
     }
 
     pub fn nav(self, state: &State) -> ListNav {
         let (len, current) = match self {
-            Menu::Audio => (state.audio_tracks.len(), index_of(&state.audio_tracks, state.audio_id)),
-            Menu::Subs => {
-                (state.sub_tracks.len() + 1, index_of(&state.sub_tracks, state.sub_id).map(|i| i + 1).or(Some(0)))
-            }
+            Menu::Audio => (
+                state.audio_tracks.len(),
+                index_of(&state.audio_tracks, state.audio_id),
+            ),
+            Menu::Subs => (
+                state.sub_tracks.len() + 1,
+                index_of(&state.sub_tracks, state.sub_id)
+                    .map(|i| i + 1)
+                    .or(Some(0)),
+            ),
             Menu::Chapters => (state.chapters.len(), None),
         };
         let mut nav = ListNav::new(len);
@@ -67,7 +87,11 @@ pub fn track_label(t: &Track) -> String {
     if let Some(codec) = &t.codec {
         parts.push(codec.clone());
     }
-    if parts.is_empty() { format!("Track {}", t.id) } else { parts.join("  ") }
+    if parts.is_empty() {
+        format!("Track {}", t.id)
+    } else {
+        parts.join("  ")
+    }
 }
 
 pub fn next_in_cycle(tracks: &[Track], current: Option<i64>, allow_off: bool) -> Option<i64> {
@@ -85,7 +109,15 @@ mod tests {
     use animeos_player::TrackKind;
 
     fn track(id: i64) -> Track {
-        Track { id, kind: TrackKind::Sub, title: None, lang: None, codec: None, default: false, external: false }
+        Track {
+            id,
+            kind: TrackKind::Sub,
+            title: None,
+            lang: None,
+            codec: None,
+            default: false,
+            external: false,
+        }
     }
 
     #[test]
@@ -114,10 +146,17 @@ mod tests {
 
     #[test]
     fn the_subtitle_menu_starts_on_the_current_track_after_off() {
-        let state = State { sub_tracks: vec![track(1), track(2)], sub_id: Some(2), ..State::default() };
+        let state = State {
+            sub_tracks: vec![track(1), track(2)],
+            sub_id: Some(2),
+            ..State::default()
+        };
         assert_eq!(Menu::Subs.labels(&state)[0], "Off");
         assert_eq!(Menu::Subs.nav(&state).index(), 2);
-        let none = State { sub_tracks: vec![track(1)], ..State::default() };
+        let none = State {
+            sub_tracks: vec![track(1)],
+            ..State::default()
+        };
         assert_eq!(Menu::Subs.nav(&none).index(), 0);
     }
 }

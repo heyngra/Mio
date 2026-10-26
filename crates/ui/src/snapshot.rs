@@ -11,17 +11,38 @@ pub fn script(clip: Option<PathBuf>) -> Vec<(Step, Option<&'static str>)> {
     let mut steps = vec![
         (Wait, Some("home")),
         (Keys(&["\u{f701}"]), None),
-        (Keys(&["\u{f701}", "\u{f701}", "\u{f701}", "\u{f701}", "\u{f701}"]), Some("home-selected")),
+        (
+            Keys(&["\u{f701}", "\u{f701}", "\u{f701}", "\u{f701}", "\u{f701}"]),
+            Some("home-selected"),
+        ),
         (Keys(&["\n"]), Some("series")),
         (Keys(&["\u{1b}"]), None),
         (Keys(&["f"]), Some("search-typing")),
         (OpenKeyboard, Some("search-osk")),
         (Keys(&["\u{1b}"]), None),
-        (Keys(&["\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}"]), None),
-        (Keys(&["\u{f701}", "\u{f701}", "\u{f701}", "\n"]), Some("settings")),
-        (Keys(&["\u{f701}", "\u{f701}", "\u{f701}", "\n"]), Some("folders")),
+        (
+            Keys(&[
+                "\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}",
+                "\u{f700}",
+            ]),
+            None,
+        ),
+        (
+            Keys(&["\u{f701}", "\u{f701}", "\u{f701}", "\n"]),
+            Some("settings"),
+        ),
+        (
+            Keys(&["\u{f701}", "\u{f701}", "\u{f701}", "\n"]),
+            Some("folders"),
+        ),
         (Keys(&["\u{1b}", "\u{1b}"]), None),
-        (Keys(&["\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}"]), None),
+        (
+            Keys(&[
+                "\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}",
+                "\u{f700}",
+            ]),
+            None,
+        ),
         (Keys(&["\u{f701}", "\u{f701}", "\n"]), Some("browser")),
         (Keys(&["\u{1b}"]), None),
     ];
@@ -43,19 +64,25 @@ pub fn start(ui: &AppWindow, dir: PathBuf, steps: Vec<(Step, Option<&'static str
     let weak = ui.as_weak();
     let mut queue = steps.into_iter();
     let timer = Timer::default();
-    timer.start(TimerMode::Repeated, Duration::from_millis(1200), move || {
-        let Some((step, name)) = queue.next() else { return };
-        with_app(|app| app.run_step(step));
-        if let Some(name) = name {
-            let weak = weak.clone();
-            let path = dir.join(format!("{name}.png"));
-            Timer::single_shot(Duration::from_millis(600), move || {
-                if let Some(ui) = weak.upgrade() {
-                    capture(&ui, &path);
-                }
-            });
-        }
-    });
+    timer.start(
+        TimerMode::Repeated,
+        Duration::from_millis(1200),
+        move || {
+            let Some((step, name)) = queue.next() else {
+                return;
+            };
+            with_app(|app| app.run_step(step));
+            if let Some(name) = name {
+                let weak = weak.clone();
+                let path = dir.join(format!("{name}.png"));
+                Timer::single_shot(Duration::from_millis(600), move || {
+                    if let Some(ui) = weak.upgrade() {
+                        capture(&ui, &path);
+                    }
+                });
+            }
+        },
+    );
     std::mem::forget(timer);
 }
 
@@ -78,7 +105,11 @@ fn write_png(path: &Path, w: u32, h: u32, rgba: &[u8]) -> std::io::Result<()> {
         for &byte in data {
             crc ^= byte as u32;
             for _ in 0..8 {
-                crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+                crc = if crc & 1 != 0 {
+                    (crc >> 1) ^ 0xEDB8_8320
+                } else {
+                    crc >> 1
+                };
             }
         }
         !crc

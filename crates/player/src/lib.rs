@@ -25,7 +25,12 @@ pub struct PlayerConfig {
 
 impl Default for PlayerConfig {
     fn default() -> Self {
-        Self { hwdec: "auto-safe".into(), mute: false, loop_file: false, video_sync: "display-resample".into() }
+        Self {
+            hwdec: "auto-safe".into(),
+            mute: false,
+            loop_file: false,
+            video_sync: "display-resample".into(),
+        }
     }
 }
 
@@ -62,7 +67,10 @@ pub struct State {
 
 impl State {
     fn reset_for_load(&mut self) {
-        *self = Self { paused: self.paused, ..Self::default() };
+        *self = Self {
+            paused: self.paused,
+            ..Self::default()
+        };
     }
 }
 
@@ -164,7 +172,10 @@ impl Core {
     }
 
     fn count(&self, name: &str) -> usize {
-        self.mpv.get_string(name).and_then(|s| s.trim().parse().ok()).unwrap_or(0)
+        self.mpv
+            .get_string(name)
+            .and_then(|s| s.trim().parse().ok())
+            .unwrap_or(0)
     }
 
     fn selected(&self, name: &str) -> Option<i64> {
@@ -176,10 +187,18 @@ impl Core {
         state.sub_tracks.clear();
         for i in 0..self.count("track-list/count") {
             let key = |field: &str| format!("track-list/{i}/{field}");
-            let Some(kind) = self.mpv.get_string(&key("type")).and_then(|t| track_kind(&t)) else {
+            let Some(kind) = self
+                .mpv
+                .get_string(&key("type"))
+                .and_then(|t| track_kind(&t))
+            else {
                 continue;
             };
-            let Some(id) = self.mpv.get_string(&key("id")).and_then(|s| parse_track_id(&s)) else {
+            let Some(id) = self
+                .mpv
+                .get_string(&key("id"))
+                .and_then(|s| parse_track_id(&s))
+            else {
                 continue;
             };
             let track = Track {
@@ -201,7 +220,10 @@ impl Core {
     fn read_chapters(&self, state: &mut State) {
         let raw = (0..self.count("chapter-list/count"))
             .map(|i| {
-                let title = self.mpv.get_string(&format!("chapter-list/{i}/title")).unwrap_or_default();
+                let title = self
+                    .mpv
+                    .get_string(&format!("chapter-list/{i}/title"))
+                    .unwrap_or_default();
                 let start = self
                     .mpv
                     .get_string(&format!("chapter-list/{i}/time"))
@@ -262,7 +284,10 @@ impl Core {
     fn refresh_info(&self) {
         let hwdec = non_empty(self.mpv.get_string("hwdec-current"));
         let container_fps = self.mpv.get_f64("container-fps");
-        *self.info.lock().unwrap() = Info { hwdec, container_fps };
+        *self.info.lock().unwrap() = Info {
+            hwdec,
+            container_fps,
+        };
     }
 
     fn exec(&self, command: Command) {
@@ -273,7 +298,8 @@ impl Core {
                 *self.info.lock().unwrap() = Info::default();
                 let result = if start > 0.5 {
                     let options = format!("start={start}");
-                    self.mpv.command(&["loadfile", &path, "replace", "-1", &options])
+                    self.mpv
+                        .command(&["loadfile", &path, "replace", "-1", &options])
                 } else {
                     self.mpv.command(&["loadfile", &path, "replace"])
                 };
@@ -284,15 +310,23 @@ impl Core {
                 result
             }
             Command::Stop => self.mpv.command(&["stop"]),
-            Command::Pause(paused) => self.mpv.set_property("pause", if paused { "yes" } else { "no" }),
+            Command::Pause(paused) => self
+                .mpv
+                .set_property("pause", if paused { "yes" } else { "no" }),
             Command::SeekRelative(s) => self.mpv.command(&["seek", &s.to_string(), "relative"]),
             Command::SeekAbsolute(s) => self.mpv.command(&["seek", &s.to_string(), "absolute"]),
             Command::Audio(id) => self.mpv.set_property("aid", &track_value(id)),
             Command::Sub(id) => self.mpv.set_property("sid", &track_value(id)),
-            Command::DisplayFps(hz) => self.mpv.set_property("display-fps-override", &hz.to_string()),
-            Command::Volume(v) => self.mpv.set_property("volume", &v.clamp(0.0, 130.0).to_string()),
+            Command::DisplayFps(hz) => self
+                .mpv
+                .set_property("display-fps-override", &hz.to_string()),
+            Command::Volume(v) => self
+                .mpv
+                .set_property("volume", &v.clamp(0.0, 130.0).to_string()),
             Command::Mute(m) => self.mpv.set_property("mute", if m { "yes" } else { "no" }),
-            Command::SubVisibility(v) => self.mpv.set_property("sub-visibility", if v { "yes" } else { "no" }),
+            Command::SubVisibility(v) => self
+                .mpv
+                .set_property("sub-visibility", if v { "yes" } else { "no" }),
         };
         if let Err(e) = result {
             eprintln!("animeos: mpv command failed: {e:#}");
@@ -323,7 +357,9 @@ impl Core {
             };
             let mut events = Vec::new();
             self.mpv.wait_events(timeout, |event| events.push(event));
-            let settled = events.iter().any(|e| matches!(e, Event::PlaybackRestart | Event::FileLoaded));
+            let settled = events
+                .iter()
+                .any(|e| matches!(e, Event::PlaybackRestart | Event::FileLoaded));
             let any = !events.is_empty();
             let mut state = self.state.lock().unwrap().clone();
             let mut changed = false;
@@ -366,11 +402,18 @@ impl Player {
     }
 
     #[doc(hidden)]
-    pub fn new_headless(config: PlayerConfig, wake: impl Fn() + Send + Sync + 'static) -> Result<Self> {
+    pub fn new_headless(
+        config: PlayerConfig,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Result<Self> {
         Self::with_vo("null", config, wake)
     }
 
-    fn with_vo(vo: &str, config: PlayerConfig, wake: impl Fn() + Send + Sync + 'static) -> Result<Self> {
+    fn with_vo(
+        vo: &str,
+        config: PlayerConfig,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Result<Self> {
         let mpv = Mpv::new()?;
         mpv.set_option("vo", vo)?;
         mpv.set_option("hwdec", &config.hwdec)?;
@@ -417,8 +460,15 @@ impl Player {
             wake: Arc::new(wake),
         });
         let worker = core.clone();
-        let thread = std::thread::Builder::new().name("animeos-mpv".into()).spawn(move || worker.run())?;
-        Ok(Self { inner: Arc::new(Inner { core, thread: Mutex::new(Some(thread)) }) })
+        let thread = std::thread::Builder::new()
+            .name("animeos-mpv".into())
+            .spawn(move || worker.run())?;
+        Ok(Self {
+            inner: Arc::new(Inner {
+                core,
+                thread: Mutex::new(Some(thread)),
+            }),
+        })
     }
 
     fn send(&self, command: Command) {
@@ -426,19 +476,27 @@ impl Player {
         self.inner.core.mpv.wakeup();
     }
 
-    pub fn create_render_context(&self, get_proc_address: GlResolver, display: NativeDisplay) -> Result<()> {
+    pub fn create_render_context(
+        &self,
+        get_proc_address: GlResolver,
+        display: NativeDisplay,
+    ) -> Result<()> {
         let core = &self.inner.core;
         let fp = core.frame_pending.clone();
         let wake = core.wake.clone();
-        core.mpv.create_render_context(get_proc_address, display, move || {
-            if !fp.swap(true, Ordering::AcqRel) {
-                wake();
-            }
-        })
+        core.mpv
+            .create_render_context(get_proc_address, display, move || {
+                if !fp.swap(true, Ordering::AcqRel) {
+                    wake();
+                }
+            })
     }
 
     pub fn render(&self, fbo: i32, width: i32, height: i32) {
-        self.inner.core.frame_pending.store(false, Ordering::Release);
+        self.inner
+            .core
+            .frame_pending
+            .store(false, Ordering::Release);
         self.inner.core.mpv.render(fbo, width, height);
     }
 
@@ -454,7 +512,9 @@ impl Player {
 
     pub fn poll_state(&self) -> Option<State> {
         let core = &self.inner.core;
-        core.events_pending.swap(false, Ordering::AcqRel).then(|| core.state.lock().unwrap().clone())
+        core.events_pending
+            .swap(false, Ordering::AcqRel)
+            .then(|| core.state.lock().unwrap().clone())
     }
 
     pub fn frame_pending(&self) -> bool {
@@ -462,8 +522,13 @@ impl Player {
     }
 
     pub fn load(&self, path: &Path, start: f64) -> Result<()> {
-        let path = path.to_str().ok_or_else(|| anyhow!("path is not valid UTF-8: {}", path.display()))?;
-        self.send(Command::Load { path: path.to_owned(), start });
+        let path = path
+            .to_str()
+            .ok_or_else(|| anyhow!("path is not valid UTF-8: {}", path.display()))?;
+        self.send(Command::Load {
+            path: path.to_owned(),
+            start,
+        });
         Ok(())
     }
 
@@ -562,7 +627,11 @@ mod tests {
 
     #[test]
     fn chapter_ends_follow_next_start_and_duration() {
-        let raw = vec![("Intro".into(), 0.0), ("OP".into(), 90.0), ("Part A".into(), 180.5)];
+        let raw = vec![
+            ("Intro".into(), 0.0),
+            ("OP".into(), 90.0),
+            ("Part A".into(), 180.5),
+        ];
         let chapters = build_chapters(raw, 1400.0);
         assert_eq!(chapters.len(), 3);
         assert_eq!((chapters[0].start, chapters[0].end), (0.0, 90.0));
@@ -588,7 +657,11 @@ mod tests {
             error: Some("boom".into()),
             audio_id: Some(1),
             sub_id: Some(2),
-            chapters: vec![Chapter { title: "x".into(), start: 0.0, end: 1.0 }],
+            chapters: vec![Chapter {
+                title: "x".into(),
+                start: 0.0,
+                end: 1.0,
+            }],
             ..State::default()
         };
         state.audio_tracks.push(Track {

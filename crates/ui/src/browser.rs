@@ -107,7 +107,9 @@ impl BrowserState {
                 .places
                 .iter()
                 .enumerate()
-                .map(|(i, place)| Row::new(i, place.name.clone()).subtitle(place.path.display().to_string()))
+                .map(|(i, place)| {
+                    Row::new(i, place.name.clone()).subtitle(place.path.display().to_string())
+                })
                 .collect(),
             Location::Dir(_) => {
                 let up = std::iter::once(Row::new(0, ".."));
@@ -115,8 +117,12 @@ impl BrowserState {
                     let row = Row::new(i + 1, entry.name.clone());
                     match entry.kind {
                         EntryKind::Dir => row.marker(Marker::Accent),
-                        EntryKind::Video => row.marker(Marker::Done).trailing(human_size(entry.size)),
-                        EntryKind::Other => row.marker(Marker::Dim).trailing(human_size(entry.size)),
+                        EntryKind::Video => {
+                            row.marker(Marker::Done).trailing(human_size(entry.size))
+                        }
+                        EntryKind::Other => {
+                            row.marker(Marker::Dim).trailing(human_size(entry.size))
+                        }
                     }
                 });
                 up.chain(entries).collect()
@@ -142,7 +148,10 @@ impl BrowserState {
                         self.enter_dir(entry.path);
                         None
                     }
-                    EntryKind::Video => Some(Action::Play { path: entry.path, series: None }),
+                    EntryKind::Video => Some(Action::Play {
+                        path: entry.path,
+                        series: None,
+                    }),
                     EntryKind::Other => None,
                 }
             }
@@ -154,7 +163,9 @@ fn parent_of(dir: &Path, places: &[Place]) -> Option<PathBuf> {
     if places.iter().any(|p| p.path == dir) {
         return None;
     }
-    dir.parent().filter(|p| !p.as_os_str().is_empty()).map(Path::to_path_buf)
+    dir.parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(Path::to_path_buf)
 }
 
 pub fn human_size(bytes: u64) -> String {
@@ -165,7 +176,11 @@ pub fn human_size(bytes: u64) -> String {
         value /= 1024.0;
         unit += 1;
     }
-    if unit == 0 { format!("{bytes} B") } else { format!("{value:.1} {}", UNITS[unit]) }
+    if unit == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
 }
 
 #[cfg(test)]
@@ -173,7 +188,10 @@ mod tests {
     use super::*;
 
     fn place(name: &str, path: &str) -> Place {
-        Place { name: name.into(), path: PathBuf::from(path) }
+        Place {
+            name: name.into(),
+            path: PathBuf::from(path),
+        }
     }
 
     #[test]
@@ -187,7 +205,10 @@ mod tests {
     fn up_from_a_place_root_goes_back_to_places() {
         let places = vec![place("Disk", "/mnt/disk")];
         assert_eq!(parent_of(Path::new("/mnt/disk"), &places), None);
-        assert_eq!(parent_of(Path::new("/mnt/disk/a"), &places), Some(PathBuf::from("/mnt/disk")));
+        assert_eq!(
+            parent_of(Path::new("/mnt/disk/a"), &places),
+            Some(PathBuf::from("/mnt/disk"))
+        );
     }
 
     #[test]
@@ -197,7 +218,8 @@ mod tests {
         std::fs::write(dir.join("[G] Show - 01.mkv"), b"x").unwrap();
         std::fs::write(dir.join("notes.txt"), b"x").unwrap();
 
-        let mut state = BrowserState::new(BrowseMode::Play, vec![place("tmp", dir.to_str().unwrap())]);
+        let mut state =
+            BrowserState::new(BrowseMode::Play, vec![place("tmp", dir.to_str().unwrap())]);
         assert_eq!(state.row_count(), 1);
         assert!(state.activate(0).is_none());
         assert_eq!(state.row_count(), 4);
@@ -205,7 +227,13 @@ mod tests {
         assert_eq!(state.current_dir().unwrap(), dir.join("sub"));
         assert!(state.go_up());
         let play = state.activate(2);
-        assert_eq!(play, Some(Action::Play { path: dir.join("[G] Show - 01.mkv"), series: None }));
+        assert_eq!(
+            play,
+            Some(Action::Play {
+                path: dir.join("[G] Show - 01.mkv"),
+                series: None
+            })
+        );
         assert!(state.go_up());
         assert!(!state.go_up());
         std::fs::remove_dir_all(&dir).ok();

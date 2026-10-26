@@ -17,7 +17,12 @@ pub struct Prefs {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { subtitles: true, volume: 100, muted: false, brightness: None }
+        Self {
+            subtitles: true,
+            volume: 100,
+            muted: false,
+            brightness: None,
+        }
     }
 }
 
@@ -27,16 +32,23 @@ impl Prefs {
         let defaults = Self::default();
         Self {
             subtitles: get("subtitles").map_or(defaults.subtitles, |v| v != "off"),
-            volume: get("volume").and_then(|v| v.parse::<u8>().ok()).map_or(defaults.volume, |v| v.min(100)),
+            volume: get("volume")
+                .and_then(|v| v.parse::<u8>().ok())
+                .map_or(defaults.volume, |v| v.min(100)),
             muted: get("muted").is_some_and(|v| v == "on"),
-            brightness: get("brightness").and_then(|v| v.parse::<u8>().ok()).map(|v| v.clamp(5, 100)),
+            brightness: get("brightness")
+                .and_then(|v| v.parse::<u8>().ok())
+                .map(|v| v.clamp(5, 100)),
         }
     }
 
     pub fn save(&self, store: &dyn Store) -> bool {
         let mut ok = true;
         let mut put = |name: &str, value: String| ok &= store.set_setting(name, &value).is_ok();
-        put("subtitles", if self.subtitles { "on" } else { "off" }.to_owned());
+        put(
+            "subtitles",
+            if self.subtitles { "on" } else { "off" }.to_owned(),
+        );
         put("volume", self.volume.to_string());
         put("muted", if self.muted { "on" } else { "off" }.to_owned());
         if let Some(b) = self.brightness {
@@ -71,10 +83,18 @@ impl DataState {
     pub fn notice(self) -> &'static str {
         match self {
             DataState::Desktop | DataState::Stick => "",
-            DataState::NoRoom => "This stick has no room for saved data, so history and settings are lost at shutdown.",
-            DataState::Removed => "The stick was removed. You can keep going, but nothing is saved.",
-            DataState::Ejected => "The stick is ejected and can be removed. Anime OS keeps running, but nothing is saved.",
-            DataState::Failed => "Anime OS could not open its saved data on the stick, so nothing is saved.",
+            DataState::NoRoom => {
+                "This stick has no room for saved data, so history and settings are lost at shutdown."
+            }
+            DataState::Removed => {
+                "The stick was removed. You can keep going, but nothing is saved."
+            }
+            DataState::Ejected => {
+                "The stick is ejected and can be removed. Anime OS keeps running, but nothing is saved."
+            }
+            DataState::Failed => {
+                "Anime OS could not open its saved data on the stick, so nothing is saved."
+            }
         }
     }
 
@@ -146,7 +166,11 @@ impl SettingsState {
             items.push(Item::Eject);
         }
         items.extend([Item::Forget, Item::Suspend, Item::Reboot, Item::PowerOff]);
-        Self { nav: ListNav::new(items.len()), items, confirm_forget: false }
+        Self {
+            nav: ListNav::new(items.len()),
+            items,
+            confirm_forget: false,
+        }
     }
 
     pub fn rows(&self, view: &SettingsView) -> Vec<Row> {
@@ -246,11 +270,18 @@ pub struct FoldersState {
 
 impl FoldersState {
     pub fn new(folders: Vec<PathBuf>) -> Self {
-        Self { nav: ListNav::new(folders.len()), folders }
+        Self {
+            nav: ListNav::new(folders.len()),
+            folders,
+        }
     }
 
     pub fn rows(&self) -> Vec<Row> {
-        self.folders.iter().enumerate().map(|(i, f)| Row::new(i, f.display().to_string()).trailing("Remove")).collect()
+        self.folders
+            .iter()
+            .enumerate()
+            .map(|(i, f)| Row::new(i, f.display().to_string()).trailing("Remove"))
+            .collect()
     }
 
     pub fn activate(&self, index: usize) -> Option<Action> {
@@ -264,14 +295,27 @@ mod tests {
     use animeos_store::MemoryStore;
 
     fn view<'a>(prefs: &'a Prefs, data: DataState, confirm_forget: bool) -> SettingsView<'a> {
-        SettingsView { prefs, folders: 2, data, network: "Home", layout: "German", brightness: Some(70), confirm_forget }
+        SettingsView {
+            prefs,
+            folders: 2,
+            data,
+            network: "Home",
+            layout: "German",
+            brightness: Some(70),
+            confirm_forget,
+        }
     }
 
     #[test]
     fn prefs_round_trip_through_the_store() {
         let store = MemoryStore::new();
         assert_eq!(Prefs::load(&store), Prefs::default());
-        let prefs = Prefs { subtitles: false, volume: 35, muted: true, brightness: Some(60) };
+        let prefs = Prefs {
+            subtitles: false,
+            volume: 35,
+            muted: true,
+            brightness: Some(60),
+        };
         assert!(prefs.save(&store));
         assert_eq!(Prefs::load(&store), prefs);
     }
@@ -305,12 +349,27 @@ mod tests {
         let mut state = SettingsState::new(true, true);
         let mut prefs = Prefs::default();
         let at = |s: &SettingsState, item| s.items.iter().position(|i| *i == item).unwrap();
-        assert_eq!(state.activate(at(&state, Item::Wifi), &mut prefs), Some(Outcome::Action(Action::OpenWifi)));
-        assert_eq!(state.activate(at(&state, Item::Keyboard), &mut prefs), Some(Outcome::Action(Action::OpenKeyboard)));
-        assert_eq!(state.activate(at(&state, Item::Subtitles), &mut prefs), Some(Outcome::PrefsChanged));
+        assert_eq!(
+            state.activate(at(&state, Item::Wifi), &mut prefs),
+            Some(Outcome::Action(Action::OpenWifi))
+        );
+        assert_eq!(
+            state.activate(at(&state, Item::Keyboard), &mut prefs),
+            Some(Outcome::Action(Action::OpenKeyboard))
+        );
+        assert_eq!(
+            state.activate(at(&state, Item::Subtitles), &mut prefs),
+            Some(Outcome::PrefsChanged)
+        );
         assert!(!prefs.subtitles);
-        assert_eq!(state.activate(at(&state, Item::Eject), &mut prefs), Some(Outcome::Action(Action::EjectStick)));
-        assert_eq!(state.activate(at(&state, Item::PowerOff), &mut prefs), Some(Outcome::Action(Action::Power(Power::Off))));
+        assert_eq!(
+            state.activate(at(&state, Item::Eject), &mut prefs),
+            Some(Outcome::Action(Action::EjectStick))
+        );
+        assert_eq!(
+            state.activate(at(&state, Item::PowerOff), &mut prefs),
+            Some(Outcome::Action(Action::Power(Power::Off)))
+        );
         assert_eq!(state.activate(at(&state, Item::Data), &mut prefs), None);
         assert_eq!(state.activate(99, &mut prefs), None);
     }
@@ -327,19 +386,35 @@ mod tests {
         state.activate(0, &mut prefs);
         assert!(!state.confirm_forget);
         assert_eq!(state.activate(forget, &mut prefs), None);
-        assert_eq!(state.activate(forget, &mut prefs), Some(Outcome::Action(Action::ForgetDevice)));
+        assert_eq!(
+            state.activate(forget, &mut prefs),
+            Some(Outcome::Action(Action::ForgetDevice))
+        );
         assert!(!state.confirm_forget);
     }
 
     #[test]
     fn left_and_right_adjust_values() {
         let mut state = SettingsState::new(true, false);
-        let mut prefs = Prefs { muted: true, volume: 98, ..Prefs::default() };
+        let mut prefs = Prefs {
+            muted: true,
+            volume: 98,
+            ..Prefs::default()
+        };
         let at = |s: &SettingsState, item| s.items.iter().position(|i| *i == item).unwrap();
-        assert_eq!(state.adjust(at(&state, Item::Volume), 1, &mut prefs), Adjusted::Prefs);
+        assert_eq!(
+            state.adjust(at(&state, Item::Volume), 1, &mut prefs),
+            Adjusted::Prefs
+        );
         assert_eq!((prefs.volume, prefs.muted), (100, false));
-        assert_eq!(state.adjust(at(&state, Item::Brightness), -1, &mut prefs), Adjusted::Brightness(-10));
-        assert_eq!(state.adjust(at(&state, Item::Folders), 1, &mut prefs), Adjusted::Nothing);
+        assert_eq!(
+            state.adjust(at(&state, Item::Brightness), -1, &mut prefs),
+            Adjusted::Brightness(-10)
+        );
+        assert_eq!(
+            state.adjust(at(&state, Item::Folders), 1, &mut prefs),
+            Adjusted::Nothing
+        );
     }
 
     #[test]
@@ -357,7 +432,10 @@ mod tests {
     fn folder_rows_remove_on_activation() {
         let state = FoldersState::new(vec![PathBuf::from("/mnt/a")]);
         assert_eq!(state.rows()[0].trailing, "Remove");
-        assert_eq!(state.activate(0), Some(Action::RemoveFolder(PathBuf::from("/mnt/a"))));
+        assert_eq!(
+            state.activate(0),
+            Some(Action::RemoveFolder(PathBuf::from("/mnt/a")))
+        );
         assert_eq!(state.activate(1), None);
     }
 }

@@ -6,9 +6,17 @@ use animeos_core::parse::{Kind, ParsedName, parse_filename};
 pub const SAVE_EVERY: Duration = Duration::from_secs(10);
 
 pub fn time(seconds: f64) -> String {
-    let s = if seconds.is_finite() { seconds.max(0.0) as u64 } else { 0 };
+    let s = if seconds.is_finite() {
+        seconds.max(0.0) as u64
+    } else {
+        0
+    };
     let (h, m, s) = (s / 3600, s / 60 % 60, s % 60);
-    if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") }
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}")
+    }
 }
 
 pub fn signed_time(seconds: f64) -> String {
@@ -34,7 +42,11 @@ pub fn episode_label(parsed: &ParsedName) -> Option<String> {
 pub fn display_title(path: &Path) -> String {
     let name = file_name(path);
     let parsed = parse_filename(&name);
-    let title = if parsed.title.is_empty() { name } else { parsed.title.clone() };
+    let title = if parsed.title.is_empty() {
+        name
+    } else {
+        parsed.title.clone()
+    };
     match episode_label(&parsed) {
         Some(label) => format!("{title} - {label}"),
         None => title,
@@ -42,7 +54,9 @@ pub fn display_title(path: &Path) -> String {
 }
 
 pub fn file_name(path: &Path) -> String {
-    path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.display().to_string())
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string())
 }
 
 pub fn save_due(since_last_save: Duration, paused: bool, forced: bool) -> bool {
@@ -76,7 +90,9 @@ mod tests {
 
     #[test]
     fn display_title_combines_title_and_episode() {
-        let t = display_title(Path::new("D:/Anime/[SubsPlease] Sousou no Frieren - 05 (1080p).mkv"));
+        let t = display_title(Path::new(
+            "D:/Anime/[SubsPlease] Sousou no Frieren - 05 (1080p).mkv",
+        ));
         assert_eq!(t, "Sousou no Frieren - E5");
         assert_eq!(display_title(Path::new("clip.mp4")), "clip");
     }

@@ -23,7 +23,10 @@ pub fn bars(centi_dbm: i16) -> u8 {
 }
 
 pub fn profile_file_name(ssid: &str, kind: &str) -> String {
-    let plain = !ssid.is_empty() && ssid.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '_'));
+    let plain = !ssid.is_empty()
+        && ssid
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '_'));
     if plain {
         format!("{ssid}.{kind}")
     } else {
@@ -46,7 +49,10 @@ pub fn ssid_from_setting(name: &str) -> Option<String> {
     if hex.is_empty() || hex.len() % 2 != 0 {
         return None;
     }
-    let bytes: Option<Vec<u8>> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok()).collect();
+    let bytes: Option<Vec<u8>> = (0..hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok())
+        .collect();
     String::from_utf8(bytes?).ok()
 }
 
@@ -104,11 +110,16 @@ mod iwd {
     }
 
     fn string(props: &Props, name: &str) -> Option<String> {
-        props.get(name).and_then(|v| String::try_from(v.clone()).ok())
+        props
+            .get(name)
+            .and_then(|v| String::try_from(v.clone()).ok())
     }
 
     fn flag(props: &Props, name: &str) -> bool {
-        props.get(name).and_then(|v| bool::try_from(v.clone()).ok()).unwrap_or(false)
+        props
+            .get(name)
+            .and_then(|v| bool::try_from(v.clone()).ok())
+            .unwrap_or(false)
     }
 
     impl Wifi {
@@ -117,13 +128,24 @@ mod iwd {
             let deadline = Instant::now() + Duration::from_secs(5);
             loop {
                 let managed = managed(&conn)?;
-                if let Some((path, _)) = managed.iter().find(|(_, ifaces)| ifaces.contains_key(STATION)) {
-                    return Ok(Self { conn, station: path.clone() });
+                if let Some((path, _)) = managed
+                    .iter()
+                    .find(|(_, ifaces)| ifaces.contains_key(STATION))
+                {
+                    return Ok(Self {
+                        conn,
+                        station: path.clone(),
+                    });
                 }
-                if let Some((path, ifaces)) = managed.iter().find(|(_, ifaces)| ifaces.contains_key(DEVICE)) {
+                if let Some((path, ifaces)) = managed
+                    .iter()
+                    .find(|(_, ifaces)| ifaces.contains_key(DEVICE))
+                {
                     if !flag(&ifaces[DEVICE], "Powered") {
                         let proxy = Proxy::new(&conn, SERVICE, path.clone(), DEVICE)?;
-                        proxy.set_property("Powered", true).map_err(|e| anyhow!("cannot switch Wi-Fi on: {e}"))?;
+                        proxy
+                            .set_property("Powered", true)
+                            .map_err(|e| anyhow!("cannot switch Wi-Fi on: {e}"))?;
                     }
                 } else if Instant::now() > deadline {
                     bail!("no Wi-Fi adapter");
@@ -136,7 +158,12 @@ mod iwd {
         }
 
         fn station(&self) -> Result<Proxy<'_>> {
-            Ok(Proxy::new(&self.conn, SERVICE, self.station.clone(), STATION)?)
+            Ok(Proxy::new(
+                &self.conn,
+                SERVICE,
+                self.station.clone(),
+                STATION,
+            )?)
         }
 
         pub fn scan(&self) -> Result<()> {
@@ -148,16 +175,21 @@ mod iwd {
         }
 
         pub fn networks(&self) -> Result<Vec<Network>> {
-            let ordered: Vec<(OwnedObjectPath, i16)> = self.station()?.call("GetOrderedNetworks", &())?;
+            let ordered: Vec<(OwnedObjectPath, i16)> =
+                self.station()?.call("GetOrderedNetworks", &())?;
             let managed = managed(&self.conn)?;
             let mut out: Vec<Network> = Vec::new();
             for (path, signal) in ordered {
-                let Some(props) = managed.get(&path).and_then(|i| i.get(NETWORK)) else { continue };
+                let Some(props) = managed.get(&path).and_then(|i| i.get(NETWORK)) else {
+                    continue;
+                };
                 let kind = string(props, "Type").unwrap_or_default();
                 if kind != "open" && kind != "psk" {
                     continue;
                 }
-                let Some(ssid) = string(props, "Name").filter(|n| !n.is_empty()) else { continue };
+                let Some(ssid) = string(props, "Name").filter(|n| !n.is_empty()) else {
+                    continue;
+                };
                 if out.iter().any(|n| n.ssid == ssid) {
                     continue;
                 }
@@ -176,11 +208,17 @@ mod iwd {
         pub fn connect(&self, network: &Network) -> Result<()> {
             let path = OwnedObjectPath::try_from(network.path.as_str())?;
             let proxy = Proxy::new(&self.conn, SERVICE, path, NETWORK)?;
-            proxy.call_method("Connect", &()).map(|_| ()).map_err(|e| anyhow!("{}", friendly(&e.to_string())))
+            proxy
+                .call_method("Connect", &())
+                .map(|_| ())
+                .map_err(|e| anyhow!("{}", friendly(&e.to_string())))
         }
 
         pub fn disconnect(&self) -> Result<()> {
-            self.station()?.call_method("Disconnect", &()).map(|_| ()).map_err(|e| anyhow!("{e}"))
+            self.station()?
+                .call_method("Disconnect", &())
+                .map(|_| ())
+                .map_err(|e| anyhow!("{e}"))
         }
 
         pub fn forget(&self, network: &Network) -> Result<()> {
@@ -192,24 +230,34 @@ mod iwd {
                 .and_then(|v| OwnedObjectPath::try_from(v.clone()).ok());
             let Some(known) = known else { return Ok(()) };
             let proxy = Proxy::new(&self.conn, SERVICE, known, KNOWN)?;
-            proxy.call_method("Forget", &()).map(|_| ()).map_err(|e| anyhow!("{e}"))
+            proxy
+                .call_method("Forget", &())
+                .map(|_| ())
+                .map_err(|e| anyhow!("{e}"))
         }
 
         pub fn connected_ssid(&self) -> Result<Option<String>> {
             let managed = managed(&self.conn)?;
             let station = managed.get(&self.station).and_then(|i| i.get(STATION));
-            let Some(path) = station.and_then(|p| p.get("ConnectedNetwork")).and_then(|v| OwnedObjectPath::try_from(v.clone()).ok())
+            let Some(path) = station
+                .and_then(|p| p.get("ConnectedNetwork"))
+                .and_then(|v| OwnedObjectPath::try_from(v.clone()).ok())
             else {
                 return Ok(None);
             };
-            Ok(managed.get(&path).and_then(|i| i.get(NETWORK)).and_then(|p| string(p, "Name")))
+            Ok(managed
+                .get(&path)
+                .and_then(|i| i.get(NETWORK))
+                .and_then(|p| string(p, "Name")))
         }
     }
 
     fn managed(conn: &Connection) -> Result<Managed> {
         let proxy = Proxy::new(conn, SERVICE, "/", "org.freedesktop.DBus.ObjectManager")
             .map_err(|e| anyhow!("iwd is not running: {e}"))?;
-        proxy.call("GetManagedObjects", &()).map_err(|e| anyhow!("iwd is not running: {e}"))
+        proxy
+            .call("GetManagedObjects", &())
+            .map_err(|e| anyhow!("iwd is not running: {e}"))
     }
 
     fn friendly(error: &str) -> &'static str {
@@ -282,7 +330,10 @@ mod tests {
 
     #[test]
     fn profile_names_follow_iwd() {
-        assert_eq!(profile_file_name("Home WiFi_5-G", "psk"), "Home WiFi_5-G.psk");
+        assert_eq!(
+            profile_file_name("Home WiFi_5-G", "psk"),
+            "Home WiFi_5-G.psk"
+        );
         assert_eq!(profile_file_name("caf\u{e9}", "psk"), "=636166c3a9.psk");
         assert_eq!(profile_file_name("a/b", "open"), "=612f62.open");
         assert_eq!(profile_file_name("", "psk"), "=.psk");

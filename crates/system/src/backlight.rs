@@ -15,16 +15,27 @@ impl Backlight {
     }
 
     fn find_in(root: &Path) -> Option<Self> {
-        let mut dirs: Vec<PathBuf> = fs::read_dir(root).ok()?.filter_map(|e| Some(e.ok()?.path())).collect();
+        let mut dirs: Vec<PathBuf> = fs::read_dir(root)
+            .ok()?
+            .filter_map(|e| Some(e.ok()?.path()))
+            .collect();
         dirs.sort();
         dirs.into_iter().find_map(|dir| {
-            let max: u32 = fs::read_to_string(dir.join("max_brightness")).ok()?.trim().parse().ok()?;
+            let max: u32 = fs::read_to_string(dir.join("max_brightness"))
+                .ok()?
+                .trim()
+                .parse()
+                .ok()?;
             (max > 0).then_some(Self { dir, max })
         })
     }
 
     pub fn percent(&self) -> Option<u8> {
-        let raw: u32 = fs::read_to_string(self.dir.join("brightness")).ok()?.trim().parse().ok()?;
+        let raw: u32 = fs::read_to_string(self.dir.join("brightness"))
+            .ok()?
+            .trim()
+            .parse()
+            .ok()?;
         Some(to_percent(raw, self.max))
     }
 
@@ -35,7 +46,9 @@ impl Backlight {
     }
 
     pub fn step(&self, delta: i32) -> Result<u8> {
-        let Some(now) = self.percent() else { bail!("cannot read the brightness") };
+        let Some(now) = self.percent() else {
+            bail!("cannot read the brightness")
+        };
         let next = (now as i32 + delta).clamp(MIN_PERCENT as i32, 100) as u8;
         self.set_percent(next)?;
         Ok(next)

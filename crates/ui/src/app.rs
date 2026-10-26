@@ -28,11 +28,13 @@ use crate::home::HomeState;
 use crate::input::{self, Input, Key};
 use crate::metrics::Counters;
 use crate::nav::ListNav;
+use crate::onboarding;
 use crate::rows::{Marker, Row, model_index};
 use crate::screen::{Action, BrowseMode, Screen};
 use crate::series::SeriesState;
-use crate::onboarding;
-use crate::settings::{Adjusted, DataState, FoldersState, Outcome, Prefs, SettingsState, SettingsView};
+use crate::settings::{
+    Adjusted, DataState, FoldersState, Outcome, Prefs, SettingsState, SettingsView,
+};
 use crate::tracks::{Menu, next_in_cycle};
 use crate::video::Video;
 use crate::wifi_screen::{self, NetAction, WifiState};
@@ -123,7 +125,6 @@ struct Search {
     typing: bool,
     osk: bool,
 }
-
 
 struct PlayerView {
     back_to: Screen,
@@ -290,7 +291,12 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         crate::snapshot::start(&ui, dir, crate::snapshot::script(clip));
     }
     with_app(App::on_wake);
-    on_ready(Remote { player, counters, state: shared, display_hz });
+    on_ready(Remote {
+        player,
+        counters,
+        state: shared,
+        display_hz,
+    });
 
     ui.run()?;
     with_app(App::shutdown);
@@ -298,7 +304,12 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     Ok(())
 }
 
-fn install_video(ui: &AppWindow, player: &Player, counters: &Arc<Counters>, display_hz: &Arc<AtomicU64>) {
+fn install_video(
+    ui: &AppWindow,
+    player: &Player,
+    counters: &Arc<Counters>,
+    display_hz: &Arc<AtomicU64>,
+) {
     let (player, counters, display_hz) = (player.clone(), counters.clone(), display_hz.clone());
     let weak = ui.as_weak();
     let mut video: Option<Video> = None;
@@ -307,7 +318,9 @@ fn install_video(ui: &AppWindow, player: &Player, counters: &Arc<Counters>, disp
         match state {
             S::RenderingSetup => {
                 let display = || {
-                    let native = weak.upgrade().map_or(NativeDisplay::None, |ui| native_display(&ui));
+                    let native = weak
+                        .upgrade()
+                        .map_or(NativeDisplay::None, |ui| native_display(&ui));
                     watch_refresh_rate(&player, &display_hz, &native);
                     native
                 };
@@ -339,9 +352,16 @@ fn install_video(ui: &AppWindow, player: &Player, counters: &Arc<Counters>, disp
 }
 
 fn native_display(ui: &AppWindow) -> NativeDisplay {
-    let display = match ui.window().window_handle().display_handle().map(|h| h.as_raw()) {
+    let display = match ui
+        .window()
+        .window_handle()
+        .display_handle()
+        .map(|h| h.as_raw())
+    {
         Ok(RawDisplayHandle::Wayland(h)) => NativeDisplay::Wayland(h.display.as_ptr()),
-        Ok(RawDisplayHandle::Xlib(h)) => h.display.map_or(NativeDisplay::None, |d| NativeDisplay::X11(d.as_ptr())),
+        Ok(RawDisplayHandle::Xlib(h)) => h
+            .display
+            .map_or(NativeDisplay::None, |d| NativeDisplay::X11(d.as_ptr())),
         _ => NativeDisplay::None,
     };
     let name = match display {
@@ -354,7 +374,9 @@ fn native_display(ui: &AppWindow) -> NativeDisplay {
 }
 
 fn watch_refresh_rate(player: &Player, display_hz: &Arc<AtomicU64>, display: &NativeDisplay) {
-    let forced = std::env::var("ANIMEOS_DISPLAY_HZ").ok().and_then(|v| v.parse::<f64>().ok());
+    let forced = std::env::var("ANIMEOS_DISPLAY_HZ")
+        .ok()
+        .and_then(|v| v.parse::<f64>().ok());
     match (forced, display) {
         (Some(hz), _) => {
             player.set_display_fps(hz);
@@ -510,7 +532,9 @@ impl App {
         }
         self.scanning = true;
         std::thread::spawn(move || {
-            let files = roots.iter().flat_map(|root| local::scan_videos(root, SCAN_DEPTH));
+            let files = roots
+                .iter()
+                .flat_map(|root| local::scan_videos(root, SCAN_DEPTH));
             let library = build_library(files);
             post(move |app| app.finish_scan(library));
         });
@@ -551,14 +575,20 @@ impl App {
 
     fn find_series(&self, path: &Path) -> Option<usize> {
         let key = MediaKey::from_path(path);
-        self.library.series.iter().position(|s| s.episodes.iter().any(|e| e.file.key() == key))
+        self.library
+            .series
+            .iter()
+            .position(|s| s.episodes.iter().any(|e| e.file.key() == key))
     }
 
     fn start(&mut self, path: PathBuf, series: Option<usize>) {
         self.save_progress(false);
         let key = MediaKey::from_path(&path);
         let start = match self.store.watch(&key) {
-            Ok(Some(r)) => resume_position(Some(Progress { position: r.position, duration: r.duration })),
+            Ok(Some(r)) => resume_position(Some(Progress {
+                position: r.position,
+                duration: r.duration,
+            })),
             _ => 0.0,
         };
         self.player.set_sub_visibility(self.prefs.subtitles);
@@ -570,8 +600,16 @@ impl App {
             .and_then(|i| self.library.series.get(i))
             .and_then(|s| s.next_after(&path))
             .map(|e| e.file.path.clone());
-        let back_to = if self.screen == Screen::Player { self.view.back_to } else { self.screen };
-        self.view = PlayerView { back_to, overlay_shown: true, ..PlayerView::new() };
+        let back_to = if self.screen == Screen::Player {
+            self.view.back_to
+        } else {
+            self.screen
+        };
+        self.view = PlayerView {
+            back_to,
+            overlay_shown: true,
+            ..PlayerView::new()
+        };
         self.playing = Some(Playing {
             title: fmt::display_title(&path),
             key,
@@ -619,9 +657,15 @@ impl App {
     }
 
     fn save_progress(&mut self, ended: bool) {
-        let Some(playing) = &mut self.playing else { return };
+        let Some(playing) = &mut self.playing else {
+            return;
+        };
         let duration = self.pstate.duration;
-        let position = if ended { duration } else { self.player.position().unwrap_or(0.0) };
+        let position = if ended {
+            duration
+        } else {
+            self.player.position().unwrap_or(0.0)
+        };
         playing.last_save = Instant::now();
         let progress = Progress { position, duration };
         if !worth_saving(progress) {
@@ -632,7 +676,9 @@ impl App {
             title: playing.title.clone(),
             position,
             duration,
-            updated_at: SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64),
+            updated_at: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs() as i64),
         };
         if let Err(e) = self.store.save_watch(&record) {
             eprintln!("animeos: cannot save progress: {e:#}");
@@ -644,7 +690,9 @@ impl App {
         if self.screen != Screen::Player {
             return;
         }
-        let Some(playing) = &mut self.playing else { return };
+        let Some(playing) = &mut self.playing else {
+            return;
+        };
         let (paused, ended, loaded) = (self.pstate.paused, self.pstate.ended, self.pstate.loaded);
         let pause_started = paused && !playing.was_paused;
         playing.was_paused = paused;
@@ -696,9 +744,10 @@ impl App {
         }
         self.view.last_poke = Instant::now();
         self.view.overlay_shown = true;
-        self.overlay_timer.start(TimerMode::SingleShot, OVERLAY_TIMEOUT, || {
-            with_app(App::hide_overlay);
-        });
+        self.overlay_timer
+            .start(TimerMode::SingleShot, OVERLAY_TIMEOUT, || {
+                with_app(App::hide_overlay);
+            });
         self.sync_player();
         self.retime();
     }
@@ -714,7 +763,9 @@ impl App {
         let needed = self.screen == Screen::Player
             && (self.view.next_deadline.is_some()
                 || (playing
-                    && (self.overlay_visible() || self.show_stats || opening(&self.pstate.chapters).is_some())));
+                    && (self.overlay_visible()
+                        || self.show_stats
+                        || opening(&self.pstate.chapters).is_some())));
         if needed && !self.tick_timer.running() {
             self.tick_timer.start(TimerMode::Repeated, TICK, || {
                 with_app(App::tick);
@@ -754,7 +805,9 @@ impl App {
         let fps = self.view.stats_window.2;
         format!(
             "draw {fps:.1} fps | video {} fps | display {} Hz | hwdec {} | ui passes {}",
-            self.player.container_fps().map_or("?".into(), |v| format!("{v:.2}")),
+            self.player
+                .container_fps()
+                .map_or("?".into(), |v| format!("{v:.2}")),
             Some(f64::from_bits(self.display_hz.load(Ordering::Acquire)))
                 .filter(|v| !v.is_nan())
                 .map_or("?".into(), |v| format!("{v:.2}")),
@@ -765,7 +818,9 @@ impl App {
 
     fn sync_player(&mut self) {
         let Some(ui) = self.ui() else { return };
-        let Some(title) = self.playing.as_ref().map(|p| p.title.clone()) else { return };
+        let Some(title) = self.playing.as_ref().map(|p| p.title.clone()) else {
+            return;
+        };
         let position = self.player.position().unwrap_or(0.0);
         let duration = self.pstate.duration;
         let fraction = match self.view.scrub {
@@ -788,7 +843,11 @@ impl App {
         ui.set_muted(self.prefs.muted);
         ui.set_has_next(self.playing.as_ref().is_some_and(|p| p.next.is_some()));
         ui.set_skip_visible(skip_target(&self.pstate.chapters, position).is_some());
-        let stats = if self.show_stats { self.stats_text() } else { String::new() };
+        let stats = if self.show_stats {
+            self.stats_text()
+        } else {
+            String::new()
+        };
         ui.set_stats_text(stats.into());
 
         let next = self.playing.as_ref().and_then(|p| p.next.as_deref());
@@ -828,11 +887,17 @@ impl App {
         if self.ignore_input || self.view.scrub.is_some() {
             return;
         }
-        let Some(delta) = self.view.drag.drag(dx, width) else { return };
+        let Some(delta) = self.view.drag.drag(dx, width) else {
+            return;
+        };
         let position = self.player.position().unwrap_or(0.0);
         let target = gesture::target(position, delta, self.pstate.duration);
         if let Some(ui) = self.ui() {
-            let text = format!("{}   {}", fmt::signed_time(target - position), fmt::time(target));
+            let text = format!(
+                "{}   {}",
+                fmt::signed_time(target - position),
+                fmt::time(target)
+            );
             ui.set_preview_text(text.into());
         }
         self.poke_overlay(false);
@@ -847,7 +912,11 @@ impl App {
         }
         match self.view.drag.finish(dx, width) {
             Some(delta) => {
-                let target = gesture::target(self.player.position().unwrap_or(0.0), delta, self.pstate.duration);
+                let target = gesture::target(
+                    self.player.position().unwrap_or(0.0),
+                    delta,
+                    self.pstate.duration,
+                );
                 self.player.seek_absolute(target);
                 self.poke_overlay(true);
             }
@@ -864,7 +933,12 @@ impl App {
 
     fn tapped(&mut self) {
         let just_now = self.view.last_poke.elapsed() < POKE_THROTTLE;
-        match gesture::tap_effect(self.view.overlay_shown, self.pstate.paused, just_now, self.view.menu.is_some()) {
+        match gesture::tap_effect(
+            self.view.overlay_shown,
+            self.pstate.paused,
+            just_now,
+            self.view.menu.is_some(),
+        ) {
             TapEffect::Ignore => {}
             TapEffect::HideControls => {
                 self.view.overlay_shown = false;
@@ -882,15 +956,17 @@ impl App {
         }
         self.view.scrub = Some(fraction);
         self.view.last_poke = Instant::now();
-        self.overlay_timer.start(TimerMode::SingleShot, OVERLAY_TIMEOUT, || {
-            with_app(App::hide_overlay);
-        });
+        self.overlay_timer
+            .start(TimerMode::SingleShot, OVERLAY_TIMEOUT, || {
+                with_app(App::hide_overlay);
+            });
         self.sync_player();
     }
 
     fn seek_commit(&mut self, fraction: f32) {
         if self.view.scrub.take().is_some() && self.pstate.duration > 0.0 {
-            self.player.seek_absolute(fraction as f64 * self.pstate.duration);
+            self.player
+                .seek_absolute(fraction as f64 * self.pstate.duration);
         }
         self.poke_overlay(true);
     }
@@ -913,9 +989,10 @@ impl App {
 
     fn volume_changed(&mut self) {
         self.apply_prefs_to_player();
-        self.prefs_timer.start(TimerMode::SingleShot, PREFS_SAVE_DELAY, || {
-            with_app(App::save_prefs);
-        });
+        self.prefs_timer
+            .start(TimerMode::SingleShot, PREFS_SAVE_DELAY, || {
+                with_app(App::save_prefs);
+            });
         if self.screen == Screen::Player {
             self.poke_overlay(true);
         } else {
@@ -952,12 +1029,19 @@ impl App {
     }
 
     fn pick(&mut self, index: usize) {
-        let Some((menu, _)) = self.view.menu else { return };
+        let Some((menu, _)) = self.view.menu else {
+            return;
+        };
         let state = &self.pstate;
         match menu {
-            Menu::Audio => self.player.set_audio_track(state.audio_tracks.get(index).map(|t| t.id)),
+            Menu::Audio => self
+                .player
+                .set_audio_track(state.audio_tracks.get(index).map(|t| t.id)),
             Menu::Subs => {
-                let id = index.checked_sub(1).and_then(|i| state.sub_tracks.get(i)).map(|t| t.id);
+                let id = index
+                    .checked_sub(1)
+                    .and_then(|i| state.sub_tracks.get(i))
+                    .map(|t| t.id);
                 self.show_chosen_subtitles(id);
                 self.player.set_sub_track(id);
             }
@@ -975,7 +1059,11 @@ impl App {
             return self.input_menu(input);
         }
         self.poke_overlay(false);
-        let step = if input.shift { SEEK_STEP_LONG } else { SEEK_STEP };
+        let step = if input.shift {
+            SEEK_STEP_LONG
+        } else {
+            SEEK_STEP
+        };
         match input.key {
             Key::Space => self.toggle_pause(),
             Key::Enter => {
@@ -1022,13 +1110,17 @@ impl App {
             self.close_menu();
             return None;
         }
-        let Some((menu, nav)) = &mut self.view.menu else { return None };
+        let Some((menu, nav)) = &mut self.view.menu else {
+            return None;
+        };
         match input.key {
             Key::Enter => {
                 let index = nav.index();
                 self.pick(index);
             }
-            Key::Char(c) if c.eq_ignore_ascii_case(&'c') && *menu == Menu::Chapters => self.close_menu(),
+            Key::Char(c) if c.eq_ignore_ascii_case(&'c') && *menu == Menu::Chapters => {
+                self.close_menu()
+            }
             _ => {
                 if nav.apply(input) {
                     self.sync_menu();
@@ -1041,7 +1133,8 @@ impl App {
     fn cycle_audio(&self) {
         let s = &self.pstate;
         if !s.audio_tracks.is_empty() {
-            self.player.set_audio_track(next_in_cycle(&s.audio_tracks, s.audio_id, false));
+            self.player
+                .set_audio_track(next_in_cycle(&s.audio_tracks, s.audio_id, false));
         }
     }
 
@@ -1069,7 +1162,13 @@ impl App {
 
     fn rebuild_home(&mut self) {
         let history = self.store.history(HISTORY_LIMIT).unwrap_or_default();
-        self.home = HomeState::build(&history, &self.library, Some(&self.home), self.esc_quits, &self.search.query);
+        self.home = HomeState::build(
+            &history,
+            &self.library,
+            Some(&self.home),
+            self.esc_quits,
+            &self.search.query,
+        );
     }
 
     fn show_screen(&mut self) {
@@ -1094,32 +1193,68 @@ impl App {
                 } else {
                     ""
                 };
-                ("Anime OS".to_string(), rows, selected, Vec::new(), note.to_string())
+                (
+                    "Anime OS".to_string(),
+                    rows,
+                    selected,
+                    Vec::new(),
+                    note.to_string(),
+                )
             }
-            Screen::Series => match (&self.series, self.series.as_ref().and_then(|s| self.library.series.get(s.index)))
-            {
+            Screen::Series => match (
+                &self.series,
+                self.series
+                    .as_ref()
+                    .and_then(|s| self.library.series.get(s.index)),
+            ) {
                 (Some(state), Some(series)) => {
                     let rows = state.rows(series);
                     let selected = model_index(&rows, state.nav.index());
-                    (series.title.clone(), rows, selected, vec![("Back", Action::Back)], String::new())
+                    (
+                        series.title.clone(),
+                        rows,
+                        selected,
+                        vec![("Back", Action::Back)],
+                        String::new(),
+                    )
                 }
-                _ => (String::new(), Vec::new(), 0, vec![("Back", Action::Back)], String::new()),
+                _ => (
+                    String::new(),
+                    Vec::new(),
+                    0,
+                    vec![("Back", Action::Back)],
+                    String::new(),
+                ),
             },
             Screen::Browser => match &self.browser {
                 Some(b) => {
                     let rows = b.rows();
                     let selected = model_index(&rows, b.nav.index());
-                    let mut toolbar = vec![("Back", Action::Back), ("Refresh drives", Action::RefreshDrives)];
+                    let mut toolbar = vec![
+                        ("Back", Action::Back),
+                        ("Refresh drives", Action::RefreshDrives),
+                    ];
                     if let Some(dir) = b.current_dir() {
-                        toolbar.push(("Add this folder to library", Action::AddFolder(dir.to_path_buf())));
+                        toolbar.push((
+                            "Add this folder to library",
+                            Action::AddFolder(dir.to_path_buf()),
+                        ));
                     }
                     let note = match (&b.location, b.places.is_empty()) {
-                        (Location::Places, true) => "No drives found. Plug one in and choose Refresh drives.",
+                        (Location::Places, true) => {
+                            "No drives found. Plug one in and choose Refresh drives."
+                        }
                         _ => "",
                     };
                     (b.title(), rows, selected, toolbar, note.to_string())
                 }
-                None => (String::new(), Vec::new(), 0, vec![("Back", Action::Back)], String::new()),
+                None => (
+                    String::new(),
+                    Vec::new(),
+                    0,
+                    vec![("Back", Action::Back)],
+                    String::new(),
+                ),
             },
             Screen::Settings => {
                 let network = self.network_summary();
@@ -1135,7 +1270,13 @@ impl App {
                 };
                 let rows = self.settings.rows(&view);
                 let selected = model_index(&rows, self.settings.nav.index());
-                ("Settings".to_string(), rows, selected, vec![("Back", Action::Back)], String::new())
+                (
+                    "Settings".to_string(),
+                    rows,
+                    selected,
+                    vec![("Back", Action::Back)],
+                    String::new(),
+                )
             }
             Screen::Wifi => {
                 let rows = self.wifi.rows();
@@ -1149,30 +1290,53 @@ impl App {
                 if self.wifi.selected().is_some_and(|n| n.known) {
                     toolbar.push(("Forget this network", Action::ForgetNetwork));
                 }
-                let title = if self.onboarding.is_some() { "Connect to Wi-Fi" } else { "Wi-Fi" };
+                let title = if self.onboarding.is_some() {
+                    "Connect to Wi-Fi"
+                } else {
+                    "Wi-Fi"
+                };
                 (title.to_string(), rows, selected, toolbar, self.wifi.note())
             }
             Screen::Keyboard => {
-                let current = self.store.setting("kb_layout").ok().flatten().unwrap_or_else(|| self.current_layout_code());
+                let current = self
+                    .store
+                    .setting("kb_layout")
+                    .ok()
+                    .flatten()
+                    .unwrap_or_else(|| self.current_layout_code());
                 let rows = wifi_screen::layout_rows(&current);
                 let selected = self.layouts.index();
                 let (title, toolbar, note) = if self.onboarding.is_some() {
-                    ("Welcome to Anime OS", vec![("Keep the current layout", Action::OnboardingNext)], "Choose your keyboard layout.")
+                    (
+                        "Welcome to Anime OS",
+                        vec![("Keep the current layout", Action::OnboardingNext)],
+                        "Choose your keyboard layout.",
+                    )
                 } else {
-                    ("Keyboard layout", vec![("Back", Action::Back)], "Changing it restarts the player for a moment.")
+                    (
+                        "Keyboard layout",
+                        vec![("Back", Action::Back)],
+                        "Changing it restarts the player for a moment.",
+                    )
                 };
                 (title.to_string(), rows, selected, toolbar, note.to_string())
             }
             Screen::Folders => {
                 let rows = self.folders.rows();
                 let selected = model_index(&rows, self.folders.nav.index());
-                let note =
-                    if rows.is_empty() { "No folders yet." } else { "Choose a folder to remove it from the library." };
+                let note = if rows.is_empty() {
+                    "No folders yet."
+                } else {
+                    "Choose a folder to remove it from the library."
+                };
                 (
                     "Library folders".to_string(),
                     rows,
                     selected,
-                    vec![("Back", Action::Back), ("Add folder", Action::OpenBrowser(BrowseMode::PickFolder))],
+                    vec![
+                        ("Back", Action::Back),
+                        ("Add folder", Action::OpenBrowser(BrowseMode::PickFolder)),
+                    ],
                     note.to_string(),
                 )
             }
@@ -1180,17 +1344,26 @@ impl App {
         };
         ui.set_list_title(title.into());
         ui.set_toolbar(ModelRc::new(VecModel::from(
-            toolbar.iter().map(|(label, _)| SharedString::from(*label)).collect::<Vec<_>>(),
+            toolbar
+                .iter()
+                .map(|(label, _)| SharedString::from(*label))
+                .collect::<Vec<_>>(),
         )));
         self.toolbar = toolbar.into_iter().map(|(_, action)| action).collect();
         ui.set_rows(to_model(&rows));
         ui.set_selected(selected as i32);
         self.rows = rows;
         ui.set_note(note.into());
-        let data_notice = if matches!(self.screen, Screen::Home | Screen::Settings) { self.data.notice() } else { "" };
+        let data_notice = if matches!(self.screen, Screen::Home | Screen::Settings) {
+            self.data.notice()
+        } else {
+            ""
+        };
         let banner = if self.ignore_input {
             "Self-test running, input is ignored. The app starts when it ends."
-        } else if self.screen == Screen::Browser && self.browser.as_ref().is_some_and(|b| b.mounting) {
+        } else if self.screen == Screen::Browser
+            && self.browser.as_ref().is_some_and(|b| b.mounting)
+        {
             "Looking for drives..."
         } else {
             data_notice
@@ -1204,7 +1377,9 @@ impl App {
         ui.set_warn(error.unwrap_or_else(|| self.notice.clone()).into());
         ui.set_cannot_save(!self.store.is_persistent() || self.save_failed);
         let password = self.screen == Screen::Wifi && self.password_for.is_some();
-        let searching = password || (self.screen == Screen::Home && (self.search.typing || !self.search.query.is_empty()));
+        let searching = password
+            || (self.screen == Screen::Home
+                && (self.search.typing || !self.search.query.is_empty()));
         ui.set_search_visible(searching);
         if let (true, Some(network)) = (password, &self.password_for) {
             ui.set_input_hint(format!("Password for {}", network.ssid).into());
@@ -1233,7 +1408,9 @@ impl App {
         if self.ignore_input || self.screen == Screen::Player {
             return;
         }
-        let Some(item) = self.rows.get(model_index).and_then(|r| r.item) else { return };
+        let Some(item) = self.rows.get(model_index).and_then(|r| r.item) else {
+            return;
+        };
         self.select(item);
         let action = self.activate(item);
         self.after_action(action);
@@ -1299,7 +1476,9 @@ impl App {
                 }
                 None
             }
-            Screen::Keyboard => animeos_system::LAYOUTS.get(item).map(|l| Action::SelectLayout(l.code)),
+            Screen::Keyboard => animeos_system::LAYOUTS
+                .get(item)
+                .map(|l| Action::SelectLayout(l.code)),
             Screen::Player => None,
         }
     }
@@ -1325,7 +1504,9 @@ impl App {
     }
 
     fn key(&mut self, text: &str, shift: bool) -> bool {
-        let Some(input) = input::parse(text, shift) else { return false };
+        let Some(input) = input::parse(text, shift) else {
+            return false;
+        };
         if input.key == Key::F11 {
             self.toggle_fullscreen();
             return true;
@@ -1376,7 +1557,9 @@ impl App {
                 None
             }
             (Screen::Series, Key::Enter) | (Screen::Folders, Key::Enter) => self.activate(index),
-            (Screen::Series | Screen::Settings | Screen::Folders, Key::Escape | Key::Backspace) => Some(Action::Back),
+            (Screen::Series | Screen::Settings | Screen::Folders, Key::Escape | Key::Backspace) => {
+                Some(Action::Back)
+            }
             (Screen::Settings, Key::Enter) => self.activate(index),
             (Screen::Settings, Key::Left | Key::Right) => {
                 let delta = if input.key == Key::Right { 1 } else { -1 };
@@ -1391,18 +1574,26 @@ impl App {
                 None
             }
             (Screen::Wifi | Screen::Keyboard, Key::Enter) => self.activate(index),
-            (Screen::Wifi, Key::Char(c)) if c.eq_ignore_ascii_case(&'r') => Some(Action::RescanWifi),
+            (Screen::Wifi, Key::Char(c)) if c.eq_ignore_ascii_case(&'r') => {
+                Some(Action::RescanWifi)
+            }
             (Screen::Wifi | Screen::Keyboard, Key::Escape | Key::Backspace) => {
-                if self.onboarding.is_some() { Some(Action::OnboardingNext) } else { Some(Action::Back) }
+                if self.onboarding.is_some() {
+                    Some(Action::OnboardingNext)
+                } else {
+                    Some(Action::Back)
+                }
             }
             (Screen::Browser, Key::Enter) => self.activate(index),
             (Screen::Browser, Key::Escape | Key::Backspace) => {
                 let went_up = self.browser.as_mut().is_some_and(|b| b.go_up());
                 if went_up { None } else { Some(Action::Back) }
             }
-            (Screen::Browser, Key::Char(c)) if c.eq_ignore_ascii_case(&'a') => {
-                self.browser.as_ref().and_then(|b| b.current_dir()).map(|d| Action::AddFolder(d.to_path_buf()))
-            }
+            (Screen::Browser, Key::Char(c)) if c.eq_ignore_ascii_case(&'a') => self
+                .browser
+                .as_ref()
+                .and_then(|b| b.current_dir())
+                .map(|d| Action::AddFolder(d.to_path_buf())),
             _ => None,
         }
     }
@@ -1499,7 +1690,8 @@ impl App {
                 self.show_screen();
             }
             Action::OpenSettings => {
-                self.settings = SettingsState::new(self.backlight.is_some(), self.data == DataState::Stick);
+                self.settings =
+                    SettingsState::new(self.backlight.is_some(), self.data == DataState::Stick);
                 self.screen = Screen::Settings;
                 self.refresh_net_status();
                 self.show_screen();

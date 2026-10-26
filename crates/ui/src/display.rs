@@ -1,15 +1,21 @@
 #[cfg(any(target_os = "linux", test))]
 pub fn refresh_hz(current_mhz: impl IntoIterator<Item = i32>) -> Option<f64> {
-    current_mhz.into_iter().filter(|m| *m > 0).map(|m| m as f64 / 1000.0).reduce(f64::max)
+    current_mhz
+        .into_iter()
+        .filter(|m| *m > 0)
+        .map(|m| m as f64 / 1000.0)
+        .reduce(f64::max)
 }
 
 #[cfg(target_os = "linux")]
 pub fn watch_wayland(on_rate: impl Fn(f64) + Send + 'static) {
-    let spawned = std::thread::Builder::new().name("animeos-outputs".into()).spawn(move || {
-        if let Err(e) = linux::run(on_rate) {
-            eprintln!("animeos: cannot read the display refresh rate: {e}");
-        }
-    });
+    let spawned = std::thread::Builder::new()
+        .name("animeos-outputs".into())
+        .spawn(move || {
+            if let Err(e) = linux::run(on_rate) {
+                eprintln!("animeos: cannot read the display refresh rate: {e}");
+            }
+        });
     if let Err(e) = spawned {
         eprintln!("animeos: cannot start the output watcher: {e}");
     }
@@ -72,7 +78,9 @@ mod linux {
         ) {
             match event {
                 wl_output::Event::Mode { flags, refresh, .. } => {
-                    let current = flags.into_result().is_ok_and(|f| f.contains(wl_output::Mode::Current));
+                    let current = flags
+                        .into_result()
+                        .is_ok_and(|f| f.contains(wl_output::Mode::Current));
                     if current {
                         state.current_mhz.insert(output.id(), refresh);
                     }
@@ -85,16 +93,29 @@ mod linux {
 
     pub fn run<F: Fn(f64) + Send + 'static>(on_rate: F) -> Result<(), String> {
         let conn = Connection::connect_to_env().map_err(|e| e.to_string())?;
-        let (globals, mut queue) = registry_queue_init::<Outputs<F>>(&conn).map_err(|e| e.to_string())?;
+        let (globals, mut queue) =
+            registry_queue_init::<Outputs<F>>(&conn).map_err(|e| e.to_string())?;
         let qh = queue.handle();
-        let mut state = Outputs { current_mhz: HashMap::new(), reported: None, on_rate };
+        let mut state = Outputs {
+            current_mhz: HashMap::new(),
+            reported: None,
+            on_rate,
+        };
         let wanted: Vec<(u32, u32)> = globals.contents().with_list(|list| {
-            list.iter().filter(|g| g.interface == "wl_output").map(|g| (g.name, g.version)).collect()
+            list.iter()
+                .filter(|g| g.interface == "wl_output")
+                .map(|g| (g.name, g.version))
+                .collect()
         });
         let outputs: Vec<wl_output::WlOutput> = wanted
             .into_iter()
             .map(|(name, version)| {
-                globals.registry().bind::<wl_output::WlOutput, _, _>(name, version.min(OUTPUT_VERSION), &qh, ())
+                globals.registry().bind::<wl_output::WlOutput, _, _>(
+                    name,
+                    version.min(OUTPUT_VERSION),
+                    &qh,
+                    (),
+                )
             })
             .collect();
         queue.roundtrip(&mut state).map_err(|e| e.to_string())?;
@@ -138,8 +159,13 @@ mod compositor_tests {
         super::watch_wayland(move |hz| {
             let _ = tx.send(hz);
         });
-        let hz = rx.recv_timeout(Duration::from_secs(5)).expect("the compositor reported no refresh rate");
-        assert!((24.0..=1000.0).contains(&hz), "implausible refresh rate {hz}");
+        let hz = rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the compositor reported no refresh rate");
+        assert!(
+            (24.0..=1000.0).contains(&hz),
+            "implausible refresh rate {hz}"
+        );
         eprintln!("compositor refresh rate: {hz} Hz");
     }
 }

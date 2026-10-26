@@ -6,7 +6,12 @@ use std::time::{Duration, Instant};
 use animeos_player::{Player, PlayerConfig, State};
 
 fn config() -> PlayerConfig {
-    PlayerConfig { hwdec: "no".into(), mute: true, loop_file: false, ..PlayerConfig::default() }
+    PlayerConfig {
+        hwdec: "no".into(),
+        mute: true,
+        loop_file: false,
+        ..PlayerConfig::default()
+    }
 }
 
 fn new_player(wakes: Arc<AtomicUsize>) -> Option<Player> {
@@ -59,7 +64,9 @@ fn libmpv_vo_without_render_context_reports_error() {
 
 #[test]
 fn missing_file_yields_error_state() {
-    let Some(player) = new_player(Arc::default()) else { return };
+    let Some(player) = new_player(Arc::default()) else {
+        return;
+    };
     let missing = Path::new(env!("CARGO_MANIFEST_DIR")).join("does-not-exist-\u{3042} 1.mkv");
     player.load(&missing, 0.0).unwrap();
     let state = poll_until(&player, Duration::from_secs(5), |s| s.error.is_some());
@@ -71,9 +78,13 @@ fn missing_file_yields_error_state() {
 fn real_clip_loads_with_metadata() {
     let Some(clip) = clip() else { return };
     let wakes = Arc::new(AtomicUsize::new(0));
-    let Some(player) = new_player(wakes.clone()) else { return };
+    let Some(player) = new_player(wakes.clone()) else {
+        return;
+    };
     player.load(&clip, 12.5).unwrap();
-    let state = poll_until(&player, Duration::from_secs(10), |s| s.loaded && s.duration > 0.0);
+    let state = poll_until(&player, Duration::from_secs(10), |s| {
+        s.loaded && s.duration > 0.0
+    });
     assert!(state.loaded, "file never loaded: {state:?}");
     assert!(state.duration > 0.0, "no duration: {state:?}");
     assert!(state.error.is_none(), "{state:?}");
@@ -99,7 +110,9 @@ fn real_clip_loads_with_metadata() {
 #[test]
 fn reload_resets_per_file_state() {
     let Some(clip) = clip() else { return };
-    let Some(player) = new_player(Arc::default()) else { return };
+    let Some(player) = new_player(Arc::default()) else {
+        return;
+    };
     player.load(&clip, 0.0).unwrap();
     let state = poll_until(&player, Duration::from_secs(10), |s| s.loaded);
     assert!(state.loaded);
@@ -112,7 +125,9 @@ fn reload_resets_per_file_state() {
 
 #[test]
 fn drop_is_clean_with_and_without_activity() {
-    let Some(idle) = new_player(Arc::default()) else { return };
+    let Some(idle) = new_player(Arc::default()) else {
+        return;
+    };
     drop(idle);
 
     let Some(clip) = clip() else { return };
@@ -145,16 +160,24 @@ fn position_near(player: &Player, target: f64, timeout: Duration) -> Option<f64>
 #[test]
 fn position_follows_seeks_in_both_directions() {
     let Some(clip) = clip() else { return };
-    let Some(player) = new_player(Arc::new(AtomicUsize::new(0))) else { return };
+    let Some(player) = new_player(Arc::new(AtomicUsize::new(0))) else {
+        return;
+    };
     player.load(&clip, 0.0).unwrap();
     poll_until(&player, Duration::from_secs(10), |s| s.loaded);
     for paused in [true, false] {
         player.set_pause(paused);
         player.seek_absolute(7.0);
         let forward = position_near(&player, 7.0, Duration::from_secs(5));
-        assert!(forward.is_some_and(|p| (p - 7.0).abs() < 1.5), "paused={paused}: forward seek reported {forward:?}");
+        assert!(
+            forward.is_some_and(|p| (p - 7.0).abs() < 1.5),
+            "paused={paused}: forward seek reported {forward:?}"
+        );
         player.seek_absolute(1.0);
         let back = position_near(&player, 1.0, Duration::from_secs(5));
-        assert!(back.is_some_and(|p| (p - 1.0).abs() < 1.5), "paused={paused}: backward seek reported {back:?}");
+        assert!(
+            back.is_some_and(|p| (p - 1.0).abs() < 1.5),
+            "paused={paused}: backward seek reported {back:?}"
+        );
     }
 }

@@ -54,7 +54,13 @@ pub(crate) mod tests {
     use super::*;
 
     fn record(key: &str, title: &str, position: f64, updated_at: i64) -> WatchRecord {
-        WatchRecord { key: MediaKey(key.into()), title: title.into(), position, duration: 1400.0, updated_at }
+        WatchRecord {
+            key: MediaKey(key.into()),
+            title: title.into(),
+            position,
+            duration: 1400.0,
+            updated_at,
+        }
     }
 
     fn contract(store: &dyn Store) {
@@ -77,7 +83,10 @@ pub(crate) mod tests {
         for r in [&b, &c, &d] {
             store.save_watch(r).unwrap();
         }
-        assert_eq!(store.history(10).unwrap(), vec![d.clone(), b.clone(), overwritten.clone(), c.clone()]);
+        assert_eq!(
+            store.history(10).unwrap(),
+            vec![d.clone(), b.clone(), overwritten.clone(), c.clone()]
+        );
         assert_eq!(store.history(2).unwrap(), vec![d.clone(), b.clone()]);
         assert!(store.history(0).unwrap().is_empty());
 
@@ -91,7 +100,12 @@ pub(crate) mod tests {
         assert_eq!(store.history(10).unwrap(), vec![d, overwritten, c]);
         store.forget_watch(&b.key).unwrap();
 
-        let unicode = record("/mnt/アニメ/第1話 \u{1F338}.mkv", "進撃の巨人 - 第1話 \"quote\" 'q'; --", 1.5, 500);
+        let unicode = record(
+            "/mnt/アニメ/第1話 \u{1F338}.mkv",
+            "進撃の巨人 - 第1話 \"quote\" 'q'; --",
+            1.5,
+            500,
+        );
         store.save_watch(&unicode).unwrap();
         assert_eq!(store.watch(&unicode.key).unwrap(), Some(unicode.clone()));
         assert_eq!(store.history(1).unwrap(), vec![unicode]);
@@ -103,7 +117,9 @@ pub(crate) mod tests {
         store.add_folder(PathBuf::from("/media/a")).unwrap();
         store.add_folder(PathBuf::from("/media/c")).unwrap();
         store.add_folder(PathBuf::from("/media/b")).unwrap();
-        let expected: Vec<PathBuf> = ["/media/b", "/media/a", "/media/c"].map(PathBuf::from).into();
+        let expected: Vec<PathBuf> = ["/media/b", "/media/a", "/media/c"]
+            .map(PathBuf::from)
+            .into();
         assert_eq!(store.folders().unwrap(), expected);
 
         store.add_folder(PathBuf::from("D:\\Anime\\Shows")).unwrap();
@@ -118,7 +134,9 @@ pub(crate) mod tests {
         assert_eq!(store.folders().unwrap(), expected);
 
         store.add_folder(PathBuf::from("/media/a")).unwrap();
-        let expected: Vec<PathBuf> = ["/media/b", "/media/c", "/media/a"].map(PathBuf::from).into();
+        let expected: Vec<PathBuf> = ["/media/b", "/media/c", "/media/a"]
+            .map(PathBuf::from)
+            .into();
         assert_eq!(store.folders().unwrap(), expected);
     }
 
@@ -137,7 +155,13 @@ pub(crate) mod tests {
         store.set_setting("wifi.a", "1").unwrap();
         store.set_setting("wifiX", "no").unwrap();
         let found = store.settings_with_prefix("wifi.").unwrap();
-        assert_eq!(found, vec![("wifi.a".to_string(), "1".to_string()), ("wifi.b".to_string(), "2".to_string())]);
+        assert_eq!(
+            found,
+            vec![
+                ("wifi.a".to_string(), "1".to_string()),
+                ("wifi.b".to_string(), "2".to_string())
+            ]
+        );
         store.remove_setting("wifi.a").unwrap();
         store.remove_setting("wifi.nothing").unwrap();
         assert_eq!(store.setting("wifi.a").unwrap(), None);

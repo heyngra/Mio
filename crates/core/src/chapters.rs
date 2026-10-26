@@ -15,17 +15,23 @@ pub struct Chapter {
 
 fn is_opening_token(token: &str) -> bool {
     OPENING_WORDS.iter().any(|word| {
-        token.strip_prefix(word).is_some_and(|digits| digits.is_empty() || digits.chars().all(|c| c.is_ascii_digit()))
+        token
+            .strip_prefix(word)
+            .is_some_and(|digits| digits.is_empty() || digits.chars().all(|c| c.is_ascii_digit()))
     })
 }
 
 fn is_opening_title(title: &str) -> bool {
     let title = title.to_lowercase();
-    let tokens: Vec<&str> = title.split(|c: char| !c.is_alphanumeric()).filter(|t| !t.is_empty()).collect();
+    let tokens: Vec<&str> = title
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .collect();
     if tokens.iter().any(|t| NOT_AN_OPENING.contains(t)) {
         return false;
     }
-    tokens.iter().any(|t| is_opening_token(t)) || OPENING_PHRASES.iter().any(|phrase| title.contains(phrase))
+    tokens.iter().any(|t| is_opening_token(t))
+        || OPENING_PHRASES.iter().any(|phrase| title.contains(phrase))
 }
 
 fn openings(chapters: &[Chapter]) -> impl Iterator<Item = &Chapter> {
@@ -43,7 +49,9 @@ fn opening_runs(chapters: &[Chapter]) -> Vec<(f64, f64)> {
     let mut runs: Vec<(f64, f64)> = Vec::new();
     for chapter in openings(chapters) {
         match runs.last_mut() {
-            Some(last) if chapter.start - last.1 <= ADJACENT_GAP => last.1 = last.1.max(chapter.end),
+            Some(last) if chapter.start - last.1 <= ADJACENT_GAP => {
+                last.1 = last.1.max(chapter.end)
+            }
             _ => runs.push((chapter.start, chapter.end)),
         }
     }
@@ -62,7 +70,11 @@ mod tests {
     use super::*;
 
     fn ch(title: &str, start: f64, end: f64) -> Chapter {
-        Chapter { title: title.into(), start, end }
+        Chapter {
+            title: title.into(),
+            start,
+            end,
+        }
     }
 
     fn matches(title: &str) -> bool {
@@ -142,7 +154,11 @@ mod tests {
 
     #[test]
     fn an_opening_can_be_anywhere_in_the_file() {
-        let late = [ch("Part A", 0.0, 400.0), ch("OP", 400.0, 490.0), ch("Part B", 490.0, 1300.0)];
+        let late = [
+            ch("Part A", 0.0, 400.0),
+            ch("OP", 400.0, 490.0),
+            ch("Part B", 490.0, 1300.0),
+        ];
         assert_eq!(opening(&late), Some(&late[1]));
         assert_eq!(skip_target(&late, 450.0), Some(490.0));
         assert_eq!(skip_target(&late, 10.0), None);
@@ -168,8 +184,12 @@ mod tests {
 
     #[test]
     fn several_openings_each_get_their_own_window() {
-        let chapters =
-            [ch("OP1", 0.0, 90.0), ch("Part A", 90.0, 600.0), ch("OP2", 600.0, 690.0), ch("Part B", 690.0, 1400.0)];
+        let chapters = [
+            ch("OP1", 0.0, 90.0),
+            ch("Part A", 90.0, 600.0),
+            ch("OP2", 600.0, 690.0),
+            ch("Part B", 690.0, 1400.0),
+        ];
         assert_eq!(skip_target(&chapters, 30.0), Some(90.0));
         assert_eq!(skip_target(&chapters, 300.0), None);
         assert_eq!(skip_target(&chapters, 650.0), Some(690.0));
@@ -195,7 +215,11 @@ mod tests {
 
     #[test]
     fn skip_target_window() {
-        let chapters = [ch("Part A", 0.0, 60.0), ch("OP", 60.0, 150.0), ch("Part B", 150.0, 600.0)];
+        let chapters = [
+            ch("Part A", 0.0, 60.0),
+            ch("OP", 60.0, 150.0),
+            ch("Part B", 150.0, 600.0),
+        ];
         assert_eq!(skip_target(&chapters, 58.9), None);
         assert_eq!(skip_target(&chapters, 59.0), Some(150.0));
         assert_eq!(skip_target(&chapters, 100.0), Some(150.0));

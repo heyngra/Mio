@@ -204,7 +204,10 @@ impl Player {
             }
         }
         let Some(lib) = lib else {
-            bail!("could not load libmpv (set LIBMPV_PATH): {}", last_err.map(|e| e.to_string()).unwrap_or_default());
+            bail!(
+                "could not load libmpv (set LIBMPV_PATH): {}",
+                last_err.map(|e| e.to_string()).unwrap_or_default()
+            );
         };
         let api = unsafe { Api::load(&lib)? };
         let handle = unsafe { (api.mpv_create)() };
@@ -242,14 +245,21 @@ impl Player {
     }
 
     pub fn initialize(&self) -> Result<()> {
-        self.check(unsafe { (self.api.mpv_initialize)(self.handle) }, "mpv_initialize")?;
-        let level = CString::new(std::env::var("ANIMEOS_MPV_LOG").unwrap_or_else(|_| "warn".into()))?;
+        self.check(
+            unsafe { (self.api.mpv_initialize)(self.handle) },
+            "mpv_initialize",
+        )?;
+        let level =
+            CString::new(std::env::var("ANIMEOS_MPV_LOG").unwrap_or_else(|_| "warn".into()))?;
         unsafe { (self.api.mpv_request_log_messages)(self.handle, level.as_ptr()) };
         Ok(())
     }
 
     pub fn command(&self, args: &[&str]) -> Result<()> {
-        let owned: Vec<CString> = args.iter().map(|a| CString::new(*a)).collect::<Result<_, _>>()?;
+        let owned: Vec<CString> = args
+            .iter()
+            .map(|a| CString::new(*a))
+            .collect::<Result<_, _>>()?;
         let mut ptrs: Vec<*const c_char> = owned.iter().map(|c| c.as_ptr()).collect();
         ptrs.push(ptr::null());
         let rc = unsafe { (self.api.mpv_command)(self.handle, ptrs.as_mut_ptr()) };
@@ -272,7 +282,12 @@ impl Player {
         let n = CString::new(name).ok()?;
         let mut v = 0f64;
         let rc = unsafe {
-            (self.api.mpv_get_property)(self.handle, n.as_ptr(), FORMAT_DOUBLE, &mut v as *mut f64 as *mut c_void)
+            (self.api.mpv_get_property)(
+                self.handle,
+                n.as_ptr(),
+                FORMAT_DOUBLE,
+                &mut v as *mut f64 as *mut c_void,
+            )
         };
         (rc >= 0).then_some(v)
     }
@@ -281,7 +296,12 @@ impl Player {
         let n = CString::new(name).ok()?;
         let mut s: *mut c_char = ptr::null_mut();
         let rc = unsafe {
-            (self.api.mpv_get_property)(self.handle, n.as_ptr(), FORMAT_STRING, &mut s as *mut _ as *mut c_void)
+            (self.api.mpv_get_property)(
+                self.handle,
+                n.as_ptr(),
+                FORMAT_STRING,
+                &mut s as *mut _ as *mut c_void,
+            )
         };
         if rc < 0 || s.is_null() {
             return None;
@@ -316,7 +336,10 @@ impl Player {
                         let msg = unsafe { CStr::from_ptr((self.api.mpv_error_string)(e.error)) };
                         msg.to_string_lossy().into_owned()
                     });
-                    Event::EndFile { eof: e.reason == END_FILE_REASON_EOF, error }
+                    Event::EndFile {
+                        eof: e.reason == END_FILE_REASON_EOF,
+                        error,
+                    }
                 }
                 EVENT_PROPERTY_CHANGE if !ev.data.is_null() => {
                     let p = unsafe { &*(ev.data as *const EventProperty) };
@@ -327,7 +350,9 @@ impl Player {
                         match p.format {
                             FORMAT_DOUBLE => Value::F64(unsafe { *(p.data as *const f64) }),
                             FORMAT_FLAG => Value::Bool(unsafe { *(p.data as *const c_int) } != 0),
-                            FORMAT_STRING => Value::Str(unsafe { cstr(*(p.data as *const *const c_char)) }),
+                            FORMAT_STRING => {
+                                Value::Str(unsafe { cstr(*(p.data as *const *const c_char)) })
+                            }
                             _ => Value::Unavailable,
                         }
                     };
@@ -353,22 +378,45 @@ impl Player {
         let resolver = Box::new(get_proc_address);
         let resolver_ctx = &*resolver as *const GlResolver as *mut c_void;
         *self.resolver.lock().unwrap() = Some(resolver);
-        let mut init = OpenGlInitParams { get_proc_address: resolve, get_proc_address_ctx: resolver_ctx };
+        let mut init = OpenGlInitParams {
+            get_proc_address: resolve,
+            get_proc_address_ctx: resolver_ctx,
+        };
         let api_type = CString::new("opengl")?;
         let mut advanced: c_int = 1;
         let mut params = vec![
-            RenderParam { kind: RENDER_PARAM_API_TYPE, data: api_type.as_ptr() as *mut c_void },
-            RenderParam { kind: RENDER_PARAM_OPENGL_INIT_PARAMS, data: &mut init as *mut _ as *mut c_void },
-            RenderParam { kind: RENDER_PARAM_ADVANCED_CONTROL, data: &mut advanced as *mut _ as *mut c_void },
+            RenderParam {
+                kind: RENDER_PARAM_API_TYPE,
+                data: api_type.as_ptr() as *mut c_void,
+            },
+            RenderParam {
+                kind: RENDER_PARAM_OPENGL_INIT_PARAMS,
+                data: &mut init as *mut _ as *mut c_void,
+            },
+            RenderParam {
+                kind: RENDER_PARAM_ADVANCED_CONTROL,
+                data: &mut advanced as *mut _ as *mut c_void,
+            },
         ];
         match display {
-            NativeDisplay::Wayland(d) => params.push(RenderParam { kind: RENDER_PARAM_WL_DISPLAY, data: d }),
-            NativeDisplay::X11(d) => params.push(RenderParam { kind: RENDER_PARAM_X11_DISPLAY, data: d }),
+            NativeDisplay::Wayland(d) => params.push(RenderParam {
+                kind: RENDER_PARAM_WL_DISPLAY,
+                data: d,
+            }),
+            NativeDisplay::X11(d) => params.push(RenderParam {
+                kind: RENDER_PARAM_X11_DISPLAY,
+                data: d,
+            }),
             NativeDisplay::None => {}
         }
-        params.push(RenderParam { kind: 0, data: ptr::null_mut() });
+        params.push(RenderParam {
+            kind: 0,
+            data: ptr::null_mut(),
+        });
         let mut ctx: *mut c_void = ptr::null_mut();
-        let rc = unsafe { (self.api.mpv_render_context_create)(&mut ctx, self.handle, params.as_mut_ptr()) };
+        let rc = unsafe {
+            (self.api.mpv_render_context_create)(&mut ctx, self.handle, params.as_mut_ptr())
+        };
         self.check(rc, "mpv_render_context_create")?;
         self.render.store(ctx, Ordering::Release);
 
@@ -386,14 +434,31 @@ impl Player {
         }
         unsafe { (self.api.mpv_render_context_update)(ctx) };
 
-        let mut target = OpenGlFbo { fbo, w: width, h: height, internal_format: 0 };
+        let mut target = OpenGlFbo {
+            fbo,
+            w: width,
+            h: height,
+            internal_format: 0,
+        };
         let mut flip: c_int = (fbo == 0) as c_int;
         let mut no_block: c_int = 0;
         let mut params = [
-            RenderParam { kind: RENDER_PARAM_OPENGL_FBO, data: &mut target as *mut _ as *mut c_void },
-            RenderParam { kind: RENDER_PARAM_FLIP_Y, data: &mut flip as *mut _ as *mut c_void },
-            RenderParam { kind: RENDER_PARAM_BLOCK_FOR_TARGET_TIME, data: &mut no_block as *mut _ as *mut c_void },
-            RenderParam { kind: 0, data: ptr::null_mut() },
+            RenderParam {
+                kind: RENDER_PARAM_OPENGL_FBO,
+                data: &mut target as *mut _ as *mut c_void,
+            },
+            RenderParam {
+                kind: RENDER_PARAM_FLIP_Y,
+                data: &mut flip as *mut _ as *mut c_void,
+            },
+            RenderParam {
+                kind: RENDER_PARAM_BLOCK_FOR_TARGET_TIME,
+                data: &mut no_block as *mut _ as *mut c_void,
+            },
+            RenderParam {
+                kind: 0,
+                data: ptr::null_mut(),
+            },
         ];
         unsafe { (self.api.mpv_render_context_render)(ctx, params.as_mut_ptr()) };
     }
@@ -427,5 +492,9 @@ pub enum ObserveKind {
 }
 
 unsafe fn cstr(p: *const c_char) -> String {
-    if p.is_null() { String::new() } else { unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned() }
+    if p.is_null() {
+        String::new()
+    } else {
+        unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
+    }
 }
