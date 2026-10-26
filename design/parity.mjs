@@ -51,12 +51,13 @@ function decode(buf) {
   const raw = inflateSync(Buffer.concat(parts));
   const stride = width * ch;
   const out = Buffer.alloc(width * height * 4);
-  const line = Buffer.alloc(stride + 1);
+  const rows = Buffer.alloc((stride + 1) * height);
+  raw.copy(rows, 0, 0, (stride + 1) * height);
   for (let y = 0; y < height; y++) {
-    raw.copy(line, 0, y * (stride + 1), (y + 1) * (stride + 1));
-    const filter = line[0];
-    const cur = line.subarray(1);
-    const prev = y > 0 ? raw.subarray((y - 1) * (stride + 1) + 1, y * (stride + 1)) : null;
+    const base = y * (stride + 1);
+    const filter = rows[base];
+    const cur = rows.subarray(base + 1, base + 1 + stride);
+    const prev = y > 0 ? rows.subarray(base - stride, base) : null;
     for (let i = 0; i < stride; i++) {
       const a = i >= ch ? cur[i - ch] : 0;
       const b = prev ? prev[i] : 0;
