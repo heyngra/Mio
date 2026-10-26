@@ -1,0 +1,86 @@
+import { Theme } from "../theme.slint";
+import { ToastData } from "../types.slint";
+import { Icon } from "../components/icon.slint";
+import { Icons } from "../icons.slint";
+import { Button } from "../components/button.slint";
+
+export component Toast inherits Rectangle {
+    in property <ToastData> data;
+    callback action();
+    callback dismiss();
+    private property <color> tone: data.kind == "warn" ? Theme.warn : data.kind == "ok" ? Theme.ok : data.kind == "danger" ? Theme.danger : Theme.accent;
+    height: box.preferred-height;
+    border-radius: 18px;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.line;
+    drop-shadow-color: Theme.shadow;
+    drop-shadow-blur: 34px;
+    drop-shadow-offset-y: 12px;
+    box := HorizontalLayout {
+        padding: 14px;
+        padding-left: 16px;
+        spacing: 14px;
+        alignment: stretch;
+        Rectangle {
+            width: 40px;
+            height: 40px;
+            vertical-stretch: 0;
+            border-radius: Theme.r-small;
+            background: root.tone.with-alpha(0.18);
+            Icon {
+                source: root.data.icon;
+                tint: root.tone;
+                size: 20px;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text {
+                text: root.data.title;
+                color: Theme.text;
+                font-size: 15px;
+                font-weight: 700;
+                wrap: word-wrap;
+            }
+            if root.data.body != "": Text {
+                text: root.data.body;
+                color: Theme.dim;
+                font-size: Theme.font-small;
+                wrap: word-wrap;
+            }
+            if root.data.action != "": Rectangle {
+                height: 44px + 10px;
+                Button {
+                    y: 10px;
+                    x: 0px;
+                    small: true;
+                    text: root.data.action;
+                    clicked => {
+                        root.action();
+                    }
+                }
+            }
+        }
+        Rectangle {
+            width: 32px;
+            height: 32px;
+            vertical-stretch: 0;
+            Icon {
+                source: Icons.x;
+                tint: Theme.faint;
+                size: 20px;
+            }
+            TouchArea {
+                x: -8px;
+                y: -8px;
+                width: 48px;
+                height: 48px;
+                clicked => {
+                    root.dismiss();
+                }
+            }
+        }
+    }
+}
