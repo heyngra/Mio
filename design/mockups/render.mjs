@@ -1,0 +1,99 @@
+import { createServer } from "node:http";
+import { readFile, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { join, dirname, extname } from "node:path";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = join(here, "..", "..");
+const assets = join(root, ".local", "mockup-assets");
+const out = join(root, ".local", "mockups");
+
+const L = [1536, 864, 1.25], S = [1366, 768, 1];
+const SHOTS = [
+  ["01-home", "home", "dusk", ...L],
+  ["02-library", "library", "dusk", ...L],
+  ["03-series", "series", "dusk", ...L],
+  ["04-search", "search", "dusk", ...L],
+  ["05-search-keyboard", "search-osk", "dusk", ...L],
+  ["06-schedule", "schedule", "dusk", ...L],
+  ["07-files", "files", "dusk", ...L],
+  ["08-torrents", "torrents", "dusk", ...L],
+  ["09-torrent-add", "torrent-add", "dusk", ...L],
+  ["10-torrent-picker", "torrent-picker", "dusk", ...L],
+  ["11-player-clean", "player-clean", "dusk", ...L],
+  ["12-player-controls", "player-controls", "dusk", ...L],
+  ["13-player-scrub", "player-scrub", "dusk", ...L],
+  ["14-player-episodes", "player-episodes", "dusk", ...L],
+  ["15-player-subtitles", "player-settings", "dusk", ...L],
+  ["16-player-skip", "player-skip", "dusk", ...L],
+  ["17-player-next", "player-next", "dusk", ...L],
+  ["18-player-gestures", "player-gestures", "dusk", ...L],
+  ["19-player-buffering", "player-buffering", "dusk", ...L],
+  ["20-player-battery", "player-battery", "dusk", ...L],
+  ["21-quick-settings", "quick-settings", "dusk", ...L],
+  ["22-mixer", "mixer", "dusk", ...L],
+  ["23-toasts", "toasts", "dusk", ...L],
+  ["24-usb-removed", "modal-usb", "dusk", ...L],
+  ["25-settings-appearance", "settings-appearance", "dusk", ...L],
+  ["26-settings-network-vpn", "settings-network", "dusk", ...L],
+  ["27-settings-extensions", "settings-extensions", "dusk", ...L],
+  ["28-settings-anilist", "settings-anilist", "dusk", ...L],
+  ["29-settings-updates", "settings-updates", "dusk", ...L],
+  ["30-onboarding-wifi", "onboarding-wifi", "dusk", ...L],
+  ["31-onboarding-theme", "onboarding-theme", "dusk", ...L],
+  ["32-gamepad", "gamepad", "dusk", ...L],
+  ["40-theme-midnight", "home", "midnight", ...L],
+  ["41-theme-amethyst", "home", "amethyst", ...L],
+  ["42-theme-sakura", "home", "sakura", ...L],
+  ["43-theme-daylight", "home", "daylight", ...L],
+  ["44-theme-pastel", "home", "pastel", ...L],
+  ["45-daylight-series", "series", "daylight", ...L],
+  ["46-pastel-settings", "settings-appearance", "pastel", ...L],
+  ["50-small-home", "home", "dusk", ...S],
+  ["51-small-player", "player-controls", "dusk", ...S],
+  ["52-small-series", "series", "dusk", ...S],
+];
+
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".jpg": "image/jpeg", ".png": "image/png" };
+const server = createServer(async (req, res) => {
+  const path = decodeURIComponent(new URL(req.url, "http://x").pathname);
+  const file = path.startsWith("/assets/") ? join(assets, path.slice(8)) : join(here, path === "/" ? "index.html" : path.slice(1));
+  try {
+    const body = await readFile(file);
+    res.writeHead(200, { "Content-Type": TYPES[extname(file)] || "application/octet-stream" });
+    res.end(body);
+  } catch {
+    res.writeHead(404);
+    res.end();
+  }
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const port = server.address().port;
+
+const browser = [
+  "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+  "C:/Program Files/Google/Chrome/Application/chrome.exe",
+].find(existsSync);
+await mkdir(out, { recursive: true });
+const profile = await mkdtemp(join(tmpdir(), "mockups-"));
+const filter = process.argv[2];
+
+const run = (args) => new Promise((resolve) => execFile(browser, args, { timeout: 60000 }, (err, so, se) => resolve(err ? se || String(err) : null)));
+const jobs = SHOTS.filter(([name]) => !filter || name.includes(filter));
+for (let i = 0; i < jobs.length; i += 4) {
+  await Promise.all(jobs.slice(i, i + 4).map(async ([name, screen, theme, w, h, scale], j) => {
+    const err = await run([
+      "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check",
+      `--user-data-dir=${profile}-${j}`, `--force-device-scale-factor=${scale}`, `--window-size=${w},${h}`,
+      "--virtual-time-budget=6000", `--screenshot=${join(out, name + ".png")}`,
+      `http://127.0.0.1:${port}/index.html?screen=${screen}&theme=${theme}`,
+    ]);
+    console.log(name, err ? "FAILED " + err.slice(0, 200) : "ok");
+  }));
+}
+server.close();
+for (let j = 0; j < 4; j++) await rm(`${profile}-${j}`, { recursive: true, force: true }).catch(() => {});
+await rm(profile, { recursive: true, force: true });

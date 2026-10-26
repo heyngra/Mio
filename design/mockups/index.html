@@ -1,0 +1,24 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Anime OS mockups</title>
+<link rel="stylesheet" href="style.css">
+<script src="/assets/data.js"></script>
+<script src="/assets/lucide.min.js"></script>
+</head>
+<body>
+<div id="app"></div>
+<script src="components.js"></script>
+<script src="screens.js"></script>
+<script src="player.js"></script>
+<script>
+  const p = new URLSearchParams(location.search);
+  document.documentElement.dataset.theme = p.get("theme") || "dusk";
+  const name = p.get("screen") || "home";
+  document.getElementById("app").innerHTML = SCREENS[name]();
+  lucide.createIcons({ attrs: { "stroke-width": 2 } });
+  document.fonts.ready.then(() => { document.title = "ready"; });
+</script>
+</body>
+</html>
