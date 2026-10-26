@@ -1,0 +1,78 @@
+import { Theme } from "../theme.slint";
+import { ModalData } from "../types.slint";
+import { Icon } from "../components/icon.slint";
+import { Button } from "../components/button.slint";
+
+export component Modal inherits Rectangle {
+    in property <ModalData> data;
+    in property <int> focused: 0;
+    callback choose(int);
+    private property <color> tone: data.kind == "warn" ? Theme.warn : data.kind == "ok" ? Theme.ok : data.kind == "danger" ? Theme.danger : Theme.accent;
+    background: Theme.scrim;
+    TouchArea { }
+    Rectangle {
+        width: min(520px, parent.width - 2 * Theme.pad);
+        height: box.preferred-height;
+        border-radius: 28px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.line;
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-blur: 80px;
+        drop-shadow-offset-y: 30px;
+        box := VerticalLayout {
+            padding: 32px;
+            spacing: 10px;
+            Rectangle {
+                height: 72px + 10px;
+                Rectangle {
+                    x: 0px;
+                    width: 72px;
+                    height: 72px;
+                    border-radius: 24px;
+                    background: root.tone.with-alpha(0.18);
+                    Icon {
+                        source: root.data.icon;
+                        tint: root.tone;
+                        size: 36px;
+                    }
+                }
+            }
+            Text {
+                text: root.data.title;
+                color: Theme.text;
+                font-size: 24px;
+                font-weight: 700;
+                wrap: word-wrap;
+            }
+            if root.data.body != "": Text {
+                text: root.data.body;
+                color: Theme.dim;
+                font-size: Theme.font;
+                wrap: word-wrap;
+            }
+            Rectangle {
+                height: 18px;
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: end;
+                if root.data.secondary != "": Button {
+                    text: root.data.secondary;
+                    focused: root.focused == 1;
+                    clicked => {
+                        root.choose(1);
+                    }
+                }
+                Button {
+                    text: root.data.primary;
+                    kind: root.data.danger ? "danger" : "primary";
+                    focused: root.focused == 0;
+                    clicked => {
+                        root.choose(0);
+                    }
+                }
+            }
+        }
+    }
+}
