@@ -37,6 +37,15 @@ pub fn icons(_: &[String]) -> Result<(), String> {
         ));
     }
     slint.push_str("}\n");
+    let mut rs = String::from("const ICONS: &[(&str, &[u8])] = &[\n");
+    for name in &names {
+        rs.push_str(&format!(
+            "    (\"{name}\", include_bytes!(\"../ui/icons/{name}.svg\")),\n"
+        ));
+    }
+    rs.push_str("];\n\npub(crate) fn svg(name: &str) -> Option<&'static [u8]> {\n");
+    rs.push_str("    ICONS.iter().find(|(n, _)| *n == name).map(|(_, data)| *data)\n}\n");
+    fs::write(ui.join("src/icons_data.rs"), rs).map_err(|e| e.to_string())?;
     fs::write(ui.join("ui/icons.slint"), slint).map_err(|e| e.to_string())?;
     let license = cache.join("package/LICENSE");
     if license.is_file() {
