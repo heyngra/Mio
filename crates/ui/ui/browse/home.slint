@@ -1,5 +1,6 @@
 import { Theme } from "../theme.slint";
 import { Button } from "../components/button.slint";
+import { Icon } from "../components/icon.slint";
 import { Icons } from "../icons.slint";
 import { HeroData, ShelfData } from "../types.slint";
 import { Browse } from "state.slint";
@@ -9,11 +10,22 @@ component Hero inherits Rectangle {
     in property <HeroData> data;
     height: 420px;
     background: @linear-gradient(135deg, root.data.c1 0%, root.data.c2 100%);
-    Rectangle {
-        background: @linear-gradient(90deg, Theme.hero-fade 0%, Theme.hero-fade.with-alpha(0.55) 45%, #00000000 100%);
+    Text {
+        x: parent.width * 0.42;
+        width: parent.width * 0.58;
+        height: parent.height;
+        text: root.data.initials;
+        color: #ffffff1a;
+        font-size: 300px;
+        font-weight: 800;
+        horizontal-alignment: center;
+        vertical-alignment: center;
     }
     Rectangle {
-        background: @linear-gradient(0deg, Theme.hero-fade 0%, #00000000 55%);
+        background: @linear-gradient(90deg, Theme.hero-fade 0%, Theme.hero-fade.with-alpha(0.82) 36%, Theme.hero-fade.with-alpha(0.15) 70%, Theme.hero-fade.with-alpha(0.25) 100%);
+    }
+    Rectangle {
+        background: @linear-gradient(0deg, Theme.hero-fade 0%, #00000000 45%);
     }
     VerticalLayout {
         x: 40px;
@@ -36,11 +48,74 @@ component Hero inherits Rectangle {
             letter-spacing: -1.2px;
             overflow: elide;
         }
-        if root.data.meta != "": Text {
-            text: root.data.meta;
+        HorizontalLayout {
+            height: 24px;
+            spacing: 10px;
+            alignment: start;
+        if root.data.score != "": HorizontalLayout {
+            spacing: 5px;
+                Icon {
+                    source: Icons.star;
+                    tint: Theme.warn;
+                    size: 16px;
+                }
+                Text {
+                    text: root.data.score;
+                    color: Theme.warn;
+                    font-size: Theme.font;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+            }
+            for fact[i] in root.data.facts: HorizontalLayout {
+                spacing: 10px;
+                Rectangle {
+                    width: 4px;
+                    height: 4px;
+                    border-radius: 2px;
+                    background: Theme.faint;
+                    y: (parent.height - self.height) / 2;
+                }
+                Text {
+                    text: fact;
+                    color: Theme.dim;
+                    font-size: Theme.font;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        if root.data.genres.length > 0: HorizontalLayout {
+            height: 40px;
+            spacing: 10px;
+            alignment: start;
+            for genre in root.data.genres: Rectangle {
+                height: 40px;
+                width: chip.preferred-width + 32px;
+                border-radius: 20px;
+                background: Theme.surface-2;
+                border-width: 1px;
+                border-color: Theme.line;
+                chip := Text {
+                    text: genre;
+                    color: Theme.dim;
+                    font-size: 14px;
+                    font-weight: 600;
+                    width: parent.width;
+                    height: parent.height;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        if root.data.desc != "": Text {
+            text: root.data.desc;
             color: Theme.dim;
             font-size: Theme.font;
             font-weight: 500;
+            wrap: word-wrap;
+            max-height: 72px;
+            overflow: elide;
         }
         HorizontalLayout {
             padding-top: 10px;
@@ -71,6 +146,7 @@ component ShelfRow inherits Rectangle {
     in property <ShelfData> data;
     in property <int> focus-col;
     callback clicked(int);
+    callback more-clicked();
     private property <length> card-w: root.data.wide ? 330px : 178px;
     private property <length> step: root.card-w + 20px;
     private property <length> head-h: 28px;
@@ -102,6 +178,30 @@ component ShelfRow inherits Rectangle {
                 font-weight: 600;
                 horizontal-alignment: center;
                 vertical-alignment: center;
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+        if root.data.more != "": HorizontalLayout {
+            spacing: 4px;
+            alignment: center;
+            Text {
+                text: root.data.more;
+                color: Theme.dim;
+                font-size: 15px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            Icon {
+                source: Icons.chevron-right;
+                tint: Theme.dim;
+                size: 20px;
+            }
+            TouchArea {
+                clicked => {
+                    root.more-clicked();
+                }
             }
         }
     }
@@ -163,6 +263,9 @@ export component HomeScreen inherits Rectangle {
                 focus-col: Browse.row == i + (Browse.has-hero ? 1 : 0) ? Browse.col : -1;
                 clicked(c) => {
                     Browse.card-clicked(i + (Browse.has-hero ? 1 : 0), c);
+                }
+                more-clicked => {
+                    Browse.shelf-more(i);
                 }
                 changed focus-col => {
                     if (self.focus-col >= 0) {

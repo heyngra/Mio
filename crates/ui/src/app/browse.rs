@@ -1,4 +1,4 @@
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::App;
 use crate::art;
@@ -14,7 +14,10 @@ fn card_data(card: &Card) -> CardData {
     CardData {
         title: card.title.clone().into(),
         meta: card.meta.clone().into(),
+        sub: card.sub.clone().into(),
+        on_art: card.on_art.clone().into(),
         count: card.count as i32,
+        fresh: card.fresh,
         progress: card.progress.unwrap_or(-1.0),
         source: icon(card.source),
         c1: art::color(c1),
@@ -40,10 +43,18 @@ impl App {
                 b.set_hero(HeroData {
                     kicker: h.kicker.into(),
                     title: h.title.clone().into(),
-                    meta: h.meta.clone().into(),
+                    score: h.score.clone().into(),
+                    facts: ModelRc::new(VecModel::from(
+                        h.facts.iter().map(|f| f.as_str().into()).collect::<Vec<SharedString>>(),
+                    )),
+                    genres: ModelRc::new(VecModel::from(
+                        h.genres.iter().map(|g| g.to_string().into()).collect::<Vec<SharedString>>(),
+                    )),
+                    desc: h.desc.clone().into(),
                     play: h.play.clone().into(),
                     c1: art::color(c1),
                     c2: art::color(c2),
+                    initials: art::initials(&h.title).into(),
                     series: h.series.is_some(),
                 });
             }
@@ -56,6 +67,7 @@ impl App {
             .map(|s| ShelfData {
                 title: s.title.clone().into(),
                 tag: s.tag.into(),
+                more: s.more.into(),
                 wide: s.wide,
                 cards: cards_model(&s.cards),
             })

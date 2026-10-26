@@ -52,7 +52,10 @@ export struct SwitchData {
 export struct CardData {
     title: string,
     meta: string,
+    sub: string,
+    on-art: string,
     count: int,
+    fresh: bool,
     progress: float,
     source: image,
     c1: color,
@@ -63,6 +66,7 @@ export struct CardData {
 export struct ShelfData {
     title: string,
     tag: string,
+    more: string,
     wide: bool,
     cards: [CardData],
 }
@@ -70,9 +74,13 @@ export struct ShelfData {
 export struct HeroData {
     kicker: string,
     title: string,
-    meta: string,
+    score: string,
+    facts: [string],
+    genres: [string],
+    desc: string,
     play: string,
     c1: color,
     c2: color,
+    initials: string,
     series: bool,
 }

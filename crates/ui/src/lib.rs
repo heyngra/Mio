@@ -12,6 +12,7 @@ mod icons;
 mod library;
 mod input;
 mod metrics;
+mod meta;
 mod nav;
 mod onboarding;
 mod overlays;

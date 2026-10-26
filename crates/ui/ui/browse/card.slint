@@ -61,23 +61,46 @@ export component Poster inherits Rectangle {
                 size: 16px;
             }
         }
-        if root.data.count > 0: Rectangle {
+        if root.data.fresh || root.data.count > 0: HorizontalLayout {
             x: parent.width - self.width - 8px;
             y: 8px;
-            width: max(28px, num.preferred-width + 16px);
             height: 28px;
-            border-radius: 14px;
-            background: Theme.accent;
-            drop-shadow-color: #00000060;
-            drop-shadow-blur: 8px;
-            drop-shadow-offset-y: 2px;
-            num := Text {
-                text: root.data.count;
-                color: Theme.on-accent;
-                font-size: 13px;
-                font-weight: 800;
-                horizontal-alignment: center;
-                vertical-alignment: center;
+            spacing: 6px;
+            if root.data.fresh: Rectangle {
+                height: 24px;
+                width: fresh-text.preferred-width + 18px;
+                y: 2px;
+                border-radius: 12px;
+                background: #ff5c8a;
+                drop-shadow-color: #00000060;
+                drop-shadow-blur: 8px;
+                drop-shadow-offset-y: 2px;
+                fresh-text := Text {
+                    text: @tr("NEW");
+                    color: #ffffff;
+                    font-size: 11px;
+                    font-weight: 800;
+                    letter-spacing: 0.6px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            if root.data.count > 0: Rectangle {
+                width: max(28px, num.preferred-width + 16px);
+                height: 28px;
+                border-radius: 14px;
+                background: Theme.accent;
+                drop-shadow-color: #00000060;
+                drop-shadow-blur: 8px;
+                drop-shadow-offset-y: 2px;
+                num := Text {
+                    text: root.data.count;
+                    color: Theme.on-accent;
+                    font-size: 13px;
+                    font-weight: 800;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
             }
         }
         if root.data.progress >= 0: ProgressBar {
@@ -119,7 +142,7 @@ export component Wide inherits Rectangle {
     in property <bool> focused;
     callback clicked();
     width: 330px;
-    height: art.height + 10px + 24px;
+    height: art.height + 10px + (root.data.sub != "" ? 44px : 24px);
     art := Rectangle {
         y: 0px;
         height: root.width * 9 / 16;
@@ -152,7 +175,7 @@ export component Wide inherits Rectangle {
         Text {
             x: 14px;
             y: parent.height - self.height - 14px;
-            text: root.data.meta;
+            text: root.data.on-art;
             color: #ffffff;
             font-size: 13px;
             font-weight: 600;
@@ -174,6 +197,14 @@ export component Wide inherits Rectangle {
         color: Theme.text;
         font-size: 15px;
         font-weight: 600;
+        overflow: elide;
+    }
+    if root.data.sub != "": Text {
+        y: art.height + 10px + 22px;
+        width: parent.width;
+        text: root.data.sub;
+        color: Theme.dim;
+        font-size: 13px;
         overflow: elide;
     }
     TouchArea {
