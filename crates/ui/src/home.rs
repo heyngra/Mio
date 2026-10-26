@@ -26,7 +26,10 @@ pub enum Cell {
 pub struct Card {
     pub title: String,
     pub meta: String,
+    pub sub: String,
+    pub on_art: String,
     pub count: usize,
+    pub fresh: bool,
     pub progress: Option<f32>,
     pub source: &'static str,
     pub art: String,
@@ -37,6 +40,7 @@ pub struct Shelf {
     pub title: String,
     pub wide: bool,
     pub tag: &'static str,
+    pub more: &'static str,
     pub cells: Vec<Cell>,
     pub cards: Vec<Card>,
 }
@@ -45,7 +49,10 @@ pub struct Shelf {
 pub struct Hero {
     pub kicker: &'static str,
     pub title: String,
-    pub meta: String,
+    pub score: String,
+    pub facts: Vec<String>,
+    pub genres: Vec<&'static str>,
+    pub desc: String,
     pub play: String,
     pub series: Option<usize>,
     pub path: PathBuf,
@@ -62,15 +69,17 @@ pub struct HomeState {
 pub fn series_card(series: &Series, source: &'static str) -> Card {
     Card {
         title: series.title.clone(),
-        meta: match series.episodes.len() {
-            1 => "1 file".into(),
-            n => format!("{n} files"),
-        },
+        meta: format!("{} · {} eps", format_of(&series.title, series.episodes.len()), series.episodes.len()),
         count: series.episodes.len(),
         progress: None,
         source,
         art: series.title.clone(),
+        ..Card::default()
     }
+}
+
+pub fn format_of(title: &str, episodes: usize) -> &'static str {
+    if episodes > 1 { "TV" } else { crate::meta::of(title).format }
 }
 
 fn watching(record: &WatchRecord) -> bool {
@@ -124,6 +133,7 @@ fn folder_shelves(library: &Library, folders: &[PathBuf], matching: &[usize]) ->
             title: if single { "Library".into() } else { title },
             wide: false,
             tag: if single { "" } else { "Read-only" },
+            more: "",
             cards: list
                 .iter()
                 .map(|&i| series_card(&library.series[i], if single { "" } else { "hard-drive" }))
@@ -158,6 +168,7 @@ impl HomeState {
                     title: "Results".into(),
                     wide: false,
                     tag: "",
+                    more: "",
                     cards: found
                         .iter()
                         .map(|&i| series_card(&library.series[i], ""))
@@ -187,16 +198,18 @@ impl HomeState {
                         let episode = series
                             .and_then(|i| library.series[i].episodes.iter().find(|e| e.file.key() == r.key))
                             .and_then(|e| fmt::episode_label(&e.parsed));
-                        let meta = match episode {
+                        let on_art = match &episode {
                             Some(label) => format!("{label} · {}", fmt::left(left)),
                             None => fmt::left(left),
                         };
                         let card = Card {
-                            title,
-                            meta,
+                            title: title.clone(),
+                            meta: fmt::left(left),
+                            sub: String::new(),
+                            on_art,
                             progress: (r.duration > 0.0)
                                 .then(|| (r.position / r.duration) as f32),
-                            art: record_title(r),
+                            art: title,
                             ..Card::default()
                         };
                         let cell = Cell::Continue {
@@ -210,9 +223,61 @@ impl HomeState {
                     title: "Continue watching".into(),
                     wide: true,
                     tag: "",
+                    more: "History",
                     cells,
                     cards,
                 });
+                let started: Vec<usize> = history
+                    .iter()
+                    .filter(|r| watching(r))
+                    .filter_map(|r| find_series(library, r))
+                    .collect();
+                let mut seen = Vec::new();
+                let mut fresh = Vec::new();
+                for i in started {
+                    if seen.contains(&i) {
+                        continue;
+                    }
+                    seen.push(i);
+                    let series = &library.series[i];
+                    let unwatched: Vec<usize> = (0..series.episodes.len())
+                        .filter(|&e| {
+                            let key = series.episodes[e].file.key();
+                            !history
+                                .iter()
+                                .any(|r| r.key == key && !watching(r))
+                        })
+                        .collect();
+                    if unwatched.len() < series.episodes.len() {
+                        fresh.push((i, unwatched));
+                    }
+                }
+                if !fresh.is_empty() {
+                    shelves.push(Shelf {
+                        title: "New episodes".into(),
+                        wide: false,
+                        tag: "From your list",
+                        more: "",
+                        cards: fresh
+                            .iter()
+                            .map(|(i, unwatched)| {
+                                let series = &library.series[*i];
+                                Card {
+                                    title: series.title.clone(),
+                                    meta: match unwatched.len() {
+                                        1 => "1 new episode".into(),
+                                        n => format!("{n} new episodes"),
+                                    },
+                                    count: unwatched.len(),
+                                    fresh: true,
+                                    art: series.title.clone(),
+                                    ..Card::default()
+                                }
+                            })
+                            .collect(),
+                        cells: fresh.iter().map(|(i, _)| Cell::Series(*i)).collect(),
+                    });
+                }
             }
             let all: Vec<usize> = (0..library.series.len()).collect();
             shelves.extend(folder_shelves(library, folders, &all));
@@ -286,6 +351,7 @@ fn hero_for(record: &WatchRecord, library: &Library) -> Hero {
             .find(|e| e.file.key() == record.key)
             .and_then(|e| fmt::episode_label(&e.parsed))
     });
+    let episodes = series.map_or(1, |i| library.series[i].episodes.len());
     let left = fmt::left((record.duration - record.position).max(0.0));
     let play = match &episode {
         Some(label) => format!("{label} · {left}"),
@@ -293,24 +359,41 @@ fn hero_for(record: &WatchRecord, library: &Library) -> Hero {
     };
     Hero {
         kicker: "CONTINUE WATCHING",
-        title,
-        meta: episode.unwrap_or_default(),
+        title: title.clone(),
+        score: crate::meta::of(&title).score,
+        facts: facts_for(&title, episodes),
+        genres: crate::meta::of(&title).genres,
+        desc: crate::meta::of(&title).synopsis,
         play,
         series,
         path: PathBuf::from(&record.key.0),
     }
 }
 
+fn facts_for(title: &str, episodes: usize) -> Vec<String> {
+    let meta = crate::meta::of(title);
+    vec![
+        format_of(title, episodes).to_string(),
+        meta.season,
+        match episodes {
+            1 => "1 episode".to_string(),
+            n => format!("{n} episodes"),
+        },
+        meta.studio.to_string(),
+    ]
+}
+
 fn library_hero(library: &Library) -> Option<Hero> {
     let series = library.series.first()?;
     let first = series.episodes.first()?;
+    let meta = crate::meta::of(&series.title);
     Some(Hero {
         kicker: "FROM YOUR LIBRARY",
         title: series.title.clone(),
-        meta: match series.episodes.len() {
-            1 => "1 file".into(),
-            n => format!("{n} files"),
-        },
+        score: meta.score,
+        facts: facts_for(&series.title, series.episodes.len()),
+        genres: meta.genres,
+        desc: meta.synopsis,
         play: "Play".into(),
         series: Some(0),
         path: first.file.path.clone(),

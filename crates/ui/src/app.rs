@@ -613,6 +613,9 @@ fn wire_callbacks(ui: &AppWindow) {
     b.on_hero_episodes(|| {
         with_app(|a| a.hero_action(1));
     });
+    b.on_shelf_more(|_| {
+        with_app(|a| a.navigate(2));
+    });
     b.on_grid_cols_changed(|n| {
         with_app(|a| a.grid_cols(n as usize));
     });
