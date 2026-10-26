@@ -1,0 +1,17 @@
+import { CardData, ShelfData, HeroData } from "../types.slint";
+
+export global Browse {
+    in property <bool> has-hero;
+    in property <HeroData> hero;
+    in property <[ShelfData]> shelves;
+    in property <int> row;
+    in property <int> col;
+    in property <[CardData]> grid;
+    in property <int> grid-selected;
+    in property <string> note;
+    callback card-clicked(int, int);
+    callback grid-clicked(int);
+    callback hero-play();
+    callback hero-episodes();
+    callback grid-cols-changed(int);
+}
