@@ -2,6 +2,7 @@ use std::env;
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 
+mod elevate;
 mod flash;
 mod gpt;
 mod usb;
@@ -30,7 +31,7 @@ const TASKS: &[Task] = &[
     },
     Task {
         name: "flash",
-        help: "Write dist/animeos-<version>.img to a USB stick, keeping its other partitions (such as the saved data). Args: [--disk N] [--image FILE] [--yes]",
+        help: "Write dist/animeos-<version>.img to a USB stick, keeping its other partitions (such as the saved data). Asks for administrator rights (UAC). Args: [--disk N] [--image FILE] [--yes]",
         run: flash::run,
     },
     Task {
@@ -91,13 +92,17 @@ fn main() -> ExitCode {
         print_help();
         return ExitCode::FAILURE;
     };
-    match (task.run)(&args[1..]) {
+    let code = match (task.run)(&args[1..]) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("\nxtask {name} failed: {e}");
             ExitCode::FAILURE
         }
+    };
+    if args.iter().any(|a| a == elevate::RELAUNCHED) {
+        elevate::wait_for_enter();
     }
+    code
 }
 
 fn print_help() {

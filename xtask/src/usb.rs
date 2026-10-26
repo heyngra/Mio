@@ -95,14 +95,15 @@ mod platform {
         let system = system_disk();
         let mut sticks = Vec::new();
         for number in (0..MAX_DISKS).filter(|&number| Some(number) != system) {
-            if let Some(probe) = probe(number)? {
-                if probe.stick && probe.bytes > 0 {
-                    sticks.push(Candidate {
-                        number,
-                        model: probe.model,
-                        sectors: probe.bytes / SECTOR,
-                    });
-                }
+            let Some(probe) = probe(number)? else {
+                continue;
+            };
+            if probe.stick && probe.bytes > 0 {
+                sticks.push(Candidate {
+                    number,
+                    model: probe.model,
+                    sectors: probe.bytes / SECTOR,
+                });
             }
         }
         Ok(sticks)

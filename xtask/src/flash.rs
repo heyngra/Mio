@@ -1,7 +1,9 @@
+use std::env;
 use std::fs::File;
 use std::io::{self, BufRead, IsTerminal, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
+use crate::elevate;
 use crate::gpt::{self, Plan, SECTOR, Table};
 use crate::usb::{self, Stick};
 use crate::{VERSION, root};
@@ -11,6 +13,8 @@ const USAGE: &str = "usage: cargo x flash [--disk N] [--image FILE] [--yes]\n  \
     --image FILE    the image (default: dist/animeos-<version>.img)\n  \
     --yes           write without asking\n  \
     --target-file FILE  write into a plain file instead of a stick (for testing)";
+const NO_STICK: &str =
+    "no removable USB stick found (USB hard disks and internal drives are never offered)";
 const CHUNK_SECTORS: u64 = 2048;
 
 struct Options {
@@ -18,6 +22,7 @@ struct Options {
     disk: Option<u32>,
     file: Option<PathBuf>,
     yes: bool,
+    relaunched: bool,
 }
 
 impl Options {
@@ -27,10 +32,12 @@ impl Options {
             disk: None,
             file: None,
             yes: false,
+            relaunched: false,
         };
         let mut args = args.iter();
         while let Some(arg) = args.next() {
             match arg.as_str() {
+                elevate::RELAUNCHED => opts.relaunched = true,
                 "--image" => opts.image = PathBuf::from(value(&mut args, arg)?),
                 "--disk" => {
                     let number = value(&mut args, arg)?;
@@ -97,7 +104,44 @@ impl Image {
 
 pub fn run(args: &[String]) -> Result<(), String> {
     let opts = Options::parse(args)?;
-    let mut image = Image::open(&opts.image)?;
+    let image = Image::open(&opts.image)?;
+    if opts.relaunched || opts.file.is_some() || elevate::is_elevated() {
+        return write_stick(&opts, image);
+    }
+    check_sticks(opts.disk)?;
+    relaunch(args)
+}
+
+fn check_sticks(disk: Option<u32>) -> Result<(), String> {
+    let sticks = usb::candidates()?;
+    match disk {
+        Some(number) if !sticks.iter().any(|s| s.number == number) => {
+            Err(format!("disk {number} is not a removable USB stick"))
+        }
+        None if sticks.is_empty() => Err(NO_STICK.into()),
+        _ => Ok(()),
+    }
+}
+
+fn relaunch(args: &[String]) -> Result<(), String> {
+    let exe = env::current_exe()
+        .map_err(|e| format!("cannot find xtask to start it as administrator: {e}"))?;
+    let dir = env::current_dir().map_err(|e| format!("cannot read the current folder: {e}"))?;
+    let mut child = vec!["flash".to_string()];
+    child.extend(args.iter().cloned());
+    child.push(elevate::RELAUNCHED.to_string());
+    println!(
+        "writing to a disk needs administrator rights: approve the Windows prompt, the write continues in the window that opens"
+    );
+    match elevate::run_elevated(&exe, &child, &dir)? {
+        0 => Ok(()),
+        code => Err(format!(
+            "the write did not complete (the admin window exited with code {code}); its window shows why"
+        )),
+    }
+}
+
+fn write_stick(opts: &Options, mut image: Image) -> Result<(), String> {
     let mut stick = match (opts.disk, &opts.file) {
         (Some(number), _) => usb::open(number)?,
         (None, Some(path)) => usb::open_file(path)?,
@@ -134,10 +178,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
 fn choose_stick() -> Result<Stick, String> {
     let sticks = usb::candidates()?;
     if sticks.is_empty() {
-        return Err(
-            "no removable USB stick found (USB hard disks and internal drives are never offered)"
-                .into(),
-        );
+        return Err(NO_STICK.into());
     }
     println!("removable USB sticks:");
     for stick in &sticks {

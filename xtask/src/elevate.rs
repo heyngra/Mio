@@ -1,7 +1,20 @@
+use std::io::{self, BufRead, IsTerminal, Write};
+
+pub const RELAUNCHED: &str = "--relaunched";
+
+pub fn wait_for_enter() {
+    if !io::stdin().is_terminal() {
+        return;
+    }
+    print!("\nPress Enter to close this window.");
+    let _ = io::stdout().flush();
+    let _ = io::stdin().lock().read_line(&mut String::new());
+}
+
 #[cfg(windows)]
 mod imp {
     use std::ffi::OsStr;
-    use std::iter::{once, repeat};
+    use std::iter::{once, repeat_n};
     use std::mem::{size_of, zeroed};
     use std::os::windows::ffi::OsStrExt;
     use std::path::Path;
@@ -89,18 +102,18 @@ mod imp {
             match c {
                 '\\' => backslashes += 1,
                 '"' => {
-                    out.extend(repeat('\\').take(backslashes * 2 + 1));
+                    out.extend(repeat_n('\\', backslashes * 2 + 1));
                     out.push('"');
                     backslashes = 0;
                 }
                 _ => {
-                    out.extend(repeat('\\').take(backslashes));
+                    out.extend(repeat_n('\\', backslashes));
                     out.push(c);
                     backslashes = 0;
                 }
             }
         }
-        out.extend(repeat('\\').take(backslashes * 2));
+        out.extend(repeat_n('\\', backslashes * 2));
         out.push('"');
         out
     }
