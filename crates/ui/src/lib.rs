@@ -15,6 +15,7 @@ mod screen;
 mod series;
 mod settings;
 mod snapshot;
+mod theme;
 mod tracks;
 mod video;
 mod wifi_screen;

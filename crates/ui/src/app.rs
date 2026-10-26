@@ -22,6 +22,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use crate::browser::{BrowserState, Location};
 use crate::display;
+use crate::theme;
 use crate::fmt;
 use crate::gesture::{self, DragSeek, TapEffect};
 use crate::home::HomeState;
@@ -230,7 +231,17 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     let shared = Arc::new(Mutex::new(State::default()));
     let display_hz = Arc::new(AtomicU64::new(f64::NAN.to_bits()));
 
-    install_video(&ui, &player, &counters, &display_hz);
+    let scale_override = std::env::var("ANIMEOS_SCALE")
+        .ok()
+        .and_then(|v| v.parse::<f32>().ok())
+        .filter(|v| (1.0..=3.0).contains(v))
+        .or_else(|| theme::load_scale_override(&*deps.store));
+    ui.global::<crate::Theme>()
+        .set_palette(theme::Theme::load(&*deps.store).palette());
+    if let Some(scale) = scale_override {
+        set_scale(&ui.as_weak(), scale);
+    }
+    install_video(&ui, &player, &counters, &display_hz, scale_override);
 
     let mut app = App {
         ui: ui.as_weak(),
@@ -309,6 +320,7 @@ fn install_video(
     player: &Player,
     counters: &Arc<Counters>,
     display_hz: &Arc<AtomicU64>,
+    scale_override: Option<f32>,
 ) {
     let (player, counters, display_hz) = (player.clone(), counters.clone(), display_hz.clone());
     let weak = ui.as_weak();
@@ -321,7 +333,7 @@ fn install_video(
                     let native = weak
                         .upgrade()
                         .map_or(NativeDisplay::None, |ui| native_display(&ui));
-                    watch_refresh_rate(&player, &display_hz, &native);
+                    watch_refresh_rate(&player, &display_hz, &native, weak.clone(), scale_override);
                     native
                 };
                 match Video::setup(api, &player, display) {
@@ -373,7 +385,13 @@ fn native_display(ui: &AppWindow) -> NativeDisplay {
     display
 }
 
-fn watch_refresh_rate(player: &Player, display_hz: &Arc<AtomicU64>, display: &NativeDisplay) {
+fn watch_refresh_rate(
+    player: &Player,
+    display_hz: &Arc<AtomicU64>,
+    display: &NativeDisplay,
+    ui: slint::Weak<AppWindow>,
+    scale_override: Option<f32>,
+) {
     let forced = std::env::var("ANIMEOS_DISPLAY_HZ")
         .ok()
         .and_then(|v| v.parse::<f64>().ok());
@@ -384,12 +402,35 @@ fn watch_refresh_rate(player: &Player, display_hz: &Arc<AtomicU64>, display: &Na
         }
         (None, NativeDisplay::Wayland(_)) => {
             let (player, shared) = (player.clone(), display_hz.clone());
-            display::watch_wayland(move |hz| {
-                player.set_display_fps(hz);
-                shared.store(hz.to_bits(), Ordering::Release);
-            });
+            display::watch_wayland(
+                move |hz| {
+                    player.set_display_fps(hz);
+                    shared.store(hz.to_bits(), Ordering::Release);
+                },
+                move |panel| {
+                    let scale = scale_override.unwrap_or_else(|| {
+                        theme::auto_scale(
+                            panel.width_px,
+                            panel.height_px,
+                            panel.width_mm,
+                            panel.height_mm,
+                        )
+                    });
+                    let ui = ui.clone();
+                    let _ = slint::invoke_from_event_loop(move || set_scale(&ui, scale));
+                },
+            );
         }
         _ => {}
+    }
+}
+
+fn set_scale(ui: &slint::Weak<AppWindow>, scale: f32) {
+    if let Some(ui) = ui.upgrade() {
+        ui.window()
+            .dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged {
+                scale_factor: scale,
+            });
     }
 }
 
