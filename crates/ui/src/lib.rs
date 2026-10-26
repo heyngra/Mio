@@ -31,3 +31,4 @@ mod wifi_screen;
 pub use app::{Deps, RESTART, Remote, refresh, run};
 pub use metrics::{Counters, process_cpu_time};
 pub use settings::DataState;
+pub use snapshot::write_png;
