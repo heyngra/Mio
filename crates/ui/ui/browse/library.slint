@@ -1,0 +1,48 @@
+import { Theme } from "../theme.slint";
+import { Browse } from "state.slint";
+import { Poster } from "card.slint";
+
+export component LibraryScreen inherits Rectangle {
+    private property <length> side: 40px;
+    private property <length> gap: 20px;
+    private property <length> cell-h: 178px * 1.5 + 54px + 24px;
+    private property <int> selected: Browse.grid-selected;
+    private property <int> cols: max(1, floor((root.width - 2 * root.side + root.gap) / (178px + root.gap)));
+    changed cols => {
+        Browse.grid-cols-changed(root.cols);
+    }
+    init => {
+        Browse.grid-cols-changed(root.cols);
+    }
+    Text {
+        x: root.side;
+        y: 28px;
+        height: 56px;
+        text: @tr("Library");
+        color: Theme.text;
+        font-size: Theme.font-title;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+    grid := Flickable {
+        y: 104px;
+        height: parent.height - 104px;
+        content-height: ceil(Browse.grid.length / root.cols) * root.cell-h + 40px;
+        for card[i] in Browse.grid: Poster {
+            x: root.side + mod(i, root.cols) * (178px + root.gap) + 4px;
+            y: floor(i / root.cols) * root.cell-h + 6px;
+            data: card;
+            focused: i == Browse.grid-selected;
+            clicked => {
+                Browse.grid-clicked(i);
+            }
+        }
+    }
+    changed selected => {
+        if (floor(root.selected / root.cols) * root.cell-h < -grid.content-y) {
+            grid.content-y = -floor(root.selected / root.cols) * root.cell-h;
+        } else if ((floor(root.selected / root.cols) + 1) * root.cell-h > -grid.content-y + grid.height) {
+            grid.content-y = -((floor(root.selected / root.cols) + 1) * root.cell-h - grid.height);
+        }
+    }
+}

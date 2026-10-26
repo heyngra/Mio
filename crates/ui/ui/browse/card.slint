@@ -1,0 +1,175 @@
+import { Theme } from "../theme.slint";
+import { CardData } from "../types.slint";
+import { Icon } from "../components/icon.slint";
+import { Icons } from "../icons.slint";
+import { FocusRing } from "../components/focus-ring.slint";
+
+component Art inherits Rectangle {
+    in property <CardData> data;
+    in property <length> letters: 44px;
+    background: @linear-gradient(135deg, root.data.c1 0%, root.data.c2 100%);
+    Text {
+        text: root.data.initials;
+        color: #ffffff48;
+        font-size: root.letters;
+        font-weight: 800;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component ProgressBar inherits Rectangle {
+    in property <float> value;
+    height: 5px;
+    background: #00000080;
+    Rectangle {
+        x: 0px;
+        width: parent.width * clamp(root.value, 0.0, 1.0);
+        background: Theme.accent;
+    }
+}
+
+export component Poster inherits Rectangle {
+    in property <CardData> data;
+    in property <bool> focused;
+    callback clicked();
+    width: 178px;
+    height: art.height + 10px + 40px;
+    art := Rectangle {
+        y: 0px;
+        height: root.width * 1.5;
+        Rectangle {
+        border-radius: Theme.r-card - 2px;
+        clip: true;
+        Art {
+            data: root.data;
+            letters: 52px;
+        }
+        if root.data.source.width > 0: Rectangle {
+            x: 8px;
+            y: 8px;
+            width: 28px;
+            height: 28px;
+            border-radius: 14px;
+            background: #000000a0;
+            Icon {
+                source: root.data.source;
+                tint: #ffffff;
+                size: 16px;
+            }
+        }
+        if root.data.count > 0: Rectangle {
+            x: parent.width - self.width - 8px;
+            y: 8px;
+            width: max(28px, num.preferred-width + 14px);
+            height: 28px;
+            border-radius: 14px;
+            background: #000000a0;
+            num := Text {
+                text: root.data.count;
+                color: #ffffff;
+                font-size: 13px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        if root.data.progress >= 0: ProgressBar {
+            y: parent.height - self.height;
+            value: root.data.progress;
+        }
+        }
+        FocusRing {
+            active: root.focused;
+            radius: Theme.r-card - 2px;
+        }
+    }
+    Text {
+        y: art.height + 10px;
+        width: parent.width;
+        text: root.data.title;
+        color: Theme.text;
+        font-size: 15px;
+        font-weight: 600;
+        overflow: elide;
+    }
+    Text {
+        y: art.height + 10px + 22px;
+        width: parent.width;
+        text: root.data.meta;
+        color: Theme.dim;
+        font-size: 13px;
+        overflow: elide;
+    }
+    TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component Wide inherits Rectangle {
+    in property <CardData> data;
+    in property <bool> focused;
+    callback clicked();
+    width: 330px;
+    height: art.height + 10px + 24px;
+    art := Rectangle {
+        y: 0px;
+        height: root.width * 9 / 16;
+        Rectangle {
+        border-radius: Theme.r-card - 2px;
+        clip: true;
+        Art {
+            data: root.data;
+            letters: 64px;
+        }
+        Rectangle {
+            background: @linear-gradient(180deg, #00000000 45%, #000000c0 100%);
+        }
+        Rectangle {
+            x: parent.width - self.width - 12px;
+            y: 12px;
+            width: 40px;
+            height: 40px;
+            border-radius: 20px;
+            background: #000000a0;
+            Icon {
+                source: Icons.play;
+                tint: #ffffff;
+                size: 20px;
+            }
+        }
+        Text {
+            x: 14px;
+            y: parent.height - self.height - 14px;
+            text: root.data.meta;
+            color: #ffffff;
+            font-size: 13px;
+            font-weight: 600;
+        }
+        if root.data.progress >= 0: ProgressBar {
+            y: parent.height - self.height;
+            value: root.data.progress;
+        }
+        }
+        FocusRing {
+            active: root.focused;
+            radius: Theme.r-card - 2px;
+        }
+    }
+    Text {
+        y: art.height + 10px;
+        width: parent.width;
+        text: root.data.title;
+        color: Theme.text;
+        font-size: 15px;
+        font-weight: 600;
+        overflow: elide;
+    }
+    TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
