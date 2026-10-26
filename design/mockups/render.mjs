@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { readFile, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { readFile, writeFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { join, dirname, extname } from "node:path";
@@ -86,19 +86,30 @@ const browser = [
 ].find(existsSync);
 await mkdir(out, { recursive: true });
 const profile = await mkdtemp(join(tmpdir(), "mockups-"));
-const filter = process.argv[2];
+const measuring = process.argv[2] === "--measure";
+const filter = process.argv[measuring ? 3 : 2];
+const measured = join(root, ".local", "measure");
+if (measuring) await mkdir(measured, { recursive: true });
 
-const run = (args) => new Promise((resolve) => execFile(browser, args, { timeout: 60000 }, (err, so, se) => resolve(err ? se || String(err) : null)));
+const run = (args) => new Promise((resolve) => execFile(browser, args, { timeout: 60000, maxBuffer: 64 << 20 }, (err, so, se) => resolve(err ? se || String(err) : measuring ? { dom: so } : null)));
 const jobs = SHOTS.filter(([name]) => !filter || name.includes(filter));
 for (let i = 0; i < jobs.length; i += 4) {
   await Promise.all(jobs.slice(i, i + 4).map(async ([name, screen, theme, w, h, scale], j) => {
-    const err = await run([
+    const res = await run([
       "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check",
       `--user-data-dir=${profile}-${j}`, `--force-device-scale-factor=${scale}`, `--window-size=${w},${h}`,
-      "--virtual-time-budget=6000", `--screenshot=${join(out, name + ".png")}`,
-      `http://127.0.0.1:${port}/index.html?screen=${screen}&theme=${theme}`,
+      "--virtual-time-budget=6000",
+      measuring ? "--dump-dom" : `--screenshot=${join(out, name + ".png")}`,
+      `http://127.0.0.1:${port}/index.html?screen=${screen}&theme=${theme}${measuring ? `&measure&w=${w}&h=${h}` : ""}`,
     ]);
-    console.log(name, err ? "FAILED " + err.slice(0, 200) : "ok");
+    if (measuring && res && res.dom) {
+      const m = [...res.dom.matchAll(/<pre id="measure">([\s\S]*?)<\/pre>/g)].pop();
+      const text = m ? m[1].replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/&quot;/g, '"') : "";
+      await writeFile(join(measured, name + ".txt"), `${name}: screen=${screen} theme=${theme}, ${w}x${h} logical px at scale ${scale}
+${text}
+`);
+      console.log(name, text ? "measured" : "FAILED no measure block");
+    } else console.log(name, typeof res === "string" ? "FAILED " + res.slice(0, 200) : "ok");
   }));
 }
 server.close();
