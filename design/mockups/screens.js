@@ -445,12 +445,11 @@ function fakeQr(n = 25, px = 9) {
   }
   return `<svg width="${n * px}" height="${n * px}" viewBox="0 0 ${n * px} ${n * px}" fill="#000">${cells}</svg>`;
 }
-SCREENS["account-signin"] = () => over(SCREENS["settings-accounts"]({ malOut: true }), `<div class="scrim"></div><div class="modal" style="width:640px">
+SCREENS["account-signin"] = () => over(SCREENS["settings-accounts"]({ malOut: true }), `<div class="scrim"></div><div class="modal" style="width:560px">
   <div class="row gap16">${trackerLogo("mal", 48)}<h2 style="margin:0">Sign in to MyAnimeList</h2></div>
   <div class="row gap24" style="margin-top:24px;align-items:center">
     <div style="padding:14px;background:#fff;border-radius:16px;flex:none">${fakeQr()}</div>
     <div class="col gap12"><div style="font-weight:700;font-size:18px">Scan with your phone</div>
-      <div class="dim">Or go to <b style="color:var(--text)">api.heyn.live/animeos/a</b></div><div style="font-size:34px;font-weight:800;letter-spacing:4px;font-variant-numeric:tabular-nums">K4P 9QX</div>
       <div class="row gap8 dim" style="margin-top:6px">${ic("loader", "i20")}Waiting</div></div></div>
   <div class="actions"><div class="btn ghost">Cancel</div></div></div>`);
 
