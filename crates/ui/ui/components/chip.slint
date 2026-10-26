@@ -5,6 +5,7 @@ import { FocusRing } from "focus-ring.slint";
 export component Chip inherits Rectangle {
     in property <string> text;
     in property <image> icon;
+    in property <length> icon-size: 20px;
     in property <bool> on: false;
     in property <bool> focused: false;
     callback clicked();
@@ -20,7 +21,7 @@ export component Chip inherits Rectangle {
         if root.icon.width > 0: Icon {
             source: root.icon;
             tint: root.on ? Theme.accent : Theme.dim;
-            size: 20px;
+            size: root.icon-size;
             y: (root.height - self.height) / 2;
         }
         Text {
