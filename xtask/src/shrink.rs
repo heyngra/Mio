@@ -130,6 +130,9 @@ mod tests {
         disk[at + 3..at + 11].copy_from_slice(b"NTFS    ");
         let table = test_table(&[test_entry("Basic data", 4096, 8000)]);
         assert!(find(&table, &mut Cursor::new(disk.clone())).is_err());
-        assert_eq!(detect(&mut Cursor::new(disk), 4096).unwrap(), Some(Fs::Ntfs));
+        assert_eq!(
+            detect(&mut Cursor::new(disk), 4096).unwrap(),
+            Some(Fs::Ntfs)
+        );
     }
 }

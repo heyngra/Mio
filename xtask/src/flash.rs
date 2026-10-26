@@ -165,7 +165,14 @@ fn write_stick(opts: &Options, mut image: Image) -> Result<(), String> {
     }
     let plan = plan?;
     let writes = gpt::encode(&plan.table, stick.sectors);
-    show_plan(&opts.image, &image, &stick, existing.as_ref(), &plan);
+    show_plan(
+        &opts.image,
+        &image,
+        &stick,
+        existing.as_ref(),
+        &plan,
+        opts.wipe,
+    );
     confirm(&stick, opts.yes)?;
 
     stick.lock_volumes()?;
@@ -218,11 +225,15 @@ fn offer_shrink(
         gpt::size(new_last - target.first + 1),
     );
     if need == minimum && minimum != full {
-        println!("  (this leaves no room for the second system slot, so updates will have no fallback)");
+        println!(
+            "  (this leaves no room for the second system slot, so updates will have no fallback)"
+        );
     }
     if !opts.shrink {
         if !io::stdin().is_terminal() {
-            println!("note: not a terminal, pass --shrink to allow it; continuing without shrinking");
+            println!(
+                "note: not a terminal, pass --shrink to allow it; continuing without shrinking"
+            );
             return Ok(None);
         }
         if ask("type shrink to do it, anything else to skip: ")? != "shrink" {
@@ -274,10 +285,18 @@ fn ask(prompt: &str) -> Result<String, String> {
     Ok(line.trim().to_string())
 }
 
-fn show_plan(path: &Path, image: &Image, stick: &Stick, existing: Option<&Table>, plan: &Plan) {
+fn show_plan(
+    path: &Path,
+    image: &Image,
+    stick: &Stick,
+    existing: Option<&Table>,
+    plan: &Plan,
+    wiped: bool,
+) {
     println!("image   {} ({})", path.display(), gpt::size(image.sectors));
     println!("stick   {}", stick.label);
     match existing {
+        None if wiped => println!("partitions on the stick now: all erased (--wipe)"),
         None => println!("partition table: none, the stick is blank"),
         Some(table) => {
             println!("partitions on the stick now:");
@@ -298,7 +317,11 @@ fn show_plan(path: &Path, image: &Image, stick: &Stick, existing: Option<&Table>
     }
     println!("written to the stick:");
     for p in &plan.placed {
-        let what = if p.from.is_some() { "" } else { "  (reserved, empty)" };
+        let what = if p.from.is_some() {
+            ""
+        } else {
+            "  (reserved, empty)"
+        };
         println!(
             "  {:<12} {:>10}   at {}{what}",
             p.name,

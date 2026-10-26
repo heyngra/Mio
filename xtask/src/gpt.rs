@@ -404,7 +404,13 @@ pub fn plan(
     };
     if !spans.iter().any(|(_, _, n)| n == DATA) {
         let data = Entry::new(LINUX_FS, [0; 16], DATA);
-        if !reserve(&mut entries, &mut free, &mut placed, data, data_sectors(total))? {
+        if !reserve(
+            &mut entries,
+            &mut free,
+            &mut placed,
+            data,
+            data_sectors(total),
+        )? {
             notes.push(format!(
                 "no room for the {} data partition: the first boot looks for room again, and without it nothing is saved",
                 size(data_sectors(total))
@@ -670,7 +676,11 @@ mod tests {
         assert!(planned.notes.is_empty());
         let names: Vec<String> = planned.table.used().map(|e| e.name()).collect();
         assert_eq!(names, ["ESP", "root-a", "data", "root-b"]);
-        let mut uniques: Vec<[u8; 16]> = planned.table.used().map(|e| e.0[16..32].try_into().unwrap()).collect();
+        let mut uniques: Vec<[u8; 16]> = planned
+            .table
+            .used()
+            .map(|e| e.0[16..32].try_into().unwrap())
+            .collect();
         uniques.sort();
         uniques.dedup();
         assert_eq!(uniques.len(), 4);

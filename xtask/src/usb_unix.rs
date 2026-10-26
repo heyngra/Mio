@@ -4,10 +4,11 @@ use std::io;
 use std::process::Command;
 
 use super::{Candidate, Stick, Target};
-use crate::shrink::Fs;
 use crate::gpt::{SECTOR, size};
+use crate::shrink::Fs;
 
-const NEEDS_ROOT: &str = "disks can only be written as root: run the command again with sudo (it asks for it by itself)";
+const NEEDS_ROOT: &str =
+    "disks can only be written as root: run the command again with sudo (it asks for it by itself)";
 
 fn run(program: &str, args: &[&str]) -> Result<String, String> {
     let out = Command::new(program)
@@ -48,11 +49,7 @@ fn find(id: &str) -> Result<Candidate, String> {
 pub fn open(id: &str) -> Result<Stick, String> {
     let candidate = find(id)?;
     let file = open_rw(&device_path(id))?;
-    let label = format!(
-        "{id}: {} ({})",
-        candidate.model,
-        size(candidate.sectors)
-    );
+    let label = format!("{id}: {} ({})", candidate.model, size(candidate.sectors));
     Ok(Stick {
         file,
         sectors: candidate.sectors,
@@ -97,14 +94,22 @@ mod linux {
     pub fn candidates() -> Result<Vec<Candidate>, String> {
         let out = run(
             "lsblk",
-            &["-b", "-d", "-n", "-P", "-o", "NAME,TYPE,TRAN,RM,SIZE,MODEL,LOG-SEC"],
+            &[
+                "-b",
+                "-d",
+                "-n",
+                "-P",
+                "-o",
+                "NAME,TYPE,TRAN,RM,SIZE,MODEL,LOG-SEC",
+            ],
         )?;
         let mut sticks = Vec::new();
         for line in out.lines() {
             let f = pairs(line);
             let get = |k: &str| f.get(k).map_or("", String::as_str);
             let bytes: u64 = get("SIZE").parse().unwrap_or(0);
-            let test_disk = std::env::var("ANIMEOS_FLASH_TEST_DISK").is_ok_and(|n| n == get("NAME"));
+            let test_disk =
+                std::env::var("ANIMEOS_FLASH_TEST_DISK").is_ok_and(|n| n == get("NAME"));
             let usb = get("TYPE") == "disk" && get("TRAN") == "usb" && get("RM") == "1";
             if !(usb || test_disk) || bytes == 0 {
                 continue;
@@ -132,7 +137,10 @@ mod linux {
     }
 
     fn is_system(id: &str) -> bool {
-        mount_points(id).is_ok_and(|m| m.iter().any(|p| p == "/" || p == "/boot" || p == "/boot/efi"))
+        mount_points(id).is_ok_and(|m| {
+            m.iter()
+                .any(|p| p == "/" || p == "/boot" || p == "/boot/efi")
+        })
     }
 
     pub fn lock_volumes(stick: &mut Stick) -> Result<(), String> {
@@ -153,7 +161,11 @@ mod linux {
         let part = format!(
             "{}{}{}",
             device_path(&id),
-            if id.ends_with(|c: char| c.is_ascii_digit()) { "p" } else { "" },
+            if id.ends_with(|c: char| c.is_ascii_digit()) {
+                "p"
+            } else {
+                ""
+            },
             target.index + 1
         );
         let fail = |e: String| format!("could not shrink {} ({part}): {e}", target.name);
@@ -177,7 +189,9 @@ mod linux {
         };
         let path = device_path(id);
         if run("blockdev", &["--rereadpt", &path]).is_err() && run("partprobe", &[&path]).is_err() {
-            println!("note: the system did not reread the partition table; unplug and replug the stick");
+            println!(
+                "note: the system did not reread the partition table; unplug and replug the stick"
+            );
         }
         Ok(())
     }
@@ -237,6 +251,9 @@ mod macos {
     }
 
     pub fn shrink(_stick: &mut Stick, _target: &Target, _new_last: u64) -> Result<bool, String> {
-        Err("shrinking a partition is not supported on macOS: free up space on the stick first".into())
+        Err(
+            "shrinking a partition is not supported on macOS: free up space on the stick first"
+                .into(),
+        )
     }
 }
