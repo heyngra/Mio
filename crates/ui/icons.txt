@@ -98,3 +98,14 @@ volume-2
 wifi
 wifi-low
 x
+circle-x
+volume-x
+volume-1
+skip-back
+wifi-off
+battery
+chevron-down
+chevron-up
+sliders-vertical
+maximize
+undo-2

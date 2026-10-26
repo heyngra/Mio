@@ -2,26 +2,51 @@ use animeos_player::{State, Track};
 
 use crate::fmt;
 use crate::nav::ListNav;
-use crate::rows::Row;
+use crate::rows::{Marker, Row};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Menu {
-    Audio,
+    Episodes,
     Subs,
+    Audio,
+    Video,
     Chapters,
 }
 
 impl Menu {
     pub fn title(self) -> &'static str {
         match self {
-            Menu::Audio => "Audio track",
+            Menu::Episodes => "Episodes",
+            Menu::Audio => "Audio",
             Menu::Subs => "Subtitles",
+            Menu::Video => "Video",
             Menu::Chapters => "Chapters",
+        }
+    }
+
+    pub fn tab(self) -> i32 {
+        match self {
+            Menu::Episodes => 0,
+            Menu::Subs => 1,
+            Menu::Audio => 2,
+            Menu::Video => 3,
+            Menu::Chapters => 4,
+        }
+    }
+
+    pub fn from_tab(tab: i32) -> Self {
+        match tab {
+            0 => Menu::Episodes,
+            1 => Menu::Subs,
+            2 => Menu::Audio,
+            3 => Menu::Video,
+            _ => Menu::Chapters,
         }
     }
 
     pub fn labels(self, state: &State) -> Vec<String> {
         match self {
+            Menu::Episodes | Menu::Video => Vec::new(),
             Menu::Audio => state.audio_tracks.iter().map(track_label).collect(),
             Menu::Subs => std::iter::once("Off".to_string())
                 .chain(state.sub_tracks.iter().map(track_label))
@@ -45,10 +70,24 @@ impl Menu {
     }
 
     pub fn rows(self, state: &State) -> Vec<Row> {
+        let current = match self {
+            Menu::Audio => index_of(&state.audio_tracks, state.audio_id),
+            Menu::Subs => index_of(&state.sub_tracks, state.sub_id)
+                .map(|i| i + 1)
+                .or(Some(0)),
+            _ => None,
+        };
         self.labels(state)
             .into_iter()
             .enumerate()
-            .map(|(i, l)| Row::new(i, l))
+            .map(|(i, l)| {
+                let row = Row::new(i, l);
+                if current == Some(i) {
+                    row.marker(Marker::Accent).icon("check")
+                } else {
+                    row
+                }
+            })
             .collect()
     }
 
@@ -65,6 +104,7 @@ impl Menu {
                     .or(Some(0)),
             ),
             Menu::Chapters => (state.chapters.len(), None),
+            Menu::Episodes | Menu::Video => (0, None),
         };
         let mut nav = ListNav::new(len);
         nav.select(current.unwrap_or(0));
