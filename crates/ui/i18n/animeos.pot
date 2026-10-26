@@ -1,0 +1,123 @@
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: PACKAGE VERSION\n"
+"POT-Creation-Date: 2026-10-26 16:21+0000\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+#: E:\github\animeos\crates\ui\ui\app.slint:37
+msgctxt "AppWindow"
+msgid "Search the library"
+msgstr ""
+
+#: E:\github\animeos\crates\ui\ui\app.slint:131
+msgctxt "AppWindow"
+msgid "Changes can't be saved"
+msgstr ""
+
+#: E:\github\animeos\crates\ui\ui\app.slint:241
+msgctxt "AppWindow"
+msgid "Loading..."
+msgstr ""
+
+#: E:\github\animeos\crates\ui\ui\app.slint:252
+msgctxt "AppWindow"
+msgid "Could not play this file: {}\nPress Esc to go back"
+msgstr ""
+
+#: E:\github\animeos\crates\ui\ui\app.slint:282
+msgctxt "AppWindow"
+msgid "Skip opening (S)"
+msgstr ""
+
+#: E:\github\animeos\crates\ui\ui\app.slint:339
+msgctxt "AppWindow"
+msgid "Play"
+msgstr ""
+
+#: E:\github\animeos\crates\ui\ui\app.slint:339
+msgctxt "AppWindow"
+msgid "Pause"
+msgstr ""
+
+#: E:\github\animeos\crates\ui\ui\app.slint:346
+msgctxt "AppWindow"
+msgid "Audio"
+msgstr ""
+
+#: E:\github\animeos\crates\ui\ui\app.slint:352
+msgctxt "AppWindow"
+msgid "Subtitles"
+msgstr ""
+
+#: E:\github\animeos\crates\ui\ui\app.slint:358
+msgctxt "AppWindow"
+msgid "Chapters"
+msgstr ""
+
+#: E:\github\animeos\crates\ui\ui\app.slint:364
+msgctxt "AppWindow"
+msgid "Next"
+msgstr ""
+
+#: E:\github\animeos\crates\ui\ui\app.slint:370
+msgctxt "AppWindow"
+msgid "Back"
+msgstr ""
+
+#: E:\github\animeos\crates\ui\ui\app.slint:379
+msgctxt "AppWindow"
+msgid "Unmute"
+msgstr ""
+
+#: E:\github\animeos\crates\ui\ui\app.slint:379
+msgctxt "AppWindow"
+msgid "Mute"
+msgstr ""
+
+#: E:\github\animeos\crates\ui\ui\app.slint:428
+msgctxt "AppWindow"
+msgid "Nothing here"
+msgstr ""
+
+#: E:\github\animeos\crates\ui\ui\app.slint:444
+msgctxt "AppWindow"
+msgid "Next episode in {} s"
+msgstr ""
+
+#: E:\github\animeos\crates\ui\ui\app.slint:459
+msgctxt "AppWindow"
+msgid "Play now (N)"
+msgstr ""
+
+#: E:\github\animeos\crates\ui\ui\app.slint:466
+msgctxt "AppWindow"
+msgid "Cancel"
+msgstr ""
+
+#: E:\github\animeos\crates\ui\ui\osk.slint:55
+msgctxt "Osk"
+msgid "Shift"
+msgstr ""
+
+#: E:\github\animeos\crates\ui\ui\osk.slint:69
+msgctxt "Osk"
+msgid "Del"
+msgstr ""
+
+#: E:\github\animeos\crates\ui\ui\osk.slint:99
+msgctxt "Osk"
+msgid "Hide"
+msgstr ""
+
+#: E:\github\animeos\crates\ui\ui\osk.slint:106
+msgctxt "Osk"
+msgid "Enter"
+msgstr ""
