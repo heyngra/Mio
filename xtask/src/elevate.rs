@@ -1,9 +1,15 @@
+pub const EXPLAIN: &str = if cfg!(windows) {
+    "writing to a disk needs administrator rights: approve the Windows prompt, the write continues in the window that opens"
+} else {
+    "writing to a disk needs root: sudo asks for your password, then the write continues here"
+};
+
 use std::io::{self, BufRead, IsTerminal, Write};
 
 pub const RELAUNCHED: &str = "--relaunched";
 
 pub fn wait_for_enter() {
-    if !io::stdin().is_terminal() {
+    if cfg!(not(windows)) || !io::stdin().is_terminal() {
         return;
     }
     print!("\nPress Enter to close this window.");
@@ -136,13 +142,23 @@ mod imp {
 #[cfg(not(windows))]
 mod imp {
     use std::path::Path;
+    use std::process::Command;
 
     pub fn is_elevated() -> bool {
-        true
+        Command::new("id")
+            .arg("-u")
+            .output()
+            .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "0")
     }
 
-    pub fn run_elevated(_exe: &Path, _args: &[String], _dir: &Path) -> Result<u32, String> {
-        Err("starting an admin window is only supported on Windows".into())
+    pub fn run_elevated(exe: &Path, args: &[String], dir: &Path) -> Result<u32, String> {
+        let status = Command::new("sudo")
+            .arg(exe)
+            .args(args)
+            .current_dir(dir)
+            .status()
+            .map_err(|e| format!("cannot run sudo: {e}"))?;
+        Ok(status.code().map_or(1, |c| c as u32))
     }
 }
 

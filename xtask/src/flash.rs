@@ -5,13 +5,15 @@ use std::path::{Path, PathBuf};
 
 use crate::elevate;
 use crate::gpt::{self, Plan, SECTOR, Table};
+use crate::shrink;
 use crate::usb::{self, Stick};
 use crate::{VERSION, root};
 
-const USAGE: &str = "usage: cargo x flash [--disk N] [--image FILE] [--yes]\n  \
-    --disk N        the USB stick, as listed (default: pick from the list)\n  \
+const USAGE: &str = "usage: cargo x flash [--disk ID] [--image FILE] [--yes]\n  \
+    --disk ID       the USB stick, as listed (a number on Windows, sdb on Linux, disk4 on macOS) (default: pick from the list)\n  \
     --image FILE    the image (default: dist/animeos-<version>.img)\n  \
     --yes           write without asking\n  \
+    --shrink        when the stick is full, shrink its last NTFS/ext4 partition to make room, without asking\n  \
     --target-file FILE  write into a plain file instead of a stick (for testing)";
 const NO_STICK: &str =
     "no removable USB stick found (USB hard disks and internal drives are never offered)";
@@ -19,9 +21,10 @@ const CHUNK_SECTORS: u64 = 2048;
 
 struct Options {
     image: PathBuf,
-    disk: Option<u32>,
+    disk: Option<String>,
     file: Option<PathBuf>,
     yes: bool,
+    shrink: bool,
     relaunched: bool,
 }
 
@@ -32,6 +35,7 @@ impl Options {
             disk: None,
             file: None,
             yes: false,
+            shrink: false,
             relaunched: false,
         };
         let mut args = args.iter();
@@ -39,16 +43,10 @@ impl Options {
             match arg.as_str() {
                 elevate::RELAUNCHED => opts.relaunched = true,
                 "--image" => opts.image = PathBuf::from(value(&mut args, arg)?),
-                "--disk" => {
-                    let number = value(&mut args, arg)?;
-                    opts.disk = Some(
-                        number
-                            .parse()
-                            .map_err(|_| format!("--disk takes a number, not '{number}'"))?,
-                    );
-                }
+                "--disk" => opts.disk = Some(value(&mut args, arg)?),
                 "--target-file" => opts.file = Some(PathBuf::from(value(&mut args, arg)?)),
                 "--yes" => opts.yes = true,
+                "--shrink" => opts.shrink = true,
                 other => return Err(format!("unknown argument '{other}'\n{USAGE}")),
             }
         }
@@ -108,15 +106,15 @@ pub fn run(args: &[String]) -> Result<(), String> {
     if opts.relaunched || opts.file.is_some() || elevate::is_elevated() {
         return write_stick(&opts, image);
     }
-    check_sticks(opts.disk)?;
+    check_sticks(opts.disk.as_deref())?;
     relaunch(args)
 }
 
-fn check_sticks(disk: Option<u32>) -> Result<(), String> {
+fn check_sticks(disk: Option<&str>) -> Result<(), String> {
     let sticks = usb::candidates()?;
     match disk {
-        Some(number) if !sticks.iter().any(|s| s.number == number) => {
-            Err(format!("disk {number} is not a removable USB stick"))
+        Some(id) if !sticks.iter().any(|s| s.id == id) => {
+            Err(format!("disk {id} is not a removable USB stick"))
         }
         None if sticks.is_empty() => Err(NO_STICK.into()),
         _ => Ok(()),
@@ -130,9 +128,7 @@ fn relaunch(args: &[String]) -> Result<(), String> {
     let mut child = vec!["flash".to_string()];
     child.extend(args.iter().cloned());
     child.push(elevate::RELAUNCHED.to_string());
-    println!(
-        "writing to a disk needs administrator rights: approve the Windows prompt, the write continues in the window that opens"
-    );
+    println!("{}", elevate::EXPLAIN);
     match elevate::run_elevated(&exe, &child, &dir)? {
         0 => Ok(()),
         code => Err(format!(
@@ -142,19 +138,23 @@ fn relaunch(args: &[String]) -> Result<(), String> {
 }
 
 fn write_stick(opts: &Options, mut image: Image) -> Result<(), String> {
-    let mut stick = match (opts.disk, &opts.file) {
-        (Some(number), _) => usb::open(number)?,
+    let mut stick = match (opts.disk.as_deref(), &opts.file) {
+        (Some(id), _) => usb::open(id)?,
         (None, Some(path)) => usb::open_file(path)?,
         (None, None) => choose_stick()?,
     };
 
-    let existing = gpt::read_existing(&mut stick.file, stick.sectors)?;
-    let plan = gpt::plan(
-        existing.as_ref(),
-        &image.table,
-        stick.sectors,
-        random_guid()?,
-    )?;
+    let mut existing = gpt::read_existing(&mut stick.file, stick.sectors)?;
+    let guid = random_guid()?;
+    let mut plan = gpt::plan(existing.as_ref(), &image.table, stick.sectors, guid);
+    if let Some(table) = existing.clone() {
+        let short = plan.as_ref().map_or(true, |p| !p.notes.is_empty());
+        if short && let Some(shrunk) = offer_shrink(opts, &image, &mut stick, &table)? {
+            existing = Some(shrunk);
+            plan = gpt::plan(existing.as_ref(), &image.table, stick.sectors, guid);
+        }
+    }
+    let plan = plan?;
     let writes = gpt::encode(&plan.table, stick.sectors);
     show_plan(&opts.image, &image, &stick, existing.as_ref(), &plan);
     confirm(&stick, opts.yes)?;
@@ -175,6 +175,61 @@ fn write_stick(opts: &Options, mut image: Image) -> Result<(), String> {
     Ok(())
 }
 
+fn offer_shrink(
+    opts: &Options,
+    image: &Image,
+    stick: &mut Stick,
+    table: &Table,
+) -> Result<Option<Table>, String> {
+    let target = match shrink::find(table, &mut stick.file) {
+        Ok(target) => target,
+        Err(why) => {
+            println!("note: the stick is short of room and nothing can be shrunk: {why}");
+            return Ok(None);
+        }
+    };
+    let (full, minimum) = gpt::needs(&image.table, stick.sectors);
+    let Some((need, new_last)) = [full, minimum].into_iter().find_map(|need| {
+        shrink::propose(&target, need, stick.sectors)
+            .ok()
+            .map(|last| (need, last))
+    }) else {
+        println!(
+            "note: the stick is short of room and {} cannot be shrunk enough",
+            target.name
+        );
+        return Ok(None);
+    };
+    println!(
+        "making room: shrink {} ({}, {}) from {} to {}; its files stay, but back them up first if they matter",
+        target.name,
+        target.fs.name(),
+        stick.label,
+        gpt::size(target.last - target.first + 1),
+        gpt::size(new_last - target.first + 1),
+    );
+    if need == minimum && minimum != full {
+        println!("  (this leaves no room for the second system slot, so updates will have no fallback)");
+    }
+    if !opts.shrink {
+        if !io::stdin().is_terminal() {
+            println!("note: not a terminal, pass --shrink to allow it; continuing without shrinking");
+            return Ok(None);
+        }
+        if ask("type shrink to do it, anything else to skip: ")? != "shrink" {
+            return Ok(None);
+        }
+    }
+    let updated = stick.shrink(&target, new_last)?;
+    if updated {
+        let id = stick.id.clone().ok_or("only a real stick can be shrunk")?;
+        *stick = usb::open(&id)?;
+        gpt::read_existing(&mut stick.file, stick.sectors)
+    } else {
+        Ok(Some(gpt::with_last(table, target.index, new_last)))
+    }
+}
+
 fn choose_stick() -> Result<Stick, String> {
     let sticks = usb::candidates()?;
     if sticks.is_empty() {
@@ -183,23 +238,20 @@ fn choose_stick() -> Result<Stick, String> {
     println!("removable USB sticks:");
     for stick in &sticks {
         println!(
-            "  disk {:<4} {:<32} {}",
-            stick.number,
+            "  {:<8} {:<32} {}",
+            stick.id,
             stick.model,
             gpt::size(stick.sectors)
         );
     }
     if !io::stdin().is_terminal() {
-        return Err("pass --disk N to choose one of the sticks above".into());
+        return Err("pass --disk ID to choose one of the sticks above".into());
     }
-    let answer = ask("disk number: ")?;
-    let number: u32 = answer
-        .parse()
-        .map_err(|_| format!("'{answer}' is not a disk number"))?;
-    if !sticks.iter().any(|s| s.number == number) {
-        return Err(format!("disk {number} is not one of the sticks above"));
+    let answer = ask("disk: ")?;
+    if !sticks.iter().any(|s| s.id == answer) {
+        return Err(format!("'{answer}' is not one of the sticks above"));
     }
-    usb::open(number)
+    usb::open(&answer)
 }
 
 fn ask(prompt: &str) -> Result<String, String> {
@@ -257,9 +309,7 @@ fn confirm(stick: &Stick, yes: bool) -> Result<(), String> {
     if !io::stdin().is_terminal() {
         return Err("not a terminal: pass --yes to write without asking".into());
     }
-    let word = stick
-        .number
-        .map_or_else(|| "yes".to_string(), |n| n.to_string());
+    let word = stick.id.clone().unwrap_or_else(|| "yes".to_string());
     let answer = ask(&format!(
         "type {word} to write the image to {}: ",
         stick.label

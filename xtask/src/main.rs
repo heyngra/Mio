@@ -5,6 +5,7 @@ use std::process::{Command, ExitCode};
 mod elevate;
 mod flash;
 mod gpt;
+mod shrink;
 mod usb;
 
 const VERSION: &str = "0.0.0-spike";

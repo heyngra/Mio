@@ -2,9 +2,10 @@ use std::fs::{File, OpenOptions};
 use std::path::Path;
 
 use crate::gpt::SECTOR;
+use crate::shrink::Target;
 
 pub struct Candidate {
-    pub number: u32,
+    pub id: String,
     pub model: String,
     pub sectors: u64,
 }
@@ -12,7 +13,7 @@ pub struct Candidate {
 pub struct Stick {
     pub file: File,
     pub sectors: u64,
-    pub number: Option<u32>,
+    pub id: Option<String>,
     pub label: String,
     #[allow(dead_code)]
     locks: Vec<File>,
@@ -25,12 +26,16 @@ impl Stick {
         platform::lock_volumes(self)
     }
 
+    pub fn shrink(&mut self, target: &Target, new_last: u64) -> Result<bool, String> {
+        platform::shrink(self, target, new_last)
+    }
+
     pub fn finish(&self) -> Result<(), String> {
         self.file
             .sync_all()
             .map_err(|e| format!("cannot flush the stick: {e}"))?;
-        if self.number.is_some() {
-            platform::refresh(&self.file)?;
+        if self.id.is_some() {
+            platform::refresh(self)?;
         }
         Ok(())
     }
@@ -50,7 +55,7 @@ pub fn open_file(path: &Path) -> Result<Stick, String> {
     Ok(Stick {
         file,
         sectors,
-        number: None,
+        id: None,
         label: path.display().to_string(),
         locks: Vec::new(),
     })
@@ -83,7 +88,7 @@ mod platform {
         StorageDeviceProperty,
     };
 
-    use super::{Candidate, Stick};
+    use super::{Candidate, Stick, Target};
     use crate::gpt::{SECTOR, size};
 
     const MAX_DISKS: u32 = 32;
@@ -100,7 +105,7 @@ mod platform {
             };
             if probe.stick && probe.bytes > 0 {
                 sticks.push(Candidate {
-                    number,
+                    id: number.to_string(),
                     model: probe.model,
                     sectors: probe.bytes / SECTOR,
                 });
@@ -109,7 +114,10 @@ mod platform {
         Ok(sticks)
     }
 
-    pub fn open(number: u32) -> Result<Stick, String> {
+    pub fn open(id: &str) -> Result<Stick, String> {
+        let number: u32 = id
+            .parse()
+            .map_err(|_| format!("'{id}' is not a disk number"))?;
         let probe = probe(number)?.ok_or_else(|| format!("there is no disk {number}"))?;
         if !probe.stick || system_disk() == Some(number) {
             return Err(format!(
@@ -144,14 +152,14 @@ mod platform {
         Ok(Stick {
             file,
             sectors,
-            number: Some(number),
+            id: Some(number.to_string()),
             label,
             locks: Vec::new(),
         })
     }
 
     pub fn lock_volumes(stick: &mut Stick) -> Result<(), String> {
-        let Some(number) = stick.number else {
+        let Some(number) = stick.id.as_deref().and_then(|id| id.parse::<u32>().ok()) else {
             return Ok(());
         };
         for volume in volume_paths()? {
@@ -169,8 +177,34 @@ mod platform {
         Ok(())
     }
 
-    pub fn refresh(file: &File) -> Result<(), String> {
-        control(file, IOCTL_DISK_UPDATE_PROPERTIES, &[], &mut [])
+    pub fn shrink(stick: &mut Stick, target: &Target, new_last: u64) -> Result<bool, String> {
+        let number = stick
+            .id
+            .as_deref()
+            .and_then(|id| id.parse::<u32>().ok())
+            .ok_or("only a real stick can be shrunk")?;
+        let offset = target.first * SECTOR;
+        let bytes = (new_last - target.first + 1) * SECTOR;
+        let script = format!(
+            "$ErrorActionPreference = 'Stop';              $p = Get-Partition -DiskNumber {number} | Where-Object {{ $_.Offset -eq {offset} }};              if (-not $p) {{ throw 'the partition was not found' }};              $min = (Get-PartitionSupportedSize -InputObject $p).SizeMin;              if ($min -gt {bytes}) {{ throw ('the files on it need at least ' + [math]::Ceiling($min / 1MB) + ' MiB') }};              Resize-Partition -InputObject $p -Size {bytes}"
+        );
+        let out = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .output()
+            .map_err(|e| format!("cannot run PowerShell: {e}"))?;
+        if out.status.success() {
+            Ok(true)
+        } else {
+            Err(format!(
+                "Windows could not shrink {}: {}",
+                target.name,
+                String::from_utf8_lossy(&out.stderr).trim()
+            ))
+        }
+    }
+
+    pub fn refresh(stick: &Stick) -> Result<(), String> {
+        control(&stick.file, IOCTL_DISK_UPDATE_PROPERTIES, &[], &mut [])
             .map(|_| ())
             .map_err(|e| format!("Windows did not reread the partition table: {e}"))
     }
@@ -360,19 +394,21 @@ mod platform {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(unix)]
+#[path = "usb_unix.rs"]
+mod platform;
+
+#[cfg(not(any(windows, unix)))]
 mod platform {
-    use std::fs::File;
+    use super::{Candidate, Stick, Target};
 
-    use super::{Candidate, Stick};
-
-    const UNSUPPORTED: &str = "choosing a USB stick is only supported on Windows for now; use --target-file FILE to write a file";
+    const UNSUPPORTED: &str = "choosing a USB stick is not supported on this system; use --target-file FILE to write a file";
 
     pub fn candidates() -> Result<Vec<Candidate>, String> {
         Err(UNSUPPORTED.into())
     }
 
-    pub fn open(_number: u32) -> Result<Stick, String> {
+    pub fn open(_id: &str) -> Result<Stick, String> {
         Err(UNSUPPORTED.into())
     }
 
@@ -380,7 +416,11 @@ mod platform {
         Ok(())
     }
 
-    pub fn refresh(_file: &File) -> Result<(), String> {
+    pub fn refresh(_stick: &Stick) -> Result<(), String> {
         Ok(())
+    }
+
+    pub fn shrink(_stick: &mut Stick, _target: &Target, _new_last: u64) -> Result<bool, String> {
+        Err(UNSUPPORTED.into())
     }
 }

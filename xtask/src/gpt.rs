@@ -65,6 +65,14 @@ impl Entry {
         }
     }
 
+    pub fn type_guid(&self) -> [u8; 16] {
+        self.0[..16].try_into().expect("sixteen bytes")
+    }
+
+    pub fn attributes(&self) -> u64 {
+        u64_at(&self.0, 48)
+    }
+
     fn place(&mut self, first: u64, last: u64) {
         self.0[32..40].copy_from_slice(&first.to_le_bytes());
         self.0[40..48].copy_from_slice(&last.to_le_bytes());
@@ -96,6 +104,35 @@ pub struct Plan {
     pub table: Table,
     pub placed: Vec<Placed>,
     pub notes: Vec<String>,
+}
+
+pub fn needs(image: &Table, total: u64) -> (u64, u64) {
+    let align_up = |n: u64| n.div_ceil(ALIGN) * ALIGN;
+    let images: u64 = image.used().map(|p| align_up(p.sectors())).sum();
+    let spare = image
+        .used()
+        .find(|p| p.name() == ROOT)
+        .map_or(0, |p| align_up(p.sectors()));
+    let base = images + data_sectors(total) + ALIGN;
+    (base + spare, base)
+}
+
+pub fn last_usable(total: u64) -> u64 {
+    total.saturating_sub(BACKUP_SECTORS + 1)
+}
+
+pub fn with_last(table: &Table, index: usize, new_last: u64) -> Table {
+    let mut table = table.clone();
+    let first = table.entries[index].first();
+    table.entries[index].place(first, new_last);
+    table
+}
+
+pub fn is_plain_data(entry: &Entry) -> bool {
+    const LEGACY_BOOTABLE: u64 = 1 << 2;
+    let t = entry.type_guid();
+    (t == guid_bytes("EBD0A0A2-B9E5-4433-87C0-68B6B72699C7") || t == guid_bytes(LINUX_FS))
+        && entry.attributes() & LEGACY_BOOTABLE == 0
 }
 
 pub fn data_sectors(total: u64) -> u64 {
