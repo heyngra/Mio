@@ -107,6 +107,18 @@ mod linux {
             })
         }
 
+        pub fn boot() -> Option<Self> {
+            let root = fs::canonicalize("/dev/disk/by-partlabel/root-a").ok()?;
+            let partition = root.file_name()?.to_str()?.to_owned();
+            let disk = disk_of(&partition)?;
+            Some(Self {
+                mount: PathBuf::new(),
+                partition,
+                disk,
+                id: None,
+            })
+        }
+
         pub fn watch_return(mount: &Path, on_back: impl Fn(Stick) + Send + 'static) -> Result<()> {
             let fd = open_uevents()?;
             let mount = mount.to_path_buf();
@@ -275,6 +287,10 @@ mod other {
 
     impl Stick {
         pub fn find(_mount: &Path) -> Option<Self> {
+            None
+        }
+
+        pub fn boot() -> Option<Self> {
             None
         }
 

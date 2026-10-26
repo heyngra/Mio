@@ -45,6 +45,12 @@ impl App {
         {
             eprintln!("animeos: cannot watch the stick: {e:#}");
         }
+        if matches!(self.data, DataState::NoRoom | DataState::Failed)
+            && let Some(boot) = Stick::boot()
+            && let Err(e) = boot.watch(|| post(App::boot_stick_removed))
+        {
+            eprintln!("animeos: cannot watch the boot stick: {e:#}");
+        }
         if let Some(stick) = &self.stick
             && let Err(e) = Stick::watch_return(&stick.mount, |back| {
                 post(move |app| app.stick_returned(back))
@@ -318,6 +324,15 @@ impl App {
         if let Some(stick) = self.stick.clone() {
             std::thread::spawn(move || stick.cleanup());
         }
+        self.rebuild_settings();
+        self.show_screen();
+    }
+
+    pub(super) fn boot_stick_removed(&mut self) {
+        if !matches!(self.data, DataState::NoRoom | DataState::Failed) {
+            return;
+        }
+        self.data = DataState::Removed;
         self.rebuild_settings();
         self.show_screen();
     }
