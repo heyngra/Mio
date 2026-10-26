@@ -104,7 +104,9 @@ mod linux {
             let f = pairs(line);
             let get = |k: &str| f.get(k).map_or("", String::as_str);
             let bytes: u64 = get("SIZE").parse().unwrap_or(0);
-            if get("TYPE") != "disk" || get("TRAN") != "usb" || get("RM") != "1" || bytes == 0 {
+            let test_disk = std::env::var("ANIMEOS_FLASH_TEST_DISK").is_ok_and(|n| n == get("NAME"));
+            let usb = get("TYPE") == "disk" && get("TRAN") == "usb" && get("RM") == "1";
+            if !(usb || test_disk) || bytes == 0 {
                 continue;
             }
             if get("LOG-SEC") != "512" || is_system(get("NAME")) {
