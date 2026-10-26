@@ -32,10 +32,12 @@ def main():
             failures.append(name)
 
     first = vm(
-        image, ["--disk-mib", "1536", "--keep", stick], [f"grep -c /run/animeos/stick /proc/mounts", f"ls {MACHINES}/*/store.bin"],
+        image, ["--disk-mib", "1536", "--keep", stick],
+        ["grep -c /run/animeos/stick /proc/mounts", f"ls {MACHINES}/*/store.bin", "blockdev --getsize64 /dev/disk/by-partlabel/data"],
         script="sleep 9; keys esc; sleep 1.5; keys esc; sleep 3",
     )
-    check("first boot creates the data partition", "DATA creating the data partition" in first)
+    check("first boot creates the data partition", "DATA creating a 32 MiB data partition" in first)
+    check("the data partition is 32 MiB", re.search(rf"\n{32 * 1024 * 1024}\n", first) is not None)
     check("first boot mounts it", "DATA mounted" in first)
     check("the app saved its store on the stick", re.search(r"machines/\S+/store\.bin", first) is not None)
 

@@ -3,7 +3,8 @@ say() { echo "ANIMEOS: $*"; }
 
 MNT=/run/animeos/stick
 MIB=2048
-MIN_DATA=$((256 * MIB))
+DATA_MIB=32
+DATA_SECTORS=$((DATA_MIB * MIB))
 FS_TYPE_LINUX=0FC63DAF-8483-4772-8E79-3D69D8477DE4
 
 mkdir -p "$MNT"
@@ -19,29 +20,22 @@ disk="/dev/$(lsblk -no pkname "$root" | head -n1)"
 data=$(readlink -f /dev/disk/by-partlabel/data 2>/dev/null)
 if [ -z "$data" ] || [ ! -b "$data" ]; then
 	last_end=0
-	root_size=0
 	table=/run/animeos/partitions.txt
 	sfdisk -d "$disk" 2>/dev/null | sed -n 's/^\/dev\/[^ ]* *: *//p' | sed 's/,/ /g; s/= */=/g' \
 		| awk '{ for (i = 1; i <= NF; i++) { split($i, kv, "="); v[kv[1]] = kv[2] } gsub(/"/, "", v["name"]); print v["start"], v["size"], v["name"] }' >"$table"
 	while read -r start size name; do
 		end=$((start + size))
 		[ "$end" -gt "$last_end" ] && last_end=$end
-		[ "$name" = root-a ] && root_size=$size
 	done <"$table"
 	total=$(blockdev --getsz "$disk")
 	usable_end=$((total - 34))
-	free=$((usable_end - last_end))
-	if [ "$free" -lt "$MIN_DATA" ]; then
-		say "DATA none (only $((free / MIB)) MiB free on $disk, no room for saved data)"
+	start=$(( (usable_end - DATA_SECTORS + 1) / MIB * MIB ))
+	if [ "$start" -lt "$last_end" ]; then
+		say "DATA none (only $(((usable_end - last_end) / MIB)) MiB free on $disk, no room for $DATA_MIB MiB of saved data)"
 		exit 0
 	fi
-	start=$last_end
-	if [ "$root_size" -gt 0 ] && [ "$free" -ge $((root_size + MIN_DATA)) ]; then
-		start=$((last_end + root_size))
-	fi
-	start=$(( (start + MIB - 1) / MIB * MIB ))
-	say "DATA creating the data partition on $disk from sector $start"
-	if ! echo "start=$start, type=$FS_TYPE_LINUX, name=data" | sfdisk --append --quiet --no-reread "$disk" >/run/animeos/sfdisk.log 2>&1; then
+	say "DATA creating a $DATA_MIB MiB data partition on $disk from sector $start"
+	if ! echo "start=$start, size=$DATA_SECTORS, type=$FS_TYPE_LINUX, name=data" | sfdisk --append --quiet --no-reread "$disk" >/run/animeos/sfdisk.log 2>&1; then
 		say "DATA none (sfdisk failed: $(tail -n1 /run/animeos/sfdisk.log))"
 		exit 0
 	fi
