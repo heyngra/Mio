@@ -325,7 +325,7 @@ SCREENS["torrent-picker"] = () => {
 
 const SETTINGS_CATS = [
   ["palette", "Appearance"], ["play", "Player"], ["captions", "Subtitles"], ["volume-2", "Sound"], ["wifi", "Network & VPN"],
-  ["magnet", "Torrents"], ["puzzle", "Extensions"], ["globe", "AniList"], ["usb", "Storage & stick"], ["gamepad-2", "Input & gamepad"],
+  ["magnet", "Torrents"], ["puzzle", "Extensions"], ["user-round", "Accounts"], ["usb", "Storage & stick"], ["gamepad-2", "Input & gamepad"],
   ["download", "Updates"], ["info", "About this PC"],
 ];
 function settings(active, body) {
@@ -407,18 +407,53 @@ SCREENS["settings-updates"] = () => settings("Updates", `
     ${listRow("history", "Previous version", "0.4.2", `<div class="btn sm" style="opacity:.45">Roll back</div>`)}`)}
 `);
 
-SCREENS["settings-anilist"] = () => settings("AniList", `
-  <div class="panel row gap20" style="padding:24px;background:linear-gradient(120deg,var(--surface),var(--accent-soft))">
-    <img src="${A(FRIEREN.cover)}" style="width:76px;height:76px;border-radius:38px;object-fit:cover;object-position:top">
-    <div class="grow"><h2>yuki_watches</h2><div class="dim" style="margin-top:3px">Synced 2 min ago</div></div>
-    <div class="col" style="align-items:flex-end"><h2>412 episodes</h2><span class="dim" style="font-size:14px">8.2 days watched</span></div>
-    <div class="btn sm">Sign out</div></div>
+const TRACKERS = { anilist: ["AniList", "#02a9ff", "AL"], mal: ["MyAnimeList", "#2e51a2", "MAL"] };
+const trackerLogo = (id, size = 56) => `<div style="width:${size}px;height:${size}px;border-radius:${size / 4}px;flex:none;display:grid;place-items:center;background:${TRACKERS[id][1]};color:#fff;font-weight:900;font-size:${size / 3.2}px;letter-spacing:-.5px">${TRACKERS[id][2]}</div>`;
+function account(id, { user, synced, eps, days, primary } = {}) {
+  return `<div class="panel row gap20" style="padding:22px">
+    ${trackerLogo(id)}
+    <div class="grow"><div class="row gap8"><h3>${TRACKERS[id][0]}</h3>${primary ? `<span class="tag accent">Primary</span>` : ""}</div>
+      <div class="dim" style="margin-top:3px">${user ? `${user} · synced ${synced}` : "Not signed in"}</div></div>
+    ${user ? `<div class="col" style="align-items:flex-end;margin-right:8px"><div style="font-weight:800;font-size:20px">${eps} episodes</div><span class="dim" style="font-size:14px">${days} days</span></div>
+      <div class="btn sm">Sign out</div>` : `<div class="btn sm primary">${ic("log-in", "i20")}Sign in</div>`}</div>`;
+}
+SCREENS["settings-accounts"] = (o = {}) => settings("Accounts", `
+  <h2>Accounts</h2>
+  <div class="col gap12" style="margin-top:16px">
+    ${account("anilist", { user: "yuki_watches", synced: "2 min ago", eps: 412, days: 8.2, primary: true })}
+    ${o.malOut ? account("mal") : account("mal", { user: "yuki_w", synced: "2 min ago", eps: 409, days: 8.1 })}
+  </div>
   ${group("SYNC", `
-    ${listRow("list-checks", "Update progress", "", valueChevron("At 80%"))}
+    ${listRow("list", "Lists and scores from", "", valueChevron("AniList"))}
+    ${listRow("list-checks", "Mark watched at", "", valueChevron("80%"))}
     ${listRow("eye-off", "Private mode", "", toggle(false))}
-    ${listRow("bell", "New episode notifications", "", toggle(true))}
-    ${listRow("skip-forward", "Skip intro and ending", "", toggle(true))}`)}
+    ${listRow("bell", "New episode notifications", "", toggle(true))}`)}
 `);
+
+function fakeQr(n = 25, px = 9) {
+  let seed = 7, cells = "";
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const finder = (x, y) => [[0, 0], [n - 7, 0], [0, n - 7]].some(([fx, fy]) => {
+    const dx = x - fx, dy = y - fy;
+    if (dx < 0 || dy < 0 || dx > 6 || dy > 6) return null;
+    return dx === 0 || dy === 0 || dx === 6 || dy === 6 || (dx >= 2 && dx <= 4 && dy >= 2 && dy <= 4);
+  });
+  const inFinder = (x, y) => [[0, 0], [n - 7, 0], [0, n - 7]].some(([fx, fy]) => x - fx >= -1 && y - fy >= -1 && x - fx <= 7 && y - fy <= 7);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const on = inFinder(x, y) ? finder(x, y) : rnd() > 0.52;
+    if (on) cells += `<rect x="${x * px}" y="${y * px}" width="${px}" height="${px}"/>`;
+  }
+  return `<svg width="${n * px}" height="${n * px}" viewBox="0 0 ${n * px} ${n * px}" fill="#000">${cells}</svg>`;
+}
+SCREENS["account-signin"] = () => over(SCREENS["settings-accounts"]({ malOut: true }), `<div class="scrim"></div><div class="modal" style="width:560px">
+  <div class="row gap16">${trackerLogo("mal", 48)}<h2 style="margin:0">Sign in to MyAnimeList</h2></div>
+  <div class="row gap24" style="margin-top:24px;align-items:center">
+    <div style="padding:14px;background:#fff;border-radius:16px;flex:none">${fakeQr()}</div>
+    <div class="col gap12"><div style="font-weight:700;font-size:18px">Scan with your phone</div>
+      <div class="dim">Code</div><div style="font-size:34px;font-weight:800;letter-spacing:4px;font-variant-numeric:tabular-nums">K4P 9QX</div>
+      <div class="row gap8 dim" style="margin-top:6px">${ic("loader", "i20")}Waiting</div></div></div>
+  <div class="actions"><div class="btn ghost">Cancel</div></div></div>`);
+
 
 function quickSettings() {
   const tile = (icon, t, s, on) => `<div class="row gap12" style="height:72px;padding:0 16px;border-radius:20px;background:${on ? "var(--accent)" : "var(--surface-2)"};color:${on ? "var(--on-accent)" : "var(--text)"}">
@@ -485,7 +520,7 @@ SCREENS.gamepad = () => {
 };
 
 function onboarding(step, body) {
-  const steps = ["Language", "Keyboard", "Wi-Fi", "Theme", "AniList"];
+  const steps = ["Language", "Keyboard", "Wi-Fi", "Theme", "Accounts"];
   return `<div style="position:absolute;inset:0;background:var(--bg);overflow:hidden">
     <img src="${A(FRIEREN.banner)}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:blur(40px) saturate(1.2);opacity:.35;transform:scale(1.2)">
     <div style="position:absolute;inset:0;background:linear-gradient(180deg,transparent,var(--bg) 80%)"></div>
