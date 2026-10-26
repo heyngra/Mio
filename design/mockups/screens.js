@@ -247,7 +247,7 @@ SCREENS.torrents = () => {
         <div class="grow">
           <div class="row gap8"><span class="tag accent">${ic("play", "i16")}Playing</span><span class="tag">Batch · 24 files</span><span class="tag">Nyaa</span></div>
           <h2 style="margin-top:10px" class="ell">[Judas] Vinland Saga S1 (BD 1080p HEVC x265 10bit Dual-Audio)</h2>
-          <div class="dim" style="margin-top:4px">Streaming episode 7 · 34.2 GB total, nothing is written to disk</div>
+          <div class="dim" style="margin-top:4px">Episode 7 · 34.2 GB</div>
           <div class="row gap24" style="margin-top:14px;font-weight:600">
             <span class="row gap8">${ic("arrow-down", "i20")}8.4 MB/s</span><span class="row gap8 dim">${ic("arrow-up", "i20")}320 KB/s</span>
             <span class="row gap8 dim">${ic("users", "i20")}42 peers · 118 seeds</span><span class="row gap8 dim">${ic("memory-stick", "i20")}1.2 / 3.4 GB RAM</span>
@@ -280,14 +280,14 @@ SCREENS.torrents = () => {
 
 SCREENS["torrent-add"] = () => {
   const modal = `<div class="scrim"></div><div class="modal" style="width:640px">
-    <h2>Add torrent</h2><p>Torrents stream into memory. Nothing is saved to the stick or the drives.</p>
+    <h2>Add torrent</h2>
     <div class="field focus" style="margin-top:22px">${ic("magnet", "i20")}<span style="color:var(--text)" class="ell">magnet:?xt=urn:btih:9f4c1e7d…&dn=%5BSubsPlease%5D+Dandadan+-+06</span></div>
     <div class="row gap12" style="margin-top:14px">
       <div class="btn grow">${ic("clipboard-paste", "i20")}Paste</div>
       <div class="btn grow">${ic("file", "i20")}.torrent from a drive</div>
     </div>
     <div class="panel row gap12" style="margin-top:18px;padding:14px 16px;background:var(--surface-2)">
-      <span style="color:var(--ok)">${ic("memory-stick", "i20")}</span><div class="grow" style="font-size:14px"><b>1.3 GB, fits in memory.</b> <span class="dim">3.4 GB free for torrents.</span></div></div>
+      <span style="color:var(--ok)">${ic("memory-stick", "i20")}</span><div class="grow" style="font-size:14px"><b>1.3 GB</b> <span class="dim">· 3.4 GB RAM free</span></div></div>
     <div class="actions"><div class="btn ghost">Cancel</div><div class="btn primary">${ic("play", "i20")}Play</div></div></div>`;
   return over(SCREENS.torrents(), modal);
 };
@@ -317,7 +317,7 @@ SCREENS["torrent-picker"] = () => {
       ${r(false, "SubsPlease", "[SubsPlease] Dandadan - 06 (720p) [E5F6A7B8].mkv", "720p", "720 MB", "820", "30", "2 h", [], "SubsPlease")}
     </div>
     <div class="row gap12" style="position:absolute;left:28px;right:28px;bottom:24px">
-      <span class="dim row gap8" style="font-size:14px">${ic("memory-stick", "i16")}Streams into RAM · 3.4 GB free</span><div class="grow"></div>
+      <span class="dim row gap8" style="font-size:14px">${ic("memory-stick", "i16")}3.4 GB RAM free</span><div class="grow"></div>
       <div class="chip">${ic("toggle-right", "i16")}Auto-pick best next time</div><div class="btn primary">${ic("play", "i20")}Play SubsPlease 1080p</div></div>
   </div>`;
   return over(SCREENS.series(), body);
@@ -354,11 +354,11 @@ SCREENS["settings-appearance"] = () => settings("Appearance", `
   <h2>Theme</h2>
   <div class="row gap16" style="margin-top:16px;flex-wrap:wrap">${THEMES.map((t) => themeCard(t, t[0] === (document.documentElement.dataset.theme || "dusk"), 144)).join("")}</div>
   ${group("DISPLAY", `
-    ${listRow("scaling", "Interface size", "Automatic, from the screen size (13.3 in, 1920 × 1080)", valueChevron("Auto · 125%"))}
-    ${listRow("languages", "Show titles in", "AniList titles: English, Romaji or Native", valueChevron("English"))}
-    ${listRow("sparkles", "Reduce motion", "Fades only, no slides", toggle(false))}
-    ${listRow("moon", "Dim when idle", "On battery, dim the screen after 2 minutes on Home", toggle(true))}`)}
-  ${group("LANGUAGE", listRow("globe", "Language", "More languages later", valueChevron("English")))}
+    ${listRow("scaling", "Interface size", "13.3 in · 1920 × 1080", valueChevron("Auto · 125%"))}
+    ${listRow("languages", "Show titles in", "", valueChevron("English"))}
+    ${listRow("sparkles", "Reduce motion", "", toggle(false))}
+    ${listRow("moon", "Dim when idle", "", toggle(true))}`)}
+  ${group("LANGUAGE", listRow("globe", "Language", "", valueChevron("English")))}
 `);
 
 SCREENS["settings-network"] = () => settings("Network & VPN", `
@@ -372,15 +372,14 @@ SCREENS["settings-network"] = () => settings("Network & VPN", `
   </div>
   ${group("VPN", `
     ${listRow("shield-check", "WireGuard · Mullvad NL", "Connected 42 min · 185.65.134.x", toggle(true), { accent: true })}
-    ${listRow("route", "Use VPN for", "Only torrent traffic, or everything", valueChevron("Torrents only"))}
-    ${listRow("octagon-pause", "Kill switch", "Pause torrents when the VPN drops", toggle(true))}
-    ${listRow("file-plus", "Import configuration", "A WireGuard .conf from a drive, or paste it", chevron())}`)}
+    ${listRow("route", "Use VPN for", "", valueChevron("Torrents only"))}
+    ${listRow("octagon-pause", "Kill switch", "", toggle(true))}
+    ${listRow("file-plus", "Import configuration", "", chevron())}`)}
   ${group("ETHERNET", listRow("cable", "Wired", "Cable not connected", ""))}
 `);
 
 SCREENS["settings-extensions"] = () => settings("Extensions", `
   <div class="row gap12"><h2>Extensions</h2><div class="grow"></div><div class="btn sm">${ic("refresh-cw", "i20")}Check updates</div><div class="btn sm primary">${ic("plus", "i20")}Add repository</div></div>
-  <div class="dim" style="margin-top:6px">Anime OS ships with no sources. Add a repository URL to install extensions.</div>
   ${group("TORRENT SOURCES · SHIRU AND HAYASE FORMAT", `
     ${listRow("puzzle", "Nyaa", "v2.0.1 · example.org/…/Hayase-Extensions · Sub · All languages", `<span class="tag">Medium accuracy</span>${toggle(true)}`, { accent: true })}
     ${listRow("puzzle", "SubsPlease", "v1.0.2 · same repository · Sub · English", `<span class="tag ok">High accuracy</span>${toggle(true)}`, { accent: true })}
@@ -396,30 +395,29 @@ SCREENS["settings-updates"] = () => settings("Updates", `
       <div class="grow"><div class="dim" style="font-weight:600">New version</div><h2 style="font-size:26px">Anime OS 0.5.0</h2><div class="dim" style="margin-top:2px">412 MB · released 24 Oct 2026</div></div>
       <div class="btn primary">${ic("rotate-cw", "i20")}Restart to update</div></div>
     <div class="bar" style="margin-top:22px;height:10px"><div style="width:100%;background:var(--ok)"></div></div>
-    <div class="row" style="margin-top:8px;font-size:14px;font-weight:600"><span style="color:var(--ok)" class="row gap8">${ic("circle-check", "i16")}Downloaded and verified into slot B</span><div class="grow"></div><span class="dim">You can keep watching</span></div>
+    <div class="row" style="margin-top:8px;font-size:14px;font-weight:600"><span style="color:var(--ok)" class="row gap8">${ic("circle-check", "i16")}Downloaded</span><div class="grow"></div></div>
     <div style="margin-top:20px;line-height:1.7" class="dim">
       <div class="row gap8">${ic("dot", "i16")}Torrent streaming with the RAM buffer view</div>
       <div class="row gap8">${ic("dot", "i16")}Seek previews while dragging</div>
       <div class="row gap8">${ic("dot", "i16")}Six themes, including Daylight and Pastel</div></div>
   </div>
   ${group("THIS STICK", `
-    ${listRow("layers", "Two slots", "Slot A runs 0.4.2. Slot B holds 0.5.0. If 0.5.0 fails to start three times, the stick goes back to 0.4.2.", "")}
-    ${listRow("refresh-cw", "Check automatically", "When connected to Wi-Fi, never on mobile hotspots", toggle(true))}
-    ${listRow("history", "Previous version", "After the update, 0.4.2 stays in slot A and you can go back to it", `<div class="btn sm" style="opacity:.45">Roll back</div>`)}`)}
+    ${listRow("layers", "Two slots", "A: 0.4.2 · B: 0.5.0", "")}
+    ${listRow("refresh-cw", "Check automatically", "", toggle(true))}
+    ${listRow("history", "Previous version", "0.4.2", `<div class="btn sm" style="opacity:.45">Roll back</div>`)}`)}
 `);
 
 SCREENS["settings-anilist"] = () => settings("AniList", `
   <div class="panel row gap20" style="padding:24px;background:linear-gradient(120deg,var(--surface),var(--accent-soft))">
     <img src="${A(FRIEREN.cover)}" style="width:76px;height:76px;border-radius:38px;object-fit:cover;object-position:top">
-    <div class="grow"><h2>yuki_watches</h2><div class="dim" style="margin-top:3px">Signed in on this PC · last sync 2 min ago</div></div>
+    <div class="grow"><h2>yuki_watches</h2><div class="dim" style="margin-top:3px">Synced 2 min ago</div></div>
     <div class="col" style="align-items:flex-end"><h2>412 episodes</h2><span class="dim" style="font-size:14px">8.2 days watched</span></div>
     <div class="btn sm">Sign out</div></div>
   ${group("SYNC", `
-    ${listRow("list-checks", "Update progress", "Mark an episode watched at 80%", valueChevron("At 80%"))}
-    ${listRow("eye-off", "Private mode", "Watch without updating AniList", toggle(false))}
-    ${listRow("bell", "New episode notifications", "For shows you have started", toggle(true))}
-    ${listRow("skip-forward", "Skip intro and ending", "Timestamps from AniSkip when the file has no chapters", toggle(true))}`)}
-  ${group("PRIVACY", listRow("key-round", "Token", "Stored encrypted on the stick, readable only on this PC", ""))}
+    ${listRow("list-checks", "Update progress", "", valueChevron("At 80%"))}
+    ${listRow("eye-off", "Private mode", "", toggle(false))}
+    ${listRow("bell", "New episode notifications", "", toggle(true))}
+    ${listRow("skip-forward", "Skip intro and ending", "", toggle(true))}`)}
 `);
 
 function quickSettings() {
@@ -435,13 +433,13 @@ function quickSettings() {
       ${tile("bell-off", "Do not disturb", "Off", false)}${tile("coffee", "Keep awake", "Off", false)}</div>
     <div class="col" style="margin-top:12px">${slider("sun", 70, "70%")}${slider("volume-2", 55, "Speakers " + ic("chevron-right", "i16"))}</div>
     <div class="row gap12" style="margin-top:10px;padding:14px 16px;border-radius:18px;background:var(--surface-2)">
-      <span style="color:var(--ok)">${ic("usb", "i20")}</span><div class="grow"><div style="font-weight:700;font-size:15px">Anime OS stick</div><div class="dim" style="font-size:13px">Saving · safe to remove after eject</div></div>
+      <span style="color:var(--ok)">${ic("usb", "i20")}</span><div class="grow"><div style="font-weight:700;font-size:15px">Anime OS stick</div><div class="dim" style="font-size:13px">Saving</div></div>
       <div class="btn sm">${ic("log-out", "i20")}Eject</div></div>
     <div class="row gap10" style="margin-top:14px;gap:10px">
       <div class="btn sm grow">${ic("moon", "i20")}Sleep</div><div class="btn sm grow">${ic("rotate-ccw", "i20")}Restart</div><div class="btn sm grow danger">${ic("power", "i20")}Power off</div></div>
     <div class="row" style="margin-top:22px"><h3>Notifications</h3><div class="grow"></div><span class="dim" style="font-weight:600;font-size:14px">Clear all</span></div>
     <div class="col gap8" style="margin-top:10px">
-      ${toast("download", "", "Update ready", "Anime OS 0.5.0. Restart when you like.")}
+      ${toast("download", "", "Update ready", "Anime OS 0.5.0")}
       ${toast("tv", "ok", "Dandadan episode 6 is out", "2 hours ago")}
     </div></div>`;
 }
@@ -456,22 +454,22 @@ function mixer() {
     <div class="dim" style="font-weight:700;font-size:13px;margin:10px 4px 6px;letter-spacing:.3px">OUTPUT</div>
     ${out("speaker", "Speakers", "Built-in", true)}${out("headphones", "Headphones", "Jack, unplugged", false)}${out("monitor-speaker", "LG TV", "HDMI", false)}
     <div class="dim" style="font-weight:700;font-size:13px;margin:14px 4px 6px;letter-spacing:.3px">PLAYER</div>
-    <div class="list-row" style="padding:8px 4px;border:none"><div class="grow"><div class="lt">Volume boost</div><div class="ls">Up to 150% for quiet files</div></div>${toggle(false)}</div>
-    <div class="list-row" style="padding:8px 4px;border:none"><div class="grow"><div class="lt">Night mode</div><div class="ls">Quieter openings, louder dialogue</div></div>${toggle(true)}</div>
+    <div class="list-row" style="padding:8px 4px;border:none"><div class="grow"><div class="lt">Volume boost</div></div>${toggle(false)}</div>
+    <div class="list-row" style="padding:8px 4px;border:none"><div class="grow"><div class="lt">Night mode</div></div>${toggle(true)}</div>
   </div>`;
 }
 SCREENS.mixer = () => over(SCREENS.home(), mixer());
 
 SCREENS.toasts = () => over(SCREENS.home(), `<div class="toasts">
   ${toast("wifi", "ok", "Connected to HomeNet", "", { timer: 70 })}
-  ${toast("battery-low", "warn", "Battery at 15%", "Plug in the charger soon.", { timer: 35 })}
-  ${toast("usb", "danger", "USB stick removed", "Watching works. History from now on is saved when you plug it back in.", { action: "What does this mean?" })}
+  ${toast("battery-low", "warn", "Battery at 15%", "", { timer: 35 })}
+  ${toast("usb", "danger", "USB stick removed", "Not saving until it is back")}
 </div>`);
 
 SCREENS["modal-usb"] = () => over(SCREENS.home({ status: { stick: "gone", torrent: null } }), `<div class="scrim"></div><div class="modal">
   <div class="big-ic" style="background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)">${ic("usb", "i36")}</div>
   <h2>The USB stick was removed</h2>
-  <p>Anime OS runs from memory, so you can keep watching. Your progress is kept until you power off, and it is saved as soon as you plug the stick back in.</p>
+  <p>Progress is saved when you plug it back in.</p>
   <div class="actions"><div class="btn primary">Keep watching</div></div></div>`);
 
 SCREENS.gamepad = () => {
@@ -498,7 +496,7 @@ function onboarding(step, body) {
     </div>${status({ torrent: null })}</div>`;
 }
 SCREENS["onboarding-wifi"] = () => onboarding(2, `
-  <h1>Connect to the internet</h1><p class="dim" style="margin-top:8px;line-height:1.5">For artwork, AniList and torrents. Files on your drives work without it.</p>
+  <h1>Connect to the internet</h1>
   <div class="panel" style="margin-top:22px;background:var(--surface-2)">
     ${listRow("wifi", "HomeNet", "Secured · strong", ic("lock", "i16"), { accent: true })}
     ${listRow("wifi", "HomeNet-2.4", "Secured", ic("lock", "i16"))}
@@ -506,6 +504,6 @@ SCREENS["onboarding-wifi"] = () => onboarding(2, `
   </div>
   <div class="row gap12" style="margin-top:26px"><div class="btn ghost">${ic("chevron-left", "i20")}Back</div><div class="grow"></div><div class="btn">Skip</div><div class="btn primary">Next${ic("chevron-right", "i20")}</div></div>`);
 SCREENS["onboarding-theme"] = () => onboarding(3, `
-  <h1>Pick a look</h1><p class="dim" style="margin-top:8px">You can change it later in Settings.</p>
+  <h1>Pick a look</h1>
   <div class="row" style="margin-top:24px;gap:14px;flex-wrap:wrap">${THEMES.map((t) => themeCard(t, t[0] === document.documentElement.dataset.theme, 218)).join("")}</div>
   <div class="row gap12" style="margin-top:26px"><div class="btn ghost">${ic("chevron-left", "i20")}Back</div><div class="grow"></div><div class="btn primary">Next${ic("chevron-right", "i20")}</div></div>`);
