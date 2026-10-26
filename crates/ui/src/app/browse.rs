@@ -9,10 +9,6 @@ use crate::library::LibraryState;
 use crate::screen::{Action, Screen};
 use crate::{Browse, CardData, HeroData, ShelfData};
 
-fn color(rgb: u32) -> slint::Color {
-    slint::Color::from_rgb_u8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
-}
-
 fn card_data(card: &Card) -> CardData {
     let (c1, c2) = art::colors(&card.art);
     CardData {
@@ -21,8 +17,8 @@ fn card_data(card: &Card) -> CardData {
         count: card.count as i32,
         progress: card.progress.unwrap_or(-1.0),
         source: icon(card.source),
-        c1: color(c1),
-        c2: color(c2),
+        c1: art::color(c1),
+        c2: art::color(c2),
         initials: art::initials(&card.art).into(),
     }
 }
@@ -46,8 +42,8 @@ impl App {
                     title: h.title.clone().into(),
                     meta: h.meta.clone().into(),
                     play: h.play.clone().into(),
-                    c1: color(c1),
-                    c2: color(c2),
+                    c1: art::color(c1),
+                    c2: art::color(c2),
                     series: h.series.is_some(),
                 });
             }
@@ -103,8 +99,8 @@ impl App {
             .count();
         ui.set_head_title(series.title.clone().into());
         ui.set_head_initials(art::initials(&series.title).into());
-        ui.set_head_c1(color(c1));
-        ui.set_head_c2(color(c2));
+        ui.set_head_c1(art::color(c1));
+        ui.set_head_c2(art::color(c2));
         ui.set_head_meta(
             format!(
                 "{} {} · {watched} watched",

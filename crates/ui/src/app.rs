@@ -51,7 +51,7 @@ mod system;
 const SCAN_DEPTH: usize = 8;
 const HISTORY_LIMIT: usize = 50;
 const OVERLAY_TIMEOUT: Duration = Duration::from_secs(3);
-const NEXT_PROMPT: Duration = Duration::from_secs(10);
+const NEXT_LEAD: Duration = Duration::from_secs(30);
 const TICK: Duration = Duration::from_millis(250);
 const POKE_THROTTLE: Duration = Duration::from_millis(200);
 const PREFS_SAVE_DELAY: Duration = Duration::from_secs(1);
@@ -178,7 +178,9 @@ struct PlayerView {
     segs_key: Option<(usize, u64)>,
     raised: Option<bool>,
     scrub: Option<f32>,
-    next_deadline: Option<Instant>,
+    next_cancelled: bool,
+    next_at: Option<Instant>,
+    next_timer: Timer,
     stats_window: (Instant, u64, f64),
 }
 
@@ -198,7 +200,9 @@ impl PlayerView {
             segs_key: None,
             raised: None,
             scrub: None,
-            next_deadline: None,
+            next_cancelled: false,
+            next_at: None,
+            next_timer: Timer::default(),
             stats_window: (Instant::now(), 0, 0.0),
         }
     }
@@ -818,6 +822,8 @@ impl App {
         self.playing = None;
         self.overlay_timer.stop();
         self.tick_timer.stop();
+        self.view.next_timer.stop();
+        self.view.next_at = None;
         self.screen = self.view.back_to;
         if let Some(ui) = self.ui() {
             ui.set_player_screen(false);
@@ -886,11 +892,13 @@ impl App {
         let due = fmt::save_due(playing.last_save.elapsed(), paused, pause_started);
         let finished_now = ended && !playing.ended_handled;
         playing.ended_handled |= ended;
+        let has_next = playing.next.is_some();
         if finished_now {
-            if playing.next.is_some() {
-                self.view.next_deadline = Some(Instant::now() + NEXT_PROMPT);
-            }
             self.save_progress(true);
+            if has_next && !self.view.next_cancelled {
+                self.play_next();
+                return;
+            }
         } else if loaded && due {
             self.save_progress(false);
         }
@@ -904,9 +912,30 @@ impl App {
     }
 
     fn cancel_next(&mut self) {
-        self.view.next_deadline = None;
+        self.view.next_cancelled = true;
+        self.view.next_at = None;
+        self.view.next_timer.stop();
         self.sync_player();
         self.retime();
+    }
+
+    fn preview_next(&mut self) {
+        let Some(path) = self.playing.as_ref().map(|p| PathBuf::from(&p.key.0)) else {
+            return;
+        };
+        if let Some(playing) = &mut self.playing {
+            playing.next = Some(path);
+        }
+        let duration = self.pstate.duration;
+        if duration > 0.0 {
+            self.player.seek_absolute((duration - 12.0).max(0.0));
+        }
+        self.hide_overlay();
+        self.sync_player();
+    }
+
+    fn next_shown(&self) -> bool {
+        self.next_card().is_some() && !self.overlay_visible()
     }
 
     fn skip(&mut self) {
@@ -948,12 +977,6 @@ impl App {
 
     fn tick(&mut self) {
         if self.screen != Screen::Player {
-            return;
-        }
-        if let Some(deadline) = self.view.next_deadline
-            && deadline <= Instant::now()
-        {
-            self.play_next();
             return;
         }
         let playing = self.pstate.loaded && !self.pstate.paused && !self.pstate.ended;
@@ -1051,7 +1074,7 @@ impl App {
         match input.key {
             Key::Space => self.toggle_pause(),
             Key::Enter => {
-                if self.view.next_deadline.is_some() {
+                if self.next_shown() {
                     self.play_next();
                 } else {
                     self.toggle_pause();
@@ -1062,7 +1085,7 @@ impl App {
             Key::Up => self.step_volume(VOLUME_STEP),
             Key::Down => self.step_volume(-VOLUME_STEP),
             Key::Escape | Key::Backspace => {
-                if self.view.next_deadline.is_some() {
+                if self.next_shown() {
                     self.cancel_next();
                 } else {
                     return Some(Action::Back);
@@ -1759,6 +1782,7 @@ pub(crate) enum Step {
     OpenKeyboard,
     Rail(i32),
     Play(PathBuf),
+    NextCard,
     Quit,
 }
 
@@ -1775,6 +1799,7 @@ impl App {
             Step::OpenKeyboard => self.handle(Action::Search),
             Step::Rail(id) => self.navigate(id),
             Step::Play(path) => self.start(path, None),
+            Step::NextCard => self.preview_next(),
             Step::Quit => {
                 let _ = slint::quit_event_loop();
             }

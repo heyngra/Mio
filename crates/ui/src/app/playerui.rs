@@ -1,10 +1,11 @@
 use std::time::{Duration, Instant};
 
-use animeos_core::chapters::{Chapter, opening, skip_target};
+use animeos_core::chapters::{Chapter, Skip, ending, opening, skip};
 use animeos_core::resume::ResumeState;
 use slint::{ComponentHandle, ModelRc, SharedString, TimerMode, VecModel};
 
-use super::{App, NEXT_PROMPT, OVERLAY_TIMEOUT, POKE_THROTTLE, TICK, to_model, with_app};
+use super::{App, NEXT_LEAD, OVERLAY_TIMEOUT, POKE_THROTTLE, TICK, to_model, with_app};
+use crate::art;
 use crate::fmt;
 use crate::gesture::{self, Context, Level, Outcome, Preview, TapEffect, ToggleEffect, Update};
 use crate::icons::icon;
@@ -54,8 +55,8 @@ pub fn segments(chapters: &[Chapter], duration: f64) -> Vec<(f32, f32)> {
 }
 
 fn skip_label(chapters: &[Chapter], position: f64) -> &'static str {
-    match chapter_at(chapters, position) {
-        Some(c) if c.title.to_lowercase().contains("end") || c.title.contains("ED") => "Skip ending",
+    match skip(chapters, position) {
+        Some((_, Skip::Ending)) => "Skip ending",
         _ => "Skip opening",
     }
 }
@@ -100,7 +101,7 @@ impl App {
         p.set_muted(self.prefs.muted);
         p.set_volume_icon(icon(volume_icon(self.prefs.muted, self.prefs.volume)));
         p.set_has_next(self.playing.as_ref().is_some_and(|p| p.next.is_some()));
-        p.set_skip_visible(skip_target(&self.pstate.chapters, position).is_some());
+        p.set_skip_visible(skip(&self.pstate.chapters, position).is_some());
         p.set_skip_label(skip_label(&self.pstate.chapters, position).into());
         p.set_buffering(self.pstate.loaded && self.pstate.buffering);
         p.set_buffer_percent(self.pstate.buffer_percent as i32);
@@ -121,14 +122,18 @@ impl App {
             p.set_segs(ModelRc::new(VecModel::from(segs)));
         }
 
-        let next = self.playing.as_ref().and_then(|p| p.next.as_deref());
-        match (self.view.next_deadline, next) {
-            (Some(deadline), Some(next)) => {
-                let left = deadline.saturating_duration_since(Instant::now());
+        let next = self.playing.as_ref().and_then(|p| p.next.clone());
+        match (self.next_card(), next) {
+            (Some((left, fraction)), Some(next)) => {
+                let (show, title) = self.next_card_text(&next);
+                let (c1, c2) = art::colors(&show);
                 p.set_next_open(true);
-                p.set_next_seconds(left.as_secs() as i32 + 1);
-                p.set_next_fraction(1.0 - left.as_secs_f32() / NEXT_PROMPT.as_secs_f32());
-                p.set_next_title(next_title(next, &self.playing).into());
+                p.set_next_seconds(left.ceil() as i32);
+                p.set_next_fraction(fraction);
+                p.set_next_title(title.into());
+                p.set_next_c1(art::color(c1));
+                p.set_next_c2(art::color(c2));
+                p.set_next_initials(art::initials(&show).into());
             }
             _ => p.set_next_open(false),
         }
@@ -697,10 +702,55 @@ impl App {
         self.poke_overlay(true);
     }
 
+    fn next_lead(&self) -> f64 {
+        let duration = self.pstate.duration;
+        let mut lead = NEXT_LEAD.as_secs_f64().min(duration / 2.0);
+        if let Some(ending) = ending(&self.pstate.chapters) {
+            lead = lead.max(duration - ending.start);
+        }
+        lead.max(1.0)
+    }
+
+    pub(super) fn next_card(&self) -> Option<(f32, f32)> {
+        self.playing.as_ref()?.next.as_ref()?;
+        if self.view.next_cancelled || !self.pstate.loaded || self.pstate.duration <= 0.0 {
+            return None;
+        }
+        let position = if self.pstate.ended {
+            self.pstate.duration
+        } else {
+            self.player.position().unwrap_or(0.0)
+        };
+        let left = (self.pstate.duration - position).max(0.0);
+        let lead = self.next_lead();
+        (left <= lead).then(|| {
+            (
+                left as f32,
+                (1.0 - (left / lead) as f32).clamp(0.0, 1.0),
+            )
+        })
+    }
+
+    fn next_wait(&self) -> Option<Duration> {
+        self.playing.as_ref()?.next.as_ref()?;
+        if self.view.next_cancelled
+            || !self.pstate.loaded
+            || self.pstate.paused
+            || self.pstate.ended
+            || self.pstate.duration <= 0.0
+        {
+            return None;
+        }
+        let left = self.pstate.duration - self.player.position().unwrap_or(0.0);
+        let wait = left - self.next_lead();
+        (wait > 0.0).then(|| Duration::from_secs_f64(wait))
+    }
+
     pub(super) fn retime(&mut self) {
         let playing = self.pstate.loaded && !self.pstate.paused && !self.pstate.ended;
+        let card = self.next_card().is_some();
         let needed = self.screen == crate::screen::Screen::Player
-            && (self.view.next_deadline.is_some()
+            && (card
                 || (playing
                     && (self.overlay_visible()
                         || self.show_stats
@@ -712,12 +762,44 @@ impl App {
         } else if !needed {
             self.tick_timer.stop();
         }
+        self.wake_for_next(card);
+    }
+
+    fn wake_for_next(&mut self, card: bool) {
+        let wait = if card { None } else { self.next_wait() };
+        let Some(wait) = wait else {
+            self.view.next_at = None;
+            self.view.next_timer.stop();
+            return;
+        };
+        let at = Instant::now() + wait;
+        if self.view.next_at.is_some_and(|old| {
+            at.saturating_duration_since(old) < Duration::from_millis(500)
+                && old.saturating_duration_since(at) < Duration::from_millis(500)
+        }) {
+            return;
+        }
+        self.view.next_at = Some(at);
+        self.view.next_timer.start(TimerMode::SingleShot, wait, || {
+            with_app(|app| {
+                app.sync_player();
+                app.retime();
+            });
+        });
     }
 }
 
-fn next_title(next: &std::path::Path, playing: &Option<super::Playing>) -> String {
-    let _ = playing;
-    fmt::display_title(next)
+impl App {
+    fn next_card_text(&self, next: &std::path::Path) -> (String, String) {
+        let series = self.playing.as_ref().and_then(|p| p.series);
+        let (show, episode) = self.header_for(next, series);
+        let title = if episode.is_empty() {
+            show.clone()
+        } else {
+            format!("{episode} · {show}")
+        };
+        (show, title)
+    }
 }
 
 #[cfg(test)]
