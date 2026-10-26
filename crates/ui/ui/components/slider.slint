@@ -1,0 +1,46 @@
+import { Theme } from "../theme.slint";
+
+export component Slider inherits Rectangle {
+    in property <float> value;
+    in property <color> fill: Theme.accent;
+    in property <color> track: Theme.surface-3;
+    in property <bool> thumb: true;
+    callback scrub(float);
+    callback commit(float);
+    height: Theme.touch;
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 8px;
+        border-radius: 4px;
+        background: root.track;
+        Rectangle {
+            x: 0px;
+            width: parent.width * clamp(root.value, 0.0, 1.0);
+            border-radius: 4px;
+            background: root.fill;
+        }
+    }
+    if root.thumb: Rectangle {
+        x: parent.width * clamp(root.value, 0.0, 1.0) - self.width / 2;
+        y: (parent.height - self.height) / 2;
+        width: 22px;
+        height: 22px;
+        border-radius: 11px;
+        background: #ffffff;
+        drop-shadow-color: #00000066;
+        drop-shadow-blur: 6px;
+        drop-shadow-offset-y: 2px;
+    }
+    touch := TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.scrub(clamp(touch.mouse-x / touch.width, 0.0, 1.0));
+            } else if e.kind == PointerEventKind.up {
+                root.commit(clamp(touch.mouse-x / touch.width, 0.0, 1.0));
+            }
+        }
+        moved => {
+            root.scrub(clamp(touch.mouse-x / touch.width, 0.0, 1.0));
+        }
+    }
+}

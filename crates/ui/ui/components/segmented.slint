@@ -1,0 +1,35 @@
+import { Theme } from "../theme.slint";
+
+export component Segmented inherits Rectangle {
+    in property <[string]> options;
+    in property <int> current;
+    callback picked(int);
+    height: 48px;
+    min-width: row.preferred-width + 8px;
+    border-radius: 24px;
+    background: Theme.surface-2;
+    border-width: 1px;
+    border-color: Theme.line;
+    row := HorizontalLayout {
+        padding: 4px;
+        spacing: 2px;
+        for option[i] in root.options: Rectangle {
+            min-width: label.preferred-width + 36px;
+            border-radius: 20px;
+            background: i == root.current ? Theme.surface : transparent;
+            label := Text {
+                text: option;
+                color: i == root.current ? Theme.text : Theme.dim;
+                font-size: 15px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            TouchArea {
+                clicked => {
+                    root.picked(i);
+                }
+            }
+        }
+    }
+}

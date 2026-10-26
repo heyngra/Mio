@@ -1,0 +1,46 @@
+export component Ring inherits Rectangle {
+    in property <float> fraction;
+    in property <length> stroke: 6px;
+    in property <color> color;
+    in property <color> track: #ffffff40;
+    private property <float> f: clamp(root.fraction, 0.0, 0.999);
+    private property <length> r: (min(root.width, root.height) - root.stroke) / 2;
+    private property <length> c: min(root.width, root.height) / 2;
+    Path {
+        width: parent.width;
+        height: parent.height;
+        stroke: root.track;
+        stroke-width: root.stroke;
+        MoveTo {
+            x: root.c / 1px;
+            y: (root.c - root.r) / 1px;
+        }
+        ArcTo {
+            x: root.c / 1px - 0.01;
+            y: (root.c - root.r) / 1px;
+            radius-x: root.r / 1px;
+            radius-y: root.r / 1px;
+            large-arc: true;
+            sweep: false;
+        }
+    }
+    Path {
+        width: parent.width;
+        height: parent.height;
+        stroke: root.color;
+        stroke-width: root.stroke;
+        stroke-line-cap: round;
+        MoveTo {
+            x: root.c / 1px;
+            y: (root.c - root.r) / 1px;
+        }
+        ArcTo {
+            x: (root.c + root.r * sin(root.f * 360deg)) / 1px;
+            y: (root.c - root.r * cos(root.f * 360deg)) / 1px;
+            radius-x: root.r / 1px;
+            radius-y: root.r / 1px;
+            large-arc: root.f > 0.5;
+            sweep: true;
+        }
+    }
+}

@@ -1,0 +1,29 @@
+import { Theme } from "../theme.slint";
+
+export component Toggle inherits Rectangle {
+    in-out property <bool> on;
+    callback toggled(bool);
+    width: 52px;
+    height: 32px;
+    border-radius: 16px;
+    background: on ? Theme.accent : Theme.surface-3;
+    animate background { duration: Theme.press; }
+    Rectangle {
+        x: root.on ? 24px : 4px;
+        y: 4px;
+        width: 24px;
+        height: 24px;
+        border-radius: 12px;
+        background: root.on ? Theme.on-accent : Theme.dim;
+        animate x { duration: Theme.press; }
+    }
+    TouchArea {
+        x: -8px;
+        y: -8px;
+        width: parent.width + 16px;
+        height: parent.height + 16px;
+        clicked => {
+            root.toggled(!root.on);
+        }
+    }
+}

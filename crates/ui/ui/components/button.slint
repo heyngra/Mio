@@ -1,0 +1,55 @@
+import { Theme } from "../theme.slint";
+import { Icon } from "icon.slint";
+import { FocusRing } from "focus-ring.slint";
+
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <string> kind: "normal";
+    in property <bool> small: false;
+    in property <bool> enabled: true;
+    in property <bool> focused: false;
+    callback clicked();
+    private property <length> h: small ? 44px : Theme.button-h;
+    private property <color> fg: kind == "primary" ? Theme.on-accent : kind == "danger" ? Theme.danger : Theme.text;
+    height: h;
+    min-width: text == "" ? h : content.preferred-width + 2 * (small ? 18px : 24px);
+    border-radius: h / 2;
+    opacity: root.enabled ? 1.0 : 0.4;
+    background: kind == "primary" ? (area.pressed ? Theme.accent.darker(0.15) : Theme.accent)
+        : kind == "ghost" ? (area.pressed || area.has-hover ? Theme.surface-2 : transparent)
+        : kind == "danger" ? (area.pressed || area.has-hover ? Theme.danger.with-alpha(0.28) : Theme.danger.with-alpha(0.18))
+        : (area.pressed || area.has-hover ? Theme.surface-3 : Theme.surface-2);
+    border-width: kind == "primary" ? 0px : 1px;
+    border-color: Theme.line;
+    animate background { duration: Theme.press; }
+    content := HorizontalLayout {
+        alignment: center;
+        spacing: 10px;
+        if root.icon.width > 0: Icon {
+            source: root.icon;
+            tint: root.fg;
+            size: 20px;
+            y: (root.h - self.height) / 2;
+        }
+        if root.text != "": Text {
+            text: root.text;
+            color: root.fg;
+            font-size: small ? 15px : Theme.font;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+    area := TouchArea {
+        enabled: root.enabled;
+        y: (root.h - max(root.h, Theme.touch)) / 2;
+        height: max(root.h, Theme.touch);
+        clicked => {
+            root.clicked();
+        }
+    }
+    FocusRing {
+        active: root.focused;
+        radius: root.h / 2;
+    }
+}

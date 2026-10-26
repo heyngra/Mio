@@ -1,0 +1,45 @@
+import { Theme } from "../theme.slint";
+import { Icon } from "icon.slint";
+import { FocusRing } from "focus-ring.slint";
+
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> on: false;
+    in property <bool> focused: false;
+    callback clicked();
+    height: 40px;
+    min-width: row.preferred-width + 32px;
+    border-radius: 20px;
+    background: on ? Theme.accent-soft : Theme.surface-2;
+    border-width: 1px;
+    border-color: on ? Theme.accent.with-alpha(0.45) : Theme.line;
+    row := HorizontalLayout {
+        alignment: center;
+        spacing: 8px;
+        if root.icon.width > 0: Icon {
+            source: root.icon;
+            tint: root.on ? Theme.accent : Theme.dim;
+            size: 20px;
+            y: (root.height - self.height) / 2;
+        }
+        Text {
+            text: root.text;
+            color: root.on ? Theme.accent : Theme.dim;
+            font-size: Theme.font-small;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+    TouchArea {
+        y: -4px;
+        height: parent.height + 8px;
+        clicked => {
+            root.clicked();
+        }
+    }
+    FocusRing {
+        active: root.focused;
+        radius: 20px;
+    }
+}
