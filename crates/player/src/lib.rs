@@ -63,6 +63,8 @@ pub struct State {
     pub audio_id: Option<i64>,
     pub sub_id: Option<i64>,
     pub chapters: Vec<Chapter>,
+    pub buffering: bool,
+    pub buffer_percent: u8,
 }
 
 impl State {
@@ -94,6 +96,7 @@ struct Core {
     state: Mutex<State>,
     info: Mutex<Info>,
     position: AtomicU64,
+    cached: AtomicU64,
     playing: AtomicBool,
     quit: AtomicBool,
     commands: Mutex<VecDeque<Command>>,
@@ -120,6 +123,7 @@ enum Command {
     Volume(f64),
     Mute(bool),
     SubVisibility(bool),
+    Property(&'static str, String),
 }
 
 fn parse_track_id(s: &str) -> Option<i64> {
@@ -260,6 +264,10 @@ impl Core {
                     state.duration = if let Value::F64(v) = value { v } else { 0.0 };
                     self.read_chapters(state);
                 }
+                ("paused-for-cache", Value::Bool(v)) => state.buffering = v,
+                ("cache-buffering-state", Value::F64(v)) => {
+                    state.buffer_percent = v.clamp(0.0, 100.0) as u8;
+                }
                 ("eof-reached", Value::Bool(true)) => state.ended = true,
                 ("eof-reached", Value::Bool(false)) => {
                     if state.loaded {
@@ -327,6 +335,7 @@ impl Core {
             Command::SubVisibility(v) => self
                 .mpv
                 .set_property("sub-visibility", if v { "yes" } else { "no" }),
+            Command::Property(name, value) => self.mpv.set_property(name, &value),
         };
         if let Err(e) = result {
             eprintln!("animeos: mpv command failed: {e:#}");
@@ -377,6 +386,8 @@ impl Core {
             let mut moved = false;
             if playing || any || settling {
                 moved = self.set_position(self.mpv.get_f64("time-pos"));
+                let cached = self.mpv.get_f64("demuxer-cache-time").unwrap_or(f64::NAN);
+                self.cached.store(cached.to_bits(), Ordering::Release);
             }
             if changed || (moved && !playing) {
                 self.notify();
@@ -446,12 +457,15 @@ impl Player {
         mpv.observe("sid", 5, ObserveKind::String)?;
         mpv.observe("track-list", 6, ObserveKind::None)?;
         mpv.observe("chapter-list", 7, ObserveKind::None)?;
+        mpv.observe("paused-for-cache", 8, ObserveKind::Bool)?;
+        mpv.observe("cache-buffering-state", 9, ObserveKind::F64)?;
 
         let core = Arc::new(Core {
             mpv,
             state: Mutex::new(State::default()),
             info: Mutex::new(Info::default()),
             position: AtomicU64::new(f64::NAN.to_bits()),
+            cached: AtomicU64::new(f64::NAN.to_bits()),
             playing: AtomicBool::new(false),
             quit: AtomicBool::new(false),
             commands: Mutex::new(VecDeque::new()),
@@ -551,6 +565,15 @@ impl Player {
     pub fn position(&self) -> Option<f64> {
         let value = f64::from_bits(self.inner.core.position.load(Ordering::Acquire));
         (!value.is_nan()).then_some(value)
+    }
+
+    pub fn buffered_until(&self) -> Option<f64> {
+        let value = f64::from_bits(self.inner.core.cached.load(Ordering::Acquire));
+        (!value.is_nan()).then_some(value)
+    }
+
+    pub fn set_property(&self, name: &'static str, value: impl Into<String>) {
+        self.send(Command::Property(name, value.into()));
     }
 
     pub fn set_audio_track(&self, id: Option<i64>) {
