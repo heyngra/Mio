@@ -86,7 +86,7 @@ impl Tune {
         match self.aspect {
             1 => "16:9",
             2 => "4:3",
-            _ => "-1",
+            _ => "no",
         }
     }
 
@@ -172,7 +172,7 @@ mod tests {
             aspect: 3,
             ..Tune::default()
         };
-        assert_eq!(t.aspect_value(), "-1");
+        assert_eq!(t.aspect_value(), "no");
         assert_eq!(t.panscan(), "1");
     }
 }

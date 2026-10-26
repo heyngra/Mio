@@ -182,7 +182,7 @@ impl Video {
                 )
                 .build()
             };
-            ui.set_video(image);
+            ui.global::<crate::Player>().set_video(image);
             self.target = Some(target);
         }
         let Some(target) = self.target.as_mut() else {

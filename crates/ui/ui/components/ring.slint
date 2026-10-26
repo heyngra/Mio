@@ -1,7 +1,7 @@
 export component Ring inherits Rectangle {
     in property <float> fraction;
     in property <length> stroke: 6px;
-    in property <color> color;
+    in property <color> ring-color;
     in property <color> track: #ffffff40;
     private property <float> f: clamp(root.fraction, 0.0, 0.999);
     private property <length> r: (min(root.width, root.height) - root.stroke) / 2;
@@ -27,7 +27,7 @@ export component Ring inherits Rectangle {
     Path {
         width: parent.width;
         height: parent.height;
-        stroke: root.color;
+        stroke: root.ring-color;
         stroke-width: root.stroke;
         stroke-line-cap: round;
         MoveTo {

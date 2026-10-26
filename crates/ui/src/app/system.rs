@@ -64,7 +64,8 @@ impl App {
             .setting(onboarding::ONBOARDED)
             .ok()
             .flatten()
-            .is_some();
+            .is_some()
+            || std::env::var_os("ANIMEOS_SKIP_ONBOARDING").is_some();
         let saved = self.store.setting(onboarding::STEP).ok().flatten();
         if let Some(step) = onboarding::start_step(onboarded, saved.as_deref()) {
             self.begin_onboarding(step);
@@ -517,7 +518,7 @@ impl App {
         }
     }
 
-    fn wifi_needed(&self) -> bool {
+    pub(super) fn wifi_needed(&self) -> bool {
         cfg!(target_os = "linux") && !wired_up()
     }
 
@@ -534,6 +535,16 @@ impl App {
                 self.show_screen();
             }
             Step::Wifi => self.open_wifi(),
+            Step::Theme => {
+                let at = crate::theme::Theme::ALL
+                    .iter()
+                    .position(|t| *t == self.prefs.theme)
+                    .unwrap_or(0);
+                self.theme_nav = crate::nav::ListNav::new(crate::theme::Theme::ALL.len());
+                self.theme_nav.select(at);
+                self.screen = Screen::Theme;
+                self.show_screen();
+            }
         }
     }
 

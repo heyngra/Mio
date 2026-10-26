@@ -255,7 +255,7 @@ export component PlayerScreen inherits Rectangle {
                 x: (parent.width - self.width) / 2;
                 fraction: Player.buffer-percent / 100.0;
                 stroke: 7px;
-                color: Theme.accent;
+                ring-color: Theme.accent;
                 track: #ffffff30;
             }
             Text {
@@ -364,6 +364,7 @@ export component PlayerScreen inherits Rectangle {
         x: (root.avail - self.width) / 2;
         y: (root.height - self.height) / 2;
         spacing: 56px;
+        width: self.preferred-width;
         height: 96px;
         Jump {
             icon: Icons.rotate-ccw;
@@ -401,6 +402,7 @@ export component PlayerScreen inherits Rectangle {
         x: 32px;
         y: parent.height - self.height - 24px;
         width: root.avail - 64px;
+        height: self.preferred-height;
         spacing: 0px;
         Text {
             text: Player.scrub-open ? Player.scrub-chapter : Player.chapter;
@@ -516,6 +518,7 @@ export component PlayerScreen inherits Rectangle {
         x: clamp(32px + (root.avail - 64px) * Player.scrub-pos - self.width / 2, 16px, root.avail - self.width - 16px);
         y: parent.height - self.height - 150px;
         width: 400px;
+        height: self.preferred-height;
         spacing: 6px;
         alignment: end;
         Rectangle {
@@ -592,6 +595,7 @@ export component PlayerScreen inherits Rectangle {
     if Player.skip-visible && !Player.next-open && !Player.sheet-open: HorizontalLayout {
         x: root.avail - self.width - 40px;
         y: parent.height - self.height - (root.chrome ? 190px : 76px);
+        width: self.preferred-width;
         height: 52px;
         Button {
             text: Player.skip-label;
@@ -609,6 +613,7 @@ export component PlayerScreen inherits Rectangle {
         x: root.avail - 460px - 40px;
         y: parent.height - self.height - 60px;
         width: 460px;
+        height: self.preferred-height;
         spacing: 12px;
         Text {
             text: @tr("UP NEXT");
@@ -625,7 +630,7 @@ export component PlayerScreen inherits Rectangle {
                 height: 104px;
                 fraction: Player.next-fraction;
                 stroke: 6px;
-                color: Theme.accent;
+                ring-color: Theme.accent;
                 track: #ffffff40;
                 Text {
                     text: Player.next-seconds;

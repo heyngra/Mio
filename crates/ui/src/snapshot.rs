@@ -10,40 +10,27 @@ pub fn script(clip: Option<PathBuf>) -> Vec<(Step, Option<&'static str>)> {
     use Step::*;
     let mut steps = vec![
         (Wait, Some("home")),
-        (Keys(&["\u{f701}"]), None),
-        (
-            Keys(&["\u{f701}", "\u{f701}", "\u{f701}", "\u{f701}", "\u{f701}"]),
-            Some("home-selected"),
-        ),
+        (Keys(&["\u{f701}", "\u{f702}", "\u{f702}"]), Some("home-selected")),
+        (Rail(2), Some("library")),
+        (Keys(&["\u{f703}", "\u{f701}"]), Some("library-selected")),
         (Keys(&["\n"]), Some("series")),
         (Keys(&["\u{1b}"]), None),
+        (Rail(0), None),
         (Keys(&["f"]), Some("search-typing")),
         (OpenKeyboard, Some("search-osk")),
         (Keys(&["\u{1b}"]), None),
+        (Rail(6), Some("settings")),
+        (Keys(&["\u{f703}"]), Some("settings-page")),
         (
-            Keys(&[
-                "\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}",
-                "\u{f700}",
-            ]),
-            None,
+            Keys(&["\u{1b}", "\u{f701}", "\u{f701}"]),
+            Some("settings-sound"),
         ),
         (
-            Keys(&["\u{f701}", "\u{f701}", "\u{f701}", "\n"]),
-            Some("settings"),
-        ),
-        (
-            Keys(&["\u{f701}", "\u{f701}", "\u{f701}", "\n"]),
+            Keys(&["\u{f701}", "\u{f701}", "\u{f701}", "\u{f703}", "\n"]),
             Some("folders"),
         ),
         (Keys(&["\u{1b}", "\u{1b}"]), None),
-        (
-            Keys(&[
-                "\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}", "\u{f700}",
-                "\u{f700}",
-            ]),
-            None,
-        ),
-        (Keys(&["\u{f701}", "\u{f701}", "\n"]), Some("browser")),
+        (Rail(4), Some("browser")),
         (Keys(&["\u{1b}"]), None),
     ];
     if let Some(clip) = clip {
@@ -51,6 +38,10 @@ pub fn script(clip: Option<PathBuf>) -> Vec<(Step, Option<&'static str>)> {
         steps.push((Wait, None));
         steps.push((Wait, None));
         steps.push((Wait, Some("player")));
+        steps.push((Keys(&["e"]), Some("player-episodes")));
+        steps.push((Keys(&["\u{f703}"]), Some("player-subs")));
+        steps.push((Keys(&["\u{f703}", "\u{f703}"]), Some("player-video")));
+        steps.push((Keys(&["\u{1b}"]), None));
         steps.push((Keys(&["c"]), Some("player-chapters")));
         steps.push((Keys(&["\u{1b}"]), None));
         steps.push((Keys(&["i"]), Some("player-stats")));

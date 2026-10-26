@@ -48,3 +48,31 @@ export struct SwitchData {
     label: string,
     on: bool,
 }
+
+export struct CardData {
+    title: string,
+    meta: string,
+    count: int,
+    progress: float,
+    source: image,
+    c1: color,
+    c2: color,
+    initials: string,
+}
+
+export struct ShelfData {
+    title: string,
+    tag: string,
+    wide: bool,
+    cards: [CardData],
+}
+
+export struct HeroData {
+    kicker: string,
+    title: string,
+    meta: string,
+    play: string,
+    c1: color,
+    c2: color,
+    series: bool,
+}

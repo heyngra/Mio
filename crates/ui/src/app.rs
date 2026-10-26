@@ -1,11 +1,11 @@
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use animeos_core::chapters::{opening, skip_target};
+use animeos_core::chapters::skip_target;
 use animeos_core::library::{Library, build_library};
 use animeos_core::media::MediaKey;
 use animeos_core::resume::{Progress, resume_position, worth_saving};
@@ -24,8 +24,9 @@ use crate::browser::{BrowserState, Location};
 use crate::display;
 use crate::theme;
 use crate::fmt;
-use crate::gesture::{self, DragSeek, TapEffect};
+use crate::gesture::{Gesture, Taps};
 use crate::home::HomeState;
+use crate::library::LibraryState;
 use crate::input::{self, Input, Key};
 use crate::metrics::Counters;
 use crate::nav::ListNav;
@@ -34,20 +35,23 @@ use crate::rows::{Marker, Row, model_index};
 use crate::screen::{Action, BrowseMode, Screen};
 use crate::series::SeriesState;
 use crate::settings::{
-    Adjusted, DataState, FoldersState, Outcome, Prefs, SettingsState, SettingsView,
+    DataState, FoldersState, Outcome, Prefs, SettingsState, SettingsView,
 };
 use crate::tracks::{Menu, next_in_cycle};
 use crate::video::Video;
 use crate::wifi_screen::{self, NetAction, WifiState};
 use crate::{AppWindow, RowData};
 
+mod browse;
+mod playerui;
+mod settingsui;
 mod shell;
 mod system;
 
 const SCAN_DEPTH: usize = 8;
 const HISTORY_LIMIT: usize = 50;
 const OVERLAY_TIMEOUT: Duration = Duration::from_secs(3);
-const NEXT_PROMPT: Duration = Duration::from_secs(5);
+const NEXT_PROMPT: Duration = Duration::from_secs(10);
 const TICK: Duration = Duration::from_millis(250);
 const POKE_THROTTLE: Duration = Duration::from_millis(200);
 const PREFS_SAVE_DELAY: Duration = Duration::from_secs(1);
@@ -90,6 +94,36 @@ fn post(f: impl FnOnce(&mut App) + Send + 'static) {
     });
 }
 
+pub struct ScaleState {
+    pick: AtomicU32,
+    auto: AtomicU32,
+}
+
+impl ScaleState {
+    fn new(pick: Option<f32>) -> Self {
+        Self {
+            pick: AtomicU32::new(pick.map_or(0, f32::to_bits)),
+            auto: AtomicU32::new(0),
+        }
+    }
+
+    fn set_pick(&self, pick: Option<f32>) {
+        self.pick.store(pick.map_or(0, f32::to_bits), Ordering::Release);
+    }
+
+    fn set_auto(&self, auto: f32) {
+        self.auto.store(auto.to_bits(), Ordering::Release);
+    }
+
+    fn effective(&self) -> f32 {
+        let load = |a: &AtomicU32| f32::from_bits(a.load(Ordering::Acquire));
+        [load(&self.pick), load(&self.auto)]
+            .into_iter()
+            .find(|v| *v >= 1.0)
+            .unwrap_or(1.0)
+    }
+}
+
 #[derive(Clone)]
 pub struct Remote {
     pub player: Player,
@@ -115,6 +149,8 @@ impl Remote {
 struct Playing {
     key: MediaKey,
     title: String,
+    header: (String, String),
+    series: Option<usize>,
     next: Option<PathBuf>,
     last_save: Instant,
     ended_handled: bool,
@@ -130,10 +166,17 @@ struct Search {
 
 struct PlayerView {
     back_to: Screen,
+    series_back: Screen,
     overlay_shown: bool,
     last_poke: Instant,
     menu: Option<(Menu, ListNav)>,
-    drag: DragSeek,
+    gesture: Gesture,
+    taps: Taps,
+    hold_timer: Timer,
+    tap_timer: Timer,
+    hud_timer: Timer,
+    segs_key: Option<(usize, u64)>,
+    raised: Option<bool>,
     scrub: Option<f32>,
     next_deadline: Option<Instant>,
     stats_window: (Instant, u64, f64),
@@ -143,10 +186,17 @@ impl PlayerView {
     fn new() -> Self {
         Self {
             back_to: Screen::Home,
+            series_back: Screen::Home,
             overlay_shown: false,
             last_poke: Instant::now(),
             menu: None,
-            drag: DragSeek::default(),
+            gesture: Gesture::default(),
+            taps: Taps::default(),
+            hold_timer: Timer::default(),
+            tap_timer: Timer::default(),
+            hud_timer: Timer::default(),
+            segs_key: None,
+            raised: None,
             scrub: None,
             next_deadline: None,
             stats_window: (Instant::now(), 0, 0.0),
@@ -162,10 +212,12 @@ pub struct App {
     shared: Arc<Mutex<State>>,
     display_hz: Arc<AtomicU64>,
     prefs: Prefs,
+    scale: Arc<ScaleState>,
     library: Library,
     scanning: bool,
     screen: Screen,
     home: HomeState,
+    library_view: LibraryState,
     series: Option<SeriesState>,
     browser: Option<BrowserState>,
     settings: SettingsState,
@@ -175,6 +227,7 @@ pub struct App {
     toolbar: Vec<Action>,
     notice: String,
     view: PlayerView,
+    tune: crate::tune::Tune,
     playing: Option<Playing>,
     pstate: State,
     save_failed: bool,
@@ -196,6 +249,7 @@ pub struct App {
     onboarding: Option<onboarding::Step>,
     ejecting: bool,
     layouts: ListNav,
+    theme_nav: ListNav,
     overlays: crate::overlays::Overlays,
     toast_timer: Timer,
     clock_timer: Timer,
@@ -244,10 +298,11 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         .or_else(|| theme::load_scale_override(&*deps.store));
     ui.global::<crate::Theme>()
         .set_palette(theme::Theme::load(&*deps.store).palette());
+    let scale = Arc::new(ScaleState::new(scale_override));
     if let Some(scale) = scale_override {
         set_scale(&ui.as_weak(), scale);
     }
-    install_video(&ui, &player, &counters, &display_hz, scale_override);
+    install_video(&ui, &player, &counters, &display_hz, &scale);
 
     let mut app = App {
         ui: ui.as_weak(),
@@ -257,10 +312,12 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         shared: shared.clone(),
         display_hz: display_hz.clone(),
         prefs,
+        scale,
         library: Library::default(),
         scanning: false,
         screen: Screen::Home,
         home: HomeState::default(),
+        library_view: LibraryState::default(),
         series: None,
         browser: None,
         settings: SettingsState::new(hardware.backlight.is_some(), stick_attached),
@@ -270,6 +327,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         toolbar: Vec::new(),
         notice: String::new(),
         view: PlayerView::new(),
+        tune: crate::tune::Tune::default(),
         playing: None,
         pstate: State::default(),
         save_failed: false,
@@ -291,6 +349,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         onboarding: None,
         ejecting: false,
         layouts: ListNav::new(animeos_system::LAYOUTS.len()),
+        theme_nav: ListNav::default(),
         overlays: crate::overlays::Overlays::default(),
         toast_timer: Timer::default(),
         clock_timer: Timer::default(),
@@ -300,6 +359,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     app.apply_prefs_to_player();
     app.init_system();
     app.init_shell();
+    app.apply_look();
     app.rebuild_home();
     app.start_scan();
     if std::env::var_os("ANIMEOS_AUTOMOUNT").is_some() {
@@ -332,9 +392,10 @@ fn install_video(
     player: &Player,
     counters: &Arc<Counters>,
     display_hz: &Arc<AtomicU64>,
-    scale_override: Option<f32>,
+    scale: &Arc<ScaleState>,
 ) {
     let (player, counters, display_hz) = (player.clone(), counters.clone(), display_hz.clone());
+    let scale = scale.clone();
     let weak = ui.as_weak();
     let mut video: Option<Video> = None;
     let result = ui.window().set_rendering_notifier(move |state, api| {
@@ -345,7 +406,7 @@ fn install_video(
                     let native = weak
                         .upgrade()
                         .map_or(NativeDisplay::None, |ui| native_display(&ui));
-                    watch_refresh_rate(&player, &display_hz, &native, weak.clone(), scale_override);
+                    watch_refresh_rate(&player, &display_hz, &native, weak.clone(), scale.clone());
                     native
                 };
                 match Video::setup(api, &player, display) {
@@ -402,7 +463,7 @@ fn watch_refresh_rate(
     display_hz: &Arc<AtomicU64>,
     display: &NativeDisplay,
     ui: slint::Weak<AppWindow>,
-    scale_override: Option<f32>,
+    scale: Arc<ScaleState>,
 ) {
     let forced = std::env::var("ANIMEOS_DISPLAY_HZ")
         .ok()
@@ -420,14 +481,13 @@ fn watch_refresh_rate(
                     shared.store(hz.to_bits(), Ordering::Release);
                 },
                 move |panel| {
-                    let scale = scale_override.unwrap_or_else(|| {
-                        theme::auto_scale(
-                            panel.width_px,
-                            panel.height_px,
-                            panel.width_mm,
-                            panel.height_mm,
-                        )
-                    });
+                    scale.set_auto(theme::auto_scale(
+                        panel.width_px,
+                        panel.height_px,
+                        panel.width_mm,
+                        panel.height_mm,
+                    ));
+                    let scale = scale.effective();
                     let ui = ui.clone();
                     let _ = slint::invoke_from_event_loop(move || set_scale(&ui, scale));
                 },
@@ -463,66 +523,94 @@ fn wire_callbacks(ui: &AppWindow) {
     ui.on_osk_close(|| {
         with_app(App::close_osk);
     });
-    ui.on_pointer_moved(|| {
+    let p = ui.global::<crate::Player>();
+    p.on_pointer_moved(|| {
         with_app(App::pointer_moved);
     });
-    ui.on_video_down(|| {
-        with_app(|a| a.view.drag.cancel());
+    p.on_video_down(|x, y| {
+        with_app(|a| a.video_down(x, y));
     });
-    ui.on_video_drag(|dx, width| {
-        with_app(|a| a.video_drag(dx, width));
+    p.on_video_move(|x, y, w, h| {
+        with_app(|a| a.video_move(x, y, w, h));
     });
-    ui.on_video_up(|dx, width| {
-        with_app(|a| a.video_up(dx, width));
+    p.on_video_up(|x, _y, w, _h| {
+        with_app(|a| a.video_up(x, w));
     });
-    ui.on_video_cancel(|| {
+    p.on_video_cancel(|| {
         with_app(App::video_cancel);
     });
-    ui.on_seek_scrub(|f| {
+    p.on_seek_scrub(|f| {
         with_app(|a| a.seek_scrub(f));
     });
-    ui.on_seek_commit(|f| {
+    p.on_seek_commit(|f| {
         with_app(|a| a.seek_commit(f));
     });
-    ui.on_volume_set(|f| {
+    p.on_volume_set(|f| {
         with_app(|a| a.set_volume_fraction(f));
     });
-    ui.on_toggle_pause(|| {
+    p.on_toggle_pause(|| {
         with_app(App::toggle_pause);
     });
-    ui.on_toggle_mute(|| {
+    p.on_toggle_mute(|| {
         with_app(App::toggle_mute);
     });
-    ui.on_open_menu(|i| {
-        with_app(|a| {
-            let menu = match i {
-                0 => Menu::Audio,
-                1 => Menu::Subs,
-                _ => Menu::Chapters,
-            };
-            a.toggle_menu(menu);
-        });
+    p.on_jump(|d| {
+        with_app(|a| a.jump(d));
     });
-    ui.on_menu_clicked(|i| {
-        with_app(|a| a.pick(i as usize));
+    p.on_cycle_speed(|| {
+        with_app(App::cycle_speed);
     });
-    ui.on_close_menu(|| {
+    p.on_open_sheet(|i| {
+        with_app(|a| a.toggle_menu(Menu::from_tab(i)));
+    });
+    p.on_close_sheet(|| {
         with_app(App::close_menu);
     });
-    ui.on_next_now(|| {
+    p.on_sheet_pick(|i| {
+        with_app(|a| a.pick(i as usize));
+    });
+    p.on_sheet_step(|i, d| {
+        with_app(|a| a.sheet_step(i as usize, d));
+    });
+    p.on_sheet_option(|i, j| {
+        with_app(|a| a.sheet_option(i as usize, j as usize));
+    });
+    p.on_sheet_switch(|i, on| {
+        with_app(|a| a.sheet_switch(i as usize, on));
+    });
+    p.on_next_now(|| {
         with_app(App::play_next);
     });
-    ui.on_next_cancel(|| {
+    p.on_next_cancel(|| {
         with_app(App::cancel_next);
     });
-    ui.on_skip(|| {
+    p.on_skip(|| {
         with_app(App::skip);
     });
-    ui.on_go_back(|| {
+    p.on_back(|| {
         with_app(|a| a.handle(Action::Back));
     });
-    ui.on_go_next(|| {
+    p.on_next(|| {
         with_app(App::play_next);
+    });
+    let b = ui.global::<crate::Browse>();
+    b.on_card_clicked(|r, c| {
+        with_app(|a| a.card_clicked(r as usize, c as usize));
+    });
+    b.on_grid_clicked(|i| {
+        with_app(|a| a.grid_clicked(i as usize));
+    });
+    b.on_hero_play(|| {
+        with_app(|a| a.hero_action(0));
+    });
+    b.on_hero_episodes(|| {
+        with_app(|a| a.hero_action(1));
+    });
+    b.on_grid_cols_changed(|n| {
+        with_app(|a| a.grid_cols(n as usize));
+    });
+    ui.on_cat_clicked(|i| {
+        with_app(|a| a.cat_clicked(i as usize));
     });
     ui.on_navigate(|i| {
         with_app(|a| a.navigate(i));
@@ -617,8 +705,9 @@ impl App {
         self.scanning = false;
         self.series = None;
         if self.screen == Screen::Series {
-            self.screen = Screen::Home;
+            self.screen = self.view.series_back;
         }
+        self.rebuild_library();
         self.rebuild_home();
         self.show_screen();
     }
@@ -679,11 +768,15 @@ impl App {
         };
         self.view = PlayerView {
             back_to,
+            series_back: self.view.series_back,
             overlay_shown: true,
             ..PlayerView::new()
         };
+        let header = self.header_for(&path, series);
         self.playing = Some(Playing {
             title: fmt::display_title(&path),
+            header,
+            series,
             key,
             next,
             last_save: Instant::now(),
@@ -695,8 +788,28 @@ impl App {
         if let Some(ui) = self.ui() {
             ui.set_player_screen(true);
         }
+        self.tune = crate::tune::Tune::default();
+        self.apply_tune();
+        self.sync_menu();
         self.sync_player();
         self.poke_overlay(true);
+    }
+
+    fn header_for(&self, path: &Path, series: Option<usize>) -> (String, String) {
+        let episode = series
+            .and_then(|i| self.library.series.get(i))
+            .and_then(|s| {
+                let key = MediaKey::from_path(path);
+                s.episodes
+                    .iter()
+                    .find(|e| e.file.key() == key)
+                    .map(|e| (s.title.clone(), fmt::episode_label(&e.parsed)))
+            });
+        match episode {
+            Some((title, Some(label))) => (title, label),
+            Some((title, None)) => (title, String::new()),
+            None => (fmt::display_title(path), String::new()),
+        }
     }
 
     fn stop(&mut self) {
@@ -708,9 +821,11 @@ impl App {
         self.screen = self.view.back_to;
         if let Some(ui) = self.ui() {
             ui.set_player_screen(false);
-            ui.set_menu_open(false);
-            ui.set_next_prompt(false);
-            ui.set_preview_text(SharedString::new());
+            let p = ui.global::<crate::Player>();
+            p.set_sheet_open(false);
+            p.set_next_open(false);
+            p.set_scrub_open(false);
+            p.set_hold(false);
         }
         self.refresh_after_playback();
         self.show_screen();
@@ -830,22 +945,6 @@ impl App {
         self.retime();
     }
 
-    fn retime(&mut self) {
-        let playing = self.pstate.loaded && !self.pstate.paused && !self.pstate.ended;
-        let needed = self.screen == Screen::Player
-            && (self.view.next_deadline.is_some()
-                || (playing
-                    && (self.overlay_visible()
-                        || self.show_stats
-                        || opening(&self.pstate.chapters).is_some())));
-        if needed && !self.tick_timer.running() {
-            self.tick_timer.start(TimerMode::Repeated, TICK, || {
-                with_app(App::tick);
-            });
-        } else if !needed {
-            self.tick_timer.stop();
-        }
-    }
 
     fn tick(&mut self) {
         if self.screen != Screen::Player {
@@ -888,65 +987,6 @@ impl App {
         )
     }
 
-    fn sync_player(&mut self) {
-        let Some(ui) = self.ui() else { return };
-        let Some(title) = self.playing.as_ref().map(|p| p.title.clone()) else {
-            return;
-        };
-        let position = self.player.position().unwrap_or(0.0);
-        let duration = self.pstate.duration;
-        let fraction = match self.view.scrub {
-            Some(f) => f,
-            None if duration > 0.0 => (position / duration).clamp(0.0, 1.0) as f32,
-            None => 0.0,
-        };
-        let shown = match self.view.scrub {
-            Some(f) => f as f64 * duration,
-            None => position,
-        };
-        ui.set_title_text(title.into());
-        ui.set_paused(self.pstate.paused);
-        ui.set_loading(!self.pstate.loaded);
-        ui.set_error(self.pstate.error.clone().unwrap_or_default().into());
-        ui.set_overlay(self.overlay_visible());
-        ui.set_position(fraction);
-        ui.set_time_text(format!("{} / {}", fmt::time(shown), fmt::time(duration)).into());
-        ui.set_volume(self.prefs.volume as f32 / 100.0);
-        ui.set_muted(self.prefs.muted);
-        ui.set_has_next(self.playing.as_ref().is_some_and(|p| p.next.is_some()));
-        ui.set_skip_visible(skip_target(&self.pstate.chapters, position).is_some());
-        let stats = if self.show_stats {
-            self.stats_text()
-        } else {
-            String::new()
-        };
-        ui.set_stats_text(stats.into());
-
-        let next = self.playing.as_ref().and_then(|p| p.next.as_deref());
-        match (self.view.next_deadline, next) {
-            (Some(deadline), Some(next)) => {
-                let left = deadline.saturating_duration_since(Instant::now());
-                ui.set_next_prompt(true);
-                ui.set_next_seconds(left.as_secs() as i32 + 1);
-                ui.set_next_title(fmt::display_title(next).into());
-            }
-            _ => ui.set_next_prompt(false),
-        }
-    }
-
-    fn sync_menu(&self) {
-        let Some(ui) = self.ui() else { return };
-        match &self.view.menu {
-            Some((menu, nav)) => {
-                let rows = menu.rows(&self.pstate);
-                ui.set_menu_title(menu.title().into());
-                ui.set_menu_rows(to_model(&rows));
-                ui.set_menu_selected(nav.index() as i32);
-                ui.set_menu_open(true);
-            }
-            None => ui.set_menu_open(false),
-        }
-    }
 
     fn pointer_moved(&mut self) {
         if self.ignore_input || self.screen != Screen::Player {
@@ -955,93 +995,6 @@ impl App {
         self.poke_overlay(false);
     }
 
-    fn video_drag(&mut self, dx: f32, width: f32) {
-        if self.ignore_input || self.view.scrub.is_some() {
-            return;
-        }
-        let Some(delta) = self.view.drag.drag(dx, width) else {
-            return;
-        };
-        let position = self.player.position().unwrap_or(0.0);
-        let target = gesture::target(position, delta, self.pstate.duration);
-        if let Some(ui) = self.ui() {
-            let text = format!(
-                "{}   {}",
-                fmt::signed_time(target - position),
-                fmt::time(target)
-            );
-            ui.set_preview_text(text.into());
-        }
-        self.poke_overlay(false);
-    }
-
-    fn video_up(&mut self, dx: f32, width: f32) {
-        if let Some(ui) = self.ui() {
-            ui.set_preview_text(SharedString::new());
-        }
-        if self.ignore_input {
-            return;
-        }
-        match self.view.drag.finish(dx, width) {
-            Some(delta) => {
-                let target = gesture::target(
-                    self.player.position().unwrap_or(0.0),
-                    delta,
-                    self.pstate.duration,
-                );
-                self.player.seek_absolute(target);
-                self.poke_overlay(true);
-            }
-            None => self.tapped(),
-        }
-    }
-
-    fn video_cancel(&mut self) {
-        self.view.drag.cancel();
-        if let Some(ui) = self.ui() {
-            ui.set_preview_text(SharedString::new());
-        }
-    }
-
-    fn tapped(&mut self) {
-        let just_now = self.view.last_poke.elapsed() < POKE_THROTTLE;
-        match gesture::tap_effect(
-            self.view.overlay_shown,
-            self.pstate.paused,
-            just_now,
-            self.view.menu.is_some(),
-        ) {
-            TapEffect::Ignore => {}
-            TapEffect::HideControls => {
-                self.view.overlay_shown = false;
-                self.overlay_timer.stop();
-                self.sync_player();
-                self.retime();
-            }
-            TapEffect::ShowControls => self.poke_overlay(true),
-        }
-    }
-
-    fn seek_scrub(&mut self, fraction: f32) {
-        if self.ignore_input {
-            return;
-        }
-        self.view.scrub = Some(fraction);
-        self.view.last_poke = Instant::now();
-        self.overlay_timer
-            .start(TimerMode::SingleShot, OVERLAY_TIMEOUT, || {
-                with_app(App::hide_overlay);
-            });
-        self.sync_player();
-    }
-
-    fn seek_commit(&mut self, fraction: f32) {
-        if self.view.scrub.take().is_some() && self.pstate.duration > 0.0 {
-            self.player
-                .seek_absolute(fraction as f64 * self.pstate.duration);
-        }
-        self.poke_overlay(true);
-    }
 
     fn set_volume_fraction(&mut self, fraction: f32) {
         self.prefs.volume = (fraction * 100.0).round().clamp(0.0, 100.0) as u8;
@@ -1084,47 +1037,6 @@ impl App {
         }
     }
 
-    fn toggle_menu(&mut self, menu: Menu) {
-        if matches!(&self.view.menu, Some((m, _)) if *m == menu) {
-            self.close_menu();
-            return;
-        }
-        self.view.menu = Some((menu, menu.nav(&self.pstate)));
-        self.sync_menu();
-        self.sync_player();
-    }
-
-    fn close_menu(&mut self) {
-        self.view.menu = None;
-        self.sync_menu();
-        self.poke_overlay(true);
-    }
-
-    fn pick(&mut self, index: usize) {
-        let Some((menu, _)) = self.view.menu else {
-            return;
-        };
-        let state = &self.pstate;
-        match menu {
-            Menu::Audio => self
-                .player
-                .set_audio_track(state.audio_tracks.get(index).map(|t| t.id)),
-            Menu::Subs => {
-                let id = index
-                    .checked_sub(1)
-                    .and_then(|i| state.sub_tracks.get(i))
-                    .map(|t| t.id);
-                self.show_chosen_subtitles(id);
-                self.player.set_sub_track(id);
-            }
-            Menu::Chapters => {
-                if let Some(ch) = state.chapters.get(index) {
-                    self.player.seek_absolute(ch.start);
-                }
-            }
-        }
-        self.close_menu();
-    }
 
     fn input_player(&mut self, input: Input) -> Option<Action> {
         if self.view.menu.is_some() {
@@ -1161,6 +1073,7 @@ impl App {
                 'a' => self.cycle_audio(),
                 'v' => self.cycle_subs(),
                 'c' => self.toggle_menu(Menu::Chapters),
+                'e' => self.toggle_menu(Menu::Episodes),
                 's' => self.skip(),
                 'n' => self.play_next(),
                 'f' => self.toggle_fullscreen(),
@@ -1177,30 +1090,6 @@ impl App {
         None
     }
 
-    fn input_menu(&mut self, input: Input) -> Option<Action> {
-        if input.is_back() {
-            self.close_menu();
-            return None;
-        }
-        let Some((menu, nav)) = &mut self.view.menu else {
-            return None;
-        };
-        match input.key {
-            Key::Enter => {
-                let index = nav.index();
-                self.pick(index);
-            }
-            Key::Char(c) if c.eq_ignore_ascii_case(&'c') && *menu == Menu::Chapters => {
-                self.close_menu()
-            }
-            _ => {
-                if nav.apply(input) {
-                    self.sync_menu();
-                }
-            }
-        }
-        None
-    }
 
     fn cycle_audio(&self) {
         let s = &self.pstate;
@@ -1234,11 +1123,12 @@ impl App {
 
     fn rebuild_home(&mut self) {
         let history = self.store.history(HISTORY_LIMIT).unwrap_or_default();
+        let folders = self.store.folders().unwrap_or_default();
         self.home = HomeState::build(
             &history,
             &self.library,
+            &folders,
             Some(&self.home),
-            self.esc_quits,
             &self.search.query,
         );
     }
@@ -1249,30 +1139,13 @@ impl App {
             return;
         }
         let (title, rows, selected, toolbar, note) = match self.screen {
-            Screen::Home => {
-                let rows = self.home.rows(&self.library);
-                let selected = self.home.selected_row(&rows);
-                let note = if self.library.series.is_empty() {
-                    if self.scanning {
-                        "Scanning your folders..."
-                    } else {
-                        "No library yet. Choose \"Add folder to library\" and pick a folder with your anime."
-                    }
-                } else if self.scanning {
-                    "Scanning for changes..."
-                } else if self.home.items.len() == 1 && !self.search.query.is_empty() {
-                    "Nothing matches that."
-                } else {
-                    ""
-                };
-                (
-                    "Anime OS".to_string(),
-                    rows,
-                    selected,
-                    Vec::new(),
-                    note.to_string(),
-                )
-            }
+            Screen::Home | Screen::Library => (
+                String::new(),
+                Vec::new(),
+                0,
+                Vec::new(),
+                String::new(),
+            ),
             Screen::Series => match (
                 &self.series,
                 self.series
@@ -1331,7 +1204,9 @@ impl App {
             Screen::Settings => {
                 let network = self.network_summary();
                 let layout = self.layout_name();
+                let screen_info = self.screen_info();
                 let view = SettingsView {
+                    screen: &screen_info,
                     prefs: &self.prefs,
                     folders: self.store.folders().map_or(0, |f| f.len()),
                     data: self.data,
@@ -1343,10 +1218,10 @@ impl App {
                 let rows = self.settings.rows(&view);
                 let selected = model_index(&rows, self.settings.nav.index());
                 (
-                    "Settings".to_string(),
+                    self.settings.category().title().to_string(),
                     rows,
                     selected,
-                    vec![("Back", Action::Back)],
+                    Vec::new(),
                     String::new(),
                 )
             }
@@ -1393,6 +1268,13 @@ impl App {
                 };
                 (title.to_string(), rows, selected, toolbar, note.to_string())
             }
+            Screen::Theme => (
+                "Choose a look".to_string(),
+                self.theme_rows(),
+                self.theme_nav.index(),
+                vec![("Done", Action::OnboardingNext)],
+                "You can change it later in Settings.".to_string(),
+            ),
             Screen::Folders => {
                 let rows = self.folders.rows();
                 let selected = model_index(&rows, self.folders.nav.index());
@@ -1415,6 +1297,14 @@ impl App {
             Screen::Player => return,
         };
         ui.set_list_title(title.into());
+        let steps = onboarding::steps(self.wifi_needed());
+        ui.set_onboarding(self.onboarding.is_some());
+        ui.set_step_count(steps.len() as i32);
+        ui.set_step_index(
+            self.onboarding
+                .and_then(|s| steps.iter().position(|x| *x == s))
+                .unwrap_or(0) as i32,
+        );
         ui.set_rail_visible(self.onboarding.is_none());
         ui.set_rail_active(self.rail_index());
         ui.set_toolbar(ModelRc::new(VecModel::from(
@@ -1428,6 +1318,24 @@ impl App {
         ui.set_selected(selected as i32);
         self.rows = rows;
         ui.set_note(note.into());
+        ui.set_view(match self.screen {
+            Screen::Home => 1,
+            Screen::Library => 2,
+            Screen::Series => 3,
+            Screen::Settings => 4,
+            _ => 0,
+        });
+        if self.screen == Screen::Settings {
+            ui.set_cats(to_model(&self.settings.category_rows()));
+            ui.set_cat_selected(self.settings.cat.index() as i32);
+            ui.set_page_focused(self.settings.in_page);
+        }
+        match self.screen {
+            Screen::Home => self.sync_home(),
+            Screen::Library => self.sync_library(),
+            Screen::Series => self.sync_series_head(&ui),
+            _ => {}
+        }
         let data_notice = if matches!(self.screen, Screen::Home | Screen::Settings) {
             self.data.notice()
         } else {
@@ -1501,7 +1409,7 @@ impl App {
 
     fn select(&mut self, item: usize) {
         match self.screen {
-            Screen::Home => self.home.nav.select(item),
+            Screen::Home | Screen::Library => {}
             Screen::Series => {
                 if let Some(s) = &mut self.series {
                     s.nav.select(item);
@@ -1512,17 +1420,21 @@ impl App {
                     b.nav.select(item);
                 }
             }
-            Screen::Settings => self.settings.nav.select(item),
+            Screen::Settings => {
+                self.settings.nav.select(item);
+                self.settings.in_page = true;
+            }
             Screen::Folders => self.folders.nav.select(item),
             Screen::Wifi => self.wifi.nav.select(item),
             Screen::Keyboard => self.layouts.select(item),
+            Screen::Theme => self.theme_nav.select(item),
             Screen::Player => {}
         }
     }
 
     fn activate(&mut self, item: usize) -> Option<Action> {
         match self.screen {
-            Screen::Home => self.home.activate(item, &self.library),
+            Screen::Home | Screen::Library => None,
             Screen::Series => {
                 let s = self.series.as_ref()?;
                 s.activate(item, self.library.series.get(s.index)?)
@@ -1532,6 +1444,7 @@ impl App {
                 Outcome::Action(action) => Some(action),
                 Outcome::PrefsChanged => {
                     self.apply_prefs_to_player();
+                    self.apply_look();
                     self.save_prefs();
                     None
                 }
@@ -1553,6 +1466,10 @@ impl App {
             Screen::Keyboard => animeos_system::LAYOUTS
                 .get(item)
                 .map(|l| Action::SelectLayout(l.code)),
+            Screen::Theme => {
+                self.pick_theme(item);
+                None
+            }
             Screen::Player => None,
         }
     }
@@ -1566,13 +1483,14 @@ impl App {
 
     fn nav_mut(&mut self) -> Option<&mut ListNav> {
         match self.screen {
-            Screen::Home => Some(&mut self.home.nav),
+            Screen::Home | Screen::Library => None,
             Screen::Series => self.series.as_mut().map(|s| &mut s.nav),
             Screen::Browser => self.browser.as_mut().map(|b| &mut b.nav),
             Screen::Settings => Some(&mut self.settings.nav),
             Screen::Folders => Some(&mut self.folders.nav),
             Screen::Wifi => Some(&mut self.wifi.nav),
             Screen::Keyboard => Some(&mut self.layouts),
+            Screen::Theme => Some(&mut self.theme_nav),
             Screen::Player => None,
         }
     }
@@ -1610,6 +1528,13 @@ impl App {
         if self.search.typing && (self.screen == Screen::Home || self.password_for.is_some()) {
             return self.input_search(input);
         }
+        match self.screen {
+            Screen::Settings => return self.input_settings(input),
+            Screen::Theme => return self.input_theme(input),
+            Screen::Home => return self.input_home(input),
+            Screen::Library => return self.input_library(input),
+            _ => {}
+        }
         if let Some(nav) = self.nav_mut()
             && nav.apply(input)
         {
@@ -1617,41 +1542,9 @@ impl App {
         }
         let index = self.nav_mut().map_or(0, |n| n.index());
         match (self.screen, input.key) {
-            (Screen::Home, Key::Enter) => self.activate(index),
-            (Screen::Home, Key::Escape | Key::Backspace) => {
-                if !self.search.query.is_empty() {
-                    self.set_query(String::new());
-                    None
-                } else if self.esc_quits {
-                    Some(Action::Quit)
-                } else {
-                    None
-                }
-            }
-            (Screen::Home, Key::Char(c)) if !c.is_whitespace() => {
-                self.search.typing = true;
-                self.search.osk = false;
-                let mut query = self.search.query.clone();
-                query.push(c);
-                self.set_query(query);
-                None
-            }
             (Screen::Series, Key::Enter) | (Screen::Folders, Key::Enter) => self.activate(index),
-            (Screen::Series | Screen::Settings | Screen::Folders, Key::Escape | Key::Backspace) => {
+            (Screen::Series | Screen::Folders, Key::Escape | Key::Backspace) => {
                 Some(Action::Back)
-            }
-            (Screen::Settings, Key::Enter) => self.activate(index),
-            (Screen::Settings, Key::Left | Key::Right) => {
-                let delta = if input.key == Key::Right { 1 } else { -1 };
-                match self.settings.adjust(index, delta, &mut self.prefs) {
-                    Adjusted::Prefs => {
-                        self.apply_prefs_to_player();
-                        self.save_prefs();
-                    }
-                    Adjusted::Brightness(step) => self.step_brightness(step),
-                    Adjusted::Nothing => {}
-                }
-                None
             }
             (Screen::Wifi | Screen::Keyboard, Key::Enter) => self.activate(index),
             (Screen::Wifi, Key::Char(c)) if c.eq_ignore_ascii_case(&'r') => {
@@ -1722,9 +1615,9 @@ impl App {
 
     fn set_query(&mut self, query: String) {
         self.search.query = query;
-        self.home.nav.select(0);
+        self.home.nav.select(0, 0);
         self.rebuild_home();
-        self.home.nav.select(0);
+        self.home.nav.select(0, 0);
     }
 
     fn osk_typed(&mut self, text: &str) {
@@ -1760,6 +1653,9 @@ impl App {
             Action::OpenSeries(i) => {
                 if let Some(series) = self.library.series.get(i) {
                     self.series = Some(SeriesState::open(i, series, &*self.store));
+                    if matches!(self.screen, Screen::Home | Screen::Library) {
+                        self.view.series_back = self.screen;
+                    }
                     self.screen = Screen::Series;
                 }
                 self.show_screen();
@@ -1815,7 +1711,7 @@ impl App {
             }
             Action::Back => match self.screen {
                 Screen::Player => self.stop(),
-                Screen::Folders | Screen::Keyboard => {
+                Screen::Folders | Screen::Keyboard | Screen::Theme => {
                     self.screen = Screen::Settings;
                     self.show_screen();
                 }
@@ -1824,7 +1720,12 @@ impl App {
                     self.screen = Screen::Settings;
                     self.show_screen();
                 }
-                Screen::Series | Screen::Browser | Screen::Settings => {
+                Screen::Series => {
+                    self.screen = self.view.series_back;
+                    self.rebuild_home();
+                    self.show_screen();
+                }
+                Screen::Library | Screen::Browser | Screen::Settings => {
                     self.screen = Screen::Home;
                     self.rebuild_home();
                     self.show_screen();
@@ -1856,6 +1757,7 @@ pub(crate) enum Step {
     Wait,
     Keys(&'static [&'static str]),
     OpenKeyboard,
+    Rail(i32),
     Play(PathBuf),
     Quit,
 }
@@ -1871,6 +1773,7 @@ impl App {
                 }
             }
             Step::OpenKeyboard => self.handle(Action::Search),
+            Step::Rail(id) => self.navigate(id),
             Step::Play(path) => self.start(path, None),
             Step::Quit => {
                 let _ = slint::quit_event_loop();

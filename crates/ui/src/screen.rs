@@ -5,12 +5,14 @@ use animeos_system::Power;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
     Home,
+    Library,
     Series,
     Browser,
     Settings,
     Folders,
     Wifi,
     Keyboard,
+    Theme,
     Player,
 }
 

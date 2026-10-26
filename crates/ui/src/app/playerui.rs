@@ -386,7 +386,7 @@ impl App {
     }
 
     pub(super) fn sheet_option(&mut self, index: usize, choice: usize) {
-        match self.view.menu.map(|(m, _)| m) {
+        match self.view.menu.as_ref().map(|(m, _)| *m) {
             Some(Menu::Subs) if index == 0 => {
                 self.tune.sub_pos = choice.min(2);
                 self.view.raised = None;
@@ -402,7 +402,7 @@ impl App {
     }
 
     pub(super) fn sheet_switch(&mut self, index: usize, on: bool) {
-        match (self.view.menu.map(|(m, _)| m), index) {
+        match (self.view.menu.as_ref().map(|(m, _)| *m), index) {
             (Some(Menu::Subs), 0) => self.tune.override_styling = on,
             (Some(Menu::Audio), 0) => self.tune.boost = on,
             (Some(Menu::Video), 0) => self.tune.deband = on,

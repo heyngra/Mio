@@ -4,7 +4,7 @@ use animeos_sources::drives::Place;
 use animeos_sources::local::{self, DirEntry, EntryKind};
 
 use crate::nav::ListNav;
-use crate::rows::{Marker, Row};
+use crate::rows::Row;
 use crate::screen::{Action, BrowseMode};
 #[derive(Debug, Clone, PartialEq)]
 pub enum Location {
@@ -108,20 +108,22 @@ impl BrowserState {
                 .iter()
                 .enumerate()
                 .map(|(i, place)| {
-                    Row::new(i, place.name.clone()).subtitle(place.path.display().to_string())
+                    Row::new(i, place.name.clone())
+                        .subtitle(place.path.display().to_string())
+                        .icon("hard-drive")
                 })
                 .collect(),
             Location::Dir(_) => {
-                let up = std::iter::once(Row::new(0, ".."));
+                let up = std::iter::once(Row::new(0, "Up one level").icon("arrow-up"));
                 let entries = self.entries.iter().enumerate().map(|(i, entry)| {
                     let row = Row::new(i + 1, entry.name.clone());
                     match entry.kind {
-                        EntryKind::Dir => row.marker(Marker::Accent),
+                        EntryKind::Dir => row.icon("folder"),
                         EntryKind::Video => {
-                            row.marker(Marker::Done).trailing(human_size(entry.size))
+                            row.icon("film").trailing(human_size(entry.size))
                         }
                         EntryKind::Other => {
-                            row.marker(Marker::Dim).trailing(human_size(entry.size))
+                            row.icon("file").trailing(human_size(entry.size))
                         }
                     }
                 });

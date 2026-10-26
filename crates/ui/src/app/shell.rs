@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use animeos_system::{Battery, Power, battery, local_hm, millis_to_next_minute, wired_up};
-use slint::{ComponentHandle, ModelRc, SharedString, TimerMode, VecModel};
+use slint::{ModelRc, SharedString, TimerMode, VecModel};
 
 use super::{App, with_app};
 use crate::icons::icon;
@@ -274,10 +274,24 @@ impl App {
 
     pub(super) fn rail_index(&self) -> i32 {
         match self.screen {
-            Screen::Home | Screen::Series => 0,
+            Screen::Home => 0,
+            Screen::Library => 2,
+            Screen::Series => self.series_back_rail(),
             Screen::Browser => 4,
-            Screen::Settings | Screen::Folders | Screen::Wifi | Screen::Keyboard => 6,
+            Screen::Settings | Screen::Folders | Screen::Wifi | Screen::Keyboard | Screen::Theme => 6,
             Screen::Player => 0,
+        }
+    }
+
+    fn series_back_rail(&self) -> i32 {
+        if self.view.series_back == Screen::Library { 2 } else { 0 }
+    }
+
+    fn leave_screen(&mut self) {
+        match self.screen {
+            Screen::Wifi => self.leave_wifi(),
+            Screen::Player => self.stop(),
+            _ => {}
         }
     }
 
@@ -287,15 +301,24 @@ impl App {
             return;
         }
         match id {
-            0 | 2 => {
+            0 => {
                 if self.screen != Screen::Home {
-                    self.handle(Action::Back);
+                    self.leave_screen();
                     self.screen = Screen::Home;
                     self.rebuild_home();
                     self.show_screen();
                 }
             }
+            2 => {
+                if self.screen != Screen::Library {
+                    self.leave_screen();
+                    self.screen = Screen::Library;
+                    self.rebuild_library();
+                    self.show_screen();
+                }
+            }
             1 => {
+                self.leave_screen();
                 self.screen = Screen::Home;
                 self.rebuild_home();
                 self.handle(Action::Search);

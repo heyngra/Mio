@@ -265,10 +265,6 @@ impl Taps {
             TapEffect::Wait
         }
     }
-
-    pub fn reset(&mut self) {
-        *self = Self::default();
-    }
 }
 
 pub fn toggle_controls(
