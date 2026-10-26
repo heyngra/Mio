@@ -326,6 +326,7 @@ impl App {
         }
         self.rebuild_settings();
         self.show_screen();
+        self.announce_stick_removed();
     }
 
     pub(super) fn boot_stick_removed(&mut self) {
@@ -335,6 +336,7 @@ impl App {
         self.data = DataState::Removed;
         self.rebuild_settings();
         self.show_screen();
+        self.announce_stick_removed();
     }
 
     pub(super) fn stick_returned(&mut self, back: Stick) {
@@ -360,6 +362,7 @@ impl App {
         self.notice.clear();
         self.rebuild_settings();
         self.show_screen();
+        self.announce_stick_back();
     }
 
     pub(super) fn store_detached(&mut self) {
@@ -392,6 +395,10 @@ impl App {
                 self.data = DataState::Ejected;
                 self.notice.clear();
                 self.rebuild_settings();
+                if let Some(toast) = super::shell::data_toast(self.data) {
+                    self.push_toast(toast);
+                }
+                self.sync_status();
             }
             Err(why) => {
                 self.store.reattach();
