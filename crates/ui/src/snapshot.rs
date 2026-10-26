@@ -15,8 +15,8 @@ pub fn script(clip: Option<PathBuf>) -> Vec<(Step, Option<&'static str>)> {
         (Keys(&["\u{f703}", "\u{f701}"]), Some("library-selected")),
         (Keys(&["\n"]), Some("series")),
         (Keys(&["\u{1b}"]), None),
-        (Rail(0), None),
-        (Keys(&["f"]), Some("search-typing")),
+        (Rail(1), None),
+        (Keys(&["f", "r", "i", "e", "r", "e", "n"]), Some("search-typing")),
         (OpenKeyboard, Some("search-osk")),
         (Keys(&["\u{1b}"]), None),
         (Rail(6), Some("settings")),
@@ -30,7 +30,13 @@ pub fn script(clip: Option<PathBuf>) -> Vec<(Step, Option<&'static str>)> {
             Some("folders"),
         ),
         (Keys(&["\u{1b}", "\u{1b}"]), None),
-        (Rail(4), Some("browser")),
+        (Rail(4), None),
+        (
+            Keys(&[
+                "\u{f701}", "\u{f701}", "\u{f701}", "\u{f701}", "\u{f701}", "\u{f701}", "\n",
+            ]),
+            Some("browser"),
+        ),
         (Keys(&["\u{1b}"]), None),
     ];
     if let Some(clip) = clip {

@@ -5,6 +5,7 @@ use animeos_system::Power;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
     Home,
+    Search,
     Library,
     Series,
     Browser,
@@ -29,6 +30,7 @@ pub enum Action {
         series: Option<usize>,
     },
     OpenSeries(usize),
+    MarkSeriesWatched(usize),
     OpenBrowser(BrowseMode),
     OpenSettings,
     OpenFolders,

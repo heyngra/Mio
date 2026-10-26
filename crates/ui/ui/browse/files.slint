@@ -1,0 +1,218 @@
+import { Theme } from "../theme.slint";
+import { Browse } from "state.slint";
+import { FilesData, DriveData, FileData } from "../types.slint";
+import { Button } from "../components/button.slint";
+import { Tag } from "../components/tag.slint";
+import { Icon } from "../components/icon.slint";
+import { Icons } from "../icons.slint";
+
+export component FilesScreen inherits Rectangle {
+    private property <length> side: 40px;
+    private property <FilesData> data: Browse.files;
+    private property <length> card-h: 18px + 18px + 56px;
+
+    Text {
+        x: root.side;
+        y: 28px;
+        height: 56px;
+        text: @tr("Files");
+        color: Theme.text;
+        font-size: Theme.font-title;
+        font-weight: 800;
+        letter-spacing: -0.6px;
+        vertical-alignment: center;
+    }
+    for drive[i] in root.data.drives: Rectangle {
+        x: root.side + mod(i, 3) * ((root.width - 2 * root.side - 32px) / 3 + 16px);
+        y: 102px + floor(i / 3) * (root.card-h + 16px);
+        width: (root.width - 2 * root.side - 32px) / 3;
+        height: root.card-h;
+        border-radius: 18px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: drive.on ? Theme.accent : Theme.line;
+        HorizontalLayout {
+            padding: 18px;
+            spacing: 16px;
+            Rectangle {
+                width: 56px;
+                height: 56px;
+                border-radius: 16px;
+                background: drive.on ? Theme.accent-soft : Theme.surface-2;
+                Icon {
+                    source: drive.icon;
+                    tint: drive.on ? Theme.accent : Theme.dim;
+                    size: 28px;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 3px;
+                horizontal-stretch: 1;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: drive.name;
+                        color: Theme.text;
+                        font-size: Theme.font-lg;
+                        font-weight: 700;
+                        overflow: elide;
+                    }
+                    if drive.tag != "": Tag {
+                        text: drive.tag;
+                        kind: drive.tag-kind;
+                        y: (parent.height - self.height) / 2;
+                    }
+                }
+                Text {
+                    text: drive.subtitle;
+                    color: Theme.dim;
+                    font-size: Theme.font-small;
+                    overflow: elide;
+                }
+            }
+        }
+        TouchArea {
+            clicked => {
+                Browse.files-drive(i);
+            }
+        }
+    }
+    Rectangle {
+        x: root.side;
+        y: 102px + ceil(root.data.drives.length / 3) * (root.card-h + 16px) + 30px;
+        width: parent.width - 2 * root.side;
+        height: 44px;
+        HorizontalLayout {
+            y: 0px;
+            height: parent.height;
+            spacing: 8px;
+            alignment: start;
+            for crumb[i] in root.data.crumbs: HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: crumb;
+                    color: i == root.data.crumbs.length - 1 ? Theme.text : Theme.dim;
+                    font-size: Theme.font;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                if i < root.data.crumbs.length - 1: Icon {
+                    source: Icons.chevron-right;
+                    tint: Theme.faint;
+                    size: 16px;
+                }
+                if i < root.data.crumbs.length - 1: TouchArea {
+                    clicked => {
+                        Browse.files-crumb(i);
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            alignment: end;
+            if root.data.places: Button {
+                text: @tr("Refresh drives");
+                icon: Icons.refresh-cw;
+                small: true;
+                clicked => {
+                    Browse.files-refresh();
+                }
+            }
+            if !root.data.places: Button {
+                text: @tr("Add folder to library");
+                icon: Icons.library-big;
+                small: true;
+                clicked => {
+                    Browse.files-add-folder();
+                }
+            }
+        }
+    }
+    if !root.data.places: Rectangle {
+        x: root.side;
+        y: 102px + ceil(root.data.drives.length / 3) * (root.card-h + 16px) + 30px + 44px + 14px;
+        width: parent.width - 2 * root.side;
+        height: max(0px, root.data.rows.length * 64px);
+        border-radius: 18px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.line;
+        clip: true;
+        for row[i] in root.data.rows: Rectangle {
+            y: i * 64px;
+            width: parent.width;
+            height: 64px;
+            background: i == root.data.selected ? Theme.accent-soft : area.has-hover ? Theme.surface-2 : transparent;
+            HorizontalLayout {
+                padding-left: 18px;
+                padding-right: 18px;
+                spacing: 16px;
+                Rectangle {
+                    width: 40px;
+                    height: 40px;
+                    border-radius: Theme.r-small;
+                    background: row.kind == 0 ? Theme.surface-2 : Theme.accent-soft;
+                    Icon {
+                        source: row.kind == 0 ? Icons.folder : row.kind == 1 ? Icons.film : Icons.file;
+                        tint: row.kind == 0 ? Theme.dim : Theme.accent;
+                        size: 20px;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: row.title;
+                        color: Theme.text;
+                        font-size: Theme.font;
+                        font-weight: 600;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: row.meta;
+                        color: Theme.dim;
+                        font-size: Theme.font-small;
+                        overflow: elide;
+                    }
+                }
+                if row.tag != "": Tag {
+                    text: row.tag;
+                    kind: row.tag-kind;
+                    y: (parent.height - self.height) / 2;
+                }
+                if row.kind == 0: Icon {
+                    source: Icons.chevron-right;
+                    tint: Theme.faint;
+                    size: 20px;
+                }
+            }
+            if i < root.data.rows.length - 1: Rectangle {
+                x: 18px;
+                y: parent.height - 1px;
+                width: parent.width - 36px;
+                height: 1px;
+                background: Theme.line;
+            }
+            area := TouchArea {
+                clicked => {
+                    Browse.files-row(i);
+                }
+            }
+        }
+    }
+    if root.data.places && root.data.drives.length == 0: Text {
+        x: root.side;
+        y: 102px;
+        width: parent.width - 2 * root.side;
+        text: @tr("No drives found. Plug one in and choose Refresh drives.");
+        color: Theme.dim;
+        font-size: Theme.font;
+        wrap: word-wrap;
+    }
+}

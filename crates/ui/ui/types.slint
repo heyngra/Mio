@@ -28,6 +28,14 @@ export struct StatusData {
     time: string,
 }
 
+export struct FilterItem {
+    label: string,
+    icon: image,
+    count: string,
+    on: bool,
+    disabled: bool,
+}
+
 export struct Seg {
     start: float,
     end: float,
@@ -83,4 +91,67 @@ export struct HeroData {
     c2: color,
     initials: string,
     series: bool,
+}
+
+export struct EpisodeData {
+    number: string,
+    label: string,
+    synopsis: string,
+    minutes: string,
+    quality: string,
+    audio: string,
+    left: string,
+    watched: bool,
+    current: bool,
+    progress: float,
+}
+
+export struct SourceData {
+    title: string,
+    subtitle: string,
+}
+
+export struct DriveData {
+    name: string,
+    subtitle: string,
+    tag: string,
+    tag-kind: string,
+    on: bool,
+    icon: image,
+}
+
+export struct FileData {
+    title: string,
+    meta: string,
+    kind: int,
+    tag: string,
+    tag-kind: string,
+}
+
+export struct FilesData {
+    drives: [DriveData],
+    crumbs: [string],
+    rows: [FileData],
+    selected: int,
+    places: bool,
+}
+
+export struct SeriesData {
+    title: string,
+    native: string,
+    score: string,
+    facts: [string],
+    genres: [string],
+    synopsis: string,
+    primary: string,
+    progress: string,
+    c1: color,
+    c2: color,
+    initials: string,
+    sources: [SourceData],
+    tabs: [FilterItem],
+    ranges: [FilterItem],
+    range: int,
+    range-shown: bool,
+    episodes: [EpisodeData],
 }

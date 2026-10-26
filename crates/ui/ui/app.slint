@@ -6,16 +6,19 @@ import { Rail } from "shell/rail.slint";
 import { Status } from "shell/status.slint";
 import { Toast } from "overlays/toast.slint";
 import { Modal } from "overlays/modal.slint";
-import { ToastData, ModalData, StatusData, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData } from "types.slint";
+import { ToastData, ModalData, StatusData, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData, FilterItem } from "types.slint";
 import { Osk } from "osk.slint";
 import { PlayerScreen } from "player/player.slint";
 import { Player } from "player/state.slint";
 import { Browse } from "browse/state.slint";
 import { HomeScreen } from "browse/home.slint";
 import { LibraryScreen } from "browse/library.slint";
+import { SeriesScreen } from "browse/series.slint";
+import { SearchScreen } from "browse/search.slint";
+import { FilesScreen } from "browse/files.slint";
 import { Icons } from "icons.slint";
 
-export { RowData, Palette, Theme, Icons, ToastData, ModalData, StatusData, Focus, Player, Browse, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData }
+export { RowData, Palette, Theme, Icons, ToastData, ModalData, StatusData, Focus, Player, Browse, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData, FilterItem }
 
 export component AppWindow inherits Window {
     title: "Anime OS";
@@ -36,11 +39,6 @@ export component AppWindow inherits Window {
     in property <int> cat-selected: 0;
     in property <bool> page-focused: false;
     callback cat-clicked(int);
-    in property <string> head-title;
-    in property <string> head-meta;
-    in property <string> head-initials;
-    in property <color> head-c1: #000000;
-    in property <color> head-c2: #000000;
 
     in property <bool> rail-visible: true;
     in property <int> rail-active: 0;
@@ -123,29 +121,17 @@ export component AppWindow inherits Window {
                     width: parent.width;
                     height: parent.height;
                 }
-                if root.view == 1 && root.search-visible: Rectangle {
-                    x: 40px;
-                    y: 28px;
-                    width: parent.width - 80px - root.status-width - 20px;
-                    height: Theme.button-h;
-                    border-radius: Theme.button-h / 2;
-                    background: Theme.surface;
-                    border-width: 2px;
-                    border-color: root.osk-visible ? Theme.accent : Theme.surface-3;
-                    Text {
-                        x: 24px;
-                        width: parent.width - 48px;
-                        text: root.search-text == "" ? root.input-hint : root.search-text + (root.osk-visible ? "|" : "");
-                        color: root.search-text == "" ? Theme.dim : Theme.text;
-                        font-size: Theme.font;
-                        vertical-alignment: center;
-                        overflow: elide;
-                    }
-                    TouchArea {
-                        clicked => {
-                            root.search-clicked();
-                        }
-                    }
+                if root.view == 5: SeriesScreen {
+                    width: parent.width;
+                    height: parent.height;
+                }
+                if root.view == 6: SearchScreen {
+                    width: parent.width;
+                    height: parent.height;
+                }
+                if root.view == 7: FilesScreen {
+                    width: parent.width;
+                    height: parent.height;
                 }
                 if root.view == 4: VerticalLayout {
                     width: parent.width;
@@ -206,7 +192,7 @@ export component AppWindow inherits Window {
                     border-width: 1px;
                     border-color: Theme.line;
                 }
-                if root.view == 0 || root.view == 3: VerticalLayout {
+                if root.view == 0: VerticalLayout {
                     width: parent.width;
                     height: parent.height;
                     padding-left: root.onboarding ? (parent.width - min(parent.width - 64px, 780px)) / 2 + 32px : 40px;
@@ -243,7 +229,7 @@ export component AppWindow inherits Window {
                         background: i <= root.step-index ? Theme.accent : Theme.surface-3;
                     }
                 }
-                if root.view != 3: Text {
+                Text {
                     text: root.list-title;
                     color: Theme.text;
                     font-size: Theme.font-title;
@@ -255,45 +241,7 @@ export component AppWindow inherits Window {
                     color: Theme.dim;
                     font-size: Theme.font-small;
                 }
-                if root.view == 3: Rectangle {
-                    height: 120px;
-                    vertical-stretch: 0;
-                    Rectangle {
-                        x: 0px;
-                        width: 80px;
-                        height: 120px;
-                        border-radius: Theme.r-card - 2px;
-                        background: @linear-gradient(135deg, root.head-c1 0%, root.head-c2 100%);
-                        Text {
-                            text: root.head-initials;
-                            color: #ffffff48;
-                            font-size: 36px;
-                            font-weight: 800;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                    }
-                    VerticalLayout {
-                        x: 104px;
-                        width: parent.width - 104px;
-                        alignment: center;
-                        spacing: 6px;
-                        Text {
-                            text: root.head-title;
-                            color: Theme.text;
-                            font-size: Theme.font-title;
-                            font-weight: 800;
-                            overflow: elide;
-                        }
-                        Text {
-                            text: root.head-meta;
-                            color: Theme.dim;
-                            font-size: Theme.font;
-                            font-weight: 500;
-                        }
-                    }
-                }
-                if root.view != 3 && root.view != 1 && root.search-visible: Rectangle {
+                if root.search-visible: Rectangle {
                     height: Theme.button-h;
                     border-radius: Theme.radius;
                     background: Theme.surface;

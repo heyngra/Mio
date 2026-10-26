@@ -275,6 +275,7 @@ impl App {
     pub(super) fn rail_index(&self) -> i32 {
         match self.screen {
             Screen::Home => 0,
+            Screen::Search => 1,
             Screen::Library => 2,
             Screen::Series => self.series_back_rail(),
             Screen::Browser => 4,
@@ -319,9 +320,13 @@ impl App {
             }
             1 => {
                 self.leave_screen();
-                self.screen = Screen::Home;
-                self.rebuild_home();
-                self.handle(Action::Search);
+                if self.screen != Screen::Search {
+                    self.screen = Screen::Search;
+                    self.rebuild_library();
+                    self.refresh_search();
+                }
+                self.search.typing = true;
+                self.show_screen();
             }
             4 => self.handle(Action::OpenBrowser(BrowseMode::Play)),
             6 => self.handle(Action::OpenSettings),

@@ -1,4 +1,4 @@
-import { CardData, ShelfData, HeroData } from "../types.slint";
+import { CardData, ShelfData, HeroData, FilterItem, SeriesData, FilesData } from "../types.slint";
 
 export global Browse {
     in property <bool> has-hero;
@@ -8,6 +8,26 @@ export global Browse {
     in property <int> col;
     in property <[CardData]> grid;
     in property <int> grid-selected;
+    in property <[FilterItem]> lib-status;
+    in property <int> lib-status-index;
+    in property <[FilterItem]> lib-chips;
+    in property <FilterItem> lib-sort;
+    in property <int> lib-focus;
+    in property <int> lib-focus-index;
+    in property <SeriesData> series;
+    in property <int> series-focus;
+    in property <int> series-action;
+    in property <int> series-episode;
+    in property <string> search-text;
+    in property <bool> search-caret;
+    in property <[FilterItem]> search-scope;
+    in property <int> search-scope-index;
+    in property <[FilterItem]> search-chips;
+    in property <bool> search-filters;
+    in property <string> search-head;
+    in property <[CardData]> search-results;
+    in property <int> search-selected;
+    in property <FilesData> files;
     in property <string> note;
     callback card-clicked(int, int);
     callback grid-clicked(int);
@@ -15,4 +35,21 @@ export global Browse {
     callback hero-episodes();
     callback shelf-more(int);
     callback grid-cols-changed(int);
+    callback lib-status-picked(int);
+    callback lib-chip-picked(int);
+    callback series-back();
+    callback series-action-picked(int);
+    callback series-range-picked(int);
+    callback series-episode-picked(int);
+    callback search-focus();
+    callback search-clear();
+    callback search-filters-toggled();
+    callback search-scope-picked(int);
+    callback search-chip-picked(int);
+    callback search-result(int);
+    callback files-drive(int);
+    callback files-row(int);
+    callback files-crumb(int);
+    callback files-add-folder();
+    callback files-refresh();
 }
