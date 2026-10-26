@@ -7,6 +7,13 @@ const ENTRY_SECTORS: u64 = (ENTRY_SIZE * ENTRY_COUNT) as u64 / SECTOR;
 const FIRST_USABLE: u64 = 2 + ENTRY_SECTORS;
 const BACKUP_SECTORS: u64 = ENTRY_SECTORS + 1;
 const ALIGN: u64 = 2048;
+const DATA_MIN: u64 = 16 * ALIGN;
+const DATA_MAX: u64 = 256 * ALIGN;
+pub const CLEAR_SECTORS: u64 = ALIGN;
+const LINUX_FS: &str = "0FC63DAF-8483-4772-8E79-3D69D8477DE4";
+const ROOT: &str = "root-a";
+const SPARE: &str = "root-b";
+const DATA: &str = "data";
 const SIGNATURE: &[u8; 8] = b"EFI PART";
 const HEADER_SIZE: usize = 92;
 
@@ -43,6 +50,21 @@ impl Entry {
         String::from_utf16_lossy(&units)
     }
 
+    fn new(type_guid: &str, unique: [u8; 16], name: &str) -> Self {
+        let mut e = Self::empty();
+        e.0[..16].copy_from_slice(&guid_bytes(type_guid));
+        e.0[16..32].copy_from_slice(&unique);
+        e.set_name(name);
+        e
+    }
+
+    fn set_name(&mut self, name: &str) {
+        self.0[56..].fill(0);
+        for (i, unit) in name.encode_utf16().take(36).enumerate() {
+            self.0[56 + 2 * i..58 + 2 * i].copy_from_slice(&unit.to_le_bytes());
+        }
+    }
+
     fn place(&mut self, first: u64, last: u64) {
         self.0[32..40].copy_from_slice(&first.to_le_bytes());
         self.0[40..48].copy_from_slice(&last.to_le_bytes());
@@ -64,7 +86,7 @@ impl Table {
 #[derive(Debug, Clone)]
 pub struct Placed {
     pub name: String,
-    pub from: u64,
+    pub from: Option<u64>,
     pub to: u64,
     pub sectors: u64,
 }
@@ -73,6 +95,27 @@ pub struct Placed {
 pub struct Plan {
     pub table: Table,
     pub placed: Vec<Placed>,
+    pub notes: Vec<String>,
+}
+
+pub fn data_sectors(total: u64) -> u64 {
+    (total / 100).clamp(DATA_MIN, DATA_MAX) / ALIGN * ALIGN
+}
+
+fn guid_bytes(text: &str) -> [u8; 16] {
+    let hex: Vec<u8> = text
+        .bytes()
+        .filter(|b| *b != b'-')
+        .map(|b| (b as char).to_digit(16).expect("hex digit") as u8)
+        .collect();
+    let mut raw = [0u8; 16];
+    for (i, pair) in hex.chunks_exact(2).enumerate() {
+        raw[i] = pair[0] << 4 | pair[1];
+    }
+    raw[..4].reverse();
+    raw[4..6].reverse();
+    raw[6..8].reverse();
+    raw
 }
 
 pub fn crc32(data: &[u8]) -> u32 {
@@ -215,7 +258,7 @@ pub fn plan(
                 .entries
                 .iter()
                 .map(|e| {
-                    if e.is_used() && image_names.contains(&e.name()) {
+                    if e.is_used() && (image_names.contains(&e.name()) || e.name() == SPARE) {
                         Entry::empty()
                     } else {
                         e.clone()
@@ -266,7 +309,7 @@ pub fn plan(
         let sectors = part.sectors();
         let Some(to) = take_space(&mut free, sectors) else {
             let largest = free.iter().map(|(s, e)| e - s + 1).max().unwrap_or(0);
-            let hint = if spans.iter().any(|(_, _, n)| n == "data") {
+            let hint = if spans.iter().any(|(_, _, n)| n == DATA) {
                 ". Making room would mean shrinking the saved data, which this tool does not do"
             } else {
                 ""
@@ -287,14 +330,65 @@ pub fn plan(
         entries[slot] = entry;
         placed.push(Placed {
             name: part.name(),
-            from: part.first(),
+            from: Some(part.first()),
             to,
             sectors,
         });
     }
+
+    let mut notes = Vec::new();
+    let mut unique = 0u8;
+    let mut reserve = |entries: &mut Vec<Entry>,
+                       free: &mut Vec<(u64, u64)>,
+                       placed: &mut Vec<Placed>,
+                       mut entry: Entry,
+                       sectors: u64|
+     -> Result<bool, String> {
+        let Some(to) = take_space(free, sectors) else {
+            return Ok(false);
+        };
+        let slot = entries
+            .iter()
+            .position(|e| !e.is_used())
+            .ok_or("the partition table has no free entry")?;
+        unique += 1;
+        let mut guid = new_guid;
+        guid[15] = unique;
+        entry.0[16..32].copy_from_slice(&guid);
+        entry.place(to, to + sectors - 1);
+        placed.push(Placed {
+            name: entry.name(),
+            from: None,
+            to,
+            sectors,
+        });
+        entries[slot] = entry;
+        Ok(true)
+    };
+    if !spans.iter().any(|(_, _, n)| n == DATA) {
+        let data = Entry::new(LINUX_FS, [0; 16], DATA);
+        if !reserve(&mut entries, &mut free, &mut placed, data, data_sectors(total))? {
+            notes.push(format!(
+                "no room for the {} data partition: the first boot looks for room again, and without it nothing is saved",
+                size(data_sectors(total))
+            ));
+        }
+    }
+    if let Some(root) = image.used().find(|p| p.name() == ROOT) {
+        let mut spare = root.clone();
+        spare.set_name(SPARE);
+        if !reserve(&mut entries, &mut free, &mut placed, spare, root.sectors())? {
+            notes.push(format!(
+                "no room for a second {} root slot ({} is needed): updates will replace the system in place, with no fallback",
+                size(root.sectors()),
+                size(root.sectors())
+            ));
+        }
+    }
     Ok(Plan {
         table: Table { disk_guid, entries },
         placed,
+        notes,
     })
 }
 
@@ -509,8 +603,68 @@ mod tests {
             .iter()
             .map(|p| (p.name.as_str(), p.to, p.sectors))
             .collect();
-        assert_eq!(places, vec![("ESP", 2048, 1024), ("root-a", 4096, 512)]);
+        assert_eq!(
+            places,
+            vec![
+                ("ESP", 2048, 1024),
+                ("root-a", 4096, 512),
+                ("root-b", 6144, 512)
+            ]
+        );
+        assert_eq!(planned.notes.len(), 1);
         assert_eq!(planned.table.disk_guid, [1; 16]);
+    }
+
+    #[test]
+    fn data_is_one_percent_of_the_stick_within_limits() {
+        const GIB: u64 = 2048 * 1024;
+        assert_eq!(data_sectors(4 * GIB), 4 * GIB / 100 / ALIGN * ALIGN);
+        assert_eq!(data_sectors(GIB), DATA_MIN);
+        assert_eq!(data_sectors(256 * GIB), DATA_MAX);
+    }
+
+    #[test]
+    fn a_big_stick_gets_only_what_the_system_needs() {
+        let image = image_with_root(1000);
+        let planned = plan(None, &image, 256 * 2048 * 1024, [7; 16]).unwrap();
+        let end = planned.table.used().map(|e| e.last()).max().unwrap();
+        let used = (end + 1) / 2048;
+        assert_eq!(used, 1 + 256 + 2000 + 256);
+        assert!(planned.notes.is_empty());
+        let names: Vec<String> = planned.table.used().map(|e| e.name()).collect();
+        assert_eq!(names, ["ESP", "root-a", "data", "root-b"]);
+        let mut uniques: Vec<[u8; 16]> = planned.table.used().map(|e| e.0[16..32].try_into().unwrap()).collect();
+        uniques.sort();
+        uniques.dedup();
+        assert_eq!(uniques.len(), 4);
+    }
+
+    #[test]
+    fn a_four_gib_stick_with_a_one_gib_image_gets_two_slots() {
+        let image = image_with_root(1000);
+        let planned = plan(None, &image, 4 * 2048 * 1024, [7; 16]).unwrap();
+        let names: Vec<String> = planned.table.used().map(|e| e.name()).collect();
+        assert_eq!(names, ["ESP", "root-a", "data", "root-b"]);
+        let data = planned.table.used().find(|e| e.name() == "data").unwrap();
+        assert_eq!(data.sectors(), data_sectors(4 * 2048 * 1024));
+    }
+
+    #[test]
+    fn a_stick_without_room_for_the_second_slot_keeps_a_single_slot() {
+        let image = image_with_root(1000);
+        let planned = plan(None, &image, 1100 * 2048, [7; 16]).unwrap_err();
+        assert!(planned.contains("no room"));
+        let planned = plan(None, &image, 1500 * 2048, [7; 16]).unwrap();
+        let names: Vec<String> = planned.table.used().map(|e| e.name()).collect();
+        assert!(!names.contains(&"root-b".to_string()), "{names:?}");
+        assert!(planned.notes.iter().any(|n| n.contains("second")));
+    }
+
+    #[test]
+    fn guid_text_becomes_mixed_endian_bytes() {
+        let b = guid_bytes("0FC63DAF-8483-4772-8E79-3D69D8477DE4");
+        assert_eq!(b[..4], [0xAF, 0x3D, 0xC6, 0x0F]);
+        assert_eq!(b[8..], [0x8E, 0x79, 0x3D, 0x69, 0xD8, 0x47, 0x7D, 0xE4]);
     }
 
     #[test]
@@ -522,14 +676,14 @@ mod tests {
         ]);
         let planned = plan(Some(&existing), &image_table(), TOTAL, [1; 16]).unwrap();
         assert_eq!(planned.table.disk_guid, existing.disk_guid);
-        assert_eq!(planned.table.used().count(), 3);
+        assert_eq!(planned.table.used().count(), 4);
         assert!(
             planned
                 .table
                 .entries
                 .contains(&test_entry("data", 8192, 12287))
         );
-        let places: Vec<u64> = planned.placed.iter().map(|p| p.to).collect();
+        let places: Vec<u64> = planned.placed.iter().take(2).map(|p| p.to).collect();
         assert_eq!(places, vec![2048, 4096]);
     }
 

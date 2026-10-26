@@ -235,14 +235,18 @@ fn show_plan(path: &Path, image: &Image, stick: &Stick, existing: Option<&Table>
             }
         }
     }
-    println!("written from the image:");
+    println!("written to the stick:");
     for p in &plan.placed {
+        let what = if p.from.is_some() { "" } else { "  (reserved, empty)" };
         println!(
-            "  {:<12} {:>10}   at {}",
+            "  {:<12} {:>10}   at {}{what}",
             p.name,
             gpt::size(p.sectors),
             gpt::size(p.to)
         );
+    }
+    for note in &plan.notes {
+        println!("note: {note}");
     }
 }
 
@@ -280,8 +284,17 @@ fn write_partitions<I: Read + Seek, D: Write + Seek>(
     plan: &Plan,
 ) -> Result<(), String> {
     for p in &plan.placed {
-        println!("writing {} ({})", p.name, gpt::size(p.sectors));
-        transfer(image, p.from, disk, p.to, p.sectors).map_err(|e| {
+        let result = match p.from {
+            Some(from) => {
+                println!("writing {} ({})", p.name, gpt::size(p.sectors));
+                transfer(image, from, disk, p.to, p.sectors)
+            }
+            None => {
+                println!("reserving {} ({})", p.name, gpt::size(p.sectors));
+                clear(disk, p.to, p.sectors.min(gpt::CLEAR_SECTORS))
+            }
+        };
+        result.map_err(|e| {
             format!("writing {} failed ({e}); the stick is not bootable until the flash completes, so run the command again", p.name)
         })?;
     }
@@ -303,8 +316,11 @@ fn verify<I: Read + Seek, D: Read + Seek>(
     writes: &[(u64, Vec<u8>)],
 ) -> Result<(), String> {
     for p in &plan.placed {
-        let same = matches_image(image, p.from, disk, p.to, p.sectors)
-            .map_err(|e| format!("reading the stick back failed: {e}"))?;
+        let same = match p.from {
+            Some(from) => matches_image(image, from, disk, p.to, p.sectors),
+            None => is_clear(disk, p.to, p.sectors.min(gpt::CLEAR_SECTORS)),
+        }
+        .map_err(|e| format!("reading the stick back failed: {e}"))?;
         if !same {
             return Err(format!(
                 "{} on the stick does not match the image; run the command again",
@@ -321,6 +337,18 @@ fn verify<I: Read + Seek, D: Read + Seek>(
         }
     }
     Ok(())
+}
+
+fn clear<D: Write + Seek>(dst: &mut D, to: u64, sectors: u64) -> io::Result<()> {
+    dst.seek(SeekFrom::Start(to * SECTOR))?;
+    dst.write_all(&vec![0u8; (sectors * SECTOR) as usize])
+}
+
+fn is_clear<D: Read + Seek>(disk: &mut D, to: u64, sectors: u64) -> io::Result<bool> {
+    disk.seek(SeekFrom::Start(to * SECTOR))?;
+    let mut buf = vec![0u8; (sectors * SECTOR) as usize];
+    disk.read_exact(&mut buf)?;
+    Ok(buf.iter().all(|&b| b == 0))
 }
 
 fn transfer<I: Read + Seek, D: Write + Seek>(
@@ -465,7 +493,7 @@ mod tests {
 
         let table_now = read_existing(&mut stick, STICK_SECTORS).unwrap().unwrap();
         let names: Vec<String> = table_now.used().map(|e| e.name()).collect();
-        assert_eq!(names, ["ESP", "root-a"]);
+        assert_eq!(names, ["ESP", "root-a", "root-b"]);
     }
 
     #[test]

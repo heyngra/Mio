@@ -3,9 +3,10 @@ say() { echo "ANIMEOS: $*"; }
 
 MNT=/run/animeos/stick
 MIB=2048
-DATA_MIB=32
-DATA_SECTORS=$((DATA_MIB * MIB))
+DATA_MIN_MIB=16
+DATA_MAX_MIB=256
 FS_TYPE_LINUX=0FC63DAF-8483-4772-8E79-3D69D8477DE4
+FS_TYPE_ROOT=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709
 
 mkdir -p "$MNT"
 
@@ -17,46 +18,61 @@ fi
 disk="/dev/$(lsblk -no pkname "$root" | head -n1)"
 [ -b "$disk" ] || { say "DATA none (cannot find the disk of $root)"; exit 0; }
 
-data=$(readlink -f /dev/disk/by-partlabel/data 2>/dev/null)
-if [ -z "$data" ] || [ ! -b "$data" ]; then
+append() {
+	name=$1 sectors=$2 type=$3
 	last_end=0
-	table=/run/animeos/partitions.txt
-	sfdisk -d "$disk" 2>/dev/null | sed -n 's/^\/dev\/[^ ]* *: *//p' | sed 's/,/ /g; s/= */=/g' \
-		| awk '{ for (i = 1; i <= NF; i++) { split($i, kv, "="); v[kv[1]] = kv[2] } gsub(/"/, "", v["name"]); print v["start"], v["size"], v["name"] }' >"$table"
-	while read -r start size name; do
-		end=$((start + size))
+	for end in $(sfdisk -d "$disk" 2>/dev/null | sed -n 's/^\/dev\/[^ ]* *: *//p' 		| awk -F'[=, ]+' '{ for (i = 1; i < NF; i++) { if ($i == "start") s = $(i + 1); if ($i == "size") z = $(i + 1) } print s + z }'); do
 		[ "$end" -gt "$last_end" ] && last_end=$end
-	done <"$table"
-	total=$(blockdev --getsz "$disk")
-	usable_end=$((total - 34))
-	start=$(( (usable_end - DATA_SECTORS + 1) / MIB * MIB ))
-	if [ "$start" -lt "$last_end" ]; then
-		say "DATA none (only $(((usable_end - last_end) / MIB)) MiB free on $disk, no room for $DATA_MIB MiB of saved data)"
-		exit 0
+	done
+	start=$(( (last_end + MIB - 1) / MIB * MIB ))
+	usable_end=$(( $(blockdev --getsz "$disk") - 34 ))
+	if [ $((start + sectors - 1)) -gt "$usable_end" ]; then
+		return 1
 	fi
-	say "DATA creating a $DATA_MIB MiB data partition on $disk from sector $start"
-	if ! echo "start=$start, size=$DATA_SECTORS, type=$FS_TYPE_LINUX, name=data" | sfdisk --append --quiet --no-reread "$disk" >/run/animeos/sfdisk.log 2>&1; then
-		say "DATA none (sfdisk failed: $(tail -n1 /run/animeos/sfdisk.log))"
-		exit 0
-	fi
+	say "DATA creating $name ($((sectors / MIB)) MiB) on $disk from sector $start"
+	echo "start=$start, size=$sectors, type=$type, name=$name" | sfdisk --append --quiet --no-reread "$disk" >/run/animeos/sfdisk.log 2>&1 || return 1
 	partx -u "$disk" >/dev/null 2>&1 || blockdev --rereadpt "$disk" >/dev/null 2>&1
 	udevadm settle --timeout=10 2>/dev/null
 	i=0
-	while [ ! -b /dev/disk/by-partlabel/data ] && [ "$i" -lt 50 ]; do
+	while [ ! -b "/dev/disk/by-partlabel/$name" ] && [ "$i" -lt 50 ]; do
 		sleep 0.2
 		i=$((i + 1))
 	done
+	[ -b "/dev/disk/by-partlabel/$name" ]
+}
+
+data=$(readlink -f /dev/disk/by-partlabel/data 2>/dev/null)
+if [ -z "$data" ] || [ ! -b "$data" ]; then
+	total_mib=$(( $(blockdev --getsz "$disk") / MIB ))
+	data_mib=$((total_mib / 100))
+	[ "$data_mib" -lt "$DATA_MIN_MIB" ] && data_mib=$DATA_MIN_MIB
+	[ "$data_mib" -gt "$DATA_MAX_MIB" ] && data_mib=$DATA_MAX_MIB
+	if ! append data $((data_mib * MIB)) "$FS_TYPE_LINUX"; then
+		say "DATA none (no room for $data_mib MiB of saved data on $disk, or sfdisk failed: $(tail -n1 /run/animeos/sfdisk.log 2>/dev/null))"
+		exit 0
+	fi
 	data=$(readlink -f /dev/disk/by-partlabel/data 2>/dev/null)
 	if [ -z "$data" ] || [ ! -b "$data" ]; then
 		say "DATA none (the new partition did not appear)"
 		exit 0
 	fi
+fi
+
+if [ -z "$(blkid -o value -s TYPE "$data" 2>/dev/null)" ]; then
 	if ! mkfs.ext4 -q -F -L animeos-data -m 0 -E lazy_itable_init=1,lazy_journal_init=1 "$data" >/run/animeos/mkfs.log 2>&1; then
 		say "DATA none (mkfs failed: $(tail -n1 /run/animeos/mkfs.log))"
 		exit 0
 	fi
 else
 	e2fsck -p "$data" >/run/animeos/fsck.log 2>&1 || say "DATA fsck says: $(tail -n1 /run/animeos/fsck.log)"
+fi
+
+if [ ! -b /dev/disk/by-partlabel/root-b ]; then
+	if append root-b "$(blockdev --getsz "$root")" "$FS_TYPE_ROOT"; then
+		dd if=/dev/zero of=/dev/disk/by-partlabel/root-b bs=1M count=1 status=none
+	else
+		say "DATA no room for a second root slot, updates will replace the system in place"
+	fi
 fi
 
 if mount -o rw,noatime,nodev,nosuid,noexec,errors=remount-ro,commit=5 "$data" "$MNT"; then
