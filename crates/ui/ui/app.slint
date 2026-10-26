@@ -1,9 +1,18 @@
-import { Theme, RowData, Palette } from "theme.slint";
-import { Btn, ItemList, Bar } from "widgets.slint";
+import { Theme, RowData, Palette, Focus } from "theme.slint";
+import { ItemList } from "components/list-row.slint";
+import { Button } from "components/button.slint";
+import { Slider } from "components/slider.slint";
+import { Rail } from "shell/rail.slint";
+import { Status } from "shell/status.slint";
+import { Toast } from "overlays/toast.slint";
+import { Modal } from "overlays/modal.slint";
+import { ToastData, ModalData, StatusData, Seg, StepData, OptionData, SwitchData } from "types.slint";
 import { Osk } from "osk.slint";
+import { PlayerScreen } from "player/player.slint";
+import { Player } from "player/state.slint";
 import { Icons } from "icons.slint";
 
-export { RowData, Palette, Theme, Icons }
+export { RowData, Palette, Theme, Icons, ToastData, ModalData, StatusData, Focus, Player, Seg, StepData, OptionData, SwitchData }
 
 component Panel inherits Rectangle {
     background: Theme.surface-2;
@@ -24,6 +33,24 @@ export component AppWindow inherits Window {
 
     in property <bool> player-screen: false;
 
+    in property <bool> rail-visible: true;
+    in property <int> rail-active: 0;
+    in property <bool> rail-schedule: false;
+    in property <bool> rail-torrents: false;
+    in property <int> torrent-count: 0;
+    in property <StatusData> status;
+    in property <[ToastData]> toasts;
+    in property <bool> modal-open: false;
+    in property <ModalData> modal;
+    in property <int> modal-focused: 0;
+    out property <length> status-width: 330px;
+    callback navigate(int);
+    callback open-quick();
+    callback open-mixer();
+    callback toast-action(int);
+    callback toast-dismiss(int);
+    callback modal-choice(int);
+
     in property <string> list-title;
     in property <[string]> toolbar;
     in property <[RowData]> rows;
@@ -37,53 +64,12 @@ export component AppWindow inherits Window {
     in property <string> search-text;
     in property <bool> osk-visible: false;
 
-    in property <image> video;
-    in property <string> title-text;
-    in property <bool> paused: false;
-    in property <bool> loading: false;
-    in property <string> error;
-    in property <bool> overlay: false;
-    in property <float> position: 0;
-    in property <string> time-text;
-    in property <float> volume: 1;
-    in property <bool> muted: false;
-    in property <bool> has-next: false;
-    in property <bool> skip-visible: false;
-    in property <string> menu-title;
-    in property <bool> menu-open: false;
-    in property <[RowData]> menu-rows;
-    in property <int> menu-selected: 0;
-    in property <bool> next-prompt: false;
-    in property <string> next-title;
-    in property <int> next-seconds: 0;
-    in property <string> preview-text;
-    in property <string> stats-text;
-
     callback key(string, bool) -> bool;
     callback row-clicked(int);
     callback toolbar-clicked(int);
     callback search-clicked();
     callback osk-typed(string);
     callback osk-close();
-
-    callback pointer-moved();
-    callback video-down();
-    callback video-drag(length, length);
-    callback video-up(length, length);
-    callback video-cancel();
-    callback seek-scrub(float);
-    callback seek-commit(float);
-    callback volume-set(float);
-    callback toggle-pause();
-    callback toggle-mute();
-    callback open-menu(int);
-    callback menu-clicked(int);
-    callback close-menu();
-    callback next-now();
-    callback next-cancel();
-    callback skip();
-    callback go-back();
-    callback go-next();
 
     init => {
         keys.focus();
@@ -104,31 +90,46 @@ export component AppWindow inherits Window {
         if !root.player-screen: Rectangle {
             width: parent.width;
             height: parent.height;
-            VerticalLayout {
-                width: parent.width;
+            if root.rail-visible: Rail {
+                x: 0px;
                 height: parent.height;
-                padding: Theme.pad;
-                spacing: Theme.gap;
-                HorizontalLayout {
-                    height: Theme.button-h;
-                    vertical-stretch: 0;
+                active: root.rail-active;
+                torrents: root.torrent-count;
+                show-schedule: root.rail-schedule;
+                show-torrents: root.rail-torrents;
+                navigate(id) => {
+                    root.navigate(id);
+                }
+            }
+            Rectangle {
+                x: root.rail-visible ? 92px : 0px;
+                width: parent.width - self.x;
+                height: parent.height;
+                VerticalLayout {
+                    width: parent.width;
+                    height: parent.height;
+                    padding-left: 40px;
+                    padding-right: 40px;
+                    padding-top: 28px;
+                    padding-bottom: 28px;
                     spacing: Theme.gap;
-                    for label[i] in root.toolbar: Btn {
-                        text: label;
-                        clicked => {
-                            root.toolbar-clicked(i);
+                    HorizontalLayout {
+                        height: Theme.button-h;
+                        vertical-stretch: 0;
+                        spacing: Theme.gap;
+                        for label[i] in root.toolbar: Button {
+                            text: label;
+                            clicked => {
+                                root.toolbar-clicked(i);
+                            }
+                        }
+                        Rectangle {
+                            horizontal-stretch: 1;
+                        }
+                        Rectangle {
+                            width: root.status-width + 20px;
                         }
                     }
-                    Rectangle {
-                        horizontal-stretch: 1;
-                    }
-                    if root.cannot-save: Text {
-                        text: @tr("Changes can't be saved");
-                        color: Theme.warn;
-                        font-size: Theme.font-small;
-                        vertical-alignment: center;
-                    }
-                }
                 Text {
                     text: root.list-title;
                     color: Theme.text;
@@ -185,284 +186,69 @@ export component AppWindow inherits Window {
                 if root.osk-visible: Rectangle {
                     height: Theme.osk-h;
                 }
-            }
-            if root.osk-visible: Osk {
-                y: parent.height - self.height;
-                width: parent.width;
-                typed(text) => {
-                    root.osk-typed(text);
                 }
-                close => {
-                    root.osk-close();
+                if root.osk-visible: Osk {
+                    y: parent.height - self.height;
+                    width: parent.width;
+                    typed(text) => {
+                        root.osk-typed(text);
+                    }
+                    close => {
+                        root.osk-close();
+                    }
+                }
+            }
+            Status {
+                x: parent.width - self.width - 20px;
+                y: 16px;
+                data: root.status;
+                changed width => {
+                    root.status-width = self.width;
+                }
+                open-quick => {
+                    root.open-quick();
+                }
+                open-mixer => {
+                    root.open-mixer();
                 }
             }
         }
 
-        if root.player-screen: Rectangle {
+        if root.player-screen: PlayerScreen {
             width: parent.width;
             height: parent.height;
-            Image {
-                width: 100%;
-                height: 100%;
-                source: root.video;
+            status: root.status;
+            open-quick => {
+                root.open-quick();
             }
-            video-touch := TouchArea {
-                mouse-cursor: root.overlay || root.menu-open || root.next-prompt ? MouseCursor.default : MouseCursor.none;
-                pointer-event(e) => {
-                    if e.kind == PointerEventKind.down {
-                        root.video-down();
-                    } else if e.kind == PointerEventKind.up {
-                        root.video-up(video-touch.mouse-x - video-touch.pressed-x, video-touch.width);
-                    } else if e.kind == PointerEventKind.cancel {
-                        root.video-cancel();
-                    }
-                }
-                moved => {
-                    root.video-drag(video-touch.mouse-x - video-touch.pressed-x, video-touch.width);
-                }
-                changed mouse-x => {
-                    if !video-touch.pressed {
-                        root.pointer-moved();
-                    }
-                }
+            open-mixer => {
+                root.open-mixer();
             }
+        }
 
-            if root.loading && root.error == "": Panel {
-                width: loading-text.preferred-width + 2 * Theme.pad;
-                height: loading-text.preferred-height + 2 * Theme.pad;
-                loading-text := Text {
-                    text: @tr("Loading...");
-                    color: Theme.text;
-                    font-size: Theme.font-title;
+        VerticalLayout {
+            x: parent.width - 400px - 20px;
+            y: 72px;
+            width: 400px;
+            spacing: 10px;
+            alignment: start;
+            for toast in root.toasts: Toast {
+                data: toast;
+                action => {
+                    root.toast-action(toast.id);
+                }
+                dismiss => {
+                    root.toast-dismiss(toast.id);
                 }
             }
-            if root.error != "": Panel {
-                width: min(parent.width - 2 * Theme.pad, 900px);
-                height: err.preferred-height + 2 * Theme.pad;
-                err := Text {
-                    x: Theme.pad;
-                    width: parent.width - 2 * Theme.pad;
-                    text: @tr("Could not play this file: {}\nPress Esc to go back", root.error);
-                    color: Theme.warn;
-                    font-size: Theme.font;
-                    wrap: word-wrap;
-                    vertical-alignment: center;
-                }
-            }
-
-            if root.stats-text != "": Panel {
-                x: Theme.gap;
-                y: Theme.gap;
-                width: stats.preferred-width + 2 * Theme.gap;
-                height: stats.preferred-height + 2 * Theme.gap;
-                stats := Text {
-                    x: Theme.gap;
-                    y: Theme.gap;
-                    text: root.stats-text;
-                    color: Theme.text;
-                    font-size: Theme.font-small;
-                    font-family: "monospace";
-                }
-            }
-
-            if root.skip-visible: HorizontalLayout {
-                y: parent.height - Theme.button-h - 200px;
-                height: Theme.button-h;
-                width: parent.width;
-                padding-right: Theme.pad;
-                alignment: end;
-                Btn {
-                    text: @tr("Skip opening (S)");
-                    primary: true;
-                    clicked => {
-                        root.skip();
-                    }
-                }
-            }
-
-            if root.preview-text != "": Panel {
-                width: preview.preferred-width + 3 * Theme.pad;
-                height: preview.preferred-height + 2 * Theme.pad;
-                background: #000000be;
-                preview := Text {
-                    text: root.preview-text;
-                    color: Theme.text;
-                    font-size: Theme.font-title * 1.2;
-                }
-            }
-
-            if root.overlay: Panel {
-                x: Theme.pad;
-                y: parent.height - self.height - Theme.pad;
-                width: parent.width - 2 * Theme.pad;
-                height: controls.preferred-height + 2 * Theme.gap;
-                background: #1e1e28e8;
-                controls := VerticalLayout {
-                    padding: Theme.gap;
-                    spacing: Theme.gap;
-                    Text {
-                        text: root.title-text;
-                        color: Theme.text;
-                        font-size: Theme.font;
-                        overflow: elide;
-                    }
-                    HorizontalLayout {
-                        spacing: Theme.gap;
-                        Text {
-                            text: root.time-text;
-                            color: Theme.dim;
-                            font-size: Theme.font-small;
-                            vertical-alignment: center;
-                        }
-                        Bar {
-                            horizontal-stretch: 1;
-                            value: root.position;
-                            scrub(f) => {
-                                root.seek-scrub(f);
-                            }
-                            commit(f) => {
-                                root.seek-commit(f);
-                            }
-                        }
-                    }
-                    HorizontalLayout {
-                        spacing: Theme.gap;
-                        alignment: start;
-                        Btn {
-                            text: root.paused ? @tr("Play") : @tr("Pause");
-                            primary: true;
-                            clicked => {
-                                root.toggle-pause();
-                            }
-                        }
-                        Btn {
-                            text: @tr("Audio");
-                            clicked => {
-                                root.open-menu(0);
-                            }
-                        }
-                        Btn {
-                            text: @tr("Subtitles");
-                            clicked => {
-                                root.open-menu(1);
-                            }
-                        }
-                        Btn {
-                            text: @tr("Chapters");
-                            clicked => {
-                                root.open-menu(2);
-                            }
-                        }
-                        if root.has-next: Btn {
-                            text: @tr("Next");
-                            clicked => {
-                                root.go-next();
-                            }
-                        }
-                        Btn {
-                            text: @tr("Back");
-                            clicked => {
-                                root.go-back();
-                            }
-                        }
-                        Rectangle {
-                            horizontal-stretch: 1;
-                        }
-                        Btn {
-                            text: root.muted ? @tr("Unmute") : @tr("Mute");
-                            clicked => {
-                                root.toggle-mute();
-                            }
-                        }
-                        Bar {
-                            width: 180px;
-                            value: root.volume;
-                            fill: root.muted ? Theme.dim : Theme.accent;
-                            scrub(f) => {
-                                root.volume-set(f);
-                            }
-                            commit(f) => {
-                                root.volume-set(f);
-                            }
-                        }
-                    }
-                }
-            }
-
-            if root.menu-open: Rectangle {
-                background: Theme.scrim;
-                TouchArea {
-                    clicked => {
-                        root.close-menu();
-                    }
-                }
-                Panel {
-                    width: clamp(parent.width * 0.5, 320px, 900px);
-                    height: min(parent.height * 0.8, (max(root.menu-rows.length, 1) + 1) * Theme.row-h + 3 * Theme.pad);
-                    TouchArea { }
-                    VerticalLayout {
-                        padding: Theme.pad;
-                        spacing: Theme.gap;
-                        Text {
-                            text: root.menu-title;
-                            color: Theme.text;
-                            font-size: Theme.font-title;
-                            font-weight: 700;
-                        }
-                        if root.menu-rows.length > 0: ItemList {
-                            rows: root.menu-rows;
-                            selected: root.menu-selected;
-                            vertical-stretch: 1;
-                            clicked(i) => {
-                                root.menu-clicked(i);
-                            }
-                        }
-                        if root.menu-rows.length == 0: Text {
-                            text: @tr("Nothing here");
-                            color: Theme.dim;
-                            font-size: Theme.font;
-                            vertical-stretch: 1;
-                        }
-                    }
-                }
-            }
-
-            if root.next-prompt: Panel {
-                width: min(parent.width - 2 * Theme.pad, 720px);
-                height: next-box.preferred-height + 2 * Theme.pad;
-                next-box := VerticalLayout {
-                    padding: Theme.pad;
-                    spacing: Theme.gap;
-                    Text {
-                        text: @tr("Next episode in {} s", root.next-seconds);
-                        color: Theme.text;
-                        font-size: Theme.font-title;
-                        font-weight: 700;
-                    }
-                    Text {
-                        text: root.next-title;
-                        color: Theme.dim;
-                        font-size: Theme.font;
-                        overflow: elide;
-                    }
-                    HorizontalLayout {
-                        spacing: Theme.gap;
-                        alignment: start;
-                        Btn {
-                            text: @tr("Play now (N)");
-                            primary: true;
-                            clicked => {
-                                root.next-now();
-                            }
-                        }
-                        Btn {
-                            text: @tr("Cancel");
-                            clicked => {
-                                root.next-cancel();
-                            }
-                        }
-                    }
-                }
+        }
+        if root.modal-open: Modal {
+            width: parent.width;
+            height: parent.height;
+            data: root.modal;
+            focused: root.modal-focused;
+            choose(i) => {
+                root.modal-choice(i);
             }
         }
     }

@@ -1,0 +1,50 @@
+export struct ToastData {
+    id: int,
+    kind: string,
+    icon: image,
+    title: string,
+    body: string,
+    action: string,
+}
+
+export struct ModalData {
+    kind: string,
+    icon: image,
+    title: string,
+    body: string,
+    primary: string,
+    secondary: string,
+    danger: bool,
+}
+
+export struct StatusData {
+    speed: string,
+    not-saving: bool,
+    volume-icon: image,
+    wifi-icon: image,
+    battery-icon: image,
+    battery-text: string,
+    battery-low: bool,
+    time: string,
+}
+
+export struct Seg {
+    start: float,
+    end: float,
+}
+
+export struct StepData {
+    label: string,
+    value: string,
+}
+
+export struct OptionData {
+    label: string,
+    options: [string],
+    current: int,
+}
+
+export struct SwitchData {
+    label: string,
+    on: bool,
+}
