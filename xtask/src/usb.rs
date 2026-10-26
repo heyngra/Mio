@@ -62,8 +62,8 @@ mod platform {
     };
     use windows_sys::Win32::System::IO::DeviceIoControl;
     use windows_sys::Win32::System::Ioctl::{
-        DISK_GEOMETRY, FSCTL_DISMOUNT_VOLUME, FSCTL_LOCK_VOLUME, GET_LENGTH_INFORMATION, IOCTL_DISK_GET_DRIVE_GEOMETRY,
-        IOCTL_DISK_GET_LENGTH_INFO, IOCTL_DISK_UPDATE_PROPERTIES, IOCTL_STORAGE_GET_DEVICE_NUMBER,
+        DISK_GEOMETRY, FSCTL_DISMOUNT_VOLUME, FSCTL_LOCK_VOLUME, IOCTL_DISK_GET_DRIVE_GEOMETRY,
+        IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, IOCTL_DISK_UPDATE_PROPERTIES, IOCTL_STORAGE_GET_DEVICE_NUMBER,
         IOCTL_STORAGE_QUERY_PROPERTY, PropertyStandardQuery, STORAGE_DEVICE_DESCRIPTOR, STORAGE_DEVICE_NUMBER,
         STORAGE_PROPERTY_QUERY, StorageDeviceProperty,
     };
@@ -74,31 +74,30 @@ mod platform {
     const MAX_DISKS: u32 = 32;
     const LOCK_ATTEMPTS: u32 = 20;
     const ERROR_ACCESS_DENIED: i32 = 5;
+    const NEEDS_ADMIN: &str = "disks can only be listed or written from an elevated terminal: open it with 'Run as administrator'";
 
     pub fn candidates() -> Result<Vec<Candidate>, String> {
         let system = system_disk();
-        Ok((0..MAX_DISKS)
-            .filter(|&number| Some(number) != system)
-            .filter_map(|number| {
-                let probe = probe(number)?;
-                (probe.stick && probe.bytes > 0).then(|| Candidate {
-                    number,
-                    model: probe.model,
-                    sectors: probe.bytes / SECTOR,
-                })
-            })
-            .collect())
+        let mut sticks = Vec::new();
+        for number in (0..MAX_DISKS).filter(|&number| Some(number) != system) {
+            if let Some(probe) = probe(number)? {
+                if probe.stick && probe.bytes > 0 {
+                    sticks.push(Candidate { number, model: probe.model, sectors: probe.bytes / SECTOR });
+                }
+            }
+        }
+        Ok(sticks)
     }
 
     pub fn open(number: u32) -> Result<Stick, String> {
-        let probe = probe(number).ok_or_else(|| format!("there is no disk {number}"))?;
+        let probe = probe(number)?.ok_or_else(|| format!("there is no disk {number}"))?;
         if !probe.stick || system_disk() == Some(number) {
             return Err(format!("disk {number} ({}) is not a removable USB stick, so it is not written to", probe.model));
         }
         let path = physical_path(number);
         let file = OpenOptions::new().read(true).write(true).open(&path).map_err(|e| {
             if e.raw_os_error() == Some(ERROR_ACCESS_DENIED) {
-                "writing to a disk needs an elevated terminal: open it with 'Run as administrator'".to_string()
+                NEEDS_ADMIN.to_string()
             } else {
                 format!("cannot open {path}: {e}")
             }
@@ -140,10 +139,14 @@ mod platform {
         bytes: u64,
     }
 
-    fn probe(number: u32) -> Option<Probe> {
-        let file = open_device(&physical_path(number), 0).ok()?;
-        let (usb, removable, model) = storage_descriptor(&file).ok()?;
-        Some(Probe { stick: usb && removable, model, bytes: length(&file).unwrap_or(0) })
+    fn probe(number: u32) -> Result<Option<Probe>, String> {
+        let file = match open_device(&physical_path(number), 0) {
+            Ok(file) => file,
+            Err(e) if e.raw_os_error() == Some(ERROR_ACCESS_DENIED) => return Err(NEEDS_ADMIN.into()),
+            Err(_) => return Ok(None),
+        };
+        let Ok((usb, removable, model)) = storage_descriptor(&file) else { return Ok(None) };
+        Ok(Some(Probe { stick: usb && removable, model, bytes: length(&file).unwrap_or(0) }))
     }
 
     fn system_disk() -> Option<u32> {
@@ -272,8 +275,12 @@ mod platform {
     }
 
     fn length(file: &File) -> io::Result<u64> {
-        let info: GET_LENGTH_INFORMATION = query(file, IOCTL_DISK_GET_LENGTH_INFO, &[])?;
-        Ok(info.Length.max(0) as u64)
+        let mut out = [0u8; 256];
+        let returned = control(file, IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, &[], &mut out)? as usize;
+        if returned < 32 {
+            return Err(io::Error::other("the driver returned a short disk geometry"));
+        }
+        Ok(i64::from_le_bytes(out[24..32].try_into().expect("eight bytes")).max(0) as u64)
     }
 }
 
