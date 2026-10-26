@@ -266,8 +266,13 @@ pub fn plan(
         let sectors = part.sectors();
         let Some(to) = take_space(&mut free, sectors) else {
             let largest = free.iter().map(|(s, e)| e - s + 1).max().unwrap_or(0);
+            let hint = if spans.iter().any(|(_, _, n)| n == "data") {
+                ". Making room would mean shrinking the saved data, which this tool does not do"
+            } else {
+                ""
+            };
             return Err(format!(
-                "no room on the stick for {} ({}): the largest free space is {}. Partitions kept: {kept_list}",
+                "no room on the stick for {} ({}): the largest free space is {}. Partitions kept: {kept_list}{hint}",
                 part.name(),
                 size(sectors),
                 size(largest),
@@ -438,6 +443,7 @@ mod tests {
     use std::io::Cursor;
 
     const TOTAL: u64 = 16_384;
+    const STICK_SECTORS: u64 = 120_832_000;
 
     fn blank(total: u64) -> Cursor<Vec<u8>> {
         Cursor::new(vec![0; (total * SECTOR) as usize])
@@ -532,6 +538,51 @@ mod tests {
         let existing = test_table(&[test_entry("Basic data", 2048, TOTAL - 34)]);
         let err = plan(Some(&existing), &image_table(), TOTAL, [1; 16]).unwrap_err();
         assert!(err.contains("no room"), "{err}");
+    }
+
+    fn first_boot_stick() -> Table {
+        const MIB: u64 = 2048;
+        test_table(&[
+            test_entry("ESP", MIB, 257 * MIB - 1),
+            test_entry("root-a", 257 * MIB, 877 * MIB - 1),
+            test_entry("data", 1497 * MIB, STICK_SECTORS - BACKUP_SECTORS - 1),
+        ])
+    }
+
+    fn image_with_root(root_mib: u64) -> Table {
+        const MIB: u64 = 2048;
+        test_table(&[
+            test_entry("ESP", MIB, 257 * MIB - 1),
+            test_entry("root-a", 1000 * MIB, 1000 * MIB + root_mib * MIB - 1),
+        ])
+    }
+
+    #[test]
+    fn a_root_up_to_the_reserved_gap_fits_and_data_is_not_touched() {
+        let existing = first_boot_stick();
+        let planned = plan(
+            Some(&existing),
+            &image_with_root(1240),
+            STICK_SECTORS,
+            [1; 16],
+        )
+        .unwrap();
+        let root = planned.placed.iter().find(|p| p.name == "root-a").unwrap();
+        assert_eq!(root.to, 257 * 2048);
+        assert!(planned.table.entries.contains(&existing.entries[2]));
+    }
+
+    #[test]
+    fn a_root_past_the_reserved_gap_has_no_room_without_shrinking_data() {
+        let err = plan(
+            Some(&first_boot_stick()),
+            &image_with_root(1241),
+            STICK_SECTORS,
+            [1; 16],
+        )
+        .unwrap_err();
+        assert!(err.contains("no room"), "{err}");
+        assert!(err.contains("shrinking the saved data"), "{err}");
     }
 
     #[test]
