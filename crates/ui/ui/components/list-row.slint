@@ -6,6 +6,7 @@ import { FocusRing } from "focus-ring.slint";
 component ListRow inherits Rectangle {
     in property <RowData> data;
     in property <bool> selected;
+    in property <bool> focused: true;
     callback clicked();
     height: Theme.row-h;
     if root.data.kind == 1: Text {
@@ -98,7 +99,7 @@ component ListRow inherits Rectangle {
             }
         }
         FocusRing {
-            active: root.selected;
+            active: root.selected && root.focused;
             radius: Theme.r-card;
         }
     }
@@ -107,11 +108,13 @@ component ListRow inherits Rectangle {
 export component ItemList inherits Rectangle {
     in property <[RowData]> rows;
     in property <int> selected;
+    in property <bool> focused: true;
     callback clicked(int);
     list := ListView {
         for row[i] in root.rows: ListRow {
             data: row;
             selected: i == root.selected;
+            focused: root.focused;
             clicked => {
                 root.clicked(i);
             }

@@ -2,6 +2,7 @@
 pub enum Step {
     Layout,
     Wifi,
+    Theme,
 }
 
 pub const ONBOARDED: &str = "onboarded";
@@ -13,14 +14,25 @@ pub fn start_step(onboarded: bool, saved: Option<&str>) -> Option<Step> {
     }
     Some(match saved {
         Some("wifi") => Step::Wifi,
+        Some("theme") => Step::Theme,
         _ => Step::Layout,
     })
+}
+
+pub fn steps(wifi_needed: bool) -> Vec<Step> {
+    let mut steps = vec![Step::Layout];
+    if wifi_needed {
+        steps.push(Step::Wifi);
+    }
+    steps.push(Step::Theme);
+    steps
 }
 
 pub fn next(step: Step, wifi_needed: bool) -> Option<Step> {
     match step {
         Step::Layout if wifi_needed => Some(Step::Wifi),
-        Step::Layout | Step::Wifi => None,
+        Step::Layout | Step::Wifi => Some(Step::Theme),
+        Step::Theme => None,
     }
 }
 
@@ -28,6 +40,7 @@ pub fn saved_name(step: Step) -> &'static str {
     match step {
         Step::Layout => "layout",
         Step::Wifi => "wifi",
+        Step::Theme => "theme",
     }
 }
 
@@ -55,8 +68,16 @@ mod tests {
     #[test]
     fn wifi_is_asked_for_only_when_needed() {
         assert_eq!(next(Step::Layout, true), Some(Step::Wifi));
-        assert_eq!(next(Step::Layout, false), None);
-        assert_eq!(next(Step::Wifi, true), None);
+        assert_eq!(next(Step::Layout, false), Some(Step::Theme));
+        assert_eq!(next(Step::Wifi, true), Some(Step::Theme));
+        assert_eq!(next(Step::Theme, true), None);
         assert_eq!(saved_name(Step::Wifi), "wifi");
+        assert_eq!(steps(true), [Step::Layout, Step::Wifi, Step::Theme]);
+        assert_eq!(steps(false), [Step::Layout, Step::Theme]);
+    }
+
+    #[test]
+    fn a_restart_can_resume_at_the_theme() {
+        assert_eq!(start_step(false, Some("theme")), Some(Step::Theme));
     }
 }

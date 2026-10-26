@@ -1,0 +1,168 @@
+use crate::input::{Input, Key};
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GridNav {
+    rows: Vec<usize>,
+    row: usize,
+    col: usize,
+}
+
+impl GridNav {
+    pub fn new(rows: Vec<usize>) -> Self {
+        let mut nav = Self {
+            rows,
+            row: 0,
+            col: 0,
+        };
+        nav.settle();
+        nav
+    }
+
+    pub fn wrapped(len: usize, cols: usize) -> Self {
+        let cols = cols.max(1);
+        let mut rows = vec![cols; len / cols];
+        if len % cols > 0 {
+            rows.push(len % cols);
+        }
+        Self::new(rows)
+    }
+
+    pub fn row(&self) -> usize {
+        self.row
+    }
+
+    pub fn col(&self) -> usize {
+        self.col
+    }
+
+    pub fn row_len(&self, row: usize) -> usize {
+        self.rows.get(row).copied().unwrap_or(0)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.rows.iter().all(|&n| n == 0)
+    }
+
+    pub fn select(&mut self, row: usize, col: usize) {
+        self.row = row;
+        self.col = col;
+        self.settle();
+    }
+
+    fn settle(&mut self) {
+        self.row = self.row.min(self.rows.len().saturating_sub(1));
+        if self.row_len(self.row) == 0
+            && let Some(next) = (0..self.rows.len()).find(|&r| self.rows[r] > 0)
+        {
+            self.row = next;
+        }
+        self.col = self.col.min(self.row_len(self.row).saturating_sub(1));
+    }
+
+    fn vertical(&mut self, delta: isize) -> bool {
+        let mut row = self.row as isize + delta;
+        while row >= 0 && (row as usize) < self.rows.len() {
+            if self.rows[row as usize] > 0 {
+                self.row = row as usize;
+                self.col = self.col.min(self.row_len(self.row) - 1);
+                return true;
+            }
+            row += delta;
+        }
+        false
+    }
+
+    fn horizontal(&mut self, delta: isize) -> bool {
+        let col = self.col as isize + delta;
+        if col < 0 || col as usize >= self.row_len(self.row) {
+            return false;
+        }
+        self.col = col as usize;
+        true
+    }
+
+    pub fn apply(&mut self, input: Input) -> bool {
+        match input.key {
+            Key::Up => self.vertical(-1),
+            Key::Down => self.vertical(1),
+            Key::Left => self.horizontal(-1),
+            Key::Right => self.horizontal(1),
+            Key::Home => {
+                let moved = self.col != 0;
+                self.col = 0;
+                moved
+            }
+            Key::End => {
+                let last = self.row_len(self.row).saturating_sub(1);
+                let moved = self.col != last;
+                self.col = last;
+                moved
+            }
+            Key::PageUp => self.vertical(-3),
+            Key::PageDown => self.vertical(3),
+            _ => false,
+        }
+    }
+
+    pub fn flat(&self) -> usize {
+        self.rows[..self.row.min(self.rows.len())].iter().sum::<usize>() + self.col
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(k: Key) -> Input {
+        Input::plain(k)
+    }
+
+    #[test]
+    fn moving_between_rows_keeps_the_column_as_far_as_it_reaches() {
+        let mut nav = GridNav::new(vec![5, 2, 4]);
+        nav.select(0, 4);
+        assert!(nav.apply(key(Key::Down)));
+        assert_eq!((nav.row(), nav.col()), (1, 1));
+        assert!(nav.apply(key(Key::Down)));
+        assert_eq!((nav.row(), nav.col()), (2, 1));
+    }
+
+    #[test]
+    fn edges_do_not_wrap() {
+        let mut nav = GridNav::new(vec![2, 2]);
+        assert!(!nav.apply(key(Key::Left)));
+        assert!(!nav.apply(key(Key::Up)));
+        assert!(nav.apply(key(Key::Right)));
+        assert!(!nav.apply(key(Key::Right)));
+        assert!(nav.apply(key(Key::Down)));
+        assert!(!nav.apply(key(Key::Down)));
+    }
+
+    #[test]
+    fn empty_rows_are_skipped() {
+        let mut nav = GridNav::new(vec![3, 0, 3]);
+        assert!(nav.apply(key(Key::Down)));
+        assert_eq!(nav.row(), 2);
+        assert!(nav.apply(key(Key::Up)));
+        assert_eq!(nav.row(), 0);
+        assert_eq!(GridNav::new(vec![0, 2]).row(), 1);
+    }
+
+    #[test]
+    fn a_wrapped_grid_has_a_short_last_row() {
+        let mut nav = GridNav::wrapped(7, 3);
+        assert_eq!(nav.row_len(2), 1);
+        nav.select(1, 2);
+        assert_eq!(nav.flat(), 5);
+        assert!(nav.apply(key(Key::Down)));
+        assert_eq!((nav.row(), nav.col()), (2, 0));
+        assert_eq!(nav.flat(), 6);
+    }
+
+    #[test]
+    fn selecting_past_the_end_clamps() {
+        let mut nav = GridNav::new(vec![2, 2]);
+        nav.select(9, 9);
+        assert_eq!((nav.row(), nav.col()), (1, 1));
+    }
+}

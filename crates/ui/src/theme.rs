@@ -24,6 +24,17 @@ impl Theme {
         Theme::Pastel,
     ];
 
+    pub fn name(self) -> &'static str {
+        match self {
+            Theme::Dusk => "Dusk",
+            Theme::Midnight => "Midnight",
+            Theme::Amethyst => "Amethyst",
+            Theme::Sakura => "Sakura",
+            Theme::Daylight => "Daylight",
+            Theme::Pastel => "Pastel",
+        }
+    }
+
     pub fn id(self) -> &'static str {
         match self {
             Theme::Dusk => "dusk",

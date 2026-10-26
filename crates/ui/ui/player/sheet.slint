@@ -1,3 +1,4 @@
+import { ListView } from "std-widgets.slint";
 import { Theme, RowData, Focus } from "../theme.slint";
 import { StepData, OptionData, SwitchData } from "../types.slint";
 import { Icon } from "../components/icon.slint";
@@ -123,8 +124,9 @@ export component Sheet inherits Rectangle {
     callback switched(int, bool);
     callback close();
     width: 480px;
-    background: #101116f2;
+    background: #101116f8;
     Rectangle {
+        x: 0px;
         width: 1px;
         background: #ffffff14;
     }
