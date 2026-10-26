@@ -3,6 +3,10 @@ pub fn colors(key: &str) -> (u32, u32) {
     (hsl(hue as f32, 0.45, 0.34), hsl(((hue + 38) % 360) as f32, 0.55, 0.18))
 }
 
+pub fn color(rgb: u32) -> slint::Color {
+    slint::Color::from_rgb_u8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
+}
+
 pub fn initials(title: &str) -> String {
     let mut words = title
         .split(|c: char| !c.is_alphanumeric())

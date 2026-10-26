@@ -45,6 +45,11 @@ pub fn script(clip: Option<PathBuf>) -> Vec<(Step, Option<&'static str>)> {
         steps.push((Keys(&["c"]), Some("player-chapters")));
         steps.push((Keys(&["\u{1b}"]), None));
         steps.push((Keys(&["i"]), Some("player-stats")));
+        steps.push((NextCard, Some("player-next")));
+        for _ in 0..16 {
+            steps.push((Wait, None));
+        }
+        steps.push((Wait, Some("player-autoplay")));
     }
     steps.push((Quit, None));
     steps

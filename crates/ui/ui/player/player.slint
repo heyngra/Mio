@@ -606,10 +606,10 @@ export component PlayerScreen inherits Rectangle {
             }
         }
     }
-    if Player.next-open: Rectangle {
+    if Player.next-open && !Player.controls && !Player.sheet-open: Rectangle {
         background: @linear-gradient(90deg, #00000000 30%, #000000e0 72%);
     }
-    if Player.next-open: VerticalLayout {
+    if Player.next-open && !Player.controls && !Player.sheet-open: VerticalLayout {
         x: root.avail - 460px - 40px;
         y: parent.height - self.height - 60px;
         width: 460px;
@@ -624,8 +624,27 @@ export component PlayerScreen inherits Rectangle {
         Rectangle {
             height: 259px;
             border-radius: 18px;
-            background: #1a1b22;
-            Ring {
+            clip: true;
+            background: @linear-gradient(135deg, Player.next-c1 0%, Player.next-c2 100%);
+            Text {
+                text: Player.next-initials;
+                color: #ffffff40;
+                font-size: 96px;
+                font-weight: 800;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                x: ring.x;
+                y: ring.y;
+                width: ring.width;
+                height: ring.height;
+                border-radius: ring.width / 2;
+                background: #00000070;
+            }
+            ring := Ring {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
                 width: 104px;
                 height: 104px;
                 fraction: Player.next-fraction;
