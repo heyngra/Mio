@@ -1,6 +1,8 @@
 const OPENING_WORDS: [&str; 3] = ["op", "opening", "ncop"];
 const OPENING_PHRASES: [&str; 5] = ["オープニング", "片头曲", "片頭曲", "片头", "片頭"];
 const NOT_AN_OPENING: [&str; 6] = ["ending", "ed", "nced", "preview", "next", "recap"];
+const ENDING_WORDS: [&str; 3] = ["ed", "ending", "nced"];
+const ENDING_PHRASES: [&str; 3] = ["エンディング", "片尾曲", "片尾"];
 const OPENING_MIN_LEN: f64 = 15.0;
 const OPENING_MAX_LEN: f64 = 300.0;
 const SKIP_LEAD_IN: f64 = 1.0;
@@ -21,17 +23,38 @@ fn is_opening_token(token: &str) -> bool {
     })
 }
 
-fn is_opening_title(title: &str) -> bool {
-    let title = title.to_lowercase();
-    let tokens: Vec<&str> = title
+fn words(title: &str) -> Vec<&str> {
+    title
         .split(|c: char| !c.is_alphanumeric())
         .filter(|t| !t.is_empty())
-        .collect();
+        .collect()
+}
+
+fn is_opening_title(title: &str) -> bool {
+    let title = title.to_lowercase();
+    let tokens = words(&title);
     if tokens.iter().any(|t| NOT_AN_OPENING.contains(t)) {
         return false;
     }
     tokens.iter().any(|t| is_opening_token(t))
         || OPENING_PHRASES.iter().any(|phrase| title.contains(phrase))
+}
+
+fn is_ending_title(title: &str) -> bool {
+    let title = title.to_lowercase();
+    let tokens = words(&title);
+    if tokens.iter().any(|t| is_opening_token(t))
+        || OPENING_PHRASES.iter().any(|phrase| title.contains(phrase))
+    {
+        return false;
+    }
+    let word = |t: &&str| {
+        ENDING_WORDS.iter().any(|word| {
+            t.strip_prefix(word)
+                .is_some_and(|rest| rest.is_empty() || rest.chars().all(|c| c.is_ascii_digit()))
+        })
+    };
+    tokens.iter().any(word) || ENDING_PHRASES.iter().any(|phrase| title.contains(phrase))
 }
 
 fn openings(chapters: &[Chapter]) -> impl Iterator<Item = &Chapter> {
@@ -41,28 +64,51 @@ fn openings(chapters: &[Chapter]) -> impl Iterator<Item = &Chapter> {
     })
 }
 
+fn endings(chapters: &[Chapter]) -> impl Iterator<Item = &Chapter> {
+    chapters.iter().filter(|chapter| {
+        let len = chapter.end - chapter.start;
+        (OPENING_MIN_LEN..=OPENING_MAX_LEN).contains(&len) && is_ending_title(&chapter.title)
+    })
+}
+
 pub fn opening(chapters: &[Chapter]) -> Option<&Chapter> {
     openings(chapters).next()
 }
 
-fn opening_runs(chapters: &[Chapter]) -> Vec<(f64, f64)> {
-    let mut runs: Vec<(f64, f64)> = Vec::new();
-    for chapter in openings(chapters) {
-        match runs.last_mut() {
-            Some(last) if chapter.start - last.1 <= ADJACENT_GAP => {
-                last.1 = last.1.max(chapter.end)
-            }
-            _ => runs.push((chapter.start, chapter.end)),
+pub fn ending(chapters: &[Chapter]) -> Option<&Chapter> {
+    endings(chapters).next()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Skip {
+    Opening,
+    Ending,
+}
+
+fn runs<'a>(chapters: impl Iterator<Item = &'a Chapter>) -> Vec<(f64, f64)> {
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    for chapter in chapters {
+        match out.last_mut() {
+            Some(last) if chapter.start - last.1 <= ADJACENT_GAP => last.1 = last.1.max(chapter.end),
+            _ => out.push((chapter.start, chapter.end)),
         }
     }
-    runs
+    out
+}
+
+pub fn skip(chapters: &[Chapter], position: f64) -> Option<(f64, Skip)> {
+    let inside = |(start, end): &(f64, f64)| position >= start - SKIP_LEAD_IN && position <= end - SKIP_LEAD_IN;
+    if let Some((_, end)) = runs(openings(chapters)).into_iter().find(inside) {
+        return Some((end, Skip::Opening));
+    }
+    runs(endings(chapters))
+        .into_iter()
+        .find(inside)
+        .map(|(_, end)| (end, Skip::Ending))
 }
 
 pub fn skip_target(chapters: &[Chapter], position: f64) -> Option<f64> {
-    opening_runs(chapters)
-        .into_iter()
-        .find(|(start, end)| position >= start - SKIP_LEAD_IN && position <= end - SKIP_LEAD_IN)
-        .map(|(_, end)| end)
+    skip(chapters, position).map(|(at, _)| at)
 }
 
 #[cfg(test)]
@@ -179,7 +225,45 @@ mod tests {
         assert_eq!(skip_target(&chapters, 162.0), Some(252.0));
         assert_eq!(skip_target(&chapters, 200.0), Some(252.0));
         assert_eq!(skip_target(&chapters, 252.0), None);
-        assert_eq!(skip_target(&chapters, 1500.0), None);
+        assert_eq!(skip_target(&chapters, 1500.0), Some(1524.0));
+    }
+
+    #[test]
+    fn matches_common_ending_titles() {
+        for title in ["ED", "ed", " Ending ", "ENDING", "ED2", "ed 3", "NCED", "Ending Credits", "片尾曲", "エンディング"] {
+            assert_eq!(ending(&[ch(title, 1300.0, 1400.0)]).map(|c| c.start), Some(1300.0), "{title}");
+        }
+    }
+
+    #[test]
+    fn rejects_other_titles_as_endings() {
+        for title in ["", "Episode", "Preview", "Next Episode", "Recap", "OP and ED", "End card", "Editor"] {
+            assert!(ending(&[ch(title, 1300.0, 1400.0)]).is_none(), "{title}");
+        }
+    }
+
+    #[test]
+    fn the_skip_button_says_what_it_skips() {
+        let chapters = [
+            ch("OP", 60.0, 150.0),
+            ch("Part B", 150.0, 1300.0),
+            ch("ED", 1300.0, 1400.0),
+        ];
+        assert_eq!(skip(&chapters, 100.0), Some((150.0, Skip::Opening)));
+        assert_eq!(skip(&chapters, 700.0), None);
+        assert_eq!(skip(&chapters, 1350.0), Some((1400.0, Skip::Ending)));
+        assert_eq!(skip(&chapters, 1401.0), None);
+    }
+
+    #[test]
+    fn a_split_ending_skips_in_one_go() {
+        let chapters = [
+            ch("Part B", 0.0, 1300.0),
+            ch("ED part 1", 1300.0, 1340.0),
+            ch("ED part 2", 1340.0, 1400.0),
+        ];
+        assert_eq!(skip(&chapters, 1310.0), Some((1400.0, Skip::Ending)));
+        assert_eq!(skip(&chapters, 1390.0), Some((1400.0, Skip::Ending)));
     }
 
     #[test]
