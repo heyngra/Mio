@@ -1,0 +1,115 @@
+import { Theme } from "../theme.slint";
+import { StatusData } from "../types.slint";
+import { Icon } from "../components/icon.slint";
+import { Icons } from "../icons.slint";
+
+component Part inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <string> kind: "normal";
+    callback clicked();
+    height: 36px;
+    min-width: 36px;
+    border-radius: 18px;
+    background: kind == "hl" ? Theme.accent-soft : area.has-hover ? Theme.surface-2 : transparent;
+    HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+        spacing: 6px;
+        alignment: center;
+        if root.icon.width > 0: Icon {
+            source: root.icon;
+            tint: root.kind == "hl" ? Theme.accent : root.kind == "warn" ? Theme.warn : Theme.text;
+            size: 20px;
+            y: (root.height - self.height) / 2;
+        }
+        if root.text != "": Text {
+            text: root.text;
+            color: root.kind == "hl" ? Theme.accent : root.kind == "warn" ? Theme.warn : Theme.text;
+            font-size: 15px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+    area := TouchArea {
+        y: -6px;
+        height: parent.height + 12px;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component Status inherits Rectangle {
+    in property <StatusData> data;
+    in property <bool> on-video: false;
+    callback open-quick();
+    callback open-mixer();
+    height: 44px;
+    width: row.preferred-width + 16px;
+    border-radius: 22px;
+    background: on-video ? #00000066 : Theme.surface.with-alpha(0.88);
+    border-width: 1px;
+    border-color: on-video ? #ffffff1a : Theme.line;
+    drop-shadow-color: on-video ? transparent : Theme.shadow;
+    drop-shadow-blur: 20px;
+    drop-shadow-offset-y: 6px;
+    row := HorizontalLayout {
+        padding: 4px;
+        spacing: 2px;
+        alignment: center;
+        if root.data.speed != "": Part {
+            icon: Icons.arrow-down;
+            text: root.data.speed;
+            kind: "hl";
+            clicked => {
+                root.open-quick();
+            }
+        }
+        if root.data.not-saving: Part {
+            icon: Icons.usb;
+            text: @tr("Not saving");
+            kind: "warn";
+            clicked => {
+                root.open-quick();
+            }
+        }
+        Part {
+            icon: root.data.volume-icon;
+            clicked => {
+                root.open-mixer();
+            }
+        }
+        Part {
+            icon: root.data.wifi-icon;
+            clicked => {
+                root.open-quick();
+            }
+        }
+        if root.data.battery-text != "": Part {
+            icon: root.data.battery-icon;
+            text: root.data.battery-text;
+            kind: root.data.battery-low ? "warn" : "normal";
+            clicked => {
+                root.open-quick();
+            }
+        }
+        Rectangle {
+            width: clock.preferred-width + 24px;
+            clock := Text {
+                x: 12px;
+                text: root.data.time;
+                color: on-video ? #ffffff : Theme.text;
+                font-size: 15px;
+                font-weight: 600;
+                
+                vertical-alignment: center;
+            }
+            TouchArea {
+                clicked => {
+                    root.open-quick();
+                }
+            }
+        }
+    }
+}

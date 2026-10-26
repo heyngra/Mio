@@ -1,0 +1,155 @@
+import { Theme } from "../theme.slint";
+import { Icon } from "../components/icon.slint";
+import { Icons } from "../icons.slint";
+
+component NavItem inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> on;
+    in property <int> badge: 0;
+    callback clicked();
+    width: 76px;
+    height: 68px;
+    border-radius: 16px;
+    Rectangle {
+        y: 8px;
+        width: 56px;
+        height: 32px;
+        border-radius: 16px;
+        background: root.on ? Theme.accent-soft : area.has-hover ? Theme.surface-2 : transparent;
+        Icon {
+            source: root.icon;
+            tint: root.on ? Theme.accent : Theme.dim;
+            size: 24px;
+        }
+    }
+    Text {
+        y: 44px;
+        width: parent.width;
+        text: root.label;
+        color: root.on ? Theme.text : Theme.dim;
+        font-size: 12px;
+        font-weight: 600;
+        horizontal-alignment: center;
+    }
+    if root.badge > 0: Rectangle {
+        x: parent.width - self.width - 8px;
+        y: 2px;
+        width: max(20px, badge-text.preferred-width + 12px);
+        height: 20px;
+        border-radius: 10px;
+        background: Theme.accent;
+        badge-text := Text {
+            text: root.badge;
+            color: Theme.on-accent;
+            font-size: 11px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    area := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component Rail inherits Rectangle {
+    in property <int> active;
+    in property <int> torrents: 0;
+    in property <bool> show-schedule: false;
+    in property <bool> show-torrents: false;
+    callback navigate(int);
+    width: 92px;
+    background: Theme.bg;
+    Rectangle {
+        x: parent.width - 1px;
+        width: 1px;
+        background: Theme.line;
+    }
+    VerticalLayout {
+        padding-top: 18px;
+        padding-bottom: 16px;
+        spacing: 4px;
+        alignment: start;
+        Rectangle {
+            height: 58px;
+            Rectangle {
+                width: 44px;
+                height: 44px;
+                y: 0px;
+                border-radius: 14px;
+                background: @linear-gradient(135deg, Theme.accent, Theme.accent.mix(#ff7ab6, 0.4));
+                Text {
+                    text: "AO";
+                    color: Theme.on-accent;
+                    font-size: 17px;
+                    font-weight: 800;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        NavItem {
+            icon: Icons.house;
+            label: @tr("Home");
+            on: root.active == 0;
+            clicked => {
+                root.navigate(0);
+            }
+        }
+        NavItem {
+            icon: Icons.search;
+            label: @tr("Search");
+            on: root.active == 1;
+            clicked => {
+                root.navigate(1);
+            }
+        }
+        NavItem {
+            icon: Icons.library-big;
+            label: @tr("Library");
+            on: root.active == 2;
+            clicked => {
+                root.navigate(2);
+            }
+        }
+        if root.show-schedule: NavItem {
+            icon: Icons.calendar-days;
+            label: @tr("Schedule");
+            on: root.active == 3;
+            clicked => {
+                root.navigate(3);
+            }
+        }
+        NavItem {
+            icon: Icons.hard-drive;
+            label: @tr("Files");
+            on: root.active == 4;
+            clicked => {
+                root.navigate(4);
+            }
+        }
+        if root.show-torrents: NavItem {
+            icon: Icons.magnet;
+            label: @tr("Torrents");
+            on: root.active == 5;
+            badge: root.torrents;
+            clicked => {
+                root.navigate(5);
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+        }
+        NavItem {
+            icon: Icons.settings;
+            label: @tr("Settings");
+            on: root.active == 6;
+            clicked => {
+                root.navigate(6);
+            }
+        }
+    }
+}
