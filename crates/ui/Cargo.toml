@@ -16,6 +16,9 @@ anyhow.workspace = true
 slint = { version = "1.18", default-features = false, features = ["std", "compat-1-2", "renderer-femtovg", "backend-winit", "backend-winit-wayland", "backend-winit-x11", "raw-window-handle-06"] }
 raw-window-handle = "0.6"
 
+[dev-dependencies]
+slint-interpreter = { version = "1.18", default-features = false, features = ["std", "compat-1-2", "renderer-femtovg", "backend-winit", "backend-winit-wayland", "backend-winit-x11"] }
+
 [build-dependencies]
 slint-build = "1.18"
 
