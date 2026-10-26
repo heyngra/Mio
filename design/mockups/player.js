@@ -64,7 +64,7 @@ SCREENS["player-scrub"] = () => {
       <div class="row gap8" style="margin-top:2px;font-weight:600;color:#ffffffc0"><span style="color:var(--accent)">+3:52</span>· Part B</div>
     </div>
     <div style="position:absolute;left:50%;top:40px;transform:translateX(-50%);height:44px;padding:0 18px;border-radius:22px;background:#000000a0;display:flex;align-items:center;gap:10px;font-weight:600;color:#ffffffd0">
-      ${ic("move-vertical", "i20")}Slide up for fine seeking · release to jump · slide down to cancel</div>`;
+      ${ic("move-vertical", "i20")}Slide up for fine seeking</div>`;
   return playerBase({ controls: false, extra: `<div class="bottom-shade"></div>` + preview + `<div class="controls">
       <div class="row" style="margin-bottom:6px"><span class="chapter-label">Part B</span></div>
       ${seekbar(target, { big: true, buffered: 0.6, ghost: 0.52 })}
@@ -106,7 +106,7 @@ SCREENS["player-settings"] = () => {
     ${stepper("Delay", "+0.20 s")}${stepper("Size", "100%")}
     <div class="row gap12" style="height:60px"><div class="grow" style="font-weight:600">Position</div>
       <div class="seg" style="background:#ffffff14;border-color:#ffffff14"><div style="color:#ffffffa0">Lower</div><div class="on" style="background:#ffffff26;color:#fff">Default</div><div style="color:#ffffffa0">Higher</div></div></div>
-    <div class="row gap12" style="height:60px"><div class="grow"><div style="font-weight:600">Override styling</div><div style="font-size:13px;color:#ffffff90">Use your font and size for ASS subtitles</div></div>${toggle(false)}</div>`) });
+    <div class="row gap12" style="height:60px"><div class="grow" style="font-weight:600">Override styling</div>${toggle(false)}</div>`) });
 };
 
 SCREENS["player-skip"] = () => playerBase({ controls: false, sub: "", extra: `
@@ -151,5 +151,5 @@ SCREENS["player-battery"] = () => over(playerBase({ controls: true, paused: true
   <div class="scrim" style="background:#000000a8"></div><div class="modal">
     <div class="big-ic" style="background:color-mix(in srgb,var(--danger) 18%,transparent);color:var(--danger)">${ic("battery-warning", "i36")}</div>
     <h2>Battery at 6%</h2>
-    <p>Plug in the charger. At 3%, Anime OS saves your place${" "}and goes to sleep.</p>
+    <p>Sleeps at 3%.</p>
     <div class="actions"><div class="btn">${ic("moon", "i20")}Sleep now</div><div class="btn primary">Keep watching</div></div></div>`);
