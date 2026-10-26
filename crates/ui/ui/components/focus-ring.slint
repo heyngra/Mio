@@ -1,0 +1,16 @@
+import { Theme, Focus } from "../theme.slint";
+
+export component FocusRing inherits Rectangle {
+    in property <bool> active;
+    in property <length> radius: Theme.r-card;
+    visible: root.active && Focus.visible;
+    Rectangle {
+        x: -4px;
+        y: -4px;
+        width: parent.width + 8px;
+        height: parent.height + 8px;
+        border-radius: root.radius + 4px;
+        border-width: 3px;
+        border-color: Theme.accent;
+    }
+}

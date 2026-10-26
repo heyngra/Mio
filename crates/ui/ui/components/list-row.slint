@@ -1,0 +1,133 @@
+import { Theme, RowData, Focus } from "../theme.slint";
+import { ListView } from "std-widgets.slint";
+import { Icon } from "icon.slint";
+import { FocusRing } from "focus-ring.slint";
+
+component ListRow inherits Rectangle {
+    in property <RowData> data;
+    in property <bool> selected;
+    callback clicked();
+    height: Theme.row-h;
+    if root.data.kind == 1: Text {
+        x: Theme.s2;
+        y: parent.height - self.height - 6px;
+        text: root.data.title;
+        color: Theme.text;
+        font-size: Theme.font-xl;
+        font-weight: 700;
+    }
+    if root.data.kind == 0: Rectangle {
+        y: 4px;
+        height: parent.height - 8px;
+        border-radius: Theme.r-card;
+        background: root.selected ? Theme.accent-soft : area.has-hover ? Theme.surface-2 : Theme.surface;
+        border-width: 1px;
+        border-color: root.selected ? Theme.accent.with-alpha(0.45) : Theme.line;
+        animate background { duration: Theme.press; }
+        HorizontalLayout {
+            padding-left: Theme.s4;
+            padding-right: Theme.s4;
+            spacing: Theme.s4;
+            alignment: stretch;
+            if root.data.icon.width > 0: Rectangle {
+                width: 40px;
+                Rectangle {
+                    width: 40px;
+                    height: 40px;
+                    border-radius: Theme.r-small;
+                    background: root.selected ? Theme.accent-soft : Theme.surface-2;
+                    Icon {
+                        source: root.data.icon;
+                        tint: root.selected ? Theme.accent : Theme.dim;
+                        size: 20px;
+                    }
+                }
+            }
+            if root.data.icon.width == 0 && root.data.marker > 0: Rectangle {
+                width: 12px;
+                Rectangle {
+                    width: 12px;
+                    height: 12px;
+                    border-radius: 6px;
+                    background: root.data.marker == 1 ? Theme.accent : root.data.marker == 2 ? Theme.ok : Theme.faint;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Text {
+                    text: root.data.title;
+                    color: Theme.text;
+                    font-size: Theme.font;
+                    font-weight: 600;
+                    overflow: elide;
+                }
+                if root.data.subtitle != "": Text {
+                    text: root.data.subtitle;
+                    color: Theme.dim;
+                    font-size: Theme.font-small;
+                    overflow: elide;
+                }
+            }
+            if root.data.trailing != "": Text {
+                text: root.data.trailing;
+                color: Theme.dim;
+                font-size: Theme.font-small;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-stretch: 0;
+            }
+        }
+        if root.data.progress >= 0: Rectangle {
+            x: Theme.s4;
+            y: parent.height - 8px;
+            width: parent.width - 2 * Theme.s4;
+            height: 4px;
+            border-radius: 2px;
+            background: Theme.surface-3;
+            Rectangle {
+                x: 0px;
+                width: parent.width * clamp(root.data.progress, 0.0, 1.0);
+                border-radius: 2px;
+                background: Theme.accent;
+            }
+        }
+        area := TouchArea {
+            clicked => {
+                root.clicked();
+            }
+        }
+        FocusRing {
+            active: root.selected;
+            radius: Theme.r-card;
+        }
+    }
+}
+
+export component ItemList inherits Rectangle {
+    in property <[RowData]> rows;
+    in property <int> selected;
+    callback clicked(int);
+    list := ListView {
+        for row[i] in root.rows: ListRow {
+            data: row;
+            selected: i == root.selected;
+            clicked => {
+                root.clicked(i);
+            }
+        }
+    }
+    public function reveal() {
+        if (root.selected < 0) {
+            return;
+        }
+        if (root.selected * Theme.row-h < -list.content-y) {
+            list.content-y = -root.selected * Theme.row-h;
+        } else if ((root.selected + 1) * Theme.row-h > -list.content-y + list.visible-height) {
+            list.content-y = -((root.selected + 1) * Theme.row-h - list.visible-height);
+        }
+    }
+    changed selected => {
+        root.reveal();
+    }
+}

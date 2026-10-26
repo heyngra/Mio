@@ -1,0 +1,22 @@
+import { Theme } from "../theme.slint";
+
+export component Tag inherits Rectangle {
+    in property <string> text;
+    in property <string> kind: "normal";
+    height: 24px;
+    min-width: label.preferred-width + 18px;
+    border-radius: Theme.r-tag;
+    background: kind == "accent" ? Theme.accent-soft
+        : kind == "ok" ? Theme.ok.with-alpha(0.18)
+        : kind == "warn" ? Theme.warn.with-alpha(0.18)
+        : kind == "solid" ? Theme.accent
+        : Theme.surface-3;
+    label := Text {
+        text: root.text;
+        color: kind == "accent" ? Theme.accent : kind == "ok" ? Theme.ok : kind == "warn" ? Theme.warn : kind == "solid" ? Theme.on-accent : Theme.dim;
+        font-size: 12px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
