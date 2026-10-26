@@ -515,6 +515,9 @@ fn wire_callbacks(ui: &AppWindow) {
     ui.on_row_clicked(|i| {
         with_app(|a| a.row_clicked(i as usize));
     });
+    ui.on_theme_picked(|i| {
+        with_app(|a| a.pick_theme(i as usize));
+    });
     ui.on_toolbar_clicked(|i| {
         with_app(|a| a.toolbar_clicked(i as usize));
     });
@@ -639,7 +642,8 @@ fn wire_callbacks(ui: &AppWindow) {
 fn to_model(rows: &[Row]) -> ModelRc<RowData> {
     let data: Vec<RowData> = rows
         .iter()
-        .map(|r| RowData {
+        .enumerate()
+        .map(|(i, r)| RowData {
             title: r.title.clone().into(),
             subtitle: r.subtitle.clone().into(),
             trailing: r.trailing.clone().into(),
@@ -650,11 +654,25 @@ fn to_model(rows: &[Row]) -> ModelRc<RowData> {
                 Marker::Done => 2,
                 Marker::Dim => 3,
             },
-            kind: r.item.is_none() as i32,
+            kind: r.kind,
+            corners: panel_corners(rows, i),
             icon: crate::icons::icon(&r.icon),
         })
         .collect();
     ModelRc::new(VecModel::from(data))
+}
+
+fn panel_corners(rows: &[Row], at: usize) -> i32 {
+    let opens = at == 0 || rows[at - 1].kind != 0;
+    let closes = at + 1 == rows.len() || rows[at + 1].kind != 0;
+    let mut corners = 0;
+    if opens {
+        corners |= 1;
+    }
+    if closes {
+        corners |= 2;
+    }
+    corners
 }
 
 impl App {
@@ -1228,8 +1246,10 @@ impl App {
                 let network = self.network_summary();
                 let layout = self.layout_name();
                 let screen_info = self.screen_info();
+                let panel_info = self.panel_info();
                 let view = SettingsView {
                     screen: &screen_info,
+                    panel: &panel_info,
                     prefs: &self.prefs,
                     folders: self.store.folders().map_or(0, |f| f.len()),
                     data: self.data,
@@ -1237,6 +1257,7 @@ impl App {
                     layout: &layout,
                     brightness: self.brightness_now(),
                     confirm_forget: self.settings.confirm_forget,
+                    scale: self.scale.effective(),
                 };
                 let rows = self.settings.rows(&view);
                 let selected = model_index(&rows, self.settings.nav.index());

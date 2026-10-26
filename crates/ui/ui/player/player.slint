@@ -12,7 +12,7 @@ import { Sheet } from "sheet.slint";
 
 component PBtn inherits Rectangle {
     in property <image> icon;
-    in property <length> size: 52px;
+    in property <length> size: 56px;
     in property <length> glyph: 28px;
     in property <bool> filled: false;
     in property <string> label;
@@ -20,19 +20,27 @@ component PBtn inherits Rectangle {
     width: root.label != "" ? max(root.size, tag.preferred-width + 24px) : root.size;
     height: root.size;
     border-radius: root.size / 2;
-    background: area.pressed ? #ffffff38 : root.filled ? #00000070 : area.has-hover ? #ffffff20 : transparent;
+    background: area.pressed ? #ffffff38 : root.filled ? #ffffff1f : area.has-hover ? #ffffff20 : transparent;
     if root.label == "": Icon {
         source: root.icon;
         tint: #ffffff;
         size: root.glyph;
     }
-    tag := Text {
-        text: root.label;
-        color: #ffffff;
-        font-size: 17px;
-        font-weight: 800;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+    Rectangle {
+        visible: root.label != "";
+        width: tag.preferred-width + 24px;
+        height: 32px;
+        border-radius: 10px;
+        border-width: 2px;
+        border-color: #ffffffd0;
+        tag := Text {
+            text: root.label;
+            color: #ffffff;
+            font-size: 14px;
+            font-weight: 800;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
     }
     area := TouchArea {
         clicked => {
@@ -47,16 +55,19 @@ component Jump inherits Rectangle {
     width: 72px;
     height: 72px;
     border-radius: 36px;
-    background: area.pressed ? #ffffff38 : #00000060;
+    background: area.pressed ? #ffffff38 : #00000059;
     Icon {
         source: root.icon;
         tint: #ffffff;
-        size: 32px;
+        size: 40px;
     }
     Text {
+        y: 27px;
+        height: 14px;
+        width: parent.width;
         text: "10";
         color: #ffffff;
-        font-size: 13px;
+        font-size: 12px;
         font-weight: 800;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -316,9 +327,9 @@ export component PlayerScreen inherits Rectangle {
     }
 
     if root.chrome: HorizontalLayout {
-        x: 32px;
-        y: 28px;
-        width: root.avail - 64px - 380px;
+        x: 24px;
+        y: 16px;
+        width: root.avail - 48px - 380px;
         height: 60px;
         spacing: 16px;
         PBtn {
@@ -400,15 +411,15 @@ export component PlayerScreen inherits Rectangle {
 
     if root.chrome || Player.scrub-open: VerticalLayout {
         x: 32px;
-        y: parent.height - self.height - 24px;
+        y: parent.height - self.height - 20px;
         width: root.avail - 64px;
         height: self.preferred-height;
         spacing: 0px;
         Text {
             text: Player.scrub-open ? Player.scrub-chapter : Player.chapter;
-            color: #ffffffd0;
+            color: #ffffffb0;
             font-size: 14px;
-            font-weight: 700;
+            font-weight: 600;
             height: 24px;
             overflow: elide;
         }
@@ -426,13 +437,21 @@ export component PlayerScreen inherits Rectangle {
             }
         }
         HorizontalLayout {
-            height: 60px;
-            spacing: 4px;
+            height: 56px;
+            spacing: 6px;
             if Player.scrub-open: Text {
-                text: Player.scrub-time + " / " + Player.time-total;
+                text: Player.scrub-time;
                 color: #ffffff;
                 font-size: 16px;
-                font-weight: 700;
+                font-weight: 600;
+                vertical-alignment: center;
+                padding-left: 12px;
+            }
+            if Player.scrub-open: Text {
+                text: " / " + Player.time-total;
+                color: #ffffff99;
+                font-size: 16px;
+                font-weight: 600;
                 vertical-alignment: center;
             }
             if !Player.scrub-open: PBtn {
@@ -453,27 +472,20 @@ export component PlayerScreen inherits Rectangle {
                     Player.toggle-mute();
                 }
             }
-            if !Player.scrub-open: Slider {
-                width: 110px;
-                value: Player.volume;
-                fill: Player.muted ? #ffffff70 : #ffffff;
-                track: #ffffff38;
-                thumb: false;
-                scrub(f) => {
-                    Player.volume-set(f);
-                }
-                commit(f) => {
-                    Player.volume-set(f);
-                }
-            }
             if !Player.scrub-open: Text {
-                text: Player.time-now + " / " + Player.time-total;
+                text: Player.time-now;
                 color: #ffffff;
                 font-size: 16px;
                 font-weight: 600;
                 vertical-alignment: center;
-                horizontal-alignment: center;
-                width: 150px;
+                padding-left: 12px;
+            }
+            if !Player.scrub-open: Text {
+                text: " / " + Player.time-total;
+                color: #ffffff99;
+                font-size: 16px;
+                font-weight: 600;
+                vertical-alignment: center;
             }
             Rectangle {
                 horizontal-stretch: 1;

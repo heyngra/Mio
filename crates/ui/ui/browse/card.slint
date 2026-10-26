@@ -38,6 +38,9 @@ export component Poster inherits Rectangle {
     art := Rectangle {
         y: 0px;
         height: root.width * 1.5;
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-blur: 22px;
+        drop-shadow-offset-y: 8px;
         Rectangle {
         border-radius: Theme.r-card - 2px;
         clip: true;
@@ -61,15 +64,18 @@ export component Poster inherits Rectangle {
         if root.data.count > 0: Rectangle {
             x: parent.width - self.width - 8px;
             y: 8px;
-            width: max(28px, num.preferred-width + 14px);
+            width: max(28px, num.preferred-width + 16px);
             height: 28px;
             border-radius: 14px;
-            background: #000000a0;
+            background: Theme.accent;
+            drop-shadow-color: #00000060;
+            drop-shadow-blur: 8px;
+            drop-shadow-offset-y: 2px;
             num := Text {
                 text: root.data.count;
-                color: #ffffff;
+                color: Theme.on-accent;
                 font-size: 13px;
-                font-weight: 700;
+                font-weight: 800;
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
@@ -117,6 +123,9 @@ export component Wide inherits Rectangle {
     art := Rectangle {
         y: 0px;
         height: root.width * 9 / 16;
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-blur: 22px;
+        drop-shadow-offset-y: 8px;
         Rectangle {
         border-radius: Theme.r-card - 2px;
         clip: true;

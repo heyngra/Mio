@@ -1,0 +1,100 @@
+import { Theme, ThemeSwatch } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Icon } from "./icon.slint";
+
+component Swatch inherits Rectangle {
+    in property <ThemeSwatch> data;
+    in property <bool> selected;
+    in property <length> w: 144px;
+    callback clicked();
+    width: root.w;
+    height: root.w * 0.62;
+    border-radius: 16px;
+    background: root.data.bg;
+    border-width: root.selected ? 3px : 1px;
+    border-color: root.selected ? Theme.accent : Theme.line;
+    drop-shadow-color: Theme.shadow;
+    drop-shadow-blur: 16px;
+    drop-shadow-offset-y: 6px;
+    HorizontalLayout {
+        padding: 10px;
+        spacing: 7px;
+        Rectangle {
+            width: 16%;
+            border-radius: 6px;
+            background: root.data.surface;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 4px;
+            Rectangle {
+                height: 38%;
+                border-radius: 6px;
+                background: @linear-gradient(90deg, root.data.surface 0%, root.data.accent.with-alpha(0.4) 100%);
+            }
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: 4px;
+                Rectangle { border-radius: 5px; background: root.data.surface; }
+                Rectangle { border-radius: 5px; background: root.data.surface; }
+                Rectangle { border-radius: 5px; background: root.data.accent; }
+            }
+        }
+    }
+    TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component ThemeCards inherits Rectangle {
+    callback picked(int);
+    height: 28px + 16px + 89px + 8px + 22px;
+    Text {
+        y: 0px;
+        height: 28px;
+        width: parent.width;
+        text: @tr("Theme");
+        color: Theme.text;
+        font-size: Theme.font-xl;
+        font-weight: 700;
+        letter-spacing: -0.2px;
+        vertical-alignment: center;
+    }
+    HorizontalLayout {
+        y: 28px + 16px;
+        spacing: 16px;
+        alignment: start;
+        for s[i] in Theme.swatches: Rectangle {
+            min-width: 144px;
+            max-width: 144px;
+            height: parent.height;
+            VerticalLayout {
+                spacing: 8px;
+                Swatch {
+                    data: s;
+                    selected: s.on;
+                    clicked => {
+                        root.picked(i);
+                    }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    if s.on: Icon {
+                        source: Icons.circle-check;
+                        tint: Theme.accent;
+                        size: 16px;
+                    }
+                    Text {
+                        text: s.name;
+                        color: Theme.text;
+                        font-size: Theme.font;
+                        font-weight: 600;
+                    }
+                }
+            }
+        }
+    }
+}

@@ -20,18 +20,20 @@ component Hero inherits Rectangle {
         y: parent.height - self.height - 36px;
         width: min(620px, parent.width - 80px);
         height: self.preferred-height;
-        spacing: 10px;
+        spacing: 14px;
         Text {
             text: root.data.kicker;
             color: Theme.accent;
             font-size: 14px;
             font-weight: 700;
+            letter-spacing: 1.2px;
         }
         Text {
             text: root.data.title;
             color: Theme.text;
-            font-size: 44px;
+            font-size: Theme.font-hero;
             font-weight: 800;
+            letter-spacing: -1.2px;
             overflow: elide;
         }
         if root.data.meta != "": Text {
@@ -41,7 +43,7 @@ component Hero inherits Rectangle {
             font-weight: 500;
         }
         HorizontalLayout {
-            padding-top: 14px;
+            padding-top: 10px;
             spacing: 12px;
             alignment: start;
             Button {
@@ -71,11 +73,12 @@ component ShelfRow inherits Rectangle {
     callback clicked(int);
     private property <length> card-w: root.data.wide ? 330px : 178px;
     private property <length> step: root.card-w + 20px;
-    height: 50px + (root.data.wide ? 330px * 9 / 16 + 44px : 178px * 1.5 + 54px);
+    private property <length> head-h: 28px;
+    height: 34px + root.head-h + 16px + (root.data.wide ? 330px * 9 / 16 + 44px : 178px * 1.5 + 54px);
     HorizontalLayout {
         x: 40px;
-        y: 0px;
-        height: 36px;
+        y: 34px;
+        height: root.head-h;
         spacing: 12px;
         alignment: start;
         Text {
@@ -83,6 +86,7 @@ component ShelfRow inherits Rectangle {
             color: Theme.text;
             font-size: Theme.font-xl;
             font-weight: 700;
+            letter-spacing: -0.2px;
             vertical-alignment: center;
         }
         if root.data.tag != "": Rectangle {
@@ -103,9 +107,9 @@ component ShelfRow inherits Rectangle {
     }
     flick := Flickable {
         x: 40px;
-        y: 46px;
+        y: 34px + root.head-h + 16px;
         width: parent.width - 40px;
-        height: parent.height - 46px;
+        height: parent.height - (34px + root.head-h + 16px);
         content-width: root.data.cards.length * root.step + 40px;
         for card[i] in root.data.cards: Rectangle {
             x: i * root.step + 4px;
@@ -146,7 +150,7 @@ export component HomeScreen inherits Rectangle {
         content := VerticalLayout {
             y: 0px;
             width: page.width;
-            spacing: 6px;
+            spacing: 0px;
             alignment: start;
             if Browse.has-hero: Hero {
                 data: Browse.hero;

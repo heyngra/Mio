@@ -38,6 +38,7 @@ pub fn script(clip: Option<PathBuf>) -> Vec<(Step, Option<&'static str>)> {
         steps.push((Wait, None));
         steps.push((Wait, None));
         steps.push((Wait, Some("player")));
+        steps.push((Keys(&["z"]), Some("player-controls")));
         steps.push((Keys(&["e"]), Some("player-episodes")));
         steps.push((Keys(&["\u{f703}"]), Some("player-subs")));
         steps.push((Keys(&["\u{f703}", "\u{f703}"]), Some("player-video")));
@@ -57,6 +58,9 @@ pub fn script(clip: Option<PathBuf>) -> Vec<(Step, Option<&'static str>)> {
 
 pub fn start(ui: &AppWindow, dir: PathBuf, steps: Vec<(Step, Option<&'static str>)>) {
     let _ = std::fs::create_dir_all(&dir);
+    if let Some(size) = window_size() {
+        ui.window().set_size(size);
+    }
     let weak = ui.as_weak();
     let mut queue = steps.into_iter();
     let timer = Timer::default();
@@ -80,6 +84,14 @@ pub fn start(ui: &AppWindow, dir: PathBuf, steps: Vec<(Step, Option<&'static str
         },
     );
     std::mem::forget(timer);
+}
+
+fn window_size() -> Option<slint::PhysicalSize> {
+    let value = std::env::var("ANIMEOS_WINDOW").ok()?;
+    let (w, h) = value.split_once('x')?;
+    let w: u32 = w.trim().parse().ok()?;
+    let h: u32 = h.trim().parse().ok()?;
+    (w > 0 && h > 0).then(|| slint::PhysicalSize::new(w, h))
 }
 
 fn capture(ui: &AppWindow, path: &Path) {

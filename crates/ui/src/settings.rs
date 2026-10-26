@@ -35,9 +35,9 @@ impl Default for Prefs {
 
 pub const SCALES: [Option<f32>; 5] = [None, Some(1.0), Some(1.25), Some(1.5), Some(2.0)];
 
-fn scale_text(scale: Option<f32>) -> String {
-    match scale {
-        None => "Auto".into(),
+fn scale_text(pick: Option<f32>, now: f32) -> String {
+    match pick {
+        None => format!("Auto · {} %", (now * 100.0).round() as i32),
         Some(v) => format!("{} %", (v * 100.0).round() as i32),
     }
 }
@@ -254,6 +254,8 @@ pub struct SettingsView<'a> {
     pub brightness: Option<u8>,
     pub confirm_forget: bool,
     pub screen: &'a str,
+    pub panel: &'a str,
+    pub scale: f32,
 }
 
 pub struct SettingsState {
@@ -326,14 +328,15 @@ impl SettingsState {
     }
 
     pub fn rows(&self, view: &SettingsView) -> Vec<Row> {
-        self.items
+        let mut rows: Vec<Row> = self
+            .items
             .iter()
             .enumerate()
             .map(|(i, item)| match item {
-                Item::Theme => Row::new(i, "Theme").trailing(view.prefs.theme.name()),
+                Item::Theme => Row::new(i, "Theme").kind(2),
                 Item::Scale => Row::new(i, "Interface size")
-                    .subtitle("Auto picks a size for this screen")
-                    .trailing(scale_text(view.prefs.scale)),
+                    .subtitle(view.panel)
+                    .trailing(scale_text(view.prefs.scale, view.scale)),
                 Item::ReduceMotion => Row::new(i, "Reduce motion")
                     .trailing(if view.prefs.reduce_motion { "On" } else { "Off" }),
                 Item::Version => Row::new(i, "Anime OS").trailing(env!("CARGO_PKG_VERSION")),
@@ -370,7 +373,13 @@ impl SettingsState {
                 Item::Reboot => Row::new(i, "Restart"),
                 Item::PowerOff => Row::new(i, "Power off"),
             })
-            .collect()
+            .collect();
+        if self.category() == Category::Appearance
+            && let Some(at) = self.items.iter().position(|i| *i == Item::Scale)
+        {
+            rows.insert(at, Row::heading("DISPLAY"));
+        }
+        rows
     }
 
     pub fn activate(&mut self, index: usize, prefs: &mut Prefs) -> Option<Outcome> {
@@ -488,7 +497,9 @@ mod tests {
             layout: "German",
             brightness: Some(70),
             confirm_forget,
-            screen: "1366 x 768",
+            screen: "1920 × 1080 · 60 Hz",
+            panel: "1920 × 1080",
+            scale: 1.25,
         }
     }
 
