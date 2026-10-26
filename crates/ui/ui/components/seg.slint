@@ -1,0 +1,63 @@
+import { Theme } from "../theme.slint";
+import { FilterItem } from "../types.slint";
+import { Icon } from "icon.slint";
+import { FocusRing } from "focus-ring.slint";
+
+export component FilterSeg inherits Rectangle {
+    in property <[FilterItem]> items;
+    in property <int> current: -1;
+    in property <int> focused: -1;
+    callback picked(int);
+    height: 50px;
+    width: row.preferred-width + 2px;
+    border-radius: 25px;
+    background: Theme.surface-2;
+    border-width: 1px;
+    border-color: Theme.line;
+    row := HorizontalLayout {
+        padding: 4px;
+        spacing: 2px;
+        for item[i] in root.items: Rectangle {
+            min-width: content.preferred-width + 36px;
+            border-radius: 20px;
+            background: i == root.current ? Theme.surface : area.has-hover && !item.disabled ? Theme.surface-3 : transparent;
+            drop-shadow-color: i == root.current ? Theme.shadow : transparent;
+            drop-shadow-blur: 8px;
+            drop-shadow-offset-y: 2px;
+            opacity: item.disabled ? 0.4 : 1.0;
+            content := HorizontalLayout {
+                alignment: center;
+                spacing: 8px;
+                if item.icon.width > 0: Icon {
+                    source: item.icon;
+                    tint: i == root.current ? Theme.accent : Theme.dim;
+                    size: 20px;
+                }
+                Text {
+                    text: item.label;
+                    color: i == root.current ? Theme.text : Theme.dim;
+                    font-size: 15px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                if item.count != "": Text {
+                    text: item.count;
+                    color: Theme.faint;
+                    font-size: 15px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+            }
+            area := TouchArea {
+                enabled: !item.disabled;
+                clicked => {
+                    root.picked(i);
+                }
+            }
+            FocusRing {
+                active: i == root.focused;
+                radius: 20px;
+            }
+        }
+    }
+}
