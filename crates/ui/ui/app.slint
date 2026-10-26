@@ -1,11 +1,12 @@
-import { Theme, RowData } from "theme.slint";
+import { Theme, RowData, Palette } from "theme.slint";
 import { Btn, ItemList, Bar } from "widgets.slint";
 import { Osk } from "osk.slint";
+import { Icons } from "icons.slint";
 
-export { RowData }
+export { RowData, Palette, Theme, Icons }
 
 component Panel inherits Rectangle {
-    background: Theme.panel;
+    background: Theme.surface-2;
     border-radius: Theme.radius;
     drop-shadow-blur: 24px;
     drop-shadow-color: #00000090;
@@ -13,6 +14,8 @@ component Panel inherits Rectangle {
 
 export component AppWindow inherits Window {
     title: "Anime OS";
+    default-font-family: Theme.font-family;
+    default-font-size: Theme.font;
     preferred-width: 1280px;
     preferred-height: 720px;
     min-width: 640px;
@@ -30,7 +33,7 @@ export component AppWindow inherits Window {
     in property <bool> cannot-save: false;
     in property <string> banner;
     in property <bool> search-visible: false;
-    in property <string> input-hint: "Search the library";
+    in property <string> input-hint: @tr("Search the library");
     in property <string> search-text;
     in property <bool> osk-visible: false;
 
@@ -82,11 +85,7 @@ export component AppWindow inherits Window {
     callback go-back();
     callback go-next();
 
-    changed height => {
-        Theme.k = max(0.5, self.height / 1080px);
-    }
     init => {
-        Theme.k = max(0.5, self.height / 1080px);
         keys.focus();
     }
 
@@ -124,7 +123,7 @@ export component AppWindow inherits Window {
                         horizontal-stretch: 1;
                     }
                     if root.cannot-save: Text {
-                        text: "Changes can't be saved";
+                        text: @tr("Changes can't be saved");
                         color: Theme.warn;
                         font-size: Theme.font-small;
                         vertical-alignment: center;
@@ -145,9 +144,9 @@ export component AppWindow inherits Window {
                 if root.search-visible: Rectangle {
                     height: Theme.button-h;
                     border-radius: Theme.radius;
-                    background: Theme.row;
-                    border-width: 2px * Theme.k;
-                    border-color: root.osk-visible ? Theme.accent : Theme.row-hover;
+                    background: Theme.surface;
+                    border-width: 2px;
+                    border-color: root.osk-visible ? Theme.accent : Theme.surface-2;
                     Text {
                         x: Theme.gap;
                         width: parent.width - 2 * Theme.gap;
@@ -232,18 +231,18 @@ export component AppWindow inherits Window {
                 width: loading-text.preferred-width + 2 * Theme.pad;
                 height: loading-text.preferred-height + 2 * Theme.pad;
                 loading-text := Text {
-                    text: "Loading...";
+                    text: @tr("Loading...");
                     color: Theme.text;
                     font-size: Theme.font-title;
                 }
             }
             if root.error != "": Panel {
-                width: min(parent.width - 2 * Theme.pad, 900px * Theme.k);
+                width: min(parent.width - 2 * Theme.pad, 900px);
                 height: err.preferred-height + 2 * Theme.pad;
                 err := Text {
                     x: Theme.pad;
                     width: parent.width - 2 * Theme.pad;
-                    text: "Could not play this file: " + root.error + "\nPress Esc to go back";
+                    text: @tr("Could not play this file: {}\nPress Esc to go back", root.error);
                     color: Theme.warn;
                     font-size: Theme.font;
                     wrap: word-wrap;
@@ -267,13 +266,13 @@ export component AppWindow inherits Window {
             }
 
             if root.skip-visible: HorizontalLayout {
-                y: parent.height - Theme.button-h - 200px * Theme.k;
+                y: parent.height - Theme.button-h - 200px;
                 height: Theme.button-h;
                 width: parent.width;
                 padding-right: Theme.pad;
                 alignment: end;
                 Btn {
-                    text: "Skip opening (S)";
+                    text: @tr("Skip opening (S)");
                     primary: true;
                     clicked => {
                         root.skip();
@@ -330,38 +329,38 @@ export component AppWindow inherits Window {
                         spacing: Theme.gap;
                         alignment: start;
                         Btn {
-                            text: root.paused ? "Play" : "Pause";
+                            text: root.paused ? @tr("Play") : @tr("Pause");
                             primary: true;
                             clicked => {
                                 root.toggle-pause();
                             }
                         }
                         Btn {
-                            text: "Audio";
+                            text: @tr("Audio");
                             clicked => {
                                 root.open-menu(0);
                             }
                         }
                         Btn {
-                            text: "Subtitles";
+                            text: @tr("Subtitles");
                             clicked => {
                                 root.open-menu(1);
                             }
                         }
                         Btn {
-                            text: "Chapters";
+                            text: @tr("Chapters");
                             clicked => {
                                 root.open-menu(2);
                             }
                         }
                         if root.has-next: Btn {
-                            text: "Next";
+                            text: @tr("Next");
                             clicked => {
                                 root.go-next();
                             }
                         }
                         Btn {
-                            text: "Back";
+                            text: @tr("Back");
                             clicked => {
                                 root.go-back();
                             }
@@ -370,13 +369,13 @@ export component AppWindow inherits Window {
                             horizontal-stretch: 1;
                         }
                         Btn {
-                            text: root.muted ? "Unmute" : "Mute";
+                            text: root.muted ? @tr("Unmute") : @tr("Mute");
                             clicked => {
                                 root.toggle-mute();
                             }
                         }
                         Bar {
-                            width: 180px * Theme.k;
+                            width: 180px;
                             value: root.volume;
                             fill: root.muted ? Theme.dim : Theme.accent;
                             scrub(f) => {
@@ -398,7 +397,7 @@ export component AppWindow inherits Window {
                     }
                 }
                 Panel {
-                    width: clamp(parent.width * 0.5, 320px, 900px * Theme.k);
+                    width: clamp(parent.width * 0.5, 320px, 900px);
                     height: min(parent.height * 0.8, (max(root.menu-rows.length, 1) + 1) * Theme.row-h + 3 * Theme.pad);
                     TouchArea { }
                     VerticalLayout {
@@ -419,7 +418,7 @@ export component AppWindow inherits Window {
                             }
                         }
                         if root.menu-rows.length == 0: Text {
-                            text: "Nothing here";
+                            text: @tr("Nothing here");
                             color: Theme.dim;
                             font-size: Theme.font;
                             vertical-stretch: 1;
@@ -429,13 +428,13 @@ export component AppWindow inherits Window {
             }
 
             if root.next-prompt: Panel {
-                width: min(parent.width - 2 * Theme.pad, 720px * Theme.k);
+                width: min(parent.width - 2 * Theme.pad, 720px);
                 height: next-box.preferred-height + 2 * Theme.pad;
                 next-box := VerticalLayout {
                     padding: Theme.pad;
                     spacing: Theme.gap;
                     Text {
-                        text: "Next episode in \{root.next-seconds} s";
+                        text: @tr("Next episode in {} s", root.next-seconds);
                         color: Theme.text;
                         font-size: Theme.font-title;
                         font-weight: 700;
@@ -450,14 +449,14 @@ export component AppWindow inherits Window {
                         spacing: Theme.gap;
                         alignment: start;
                         Btn {
-                            text: "Play now (N)";
+                            text: @tr("Play now (N)");
                             primary: true;
                             clicked => {
                                 root.next-now();
                             }
                         }
                         Btn {
-                            text: "Cancel";
+                            text: @tr("Cancel");
                             clicked => {
                                 root.next-cancel();
                             }

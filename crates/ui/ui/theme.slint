@@ -1,25 +1,103 @@
+import "fonts/Inter-Regular.ttf";
+import "fonts/Inter-Medium.ttf";
+import "fonts/Inter-SemiBold.ttf";
+import "fonts/Inter-Bold.ttf";
+import "fonts/Inter-ExtraBold.ttf";
+
+export struct Palette {
+    bg: color,
+    surface: color,
+    surface-2: color,
+    surface-3: color,
+    line: color,
+    text: color,
+    dim: color,
+    faint: color,
+    accent: color,
+    on-accent: color,
+    accent-soft: color,
+    ok: color,
+    warn: color,
+    danger: color,
+    scrim: color,
+    shadow: color,
+    hero-fade: color,
+}
+
 export global Theme {
-    in-out property <float> k: 1.0;
-    out property <color> bg: #121218;
-    out property <color> row: #1c1c26;
-    out property <color> row-hover: #282836;
-    out property <color> row-selected: #3454a0;
-    out property <color> text: #ebebf5;
-    out property <color> dim: #9696aa;
-    out property <color> accent: #6ea0ff;
-    out property <color> warn: #f0b446;
-    out property <color> done: #5ab478;
-    out property <color> panel: #1e1e28;
-    out property <color> scrim: #000000b0;
-    out property <length> row-h: 72px * k;
-    out property <length> gap: 12px * k;
-    out property <length> pad: 24px * k;
-    out property <length> radius: 10px * k;
-    out property <length> font: 24px * k;
-    out property <length> font-small: 18px * k;
-    out property <length> font-title: 36px * k;
-    out property <length> button-h: 52px * k;
-    out property <length> osk-h: 4 * 56px * k + 3 * 6px * k + 2 * gap;
+    in-out property <Palette> palette: {
+        bg: #0e0f14,
+        surface: #171920,
+        surface-2: #1f222b,
+        surface-3: #2a2e39,
+        line: #ffffff14,
+        text: #eceef4,
+        dim: #a3a8b8,
+        faint: #6c7182,
+        accent: #8aa4ff,
+        on-accent: #0b1020,
+        accent-soft: #8aa4ff26,
+        ok: #5fd39a,
+        warn: #f3b950,
+        danger: #ff6b6b,
+        scrim: #05060ab8,
+        shadow: #00000080,
+        hero-fade: #0e0f14,
+    };
+    out property <color> bg: palette.bg;
+    out property <color> surface: palette.surface;
+    out property <color> surface-2: palette.surface-2;
+    out property <color> surface-3: palette.surface-3;
+    out property <color> line: palette.line;
+    out property <color> text: palette.text;
+    out property <color> dim: palette.dim;
+    out property <color> faint: palette.faint;
+    out property <color> accent: palette.accent;
+    out property <color> on-accent: palette.on-accent;
+    out property <color> accent-soft: palette.accent-soft;
+    out property <color> ok: palette.ok;
+    out property <color> warn: palette.warn;
+    out property <color> danger: palette.danger;
+    out property <color> scrim: palette.scrim;
+    out property <color> shadow: palette.shadow;
+    out property <color> hero-fade: palette.hero-fade;
+
+    out property <string> font-family: "Inter";
+
+    out property <length> s1: 4px;
+    out property <length> s2: 8px;
+    out property <length> s3: 12px;
+    out property <length> s4: 16px;
+    out property <length> s5: 24px;
+    out property <length> s6: 32px;
+    out property <length> s7: 48px;
+    out property <length> gap: 12px;
+    out property <length> pad: 24px;
+
+    out property <length> r-tag: 8px;
+    out property <length> r-small: 12px;
+    out property <length> r-card: 16px;
+    out property <length> r-pill: 24px;
+    out property <length> radius: 12px;
+
+    out property <length> font-xs: 13px;
+    out property <length> font-small: 14px;
+    out property <length> font: 16px;
+    out property <length> font-lg: 18px;
+    out property <length> font-xl: 22px;
+    out property <length> font-2xl: 28px;
+    out property <length> font-title: 34px;
+    out property <length> font-hero: 56px;
+
+    out property <length> touch: 48px;
+    out property <length> button-h: 52px;
+    out property <length> row-h: 80px;
+    out property <length> osk-h: 4 * 56px + 3 * 6px + 2 * gap;
+
+    in-out property <bool> reduce-motion: false;
+    out property <duration> press: reduce-motion ? 0ms : 120ms;
+    out property <duration> fade: 180ms;
+    out property <duration> slide: reduce-motion ? 0ms : 240ms;
 }
 
 export struct RowData {

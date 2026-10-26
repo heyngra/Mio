@@ -10,11 +10,12 @@ export component Btn inherits Rectangle {
     min-width: label.preferred-width + 2 * Theme.pad;
     border-radius: Theme.radius;
     opacity: root.enabled ? 1.0 : 0.4;
-    background: area.pressed ? Theme.row-selected : area.has-hover ? Theme.row-hover : root.primary ? #2b4a8c : Theme.row;
+    background: root.primary ? Theme.accent : area.pressed || area.has-hover ? Theme.surface-3 : Theme.surface-2;
     label := Text {
         text: root.text;
-        color: Theme.text;
+        color: root.primary ? Theme.on-accent : Theme.text;
         font-size: Theme.font;
+        font-weight: 600;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -33,30 +34,30 @@ component ItemRow inherits Rectangle {
     height: Theme.row-h;
     if root.data.kind == 1: Text {
         x: Theme.gap;
-        y: parent.height - self.height - 4px * Theme.k;
+        y: parent.height - self.height - 4px;
         text: root.data.title;
         color: Theme.text;
         font-size: Theme.font-title * 0.8;
         font-weight: 700;
     }
     if root.data.kind == 0: Rectangle {
-        y: 2px * Theme.k;
-        height: parent.height - 4px * Theme.k;
+        y: 2px;
+        height: parent.height - 4px;
         border-radius: Theme.radius;
         clip: true;
-        background: root.selected ? Theme.row-selected : area.has-hover ? Theme.row-hover : Theme.row;
+        background: root.selected ? Theme.accent-soft : area.has-hover ? Theme.surface-2 : Theme.surface;
         HorizontalLayout {
             padding-left: Theme.pad;
             padding-right: Theme.pad;
             spacing: Theme.gap;
             alignment: stretch;
             if root.data.marker > 0: Rectangle {
-                width: 12px * Theme.k;
+                width: 12px;
                 Rectangle {
-                    width: 12px * Theme.k;
-                    height: 12px * Theme.k;
-                    border-radius: 6px * Theme.k;
-                    background: root.data.marker == 1 ? Theme.accent : root.data.marker == 2 ? Theme.done : Theme.dim;
+                    width: 12px;
+                    height: 12px;
+                    border-radius: 6px;
+                    background: root.data.marker == 1 ? Theme.accent : root.data.marker == 2 ? Theme.ok : Theme.dim;
                 }
             }
             VerticalLayout {
@@ -84,10 +85,10 @@ component ItemRow inherits Rectangle {
             }
         }
         if root.data.progress >= 0: Rectangle {
-            x: 8px * Theme.k;
-            y: parent.height - 7px * Theme.k;
-            width: parent.width - 16px * Theme.k;
-            height: 3px * Theme.k;
+            x: 8px;
+            y: parent.height - 7px;
+            width: parent.width - 16px;
+            height: 3px;
             background: #ffffff19;
             Rectangle {
                 x: 0px;
@@ -136,25 +137,25 @@ export component Bar inherits Rectangle {
     in property <color> fill: Theme.accent;
     callback scrub(float);
     callback commit(float);
-    height: 36px * Theme.k;
+    height: 36px;
     Rectangle {
         y: (parent.height - self.height) / 2;
-        height: 8px * Theme.k;
-        border-radius: 4px * Theme.k;
+        height: 8px;
+        border-radius: 4px;
         background: #ffffff30;
         Rectangle {
             x: 0px;
             width: parent.width * clamp(root.value, 0.0, 1.0);
-            border-radius: 4px * Theme.k;
+            border-radius: 4px;
             background: root.fill;
         }
     }
     Rectangle {
         x: parent.width * clamp(root.value, 0.0, 1.0) - self.width / 2;
         y: (parent.height - self.height) / 2;
-        width: 20px * Theme.k;
-        height: 20px * Theme.k;
-        border-radius: 10px * Theme.k;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
         background: Theme.text;
     }
     touch := TouchArea {
