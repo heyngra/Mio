@@ -32,18 +32,29 @@ def main():
             failures.append(name)
 
     first = vm(
-        image, ["--disk-mib", "1536", "--keep", stick],
-        ["grep -c /run/animeos/stick /proc/mounts", f"ls {MACHINES}/*/store.bin", "blockdev --getsize64 /dev/disk/by-partlabel/data"],
+        image, ["--disk-mib", "3072", "--keep", stick],
+        [
+            "grep -c /run/animeos/stick /proc/mounts", f"ls {MACHINES}/*/store.bin",
+            "blockdev --getsize64 /dev/disk/by-partlabel/data", "lsblk -no PARTLABEL /dev/sda",
+            "blockdev --getsize64 /dev/disk/by-partlabel/root-a", "blockdev --getsize64 /dev/disk/by-partlabel/root-b",
+            "echo ROOTB_MOUNTS=$(grep -c root-b /proc/mounts)",
+        ],
         script="sleep 9; keys esc; sleep 1.5; keys esc; sleep 3",
     )
-    check("first boot creates the data partition", "DATA creating a 32 MiB data partition" in first)
-    check("the data partition is 32 MiB", re.search(rf"\n{32 * 1024 * 1024}\n", first) is not None)
+    data_mib = 3072 // 100
+    check("first boot creates the data partition", f"DATA creating data ({data_mib} MiB)" in first)
+    check("the data partition is 1% of the stick", re.search(rf"\n{data_mib * 1024 * 1024}\n", first) is not None)
+    check("first boot reserves the second root slot", "DATA creating root-b" in first)
+    sizes = re.findall(r"\n(\d{8,})\n", first)
+    check("root-b is as big as root-a", len(sizes) >= 3 and sizes[-1] == sizes[-2], str(sizes))
+    check("root-b is reserved, not mounted", "\nROOTB_MOUNTS=0" in first)
     check("first boot mounts it", "DATA mounted" in first)
     check("the app saved its store on the stick", re.search(r"machines/\S+/store\.bin", first) is not None)
 
     second = vm(image, ["--keep", stick], [f"ls -la {MACHINES}/*/store.bin", "lsblk -no PARTLABEL /dev/sda"])
     check("second boot mounts the same partition", "DATA mounted" in second)
     check("second boot does not create another", "DATA creating" not in second)
+    check("the second slot is still there", "root-b" in second)
     check("the store survived the reboot", re.search(r"-rw[-r]+ .*/store\.bin", second) is not None)
 
     third = vm(
