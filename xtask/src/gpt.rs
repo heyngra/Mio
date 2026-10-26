@@ -113,7 +113,7 @@ pub fn read_existing<D: Read + Seek>(disk: &mut D, total: u64) -> Result<Option<
         Ok(table) => Ok(Some(table)),
         Err(_) if is_blank(&head) => Ok(None),
         Err(e) => Err(format!(
-            "the stick has data this tool cannot read as a partition table ({e}); clear it first, e.g. in diskpart: select disk N, then clean"
+            "the stick has data this tool cannot read as a partition table ({e}). If nothing on it is needed, clear it first, e.g. in diskpart: select disk N, then clean"
         )),
     }
 }
