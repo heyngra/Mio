@@ -1,13 +1,17 @@
 import { Theme } from "../theme.slint";
 import { Browse } from "state.slint";
 import { Poster } from "card.slint";
+import { FilterSeg } from "../components/seg.slint";
+import { Chip } from "../components/chip.slint";
 
 export component LibraryScreen inherits Rectangle {
     private property <length> side: 40px;
     private property <length> gap: 20px;
-    private property <length> cell-h: 178px * 1.5 + 54px + 24px;
+    private property <length> row-gap: 28px;
+    private property <int> cols: max(1, floor((root.width - 2 * root.side + root.gap) / (174px + root.gap)));
+    private property <length> card-w: (root.width - 2 * root.side - (root.cols - 1) * root.gap) / root.cols;
+    private property <length> cell-h: root.card-w * 1.5 + 54px + root.row-gap;
     private property <int> selected: Browse.grid-selected;
-    private property <int> cols: max(1, floor((root.width - 2 * root.side + root.gap) / (178px + root.gap)));
     changed cols => {
         Browse.grid-cols-changed(root.cols);
     }
@@ -21,22 +25,76 @@ export component LibraryScreen inherits Rectangle {
         text: @tr("Library");
         color: Theme.text;
         font-size: Theme.font-title;
-        font-weight: 700;
+        font-weight: 800;
+        letter-spacing: -0.6px;
         vertical-alignment: center;
     }
+    FilterSeg {
+        x: root.side;
+        y: 102px;
+        items: Browse.lib-status;
+        current: Browse.lib-status-index;
+        focused: Browse.lib-focus == 2 ? Browse.lib-focus-index : -1;
+        picked(i) => {
+            Browse.lib-status-picked(i);
+        }
+    }
+    row := HorizontalLayout {
+        x: root.side;
+        y: 166px;
+        width: root.width - 2 * root.side;
+        height: 40px;
+        spacing: 12px;
+        alignment: start;
+        for chip[i] in Browse.lib-chips: Chip {
+            text: chip.label;
+            icon: chip.icon;
+            icon-size: 16px;
+            on: chip.on;
+            focused: Browse.lib-focus == 1 && Browse.lib-focus-index == i;
+            clicked => {
+                Browse.lib-chip-picked(i);
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+        Chip {
+            text: Browse.lib-sort.label;
+            icon: Browse.lib-sort.icon;
+            icon-size: 16px;
+            on: Browse.lib-sort.on;
+            focused: Browse.lib-focus == 1 && Browse.lib-focus-index == 3;
+            clicked => {
+                Browse.lib-chip-picked(3);
+            }
+        }
+    }
     grid := Flickable {
-        y: 104px;
-        height: parent.height - 104px;
-        content-height: ceil(Browse.grid.length / root.cols) * root.cell-h + 40px;
+        x: root.side - 8px;
+        y: 222px;
+        width: parent.width - root.side + 8px;
+        height: parent.height - 222px;
+        content-width: parent.width;
+        content-height: ceil(Browse.grid.length / root.cols) * root.cell-h + 48px;
         for card[i] in Browse.grid: Poster {
-            x: root.side + mod(i, root.cols) * (178px + root.gap) + 4px;
-            y: floor(i / root.cols) * root.cell-h + 6px;
+            x: mod(i, root.cols) * (root.card-w + root.gap) + 8px;
+            y: floor(i / root.cols) * root.cell-h + 8px;
+            card-width: root.card-w;
             data: card;
-            focused: i == Browse.grid-selected;
+            focused: i == Browse.grid-selected && Browse.lib-focus == 0;
             clicked => {
                 Browse.grid-clicked(i);
             }
         }
+    }
+    if Browse.grid.length == 0: Text {
+        x: root.side;
+        y: 230px;
+        width: root.width - 2 * root.side;
+        text: @tr("Nothing matches these filters.");
+        color: Theme.dim;
+        font-size: Theme.font;
     }
     changed selected => {
         if (floor(root.selected / root.cols) * root.cell-h < -grid.content-y) {

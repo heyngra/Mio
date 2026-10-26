@@ -32,8 +32,9 @@ component ProgressBar inherits Rectangle {
 export component Poster inherits Rectangle {
     in property <CardData> data;
     in property <bool> focused;
+    in property <length> card-width: 178px;
     callback clicked();
-    width: 178px;
+    width: root.card-width;
     height: art.height + 10px + 40px;
     art := Rectangle {
         y: 0px;

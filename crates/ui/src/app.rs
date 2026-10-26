@@ -20,13 +20,13 @@ use anyhow::Result;
 use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
-use crate::browser::{BrowserState, Location};
+use crate::browser::BrowserState;
 use crate::display;
 use crate::theme;
 use crate::fmt;
 use crate::gesture::{Gesture, Taps};
 use crate::home::HomeState;
-use crate::library::LibraryState;
+use crate::library::{LibraryState, Status};
 use crate::input::{self, Input, Key};
 use crate::metrics::Counters;
 use crate::nav::ListNav;
@@ -162,7 +162,33 @@ struct Search {
     query: String,
     typing: bool,
     osk: bool,
+    scope: usize,
+    filters: bool,
+    facets: Facets,
+    nav: ListNav,
+    genres: Vec<&'static str>,
+    years: Vec<i64>,
+    season: String,
 }
+
+impl Search {
+    fn new() -> Self {
+        Self {
+            filters: true,
+            ..Self::default()
+        }
+    }
+}
+
+#[derive(Default)]
+struct Facets {
+    genre: Option<&'static str>,
+    year: Option<i64>,
+    season: bool,
+    format: Option<&'static str>,
+    status: Option<Status>,
+}
+
 
 struct PlayerView {
     back_to: Screen,
@@ -326,7 +352,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         browser: None,
         settings: SettingsState::new(hardware.backlight.is_some(), stick_attached),
         folders: FoldersState::new(Vec::new()),
-        search: Search::default(),
+        search: Search::new(),
         rows: Vec::new(),
         toolbar: Vec::new(),
         notice: String::new(),
@@ -607,6 +633,57 @@ fn wire_callbacks(ui: &AppWindow) {
     b.on_grid_clicked(|i| {
         with_app(|a| a.grid_clicked(i as usize));
     });
+    b.on_lib_status_picked(|i| {
+        with_app(|a| a.library_status_picked(i as usize));
+    });
+    b.on_lib_chip_picked(|i| {
+        with_app(|a| a.library_chip_picked(i as usize));
+    });
+    b.on_series_back(|| {
+        with_app(App::series_back);
+    });
+    b.on_series_action_picked(|i| {
+        with_app(|a| a.series_action(i as usize));
+    });
+    b.on_series_range_picked(|i| {
+        with_app(|a| a.series_range_picked(i as usize));
+    });
+    b.on_series_episode_picked(|i| {
+        with_app(|a| a.series_episode_picked(i as usize));
+    });
+    b.on_search_focus(|| {
+        with_app(App::search_focus);
+    });
+    b.on_search_clear(|| {
+        with_app(App::search_clear);
+    });
+    b.on_search_filters_toggled(|| {
+        with_app(App::search_filters_toggled);
+    });
+    b.on_search_scope_picked(|i| {
+        with_app(|a| a.search_scope_picked(i as usize));
+    });
+    b.on_search_chip_picked(|i| {
+        with_app(|a| a.search_chip_picked(i as usize));
+    });
+    b.on_search_result(|i| {
+        with_app(|a| a.search_result(i as usize));
+    });
+    b.on_files_drive(|i| {
+        with_app(|a| a.files_drive(i as usize));
+    });
+    b.on_files_row(|i| {
+        with_app(|a| a.files_row(i as usize));
+    });
+    b.on_files_crumb(|i| {
+        with_app(|a| a.files_crumb(i as usize));
+    });
+    b.on_files_add_folder(|| {
+        with_app(App::files_add_folder);
+    });
+    b.on_files_refresh(|| {
+        with_app(App::files_refresh);
+    });
     b.on_hero_play(|| {
         with_app(|a| a.hero_action(0));
     });
@@ -751,7 +828,17 @@ impl App {
         self.show_screen();
     }
 
-    fn finish_mount(&mut self, places: Vec<Place>) {
+    fn finish_mount(&mut self, mut places: Vec<Place>) {
+        for folder in self.store.folders().unwrap_or_default() {
+            if places.iter().any(|p| p.path == folder) {
+                continue;
+            }
+            let name = folder
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| folder.display().to_string());
+            places.push(Place { name, path: folder });
+        }
         if let Some(b) = &mut self.browser {
             b.mounting = false;
             b.set_places(places);
@@ -1183,68 +1270,27 @@ impl App {
             return;
         }
         let (title, rows, selected, toolbar, note) = match self.screen {
-            Screen::Home | Screen::Library => (
+            Screen::Home | Screen::Library | Screen::Search => (
                 String::new(),
                 Vec::new(),
                 0,
                 Vec::new(),
                 String::new(),
             ),
-            Screen::Series => match (
-                &self.series,
-                self.series
-                    .as_ref()
-                    .and_then(|s| self.library.series.get(s.index)),
-            ) {
-                (Some(state), Some(series)) => {
-                    let rows = state.rows(series);
-                    let selected = model_index(&rows, state.nav.index());
-                    (
-                        series.title.clone(),
-                        rows,
-                        selected,
-                        vec![("Back", Action::Back)],
-                        String::new(),
-                    )
-                }
-                _ => (
-                    String::new(),
-                    Vec::new(),
-                    0,
-                    vec![("Back", Action::Back)],
-                    String::new(),
-                ),
-            },
-            Screen::Browser => match &self.browser {
-                Some(b) => {
-                    let rows = b.rows();
-                    let selected = model_index(&rows, b.nav.index());
-                    let mut toolbar = vec![
-                        ("Back", Action::Back),
-                        ("Refresh drives", Action::RefreshDrives),
-                    ];
-                    if let Some(dir) = b.current_dir() {
-                        toolbar.push((
-                            "Add this folder to library",
-                            Action::AddFolder(dir.to_path_buf()),
-                        ));
-                    }
-                    let note = match (&b.location, b.places.is_empty()) {
-                        (Location::Places, true) => {
-                            "No drives found. Plug one in and choose Refresh drives."
-                        }
-                        _ => "",
-                    };
-                    (b.title(), rows, selected, toolbar, note.to_string())
-                }
-                None => (
-                    String::new(),
-                    Vec::new(),
-                    0,
-                    vec![("Back", Action::Back)],
-                    String::new(),
-                ),
-            },
+            Screen::Series => (
+                String::new(),
+                Vec::new(),
+                0,
+                Vec::new(),
+                String::new(),
+            ),
+            Screen::Browser => (
+                String::new(),
+                Vec::new(),
+                0,
+                Vec::new(),
+                String::new(),
+            ),
             Screen::Settings => {
                 let network = self.network_summary();
                 let layout = self.layout_name();
@@ -1367,8 +1413,10 @@ impl App {
         ui.set_note(note.into());
         ui.set_view(match self.screen {
             Screen::Home => 1,
+            Screen::Search => 6,
             Screen::Library => 2,
-            Screen::Series => 3,
+            Screen::Series => 5,
+            Screen::Browser => 7,
             Screen::Settings => 4,
             _ => 0,
         });
@@ -1379,8 +1427,10 @@ impl App {
         }
         match self.screen {
             Screen::Home => self.sync_home(),
+            Screen::Search => self.sync_search(),
             Screen::Library => self.sync_library(),
-            Screen::Series => self.sync_series_head(&ui),
+            Screen::Series => self.sync_series(),
+            Screen::Browser => self.sync_files(),
             _ => {}
         }
         let data_notice = if matches!(self.screen, Screen::Home | Screen::Settings) {
@@ -1406,10 +1456,7 @@ impl App {
         ui.set_warn(error.unwrap_or_else(|| self.notice.clone()).into());
         ui.set_cannot_save(!self.store.is_persistent() || self.save_failed);
         let password = self.screen == Screen::Wifi && self.password_for.is_some();
-        let searching = password
-            || (self.screen == Screen::Home
-                && (self.search.typing || !self.search.query.is_empty()));
-        ui.set_search_visible(searching);
+        ui.set_search_visible(password);
         if let (true, Some(network)) = (password, &self.password_for) {
             ui.set_input_hint(format!("Password for {}", network.ssid).into());
             ui.set_search_text("\u{2022}".repeat(self.search.query.chars().count()).into());
@@ -1417,7 +1464,8 @@ impl App {
             ui.set_input_hint("Search the library".into());
             ui.set_search_text(self.search.query.clone().into());
         }
-        let typing_screen = password || self.screen == Screen::Home;
+        let typing_screen = password || self.screen == Screen::Search;
+
         ui.set_osk_visible(typing_screen && self.search.typing && self.search.osk);
         if std::env::var_os("ANIMEOS_LOG_UI").is_some() {
             eprintln!(
@@ -1425,7 +1473,7 @@ impl App {
                 self.screen,
                 self.rows.len(),
                 selected,
-                searching,
+                password,
                 typing_screen && self.search.typing && self.search.osk,
                 banner,
                 self.notice
@@ -1456,7 +1504,7 @@ impl App {
 
     fn select(&mut self, item: usize) {
         match self.screen {
-            Screen::Home | Screen::Library => {}
+            Screen::Home | Screen::Library | Screen::Search => {}
             Screen::Series => {
                 if let Some(s) = &mut self.series {
                     s.nav.select(item);
@@ -1481,7 +1529,7 @@ impl App {
 
     fn activate(&mut self, item: usize) -> Option<Action> {
         match self.screen {
-            Screen::Home | Screen::Library => None,
+            Screen::Home | Screen::Library | Screen::Search => None,
             Screen::Series => {
                 let s = self.series.as_ref()?;
                 s.activate(item, self.library.series.get(s.index)?)
@@ -1530,7 +1578,7 @@ impl App {
 
     fn nav_mut(&mut self) -> Option<&mut ListNav> {
         match self.screen {
-            Screen::Home | Screen::Library => None,
+            Screen::Home | Screen::Library | Screen::Search => None,
             Screen::Series => self.series.as_mut().map(|s| &mut s.nav),
             Screen::Browser => self.browser.as_mut().map(|b| &mut b.nav),
             Screen::Settings => Some(&mut self.settings.nav),
@@ -1579,7 +1627,10 @@ impl App {
             Screen::Settings => return self.input_settings(input),
             Screen::Theme => return self.input_theme(input),
             Screen::Home => return self.input_home(input),
+            Screen::Search => return self.input_search_screen(input),
             Screen::Library => return self.input_library(input),
+            Screen::Series => return self.input_series(input),
+            Screen::Browser => return self.input_files(input),
             _ => {}
         }
         if let Some(nav) = self.nav_mut()
@@ -1662,9 +1713,11 @@ impl App {
 
     fn set_query(&mut self, query: String) {
         self.search.query = query;
+        self.search.nav = ListNav::new(0);
         self.home.nav.select(0, 0);
         self.rebuild_home();
         self.home.nav.select(0, 0);
+        self.show_screen();
     }
 
     fn osk_typed(&mut self, text: &str) {
@@ -1672,7 +1725,11 @@ impl App {
             return;
         }
         if let Some(input) = input::parse(text, false) {
-            let action = self.input_search(input);
+            let action = if self.password_for.is_some() {
+                self.input_search(input)
+            } else {
+                self.input_search_screen(input)
+            };
             self.after_action(action);
         }
     }
@@ -1697,6 +1754,7 @@ impl App {
         }
         match action {
             Action::Play { path, series } => self.start(path, series),
+            Action::MarkSeriesWatched(index) => self.mark_series_watched(index),
             Action::OpenSeries(i) => {
                 if let Some(series) = self.library.series.get(i) {
                     self.series = Some(SeriesState::open(i, series, &*self.store));
@@ -1708,7 +1766,7 @@ impl App {
                 self.show_screen();
             }
             Action::OpenBrowser(mode) => {
-                self.browser = Some(BrowserState::new(mode, drives::places()));
+                self.browser = Some(BrowserState::new(mode, self.places()));
                 self.screen = Screen::Browser;
                 self.show_screen();
             }
@@ -1746,6 +1804,11 @@ impl App {
             }
             Action::RefreshDrives => self.refresh_drives(),
             Action::Search => {
+                if self.screen != Screen::Search {
+                    self.screen = Screen::Search;
+                    self.rebuild_library();
+                    self.refresh_search();
+                }
                 self.search.typing = true;
                 self.search.osk = true;
                 self.show_screen();
@@ -1772,7 +1835,9 @@ impl App {
                     self.rebuild_home();
                     self.show_screen();
                 }
-                Screen::Library | Screen::Browser | Screen::Settings => {
+                Screen::Library | Screen::Browser | Screen::Settings | Screen::Search => {
+                    self.search.typing = false;
+                    self.search.osk = false;
                     self.screen = Screen::Home;
                     self.rebuild_home();
                     self.show_screen();

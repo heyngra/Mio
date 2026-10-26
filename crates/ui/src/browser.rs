@@ -1,11 +1,14 @@
 use std::path::{Path, PathBuf};
 
+use animeos_core::media::MediaKey;
+use animeos_core::resume::{Progress, ResumeState, classify};
 use animeos_sources::drives::Place;
 use animeos_sources::local::{self, DirEntry, EntryKind};
+use animeos_store::Store;
 
 use crate::nav::ListNav;
-use crate::rows::Row;
 use crate::screen::{Action, BrowseMode};
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Location {
     Places,
@@ -47,12 +50,14 @@ impl BrowserState {
     pub fn row_count(&self) -> usize {
         match &self.location {
             Location::Places => self.places.len(),
-            Location::Dir(_) => self.entries.len() + 1,
+            Location::Dir(_) => self.entries.len(),
         }
     }
 
     fn refresh_nav(&mut self) {
+        let keep = self.nav.index();
         self.nav = ListNav::new(self.row_count());
+        self.nav.select(keep);
     }
 
     pub fn enter_dir(&mut self, dir: PathBuf) {
@@ -67,7 +72,7 @@ impl BrowserState {
             }
         }
         self.location = Location::Dir(dir);
-        self.refresh_nav();
+        self.nav = ListNav::new(self.row_count());
     }
 
     pub fn go_up(&mut self) -> bool {
@@ -93,42 +98,51 @@ impl BrowserState {
         }
     }
 
-    pub fn title(&self) -> String {
-        match (&self.location, self.mode) {
-            (Location::Places, BrowseMode::PickFolder) => "Pick a folder".to_string(),
-            (Location::Places, BrowseMode::Play) => "Files and drives".to_string(),
-            (Location::Dir(d), _) => d.display().to_string(),
+    pub fn crumbs(&self) -> Vec<(String, PathBuf)> {
+        let Some(dir) = self.current_dir() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        let root = self
+            .places
+            .iter()
+            .filter(|p| dir.starts_with(&p.path))
+            .max_by_key(|p| p.path.components().count());
+        if let Some(place) = root {
+            out.push((place.name.clone(), place.path.clone()));
+            if let Ok(tail) = dir.strip_prefix(&place.path) {
+                let mut at = place.path.clone();
+                for part in tail.components() {
+                    at.push(part.as_os_str());
+                    out.push((part.as_os_str().to_string_lossy().into_owned(), at.clone()));
+                }
+            }
+            return out;
         }
+        out.push((dir.to_string_lossy().into_owned(), dir.to_path_buf()));
+        out
     }
 
-    pub fn rows(&self) -> Vec<Row> {
-        match &self.location {
-            Location::Places => self
-                .places
-                .iter()
-                .enumerate()
-                .map(|(i, place)| {
-                    Row::new(i, place.name.clone())
-                        .subtitle(place.path.display().to_string())
-                        .icon("hard-drive")
-                })
-                .collect(),
-            Location::Dir(_) => {
-                let up = std::iter::once(Row::new(0, "Up one level").icon("arrow-up"));
-                let entries = self.entries.iter().enumerate().map(|(i, entry)| {
-                    let row = Row::new(i + 1, entry.name.clone());
-                    match entry.kind {
-                        EntryKind::Dir => row.icon("folder"),
-                        EntryKind::Video => {
-                            row.icon("film").trailing(human_size(entry.size))
-                        }
-                        EntryKind::Other => {
-                            row.icon("file").trailing(human_size(entry.size))
-                        }
-                    }
-                });
-                up.chain(entries).collect()
+    pub fn watch_state(&self, index: usize, store: &dyn Store) -> (String, String) {
+        let Some(entry) = self.entries.get(index) else {
+            return (String::new(), String::new());
+        };
+        if entry.kind != EntryKind::Video {
+            return (String::new(), String::new());
+        }
+        let key = MediaKey::from_path(&entry.path);
+        let record = store.watch(&key).ok().flatten();
+        let progress = record.map(|r| Progress {
+            position: r.position,
+            duration: r.duration,
+        });
+        match classify(progress) {
+            ResumeState::Watched => (String::new(), "ok".to_string()),
+            ResumeState::InProgress { .. } => {
+                let left = progress.map_or(0.0, |p| (p.duration - p.position).max(0.0));
+                (crate::fmt::left(left), "accent".to_string())
             }
+            ResumeState::Unwatched => (String::new(), String::new()),
         }
     }
 
@@ -140,21 +154,17 @@ impl BrowserState {
                 None
             }
             Location::Dir(_) => {
-                if index == 0 {
-                    self.go_up();
-                    return None;
-                }
-                let entry = self.entries.get(index - 1)?.clone();
+                let entry = self.entries.get(index)?.clone();
                 match entry.kind {
                     EntryKind::Dir => {
                         self.enter_dir(entry.path);
                         None
                     }
-                    EntryKind::Video => Some(Action::Play {
+                    EntryKind::Video if self.mode == BrowseMode::Play => Some(Action::Play {
                         path: entry.path,
                         series: None,
                     }),
-                    EntryKind::Other => None,
+                    _ => None,
                 }
             }
         }
@@ -188,6 +198,7 @@ pub fn human_size(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use animeos_store::MemoryStore;
 
     fn place(name: &str, path: &str) -> Place {
         Place {
@@ -214,6 +225,20 @@ mod tests {
     }
 
     #[test]
+    fn the_breadcrumb_starts_at_the_matching_place() {
+        let places = vec![
+            place("Disk", "/mnt/disk"),
+            place("Anime", "/mnt/disk/anime"),
+        ];
+        let mut state = BrowserState::new(BrowseMode::Play, places);
+        state.enter_dir(PathBuf::from("/mnt/disk/anime/Shows"));
+        let crumbs: Vec<String> = state.crumbs().into_iter().map(|(name, _)| name).collect();
+        assert_eq!(crumbs, ["Anime", "Shows"]);
+        let crumbs = state.crumbs();
+        assert_eq!(crumbs[0].1, PathBuf::from("/mnt/disk/anime"));
+    }
+
+    #[test]
     fn browsing_a_real_directory() {
         let dir = std::env::temp_dir().join(format!("animeos-ui-browser-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("sub")).unwrap();
@@ -224,11 +249,15 @@ mod tests {
             BrowserState::new(BrowseMode::Play, vec![place("tmp", dir.to_str().unwrap())]);
         assert_eq!(state.row_count(), 1);
         assert!(state.activate(0).is_none());
-        assert_eq!(state.row_count(), 4);
-        assert!(state.activate(1).is_none());
+        assert_eq!(state.row_count(), 3);
+        assert!(state.activate(0).is_none());
         assert_eq!(state.current_dir().unwrap(), dir.join("sub"));
         assert!(state.go_up());
-        let play = state.activate(2);
+        let play = state
+            .entries
+            .iter()
+            .position(|e| e.name.ends_with(".mkv"))
+            .and_then(|i| state.activate(i));
         assert_eq!(
             play,
             Some(Action::Play {
@@ -238,6 +267,46 @@ mod tests {
         );
         assert!(state.go_up());
         assert!(!state.go_up());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn picking_a_folder_does_not_start_a_video() {
+        let dir = std::env::temp_dir().join(format!("animeos-ui-pick-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("episode.mkv"), b"x").unwrap();
+        let mut state =
+            BrowserState::new(BrowseMode::PickFolder, vec![place("tmp", dir.to_str().unwrap())]);
+        assert!(state.activate(0).is_none());
+        assert_eq!(state.activate(0), None);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_started_file_says_how_much_is_left() {
+        let dir = std::env::temp_dir().join(format!("animeos-ui-watch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("episode.mkv");
+        std::fs::write(&path, b"x").unwrap();
+        let store = MemoryStore::new();
+        store
+            .save_watch(&animeos_store::WatchRecord {
+                key: MediaKey::from_path(&path),
+                title: "episode".into(),
+                position: 300.0,
+                duration: 1400.0,
+                updated_at: 1,
+            })
+            .unwrap();
+        let mut state =
+            BrowserState::new(BrowseMode::Play, vec![place("tmp", dir.to_str().unwrap())]);
+        state.activate(0);
+        let entry = state.entries.iter().position(|e| e.name == "episode.mkv").unwrap();
+        assert_eq!(state.watch_state(entry, &store), ("18 min left".into(), "accent".into()));
+        std::fs::write(dir.join("notes.txt"), b"x").unwrap();
+        state.enter_dir(dir.clone());
+        let other = state.entries.iter().position(|e| e.name == "notes.txt").unwrap();
+        assert_eq!(state.watch_state(other, &store), ("".into(), "".into()));
         std::fs::remove_dir_all(&dir).ok();
     }
 }

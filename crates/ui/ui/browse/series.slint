@@ -1,0 +1,407 @@
+import { Theme, Focus } from "../theme.slint";
+import { Browse } from "state.slint";
+import { SeriesData } from "../types.slint";
+import { Button } from "../components/button.slint";
+import { Tag } from "../components/tag.slint";
+import { FilterSeg } from "../components/seg.slint";
+import { Icon } from "../components/icon.slint";
+import { Icons } from "../icons.slint";
+
+export component SeriesScreen inherits Rectangle {
+    private property <length> side: 40px;
+    private property <SeriesData> data: Browse.series;
+    private property <length> body-top: 711px;
+    private property <int> focus-episode: Browse.series-episode;
+
+    page := Flickable {
+        width: parent.width;
+        height: parent.height;
+        content-width: parent.width;
+        content-height: root.body-top + root.data.episodes.length * 156px + 40px;
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: 380px;
+            clip: true;
+            background: @linear-gradient(135deg, root.data.c1 0%, root.data.c2 100%);
+            Text {
+                x: parent.width * 0.34;
+                width: parent.width * 0.66;
+                height: parent.height;
+                text: root.data.initials;
+                color: #ffffff14;
+                font-size: 340px;
+                font-weight: 800;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                background: @linear-gradient(90deg, Theme.hero-fade 0%, Theme.hero-fade.with-alpha(0.82) 36%, Theme.hero-fade.with-alpha(0.15) 70%, Theme.hero-fade.with-alpha(0.25) 100%);
+            }
+            Rectangle {
+                background: @linear-gradient(0deg, Theme.hero-fade 0%, #00000000 45%);
+            }
+        }
+        HorizontalLayout {
+            x: root.side;
+            y: 28px;
+            height: 44px;
+            alignment: start;
+            Button {
+                text: @tr("Back");
+                icon: Icons.chevron-left;
+                small: true;
+                clicked => {
+                    Browse.series-back();
+                }
+            }
+        }
+        Rectangle {
+            x: root.side;
+            y: 130px;
+            width: 210px;
+            height: 315px;
+            drop-shadow-color: Theme.shadow;
+            drop-shadow-blur: 22px;
+            drop-shadow-offset-y: 8px;
+            Rectangle {
+                border-radius: Theme.r-card - 2px;
+                clip: true;
+                background: @linear-gradient(135deg, root.data.c1 0%, root.data.c2 100%);
+                Text {
+                    text: root.data.initials;
+                    color: #ffffff48;
+                    font-size: 64px;
+                    font-weight: 800;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        if root.data.native != "": Text {
+            x: 274px;
+            y: 325px;
+            width: parent.width - 314px;
+            height: 22px;
+            text: root.data.native;
+            color: Theme.faint;
+            font-size: Theme.font;
+            font-weight: 600;
+            overflow: elide;
+        }
+        Text {
+            x: 274px;
+            y: 351px;
+            width: parent.width - 314px;
+            height: 52px;
+            text: root.data.title;
+            color: Theme.text;
+            font-size: 42px;
+            font-weight: 800;
+            letter-spacing: -1px;
+            vertical-alignment: bottom;
+            overflow: elide;
+        }
+        HorizontalLayout {
+            x: 274px;
+            y: 415px;
+            width: parent.width - 314px;
+            height: 24px;
+            spacing: 12px;
+            alignment: start;
+            if root.data.score != "": HorizontalLayout {
+                spacing: 5px;
+                alignment: center;
+                Icon {
+                    source: Icons.star;
+                    tint: Theme.warn;
+                    size: 16px;
+                }
+                Text {
+                    text: root.data.score;
+                    color: Theme.warn;
+                    font-size: Theme.font;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+            }
+            for fact in root.data.facts: HorizontalLayout {
+                spacing: 12px;
+                alignment: center;
+                Rectangle {
+                    width: 4px;
+                    height: 4px;
+                    border-radius: 2px;
+                    background: Theme.faint;
+                    y: (parent.height - self.height) / 2;
+                }
+                Text {
+                    text: fact;
+                    color: Theme.dim;
+                    font-size: Theme.font;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                }
+            }
+            for genre in root.data.genres: Tag {
+                text: genre;
+                kind: "normal";
+                y: (parent.height - self.height) / 2;
+            }
+        }
+        Text {
+            x: root.side;
+            y: 469px;
+            width: min(860px, parent.width - 434px);
+            height: 74px;
+            text: root.data.synopsis;
+            color: Theme.dim;
+            font-size: Theme.font;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+        HorizontalLayout {
+            x: root.side;
+            y: 565px;
+            height: 52px;
+            spacing: 12px;
+            alignment: start;
+            Button {
+                text: root.data.primary;
+                icon: Icons.play;
+                kind: "primary";
+                focused: Browse.series-focus == 0 && Browse.series-action == 0;
+                clicked => {
+                    Browse.series-action-picked(0);
+                }
+            }
+            Button {
+                text: root.data.progress;
+                icon: Icons.list-checks;
+                focused: Browse.series-focus == 0 && Browse.series-action == 1;
+                clicked => {
+                    Browse.series-action-picked(1);
+                }
+            }
+            Button {
+                text: @tr("Find torrents");
+                icon: Icons.magnet;
+                enabled: false;
+                clicked => {
+                    Browse.series-action-picked(2);
+                }
+            }
+            Button {
+                text: "";
+                icon: Icons.ellipsis;
+                focused: Browse.series-focus == 0 && Browse.series-action == 3;
+                clicked => {
+                    Browse.series-action-picked(3);
+                }
+            }
+        }
+        if root.data.sources.length > 0: Rectangle {
+            x: parent.width - root.side - 330px;
+            y: 469px;
+            width: 330px;
+            height: 12px + root.data.sources.length * 64px;
+            border-radius: 18px;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.line;
+            for source[i] in root.data.sources: Rectangle {
+                y: 6px + i * 64px;
+                width: parent.width;
+                height: 64px;
+                HorizontalLayout {
+                    padding-left: 18px;
+                    padding-right: 18px;
+                    spacing: 16px;
+                    alignment: start;
+                    Rectangle {
+                        width: 40px;
+                        height: 40px;
+                        border-radius: Theme.r-small;
+                        background: i == 0 ? Theme.accent-soft : Theme.surface-2;
+                        Icon {
+                            source: Icons.hard-drive;
+                            tint: i == 0 ? Theme.accent : Theme.dim;
+                            size: 20px;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+                        horizontal-stretch: 1;
+                        Text {
+                            text: source.title;
+                            color: Theme.text;
+                            font-size: Theme.font;
+                            font-weight: 600;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: source.subtitle;
+                            color: Theme.dim;
+                            font-size: Theme.font-small;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+        }
+        FilterSeg {
+            x: root.side;
+            y: 647px;
+            items: root.data.tabs;
+            current: 0;
+        }
+        if root.data.range-shown: FilterSeg {
+            x: parent.width - root.side - self.width;
+            y: 647px;
+            items: root.data.ranges;
+            current: root.data.range;
+            focused: Browse.series-focus == 1 ? root.data.range : -1;
+            picked(i) => {
+                Browse.series-range-picked(i);
+            }
+        }
+        for ep[i] in root.data.episodes: Rectangle {
+            x: root.side;
+            y: root.body-top + i * 156px;
+            width: parent.width - 2 * root.side;
+            height: 152px;
+            border-radius: 18px;
+            background: ep.current ? Theme.accent-soft : transparent;
+            HorizontalLayout {
+                padding: 14px;
+                spacing: 20px;
+                Rectangle {
+                    width: 220px;
+                    height: 123.75px;
+                    clip: true;
+                    border-radius: 12px;
+                    background: @linear-gradient(135deg, root.data.c1 0%, root.data.c2 100%);
+                    Text {
+                        text: ep.number;
+                        color: #ffffff40;
+                        font-size: 48px;
+                        font-weight: 800;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    if ep.watched: Rectangle {
+                        background: #00000059;
+                        Icon {
+                            source: Icons.circle-check;
+                            tint: #ffffff;
+                            size: 36px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                        }
+                    }
+                    if ep.progress >= 0: Rectangle {
+                        y: parent.height - self.height;
+                        width: parent.width;
+                        height: 5px;
+                        background: #00000080;
+                        Rectangle {
+                            width: parent.width * clamp(ep.progress, 0.0, 1.0);
+                            background: Theme.accent;
+                        }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 6px;
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    HorizontalLayout {
+                        height: 24px;
+                        spacing: 8px;
+                        alignment: start;
+                        Text {
+                            text: ep.number;
+                            color: Theme.dim;
+                            font-size: Theme.font;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: ep.label;
+                            color: Theme.text;
+                            font-size: Theme.font-lg;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                    Text {
+                        height: 40px;
+                        text: ep.synopsis;
+                        color: Theme.dim;
+                        font-size: Theme.font-small;
+                        wrap: word-wrap;
+                        overflow: elide;
+                    }
+                    HorizontalLayout {
+                        height: 24px;
+                        spacing: 8px;
+                        alignment: start;
+                        Tag {
+                            text: ep.minutes;
+                            y: (parent.height - self.height) / 2;
+                        }
+                        Tag {
+                            text: ep.quality;
+                            y: (parent.height - self.height) / 2;
+                        }
+                        Tag {
+                            text: ep.audio;
+                            y: (parent.height - self.height) / 2;
+                        }
+                        if ep.left != "": Tag {
+                            text: ep.left;
+                            kind: "accent";
+                            y: (parent.height - self.height) / 2;
+                        }
+                    }
+                }
+                Button {
+                    text: "";
+                    icon: ep.watched ? Icons.rotate-ccw : Icons.play;
+                    kind: "ghost";
+                    small: true;
+                    y: (parent.height - self.height) / 2;
+                    clicked => {
+                        Browse.series-episode-picked(i);
+                    }
+                }
+            }
+            TouchArea {
+                clicked => {
+                    Browse.series-episode-picked(i);
+                }
+            }
+            if Browse.series-focus == 2 && i == Browse.series-episode: Rectangle {
+                x: 3px;
+                y: 3px;
+                width: parent.width - 6px;
+                height: parent.height - 6px;
+                border-radius: 15px;
+                border-width: 2px;
+                border-color: Theme.accent;
+                visible: Focus.visible;
+            }
+        }
+    }
+    changed focus-episode => {
+        if Browse.series-focus == 2 {
+            if root.body-top + Browse.series-episode * 156px < -page.content-y + 80px {
+                page.content-y = -(root.body-top + Browse.series-episode * 156px - 80px);
+            } else if root.body-top + Browse.series-episode * 156px + 152px > -page.content-y + page.height {
+                page.content-y = -(root.body-top + Browse.series-episode * 156px + 152px - page.height + 24px);
+            }
+        }
+    }
+}

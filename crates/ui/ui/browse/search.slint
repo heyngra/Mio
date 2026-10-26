@@ -1,0 +1,165 @@
+import { Theme } from "../theme.slint";
+import { Browse } from "state.slint";
+import { FilterSeg } from "../components/seg.slint";
+import { Chip } from "../components/chip.slint";
+import { Icon } from "../components/icon.slint";
+import { Icons } from "../icons.slint";
+import { Poster } from "card.slint";
+
+export component SearchScreen inherits Rectangle {
+    private property <length> side: 40px;
+    private property <length> topline: 450px;
+    private property <length> field-w: root.width - 2 * root.side - root.topline - 16px - 64px;
+    private property <string> text: Browse.search-text == "" ? @tr("Search the library") : Browse.search-text;
+    private property <int> selected: Browse.search-selected;
+
+    Rectangle {
+        x: root.side;
+        y: 28px;
+        width: root.field-w;
+        height: 64px;
+        border-radius: 32px;
+        background: Browse.search-caret ? Theme.surface : Theme.surface-2;
+        border-width: 2px;
+        border-color: Browse.search-caret ? Theme.accent : Theme.line;
+        Icon {
+            x: 22px;
+            y: (parent.height - self.height) / 2;
+            source: Icons.search;
+            tint: Browse.search-caret ? Theme.text : Theme.faint;
+            size: 24px;
+        }
+        label := Text {
+            x: 58px;
+            y: 0px;
+            width: self.preferred-width;
+            height: parent.height;
+            text: root.text;
+            color: Browse.search-text == "" ? Theme.faint : Theme.text;
+            font-size: 20px;
+            vertical-alignment: center;
+        }
+        if Browse.search-caret: Rectangle {
+            x: 58px + label.preferred-width + 2px;
+            y: (parent.height - 24px) / 2;
+            width: 2px;
+            height: 24px;
+            background: Theme.accent;
+        }
+        if Browse.search-text != "": Rectangle {
+            x: parent.width - 40px;
+            y: (parent.height - 20px) / 2;
+            width: 20px;
+            height: 20px;
+            Icon {
+                source: Icons.circle-x;
+                tint: Theme.faint;
+                size: 20px;
+            }
+            TouchArea {
+                clicked => {
+                    Browse.search-clear();
+                }
+            }
+        }
+        TouchArea {
+            clicked => {
+                Browse.search-focus();
+            }
+        }
+    }
+    Rectangle {
+        x: root.side + root.field-w + 16px;
+        y: 28px;
+        width: 64px;
+        height: 64px;
+        border-radius: 32px;
+        background: area.pressed ? Theme.surface-3 : Theme.surface-2;
+        border-width: 1px;
+        border-color: Theme.line;
+        Icon {
+            source: Icons.sliders-horizontal;
+            tint: Browse.search-filters ? Theme.accent : Theme.dim;
+            size: 24px;
+        }
+        area := TouchArea {
+            clicked => {
+                Browse.search-filters-toggled();
+            }
+        }
+    }
+    Rectangle {
+        x: root.side;
+        y: 108px;
+        width: parent.width - 2 * root.side;
+        height: 50px;
+        seg := FilterSeg {
+            x: 0px;
+            y: 0px;
+            items: Browse.search-scope;
+            current: Browse.search-scope-index;
+            picked(i) => {
+                Browse.search-scope-picked(i);
+            }
+        }
+        if Browse.search-filters: HorizontalLayout {
+            x: seg.width + 12px;
+            y: 5px;
+            height: 40px;
+            spacing: 12px;
+            alignment: start;
+            for chip[i] in Browse.search-chips: Chip {
+                text: chip.label;
+                icon: chip.icon;
+                icon-size: 16px;
+                on: chip.on;
+                clicked => {
+                    Browse.search-chip-picked(i);
+                }
+            }
+        }
+    }
+    if Browse.search-head != "": Text {
+        x: root.side;
+        y: 192px;
+        height: 28px;
+        text: Browse.search-head;
+        color: Theme.text;
+        font-size: Theme.font-xl;
+        font-weight: 700;
+        letter-spacing: -0.2px;
+        vertical-alignment: center;
+    }
+    results := Flickable {
+        x: root.side - 8px;
+        y: 220px;
+        width: parent.width - root.side + 8px;
+        height: parent.height - 220px;
+        content-width: parent.width;
+        content-height: 178px * 1.5 + 94px;
+        for card[i] in Browse.search-results: Poster {
+            x: i * 198px + 8px;
+            y: 8px;
+            data: card;
+            focused: i == root.selected;
+            clicked => {
+                Browse.search-result(i);
+            }
+        }
+    }
+    if Browse.search-results.length == 0 && Browse.search-text != "": Text {
+        x: root.side;
+        y: 228px;
+        width: parent.width - 2 * root.side;
+        text: @tr("Nothing matches that.");
+        color: Theme.dim;
+        font-size: Theme.font;
+    }
+    changed selected => {
+        if root.selected * 198px < -results.content-x {
+            results.content-x = -root.selected * 198px;
+        } else if (root.selected + 1) * 198px > -results.content-x + results.width {
+            results.content-x = -((root.selected + 1) * 198px - results.width);
+        }
+    }
+}
