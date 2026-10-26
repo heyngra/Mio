@@ -381,13 +381,10 @@ SCREENS["settings-network"] = () => settings("Network & VPN", `
 SCREENS["settings-extensions"] = () => settings("Extensions", `
   <div class="row gap12"><h2>Extensions</h2><div class="grow"></div><div class="btn sm">${ic("refresh-cw", "i20")}Check updates</div><div class="btn sm primary">${ic("plus", "i20")}Add repository</div></div>
   <div class="dim" style="margin-top:6px">Anime OS ships with no sources. Add a repository URL to install extensions.</div>
-  ${group("TORRENT SOURCES · SHIRU AND HAYASE FORMAT (JAVASCRIPT)", `
+  ${group("TORRENT SOURCES · SHIRU AND HAYASE FORMAT", `
     ${listRow("puzzle", "Nyaa", "v2.0.1 · codeberg.org/…/Hayase-Extensions · Sub · All languages", `<span class="tag">Medium accuracy</span>${toggle(true)}`, { accent: true })}
     ${listRow("puzzle", "SubsPlease", "v1.0.2 · same repository · Sub · English", `<span class="tag ok">High accuracy</span>${toggle(true)}`, { accent: true })}
     ${listRow("puzzle", "AnimeTosho", "v1.3.0 · github.com/…/shiru-extensions", `<span class="tag">Medium accuracy</span>${toggle(false)}`)}`)}
-  ${group("STREAMING SOURCES · ANIYOMI FORMAT (ANDROID)", `
-    ${listRow("package", "Android extension runtime", "Runs Aniyomi, Mihon and Tachiyomi extensions. 140 MB download into RAM, kept on the stick if there is room.", `<div class="btn sm">${ic("download", "i20")}Get</div>`)}
-    ${listRow("package", "AllAnime", "Needs the runtime", `<span class="tag">Not installed</span>`)}`)}
   ${group("REPOSITORIES", `
     ${listRow("link", "Hayase-Extensions", "codeberg.org/Nicothekiller/Hayase-Extensions · 4 extensions", `<div class="btn sm icon ghost">${ic("trash-2", "i20")}</div>`)}
     ${listRow("link", "shiru-extensions", "github.com/…/shiru-extensions · 6 extensions", `<div class="btn sm icon ghost">${ic("trash-2", "i20")}</div>`)}`)}
