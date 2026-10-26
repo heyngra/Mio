@@ -11,7 +11,7 @@ const port = Number(process.argv[2] || 8787);
 
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".jpg": "image/jpeg", ".png": "image/png", ".md": "text/plain; charset=utf-8" };
 
-const SECTIONS = [[1, "Browse"], [11, "Player"], [21, "Status cluster, toasts, modals"], [25, "Settings"], [30, "Onboarding and gamepad"], [40, "Themes"], [50, "Old 15.6\" laptop, 1366×768"]];
+const SECTIONS = [[1, "Browse"], [11, "Player"], [21, "Status cluster, toasts, modals"], [25, "Settings"], [30, "Boot, onboarding and gamepad"], [40, "Themes"], [50, "Old 15.6\" laptop, 1366×768"]];
 
 async function gallery() {
   const files = (await readdir(pngs)).filter((f) => f.endsWith(".png")).sort();

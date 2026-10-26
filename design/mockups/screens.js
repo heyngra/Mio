@@ -529,6 +529,21 @@ function onboarding(step, body) {
       <div class="panel" style="margin-top:28px;padding:36px;border-radius:32px;box-shadow:0 30px 80px var(--shadow)">${body}</div>
     </div>${status({ torrent: null })}</div>`;
 }
+const pick = (on) => (on ? `<span style="color:var(--accent)">${ic("check", "i20")}</span>` : "");
+const obNav = ({ back = true, skip = true, next = "Next" } = {}) => `<div class="row gap12" style="margin-top:26px">${back ? `<div class="btn ghost">${ic("chevron-left", "i20")}Back</div>` : ""}<div class="grow"></div>${skip ? `<div class="btn">Skip</div>` : ""}<div class="btn primary">${next}${next === "Next" ? ic("chevron-right", "i20") : ""}</div></div>`;
+SCREENS["onboarding-language"] = () => onboarding(0, `
+  <h1>Welcome</h1>
+  <div class="panel" style="margin-top:22px;background:var(--surface-2)">
+    ${[["English", true], ["Polski"], ["Deutsch"], ["Español"], ["日本語"]].map(([l, on]) => listRow("languages", l, "", pick(on), { accent: on })).join("")}
+  </div>${obNav({ back: false, skip: false })}`);
+SCREENS["onboarding-keyboard"] = () => onboarding(1, `
+  <h1>Keyboard layout</h1>
+  <div class="panel" style="margin-top:22px;background:var(--surface-2)">
+    ${[["English (US)", true], ["English (UK)"], ["Polish"], ["German"]].map(([l, on]) => listRow("keyboard", l, "", pick(on), { accent: on })).join("")}
+  </div>
+  <div class="row gap12" style="margin-top:16px;height:56px;padding:0 18px;border-radius:16px;background:var(--surface-2);border:2px solid var(--accent)">
+    <span style="font-size:17px">Zażółć gęślą jaźń<span style="display:inline-block;width:2px;height:22px;background:var(--accent);vertical-align:middle;margin-left:2px"></span></span></div>
+  ${obNav()}`);
 SCREENS["onboarding-wifi"] = () => onboarding(2, `
   <h1>Connect to the internet</h1>
   <div class="panel" style="margin-top:22px;background:var(--surface-2)">
@@ -536,8 +551,28 @@ SCREENS["onboarding-wifi"] = () => onboarding(2, `
     ${listRow("wifi", "HomeNet-2.4", "Secured", ic("lock", "i16"))}
     ${listRow("wifi-low", "UPC Wi-Free", "Open", "")}
   </div>
-  <div class="row gap12" style="margin-top:26px"><div class="btn ghost">${ic("chevron-left", "i20")}Back</div><div class="grow"></div><div class="btn">Skip</div><div class="btn primary">Next${ic("chevron-right", "i20")}</div></div>`);
+  ${obNav()}`);
 SCREENS["onboarding-theme"] = () => onboarding(3, `
   <h1>Pick a look</h1>
   <div class="row" style="margin-top:24px;gap:14px;flex-wrap:wrap">${THEMES.map((t) => themeCard(t, t[0] === document.documentElement.dataset.theme, 218)).join("")}</div>
-  <div class="row gap12" style="margin-top:26px"><div class="btn ghost">${ic("chevron-left", "i20")}Back</div><div class="grow"></div><div class="btn primary">Next${ic("chevron-right", "i20")}</div></div>`);
+  ${obNav({ skip: false })}`);
+SCREENS["onboarding-accounts"] = () => onboarding(4, `
+  <h1>Sign in</h1>
+  <div class="panel" style="margin-top:22px;background:var(--surface-2)">
+    ${["anilist", "mal"].map((id) => `<div class="list-row">${trackerLogo(id, 44)}<div class="grow lt">${TRACKERS[id][0]}</div><div class="btn">${ic("log-in", "i20")}Sign in</div></div>`).join("")}
+  </div>${obNav({ skip: false, next: "Done" })}`);
+
+const bootLogo = (size = 120) => `<div class="logo" style="width:${size}px;height:${size}px;border-radius:${size * 0.3}px;font-size:${size * 0.38}px;margin:0">AO</div>`;
+function boot(inner) {
+  return `<div style="position:absolute;inset:0;background:#000;display:grid;place-items:center"><div class="col" style="align-items:center">${inner}</div></div>`;
+}
+const bootBar = (v, paused) => `<div style="width:220px;height:4px;border-radius:2px;background:#ffffff1f;margin-top:56px;overflow:hidden"><div style="width:${v}%;height:100%;border-radius:2px;background:${paused ? "#ffffff59" : "var(--accent)"}"></div></div>`;
+SCREENS["boot-splash"] = () => boot(`${bootLogo()}${bootBar(62)}`);
+SCREENS["boot-unplugged"] = () => boot(`${bootLogo(72)}
+  <div style="margin-top:48px;font-size:28px;font-weight:700;color:#e8e9f0">Plug the USB stick back in</div>${bootBar(62, true)}`);
+SCREENS["boot-error"] = () => boot(`${bootLogo(72)}
+  <div style="margin-top:48px;font-size:28px;font-weight:700;color:#e8e9f0">Anime OS can't start</div>
+  <div style="margin-top:12px;font-size:18px;color:#9a9cb0">The USB stick is damaged. Flash it again.</div>
+  <div class="row gap24" style="margin-top:56px;font-size:15px;color:#9a9cb0;font-weight:600">
+    <span class="row gap8"><span style="height:32px;min-width:32px;padding:0 10px;border-radius:8px;display:inline-grid;place-items:center;font-weight:800;background:#ffffff1a;color:#e8e9f0">Any key</span>Restart</span>
+    <span class="row gap8"><span style="height:32px;min-width:32px;padding:0 10px;border-radius:8px;display:inline-grid;place-items:center;font-weight:800;background:#ffffff1a;color:#e8e9f0">D</span>Details</span></div>`);
