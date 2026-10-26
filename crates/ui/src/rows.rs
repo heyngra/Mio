@@ -6,6 +6,7 @@ pub struct Row {
     pub progress: Option<f32>,
     pub marker: Marker,
     pub item: Option<usize>,
+    pub icon: String,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -50,6 +51,11 @@ impl Row {
 
     pub fn marker(mut self, marker: Marker) -> Self {
         self.marker = marker;
+        self
+    }
+
+    pub fn icon(mut self, name: &str) -> Self {
+        self.icon = name.into();
         self
     }
 }

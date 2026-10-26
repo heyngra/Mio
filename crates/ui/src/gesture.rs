@@ -1,35 +1,225 @@
-pub const SEEK_SPAN_SECS: f64 = 120.0;
-pub const START_PX: f32 = 10.0;
+use std::time::{Duration, Instant};
 
-#[derive(Debug, Default, Clone)]
-pub struct DragSeek {
-    active: bool,
+pub const START_PX: f32 = 10.0;
+pub const FINE_SPAN_SECS: f64 = 90.0;
+pub const FINE_ENTER_PX: f32 = 60.0;
+pub const FINE_LEAVE_PX: f32 = 40.0;
+pub const CANCEL_PX: f32 = 80.0;
+pub const HOLD_AFTER: Duration = Duration::from_millis(450);
+pub const DOUBLE_TAP: Duration = Duration::from_millis(300);
+pub const JUMP_SECS: f64 = 10.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Zone {
+    Left,
+    Middle,
+    Right,
 }
 
-impl DragSeek {
-    pub fn drag(&mut self, total_px: f32, width_px: f32) -> Option<f64> {
-        if !self.active && total_px.abs() >= START_PX {
-            self.active = true;
+pub fn zone(x: f32, width: f32) -> Zone {
+    if width <= 0.0 {
+        Zone::Middle
+    } else if x < width / 3.0 {
+        Zone::Left
+    } else if x > width * 2.0 / 3.0 {
+        Zone::Right
+    } else {
+        Zone::Middle
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Level {
+    Brightness,
+    Volume,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Preview {
+    pub target: f64,
+    pub delta: f64,
+    pub fine: bool,
+    pub cancel: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Context {
+    pub position: f64,
+    pub duration: f64,
+    pub volume: f32,
+    pub brightness: Option<f32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Update {
+    Seek(Preview),
+    Level(Level, f32),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Outcome {
+    Nothing,
+    Tap(Zone),
+    Seek(f64),
+    Cancelled,
+    LevelDone,
+    HoldEnded,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Phase {
+    Idle,
+    Pressed,
+    Seeking {
+        anchor_x: f32,
+        anchor_target: f64,
+        fine: bool,
+        last: Preview,
+    },
+    Level {
+        kind: Level,
+        start: f32,
+    },
+    Held,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Gesture {
+    phase: Phase,
+    x0: f32,
+    y0: f32,
+}
+
+impl Default for Gesture {
+    fn default() -> Self {
+        Self {
+            phase: Phase::Idle,
+            x0: 0.0,
+            y0: 0.0,
         }
-        self.active.then(|| delta_seconds(total_px, width_px))
+    }
+}
+
+impl Gesture {
+    pub fn down(&mut self, x: f32, y: f32) {
+        *self = Self {
+            phase: Phase::Pressed,
+            x0: x,
+            y0: y,
+        };
     }
 
-    pub fn finish(&mut self, total_px: f32, width_px: f32) -> Option<f64> {
-        let out = self.active.then(|| delta_seconds(total_px, width_px));
-        *self = Self::default();
-        out
+    pub fn pressed(&self) -> bool {
+        self.phase != Phase::Idle
+    }
+
+    pub fn hold(&mut self) -> bool {
+        if self.phase == Phase::Pressed {
+            self.phase = Phase::Held;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn moved(&mut self, x: f32, y: f32, w: f32, h: f32, ctx: Context) -> Option<Update> {
+        let (dx, dy) = (x - self.x0, y - self.y0);
+        if self.phase == Phase::Pressed {
+            if dx.abs() >= START_PX && dx.abs() >= dy.abs() {
+                let target = ctx.position;
+                self.phase = Phase::Seeking {
+                    anchor_x: self.x0,
+                    anchor_target: target,
+                    fine: false,
+                    last: Preview {
+                        target,
+                        delta: 0.0,
+                        fine: false,
+                        cancel: false,
+                    },
+                };
+            } else if dy.abs() >= START_PX && dy.abs() > dx.abs() {
+                let kind = if self.x0 < w / 2.0 {
+                    Level::Brightness
+                } else {
+                    Level::Volume
+                };
+                let start = match kind {
+                    Level::Brightness => ctx.brightness,
+                    Level::Volume => Some(ctx.volume),
+                };
+                if let Some(start) = start {
+                    self.phase = Phase::Level { kind, start };
+                } else {
+                    self.phase = Phase::Held;
+                    return None;
+                }
+            }
+        }
+        match &mut self.phase {
+            Phase::Seeking {
+                anchor_x,
+                anchor_target,
+                fine,
+                last,
+            } => {
+                let up = self.y0 - y;
+                let want_fine = if *fine {
+                    up > FINE_LEAVE_PX
+                } else {
+                    up > FINE_ENTER_PX
+                };
+                if want_fine != *fine {
+                    *anchor_x = x;
+                    *anchor_target = last.target;
+                    *fine = want_fine;
+                }
+                let span = if *fine {
+                    FINE_SPAN_SECS
+                } else {
+                    ctx.duration.max(1.0)
+                };
+                let target = target(
+                    *anchor_target,
+                    (x - *anchor_x) as f64 / w.max(1.0) as f64 * span,
+                    ctx.duration,
+                );
+                *last = Preview {
+                    target,
+                    delta: target - ctx.position,
+                    fine: *fine,
+                    cancel: dy > CANCEL_PX,
+                };
+                Some(Update::Seek(*last))
+            }
+            Phase::Level { kind, start } => {
+                let value = (*start + (self.y0 - y) / (h * 0.7).max(1.0)).clamp(0.0, 1.0);
+                Some(Update::Level(*kind, value))
+            }
+            _ => None,
+        }
+    }
+
+    pub fn up(&mut self, x: f32, w: f32) -> Outcome {
+        let phase = std::mem::replace(&mut self.phase, Phase::Idle);
+        match phase {
+            Phase::Idle => Outcome::Nothing,
+            Phase::Pressed => Outcome::Tap(zone(x, w)),
+            Phase::Seeking { last, .. } => {
+                if last.cancel {
+                    Outcome::Cancelled
+                } else {
+                    Outcome::Seek(last.target)
+                }
+            }
+            Phase::Level { .. } => Outcome::LevelDone,
+            Phase::Held => Outcome::HoldEnded,
+        }
     }
 
     pub fn cancel(&mut self) {
-        *self = Self::default();
+        self.phase = Phase::Idle;
     }
-}
-
-pub fn delta_seconds(total_px: f32, width_px: f32) -> f64 {
-    if width_px <= 0.0 {
-        return 0.0;
-    }
-    total_px as f64 / width_px as f64 * SEEK_SPAN_SECS
 }
 
 pub fn target(position: f64, delta: f64, duration: f64) -> f64 {
@@ -37,119 +227,248 @@ pub fn target(position: f64, delta: f64, duration: f64) -> f64 {
     (position + delta).clamp(0.0, end)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ignores_small_movements() {
-        let mut d = DragSeek::default();
-        assert_eq!(d.drag(4.0, 1000.0), None);
-        assert_eq!(d.drag(8.0, 1000.0), None);
-        assert_eq!(d.finish(8.0, 1000.0), None);
-    }
-
-    #[test]
-    fn full_width_is_the_span() {
-        let mut d = DragSeek::default();
-        let delta = d.drag(1000.0, 1000.0).unwrap();
-        assert!((delta - SEEK_SPAN_SECS).abs() < 1e-9);
-        assert!((d.finish(1000.0, 1000.0).unwrap() - SEEK_SPAN_SECS).abs() < 1e-9);
-    }
-
-    #[test]
-    fn leftward_drag_is_negative() {
-        let mut d = DragSeek::default();
-        d.drag(-60.0, 600.0);
-        let delta = d.drag(-60.0, 600.0).unwrap();
-        assert!((delta + 12.0).abs() < 1e-9);
-    }
-
-    #[test]
-    fn once_started_a_drag_stays_active_even_when_it_returns_near_the_start() {
-        let mut d = DragSeek::default();
-        d.drag(200.0, 1000.0);
-        assert!(d.drag(2.0, 1000.0).is_some());
-        assert!(d.finish(2.0, 1000.0).is_some());
-    }
-
-    #[test]
-    fn finish_resets_the_gesture() {
-        let mut d = DragSeek::default();
-        d.drag(50.0, 500.0);
-        assert!(d.finish(50.0, 500.0).is_some());
-        assert_eq!(d.finish(50.0, 500.0), None);
-    }
-
-    #[test]
-    fn target_is_clamped_to_the_file() {
-        assert_eq!(target(10.0, -30.0, 100.0), 0.0);
-        assert_eq!(target(90.0, 30.0, 100.0), 100.0);
-        assert_eq!(target(10.0, 5.0, 0.0), 15.0);
-    }
-
-    #[test]
-    fn zero_width_is_safe() {
-        assert_eq!(delta_seconds(50.0, 0.0), 0.0);
-    }
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Taps {
+    last: Option<(Instant, Zone)>,
+    count: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TapEffect {
-    Ignore,
-    ShowControls,
-    HideControls,
+    Toggle,
+    Wait,
+    Jump { steps: i32, total: u32 },
 }
 
-pub fn tap_effect(
+impl Taps {
+    pub fn tap(&mut self, zone: Zone, now: Instant) -> TapEffect {
+        let side = match zone {
+            Zone::Left => -1,
+            Zone::Right => 1,
+            Zone::Middle => {
+                *self = Self::default();
+                return TapEffect::Toggle;
+            }
+        };
+        let continues = self
+            .last
+            .is_some_and(|(at, z)| z == zone && now.duration_since(at) <= DOUBLE_TAP);
+        self.last = Some((now, zone));
+        if continues {
+            self.count += 1;
+            TapEffect::Jump {
+                steps: side,
+                total: self.count,
+            }
+        } else {
+            self.count = 1;
+            TapEffect::Wait
+        }
+    }
+
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+}
+
+pub fn toggle_controls(
     controls_up: bool,
     paused: bool,
     shown_just_now: bool,
-    menu_open: bool,
-) -> TapEffect {
-    if menu_open {
-        TapEffect::Ignore
+    sheet_open: bool,
+) -> ToggleEffect {
+    if sheet_open {
+        ToggleEffect::CloseSheet
     } else if controls_up && !paused && !shown_just_now {
-        TapEffect::HideControls
+        ToggleEffect::Hide
     } else {
-        TapEffect::ShowControls
+        ToggleEffect::Show
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToggleEffect {
+    Show,
+    Hide,
+    CloseSheet,
+}
+
 #[cfg(test)]
-mod tap_tests {
+mod tests {
     use super::*;
 
+    const W: f32 = 1000.0;
+    const H: f32 = 600.0;
+
+    fn ctx() -> Context {
+        Context {
+            position: 600.0,
+            duration: 1440.0,
+            volume: 0.5,
+            brightness: Some(0.4),
+        }
+    }
+
+    fn seek(u: Option<Update>) -> Preview {
+        match u {
+            Some(Update::Seek(p)) => p,
+            other => panic!("expected a seek, got {other:?}"),
+        }
+    }
+
     #[test]
-    fn a_tap_shows_hidden_controls() {
+    fn a_tap_reports_its_third() {
+        let mut g = Gesture::default();
+        g.down(100.0, 300.0);
+        assert_eq!(g.moved(104.0, 302.0, W, H, ctx()), None);
+        assert_eq!(g.up(104.0, W), Outcome::Tap(Zone::Left));
+        g.down(900.0, 300.0);
+        assert_eq!(g.up(900.0, W), Outcome::Tap(Zone::Right));
+        g.down(500.0, 300.0);
+        assert_eq!(g.up(500.0, W), Outcome::Tap(Zone::Middle));
+    }
+
+    #[test]
+    fn a_swipe_across_the_screen_covers_the_whole_episode() {
+        let mut g = Gesture::default();
+        g.down(0.0, 300.0);
+        let p = seek(g.moved(1000.0, 300.0, W, H, ctx()));
+        assert_eq!(p.target, 1440.0);
+        let p = seek(g.moved(500.0, 300.0, W, H, ctx()));
+        assert!((p.target - (600.0 + 720.0)).abs() < 1e-6 || p.target == 1440.0);
+        assert_eq!(g.up(500.0, W), Outcome::Seek(p.target));
+    }
+
+    #[test]
+    fn the_target_stays_inside_the_file() {
+        let mut g = Gesture::default();
+        g.down(1000.0, 300.0);
+        let p = seek(g.moved(0.0, 300.0, W, H, ctx()));
+        assert_eq!(p.target, 0.0);
+        assert!(p.delta < 0.0);
+    }
+
+    #[test]
+    fn sliding_up_switches_to_fine_seeking_without_a_jump() {
+        let mut g = Gesture::default();
+        g.down(100.0, 400.0);
+        let coarse = seek(g.moved(300.0, 400.0, W, H, ctx()));
+        assert!(!coarse.fine);
+        let fine = seek(g.moved(300.0, 300.0, W, H, ctx()));
+        assert!(fine.fine);
+        assert!((fine.target - coarse.target).abs() < 1e-6);
+        let more = seek(g.moved(400.0, 300.0, W, H, ctx()));
+        assert!((more.target - fine.target - 9.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn fine_seeking_has_hysteresis() {
+        let mut g = Gesture::default();
+        g.down(100.0, 400.0);
+        g.moved(300.0, 400.0, W, H, ctx());
+        assert!(seek(g.moved(300.0, 330.0, W, H, ctx())).fine);
+        assert!(seek(g.moved(300.0, 350.0, W, H, ctx())).fine);
+        assert!(!seek(g.moved(300.0, 380.0, W, H, ctx())).fine);
+    }
+
+    #[test]
+    fn sliding_down_cancels() {
+        let mut g = Gesture::default();
+        g.down(100.0, 300.0);
+        let p = seek(g.moved(400.0, 420.0, W, H, ctx()));
+        assert!(p.cancel);
+        assert_eq!(g.up(400.0, W), Outcome::Cancelled);
+    }
+
+    #[test]
+    fn vertical_drags_pick_brightness_left_and_volume_right() {
+        let mut g = Gesture::default();
+        g.down(200.0, 400.0);
+        match g.moved(200.0, 300.0, W, H, ctx()) {
+            Some(Update::Level(Level::Brightness, v)) => {
+                assert!((v - (0.4 + 100.0 / 420.0)).abs() < 1e-4)
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(g.up(200.0, W), Outcome::LevelDone);
+        g.down(800.0, 400.0);
+        match g.moved(800.0, 500.0, W, H, ctx()) {
+            Some(Update::Level(Level::Volume, v)) => assert!(v < 0.5),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn levels_are_clamped_and_brightness_needs_a_backlight() {
+        let mut g = Gesture::default();
+        g.down(800.0, 100.0);
+        match g.moved(800.0, 590.0, W, H, ctx()) {
+            Some(Update::Level(_, v)) => assert_eq!(v, 0.0),
+            other => panic!("{other:?}"),
+        }
+        let mut c = ctx();
+        c.brightness = None;
+        g.down(200.0, 400.0);
+        assert_eq!(g.moved(200.0, 300.0, W, H, c), None);
+    }
+
+    #[test]
+    fn a_long_press_only_counts_before_any_drag() {
+        let mut g = Gesture::default();
+        g.down(500.0, 300.0);
+        assert!(g.hold());
+        assert_eq!(g.up(500.0, W), Outcome::HoldEnded);
+        g.down(500.0, 300.0);
+        g.moved(700.0, 300.0, W, H, ctx());
+        assert!(!g.hold());
+    }
+
+    #[test]
+    fn a_second_tap_on_a_side_jumps_and_more_taps_add_up() {
+        let t0 = Instant::now();
+        let mut taps = Taps::default();
+        assert_eq!(taps.tap(Zone::Right, t0), TapEffect::Wait);
         assert_eq!(
-            tap_effect(false, false, false, false),
-            TapEffect::ShowControls
+            taps.tap(Zone::Right, t0 + Duration::from_millis(200)),
+            TapEffect::Jump { steps: 1, total: 2 }
+        );
+        assert_eq!(
+            taps.tap(Zone::Right, t0 + Duration::from_millis(400)),
+            TapEffect::Jump { steps: 1, total: 3 }
         );
     }
 
     #[test]
-    fn a_tap_hides_the_controls_of_a_playing_video() {
+    fn taps_on_the_middle_or_far_apart_do_not_jump() {
+        let t0 = Instant::now();
+        let mut taps = Taps::default();
+        assert_eq!(taps.tap(Zone::Middle, t0), TapEffect::Toggle);
+        assert_eq!(taps.tap(Zone::Left, t0), TapEffect::Wait);
         assert_eq!(
-            tap_effect(true, false, false, false),
-            TapEffect::HideControls
+            taps.tap(Zone::Right, t0 + Duration::from_millis(100)),
+            TapEffect::Wait
+        );
+        assert_eq!(
+            taps.tap(Zone::Right, t0 + Duration::from_secs(2)),
+            TapEffect::Wait
         );
     }
 
     #[test]
-    fn controls_raised_by_the_touch_itself_stay() {
-        assert_eq!(
-            tap_effect(true, false, true, false),
-            TapEffect::ShowControls
-        );
+    fn controls_toggle_rules() {
+        use ToggleEffect::*;
+        assert_eq!(toggle_controls(false, false, false, false), Show);
+        assert_eq!(toggle_controls(true, false, false, false), Hide);
+        assert_eq!(toggle_controls(true, false, true, false), Show);
+        assert_eq!(toggle_controls(true, true, false, false), Show);
+        assert_eq!(toggle_controls(true, false, false, true), CloseSheet);
     }
 
     #[test]
-    fn paused_video_keeps_its_controls_and_menus_swallow_taps() {
-        assert_eq!(
-            tap_effect(true, true, false, false),
-            TapEffect::ShowControls
-        );
-        assert_eq!(tap_effect(true, false, false, true), TapEffect::Ignore);
+    fn zero_width_is_safe() {
+        assert_eq!(zone(10.0, 0.0), Zone::Middle);
+        let mut g = Gesture::default();
+        g.down(0.0, 0.0);
+        g.moved(50.0, 0.0, 0.0, 0.0, ctx());
     }
 }

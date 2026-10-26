@@ -41,6 +41,7 @@ use crate::video::Video;
 use crate::wifi_screen::{self, NetAction, WifiState};
 use crate::{AppWindow, RowData};
 
+mod shell;
 mod system;
 
 const SCAN_DEPTH: usize = 8;
@@ -195,6 +196,11 @@ pub struct App {
     onboarding: Option<onboarding::Step>,
     ejecting: bool,
     layouts: ListNav,
+    overlays: crate::overlays::Overlays,
+    toast_timer: Timer,
+    clock_timer: Timer,
+    battery: Option<animeos_system::Battery>,
+    battery_stages: shell::BatteryStages,
 }
 
 pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
@@ -285,9 +291,15 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         onboarding: None,
         ejecting: false,
         layouts: ListNav::new(animeos_system::LAYOUTS.len()),
+        overlays: crate::overlays::Overlays::default(),
+        toast_timer: Timer::default(),
+        clock_timer: Timer::default(),
+        battery: None,
+        battery_stages: shell::BatteryStages::default(),
     };
     app.apply_prefs_to_player();
     app.init_system();
+    app.init_shell();
     app.rebuild_home();
     app.start_scan();
     if std::env::var_os("ANIMEOS_AUTOMOUNT").is_some() {
@@ -512,6 +524,24 @@ fn wire_callbacks(ui: &AppWindow) {
     ui.on_go_next(|| {
         with_app(App::play_next);
     });
+    ui.on_navigate(|i| {
+        with_app(|a| a.navigate(i));
+    });
+    ui.on_open_quick(|| {
+        with_app(|a| a.handle(Action::OpenSettings));
+    });
+    ui.on_open_mixer(|| {
+        with_app(|a| a.handle(Action::OpenSettings));
+    });
+    ui.on_toast_action(|id| {
+        with_app(|a| a.toast_action(id));
+    });
+    ui.on_toast_dismiss(|id| {
+        with_app(|a| a.toast_dismiss(id));
+    });
+    ui.on_modal_choice(|i| {
+        with_app(|a| a.modal_choice(i));
+    });
 }
 
 fn to_model(rows: &[Row]) -> ModelRc<RowData> {
@@ -529,6 +559,7 @@ fn to_model(rows: &[Row]) -> ModelRc<RowData> {
                 Marker::Dim => 3,
             },
             kind: r.item.is_none() as i32,
+            icon: crate::icons::icon(&r.icon),
         })
         .collect();
     ModelRc::new(VecModel::from(data))
@@ -1384,6 +1415,8 @@ impl App {
             Screen::Player => return,
         };
         ui.set_list_title(title.into());
+        ui.set_rail_visible(self.onboarding.is_none());
+        ui.set_rail_active(self.rail_index());
         ui.set_toolbar(ModelRc::new(VecModel::from(
             toolbar
                 .iter()
@@ -1553,6 +1586,12 @@ impl App {
             return true;
         }
         if self.ignore_input {
+            return true;
+        }
+        if let Some(ui) = self.ui() {
+            ui.global::<crate::Focus>().set_visible(true);
+        }
+        if self.input_modal(input) {
             return true;
         }
         if self.screen == Screen::Player {
