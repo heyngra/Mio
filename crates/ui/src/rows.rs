@@ -51,11 +51,6 @@ impl Row {
         self
     }
 
-    pub fn progress(mut self, fraction: f32) -> Self {
-        self.progress = Some(fraction.clamp(0.0, 1.0));
-        self
-    }
-
     pub fn marker(mut self, marker: Marker) -> Self {
         self.marker = marker;
         self
@@ -81,10 +76,5 @@ mod tests {
         assert_eq!(model_index(&rows, 0), 0);
         assert_eq!(model_index(&rows, 1), 2);
         assert_eq!(model_index(&rows, 9), 0);
-    }
-
-    #[test]
-    fn progress_is_clamped() {
-        assert_eq!(Row::new(0, "x").progress(2.0).progress, Some(1.0));
     }
 }

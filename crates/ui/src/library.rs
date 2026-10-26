@@ -4,7 +4,6 @@ use animeos_store::{MemoryStore, Store};
 
 use crate::grid::GridNav;
 use crate::home::{Card, format_of, series_card};
-use crate::meta;
 use crate::screen::Action;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -93,10 +92,6 @@ impl Entry {
             Status::Completed => self.completed(),
         }
     }
-
-    fn has_genre(&self, genre: &str) -> bool {
-        meta::of(&self.title).genres.iter().any(|g| *g == genre)
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -110,7 +105,6 @@ pub struct LibraryState {
     pub unwatched: bool,
     pub movies: bool,
     pub genre: Option<&'static str>,
-    pub genres: Vec<&'static str>,
     pub sort: Sort,
     pub focus: Focus,
     pub chip: usize,
@@ -134,12 +128,10 @@ impl LibraryState {
             unwatched: false,
             movies: false,
             genre: None,
-            genres: Vec::new(),
             sort: Sort::default(),
             focus: Focus::default(),
             chip: 0,
         };
-        state.genres = genres_present(&state.entries);
         state.refilter(None);
         state
     }
@@ -147,10 +139,6 @@ impl LibraryState {
     pub fn rebuild(&mut self, library: &Library, store: &dyn Store) {
         let keep = self.focused_series();
         self.entries = collect(library, store);
-        self.genres = genres_present(&self.entries);
-        if self.genre.is_some_and(|g| !self.genres.contains(&g)) {
-            self.genre = None;
-        }
         self.refilter(keep);
     }
 
@@ -196,7 +184,6 @@ impl LibraryState {
         match index {
             0 => self.unwatched = !self.unwatched,
             1 => self.movies = !self.movies,
-            2 => self.genre = self.next_genre(),
             3 => self.sort = self.sort.next(),
             _ => return,
         }
@@ -211,22 +198,9 @@ impl LibraryState {
         self.sort.label()
     }
 
-    fn next_genre(&self) -> Option<&'static str> {
-        match self.genre {
-            None => self.genres.first().copied(),
-            Some(current) => {
-                let at = self.genres.iter().position(|g| *g == current);
-                match at {
-                    Some(i) if i + 1 < self.genres.len() => Some(self.genres[i + 1]),
-                    _ => None,
-                }
-            }
-        }
-    }
-
     fn refilter(&mut self, keep: Option<usize>) {
         let status = self.status;
-        let filters = (self.unwatched, self.movies, self.genre);
+        let filters = (self.unwatched, self.movies);
         let sort = self.sort;
         let mut visible: Vec<usize> = self
             .entries
@@ -234,8 +208,7 @@ impl LibraryState {
             .enumerate()
             .filter(|(_, e)| e.matches(status))
             .filter(|(_, e)| !filters.0 || e.unwatched())
-            .filter(|(_, e)| !filters.1 || format_of(&e.title, e.episodes) == "Movie")
-            .filter(|(_, e)| filters.2.is_none_or(|g| e.has_genre(g)))
+            .filter(|(_, e)| !filters.1 || format_of(e.episodes) == "Movie")
             .map(|(i, _)| i)
             .collect();
         match sort {
@@ -303,18 +276,6 @@ fn collect(library: &Library, store: &dyn Store) -> Vec<Entry> {
             }
         })
         .collect()
-}
-
-fn genres_present(entries: &[Entry]) -> Vec<&'static str> {
-    let mut out = Vec::new();
-    for entry in entries {
-        for genre in meta::of(&entry.title).genres {
-            if !out.contains(&genre) {
-                out.push(genre);
-            }
-        }
-    }
-    out
 }
 
 #[cfg(test)]
@@ -413,22 +374,6 @@ mod tests {
         state.pick_chip(1);
         assert_eq!(titles(&state), ["Gamma"]);
         assert!(state.movies);
-    }
-
-    #[test]
-    fn the_genre_chip_cycles_through_the_genres_it_has() {
-        let store = store();
-        let mut state = LibraryState::new(&library(), &store, 4);
-        assert!(!state.genres.is_empty());
-        let first = state.genres[0];
-        state.pick_chip(2);
-        assert_eq!(state.genre, Some(first));
-        assert!(titles(&state).iter().all(|t| meta::of(t).genres.contains(&first)));
-        for _ in 0..state.genres.len() {
-            state.pick_chip(2);
-        }
-        assert_eq!(state.genre, None);
-        assert_eq!(titles(&state).len(), 3);
     }
 
     #[test]

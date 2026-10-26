@@ -14,16 +14,6 @@ pub enum Menu {
 }
 
 impl Menu {
-    pub fn title(self) -> &'static str {
-        match self {
-            Menu::Episodes => "Episodes",
-            Menu::Audio => "Audio",
-            Menu::Subs => "Subtitles",
-            Menu::Video => "Video",
-            Menu::Chapters => "Chapters",
-        }
-    }
-
     pub fn tab(self) -> i32 {
         match self {
             Menu::Episodes => 0,
