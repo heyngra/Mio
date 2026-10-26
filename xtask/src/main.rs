@@ -18,18 +18,66 @@ struct Task {
 }
 
 const TASKS: &[Task] = &[
-    Task { name: "image", help: "Build the OS image -> dist/animeos-<version>.img (flash this with Rufus). Reuses cage and the Debian tree when their inputs are unchanged; --full rebuilds them", run: image },
-    Task { name: "image-test", help: "Build the image (fast compression, about 11% larger) and boot it in QEMU with KVM: USB stick pulled, corrupt-image checks (no Secure Boot), in parallel", run: image_test },
-    Task { name: "flash", help: "Write dist/animeos-<version>.img to a USB stick, keeping its other partitions (such as the saved data). Args: [--disk N] [--image FILE] [--yes]", run: flash::run },
-    Task { name: "vm", help: "Boot the test image in QEMU and run shell commands on it, with image/mkosi.extra changes applied without a rebuild. Args: see image/vm-shell.py --help", run: vm },
-    Task { name: "test-cage", help: "Run the app self-test on Wayland under the cage fork (headless, software GL, in Debian). Needs cargo x image first", run: test_cage },
-    Task { name: "cage", help: "Build and unit-test the cage fork (in Debian)", run: cage },
-    Task { name: "app", help: "Run the app. Args are passed to animeos, e.g. a FILE or --add-folder DIR (default: the Home screen)", run: app },
-    Task { name: "test-video", help: "App self-test: idle CPU, repaints and draw rate on a clip. Args: [FILE]", run: test_video },
-    Task { name: "torrent", help: "Stream a torrent into RAM and print a local URL. Args: [MAGNET|FILE.torrent] [options]", run: torrent },
-    Task { name: "test-torrent", help: "Torrent RAM-streaming end-to-end test", run: test_torrent },
-    Task { name: "test", help: "All Rust tests", run: test },
-    Task { name: "all", help: "test + test-video + image-test", run: all },
+    Task {
+        name: "image",
+        help: "Build the OS image -> dist/animeos-<version>.img (flash this with Rufus). Reuses cage and the Debian tree when their inputs are unchanged; --full rebuilds them",
+        run: image,
+    },
+    Task {
+        name: "image-test",
+        help: "Build the image (fast compression, about 11% larger) and boot it in QEMU with KVM: USB stick pulled, corrupt-image checks (no Secure Boot), in parallel",
+        run: image_test,
+    },
+    Task {
+        name: "flash",
+        help: "Write dist/animeos-<version>.img to a USB stick, keeping its other partitions (such as the saved data). Args: [--disk N] [--image FILE] [--yes]",
+        run: flash::run,
+    },
+    Task {
+        name: "vm",
+        help: "Boot the test image in QEMU and run shell commands on it, with image/mkosi.extra changes applied without a rebuild. Args: see image/vm-shell.py --help",
+        run: vm,
+    },
+    Task {
+        name: "test-cage",
+        help: "Run the app self-test on Wayland under the cage fork (headless, software GL, in Debian). Needs cargo x image first",
+        run: test_cage,
+    },
+    Task {
+        name: "cage",
+        help: "Build and unit-test the cage fork (in Debian)",
+        run: cage,
+    },
+    Task {
+        name: "app",
+        help: "Run the app. Args are passed to animeos, e.g. a FILE or --add-folder DIR (default: the Home screen)",
+        run: app,
+    },
+    Task {
+        name: "test-video",
+        help: "App self-test: idle CPU, repaints and draw rate on a clip. Args: [FILE]",
+        run: test_video,
+    },
+    Task {
+        name: "torrent",
+        help: "Stream a torrent into RAM and print a local URL. Args: [MAGNET|FILE.torrent] [options]",
+        run: torrent,
+    },
+    Task {
+        name: "test-torrent",
+        help: "Torrent RAM-streaming end-to-end test",
+        run: test_torrent,
+    },
+    Task {
+        name: "test",
+        help: "All Rust tests",
+        run: test,
+    },
+    Task {
+        name: "all",
+        help: "test + test-video + image-test",
+        run: all,
+    },
 ];
 
 fn main() -> ExitCode {
@@ -60,12 +108,17 @@ fn print_help() {
 }
 
 fn image(args: &[String]) -> Result<(), String> {
-    linux(&format!("VERSION={VERSION} bash image/build.sh {}", args.join(" ")))?;
+    linux(&format!(
+        "VERSION={VERSION} bash image/build.sh {}",
+        args.join(" ")
+    ))?;
     publish_image()
 }
 
 fn image_test(_: &[String]) -> Result<(), String> {
-    linux(&format!("VERSION={VERSION} bash image/build.sh --fast --with-test-image"))?;
+    linux(&format!(
+        "VERSION={VERSION} bash image/build.sh --fast --with-test-image"
+    ))?;
     load_kvm()?;
     linux(&format!(
         "mkdir -p dist; cp {BUILD_DIR}/animeos-{VERSION}.img dist/ & cp_pid=$!; \
@@ -80,7 +133,10 @@ fn image_test(_: &[String]) -> Result<(), String> {
 
 fn vm(args: &[String]) -> Result<(), String> {
     load_kvm()?;
-    let quoted: Vec<String> = args.iter().map(|a| format!("'{}'", a.replace('\'', r"'\''"))).collect();
+    let quoted: Vec<String> = args
+        .iter()
+        .map(|a| format!("'{}'", a.replace('\'', r"'\''")))
+        .collect();
     linux(&format!("python3 image/vm-shell.py {}", quoted.join(" ")))
 }
 
@@ -105,9 +161,22 @@ fn app(args: &[String]) -> Result<(), String> {
 }
 
 fn test_video(args: &[String]) -> Result<(), String> {
-    let input = if args.is_empty() { vec![default_clip()?] } else { args.to_vec() };
+    let input = if args.is_empty() {
+        vec![default_clip()?]
+    } else {
+        args.to_vec()
+    };
     let data = env::temp_dir().join("animeos-selftest");
-    let mut cmd = cargo(&["run", "--release", "-p", "animeos", "--", "--selftest", "--mute", "--data"]);
+    let mut cmd = cargo(&[
+        "run",
+        "--release",
+        "-p",
+        "animeos",
+        "--",
+        "--selftest",
+        "--mute",
+        "--data",
+    ]);
     cmd.arg(data).args(input);
     with_libmpv(&mut cmd)?;
     run(&mut cmd)
@@ -125,7 +194,13 @@ fn torrent(args: &[String]) -> Result<(), String> {
 }
 
 fn test_torrent(_: &[String]) -> Result<(), String> {
-    run(&mut cargo(&["test", "-p", "spike-torrent-ram", "--", "--nocapture"]))
+    run(&mut cargo(&[
+        "test",
+        "-p",
+        "spike-torrent-ram",
+        "--",
+        "--nocapture",
+    ]))
 }
 
 fn test(_: &[String]) -> Result<(), String> {
@@ -135,14 +210,19 @@ fn test(_: &[String]) -> Result<(), String> {
 fn all(_: &[String]) -> Result<(), String> {
     test(&[])?;
     match test_video(&[]) {
-        Err(e) if e.contains("libmpv") || e.contains("test clip") => println!("skipping test-video: {e}"),
+        Err(e) if e.contains("libmpv") || e.contains("test clip") => {
+            println!("skipping test-video: {e}")
+        }
         other => other?,
     }
     image_test(&[])
 }
 
 fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().expect("xtask lives in the repo").to_path_buf()
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("xtask lives in the repo")
+        .to_path_buf()
 }
 
 fn cargo(args: &[&str]) -> Command {
@@ -153,8 +233,14 @@ fn cargo(args: &[&str]) -> Command {
 
 fn run(cmd: &mut Command) -> Result<(), String> {
     println!("$ {cmd:?}");
-    let status = cmd.status().map_err(|e| format!("cannot start {:?}: {e}", cmd.get_program()))?;
-    if status.success() { Ok(()) } else { Err(format!("exit status {status}")) }
+    let status = cmd
+        .status()
+        .map_err(|e| format!("cannot start {:?}: {e}", cmd.get_program()))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("exit status {status}"))
+    }
 }
 
 fn default_clip() -> Result<String, String> {
@@ -170,7 +256,11 @@ fn with_libmpv(cmd: &mut Command) -> Result<(), String> {
     if env::var_os("LIBMPV_PATH").is_some() {
         return Ok(());
     }
-    let lib = if cfg!(windows) { "libmpv-2.dll" } else { "libmpv.so.2" };
+    let lib = if cfg!(windows) {
+        "libmpv-2.dll"
+    } else {
+        "libmpv.so.2"
+    };
     let local = root().join(".local/mpv").join(lib);
     if local.exists() {
         cmd.env("LIBMPV_PATH", local);
@@ -196,14 +286,26 @@ fn linux(script: &str) -> Result<(), String> {
                 "WSL distro '{distro}' is not available. Create it as described in image/README.md, or set ANIMEOS_DISTRO."
             ));
         }
-        run(Command::new("wsl").args(["-d", &distro, "--exec", "bash", "-c", &format!("set -e; cd '{wsl_root}'; {script}")]))
+        run(Command::new("wsl").args([
+            "-d",
+            &distro,
+            "--exec",
+            "bash",
+            "-c",
+            &format!("set -e; cd '{wsl_root}'; {script}"),
+        ]))
     } else {
-        run(Command::new("bash").args(["-c", &format!("set -e; cd '{}'; {script}", root().display())]))
+        run(Command::new("bash").args([
+            "-c",
+            &format!("set -e; cd '{}'; {script}", root().display()),
+        ]))
     }
 }
 
 fn publish_image() -> Result<(), String> {
-    linux(&format!("mkdir -p dist && cp {BUILD_DIR}/animeos-{VERSION}.img dist/"))?;
+    linux(&format!(
+        "mkdir -p dist && cp {BUILD_DIR}/animeos-{VERSION}.img dist/"
+    ))?;
     print_published();
     Ok(())
 }

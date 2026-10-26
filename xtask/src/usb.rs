@@ -26,7 +26,9 @@ impl Stick {
     }
 
     pub fn finish(&self) -> Result<(), String> {
-        self.file.sync_all().map_err(|e| format!("cannot flush the stick: {e}"))?;
+        self.file
+            .sync_all()
+            .map_err(|e| format!("cannot flush the stick: {e}"))?;
         if self.number.is_some() {
             platform::refresh(&self.file)?;
         }
@@ -40,8 +42,18 @@ pub fn open_file(path: &Path) -> Result<Stick, String> {
         .write(true)
         .open(path)
         .map_err(|e| format!("cannot open {}: {e}", path.display()))?;
-    let sectors = file.metadata().map_err(|e| format!("cannot read {}: {e}", path.display()))?.len() / SECTOR;
-    Ok(Stick { file, sectors, number: None, label: path.display().to_string(), locks: Vec::new() })
+    let sectors = file
+        .metadata()
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?
+        .len()
+        / SECTOR;
+    Ok(Stick {
+        file,
+        sectors,
+        number: None,
+        label: path.display().to_string(),
+        locks: Vec::new(),
+    })
 }
 
 #[cfg(windows)]
@@ -55,17 +67,20 @@ mod platform {
     use std::thread::sleep;
     use std::time::Duration;
 
-    use windows_sys::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Foundation::{
+        GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
+    };
     use windows_sys::Win32::Storage::FileSystem::{
-        BusTypeUsb, CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, FindFirstVolumeW, FindNextVolumeW, FindVolumeClose,
-        OPEN_EXISTING,
+        BusTypeUsb, CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, FindFirstVolumeW,
+        FindNextVolumeW, FindVolumeClose, OPEN_EXISTING,
     };
     use windows_sys::Win32::System::IO::DeviceIoControl;
     use windows_sys::Win32::System::Ioctl::{
         DISK_GEOMETRY, FSCTL_DISMOUNT_VOLUME, FSCTL_LOCK_VOLUME, IOCTL_DISK_GET_DRIVE_GEOMETRY,
-        IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, IOCTL_DISK_UPDATE_PROPERTIES, IOCTL_STORAGE_GET_DEVICE_NUMBER,
-        IOCTL_STORAGE_QUERY_PROPERTY, PropertyStandardQuery, STORAGE_DEVICE_DESCRIPTOR, STORAGE_DEVICE_NUMBER,
-        STORAGE_PROPERTY_QUERY, StorageDeviceProperty,
+        IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, IOCTL_DISK_UPDATE_PROPERTIES,
+        IOCTL_STORAGE_GET_DEVICE_NUMBER, IOCTL_STORAGE_QUERY_PROPERTY, PropertyStandardQuery,
+        STORAGE_DEVICE_DESCRIPTOR, STORAGE_DEVICE_NUMBER, STORAGE_PROPERTY_QUERY,
+        StorageDeviceProperty,
     };
 
     use super::{Candidate, Stick};
@@ -82,7 +97,11 @@ mod platform {
         for number in (0..MAX_DISKS).filter(|&number| Some(number) != system) {
             if let Some(probe) = probe(number)? {
                 if probe.stick && probe.bytes > 0 {
-                    sticks.push(Candidate { number, model: probe.model, sectors: probe.bytes / SECTOR });
+                    sticks.push(Candidate {
+                        number,
+                        model: probe.model,
+                        sectors: probe.bytes / SECTOR,
+                    });
                 }
             }
         }
@@ -92,30 +111,52 @@ mod platform {
     pub fn open(number: u32) -> Result<Stick, String> {
         let probe = probe(number)?.ok_or_else(|| format!("there is no disk {number}"))?;
         if !probe.stick || system_disk() == Some(number) {
-            return Err(format!("disk {number} ({}) is not a removable USB stick, so it is not written to", probe.model));
+            return Err(format!(
+                "disk {number} ({}) is not a removable USB stick, so it is not written to",
+                probe.model
+            ));
         }
         let path = physical_path(number);
-        let file = OpenOptions::new().read(true).write(true).open(&path).map_err(|e| {
-            if e.raw_os_error() == Some(ERROR_ACCESS_DENIED) {
-                NEEDS_ADMIN.to_string()
-            } else {
-                format!("cannot open {path}: {e}")
-            }
-        })?;
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&path)
+            .map_err(|e| {
+                if e.raw_os_error() == Some(ERROR_ACCESS_DENIED) {
+                    NEEDS_ADMIN.to_string()
+                } else {
+                    format!("cannot open {path}: {e}")
+                }
+            })?;
         let geometry: DISK_GEOMETRY = query(&file, IOCTL_DISK_GET_DRIVE_GEOMETRY, &[])
             .map_err(|e| format!("cannot read the sector size of disk {number}: {e}"))?;
         if u64::from(geometry.BytesPerSector) != SECTOR {
-            return Err(format!("disk {number} has {}-byte sectors; only 512-byte sticks are supported", geometry.BytesPerSector));
+            return Err(format!(
+                "disk {number} has {}-byte sectors; only 512-byte sticks are supported",
+                geometry.BytesPerSector
+            ));
         }
-        let sectors = length(&file).map_err(|e| format!("cannot read the size of disk {number}: {e}"))? / SECTOR;
+        let sectors = length(&file)
+            .map_err(|e| format!("cannot read the size of disk {number}: {e}"))?
+            / SECTOR;
         let label = format!("disk {number}: {} ({})", probe.model, size(sectors));
-        Ok(Stick { file, sectors, number: Some(number), label, locks: Vec::new() })
+        Ok(Stick {
+            file,
+            sectors,
+            number: Some(number),
+            label,
+            locks: Vec::new(),
+        })
     }
 
     pub fn lock_volumes(stick: &mut Stick) -> Result<(), String> {
-        let Some(number) = stick.number else { return Ok(()) };
+        let Some(number) = stick.number else {
+            return Ok(());
+        };
         for volume in volume_paths()? {
-            let Ok(handle) = open_device(&volume, 0) else { continue };
+            let Ok(handle) = open_device(&volume, 0) else {
+                continue;
+            };
             if device_number(&handle).ok() != Some(number) {
                 continue;
             }
@@ -142,11 +183,19 @@ mod platform {
     fn probe(number: u32) -> Result<Option<Probe>, String> {
         let file = match open_device(&physical_path(number), 0) {
             Ok(file) => file,
-            Err(e) if e.raw_os_error() == Some(ERROR_ACCESS_DENIED) => return Err(NEEDS_ADMIN.into()),
+            Err(e) if e.raw_os_error() == Some(ERROR_ACCESS_DENIED) => {
+                return Err(NEEDS_ADMIN.into());
+            }
             Err(_) => return Ok(None),
         };
-        let Ok((usb, removable, model)) = storage_descriptor(&file) else { return Ok(None) };
-        Ok(Some(Probe { stick: usb && removable, model, bytes: length(&file).unwrap_or(0) }))
+        let Ok((usb, removable, model)) = storage_descriptor(&file) else {
+            return Ok(None);
+        };
+        Ok(Some(Probe {
+            stick: usb && removable,
+            model,
+            bytes: length(&file).unwrap_or(0),
+        }))
     }
 
     fn system_disk() -> Option<u32> {
@@ -170,7 +219,8 @@ mod platform {
             }
             sleep(Duration::from_millis(250));
         }
-        control(volume, FSCTL_DISMOUNT_VOLUME, &[], &mut []).map_err(|e| format!("cannot dismount {path}: {e}"))?;
+        control(volume, FSCTL_DISMOUNT_VOLUME, &[], &mut [])
+            .map_err(|e| format!("cannot dismount {path}: {e}"))?;
         Ok(())
     }
 
@@ -178,14 +228,20 @@ mod platform {
         let mut buf = [0u16; 64];
         let find = unsafe { FindFirstVolumeW(buf.as_mut_ptr(), buf.len() as u32) };
         if find == INVALID_HANDLE_VALUE {
-            return Err(format!("cannot list the volumes: {}", io::Error::last_os_error()));
+            return Err(format!(
+                "cannot list the volumes: {}",
+                io::Error::last_os_error()
+            ));
         }
         let mut paths = vec![wide_text(&buf)];
         while unsafe { FindNextVolumeW(find, buf.as_mut_ptr(), buf.len() as u32) } != 0 {
             paths.push(wide_text(&buf));
         }
         unsafe { FindVolumeClose(find) };
-        Ok(paths.into_iter().map(|p| p.trim_end_matches('\\').to_string()).collect())
+        Ok(paths
+            .into_iter()
+            .map(|p| p.trim_end_matches('\\').to_string())
+            .collect())
     }
 
     fn wide_text(buf: &[u16]) -> String {
@@ -226,7 +282,11 @@ mod platform {
                 null_mut(),
             )
         };
-        if ok == 0 { Err(io::Error::last_os_error()) } else { Ok(returned) }
+        if ok == 0 {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(returned)
+        }
     }
 
     fn query<T: Copy>(file: &File, code: u32, input: &[u8]) -> io::Result<T> {
@@ -254,7 +314,12 @@ mod platform {
             AdditionalParameters: [0],
         };
         let mut out = vec![0u8; 1024];
-        let returned = control(file, IOCTL_STORAGE_QUERY_PROPERTY, as_bytes(&query), &mut out)? as usize;
+        let returned = control(
+            file,
+            IOCTL_STORAGE_QUERY_PROPERTY,
+            as_bytes(&query),
+            &mut out,
+        )? as usize;
         out.truncate(returned);
         let desc: STORAGE_DEVICE_DESCRIPTOR = read_struct(&out)?;
         let text = |offset: u32| -> String {
@@ -265,8 +330,16 @@ mod platform {
             let end = rest.iter().position(|&b| b == 0).unwrap_or(rest.len());
             String::from_utf8_lossy(&rest[..end]).trim().to_string()
         };
-        let model = format!("{} {}", text(desc.VendorIdOffset), text(desc.ProductIdOffset));
-        Ok((desc.BusType == BusTypeUsb, desc.RemovableMedia, model.trim().to_string()))
+        let model = format!(
+            "{} {}",
+            text(desc.VendorIdOffset),
+            text(desc.ProductIdOffset)
+        );
+        Ok((
+            desc.BusType == BusTypeUsb,
+            desc.RemovableMedia,
+            model.trim().to_string(),
+        ))
     }
 
     fn device_number(file: &File) -> io::Result<u32> {
@@ -278,7 +351,9 @@ mod platform {
         let mut out = [0u8; 256];
         let returned = control(file, IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, &[], &mut out)? as usize;
         if returned < 32 {
-            return Err(io::Error::other("the driver returned a short disk geometry"));
+            return Err(io::Error::other(
+                "the driver returned a short disk geometry",
+            ));
         }
         Ok(i64::from_le_bytes(out[24..32].try_into().expect("eight bytes")).max(0) as u64)
     }

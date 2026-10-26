@@ -80,7 +80,11 @@ pub fn crc32(data: &[u8]) -> u32 {
     for &byte in data {
         crc ^= u32::from(byte);
         for _ in 0..8 {
-            crc = if crc & 1 == 1 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
         }
     }
     !crc
@@ -144,7 +148,10 @@ fn read_table_at<D: Read + Seek>(disk: &mut D, lba: u64) -> Result<Table, String
             Entry(entry)
         })
         .collect();
-    Ok(Table { disk_guid: header.disk_guid, entries })
+    Ok(Table {
+        disk_guid: header.disk_guid,
+        entries,
+    })
 }
 
 struct Header {
@@ -167,18 +174,32 @@ fn parse_header(sector: &[u8], lba: u64) -> Result<Header, String> {
         return Err("the GPT header fails its CRC".into());
     }
     if u64_at(sector, 24) != lba {
-        return Err(format!("the GPT header claims LBA {} instead of {lba}", u64_at(sector, 24)));
+        return Err(format!(
+            "the GPT header claims LBA {} instead of {lba}",
+            u64_at(sector, 24)
+        ));
     }
     if u32_at(sector, 80) as usize != ENTRY_COUNT || u32_at(sector, 84) as usize != ENTRY_SIZE {
         return Err("the GPT uses an entry layout this tool does not know".into());
     }
     let mut disk_guid = [0u8; 16];
     disk_guid.copy_from_slice(&sector[56..72]);
-    Ok(Header { disk_guid, entries_lba: u64_at(sector, 72), entries_crc: u32_at(sector, 88) })
+    Ok(Header {
+        disk_guid,
+        entries_lba: u64_at(sector, 72),
+        entries_crc: u32_at(sector, 88),
+    })
 }
 
-pub fn plan(existing: Option<&Table>, image: &Table, total: u64, new_guid: [u8; 16]) -> Result<Plan, String> {
-    let last_usable = total.checked_sub(BACKUP_SECTORS + 1).ok_or("the stick is too small for a partition table")?;
+pub fn plan(
+    existing: Option<&Table>,
+    image: &Table,
+    total: u64,
+    new_guid: [u8; 16],
+) -> Result<Plan, String> {
+    let last_usable = total
+        .checked_sub(BACKUP_SECTORS + 1)
+        .ok_or("the stick is too small for a partition table")?;
     let parts: Vec<&Entry> = image.used().collect();
     if parts.is_empty() {
         return Err("the image has no partitions".into());
@@ -193,31 +214,53 @@ pub fn plan(existing: Option<&Table>, image: &Table, total: u64, new_guid: [u8; 
             let kept = table
                 .entries
                 .iter()
-                .map(|e| if e.is_used() && image_names.contains(&e.name()) { Entry::empty() } else { e.clone() })
+                .map(|e| {
+                    if e.is_used() && image_names.contains(&e.name()) {
+                        Entry::empty()
+                    } else {
+                        e.clone()
+                    }
+                })
                 .collect();
             (table.disk_guid, kept)
         }
         None => (new_guid, vec![Entry::empty(); ENTRY_COUNT]),
     };
 
-    let mut spans: Vec<(u64, u64, String)> =
-        entries.iter().filter(|e| e.is_used()).map(|e| (e.first(), e.last(), e.name())).collect();
+    let mut spans: Vec<(u64, u64, String)> = entries
+        .iter()
+        .filter(|e| e.is_used())
+        .map(|e| (e.first(), e.last(), e.name()))
+        .collect();
     spans.sort();
     for (i, (first, last, name)) in spans.iter().enumerate() {
         if *first < FIRST_USABLE || last < first || *last > last_usable {
-            return Err(format!("partition {name} on the stick lies outside the usable area; its table looks damaged"));
+            return Err(format!(
+                "partition {name} on the stick lies outside the usable area; its table looks damaged"
+            ));
         }
         if i > 0 && spans[i - 1].1 >= *first {
-            return Err(format!("partitions {} and {name} overlap on the stick; its table looks damaged", spans[i - 1].2));
+            return Err(format!(
+                "partitions {} and {name} overlap on the stick; its table looks damaged",
+                spans[i - 1].2
+            ));
         }
     }
     let kept_list = if spans.is_empty() {
         "none".to_string()
     } else {
-        spans.iter().map(|(f, l, n)| format!("{n} ({})", size(l - f + 1))).collect::<Vec<_>>().join(", ")
+        spans
+            .iter()
+            .map(|(f, l, n)| format!("{n} ({})", size(l - f + 1)))
+            .collect::<Vec<_>>()
+            .join(", ")
     };
 
-    let mut free = gaps(&spans.iter().map(|(f, l, _)| (*f, *l)).collect::<Vec<_>>(), FIRST_USABLE, last_usable);
+    let mut free = gaps(
+        &spans.iter().map(|(f, l, _)| (*f, *l)).collect::<Vec<_>>(),
+        FIRST_USABLE,
+        last_usable,
+    );
     let mut placed = Vec::new();
     for part in parts {
         let sectors = part.sectors();
@@ -230,13 +273,24 @@ pub fn plan(existing: Option<&Table>, image: &Table, total: u64, new_guid: [u8; 
                 size(largest),
             ));
         };
-        let slot = entries.iter().position(|e| !e.is_used()).ok_or("the partition table has no free entry")?;
+        let slot = entries
+            .iter()
+            .position(|e| !e.is_used())
+            .ok_or("the partition table has no free entry")?;
         let mut entry = part.clone();
         entry.place(to, to + sectors - 1);
         entries[slot] = entry;
-        placed.push(Placed { name: part.name(), from: part.first(), to, sectors });
+        placed.push(Placed {
+            name: part.name(),
+            from: part.first(),
+            to,
+            sectors,
+        });
     }
-    Ok(Plan { table: Table { disk_guid, entries }, placed })
+    Ok(Plan {
+        table: Table { disk_guid, entries },
+        placed,
+    })
 }
 
 fn gaps(used: &[(u64, u64)], lo: u64, hi: u64) -> Vec<(u64, u64)> {
@@ -285,7 +339,17 @@ pub fn encode(table: &Table, total: u64) -> Vec<(u64, Vec<u8>)> {
         (1, header(&table.disk_guid, 1, last, last_usable, 2, crc)),
         (2, entries.clone()),
         (last - ENTRY_SECTORS, entries),
-        (last, header(&table.disk_guid, last, 1, last_usable, last - ENTRY_SECTORS, crc)),
+        (
+            last,
+            header(
+                &table.disk_guid,
+                last,
+                1,
+                last_usable,
+                last - ENTRY_SECTORS,
+                crc,
+            ),
+        ),
     ]
 }
 
@@ -302,7 +366,14 @@ fn protective_mbr(total: u64) -> Vec<u8> {
     mbr
 }
 
-fn header(guid: &[u8; 16], my_lba: u64, alt_lba: u64, last_usable: u64, entries_lba: u64, entries_crc: u32) -> Vec<u8> {
+fn header(
+    guid: &[u8; 16],
+    my_lba: u64,
+    alt_lba: u64,
+    last_usable: u64,
+    entries_lba: u64,
+    entries_crc: u32,
+) -> Vec<u8> {
     let mut h = vec![0u8; SECTOR as usize];
     h[..8].copy_from_slice(SIGNATURE);
     h[8..12].copy_from_slice(&0x0001_0000u32.to_le_bytes());
@@ -355,7 +426,10 @@ pub fn test_entry(name: &str, first: u64, last: u64) -> Entry {
 pub fn test_table(parts: &[Entry]) -> Table {
     let mut entries = parts.to_vec();
     entries.resize(ENTRY_COUNT, Entry::empty());
-    Table { disk_guid: [0x42; 16], entries }
+    Table {
+        disk_guid: [0x42; 16],
+        entries,
+    }
 }
 
 #[cfg(test)]
@@ -370,7 +444,10 @@ mod tests {
     }
 
     fn image_table() -> Table {
-        test_table(&[test_entry("ESP", 2048, 3071), test_entry("root-a", 4096, 4607)])
+        test_table(&[
+            test_entry("ESP", 2048, 3071),
+            test_entry("root-a", 4096, 4607),
+        ])
     }
 
     #[test]
@@ -380,12 +457,18 @@ mod tests {
 
     #[test]
     fn encoded_table_reads_back_from_the_primary_or_the_backup() {
-        let table = test_table(&[test_entry("ESP", 2048, 3071), test_entry("data", 8192, 12287)]);
+        let table = test_table(&[
+            test_entry("ESP", 2048, 3071),
+            test_entry("data", 8192, 12287),
+        ]);
         let mut disk = blank(TOTAL);
         for (lba, bytes) in encode(&table, TOTAL) {
             write_sectors(&mut disk, lba, &bytes).unwrap();
         }
-        assert_eq!(read_existing(&mut disk, TOTAL).unwrap(), Some(table.clone()));
+        assert_eq!(
+            read_existing(&mut disk, TOTAL).unwrap(),
+            Some(table.clone())
+        );
         disk.get_mut()[SECTOR as usize..2 * SECTOR as usize].fill(0);
         assert_eq!(read_existing(&mut disk, TOTAL).unwrap(), Some(table));
     }
@@ -415,7 +498,11 @@ mod tests {
     #[test]
     fn blank_stick_gets_the_image_layout() {
         let planned = plan(None, &image_table(), TOTAL, [1; 16]).unwrap();
-        let places: Vec<(&str, u64, u64)> = planned.placed.iter().map(|p| (p.name.as_str(), p.to, p.sectors)).collect();
+        let places: Vec<(&str, u64, u64)> = planned
+            .placed
+            .iter()
+            .map(|p| (p.name.as_str(), p.to, p.sectors))
+            .collect();
         assert_eq!(places, vec![("ESP", 2048, 1024), ("root-a", 4096, 512)]);
         assert_eq!(planned.table.disk_guid, [1; 16]);
     }
@@ -430,7 +517,12 @@ mod tests {
         let planned = plan(Some(&existing), &image_table(), TOTAL, [1; 16]).unwrap();
         assert_eq!(planned.table.disk_guid, existing.disk_guid);
         assert_eq!(planned.table.used().count(), 3);
-        assert!(planned.table.entries.contains(&test_entry("data", 8192, 12287)));
+        assert!(
+            planned
+                .table
+                .entries
+                .contains(&test_entry("data", 8192, 12287))
+        );
         let places: Vec<u64> = planned.placed.iter().map(|p| p.to).collect();
         assert_eq!(places, vec![2048, 4096]);
     }
