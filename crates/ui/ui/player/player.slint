@@ -1,0 +1,695 @@
+import { Theme, Focus } from "../theme.slint";
+import { Icon } from "../components/icon.slint";
+import { Icons } from "../icons.slint";
+import { Button } from "../components/button.slint";
+import { Slider } from "../components/slider.slint";
+import { Ring } from "../components/ring.slint";
+import { Status } from "../shell/status.slint";
+import { StatusData } from "../types.slint";
+import { Player } from "state.slint";
+import { SeekBar } from "seekbar.slint";
+import { Sheet } from "sheet.slint";
+
+component PBtn inherits Rectangle {
+    in property <image> icon;
+    in property <length> size: 52px;
+    in property <length> glyph: 28px;
+    in property <bool> filled: false;
+    in property <string> label;
+    callback clicked();
+    width: root.label != "" ? max(root.size, tag.preferred-width + 24px) : root.size;
+    height: root.size;
+    border-radius: root.size / 2;
+    background: area.pressed ? #ffffff38 : root.filled ? #00000070 : area.has-hover ? #ffffff20 : transparent;
+    if root.label == "": Icon {
+        source: root.icon;
+        tint: #ffffff;
+        size: root.glyph;
+    }
+    tag := Text {
+        text: root.label;
+        color: #ffffff;
+        font-size: 17px;
+        font-weight: 800;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    area := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component Jump inherits Rectangle {
+    in property <image> icon;
+    callback clicked();
+    width: 72px;
+    height: 72px;
+    border-radius: 36px;
+    background: area.pressed ? #ffffff38 : #00000060;
+    Icon {
+        source: root.icon;
+        tint: #ffffff;
+        size: 32px;
+    }
+    Text {
+        text: "10";
+        color: #ffffff;
+        font-size: 13px;
+        font-weight: 800;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    area := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component Pill inherits Rectangle {
+    in property <length> pad: 18px;
+    height: 44px;
+    border-radius: 22px;
+    background: #000000a0;
+}
+
+export component PlayerScreen inherits Rectangle {
+    in property <StatusData> status;
+    callback open-quick();
+    callback open-mixer();
+    private property <length> avail: root.width - (Player.sheet-open ? 480px : 0px);
+    private property <bool> chrome: Player.controls && !Player.scrub-open;
+
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: Player.video;
+    }
+    video-touch := TouchArea {
+        mouse-cursor: Player.controls || Player.sheet-open || Player.next-open ? MouseCursor.default : MouseCursor.none;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                Player.video-down(video-touch.mouse-x, video-touch.mouse-y);
+            } else if e.kind == PointerEventKind.up {
+                Player.video-up(video-touch.mouse-x, video-touch.mouse-y, video-touch.width, video-touch.height);
+            } else if e.kind == PointerEventKind.cancel {
+                Player.video-cancel();
+            }
+        }
+        moved => {
+            Player.video-move(video-touch.mouse-x, video-touch.mouse-y, video-touch.width, video-touch.height);
+        }
+        changed mouse-x => {
+            if !video-touch.pressed {
+                Player.pointer-moved();
+            }
+        }
+    }
+
+    if Player.controls || Player.scrub-open: Rectangle {
+        height: 170px;
+        background: @linear-gradient(180deg, #000000b0 0%, #00000000 100%);
+    }
+    if Player.controls || Player.scrub-open: Rectangle {
+        y: parent.height - self.height;
+        height: 250px;
+        background: @linear-gradient(0deg, #000000c8 0%, #00000000 100%);
+    }
+
+    if Player.jump-side != 0: Rectangle {
+        x: Player.jump-side < 0 ? 0px : parent.width * 0.64;
+        width: parent.width * 0.36;
+        background: @radial-gradient(circle, #ffffff30 0%, #ffffff00 100%);
+        VerticalLayout {
+            alignment: center;
+            spacing: 6px;
+            Icon {
+                source: Player.jump-side < 0 ? Icons.rotate-ccw : Icons.rotate-cw;
+                tint: #ffffff;
+                size: 48px;
+                x: (parent.width - self.width) / 2;
+            }
+            Text {
+                text: Player.jump-text;
+                color: #ffffff;
+                font-size: 20px;
+                font-weight: 800;
+                horizontal-alignment: center;
+            }
+        }
+    }
+    if Player.level-kind == "volume": VerticalLayout {
+        x: parent.width - 120px;
+        y: (parent.height - self.height) / 2;
+        width: 72px;
+        spacing: 12px;
+        alignment: center;
+        Icon {
+            source: Player.volume-icon;
+            tint: #ffffff;
+            size: 28px;
+            x: (parent.width - self.width) / 2;
+        }
+        Rectangle {
+            width: 12px;
+            height: 260px;
+            x: (parent.width - self.width) / 2;
+            border-radius: 6px;
+            background: #ffffff38;
+            clip: true;
+            Rectangle {
+                y: parent.height * (1 - clamp(Player.level-value, 0.0, 1.0));
+                background: #ffffff;
+            }
+        }
+        Text {
+            text: Player.level-text;
+            color: #ffffff;
+            font-size: 16px;
+            font-weight: 800;
+            horizontal-alignment: center;
+        }
+    }
+    if Player.level-kind == "brightness": Pill {
+        x: (parent.width - self.width) / 2;
+        y: 40px;
+        width: 290px;
+        HorizontalLayout {
+            padding-left: 20px;
+            padding-right: 20px;
+            spacing: 10px;
+            alignment: center;
+            Icon {
+                source: Icons.sun;
+                tint: #ffffff;
+                size: 20px;
+                y: (parent.height - self.height) / 2;
+            }
+            Rectangle {
+                width: 160px;
+                height: 6px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 3px;
+                background: #ffffff38;
+                clip: true;
+                Rectangle {
+                    width: parent.width * clamp(Player.level-value, 0.0, 1.0);
+                    background: #ffffff;
+                }
+            }
+            Text {
+                text: Player.level-text;
+                color: #ffffff;
+                font-size: 16px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+        }
+    }
+    if Player.hold: Pill {
+        x: (parent.width - self.width) / 2;
+        y: 40px;
+        width: 120px;
+        Text {
+            text: "2×";
+            color: #ffffff;
+            font-size: 18px;
+            font-weight: 800;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    if Player.loading && Player.error == "": Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 220px;
+        height: 64px;
+        border-radius: 20px;
+        background: #000000b8;
+        Text {
+            text: @tr("Loading");
+            color: #ffffff;
+            font-size: 18px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    if Player.buffering && Player.error == "": Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: max(260px, info.preferred-width + 48px);
+        height: Player.buffer-info == "" ? 190px : 250px;
+        border-radius: 24px;
+        background: #000000b8;
+        VerticalLayout {
+            padding-top: 28px;
+            spacing: 14px;
+            alignment: start;
+            Ring {
+                width: 88px;
+                height: 88px;
+                x: (parent.width - self.width) / 2;
+                fraction: Player.buffer-percent / 100.0;
+                stroke: 7px;
+                color: Theme.accent;
+                track: #ffffff30;
+            }
+            Text {
+                text: @tr("Buffering {}%", Player.buffer-percent);
+                color: #ffffff;
+                font-size: 18px;
+                font-weight: 700;
+                horizontal-alignment: center;
+            }
+            if Player.buffer-info != "": Text {
+                text: Player.buffer-info;
+                color: #ffffffd0;
+                font-size: 14px;
+                font-weight: 600;
+                horizontal-alignment: center;
+            }
+        }
+        info := Text {
+            visible: false;
+            text: Player.buffer-info;
+            font-size: 14px;
+            font-weight: 600;
+        }
+    }
+    if Player.error != "": Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: min(parent.width - 64px, 800px);
+        height: err.preferred-height + 56px;
+        border-radius: 24px;
+        background: #000000d0;
+        err := Text {
+            x: 28px;
+            y: 28px;
+            width: parent.width - 56px;
+            text: @tr("Could not play this file: {}", Player.error);
+            color: Theme.warn;
+            font-size: 17px;
+            font-weight: 600;
+            wrap: word-wrap;
+        }
+    }
+    if Player.stats != "": Rectangle {
+        x: 16px;
+        y: 16px;
+        width: stats.preferred-width + 24px;
+        height: stats.preferred-height + 20px;
+        border-radius: 10px;
+        background: #000000a0;
+        stats := Text {
+            x: 12px;
+            y: 10px;
+            text: Player.stats;
+            color: #ffffff;
+            font-size: 13px;
+            font-family: "monospace";
+        }
+    }
+
+    if root.chrome: HorizontalLayout {
+        x: 32px;
+        y: 28px;
+        width: root.avail - 64px - 380px;
+        height: 60px;
+        spacing: 16px;
+        PBtn {
+            icon: Icons.chevron-left;
+            glyph: 28px;
+            filled: true;
+            clicked => {
+                Player.back();
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Text {
+                text: Player.title;
+                color: #ffffff;
+                font-size: 20px;
+                font-weight: 700;
+                overflow: elide;
+            }
+            if Player.subtitle != "": Text {
+                text: Player.subtitle;
+                color: #ffffffb0;
+                font-size: 16px;
+                font-weight: 500;
+                overflow: elide;
+            }
+        }
+    }
+    if Player.controls: Status {
+        x: root.avail - self.width - 20px;
+        y: 16px;
+        data: root.status;
+        on-video: true;
+        open-quick => {
+            root.open-quick();
+        }
+        open-mixer => {
+            root.open-mixer();
+        }
+    }
+
+    if root.chrome && !Player.sheet-open: HorizontalLayout {
+        x: (root.avail - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        spacing: 56px;
+        height: 96px;
+        Jump {
+            icon: Icons.rotate-ccw;
+            y: (parent.height - self.height) / 2;
+            clicked => {
+                Player.jump(-1);
+            }
+        }
+        Rectangle {
+            width: 96px;
+            height: 96px;
+            border-radius: 48px;
+            background: play-area.pressed ? #ffffff40 : #00000070;
+            Icon {
+                source: Player.paused ? Icons.play : Icons.pause;
+                tint: #ffffff;
+                size: 44px;
+            }
+            play-area := TouchArea {
+                clicked => {
+                    Player.toggle-pause();
+                }
+            }
+        }
+        Jump {
+            icon: Icons.rotate-cw;
+            y: (parent.height - self.height) / 2;
+            clicked => {
+                Player.jump(1);
+            }
+        }
+    }
+
+    if root.chrome || Player.scrub-open: VerticalLayout {
+        x: 32px;
+        y: parent.height - self.height - 24px;
+        width: root.avail - 64px;
+        spacing: 0px;
+        Text {
+            text: Player.scrub-open ? Player.scrub-chapter : Player.chapter;
+            color: #ffffffd0;
+            font-size: 14px;
+            font-weight: 700;
+            height: 24px;
+            overflow: elide;
+        }
+        SeekBar {
+            segs: Player.segs;
+            value: Player.scrub-open ? Player.scrub-pos : Player.position;
+            buffered: Player.buffered;
+            ghost: Player.scrub-open ? Player.scrub-ghost : -1;
+            big: Player.scrub-open;
+            scrub(f) => {
+                Player.seek-scrub(f);
+            }
+            commit(f) => {
+                Player.seek-commit(f);
+            }
+        }
+        HorizontalLayout {
+            height: 60px;
+            spacing: 4px;
+            if Player.scrub-open: Text {
+                text: Player.scrub-time + " / " + Player.time-total;
+                color: #ffffff;
+                font-size: 16px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+            if !Player.scrub-open: PBtn {
+                icon: Player.paused ? Icons.play : Icons.pause;
+                clicked => {
+                    Player.toggle-pause();
+                }
+            }
+            if !Player.scrub-open && Player.has-next: PBtn {
+                icon: Icons.skip-forward;
+                clicked => {
+                    Player.next();
+                }
+            }
+            if !Player.scrub-open: PBtn {
+                icon: Player.volume-icon;
+                clicked => {
+                    Player.toggle-mute();
+                }
+            }
+            if !Player.scrub-open: Slider {
+                width: 110px;
+                value: Player.volume;
+                fill: Player.muted ? #ffffff70 : #ffffff;
+                track: #ffffff38;
+                thumb: false;
+                scrub(f) => {
+                    Player.volume-set(f);
+                }
+                commit(f) => {
+                    Player.volume-set(f);
+                }
+            }
+            if !Player.scrub-open: Text {
+                text: Player.time-now + " / " + Player.time-total;
+                color: #ffffff;
+                font-size: 16px;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-alignment: center;
+                width: 150px;
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+            if !Player.scrub-open: PBtn {
+                label: Player.speed;
+                clicked => {
+                    Player.cycle-speed();
+                }
+            }
+            if !Player.scrub-open: PBtn {
+                icon: Icons.captions;
+                clicked => {
+                    Player.open-sheet(1);
+                }
+            }
+            if !Player.scrub-open: PBtn {
+                icon: Icons.audio-lines;
+                clicked => {
+                    Player.open-sheet(2);
+                }
+            }
+            if !Player.scrub-open: PBtn {
+                icon: Icons.list-video;
+                clicked => {
+                    Player.open-sheet(0);
+                }
+            }
+            if !Player.scrub-open: PBtn {
+                icon: Icons.settings;
+                clicked => {
+                    Player.open-sheet(3);
+                }
+            }
+        }
+    }
+
+    if Player.scrub-open: Rectangle {
+        background: #00000070;
+    }
+    if Player.scrub-open: VerticalLayout {
+        x: clamp(32px + (root.avail - 64px) * Player.scrub-pos - self.width / 2, 16px, root.avail - self.width - 16px);
+        y: parent.height - self.height - 150px;
+        width: 400px;
+        spacing: 6px;
+        alignment: end;
+        Rectangle {
+            height: 225px;
+            border-radius: 16px;
+            background: #1a1b22;
+            border-width: 3px;
+            border-color: Player.scrub-cancel ? Theme.danger : #ffffff;
+            clip: true;
+            if Player.scrub-image.width > 0: Image {
+                width: parent.width;
+                height: parent.height;
+                source: Player.scrub-image;
+                image-fit: cover;
+            }
+            if Player.scrub-image.width == 0: Text {
+                text: Player.scrub-time;
+                color: #ffffff;
+                font-size: 44px;
+                font-weight: 800;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        Text {
+            text: Player.scrub-time;
+            color: #ffffff;
+            font-size: 30px;
+            font-weight: 800;
+            horizontal-alignment: center;
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+            Text {
+                text: Player.scrub-delta;
+                color: Player.scrub-cancel ? Theme.danger : Theme.accent;
+                font-size: 16px;
+                font-weight: 700;
+            }
+            if Player.scrub-chapter != "": Text {
+                text: "·  " + Player.scrub-chapter;
+                color: #ffffffc0;
+                font-size: 16px;
+                font-weight: 600;
+            }
+        }
+    }
+    if Player.scrub-open: Pill {
+        x: (root.avail - self.width) / 2;
+        y: 40px;
+        width: hint.preferred-width + 40px;
+        HorizontalLayout {
+            padding-left: 18px;
+            padding-right: 18px;
+            spacing: 10px;
+            alignment: center;
+            Icon {
+                source: Icons.move-vertical;
+                tint: #ffffffd0;
+                size: 20px;
+                y: (parent.height - self.height) / 2;
+            }
+            hint := Text {
+                text: Player.scrub-cancel ? @tr("Release to cancel") : Player.scrub-fine ? @tr("Fine seeking") : @tr("Slide up for fine seeking");
+                color: #ffffffd0;
+                font-size: 16px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    if Player.skip-visible && !Player.next-open && !Player.sheet-open: HorizontalLayout {
+        x: root.avail - self.width - 40px;
+        y: parent.height - self.height - (root.chrome ? 190px : 76px);
+        height: 52px;
+        Button {
+            text: Player.skip-label;
+            icon: Icons.chevrons-right;
+            kind: "primary";
+            clicked => {
+                Player.skip();
+            }
+        }
+    }
+    if Player.next-open: Rectangle {
+        background: @linear-gradient(90deg, #00000000 30%, #000000e0 72%);
+    }
+    if Player.next-open: VerticalLayout {
+        x: root.avail - 460px - 40px;
+        y: parent.height - self.height - 60px;
+        width: 460px;
+        spacing: 12px;
+        Text {
+            text: @tr("UP NEXT");
+            color: #ffffffb0;
+            font-size: 14px;
+            font-weight: 700;
+        }
+        Rectangle {
+            height: 259px;
+            border-radius: 18px;
+            background: #1a1b22;
+            Ring {
+                width: 104px;
+                height: 104px;
+                fraction: Player.next-fraction;
+                stroke: 6px;
+                color: Theme.accent;
+                track: #ffffff40;
+                Text {
+                    text: Player.next-seconds;
+                    color: #ffffff;
+                    font-size: 30px;
+                    font-weight: 800;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        Text {
+            text: Player.next-title;
+            color: #ffffff;
+            font-size: 22px;
+            font-weight: 700;
+            overflow: elide;
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            height: 52px;
+            Button {
+                text: @tr("Play now");
+                icon: Icons.play;
+                kind: "primary";
+                horizontal-stretch: 1;
+                clicked => {
+                    Player.next-now();
+                }
+            }
+            Button {
+                text: @tr("Cancel");
+                clicked => {
+                    Player.next-cancel();
+                }
+            }
+        }
+    }
+
+    if Player.sheet-open: Sheet {
+        x: parent.width - self.width;
+        height: parent.height;
+        tab: Player.sheet-tab;
+        heading: Player.sheet-heading;
+        note: Player.sheet-note;
+        rows: Player.sheet-rows;
+        selected: Player.sheet-selected;
+        steps: Player.sheet-steps;
+        options: Player.sheet-options;
+        switches: Player.sheet-switches;
+        open(t) => {
+            Player.open-sheet(t);
+        }
+        pick(i) => {
+            Player.sheet-pick(i);
+        }
+        step(i, d) => {
+            Player.sheet-step(i, d);
+        }
+        option(i, j) => {
+            Player.sheet-option(i, j);
+        }
+        switched(i, v) => {
+            Player.sheet-switch(i, v);
+        }
+    }
+}

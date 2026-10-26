@@ -1,0 +1,66 @@
+import { Theme } from "../theme.slint";
+import { Seg } from "../types.slint";
+
+export component SeekBar inherits Rectangle {
+    in property <[Seg]> segs;
+    in property <float> value;
+    in property <float> buffered;
+    in property <float> ghost: -1;
+    in property <bool> big: false;
+    callback scrub(float);
+    callback commit(float);
+    height: 44px;
+    private property <length> bar-h: root.big ? 12px : 6px;
+    private property <length> head: root.big ? 24px : 16px;
+
+    for seg in root.segs: Rectangle {
+        x: root.width * seg.start;
+        y: (root.height - self.height) / 2;
+        width: max(4px, root.width * (seg.end - seg.start) - 3px);
+        height: root.bar-h;
+        border-radius: self.height / 2;
+        background: #ffffff40;
+        clip: true;
+        Rectangle {
+            x: 0px;
+            width: parent.width * clamp((root.buffered - seg.start) / max(seg.end - seg.start, 0.0001), 0.0, 1.0);
+            background: #ffffff70;
+        }
+        Rectangle {
+            x: 0px;
+            width: parent.width * clamp((root.value - seg.start) / max(seg.end - seg.start, 0.0001), 0.0, 1.0);
+            background: Theme.accent;
+        }
+    }
+    if root.ghost >= 0: Rectangle {
+        x: root.width * clamp(root.ghost, 0.0, 1.0) - 1.5px;
+        y: (root.height - self.height) / 2;
+        width: 3px;
+        height: root.head;
+        border-radius: 1.5px;
+        background: #ffffff80;
+    }
+    Rectangle {
+        x: root.width * clamp(root.value, 0.0, 1.0) - self.width / 2;
+        y: (root.height - self.height) / 2;
+        width: root.head;
+        height: root.head;
+        border-radius: root.head / 2;
+        background: #ffffff;
+        drop-shadow-color: #00000080;
+        drop-shadow-blur: 6px;
+        drop-shadow-offset-y: 2px;
+    }
+    touch := TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.scrub(clamp(touch.mouse-x / touch.width, 0.0, 1.0));
+            } else if e.kind == PointerEventKind.up {
+                root.commit(clamp(touch.mouse-x / touch.width, 0.0, 1.0));
+            }
+        }
+        moved => {
+            root.scrub(clamp(touch.mouse-x / touch.width, 0.0, 1.0));
+        }
+    }
+}
