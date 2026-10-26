@@ -14,6 +14,22 @@ impl App {
         let theme = ui.global::<crate::Theme>();
         theme.set_palette(self.prefs.theme.palette());
         theme.set_reduce_motion(self.prefs.reduce_motion);
+        let swatches: Vec<crate::ThemeSwatch> = Theme::ALL
+            .iter()
+            .map(|t| {
+                let p = t.palette();
+                crate::ThemeSwatch {
+                    name: t.name().into(),
+                    bg: p.bg,
+                    surface: p.surface,
+                    surface_2: p.surface_2,
+                    accent: p.accent,
+                    on_accent: p.on_accent,
+                    on: *t == self.prefs.theme,
+                }
+            })
+            .collect();
+        theme.set_swatches(slint::ModelRc::new(slint::VecModel::from(swatches)));
         if std::env::var_os("ANIMEOS_SCALE").is_none() {
             self.scale.set_pick(self.prefs.scale);
             super::set_scale(&ui.as_weak(), self.scale.effective());
@@ -21,22 +37,21 @@ impl App {
     }
 
     pub(super) fn screen_info(&self) -> String {
+        let hz = f64::from_bits(self.display_hz.load(Ordering::Acquire));
+        let panel = self.panel_info();
+        if hz.is_nan() {
+            panel
+        } else {
+            format!("{panel} · {hz:.0} Hz")
+        }
+    }
+
+    pub(super) fn panel_info(&self) -> String {
         let Some(ui) = self.ui() else {
             return String::new();
         };
         let size = ui.window().size();
-        let hz = f64::from_bits(self.display_hz.load(Ordering::Acquire));
-        let rate = if hz.is_nan() {
-            String::new()
-        } else {
-            format!(" at {hz:.0} Hz")
-        };
-        format!(
-            "{} x {}{rate}, size {} %",
-            size.width,
-            size.height,
-            (ui.window().scale_factor() * 100.0).round() as i32
-        )
+        format!("{} × {}", size.width, size.height)
     }
 
     pub(super) fn input_settings(&mut self, input: Input) -> Option<Action> {

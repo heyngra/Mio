@@ -180,9 +180,20 @@ impl HomeState {
                     .iter()
                     .map(|r| {
                         let left = (r.duration - r.position).max(0.0);
+                        let series = find_series(library, r);
+                        let title = series
+                            .map(|i| library.series[i].title.clone())
+                            .unwrap_or_else(|| record_title(r));
+                        let episode = series
+                            .and_then(|i| library.series[i].episodes.iter().find(|e| e.file.key() == r.key))
+                            .and_then(|e| fmt::episode_label(&e.parsed));
+                        let meta = match episode {
+                            Some(label) => format!("{label} · {}", fmt::left(left)),
+                            None => fmt::left(left),
+                        };
                         let card = Card {
-                            title: record_title(r),
-                            meta: format!("{} left", fmt::time(left)),
+                            title,
+                            meta,
                             progress: (r.duration > 0.0)
                                 .then(|| (r.position / r.duration) as f32),
                             art: record_title(r),
@@ -190,7 +201,7 @@ impl HomeState {
                         };
                         let cell = Cell::Continue {
                             record: (*r).clone(),
-                            series: find_series(library, r),
+                            series,
                         };
                         (cell, card)
                     })
@@ -275,12 +286,16 @@ fn hero_for(record: &WatchRecord, library: &Library) -> Hero {
             .find(|e| e.file.key() == record.key)
             .and_then(|e| fmt::episode_label(&e.parsed))
     });
-    let left = fmt::time((record.duration - record.position).max(0.0));
+    let left = fmt::left((record.duration - record.position).max(0.0));
+    let play = match &episode {
+        Some(label) => format!("{label} · {left}"),
+        None => format!("Continue · {left}"),
+    };
     Hero {
-        kicker: "Continue watching",
+        kicker: "CONTINUE WATCHING",
         title,
         meta: episode.unwrap_or_default(),
-        play: format!("Continue · {left} left"),
+        play,
         series,
         path: PathBuf::from(&record.key.0),
     }
@@ -290,7 +305,7 @@ fn library_hero(library: &Library) -> Option<Hero> {
     let series = library.series.first()?;
     let first = series.episodes.first()?;
     Some(Hero {
-        kicker: "From your library",
+        kicker: "FROM YOUR LIBRARY",
         title: series.title.clone(),
         meta: match series.episodes.len() {
             1 => "1 file".into(),
@@ -351,7 +366,7 @@ mod tests {
     #[test]
     fn without_history_the_hero_is_the_first_show() {
         let state = build(&[], &library(), "");
-        assert_eq!(state.hero.unwrap().kicker, "From your library");
+        assert_eq!(state.hero.unwrap().kicker, "FROM YOUR LIBRARY");
         assert!(build(&[], &Library::default(), "").is_empty());
     }
 

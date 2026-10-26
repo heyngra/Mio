@@ -7,6 +7,7 @@ pub struct Row {
     pub marker: Marker,
     pub item: Option<usize>,
     pub icon: String,
+    pub kind: i32,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -30,8 +31,14 @@ impl Row {
     pub fn heading(title: impl Into<String>) -> Self {
         Self {
             title: title.into(),
+            kind: 1,
             ..Self::default()
         }
+    }
+
+    pub fn kind(mut self, kind: i32) -> Self {
+        self.kind = kind;
+        self
     }
 
     pub fn subtitle(mut self, text: impl Into<String>) -> Self {

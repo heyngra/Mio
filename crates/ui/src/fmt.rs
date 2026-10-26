@@ -24,6 +24,22 @@ pub fn signed_time(seconds: f64) -> String {
     format!("{sign}{}", time(seconds.abs()))
 }
 
+pub fn left(seconds: f64) -> String {
+    let secs = if seconds.is_finite() {
+        seconds.max(0.0) as u64
+    } else {
+        0
+    };
+    if secs >= 3600 {
+        let (h, m) = (secs / 3600, secs / 60 % 60);
+        return match m {
+            0 => format!("{h} h left"),
+            m => format!("{h} h {m} min left"),
+        };
+    }
+    format!("{} min left", ((secs + 30) / 60).max(1))
+}
+
 pub fn episode_label(parsed: &ParsedName) -> Option<String> {
     let number = parsed.episode.as_ref();
     match (&parsed.kind, number) {
@@ -76,6 +92,11 @@ mod tests {
         assert_eq!(time(-4.0), "0:00");
         assert_eq!(signed_time(-12.0), "-0:12");
         assert_eq!(signed_time(83.0), "+1:23");
+        assert_eq!(left(0.0), "1 min left");
+        assert_eq!(left(29.0), "1 min left");
+        assert_eq!(left(720.0), "12 min left");
+        assert_eq!(left(3900.0), "1 h 5 min left");
+        assert_eq!(left(3600.0), "1 h left");
     }
 
     #[test]
