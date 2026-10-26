@@ -13,7 +13,8 @@ const USAGE: &str = "usage: cargo x flash [--disk ID] [--image FILE] [--yes]\n  
     --disk ID       the USB stick, as listed (a number on Windows, sdb on Linux, disk4 on macOS) (default: pick from the list)\n  \
     --image FILE    the image (default: dist/animeos-<version>.img)\n  \
     --yes           write without asking\n  \
-    --shrink        when the stick is full, shrink its last NTFS/ext4 partition to make room, without asking\n  \
+    --wipe          erase every partition on the stick instead of keeping them
+  \n    --shrink        when the stick is full, shrink its last NTFS/ext4 partition to make room, without asking\n  \
     --target-file FILE  write into a plain file instead of a stick (for testing)";
 const NO_STICK: &str =
     "no removable USB stick found (USB hard disks and internal drives are never offered)";
@@ -25,6 +26,7 @@ struct Options {
     file: Option<PathBuf>,
     yes: bool,
     shrink: bool,
+    wipe: bool,
     relaunched: bool,
 }
 
@@ -36,6 +38,7 @@ impl Options {
             file: None,
             yes: false,
             shrink: false,
+            wipe: false,
             relaunched: false,
         };
         let mut args = args.iter();
@@ -47,6 +50,7 @@ impl Options {
                 "--target-file" => opts.file = Some(PathBuf::from(value(&mut args, arg)?)),
                 "--yes" => opts.yes = true,
                 "--shrink" => opts.shrink = true,
+                "--wipe" => opts.wipe = true,
                 other => return Err(format!("unknown argument '{other}'\n{USAGE}")),
             }
         }
@@ -144,7 +148,12 @@ fn write_stick(opts: &Options, mut image: Image) -> Result<(), String> {
         (None, None) => choose_stick()?,
     };
 
-    let mut existing = gpt::read_existing(&mut stick.file, stick.sectors)?;
+    let mut existing = if opts.wipe {
+        println!("--wipe: every partition on the stick is erased");
+        None
+    } else {
+        gpt::read_existing(&mut stick.file, stick.sectors)?
+    };
     let guid = random_guid()?;
     let mut plan = gpt::plan(existing.as_ref(), &image.table, stick.sectors, guid);
     if let Some(table) = existing.clone() {
