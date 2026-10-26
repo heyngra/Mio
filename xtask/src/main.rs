@@ -2,6 +2,7 @@ use std::env;
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 
+mod assets;
 mod elevate;
 mod flash;
 mod gpt;
@@ -74,6 +75,16 @@ const TASKS: &[Task] = &[
         name: "test",
         help: "All Rust tests",
         run: test,
+    },
+    Task {
+        name: "icons",
+        help: "Copy the Lucide icons listed in crates/ui/icons.txt into the UI and generate icons.slint",
+        run: assets::icons,
+    },
+    Task {
+        name: "i18n",
+        help: "Extract the UI strings into crates/ui/i18n/animeos.pot",
+        run: assets::i18n,
     },
     Task {
         name: "all",
