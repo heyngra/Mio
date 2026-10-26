@@ -166,9 +166,6 @@ struct Search {
     filters: bool,
     facets: Facets,
     nav: ListNav,
-    genres: Vec<&'static str>,
-    years: Vec<i64>,
-    season: String,
 }
 
 impl Search {
@@ -182,9 +179,6 @@ impl Search {
 
 #[derive(Default)]
 struct Facets {
-    genre: Option<&'static str>,
-    year: Option<i64>,
-    season: bool,
     format: Option<&'static str>,
     status: Option<Status>,
 }

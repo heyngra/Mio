@@ -439,13 +439,15 @@ export component PlayerScreen inherits Rectangle {
         HorizontalLayout {
             height: 56px;
             spacing: 6px;
-            if Player.scrub-open: Text {
-                text: Player.scrub-time;
-                color: #ffffff;
-                font-size: 16px;
-                font-weight: 600;
-                vertical-alignment: center;
+            if Player.scrub-open: HorizontalLayout {
                 padding-left: 12px;
+                Text {
+                    text: Player.scrub-time;
+                    color: #ffffff;
+                    font-size: 16px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
             }
             if Player.scrub-open: Text {
                 text: " / " + Player.time-total;
@@ -472,13 +474,15 @@ export component PlayerScreen inherits Rectangle {
                     Player.toggle-mute();
                 }
             }
-            if !Player.scrub-open: Text {
-                text: Player.time-now;
-                color: #ffffff;
-                font-size: 16px;
-                font-weight: 600;
-                vertical-alignment: center;
+            if !Player.scrub-open: HorizontalLayout {
                 padding-left: 12px;
+                Text {
+                    text: Player.time-now;
+                    color: #ffffff;
+                    font-size: 16px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
             }
             if !Player.scrub-open: Text {
                 text: " / " + Player.time-total;

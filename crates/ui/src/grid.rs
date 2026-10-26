@@ -39,10 +39,6 @@ impl GridNav {
         self.rows.get(row).copied().unwrap_or(0)
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.rows.iter().all(|&n| n == 0)
-    }
-
     pub fn select(&mut self, row: usize, col: usize) {
         self.row = row;
         self.col = col;

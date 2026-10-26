@@ -51,11 +51,6 @@ impl Toast {
         self
     }
 
-    pub fn action(mut self, label: impl Into<String>, action: Action) -> Self {
-        self.action = Some((label.into(), action));
-        self
-    }
-
     pub fn key(mut self, key: &'static str) -> Self {
         self.key = Some(key);
         self
@@ -267,9 +262,9 @@ mod tests {
     fn a_toast_with_an_action_stays_until_dismissed() {
         let t0 = Instant::now();
         let mut o = Overlays::default();
-        let id = o
-            .toast(info("Update").action("Restart", Action::Quit), t0, false)
-            .unwrap();
+        let mut update = info("Update");
+        update.action = Some(("Restart".into(), Action::Quit));
+        let id = o.toast(update, t0, false).unwrap();
         assert!(!o.expire(t0 + Duration::from_secs(600)));
         assert_eq!(o.next_expiry(t0), None);
         assert_eq!(o.take_action(id, t0), Some(Action::Quit));

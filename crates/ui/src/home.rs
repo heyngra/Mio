@@ -69,7 +69,7 @@ pub struct HomeState {
 pub fn series_card(series: &Series, source: &'static str) -> Card {
     Card {
         title: series.title.clone(),
-        meta: format!("{} · {} eps", format_of(&series.title, series.episodes.len()), series.episodes.len()),
+        meta: format!("{} · {} eps", format_of(series.episodes.len()), series.episodes.len()),
         count: series.episodes.len(),
         progress: None,
         source,
@@ -78,8 +78,8 @@ pub fn series_card(series: &Series, source: &'static str) -> Card {
     }
 }
 
-pub fn format_of(title: &str, episodes: usize) -> &'static str {
-    if episodes > 1 { "TV" } else { crate::meta::of(title).format }
+pub fn format_of(episodes: usize) -> &'static str {
+    if episodes > 1 { "TV" } else { "Movie" }
 }
 
 fn watching(record: &WatchRecord) -> bool {
@@ -360,40 +360,36 @@ fn hero_for(record: &WatchRecord, library: &Library) -> Hero {
     Hero {
         kicker: "CONTINUE WATCHING",
         title: title.clone(),
-        score: crate::meta::of(&title).score,
-        facts: facts_for(&title, episodes),
-        genres: crate::meta::of(&title).genres,
-        desc: crate::meta::of(&title).synopsis,
+        score: String::new(),
+        facts: facts_for(episodes),
+        genres: Vec::new(),
+        desc: String::new(),
         play,
         series,
         path: PathBuf::from(&record.key.0),
     }
 }
 
-fn facts_for(title: &str, episodes: usize) -> Vec<String> {
-    let meta = crate::meta::of(title);
+fn facts_for(episodes: usize) -> Vec<String> {
     vec![
-        format_of(title, episodes).to_string(),
-        meta.season,
+        format_of(episodes).to_string(),
         match episodes {
             1 => "1 episode".to_string(),
             n => format!("{n} episodes"),
         },
-        meta.studio.to_string(),
     ]
 }
 
 fn library_hero(library: &Library) -> Option<Hero> {
     let series = library.series.first()?;
     let first = series.episodes.first()?;
-    let meta = crate::meta::of(&series.title);
     Some(Hero {
         kicker: "FROM YOUR LIBRARY",
         title: series.title.clone(),
-        score: meta.score,
-        facts: facts_for(&series.title, series.episodes.len()),
-        genres: meta.genres,
-        desc: meta.synopsis,
+        score: String::new(),
+        facts: facts_for(series.episodes.len()),
+        genres: Vec::new(),
+        desc: String::new(),
         play: "Play".into(),
         series: Some(0),
         path: first.file.path.clone(),

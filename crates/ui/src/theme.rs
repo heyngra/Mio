@@ -59,10 +59,6 @@ impl Theme {
             .unwrap_or_default()
     }
 
-    pub fn save(self, store: &dyn Store) -> bool {
-        store.set_setting("theme", self.id()).is_ok()
-    }
-
     pub fn palette(self) -> Palette {
         let c = |argb: u32| Color::from_argb_encoded(argb);
         let rgba = |v: u32| c((v << 24) | (v >> 8));

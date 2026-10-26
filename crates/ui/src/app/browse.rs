@@ -30,27 +30,6 @@ fn episode_number(episode: &Episode, index: usize) -> String {
     }
 }
 
-fn episode_number_value(episode: &Episode, index: usize) -> u32 {
-    episode
-        .parsed
-        .episode
-        .as_ref()
-        .map_or((index + 1) as u32, |e| e.number)
-}
-
-fn season_of(title: &str) -> (String, i64) {
-    let season = crate::meta::of(title).season;
-    let mut parts = season.split_whitespace();
-    let name = parts.next().unwrap_or_default().to_string();
-    let year = parts.next().and_then(|y| y.parse().ok()).unwrap_or(0);
-    (name, year)
-}
-
-fn meta_year(title: &str) -> i64 {
-    season_of(title).1
-}
-
-
 fn card_data(card: &Card) -> CardData {
     let (c1, c2) = art::colors(&card.art);
     CardData {
@@ -216,7 +195,6 @@ impl App {
     fn series_data(&self) -> Option<SeriesData> {
         let state = self.series.as_ref()?;
         let series = self.library.series.get(state.index)?;
-        let meta = crate::meta::of(&series.title);
         let (c1, c2) = art::colors(&series.title);
         let total = series.episodes.len();
         let watched = state.watched();
@@ -224,9 +202,11 @@ impl App {
         let (first, last) = state.page(series);
 
         let facts = vec![
-            format!("{} · {}", crate::home::format_of(&series.title, total), meta.season),
-            format!("{total} episodes · {} min", crate::meta::episode(&series.title, 1).minutes),
-            meta.studio.to_string(),
+            crate::home::format_of(total).to_string(),
+            match total {
+                1 => "1 episode".to_string(),
+                n => format!("{n} episodes"),
+            },
         ];
         let sources = self.series_sources(series);
         let tabs = vec![FilterItem {
@@ -254,14 +234,13 @@ impl App {
             .map(|i| {
                 let episode = &series.episodes[i];
                 let number = episode_number(episode, i);
-                let info = crate::meta::episode(&series.title, episode_number_value(episode, i));
                 EpisodeData {
                     number: number.into(),
-                    label: info.title.into(),
-                    synopsis: info.synopsis.into(),
-                    minutes: format!("{} min", info.minutes).into(),
-                    quality: info.quality.into(),
-                    audio: info.audio.into(),
+                    label: SharedString::new(),
+                    synopsis: SharedString::new(),
+                    minutes: SharedString::new(),
+                    quality: SharedString::new(),
+                    audio: SharedString::new(),
                     left: state.left(i).into(),
                     watched: matches!(state.states.get(i), Some(ResumeState::Watched)),
                     current: i == current,
@@ -273,18 +252,12 @@ impl App {
         Some(SeriesData {
             title: series.title.clone().into(),
             native: SharedString::new(),
-            score: meta.score.into(),
+            score: SharedString::new(),
             facts: ModelRc::new(VecModel::from(
                 facts.into_iter().map(SharedString::from).collect::<Vec<_>>(),
             )),
-            genres: ModelRc::new(VecModel::from(
-                meta.genres
-                    .iter()
-                    .take(3)
-                    .map(|g| SharedString::from(*g))
-                    .collect::<Vec<_>>(),
-            )),
-            synopsis: meta.synopsis.into(),
+            genres: ModelRc::new(VecModel::from(Vec::<SharedString>::new())),
+            synopsis: SharedString::new(),
             primary: if total == 0 {
                 SharedString::from("Continue")
             } else {
@@ -476,24 +449,16 @@ impl App {
     pub(super) fn search_cards(&self) -> Vec<Card> {
         let needle = self.search.query.trim().to_lowercase();
         let facets = &self.search.facets;
-        let season = self.search.season.clone();
         self.library_view
             .entries
             .iter()
             .filter(|e| needle.is_empty() || e.title.to_lowercase().contains(&needle))
-            .filter(|e| {
-                facets
-                    .genre
-                    .is_none_or(|g| crate::meta::of(&e.title).genres.contains(&g))
-            })
-            .filter(|e| facets.year.is_none_or(|y| meta_year(&e.title) == y))
-            .filter(|e| facets.format.is_none_or(|f| format_of(&e.title, e.episodes) == f))
+            .filter(|e| facets.format.is_none_or(|f| format_of(e.episodes) == f))
             .filter(|e| match facets.status {
                 Some(Status::Watching) => e.watching,
                 Some(Status::Completed) => e.completed(),
                 _ => true,
             })
-            .filter(|e| !facets.season || crate::meta::of(&e.title).season == season)
             .map(|e| e.card.clone())
             .collect()
     }
@@ -561,21 +526,9 @@ impl App {
                 disabled: false,
             });
         };
-        chip(
-            facets.genre.unwrap_or("Genre").to_string(),
-            facets.genre.is_some(),
-            None,
-        );
-        chip(
-            facets.year.map_or("Year".to_string(), |y| y.to_string()),
-            facets.year.is_some(),
-            None,
-        );
-        chip(
-            self.search.season.clone(),
-            facets.season,
-            facets.season.then_some("x"),
-        );
+        chip("Genre".to_string(), false, None);
+        chip("Year".to_string(), false, None);
+        chip("Season".to_string(), false, None);
         chip(
             facets.format.unwrap_or("Format").to_string(),
             facets.format.is_some(),
@@ -590,23 +543,6 @@ impl App {
     }
 
     pub(super) fn refresh_search(&mut self) {
-        let mut genres = Vec::new();
-        let mut years = Vec::new();
-        for entry in &self.library_view.entries {
-            for genre in crate::meta::of(&entry.title).genres {
-                if !genres.contains(&genre) {
-                    genres.push(genre);
-                }
-            }
-            let (_, year) = season_of(&entry.title);
-            if !years.contains(&year) {
-                years.push(year);
-            }
-        }
-        years.sort_unstable();
-        self.search.genres = genres;
-        self.search.years = years;
-        self.search.season = crate::meta::season_now();
         let len = self.search_cards().len();
         self.search.nav = ListNav::new(len);
     }
@@ -624,31 +560,6 @@ impl App {
             return;
         }
         match index {
-            0 => {
-                let at = self
-                    .search
-                    .facets
-                    .genre
-                    .and_then(|g| self.search.genres.iter().position(|x| *x == g));
-                self.search.facets.genre = match at {
-                    None => self.search.genres.first().copied(),
-                    Some(i) if i + 1 < self.search.genres.len() => Some(self.search.genres[i + 1]),
-                    _ => None,
-                };
-            }
-            1 => {
-                let at = self
-                    .search
-                    .facets
-                    .year
-                    .and_then(|y| self.search.years.iter().position(|x| *x == y));
-                self.search.facets.year = match at {
-                    None => self.search.years.first().copied(),
-                    Some(i) if i + 1 < self.search.years.len() => Some(self.search.years[i + 1]),
-                    _ => None,
-                };
-            }
-            2 => self.search.facets.season = !self.search.facets.season,
             3 => {
                 self.search.facets.format = match self.search.facets.format {
                     None => Some("TV"),
