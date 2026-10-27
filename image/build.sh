@@ -24,7 +24,7 @@ MIB=$((1024 * 1024))
 
 inputs_hash() {
     (cd "$REPO" && cat image/mkosi.conf image/mkosi.postinst.chroot cage-fork/build.sh cage-fork/patches/*.patch \
-        $(find image/mkosi.extra/etc/initramfs-tools -type f | sort)) | sha256sum | cut -d' ' -f1
+        $(find image/mkosi.extra/etc/initramfs-tools image/mkosi.extra/etc/plymouth image/mkosi.extra/usr/share/plymouth -type f | sort)) | sha256sum | cut -d' ' -f1
 }
 
 make_clips() {
@@ -179,7 +179,8 @@ SFDISK
 }
 
 echo "== 5/6 flashable image (ESP + disk)"
-make_disk "animeos-$VERSION" "console=tty0 audit=0" "animeos.mode=player" 10 1 \n    "quiet splash loglevel=3 rd.udev.log_level=3 vt.global_cursor_default=0 systemd.show_status=false"
+make_disk "animeos-$VERSION" "console=tty0 audit=0" "animeos.mode=player" 10 1 \
+    "quiet splash loglevel=3 rd.udev.log_level=3 vt.global_cursor_default=0 systemd.show_status=false"
 if [ "$WITH_TEST" = 1 ]; then
     echo "== 6/6 test image (serial console, software-rendered headless player test, powers off after the self-check)"
     make_disk "animeos-$VERSION-test" "console=tty0 console=ttyS0,115200 audit=0 usb-storage.delay_use=0 animeos.test=poweroff" \
