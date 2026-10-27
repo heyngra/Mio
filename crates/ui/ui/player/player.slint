@@ -5,7 +5,7 @@ import { Button } from "../components/button.slint";
 import { Slider } from "../components/slider.slint";
 import { Ring } from "../components/ring.slint";
 import { Status } from "../shell/status.slint";
-import { StatusData, Seg, StepData, OptionData, SwitchData } from "../types.slint";
+import { StatusData, Seg, StepData, OptionData, SwitchData, ChoiceData } from "../types.slint";
 import { Player } from "state.slint";
 import { SeekBar } from "seekbar.slint";
 import { Sheet } from "sheet.slint";
@@ -297,6 +297,7 @@ export component PlayerScreen inherits Rectangle {
     in property <string> sheet-note: Player.sheet-note;
     in property <[RowData]> sheet-rows: Player.sheet-rows;
     in property <int> sheet-selected: Player.sheet-selected;
+    in property <[ChoiceData]> sheet-choices: Player.sheet-choices;
     in property <[StepData]> sheet-steps: Player.sheet-steps;
     in property <[OptionData]> sheet-options: Player.sheet-options;
     in property <[SwitchData]> sheet-switches: Player.sheet-switches;
@@ -555,14 +556,14 @@ export component PlayerScreen inherits Rectangle {
     if root.caption != "": Caption {
         x: 0px;
         y: parent.height - self.height - (root.chrome ? 200px : 64px);
-        width: parent.width;
+        width: root.avail;
         text: root.caption;
     }
 
     if root.chrome: HorizontalLayout {
         x: 24px;
         y: 16px;
-        width: root.avail - 48px - 380px;
+        width: min(1032px, root.avail - 24px);
         height: 60px;
         spacing: 16px;
         PBtn {
@@ -989,6 +990,7 @@ export component PlayerScreen inherits Rectangle {
         note: root.sheet-note;
         rows: root.sheet-rows;
         selected: root.sheet-selected;
+        choices: root.sheet-choices;
         steps: root.sheet-steps;
         options: root.sheet-options;
         switches: root.sheet-switches;
@@ -997,6 +999,9 @@ export component PlayerScreen inherits Rectangle {
         }
         pick(i) => {
             Player.sheet-pick(i);
+        }
+        choice(i) => {
+            Player.sheet-choice(i);
         }
         step(i, d) => {
             Player.sheet-step(i, d);

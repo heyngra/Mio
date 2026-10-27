@@ -1,0 +1,58 @@
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { PlayerScreen } from "../player/player.slint";
+
+export component Preview inherits Window {
+    background: #000000;
+    default-font-family: Theme.font-family;
+
+    PlayerScreen {
+        x: 0px;
+        y: 0px;
+        width: 1536px;
+        height: 864px;
+        video: @image-url("../../../../.local/mockup-assets/art/154587-ep5.jpg");
+        title: "Frieren: Beyond Journey's End";
+        subtitle: "Episode 5 · Phantoms of the Dead";
+        caption: "Even if I find a spell to fix it,\nit won't bring back the time I lost.";
+        controls: true;
+        paused: false;
+        chapter: "Part A";
+        time-now: "12:34";
+        time-total: "24:10";
+        position: 0.52;
+        buffered: 0.6;
+        volume-icon: Icons.volume-2;
+        speed: "1×";
+        has-next: true;
+        sheet-open: true;
+        sheet-tab: 1;
+        sheet-choices: [
+            { title: "English · SubsPlease", subtitle: "ASS, styled · default", icon: @image-url(""), current: true },
+            { title: "English · Signs & songs", subtitle: "ASS", icon: @image-url(""), current: false },
+            { title: "Off", subtitle: "", icon: @image-url(""), current: false },
+            { title: "Load from a drive…", subtitle: "", icon: Icons.folder-open, current: false },
+        ];
+        sheet-steps: [
+            { label: "Delay", value: "+0.20 s" },
+            { label: "Size", value: "100%" },
+        ];
+        sheet-options: [
+            { label: "Position", options: ["Lower", "Default", "Higher"], current: 1 },
+        ];
+        sheet-switches: [
+            { label: "Override styling", on: false },
+        ];
+        status: {
+            speed: "",
+            not-saving: false,
+            volume-icon: Icons.volume-2,
+            wifi-icon: Icons.wifi,
+            battery-icon: Icons.battery-full,
+            battery-text: "78%",
+            battery-low: false,
+            time: "21:42",
+        };
+        segs: [{ start: 0.0, end: 0.06427 }, { start: 0.06698, end: 0.49234 }, { start: 0.49505, end: 0.88079 }, { start: 0.8835, end: 0.94777 }, { start: 0.95049, end: 1.0 }];
+    }
+}
