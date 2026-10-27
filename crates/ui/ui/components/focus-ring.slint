@@ -3,14 +3,15 @@ import { Theme, Focus } from "../theme.slint";
 export component FocusRing inherits Rectangle {
     in property <bool> active;
     in property <length> radius: Theme.r-card;
+    in property <bool> outline: false;
     visible: root.active && Focus.visible;
     Rectangle {
-        x: -4px;
-        y: -4px;
-        width: parent.width + 8px;
-        height: parent.height + 8px;
-        border-radius: root.radius + 4px;
-        border-width: 3px;
+        x: root.outline ? -9.36px : -4px;
+        y: root.outline ? -9.36px : -4px;
+        width: root.outline ? parent.width + 18.72px : parent.width + 8px;
+        height: root.outline ? parent.height + 18.72px : parent.height + 8px;
+        border-radius: root.outline ? 26px : root.radius + 4px;
+        border-width: root.outline ? 4.16px : 3px;
         border-color: Theme.accent;
     }
 }

@@ -48,6 +48,7 @@ component ProgressBar inherits Rectangle {
 export component Poster inherits Rectangle {
     in property <CardData> data;
     in property <bool> focused;
+    in property <bool> outline;
     in property <length> card-width: 178px;
     callback clicked();
     width: root.card-width;
@@ -161,6 +162,7 @@ export component Poster inherits Rectangle {
         FocusRing {
             active: root.focused;
             radius: Theme.r-art;
+            outline: root.outline;
         }
     }
     Text {
@@ -197,14 +199,16 @@ export component Poster inherits Rectangle {
 export component Wide inherits Rectangle {
     in property <CardData> data;
     in property <bool> focused;
+    in property <bool> outline;
     callback clicked();
+    private property <float> art-scale: root.outline && root.focused ? 1.04 : 1.0;
     width: 330px;
-    height: art.height + 50.8px;
+    height: root.width * 9 / 16 + 50.8px;
     art := Rectangle {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: root.width * 9 / 16;
+        x: root.width * (1 - root.art-scale) / 2;
+        y: root.width * 9 / 16 * (1 - root.art-scale) / 2;
+        width: root.width * root.art-scale;
+        height: root.width * 9 / 16 * root.art-scale;
         drop-shadow-color: Theme.shadow;
         drop-shadow-blur: 22px;
         drop-shadow-offset-y: 8px;
@@ -288,11 +292,12 @@ export component Wide inherits Rectangle {
         FocusRing {
             active: root.focused;
             radius: Theme.r-art;
+            outline: root.outline;
         }
     }
     Text {
         x: 0px;
-        y: art.height + 10px;
+        y: root.width * 9 / 16 + 10px;
         width: parent.width;
         height: 20.3px;
         text: root.data.title;
@@ -304,7 +309,7 @@ export component Wide inherits Rectangle {
     }
     if root.data.sub != "": Text {
         x: 0px;
-        y: art.height + 33.3px;
+        y: root.width * 9 / 16 + 33.3px;
         width: parent.width;
         height: 17.6px;
         text: root.data.sub;

@@ -39,8 +39,13 @@ component HintLabel inherits Text {
 
 export component ControllerHints inherits Rectangle {
     background: Theme.bg.with-alpha(0.94);
-    border-width: 0.8px;
-    border-color: Theme.line;
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: 0.8px;
+        background: Theme.line;
+    }
     Glyph {
         x: 40px;
         text: "A";
