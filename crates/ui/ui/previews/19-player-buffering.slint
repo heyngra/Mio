@@ -1,0 +1,45 @@
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { PlayerScreen } from "../player/player.slint";
+
+export component Preview inherits Window {
+    background: #000000;
+    default-font-family: Theme.font-family;
+
+    PlayerScreen {
+        x: 0px;
+        y: 0px;
+        width: 1536px;
+        height: 864px;
+        video: @image-url("../../../../.local/mockup-assets/art/154587-ep5.jpg");
+        title: "Frieren: Beyond Journey's End";
+        subtitle: "Episode 5 · Phantoms of the Dead";
+        caption: "";
+        controls: true;
+        paused: false;
+        buffering: true;
+        buffer-percent: 34;
+        buffer-speed: "6.2 MB/s";
+        buffer-peers: "38 peers";
+        buffer-vpn: "VPN";
+        chapter: "Part A";
+        time-now: "7:29";
+        time-total: "24:10";
+        position: 0.31;
+        buffered: 0.39;
+        volume-icon: Icons.volume-2;
+        speed: "1×";
+        has-next: true;
+        status: {
+            speed: "6.2 MB/s",
+            not-saving: false,
+            volume-icon: Icons.volume-2,
+            wifi-icon: Icons.wifi,
+            battery-icon: Icons.battery-full,
+            battery-text: "78%",
+            battery-low: false,
+            time: "21:42",
+        };
+        segs: [{ start: 0.0, end: 0.06427 }, { start: 0.06698, end: 0.49234 }, { start: 0.49505, end: 0.88079 }, { start: 0.8835, end: 0.94777 }, { start: 0.95049, end: 1.0 }];
+    }
+}

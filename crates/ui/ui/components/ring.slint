@@ -35,7 +35,7 @@ export component Ring inherits Rectangle {
             y: (root.c - root.r) / 1px;
         }
         ArcTo {
-            x: (root.c + root.r * sin(root.f * 360deg)) / 1px;
+            x: (root.c - root.r * sin(root.f * 360deg)) / 1px;
             y: (root.c - root.r * cos(root.f * 360deg)) / 1px;
             radius-x: root.r / 1px;
             radius-y: root.r / 1px;

@@ -337,7 +337,9 @@ export component PlayerScreen inherits Rectangle {
     in property <string> brightness-text: Player.brightness-text;
     in property <bool> buffering: Player.buffering;
     in property <int> buffer-percent: Player.buffer-percent;
-    in property <string> buffer-info: Player.buffer-info;
+    in property <string> buffer-speed: Player.buffer-speed;
+    in property <string> buffer-peers: Player.buffer-peers;
+    in property <string> buffer-vpn: Player.buffer-vpn;
     in property <bool> sheet-open: Player.sheet-open;
     in property <int> sheet-tab: Player.sheet-tab;
     in property <string> sheet-heading: Player.sheet-heading;
@@ -564,46 +566,122 @@ export component PlayerScreen inherits Rectangle {
     if root.buffering && root.error == "": Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
-        width: max(260px, info.preferred-width + 48px);
-        height: root.buffer-info == "" ? 190px : 250px;
+        width: max(buffer-label.preferred-width, buffer-row.preferred-width + 32px) + 64px;
+        height: 232.3px;
         border-radius: 24px;
         background: #000000b8;
-        VerticalLayout {
-            padding-top: 28px;
-            spacing: 14px;
-            alignment: start;
-            Ring {
-                width: 88px;
-                height: 88px;
-                x: (parent.width - self.width) / 2;
-                fraction: root.buffer-percent / 100.0;
-                stroke: 7px;
-                ring-color: Theme.accent;
-                track: #ffffff30;
-            }
-            Text {
-                text: @tr("Buffering {}%", root.buffer-percent);
-                color: #ffffff;
-                font-size: 18px;
-                font-weight: 700;
-                horizontal-alignment: center;
-            }
-            if root.buffer-info != "": Text {
-                text: root.buffer-info;
-                color: #ffffffd0;
-                font-size: 14px;
-                font-weight: 600;
-                horizontal-alignment: center;
+        Ring {
+            x: (parent.width - self.width) / 2;
+            y: 28px;
+            width: 88px;
+            height: 88px;
+            fraction: root.buffer-percent / 100.0;
+            stroke: 7px;
+            ring-color: Theme.accent;
+            track: #ffffff30;
+        }
+        buffer-label := Text {
+            x: (parent.width - self.width) / 2;
+            y: 130px;
+            width: self.preferred-width;
+            height: 24.3px;
+            text: @tr("Buffering {}%", root.buffer-percent);
+            color: #ffffff;
+            font-size: 18px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+        buffer-pill := Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: 168.3px;
+            width: buffer-row.preferred-width + 32px;
+            height: 40px;
+            border-radius: 20px;
+            background: #000000a0;
+            buffer-row := HorizontalLayout {
+                x: 16px;
+                y: 0px;
+                height: parent.height;
+                spacing: 16px;
+                alignment: start;
+                if root.buffer-speed != "": HorizontalLayout {
+                    horizontal-stretch: 0;
+                    spacing: 4px;
+                    Rectangle {
+                        width: 16px;
+                        height: parent.height;
+                        Icon {
+                            x: 0px;
+                            y: (parent.height - 16px) / 2;
+                            width: 16px;
+                            height: 16px;
+                            source: Icons.arrow-down;
+                            tint: #ffffffd0;
+                            size: 16px;
+                        }
+                    }
+                    Text {
+                        text: root.buffer-speed;
+                        color: #ffffffd0;
+                        font-size: 14px;
+                        font-weight: 600;
+                        height: parent.height;
+                        vertical-alignment: center;
+                    }
+                }
+                if root.buffer-peers != "": HorizontalLayout {
+                    horizontal-stretch: 0;
+                    spacing: 4px;
+                    Rectangle {
+                        width: 16px;
+                        height: parent.height;
+                        Icon {
+                            x: 0px;
+                            y: (parent.height - 16px) / 2;
+                            width: 16px;
+                            height: 16px;
+                            source: Icons.users;
+                            tint: #ffffffd0;
+                            size: 16px;
+                        }
+                    }
+                    Text {
+                        text: root.buffer-peers;
+                        color: #ffffffd0;
+                        font-size: 14px;
+                        font-weight: 600;
+                        height: parent.height;
+                        vertical-alignment: center;
+                    }
+                }
+                if root.buffer-vpn != "": HorizontalLayout {
+                    horizontal-stretch: 0;
+                    spacing: 4px;
+                    Rectangle {
+                        width: 16px;
+                        height: parent.height;
+                        Icon {
+                            x: 0px;
+                            y: (parent.height - 16px) / 2;
+                            width: 16px;
+                            height: 16px;
+                            source: Icons.shield-check;
+                            tint: #ffffffd0;
+                            size: 16px;
+                        }
+                    }
+                    Text {
+                        text: root.buffer-vpn;
+                        color: #ffffffd0;
+                        font-size: 14px;
+                        font-weight: 600;
+                        height: parent.height;
+                        vertical-alignment: center;
+                    }
+                }
             }
         }
-        info := Text {
-            visible: false;
-            text: root.buffer-info;
-            font-size: 14px;
-            font-weight: 600;
-        }
-    }
-    if root.error != "": Rectangle {
+    }    if root.error != "": Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         width: min(parent.width - 64px, 800px);
@@ -725,7 +803,7 @@ export component PlayerScreen inherits Rectangle {
         }
     }
 
-    if root.chrome && !root.sheet-open: HorizontalLayout {
+    if root.chrome && !root.sheet-open && !root.buffering: HorizontalLayout {
         x: (root.avail - self.width) / 2;
         y: (root.height - self.height) / 2;
         spacing: 56px;
