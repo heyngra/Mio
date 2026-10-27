@@ -20,7 +20,7 @@ export component Button inherits Rectangle {
     background: kind == "on-video" ? (area.pressed ? #ffffff30 : #ffffff1f)
         : kind == "primary" ? (area.pressed ? Theme.accent.darker(0.15) : Theme.accent)
         : kind == "ghost" ? (area.pressed || area.has-hover ? Theme.surface-2 : transparent)
-        : kind == "danger" ? (area.pressed || area.has-hover ? Theme.danger.with-alpha(0.28) : Theme.danger.with-alpha(0.18))
+        : kind == "danger" ? (area.pressed || area.has-hover ? Theme.surface-2.mix(Theme.danger, 0.28) : Theme.surface-2.mix(Theme.danger, 0.18))
         : (area.pressed || area.has-hover ? Theme.surface-3 : Theme.surface-2);
     border-width: kind == "primary" ? 0px : 0.8px;
     border-color: kind == "on-video" ? #ffffff1f : Theme.line;
