@@ -11,18 +11,19 @@ export component Button inherits Rectangle {
     in property <bool> focused: false;
     callback clicked();
     private property <length> h: small ? 44px : Theme.button-h;
-    private property <color> fg: kind == "primary" ? Theme.on-accent : kind == "danger" ? Theme.danger : Theme.text;
+    private property <color> fg: kind == "primary" ? Theme.on-accent : kind == "danger" ? Theme.danger : kind == "on-video" ? #ffffff : Theme.text;
     height: h;
     width: root.content-w;
     private property <length> content-w: (root.text == "" ? h : content.preferred-width + 2 * (root.small ? 18px : 24px)) + 1.6px;
     border-radius: h / 2;
     opacity: root.enabled ? 1.0 : 0.4;
-    background: kind == "primary" ? (area.pressed ? Theme.accent.darker(0.15) : Theme.accent)
+    background: kind == "on-video" ? (area.pressed ? #ffffff30 : #ffffff1f)
+        : kind == "primary" ? (area.pressed ? Theme.accent.darker(0.15) : Theme.accent)
         : kind == "ghost" ? (area.pressed || area.has-hover ? Theme.surface-2 : transparent)
         : kind == "danger" ? (area.pressed || area.has-hover ? Theme.danger.with-alpha(0.28) : Theme.danger.with-alpha(0.18))
         : (area.pressed || area.has-hover ? Theme.surface-3 : Theme.surface-2);
     border-width: kind == "primary" ? 0px : 1px;
-    border-color: Theme.line;
+    border-color: kind == "on-video" ? #ffffff1f : Theme.line;
     drop-shadow-color: kind == "primary" ? Theme.accent.with-alpha(0.35) : transparent;
     drop-shadow-blur: 18px;
     drop-shadow-offset-y: 6px;

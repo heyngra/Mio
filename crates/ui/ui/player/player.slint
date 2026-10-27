@@ -315,6 +315,7 @@ export component PlayerScreen inherits Rectangle {
     in property <float> next-fraction: Player.next-fraction;
     in property <color> next-c1: Player.next-c1;
     in property <color> next-c2: Player.next-c2;
+    in property <image> next-thumb: Player.next-thumb;
     in property <string> next-initials: Player.next-initials;
     in property <bool> scrub-open: Player.scrub-open;
     in property <float> scrub-pos: Player.scrub-pos;
@@ -603,11 +604,19 @@ export component PlayerScreen inherits Rectangle {
         text: root.caption;
     }
 
-    if root.skip-visible && !root.chrome: SeekBar {
+    if root.next-open && !root.controls && !root.sheet-open: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: @linear-gradient(90deg, #00000000 30%, #050609 72%, #050609 100%);
+    }
+    if !root.chrome && (root.skip-visible || root.next-open): SeekBar {
         x: 32px;
         y: parent.height - 56px;
         width: root.avail - 64px;
         height: 32px;
+        opacity: root.next-open ? 0.6 : 1.0;
         segs: root.segs;
         value: root.position;
         buffered: root.buffered;
@@ -952,27 +961,41 @@ export component PlayerScreen inherits Rectangle {
             Player.skip();
         }
     }
-    if root.next-open && !root.controls && !root.sheet-open: Rectangle {
-        background: @linear-gradient(90deg, #00000000 30%, #000000e0 72%);
-    }
     if root.next-open && !root.controls && !root.sheet-open: VerticalLayout {
         x: root.avail - 460px - 40px;
         y: parent.height - self.height - 60px;
         width: 460px;
         height: self.preferred-height;
-        spacing: 12px;
+        spacing: 0px;
         Text {
+            height: 18.9px;
             text: @tr("UP NEXT");
             color: #ffffffb0;
             font-size: 14px;
             font-weight: 700;
+            letter-spacing: 1px;
+            vertical-alignment: center;
         }
         Rectangle {
-            height: 259px;
+            height: 10.1px;
+        }
+        Rectangle {
+            height: 258.8px;
             border-radius: 18px;
             clip: true;
             background: @linear-gradient(135deg, root.next-c1 0%, root.next-c2 100%);
-            Text {
+            drop-shadow-color: #000000cc;
+            drop-shadow-blur: 50px;
+            drop-shadow-offset-y: 20px;
+            if root.next-thumb.width > 0: Image {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                source: root.next-thumb;
+                image-fit: cover;
+            }
+            if root.next-thumb.width <= 0: Text {
                 text: root.next-initials;
                 color: #ffffff40;
                 font-size: 96px;
@@ -981,12 +1004,11 @@ export component PlayerScreen inherits Rectangle {
                 vertical-alignment: center;
             }
             Rectangle {
-                x: ring.x;
-                y: ring.y;
-                width: ring.width;
-                height: ring.height;
-                border-radius: ring.width / 2;
-                background: #00000070;
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                background: #00000050;
             }
             ring := Ring {
                 x: (parent.width - self.width) / 2;
@@ -1007,27 +1029,40 @@ export component PlayerScreen inherits Rectangle {
                 }
             }
         }
+        Rectangle {
+            height: 14px;
+        }
         Text {
+            height: 29.7px;
             text: root.next-title;
             color: #ffffff;
             font-size: 22px;
             font-weight: 700;
             overflow: elide;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            height: 18px;
         }
         HorizontalLayout {
             spacing: 12px;
             height: 52px;
-            Button {
-                text: @tr("Play now");
-                icon: Icons.play;
-                kind: "primary";
+            Rectangle {
                 horizontal-stretch: 1;
-                clicked => {
-                    Player.next-now();
+                Button {
+                    x: 0px;
+                    width: parent.width;
+                    text: @tr("Play now");
+                    icon: Icons.play;
+                    kind: "primary";
+                    clicked => {
+                        Player.next-now();
+                    }
                 }
             }
             Button {
                 text: @tr("Cancel");
+                kind: "on-video";
                 clicked => {
                     Player.next-cancel();
                 }
