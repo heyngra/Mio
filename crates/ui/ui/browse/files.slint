@@ -189,13 +189,13 @@ export component FilesScreen inherits Rectangle {
         height: max(0px, root.rows.length * 64px + 1.6px);
         border-radius: 18px;
         background: Theme.surface;
-        border-width: 1px;
+        border-width: 0.8px;
         border-color: Theme.line;
         clip: true;
         for row[i] in root.rows: Rectangle {
-            x: 0px;
+            x: 0.8px;
             y: 0.8px + i * 64px;
-            width: parent.width;
+            width: parent.width - 1.6px;
             height: 64px;
             background: i == root.selected ? Theme.accent-soft : area.has-hover ? Theme.surface-2 : transparent;
             HorizontalLayout {
