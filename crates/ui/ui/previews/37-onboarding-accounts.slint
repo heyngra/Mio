@@ -1,0 +1,38 @@
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Status } from "../shell/status.slint";
+import { AccountsStep } from "../onboarding/accounts.slint";
+
+export component Preview inherits Window {
+    background: Theme.bg;
+    default-font-family: Theme.font-family;
+
+    AccountsStep {
+        x: 0px;
+        y: 0px;
+        width: 1536px;
+        height: 864px;
+        art: @image-url("../../../../.local/mockup-assets/art/154587-banner.jpg");
+    }
+
+    status-bar := Rectangle {
+        x: 0px;
+        y: 16px;
+        width: 1536px;
+        height: 44px;
+        Status {
+            x: 1536px - self.pill-width - 20px;
+            y: 0px;
+            data: {
+                speed: "",
+                not-saving: false,
+                volume-icon: Icons.volume-2,
+                wifi-icon: Icons.wifi,
+                battery-icon: Icons.battery-full,
+                battery-text: "78%",
+                battery-low: false,
+                time: "21:42",
+            };
+        }
+    }
+}
