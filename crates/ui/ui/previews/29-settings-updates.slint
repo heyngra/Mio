@@ -31,9 +31,15 @@ export component Preview inherits Window {
             "Seek previews while dragging",
             "Six themes, including Daylight and Pastel"
         ];
-        slots-detail: "A: 0.4.2 · B: 0.5.0";
-        previous-version: "0.4.2";
-        check-automatically: true;
+        available: true;
+        updates-badge: "1";
+        groups: [
+            { title: "THIS STICK", rows: [
+                { id: 0, title: "Two slots", icon: Icons.layers, sub: "A: 0.4.2 · B: 0.5.0", divider: true },
+                { id: 1, title: "Check automatically", icon: Icons.refresh-cw, switch-state: 2, divider: true },
+                { id: 2, title: "Previous version", icon: Icons.history, sub: "0.4.2", button-text: "Roll back", divider: false }
+            ] },
+        ];
     }
 
     status-bar := Rectangle {

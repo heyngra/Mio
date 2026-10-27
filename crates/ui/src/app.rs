@@ -41,6 +41,8 @@ use crate::wifi_screen::{self, NetAction, WifiState};
 use crate::{AppWindow, RowData};
 
 mod browse;
+mod onboardingui;
+mod sheets;
 mod playerui;
 mod settingsui;
 mod shell;
@@ -271,6 +273,8 @@ pub struct App {
     onboarding: Option<onboarding::Step>,
     ejecting: bool,
     layouts: ListNav,
+    kb_test: String,
+    sheet_focus: usize,
     theme_nav: ListNav,
     overlays: crate::overlays::Overlays,
     toast_timer: Timer,
@@ -371,6 +375,8 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         onboarding: None,
         ejecting: false,
         layouts: ListNav::new(animeos_system::LAYOUTS.len()),
+        kb_test: String::new(),
+        sheet_focus: 0,
         theme_nav: ListNav::default(),
         overlays: crate::overlays::Overlays::default(),
         toast_timer: Timer::default(),
@@ -529,6 +535,8 @@ fn set_scale(ui: &slint::Weak<AppWindow>, scale: f32) {
 }
 
 fn wire_callbacks(ui: &AppWindow) {
+    onboardingui::wire(ui);
+    sheets::wire(ui);
     ui.on_key(|text, shift| with_app(|a| a.key(text.as_str(), shift)).unwrap_or(false));
     ui.on_row_clicked(|i| {
         with_app(|a| a.row_clicked(i as usize));
@@ -703,10 +711,10 @@ fn wire_callbacks(ui: &AppWindow) {
         with_app(|a| a.navigate(i));
     });
     ui.on_open_quick(|| {
-        with_app(|a| a.handle(Action::OpenSettings));
+        with_app(|a| a.open_status_sheet(1));
     });
     ui.on_open_mixer(|| {
-        with_app(|a| a.handle(Action::OpenSettings));
+        with_app(|a| a.open_status_sheet(2));
     });
     ui.on_toast_action(|id| {
         with_app(|a| a.toast_action(id));
@@ -1367,14 +1375,6 @@ impl App {
             Screen::Player => return,
         };
         ui.set_list_title(title.into());
-        let steps = onboarding::steps(self.wifi_needed());
-        ui.set_onboarding(self.onboarding.is_some());
-        ui.set_step_count(steps.len() as i32);
-        ui.set_step_index(
-            self.onboarding
-                .and_then(|s| steps.iter().position(|x| *x == s))
-                .unwrap_or(0) as i32,
-        );
         ui.set_rail_visible(self.onboarding.is_none());
         ui.set_rail_active(self.rail_index());
         ui.set_toolbar(ModelRc::new(VecModel::from(
@@ -1388,7 +1388,9 @@ impl App {
         ui.set_selected(selected as i32);
         self.rows = rows;
         ui.set_note(note.into());
+        let first_run = self.first_run_view();
         ui.set_view(match self.screen {
+            _ if first_run => 8,
             Screen::Home => 1,
             Screen::Search => 6,
             Screen::Library => 2,
@@ -1405,6 +1407,9 @@ impl App {
             Screen::Browser => self.sync_files(),
             Screen::Settings => self.sync_settings(),
             _ => {}
+        }
+        if first_run {
+            self.sync_onboarding();
         }
         let data_notice = if matches!(self.screen, Screen::Home | Screen::Settings) {
             self.data.notice()
@@ -1584,6 +1589,9 @@ impl App {
         if self.input_modal(input) {
             return true;
         }
+        if self.input_sheet(input) {
+            return true;
+        }
         if self.screen == Screen::Player {
             let action = self.input_player(input);
             if let Some(action) = action {
@@ -1599,6 +1607,9 @@ impl App {
     fn input_list(&mut self, input: Input) -> Option<Action> {
         if self.search.typing && (self.screen == Screen::Home || self.password_for.is_some()) {
             return self.input_search(input);
+        }
+        if self.input_layout_test(input) {
+            return None;
         }
         match self.screen {
             Screen::Settings => return self.input_settings(input),

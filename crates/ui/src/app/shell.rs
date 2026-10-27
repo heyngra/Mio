@@ -114,6 +114,7 @@ impl App {
             }
         }
         self.sync_status();
+        self.sync_sheet();
     }
 
     pub(super) fn status_info(&self) -> Status {

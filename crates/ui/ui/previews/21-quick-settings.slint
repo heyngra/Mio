@@ -250,14 +250,12 @@ export component Preview inherits Window {
         battery-icon: Icons.battery-medium;
         battery-text: "78%";
         battery-left: "3 h 10 min left";
-        wifi-on: true;
-        wifi-name: "HomeNet";
-        vpn-on: true;
-        vpn-name: "Mullvad NL";
-        dnd-on: false;
-        dnd-text: "Off";
-        awake-on: false;
-        awake-text: "Off";
+        tiles: [
+            { id: 0, icon: Icons.wifi, title: "Wi-Fi", sub: "HomeNet", on: true },
+            { id: 1, icon: Icons.shield-check, title: "VPN", sub: "Mullvad NL", on: true },
+            { id: 2, icon: Icons.bell-off, title: "Do not disturb", sub: "Off", on: false },
+            { id: 3, icon: Icons.coffee, title: "Keep awake", sub: "Off", on: false },
+        ];
         brightness: 0.7;
         brightness-text: "70%";
         volume: 0.55;
