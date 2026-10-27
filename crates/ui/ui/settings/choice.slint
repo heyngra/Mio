@@ -1,0 +1,63 @@
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Button } from "../components/button.slint";
+import { SettingsRowData } from "parts.slint";
+import { ChoiceList } from "../onboarding/frame.slint";
+
+export global Choice {
+    in property <string> heading;
+    in property <string> sub;
+    in property <[SettingsRowData]> rows;
+    in property <int> selected;
+    callback picked(int);
+    callback back();
+}
+
+export component ChoicePage inherits Rectangle {
+    private property <length> column: min(root.width - 80px, 760px);
+    Button {
+        x: 40px;
+        y: 28px;
+        text: "Back";
+        icon: Icons.chevron-left;
+        kind: "ghost";
+        small: true;
+        clicked => {
+            Choice.back();
+        }
+    }
+    Text {
+        x: 40px;
+        y: 88px;
+        width: root.column;
+        height: 40.5px;
+        text: Choice.heading;
+        color: Theme.text;
+        font-size: 30px;
+        font-weight: 800;
+        letter-spacing: -0.6px;
+        vertical-alignment: center;
+    }
+    Text {
+        x: 40px;
+        y: 133px;
+        width: root.column;
+        height: 21.6px;
+        text: Choice.sub;
+        color: Theme.dim;
+        font-size: Theme.font;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    ChoiceList {
+        x: 40px;
+        y: 170px;
+        width: root.column;
+        max-rows: max(3, floor((root.height - 170px - 40px) / 64px));
+        rows: Choice.rows;
+        selected: Choice.selected;
+        picked(i) => {
+            Choice.picked(i);
+        }
+    }
+}
