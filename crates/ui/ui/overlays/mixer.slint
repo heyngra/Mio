@@ -4,6 +4,7 @@ import { Icon } from "../components/icon.slint";
 import { Slider } from "../components/slider.slint";
 import { Toggle } from "../components/toggle.slint";
 import { Icons } from "../icons.slint";
+import { FocusRing } from "../components/focus-ring.slint";
 
 export component Mixer inherits Rectangle {
     in property <float> volume;
@@ -11,13 +12,17 @@ export component Mixer inherits Rectangle {
     in property <[OutputData]> outputs;
     in property <bool> boost-on;
     in property <bool> night-on;
+    in property <bool> player-options: true;
+    in property <int> focused: -1;
     callback volume-changed(float);
     callback output-picked(int);
     callback boost-toggled(bool);
     callback night-toggled(bool);
 
+    private property <length> outputs-h: root.outputs.length > 0 ? 37.5px + root.outputs.length * 64px : 0px;
+    private property <length> player-y: 123.8px + root.outputs-h;
     width: 440px;
-    height: 525.7px;
+    height: root.player-options ? root.player-y + 172.4px : root.player-y + (root.outputs.length > 0 ? 6.8px : 0.8px);
     border-radius: 28px;
     background: Theme.surface;
     border-width: 0.8px;
@@ -38,6 +43,14 @@ export component Mixer inherits Rectangle {
         vertical-alignment: center;
     }
 
+    FocusRing {
+        x: 20.8px;
+        y: 57.8px;
+        width: 398.4px;
+        height: 56px;
+        active: root.focused == 0;
+        radius: 16px;
+    }
     Icon {
         x: 20.8px;
         y: 71.8px;
@@ -66,7 +79,7 @@ export component Mixer inherits Rectangle {
         vertical-alignment: center;
     }
 
-    Text {
+    if root.outputs.length > 0: Text {
         x: 24.8px;
         y: 123.8px;
         width: 390.4px;
@@ -123,6 +136,10 @@ export component Mixer inherits Rectangle {
             tint: Theme.accent;
             size: 20px;
         }
+        FocusRing {
+            active: root.focused == 10 + i;
+            radius: 16px;
+        }
         TouchArea {
             clicked => {
                 root.output-picked(i);
@@ -130,9 +147,9 @@ export component Mixer inherits Rectangle {
         }
     }
 
-    Text {
+    if root.player-options: Text {
         x: 24.8px;
-        y: 353.3px;
+        y: root.player-y;
         width: 390.4px;
         height: 17.6px;
         text: "PLAYER";
@@ -143,9 +160,9 @@ export component Mixer inherits Rectangle {
         vertical-alignment: center;
     }
 
-    Text {
+    if root.player-options: Text {
         x: 24.8px;
-        y: 376.9px + 21.2px;
+        y: root.player-y + 23.6px + 21.2px;
         width: 322.4px;
         height: 21.6px;
         text: "Volume boost";
@@ -154,17 +171,33 @@ export component Mixer inherits Rectangle {
         font-weight: 600;
         vertical-alignment: center;
     }
-    Toggle {
+    if root.player-options: FocusRing {
+        x: 20.8px;
+        y: root.player-y + 23.6px;
+        width: 398.4px;
+        height: 64px;
+        active: root.focused == 1;
+        radius: 16px;
+    }
+    if root.player-options: FocusRing {
+        x: 20.8px;
+        y: root.player-y + 87.6px;
+        width: 398.4px;
+        height: 64px;
+        active: root.focused == 2;
+        radius: 16px;
+    }
+    if root.player-options: Toggle {
         x: 363.2px;
-        y: 376.9px + 16px;
+        y: root.player-y + 23.6px + 16px;
         on: root.boost-on;
         toggled(v) => {
             root.boost-toggled(v);
         }
     }
-    Text {
+    if root.player-options: Text {
         x: 24.8px;
-        y: 440.9px + 21.2px;
+        y: root.player-y + 87.6px + 21.2px;
         width: 322.4px;
         height: 21.6px;
         text: "Night mode";
@@ -173,9 +206,9 @@ export component Mixer inherits Rectangle {
         font-weight: 600;
         vertical-alignment: center;
     }
-    Toggle {
+    if root.player-options: Toggle {
         x: 363.2px;
-        y: 440.9px + 16px;
+        y: root.player-y + 87.6px + 16px;
         on: root.night-on;
         toggled(v) => {
             root.night-toggled(v);

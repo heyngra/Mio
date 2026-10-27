@@ -1,0 +1,61 @@
+import { ReleaseData, OutputData } from "../types.slint";
+import { TileData } from "quick-settings.slint";
+
+export global Overlay {
+    in-out property <int> open;
+
+    in property <string> clock;
+    in property <string> date;
+    in property <image> battery-icon;
+    in property <string> battery-text;
+    in property <string> battery-left;
+    in property <[TileData]> tiles;
+    in property <bool> show-brightness;
+    in property <bool> show-stick;
+    in property <float> brightness;
+    in property <string> brightness-text;
+    in property <string> output-name;
+    in property <string> stick-state;
+    in property <int> focused: -1;
+    callback tile-tapped(int);
+    callback brightness-changed(float);
+    callback eject();
+    callback sleep-now();
+    callback restart-now();
+    callback power-off();
+    callback clear-all();
+
+    in property <float> volume;
+    in property <string> volume-text;
+    in property <[OutputData]> outputs;
+    in property <bool> player-options;
+    in property <bool> boost-on;
+    in property <bool> night-on;
+    callback volume-changed(float);
+    callback output-picked(int);
+    callback boost-toggled(bool);
+    callback night-toggled(bool);
+
+    in property <string> link;
+    in property <string> link-size;
+    in property <string> link-free;
+    callback paste();
+    callback pick-file();
+    callback play-link();
+
+    in property <string> picker-title;
+    in property <image> picker-art;
+    in property <string> picker-summary;
+    in property <[ReleaseData]> releases;
+    in property <string> picker-play;
+    in property <string> picker-free;
+    callback release-picked(int);
+    callback auto-pick();
+
+    in property <color> sign-in-color;
+    in property <string> sign-in-logo;
+    in property <string> sign-in-title;
+    in property <[bool]> sign-in-qr;
+
+    callback close();
+}
