@@ -209,6 +209,9 @@ impl App {
             }
             Err(e) => self.notice = format!("Could not change the brightness: {e:#}"),
         }
+        if self.screen == Screen::Settings {
+            self.sync_settings();
+        }
         self.sync_sheet();
     }
 

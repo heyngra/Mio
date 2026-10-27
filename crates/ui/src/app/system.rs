@@ -614,7 +614,6 @@ impl App {
             }
             Action::SelectLayout(code) => self.select_layout(code),
             Action::OpenTimezone => self.open_timezones(),
-            Action::SelectTimezone(index) => self.select_timezone(index),
             Action::EjectStick => self.eject_stick(),
             Action::ForgetDevice => self.forget_device(),
             Action::RescanWifi => {

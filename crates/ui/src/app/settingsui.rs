@@ -1,7 +1,7 @@
 use std::sync::atomic::Ordering;
 
 use animeos_system::{timezone, wired_up};
-use slint::{Color, ComponentHandle, Image, ModelRc, SharedString, TimerMode, VecModel};
+use slint::{Color, ComponentHandle, Image, Model, ModelRc, SharedString, TimerMode, VecModel};
 
 use super::{App, with_app};
 use crate::icons;
@@ -212,9 +212,10 @@ impl App {
         settings.set_heading(self.settings.category().title().into());
         settings.set_cards(page.cards);
         settings.set_note(page.note.as_str().into());
-        settings.set_groups(ModelRc::new(VecModel::from(
-            page.groups.iter().map(to_group).collect::<Vec<_>>(),
-        )));
+        let groups: Vec<SettingsGroupData> = page.groups.iter().map(to_group).collect();
+        if !update_groups(&settings.get_groups(), &groups) {
+            settings.set_groups(ModelRc::new(VecModel::from(groups)));
+        }
         settings.set_key_stop(key_stop);
         settings.set_nav_focused(!self.settings.in_page);
         settings.set_anilist(tracker((2, 169, 255), "AL", "AniList"));
@@ -302,4 +303,20 @@ fn tracker(logo: (u8, u8, u8), text: &str, name: &str) -> AccountData {
         episodes: SharedString::new(),
         days: SharedString::new(),
     }
+}
+
+fn update_groups(old: &ModelRc<SettingsGroupData>, new: &[SettingsGroupData]) -> bool {
+    let same_shape = old.row_count() == new.len()
+        && old.iter().zip(new).all(|(o, n)| o.title == n.title && o.rows.row_count() == n.rows.row_count());
+    if !same_shape {
+        return false;
+    }
+    for (o, n) in old.iter().zip(new) {
+        for (i, row) in n.rows.iter().enumerate() {
+            if o.rows.row_data(i).as_ref() != Some(&row) {
+                o.rows.set_row_data(i, row);
+            }
+        }
+    }
+    true
 }
