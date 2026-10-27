@@ -1172,11 +1172,13 @@ impl App {
             .start(TimerMode::SingleShot, PREFS_SAVE_DELAY, || {
                 with_app(App::save_prefs);
             });
-        if self.screen == Screen::Player {
-            self.poke_overlay(true);
-        } else {
-            self.show_screen();
+        match self.screen {
+            Screen::Player => self.poke_overlay(true),
+            Screen::Settings => self.sync_settings(),
+            _ => {}
         }
+        self.sync_status();
+        self.sync_sheet();
     }
 
     fn apply_prefs_to_player(&self) {
@@ -1407,6 +1409,7 @@ impl App {
         ui.set_view(match self.screen {
             _ if first_run => 8,
             _ if choices => 11,
+            Screen::Timezone => 12,
             Screen::Home => 1,
             Screen::Search => 6,
             Screen::Library => 2,
@@ -1424,6 +1427,7 @@ impl App {
             Screen::Series => self.sync_series(),
             Screen::Browser => self.sync_files(),
             Screen::Settings => self.sync_settings(),
+            Screen::Timezone => self.sync_timezone(),
             _ => {}
         }
         if first_run {
@@ -1571,7 +1575,7 @@ impl App {
                 self.pick_theme(item);
                 None
             }
-            Screen::Timezone => Some(Action::SelectTimezone(item)),
+            Screen::Timezone => None,
             Screen::Player => None,
         }
     }
@@ -1651,6 +1655,7 @@ impl App {
             }
             Screen::Series => return self.input_series(input),
             Screen::Browser => return self.input_files(input),
+            Screen::Timezone => return self.input_timezone(input),
             _ => {}
         }
         if let Some(nav) = self.nav_mut()
@@ -1664,7 +1669,7 @@ impl App {
             (Screen::Series | Screen::Folders, Key::Escape | Key::Backspace) => {
                 Some(Action::Back)
             }
-            (Screen::Wifi | Screen::Keyboard | Screen::Timezone, Key::Enter) => self.activate(index),
+            (Screen::Wifi | Screen::Keyboard, Key::Enter) => self.activate(index),
             (Screen::Wifi, Key::Char(c)) if c.eq_ignore_ascii_case(&'r') => {
                 Some(Action::RescanWifi)
             }
@@ -1876,7 +1881,6 @@ impl App {
             }
             Action::OpenKeyboard
             | Action::OpenTimezone
-            | Action::SelectTimezone(_)
             | Action::SelectLayout(_)
             | Action::EjectStick
             | Action::ForgetDevice

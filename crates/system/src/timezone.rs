@@ -1,33 +1,127 @@
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Zone {
     pub name: String,
     pub place: String,
+    pub at: Option<(f32, f32)>,
 }
 
-pub fn parse_zones(text: &str) -> Vec<Zone> {
+impl Zone {
+    pub fn city(&self) -> String {
+        self.name.rsplit('/').next().unwrap_or(&self.name).replace('_', " ")
+    }
+}
+
+fn parse_coordinates(text: &str) -> Option<(f32, f32)> {
+    let split = text[1..].find(['+', '-'])? + 1;
+    let (lat, lon) = text.split_at(split);
+    let degrees = |part: &str, width: usize| -> Option<f32> {
+        let sign = if part.starts_with('-') { -1.0 } else { 1.0 };
+        let digits = &part[1..];
+        let d: f32 = digits.get(..width)?.parse().ok()?;
+        let m: f32 = digits.get(width..width + 2)?.parse().ok()?;
+        let s: f32 = digits.get(width + 2..width + 4).and_then(|s| s.parse().ok()).unwrap_or(0.0);
+        Some(sign * (d + m / 60.0 + s / 3600.0))
+    };
+    Some((degrees(lat, 2)?, degrees(lon, 3)?))
+}
+
+pub fn parse_zones(text: &str, countries: &str) -> Vec<Zone> {
+    let country = |code: &str| {
+        countries
+            .lines()
+            .find_map(|l| l.strip_prefix(code)?.strip_prefix('\t'))
+            .unwrap_or(code)
+            .to_string()
+    };
     let mut zones: Vec<Zone> = text
         .lines()
         .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
         .filter_map(|line| {
             let mut parts = line.split('\t');
             let countries = parts.next()?;
-            let _coordinates = parts.next()?;
+            let at = parse_coordinates(parts.next()?);
             let name = parts.next()?.trim();
             let comment = parts.next().unwrap_or("").trim();
-            let place = if comment.is_empty() { countries.replace(',', " ") } else { comment.to_string() };
-            Some(Zone { name: name.to_string(), place })
+            let place = if comment.is_empty() {
+                countries.split(',').map(country).collect::<Vec<_>>().join(", ")
+            } else {
+                comment.to_string()
+            };
+            Some(Zone { name: name.to_string(), place, at })
         })
         .collect();
     if !zones.iter().any(|z| z.name == "UTC") {
-        zones.push(Zone { name: "UTC".into(), place: "Coordinated Universal Time".into() });
+        zones.push(Zone { name: "UTC".into(), place: "Coordinated Universal Time".into(), at: None });
     }
-    zones.sort_by(|a, b| a.name.cmp(&b.name));
+    zones.sort_by(|a, b| {
+        let lon = |z: &Zone| z.at.map_or(f32::MIN, |(_, lon)| lon);
+        lon(a).total_cmp(&lon(b)).then_with(|| a.name.cmp(&b.name))
+    });
     zones
+}
+
+pub fn nearest(zones: &[Zone], lat: f32, lon: f32) -> Option<usize> {
+    zones
+        .iter()
+        .enumerate()
+        .filter_map(|(i, z)| z.at.map(|at| (i, distance(at, (lat, lon)))))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(i, _)| i)
+}
+
+pub fn step(zones: &[Zone], from: usize, dlat: i32, dlon: i32) -> Option<usize> {
+    let (lat0, lon0) = zones.get(from)?.at?;
+    zones
+        .iter()
+        .enumerate()
+        .filter(|&(i, _)| i != from)
+        .filter_map(|(i, z)| {
+            let (lat, lon) = z.at?;
+            let (along, side) = if dlat != 0 {
+                ((lat - lat0) * dlat as f32, lon - lon0)
+            } else {
+                ((lon - lon0) * dlon as f32, lat - lat0)
+            };
+            (along > 0.05).then_some((i, along + side.abs() * 2.0))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(i, _)| i)
+}
+
+fn distance((lat1, lon1): (f32, f32), (lat2, lon2): (f32, f32)) -> f32 {
+    let dlon = (lon1 - lon2).abs();
+    let dlon = dlon.min(360.0 - dlon) * ((lat1 + lat2) / 2.0).to_radians().cos();
+    (lat1 - lat2).hypot(dlon)
+}
+
+pub fn offset_text() -> String {
+    let minutes = offset_minutes();
+    if minutes == 0 {
+        return "UTC".into();
+    }
+    let sign = if minutes < 0 { '-' } else { '+' };
+    format!("UTC{sign}{:02}:{:02}", minutes.abs() / 60, minutes.abs() % 60)
+}
+
+#[cfg(target_os = "linux")]
+fn offset_minutes() -> i64 {
+    let now = unsafe { libc::time(std::ptr::null_mut()) };
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    if unsafe { libc::localtime_r(&now, &mut tm) }.is_null() {
+        return 0;
+    }
+    tm.tm_gmtoff / 60
+}
+
+#[cfg(not(target_os = "linux"))]
+fn offset_minutes() -> i64 {
+    0
 }
 
 pub fn zones() -> Vec<Zone> {
     let text = std::fs::read_to_string("/usr/share/zoneinfo/zone1970.tab").unwrap_or_default();
-    parse_zones(&text)
+    let countries = std::fs::read_to_string("/usr/share/zoneinfo/iso3166.tab").unwrap_or_default();
+    parse_zones(&text, &countries)
 }
 
 pub fn current() -> String {
@@ -71,14 +165,37 @@ mod tests {
 
     const SAMPLE: &str = "# tzdata\nPL\t+5215+02100\tEurope/Warsaw\nUS\t+404251-0740023\tAmerica/New_York\tEastern (most areas)\nAD,ES\t+4230+00131\tEurope/Andorra\n";
 
+    const COUNTRIES: &str = "# iso3166\nPL\tPoland\nAD\tAndorra\n";
+
     #[test]
     fn the_list_reads_tzdata_and_always_has_utc() {
-        let zones = parse_zones(SAMPLE);
-        assert_eq!(zones[0].name, "America/New_York");
-        assert_eq!(zones[0].place, "Eastern (most areas)");
-        assert!(zones.iter().any(|z| z.name == "Europe/Warsaw" && z.place == "PL"));
-        assert!(zones.iter().any(|z| z.name == "Europe/Andorra" && z.place == "AD ES"));
+        let zones = parse_zones(SAMPLE, COUNTRIES);
+        assert_eq!(zones[0].name, "UTC");
+        assert_eq!(zones[1].name, "America/New_York");
+        assert_eq!(zones[1].place, "Eastern (most areas)");
+        assert_eq!(zones[1].city(), "New York");
+        assert!(zones.iter().any(|z| z.name == "Europe/Warsaw" && z.place == "Poland"));
+        assert!(zones.iter().any(|z| z.name == "Europe/Andorra" && z.place == "Andorra, ES"));
         assert!(zones.iter().any(|z| z.name == "UTC"));
-        assert_eq!(parse_zones("")[0].name, "UTC");
+        assert_eq!(parse_zones("", "")[0].name, "UTC");
+    }
+
+    #[test]
+    fn coordinates_read_as_degrees() {
+        let (lat, lon) = parse_coordinates("+404251-0740023").unwrap();
+        assert!((lat - 40.714).abs() < 0.01 && (lon + 74.006).abs() < 0.01);
+        let (lat, lon) = parse_coordinates("+5215+02100").unwrap();
+        assert!((lat - 52.25).abs() < 0.01 && (lon - 21.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_tap_picks_the_closest_city_and_keys_walk_the_map() {
+        let zones = parse_zones(SAMPLE, COUNTRIES);
+        let warsaw = zones.iter().position(|z| z.name == "Europe/Warsaw").unwrap();
+        let andorra = zones.iter().position(|z| z.name == "Europe/Andorra").unwrap();
+        assert_eq!(nearest(&zones, 51.0, 19.0), Some(warsaw));
+        assert_eq!(step(&zones, warsaw, 0, -1), Some(andorra));
+        assert_eq!(step(&zones, andorra, 1, 0), Some(warsaw));
+        assert_eq!(step(&zones, warsaw, 0, 1), None);
     }
 }

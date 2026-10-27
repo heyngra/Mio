@@ -39,7 +39,6 @@ pub enum Action {
     OpenFolders,
     OpenKeyboard,
     OpenTimezone,
-    SelectTimezone(usize),
     SelectLayout(&'static str),
     EjectStick,
     ForgetDevice,

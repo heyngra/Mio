@@ -1,0 +1,186 @@
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Button } from "../components/button.slint";
+
+export struct MapDot {
+    x: float,
+    y: float,
+}
+
+export global TimezoneMap {
+    in property <[MapDot]> dots;
+    in property <float> picked-x: -1;
+    in property <float> picked-y: -1;
+    in property <string> city;
+    in property <string> place;
+    in property <string> time;
+    in property <string> offset;
+    callback tapped(float, float, bool);
+    callback step(int);
+    callback utc();
+    callback back();
+}
+
+export component TimezonePage inherits Rectangle {
+    in property <[MapDot]> dots: TimezoneMap.dots;
+    in property <float> picked-x: TimezoneMap.picked-x;
+    in property <float> picked-y: TimezoneMap.picked-y;
+    in property <string> city: TimezoneMap.city;
+    in property <string> place: TimezoneMap.place;
+    in property <string> time: TimezoneMap.time;
+    in property <string> offset: TimezoneMap.offset;
+    private property <float> aspect: 1440 / 568;
+    private property <length> map-w: min(root.width - 80px, (root.height - 150px - 170px) * aspect);
+    Button {
+        x: 40px;
+        y: 28px;
+        text: "Back";
+        icon: Icons.chevron-left;
+        kind: "ghost";
+        small: true;
+        clicked => {
+            TimezoneMap.back();
+        }
+    }
+    Text {
+        x: 40px;
+        y: 88px;
+        height: 40.5px;
+        text: "Time zone";
+        color: Theme.text;
+        font-size: 30px;
+        font-weight: 800;
+        letter-spacing: -0.6px;
+        vertical-alignment: center;
+    }
+    map := Rectangle {
+        x: (root.width - root.map-w) / 2;
+        y: 150px;
+        width: root.map-w;
+        height: root.map-w / root.aspect;
+        background: Theme.surface;
+        border-radius: Theme.r-card;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: @image-url("../images/world.svg");
+            colorize: Theme.surface-3;
+            image-fit: fill;
+        }
+        for d in root.dots: Rectangle {
+            x: d.x * parent.width - 2px;
+            y: d.y * parent.height - 2px;
+            width: 4px;
+            height: 4px;
+            border-radius: 2px;
+            background: Theme.faint;
+        }
+        if root.picked-x >= 0: Rectangle {
+            x: root.picked-x * parent.width - 11px;
+            y: root.picked-y * parent.height - 11px;
+            width: 22px;
+            height: 22px;
+            border-radius: 11px;
+            background: Theme.accent.with-alpha(0.25);
+            border-width: 2px;
+            border-color: Theme.accent;
+            Rectangle {
+                x: 6px;
+                y: 6px;
+                width: 10px;
+                height: 10px;
+                border-radius: 5px;
+                background: Theme.accent;
+            }
+        }
+        TouchArea {
+            moved => {
+                if self.pressed {
+                    TimezoneMap.tapped(self.mouse-x / self.width, self.mouse-y / self.height, false);
+                }
+            }
+            clicked => {
+                TimezoneMap.tapped(self.pressed-x / self.width, self.pressed-y / self.height, true);
+            }
+        }
+    }
+    Rectangle {
+        x: map.x;
+        y: map.y + map.height + 20px;
+        width: map.width;
+        height: 108px;
+        background: Theme.surface;
+        border-radius: Theme.r-card;
+        border-width: 0.8px;
+        border-color: Theme.line;
+        HorizontalLayout {
+            padding-left: 24px;
+            padding-right: 20px;
+            spacing: 16px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 4px;
+                Text {
+                    text: root.city;
+                    color: Theme.text;
+                    font-size: 26px;
+                    font-weight: 800;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.place;
+                    color: Theme.dim;
+                    font-size: Theme.font;
+                    overflow: elide;
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 0;
+                alignment: center;
+                spacing: 4px;
+                Text {
+                    text: root.time;
+                    color: Theme.text;
+                    font-size: 26px;
+                    font-weight: 700;
+                    horizontal-alignment: right;
+                }
+                Text {
+                    text: root.offset;
+                    color: Theme.dim;
+                    font-size: Theme.font;
+                    horizontal-alignment: right;
+                }
+            }
+            HorizontalLayout {
+                horizontal-stretch: 0;
+                alignment: end;
+                spacing: 8px;
+                padding-top: 32px;
+                padding-bottom: 32px;
+                Button {
+                    icon: Icons.chevron-left;
+                    small: true;
+                    clicked => {
+                        TimezoneMap.step(-1);
+                    }
+                }
+                Button {
+                    icon: Icons.chevron-right;
+                    small: true;
+                    clicked => {
+                        TimezoneMap.step(1);
+                    }
+                }
+                Button {
+                    text: "UTC";
+                    small: true;
+                    clicked => {
+                        TimezoneMap.utc();
+                    }
+                }
+            }
+        }
+    }
+}
