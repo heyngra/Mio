@@ -8,6 +8,7 @@ component Key inherits Rectangle {
     in property <image> icon;
     in property <bool> mod: false;
     in property <bool> go: false;
+    in property <bool> on: false;
     callback pressed();
     height: 60px;
     border-radius: 14px;
@@ -21,14 +22,14 @@ component Key inherits Rectangle {
         background: Theme.surface-3;
         visible: !root.mod && !root.go;
     }
-    background: root.go ? (area.pressed ? Theme.accent.darker(0.1) : Theme.accent) : root.mod ? (area.pressed ? Theme.surface.with-alpha(0.6) : Theme.surface-3) : (area.pressed ? Theme.surface-3 : Theme.surface-2);
+    background: root.go ? (area.pressed ? Theme.accent.darker(0.1) : Theme.accent) : root.on ? Theme.accent-soft : root.mod ? (area.pressed ? Theme.surface.with-alpha(0.6) : Theme.surface-3) : (area.pressed ? Theme.surface-3 : Theme.surface-2);
     Text {
         x: 0px;
         y: 0px;
         width: parent.width;
         height: parent.height;
         text: root.label;
-        color: root.go ? Theme.on-accent : root.mod ? Theme.dim : Theme.text;
+        color: root.go ? Theme.on-accent : root.on ? Theme.accent : root.mod ? Theme.dim : Theme.text;
         font-size: root.mod ? 16px : 22px;
         font-weight: root.mod ? 600 : 500;
         horizontal-alignment: center;
@@ -39,7 +40,7 @@ component Key inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         source: root.icon;
-        tint: root.mod ? Theme.dim : Theme.text;
+        tint: root.on ? Theme.accent : root.mod ? Theme.dim : Theme.text;
         size: 24px;
     }
     area := TouchArea {
@@ -56,6 +57,8 @@ export component Osk inherits Rectangle {
     callback close();
     callback suggest(int);
     in-out property <bool> shift: false;
+    in-out property <bool> caps-lock: false;
+    private property <bool> shift-armed: false;
     in-out property <bool> symbols: false;
     private property <[string]> letters-low: ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "a", "s", "d", "f", "g", "h", "j", "k", "l", "'", "z", "x", "c", "v", "b", "n", "m", ".", "-", "_"];
     private property <[string]> letters-up: ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "A", "S", "D", "F", "G", "H", "J", "K", "L", "'", "Z", "X", "C", "V", "B", "N", "M", ".", "-", "_"];
@@ -64,6 +67,19 @@ export component Osk inherits Rectangle {
     private property <[string]> digits: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
     height: 412.8px;
     background: Theme.surface;
+    shift-timer := Timer {
+        interval: 350ms;
+        running: root.shift-armed;
+        triggered => {
+            root.shift-armed = false;
+        }
+    }
+    function letter(text: string) {
+        root.typed(text);
+        if (root.shift && !root.caps-lock) {
+            root.shift = false;
+        }
+    }
     drop-shadow-color: Theme.shadow;
     drop-shadow-blur: 40px;
     drop-shadow-offset-y: -12px;
@@ -126,7 +142,7 @@ export component Osk inherits Rectangle {
                 width: 94px;
                 label: root.keys[i];
                 pressed => {
-                    root.typed(root.keys[i]);
+                    root.letter(root.keys[i]);
                 }
             }
             Key {
@@ -146,15 +162,26 @@ export component Osk inherits Rectangle {
                 width: 80px;
                 mod: true;
                 icon: Icons.arrow-big-up;
+                on: root.shift;
                 pressed => {
-                    root.shift = !root.shift;
+                    if (root.caps-lock) {
+                        root.caps-lock = false;
+                        root.shift = false;
+                    } else if (root.shift-armed) {
+                        root.caps-lock = true;
+                        root.shift = true;
+                        root.shift-armed = false;
+                    } else {
+                        root.shift = !root.shift;
+                        root.shift-armed = root.shift;
+                    }
                 }
             }
             for i in 9: Key {
                 width: 94px;
                 label: root.keys[10 + i];
                 pressed => {
-                    root.typed(root.keys[10 + i]);
+                    root.letter(root.keys[10 + i]);
                 }
             }
             Key {
@@ -182,7 +209,7 @@ export component Osk inherits Rectangle {
                 width: 94px;
                 label: root.keys[20 + i];
                 pressed => {
-                    root.typed(root.keys[20 + i]);
+                    root.letter(root.keys[20 + i]);
                 }
             }
             Key {
