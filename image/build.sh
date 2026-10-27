@@ -111,12 +111,21 @@ SFS_SHA=$(head -c "$SFS_USED" "$WORK/root.sfs" | sha256sum | cut -d' ' -f1)
 echo "root image: $((SFS_BYTES / MIB)) MiB (zstd $SFS_LEVEL), kernel: ${KERNEL##*/}, initramfs: $(( $(stat -c %s "$INITRD") / MIB )) MiB"
 
 make_disk() {
-    local name="$1" cmdline="$2" player_cmdline="$3" timeout="$4" prod_entry=""
+    local name="$1" cmdline="$2" player_cmdline="$3" timeout="$4" hidden="${5:-0}" quiet="${6:-}" prod_entry="" menu_start="set timeout=$4"
     if [ "$player_cmdline" = "animeos.mode=player" ]; then
         prod_entry="menuentry \"Anime OS\" {
-    linux /vmlinuz boot=animeos ro $cmdline animeos.mode=player animeos.player=prod
+    linux /vmlinuz boot=animeos ro $cmdline $quiet animeos.mode=player animeos.player=prod
     initrd /initrd.img
 }"
+    fi
+    if [ "$hidden" = 1 ]; then
+        menu_start="set timeout_style=hidden
+set timeout=0
+set gfxpayload=keep
+if keystatus --shift; then
+    set timeout_style=menu
+    set timeout=-1
+fi"
     fi
     local esp_tree="$WORK/esp-tree"
     rm -rf "$esp_tree"
@@ -127,7 +136,7 @@ make_disk() {
     cp "$KERNEL" "$esp_tree/vmlinuz"
     cp "$INITRD" "$esp_tree/initrd.img"
     cat >"$esp_tree/EFI/debian/grub.cfg" <<GRUBCFG
-set timeout=$timeout
+$menu_start
 set default=0
 $prod_entry
 menuentry "Anime OS: player test (cage + video, self-test first, Esc exits)" {
@@ -170,7 +179,7 @@ SFDISK
 }
 
 echo "== 5/6 flashable image (ESP + disk)"
-make_disk "animeos-$VERSION" "console=tty0 audit=0" "animeos.mode=player" 10
+make_disk "animeos-$VERSION" "console=tty0 audit=0" "animeos.mode=player" 10 1 \n    "quiet splash loglevel=3 rd.udev.log_level=3 vt.global_cursor_default=0 systemd.show_status=false"
 if [ "$WITH_TEST" = 1 ]; then
     echo "== 6/6 test image (serial console, software-rendered headless player test, powers off after the self-check)"
     make_disk "animeos-$VERSION-test" "console=tty0 console=ttyS0,115200 audit=0 usb-storage.delay_use=0 animeos.test=poweroff" \

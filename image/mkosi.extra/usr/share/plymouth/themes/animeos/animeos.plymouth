@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Anime OS
+Description=The Anime OS logo on black with a thin progress bar. No text, no spinner.
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/animeos
+ScriptFile=/usr/share/plymouth/themes/animeos/animeos.script
