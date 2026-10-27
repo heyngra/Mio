@@ -1,0 +1,9 @@
+import { Theme } from "../theme.slint";
+
+export component Star inherits Path {
+    in property <color> tint: Theme.warn;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    commands: "M 12 2 L 15.09 8.26 L 22 9.27 L 17 14.14 L 18.18 21.02 L 12 17.77 L 5.82 21.02 L 7 14.14 L 2 9.27 L 8.91 8.26 Z";
+    fill: root.tint;
+}
