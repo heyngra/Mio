@@ -11,6 +11,7 @@ component Tab inherits Rectangle {
     in property <bool> on;
     callback clicked();
     horizontal-stretch: 1;
+    height: 40px;
     border-radius: 20px;
     background: root.on ? #ffffff26 : transparent;
     Text {
@@ -32,47 +33,107 @@ component SheetRow inherits Rectangle {
     in property <RowData> data;
     in property <bool> selected;
     callback clicked();
-    height: 76px;
+    height: 104.4px;
     border-radius: 16px;
     background: root.data.marker == 1 ? Theme.accent.with-alpha(0.25) : area.has-hover ? #ffffff12 : transparent;
-    HorizontalLayout {
-        padding: 10px;
-        spacing: 14px;
-        if root.data.icon.width > 0: Rectangle {
-            width: 52px;
-            height: 52px;
+    if root.data.thumb.width > 0: Rectangle {
+        x: 10px;
+        y: 10px;
+        width: 150px;
+        height: 84.4px;
+        border-radius: 10px;
+        clip: true;
+        background: #ffffff14;
+        Image {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            source: root.data.thumb;
+            image-fit: cover;
+            opacity: root.data.marker == 3 ? 0.5 : 1.0;
+        }
+        if root.data.marker == 1: Rectangle {
+            x: 0px;
+            y: parent.height - self.height;
+            width: parent.width;
+            height: 5px;
+            background: #00000080;
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width * clamp(root.data.progress, 0.0, 1.0);
+                height: parent.height;
+                background: Theme.accent;
+            }
+        }
+        if root.data.badge.width > 0: Icon {
+            x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            border-radius: 12px;
-            background: #ffffff14;
-            Icon {
-                source: root.data.icon;
-                tint: root.data.marker == 1 ? Theme.accent : #ffffffc0;
-                size: 24px;
-            }
+            source: root.data.badge;
+            tint: #ffffff;
+            size: 28px;
         }
-        VerticalLayout {
-            alignment: center;
-            spacing: 2px;
-            Text {
-                text: root.data.title;
-                color: root.data.marker == 3 ? #ffffffb0 : #ffffff;
-                font-size: 16px;
-                font-weight: 600;
-                overflow: elide;
-            }
-            if root.data.subtitle != "": Text {
-                text: root.data.subtitle;
-                color: #ffffff90;
-                font-size: 13px;
-                overflow: elide;
-            }
+    }
+    if root.data.thumb.width == 0: Rectangle {
+        x: 10px;
+        y: 10px;
+        width: 52px;
+        height: 52px;
+        border-radius: 12px;
+        background: #ffffff14;
+        Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: root.data.icon;
+            tint: root.data.marker == 1 ? Theme.accent : #ffffffc0;
+            size: 24px;
         }
-        if root.data.trailing != "": Text {
-            text: root.data.trailing;
-            color: #ffffff90;
-            font-size: 13px;
-            vertical-alignment: center;
-        }
+    }
+    Text {
+        x: root.data.thumb.width > 0 ? 176px : 74px;
+        y: root.data.thumb.width > 0 ? 20.8px : 20px;
+        width: parent.width - self.x - 14px;
+        height: 17.6px;
+        text: root.data.kicker;
+        color: #ffffff90;
+        font-size: 13px;
+        font-weight: 700;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Text {
+        x: root.data.thumb.width > 0 ? 176px : 74px;
+        y: root.data.thumb.width > 0 ? 41.3px : 40px;
+        width: parent.width - self.x - 14px;
+        height: 21.6px;
+        text: root.data.title;
+        color: #ffffff;
+        font-size: 16px;
+        font-weight: 600;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Text {
+        x: root.data.thumb.width > 0 ? 176px : 74px;
+        y: root.data.thumb.width > 0 ? 65.9px : 64px;
+        width: parent.width - self.x - 14px;
+        height: 17.6px;
+        text: root.data.subtitle;
+        color: #ffffff80;
+        font-size: 13px;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if root.data.trailing != "": Text {
+        x: parent.width - self.width - 14px;
+        y: (parent.height - self.height) / 2;
+        width: self.preferred-width;
+        height: 20px;
+        text: root.data.trailing;
+        color: #ffffff90;
+        font-size: 14px;
+        vertical-alignment: center;
     }
     area := TouchArea {
         clicked => {
@@ -84,7 +145,6 @@ component SheetRow inherits Rectangle {
         radius: 16px;
     }
 }
-
 component RoundButton inherits Rectangle {
     in property <image> icon;
     callback clicked();
@@ -124,7 +184,7 @@ export component Sheet inherits Rectangle {
     callback switched(int, bool);
     callback close();
     width: 480px;
-    background: #101116f8;
+    background: #101116f2;
     Rectangle {
         x: 0px;
         width: 1px;
@@ -133,10 +193,12 @@ export component Sheet inherits Rectangle {
     TouchArea { }
     VerticalLayout {
         padding: 24px;
-        spacing: 14px;
+        spacing: 18px;
         Rectangle {
-            height: 48px;
+            height: 49.6px;
             border-radius: 24px;
+            border-width: 1px;
+            border-color: #ffffff14;
             background: #ffffff14;
             HorizontalLayout {
                 padding: 4px;
@@ -171,11 +233,30 @@ export component Sheet inherits Rectangle {
                 }
             }
         }
-        if root.heading != "": Text {
-            text: root.heading;
-            color: #ffffff;
-            font-size: 18px;
-            font-weight: 700;
+        if root.heading != "": Rectangle {
+            height: 23px;
+            Text {
+                x: 0px;
+                y: 0px;
+                width: self.preferred-width;
+                height: parent.height;
+                text: root.heading;
+                color: #ffffff;
+                font-size: 17px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+            if root.note != "": Text {
+                x: parent.width - self.width;
+                y: 0px;
+                width: self.preferred-width;
+                height: parent.height;
+                text: root.note;
+                color: #ffffffa0;
+                font-size: 14px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
         }
         if root.rows.length > 0: ListView {
             vertical-stretch: 1;

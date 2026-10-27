@@ -719,6 +719,9 @@ fn to_model(rows: &[Row]) -> ModelRc<RowData> {
         .iter()
         .enumerate()
         .map(|(i, r)| RowData {
+            kicker: SharedString::new(),
+            thumb: Default::default(),
+            badge: Default::default(),
             title: r.title.clone().into(),
             subtitle: r.subtitle.clone().into(),
             trailing: r.trailing.clone().into(),
