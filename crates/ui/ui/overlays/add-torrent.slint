@@ -1,0 +1,178 @@
+import { Theme } from "../theme.slint";
+import { Button } from "../components/button.slint";
+import { Icon } from "../components/icon.slint";
+import { Icons } from "../icons.slint";
+
+export component AddTorrentModal inherits Rectangle {
+    in property <string> link;
+    in property <string> size;
+    in property <string> free;
+    callback paste();
+    callback pick-file();
+    callback cancel();
+    callback play();
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: Theme.scrim;
+        TouchArea { }
+    }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 640px;
+        height: 395.2px;
+        border-radius: 28px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.line;
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-blur: 80px;
+        drop-shadow-offset-y: 30px;
+        Text {
+            x: 32px;
+            y: 32.8px;
+            width: parent.width - 64px;
+            height: 32.4px;
+            text: @tr("Add torrent");
+            color: Theme.text;
+            font-size: 24px;
+            font-weight: 700;
+            letter-spacing: -0.2px;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            x: 32px;
+            y: 87.2px;
+            width: parent.width - 64px;
+            height: 56px;
+            border-radius: 16px;
+            background: Theme.surface;
+            border-width: 2px;
+            border-color: Theme.accent;
+            Icon {
+                x: 18px;
+                y: (parent.height - self.height) / 2;
+                source: Icons.magnet;
+                tint: Theme.text;
+                size: 20px;
+            }
+            Text {
+                x: 50px;
+                y: 0px;
+                width: parent.width - 68px;
+                height: parent.height;
+                text: root.link;
+                color: Theme.text;
+                font-size: 17px;
+                font-weight: 400;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            TouchArea {
+                clicked => {
+                    root.paste();
+                }
+            }
+        }
+        HorizontalLayout {
+            x: 32px;
+            y: 157.2px;
+            width: parent.width - 64px;
+            height: 52px;
+            spacing: 12px;
+            Rectangle {
+                width: (parent.width - 12px) / 2;
+                Button {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    text: @tr("Paste");
+                    icon: Icons.clipboard-paste;
+                    clicked => {
+                        root.paste();
+                    }
+                }
+            }
+            Rectangle {
+                width: (parent.width - 12px) / 2;
+                Button {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    text: @tr(".torrent from a drive");
+                    icon: Icons.file;
+                    clicked => {
+                        root.pick-file();
+                    }
+                }
+            }
+        }
+        Rectangle {
+            x: 32px;
+            y: 227.2px;
+            width: parent.width - 64px;
+            height: 55.2px;
+            border-radius: 18px;
+            background: Theme.surface-2;
+            border-width: 1px;
+            border-color: Theme.line;
+            Icon {
+                x: 16px;
+                y: (parent.height - self.height) / 2;
+                source: Icons.memory-stick;
+                tint: Theme.ok;
+                size: 20px;
+            }
+            size-text := Text {
+                x: 48px;
+                y: (parent.height - self.height) / 2;
+                width: self.preferred-width;
+                height: 18.9px;
+                text: root.size;
+                color: Theme.text;
+                font-size: 14px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+            Text {
+                x: 48px + size-text.preferred-width + 4px;
+                y: (parent.height - self.height) / 2;
+                width: parent.width - (40px + 8px + size-text.preferred-width + 4px + 16px);
+                height: 18.9px;
+                text: root.free;
+                color: Theme.dim;
+                font-size: 14px;
+                font-weight: 400;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+        }
+        HorizontalLayout {
+            x: 32px;
+            y: 310.4px;
+            width: parent.width - 64px;
+            height: 52px;
+            spacing: 12px;
+            alignment: end;
+            Button {
+                text: @tr("Cancel");
+                kind: "ghost";
+                clicked => {
+                    root.cancel();
+                }
+            }
+            Button {
+                text: @tr("Play");
+                icon: Icons.play;
+                kind: "primary";
+                clicked => {
+                    root.play();
+                }
+            }
+        }
+    }
+}
