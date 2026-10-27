@@ -16,7 +16,7 @@ export component SeekBar inherits Rectangle {
     for seg in root.segs: Rectangle {
         x: root.width * seg.start;
         y: (root.height - self.height) / 2;
-        width: max(4px, root.width * (seg.end - seg.start) - 4px);
+        width: max(4px, root.width * (seg.end - seg.start));
         height: root.bar-h;
         border-radius: self.height / 2;
         background: #ffffff40;
