@@ -1,0 +1,59 @@
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Rail } from "../shell/rail.slint";
+import { Status } from "../shell/status.slint";
+import { UpdatesScreen } from "../settings/updates.slint";
+
+export component Preview inherits Window {
+    background: Theme.bg;
+    default-font-family: Theme.font-family;
+
+    Rail {
+        x: 0px;
+        y: 0px;
+        width: 92px;
+        height: 864px;
+        active: 6;
+        torrents: 1;
+        show-schedule: true;
+        show-torrents: true;
+    }
+
+    UpdatesScreen {
+        x: 92px;
+        y: 0px;
+        width: 1444px;
+        height: 864px;
+        release-name: "Anime OS 0.5.0";
+        release-detail: "412 MB · released 24 Oct 2026";
+        changes: [
+            "Torrent streaming with the RAM buffer view",
+            "Seek previews while dragging",
+            "Six themes, including Daylight and Pastel"
+        ];
+        slots-detail: "A: 0.4.2 · B: 0.5.0";
+        previous-version: "0.4.2";
+        check-automatically: true;
+    }
+
+    status-bar := Rectangle {
+        x: 0px;
+        y: 16px;
+        width: 1536px;
+        height: 44px;
+        Status {
+            x: 1536px - self.pill-width - 20px;
+            y: 0px;
+            data: {
+                speed: "",
+                not-saving: false,
+                volume-icon: Icons.volume-2,
+                wifi-icon: Icons.wifi,
+                battery-icon: Icons.battery-full,
+                battery-text: "78%",
+                battery-low: false,
+                time: "21:42",
+            };
+        }
+    }
+}
