@@ -332,6 +332,9 @@ export component PlayerScreen inherits Rectangle {
     in property <float> level-value: Player.level-value;
     in property <string> level-text: Player.level-text;
     in property <bool> hold: Player.hold;
+    in property <bool> brightness-shown: Player.brightness-shown;
+    in property <float> brightness: Player.brightness;
+    in property <string> brightness-text: Player.brightness-text;
     in property <bool> buffering: Player.buffering;
     in property <int> buffer-percent: Player.buffer-percent;
     in property <string> buffer-info: Player.buffer-info;
@@ -401,48 +404,70 @@ export component PlayerScreen inherits Rectangle {
     }
 
     if root.jump-side != 0: Rectangle {
-        x: root.jump-side < 0 ? 0px : parent.width * 0.64;
-        width: parent.width * 0.36;
-        background: @radial-gradient(circle, #ffffff30 0%, #ffffff00 100%);
-        VerticalLayout {
+        x: root.jump-side < 0 ? -parent.width * 0.36 : parent.width;
+        y: 0px;
+        width: parent.width * 0.72;
+        height: parent.height;
+        opacity: 0.22;
+        background: @radial-gradient(circle, #ffffff 0%, transparent 70%);
+    }
+    if root.jump-side != 0: VerticalLayout {
+        x: root.jump-side < 0 ? parent.width * 0.12 : parent.width * 0.88 - self.width;
+        y: (parent.height - self.height) / 2;
+        width: jump-label.preferred-width;
+        spacing: 6px;
+        alignment: center;
+        HorizontalLayout {
+            width: 108px;
+            height: 36px;
+            spacing: 0px;
             alignment: center;
-            spacing: 6px;
-            Icon {
-                source: root.jump-side < 0 ? Icons.rotate-ccw : Icons.rotate-cw;
+            for i in 3: Icon {
+                width: 36px;
+                height: 36px;
+                source: root.jump-side < 0 ? Icons.chevron-left : Icons.chevron-right;
                 tint: #ffffff;
-                size: 48px;
-                x: (parent.width - self.width) / 2;
+                size: 36px;
             }
-            Text {
-                text: root.jump-text;
-                color: #ffffff;
-                font-size: 20px;
-                font-weight: 800;
-                horizontal-alignment: center;
-            }
+        }
+        jump-label := Text {
+            width: self.preferred-width;
+            text: root.jump-text;
+            color: #ffffff;
+            font-size: 20px;
+            font-weight: 800;
+            horizontal-alignment: center;
         }
     }
     if root.level-kind == "volume": VerticalLayout {
-        x: parent.width - 120px;
+        x: parent.width - 85.5px;
         y: (parent.height - self.height) / 2;
-        width: 72px;
+        width: 37.5px;
         spacing: 12px;
         alignment: center;
-        Icon {
-            source: root.volume-icon;
-            tint: #ffffff;
-            size: 28px;
-            x: (parent.width - self.width) / 2;
+        Rectangle {
+            width: 28px;
+            height: 28px;
+            Icon {
+                x: 0px;
+                y: 0px;
+                width: 28px;
+                height: 28px;
+                source: root.volume-icon;
+                tint: #ffffff;
+                size: 28px;
+            }
         }
         Rectangle {
             width: 12px;
             height: 260px;
-            x: (parent.width - self.width) / 2;
             border-radius: 6px;
             background: #ffffff38;
             clip: true;
             Rectangle {
                 y: parent.height * (1 - clamp(root.level-value, 0.0, 1.0));
+                width: parent.width;
+                height: parent.height * clamp(root.level-value, 0.0, 1.0);
                 background: #ffffff;
             }
         }
@@ -454,20 +479,27 @@ export component PlayerScreen inherits Rectangle {
             horizontal-alignment: center;
         }
     }
-    if root.level-kind == "brightness": Pill {
+    if root.level-kind == "brightness" || root.brightness-shown: Pill {
         x: (parent.width - self.width) / 2;
         y: 40px;
-        width: 290px;
-        HorizontalLayout {
+        width: pill-row.preferred-width;
+        pill-row := HorizontalLayout {
             padding-left: 20px;
             padding-right: 20px;
             spacing: 10px;
             alignment: center;
-            Icon {
-                source: Icons.sun;
-                tint: #ffffff;
-                size: 20px;
-                y: (parent.height - self.height) / 2;
+            Rectangle {
+                width: 20px;
+                height: 20px;
+                Icon {
+                    x: 0px;
+                    y: 0px;
+                    width: 20px;
+                    height: 20px;
+                    source: Icons.sun;
+                    tint: #ffffff;
+                    size: 20px;
+                }
             }
             Rectangle {
                 width: 160px;
@@ -477,20 +509,21 @@ export component PlayerScreen inherits Rectangle {
                 background: #ffffff38;
                 clip: true;
                 Rectangle {
-                    width: parent.width * clamp(root.level-value, 0.0, 1.0);
+                    x: 0px;
+                    width: parent.width * clamp(root.brightness-shown ? root.brightness : root.level-value, 0.0, 1.0);
+                    height: parent.height;
                     background: #ffffff;
                 }
             }
             Text {
-                text: root.level-text;
+                text: root.brightness-shown ? root.brightness-text : root.level-text;
                 color: #ffffff;
                 font-size: 16px;
                 font-weight: 700;
                 vertical-alignment: center;
             }
         }
-    }
-    if root.hold: Pill {
+    }    if root.hold: Pill {
         x: (parent.width - self.width) / 2;
         y: 40px;
         width: 120px;

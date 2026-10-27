@@ -1,0 +1,30 @@
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { PlayerScreen } from "../player/player.slint";
+
+export component Preview inherits Window {
+    background: #000000;
+    default-font-family: Theme.font-family;
+
+    PlayerScreen {
+        x: 0px;
+        y: 0px;
+        width: 1536px;
+        height: 864px;
+        video: @image-url("../../../../.local/mockup-assets/art/154587-ep5.jpg");
+        title: "Frieren: Beyond Journey's End";
+        subtitle: "Episode 5 · Phantoms of the Dead";
+        caption: "Even if I find a spell to fix it,\nit won't bring back the time I lost.";
+        controls: false;
+        paused: false;
+        jump-side: -1;
+        jump-text: "10 seconds";
+        level-kind: "volume";
+        level-value: 0.64;
+        level-text: "64%";
+        volume-icon: Icons.volume-2;
+        brightness-shown: true;
+        brightness: 0.7;
+        brightness-text: "70%";
+    }
+}
