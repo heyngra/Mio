@@ -1,0 +1,170 @@
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Toggle } from "../components/toggle.slint";
+import { SettingsRow, SettingsGroup, SettingsPanel } from "parts.slint";
+import { SettingsNav } from "nav.slint";
+
+export component NetworkScreen inherits Rectangle {
+    in property <bool> wifi-on;
+    in property <bool> vpn-on;
+    in property <string> vpn-use;
+    in property <bool> kill-switch-on;
+    callback nav-picked(int);
+    callback wifi-toggled(bool);
+    callback vpn-toggled(bool);
+    callback kill-switch-toggled(bool);
+    callback row-picked(int);
+
+    SettingsNav {
+        x: 40px;
+        y: 28px;
+        active: 4;
+        updates-badge: "1";
+        picked(i) => {
+            root.nav-picked(i);
+        }
+    }
+    Rectangle {
+        x: 334px;
+        y: 28px;
+        width: 980px;
+        height: 874.6px;
+        VerticalLayout {
+            width: parent.width;
+            height: parent.height;
+            padding-top: 74px;
+            HorizontalLayout {
+                height: 32px;
+                Text {
+                    horizontal-stretch: 0;
+                    text: "Wi-Fi";
+                    color: Theme.text;
+                    font-size: Theme.font-xl;
+                    font-weight: 700;
+                    letter-spacing: -0.2px;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+                Rectangle {
+                    width: 52px;
+                    height: parent.height;
+                    Toggle {
+                        y: (parent.height - self.height) / 2;
+                        on: root.wifi-on;
+                        toggled(v) => {
+                            root.wifi-toggled(v);
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                height: 14px;
+            }
+            SettingsPanel {
+                rows: 5;
+                SettingsRow {
+                    accent: true;
+                    icon: Icons.wifi;
+                    title: "HomeNet";
+                    sub: "Connected · 5 GHz · 192.168.1.42";
+                    tag: "Connected";
+                    tag-kind: "ok";
+                    chevron: true;
+                    clicked => {
+                        root.row-picked(0);
+                    }
+                }
+                SettingsRow {
+                    icon: Icons.wifi;
+                    title: "HomeNet-2.4";
+                    sub: "Saved";
+                    trailing-icon: Icons.lock;
+                    clicked => {
+                        root.row-picked(1);
+                    }
+                }
+                SettingsRow {
+                    icon: Icons.wifi-low;
+                    title: "UPC Wi-Free";
+                    sub: "Open network";
+                    clicked => {
+                        root.row-picked(2);
+                    }
+                }
+                SettingsRow {
+                    icon: Icons.wifi-low;
+                    title: "DIRECT-roku-447";
+                    sub: "Secured";
+                    trailing-icon: Icons.lock;
+                    clicked => {
+                        root.row-picked(3);
+                    }
+                }
+                SettingsRow {
+                    icon: Icons.plus;
+                    title: "Join hidden network";
+                    chevron: true;
+                    divider: false;
+                    clicked => {
+                        root.row-picked(4);
+                    }
+                }
+            }
+            SettingsGroup {
+                title: "VPN";
+                rows: 4;
+                SettingsRow {
+                    accent: true;
+                    icon: Icons.shield-check;
+                    title: "WireGuard · Mullvad NL";
+                    sub: "Connected 42 min · 185.65.134.x";
+                    switch-state: root.vpn-on ? 2 : 1;
+                    switched(v) => {
+                        root.vpn-toggled(v);
+                    }
+                }
+                SettingsRow {
+                    icon: Icons.route;
+                    title: "Use VPN for";
+                    value: root.vpn-use;
+                    chevron: true;
+                    clicked => {
+                        root.row-picked(5);
+                    }
+                }
+                SettingsRow {
+                    icon: Icons.octagon-pause;
+                    title: "Kill switch";
+                    switch-state: root.kill-switch-on ? 2 : 1;
+                    switched(v) => {
+                        root.kill-switch-toggled(v);
+                    }
+                }
+                SettingsRow {
+                    icon: Icons.file-plus;
+                    title: "Import configuration";
+                    chevron: true;
+                    divider: false;
+                    clicked => {
+                        root.row-picked(6);
+                    }
+                }
+            }
+            SettingsGroup {
+                title: "ETHERNET";
+                rows: 1;
+                SettingsRow {
+                    icon: Icons.cable;
+                    title: "Wired";
+                    sub: "Cable not connected";
+                    divider: false;
+                    clicked => {
+                        root.row-picked(7);
+                    }
+                }
+            }
+        }
+    }
+}

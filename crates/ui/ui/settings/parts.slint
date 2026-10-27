@@ -2,12 +2,17 @@ import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Icon } from "../components/icon.slint";
 import { Toggle } from "../components/toggle.slint";
+import { Tag } from "../components/tag.slint";
 
 export component SettingsRow inherits Rectangle {
     in property <image> icon;
+    in property <bool> accent: false;
     in property <string> title;
     in property <string> sub;
+    in property <string> tag;
+    in property <string> tag-kind: "ok";
     in property <string> value;
+    in property <image> trailing-icon;
     in property <bool> chevron;
     in property <int> switch-state;
     in property <bool> divider: true;
@@ -31,12 +36,12 @@ export component SettingsRow inherits Rectangle {
         width: 40px;
         height: 40px;
         border-radius: Theme.r-small;
-        background: Theme.surface-2;
+        background: root.accent ? Theme.accent-soft : Theme.surface-2;
         Icon {
             x: 10px;
             y: 10px;
             source: root.icon;
-            tint: Theme.dim;
+            tint: root.accent ? Theme.accent : Theme.dim;
             size: 20px;
         }
     }
@@ -67,12 +72,31 @@ export component SettingsRow inherits Rectangle {
                 vertical-alignment: center;
             }
         }
+        if root.tag != "": Rectangle {
+            width: tag-item.width;
+            height: parent.height;
+            tag-item := Tag {
+                y: (parent.height - self.height) / 2;
+                text: root.tag;
+                kind: root.tag-kind;
+            }
+        }
         if root.value != "": Text {
             text: root.value;
             color: Theme.dim;
             font-size: Theme.font;
             font-weight: 600;
             vertical-alignment: center;
+        }
+        if root.trailing-icon.width > 0: Rectangle {
+            width: 16px;
+            height: parent.height;
+            Icon {
+                y: (parent.height - self.height) / 2;
+                source: root.trailing-icon;
+                tint: Theme.text;
+                size: 16px;
+            }
         }
         if root.chevron: Rectangle {
             width: 20px;
@@ -93,6 +117,22 @@ export component SettingsRow inherits Rectangle {
                 }
             }
         }
+    }
+}
+
+export component SettingsPanel inherits Rectangle {
+    in property <int> rows: 1;
+    height: root.rows * 64px + 1.6px;
+    background: Theme.surface;
+    border-radius: 18px;
+    border-width: 0.8px;
+    border-color: Theme.line;
+    VerticalLayout {
+        x: 0.8px;
+        y: 0.8px;
+        width: parent.width - 1.6px;
+        height: parent.height - 1.6px;
+        @children
     }
 }
 
