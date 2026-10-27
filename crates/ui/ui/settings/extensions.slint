@@ -1,0 +1,132 @@
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Button } from "../components/button.slint";
+import { SettingsRow, SettingsGroup } from "parts.slint";
+import { SettingsNav } from "nav.slint";
+
+export component ExtensionsScreen inherits Rectangle {
+    in property <bool> nyaa-on;
+    in property <bool> subsplease-on;
+    in property <bool> animetosho-on;
+    callback nav-picked(int);
+    callback check-updates();
+    callback add-repository();
+    callback source-toggled(int, bool);
+    callback repository-removed(int);
+
+    SettingsNav {
+        x: 40px;
+        y: 28px;
+        active: 6;
+        updates-badge: "1";
+        picked(i) => {
+            root.nav-picked(i);
+        }
+    }
+    Rectangle {
+        x: 334px;
+        y: 28px;
+        width: 980px;
+        height: 670px;
+        VerticalLayout {
+            width: parent.width;
+            height: parent.height;
+            padding-top: 74px;
+            HorizontalLayout {
+                height: 44px;
+                spacing: 12px;
+                Text {
+                    horizontal-stretch: 0;
+                    text: "Extensions";
+                    color: Theme.text;
+                    font-size: Theme.font-xl;
+                    font-weight: 700;
+                    letter-spacing: -0.2px;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+                Button {
+                    text: "Check updates";
+                    icon: Icons.refresh-cw;
+                    small: true;
+                    clicked => {
+                        root.check-updates();
+                    }
+                }
+                Button {
+                    text: "Add repository";
+                    icon: Icons.plus;
+                    kind: "primary";
+                    small: true;
+                    clicked => {
+                        root.add-repository();
+                    }
+                }
+            }
+            SettingsGroup {
+                title: "TORRENT SOURCES · SHIRU AND HAYASE FORMAT";
+                rows: 3;
+                SettingsRow {
+                    accent: true;
+                    icon: Icons.puzzle;
+                    title: "Nyaa";
+                    sub: "v2.0.1 · codeberg.org/…/Hayase-Extensions · Sub · All languages";
+                    tag: "Medium accuracy";
+                    tag-kind: "normal";
+                    switch-state: root.nyaa-on ? 2 : 1;
+                    switched(v) => {
+                        root.source-toggled(0, v);
+                    }
+                }
+                SettingsRow {
+                    accent: true;
+                    icon: Icons.puzzle;
+                    title: "SubsPlease";
+                    sub: "v1.0.2 · same repository · Sub · English";
+                    tag: "High accuracy";
+                    switch-state: root.subsplease-on ? 2 : 1;
+                    switched(v) => {
+                        root.source-toggled(1, v);
+                    }
+                }
+                SettingsRow {
+                    icon: Icons.puzzle;
+                    title: "AnimeTosho";
+                    sub: "v1.3.0 · github.com/…/shiru-extensions";
+                    tag: "Medium accuracy";
+                    tag-kind: "normal";
+                    divider: false;
+                    switch-state: root.animetosho-on ? 2 : 1;
+                    switched(v) => {
+                        root.source-toggled(2, v);
+                    }
+                }
+            }
+            SettingsGroup {
+                title: "REPOSITORIES";
+                rows: 2;
+                SettingsRow {
+                    icon: Icons.link;
+                    title: "Hayase-Extensions";
+                    sub: "codeberg.org/Nicothekiller/Hayase-Extensions · 4 extensions";
+                    action-icon: Icons.trash-2;
+                    action => {
+                        root.repository-removed(0);
+                    }
+                }
+                SettingsRow {
+                    icon: Icons.link;
+                    title: "shiru-extensions";
+                    sub: "github.com/…/shiru-extensions · 6 extensions";
+                    divider: false;
+                    action-icon: Icons.trash-2;
+                    action => {
+                        root.repository-removed(1);
+                    }
+                }
+            }
+        }
+    }
+}

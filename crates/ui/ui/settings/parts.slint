@@ -3,6 +3,7 @@ import { Icons } from "../icons.slint";
 import { Icon } from "../components/icon.slint";
 import { Toggle } from "../components/toggle.slint";
 import { Tag } from "../components/tag.slint";
+import { Button } from "../components/button.slint";
 
 export component SettingsRow inherits Rectangle {
     in property <image> icon;
@@ -14,10 +15,12 @@ export component SettingsRow inherits Rectangle {
     in property <string> value;
     in property <image> trailing-icon;
     in property <bool> chevron;
+    in property <image> action-icon;
     in property <int> switch-state;
     in property <bool> divider: true;
     callback clicked();
     callback switched(bool);
+    callback action();
     height: 64px;
     if root.divider: Rectangle {
         y: 63.2px;
@@ -105,6 +108,19 @@ export component SettingsRow inherits Rectangle {
                 source: Icons.chevron-right;
                 tint: Theme.faint;
                 size: 20px;
+            }
+        }
+        if root.action-icon.width > 0: Rectangle {
+            width: 44px;
+            height: parent.height;
+            Button {
+                y: (parent.height - self.height) / 2;
+                kind: "ghost";
+                small: true;
+                icon: root.action-icon;
+                clicked => {
+                    root.action();
+                }
             }
         }
         if root.switch-state > 0: Rectangle {
