@@ -1,165 +1,175 @@
 import { Theme } from "../theme.slint";
-import { Browse } from "state.slint";
+import { CardData, FilterItem, ShelfData } from "../types.slint";
 import { FilterSeg } from "../components/seg.slint";
 import { Chip } from "../components/chip.slint";
 import { Icon } from "../components/icon.slint";
 import { Icons } from "../icons.slint";
-import { Poster } from "card.slint";
+import { ShelfRow } from "home.slint";
 
 export component SearchScreen inherits Rectangle {
+    in property <string> text;
+    in property <bool> caret;
+    in property <[FilterItem]> scope;
+    in property <int> scope-index: 0;
+    in property <[FilterItem]> chips;
+    in property <bool> filters: true;
+    in property <[ShelfData]> shelves;
+    in property <int> selected: 0;
+    callback field-clicked();
+    callback clear();
+    callback filters-toggled();
+    callback scope-picked(int);
+    callback chip-picked(int);
+    callback result(int, int);
+    callback more(int);
+
     private property <length> side: 40px;
-    private property <length> topline: 450px;
-    private property <length> field-w: root.width - 2 * root.side - root.topline - 16px - 64px;
-    private property <string> text: Browse.search-text == "" ? @tr("Search the library") : Browse.search-text;
-    private property <int> selected: Browse.search-selected;
+    private property <length> top: 157.6px;
+    private property <bool> empty: root.text != "" && (root.shelves.length == 0 || root.shelves[0].cards.length == 0);
 
     Rectangle {
         x: root.side;
         y: 28px;
-        width: root.field-w;
+        width: parent.width - 2 * root.side - 450px - 16px - 64px;
         height: 64px;
-        border-radius: 32px;
-        background: Browse.search-caret ? Theme.surface : Theme.surface-2;
+        border-radius: 16px;
+        background: root.caret ? Theme.surface : Theme.surface-2;
         border-width: 2px;
-        border-color: Browse.search-caret ? Theme.accent : Theme.line;
+        border-color: root.caret ? Theme.accent : Theme.line;
         Icon {
-            x: 22px;
+            x: 18px;
             y: (parent.height - self.height) / 2;
             source: Icons.search;
-            tint: Browse.search-caret ? Theme.text : Theme.faint;
+            tint: root.caret ? Theme.text : Theme.faint;
             size: 24px;
         }
         label := Text {
-            x: 58px;
+            x: 56px;
             y: 0px;
             width: self.preferred-width;
             height: parent.height;
-            text: root.text;
-            color: Browse.search-text == "" ? Theme.faint : Theme.text;
+            text: root.text == "" ? @tr("Search the library") : root.text;
+            color: root.text == "" ? Theme.faint : Theme.text;
             font-size: 20px;
+            font-weight: 400;
             vertical-alignment: center;
         }
-        if Browse.search-caret: Rectangle {
-            x: 58px + label.preferred-width + 2px;
-            y: (parent.height - 24px) / 2;
+        if root.caret: Rectangle {
+            x: 58px + label.preferred-width;
+            y: 20px;
             width: 2px;
             height: 24px;
             background: Theme.accent;
         }
-        if Browse.search-text != "": Rectangle {
-            x: parent.width - 40px;
+        if root.text != "": Rectangle {
+            x: parent.width - self.width - 22px;
             y: (parent.height - 20px) / 2;
             width: 20px;
             height: 20px;
             Icon {
+                x: 0px;
+                y: 0px;
                 source: Icons.circle-x;
                 tint: Theme.faint;
                 size: 20px;
             }
             TouchArea {
                 clicked => {
-                    Browse.search-clear();
+                    root.clear();
                 }
             }
         }
         TouchArea {
             clicked => {
-                Browse.search-focus();
+                root.field-clicked();
             }
         }
     }
     Rectangle {
-        x: root.side + root.field-w + 16px;
+        x: root.side + parent.width - 2 * root.side - 450px - 64px;
         y: 28px;
         width: 64px;
         height: 64px;
-        border-radius: 32px;
+        border-radius: 26px;
         background: area.pressed ? Theme.surface-3 : Theme.surface-2;
         border-width: 1px;
         border-color: Theme.line;
         Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
             source: Icons.sliders-horizontal;
-            tint: Browse.search-filters ? Theme.accent : Theme.dim;
+            tint: root.filters ? Theme.accent : Theme.text;
             size: 24px;
         }
         area := TouchArea {
             clicked => {
-                Browse.search-filters-toggled();
+                root.filters-toggled();
             }
         }
     }
-    Rectangle {
+    HorizontalLayout {
         x: root.side;
         y: 108px;
         width: parent.width - 2 * root.side;
-        height: 50px;
-        seg := FilterSeg {
-            x: 0px;
-            y: 0px;
-            items: Browse.search-scope;
-            current: Browse.search-scope-index;
+        height: 49.6px;
+        spacing: 12px;
+        alignment: start;
+        scope-seg := FilterSeg {
+            items: root.scope;
+            current: root.scope-index;
             picked(i) => {
-                Browse.search-scope-picked(i);
+                root.scope-picked(i);
             }
         }
-        if Browse.search-filters: HorizontalLayout {
-            x: seg.width + 12px;
-            y: 5px;
-            height: 40px;
-            spacing: 12px;
-            alignment: start;
-            for chip[i] in Browse.search-chips: Chip {
-                text: chip.label;
-                icon: chip.icon;
-                icon-size: 16px;
-                on: chip.on;
-                clicked => {
-                    Browse.search-chip-picked(i);
+        if root.filters: VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                height: 40px;
+                spacing: 12px;
+                alignment: start;
+                for chip[i] in root.chips: Chip {
+                    text: chip.label;
+                    icon: chip.icon;
+                    icon-size: 16px;
+                    on: chip.on;
+                    clicked => {
+                        root.chip-picked(i);
+                    }
                 }
             }
         }
     }
-    if Browse.search-head != "": Text {
-        x: root.side;
-        y: 192px;
-        height: 28px;
-        text: Browse.search-head;
-        color: Theme.text;
-        font-size: Theme.font-xl;
-        font-weight: 700;
-        letter-spacing: -0.2px;
-        vertical-alignment: center;
-    }
-    results := Flickable {
-        x: root.side - 8px;
-        y: 220px;
-        width: parent.width - root.side + 8px;
-        height: parent.height - 220px;
-        content-width: parent.width;
-        content-height: 178px * 1.5 + 94px;
-        for card[i] in Browse.search-results: Poster {
-            x: i * 198px + 8px;
-            y: 8px;
-            data: card;
-            focused: i == root.selected;
-            clicked => {
-                Browse.search-result(i);
+
+    page := Flickable {
+        x: 0px;
+        y: root.top;
+        width: parent.width;
+        height: parent.height - root.top;
+        content-height: content.preferred-height + 40px;
+        content := VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: page.width;
+            spacing: 0px;
+            for shelf[s] in root.shelves: ShelfRow {
+                data: shelf;
+                focus-col: -1;
+                clicked(c) => {
+                    root.result(s, c);
+                }
+                more-clicked => {
+                    root.more(s);
+                }
             }
         }
     }
-    if Browse.search-results.length == 0 && Browse.search-text != "": Text {
+    if root.empty: Text {
         x: root.side;
-        y: 228px;
+        y: 235.9px;
         width: parent.width - 2 * root.side;
+        height: 24px;
         text: @tr("Nothing matches that.");
         color: Theme.dim;
-        font-size: Theme.font;
-    }
-    changed selected => {
-        if root.selected * 198px < -results.content-x {
-            results.content-x = -root.selected * 198px;
-        } else if (root.selected + 1) * 198px > -results.content-x + results.width {
-            results.content-x = -((root.selected + 1) * 198px - results.width);
-        }
+        font-size: 16px;
     }
 }

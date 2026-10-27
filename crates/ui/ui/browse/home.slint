@@ -229,7 +229,7 @@ component Hero inherits Rectangle {
     }
 }
 
-component ShelfRow inherits Rectangle {
+export component ShelfRow inherits Rectangle {
     in property <ShelfData> data;
     in property <int> focus-col;
     callback clicked(int);

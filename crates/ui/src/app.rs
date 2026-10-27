@@ -660,9 +660,10 @@ fn wire_callbacks(ui: &AppWindow) {
     b.on_search_chip_picked(|i| {
         with_app(|a| a.search_chip_picked(i as usize));
     });
-    b.on_search_result(|i| {
-        with_app(|a| a.search_result(i as usize));
+    b.on_search_result(|_s, c| {
+        with_app(|a| a.search_result(c as usize));
     });
+    b.on_search_more(|_s| {});
     b.on_files_drive(|i| {
         with_app(|a| a.files_drive(i as usize));
     });
