@@ -3,108 +3,30 @@ export component Ring inherits Rectangle {
     in property <length> stroke: 6px;
     in property <color> ring-color;
     in property <color> track: #ffffff40;
-    private property <float> f: clamp(root.fraction, 0.0, 0.999);
-    private property <length> r: (min(root.width, root.height) - root.stroke) / 2;
-    private property <length> c: min(root.width, root.height) / 2;
+    private property <length> r: (min(self.width, self.height) - root.stroke) / 2;
+    private property <length> c: min(self.width, self.height) / 2;
+    private property <angle> a: clamp(root.fraction, 0.001, 0.999) * 360deg;
     Path {
         width: parent.width;
         height: parent.height;
         viewbox-x: 0;
         viewbox-y: 0;
-        viewbox-width: 88;
-        viewbox-height: 88;
+        viewbox-width: self.width / 1px;
+        viewbox-height: self.height / 1px;
         stroke: root.track;
         stroke-width: root.stroke;
-        MoveTo {
-            x: root.c / 1px;
-            y: (root.c - root.r) / 1px;
-        }
-        ArcTo {
-            x: root.c / 1px - 0.01;
-            y: (root.c - root.r) / 1px;
-            radius-x: root.r / 1px;
-            radius-y: root.r / 1px;
-            large-arc: true;
-            sweep: false;
-        }
+        commands: "M \{(root.c / 1px)} \{(root.c - root.r) / 1px} A \{(root.r / 1px)} \{(root.r / 1px)} 0 1 1 \{(root.c / 1px - 0.01)} \{(root.c - root.r) / 1px}";
     }
     Path {
         width: parent.width;
         height: parent.height;
         viewbox-x: 0;
         viewbox-y: 0;
-        viewbox-width: 88;
-        viewbox-height: 88;
+        viewbox-width: self.width / 1px;
+        viewbox-height: self.height / 1px;
         stroke: root.ring-color;
         stroke-width: root.stroke;
         stroke-line-cap: round;
-        MoveTo {
-            x: root.c / 1px;
-            y: (root.c - root.r) / 1px;
-        }
-        LineTo {
-            x: (root.c + root.r * sin(root.f * 360deg * 1 / 16)) / 1px;
-            y: (root.c - root.r * cos(root.f * 360deg * 1 / 16)) / 1px;
-        }
-        LineTo {
-            x: (root.c + root.r * sin(root.f * 360deg * 2 / 16)) / 1px;
-            y: (root.c - root.r * cos(root.f * 360deg * 2 / 16)) / 1px;
-        }
-        LineTo {
-            x: (root.c + root.r * sin(root.f * 360deg * 3 / 16)) / 1px;
-            y: (root.c - root.r * cos(root.f * 360deg * 3 / 16)) / 1px;
-        }
-        LineTo {
-            x: (root.c + root.r * sin(root.f * 360deg * 4 / 16)) / 1px;
-            y: (root.c - root.r * cos(root.f * 360deg * 4 / 16)) / 1px;
-        }
-        LineTo {
-            x: (root.c + root.r * sin(root.f * 360deg * 5 / 16)) / 1px;
-            y: (root.c - root.r * cos(root.f * 360deg * 5 / 16)) / 1px;
-        }
-        LineTo {
-            x: (root.c + root.r * sin(root.f * 360deg * 6 / 16)) / 1px;
-            y: (root.c - root.r * cos(root.f * 360deg * 6 / 16)) / 1px;
-        }
-        LineTo {
-            x: (root.c + root.r * sin(root.f * 360deg * 7 / 16)) / 1px;
-            y: (root.c - root.r * cos(root.f * 360deg * 7 / 16)) / 1px;
-        }
-        LineTo {
-            x: (root.c + root.r * sin(root.f * 360deg * 8 / 16)) / 1px;
-            y: (root.c - root.r * cos(root.f * 360deg * 8 / 16)) / 1px;
-        }
-        LineTo {
-            x: (root.c + root.r * sin(root.f * 360deg * 9 / 16)) / 1px;
-            y: (root.c - root.r * cos(root.f * 360deg * 9 / 16)) / 1px;
-        }
-        LineTo {
-            x: (root.c + root.r * sin(root.f * 360deg * 10 / 16)) / 1px;
-            y: (root.c - root.r * cos(root.f * 360deg * 10 / 16)) / 1px;
-        }
-        LineTo {
-            x: (root.c + root.r * sin(root.f * 360deg * 11 / 16)) / 1px;
-            y: (root.c - root.r * cos(root.f * 360deg * 11 / 16)) / 1px;
-        }
-        LineTo {
-            x: (root.c + root.r * sin(root.f * 360deg * 12 / 16)) / 1px;
-            y: (root.c - root.r * cos(root.f * 360deg * 12 / 16)) / 1px;
-        }
-        LineTo {
-            x: (root.c + root.r * sin(root.f * 360deg * 13 / 16)) / 1px;
-            y: (root.c - root.r * cos(root.f * 360deg * 13 / 16)) / 1px;
-        }
-        LineTo {
-            x: (root.c + root.r * sin(root.f * 360deg * 14 / 16)) / 1px;
-            y: (root.c - root.r * cos(root.f * 360deg * 14 / 16)) / 1px;
-        }
-        LineTo {
-            x: (root.c + root.r * sin(root.f * 360deg * 15 / 16)) / 1px;
-            y: (root.c - root.r * cos(root.f * 360deg * 15 / 16)) / 1px;
-        }
-        LineTo {
-            x: (root.c + root.r * sin(root.f * 360deg * 16 / 16)) / 1px;
-            y: (root.c - root.r * cos(root.f * 360deg * 16 / 16)) / 1px;
-        }
+        commands: "M \{(root.c / 1px)} \{(root.c - root.r) / 1px} A \{(root.r / 1px)} \{(root.r / 1px)} 0 \{root.fraction > 0.5 ? 1 : 0} 1 \{(root.c + root.r * sin(root.a)) / 1px} \{(root.c - root.r * cos(root.a)) / 1px}";
     }
 }
