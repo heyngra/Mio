@@ -1,4 +1,5 @@
 import { Theme } from "../theme.slint";
+import { TrackerGlyph } from "../components/tracker-glyph.slint";
 import { Icons } from "../icons.slint";
 import { Icon } from "../components/icon.slint";
 import { Button } from "../components/button.slint";
@@ -35,18 +36,11 @@ export component SignInDialog inherits Rectangle {
                     height: parent.height;
                     border-radius: 12px;
                     background: root.logo-color;
-                    Text {
-                        x: 0px;
-                        y: 0px;
+                    TrackerGlyph {
                         width: parent.width;
                         height: parent.height;
-                        text: root.logo-text;
-                        color: #ffffff;
+                        mark: root.logo-text;
                         font-size: 15px;
-                        font-weight: 900;
-                        letter-spacing: -0.5px;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
                     }
                 }
                 Text {
