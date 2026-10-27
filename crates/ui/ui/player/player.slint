@@ -1,15 +1,159 @@
-import { Theme, Focus } from "../theme.slint";
+import { Theme, Focus, RowData } from "../theme.slint";
 import { Icon } from "../components/icon.slint";
 import { Icons } from "../icons.slint";
 import { Button } from "../components/button.slint";
 import { Slider } from "../components/slider.slint";
 import { Ring } from "../components/ring.slint";
 import { Status } from "../shell/status.slint";
-import { StatusData } from "../types.slint";
+import { StatusData, Seg, StepData, OptionData, SwitchData } from "../types.slint";
 import { Player } from "state.slint";
 import { SeekBar } from "seekbar.slint";
 import { Sheet } from "sheet.slint";
 
+component Caption inherits Rectangle {
+    in property <string> text;
+    height: 95px;
+    outline-text := Text {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        color: #000000;
+        font-size: 38px;
+        font-weight: 600;
+        line-height-factor: Theme.lh-caption;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Text {
+        x: -3px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        color: #000000;
+        font-size: 38px;
+        font-weight: 600;
+        line-height-factor: Theme.lh-caption;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Text {
+        x: 3px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        color: #000000;
+        font-size: 38px;
+        font-weight: 600;
+        line-height-factor: Theme.lh-caption;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Text {
+        x: 0px;
+        y: -3px;
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        color: #000000;
+        font-size: 38px;
+        font-weight: 600;
+        line-height-factor: Theme.lh-caption;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Text {
+        x: 0px;
+        y: 3px;
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        color: #000000;
+        font-size: 38px;
+        font-weight: 600;
+        line-height-factor: Theme.lh-caption;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Text {
+        x: -2px;
+        y: -2px;
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        color: #000000;
+        font-size: 38px;
+        font-weight: 600;
+        line-height-factor: Theme.lh-caption;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Text {
+        x: 2px;
+        y: -2px;
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        color: #000000;
+        font-size: 38px;
+        font-weight: 600;
+        line-height-factor: Theme.lh-caption;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Text {
+        x: -2px;
+        y: 2px;
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        color: #000000;
+        font-size: 38px;
+        font-weight: 600;
+        line-height-factor: Theme.lh-caption;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Text {
+        x: 2px;
+        y: 2px;
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        color: #000000;
+        font-size: 38px;
+        font-weight: 600;
+        line-height-factor: Theme.lh-caption;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Text {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        color: #ffffff;
+        font-size: 38px;
+        font-weight: 600;
+        line-height-factor: Theme.lh-caption;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
 component PBtn inherits Rectangle {
     in property <image> icon;
     in property <length> size: 56px;
@@ -87,19 +231,75 @@ component Pill inherits Rectangle {
 }
 
 export component PlayerScreen inherits Rectangle {
+    in property <image> video: Player.video;
+    in property <string> title: Player.title;
+    in property <string> subtitle: Player.subtitle;
+    in property <string> caption;
+    in property <bool> paused: Player.paused;
+    in property <bool> loading: Player.loading;
+    in property <string> error: Player.error;
+    in property <bool> controls: Player.controls;
+    in property <string> stats: Player.stats;
+    in property <[Seg]> segs: Player.segs;
+    in property <float> position: Player.position;
+    in property <float> buffered: Player.buffered;
+    in property <string> time-now: Player.time-now;
+    in property <string> time-total: Player.time-total;
+    in property <string> chapter: Player.chapter;
+    in property <string> speed: Player.speed;
+    in property <float> volume: Player.volume;
+    in property <bool> muted: Player.muted;
+    in property <image> volume-icon: Player.volume-icon;
+    in property <bool> has-next: Player.has-next;
+    in property <bool> skip-visible: Player.skip-visible;
+    in property <string> skip-label: Player.skip-label;
+    in property <bool> next-open: Player.next-open;
+    in property <string> next-title: Player.next-title;
+    in property <int> next-seconds: Player.next-seconds;
+    in property <float> next-fraction: Player.next-fraction;
+    in property <color> next-c1: Player.next-c1;
+    in property <color> next-c2: Player.next-c2;
+    in property <string> next-initials: Player.next-initials;
+    in property <bool> scrub-open: Player.scrub-open;
+    in property <float> scrub-pos: Player.scrub-pos;
+    in property <float> scrub-ghost: Player.scrub-ghost;
+    in property <string> scrub-time: Player.scrub-time;
+    in property <string> scrub-delta: Player.scrub-delta;
+    in property <string> scrub-chapter: Player.scrub-chapter;
+    in property <bool> scrub-fine: Player.scrub-fine;
+    in property <bool> scrub-cancel: Player.scrub-cancel;
+    in property <image> scrub-image: Player.scrub-image;
+    in property <int> jump-side: Player.jump-side;
+    in property <string> jump-text: Player.jump-text;
+    in property <string> level-kind: Player.level-kind;
+    in property <float> level-value: Player.level-value;
+    in property <string> level-text: Player.level-text;
+    in property <bool> hold: Player.hold;
+    in property <bool> buffering: Player.buffering;
+    in property <int> buffer-percent: Player.buffer-percent;
+    in property <string> buffer-info: Player.buffer-info;
+    in property <bool> sheet-open: Player.sheet-open;
+    in property <int> sheet-tab: Player.sheet-tab;
+    in property <string> sheet-heading: Player.sheet-heading;
+    in property <string> sheet-note: Player.sheet-note;
+    in property <[RowData]> sheet-rows: Player.sheet-rows;
+    in property <int> sheet-selected: Player.sheet-selected;
+    in property <[StepData]> sheet-steps: Player.sheet-steps;
+    in property <[OptionData]> sheet-options: Player.sheet-options;
+    in property <[SwitchData]> sheet-switches: Player.sheet-switches;
     in property <StatusData> status;
     callback open-quick();
     callback open-mixer();
-    private property <length> avail: root.width - (Player.sheet-open ? 480px : 0px);
-    private property <bool> chrome: Player.controls && !Player.scrub-open;
+    private property <length> avail: root.width - (root.sheet-open ? 480px : 0px);
+    private property <bool> chrome: root.controls && !root.scrub-open;
 
     Image {
         width: parent.width;
         height: parent.height;
-        source: Player.video;
+        source: root.video;
     }
     video-touch := TouchArea {
-        mouse-cursor: Player.controls || Player.sheet-open || Player.next-open ? MouseCursor.default : MouseCursor.none;
+        mouse-cursor: root.controls || root.sheet-open || root.next-open ? MouseCursor.default : MouseCursor.none;
         pointer-event(e) => {
             if e.kind == PointerEventKind.down {
                 Player.video-down(video-touch.mouse-x, video-touch.mouse-y);
@@ -119,31 +319,31 @@ export component PlayerScreen inherits Rectangle {
         }
     }
 
-    if Player.controls || Player.scrub-open: Rectangle {
+    if root.controls || root.scrub-open: Rectangle {
         height: 170px;
         background: @linear-gradient(180deg, #000000b0 0%, #00000000 100%);
     }
-    if Player.controls || Player.scrub-open: Rectangle {
+    if root.controls || root.scrub-open: Rectangle {
         y: parent.height - self.height;
         height: 250px;
         background: @linear-gradient(0deg, #000000c8 0%, #00000000 100%);
     }
 
-    if Player.jump-side != 0: Rectangle {
-        x: Player.jump-side < 0 ? 0px : parent.width * 0.64;
+    if root.jump-side != 0: Rectangle {
+        x: root.jump-side < 0 ? 0px : parent.width * 0.64;
         width: parent.width * 0.36;
         background: @radial-gradient(circle, #ffffff30 0%, #ffffff00 100%);
         VerticalLayout {
             alignment: center;
             spacing: 6px;
             Icon {
-                source: Player.jump-side < 0 ? Icons.rotate-ccw : Icons.rotate-cw;
+                source: root.jump-side < 0 ? Icons.rotate-ccw : Icons.rotate-cw;
                 tint: #ffffff;
                 size: 48px;
                 x: (parent.width - self.width) / 2;
             }
             Text {
-                text: Player.jump-text;
+                text: root.jump-text;
                 color: #ffffff;
                 font-size: 20px;
                 font-weight: 800;
@@ -151,14 +351,14 @@ export component PlayerScreen inherits Rectangle {
             }
         }
     }
-    if Player.level-kind == "volume": VerticalLayout {
+    if root.level-kind == "volume": VerticalLayout {
         x: parent.width - 120px;
         y: (parent.height - self.height) / 2;
         width: 72px;
         spacing: 12px;
         alignment: center;
         Icon {
-            source: Player.volume-icon;
+            source: root.volume-icon;
             tint: #ffffff;
             size: 28px;
             x: (parent.width - self.width) / 2;
@@ -171,19 +371,19 @@ export component PlayerScreen inherits Rectangle {
             background: #ffffff38;
             clip: true;
             Rectangle {
-                y: parent.height * (1 - clamp(Player.level-value, 0.0, 1.0));
+                y: parent.height * (1 - clamp(root.level-value, 0.0, 1.0));
                 background: #ffffff;
             }
         }
         Text {
-            text: Player.level-text;
+            text: root.level-text;
             color: #ffffff;
             font-size: 16px;
             font-weight: 800;
             horizontal-alignment: center;
         }
     }
-    if Player.level-kind == "brightness": Pill {
+    if root.level-kind == "brightness": Pill {
         x: (parent.width - self.width) / 2;
         y: 40px;
         width: 290px;
@@ -206,12 +406,12 @@ export component PlayerScreen inherits Rectangle {
                 background: #ffffff38;
                 clip: true;
                 Rectangle {
-                    width: parent.width * clamp(Player.level-value, 0.0, 1.0);
+                    width: parent.width * clamp(root.level-value, 0.0, 1.0);
                     background: #ffffff;
                 }
             }
             Text {
-                text: Player.level-text;
+                text: root.level-text;
                 color: #ffffff;
                 font-size: 16px;
                 font-weight: 700;
@@ -219,7 +419,7 @@ export component PlayerScreen inherits Rectangle {
             }
         }
     }
-    if Player.hold: Pill {
+    if root.hold: Pill {
         x: (parent.width - self.width) / 2;
         y: 40px;
         width: 120px;
@@ -233,7 +433,7 @@ export component PlayerScreen inherits Rectangle {
         }
     }
 
-    if Player.loading && Player.error == "": Rectangle {
+    if root.loading && root.error == "": Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         width: 220px;
@@ -249,11 +449,11 @@ export component PlayerScreen inherits Rectangle {
             vertical-alignment: center;
         }
     }
-    if Player.buffering && Player.error == "": Rectangle {
+    if root.buffering && root.error == "": Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         width: max(260px, info.preferred-width + 48px);
-        height: Player.buffer-info == "" ? 190px : 250px;
+        height: root.buffer-info == "" ? 190px : 250px;
         border-radius: 24px;
         background: #000000b8;
         VerticalLayout {
@@ -264,20 +464,20 @@ export component PlayerScreen inherits Rectangle {
                 width: 88px;
                 height: 88px;
                 x: (parent.width - self.width) / 2;
-                fraction: Player.buffer-percent / 100.0;
+                fraction: root.buffer-percent / 100.0;
                 stroke: 7px;
                 ring-color: Theme.accent;
                 track: #ffffff30;
             }
             Text {
-                text: @tr("Buffering {}%", Player.buffer-percent);
+                text: @tr("Buffering {}%", root.buffer-percent);
                 color: #ffffff;
                 font-size: 18px;
                 font-weight: 700;
                 horizontal-alignment: center;
             }
-            if Player.buffer-info != "": Text {
-                text: Player.buffer-info;
+            if root.buffer-info != "": Text {
+                text: root.buffer-info;
                 color: #ffffffd0;
                 font-size: 14px;
                 font-weight: 600;
@@ -286,12 +486,12 @@ export component PlayerScreen inherits Rectangle {
         }
         info := Text {
             visible: false;
-            text: Player.buffer-info;
+            text: root.buffer-info;
             font-size: 14px;
             font-weight: 600;
         }
     }
-    if Player.error != "": Rectangle {
+    if root.error != "": Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         width: min(parent.width - 64px, 800px);
@@ -302,14 +502,14 @@ export component PlayerScreen inherits Rectangle {
             x: 28px;
             y: 28px;
             width: parent.width - 56px;
-            text: @tr("Could not play this file: {}", Player.error);
+            text: @tr("Could not play this file: {}", root.error);
             color: Theme.warn;
             font-size: 17px;
             font-weight: 600;
             wrap: word-wrap;
         }
     }
-    if Player.stats != "": Rectangle {
+    if root.stats != "": Rectangle {
         x: 16px;
         y: 16px;
         width: stats.preferred-width + 24px;
@@ -319,11 +519,18 @@ export component PlayerScreen inherits Rectangle {
         stats := Text {
             x: 12px;
             y: 10px;
-            text: Player.stats;
+            text: root.stats;
             color: #ffffff;
             font-size: 13px;
             font-family: "monospace";
         }
+    }
+
+    if root.caption != "": Caption {
+        x: 0px;
+        y: parent.height - self.height - 64px;
+        width: parent.width;
+        text: root.caption;
     }
 
     if root.chrome: HorizontalLayout {
@@ -343,14 +550,14 @@ export component PlayerScreen inherits Rectangle {
         VerticalLayout {
             alignment: center;
             Text {
-                text: Player.title;
+                text: root.title;
                 color: #ffffff;
                 font-size: 20px;
                 font-weight: 700;
                 overflow: elide;
             }
-            if Player.subtitle != "": Text {
-                text: Player.subtitle;
+            if root.subtitle != "": Text {
+                text: root.subtitle;
                 color: #ffffffb0;
                 font-size: 16px;
                 font-weight: 500;
@@ -358,7 +565,7 @@ export component PlayerScreen inherits Rectangle {
             }
         }
     }
-    if Player.controls: Status {
+    if root.controls: Status {
         x: root.avail - self.width - 20px;
         y: 16px;
         data: root.status;
@@ -371,7 +578,7 @@ export component PlayerScreen inherits Rectangle {
         }
     }
 
-    if root.chrome && !Player.sheet-open: HorizontalLayout {
+    if root.chrome && !root.sheet-open: HorizontalLayout {
         x: (root.avail - self.width) / 2;
         y: (root.height - self.height) / 2;
         spacing: 56px;
@@ -390,7 +597,7 @@ export component PlayerScreen inherits Rectangle {
             border-radius: 48px;
             background: play-area.pressed ? #ffffff40 : #00000070;
             Icon {
-                source: Player.paused ? Icons.play : Icons.pause;
+                source: root.paused ? Icons.play : Icons.pause;
                 tint: #ffffff;
                 size: 44px;
             }
@@ -409,14 +616,14 @@ export component PlayerScreen inherits Rectangle {
         }
     }
 
-    if root.chrome || Player.scrub-open: VerticalLayout {
+    if root.chrome || root.scrub-open: VerticalLayout {
         x: 32px;
         y: parent.height - self.height - 20px;
         width: root.avail - 64px;
         height: self.preferred-height;
         spacing: 0px;
         Text {
-            text: Player.scrub-open ? Player.scrub-chapter : Player.chapter;
+            text: root.scrub-open ? root.scrub-chapter : root.chapter;
             color: #ffffffb0;
             font-size: 14px;
             font-weight: 600;
@@ -424,11 +631,11 @@ export component PlayerScreen inherits Rectangle {
             overflow: elide;
         }
         SeekBar {
-            segs: Player.segs;
-            value: Player.scrub-open ? Player.scrub-pos : Player.position;
-            buffered: Player.buffered;
-            ghost: Player.scrub-open ? Player.scrub-ghost : -1;
-            big: Player.scrub-open;
+            segs: root.segs;
+            value: root.scrub-open ? root.scrub-pos : root.position;
+            buffered: root.buffered;
+            ghost: root.scrub-open ? root.scrub-ghost : -1;
+            big: root.scrub-open;
             scrub(f) => {
                 Player.seek-scrub(f);
             }
@@ -439,53 +646,53 @@ export component PlayerScreen inherits Rectangle {
         HorizontalLayout {
             height: 56px;
             spacing: 6px;
-            if Player.scrub-open: HorizontalLayout {
+            if root.scrub-open: HorizontalLayout {
                 padding-left: 12px;
                 Text {
-                    text: Player.scrub-time;
+                    text: root.scrub-time;
                     color: #ffffff;
                     font-size: 16px;
                     font-weight: 600;
                     vertical-alignment: center;
                 }
             }
-            if Player.scrub-open: Text {
-                text: " / " + Player.time-total;
+            if root.scrub-open: Text {
+                text: " / " + root.time-total;
                 color: #ffffff99;
                 font-size: 16px;
                 font-weight: 600;
                 vertical-alignment: center;
             }
-            if !Player.scrub-open: PBtn {
-                icon: Player.paused ? Icons.play : Icons.pause;
+            if !root.scrub-open: PBtn {
+                icon: root.paused ? Icons.play : Icons.pause;
                 clicked => {
                     Player.toggle-pause();
                 }
             }
-            if !Player.scrub-open && Player.has-next: PBtn {
+            if !root.scrub-open && root.has-next: PBtn {
                 icon: Icons.skip-forward;
                 clicked => {
                     Player.next();
                 }
             }
-            if !Player.scrub-open: PBtn {
-                icon: Player.volume-icon;
+            if !root.scrub-open: PBtn {
+                icon: root.volume-icon;
                 clicked => {
                     Player.toggle-mute();
                 }
             }
-            if !Player.scrub-open: HorizontalLayout {
+            if !root.scrub-open: HorizontalLayout {
                 padding-left: 12px;
                 Text {
-                    text: Player.time-now;
+                    text: root.time-now;
                     color: #ffffff;
                     font-size: 16px;
                     font-weight: 600;
                     vertical-alignment: center;
                 }
             }
-            if !Player.scrub-open: Text {
-                text: " / " + Player.time-total;
+            if !root.scrub-open: Text {
+                text: " / " + root.time-total;
                 color: #ffffff99;
                 font-size: 16px;
                 font-weight: 600;
@@ -494,31 +701,31 @@ export component PlayerScreen inherits Rectangle {
             Rectangle {
                 horizontal-stretch: 1;
             }
-            if !Player.scrub-open: PBtn {
-                label: Player.speed;
+            if !root.scrub-open: PBtn {
+                label: root.speed;
                 clicked => {
                     Player.cycle-speed();
                 }
             }
-            if !Player.scrub-open: PBtn {
+            if !root.scrub-open: PBtn {
                 icon: Icons.captions;
                 clicked => {
                     Player.open-sheet(1);
                 }
             }
-            if !Player.scrub-open: PBtn {
+            if !root.scrub-open: PBtn {
                 icon: Icons.audio-lines;
                 clicked => {
                     Player.open-sheet(2);
                 }
             }
-            if !Player.scrub-open: PBtn {
+            if !root.scrub-open: PBtn {
                 icon: Icons.list-video;
                 clicked => {
                     Player.open-sheet(0);
                 }
             }
-            if !Player.scrub-open: PBtn {
+            if !root.scrub-open: PBtn {
                 icon: Icons.settings;
                 clicked => {
                     Player.open-sheet(3);
@@ -527,11 +734,11 @@ export component PlayerScreen inherits Rectangle {
         }
     }
 
-    if Player.scrub-open: Rectangle {
+    if root.scrub-open: Rectangle {
         background: #00000070;
     }
-    if Player.scrub-open: VerticalLayout {
-        x: clamp(32px + (root.avail - 64px) * Player.scrub-pos - self.width / 2, 16px, root.avail - self.width - 16px);
+    if root.scrub-open: VerticalLayout {
+        x: clamp(32px + (root.avail - 64px) * root.scrub-pos - self.width / 2, 16px, root.avail - self.width - 16px);
         y: parent.height - self.height - 150px;
         width: 400px;
         height: self.preferred-height;
@@ -542,16 +749,16 @@ export component PlayerScreen inherits Rectangle {
             border-radius: 16px;
             background: #1a1b22;
             border-width: 3px;
-            border-color: Player.scrub-cancel ? Theme.danger : #ffffff;
+            border-color: root.scrub-cancel ? Theme.danger : #ffffff;
             clip: true;
-            if Player.scrub-image.width > 0: Image {
+            if root.scrub-image.width > 0: Image {
                 width: parent.width;
                 height: parent.height;
-                source: Player.scrub-image;
+                source: root.scrub-image;
                 image-fit: cover;
             }
-            if Player.scrub-image.width == 0: Text {
-                text: Player.scrub-time;
+            if root.scrub-image.width == 0: Text {
+                text: root.scrub-time;
                 color: #ffffff;
                 font-size: 44px;
                 font-weight: 800;
@@ -560,7 +767,7 @@ export component PlayerScreen inherits Rectangle {
             }
         }
         Text {
-            text: Player.scrub-time;
+            text: root.scrub-time;
             color: #ffffff;
             font-size: 30px;
             font-weight: 800;
@@ -570,20 +777,20 @@ export component PlayerScreen inherits Rectangle {
             alignment: center;
             spacing: 8px;
             Text {
-                text: Player.scrub-delta;
-                color: Player.scrub-cancel ? Theme.danger : Theme.accent;
+                text: root.scrub-delta;
+                color: root.scrub-cancel ? Theme.danger : Theme.accent;
                 font-size: 16px;
                 font-weight: 700;
             }
-            if Player.scrub-chapter != "": Text {
-                text: "·  " + Player.scrub-chapter;
+            if root.scrub-chapter != "": Text {
+                text: "·  " + root.scrub-chapter;
                 color: #ffffffc0;
                 font-size: 16px;
                 font-weight: 600;
             }
         }
     }
-    if Player.scrub-open: Pill {
+    if root.scrub-open: Pill {
         x: (root.avail - self.width) / 2;
         y: 40px;
         width: hint.preferred-width + 40px;
@@ -599,7 +806,7 @@ export component PlayerScreen inherits Rectangle {
                 y: (parent.height - self.height) / 2;
             }
             hint := Text {
-                text: Player.scrub-cancel ? @tr("Release to cancel") : Player.scrub-fine ? @tr("Fine seeking") : @tr("Slide up for fine seeking");
+                text: root.scrub-cancel ? @tr("Release to cancel") : root.scrub-fine ? @tr("Fine seeking") : @tr("Slide up for fine seeking");
                 color: #ffffffd0;
                 font-size: 16px;
                 font-weight: 600;
@@ -608,13 +815,13 @@ export component PlayerScreen inherits Rectangle {
         }
     }
 
-    if Player.skip-visible && !Player.next-open && !Player.sheet-open: HorizontalLayout {
+    if root.skip-visible && !root.next-open && !root.sheet-open: HorizontalLayout {
         x: root.avail - self.width - 40px;
         y: parent.height - self.height - (root.chrome ? 190px : 76px);
         width: self.preferred-width;
         height: 52px;
         Button {
-            text: Player.skip-label;
+            text: root.skip-label;
             icon: Icons.chevrons-right;
             kind: "primary";
             clicked => {
@@ -622,10 +829,10 @@ export component PlayerScreen inherits Rectangle {
             }
         }
     }
-    if Player.next-open && !Player.controls && !Player.sheet-open: Rectangle {
+    if root.next-open && !root.controls && !root.sheet-open: Rectangle {
         background: @linear-gradient(90deg, #00000000 30%, #000000e0 72%);
     }
-    if Player.next-open && !Player.controls && !Player.sheet-open: VerticalLayout {
+    if root.next-open && !root.controls && !root.sheet-open: VerticalLayout {
         x: root.avail - 460px - 40px;
         y: parent.height - self.height - 60px;
         width: 460px;
@@ -641,9 +848,9 @@ export component PlayerScreen inherits Rectangle {
             height: 259px;
             border-radius: 18px;
             clip: true;
-            background: @linear-gradient(135deg, Player.next-c1 0%, Player.next-c2 100%);
+            background: @linear-gradient(135deg, root.next-c1 0%, root.next-c2 100%);
             Text {
-                text: Player.next-initials;
+                text: root.next-initials;
                 color: #ffffff40;
                 font-size: 96px;
                 font-weight: 800;
@@ -663,12 +870,12 @@ export component PlayerScreen inherits Rectangle {
                 y: (parent.height - self.height) / 2;
                 width: 104px;
                 height: 104px;
-                fraction: Player.next-fraction;
+                fraction: root.next-fraction;
                 stroke: 6px;
                 ring-color: Theme.accent;
                 track: #ffffff40;
                 Text {
-                    text: Player.next-seconds;
+                    text: root.next-seconds;
                     color: #ffffff;
                     font-size: 30px;
                     font-weight: 800;
@@ -678,7 +885,7 @@ export component PlayerScreen inherits Rectangle {
             }
         }
         Text {
-            text: Player.next-title;
+            text: root.next-title;
             color: #ffffff;
             font-size: 22px;
             font-weight: 700;
@@ -705,17 +912,17 @@ export component PlayerScreen inherits Rectangle {
         }
     }
 
-    if Player.sheet-open: Sheet {
+    if root.sheet-open: Sheet {
         x: parent.width - self.width;
         height: parent.height;
-        tab: Player.sheet-tab;
-        heading: Player.sheet-heading;
-        note: Player.sheet-note;
-        rows: Player.sheet-rows;
-        selected: Player.sheet-selected;
-        steps: Player.sheet-steps;
-        options: Player.sheet-options;
-        switches: Player.sheet-switches;
+        tab: root.sheet-tab;
+        heading: root.sheet-heading;
+        note: root.sheet-note;
+        rows: root.sheet-rows;
+        selected: root.sheet-selected;
+        steps: root.sheet-steps;
+        options: root.sheet-options;
+        switches: root.sheet-switches;
         open(t) => {
             Player.open-sheet(t);
         }
