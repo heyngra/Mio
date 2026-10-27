@@ -521,8 +521,6 @@ SCREENS.gamepad = () => {
 function onboarding(step, body) {
   const steps = ["Language", "Keyboard", "Wi-Fi", "Theme", "Accounts"];
   return `<div style="position:absolute;inset:0;background:var(--bg);overflow:hidden">
-    <img src="${A(FRIEREN.banner)}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:blur(40px) saturate(1.2);opacity:.35;transform:scale(1.2)">
-    <div style="position:absolute;inset:0;background:linear-gradient(180deg,transparent,var(--bg) 80%)"></div>
     <div class="col" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:760px">
       <div class="row gap8" style="justify-content:center">${steps.map((s, i) => `<div class="row gap8" style="font-weight:600;font-size:14px;color:${i <= step ? "var(--text)" : "var(--faint)"}">
         <div style="width:28px;height:28px;border-radius:14px;display:grid;place-items:center;font-size:13px;font-weight:800;background:${i < step ? "var(--accent)" : i === step ? "var(--accent-soft)" : "var(--surface-2)"};color:${i < step ? "var(--on-accent)" : i === step ? "var(--accent)" : "var(--faint)"}">${i < step ? ic("check", "i16") : i + 1}</div>${s}</div>${i < steps.length - 1 ? `<div style="width:36px;height:2px;background:var(--surface-3)"></div>` : ""}`).join("")}</div>
