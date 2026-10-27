@@ -33,12 +33,12 @@ export component SeekBar inherits Rectangle {
         }
     }
     if root.ghost >= 0: Rectangle {
-        x: root.width * clamp(root.ghost, 0.0, 1.0) - 1.5px;
+        x: root.width * clamp(root.ghost, 0.0, 1.0) - 14px;
         y: (root.height - self.height) / 2;
-        width: 3px;
-        height: root.head;
-        border-radius: 1.5px;
-        background: #ffffff80;
+        width: 28px;
+        height: 28px;
+        border-radius: 14px;
+        background: #ffffff70;
     }
     Rectangle {
         x: root.width * clamp(root.value, 0.0, 1.0) - (self.width / 2);
@@ -46,7 +46,8 @@ export component SeekBar inherits Rectangle {
         width: root.head + 12px;
         height: root.head + 12px;
         border-radius: (root.head + 12px) / 2;
-        background: Theme.accent.with-alpha(0.35);
+        border-width: 6px;
+        border-color: Theme.accent.with-alpha(0.35);
     }
     Rectangle {
         x: root.width * clamp(root.value, 0.0, 1.0) - self.width / 2;
