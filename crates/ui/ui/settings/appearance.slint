@@ -1,0 +1,98 @@
+import { Theme, ThemeSwatch } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { ThemeCards } from "../components/theme-cards.slint";
+import { SettingsRow, SettingsGroup } from "parts.slint";
+import { SettingsNav } from "nav.slint";
+
+export component AppearanceScreen inherits Rectangle {
+    in property <[ThemeSwatch]> swatches;
+    in property <string> size-detail;
+    in property <string> size-value;
+    in property <string> titles-value;
+    in property <bool> reduce-motion;
+    in property <bool> dim-idle;
+    in property <string> language-value;
+    callback nav-picked(int);
+    callback theme-picked(int);
+    callback row-picked(int);
+    callback switch-changed(int, bool);
+
+    SettingsNav {
+        x: 40px;
+        y: 28px;
+        active: 0;
+        updates-badge: "1";
+        picked(i) => {
+            root.nav-picked(i);
+        }
+    }
+    Rectangle {
+        x: 334px;
+        y: 28px;
+        width: 980px;
+        height: 670px;
+        VerticalLayout {
+            width: parent.width;
+            height: parent.height;
+            padding-top: 74px;
+            ThemeCards {
+                swatches: root.swatches;
+                picked(i) => {
+                    root.theme-picked(i);
+                }
+            }
+            SettingsGroup {
+                title: "DISPLAY";
+                rows: 4;
+                SettingsRow {
+                    icon: Icons.scaling;
+                    title: "Interface size";
+                    sub: root.size-detail;
+                    value: root.size-value;
+                    chevron: true;
+                    clicked => {
+                        root.row-picked(0);
+                    }
+                }
+                SettingsRow {
+                    icon: Icons.languages;
+                    title: "Show titles in";
+                    value: root.titles-value;
+                    chevron: true;
+                    clicked => {
+                        root.row-picked(1);
+                    }
+                }
+                SettingsRow {
+                    icon: Icons.sparkles;
+                    title: "Reduce motion";
+                    switch-state: root.reduce-motion ? 2 : 1;
+                    switched(v) => {
+                        root.switch-changed(2, v);
+                    }
+                }
+                SettingsRow {
+                    icon: Icons.moon;
+                    title: "Dim when idle";
+                    switch-state: root.dim-idle ? 2 : 1;
+                    switched(v) => {
+                        root.switch-changed(3, v);
+                    }
+                }
+            }
+            SettingsGroup {
+                title: "LANGUAGE";
+                rows: 1;
+                SettingsRow {
+                    icon: Icons.globe;
+                    title: "Language";
+                    value: root.language-value;
+                    chevron: true;
+                    clicked => {
+                        root.row-picked(4);
+                    }
+                }
+            }
+        }
+    }
+}

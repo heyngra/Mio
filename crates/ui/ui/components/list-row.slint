@@ -21,6 +21,7 @@ component ListRow inherits Rectangle {
         letter-spacing: 0.3px;
     }
     if root.data.kind == 2: ThemeCards {
+        swatches: Theme.swatches;
         picked(i) => {
             root.theme-picked(i);
         }

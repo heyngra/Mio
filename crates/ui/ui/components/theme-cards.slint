@@ -11,7 +11,7 @@ component Swatch inherits Rectangle {
     height: root.w * 0.62;
     border-radius: 16px;
     background: root.data.bg;
-    border-width: root.selected ? 3px : 1px;
+    border-width: root.selected ? 2.4px : 0.8px;
     border-color: root.selected ? Theme.accent : Theme.line;
     drop-shadow-color: Theme.shadow;
     drop-shadow-blur: 16px;
@@ -49,11 +49,12 @@ component Swatch inherits Rectangle {
 }
 
 export component ThemeCards inherits Rectangle {
+    in property <[ThemeSwatch]> swatches;
     callback picked(int);
-    height: 28px + 16px + 89px + 8px + 22px;
+    height: 163.3px;
     Text {
         y: 0px;
-        height: 28px;
+        height: 28.4px;
         width: parent.width;
         text: @tr("Theme");
         color: Theme.text;
@@ -63,10 +64,11 @@ export component ThemeCards inherits Rectangle {
         vertical-alignment: center;
     }
     HorizontalLayout {
-        y: 28px + 16px;
+        y: 44.4px;
+        height: 118.9px;
         spacing: 16px;
         alignment: start;
-        for s[i] in Theme.swatches: Rectangle {
+        for s[i] in root.swatches: Rectangle {
             min-width: 144px;
             max-width: 144px;
             height: parent.height;
@@ -82,6 +84,7 @@ export component ThemeCards inherits Rectangle {
                 HorizontalLayout {
                     alignment: center;
                     spacing: 8px;
+                    height: 21.6px;
                     if s.on: Icon {
                         source: Icons.circle-check;
                         tint: Theme.accent;
@@ -92,6 +95,7 @@ export component ThemeCards inherits Rectangle {
                         color: Theme.text;
                         font-size: Theme.font;
                         font-weight: 600;
+                        vertical-alignment: center;
                     }
                 }
             }

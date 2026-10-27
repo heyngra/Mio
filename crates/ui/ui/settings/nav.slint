@@ -1,0 +1,103 @@
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Icon } from "../components/icon.slint";
+
+struct NavItem {
+    icon: image,
+    label: string,
+}
+
+export component SettingsNav inherits Rectangle {
+    in property <int> active;
+    in property <string> updates-badge;
+    callback picked(int);
+    width: 270px;
+    height: 746px;
+    private property <[NavItem]> items: [
+        { icon: Icons.palette, label: "Appearance" },
+        { icon: Icons.play, label: "Player" },
+        { icon: Icons.captions, label: "Subtitles" },
+        { icon: Icons.volume-2, label: "Sound" },
+        { icon: Icons.wifi, label: "Network & VPN" },
+        { icon: Icons.magnet, label: "Torrents" },
+        { icon: Icons.puzzle, label: "Extensions" },
+        { icon: Icons.user-round, label: "Accounts" },
+        { icon: Icons.usb, label: "Storage & stick" },
+        { icon: Icons.gamepad-2, label: "Input & gamepad" },
+        { icon: Icons.download, label: "Updates" },
+        { icon: Icons.info, label: "About this PC" },
+    ];
+    Text {
+        x: 0px;
+        y: 0px;
+        width: 270px;
+        height: 56px;
+        text: "Settings";
+        color: Theme.text;
+        font-size: 30px;
+        font-weight: 800;
+        letter-spacing: -0.6px;
+        vertical-alignment: center;
+    }
+    for item[i] in root.items: Rectangle {
+        x: 0px;
+        y: 78px + i * 56px;
+        width: 270px;
+        height: 52px;
+        border-radius: 16px;
+        background: i == root.active ? Theme.accent-soft : transparent;
+        HorizontalLayout {
+            width: parent.width;
+            height: parent.height;
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 12px;
+            Rectangle {
+                width: 20px;
+                height: parent.height;
+                Icon {
+                    y: (parent.height - self.height) / 2;
+                    source: item.icon;
+                    tint: i == root.active ? Theme.accent : Theme.dim;
+                    size: 20px;
+                }
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: item.label;
+                color: i == root.active ? Theme.accent : Theme.dim;
+                font-size: Theme.font;
+                font-weight: 600;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            if i == 10 && root.updates-badge != "": Rectangle {
+                width: badge-text.preferred-width + 18px;
+                height: parent.height;
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    width: parent.width;
+                    height: 24px;
+                    border-radius: 7px;
+                    background: Theme.accent;
+                    badge-text := Text {
+                        x: 9px;
+                        width: parent.width - 18px;
+                        height: parent.height;
+                        text: root.updates-badge;
+                        color: Theme.on-accent;
+                        font-size: 12px;
+                        font-weight: 700;
+                        letter-spacing: 0.2px;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+        TouchArea {
+            clicked => {
+                root.picked(i);
+            }
+        }
+    }
+}
