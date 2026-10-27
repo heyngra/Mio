@@ -13,7 +13,7 @@ use crate::screen::{Action, Screen};
 use crate::settings::DataState;
 use crate::wifi_screen::{Adapter, WifiState};
 
-const WIFI_REFRESH: Duration = Duration::from_secs(5);
+pub(super) const WIFI_REFRESH: Duration = Duration::from_secs(5);
 const FIRST_RESULTS: Duration = Duration::from_millis(2500);
 
 pub struct Hardware {
@@ -69,14 +69,6 @@ impl App {
         let saved = self.store.setting(onboarding::STEP).ok().flatten();
         if let Some(step) = onboarding::start_step(onboarded, saved.as_deref()) {
             self.begin_onboarding(step);
-        }
-    }
-
-    pub(super) fn network_summary(&self) -> String {
-        if wired_up() {
-            "Wired".into()
-        } else {
-            self.net_status.clone()
         }
     }
 
@@ -150,8 +142,14 @@ impl App {
         self.search.query.clear();
     }
 
+    pub(super) fn wifi_live(&self) -> bool {
+        self.screen == Screen::Wifi
+            || (self.screen == Screen::Settings
+                && self.settings.category() == crate::settings::Category::Network)
+    }
+
     pub(super) fn wifi_refresh(&mut self) {
-        if self.screen != Screen::Wifi {
+        if !self.wifi_live() {
             self.wifi_timer.stop();
             return;
         }
@@ -197,9 +195,7 @@ impl App {
                 self.wifi_client = None;
             }
         }
-        if self.screen == Screen::Wifi
-            && before != (self.wifi.networks.clone(), self.wifi.adapter.clone())
-        {
+        if self.wifi_live() && before != (self.wifi.networks.clone(), self.wifi.adapter.clone()) {
             self.show_screen();
         }
     }
@@ -574,7 +570,6 @@ impl App {
 
     pub(super) fn handle_system(&mut self, action: Action) -> bool {
         match action {
-            Action::OpenWifi => self.open_wifi(),
             Action::OpenKeyboard => {
                 self.screen = Screen::Keyboard;
                 self.show_screen();

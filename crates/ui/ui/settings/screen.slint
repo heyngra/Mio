@@ -1,0 +1,105 @@
+import { Theme } from "../theme.slint";
+import { Settings } from "state.slint";
+import { AppearanceScreen } from "appearance.slint";
+import { NetworkScreen } from "network.slint";
+import { ExtensionsScreen } from "extensions.slint";
+import { AccountsScreen } from "accounts.slint";
+import { UpdatesScreen } from "updates.slint";
+import { SettingsPage } from "page.slint";
+
+export component SettingsScreen inherits Rectangle {
+    if Settings.page == 0: AppearanceScreen {
+        width: parent.width;
+        height: parent.height;
+        swatches: Theme.swatches;
+        cards: Settings.cards;
+        groups: Settings.groups;
+        key-stop: Settings.key-stop;
+        nav-focused: Settings.nav-focused;
+        updates-badge: Settings.updates-badge;
+        nav-picked(i) => {
+            Settings.nav-picked(i);
+        }
+        theme-picked(i) => {
+            Settings.theme-picked(i);
+        }
+        row-picked(i) => {
+            Settings.row-picked(i);
+        }
+    }
+    if Settings.page == 4: NetworkScreen {
+        width: parent.width;
+        height: parent.height;
+        note: Settings.note;
+        groups: Settings.groups;
+        key-stop: Settings.key-stop;
+        nav-focused: Settings.nav-focused;
+        updates-badge: Settings.updates-badge;
+        nav-picked(i) => {
+            Settings.nav-picked(i);
+        }
+        row-picked(i) => {
+            Settings.row-picked(i);
+        }
+    }
+    if Settings.page == 6: ExtensionsScreen {
+        width: parent.width;
+        height: parent.height;
+        groups: Settings.groups;
+        key-stop: Settings.key-stop;
+        nav-focused: Settings.nav-focused;
+        updates-badge: Settings.updates-badge;
+        nav-picked(i) => {
+            Settings.nav-picked(i);
+        }
+        row-picked(i) => {
+            Settings.row-picked(i);
+        }
+    }
+    if Settings.page == 7: AccountsScreen {
+        width: parent.width;
+        height: parent.height;
+        anilist: Settings.anilist;
+        mal: Settings.mal;
+        groups: Settings.groups;
+        key-stop: Settings.key-stop;
+        nav-focused: Settings.nav-focused;
+        updates-badge: Settings.updates-badge;
+        nav-picked(i) => {
+            Settings.nav-picked(i);
+        }
+        row-picked(i) => {
+            Settings.row-picked(i);
+        }
+    }
+    if Settings.page == 10: UpdatesScreen {
+        width: parent.width;
+        height: parent.height;
+        groups: Settings.groups;
+        key-stop: Settings.key-stop;
+        nav-focused: Settings.nav-focused;
+        updates-badge: Settings.updates-badge;
+        nav-picked(i) => {
+            Settings.nav-picked(i);
+        }
+        row-picked(i) => {
+            Settings.row-picked(i);
+        }
+    }
+    if Settings.page != 0 && Settings.page != 4 && Settings.page != 6 && Settings.page != 7 && Settings.page != 10: SettingsPage {
+        width: parent.width;
+        height: parent.height;
+        page: Settings.page;
+        heading: Settings.heading;
+        groups: Settings.groups;
+        key-stop: Settings.key-stop;
+        nav-focused: Settings.nav-focused;
+        updates-badge: Settings.updates-badge;
+        nav-picked(i) => {
+            Settings.nav-picked(i);
+        }
+        row-picked(i) => {
+            Settings.row-picked(i);
+        }
+    }
+}

@@ -1,25 +1,26 @@
+import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { Icons } from "../icons.slint";
 import { Toggle } from "../components/toggle.slint";
-import { SettingsRow, SettingsGroup, SettingsPanel } from "parts.slint";
+import { SettingsGroup, SettingsGroupData } from "parts.slint";
 import { SettingsNav } from "nav.slint";
 
 export component NetworkScreen inherits Rectangle {
-    in property <bool> wifi-on;
-    in property <bool> vpn-on;
-    in property <string> vpn-use;
-    in property <bool> kill-switch-on;
+    in property <int> wifi-switch: 0;
+    in property <string> note;
+    in property <[SettingsGroupData]> groups;
+    in property <int> key-stop: -1;
+    in property <bool> nav-focused: true;
+    in property <string> updates-badge;
     callback nav-picked(int);
-    callback wifi-toggled(bool);
-    callback vpn-toggled(bool);
-    callback kill-switch-toggled(bool);
     callback row-picked(int);
+    callback wifi-toggled(bool);
 
     SettingsNav {
         x: 40px;
         y: 28px;
         active: 4;
-        updates-badge: "1";
+        updates-badge: root.updates-badge;
+        focused: root.nav-focused;
         picked(i) => {
             root.nav-picked(i);
         }
@@ -28,7 +29,7 @@ export component NetworkScreen inherits Rectangle {
         x: 334px;
         y: 28px;
         width: 980px;
-        height: 874.6px;
+        height: root.height - 28px;
         VerticalLayout {
             width: parent.width;
             height: parent.height;
@@ -47,124 +48,54 @@ export component NetworkScreen inherits Rectangle {
                 Rectangle {
                     horizontal-stretch: 1;
                 }
-                Rectangle {
+                if root.wifi-switch > 0: Rectangle {
                     width: 52px;
                     height: parent.height;
                     Toggle {
                         y: (parent.height - self.height) / 2;
-                        on: root.wifi-on;
+                        on: root.wifi-switch == 2;
                         toggled(v) => {
                             root.wifi-toggled(v);
                         }
                     }
                 }
             }
+            if root.note != "": Text {
+                text: root.note;
+                height: 21.6px;
+                color: Theme.dim;
+                font-size: Theme.font;
+                overflow: elide;
+                vertical-alignment: center;
+            }
             Rectangle {
                 height: 14px;
             }
-            SettingsPanel {
-                rows: 5;
-                SettingsRow {
-                    accent: true;
-                    icon: Icons.wifi;
-                    title: "HomeNet";
-                    sub: "Connected · 5 GHz · 192.168.1.42";
-                    tag: "Connected";
-                    tag-kind: "ok";
-                    chevron: true;
-                    clicked => {
-                        root.row-picked(0);
-                    }
-                }
-                SettingsRow {
-                    icon: Icons.wifi;
-                    title: "HomeNet-2.4";
-                    sub: "Saved";
-                    trailing-icon: Icons.lock;
-                    clicked => {
-                        root.row-picked(1);
-                    }
-                }
-                SettingsRow {
-                    icon: Icons.wifi-low;
-                    title: "UPC Wi-Free";
-                    sub: "Open network";
-                    clicked => {
-                        root.row-picked(2);
-                    }
-                }
-                SettingsRow {
-                    icon: Icons.wifi-low;
-                    title: "DIRECT-roku-447";
-                    sub: "Secured";
-                    trailing-icon: Icons.lock;
-                    clicked => {
-                        root.row-picked(3);
-                    }
-                }
-                SettingsRow {
-                    icon: Icons.plus;
-                    title: "Join hidden network";
-                    chevron: true;
-                    divider: false;
-                    clicked => {
-                        root.row-picked(4);
+            scroll := ScrollView {
+                vertical-stretch: 1;
+                horizontal-stretch: 1;
+                VerticalLayout {
+                    width: 980px;
+                    for group in root.groups: SettingsGroup {
+                        data: group;
+                        key-stop: root.key-stop;
+                        picked(id) => {
+                            root.row-picked(id);
+                        }
+                        at-focus(y, h) => {
+                            root.reveal(y, h);
+                        }
                     }
                 }
             }
-            SettingsGroup {
-                title: "VPN";
-                rows: 4;
-                SettingsRow {
-                    accent: true;
-                    icon: Icons.shield-check;
-                    title: "WireGuard · Mullvad NL";
-                    sub: "Connected 42 min · 185.65.134.x";
-                    switch-state: root.vpn-on ? 2 : 1;
-                    switched(v) => {
-                        root.vpn-toggled(v);
-                    }
-                }
-                SettingsRow {
-                    icon: Icons.route;
-                    title: "Use VPN for";
-                    value: root.vpn-use;
-                    chevron: true;
-                    clicked => {
-                        root.row-picked(5);
-                    }
-                }
-                SettingsRow {
-                    icon: Icons.octagon-pause;
-                    title: "Kill switch";
-                    switch-state: root.kill-switch-on ? 2 : 1;
-                    switched(v) => {
-                        root.kill-switch-toggled(v);
-                    }
-                }
-                SettingsRow {
-                    icon: Icons.file-plus;
-                    title: "Import configuration";
-                    chevron: true;
-                    divider: false;
-                    clicked => {
-                        root.row-picked(6);
-                    }
-                }
-            }
-            SettingsGroup {
-                title: "ETHERNET";
-                rows: 1;
-                SettingsRow {
-                    icon: Icons.cable;
-                    title: "Wired";
-                    sub: "Cable not connected";
-                    divider: false;
-                    clicked => {
-                        root.row-picked(7);
-                    }
-                }
-            }
+        }
+    }
+
+    function reveal(y: length, h: length) {
+        if (y - scroll.absolute-position.y < 0) {
+            scroll.content-y = scroll.content-y - (y - scroll.absolute-position.y);
+        } else if (y - scroll.absolute-position.y + h > scroll.visible-height) {
+            scroll.content-y = scroll.content-y - (y - scroll.absolute-position.y + h - scroll.visible-height);
         }
     }
 }

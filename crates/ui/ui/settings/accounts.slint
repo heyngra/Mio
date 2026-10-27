@@ -2,7 +2,7 @@ import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Tag } from "../components/tag.slint";
 import { Button } from "../components/button.slint";
-import { SettingsRow, SettingsGroup } from "parts.slint";
+import { SettingsGroup, SettingsGroupData } from "parts.slint";
 import { SettingsNav } from "nav.slint";
 
 export struct AccountData {
@@ -18,6 +18,7 @@ export struct AccountData {
 
 component AccountPanel inherits Rectangle {
     in property <AccountData> data;
+    in property <bool> actions;
     callback action();
     height: 101.6px;
     background: Theme.surface;
@@ -100,7 +101,7 @@ component AccountPanel inherits Rectangle {
                 vertical-alignment: center;
             }
         }
-        if root.data.signed-in: Rectangle {
+        if root.actions && root.data.signed-in: Rectangle {
             width: sign-out.width;
             height: parent.height;
             sign-out := Button {
@@ -112,7 +113,7 @@ component AccountPanel inherits Rectangle {
                 }
             }
         }
-        if !root.data.signed-in: Rectangle {
+        if root.actions && !root.data.signed-in: Rectangle {
             width: sign-in.width;
             height: parent.height;
             sign-in := Button {
@@ -132,20 +133,21 @@ component AccountPanel inherits Rectangle {
 export component AccountsScreen inherits Rectangle {
     in property <AccountData> anilist;
     in property <AccountData> mal;
-    in property <string> sync-source;
-    in property <string> watched-at;
-    in property <bool> private-mode;
-    in property <bool> notify-new;
+    in property <bool> actions: false;
+    in property <[SettingsGroupData]> groups;
+    in property <int> key-stop: -1;
+    in property <bool> nav-focused: true;
+    in property <string> updates-badge;
     callback nav-picked(int);
     callback account-action(int);
     callback row-picked(int);
-    callback switch-changed(int, bool);
 
     SettingsNav {
         x: 40px;
         y: 28px;
         active: 7;
-        updates-badge: "1";
+        updates-badge: root.updates-badge;
+        focused: root.nav-focused;
         picked(i) => {
             root.nav-picked(i);
         }
@@ -176,54 +178,24 @@ export component AccountsScreen inherits Rectangle {
                 spacing: 12px;
                 AccountPanel {
                     data: root.anilist;
+                    actions: root.actions;
                     action => {
                         root.account-action(0);
                     }
                 }
                 AccountPanel {
                     data: root.mal;
+                    actions: root.actions;
                     action => {
                         root.account-action(1);
                     }
                 }
             }
-            SettingsGroup {
-                title: "SYNC";
-                rows: 4;
-                SettingsRow {
-                    icon: Icons.list;
-                    title: "Lists and scores from";
-                    value: root.sync-source;
-                    chevron: true;
-                    clicked => {
-                        root.row-picked(0);
-                    }
-                }
-                SettingsRow {
-                    icon: Icons.list-checks;
-                    title: "Mark watched at";
-                    value: root.watched-at;
-                    chevron: true;
-                    clicked => {
-                        root.row-picked(1);
-                    }
-                }
-                SettingsRow {
-                    icon: Icons.eye-off;
-                    title: "Private mode";
-                    switch-state: root.private-mode ? 2 : 1;
-                    switched(v) => {
-                        root.switch-changed(2, v);
-                    }
-                }
-                SettingsRow {
-                    icon: Icons.bell;
-                    title: "New episode notifications";
-                    divider: false;
-                    switch-state: root.notify-new ? 2 : 1;
-                    switched(v) => {
-                        root.switch-changed(3, v);
-                    }
+            for group in root.groups: SettingsGroup {
+                data: group;
+                key-stop: root.key-stop;
+                picked(id) => {
+                    root.row-picked(id);
                 }
             }
         }

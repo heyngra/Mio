@@ -1,5 +1,5 @@
 import { Theme, RowData, Palette, Focus } from "theme.slint";
-import { ItemList, SideList } from "components/list-row.slint";
+import { ItemList } from "components/list-row.slint";
 import { Button } from "components/button.slint";
 import { Slider } from "components/slider.slint";
 import { Rail } from "shell/rail.slint";
@@ -16,9 +16,13 @@ import { LibraryScreen } from "browse/library.slint";
 import { SeriesScreen } from "browse/series.slint";
 import { SearchScreen } from "browse/search.slint";
 import { FilesScreen } from "browse/files.slint";
+import { SettingsScreen } from "settings/screen.slint";
+import { Settings } from "settings/state.slint";
+import { SettingsRowData, SettingsGroupData } from "settings/parts.slint";
+import { AccountData } from "settings/accounts.slint";
 import { Icons } from "icons.slint";
 
-export { RowData, Palette, Theme, Icons, ToastData, ModalData, StatusData, Focus, Player, Browse, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData, FilterItem }
+export { RowData, Palette, Theme, Icons, ToastData, ModalData, StatusData, Focus, Player, Browse, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData, FilterItem, Settings, SettingsRowData, SettingsGroupData, AccountData }
 
 export component AppWindow inherits Window {
     title: "Anime OS";
@@ -35,10 +39,6 @@ export component AppWindow inherits Window {
     in property <int> step-count: 0;
     in property <int> step-index: 0;
     in property <int> view: 0;
-    in property <[RowData]> cats;
-    in property <int> cat-selected: 0;
-    in property <bool> page-focused: false;
-    callback cat-clicked(int);
 
     in property <bool> rail-visible: true;
     in property <int> rail-active: 0;
@@ -216,51 +216,9 @@ export component AppWindow inherits Window {
                     width: parent.width;
                     height: parent.height;
                 }
-                if root.view == 4: VerticalLayout {
+                if root.view == 4: SettingsScreen {
                     width: parent.width;
                     height: parent.height;
-                    padding-left: 40px;
-                    padding-right: 40px;
-                    padding-top: 28px;
-                    padding-bottom: 28px;
-                    spacing: 18px;
-                    Text {
-                        height: 56px;
-                        text: @tr("Settings");
-                        color: Theme.text;
-                        font-size: Theme.font-title;
-                        font-weight: 800;
-                        letter-spacing: -0.6px;
-                        vertical-alignment: center;
-                    }
-                    HorizontalLayout {
-                        spacing: 24px;
-                        SideList {
-                            rows: root.cats;
-                            selected: root.cat-selected;
-                            focused: !root.page-focused;
-                            clicked(i) => {
-                                root.cat-clicked(i);
-                            }
-                        }
-                        VerticalLayout {
-                            spacing: 12px;
-                            horizontal-stretch: 1;
-                            max-width: 980px;
-                            ItemList {
-                                rows: root.rows;
-                                selected: root.selected;
-                                focused: root.page-focused;
-                                vertical-stretch: 1;
-                                clicked(i) => {
-                                    root.row-clicked(i);
-                                }
-                                theme-picked(i) => {
-                                    root.theme-picked(i);
-                                }
-                            }
-                        }
-                    }
                 }
                 if root.onboarding: Rectangle {
                     background: @linear-gradient(160deg, Theme.accent.with-alpha(0.18) 0%, Theme.bg 60%);

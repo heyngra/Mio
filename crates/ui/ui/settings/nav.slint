@@ -1,6 +1,7 @@
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Icon } from "../components/icon.slint";
+import { FocusRing } from "../components/focus-ring.slint";
 
 struct NavItem {
     icon: image,
@@ -10,6 +11,7 @@ struct NavItem {
 export component SettingsNav inherits Rectangle {
     in property <int> active;
     in property <string> updates-badge;
+    in property <bool> focused: true;
     callback picked(int);
     width: 270px;
     height: 746px;
@@ -98,6 +100,10 @@ export component SettingsNav inherits Rectangle {
             clicked => {
                 root.picked(i);
             }
+        }
+        FocusRing {
+            active: i == root.active && root.focused;
+            radius: 16px;
         }
     }
 }

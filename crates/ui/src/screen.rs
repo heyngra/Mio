@@ -34,7 +34,6 @@ pub enum Action {
     OpenBrowser(BrowseMode),
     OpenSettings,
     OpenFolders,
-    OpenWifi,
     OpenKeyboard,
     SelectLayout(&'static str),
     EjectStick,

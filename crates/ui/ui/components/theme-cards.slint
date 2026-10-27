@@ -1,6 +1,7 @@
 import { Theme, ThemeSwatch } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Icon } from "./icon.slint";
+import { FocusRing } from "./focus-ring.slint";
 
 component Swatch inherits Rectangle {
     in property <ThemeSwatch> data;
@@ -56,8 +57,13 @@ component Swatch inherits Rectangle {
 
 export component ThemeCards inherits Rectangle {
     in property <[ThemeSwatch]> swatches;
+    in property <bool> focused: false;
     callback picked(int);
     height: 163.3px;
+    FocusRing {
+        active: root.focused;
+        radius: 18px;
+    }
     Text {
         y: 0px;
         height: 28.4px;

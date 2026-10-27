@@ -1,24 +1,26 @@
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Button } from "../components/button.slint";
-import { SettingsRow, SettingsGroup } from "parts.slint";
+import { SettingsGroup, SettingsGroupData } from "parts.slint";
 import { SettingsNav } from "nav.slint";
 
 export component ExtensionsScreen inherits Rectangle {
-    in property <bool> nyaa-on;
-    in property <bool> subsplease-on;
-    in property <bool> animetosho-on;
+    in property <bool> actions: false;
+    in property <[SettingsGroupData]> groups;
+    in property <int> key-stop: -1;
+    in property <bool> nav-focused: true;
+    in property <string> updates-badge;
     callback nav-picked(int);
+    callback row-picked(int);
     callback check-updates();
     callback add-repository();
-    callback source-toggled(int, bool);
-    callback repository-removed(int);
 
     SettingsNav {
         x: 40px;
         y: 28px;
         active: 6;
-        updates-badge: "1";
+        updates-badge: root.updates-badge;
+        focused: root.nav-focused;
         picked(i) => {
             root.nav-picked(i);
         }
@@ -47,7 +49,7 @@ export component ExtensionsScreen inherits Rectangle {
                 Rectangle {
                     horizontal-stretch: 1;
                 }
-                Button {
+                if root.actions: Button {
                     text: "Check updates";
                     icon: Icons.refresh-cw;
                     small: true;
@@ -55,7 +57,7 @@ export component ExtensionsScreen inherits Rectangle {
                         root.check-updates();
                     }
                 }
-                Button {
+                if root.actions: Button {
                     text: "Add repository";
                     icon: Icons.plus;
                     kind: "primary";
@@ -65,66 +67,11 @@ export component ExtensionsScreen inherits Rectangle {
                     }
                 }
             }
-            SettingsGroup {
-                title: "TORRENT SOURCES · SHIRU AND HAYASE FORMAT";
-                rows: 3;
-                SettingsRow {
-                    accent: true;
-                    icon: Icons.puzzle;
-                    title: "Nyaa";
-                    sub: "v2.0.1 · codeberg.org/…/Hayase-Extensions · Sub · All languages";
-                    tag: "Medium accuracy";
-                    tag-kind: "normal";
-                    switch-state: root.nyaa-on ? 2 : 1;
-                    switched(v) => {
-                        root.source-toggled(0, v);
-                    }
-                }
-                SettingsRow {
-                    accent: true;
-                    icon: Icons.puzzle;
-                    title: "SubsPlease";
-                    sub: "v1.0.2 · same repository · Sub · English";
-                    tag: "High accuracy";
-                    switch-state: root.subsplease-on ? 2 : 1;
-                    switched(v) => {
-                        root.source-toggled(1, v);
-                    }
-                }
-                SettingsRow {
-                    icon: Icons.puzzle;
-                    title: "AnimeTosho";
-                    sub: "v1.3.0 · github.com/…/shiru-extensions";
-                    tag: "Medium accuracy";
-                    tag-kind: "normal";
-                    divider: false;
-                    switch-state: root.animetosho-on ? 2 : 1;
-                    switched(v) => {
-                        root.source-toggled(2, v);
-                    }
-                }
-            }
-            SettingsGroup {
-                title: "REPOSITORIES";
-                rows: 2;
-                SettingsRow {
-                    icon: Icons.link;
-                    title: "Hayase-Extensions";
-                    sub: "codeberg.org/Nicothekiller/Hayase-Extensions · 4 extensions";
-                    action-icon: Icons.trash-2;
-                    action => {
-                        root.repository-removed(0);
-                    }
-                }
-                SettingsRow {
-                    icon: Icons.link;
-                    title: "shiru-extensions";
-                    sub: "github.com/…/shiru-extensions · 6 extensions";
-                    divider: false;
-                    action-icon: Icons.trash-2;
-                    action => {
-                        root.repository-removed(1);
-                    }
+            for group in root.groups: SettingsGroup {
+                data: group;
+                key-stop: root.key-stop;
+                picked(id) => {
+                    root.row-picked(id);
                 }
             }
         }

@@ -1,0 +1,55 @@
+import { Theme } from "../theme.slint";
+import { SettingsGroup, SettingsGroupData } from "parts.slint";
+import { SettingsNav } from "nav.slint";
+
+export component SettingsPage inherits Rectangle {
+    in property <int> page;
+    in property <string> heading;
+    in property <[SettingsGroupData]> groups;
+    in property <int> key-stop: -1;
+    in property <bool> nav-focused: true;
+    in property <string> updates-badge;
+    callback nav-picked(int);
+    callback row-picked(int);
+
+    SettingsNav {
+        x: 40px;
+        y: 28px;
+        active: root.page;
+        updates-badge: root.updates-badge;
+        focused: root.nav-focused;
+        picked(i) => {
+            root.nav-picked(i);
+        }
+    }
+    Rectangle {
+        x: 334px;
+        y: 28px;
+        width: 980px;
+        height: 670px;
+        VerticalLayout {
+            width: parent.width;
+            height: parent.height;
+            padding-top: 74px;
+            Text {
+                text: root.heading;
+                height: 28.4px;
+                color: Theme.text;
+                font-size: Theme.font-xl;
+                font-weight: 700;
+                letter-spacing: -0.2px;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                height: 16px;
+            }
+            for group in root.groups: SettingsGroup {
+                data: group;
+                key-stop: root.key-stop;
+                picked(id) => {
+                    root.row-picked(id);
+                }
+            }
+        }
+    }
+}

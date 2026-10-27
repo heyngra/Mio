@@ -2,26 +2,28 @@ import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Icon } from "../components/icon.slint";
 import { Button } from "../components/button.slint";
-import { SettingsRow, SettingsGroup } from "parts.slint";
+import { SettingsGroup, SettingsGroupData } from "parts.slint";
 import { SettingsNav } from "nav.slint";
 
 export component UpdatesScreen inherits Rectangle {
+    in property <bool> available: false;
     in property <string> release-name;
     in property <string> release-detail;
     in property <[string]> changes;
-    in property <string> slots-detail;
-    in property <string> previous-version;
-    in property <bool> check-automatically;
+    in property <[SettingsGroupData]> groups;
+    in property <int> key-stop: -1;
+    in property <bool> nav-focused: true;
+    in property <string> updates-badge;
     callback nav-picked(int);
     callback restart-clicked();
-    callback check-automatically-changed(bool);
-    callback roll-back-clicked();
+    callback row-picked(int);
 
     SettingsNav {
         x: 40px;
         y: 28px;
         active: 10;
-        updates-badge: "1";
+        updates-badge: root.updates-badge;
+        focused: root.nav-focused;
         picked(i) => {
             root.nav-picked(i);
         }
@@ -35,7 +37,7 @@ export component UpdatesScreen inherits Rectangle {
             width: parent.width;
             height: parent.height;
             padding-top: 74px;
-            Rectangle {
+            if root.available: Rectangle {
                 height: 294.4px;
                 background: Theme.surface;
                 border-radius: 18px;
@@ -182,32 +184,11 @@ export component UpdatesScreen inherits Rectangle {
                     }
                 }
             }
-            SettingsGroup {
-                title: "THIS STICK";
-                rows: 3;
-                SettingsRow {
-                    icon: Icons.layers;
-                    title: "Two slots";
-                    sub: root.slots-detail;
-                }
-                SettingsRow {
-                    icon: Icons.refresh-cw;
-                    title: "Check automatically";
-                    switch-state: root.check-automatically ? 2 : 1;
-                    switched(v) => {
-                        root.check-automatically-changed(v);
-                    }
-                }
-                SettingsRow {
-                    icon: Icons.history;
-                    title: "Previous version";
-                    sub: root.previous-version;
-                    button-text: "Roll back";
-                    button-opacity: 0.45;
-                    divider: false;
-                    button-clicked => {
-                        root.roll-back-clicked();
-                    }
+            for group in root.groups: SettingsGroup {
+                data: group;
+                key-stop: root.key-stop;
+                picked(id) => {
+                    root.row-picked(id);
                 }
             }
         }
