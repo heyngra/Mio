@@ -120,6 +120,21 @@ export struct SourceData {
     subtitle: string,
 }
 
+export struct ScheduleShow {
+    title: string,
+    cover: image,
+    tag: string,
+    aired: bool,
+    episode: string,
+    mine: bool,
+}
+
+export struct ScheduleDay {
+    label: string,
+    today: bool,
+    shows: [ScheduleShow],
+}
+
 export struct DriveData {
     name: string,
     subtitle: string,

@@ -1,0 +1,227 @@
+import { Theme } from "../theme.slint";
+import { ScheduleDay } from "../types.slint";
+import { FilterSeg } from "../components/seg.slint";
+import { Chip } from "../components/chip.slint";
+import { Tag } from "../components/tag.slint";
+import { Button } from "../components/button.slint";
+import { Icons } from "../icons.slint";
+
+export component ScheduleScreen inherits Rectangle {
+    in property <[ScheduleDay]> days;
+    in property <string> week;
+    callback week-picked(int);
+    callback my-list-toggled();
+    callback hide-aired-toggled();
+    callback today();
+    callback shift(int);
+    callback show-clicked(int, int);
+
+    private property <length> side: 40px;
+    private property <length> col-gap: 14px;
+    private property <int> cols: max(1, root.days.length);
+    private property <length> col-w: (root.width - 2 * root.side - (root.cols - 1) * root.col-gap) / root.cols;
+
+    Text {
+        x: root.side;
+        y: 28px;
+        height: 56px;
+        text: @tr("Schedule");
+        color: Theme.text;
+        font-size: 30px;
+        font-weight: 800;
+        letter-spacing: -0.6px;
+        vertical-alignment: center;
+    }
+    Text {
+        x: root.side + 150.6px;
+        y: 28px;
+        width: 300px;
+        height: 56px;
+        text: root.week;
+        color: Theme.dim;
+        font-size: 16px;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+    HorizontalLayout {
+        x: root.side;
+        y: 102px;
+        width: parent.width - 2 * root.side;
+        height: 49.6px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            FilterSeg {
+                items: [
+                    { label: "Week", count: "", on: true, disabled: false },
+                    { label: "Season", count: "", on: false, disabled: false },
+                ];
+                current: 0;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Chip {
+                text: @tr("My list only");
+                icon: Icons.list-checks;
+                icon-size: 16px;
+                on: true;
+                clicked => {
+                    root.my-list-toggled();
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Chip {
+                text: @tr("Hide aired");
+                clicked => {
+                    root.hide-aired-toggled();
+                }
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+        VerticalLayout {
+            alignment: center;
+            Button {
+                width: 44px;
+                text: "";
+                icon: Icons.chevron-left;
+                small: true;
+                kind: "normal";
+                clicked => {
+                    root.shift(-1);
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Button {
+                text: @tr("Today");
+                small: true;
+                clicked => {
+                    root.today();
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Button {
+                width: 44px;
+                text: "";
+                icon: Icons.chevron-right;
+                small: true;
+                kind: "normal";
+                clicked => {
+                    root.shift(1);
+                }
+            }
+        }
+    }
+    for day[d] in root.days: Rectangle {
+        x: root.side + d * (root.col-w + root.col-gap);
+        y: 173.6px;
+        width: root.col-w;
+        height: 470.4px;
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: 40px;
+            border-radius: 12px;
+            background: day.today ? Theme.accent : transparent;
+            Text {
+                x: 12px;
+                y: 0px;
+                width: self.preferred-width;
+                height: parent.height;
+                text: day.label;
+                color: day.today ? Theme.on-accent : Theme.dim;
+                font-size: 16px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+            if day.today: Text {
+                x: parent.width - self.width - 12px;
+                y: 0px;
+                width: self.preferred-width;
+                height: parent.height;
+                text: @tr("TODAY");
+                color: Theme.on-accent;
+                font-size: 12px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+        }
+        for show[s] in day.shows: Rectangle {
+            x: 0px;
+            y: 52px + s * 107.6px;
+            width: parent.width;
+            height: 95.6px;
+            border-radius: 16px;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: show.mine ? Theme.accent.with-alpha(0.5) : Theme.line;
+            HorizontalLayout {
+                padding: 10px;
+                spacing: 12px;
+                Rectangle {
+                    width: 52px;
+                    height: 74px;
+                    border-radius: 9px;
+                    clip: true;
+                    background: Theme.surface-2;
+                    if show.cover.width > 0: Image {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: parent.height;
+                        source: show.cover;
+                        image-fit: cover;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 6px;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: show.title;
+                        color: Theme.text;
+                        font-size: 14px;
+                        font-weight: 600;
+                        height: 18.9px;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                    HorizontalLayout {
+                        height: 24px;
+                        spacing: 8px;
+                        alignment: start;
+                        if show.aired: Tag {
+                            text: show.tag;
+                            kind: "ok";
+                        }
+                        if !show.aired: Tag {
+                            text: show.tag;
+                        }
+                        Text {
+                            text: show.episode;
+                            color: Theme.dim;
+                            font-size: 13px;
+                            font-weight: 400;
+                            height: 17.6px;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+            TouchArea {
+                clicked => {
+                    root.show-clicked(d, s);
+                }
+            }
+        }
+    }
+}
