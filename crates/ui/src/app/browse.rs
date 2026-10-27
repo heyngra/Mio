@@ -729,6 +729,7 @@ impl App {
                         SharedString::new()
                     },
                     tag_kind: SharedString::new(),
+                    tag_icon: Default::default(),
                     on: if browser.location == Location::Places {
                         i == browser.nav.index()
                     } else {
@@ -771,6 +772,7 @@ impl App {
                     accent: false,
                     tag: tag.into(),
                     tag_kind: tag_kind.into(),
+                    tag_icon: Default::default(),
                 }
             })
             .collect();

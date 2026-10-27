@@ -26,10 +26,10 @@ export component Preview inherits Window {
         width: 1444px;
         height: 864px;
         places: false;
-        selected: 3;
+        selected: -1;
         drives: [
             { name: "Samsung T7", subtitle: "exFAT · 1 TB · 412 GB free", tag: "Read-only", tag-kind: "normal", progress: 0.59, on: true, icon: Icons.hard-drive },
-            { name: "Windows (C:)", subtitle: "NTFS · 512 GB · BitLocker", tag: "Locked", tag-kind: "warn", progress: -1, on: false, icon: Icons.hard-drive },
+            { name: "Windows (C:)", subtitle: "NTFS · 512 GB · BitLocker", tag: "Locked", tag-kind: "warn", tag-icon: Icons.lock, progress: -1, on: false, icon: Icons.hard-drive },
             { name: "Home NAS", subtitle: "SMB · nas.local/anime", tag: "Network", tag-kind: "normal", progress: 0.71, on: false, icon: Icons.server },
             { name: "Anime OS stick", subtitle: "Settings and history · 18 MB used", tag: "Saving", tag-kind: "ok", progress: 0.07, on: false, icon: Icons.usb },
             { name: "Add network share", subtitle: "SMB, SFTP, FTP or WebDAV", tag: "", tag-kind: "normal", progress: -1, on: false, icon: Icons.plus },
@@ -37,8 +37,8 @@ export component Preview inherits Window {
         crumbs: ["Samsung T7", "Anime", "Sousou no Frieren"];
         rows: [
             { title: "Extras", meta: "3 files", kind: 0, accent: true, tag: "", tag-kind: "normal" },
-            { title: "[SubsPlease] Sousou no Frieren - 03 (1080p).mkv", meta: "E3 · 24:10 · 1.4 GB · HEVC · JA · EN subs", kind: 1, accent: false, tag: "Watched", tag-kind: "ok" },
-            { title: "[SubsPlease] Sousou no Frieren - 04 (1080p).mkv", meta: "E4 · 24:10 · 1.4 GB · HEVC · JA · EN subs", kind: 1, accent: false, tag: "Watched", tag-kind: "ok" },
+            { title: "[SubsPlease] Sousou no Frieren - 03 (1080p).mkv", meta: "E3 · 24:10 · 1.4 GB · HEVC · JA · EN subs", kind: 1, accent: false, tag: "Watched", tag-kind: "ok", tag-icon: Icons.check },
+            { title: "[SubsPlease] Sousou no Frieren - 04 (1080p).mkv", meta: "E4 · 24:10 · 1.4 GB · HEVC · JA · EN subs", kind: 1, accent: false, tag: "Watched", tag-kind: "ok", tag-icon: Icons.check },
             { title: "[SubsPlease] Sousou no Frieren - 05 (1080p).mkv", meta: "E5 · 24:10 · 1.4 GB · HEVC · JA · EN subs", kind: 1, accent: true, tag: "12 min left", tag-kind: "accent" },
             { title: "[SubsPlease] Sousou no Frieren - 06 (1080p).mkv", meta: "E6 · 24:10 · 1.4 GB · HEVC · JA · EN subs", kind: 1, accent: true, tag: "", tag-kind: "normal" },
         ];
