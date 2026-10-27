@@ -361,6 +361,7 @@ export component PlayerScreen inherits Rectangle {
         width: parent.width;
         height: parent.height;
         source: root.video;
+        image-fit: cover;
     }
     video-touch := TouchArea {
         mouse-cursor: root.controls || root.sheet-open || root.next-open ? MouseCursor.default : MouseCursor.none;
