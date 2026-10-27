@@ -98,7 +98,7 @@ export component SearchScreen inherits Rectangle {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             source: Icons.sliders-horizontal;
-            tint: root.filters ? Theme.accent : Theme.text;
+            tint: Theme.text;
             size: 24px;
         }
         area := TouchArea {
@@ -131,6 +131,7 @@ export component SearchScreen inherits Rectangle {
                     text: chip.label;
                     icon: chip.icon;
                     icon-size: 16px;
+                    icon-right: chip.on && chip.icon.width > 0;
                     on: chip.on;
                     clicked => {
                         root.chip-picked(i);
