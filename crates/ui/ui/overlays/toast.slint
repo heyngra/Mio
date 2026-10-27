@@ -12,14 +12,14 @@ export component Toast inherits Rectangle {
     height: box.preferred-height;
     border-radius: 18px;
     background: Theme.surface;
-    border-width: 1px;
+    border-width: 0.8px;
     border-color: Theme.line;
     drop-shadow-color: Theme.shadow;
     drop-shadow-blur: 34px;
     drop-shadow-offset-y: 12px;
     box := HorizontalLayout {
-        padding: 14px;
-        padding-left: 16px;
+        padding: 14.8px;
+        padding-left: 16.8px;
         spacing: 14px;
         alignment: stretch;
         Rectangle {
@@ -27,7 +27,7 @@ export component Toast inherits Rectangle {
             height: 40px;
             vertical-stretch: 0;
             border-radius: Theme.r-small;
-            background: root.tone.with-alpha(0.18);
+            background: root.data.kind == "warn" || root.data.kind == "ok" || root.data.kind == "danger" ? root.tone.with-alpha(0.18) : Theme.accent-soft;
             Icon {
                 source: root.data.icon;
                 tint: root.tone;
@@ -43,12 +43,16 @@ export component Toast inherits Rectangle {
                 font-size: 15px;
                 font-weight: 700;
                 wrap: word-wrap;
+                min-height: 20.3px;
+                vertical-alignment: center;
             }
             if root.data.body != "": Text {
                 text: root.data.body;
                 color: Theme.dim;
                 font-size: Theme.font-small;
                 wrap: word-wrap;
+                min-height: 19.6px;
+                vertical-alignment: center;
             }
             if root.data.action != "": Rectangle {
                 height: 44px + 10px;

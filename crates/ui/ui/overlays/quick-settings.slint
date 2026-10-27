@@ -1,0 +1,417 @@
+import { Theme } from "../theme.slint";
+import { ToastData } from "../types.slint";
+import { Icon } from "../components/icon.slint";
+import { Button } from "../components/button.slint";
+import { Slider } from "../components/slider.slint";
+import { Icons } from "../icons.slint";
+import { Toast } from "toast.slint";
+
+component Tile inherits Rectangle {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> sub;
+    in property <bool> on;
+    callback clicked();
+    width: 194.2px;
+    height: 72px;
+    border-radius: 20px;
+    background: root.on ? Theme.accent : Theme.surface-2;
+    private property <color> fg: root.on ? Theme.on-accent : Theme.text;
+    Icon {
+        x: 16px;
+        y: (parent.height - self.height) / 2;
+        source: root.icon;
+        tint: root.fg;
+        size: 20px;
+    }
+    Text {
+        x: 48px;
+        y: 17.1px;
+        width: parent.width - 64px;
+        height: 20.3px;
+        text: root.title;
+        color: root.fg;
+        font-size: 15px;
+        font-weight: 700;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Text {
+        x: 48px;
+        y: 37.4px;
+        width: parent.width - 64px;
+        height: 17.6px;
+        text: root.sub;
+        color: root.fg;
+        opacity: 0.75;
+        font-size: 13px;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component QuickSettings inherits Rectangle {
+    in property <string> clock;
+    in property <string> date;
+    in property <image> battery-icon;
+    in property <string> battery-text;
+    in property <string> battery-left;
+    in property <bool> wifi-on;
+    in property <string> wifi-name;
+    in property <bool> vpn-on;
+    in property <string> vpn-name;
+    in property <bool> dnd-on;
+    in property <string> dnd-text;
+    in property <bool> awake-on;
+    in property <string> awake-text;
+    in property <float> brightness;
+    in property <string> brightness-text;
+    in property <float> volume;
+    in property <string> output-name;
+    in property <string> stick-state;
+    in property <[ToastData]> toasts;
+    callback tile-tapped(int);
+    callback brightness-changed(float);
+    callback volume-changed(float);
+    callback output-tapped();
+    callback eject();
+    callback sleep-now();
+    callback restart-now();
+    callback power-off();
+    callback clear-all();
+    callback dismiss-toast(int);
+
+    width: 440px;
+    height: 573.9px + toast-list.preferred-height + 20.8px;
+    border-radius: 28px;
+    background: Theme.surface;
+    border-width: 0.8px;
+    border-color: Theme.line;
+    drop-shadow-color: Theme.shadow;
+    drop-shadow-blur: 60px;
+    drop-shadow-offset-y: 24px;
+
+    Rectangle {
+        x: 20.8px;
+        y: 20.8px;
+        width: 398.4px;
+        height: 62.1px;
+        Text {
+            x: 0px;
+            y: 0px;
+            width: 294.4px;
+            height: 40.5px;
+            text: root.clock;
+            color: Theme.text;
+            font-size: 30px;
+            font-weight: 800;
+            vertical-alignment: center;
+        }
+        Text {
+            x: 0px;
+            y: 40.5px;
+            width: 294.4px;
+            height: 21.6px;
+            text: root.date;
+            color: Theme.dim;
+            font-size: Theme.font;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        HorizontalLayout {
+            x: 306.4px;
+            y: 10.8px;
+            width: 92px;
+            height: 21.6px;
+            alignment: end;
+            spacing: 8px;
+            Icon {
+                source: root.battery-icon;
+                tint: Theme.text;
+                size: 20px;
+            }
+            Text {
+                text: root.battery-text;
+                color: Theme.text;
+                font-size: Theme.font;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+        }
+        Text {
+            x: 306.4px;
+            y: 32.4px;
+            width: 92px;
+            height: 18.9px;
+            text: root.battery-left;
+            color: Theme.dim;
+            font-size: Theme.font-small;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+
+    Tile {
+        x: 20.8px;
+        y: 100.9px;
+        icon: Icons.wifi;
+        title: "Wi-Fi";
+        sub: root.wifi-name;
+        on: root.wifi-on;
+        clicked => {
+            root.tile-tapped(0);
+        }
+    }
+    Tile {
+        x: 225px;
+        y: 100.9px;
+        icon: Icons.shield-check;
+        title: "VPN";
+        sub: root.vpn-name;
+        on: root.vpn-on;
+        clicked => {
+            root.tile-tapped(1);
+        }
+    }
+    Tile {
+        x: 20.8px;
+        y: 182.9px;
+        icon: Icons.bell-off;
+        title: "Do not disturb";
+        sub: root.dnd-text;
+        on: root.dnd-on;
+        clicked => {
+            root.tile-tapped(2);
+        }
+    }
+    Tile {
+        x: 225px;
+        y: 182.9px;
+        icon: Icons.coffee;
+        title: "Keep awake";
+        sub: root.awake-text;
+        on: root.awake-on;
+        clicked => {
+            root.tile-tapped(3);
+        }
+    }
+
+    Rectangle {
+        x: 20.8px;
+        y: 266.9px;
+        width: 398.4px;
+        height: 112px;
+        Icon {
+            x: 0px;
+            y: 18px;
+            source: Icons.sun;
+            tint: Theme.text;
+            size: 20px;
+        }
+        Slider {
+            x: 36px;
+            y: 4px;
+            width: 226.4px;
+            value: root.brightness;
+            commit(v) => {
+                root.brightness-changed(v);
+            }
+        }
+        Text {
+            x: 278.4px;
+            y: 18.6px;
+            width: 120px;
+            height: 18.9px;
+            text: root.brightness-text;
+            color: Theme.dim;
+            font-size: Theme.font-small;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        Icon {
+            x: 0px;
+            y: 74px;
+            source: Icons.volume-2;
+            tint: Theme.text;
+            size: 20px;
+        }
+        Slider {
+            x: 36px;
+            y: 60px;
+            width: 226.4px;
+            value: root.volume;
+            commit(v) => {
+                root.volume-changed(v);
+            }
+        }
+        HorizontalLayout {
+            x: 278.4px;
+            y: 74.6px;
+            width: 120px;
+            height: 18.9px;
+            spacing: 4px;
+            alignment: start;
+            Text {
+                text: root.output-name;
+                color: Theme.dim;
+                font-size: Theme.font-small;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            Icon {
+                source: Icons.chevron-right;
+                tint: Theme.dim;
+                size: 16px;
+            }
+        }
+        TouchArea {
+            x: 278.4px;
+            y: 56px;
+            width: 120px;
+            height: 56px;
+            clicked => {
+                root.output-tapped();
+            }
+        }
+    }
+
+    Rectangle {
+        x: 20.8px;
+        y: 388.9px;
+        width: 398.4px;
+        height: 72px;
+        border-radius: 18px;
+        background: Theme.surface-2;
+        Icon {
+            x: 16px;
+            y: 23.2px;
+            source: Icons.usb;
+            tint: Theme.ok;
+            size: 20px;
+        }
+        Text {
+            x: 48px;
+            y: 17.1px;
+            width: 218.9px;
+            height: 20.3px;
+            text: "Anime OS stick";
+            color: Theme.text;
+            font-size: 15px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+        Text {
+            x: 48px;
+            y: 37.4px;
+            width: 218.9px;
+            height: 17.6px;
+            text: root.stick-state;
+            color: Theme.dim;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+        Button {
+            x: 278.9px;
+            y: 14px;
+            small: true;
+            text: "Eject";
+            icon: Icons.log-out;
+            clicked => {
+                root.eject();
+            }
+        }
+    }
+
+    Rectangle {
+        x: 20.8px;
+        y: 474.9px;
+        width: 398.4px;
+        height: 44px;
+        Button {
+            x: 0px;
+            width: 126.1px;
+            small: true;
+            text: "Sleep";
+            icon: Icons.moon;
+            clicked => {
+                root.sleep-now();
+            }
+        }
+        Button {
+            x: 136.1px;
+            width: 126.1px;
+            small: true;
+            text: "Restart";
+            icon: Icons.rotate-ccw;
+            clicked => {
+                root.restart-now();
+            }
+        }
+        Button {
+            x: 272.3px;
+            width: 126.1px;
+            small: true;
+            kind: "danger";
+            text: "Power off";
+            icon: Icons.power;
+            clicked => {
+                root.power-off();
+            }
+        }
+    }
+
+    Rectangle {
+        x: 20.8px;
+        y: 540.9px;
+        width: 398.4px;
+        height: 23px;
+        Text {
+            x: 0px;
+            y: 0px;
+            width: 300px;
+            height: 23px;
+            text: "Notifications";
+            color: Theme.text;
+            font-size: 17px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+        Text {
+            x: 342.2px;
+            y: 2px;
+            width: 56.2px;
+            height: 18.9px;
+            text: "Clear all";
+            color: Theme.dim;
+            font-size: Theme.font-small;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        TouchArea {
+            x: 342.2px;
+            width: 56.2px;
+            height: 23px;
+            clicked => {
+                root.clear-all();
+            }
+        }
+    }
+
+    toast-list := VerticalLayout {
+        x: 20.8px;
+        y: 573.9px;
+        width: 398.4px;
+        spacing: 8px;
+        for t in root.toasts: Toast {
+            data: t;
+            dismiss => {
+                root.dismiss-toast(t.id);
+            }
+        }
+    }
+}
