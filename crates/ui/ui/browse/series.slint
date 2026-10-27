@@ -149,7 +149,7 @@ export component SeriesScreen inherits Rectangle {
             font-size: 42px;
             font-weight: 800;
             letter-spacing: -1px;
-            vertical-alignment: bottom;
+            vertical-alignment: center;
             overflow: elide;
         }
         HorizontalLayout {
@@ -209,7 +209,7 @@ export component SeriesScreen inherits Rectangle {
         Text {
             x: root.side;
             y: 469px;
-            width: 860px;
+            width: 850px;
             height: 74.4px;
             text: root.data.synopsis;
             color: Theme.dim;
@@ -291,17 +291,20 @@ export component SeriesScreen inherits Rectangle {
                     padding-right: 18px;
                     spacing: 16px;
                     alignment: start;
-                    Rectangle {
-                        width: 40px;
-                        height: 40px;
-                        border-radius: Theme.r-small;
-                        background: i == 0 ? Theme.accent-soft : Theme.surface-2;
-                        Icon {
-                            x: (parent.width - self.width) / 2;
-                            y: (parent.height - self.height) / 2;
-                            source: i == 0 ? Icons.hard-drive : Icons.magnet;
-                            tint: i == 0 ? Theme.accent : Theme.dim;
-                            size: 20px;
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 40px;
+                            height: 40px;
+                            border-radius: Theme.r-small;
+                            background: i == 0 ? Theme.accent-soft : Theme.surface-2;
+                            Icon {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                source: i == 0 ? Icons.hard-drive : Icons.magnet;
+                                tint: i == 0 ? Theme.accent : Theme.dim;
+                                size: 20px;
+                            }
                         }
                     }
                     VerticalLayout {
@@ -350,10 +353,13 @@ export component SeriesScreen inherits Rectangle {
                     root.range-picked(i);
                 }
             }
-            Chip {
-                text: root.sort-label;
-                icon: Icons.arrow-up-down;
-                icon-size: 16px;
+            VerticalLayout {
+                alignment: center;
+                Chip {
+                    text: root.sort-label;
+                    icon: Icons.arrow-up-down;
+                    icon-size: 16px;
+                }
             }
         }
         for ep[i] in root.data.episodes: Rectangle {
@@ -462,7 +468,8 @@ export component SeriesScreen inherits Rectangle {
                         vertical-alignment: center;
                     }
                     HorizontalLayout {
-                        height: 24px;
+                        height: 28px;
+                        padding-top: 4px;
                         spacing: 8px;
                         alignment: start;
                         Tag {
@@ -480,15 +487,18 @@ export component SeriesScreen inherits Rectangle {
                         }
                     }
                 }
-                Button {
-                    width: 44px;
-                    text: "";
-                    icon: ep.watched ? Icons.rotate-ccw : Icons.play;
-                    kind: "ghost";
-                    small: true;
-                    focused: root.focus-part == 2 && i == root.episode;
-                    clicked => {
-                        root.episode-picked(i);
+                VerticalLayout {
+                    alignment: center;
+                    Button {
+                        width: 44px;
+                        text: "";
+                        icon: ep.watched ? Icons.rotate-ccw : Icons.play;
+                        kind: "ghost";
+                        small: true;
+                        focused: root.focus-part == 2 && i == root.episode;
+                        clicked => {
+                            root.episode-picked(i);
+                        }
                     }
                 }
             }
