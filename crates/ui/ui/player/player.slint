@@ -609,7 +609,7 @@ export component PlayerScreen inherits Rectangle {
         y: 0px;
         width: parent.width;
         height: parent.height;
-        background: @linear-gradient(90deg, #00000000 30%, #050609 72%, #050609 100%);
+        background: @linear-gradient(90deg, #000000.with-alpha(0) 30%, #000000.with-alpha(0.88) 72%, #000000.with-alpha(0.88) 100%);
     }
     if !root.chrome && (root.skip-visible || root.next-open): SeekBar {
         x: 32px;
