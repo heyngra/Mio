@@ -209,7 +209,7 @@ export component SeriesScreen inherits Rectangle {
         Text {
             x: root.side;
             y: 469px;
-            width: 850px;
+            width: min(850px, parent.width - 2 * root.side - 354px);
             height: 74.4px;
             text: root.data.synopsis;
             color: Theme.dim;
