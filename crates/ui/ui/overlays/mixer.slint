@@ -1,0 +1,184 @@
+import { Theme } from "../theme.slint";
+import { OutputData } from "../types.slint";
+import { Icon } from "../components/icon.slint";
+import { Slider } from "../components/slider.slint";
+import { Toggle } from "../components/toggle.slint";
+import { Icons } from "../icons.slint";
+
+export component Mixer inherits Rectangle {
+    in property <float> volume;
+    in property <string> volume-text;
+    in property <[OutputData]> outputs;
+    in property <bool> boost-on;
+    in property <bool> night-on;
+    callback volume-changed(float);
+    callback output-picked(int);
+    callback boost-toggled(bool);
+    callback night-toggled(bool);
+
+    width: 440px;
+    height: 525.7px;
+    border-radius: 28px;
+    background: Theme.surface;
+    border-width: 0.8px;
+    border-color: Theme.line;
+    drop-shadow-color: Theme.shadow;
+    drop-shadow-blur: 60px;
+    drop-shadow-offset-y: 24px;
+
+    Text {
+        x: 20.8px;
+        y: 20.8px;
+        width: 398.4px;
+        height: 23px;
+        text: "Sound";
+        color: Theme.text;
+        font-size: 17px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+
+    Icon {
+        x: 20.8px;
+        y: 71.8px;
+        source: Icons.volume-2;
+        tint: Theme.text;
+        size: 20px;
+    }
+    Slider {
+        x: 56.8px;
+        y: 57.8px;
+        width: 298.4px;
+        value: root.volume;
+        commit(v) => {
+            root.volume-changed(v);
+        }
+    }
+    Text {
+        x: 371.2px;
+        y: 70.9px;
+        width: 48px;
+        height: 21.6px;
+        text: root.volume-text;
+        color: Theme.text;
+        font-size: 16px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+
+    Text {
+        x: 24.8px;
+        y: 123.8px;
+        width: 390.4px;
+        height: 17.6px;
+        text: "OUTPUT";
+        color: Theme.dim;
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 0.3px;
+        vertical-alignment: center;
+    }
+
+    for output[i] in root.outputs: Rectangle {
+        x: 20.8px;
+        y: 147.3px + i * 64px;
+        width: 398.4px;
+        height: 64px;
+        border-radius: 16px;
+        background: output.selected ? Theme.accent-soft : transparent;
+        Icon {
+            x: 14px;
+            y: 22px;
+            source: output.icon;
+            tint: output.selected ? Theme.accent : Theme.text;
+            size: 20px;
+        }
+        Text {
+            x: 46px;
+            y: 13.1px;
+            width: output.selected ? 306.4px : 338.4px;
+            height: 20.3px;
+            text: output.title;
+            color: Theme.text;
+            font-size: 15px;
+            font-weight: 700;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            x: 46px;
+            y: 33.4px;
+            width: output.selected ? 306.4px : 338.4px;
+            height: 17.6px;
+            text: output.sub;
+            color: Theme.dim;
+            font-size: 13px;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        if output.selected: Icon {
+            x: 364.4px;
+            y: 22px;
+            source: Icons.circle-check;
+            tint: Theme.accent;
+            size: 20px;
+        }
+        TouchArea {
+            clicked => {
+                root.output-picked(i);
+            }
+        }
+    }
+
+    Text {
+        x: 24.8px;
+        y: 353.3px;
+        width: 390.4px;
+        height: 17.6px;
+        text: "PLAYER";
+        color: Theme.dim;
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 0.3px;
+        vertical-alignment: center;
+    }
+
+    Text {
+        x: 24.8px;
+        y: 376.9px + 21.2px;
+        width: 322.4px;
+        height: 21.6px;
+        text: "Volume boost";
+        color: Theme.text;
+        font-size: 16px;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+    Toggle {
+        x: 363.2px;
+        y: 376.9px + 16px;
+        on: root.boost-on;
+        toggled(v) => {
+            root.boost-toggled(v);
+        }
+    }
+    Text {
+        x: 24.8px;
+        y: 440.9px + 21.2px;
+        width: 322.4px;
+        height: 21.6px;
+        text: "Night mode";
+        color: Theme.text;
+        font-size: 16px;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+    Toggle {
+        x: 363.2px;
+        y: 440.9px + 16px;
+        on: root.night-on;
+        toggled(v) => {
+            root.night-toggled(v);
+        }
+    }
+}
