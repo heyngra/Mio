@@ -215,7 +215,8 @@ export component Wide inherits Rectangle {
             height: parent.height;
             border-radius: Theme.r-art;
             clip: true;
-            Art {
+            background: root.data.folder ? Theme.surface : transparent;
+            if !root.data.folder: Art {
                 x: 0px;
                 y: 0px;
                 width: parent.width;
@@ -223,14 +224,36 @@ export component Wide inherits Rectangle {
                 data: root.data;
                 letters: 64px;
             }
-            Rectangle {
+            if root.data.folder: Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    Icon {
+                        x: (parent.width - self.width) / 2;
+                        source: Icons.folder-open;
+                        tint: Theme.dim;
+                        size: 36px;
+                    }
+                    Text {
+                        text: root.data.on-art;
+                        color: Theme.dim;
+                        font-size: 16px;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+            if !root.data.folder: Rectangle {
                 x: 0px;
                 y: 0px;
                 width: parent.width;
                 height: parent.height;
                 background: @linear-gradient(180deg, #00000000 45%, #000000c0 100%);
             }
-            Rectangle {
+            if !root.data.folder: Rectangle {
                 x: parent.width - self.width - 12px;
                 y: 12px;
                 width: 40px;
@@ -245,7 +268,7 @@ export component Wide inherits Rectangle {
                     size: 20px;
                 }
             }
-            Text {
+            if !root.data.folder: Text {
                 x: 14px;
                 y: parent.height - self.height - 14px;
                 width: parent.width - 28px;

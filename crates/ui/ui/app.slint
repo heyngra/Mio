@@ -182,6 +182,35 @@ export component AppWindow inherits Window {
                 if root.view == 6: SearchScreen {
                     width: parent.width;
                     height: parent.height;
+                    text: Browse.search-text;
+                    caret: Browse.search-caret;
+                    scope: Browse.search-scope;
+                    scope-index: Browse.search-scope-index;
+                    chips: Browse.search-chips;
+                    filters: Browse.search-filters;
+                    shelves: Browse.search-shelves;
+                    selected: Browse.search-selected;
+                    field-clicked => {
+                        Browse.search-focus();
+                    }
+                    clear => {
+                        Browse.search-clear();
+                    }
+                    filters-toggled => {
+                        Browse.search-filters-toggled();
+                    }
+                    scope-picked(i) => {
+                        Browse.search-scope-picked(i);
+                    }
+                    chip-picked(i) => {
+                        Browse.search-chip-picked(i);
+                    }
+                    result(s, c) => {
+                        Browse.search-result(s, c);
+                    }
+                    more(s) => {
+                        Browse.search-more(s);
+                    }
                 }
                 if root.view == 7: FilesScreen {
                     width: parent.width;

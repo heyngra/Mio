@@ -41,6 +41,7 @@ fn card_data(card: &Card) -> CardData {
         fresh: card.fresh,
         progress: card.progress.unwrap_or(-1.0),
         source: icon(card.source),
+        folder: false,
         art: Default::default(),
         c1: art::color(c1),
         c2: art::color(c2),
@@ -512,15 +513,15 @@ impl App {
         b.set_search_scope_index(self.search.scope as i32);
         b.set_search_chips(ModelRc::new(VecModel::from(self.search_chips())));
         b.set_search_filters(self.search.filters);
-        b.set_search_head(
-            if self.search.typing || self.search.query.is_empty() {
-                "Results"
-            } else {
-                "On this PC"
-            }
-            .into(),
-        );
-        b.set_search_results(cards_model(&cards));
+        b.set_search_shelves(ModelRc::new(VecModel::from(vec![ShelfData {
+            title: if self.search.typing || self.search.query.is_empty() { "Results".into() } else { "On this PC".into() },
+            tag: SharedString::new(),
+            tag_icon: Default::default(),
+            tag_accent: false,
+            more: SharedString::new(),
+            wide: false,
+            cards: cards_model(&cards),
+        }])));
         b.set_search_selected(self.search.nav.index() as i32);
     }
 

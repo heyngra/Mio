@@ -24,8 +24,7 @@ export global Browse {
     in property <int> search-scope-index;
     in property <[FilterItem]> search-chips;
     in property <bool> search-filters;
-    in property <string> search-head;
-    in property <[CardData]> search-results;
+    in property <[ShelfData]> search-shelves;
     in property <int> search-selected;
     in property <FilesData> files;
     in property <string> note;
@@ -46,7 +45,8 @@ export global Browse {
     callback search-filters-toggled();
     callback search-scope-picked(int);
     callback search-chip-picked(int);
-    callback search-result(int);
+    callback search-result(int, int);
+    callback search-more(int);
     callback files-drive(int);
     callback files-row(int);
     callback files-crumb(int);
