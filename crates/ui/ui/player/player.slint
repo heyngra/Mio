@@ -332,7 +332,7 @@ export component PlayerScreen inherits Rectangle {
         }
     }
 
-    if root.controls || root.scrub-open: Rectangle {
+    if root.controls && !root.scrub-open: Rectangle {
         x: 0px;
         y: 0px;
         width: parent.width;
@@ -345,6 +345,14 @@ export component PlayerScreen inherits Rectangle {
         width: parent.width;
         height: 300px;
         background: @linear-gradient(0deg, #000000e0 0%, #00000090 45%, #00000000 100%);
+    }
+
+    if root.scrub-open: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: #00000070;
     }
 
     if root.jump-side != 0: Rectangle {
@@ -747,7 +755,7 @@ export component PlayerScreen inherits Rectangle {
                     vertical-alignment: center;
                 }
                 Text {
-                    text: " / " + root.time-total;
+                    text: "/ " + root.time-total;
                     color: #ffffff99;
                     font-size: 16px;
                     font-weight: 600;
@@ -790,15 +798,12 @@ export component PlayerScreen inherits Rectangle {
         }
     }
 
-    if root.scrub-open: Rectangle {
-        background: #00000070;
-    }
     if root.scrub-open: VerticalLayout {
         x: clamp(32px + (root.avail - 64px) * root.scrub-pos - self.width / 2, 16px, root.avail - self.width - 16px);
         y: parent.height - self.height - 132px;
         width: 400px;
         height: self.preferred-height;
-        spacing: 6px;
+        spacing: 0px;
         alignment: end;
         Rectangle {
             height: 225px;
@@ -822,34 +827,42 @@ export component PlayerScreen inherits Rectangle {
                 vertical-alignment: center;
             }
         }
+        Rectangle {
+            height: 12px;
+        }
         Text {
+            height: 40.5px;
             text: root.scrub-time;
             color: #ffffff;
             font-size: 30px;
             font-weight: 800;
             horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            height: 2px;
         }
         HorizontalLayout {
             alignment: center;
             spacing: 8px;
-            if root.scrub-chapter != "": Text {
-                text: "·  " + root.scrub-chapter;
-                color: #ffffffc0;
-                font-size: 16px;
-                font-weight: 600;
-            }
             Text {
                 text: root.scrub-delta;
                 color: root.scrub-cancel ? Theme.danger : Theme.accent;
                 font-size: 16px;
                 font-weight: 700;
             }
+            if root.scrub-chapter != "": Text {
+                text: "· " + root.scrub-chapter;
+                color: #ffffffc0;
+                font-size: 16px;
+                font-weight: 600;
+            }
         }
     }
     if root.scrub-open: Pill {
         x: (root.avail - self.width) / 2;
         y: 40px;
-        width: hint.preferred-width + 40px;
+        width: hint.preferred-width + 66px;
         HorizontalLayout {
             padding-left: 18px;
             padding-right: 18px;
