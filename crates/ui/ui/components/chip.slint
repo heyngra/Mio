@@ -9,28 +9,37 @@ export component Chip inherits Rectangle {
     in property <bool> on: false;
     in property <bool> focused: false;
     callback clicked();
+    private property <length> icon-w: root.icon.width > 0 ? root.icon-size + 8px : 0px;
     height: 40px;
-    min-width: row.preferred-width + 32px;
+    width: root.icon-w + label.preferred-width + 32px;
     border-radius: 20px;
     background: on ? Theme.accent-soft : Theme.surface-2;
     border-width: 1px;
     border-color: on ? Theme.accent.with-alpha(0.45) : Theme.line;
-    row := HorizontalLayout {
-        alignment: center;
-        spacing: 8px;
-        if root.icon.width > 0: Icon {
+    if root.icon.width > 0: Rectangle {
+        x: 16px;
+        y: (parent.height - root.icon-size) / 2;
+        width: root.icon-size;
+        height: root.icon-size;
+        Icon {
+            x: 0px;
+            y: 0px;
+            width: root.icon-size;
+            height: root.icon-size;
             source: root.icon;
             tint: root.on ? Theme.accent : Theme.dim;
             size: root.icon-size;
-            y: (root.height - self.height) / 2;
         }
-        Text {
-            text: root.text;
-            color: root.on ? Theme.accent : Theme.dim;
-            font-size: Theme.font-small;
-            font-weight: 600;
-            vertical-alignment: center;
-        }
+    }
+    label := Text {
+        x: 16px + root.icon-w;
+        y: (parent.height - self.height) / 2;
+        width: self.preferred-width;
+        text: root.text;
+        color: root.on ? Theme.accent : Theme.dim;
+        font-size: Theme.font-small;
+        font-weight: 600;
+        vertical-alignment: center;
     }
     TouchArea {
         y: -4px;
