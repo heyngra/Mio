@@ -7,6 +7,8 @@ component ThemeCard inherits Rectangle {
     in property <ThemeSwatch> data;
     callback picked();
     private property <length> bw: root.data.on ? 2.4px : 0.8px;
+    private property <color> fade-end: root.data.accent.mix(root.data.bg, 0.4);
+    private property <[int]> slices: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23];
     width: 218px;
     height: 164.6px;
     TouchArea {
@@ -46,7 +48,16 @@ component ThemeCard inherits Rectangle {
                     Rectangle {
                         height: parent.height * 0.38;
                         border-radius: 6px;
-                        background: @linear-gradient(90deg, root.data.surface 0%, root.data.accent.with-alpha(0.4) 100%);
+                        for i in root.slices: Rectangle {
+                            x: parent.width * i / 24;
+                            width: i < 23 ? parent.width / 24 + 1px : parent.width / 24;
+                            height: parent.height;
+                            background: root.data.surface.mix(root.fade-end, 1 - i / 23.0);
+                            border-top-left-radius: i == 0 ? 6px : 0px;
+                            border-bottom-left-radius: i == 0 ? 6px : 0px;
+                            border-top-right-radius: i == 23 ? 6px : 0px;
+                            border-bottom-right-radius: i == 23 ? 6px : 0px;
+                        }
                     }
                     Rectangle {
                         vertical-stretch: 1;
