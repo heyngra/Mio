@@ -1,4 +1,4 @@
-import { CardData, ShelfData, HeroData, FilterItem, SeriesData, FilesData } from "../types.slint";
+import { CardData, ShelfData, HeroData, FilterItem, SeriesData, FilesData, ScheduleDay } from "../types.slint";
 
 export global Browse {
     in property <bool> has-hero;
@@ -52,4 +52,41 @@ export global Browse {
     callback files-crumb(int);
     callback files-add-folder();
     callback files-refresh();
+    in property <[ScheduleDay]> schedule-days;
+    in property <string> schedule-week;
+    callback schedule-week-picked(int);
+    callback schedule-my-list-toggled();
+    callback schedule-hide-aired-toggled();
+    callback schedule-today();
+    callback schedule-shift(int);
+    callback schedule-show(int, int);
+    in property <string> torrent-title;
+    in property <image> torrent-cover-art;
+    in property <string> torrent-state;
+    in property <image> torrent-state-icon;
+    in property <string> torrent-batch;
+    in property <string> torrent-indexer;
+    in property <string> torrent-meta;
+    in property <string> torrent-down;
+    in property <string> torrent-up;
+    in property <string> torrent-peers;
+    in property <string> torrent-memory;
+    in property <[int]> torrent-pieces;
+    in property <string> torrent-playhead;
+    in property <string> torrent-duration;
+    in property <string> torrent-session-down;
+    in property <string> torrent-session-up;
+    in property <string> torrent-link;
+    in property <string> torrent-chart-line;
+    in property <string> torrent-chart-area;
+    in property <string> torrent-recent-title;
+    in property <string> torrent-recent-meta;
+    in property <string> torrent-older-title;
+    in property <string> torrent-older-meta;
+    in property <string> torrent-oldest-title;
+    in property <string> torrent-oldest-meta;
+    callback torrent-add();
+    callback torrent-pause();
+    callback torrent-stop();
+    callback torrent-resume(int);
 }

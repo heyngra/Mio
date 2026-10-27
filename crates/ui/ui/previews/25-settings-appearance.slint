@@ -32,12 +32,18 @@ export component Preview inherits Window {
             { name: "Daylight", bg: #f3f4f8, surface: #ffffff, surface-2: #eceef4, accent: #3f5ff0, on-accent: #ffffff, on: false },
             { name: "Pastel", bg: #f7f3fa, surface: #fffdfd, surface-2: #f0e9f5, accent: #8f7cf0, on-accent: #ffffff, on: false },
         ];
-        size-detail: "13.3 in · 1920 × 1080";
-        size-value: "Auto · 125%";
-        titles-value: "English";
-        reduce-motion: false;
-        dim-idle: true;
-        language-value: "English";
+        updates-badge: "1";
+        groups: [
+            { title: "DISPLAY", rows: [
+                { id: 1, title: "Interface size", icon: Icons.scaling, sub: "13.3 in · 1920 × 1080", value: "Auto · 125%", chevron: true, divider: true },
+                { id: 2, title: "Show titles in", icon: Icons.languages, value: "English", chevron: true, divider: true },
+                { id: 3, title: "Reduce motion", icon: Icons.sparkles, switch-state: 1, divider: true },
+                { id: 4, title: "Dim when idle", icon: Icons.moon, switch-state: 2, divider: false }
+            ] },
+            { title: "LANGUAGE", rows: [
+                { id: 5, title: "Language", icon: Icons.globe, value: "English", chevron: true, divider: false }
+            ] },
+        ];
     }
 
     status-bar := Rectangle {

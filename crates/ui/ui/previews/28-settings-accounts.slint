@@ -44,10 +44,16 @@ export component Preview inherits Window {
             episodes: "409 episodes",
             days: "8.1 days",
         };
-        sync-source: "AniList";
-        watched-at: "80%";
-        private-mode: false;
-        notify-new: true;
+        actions: true;
+        updates-badge: "1";
+        groups: [
+            { title: "SYNC", rows: [
+                { id: 0, title: "Lists and scores from", icon: Icons.list, value: "AniList", chevron: true, divider: true },
+                { id: 1, title: "Mark watched at", icon: Icons.list-checks, value: "80%", chevron: true, divider: true },
+                { id: 2, title: "Private mode", icon: Icons.eye-off, switch-state: 1, divider: true },
+                { id: 3, title: "New episode notifications", icon: Icons.bell, switch-state: 2, divider: false }
+            ] },
+        ];
     }
 
     status-bar := Rectangle {

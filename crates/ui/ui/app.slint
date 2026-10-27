@@ -16,13 +16,23 @@ import { LibraryScreen } from "browse/library.slint";
 import { SeriesScreen } from "browse/series.slint";
 import { SearchScreen } from "browse/search.slint";
 import { FilesScreen } from "browse/files.slint";
+import { ScheduleScreen } from "browse/schedule.slint";
+import { TorrentsScreen } from "browse/torrents.slint";
 import { SettingsScreen } from "settings/screen.slint";
 import { Settings } from "settings/state.slint";
+import { OnboardingScreen } from "onboarding/screen.slint";
+import { Onboarding } from "onboarding/state.slint";
 import { SettingsRowData, SettingsGroupData } from "settings/parts.slint";
 import { AccountData } from "settings/accounts.slint";
+import { Overlay } from "overlays/state.slint";
+import { QuickSettings, TileData } from "overlays/quick-settings.slint";
+import { Mixer } from "overlays/mixer.slint";
+import { AddTorrentModal } from "overlays/add-torrent.slint";
+import { TorrentPicker } from "overlays/torrent-picker.slint";
+import { SignInDialog } from "overlays/sign-in.slint";
 import { Icons } from "icons.slint";
 
-export { RowData, Palette, Theme, Icons, ToastData, ModalData, StatusData, Focus, Player, Browse, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData, FilterItem, Settings, SettingsRowData, SettingsGroupData, AccountData }
+export { RowData, Palette, Theme, Icons, ToastData, ModalData, StatusData, Focus, Player, Browse, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData, FilterItem, Settings, Onboarding, Overlay, TileData, SettingsRowData, SettingsGroupData, AccountData }
 
 export component AppWindow inherits Window {
     title: "Anime OS";
@@ -35,9 +45,6 @@ export component AppWindow inherits Window {
     background: root.player-screen ? #000000 : Theme.bg;
 
     in property <bool> player-screen: false;
-    in property <bool> onboarding: false;
-    in property <int> step-count: 0;
-    in property <int> step-index: 0;
     in property <int> view: 0;
 
     in property <bool> rail-visible: true;
@@ -220,26 +227,82 @@ export component AppWindow inherits Window {
                     width: parent.width;
                     height: parent.height;
                 }
-                if root.onboarding: Rectangle {
-                    background: @linear-gradient(160deg, Theme.accent.with-alpha(0.18) 0%, Theme.bg 60%);
+                if root.view == 9: ScheduleScreen {
+                    width: parent.width;
+                    height: parent.height;
+                    days: Browse.schedule-days;
+                    week: Browse.schedule-week;
+                    week-picked(i) => {
+                        Browse.schedule-week-picked(i);
+                    }
+                    my-list-toggled => {
+                        Browse.schedule-my-list-toggled();
+                    }
+                    hide-aired-toggled => {
+                        Browse.schedule-hide-aired-toggled();
+                    }
+                    today => {
+                        Browse.schedule-today();
+                    }
+                    shift(d) => {
+                        Browse.schedule-shift(d);
+                    }
+                    show-clicked(d, i) => {
+                        Browse.schedule-show(d, i);
+                    }
                 }
-                if root.onboarding: Rectangle {
-                    x: (parent.width - self.width) / 2;
-                    y: 24px;
-                    width: min(parent.width - 64px, 780px);
-                    height: parent.height - 48px;
-                    border-radius: 28px;
-                    background: Theme.surface;
-                    border-width: 1px;
-                    border-color: Theme.line;
+                if root.view == 10: TorrentsScreen {
+                    width: parent.width;
+                    height: parent.height;
+                    title: Browse.torrent-title;
+                    cover-art: Browse.torrent-cover-art;
+                    state: Browse.torrent-state;
+                    state-icon: Browse.torrent-state-icon;
+                    batch: Browse.torrent-batch;
+                    indexer: Browse.torrent-indexer;
+                    meta: Browse.torrent-meta;
+                    down: Browse.torrent-down;
+                    up: Browse.torrent-up;
+                    peers: Browse.torrent-peers;
+                    memory: Browse.torrent-memory;
+                    pieces: Browse.torrent-pieces;
+                    playhead: Browse.torrent-playhead;
+                    duration: Browse.torrent-duration;
+                    session-down: Browse.torrent-session-down;
+                    session-up: Browse.torrent-session-up;
+                    link: Browse.torrent-link;
+                    chart-line: Browse.torrent-chart-line;
+                    chart-area: Browse.torrent-chart-area;
+                    recent-title: Browse.torrent-recent-title;
+                    recent-meta: Browse.torrent-recent-meta;
+                    older-title: Browse.torrent-older-title;
+                    older-meta: Browse.torrent-older-meta;
+                    oldest-title: Browse.torrent-oldest-title;
+                    oldest-meta: Browse.torrent-oldest-meta;
+                    add-torrent => {
+                        Browse.torrent-add();
+                    }
+                    pause => {
+                        Browse.torrent-pause();
+                    }
+                    stop => {
+                        Browse.torrent-stop();
+                    }
+                    resume(i) => {
+                        Browse.torrent-resume(i);
+                    }
+                }
+                if root.view == 8: OnboardingScreen {
+                    width: parent.width;
+                    height: parent.height;
                 }
                 if root.view == 0: VerticalLayout {
                     width: parent.width;
                     height: parent.height;
-                    padding-left: root.onboarding ? (parent.width - min(parent.width - 64px, 780px)) / 2 + 32px : 40px;
-                    padding-right: root.onboarding ? (parent.width - min(parent.width - 64px, 780px)) / 2 + 32px : 40px;
-                    padding-top: root.onboarding ? 52px : 28px;
-                    padding-bottom: root.onboarding ? 52px : 28px;
+                    padding-left: 40px;
+                    padding-right: 40px;
+                    padding-top: 28px;
+                    padding-bottom: 28px;
                     spacing: Theme.gap;
                     HorizontalLayout {
                         height: Theme.button-h;
@@ -258,18 +321,6 @@ export component AppWindow inherits Window {
                             width: root.status-width + 20px;
                         }
                     }
-                if root.onboarding: HorizontalLayout {
-                    height: 10px;
-                    vertical-stretch: 0;
-                    spacing: 8px;
-                    alignment: start;
-                    for i in root.step-count: Rectangle {
-                        width: i == root.step-index ? 28px : 10px;
-                        height: 10px;
-                        border-radius: 5px;
-                        background: i <= root.step-index ? Theme.accent : Theme.surface-3;
-                    }
-                }
                 Text {
                     text: root.list-title;
                     color: Theme.text;
@@ -366,7 +417,7 @@ export component AppWindow inherits Window {
             }
         }
 
-        VerticalLayout {
+        if Overlay.open != 1: VerticalLayout {
             x: parent.width - 400px - 20px;
             y: 72px;
             width: 400px;
@@ -380,6 +431,132 @@ export component AppWindow inherits Window {
                 dismiss => {
                     root.toast-dismiss(toast.id);
                 }
+            }
+        }
+        if Overlay.open == 1 || Overlay.open == 2: TouchArea {
+            clicked => {
+                Overlay.close();
+            }
+        }
+        if Overlay.open == 1: QuickSettings {
+            x: parent.width - self.width - 20px;
+            y: 72px;
+            clock: Overlay.clock;
+            date: Overlay.date;
+            battery-icon: Overlay.battery-icon;
+            battery-text: Overlay.battery-text;
+            battery-left: Overlay.battery-left;
+            tiles: Overlay.tiles;
+            show-brightness: Overlay.show-brightness;
+            show-stick: Overlay.show-stick;
+            focused: Overlay.focused;
+            brightness: Overlay.brightness;
+            brightness-text: Overlay.brightness-text;
+            volume: Overlay.volume;
+            output-name: Overlay.output-name;
+            stick-state: Overlay.stick-state;
+            toasts: root.toasts;
+            tile-tapped(id) => {
+                Overlay.tile-tapped(id);
+            }
+            brightness-changed(v) => {
+                Overlay.brightness-changed(v);
+            }
+            volume-changed(v) => {
+                Overlay.volume-changed(v);
+            }
+            output-tapped => {
+                Overlay.open = 2;
+            }
+            eject => {
+                Overlay.eject();
+            }
+            sleep-now => {
+                Overlay.sleep-now();
+            }
+            restart-now => {
+                Overlay.restart-now();
+            }
+            power-off => {
+                Overlay.power-off();
+            }
+            clear-all => {
+                Overlay.clear-all();
+            }
+            dismiss-toast(id) => {
+                root.toast-dismiss(id);
+            }
+        }
+        if Overlay.open == 2: Mixer {
+            x: parent.width - self.width - 20px;
+            y: 72px;
+            volume: Overlay.volume;
+            volume-text: Overlay.volume-text;
+            outputs: Overlay.outputs;
+            player-options: Overlay.player-options;
+            boost-on: Overlay.boost-on;
+            night-on: Overlay.night-on;
+            focused: Overlay.focused;
+            volume-changed(v) => {
+                Overlay.volume-changed(v);
+            }
+            output-picked(i) => {
+                Overlay.output-picked(i);
+            }
+            boost-toggled(v) => {
+                Overlay.boost-toggled(v);
+            }
+            night-toggled(v) => {
+                Overlay.night-toggled(v);
+            }
+        }
+        if Overlay.open == 3: AddTorrentModal {
+            width: parent.width;
+            height: parent.height;
+            link: Overlay.link;
+            size: Overlay.link-size;
+            free: Overlay.link-free;
+            paste => {
+                Overlay.paste();
+            }
+            pick-file => {
+                Overlay.pick-file();
+            }
+            cancel => {
+                Overlay.close();
+            }
+            play => {
+                Overlay.play-link();
+            }
+        }
+        if Overlay.open == 4: TorrentPicker {
+            width: parent.width;
+            height: parent.height;
+            title: Overlay.picker-title;
+            cover-art: Overlay.picker-art;
+            summary: Overlay.picker-summary;
+            releases: Overlay.releases;
+            play: Overlay.picker-play;
+            free: Overlay.picker-free;
+            close => {
+                Overlay.close();
+            }
+            pick(i) => {
+                Overlay.release-picked(i);
+            }
+            auto-pick => {
+                Overlay.auto-pick();
+            }
+        }
+        if Overlay.open == 5: SignInDialog {
+            width: parent.width;
+            height: parent.height;
+            logo-color: Overlay.sign-in-color;
+            logo-text: Overlay.sign-in-logo;
+            title: Overlay.sign-in-title;
+            qr: Overlay.sign-in-qr;
+            cancelled => {
+                Overlay.close();
             }
         }
         if root.modal-open: Modal {

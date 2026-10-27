@@ -12,7 +12,13 @@ export component Preview inherits Window {
         y: 0px;
         width: 1536px;
         height: 864px;
-        layout: 0;
+        selected: 0;
+        rows: [
+            { id: 0, icon: Icons.keyboard, title: "English (US)", accent: true, checked: true, divider: true },
+            { id: 1, icon: Icons.keyboard, title: "English (UK)", divider: true },
+            { id: 2, icon: Icons.keyboard, title: "Polish", divider: true },
+            { id: 3, icon: Icons.keyboard, title: "German", divider: false }
+        ];
         typed: "Zażółć gęślą jaźń";
     }
 

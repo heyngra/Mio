@@ -24,10 +24,26 @@ export component Preview inherits Window {
         y: 0px;
         width: 1444px;
         height: 864px;
-        wifi-on: true;
-        vpn-on: true;
-        vpn-use: "Torrents only";
-        kill-switch-on: true;
+        wifi-switch: 2;
+        updates-badge: "1";
+        groups: [
+            { title: "", rows: [
+                { id: 0, title: "HomeNet", icon: Icons.wifi, accent: true, sub: "Connected · 5 GHz · 192.168.1.42", tag: "Connected", tag-kind: "ok", chevron: true, divider: true },
+                { id: 1, title: "HomeNet-2.4", icon: Icons.wifi, sub: "Saved", trailing-icon: Icons.lock, divider: true },
+                { id: 2, title: "UPC Wi-Free", icon: Icons.wifi-low, sub: "Open network", divider: true },
+                { id: 3, title: "DIRECT-roku-447", icon: Icons.wifi-low, sub: "Secured", trailing-icon: Icons.lock, divider: true },
+                { id: 4, title: "Join hidden network", icon: Icons.plus, chevron: true, divider: false }
+            ] },
+            { title: "VPN", rows: [
+                { id: 5, title: "WireGuard · Mullvad NL", icon: Icons.shield-check, accent: true, sub: "Connected 42 min · 185.65.134.x", switch-state: 2, divider: true },
+                { id: 6, title: "Use VPN for", icon: Icons.route, value: "Torrents only", chevron: true, divider: true },
+                { id: 7, title: "Kill switch", icon: Icons.octagon-pause, switch-state: 2, divider: true },
+                { id: 8, title: "Import configuration", icon: Icons.file-plus, chevron: true, divider: false }
+            ] },
+            { title: "ETHERNET", rows: [
+                { id: 9, title: "Wired", icon: Icons.cable, sub: "Cable not connected", divider: false }
+            ] },
+        ];
     }
 
     status-bar := Rectangle {
