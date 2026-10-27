@@ -1,0 +1,45 @@
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+
+k = Window.GetHeight() / 1080;
+cx = Window.GetWidth() / 2;
+cy = Window.GetHeight() / 2;
+
+logo.image = Image("logo.png");
+logo.size = 150 * k;
+logo.image = logo.image.Scale(logo.size, logo.size);
+logo.sprite = Sprite(logo.image);
+logo.sprite.SetX(cx - logo.size / 2);
+logo.sprite.SetY(cy - 112 * k);
+
+bar.width = 275 * k;
+bar.height = Math.Max(2, Math.Int(5 * k));
+bar.x = cx - bar.width / 2;
+bar.y = cy - 112 * k + logo.size + 70 * k;
+
+track.image = Image("track.png").Scale(bar.width, bar.height);
+track.sprite = Sprite(track.image);
+track.sprite.SetPosition(bar.x, bar.y, 1);
+
+fill.source = Image("fill.png");
+fill.sprite = Sprite();
+fill.sprite.SetPosition(bar.x, bar.y, 2);
+
+fun set_progress(progress) {
+    if (progress < 0) progress = 0;
+    if (progress > 1) progress = 1;
+    width = Math.Int(bar.width * progress);
+    if (width < 1) {
+        fill.sprite.SetOpacity(0);
+        return;
+    }
+    fill.sprite.SetImage(fill.source.Scale(width, bar.height));
+    fill.sprite.SetOpacity(1);
+}
+
+set_progress(0);
+
+fun system_update_callback(progress) {
+    set_progress(progress / 100);
+}
+Plymouth.SetSystemUpdateFunction(system_update_callback);
