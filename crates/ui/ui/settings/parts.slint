@@ -16,11 +16,14 @@ export component SettingsRow inherits Rectangle {
     in property <image> trailing-icon;
     in property <bool> chevron;
     in property <image> action-icon;
+    in property <string> button-text;
+    in property <float> button-opacity: 1.0;
     in property <int> switch-state;
     in property <bool> divider: true;
     callback clicked();
     callback switched(bool);
     callback action();
+    callback button-clicked();
     height: 64px;
     if root.divider: Rectangle {
         y: 63.2px;
@@ -120,6 +123,19 @@ export component SettingsRow inherits Rectangle {
                 icon: root.action-icon;
                 clicked => {
                     root.action();
+                }
+            }
+        }
+        if root.button-text != "": Rectangle {
+            width: text-button.width;
+            height: parent.height;
+            opacity: root.button-opacity;
+            text-button := Button {
+                y: (parent.height - self.height) / 2;
+                text: root.button-text;
+                small: true;
+                clicked => {
+                    root.button-clicked();
                 }
             }
         }
