@@ -10,9 +10,16 @@ export component SettingsRow inherits Rectangle {
     in property <string> value;
     in property <bool> chevron;
     in property <int> switch-state;
+    in property <bool> divider: true;
     callback clicked();
     callback switched(bool);
     height: 64px;
+    if root.divider: Rectangle {
+        y: 63.2px;
+        width: parent.width;
+        height: 0.8px;
+        background: Theme.line;
+    }
     TouchArea {
         clicked => {
             root.clicked();

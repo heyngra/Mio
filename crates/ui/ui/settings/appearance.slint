@@ -74,6 +74,7 @@ export component AppearanceScreen inherits Rectangle {
                 SettingsRow {
                     icon: Icons.moon;
                     title: "Dim when idle";
+                    divider: false;
                     switch-state: root.dim-idle ? 2 : 1;
                     switched(v) => {
                         root.switch-changed(3, v);
@@ -86,6 +87,7 @@ export component AppearanceScreen inherits Rectangle {
                 SettingsRow {
                     icon: Icons.globe;
                     title: "Language";
+                    divider: false;
                     value: root.language-value;
                     chevron: true;
                     clicked => {
