@@ -12,34 +12,44 @@ component NavItem inherits Rectangle {
     height: 68px;
     border-radius: 16px;
     Rectangle {
-        y: 8px;
+        x: (parent.width - self.width) / 2;
+        y: 7.4px;
         width: 56px;
         height: 32px;
         border-radius: 16px;
         background: root.on ? Theme.accent-soft : area.has-hover ? Theme.surface-2 : transparent;
         Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
             source: root.icon;
             tint: root.on ? Theme.accent : Theme.dim;
             size: 24px;
         }
     }
     Text {
-        y: 44px;
+        x: 0px;
+        y: 44.4px;
         width: parent.width;
+        height: 16.2px;
         text: root.label;
         color: root.on ? Theme.text : Theme.dim;
         font-size: 12px;
         font-weight: 600;
         horizontal-alignment: center;
+        vertical-alignment: center;
     }
     if root.badge > 0: Rectangle {
-        x: parent.width - self.width - 8px;
-        y: 2px;
+        x: parent.width - self.width - 12px;
+        y: 4px;
         width: max(20px, badge-text.preferred-width + 12px);
         height: 20px;
         border-radius: 10px;
         background: Theme.accent;
         badge-text := Text {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
             text: root.badge;
             color: Theme.on-accent;
             font-size: 11px;
@@ -65,27 +75,38 @@ export component Rail inherits Rectangle {
     background: Theme.bg;
     Rectangle {
         x: parent.width - 1px;
+        y: 0px;
         width: 1px;
+        height: parent.height;
         background: Theme.line;
     }
     VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
         padding-top: 18px;
         padding-bottom: 16px;
         spacing: 4px;
-        alignment: start;
         Rectangle {
             height: 58px;
             Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: 0px;
                 width: 44px;
                 height: 44px;
-                y: 0px;
                 border-radius: 14px;
                 background: @linear-gradient(135deg, Theme.accent, Theme.accent.mix(#ff7ab6, 0.4));
                 Text {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: parent.height;
                     text: "AO";
                     color: Theme.on-accent;
                     font-size: 17px;
                     font-weight: 800;
+                    letter-spacing: -0.5px;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }

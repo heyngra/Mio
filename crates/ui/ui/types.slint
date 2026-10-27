@@ -66,6 +66,7 @@ export struct CardData {
     fresh: bool,
     progress: float,
     source: image,
+    art: image,
     c1: color,
     c2: color,
     initials: string,
@@ -74,6 +75,8 @@ export struct CardData {
 export struct ShelfData {
     title: string,
     tag: string,
+    tag-icon: image,
+    tag-accent: bool,
     more: string,
     wide: bool,
     cards: [CardData],
@@ -87,10 +90,13 @@ export struct HeroData {
     genres: [string],
     desc: string,
     play: string,
+    banner: image,
     c1: color,
     c2: color,
     initials: string,
     series: bool,
+    dots: int,
+    dot: int,
 }
 
 export struct EpisodeData {

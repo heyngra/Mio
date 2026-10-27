@@ -3,57 +3,98 @@ import { Button } from "../components/button.slint";
 import { Icon } from "../components/icon.slint";
 import { Icons } from "../icons.slint";
 import { HeroData, ShelfData } from "../types.slint";
-import { Browse } from "state.slint";
 import { Poster, Wide } from "card.slint";
 
 component Hero inherits Rectangle {
     in property <HeroData> data;
+    callback play();
+    callback episodes();
     height: 420px;
-    background: @linear-gradient(135deg, root.data.c1 0%, root.data.c2 100%);
-    Text {
-        x: parent.width * 0.42;
-        width: parent.width * 0.58;
+
+    if root.data.banner.width > 0: Image {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
         height: parent.height;
-        text: root.data.initials;
-        color: #ffffff1a;
-        font-size: 300px;
-        font-weight: 800;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+        source: root.data.banner;
+        image-fit: cover;
+    }
+    if root.data.banner.width <= 0: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: @linear-gradient(135deg, root.data.c1 0%, root.data.c2 100%);
+        Text {
+            x: parent.width * 0.42;
+            y: 0px;
+            width: parent.width * 0.58;
+            height: parent.height;
+            text: root.data.initials;
+            color: #ffffff1a;
+            font-size: 300px;
+            font-weight: 800;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
     }
     Rectangle {
-        background: @linear-gradient(90deg, Theme.hero-fade 0%, Theme.hero-fade.with-alpha(0.82) 36%, Theme.hero-fade.with-alpha(0.15) 70%, Theme.hero-fade.with-alpha(0.25) 100%);
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: @linear-gradient(90deg, Theme.hero-fade.with-alpha(0.97) 0%, Theme.hero-fade.with-alpha(0.82) 36%, Theme.hero-fade.with-alpha(0.15) 70%, Theme.hero-fade.with-alpha(0.25) 100%);
     }
     Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
         background: @linear-gradient(0deg, Theme.hero-fade 0%, #00000000 45%);
     }
-    VerticalLayout {
+
+    body := Rectangle {
         x: 40px;
         y: parent.height - self.height - 36px;
-        width: min(620px, parent.width - 80px);
-        height: self.preferred-height;
-        spacing: 14px;
+        width: 620px;
+        height: 356.9px;
         Text {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: 18.9px;
             text: root.data.kicker;
             color: Theme.accent;
             font-size: 14px;
             font-weight: 700;
             letter-spacing: 1.2px;
+            vertical-alignment: center;
         }
         Text {
+            x: 0px;
+            y: 28.9px;
+            width: parent.width;
+            height: 92.4px;
             text: root.data.title;
             color: Theme.text;
-            font-size: Theme.font-hero;
+            font-size: 44px;
             font-weight: 800;
             letter-spacing: -1.2px;
-            overflow: elide;
+            line-height-factor: Theme.lh-tight;
+            wrap: word-wrap;
+            overflow: clip;
+            vertical-alignment: top;
         }
         HorizontalLayout {
-            height: 24px;
+            x: 0px;
+            y: 135.3px;
+            height: 21.6px;
             spacing: 10px;
             alignment: start;
-        if root.data.score != "": HorizontalLayout {
-            spacing: 5px;
+            if root.data.score != "": HorizontalLayout {
+                width: self.preferred-width;
+                spacing: 5px;
+                alignment: start;
                 Icon {
                     source: Icons.star;
                     tint: Theme.warn;
@@ -62,82 +103,128 @@ component Hero inherits Rectangle {
                 Text {
                     text: root.data.score;
                     color: Theme.warn;
-                    font-size: Theme.font;
+                    font-size: 16px;
                     font-weight: 700;
+                    height: 21.6px;
                     vertical-alignment: center;
                 }
             }
-            for fact[i] in root.data.facts: HorizontalLayout {
+            for fact in root.data.facts: HorizontalLayout {
+                width: self.preferred-width;
                 spacing: 10px;
+                alignment: start;
                 Rectangle {
                     width: 4px;
-                    height: 4px;
-                    border-radius: 2px;
-                    background: Theme.faint;
-                    y: (parent.height - self.height) / 2;
+                    height: 21.6px;
+                    Rectangle {
+                        x: 0px;
+                        y: 8.8px;
+                        width: 4px;
+                        height: 4px;
+                        border-radius: 2px;
+                        background: Theme.faint;
+                    }
                 }
                 Text {
                     text: fact;
                     color: Theme.dim;
-                    font-size: Theme.font;
+                    font-size: 16px;
                     font-weight: 500;
+                    height: 21.6px;
                     vertical-alignment: center;
                 }
             }
         }
         if root.data.genres.length > 0: HorizontalLayout {
-            height: 40px;
+            x: 0px;
+            y: 170.9px;
+            height: 24px;
             spacing: 10px;
             alignment: start;
             for genre in root.data.genres: Rectangle {
-                height: 40px;
-                width: chip.preferred-width + 32px;
-                border-radius: 20px;
-                background: Theme.surface-2;
-                border-width: 1px;
-                border-color: Theme.line;
-                chip := Text {
-                    text: genre;
-                    color: Theme.dim;
-                    font-size: 14px;
-                    font-weight: 600;
+                height: 24px;
+                width: tag-text.preferred-width + 18px;
+                border-radius: Theme.r-tag;
+                background: Theme.surface-3;
+                tag-text := Text {
+                    x: 0px;
+                    y: 0px;
                     width: parent.width;
                     height: parent.height;
+                    text: genre;
+                    color: Theme.dim;
+                    font-size: 12px;
+                    font-weight: 700;
+                    letter-spacing: 0.2px;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
             }
         }
         if root.data.desc != "": Text {
+            x: 0px;
+            y: 208.9px;
+            width: parent.width;
+            height: 73px;
             text: root.data.desc;
             color: Theme.dim;
-            font-size: Theme.font;
-            font-weight: 500;
+            font-size: 16px;
+            font-weight: 400;
+            line-height-factor: Theme.lh-loose;
             wrap: word-wrap;
-            max-height: 72px;
             overflow: elide;
+            vertical-alignment: top;
         }
         HorizontalLayout {
-            padding-top: 10px;
+            x: 0px;
+            y: 304.9px;
+            height: 52px;
             spacing: 12px;
             alignment: start;
             Button {
                 text: root.data.play;
                 icon: Icons.play;
                 kind: "primary";
-                focused: Browse.row == 0 && Browse.col == 0;
                 clicked => {
-                    Browse.hero-play();
+                    root.play();
                 }
             }
             if root.data.series: Button {
                 text: @tr("Episodes");
                 icon: Icons.list-video;
-                focused: Browse.row == 0 && Browse.col == 1;
                 clicked => {
-                    Browse.hero-episodes();
+                    root.episodes();
                 }
             }
+            Rectangle {
+                width: 52px;
+                height: 52px;
+                border-radius: 26px;
+                background: Theme.surface-2;
+                border-width: 1px;
+                border-color: Theme.line;
+                Icon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    source: Icons.ellipsis;
+                    tint: Theme.text;
+                    size: 20px;
+                }
+            }
+        }
+    }
+
+    if root.data.dots > 0: HorizontalLayout {
+        x: parent.width - 122px;
+        y: parent.height - 60px;
+        height: 10px;
+        spacing: 8px;
+        alignment: start;
+        for i in root.data.dots: Rectangle {
+            width: i == root.data.dot ? 28px : 10px;
+            height: 10px;
+            border-radius: 5px;
+            background: i == root.data.dot ? Theme.accent : Theme.text.with-alpha(0.3);
         }
     }
 }
@@ -149,35 +236,48 @@ component ShelfRow inherits Rectangle {
     callback more-clicked();
     private property <length> card-w: root.data.wide ? 330px : 178px;
     private property <length> step: root.card-w + 20px;
-    private property <length> head-h: 28px;
-    height: 34px + root.head-h + 16px + (root.data.wide ? 330px * 9 / 16 + 44px : 178px * 1.5 + 54px);
+    private property <length> head-h: 28.4px;
+    private property <length> cards-y: 34px + root.head-h + 16px;
+    private property <length> cards-h: root.data.wide ? 236.4px : 317.8px;
+    height: root.cards-y + root.cards-h;
     HorizontalLayout {
         x: 40px;
         y: 34px;
+        width: parent.width - 40px;
         height: root.head-h;
         spacing: 12px;
-        alignment: start;
         Text {
             text: root.data.title;
             color: Theme.text;
-            font-size: Theme.font-xl;
+            font-size: 21px;
             font-weight: 700;
             letter-spacing: -0.2px;
+            height: root.head-h;
             vertical-alignment: center;
         }
         if root.data.tag != "": Rectangle {
-            width: tag.preferred-width + 20px;
-            height: 26px;
-            y: (parent.height - self.height) / 2 + 1px;
+            width: head-tag.preferred-width + 18px;
+            height: 24px;
             border-radius: Theme.r-tag;
-            background: Theme.surface-2;
-            tag := Text {
-                text: root.data.tag;
-                color: Theme.dim;
-                font-size: 13px;
-                font-weight: 600;
-                horizontal-alignment: center;
-                vertical-alignment: center;
+            background: root.data.tag-accent ? Theme.accent-soft : Theme.surface-3;
+            head-tag := HorizontalLayout {
+                padding-left: 9px;
+                padding-right: 9px;
+                spacing: 5px;
+                alignment: start;
+                if root.data.tag-icon.width > 0: Icon {
+                    source: root.data.tag-icon;
+                    tint: root.data.tag-accent ? Theme.accent : Theme.dim;
+                    size: 16px;
+                }
+                Text {
+                    text: root.data.tag;
+                    color: root.data.tag-accent ? Theme.accent : Theme.dim;
+                    font-size: 12px;
+                    font-weight: 700;
+                    letter-spacing: 0.2px;
+                    vertical-alignment: center;
+                }
             }
         }
         Rectangle {
@@ -185,12 +285,13 @@ component ShelfRow inherits Rectangle {
         }
         if root.data.more != "": HorizontalLayout {
             spacing: 4px;
-            alignment: center;
+            alignment: start;
             Text {
                 text: root.data.more;
                 color: Theme.dim;
                 font-size: 15px;
                 font-weight: 600;
+                height: root.head-h;
                 vertical-alignment: center;
             }
             Icon {
@@ -206,17 +307,19 @@ component ShelfRow inherits Rectangle {
         }
     }
     flick := Flickable {
-        x: 40px;
-        y: 34px + root.head-h + 16px;
-        width: parent.width - 40px;
-        height: parent.height - (34px + root.head-h + 16px);
-        content-width: root.data.cards.length * root.step + 40px;
+        x: 35px;
+        y: root.cards-y;
+        width: parent.width - 35px;
+        height: root.cards-h;
+        content-width: root.data.cards.length * root.step + 5px;
         for card[i] in root.data.cards: Rectangle {
-            x: i * root.step + 4px;
-            y: 4px;
+            x: i * root.step + 5px;
+            y: 0px;
             width: root.card-w;
-            height: parent.height - 4px;
+            height: root.cards-h;
             if !root.data.wide: Poster {
+                x: 0px;
+                y: 0px;
                 data: card;
                 focused: i == root.focus-col;
                 clicked => {
@@ -224,6 +327,8 @@ component ShelfRow inherits Rectangle {
                 }
             }
             if root.data.wide: Wide {
+                x: 0px;
+                y: 0px;
                 data: card;
                 focused: i == root.focus-col;
                 clicked => {
@@ -235,62 +340,82 @@ component ShelfRow inherits Rectangle {
     changed focus-col => {
         if (root.focus-col >= 0) {
             if (root.focus-col * root.step < -flick.content-x) {
-                flick.content-x = -root.focus-col * root.step;
+                flick.content-x = 5px - root.focus-col * root.step;
             } else if ((root.focus-col + 1) * root.step > -flick.content-x + flick.width) {
-                flick.content-x = -((root.focus-col + 1) * root.step - flick.width);
+                flick.content-x = flick.width - 5px - (root.focus-col + 1) * root.step;
             }
         }
     }
 }
 
 export component HomeScreen inherits Rectangle {
-    private property <int> focus-row: Browse.row;
+    in property <bool> has-hero;
+    in property <HeroData> hero;
+    in property <[ShelfData]> shelves;
+    in property <int> focus-row;
+    in property <int> focus-col;
+    in property <string> note;
+    callback hero-play();
+    callback hero-episodes();
+    callback card-clicked(int, int);
+    callback shelf-more(int);
+
+    private property <int> hero-rows: root.has-hero ? 1 : 0;
+
     page := Flickable {
-        content-height: content.preferred-height + 48px;
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        content-height: content.preferred-height + 40px;
         content := VerticalLayout {
+            x: 0px;
             y: 0px;
             width: page.width;
-            spacing: 0px;
             alignment: start;
-            if Browse.has-hero: Hero {
-                data: Browse.hero;
+            spacing: 0px;
+            if root.has-hero: Hero {
+                data: root.hero;
+                play => {
+                    root.hero-play();
+                }
+                episodes => {
+                    root.hero-episodes();
+                }
             }
-            if !Browse.has-hero: Rectangle {
-                height: 72px;
-            }
-            for shelf[i] in Browse.shelves: ShelfRow {
+            for shelf[i] in root.shelves: ShelfRow {
                 data: shelf;
-                focus-col: Browse.row == i + (Browse.has-hero ? 1 : 0) ? Browse.col : -1;
+                focus-col: root.focus-row == i + root.hero-rows ? root.focus-col : -1;
                 clicked(c) => {
-                    Browse.card-clicked(i + (Browse.has-hero ? 1 : 0), c);
+                    root.card-clicked(i + root.hero-rows, c);
                 }
                 more-clicked => {
-                    Browse.shelf-more(i);
+                    root.shelf-more(i);
                 }
                 changed focus-col => {
                     if (self.focus-col >= 0) {
                         if (self.y < -page.content-y + 80px) {
-                            page.content-y = -(self.y - 80px);
+                            page.content-y = 80px - self.y;
                         } else if (self.y + self.height > -page.content-y + page.height) {
-                            page.content-y = -(self.y + self.height - page.height + 24px);
+                            page.content-y = page.height - 24px - self.y - self.height;
                         }
                     }
                 }
             }
         }
     }
-    if Browse.note != "": Text {
+    if root.note != "": Text {
         x: 40px;
         y: parent.height / 2;
         width: parent.width - 80px;
-        text: Browse.note;
+        text: root.note;
         color: Theme.dim;
         font-size: Theme.font;
         wrap: word-wrap;
         horizontal-alignment: center;
     }
     changed focus-row => {
-        if (root.focus-row == 0 && Browse.has-hero) {
+        if (root.focus-row == 0 && root.has-hero) {
             page.content-y = 0px;
         }
     }

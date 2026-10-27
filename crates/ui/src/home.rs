@@ -40,6 +40,8 @@ pub struct Shelf {
     pub title: String,
     pub wide: bool,
     pub tag: &'static str,
+    pub tag_icon: &'static str,
+    pub tag_accent: bool,
     pub more: &'static str,
     pub cells: Vec<Cell>,
     pub cards: Vec<Card>,
@@ -133,6 +135,8 @@ fn folder_shelves(library: &Library, folders: &[PathBuf], matching: &[usize]) ->
             title: if single { "Library".into() } else { title },
             wide: false,
             tag: if single { "" } else { "Read-only" },
+            tag_icon: if single { "" } else { "hard-drive" },
+            tag_accent: false,
             more: "",
             cards: list
                 .iter()
@@ -168,6 +172,8 @@ impl HomeState {
                     title: "Results".into(),
                     wide: false,
                     tag: "",
+                    tag_icon: "",
+                    tag_accent: false,
                     more: "",
                     cards: found
                         .iter()
@@ -223,6 +229,8 @@ impl HomeState {
                     title: "Continue watching".into(),
                     wide: true,
                     tag: "",
+                    tag_icon: "",
+                    tag_accent: false,
                     more: "History",
                     cells,
                     cards,
@@ -257,6 +265,8 @@ impl HomeState {
                         title: "New episodes".into(),
                         wide: false,
                         tag: "From your list",
+                        tag_icon: "",
+                        tag_accent: true,
                         more: "",
                         cards: fresh
                             .iter()

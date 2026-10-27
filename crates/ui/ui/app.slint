@@ -116,6 +116,24 @@ export component AppWindow inherits Window {
                 if root.view == 1: HomeScreen {
                     width: parent.width;
                     height: parent.height;
+                    has-hero: Browse.has-hero;
+                    hero: Browse.hero;
+                    shelves: Browse.shelves;
+                    focus-row: Browse.row;
+                    focus-col: Browse.col;
+                    note: Browse.note;
+                    hero-play => {
+                        Browse.hero-play();
+                    }
+                    hero-episodes => {
+                        Browse.hero-episodes();
+                    }
+                    card-clicked(r, c) => {
+                        Browse.card-clicked(r, c);
+                    }
+                    shelf-more(i) => {
+                        Browse.shelf-more(i);
+                    }
                 }
                 if root.view == 2: LibraryScreen {
                     width: parent.width;
@@ -298,7 +316,7 @@ export component AppWindow inherits Window {
                 }
             }
             Status {
-                x: parent.width - self.width - 20px;
+                x: parent.width - self.pill-width - 20px;
                 y: 16px;
                 data: root.status;
                 changed width => {

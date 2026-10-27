@@ -16,18 +16,18 @@ component Part inherits Rectangle {
         padding-left: 9px;
         padding-right: 9px;
         spacing: 6px;
-        alignment: center;
+        alignment: start;
         if root.icon.width > 0: Icon {
             source: root.icon;
             tint: root.kind == "hl" ? Theme.accent : root.kind == "warn" ? Theme.warn : Theme.text;
             size: 20px;
-            y: (root.height - self.height) / 2;
         }
         if root.text != "": Text {
             text: root.text;
             color: root.kind == "hl" ? Theme.accent : root.kind == "warn" ? Theme.warn : Theme.text;
             font-size: 15px;
             font-weight: 600;
+            height: 20.3px;
             vertical-alignment: center;
         }
     }
@@ -46,7 +46,8 @@ export component Status inherits Rectangle {
     callback open-quick();
     callback open-mixer();
     height: 44px;
-    width: row.preferred-width + 16px;
+    out property <length> pill-width: row.preferred-width + 16px;
+    width: root.pill-width;
     border-radius: 22px;
     background: on-video ? #00000066 : Theme.surface.with-alpha(0.88);
     border-width: 1px;
@@ -55,9 +56,10 @@ export component Status inherits Rectangle {
     drop-shadow-blur: 20px;
     drop-shadow-offset-y: 6px;
     row := HorizontalLayout {
-        padding: 4px;
+        padding-left: 8px;
+        padding-right: 8px;
         spacing: 2px;
-        alignment: center;
+        alignment: start;
         if root.data.speed != "": Part {
             icon: Icons.arrow-down;
             text: root.data.speed;
@@ -95,14 +97,14 @@ export component Status inherits Rectangle {
             }
         }
         Rectangle {
-            width: clock.preferred-width + 24px;
+            width: clock.preferred-width + 21px;
             clock := Text {
                 x: 12px;
                 text: root.data.time;
                 color: on-video ? #ffffff : Theme.text;
                 font-size: 15px;
                 font-weight: 600;
-                
+                height: 20.3px;
                 vertical-alignment: center;
             }
             TouchArea {

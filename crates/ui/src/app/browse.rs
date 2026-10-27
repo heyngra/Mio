@@ -41,6 +41,7 @@ fn card_data(card: &Card) -> CardData {
         fresh: card.fresh,
         progress: card.progress.unwrap_or(-1.0),
         source: icon(card.source),
+        art: Default::default(),
         c1: art::color(c1),
         c2: art::color(c2),
         initials: art::initials(&card.art).into(),
@@ -73,10 +74,13 @@ impl App {
                     )),
                     desc: h.desc.clone().into(),
                     play: h.play.clone().into(),
+                    banner: Default::default(),
                     c1: art::color(c1),
                     c2: art::color(c2),
                     initials: art::initials(&h.title).into(),
                     series: h.series.is_some(),
+                    dots: 0,
+                    dot: 0,
                 });
             }
             None => b.set_has_hero(false),
@@ -88,6 +92,8 @@ impl App {
             .map(|s| ShelfData {
                 title: s.title.clone().into(),
                 tag: s.tag.into(),
+                tag_icon: icon(s.tag_icon),
+                tag_accent: s.tag_accent,
                 more: s.more.into(),
                 wide: s.wide,
                 cards: cards_model(&s.cards),
