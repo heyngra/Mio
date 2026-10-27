@@ -332,6 +332,14 @@ export component SeriesScreen inherits Rectangle {
                 }
             }
         }
+        for source[i] in root.data.sources: Rectangle {
+            x: 0px;
+            y: 6.8px + (i + 1) * 64px - 0.8px;
+            width: parent.width;
+            height: 0.8px;
+            background: Theme.line;
+            visible: i < root.data.sources.length - 1;
+        }
         HorizontalLayout {
             x: root.side;
             y: 647.4px;

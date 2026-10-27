@@ -26,7 +26,8 @@ export component LibraryScreen inherits Rectangle {
     private property <length> gap: 20px;
     private property <length> row-gap: 28px;
     private property <int> cols: max(1, floor((root.width - 2 * root.side + root.gap) / (174px + root.gap)));
-    private property <length> card-w: (root.width - 2 * root.side - (root.cols - 1) * root.gap) / root.cols;
+    private property <length> col-w: (root.width - 2 * root.side - (root.cols - 1) * root.gap) / root.cols;
+    private property <length> card-w: 178px;
     private property <length> cell-h: root.card-w * 1.5 + 50.8px + root.row-gap;
     private property <length> seg-h: 49.6px;
     private property <length> chip-h: 40px;
@@ -112,7 +113,7 @@ export component LibraryScreen inherits Rectangle {
         content-width: parent.width;
         content-height: ceil(grid.length / root.cols) * root.cell-h + 38px;
         for card[i] in grid: Poster {
-            x: mod(i, root.cols) * (root.card-w + root.gap) + 5px;
+            x: mod(i, root.cols) * (root.col-w + root.gap) + 5px;
             y: floor(i / root.cols) * root.cell-h + 5px;
             card-width: root.card-w;
             data: card;
