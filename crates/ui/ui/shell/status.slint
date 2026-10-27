@@ -106,17 +106,17 @@ export component Status inherits Rectangle {
             }
         }
         Rectangle {
-            width: 63.9px;
+            width: root.on-video ? 69.7px : 63.9px;
             height: 36px;
             clock := Text {
-                x: 9px;
+                x: root.on-video ? 12px : 9px;
                 y: (parent.height - self.height) / 2;
                 width: parent.width - 21px;
                 text: root.data.time;
                 color: on-video ? #ffffff : Theme.text;
-                font-size: 15px;
+                font-size: root.on-video ? 16px : 15px;
                 font-weight: 600;
-                height: 20.3px;
+                height: root.on-video ? 21.6px : 20.3px;
                 overflow: elide;
                 vertical-alignment: center;
             }

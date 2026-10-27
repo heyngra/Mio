@@ -22,8 +22,10 @@ export component Preview inherits Window {
         time-now: "12:34";
         time-total: "24:10";
         position: 0.52;
-        buffered: 0.68;
+        buffered: 0.6;
         speed: "1×";
+        volume-icon: Icons.volume-2;
+        muted: false;
         has-next: true;
         skip-visible: false;
         status: {
@@ -36,12 +38,6 @@ export component Preview inherits Window {
             battery-low: false,
             time: "21:42",
         };
-        segs: [
-            { start: 0.0, end: 0.064 },
-            { start: 0.068, end: 0.494 },
-            { start: 0.499, end: 0.885 },
-            { start: 0.889, end: 0.955 },
-            { start: 0.959, end: 1.0 },
-        ];
+        segs: [{ start: 0.0, end: 0.06427 }, { start: 0.06698, end: 0.49234 }, { start: 0.49505, end: 0.88079 }, { start: 0.8835, end: 0.94777 }, { start: 0.95049, end: 1.0 }];
     }
 }

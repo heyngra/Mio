@@ -565,21 +565,32 @@ export component PlayerScreen inherits Rectangle {
                 Player.back();
             }
         }
-        VerticalLayout {
-            alignment: center;
+        Rectangle {
+            horizontal-stretch: 1;
+            height: 56px;
             Text {
+                x: 0px;
+                y: 2.7px;
+                width: parent.width;
+                height: 27px;
                 text: root.title;
                 color: #ffffff;
                 font-size: 20px;
                 font-weight: 700;
                 overflow: elide;
+                vertical-alignment: center;
             }
             if root.subtitle != "": Text {
+                x: 0px;
+                y: 31.7px;
+                width: parent.width;
+                height: 21.6px;
                 text: root.subtitle;
                 color: #ffffffb0;
                 font-size: 16px;
                 font-weight: 500;
                 overflow: elide;
+                vertical-alignment: center;
             }
         }
     }
@@ -614,10 +625,23 @@ export component PlayerScreen inherits Rectangle {
             height: 96px;
             border-radius: 48px;
             background: play-area.pressed ? #ffffff40 : #00000070;
-            Icon {
-                source: root.paused ? Icons.play : Icons.pause;
-                tint: #ffffff;
-                size: 44px;
+            if root.paused: Path {
+                x: (parent.width - 44px) / 2 + 6px;
+                y: (parent.height - 44px) / 2;
+                width: 32px;
+                height: 44px;
+                commands: "M 0 0 L 32 22 L 0 44 Z";
+                fill: #ffffff;
+            }
+            if !root.paused: HorizontalLayout {
+                x: (parent.width - 34px) / 2;
+                y: (parent.height - 44px) / 2;
+                width: 34px;
+                height: 44px;
+                spacing: 10px;
+                alignment: center;
+                Rectangle { width: 12px; height: 44px; border-radius: 3px; background: #ffffff; }
+                Rectangle { width: 12px; height: 44px; border-radius: 3px; background: #ffffff; }
             }
             play-area := TouchArea {
                 clicked => {
@@ -634,21 +658,28 @@ export component PlayerScreen inherits Rectangle {
         }
     }
 
-    if root.chrome || root.scrub-open: VerticalLayout {
+    if root.chrome || root.scrub-open: Rectangle {
         x: 32px;
-        y: parent.height - self.height - 20px;
+        y: parent.height - 140.9px;
         width: root.avail - 64px;
-        height: self.preferred-height;
-        spacing: 0px;
+        height: 120.9px;
         Text {
+            x: 4px;
+            y: 0px;
+            width: parent.width - 8px;
+            height: 18.9px;
             text: root.scrub-open ? root.scrub-chapter : root.chapter;
             color: #ffffffb0;
             font-size: 14px;
             font-weight: 600;
-            height: 24px;
             overflow: elide;
+            vertical-alignment: center;
         }
         SeekBar {
+            x: 0px;
+            y: 24.9px;
+            width: parent.width;
+            height: 32px;
             segs: root.segs;
             value: root.scrub-open ? root.scrub-pos : root.position;
             buffered: root.buffered;
@@ -662,6 +693,9 @@ export component PlayerScreen inherits Rectangle {
             }
         }
         HorizontalLayout {
+            x: 0px;
+            y: 64.9px;
+            width: parent.width;
             height: 56px;
             spacing: 6px;
             if root.scrub-open: HorizontalLayout {
@@ -700,7 +734,11 @@ export component PlayerScreen inherits Rectangle {
                 }
             }
             if !root.scrub-open: HorizontalLayout {
+                width: self.preferred-width;
+                height: 56px;
                 padding-left: 12px;
+                padding-right: 12px;
+                spacing: 0px;
                 Text {
                     text: root.time-now;
                     color: #ffffff;
@@ -708,13 +746,13 @@ export component PlayerScreen inherits Rectangle {
                     font-weight: 600;
                     vertical-alignment: center;
                 }
-            }
-            if !root.scrub-open: Text {
-                text: " / " + root.time-total;
-                color: #ffffff99;
-                font-size: 16px;
-                font-weight: 600;
-                vertical-alignment: center;
+                Text {
+                    text: " / " + root.time-total;
+                    color: #ffffff99;
+                    font-size: 16px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
             }
             Rectangle {
                 horizontal-stretch: 1;
