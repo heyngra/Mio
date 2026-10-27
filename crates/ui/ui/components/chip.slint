@@ -6,6 +6,7 @@ export component Chip inherits Rectangle {
     in property <string> text;
     in property <image> icon;
     in property <length> icon-size: 20px;
+    in property <bool> icon-right: false;
     in property <bool> on: false;
     in property <bool> focused: false;
     callback clicked();
@@ -17,7 +18,7 @@ export component Chip inherits Rectangle {
     border-width: 1px;
     border-color: on ? Theme.accent.with-alpha(0.45) : Theme.line;
     if root.icon.width > 0: Rectangle {
-        x: 16px;
+        x: root.icon-right ? parent.width - root.icon-size - 16px : 16px;
         y: (parent.height - root.icon-size) / 2;
         width: root.icon-size;
         height: root.icon-size;
@@ -32,7 +33,7 @@ export component Chip inherits Rectangle {
         }
     }
     label := Text {
-        x: 16px + root.icon-w;
+        x: root.icon-right ? 16px : 16px + root.icon-w;
         y: (parent.height - self.height) / 2;
         width: self.preferred-width;
         text: root.text;
