@@ -1,12 +1,37 @@
-import { Theme } from "../theme.slint";
+import { Theme, Focus } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Icon } from "../components/icon.slint";
 import { Toggle } from "../components/toggle.slint";
 import { Tag } from "../components/tag.slint";
 import { Button } from "../components/button.slint";
 
+export struct SettingsRowData {
+    id: int,
+    icon: image,
+    accent: bool,
+    title: string,
+    sub: string,
+    tag: string,
+    tag-kind: string,
+    value: string,
+    trailing-icon: image,
+    chevron: bool,
+    checked: bool,
+    action-icon: image,
+    button-text: string,
+    button-opacity: float,
+    switch-state: int,
+    divider: bool,
+}
+
+export struct SettingsGroupData {
+    title: string,
+    rows: [SettingsRowData],
+}
+
 export component SettingsRow inherits Rectangle {
     in property <image> icon;
+    in property <bool> focused: false;
     in property <bool> accent: false;
     in property <string> title;
     in property <string> sub;
@@ -160,29 +185,30 @@ export component SettingsRow inherits Rectangle {
             }
         }
     }
-}
-
-export component SettingsPanel inherits Rectangle {
-    in property <int> rows: 1;
-    height: root.rows * 64px + 1.6px;
-    background: Theme.surface;
-    border-radius: 18px;
-    border-width: 0.8px;
-    border-color: Theme.line;
-    VerticalLayout {
-        x: 0.8px;
-        y: 0.8px;
-        width: parent.width - 1.6px;
-        height: parent.height - 1.6px;
-        @children
+    callback at-focus(length, length);
+    changed focused => {
+        if root.focused {
+            root.at-focus(self.absolute-position.y, self.height);
+        }
+    }
+    if root.focused && Focus.visible: Rectangle {
+        x: 3px;
+        y: 3px;
+        width: parent.width - 6px;
+        height: parent.height - 6px;
+        border-radius: 15px;
+        border-width: 2px;
+        border-color: Theme.accent;
     }
 }
 
 export component SettingsGroup inherits Rectangle {
-    in property <string> title;
-    in property <int> rows: 1;
-    height: 54.9px + root.rows * 64px + 1.6px;
-    Rectangle {
+    in property <SettingsGroupData> data;
+    in property <int> key-stop: -1;
+    callback picked(int);
+    callback at-focus(length, length);
+    height: (root.data.title != "" ? 54.9px : 0px) + root.data.rows.length * 64px + 1.6px;
+    if root.data.title != "": Rectangle {
         y: 26px;
         width: parent.width;
         height: 18.9px;
@@ -190,7 +216,7 @@ export component SettingsGroup inherits Rectangle {
             x: 4px;
             width: parent.width - 4px;
             height: parent.height;
-            text: root.title;
+            text: root.data.title;
             color: Theme.dim;
             font-size: Theme.font-small;
             font-weight: 700;
@@ -199,9 +225,9 @@ export component SettingsGroup inherits Rectangle {
         }
     }
     Rectangle {
-        y: 54.9px;
+        y: root.data.title != "" ? 54.9px : 0px;
         width: parent.width;
-        height: root.rows * 64px + 1.6px;
+        height: root.data.rows.length * 64px + 1.6px;
         background: Theme.surface;
         border-radius: 18px;
         border-width: 0.8px;
@@ -211,7 +237,39 @@ export component SettingsGroup inherits Rectangle {
             y: 0.8px;
             width: parent.width - 1.6px;
             height: parent.height - 1.6px;
-            @children
+            for row in root.data.rows: SettingsRow {
+                icon: row.icon;
+                accent: row.accent;
+                title: row.title;
+                sub: row.sub;
+                tag: row.tag;
+                tag-kind: row.tag-kind;
+                value: row.value;
+                trailing-icon: row.trailing-icon;
+                chevron: row.chevron;
+                checked: row.checked;
+                action-icon: row.action-icon;
+                button-text: row.button-text;
+                button-opacity: row.button-opacity;
+                switch-state: row.switch-state;
+                divider: row.divider;
+                focused: row.id == root.key-stop;
+                clicked => {
+                    root.picked(row.id);
+                }
+                switched(v) => {
+                    root.picked(row.id);
+                }
+                action => {
+                    root.picked(row.id);
+                }
+                button-clicked => {
+                    root.picked(row.id);
+                }
+                at-focus(y, h) => {
+                    root.at-focus(y, h);
+                }
+            }
         }
     }
 }

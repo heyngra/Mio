@@ -28,19 +28,6 @@ impl Row {
         }
     }
 
-    pub fn heading(title: impl Into<String>) -> Self {
-        Self {
-            title: title.into(),
-            kind: 1,
-            ..Self::default()
-        }
-    }
-
-    pub fn kind(mut self, kind: i32) -> Self {
-        self.kind = kind;
-        self
-    }
-
     pub fn subtitle(mut self, text: impl Into<String>) -> Self {
         self.subtitle = text.into();
         self
@@ -72,7 +59,11 @@ mod tests {
 
     #[test]
     fn headings_shift_the_model_index() {
-        let rows = vec![Row::new(0, "a"), Row::heading("H"), Row::new(1, "b")];
+        let heading = Row {
+            title: "H".into(),
+            ..Row::default()
+        };
+        let rows = vec![Row::new(0, "a"), heading, Row::new(1, "b")];
         assert_eq!(model_index(&rows, 0), 0);
         assert_eq!(model_index(&rows, 1), 2);
         assert_eq!(model_index(&rows, 9), 0);

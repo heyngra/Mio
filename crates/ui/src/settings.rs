@@ -1,10 +1,10 @@
 use std::path::PathBuf;
 
 use animeos_store::Store;
-use animeos_system::Power;
+use animeos_system::wifi::Network;
 
 use crate::nav::ListNav;
-use crate::rows::{Marker, Row};
+use crate::rows::Row;
 use crate::screen::Action;
 use crate::theme::{self, Theme};
 
@@ -164,23 +164,31 @@ impl DataState {
 pub enum Category {
     Appearance,
     Player,
+    Subtitles,
     Sound,
     Network,
-    Input,
+    Torrents,
+    Extensions,
+    Accounts,
     Storage,
-    Power,
+    Input,
+    Updates,
     About,
 }
 
 impl Category {
-    pub const ALL: [Category; 8] = [
+    pub const ALL: [Category; 12] = [
         Category::Appearance,
         Category::Player,
+        Category::Subtitles,
         Category::Sound,
         Category::Network,
-        Category::Input,
+        Category::Torrents,
+        Category::Extensions,
+        Category::Accounts,
         Category::Storage,
-        Category::Power,
+        Category::Input,
+        Category::Updates,
         Category::About,
     ];
 
@@ -188,54 +196,45 @@ impl Category {
         match self {
             Category::Appearance => "Appearance",
             Category::Player => "Player",
+            Category::Subtitles => "Subtitles",
             Category::Sound => "Sound",
-            Category::Network => "Network",
-            Category::Input => "Input",
-            Category::Storage => "Storage and stick",
-            Category::Power => "Power",
+            Category::Network => "Network & VPN",
+            Category::Torrents => "Torrents",
+            Category::Extensions => "Extensions",
+            Category::Accounts => "Accounts",
+            Category::Storage => "Storage & stick",
+            Category::Input => "Input & gamepad",
+            Category::Updates => "Updates",
             Category::About => "About this PC",
         }
     }
 
-    pub fn icon(self) -> &'static str {
-        match self {
-            Category::Appearance => "palette",
-            Category::Player => "play",
-            Category::Sound => "volume-2",
-            Category::Network => "wifi",
-            Category::Input => "keyboard",
-            Category::Storage => "hard-drive",
-            Category::Power => "power",
-            Category::About => "info",
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Item {
     Theme,
     Scale,
+    Brightness,
     ReduceMotion,
-    Version,
-    Screen,
-    Wifi,
-    Keyboard,
     Subtitles,
     Volume,
-    Brightness,
+    Network(usize),
+    Wired,
+    Keyboard,
     Folders,
     Data,
     Eject,
     Forget,
-    Suspend,
-    Reboot,
-    PowerOff,
+    Version,
+    Screen,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
     PrefsChanged,
     Action(Action),
+    Network(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -249,13 +248,44 @@ pub struct SettingsView<'a> {
     pub prefs: &'a Prefs,
     pub folders: usize,
     pub data: DataState,
-    pub network: &'a str,
-    pub layout: &'a str,
     pub brightness: Option<u8>,
     pub confirm_forget: bool,
+    pub layout: &'a str,
     pub screen: &'a str,
     pub panel: &'a str,
     pub scale: f32,
+    pub networks: &'a [Network],
+    pub wifi_note: &'a str,
+    pub wired: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PageRow {
+    pub id: usize,
+    pub icon: &'static str,
+    pub accent: bool,
+    pub title: String,
+    pub sub: String,
+    pub tag: String,
+    pub tag_kind: &'static str,
+    pub value: String,
+    pub trailing_icon: &'static str,
+    pub chevron: bool,
+    pub switch: Option<bool>,
+    pub divider: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PageGroup {
+    pub title: String,
+    pub rows: Vec<PageRow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Page {
+    pub cards: bool,
+    pub groups: Vec<PageGroup>,
+    pub note: String,
 }
 
 pub struct SettingsState {
@@ -266,46 +296,63 @@ pub struct SettingsState {
     pub confirm_forget: bool,
     has_backlight: bool,
     stick_attached: bool,
+    networks: usize,
 }
 
-fn items_of(category: Category, has_backlight: bool, stick_attached: bool) -> Vec<Item> {
+fn groups_of(
+    category: Category,
+    has_backlight: bool,
+    stick_attached: bool,
+    networks: usize,
+) -> Vec<(&'static str, Vec<Item>)> {
     match category {
         Category::Appearance => {
-            let mut items = vec![Item::Theme, Item::Scale, Item::ReduceMotion];
+            let mut display = vec![Item::Scale];
             if has_backlight {
-                items.push(Item::Brightness);
+                display.push(Item::Brightness);
             }
-            items
+            display.push(Item::ReduceMotion);
+            vec![("", vec![Item::Theme]), ("DISPLAY", display)]
         }
-        Category::Player => vec![Item::Subtitles],
-        Category::Sound => vec![Item::Volume],
-        Category::Network => vec![Item::Wifi],
-        Category::Input => vec![Item::Keyboard],
+        Category::Subtitles => vec![("", vec![Item::Subtitles])],
+        Category::Sound => vec![("", vec![Item::Volume])],
+        Category::Network => vec![
+            ("", (0..networks).map(Item::Network).collect()),
+            ("ETHERNET", vec![Item::Wired]),
+        ],
         Category::Storage => {
-            let mut items = vec![Item::Folders, Item::Data];
+            let mut rows = vec![Item::Folders, Item::Data];
             if stick_attached {
-                items.push(Item::Eject);
+                rows.push(Item::Eject);
             }
-            items.push(Item::Forget);
-            items
+            rows.push(Item::Forget);
+            vec![("", rows)]
         }
-        Category::Power => vec![Item::Suspend, Item::Reboot, Item::PowerOff],
-        Category::About => vec![Item::Version, Item::Screen],
+        Category::Input => vec![("", vec![Item::Keyboard])],
+        Category::About => vec![("", vec![Item::Version, Item::Screen])],
+        Category::Player
+        | Category::Torrents
+        | Category::Extensions
+        | Category::Accounts
+        | Category::Updates => Vec::new(),
     }
 }
 
 impl SettingsState {
     pub fn new(has_backlight: bool, stick_attached: bool) -> Self {
-        let items = items_of(Category::Appearance, has_backlight, stick_attached);
-        Self {
-            nav: ListNav::new(items.len()),
+        let mut state = Self {
+            nav: ListNav::default(),
             cat: ListNav::new(Category::ALL.len()),
             in_page: false,
-            items,
+            items: Vec::new(),
             confirm_forget: false,
             has_backlight,
             stick_attached,
-        }
+            networks: 0,
+        };
+        state.lay_out();
+        state.nav = ListNav::new(state.items.len());
+        state
     }
 
     pub fn category(&self) -> Category {
@@ -314,72 +361,201 @@ impl SettingsState {
 
     pub fn select_category(&mut self, index: usize) {
         self.cat.select(index);
-        self.items = items_of(self.category(), self.has_backlight, self.stick_attached);
-        self.nav = ListNav::new(self.items.len());
         self.confirm_forget = false;
+        self.lay_out();
+        self.nav = ListNav::new(self.items.len());
     }
 
-    pub fn category_rows(&self) -> Vec<Row> {
-        Category::ALL
-            .iter()
-            .enumerate()
-            .map(|(i, c)| Row::new(i, c.title()).icon(c.icon()))
-            .collect()
+    fn groups(&self) -> Vec<(&'static str, Vec<Item>)> {
+        groups_of(
+            self.category(),
+            self.has_backlight,
+            self.stick_attached,
+            self.networks,
+        )
+        .into_iter()
+        .filter(|(_, items)| !items.is_empty())
+        .collect()
     }
 
-    pub fn rows(&self, view: &SettingsView) -> Vec<Row> {
-        let mut rows: Vec<Row> = self
-            .items
-            .iter()
-            .enumerate()
-            .map(|(i, item)| match item {
-                Item::Theme => Row::new(i, "Theme").kind(2),
-                Item::Scale => Row::new(i, "Interface size")
-                    .subtitle(view.panel)
-                    .trailing(scale_text(view.prefs.scale, view.scale)),
-                Item::ReduceMotion => Row::new(i, "Reduce motion")
-                    .trailing(if view.prefs.reduce_motion { "On" } else { "Off" }),
-                Item::Version => Row::new(i, "Anime OS").trailing(env!("CARGO_PKG_VERSION")),
-                Item::Screen => Row::new(i, "Screen").trailing(view.screen),
-                Item::Wifi => Row::new(i, "Wi-Fi").trailing(view.network),
-                Item::Keyboard => Row::new(i, "Keyboard layout").trailing(view.layout),
-                Item::Subtitles => {
-                    Row::new(i, "Show subtitles by default").trailing(if view.prefs.subtitles { "On" } else { "Off" })
+    fn lay_out(&mut self) {
+        self.items = self.groups().into_iter().flat_map(|(_, items)| items).collect();
+    }
+
+    pub fn page(&mut self, view: &SettingsView) -> Page {
+        self.networks = view.networks.len();
+        self.lay_out();
+        self.nav.resize(self.items.len());
+        let mut page = Page {
+            note: view.wifi_note.to_owned(),
+            ..Page::default()
+        };
+        let mut id = 0;
+        for (title, items) in self.groups() {
+            let mut rows = Vec::new();
+            for item in items {
+                if item == Item::Theme {
+                    page.cards = true;
+                } else {
+                    rows.push(self.row(id, item, view));
                 }
-                Item::Volume => {
-                    let value = if view.prefs.muted { "Muted".to_string() } else { format!("{} %", view.prefs.volume) };
-                    Row::new(i, "Volume").subtitle("Left and right change it, Enter mutes").trailing(value)
+                id += 1;
+            }
+            let last = rows.len().saturating_sub(1);
+            for (i, row) in rows.iter_mut().enumerate() {
+                row.divider = i < last;
+            }
+            if !rows.is_empty() {
+                page.groups.push(PageGroup {
+                    title: title.to_owned(),
+                    rows,
+                });
+            }
+        }
+        page
+    }
+
+    fn row(&self, id: usize, item: Item, view: &SettingsView) -> PageRow {
+        let row = PageRow {
+            id,
+            ..PageRow::default()
+        };
+        match item {
+            Item::Theme => row,
+            Item::Scale => PageRow {
+                icon: "scaling",
+                title: "Interface size".into(),
+                sub: view.panel.into(),
+                value: scale_text(view.prefs.scale, view.scale),
+                chevron: true,
+                ..row
+            },
+            Item::Brightness => PageRow {
+                icon: "sun",
+                title: "Screen brightness".into(),
+                sub: "Left and right change it".into(),
+                value: view.brightness.map_or(String::new(), |b| format!("{b} %")),
+                ..row
+            },
+            Item::ReduceMotion => PageRow {
+                icon: "sparkles",
+                title: "Reduce motion".into(),
+                switch: Some(view.prefs.reduce_motion),
+                ..row
+            },
+            Item::Subtitles => PageRow {
+                icon: "captions",
+                title: "Show subtitles by default".into(),
+                switch: Some(view.prefs.subtitles),
+                ..row
+            },
+            Item::Volume => {
+                let value = if view.prefs.muted {
+                    "Muted".to_string()
+                } else {
+                    format!("{} %", view.prefs.volume)
+                };
+                PageRow {
+                    icon: "volume-2",
+                    title: "Volume".into(),
+                    sub: "Left and right change it, Enter mutes".into(),
+                    value,
+                    ..row
                 }
-                Item::Brightness => Row::new(i, "Screen brightness")
-                    .subtitle("Left and right change it")
-                    .trailing(view.brightness.map_or(String::new(), |b| format!("{b} %"))),
-                Item::Folders => Row::new(i, "Library folders").trailing(format!("{}", view.folders)),
-                Item::Data => {
-                    let marker = if view.data.saving() { Marker::Done } else { Marker::Accent };
-                    Row::new(i, "Saved data").marker(marker).trailing(view.data.summary())
+            }
+            Item::Network(i) => {
+                let Some(network) = view.networks.get(i) else {
+                    return row;
+                };
+                let sub = if network.connected {
+                    ""
+                } else if network.known {
+                    "Saved"
+                } else if network.secured {
+                    "Secured"
+                } else {
+                    "Open network"
+                };
+                PageRow {
+                    icon: if network.bars < 2 { "wifi-low" } else { "wifi" },
+                    accent: network.connected,
+                    title: network.ssid.clone(),
+                    sub: sub.into(),
+                    tag: if network.connected { "Connected" } else { "" }.into(),
+                    tag_kind: "ok",
+                    trailing_icon: if network.secured { "lock" } else { "" },
+                    ..row
                 }
-                Item::Eject => Row::new(i, "Eject the stick safely")
-                    .subtitle("Saves everything and lets you pull the stick. Anime OS keeps running."),
-                Item::Forget => {
-                    if view.confirm_forget {
-                        Row::new(i, "Press again to forget this device")
-                            .subtitle("Deletes this computer's history, settings and Wi-Fi passwords from the stick")
-                            .marker(Marker::Accent)
-                    } else {
-                        Row::new(i, "Forget this device").subtitle("Deletes what this computer saved on the stick")
+            }
+            Item::Wired => PageRow {
+                icon: "cable",
+                title: "Wired".into(),
+                sub: if view.wired {
+                    "Connected"
+                } else {
+                    "Cable not connected"
+                }
+                .into(),
+                ..row
+            },
+            Item::Keyboard => PageRow {
+                icon: "keyboard",
+                title: "Keyboard layout".into(),
+                value: view.layout.into(),
+                chevron: true,
+                ..row
+            },
+            Item::Folders => PageRow {
+                icon: "folder",
+                title: "Library folders".into(),
+                value: view.folders.to_string(),
+                chevron: true,
+                ..row
+            },
+            Item::Data => PageRow {
+                icon: "hard-drive",
+                title: "Saved data".into(),
+                sub: view.data.summary().into(),
+                ..row
+            },
+            Item::Eject => PageRow {
+                icon: "usb",
+                title: "Eject the stick safely".into(),
+                sub: "Saves everything and lets you pull the stick. Anime OS keeps running.".into(),
+                chevron: true,
+                ..row
+            },
+            Item::Forget => {
+                if view.confirm_forget {
+                    PageRow {
+                        icon: "trash-2",
+                        accent: true,
+                        title: "Press again to forget this device".into(),
+                        sub: "Deletes this computer's history, settings and Wi-Fi passwords from the stick".into(),
+                        ..row
+                    }
+                } else {
+                    PageRow {
+                        icon: "trash-2",
+                        title: "Forget this device".into(),
+                        sub: "Deletes what this computer saved on the stick".into(),
+                        ..row
                     }
                 }
-                Item::Suspend => Row::new(i, "Sleep"),
-                Item::Reboot => Row::new(i, "Restart"),
-                Item::PowerOff => Row::new(i, "Power off"),
-            })
-            .collect();
-        if self.category() == Category::Appearance
-            && let Some(at) = self.items.iter().position(|i| *i == Item::Scale)
-        {
-            rows.insert(at, Row::heading("DISPLAY"));
+            }
+            Item::Version => PageRow {
+                icon: "info",
+                title: "Anime OS".into(),
+                value: env!("CARGO_PKG_VERSION").into(),
+                ..row
+            },
+            Item::Screen => PageRow {
+                icon: "tv",
+                title: "Screen".into(),
+                value: view.screen.into(),
+                ..row
+            },
         }
-        rows
     }
 
     pub fn activate(&mut self, index: usize, prefs: &mut Prefs) -> Option<Outcome> {
@@ -400,8 +576,8 @@ impl SettingsState {
                 prefs.reduce_motion = !prefs.reduce_motion;
                 Some(Outcome::PrefsChanged)
             }
-            Item::Version | Item::Screen => None,
-            Item::Wifi => Some(Outcome::Action(Action::OpenWifi)),
+            Item::Version | Item::Screen | Item::Wired | Item::Brightness | Item::Data => None,
+            Item::Network(i) => Some(Outcome::Network(i)),
             Item::Keyboard => Some(Outcome::Action(Action::OpenKeyboard)),
             Item::Subtitles => {
                 prefs.subtitles = !prefs.subtitles;
@@ -411,7 +587,6 @@ impl SettingsState {
                 prefs.muted = !prefs.muted;
                 Some(Outcome::PrefsChanged)
             }
-            Item::Brightness | Item::Data => None,
             Item::Folders => Some(Outcome::Action(Action::OpenFolders)),
             Item::Eject => Some(Outcome::Action(Action::EjectStick)),
             Item::Forget => {
@@ -423,9 +598,6 @@ impl SettingsState {
                     None
                 }
             }
-            Item::Suspend => Some(Outcome::Action(Action::Power(Power::Suspend))),
-            Item::Reboot => Some(Outcome::Action(Action::Power(Power::Reboot))),
-            Item::PowerOff => Some(Outcome::Action(Action::Power(Power::Off))),
         }
     }
 
@@ -488,19 +660,44 @@ mod tests {
     use super::*;
     use animeos_store::MemoryStore;
 
-    fn view<'a>(prefs: &'a Prefs, data: DataState, confirm_forget: bool) -> SettingsView<'a> {
+    fn network(ssid: &str) -> Network {
+        Network {
+            ssid: ssid.into(),
+            secured: true,
+            bars: 3,
+            known: false,
+            connected: false,
+            path: String::new(),
+        }
+    }
+
+    fn view<'a>(prefs: &'a Prefs, networks: &'a [Network]) -> SettingsView<'a> {
         SettingsView {
             prefs,
             folders: 2,
-            data,
-            network: "Home",
-            layout: "German",
+            data: DataState::Stick,
             brightness: Some(70),
-            confirm_forget,
+            confirm_forget: false,
+            layout: "German",
             screen: "1920 × 1080 · 60 Hz",
             panel: "1920 × 1080",
             scale: 1.25,
+            networks,
+            wifi_note: "",
+            wired: false,
         }
+    }
+
+    fn at(state: &mut SettingsState, item: Item, networks: &[Network]) -> usize {
+        let prefs = Prefs::default();
+        for c in 0..Category::ALL.len() {
+            state.select_category(c);
+            state.page(&view(&prefs, networks));
+            if let Some(i) = state.items.iter().position(|i| *i == item) {
+                return i;
+            }
+        }
+        panic!("no page has {item:?}");
     }
 
     #[test]
@@ -532,68 +729,115 @@ mod tests {
         assert_eq!((prefs.volume, prefs.brightness), (100, Some(5)));
     }
 
-    fn at(state: &mut SettingsState, item: Item) -> usize {
-        for c in 0..Category::ALL.len() {
-            state.select_category(c);
-            if let Some(i) = state.items.iter().position(|i| *i == item) {
-                return i;
-            }
-        }
-        panic!("no page has {item:?}");
-    }
-
-    fn all_items(has_backlight: bool, stick: bool) -> Vec<Item> {
-        (0..Category::ALL.len())
-            .flat_map(|c| {
-                let mut s = SettingsState::new(has_backlight, stick);
-                s.select_category(c);
-                s.items
-            })
-            .collect()
+    #[test]
+    fn there_are_twelve_pages_in_the_order_of_the_list() {
+        assert_eq!(Category::ALL.len(), 12);
+        assert_eq!(Category::ALL[4].title(), "Network & VPN");
+        assert_eq!(Category::ALL[11].title(), "About this PC");
     }
 
     #[test]
-    fn rows_depend_on_the_hardware() {
-        let plain = all_items(false, false);
-        assert!(!plain.contains(&Item::Brightness) && !plain.contains(&Item::Eject));
-        let full = all_items(true, true);
-        assert!(full.contains(&Item::Brightness) && full.contains(&Item::Eject));
-        let mut state = SettingsState::new(true, true);
+    fn a_page_without_rows_shows_no_groups() {
         let prefs = Prefs::default();
-        at(&mut state, Item::Wifi);
-        let rows = state.rows(&view(&prefs, DataState::Stick, false));
-        assert_eq!(rows.len(), state.items.len());
-        assert_eq!(rows[0].trailing, "Home");
+        let mut state = SettingsState::new(false, false);
+        for category in [Category::Torrents, Category::Extensions, Category::Accounts, Category::Updates] {
+            let at = Category::ALL.iter().position(|c| *c == category).unwrap();
+            state.select_category(at);
+            let page = state.page(&view(&prefs, &[]));
+            assert!(page.groups.is_empty(), "{category:?} shows rows");
+            assert!(!page.cards);
+            assert_eq!(state.nav.index(), 0);
+        }
     }
 
     #[test]
-    fn every_page_has_rows_and_the_list_names_them() {
-        let state = SettingsState::new(true, true);
-        assert_eq!(state.category_rows().len(), Category::ALL.len());
-        for c in 0..Category::ALL.len() {
-            let mut s = SettingsState::new(false, false);
-            s.select_category(c);
-            assert!(!s.items.is_empty(), "{:?} is empty", s.category());
-        }
+    fn appearance_has_the_cards_then_the_display_group() {
+        let prefs = Prefs::default();
+        let mut state = SettingsState::new(false, false);
+        let page = state.page(&view(&prefs, &[]));
+        assert!(page.cards);
+        assert_eq!(page.groups.len(), 1);
+        assert_eq!(page.groups[0].title, "DISPLAY");
+        let ids: Vec<usize> = page.groups[0].rows.iter().map(|r| r.id).collect();
+        assert_eq!(ids, vec![1, 2]);
+        assert_eq!(page.groups[0].rows.iter().map(|r| r.divider).collect::<Vec<_>>(), vec![true, false]);
+        assert_eq!(state.nav.index(), 0);
+    }
+
+    #[test]
+    fn brightness_is_a_stop_only_with_a_backlight() {
+        let prefs = Prefs::default();
+        let mut state = SettingsState::new(true, false);
+        state.page(&view(&prefs, &[]));
+        assert!(state.items.contains(&Item::Brightness));
+        let mut state = SettingsState::new(false, false);
+        state.page(&view(&prefs, &[]));
+        assert!(!state.items.contains(&Item::Brightness));
+    }
+
+    #[test]
+    fn the_network_page_lists_the_scan_and_the_cable() {
+        let prefs = Prefs::default();
+        let mut networks = vec![network("HomeNet"), network("UPC Wi-Free")];
+        networks[0].connected = true;
+        networks[1].secured = false;
+        let mut state = SettingsState::new(false, false);
+        state.select_category(4);
+        let page = state.page(&view(&prefs, &networks));
+        assert_eq!(page.groups.len(), 2);
+        let first = &page.groups[0].rows;
+        assert_eq!(first[0].title, "HomeNet");
+        assert!(first[0].accent && first[0].tag == "Connected" && first[0].trailing_icon == "lock");
+        assert_eq!(first[1].sub, "Open network");
+        assert!(first[1].trailing_icon.is_empty());
+        assert_eq!(page.groups[1].title, "ETHERNET");
+        assert_eq!(page.groups[1].rows[0].sub, "Cable not connected");
+        assert_eq!(state.items.len(), 3);
+        assert_eq!(state.activate(1, &mut Prefs::default()), Some(Outcome::Network(1)));
+        assert_eq!(state.activate(2, &mut Prefs::default()), None);
+    }
+
+    #[test]
+    fn an_empty_scan_leaves_only_the_cable() {
+        let prefs = Prefs::default();
+        let mut state = SettingsState::new(false, false);
+        state.select_category(4);
+        let page = state.page(&view(&prefs, &[]));
+        assert_eq!(page.groups.len(), 1);
+        assert_eq!(page.groups[0].title, "ETHERNET");
+    }
+
+    #[test]
+    fn the_stops_follow_the_rows_when_the_scan_changes() {
+        let prefs = Prefs::default();
+        let mut state = SettingsState::new(false, false);
+        state.select_category(4);
+        let many = vec![network("a"), network("b"), network("c")];
+        state.page(&view(&prefs, &many));
+        state.nav.end();
+        assert_eq!(state.nav.index(), 3);
+        state.page(&view(&prefs, &many[..1]));
+        assert_eq!(state.nav.index(), 1);
+        assert_eq!(state.items.len(), 2);
     }
 
     #[test]
     fn look_rows_cycle_and_wrap() {
         let mut state = SettingsState::new(false, false);
         let mut prefs = Prefs::default();
-        let theme = at(&mut state, Item::Theme);
+        let theme = at(&mut state, Item::Theme, &[]);
         state.activate(theme, &mut prefs);
         assert_eq!(prefs.theme, Theme::Midnight);
         state.adjust(theme, -1, &mut prefs);
         state.adjust(theme, -1, &mut prefs);
         assert_eq!(prefs.theme, Theme::Pastel);
-        let scale = at(&mut state, Item::Scale);
+        let scale = at(&mut state, Item::Scale, &[]);
         assert_eq!(prefs.scale, None);
         state.adjust(scale, -1, &mut prefs);
         assert_eq!(prefs.scale, Some(2.0));
         state.activate(scale, &mut prefs);
         assert_eq!(prefs.scale, None);
-        let motion = at(&mut state, Item::ReduceMotion);
+        let motion = at(&mut state, Item::ReduceMotion, &[]);
         state.activate(motion, &mut prefs);
         assert!(prefs.reduce_motion);
     }
@@ -602,30 +846,20 @@ mod tests {
     fn rows_open_screens_or_change_in_place() {
         let mut state = SettingsState::new(true, true);
         let mut prefs = Prefs::default();
-        let i = at(&mut state, Item::Wifi);
-        assert_eq!(
-            state.activate(i, &mut prefs),
-            Some(Outcome::Action(Action::OpenWifi))
-        );
-        let i = at(&mut state, Item::Keyboard);
+        let i = at(&mut state, Item::Keyboard, &[]);
         assert_eq!(
             state.activate(i, &mut prefs),
             Some(Outcome::Action(Action::OpenKeyboard))
         );
-        let i = at(&mut state, Item::Subtitles);
+        let i = at(&mut state, Item::Subtitles, &[]);
         assert_eq!(state.activate(i, &mut prefs), Some(Outcome::PrefsChanged));
         assert!(!prefs.subtitles);
-        let i = at(&mut state, Item::Eject);
+        let i = at(&mut state, Item::Eject, &[]);
         assert_eq!(
             state.activate(i, &mut prefs),
             Some(Outcome::Action(Action::EjectStick))
         );
-        let i = at(&mut state, Item::PowerOff);
-        assert_eq!(
-            state.activate(i, &mut prefs),
-            Some(Outcome::Action(Action::Power(Power::Off)))
-        );
-        let i = at(&mut state, Item::Data);
+        let i = at(&mut state, Item::Data, &[]);
         assert_eq!(state.activate(i, &mut prefs), None);
         assert_eq!(state.activate(99, &mut prefs), None);
     }
@@ -634,14 +868,19 @@ mod tests {
     fn forgetting_needs_two_presses_and_any_other_row_cancels_it() {
         let mut state = SettingsState::new(false, true);
         let mut prefs = Prefs::default();
-        let forget = at(&mut state, Item::Forget);
+        let forget = at(&mut state, Item::Forget, &[]);
         assert_eq!(state.activate(forget, &mut prefs), None);
         assert!(state.confirm_forget);
-        let rows = state.rows(&view(&prefs, DataState::Stick, true));
-        assert!(rows[forget].title.starts_with("Press again"));
+        let asking = SettingsView {
+            confirm_forget: true,
+            ..view(&prefs, &[])
+        };
+        let page = state.page(&asking);
+        let row = page.groups.iter().flat_map(|g| &g.rows).find(|r| r.id == forget).unwrap();
+        assert!(row.title.starts_with("Press again"));
         state.activate(0, &mut prefs);
         assert!(!state.confirm_forget);
-        let forget = at(&mut state, Item::Forget);
+        let forget = at(&mut state, Item::Forget, &[]);
         state.confirm_forget = false;
         assert_eq!(state.activate(forget, &mut prefs), None);
         assert_eq!(
@@ -659,12 +898,12 @@ mod tests {
             volume: 98,
             ..Prefs::default()
         };
-        let i = at(&mut state, Item::Volume);
+        let i = at(&mut state, Item::Volume, &[]);
         assert_eq!(state.adjust(i, 1, &mut prefs), Adjusted::Prefs);
         assert_eq!((prefs.volume, prefs.muted), (100, false));
-        let i = at(&mut state, Item::Brightness);
+        let i = at(&mut state, Item::Brightness, &[]);
         assert_eq!(state.adjust(i, -1, &mut prefs), Adjusted::Brightness(-10));
-        let i = at(&mut state, Item::Folders);
+        let i = at(&mut state, Item::Folders, &[]);
         assert_eq!(state.adjust(i, 1, &mut prefs), Adjusted::Nothing);
     }
 

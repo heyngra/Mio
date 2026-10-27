@@ -1,12 +1,16 @@
 use std::sync::atomic::Ordering;
 
-use slint::ComponentHandle;
+use animeos_system::wired_up;
+use slint::{Color, ComponentHandle, Image, ModelRc, SharedString, TimerMode, VecModel};
 
-use super::App;
+use super::{App, with_app};
+use crate::icons;
 use crate::input::{Input, Key};
-use crate::screen::Action;
-use crate::settings::Adjusted;
+use crate::screen::{Action, Screen};
+use crate::settings::{Adjusted, PageGroup, PageRow, SettingsView};
 use crate::theme::Theme;
+use crate::wifi_screen::{Adapter, NetAction};
+use crate::{AccountData, Settings, SettingsGroupData, SettingsRowData};
 
 impl App {
     pub(super) fn apply_look(&mut self) {
@@ -156,5 +160,131 @@ impl App {
         self.settings.select_category(index);
         self.settings.in_page = true;
         self.show_screen();
+    }
+
+    pub(super) fn sync_settings(&mut self) {
+        let Some(ui) = self.ui() else { return };
+        let layout = self.layout_name();
+        let screen_info = self.screen_info();
+        let panel_info = self.panel_info();
+        let wifi_note = if self.wifi.adapter == Adapter::Ready
+            && self.wifi.busy.is_none()
+            && !self.wifi.networks.is_empty()
+        {
+            String::new()
+        } else {
+            self.wifi.note()
+        };
+        let folders = self.store.folders().map_or(0, |f| f.len());
+        let view = SettingsView {
+            prefs: &self.prefs,
+            folders,
+            data: self.data,
+            brightness: self.brightness_now(),
+            confirm_forget: self.settings.confirm_forget,
+            layout: &layout,
+            screen: &screen_info,
+            panel: &panel_info,
+            scale: self.scale.effective(),
+            networks: &self.wifi.networks,
+            wifi_note: &wifi_note,
+            wired: wired_up(),
+        };
+        let page = self.settings.page(&view);
+        let key_stop = if self.settings.in_page {
+            self.settings.nav.index() as i32
+        } else {
+            -1
+        };
+        let settings = ui.global::<Settings>();
+        settings.set_page(self.settings.cat.index() as i32);
+        settings.set_heading(self.settings.category().title().into());
+        settings.set_cards(page.cards);
+        settings.set_note(page.note.as_str().into());
+        settings.set_groups(ModelRc::new(VecModel::from(
+            page.groups.iter().map(to_group).collect::<Vec<_>>(),
+        )));
+        settings.set_key_stop(key_stop);
+        settings.set_nav_focused(!self.settings.in_page);
+        settings.set_anilist(tracker((2, 169, 255), "AL", "AniList"));
+        settings.set_mal(tracker((46, 81, 162), "MAL", "MyAnimeList"));
+        if self.wifi_live() && !self.wifi_timer.running() {
+            self.wifi_refresh();
+            self.wifi_timer
+                .start(TimerMode::Repeated, super::system::WIFI_REFRESH, || {
+                    with_app(App::wifi_refresh);
+                });
+        }
+    }
+
+    pub(super) fn settings_row(&mut self, id: usize) {
+        if self.ignore_input || self.screen != Screen::Settings {
+            return;
+        }
+        self.select(id);
+        let action = self.activate(id);
+        self.after_action(action);
+    }
+
+    pub(super) fn settings_network(&mut self, index: usize) {
+        match self.wifi.activate(index) {
+            Some(NetAction::Connect(network)) => self.connect_network(network, None),
+            Some(NetAction::Disconnect) => self.disconnect_network(),
+            Some(NetAction::AskPassword(network)) => {
+                self.screen = Screen::Wifi;
+                self.password_for = Some(network);
+                self.search.query.clear();
+                self.search.typing = true;
+                self.search.osk = true;
+                self.show_screen();
+            }
+            None => {}
+        }
+    }
+}
+
+fn to_group(group: &PageGroup) -> SettingsGroupData {
+    let rows: Vec<SettingsRowData> = group.rows.iter().map(to_row).collect();
+    SettingsGroupData {
+        title: group.title.as_str().into(),
+        rows: ModelRc::new(VecModel::from(rows)),
+    }
+}
+
+fn to_row(row: &PageRow) -> SettingsRowData {
+    SettingsRowData {
+        id: row.id as i32,
+        icon: icons::icon(row.icon),
+        accent: row.accent,
+        title: row.title.as_str().into(),
+        sub: row.sub.as_str().into(),
+        tag: row.tag.as_str().into(),
+        tag_kind: row.tag_kind.into(),
+        value: row.value.as_str().into(),
+        trailing_icon: icons::icon(row.trailing_icon),
+        chevron: row.chevron,
+        checked: false,
+        action_icon: Image::default(),
+        button_text: SharedString::new(),
+        button_opacity: 1.0,
+        switch_state: match row.switch {
+            None => 0,
+            Some(false) => 1,
+            Some(true) => 2,
+        },
+        divider: row.divider,
+    }
+}
+
+fn tracker(logo: (u8, u8, u8), text: &str, name: &str) -> AccountData {
+    AccountData {
+        logo: Color::from_rgb_u8(logo.0, logo.1, logo.2),
+        logo_text: text.into(),
+        name: name.into(),
+        primary: false,
+        signed_in: false,
+        line: SharedString::new(),
+        episodes: SharedString::new(),
+        days: SharedString::new(),
     }
 }

@@ -23,6 +23,11 @@ impl ListNav {
         self.index = index.min(self.len.saturating_sub(1));
     }
 
+    pub fn resize(&mut self, len: usize) {
+        self.len = len;
+        self.select(self.index);
+    }
+
     pub fn up(&mut self) -> bool {
         self.step(-1)
     }

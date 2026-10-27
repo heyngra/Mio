@@ -1,0 +1,18 @@
+import { SettingsGroupData } from "parts.slint";
+import { AccountData } from "accounts.slint";
+
+export global Settings {
+    in property <int> page;
+    in property <int> key-stop: -1;
+    in property <bool> nav-focused: true;
+    in property <string> updates-badge;
+    in property <string> heading;
+    in property <bool> cards;
+    in property <string> note;
+    in property <[SettingsGroupData]> groups;
+    in property <AccountData> anilist;
+    in property <AccountData> mal;
+    callback nav-picked(int);
+    callback row-picked(int);
+    callback theme-picked(int);
+}

@@ -34,9 +34,7 @@ use crate::onboarding;
 use crate::rows::{Marker, Row, model_index};
 use crate::screen::{Action, BrowseMode, Screen};
 use crate::series::SeriesState;
-use crate::settings::{
-    DataState, FoldersState, Outcome, Prefs, SettingsState, SettingsView,
-};
+use crate::settings::{DataState, FoldersState, Outcome, Prefs, SettingsState};
 use crate::tracks::{Menu, next_in_cycle};
 use crate::video::Video;
 use crate::wifi_screen::{self, NetAction, WifiState};
@@ -691,8 +689,15 @@ fn wire_callbacks(ui: &AppWindow) {
     b.on_grid_cols_changed(|n| {
         with_app(|a| a.grid_cols(n as usize));
     });
-    ui.on_cat_clicked(|i| {
+    let settings = ui.global::<crate::Settings>();
+    settings.on_nav_picked(|i| {
         with_app(|a| a.cat_clicked(i as usize));
+    });
+    settings.on_row_picked(|i| {
+        with_app(|a| a.settings_row(i as usize));
+    });
+    settings.on_theme_picked(|i| {
+        with_app(|a| a.pick_theme(i as usize));
     });
     ui.on_navigate(|i| {
         with_app(|a| a.navigate(i));
@@ -1289,33 +1294,7 @@ impl App {
                 Vec::new(),
                 String::new(),
             ),
-            Screen::Settings => {
-                let network = self.network_summary();
-                let layout = self.layout_name();
-                let screen_info = self.screen_info();
-                let panel_info = self.panel_info();
-                let view = SettingsView {
-                    screen: &screen_info,
-                    panel: &panel_info,
-                    prefs: &self.prefs,
-                    folders: self.store.folders().map_or(0, |f| f.len()),
-                    data: self.data,
-                    network: &network,
-                    layout: &layout,
-                    brightness: self.brightness_now(),
-                    confirm_forget: self.settings.confirm_forget,
-                    scale: self.scale.effective(),
-                };
-                let rows = self.settings.rows(&view);
-                let selected = model_index(&rows, self.settings.nav.index());
-                (
-                    self.settings.category().title().to_string(),
-                    rows,
-                    selected,
-                    Vec::new(),
-                    String::new(),
-                )
-            }
+            Screen::Settings => (String::new(), Vec::new(), 0, Vec::new(), String::new()),
             Screen::Wifi => {
                 let rows = self.wifi.rows();
                 let selected = model_index(&rows, self.wifi.nav.index());
@@ -1418,17 +1397,13 @@ impl App {
             Screen::Settings => 4,
             _ => 0,
         });
-        if self.screen == Screen::Settings {
-            ui.set_cats(to_model(&self.settings.category_rows()));
-            ui.set_cat_selected(self.settings.cat.index() as i32);
-            ui.set_page_focused(self.settings.in_page);
-        }
         match self.screen {
             Screen::Home => self.sync_home(),
             Screen::Search => self.sync_search(),
             Screen::Library => self.sync_library(),
             Screen::Series => self.sync_series(),
             Screen::Browser => self.sync_files(),
+            Screen::Settings => self.sync_settings(),
             _ => {}
         }
         let data_notice = if matches!(self.screen, Screen::Home | Screen::Settings) {
@@ -1539,6 +1514,10 @@ impl App {
                     self.apply_prefs_to_player();
                     self.apply_look();
                     self.save_prefs();
+                    None
+                }
+                Outcome::Network(index) => {
+                    self.settings_network(index);
                     None
                 }
             },
@@ -1845,8 +1824,7 @@ impl App {
             Action::Quit => {
                 let _ = slint::quit_event_loop();
             }
-            Action::OpenWifi
-            | Action::OpenKeyboard
+            Action::OpenKeyboard
             | Action::SelectLayout(_)
             | Action::EjectStick
             | Action::ForgetDevice
