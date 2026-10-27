@@ -1,0 +1,111 @@
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Icon } from "../components/icon.slint";
+
+component Glyph inherits Rectangle {
+    in property <string> text;
+    in property <color> fill;
+    in property <color> ink: #ffffff;
+    in property <length> glyph-width: 32px;
+    in property <length> corner: 16px;
+    y: 16.4px;
+    width: root.glyph-width;
+    height: 32px;
+    border-radius: root.corner;
+    background: root.fill;
+    Text {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        color: root.ink;
+        font-size: 14px;
+        font-weight: 800;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component HintLabel inherits Text {
+    y: 16.4px;
+    width: self.preferred-width;
+    height: 32px;
+    color: Theme.dim;
+    font-size: Theme.font;
+    font-weight: 600;
+    vertical-alignment: center;
+}
+
+export component ControllerHints inherits Rectangle {
+    background: Theme.bg.with-alpha(0.94);
+    border-width: 0.8px;
+    border-color: Theme.line;
+    Glyph {
+        x: 40px;
+        text: "A";
+        fill: #3fb950;
+    }
+    HintLabel {
+        x: 80px;
+        text: "Play";
+    }
+    Glyph {
+        x: 143.9px;
+        text: "B";
+        fill: #f85149;
+    }
+    HintLabel {
+        x: 183.9px;
+        text: "Back";
+    }
+    Glyph {
+        x: 252.9px;
+        text: "Y";
+        fill: #d29922;
+    }
+    HintLabel {
+        x: 292.9px;
+        text: "Search";
+    }
+    Glyph {
+        x: 377.9px;
+        text: "X";
+        fill: #388bfd;
+    }
+    HintLabel {
+        x: 417.9px;
+        text: "Details";
+    }
+    Glyph {
+        x: 501.5px;
+        text: "LB";
+        fill: #2a2e39;
+        ink: #eceef4;
+        glyph-width: 37.2px;
+        corner: 8px;
+    }
+    Glyph {
+        x: 548.7px;
+        text: "RB";
+        fill: #2a2e39;
+        ink: #eceef4;
+        glyph-width: 38.6px;
+        corner: 8px;
+    }
+    HintLabel {
+        x: 595.3px;
+        text: "Switch section";
+    }
+    Icon {
+        x: 1257.5px;
+        y: 22.4px;
+        source: Icons.gamepad-2;
+        tint: Theme.dim;
+        size: 20px;
+    }
+    HintLabel {
+        x: 1285.5px;
+        text: "Xbox controller";
+    }
+}
