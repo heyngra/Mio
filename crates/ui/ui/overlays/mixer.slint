@@ -63,7 +63,7 @@ export component Mixer inherits Rectangle {
         y: 57.8px;
         width: 298.4px;
         value: root.volume;
-        commit(v) => {
+        scrub(v) => {
             root.volume-changed(v);
         }
     }
