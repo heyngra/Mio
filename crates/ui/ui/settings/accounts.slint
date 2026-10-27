@@ -1,0 +1,231 @@
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Tag } from "../components/tag.slint";
+import { Button } from "../components/button.slint";
+import { SettingsRow, SettingsGroup } from "parts.slint";
+import { SettingsNav } from "nav.slint";
+
+export struct AccountData {
+    logo: color,
+    logo-text: string,
+    name: string,
+    primary: bool,
+    signed-in: bool,
+    line: string,
+    episodes: string,
+    days: string,
+}
+
+component AccountPanel inherits Rectangle {
+    in property <AccountData> data;
+    callback action();
+    height: 101.6px;
+    background: Theme.surface;
+    border-radius: 18px;
+    border-width: 0.8px;
+    border-color: Theme.line;
+    HorizontalLayout {
+        x: 22.8px;
+        y: 22.8px;
+        width: parent.width - 45.6px;
+        height: 56px;
+        spacing: 20px;
+        Rectangle {
+            width: 56px;
+            height: parent.height;
+            border-radius: 14px;
+            background: root.data.logo;
+            Text {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                text: root.data.logo-text;
+                color: #ffffff;
+                font-size: 17.5px;
+                font-weight: 900;
+                letter-spacing: -0.5px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 3px;
+            HorizontalLayout {
+                height: 24px;
+                spacing: 8px;
+                alignment: start;
+                Text {
+                    horizontal-stretch: 0;
+                    text: root.data.name;
+                    color: Theme.text;
+                    font-size: 17px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+                if root.data.primary: Tag {
+                    text: "Primary";
+                    kind: "accent";
+                }
+            }
+            Text {
+                text: root.data.line;
+                color: Theme.dim;
+                font-size: Theme.font;
+                height: 21.6px;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+        }
+        if root.data.signed-in: VerticalLayout {
+            padding-right: 8px;
+            alignment: center;
+            Text {
+                text: root.data.episodes;
+                color: Theme.text;
+                font-size: 20px;
+                font-weight: 800;
+                horizontal-alignment: right;
+                height: 27px;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.data.days;
+                color: Theme.dim;
+                font-size: Theme.font-small;
+                horizontal-alignment: right;
+                height: 18.9px;
+                vertical-alignment: center;
+            }
+        }
+        if root.data.signed-in: Rectangle {
+            width: sign-out.width;
+            height: parent.height;
+            sign-out := Button {
+                y: (parent.height - self.height) / 2;
+                text: "Sign out";
+                small: true;
+                clicked => {
+                    root.action();
+                }
+            }
+        }
+        if !root.data.signed-in: Rectangle {
+            width: sign-in.width;
+            height: parent.height;
+            sign-in := Button {
+                y: (parent.height - self.height) / 2;
+                text: "Sign in";
+                icon: Icons.log-in;
+                kind: "primary";
+                small: true;
+                clicked => {
+                    root.action();
+                }
+            }
+        }
+    }
+}
+
+export component AccountsScreen inherits Rectangle {
+    in property <AccountData> anilist;
+    in property <AccountData> mal;
+    in property <string> sync-source;
+    in property <string> watched-at;
+    in property <bool> private-mode;
+    in property <bool> notify-new;
+    callback nav-picked(int);
+    callback account-action(int);
+    callback row-picked(int);
+    callback switch-changed(int, bool);
+
+    SettingsNav {
+        x: 40px;
+        y: 28px;
+        active: 7;
+        updates-badge: "1";
+        picked(i) => {
+            root.nav-picked(i);
+        }
+    }
+    Rectangle {
+        x: 334px;
+        y: 28px;
+        width: 980px;
+        height: 670px;
+        VerticalLayout {
+            width: parent.width;
+            height: parent.height;
+            padding-top: 74px;
+            Text {
+                text: "Accounts";
+                height: 28.4px;
+                color: Theme.text;
+                font-size: Theme.font-xl;
+                font-weight: 700;
+                letter-spacing: -0.2px;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                height: 16px;
+            }
+            VerticalLayout {
+                height: 215.2px;
+                spacing: 12px;
+                AccountPanel {
+                    data: root.anilist;
+                    action => {
+                        root.account-action(0);
+                    }
+                }
+                AccountPanel {
+                    data: root.mal;
+                    action => {
+                        root.account-action(1);
+                    }
+                }
+            }
+            SettingsGroup {
+                title: "SYNC";
+                rows: 4;
+                SettingsRow {
+                    icon: Icons.list;
+                    title: "Lists and scores from";
+                    value: root.sync-source;
+                    chevron: true;
+                    clicked => {
+                        root.row-picked(0);
+                    }
+                }
+                SettingsRow {
+                    icon: Icons.list-checks;
+                    title: "Mark watched at";
+                    value: root.watched-at;
+                    chevron: true;
+                    clicked => {
+                        root.row-picked(1);
+                    }
+                }
+                SettingsRow {
+                    icon: Icons.eye-off;
+                    title: "Private mode";
+                    switch-state: root.private-mode ? 2 : 1;
+                    switched(v) => {
+                        root.switch-changed(2, v);
+                    }
+                }
+                SettingsRow {
+                    icon: Icons.bell;
+                    title: "New episode notifications";
+                    divider: false;
+                    switch-state: root.notify-new ? 2 : 1;
+                    switched(v) => {
+                        root.switch-changed(3, v);
+                    }
+                }
+            }
+        }
+    }
+}
