@@ -1,6 +1,6 @@
 import { ListView } from "std-widgets.slint";
 import { Theme, RowData, Focus } from "../theme.slint";
-import { StepData, OptionData, SwitchData } from "../types.slint";
+import { StepData, OptionData, SwitchData, ChoiceData } from "../types.slint";
 import { Icon } from "../components/icon.slint";
 import { Icons } from "../icons.slint";
 import { Toggle } from "../components/toggle.slint";
@@ -154,11 +154,15 @@ component SheetRow inherits Rectangle {
 component RoundButton inherits Rectangle {
     in property <image> icon;
     callback clicked();
-    width: 44px;
-    height: 44px;
-    border-radius: 22px;
-    background: area.pressed ? #ffffff30 : #ffffff1a;
+    width: 48px;
+    height: 48px;
+    border-radius: 24px;
+    background: area.pressed ? #ffffff30 : #ffffff1f;
     Icon {
+        x: (parent.width - 20px) / 2;
+        y: (parent.height - 20px) / 2;
+        width: 20px;
+        height: 20px;
         source: root.icon;
         tint: #ffffff;
         size: 20px;
@@ -174,21 +178,91 @@ component RoundButton inherits Rectangle {
     }
 }
 
+component ChoiceRow inherits Rectangle {
+    in property <ChoiceData> data;
+    callback clicked();
+    height: 60px;
+    border-radius: 14px;
+    background: root.data.current ? Theme.accent.with-alpha(0.25) : area.has-hover ? #ffffff12 : transparent;
+    if root.data.icon.width > 0: Rectangle {
+        x: 14px;
+        y: (parent.height - 20px) / 2;
+        width: 20px;
+        height: 20px;
+        Icon {
+            x: 0px;
+            y: 0px;
+            width: 20px;
+            height: 20px;
+            source: root.data.icon;
+            tint: #ffffffb0;
+            size: 20px;
+        }
+    }
+    Text {
+        x: root.data.icon.width > 0 ? 46px : 14px;
+        y: root.data.icon.width > 0 || root.data.subtitle == "" ? (parent.height - self.height) / 2 : 10.4px;
+        width: parent.width - self.x - (root.data.current ? 48px : 14px);
+        height: 21.6px;
+        text: root.data.title;
+        color: root.data.icon.width > 0 ? #ffffffb0 : #ffffff;
+        font-size: 16px;
+        font-weight: 600;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if root.data.subtitle != "": Text {
+        x: 14px;
+        y: 32px;
+        width: parent.width - 28px - (root.data.current ? 34px : 0px);
+        height: 17.6px;
+        text: root.data.subtitle;
+        color: #ffffff90;
+        font-size: 13px;
+        font-weight: 400;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if root.data.current: Rectangle {
+        x: parent.width - 34px;
+        y: (parent.height - 20px) / 2;
+        width: 20px;
+        height: 20px;
+        Icon {
+            x: 0px;
+            y: 0px;
+            width: 20px;
+            height: 20px;
+            source: Icons.check;
+            tint: Theme.accent;
+            size: 20px;
+        }
+    }
+    area := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
 export component Sheet inherits Rectangle {
     in property <int> tab;
     in property <string> heading;
     in property <string> note;
     in property <[RowData]> rows;
     in property <int> selected;
+    in property <[ChoiceData]> choices;
     in property <[StepData]> steps;
     in property <[OptionData]> options;
     in property <[SwitchData]> switches;
     callback open(int);
     callback pick(int);
+    callback choice(int);
     callback step(int, int);
     callback option(int, int);
     callback switched(int, bool);
     callback close();
+    private property <bool> has-settings: root.steps.length + root.options.length + root.switches.length > 0;
     width: 480px;
     background: #101116f2;
     Rectangle {
@@ -274,7 +348,7 @@ export component Sheet inherits Rectangle {
                 }
             }
         }
-        if root.rows.length == 0: Rectangle {
+        if root.rows.length == 0 && root.choices.length == 0 && !root.has-settings: Rectangle {
             vertical-stretch: 1;
             if root.note != "": Text {
                 text: root.note;
@@ -284,102 +358,124 @@ export component Sheet inherits Rectangle {
                 width: parent.width;
             }
         }
-        if root.steps.length + root.options.length + root.switches.length > 0: Rectangle {
-            height: 1px;
-            background: #ffffff18;
-        }
-        for step[i] in root.steps: HorizontalLayout {
-            height: 60px;
-            spacing: 12px;
-            Text {
-                text: step.label;
-                color: #ffffff;
-                font-size: 16px;
-                font-weight: 600;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-            }
-            RoundButton {
-                icon: Icons.minus;
-                y: (parent.height - self.height) / 2;
+        if root.choices.length > 0: VerticalLayout {
+            padding-top: 8px;
+            spacing: 4px;
+            for choice[i] in root.choices: ChoiceRow {
+                data: choice;
                 clicked => {
-                    root.step(i, -1);
-                }
-            }
-            Text {
-                text: step.value;
-                color: #ffffff;
-                font-size: 16px;
-                font-weight: 700;
-                width: 84px;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
-            RoundButton {
-                icon: Icons.plus;
-                y: (parent.height - self.height) / 2;
-                clicked => {
-                    root.step(i, 1);
+                    root.choice(i);
                 }
             }
         }
-        for opt[i] in root.options: HorizontalLayout {
-            height: 60px;
-            spacing: 12px;
-            Text {
-                text: opt.label;
-                color: #ffffff;
-                font-size: 16px;
-                font-weight: 600;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
+        if root.has-settings: VerticalLayout {
+            spacing: 0px;
+            Rectangle {
+                height: 4px;
             }
             Rectangle {
-                height: 44px;
-                y: (parent.height - self.height) / 2;
-                min-width: opts.preferred-width + 8px;
-                border-radius: 22px;
-                background: #ffffff14;
-                opts := HorizontalLayout {
-                    padding: 4px;
-                    spacing: 2px;
-                    for name[j] in opt.options: Rectangle {
-                        min-width: label.preferred-width + 28px;
-                        border-radius: 18px;
-                        background: j == opt.current ? #ffffff26 : transparent;
-                        label := Text {
-                            text: name;
-                            color: j == opt.current ? #ffffff : #ffffffa0;
-                            font-size: 14px;
-                            font-weight: 600;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                        TouchArea {
-                            clicked => {
-                                root.option(i, j);
+                height: 1px;
+                background: #ffffff18;
+            }
+            Rectangle {
+                height: 14px;
+            }
+            for step[i] in root.steps: HorizontalLayout {
+                height: 60px;
+                spacing: 12px;
+                Text {
+                    text: step.label;
+                    color: #ffffff;
+                    font-size: 16px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                RoundButton {
+                    icon: Icons.minus;
+                    y: (parent.height - self.height) / 2;
+                    clicked => {
+                        root.step(i, -1);
+                    }
+                }
+                Text {
+                    text: step.value;
+                    color: #ffffff;
+                    font-size: 16px;
+                    font-weight: 700;
+                    width: 84px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                RoundButton {
+                    icon: Icons.plus;
+                    y: (parent.height - self.height) / 2;
+                    clicked => {
+                        root.step(i, 1);
+                    }
+                }
+            }
+            for opt[i] in root.options: HorizontalLayout {
+                height: 60px;
+                spacing: 12px;
+                Text {
+                    text: opt.label;
+                    color: #ffffff;
+                    font-size: 16px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Rectangle {
+                    height: 49.6px;
+                    y: (parent.height - self.height) / 2;
+                    min-width: opts.preferred-width + 2px;
+                    border-radius: 24px;
+                    background: #ffffff14;
+                    border-width: 1px;
+                    border-color: #ffffff14;
+                    opts := HorizontalLayout {
+                        padding: 4px;
+                        spacing: 2px;
+                        for name[j] in opt.options: Rectangle {
+                            min-width: label.preferred-width + 36px;
+                            height: 40px;
+                            border-radius: 20px;
+                            background: j == opt.current ? #ffffff26 : transparent;
+                            label := Text {
+                                text: name;
+                                color: j == opt.current ? #ffffff : #ffffffa0;
+                                font-size: 15px;
+                                font-weight: 600;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            TouchArea {
+                                clicked => {
+                                    root.option(i, j);
+                                }
                             }
                         }
                     }
                 }
             }
-        }
-        for sw[i] in root.switches: HorizontalLayout {
-            height: 60px;
-            spacing: 12px;
-            Text {
-                text: sw.label;
-                color: #ffffff;
-                font-size: 16px;
-                font-weight: 600;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-            }
-            Toggle {
-                y: (parent.height - self.height) / 2;
-                on: sw.on;
-                toggled(v) => {
-                    root.switched(i, v);
+            for sw[i] in root.switches: HorizontalLayout {
+                height: 60px;
+                spacing: 12px;
+                Text {
+                    text: sw.label;
+                    color: #ffffff;
+                    font-size: 16px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Toggle {
+                    y: (parent.height - self.height) / 2;
+                    on: sw.on;
+                    toggled(v) => {
+                        root.switched(i, v);
+                    }
                 }
             }
         }
