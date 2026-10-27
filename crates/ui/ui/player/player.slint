@@ -336,6 +336,7 @@ export component PlayerScreen inherits Rectangle {
     in property <float> brightness: Player.brightness;
     in property <string> brightness-text: Player.brightness-text;
     in property <bool> buffering: Player.buffering;
+    in property <bool> hide-center: false;
     in property <int> buffer-percent: Player.buffer-percent;
     in property <string> buffer-speed: Player.buffer-speed;
     in property <string> buffer-peers: Player.buffer-peers;
@@ -803,7 +804,7 @@ export component PlayerScreen inherits Rectangle {
         }
     }
 
-    if root.chrome && !root.sheet-open && !root.buffering: HorizontalLayout {
+    if root.chrome && !root.sheet-open && !root.buffering && !root.hide-center: HorizontalLayout {
         x: (root.avail - self.width) / 2;
         y: (root.height - self.height) / 2;
         spacing: 56px;

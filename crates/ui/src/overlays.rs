@@ -78,6 +78,7 @@ pub struct Modal {
     pub body: String,
     pub primary: (String, Option<Action>),
     pub secondary: Option<(String, Option<Action>)>,
+    pub secondary_icon: &'static str,
     pub danger: bool,
     pub key: Option<&'static str>,
 }
@@ -97,6 +98,7 @@ impl Modal {
             body: String::new(),
             primary: (primary.into(), action),
             secondary: None,
+            secondary_icon: "",
             danger: false,
             key: None,
         }
@@ -109,6 +111,11 @@ impl Modal {
 
     pub fn secondary(mut self, label: impl Into<String>, action: Option<Action>) -> Self {
         self.secondary = Some((label.into(), action));
+        self
+    }
+
+    pub fn secondary_icon(mut self, name: &'static str) -> Self {
+        self.secondary_icon = name;
         self
     }
 

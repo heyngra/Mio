@@ -22,7 +22,7 @@ export component Button inherits Rectangle {
         : kind == "ghost" ? (area.pressed || area.has-hover ? Theme.surface-2 : transparent)
         : kind == "danger" ? (area.pressed || area.has-hover ? Theme.danger.with-alpha(0.28) : Theme.danger.with-alpha(0.18))
         : (area.pressed || area.has-hover ? Theme.surface-3 : Theme.surface-2);
-    border-width: kind == "primary" ? 0px : 1px;
+    border-width: kind == "primary" ? 0px : 0.8px;
     border-color: kind == "on-video" ? #ffffff1f : Theme.line;
     drop-shadow-color: kind == "primary" ? Theme.accent.with-alpha(0.35) : transparent;
     drop-shadow-blur: 18px;

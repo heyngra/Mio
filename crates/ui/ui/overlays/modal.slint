@@ -15,16 +15,16 @@ export component Modal inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         width: min(520px, parent.width - 2 * Theme.pad);
-        height: box.preferred-height + 2px;
+        height: box.preferred-height;
         border-radius: 28px;
         background: Theme.surface;
-        border-width: 1px;
+        border-width: 0.8px;
         border-color: Theme.line;
         drop-shadow-color: Theme.shadow;
         drop-shadow-blur: 80px;
         drop-shadow-offset-y: 30px;
         box := VerticalLayout {
-            padding: 32px;
+            padding: 32.8px;
             spacing: 0px;
             Rectangle {
                 height: 72px;
@@ -54,6 +54,8 @@ export component Modal inherits Rectangle {
                 font-weight: 700;
                 letter-spacing: -0.2px;
                 wrap: word-wrap;
+                min-height: 32.4px;
+                vertical-alignment: center;
             }
             Rectangle {
                 height: 10px;
@@ -63,6 +65,8 @@ export component Modal inherits Rectangle {
                 color: Theme.dim;
                 font-size: Theme.font;
                 wrap: word-wrap;
+                min-height: 24px;
+                vertical-alignment: center;
             }
             Rectangle {
                 height: 28px;

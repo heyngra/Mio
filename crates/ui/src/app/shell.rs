@@ -98,6 +98,7 @@ impl App {
                             None,
                         )
                         .secondary("Sleep now", Some(Action::Power(Power::Suspend)))
+                        .secondary_icon("moon")
                         .body("Sleeps at 3%.")
                         .danger()
                         .key("battery"),
@@ -188,6 +189,7 @@ impl App {
                         .secondary
                         .as_ref()
                         .map_or_else(SharedString::new, |(label, _)| label.clone().into()),
+                    secondary_icon: icon(m.secondary_icon),
                     danger: m.danger,
                 });
                 ui.set_modal_focused(self.overlays.modal_focus as i32);
