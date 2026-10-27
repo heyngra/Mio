@@ -5,7 +5,15 @@ pub fn wired_up() -> bool {
     wired_up_in(Path::new("/sys/class/net"))
 }
 
+pub fn wired_present() -> bool {
+    any_wired(Path::new("/sys/class/net"), false)
+}
+
 fn wired_up_in(root: &Path) -> bool {
+    any_wired(root, true)
+}
+
+fn any_wired(root: &Path, need_link: bool) -> bool {
     let Ok(entries) = fs::read_dir(root) else {
         return false;
     };
@@ -13,12 +21,13 @@ fn wired_up_in(root: &Path) -> bool {
         let dir = entry.path();
         let name = entry.file_name().to_string_lossy().into_owned();
         let wired = fs::read_to_string(dir.join("type")).is_ok_and(|t| t.trim() == "1")
+            && dir.join("device").exists()
             && !dir.join("wireless").exists()
             && !dir.join("phy80211").exists()
             && !name.starts_with("lo")
             && !name.starts_with("veth")
             && !name.starts_with("docker");
-        wired && fs::read_to_string(dir.join("operstate")).is_ok_and(|s| s.trim() == "up")
+        wired && (!need_link || fs::read_to_string(dir.join("operstate")).is_ok_and(|s| s.trim() == "up"))
     })
 }
 
@@ -31,6 +40,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("type"), kind).unwrap();
         fs::write(dir.join("operstate"), state).unwrap();
+        fs::create_dir_all(dir.join("device")).unwrap();
         if wireless {
             fs::create_dir_all(dir.join("phy80211")).unwrap();
         }
@@ -43,8 +53,10 @@ mod tests {
         nic(&root, "lo", "772\n", "unknown\n", false);
         nic(&root, "wlan0", "1\n", "up\n", true);
         assert!(!wired_up_in(&root));
+        assert!(!any_wired(&root, false), "wifi and the loopback are no port");
         nic(&root, "enp0s31f6", "1\n", "down\n", false);
         assert!(!wired_up_in(&root));
+        assert!(any_wired(&root, false), "a port with no cable is still a port");
         nic(&root, "enp0s31f6", "1\n", "up\n", false);
         assert!(wired_up_in(&root));
         assert!(!wired_up_in(&root.join("missing")));
