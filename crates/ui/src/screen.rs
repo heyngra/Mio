@@ -7,6 +7,8 @@ pub enum Screen {
     Home,
     Search,
     Library,
+    Schedule,
+    Torrents,
     Series,
     Browser,
     Settings,

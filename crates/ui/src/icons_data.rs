@@ -110,6 +110,7 @@ const ICONS: &[(&str, &[u8])] = &[
     ("sliders-vertical", include_bytes!("../ui/icons/sliders-vertical.svg")),
     ("maximize", include_bytes!("../ui/icons/maximize.svg")),
     ("undo-2", include_bytes!("../ui/icons/undo-2.svg")),
+    ("eye", include_bytes!("../ui/icons/eye.svg")),
 ];
 
 pub(crate) fn svg(name: &str) -> Option<&'static [u8]> {

@@ -37,12 +37,15 @@ fn close(mut rows: Vec<SettingsRowData>) -> Vec<SettingsRowData> {
 
 impl App {
     pub(super) fn first_run_view(&self) -> bool {
-        self.onboarding.is_some()
-            && match self.screen {
-                Screen::Keyboard | Screen::Theme => true,
-                Screen::Wifi => self.password_for.is_none(),
-                _ => false,
-            }
+        match self.screen {
+            Screen::Wifi if self.password_for.is_some() => true,
+            Screen::Keyboard | Screen::Theme | Screen::Wifi => self.onboarding.is_some(),
+            _ => false,
+        }
+    }
+
+    pub(super) fn password_card(&self) -> bool {
+        self.screen == Screen::Wifi && self.password_for.is_some()
     }
 
     pub(super) fn sync_onboarding(&mut self) {
@@ -50,7 +53,38 @@ impl App {
         let steps = onboarding::steps(self.wifi_needed());
         let step = self.onboarding.unwrap_or(Step::Layout);
         let at = steps.iter().position(|s| *s == step).unwrap_or(0);
-        let labels: Vec<SharedString> = steps.iter().map(|s| onboarding::label(*s).into()).collect();
+        let labels: Vec<SharedString> = if self.onboarding.is_some() {
+            steps.iter().map(|s| onboarding::label(*s).into()).collect()
+        } else {
+            Vec::new()
+        };
+        if let Some(network) = self.password_for.clone().filter(|_| self.screen == Screen::Wifi) {
+            let signal = match network.bars {
+                0..=1 => "weak signal",
+                2 => "fair signal",
+                _ => "strong signal",
+            };
+            let typed = self.search.query.chars().count();
+            let value = if self.show_password {
+                self.search.query.clone()
+            } else {
+                "\u{2022}".repeat(typed)
+            };
+            let error = self.wifi.error.as_deref().map_or(String::new(), |e| {
+                e.strip_prefix(&format!("{}: ", network.ssid)).unwrap_or(e).to_string()
+            });
+            let g = ui.global::<Onboarding>();
+            g.set_kind(3);
+            g.set_step_index(at as i32);
+            g.set_labels(ModelRc::new(VecModel::from(labels)));
+            g.set_network(network.ssid.as_str().into());
+            g.set_detail(format!("Secured \u{b7} {signal}").into());
+            g.set_value(value.into());
+            g.set_revealed(self.show_password);
+            g.set_error(error.into());
+            g.set_join(if self.wifi.busy.is_some() { "Joining..." } else { "Join" }.into());
+            return;
+        }
         let mut rows = Vec::new();
         let mut selected = 0;
         let mut note = String::new();
@@ -120,6 +154,10 @@ impl App {
     }
 
     pub(super) fn onboarding_back(&mut self) {
+        if self.password_card() {
+            self.cancel_password();
+            return;
+        }
         let Some(step) = self.onboarding else { return };
         if step == Step::Wifi {
             self.leave_wifi();
@@ -165,6 +203,27 @@ pub(super) fn wire(ui: &crate::AppWindow) {
         with_app(App::onboarding_next);
     });
     g.on_next(|| {
-        with_app(App::onboarding_next);
+        with_app(|a| {
+            if a.password_card() {
+                a.submit_password();
+            } else {
+                a.onboarding_next();
+            }
+        });
+    });
+    g.on_reveal(|| {
+        with_app(|a| {
+            a.show_password = !a.show_password;
+            a.show_screen();
+        });
+    });
+    g.on_field(|| {
+        with_app(|a| {
+            if a.password_card() && a.wifi.busy.is_none() {
+                a.search.typing = true;
+                a.search.osk = true;
+                a.show_screen();
+            }
+        });
     });
 }

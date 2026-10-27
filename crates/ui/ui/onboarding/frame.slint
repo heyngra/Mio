@@ -111,11 +111,12 @@ export component StepNav inherits Rectangle {
 export component OnboardingFrame inherits Rectangle {
     in property <int> step;
     in property <length> panel-height;
+    in property <bool> raised: false;
     in property <[string]> labels: ["Language", "Keyboard", "Wi-Fi", "Theme", "Accounts"];
     background: Theme.bg;
     VerticalLayout {
         x: (parent.width - 760px) / 2;
-        y: (parent.height - (root.panel-height + 56px)) / 2;
+        y: root.raised ? 20px : (parent.height - (root.panel-height + 56px)) / 2;
         width: 760px;
         spacing: 28px;
         HorizontalLayout {

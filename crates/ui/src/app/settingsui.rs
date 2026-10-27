@@ -233,6 +233,8 @@ impl App {
             Some(NetAction::AskPassword(network)) => {
                 self.screen = Screen::Wifi;
                 self.password_for = Some(network);
+                self.show_password = false;
+                self.wifi.error = None;
                 self.search.query.clear();
                 self.search.typing = true;
                 self.search.osk = true;
