@@ -34,7 +34,7 @@ export component ScheduleScreen inherits Rectangle {
     }
     Text {
         x: root.side + 150.6px;
-        y: 28px;
+        y: 31px;
         width: 300px;
         height: 56px;
         text: root.week;
@@ -99,6 +99,7 @@ export component ScheduleScreen inherits Rectangle {
         VerticalLayout {
             alignment: center;
             Button {
+                width: 83px;
                 text: @tr("Today");
                 small: true;
                 clicked => {
@@ -211,7 +212,7 @@ export component ScheduleScreen inherits Rectangle {
                             color: Theme.dim;
                             font-size: 13px;
                             font-weight: 400;
-                            height: 17.6px;
+                            height: 24px;
                             vertical-alignment: center;
                         }
                     }
