@@ -4,13 +4,23 @@ import { Icon } from "../components/icon.slint";
 import { Button } from "../components/button.slint";
 import { Slider } from "../components/slider.slint";
 import { Icons } from "../icons.slint";
+import { FocusRing } from "../components/focus-ring.slint";
 import { Toast } from "toast.slint";
+
+export struct TileData {
+    id: int,
+    icon: image,
+    title: string,
+    sub: string,
+    on: bool,
+}
 
 component Tile inherits Rectangle {
     in property <image> icon;
     in property <string> title;
     in property <string> sub;
     in property <bool> on;
+    in property <bool> focused;
     callback clicked();
     width: 194.2px;
     height: 72px;
@@ -53,6 +63,10 @@ component Tile inherits Rectangle {
             root.clicked();
         }
     }
+    FocusRing {
+        active: root.focused;
+        radius: 20px;
+    }
 }
 
 export component QuickSettings inherits Rectangle {
@@ -61,14 +75,10 @@ export component QuickSettings inherits Rectangle {
     in property <image> battery-icon;
     in property <string> battery-text;
     in property <string> battery-left;
-    in property <bool> wifi-on;
-    in property <string> wifi-name;
-    in property <bool> vpn-on;
-    in property <string> vpn-name;
-    in property <bool> dnd-on;
-    in property <string> dnd-text;
-    in property <bool> awake-on;
-    in property <string> awake-text;
+    in property <[TileData]> tiles;
+    in property <bool> show-brightness: true;
+    in property <bool> show-stick: true;
+    in property <int> focused: -1;
     in property <float> brightness;
     in property <string> brightness-text;
     in property <float> volume;
@@ -86,8 +96,14 @@ export component QuickSettings inherits Rectangle {
     callback clear-all();
     callback dismiss-toast(int);
 
+    private property <int> tile-rows: Math.ceil(root.tiles.length / 2);
+    private property <length> sliders-y: 100.9px + (root.tile-rows > 0 ? root.tile-rows * 82px - 10px + 12px : 0px);
+    private property <length> sliders-h: root.show-brightness ? 112px : 56px;
+    private property <length> stick-y: root.sliders-y + root.sliders-h + 10px;
+    private property <length> power-y: root.show-stick ? root.stick-y + 72px + 14px : root.stick-y;
+    private property <length> notes-y: root.power-y + 44px + 22px;
     width: 440px;
-    height: 573.9px + toast-list.preferred-height + 20.8px;
+    height: root.toasts.length > 0 ? root.notes-y + 33px + toast-list.preferred-height + 20.8px : root.power-y + 44px + 20.8px;
     border-radius: 28px;
     background: Theme.surface;
     border-width: 0.8px;
@@ -156,64 +172,48 @@ export component QuickSettings inherits Rectangle {
         }
     }
 
-    Tile {
-        x: 20.8px;
-        y: 100.9px;
-        icon: Icons.wifi;
-        title: "Wi-Fi";
-        sub: root.wifi-name;
-        on: root.wifi-on;
+    for t[i] in root.tiles: Tile {
+        x: 20.8px + Math.mod(i, 2) * 204.2px;
+        y: 100.9px + Math.floor(i / 2) * 82px;
+        icon: t.icon;
+        title: t.title;
+        sub: t.sub;
+        on: t.on;
+        focused: root.focused == t.id;
         clicked => {
-            root.tile-tapped(0);
-        }
-    }
-    Tile {
-        x: 225px;
-        y: 100.9px;
-        icon: Icons.shield-check;
-        title: "VPN";
-        sub: root.vpn-name;
-        on: root.vpn-on;
-        clicked => {
-            root.tile-tapped(1);
-        }
-    }
-    Tile {
-        x: 20.8px;
-        y: 182.9px;
-        icon: Icons.bell-off;
-        title: "Do not disturb";
-        sub: root.dnd-text;
-        on: root.dnd-on;
-        clicked => {
-            root.tile-tapped(2);
-        }
-    }
-    Tile {
-        x: 225px;
-        y: 182.9px;
-        icon: Icons.coffee;
-        title: "Keep awake";
-        sub: root.awake-text;
-        on: root.awake-on;
-        clicked => {
-            root.tile-tapped(3);
+            root.tile-tapped(t.id);
         }
     }
 
     Rectangle {
         x: 20.8px;
-        y: 266.9px;
+        y: root.sliders-y;
         width: 398.4px;
-        height: 112px;
-        Icon {
+        height: root.sliders-h;
+        if root.show-brightness: FocusRing {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: 56px;
+            active: root.focused == 100;
+            radius: 16px;
+        }
+        FocusRing {
+            x: 0px;
+            y: root.show-brightness ? 56px : 0px;
+            width: parent.width;
+            height: 56px;
+            active: root.focused == 101;
+            radius: 16px;
+        }
+        if root.show-brightness: Icon {
             x: 0px;
             y: 18px;
             source: Icons.sun;
             tint: Theme.text;
             size: 20px;
         }
-        Slider {
+        if root.show-brightness: Slider {
             x: 36px;
             y: 4px;
             width: 226.4px;
@@ -222,7 +222,7 @@ export component QuickSettings inherits Rectangle {
                 root.brightness-changed(v);
             }
         }
-        Text {
+        if root.show-brightness: Text {
             x: 278.4px;
             y: 18.6px;
             width: 120px;
@@ -235,23 +235,23 @@ export component QuickSettings inherits Rectangle {
         }
         Icon {
             x: 0px;
-            y: 74px;
+            y: root.show-brightness ? 74px : 18px;
             source: Icons.volume-2;
             tint: Theme.text;
             size: 20px;
         }
         Slider {
             x: 36px;
-            y: 60px;
+            y: root.show-brightness ? 60px : 4px;
             width: 226.4px;
             value: root.volume;
             commit(v) => {
                 root.volume-changed(v);
             }
         }
-        HorizontalLayout {
+        if root.output-name != "": HorizontalLayout {
             x: 278.4px;
-            y: 74.6px;
+            y: root.show-brightness ? 74.6px : 18.6px;
             width: 120px;
             height: 18.9px;
             spacing: 4px;
@@ -269,9 +269,9 @@ export component QuickSettings inherits Rectangle {
                 size: 16px;
             }
         }
-        TouchArea {
+        if root.output-name != "": TouchArea {
             x: 278.4px;
-            y: 56px;
+            y: root.show-brightness ? 56px : 0px;
             width: 120px;
             height: 56px;
             clicked => {
@@ -280,9 +280,9 @@ export component QuickSettings inherits Rectangle {
         }
     }
 
-    Rectangle {
+    if root.show-stick: Rectangle {
         x: 20.8px;
-        y: 388.9px;
+        y: root.stick-y;
         width: 398.4px;
         height: 72px;
         border-radius: 18px;
@@ -320,6 +320,7 @@ export component QuickSettings inherits Rectangle {
             y: 14px;
             small: true;
             text: "Eject";
+            focused: root.focused == 102;
             icon: Icons.log-out;
             clicked => {
                 root.eject();
@@ -329,7 +330,7 @@ export component QuickSettings inherits Rectangle {
 
     Rectangle {
         x: 20.8px;
-        y: 474.9px;
+        y: root.power-y;
         width: 398.4px;
         height: 44px;
         Button {
@@ -338,6 +339,7 @@ export component QuickSettings inherits Rectangle {
             width: 126.1px;
             small: true;
             text: "Sleep";
+            focused: root.focused == 103;
             icon: Icons.moon;
             clicked => {
                 root.sleep-now();
@@ -349,6 +351,7 @@ export component QuickSettings inherits Rectangle {
             width: 126.1px;
             small: true;
             text: "Restart";
+            focused: root.focused == 104;
             icon: Icons.rotate-ccw;
             clicked => {
                 root.restart-now();
@@ -361,6 +364,7 @@ export component QuickSettings inherits Rectangle {
             small: true;
             kind: "danger";
             text: "Power off";
+            focused: root.focused == 105;
             icon: Icons.power;
             clicked => {
                 root.power-off();
@@ -368,9 +372,9 @@ export component QuickSettings inherits Rectangle {
         }
     }
 
-    Rectangle {
+    if root.toasts.length > 0: Rectangle {
         x: 20.8px;
-        y: 540.9px;
+        y: root.notes-y;
         width: 398.4px;
         height: 23px;
         Text {
@@ -407,7 +411,7 @@ export component QuickSettings inherits Rectangle {
 
     toast-list := VerticalLayout {
         x: 20.8px;
-        y: 573.9px;
+        y: root.notes-y + 33px;
         width: 398.4px;
         spacing: 8px;
         for t in root.toasts: Toast {

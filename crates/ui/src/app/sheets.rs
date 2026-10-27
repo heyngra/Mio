@@ -1,0 +1,255 @@
+use std::time::Instant;
+
+use animeos_system::Power;
+use slint::{ComponentHandle, Image, ModelRc, VecModel};
+
+use super::{App, with_app};
+use crate::icons::icon;
+use crate::input::{Input, Key};
+use crate::screen::{Action, Screen};
+use crate::settings::{Category, DataState};
+use crate::{Overlay, TileData};
+
+const QUICK: i32 = 1;
+const SOUND: i32 = 2;
+
+const WIFI_TILE: i32 = 0;
+const BRIGHTNESS: i32 = 100;
+const VOLUME: i32 = 101;
+const EJECT: i32 = 102;
+const SLEEP: i32 = 103;
+const RESTART: i32 = 104;
+const POWER_OFF: i32 = 105;
+
+const SLIDER_STEP: i32 = 5;
+
+impl App {
+    fn sheet(&self) -> i32 {
+        self.ui().map_or(0, |ui| ui.global::<Overlay>().get_open())
+    }
+
+    pub(super) fn open_status_sheet(&mut self, which: i32) {
+        if self.ignore_input || self.onboarding.is_some() {
+            return;
+        }
+        if self.sheet() == which {
+            self.close_sheet();
+            return;
+        }
+        self.sheet_focus = 0;
+        if let Some(ui) = self.ui() {
+            ui.global::<Overlay>().set_open(which);
+        }
+        self.sync_sheet();
+    }
+
+    pub(super) fn close_sheet(&mut self) {
+        if let Some(ui) = self.ui() {
+            ui.global::<Overlay>().set_open(0);
+        }
+        self.sync_overlays();
+    }
+
+    fn quick_stops(&self) -> Vec<i32> {
+        let mut stops = Vec::new();
+        if self.has_wifi_tile() {
+            stops.push(WIFI_TILE);
+        }
+        if self.backlight.is_some() {
+            stops.push(BRIGHTNESS);
+        }
+        stops.push(VOLUME);
+        if self.data == DataState::Stick {
+            stops.push(EJECT);
+        }
+        stops.extend([SLEEP, RESTART, POWER_OFF]);
+        stops
+    }
+
+    fn has_wifi_tile(&self) -> bool {
+        cfg!(target_os = "linux")
+    }
+
+    fn sheet_stop(&self) -> i32 {
+        match self.sheet() {
+            QUICK => self
+                .quick_stops()
+                .get(self.sheet_focus)
+                .copied()
+                .unwrap_or(-1),
+            SOUND => 0,
+            _ => -1,
+        }
+    }
+
+    pub(super) fn sync_sheet(&mut self) {
+        let Some(ui) = self.ui() else { return };
+        let open = self.sheet();
+        if open == 0 {
+            return;
+        }
+        let status = self.status_info();
+        let g = ui.global::<Overlay>();
+        let tiles = if self.has_wifi_tile() {
+            let sub = if animeos_system::wired_up() {
+                "Wired".to_string()
+            } else if self.net_status.is_empty() {
+                "Not connected".to_string()
+            } else {
+                self.net_status.clone()
+            };
+            let on = !matches!(sub.as_str(), "Not connected" | "No Wi-Fi");
+            vec![TileData {
+                id: WIFI_TILE,
+                icon: icon(status.link_icon()),
+                title: "Wi-Fi".into(),
+                sub: sub.into(),
+                on,
+            }]
+        } else {
+            Vec::new()
+        };
+        g.set_clock(status.time_text().into());
+        g.set_battery_icon(match self.battery {
+            Some(_) => icon(status.battery_icon()),
+            None => Image::default(),
+        });
+        g.set_battery_text(status.battery_text().into());
+        g.set_tiles(ModelRc::new(VecModel::from(tiles)));
+        let brightness = self.brightness_now();
+        g.set_show_brightness(brightness.is_some());
+        g.set_brightness(brightness.map_or(0.0, |p| f32::from(p) / 100.0));
+        g.set_brightness_text(brightness.map_or(String::new(), |p| format!("{p}%")).into());
+        g.set_volume(f32::from(self.prefs.volume) / 100.0);
+        g.set_volume_text(format!("{}%", self.prefs.volume).into());
+        g.set_show_stick(self.data == DataState::Stick);
+        g.set_stick_state(if self.data.saving() { "Saving" } else { "Not saving" }.into());
+        g.set_focused(self.sheet_stop());
+    }
+
+    pub(super) fn input_sheet(&mut self, input: Input) -> bool {
+        let open = self.sheet();
+        if open == 0 {
+            return false;
+        }
+        match input.key {
+            Key::Escape | Key::Backspace => self.close_sheet(),
+            Key::Up | Key::Down if open == QUICK => {
+                let last = self.quick_stops().len().saturating_sub(1);
+                self.sheet_focus = if input.key == Key::Down {
+                    (self.sheet_focus + 1).min(last)
+                } else {
+                    self.sheet_focus.saturating_sub(1)
+                };
+                self.sync_sheet();
+            }
+            Key::Left | Key::Right => {
+                let delta = if input.key == Key::Right { SLIDER_STEP } else { -SLIDER_STEP };
+                let stop = self.sheet_stop();
+                if stop == BRIGHTNESS {
+                    self.step_brightness(delta);
+                    self.sync_sheet();
+                } else if open == SOUND || stop == VOLUME {
+                    self.step_volume_by(delta);
+                }
+            }
+            Key::Enter | Key::Space if open == QUICK => self.activate_stop(self.sheet_stop()),
+            _ => {}
+        }
+        true
+    }
+
+    fn step_volume_by(&mut self, delta: i32) {
+        let fraction = (i32::from(self.prefs.volume) + delta).clamp(0, 100) as f32 / 100.0;
+        self.set_volume_fraction(fraction);
+        self.sync_sheet();
+        self.sync_status();
+    }
+
+    fn activate_stop(&mut self, stop: i32) {
+        match stop {
+            WIFI_TILE => {
+                self.close_sheet();
+                self.handle(Action::OpenSettings);
+                if let Some(at) = Category::ALL.iter().position(|c| *c == Category::Network) {
+                    self.settings.select_category(at);
+                }
+                self.show_screen();
+            }
+            EJECT => {
+                self.close_sheet();
+                self.eject_stick();
+            }
+            SLEEP => self.power(Power::Suspend),
+            RESTART => self.power(Power::Reboot),
+            POWER_OFF => self.power(Power::Off),
+            _ => {}
+        }
+    }
+
+    fn power(&mut self, power: Power) {
+        self.close_sheet();
+        if self.screen == Screen::Player {
+            self.save_progress(false);
+        }
+        self.save_prefs();
+        self.handle(Action::Power(power));
+    }
+
+    fn set_brightness_fraction(&mut self, fraction: f32) {
+        let Some(light) = &self.backlight else { return };
+        let percent = (fraction * 100.0).round().clamp(1.0, 100.0) as u8;
+        match light.set_percent(percent) {
+            Ok(()) => {
+                self.prefs.brightness = Some(percent);
+                self.save_prefs();
+            }
+            Err(e) => self.notice = format!("Could not change the brightness: {e:#}"),
+        }
+        self.sync_sheet();
+    }
+
+    fn clear_toasts(&mut self) {
+        let now = Instant::now();
+        let ids: Vec<u32> = self.overlays.visible().map(|s| s.id).collect();
+        for id in ids {
+            self.overlays.dismiss(id, now);
+        }
+        self.sync_overlays();
+    }
+}
+
+pub(super) fn wire(ui: &crate::AppWindow) {
+    let g = ui.global::<Overlay>();
+    g.on_close(|| {
+        with_app(App::close_sheet);
+    });
+    g.on_tile_tapped(|id| {
+        with_app(|a| a.activate_stop(id));
+    });
+    g.on_brightness_changed(|v| {
+        with_app(|a| a.set_brightness_fraction(v));
+    });
+    g.on_volume_changed(|v| {
+        with_app(|a| {
+            a.set_volume_fraction(v);
+            a.sync_sheet();
+            a.sync_status();
+        });
+    });
+    g.on_eject(|| {
+        with_app(|a| a.activate_stop(EJECT));
+    });
+    g.on_sleep_now(|| {
+        with_app(|a| a.activate_stop(SLEEP));
+    });
+    g.on_restart_now(|| {
+        with_app(|a| a.activate_stop(RESTART));
+    });
+    g.on_power_off(|| {
+        with_app(|a| a.activate_stop(POWER_OFF));
+    });
+    g.on_clear_all(|| {
+        with_app(App::clear_toasts);
+    });
+}
