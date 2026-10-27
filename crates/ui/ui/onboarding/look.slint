@@ -1,0 +1,162 @@
+import { Theme, ThemeSwatch } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Icon } from "../components/icon.slint";
+import { OnboardingFrame, StepNav } from "frame.slint";
+
+component ThemeCard inherits Rectangle {
+    in property <ThemeSwatch> data;
+    callback picked();
+    private property <length> bw: root.data.on ? 2.4px : 0.8px;
+    width: 218px;
+    height: 164.6px;
+    TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => {
+            root.picked();
+        }
+    }
+    VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        spacing: 8px;
+        Rectangle {
+            height: 135px;
+            border-radius: 16px;
+            background: root.data.bg;
+            border-width: root.bw;
+            border-color: root.data.on ? Theme.accent : Theme.line;
+            drop-shadow-color: Theme.shadow;
+            drop-shadow-blur: 16px;
+            drop-shadow-offset-y: 6px;
+            HorizontalLayout {
+                x: 10px + root.bw;
+                y: 10px + root.bw;
+                width: parent.width - 20px - 2 * root.bw;
+                height: parent.height - 20px - 2 * root.bw;
+                spacing: 7px;
+                Rectangle {
+                    width: parent.width * 0.16;
+                    border-radius: 6px;
+                    background: root.data.surface;
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 4px;
+                    Rectangle {
+                        height: parent.height * 0.38;
+                        border-radius: 6px;
+                        background: @linear-gradient(90deg, root.data.surface 0%, root.data.accent.with-alpha(0.4) 100%);
+                    }
+                    Rectangle {
+                        vertical-stretch: 1;
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            height: 21.6px;
+            alignment: center;
+            spacing: 8px;
+            if root.data.on: Rectangle {
+                width: 16px;
+                Icon {
+                    y: (parent.height - self.height) / 2;
+                    source: Icons.circle-check;
+                    tint: Theme.accent;
+                    size: 16px;
+                }
+            }
+            Text {
+                text: root.data.name;
+                color: Theme.text;
+                font-size: Theme.font;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+export component LookStep inherits OnboardingFrame {
+    in property <[ThemeSwatch]> themes;
+    callback theme-picked(int);
+    callback back-clicked();
+    callback next-clicked();
+    step: 3;
+    panel-height: 559.3px;
+    Text {
+        text: "Pick a look";
+        color: Theme.text;
+        font-size: 30px;
+        font-weight: 800;
+        letter-spacing: -0.6px;
+        height: 40.5px;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        height: 24px;
+    }
+    VerticalLayout {
+        height: 343.2px;
+        spacing: 14px;
+        HorizontalLayout {
+            height: 164.6px;
+            spacing: 14px;
+            alignment: start;
+            ThemeCard {
+                data: root.themes[0];
+                picked => {
+                    root.theme-picked(0);
+                }
+            }
+            ThemeCard {
+                data: root.themes[1];
+                picked => {
+                    root.theme-picked(1);
+                }
+            }
+            ThemeCard {
+                data: root.themes[2];
+                picked => {
+                    root.theme-picked(2);
+                }
+            }
+        }
+        HorizontalLayout {
+            height: 164.6px;
+            spacing: 14px;
+            alignment: start;
+            ThemeCard {
+                data: root.themes[3];
+                picked => {
+                    root.theme-picked(3);
+                }
+            }
+            ThemeCard {
+                data: root.themes[4];
+                picked => {
+                    root.theme-picked(4);
+                }
+            }
+            ThemeCard {
+                data: root.themes[5];
+                picked => {
+                    root.theme-picked(5);
+                }
+            }
+        }
+    }
+    Rectangle {
+        height: 26px;
+    }
+    StepNav {
+        skip: false;
+        back-clicked => {
+            root.back-clicked();
+        }
+        next-clicked => {
+            root.next-clicked();
+        }
+    }
+}
