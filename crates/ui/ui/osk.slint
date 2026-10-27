@@ -1,18 +1,46 @@
 import { Theme } from "theme.slint";
+import { Icon } from "components/icon.slint";
+import { Chip } from "components/chip.slint";
+import { Icons } from "icons.slint";
 
 component Key inherits Rectangle {
     in property <string> label;
-    in property <bool> active: false;
+    in property <image> icon;
+    in property <bool> mod: false;
+    in property <bool> go: false;
     callback pressed();
-    horizontal-stretch: 1;
-    border-radius: Theme.radius;
-    background: area.pressed ? Theme.surface-3 : root.active ? Theme.accent : area.has-hover ? Theme.surface-2 : Theme.surface;
+    height: 60px;
+    border-radius: 14px;
+    Rectangle {
+        x: 0px;
+        y: 58px;
+        width: parent.width;
+        height: 2px;
+        border-bottom-left-radius: 14px;
+        border-bottom-right-radius: 14px;
+        background: Theme.surface-3;
+        visible: !root.mod && !root.go;
+    }
+    background: root.go ? (area.pressed ? Theme.accent.darker(0.1) : Theme.accent) : root.mod ? (area.pressed ? Theme.surface.with-alpha(0.6) : Theme.surface-3) : (area.pressed ? Theme.surface-3 : Theme.surface-2);
     Text {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
         text: root.label;
-        color: Theme.text;
-        font-size: Theme.font;
+        color: root.go ? Theme.on-accent : root.mod ? Theme.dim : Theme.text;
+        font-size: root.mod || root.go ? 16px : 22px;
+        font-weight: root.mod || root.go ? 600 : 500;
         horizontal-alignment: center;
         vertical-alignment: center;
+        visible: root.icon.width == 0;
+    }
+    if root.icon.width > 0: Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        source: root.icon;
+        tint: root.mod ? Theme.dim : Theme.text;
+        size: 20px;
     }
     area := TouchArea {
         clicked => {
@@ -22,89 +50,169 @@ component Key inherits Rectangle {
 }
 
 export component Osk inherits Rectangle {
+    in property <[string]> suggestions;
     callback typed(string);
     callback close();
+    callback suggest(int);
     in-out property <bool> shift: false;
     in-out property <bool> symbols: false;
-    property <[string]> letters-low: ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "a", "s", "d", "f", "g", "h", "j", "k", "l", "'", "z", "x", "c", "v", "b", "n", "m", ".", "-", "_"];
-    property <[string]> letters-up: ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "A", "S", "D", "F", "G", "H", "J", "K", "L", "'", "Z", "X", "C", "V", "B", "N", "M", ".", "-", "_"];
-    property <[string]> syms: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "@", "#", "&", "(", ")", ":", ";", "/", "!", "?", "+", "=", "%", "*", "\"", ",", "~", "[", "]", "$"];
-    property <[string]> keys: root.symbols ? root.syms : root.shift ? root.letters-up : root.letters-low;
-    property <length> key-h: 56px;
-    property <length> gap: 6px;
-    height: Theme.osk-h;
-    background: Theme.surface-2;
+    private property <[string]> letters-low: ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "a", "s", "d", "f", "g", "h", "j", "k", "l", "'", "z", "x", "c", "v", "b", "n", "m", ".", "-", "_"];
+    private property <[string]> letters-up: ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "A", "S", "D", "F", "G", "H", "J", "K", "L", "'", "Z", "X", "C", "V", "B", "N", "M", ".", "-", "_"];
+    private property <[string]> syms: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "@", "#", "&", "(", ")", ":", ";", "/", "!", "?", "+", "=", "%", "*", "\"", ",", "~", "[", "]", "$"];
+    private property <[string]> keys: root.symbols ? root.syms : root.shift ? root.letters-up : root.letters-low;
+    private property <[string]> digits: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
+    height: 412.8px;
+    background: Theme.surface;
+    drop-shadow-color: Theme.shadow;
+    drop-shadow-blur: 40px;
+    drop-shadow-offset-y: -12px;
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: 1px;
+        background: Theme.line;
+    }
     VerticalLayout {
-        padding: Theme.gap;
-        spacing: root.gap;
-        for r in [0, 1]: HorizontalLayout {
-            spacing: root.gap;
-            for i in 10: Key {
-                label: root.keys[r * 10 + i];
-                pressed => {
-                    root.typed(root.keys[r * 10 + i]);
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        padding-top: 14px;
+        padding-bottom: 18px;
+        padding-left: 20px;
+        padding-right: 20px;
+        spacing: 8px;
+        HorizontalLayout {
+            height: 40px;
+            spacing: 10px;
+            for suggestion[i] in root.suggestions: Chip {
+                text: suggestion;
+                on: i == 0;
+                clicked => {
+                    root.suggest(i);
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+            Chip {
+                text: @tr("Hide");
+                icon: Icons.keyboard;
+                icon-size: 20px;
+                clicked => {
+                    root.close();
                 }
             }
         }
         HorizontalLayout {
-            spacing: root.gap;
-            Key {
-                horizontal-stretch: 1.4;
-                label: root.symbols ? "" : @tr("Shift");
-                active: root.shift;
+            height: 60px;
+            spacing: 8px;
+            alignment: center;
+            for d in root.digits: Key {
+                width: 94px;
+                label: d;
                 pressed => {
-                    root.shift = !root.shift;
+                    root.typed(d);
                 }
             }
-            for i in 7: Key {
-                label: root.keys[20 + i];
+        }
+        HorizontalLayout {
+            height: 60px;
+            spacing: 8px;
+            alignment: center;
+            for i in 10: Key {
+                width: 94px;
+                label: root.keys[i];
                 pressed => {
-                    root.typed(root.keys[20 + i]);
+                    root.typed(root.keys[i]);
                 }
             }
             Key {
-                horizontal-stretch: 1.4;
-                label: @tr("Del");
+                width: 120px;
+                mod: true;
+                icon: Icons.delete;
                 pressed => {
                     root.typed("\u{8}");
                 }
             }
         }
         HorizontalLayout {
-            spacing: root.gap;
+            height: 60px;
+            spacing: 8px;
+            alignment: center;
             Key {
-                horizontal-stretch: 1.4;
-                label: root.symbols ? "abc" : "123";
+                width: 80px;
+                mod: true;
+                icon: Icons.arrow-big-up;
+                pressed => {
+                    root.shift = !root.shift;
+                }
+            }
+            for i in 9: Key {
+                width: 94px;
+                label: root.keys[10 + i];
+                pressed => {
+                    root.typed(root.keys[10 + i]);
+                }
+            }
+            Key {
+                width: 170px;
+                go: true;
+                label: @tr("Search");
+                pressed => {
+                    root.typed("\n");
+                }
+            }
+        }
+        HorizontalLayout {
+            height: 60px;
+            spacing: 8px;
+            alignment: center;
+            Key {
+                width: 120px;
+                mod: true;
+                label: root.symbols ? "abc" : "?123";
                 pressed => {
                     root.symbols = !root.symbols;
                 }
             }
-            for i in 2: Key {
-                label: root.keys[27 + i];
+            for i in 7: Key {
+                width: 94px;
+                label: root.keys[20 + i];
                 pressed => {
-                    root.typed(root.keys[27 + i]);
+                    root.typed(root.keys[20 + i]);
                 }
             }
             Key {
-                horizontal-stretch: 4;
-                label: "space";
+                width: 94px;
+                label: "-";
+                pressed => {
+                    root.typed("-");
+                }
+            }
+            Key {
+                width: 94px;
+                label: ";";
+                pressed => {
+                    root.typed(";");
+                }
+            }
+            Key {
+                width: 94px;
+                mod: true;
+                icon: Icons.globe;
+                pressed => {}
+            }
+        }
+        HorizontalLayout {
+            height: 60px;
+            spacing: 8px;
+            alignment: center;
+            Key {
+                width: 640px;
+                label: "";
                 pressed => {
                     root.typed(" ");
-                }
-            }
-            Key {
-                horizontal-stretch: 1.4;
-                label: @tr("Hide");
-                pressed => {
-                    root.close();
-                }
-            }
-            Key {
-                horizontal-stretch: 1.4;
-                label: @tr("Enter");
-                active: true;
-                pressed => {
-                    root.typed("\n");
                 }
             }
         }
