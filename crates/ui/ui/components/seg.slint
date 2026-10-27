@@ -8,7 +8,7 @@ export component FilterSeg inherits Rectangle {
     in property <int> current: -1;
     in property <int> focused: -1;
     callback picked(int);
-    height: 50px;
+    height: 49.6px;
     width: row.preferred-width + 2px;
     border-radius: 25px;
     background: Theme.surface-2;
@@ -19,6 +19,7 @@ export component FilterSeg inherits Rectangle {
         spacing: 2px;
         for item[i] in root.items: Rectangle {
             min-width: content.preferred-width + 36px;
+            height: 40px;
             border-radius: 20px;
             background: i == root.current ? Theme.surface : area.has-hover && !item.disabled ? Theme.surface-3 : transparent;
             drop-shadow-color: i == root.current ? Theme.shadow : transparent;
@@ -28,12 +29,18 @@ export component FilterSeg inherits Rectangle {
             content := HorizontalLayout {
                 alignment: center;
                 spacing: 8px;
-                if item.icon.width > 0: Icon {
-                    source: item.icon;
-                    tint: i == root.current ? Theme.accent : Theme.dim;
-                    size: 20px;
+                if item.icon.width > 0: Rectangle {
+                    width: 20px;
+                    height: parent.height;
+                    Icon {
+                        x: 0px;
+                        y: (parent.height - self.height) / 2;
+                        source: item.icon;
+                        tint: i == root.current ? Theme.text : Theme.dim;
+                        size: 20px;
+                    }
                 }
-                Text {
+                if item.label != "": Text {
                     text: item.label;
                     color: i == root.current ? Theme.text : Theme.dim;
                     font-size: 15px;

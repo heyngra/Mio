@@ -138,6 +138,26 @@ export component AppWindow inherits Window {
                 if root.view == 2: LibraryScreen {
                     width: parent.width;
                     height: parent.height;
+                    status: Browse.lib-status;
+                    status-index: Browse.lib-status-index;
+                    chips: Browse.lib-chips;
+                    sort: Browse.lib-sort;
+                    grid: Browse.grid;
+                    focus-row: Browse.lib-focus;
+                    focus-index: Browse.lib-focus-index;
+                    selected: Browse.grid-selected;
+                    status-picked(i) => {
+                        Browse.lib-status-picked(i);
+                    }
+                    chip-picked(i) => {
+                        Browse.lib-chip-picked(i);
+                    }
+                    card-clicked(i) => {
+                        Browse.grid-clicked(i);
+                    }
+                    cols-changed(n) => {
+                        Browse.grid-cols-changed(n);
+                    }
                 }
                 if root.view == 5: SeriesScreen {
                     width: parent.width;

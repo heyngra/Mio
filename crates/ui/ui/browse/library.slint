@@ -1,30 +1,52 @@
 import { Theme } from "../theme.slint";
-import { Browse } from "state.slint";
+import { CardData, FilterItem } from "../types.slint";
+import { Icons } from "../icons.slint";
+import { Icon } from "../components/icon.slint";
 import { Poster } from "card.slint";
 import { FilterSeg } from "../components/seg.slint";
 import { Chip } from "../components/chip.slint";
 
 export component LibraryScreen inherits Rectangle {
+    in property <[FilterItem]> status;
+    in property <int> status-index: 0;
+    in property <[FilterItem]> chips;
+    in property <FilterItem> sort;
+    in property <[CardData]> grid;
+    in property <int> focus-row: 0;
+    in property <int> focus-index: 0;
+    in property <int> selected: 0;
+    in property <int> view: 0;
+    callback status-picked(int);
+    callback chip-picked(int);
+    callback card-clicked(int);
+    callback cols-changed(int);
+    callback view-picked(int);
+
     private property <length> side: 40px;
     private property <length> gap: 20px;
     private property <length> row-gap: 28px;
     private property <int> cols: max(1, floor((root.width - 2 * root.side + root.gap) / (174px + root.gap)));
     private property <length> card-w: (root.width - 2 * root.side - (root.cols - 1) * root.gap) / root.cols;
-    private property <length> cell-h: root.card-w * 1.5 + 54px + root.row-gap;
-    private property <int> selected: Browse.grid-selected;
+    private property <length> cell-h: root.card-w * 1.5 + 50.8px + root.row-gap;
+    private property <length> seg-h: 49.6px;
+    private property <length> chip-h: 40px;
+    private property <length> grid-y: 241.2px;
+
     changed cols => {
-        Browse.grid-cols-changed(root.cols);
+        root.cols-changed(root.cols);
     }
     init => {
-        Browse.grid-cols-changed(root.cols);
+        root.cols-changed(root.cols);
     }
+
     Text {
         x: root.side;
         y: 28px;
+        width: parent.width - 2 * root.side;
         height: 56px;
         text: @tr("Library");
         color: Theme.text;
-        font-size: Theme.font-title;
+        font-size: 30px;
         font-weight: 800;
         letter-spacing: -0.6px;
         vertical-alignment: center;
@@ -32,75 +54,88 @@ export component LibraryScreen inherits Rectangle {
     FilterSeg {
         x: root.side;
         y: 102px;
-        items: Browse.lib-status;
-        current: Browse.lib-status-index;
-        focused: Browse.lib-focus == 2 ? Browse.lib-focus-index : -1;
+        items: root.status;
+        current: root.status-index;
+        focused: root.focus-row == 2 ? root.focus-index : -1;
         picked(i) => {
-            Browse.lib-status-picked(i);
+            root.status-picked(i);
         }
     }
-    row := HorizontalLayout {
+    HorizontalLayout {
         x: root.side;
-        y: 166px;
-        width: root.width - 2 * root.side;
-        height: 40px;
+        y: 172.4px;
+        width: parent.width - 2 * root.side - 135.6px;
+        height: root.chip-h;
         spacing: 12px;
-        alignment: start;
-        for chip[i] in Browse.lib-chips: Chip {
+        for chip[i] in root.chips: Chip {
             text: chip.label;
             icon: chip.icon;
             icon-size: 16px;
             on: chip.on;
-            focused: Browse.lib-focus == 1 && Browse.lib-focus-index == i;
+            focused: root.focus-row == 1 && root.focus-index == i;
             clicked => {
-                Browse.lib-chip-picked(i);
+                root.chip-picked(i);
             }
         }
         Rectangle {
             horizontal-stretch: 1;
         }
         Chip {
-            text: Browse.lib-sort.label;
-            icon: Browse.lib-sort.icon;
+            text: root.sort.label;
+            icon: root.sort.icon;
             icon-size: 16px;
-            on: Browse.lib-sort.on;
-            focused: Browse.lib-focus == 1 && Browse.lib-focus-index == 3;
+            on: root.sort.on;
+            focused: root.focus-row == 1 && root.focus-index == root.chips.length;
             clicked => {
-                Browse.lib-chip-picked(3);
+                root.chip-picked(root.chips.length);
             }
         }
     }
-    grid := Flickable {
-        x: root.side - 8px;
-        y: 222px;
-        width: parent.width - root.side + 8px;
-        height: parent.height - 222px;
+    FilterSeg {
+        x: parent.width - root.side - 123.6px;
+        y: 167.6px;
+        items: [
+            { label: "", icon: Icons.layout-grid, count: "", on: root.view == 0, disabled: false },
+            { label: "", icon: Icons.list, count: "", on: root.view == 1, disabled: false },
+        ];
+        current: root.view;
+        picked(i) => {
+            root.view-picked(i);
+        }
+    }
+
+    grid-view := Flickable {
+        x: root.side - 5px;
+        y: root.grid-y;
+        width: parent.width - root.side + 5px;
+        height: parent.height - root.grid-y;
         content-width: parent.width;
-        content-height: ceil(Browse.grid.length / root.cols) * root.cell-h + 48px;
-        for card[i] in Browse.grid: Poster {
-            x: mod(i, root.cols) * (root.card-w + root.gap) + 8px;
-            y: floor(i / root.cols) * root.cell-h + 8px;
+        content-height: ceil(grid.length / root.cols) * root.cell-h + 43px;
+        for card[i] in grid: Poster {
+            x: mod(i, root.cols) * (root.card-w + root.gap) + 5px;
+            y: floor(i / root.cols) * root.cell-h + 5px;
             card-width: root.card-w;
             data: card;
-            focused: i == Browse.grid-selected && Browse.lib-focus == 0;
+            focused: i == root.selected && root.focus-row == 0;
             clicked => {
-                Browse.grid-clicked(i);
+                root.card-clicked(i);
             }
         }
     }
-    if Browse.grid.length == 0: Text {
+    if grid.length == 0: Text {
         x: root.side;
-        y: 230px;
-        width: root.width - 2 * root.side;
+        y: root.grid-y;
+        width: parent.width - 2 * root.side;
+        height: 24px;
         text: @tr("Nothing matches these filters.");
         color: Theme.dim;
-        font-size: Theme.font;
+        font-size: 16px;
     }
     changed selected => {
-        if (floor(root.selected / root.cols) * root.cell-h < -grid.content-y) {
-            grid.content-y = -floor(root.selected / root.cols) * root.cell-h;
-        } else if ((floor(root.selected / root.cols) + 1) * root.cell-h > -grid.content-y + grid.height) {
-            grid.content-y = -((floor(root.selected / root.cols) + 1) * root.cell-h - grid.height);
+        if (floor(root.selected / root.cols) * root.cell-h < -grid-view.content-y) {
+            grid-view.content-y = -floor(root.selected / root.cols) * root.cell-h;
+        } else if ((floor(root.selected / root.cols) + 1) * root.cell-h > -grid-view.content-y + grid-view.height) {
+            grid-view.content-y = -((floor(root.selected / root.cols) + 1) * root.cell-h - grid-view.height);
         }
     }
 }
