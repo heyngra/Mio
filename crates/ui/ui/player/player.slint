@@ -13,7 +13,20 @@ import { Sheet } from "sheet.slint";
 component Caption inherits Rectangle {
     in property <string> text;
     height: 95px;
-    outline-text := Text {
+    Text {
+        x: 2px;
+        y: 3px;
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        color: #00000099;
+        font-size: 38px;
+        font-weight: 600;
+        line-height-factor: Theme.lh-caption;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }    outline-text := Text {
         x: 0px;
         y: 0px;
         width: parent.width;
