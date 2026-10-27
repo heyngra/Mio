@@ -29,8 +29,8 @@ component Key inherits Rectangle {
         height: parent.height;
         text: root.label;
         color: root.go ? Theme.on-accent : root.mod ? Theme.dim : Theme.text;
-        font-size: root.mod || root.go ? 16px : 22px;
-        font-weight: root.mod || root.go ? 600 : 500;
+        font-size: root.mod ? 16px : 22px;
+        font-weight: root.mod ? 600 : 500;
         horizontal-alignment: center;
         vertical-alignment: center;
         visible: root.icon.width == 0;
@@ -40,7 +40,7 @@ component Key inherits Rectangle {
         y: (parent.height - self.height) / 2;
         source: root.icon;
         tint: root.mod ? Theme.dim : Theme.text;
-        size: 20px;
+        size: 24px;
     }
     area := TouchArea {
         clicked => {
@@ -110,6 +110,7 @@ export component Osk inherits Rectangle {
             alignment: center;
             for d in root.digits: Key {
                 width: 94px;
+                mod: true;
                 label: d;
                 pressed => {
                     root.typed(d);
