@@ -67,6 +67,7 @@ impl App {
     }
 
     pub(super) fn init_shell(&mut self) {
+        self.apply_saved_timezone();
         self.battery = battery();
         self.sync_status();
         self.arm_clock();
@@ -293,7 +294,12 @@ impl App {
             Screen::Torrents => 5,
             Screen::Series => self.series_back_rail(),
             Screen::Browser => 4,
-            Screen::Settings | Screen::Folders | Screen::Wifi | Screen::Keyboard | Screen::Theme => 6,
+            Screen::Settings
+            | Screen::Folders
+            | Screen::Wifi
+            | Screen::Keyboard
+            | Screen::Theme
+            | Screen::Timezone => 6,
             Screen::Player => 0,
         }
     }

@@ -16,6 +16,7 @@ pub enum Screen {
     Wifi,
     Keyboard,
     Theme,
+    Timezone,
     Player,
 }
 
@@ -37,6 +38,8 @@ pub enum Action {
     OpenSettings,
     OpenFolders,
     OpenKeyboard,
+    OpenTimezone,
+    SelectTimezone(usize),
     SelectLayout(&'static str),
     EjectStick,
     ForgetDevice,

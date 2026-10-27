@@ -11,6 +11,9 @@ export component OnboardingScreen inherits Rectangle {
         height: parent.height;
         labels: Onboarding.labels;
         step: Onboarding.step-index;
+        step-picked(i) => {
+            Onboarding.step-picked(i);
+        }
         rows: Onboarding.rows;
         selected: Onboarding.selected;
         typed: Onboarding.typed;
@@ -33,6 +36,9 @@ export component OnboardingScreen inherits Rectangle {
         height: parent.height;
         labels: Onboarding.labels;
         step: Onboarding.step-index;
+        step-picked(i) => {
+            Onboarding.step-picked(i);
+        }
         rows: Onboarding.rows;
         selected: Onboarding.selected;
         note: Onboarding.note;
@@ -55,6 +61,9 @@ export component OnboardingScreen inherits Rectangle {
         height: parent.height;
         labels: Onboarding.labels;
         step: Onboarding.step-index;
+        step-picked(i) => {
+            Onboarding.step-picked(i);
+        }
         themes: Theme.swatches;
         can-back: Onboarding.can-back;
         theme-picked(i) => {
@@ -72,6 +81,9 @@ export component OnboardingScreen inherits Rectangle {
         height: parent.height;
         labels: Onboarding.labels;
         step: Onboarding.step-index;
+        step-picked(i) => {
+            Onboarding.step-picked(i);
+        }
         network: Onboarding.network;
         detail: Onboarding.detail;
         value: Onboarding.value;

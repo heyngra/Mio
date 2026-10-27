@@ -216,6 +216,7 @@ pub enum Item {
     Theme,
     Scale,
     Brightness,
+    Timezone,
     ReduceMotion,
     Subtitles,
     Volume,
@@ -251,6 +252,7 @@ pub struct SettingsView<'a> {
     pub brightness: Option<u8>,
     pub confirm_forget: bool,
     pub layout: &'a str,
+    pub timezone: &'a str,
     pub screen: &'a str,
     pub panel: &'a str,
     pub scale: f32,
@@ -272,6 +274,7 @@ pub struct PageRow {
     pub trailing_icon: &'static str,
     pub chevron: bool,
     pub switch: Option<bool>,
+    pub slider: Option<f32>,
     pub divider: bool,
 }
 
@@ -297,6 +300,7 @@ pub struct SettingsState {
     has_backlight: bool,
     stick_attached: bool,
     networks: usize,
+    has_ethernet: bool,
 }
 
 fn groups_of(
@@ -304,6 +308,7 @@ fn groups_of(
     has_backlight: bool,
     stick_attached: bool,
     networks: usize,
+    has_ethernet: bool,
 ) -> Vec<(&'static str, Vec<Item>)> {
     match category {
         Category::Appearance => {
@@ -312,13 +317,17 @@ fn groups_of(
                 display.push(Item::Brightness);
             }
             display.push(Item::ReduceMotion);
-            vec![("", vec![Item::Theme]), ("DISPLAY", display)]
+            vec![
+                ("", vec![Item::Theme]),
+                ("DISPLAY", display),
+                ("DATE AND TIME", vec![Item::Timezone]),
+            ]
         }
         Category::Subtitles => vec![("", vec![Item::Subtitles])],
         Category::Sound => vec![("", vec![Item::Volume])],
         Category::Network => vec![
             ("", (0..networks).map(Item::Network).collect()),
-            ("ETHERNET", vec![Item::Wired]),
+            ("ETHERNET", if has_ethernet { vec![Item::Wired] } else { Vec::new() }),
         ],
         Category::Storage => {
             let mut rows = vec![Item::Folders, Item::Data];
@@ -349,6 +358,7 @@ impl SettingsState {
             has_backlight,
             stick_attached,
             networks: 0,
+            has_ethernet: animeos_system::wired_present(),
         };
         state.lay_out();
         state.nav = ListNav::new(state.items.len());
@@ -372,6 +382,7 @@ impl SettingsState {
             self.has_backlight,
             self.stick_attached,
             self.networks,
+            self.has_ethernet,
         )
         .into_iter()
         .filter(|(_, items)| !items.is_empty())
@@ -415,6 +426,10 @@ impl SettingsState {
         page
     }
 
+    pub fn item_at(&self, id: usize) -> Option<Item> {
+        self.items.get(id).copied()
+    }
+
     fn row(&self, id: usize, item: Item, view: &SettingsView) -> PageRow {
         let row = PageRow {
             id,
@@ -433,8 +448,16 @@ impl SettingsState {
             Item::Brightness => PageRow {
                 icon: "sun",
                 title: "Screen brightness".into(),
-                sub: "Left and right change it".into(),
+                sub: "Drag, or Left and Right".into(),
                 value: view.brightness.map_or(String::new(), |b| format!("{b} %")),
+                slider: view.brightness.map(|b| f32::from(b) / 100.0),
+                ..row
+            },
+            Item::Timezone => PageRow {
+                icon: "globe",
+                title: "Time zone".into(),
+                value: view.timezone.into(),
+                chevron: true,
                 ..row
             },
             Item::ReduceMotion => PageRow {
@@ -458,8 +481,9 @@ impl SettingsState {
                 PageRow {
                     icon: "volume-2",
                     title: "Volume".into(),
-                    sub: "Left and right change it, Enter mutes".into(),
+                    sub: "Drag, or Left and Right. Enter mutes".into(),
                     value,
+                    slider: Some(if view.prefs.muted { 0.0 } else { f32::from(view.prefs.volume) / 100.0 }),
                     ..row
                 }
             }
@@ -572,6 +596,7 @@ impl SettingsState {
                 prefs.step_scale(1);
                 Some(Outcome::PrefsChanged)
             }
+            Item::Timezone => Some(Outcome::Action(Action::OpenTimezone)),
             Item::ReduceMotion => {
                 prefs.reduce_motion = !prefs.reduce_motion;
                 Some(Outcome::PrefsChanged)
@@ -685,6 +710,7 @@ mod tests {
             networks,
             wifi_note: "",
             wired: false,
+            timezone: "UTC",
         }
     }
 
@@ -756,11 +782,13 @@ mod tests {
         let mut state = SettingsState::new(false, false);
         let page = state.page(&view(&prefs, &[]));
         assert!(page.cards);
-        assert_eq!(page.groups.len(), 1);
+        assert_eq!(page.groups.len(), 2);
         assert_eq!(page.groups[0].title, "DISPLAY");
         let ids: Vec<usize> = page.groups[0].rows.iter().map(|r| r.id).collect();
         assert_eq!(ids, vec![1, 2]);
         assert_eq!(page.groups[0].rows.iter().map(|r| r.divider).collect::<Vec<_>>(), vec![true, false]);
+        assert_eq!(page.groups[1].title, "DATE AND TIME");
+        assert_eq!(page.groups[1].rows[0].id, 3);
         assert_eq!(state.nav.index(), 0);
     }
 
@@ -782,6 +810,7 @@ mod tests {
         networks[0].connected = true;
         networks[1].secured = false;
         let mut state = SettingsState::new(false, false);
+        state.has_ethernet = true;
         state.select_category(4);
         let page = state.page(&view(&prefs, &networks));
         assert_eq!(page.groups.len(), 2);
@@ -798,9 +827,21 @@ mod tests {
     }
 
     #[test]
+    fn a_machine_without_a_port_has_no_ethernet_group() {
+        let prefs = Prefs::default();
+        let mut state = SettingsState::new(false, false);
+        state.has_ethernet = false;
+        state.select_category(4);
+        let page = state.page(&view(&prefs, &[network("HomeNet")]));
+        assert_eq!(page.groups.len(), 1);
+        assert_eq!(page.groups[0].rows[0].title, "HomeNet");
+    }
+
+    #[test]
     fn an_empty_scan_leaves_only_the_cable() {
         let prefs = Prefs::default();
         let mut state = SettingsState::new(false, false);
+        state.has_ethernet = true;
         state.select_category(4);
         let page = state.page(&view(&prefs, &[]));
         assert_eq!(page.groups.len(), 1);
@@ -811,6 +852,7 @@ mod tests {
     fn the_stops_follow_the_rows_when_the_scan_changes() {
         let prefs = Prefs::default();
         let mut state = SettingsState::new(false, false);
+        state.has_ethernet = true;
         state.select_category(4);
         let many = vec![network("a"), network("b"), network("c")];
         state.page(&view(&prefs, &many));

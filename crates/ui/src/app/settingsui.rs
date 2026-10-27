@@ -1,6 +1,6 @@
 use std::sync::atomic::Ordering;
 
-use animeos_system::wired_up;
+use animeos_system::{timezone, wired_up};
 use slint::{Color, ComponentHandle, Image, ModelRc, SharedString, TimerMode, VecModel};
 
 use super::{App, with_app};
@@ -13,6 +13,16 @@ use crate::wifi_screen::{Adapter, NetAction};
 use crate::{AccountData, Settings, SettingsGroupData, SettingsRowData};
 
 impl App {
+    pub(super) fn settings_slider(&mut self, id: usize, fraction: f32) {
+        match self.settings.item_at(id) {
+            Some(crate::settings::Item::Volume) => {
+                self.set_volume_fraction(fraction);
+            }
+            Some(crate::settings::Item::Brightness) => self.set_brightness_fraction(fraction),
+            _ => {}
+        }
+    }
+
     pub(super) fn apply_look(&mut self) {
         let Some(ui) = self.ui() else { return };
         let theme = ui.global::<crate::Theme>();
@@ -183,6 +193,7 @@ impl App {
             brightness: self.brightness_now(),
             confirm_forget: self.settings.confirm_forget,
             layout: &layout,
+            timezone: &timezone::current(),
             screen: &screen_info,
             panel: &panel_info,
             scale: self.scale.effective(),
@@ -269,6 +280,8 @@ fn to_row(row: &PageRow) -> SettingsRowData {
         action_icon: Image::default(),
         button_text: SharedString::new(),
         button_opacity: 1.0,
+        slider_on: row.slider.is_some(),
+        slider: row.slider.unwrap_or(0.0),
         switch_state: match row.switch {
             None => 0,
             Some(false) => 1,
