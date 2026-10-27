@@ -34,13 +34,69 @@ export component Ring inherits Rectangle {
             x: root.c / 1px;
             y: (root.c - root.r) / 1px;
         }
-        ArcTo {
-            x: (root.c - root.r * sin(root.f * 360deg)) / 1px;
-            y: (root.c - root.r * cos(root.f * 360deg)) / 1px;
-            radius-x: root.r / 1px;
-            radius-y: root.r / 1px;
-            large-arc: root.f > 0.5;
-            sweep: true;
+        LineTo {
+            x: (root.c + root.r * sin(root.f * 360deg * 1 / 16)) / 1px;
+            y: (root.c - root.r * cos(root.f * 360deg * 1 / 16)) / 1px;
+        }
+        LineTo {
+            x: (root.c + root.r * sin(root.f * 360deg * 2 / 16)) / 1px;
+            y: (root.c - root.r * cos(root.f * 360deg * 2 / 16)) / 1px;
+        }
+        LineTo {
+            x: (root.c + root.r * sin(root.f * 360deg * 3 / 16)) / 1px;
+            y: (root.c - root.r * cos(root.f * 360deg * 3 / 16)) / 1px;
+        }
+        LineTo {
+            x: (root.c + root.r * sin(root.f * 360deg * 4 / 16)) / 1px;
+            y: (root.c - root.r * cos(root.f * 360deg * 4 / 16)) / 1px;
+        }
+        LineTo {
+            x: (root.c + root.r * sin(root.f * 360deg * 5 / 16)) / 1px;
+            y: (root.c - root.r * cos(root.f * 360deg * 5 / 16)) / 1px;
+        }
+        LineTo {
+            x: (root.c + root.r * sin(root.f * 360deg * 6 / 16)) / 1px;
+            y: (root.c - root.r * cos(root.f * 360deg * 6 / 16)) / 1px;
+        }
+        LineTo {
+            x: (root.c + root.r * sin(root.f * 360deg * 7 / 16)) / 1px;
+            y: (root.c - root.r * cos(root.f * 360deg * 7 / 16)) / 1px;
+        }
+        LineTo {
+            x: (root.c + root.r * sin(root.f * 360deg * 8 / 16)) / 1px;
+            y: (root.c - root.r * cos(root.f * 360deg * 8 / 16)) / 1px;
+        }
+        LineTo {
+            x: (root.c + root.r * sin(root.f * 360deg * 9 / 16)) / 1px;
+            y: (root.c - root.r * cos(root.f * 360deg * 9 / 16)) / 1px;
+        }
+        LineTo {
+            x: (root.c + root.r * sin(root.f * 360deg * 10 / 16)) / 1px;
+            y: (root.c - root.r * cos(root.f * 360deg * 10 / 16)) / 1px;
+        }
+        LineTo {
+            x: (root.c + root.r * sin(root.f * 360deg * 11 / 16)) / 1px;
+            y: (root.c - root.r * cos(root.f * 360deg * 11 / 16)) / 1px;
+        }
+        LineTo {
+            x: (root.c + root.r * sin(root.f * 360deg * 12 / 16)) / 1px;
+            y: (root.c - root.r * cos(root.f * 360deg * 12 / 16)) / 1px;
+        }
+        LineTo {
+            x: (root.c + root.r * sin(root.f * 360deg * 13 / 16)) / 1px;
+            y: (root.c - root.r * cos(root.f * 360deg * 13 / 16)) / 1px;
+        }
+        LineTo {
+            x: (root.c + root.r * sin(root.f * 360deg * 14 / 16)) / 1px;
+            y: (root.c - root.r * cos(root.f * 360deg * 14 / 16)) / 1px;
+        }
+        LineTo {
+            x: (root.c + root.r * sin(root.f * 360deg * 15 / 16)) / 1px;
+            y: (root.c - root.r * cos(root.f * 360deg * 15 / 16)) / 1px;
+        }
+        LineTo {
+            x: (root.c + root.r * sin(root.f * 360deg * 16 / 16)) / 1px;
+            y: (root.c - root.r * cos(root.f * 360deg * 16 / 16)) / 1px;
         }
     }
 }
