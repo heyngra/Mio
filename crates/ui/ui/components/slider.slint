@@ -7,6 +7,7 @@ export component Slider inherits Rectangle {
     in property <bool> thumb: true;
     callback scrub(float);
     callback commit(float);
+    private property <float> shown: touch.pressed ? clamp(touch.mouse-x / touch.width, 0.0, 1.0) : clamp(root.value, 0.0, 1.0);
     height: Theme.touch;
     Rectangle {
         y: (parent.height - self.height) / 2;
@@ -15,13 +16,13 @@ export component Slider inherits Rectangle {
         background: root.track;
         Rectangle {
             x: 0px;
-            width: parent.width * clamp(root.value, 0.0, 1.0);
+            width: parent.width * root.shown;
             border-radius: 4px;
             background: root.fill;
         }
     }
     if root.thumb: Rectangle {
-        x: parent.width * clamp(root.value, 0.0, 1.0) - self.width / 2;
+        x: parent.width * root.shown - self.width / 2;
         y: (parent.height - self.height) / 2;
         width: 22px;
         height: 22px;

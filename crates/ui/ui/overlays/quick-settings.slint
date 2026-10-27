@@ -218,7 +218,7 @@ export component QuickSettings inherits Rectangle {
             y: 4px;
             width: 226.4px;
             value: root.brightness;
-            commit(v) => {
+            scrub(v) => {
                 root.brightness-changed(v);
             }
         }
@@ -245,7 +245,7 @@ export component QuickSettings inherits Rectangle {
             y: root.show-brightness ? 60px : 4px;
             width: 226.4px;
             value: root.volume;
-            commit(v) => {
+            scrub(v) => {
                 root.volume-changed(v);
             }
         }
