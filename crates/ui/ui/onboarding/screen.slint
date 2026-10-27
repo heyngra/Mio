@@ -1,0 +1,69 @@
+import { Theme } from "../theme.slint";
+import { Onboarding } from "state.slint";
+import { KeyboardStep } from "keyboard.slint";
+import { WifiStep } from "wifi.slint";
+import { LookStep } from "look.slint";
+
+export component OnboardingScreen inherits Rectangle {
+    if Onboarding.kind == 0: KeyboardStep {
+        width: parent.width;
+        height: parent.height;
+        labels: Onboarding.labels;
+        step: Onboarding.step-index;
+        rows: Onboarding.rows;
+        selected: Onboarding.selected;
+        typed: Onboarding.typed;
+        can-back: Onboarding.can-back;
+        row-picked(i) => {
+            Onboarding.row-picked(i);
+        }
+        back-clicked => {
+            Onboarding.back();
+        }
+        skip-clicked => {
+            Onboarding.skip();
+        }
+        next-clicked => {
+            Onboarding.next();
+        }
+    }
+    if Onboarding.kind == 1: WifiStep {
+        width: parent.width;
+        height: parent.height;
+        labels: Onboarding.labels;
+        step: Onboarding.step-index;
+        rows: Onboarding.rows;
+        selected: Onboarding.selected;
+        note: Onboarding.note;
+        can-back: Onboarding.can-back;
+        row-picked(i) => {
+            Onboarding.row-picked(i);
+        }
+        back-clicked => {
+            Onboarding.back();
+        }
+        skip-clicked => {
+            Onboarding.skip();
+        }
+        next-clicked => {
+            Onboarding.next();
+        }
+    }
+    if Onboarding.kind == 2: LookStep {
+        width: parent.width;
+        height: parent.height;
+        labels: Onboarding.labels;
+        step: Onboarding.step-index;
+        themes: Theme.swatches;
+        can-back: Onboarding.can-back;
+        theme-picked(i) => {
+            Onboarding.theme-picked(i);
+        }
+        back-clicked => {
+            Onboarding.back();
+        }
+        next-clicked => {
+            Onboarding.next();
+        }
+    }
+}

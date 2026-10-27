@@ -96,6 +96,7 @@ export component LookStep inherits OnboardingFrame {
     callback theme-picked(int);
     callback back-clicked();
     callback next-clicked();
+    in property <bool> can-back: true;
     step: 3;
     panel-height: 559.3px;
     Text {
@@ -117,22 +118,10 @@ export component LookStep inherits OnboardingFrame {
             height: 164.6px;
             spacing: 14px;
             alignment: start;
-            ThemeCard {
-                data: root.themes[0];
+            for i in [0, 1, 2]: ThemeCard {
+                data: root.themes[i];
                 picked => {
-                    root.theme-picked(0);
-                }
-            }
-            ThemeCard {
-                data: root.themes[1];
-                picked => {
-                    root.theme-picked(1);
-                }
-            }
-            ThemeCard {
-                data: root.themes[2];
-                picked => {
-                    root.theme-picked(2);
+                    root.theme-picked(i);
                 }
             }
         }
@@ -140,22 +129,10 @@ export component LookStep inherits OnboardingFrame {
             height: 164.6px;
             spacing: 14px;
             alignment: start;
-            ThemeCard {
-                data: root.themes[3];
+            for i in [3, 4, 5]: ThemeCard {
+                data: root.themes[i];
                 picked => {
-                    root.theme-picked(3);
-                }
-            }
-            ThemeCard {
-                data: root.themes[4];
-                picked => {
-                    root.theme-picked(4);
-                }
-            }
-            ThemeCard {
-                data: root.themes[5];
-                picked => {
-                    root.theme-picked(5);
+                    root.theme-picked(i);
                 }
             }
         }
@@ -165,6 +142,7 @@ export component LookStep inherits OnboardingFrame {
     }
     StepNav {
         skip: false;
+        back: root.can-back;
         back-clicked => {
             root.back-clicked();
         }
