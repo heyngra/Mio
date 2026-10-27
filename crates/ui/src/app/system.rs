@@ -340,6 +340,7 @@ impl App {
             return;
         }
         self.data = DataState::Removed;
+        self.sync_status();
         self.store.detach();
         if let Some(stick) = self.stick.clone() {
             std::thread::spawn(move || stick.cleanup());
@@ -513,24 +514,29 @@ impl App {
         }
         let during_onboarding = self.onboarding == Some(Step::Layout);
         if during_onboarding {
-            self.remember_step(onboarding::next(Step::Layout, self.wifi_needed()));
+            self.remember_step(Some(Step::Layout));
         }
+        let unchanged = code == current_layout();
         match request_layout(code) {
-            Ok(true) if code != current_layout() => {
+            Ok(true) if !unchanged => {
                 RESTART.store(true, Ordering::SeqCst);
                 let _ = slint::quit_event_loop();
             }
-            Ok(_) => self.after_layout(during_onboarding),
+            Ok(_) => self.after_layout(during_onboarding, unchanged),
             Err(e) => {
                 self.notice = format!("Could not change the keyboard layout: {e:#}");
-                self.after_layout(during_onboarding);
+                self.after_layout(during_onboarding, false);
             }
         }
     }
 
-    fn after_layout(&mut self, during_onboarding: bool) {
+    fn after_layout(&mut self, during_onboarding: bool, confirmed: bool) {
         if during_onboarding {
-            self.onboarding_next();
+            if confirmed {
+                self.onboarding_next();
+            } else {
+                self.show_screen();
+            }
         } else {
             self.screen = Screen::Settings;
             self.show_screen();
@@ -541,7 +547,7 @@ impl App {
         cfg!(target_os = "linux") && !wired_up()
     }
 
-    fn remember_step(&self, step: Option<Step>) {
+    pub(super) fn remember_step(&self, step: Option<Step>) {
         let name = step.map_or("done", onboarding::saved_name);
         let _ = self.store.set_setting(onboarding::STEP, name);
     }
@@ -550,6 +556,15 @@ impl App {
         self.onboarding = Some(step);
         match step {
             Step::Layout => {
+                let current = self
+                    .store
+                    .setting("kb_layout")
+                    .ok()
+                    .flatten()
+                    .unwrap_or_else(|| self.current_layout_code());
+                if let Some(at) = animeos_system::LAYOUTS.iter().position(|l| l.code == current) {
+                    self.layouts.select(at);
+                }
                 self.screen = Screen::Keyboard;
                 self.show_screen();
             }
@@ -598,6 +613,8 @@ impl App {
                 self.show_screen();
             }
             Action::SelectLayout(code) => self.select_layout(code),
+            Action::OpenTimezone => self.open_timezones(),
+            Action::SelectTimezone(index) => self.select_timezone(index),
             Action::EjectStick => self.eject_stick(),
             Action::ForgetDevice => self.forget_device(),
             Action::RescanWifi => {

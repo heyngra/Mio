@@ -112,6 +112,11 @@ export component Rail inherits Rectangle {
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
+                TouchArea {
+                    clicked => {
+                        root.navigate(0);
+                    }
+                }
             }
         }
         NavItem {

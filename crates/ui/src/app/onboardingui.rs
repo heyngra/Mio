@@ -7,7 +7,7 @@ use crate::onboarding::{self, Step};
 use crate::screen::Screen;
 use crate::{Onboarding, SettingsRowData};
 
-fn choice(index: usize, icon: &str, title: &str, sub: &str, chosen: bool, lock: bool) -> SettingsRowData {
+pub(super) fn choice(index: usize, icon: &str, title: &str, sub: &str, chosen: bool, lock: bool) -> SettingsRowData {
     SettingsRowData {
         id: index as i32,
         icon: icons::icon(icon),
@@ -24,11 +24,13 @@ fn choice(index: usize, icon: &str, title: &str, sub: &str, chosen: bool, lock: 
         button_text: SharedString::new(),
         button_opacity: 1.0,
         switch_state: 0,
+        slider_on: false,
+        slider: 0.0,
         divider: true,
     }
 }
 
-fn close(mut rows: Vec<SettingsRowData>) -> Vec<SettingsRowData> {
+pub(super) fn close(mut rows: Vec<SettingsRowData>) -> Vec<SettingsRowData> {
     if let Some(last) = rows.last_mut() {
         last.divider = false;
     }
@@ -153,6 +155,19 @@ impl App {
         g.set_can_back(at > 0);
     }
 
+    pub(super) fn onboarding_goto(&mut self, index: usize) {
+        if self.password_card() || self.onboarding.is_none() {
+            return;
+        }
+        let steps = onboarding::steps(self.wifi_needed());
+        let Some(step) = steps.get(index).copied() else { return };
+        if self.onboarding == Some(Step::Wifi) {
+            self.leave_wifi();
+        }
+        self.remember_step(Some(step));
+        self.begin_onboarding(step);
+    }
+
     pub(super) fn onboarding_back(&mut self) {
         if self.password_card() {
             self.cancel_password();
@@ -195,6 +210,9 @@ pub(super) fn wire(ui: &crate::AppWindow) {
             a.pick_theme(i as usize);
             a.show_screen();
         });
+    });
+    g.on_step_picked(|i| {
+        with_app(|a| a.onboarding_goto(i as usize));
     });
     g.on_back(|| {
         with_app(App::onboarding_back);

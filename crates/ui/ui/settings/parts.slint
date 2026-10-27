@@ -4,6 +4,7 @@ import { Icon } from "../components/icon.slint";
 import { Toggle } from "../components/toggle.slint";
 import { Tag } from "../components/tag.slint";
 import { Button } from "../components/button.slint";
+import { Slider } from "../components/slider.slint";
 
 export struct SettingsRowData {
     id: int,
@@ -21,7 +22,13 @@ export struct SettingsRowData {
     button-text: string,
     button-opacity: float,
     switch-state: int,
+    slider-on: bool,
+    slider: float,
     divider: bool,
+}
+
+export global SettingsSliders {
+    callback changed(int, float);
 }
 
 export struct SettingsGroupData {
@@ -45,6 +52,9 @@ export component SettingsRow inherits Rectangle {
     in property <string> button-text;
     in property <float> button-opacity: 1.0;
     in property <int> switch-state;
+    in property <bool> slider-on: false;
+    in property <float> slider: 0.0;
+    callback slider-moved(float);
     in property <bool> divider: true;
     callback clicked();
     callback switched(bool);
@@ -111,6 +121,18 @@ export component SettingsRow inherits Rectangle {
                 y: (parent.height - self.height) / 2;
                 text: root.tag;
                 kind: root.tag-kind;
+            }
+        }
+        if root.slider-on: Rectangle {
+            width: 240px;
+            height: parent.height;
+            Slider {
+                y: (parent.height - self.height) / 2;
+                width: parent.width;
+                value: root.slider;
+                scrub(v) => {
+                    root.slider-moved(v);
+                }
             }
         }
         if root.value != "": Text {
@@ -252,6 +274,8 @@ export component SettingsGroup inherits Rectangle {
                 button-text: row.button-text;
                 button-opacity: row.button-opacity;
                 switch-state: row.switch-state;
+                slider-on: row.slider-on;
+                slider: row.slider;
                 divider: row.divider;
                 focused: row.id == root.key-stop;
                 clicked => {
@@ -265,6 +289,9 @@ export component SettingsGroup inherits Rectangle {
                 }
                 button-clicked => {
                     root.picked(row.id);
+                }
+                slider-moved(v) => {
+                    SettingsSliders.changed(row.id, v);
                 }
                 at-focus(y, h) => {
                     root.at-focus(y, h);

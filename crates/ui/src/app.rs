@@ -41,6 +41,7 @@ use crate::wifi_screen::{self, NetAction, WifiState};
 use crate::{AppWindow, RowData};
 
 mod browse;
+mod choiceui;
 mod onboardingui;
 mod sheets;
 mod playerui;
@@ -274,6 +275,8 @@ pub struct App {
     ejecting: bool,
     layouts: ListNav,
     kb_test: String,
+    zones: Vec<animeos_system::timezone::Zone>,
+    tz_nav: ListNav,
     show_password: bool,
     sheet_focus: usize,
     theme_nav: ListNav,
@@ -293,6 +296,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         return Ok(());
     }
     let ui = AppWindow::new()?;
+    hide_cursor_on_touch(&ui);
     let snapshots = deps.snapshots.clone();
     let clip = deps.snapshot_clip.clone();
     let prefs = Prefs::load(&*deps.store);
@@ -377,6 +381,8 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         ejecting: false,
         layouts: ListNav::new(animeos_system::LAYOUTS.len()),
         kb_test: String::new(),
+        zones: Vec::new(),
+        tz_nav: ListNav::new(0),
         show_password: false,
         sheet_focus: 0,
         theme_nav: ListNav::default(),
@@ -538,6 +544,7 @@ fn set_scale(ui: &slint::Weak<AppWindow>, scale: f32) {
 
 fn wire_callbacks(ui: &AppWindow) {
     onboardingui::wire(ui);
+    choiceui::wire(ui);
     sheets::wire(ui);
     ui.on_key(|text, shift| with_app(|a| a.key(text.as_str(), shift)).unwrap_or(false));
     ui.on_row_clicked(|i| {
@@ -705,6 +712,9 @@ fn wire_callbacks(ui: &AppWindow) {
     });
     settings.on_row_picked(|i| {
         with_app(|a| a.settings_row(i as usize));
+    });
+    ui.global::<crate::SettingsSliders>().on_changed(|id, v| {
+        with_app(|a| a.settings_slider(id as usize, v));
     });
     settings.on_theme_picked(|i| {
         with_app(|a| a.pick_theme(i as usize));
@@ -1304,7 +1314,7 @@ impl App {
                 Vec::new(),
                 String::new(),
             ),
-            Screen::Settings => (String::new(), Vec::new(), 0, Vec::new(), String::new()),
+            Screen::Settings | Screen::Timezone => (String::new(), Vec::new(), 0, Vec::new(), String::new()),
             Screen::Wifi => {
                 let rows = self.wifi.rows();
                 let selected = model_index(&rows, self.wifi.nav.index());
@@ -1393,8 +1403,10 @@ impl App {
         self.rows = rows;
         ui.set_note(note.into());
         let first_run = self.first_run_view();
+        let choices = self.choice_view();
         ui.set_view(match self.screen {
             _ if first_run => 8,
+            _ if choices => 11,
             Screen::Home => 1,
             Screen::Search => 6,
             Screen::Library => 2,
@@ -1416,6 +1428,9 @@ impl App {
         }
         if first_run {
             self.sync_onboarding();
+        }
+        if choices {
+            self.sync_choice();
         }
         let data_notice = if matches!(self.screen, Screen::Home | Screen::Settings) {
             self.data.notice()
@@ -1507,6 +1522,7 @@ impl App {
             Screen::Wifi => self.wifi.nav.select(item),
             Screen::Keyboard => self.layouts.select(item),
             Screen::Theme => self.theme_nav.select(item),
+            Screen::Timezone => self.tz_nav.select(item),
             Screen::Player => {}
         }
     }
@@ -1555,6 +1571,7 @@ impl App {
                 self.pick_theme(item);
                 None
             }
+            Screen::Timezone => Some(Action::SelectTimezone(item)),
             Screen::Player => None,
         }
     }
@@ -1576,6 +1593,7 @@ impl App {
             Screen::Wifi => Some(&mut self.wifi.nav),
             Screen::Keyboard => Some(&mut self.layouts),
             Screen::Theme => Some(&mut self.theme_nav),
+            Screen::Timezone => Some(&mut self.tz_nav),
             Screen::Player => None,
         }
     }
@@ -1646,7 +1664,7 @@ impl App {
             (Screen::Series | Screen::Folders, Key::Escape | Key::Backspace) => {
                 Some(Action::Back)
             }
-            (Screen::Wifi | Screen::Keyboard, Key::Enter) => self.activate(index),
+            (Screen::Wifi | Screen::Keyboard | Screen::Timezone, Key::Enter) => self.activate(index),
             (Screen::Wifi, Key::Char(c)) if c.eq_ignore_ascii_case(&'r') => {
                 Some(Action::RescanWifi)
             }
@@ -1772,6 +1790,7 @@ impl App {
                 self.browser = Some(BrowserState::new(mode, self.places()));
                 self.screen = Screen::Browser;
                 self.show_screen();
+                self.refresh_drives();
             }
             Action::OpenSettings => {
                 self.settings =
@@ -1824,7 +1843,7 @@ impl App {
             }
             Action::Back => match self.screen {
                 Screen::Player => self.stop(),
-                Screen::Folders | Screen::Keyboard | Screen::Theme => {
+                Screen::Folders | Screen::Keyboard | Screen::Theme | Screen::Timezone => {
                     self.screen = Screen::Settings;
                     self.show_screen();
                 }
@@ -1856,6 +1875,8 @@ impl App {
                 let _ = slint::quit_event_loop();
             }
             Action::OpenKeyboard
+            | Action::OpenTimezone
+            | Action::SelectTimezone(_)
             | Action::SelectLayout(_)
             | Action::EjectStick
             | Action::ForgetDevice
@@ -1902,4 +1923,20 @@ impl App {
         }
         self.ignore_input = was_ignoring;
     }
+}
+
+fn hide_cursor_on_touch(ui: &AppWindow) {
+    use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
+    ui.window().on_winit_window_event(|window, event| {
+        match event {
+            WindowEvent::Touch(_) => {
+                window.with_winit_window(|w| w.set_cursor_visible(false));
+            }
+            WindowEvent::CursorMoved { .. } => {
+                window.with_winit_window(|w| w.set_cursor_visible(true));
+            }
+            _ => {}
+        }
+        EventResult::Propagate
+    });
 }

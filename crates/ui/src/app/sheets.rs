@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use animeos_system::Power;
-use slint::{ComponentHandle, Image, ModelRc, VecModel};
+use slint::{ComponentHandle, Image, ModelRc, TimerMode, VecModel};
 
 use super::{App, with_app};
 use crate::icons::icon;
@@ -196,13 +196,16 @@ impl App {
         self.handle(Action::Power(power));
     }
 
-    fn set_brightness_fraction(&mut self, fraction: f32) {
+    pub(super) fn set_brightness_fraction(&mut self, fraction: f32) {
         let Some(light) = &self.backlight else { return };
         let percent = (fraction * 100.0).round().clamp(1.0, 100.0) as u8;
         match light.set_percent(percent) {
             Ok(()) => {
                 self.prefs.brightness = Some(percent);
-                self.save_prefs();
+                self.prefs_timer
+                    .start(TimerMode::SingleShot, super::PREFS_SAVE_DELAY, || {
+                        with_app(App::save_prefs);
+                    });
             }
             Err(e) => self.notice = format!("Could not change the brightness: {e:#}"),
         }

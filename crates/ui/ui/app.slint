@@ -21,8 +21,9 @@ import { TorrentsScreen } from "browse/torrents.slint";
 import { SettingsScreen } from "settings/screen.slint";
 import { Settings } from "settings/state.slint";
 import { OnboardingScreen } from "onboarding/screen.slint";
+import { ChoicePage, Choice } from "settings/choice.slint";
 import { Onboarding } from "onboarding/state.slint";
-import { SettingsRowData, SettingsGroupData } from "settings/parts.slint";
+import { SettingsRowData, SettingsGroupData, SettingsSliders } from "settings/parts.slint";
 import { AccountData } from "settings/accounts.slint";
 import { Overlay } from "overlays/state.slint";
 import { QuickSettings, TileData } from "overlays/quick-settings.slint";
@@ -32,7 +33,7 @@ import { TorrentPicker } from "overlays/torrent-picker.slint";
 import { SignInDialog } from "overlays/sign-in.slint";
 import { Icons } from "icons.slint";
 
-export { RowData, Palette, Theme, Icons, ToastData, ModalData, StatusData, Focus, Player, Browse, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData, FilterItem, Settings, Onboarding, Overlay, TileData, SettingsRowData, SettingsGroupData, AccountData }
+export { RowData, Palette, Theme, Icons, ToastData, ModalData, StatusData, Focus, Player, Browse, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData, FilterItem, Settings, Onboarding, Choice, Overlay, TileData, SettingsRowData, SettingsGroupData, SettingsSliders, AccountData }
 
 export component AppWindow inherits Window {
     title: "Anime OS";
@@ -222,6 +223,26 @@ export component AppWindow inherits Window {
                 if root.view == 7: FilesScreen {
                     width: parent.width;
                     height: parent.height;
+                    drives: Browse.files.drives;
+                    crumbs: Browse.files.crumbs;
+                    rows: Browse.files.rows;
+                    selected: Browse.files.selected;
+                    places: Browse.files.places;
+                    drive(i) => {
+                        Browse.files-drive(i);
+                    }
+                    row-clicked(i) => {
+                        Browse.files-row(i);
+                    }
+                    crumb(i) => {
+                        Browse.files-crumb(i);
+                    }
+                    add-folder => {
+                        Browse.files-add-folder();
+                    }
+                    refresh => {
+                        Browse.files-refresh();
+                    }
                 }
                 if root.view == 4: SettingsScreen {
                     width: parent.width;
@@ -291,6 +312,10 @@ export component AppWindow inherits Window {
                     resume(i) => {
                         Browse.torrent-resume(i);
                     }
+                }
+                if root.view == 11: ChoicePage {
+                    width: parent.width;
+                    height: parent.height;
                 }
                 if root.view == 8: OnboardingScreen {
                     width: parent.width;

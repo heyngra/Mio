@@ -32,14 +32,26 @@ export component ChoiceList inherits Rectangle {
     border-width: 0.8px;
     border-color: Theme.line;
     clip: true;
+    function reveal() {
+        if (root.selected * 64px < -list.content-y) {
+            list.content-y = -root.selected * 64px;
+        } else if ((root.selected + 1) * 64px > -list.content-y + list.height) {
+            list.content-y = -((root.selected + 1) * 64px - list.height);
+        }
+    }
+    changed selected => {
+        root.reveal();
+    }
+    init => {
+        list.content-y = -clamp(root.selected - 1, 0, max(0, root.rows.length - root.max-rows)) * 64px;
+    }
     list := Flickable {
         x: 0.8px;
         y: 0.8px;
         width: parent.width - 1.6px;
         height: parent.height - 1.6px;
         content-height: root.rows.length * 64px;
-        content-y: -clamp(root.selected * 64px - (root.max-rows - 1) * 32px, 0px, max(0px, root.rows.length * 64px - self.height));
-        interactive: false;
+        interactive: true;
         for row[i] in root.rows: SettingsRow {
             y: i * 64px;
             width: parent.width;
@@ -112,6 +124,7 @@ export component OnboardingFrame inherits Rectangle {
     in property <int> step;
     in property <length> panel-height;
     in property <bool> raised: false;
+    callback step-picked(int);
     in property <[string]> labels: ["Language", "Keyboard", "Wi-Fi", "Theme", "Accounts"];
     background: Theme.bg;
     VerticalLayout {
@@ -125,7 +138,9 @@ export component OnboardingFrame inherits Rectangle {
             spacing: 8px;
             for label[i] in root.labels: HorizontalLayout {
                 spacing: 8px;
-                HorizontalLayout {
+                Rectangle {
+                  width: step-row.preferred-width;
+                  step-row := HorizontalLayout {
                     spacing: 8px;
                     Rectangle {
                         width: 28px;
@@ -159,6 +174,12 @@ export component OnboardingFrame inherits Rectangle {
                         font-weight: 600;
                         vertical-alignment: center;
                     }
+                  }
+                  TouchArea {
+                      clicked => {
+                          root.step-picked(i);
+                      }
+                  }
                 }
                 if i < root.labels.length - 1: Rectangle {
                     width: 36px;
