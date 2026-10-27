@@ -70,22 +70,9 @@ export component StepNav inherits Rectangle {
 export component OnboardingFrame inherits Rectangle {
     in property <int> step;
     in property <length> panel-height;
-    in property <image> art;
     private property <[string]> labels: ["Language", "Keyboard", "Wi-Fi", "Theme", "Accounts"];
     private property <[string]> numbers: ["1", "2", "3", "4", "5"];
     background: Theme.bg;
-    if root.art.width > 0: Image {
-        x: -153.6px;
-        y: -86.4px;
-        width: 1843.2px;
-        height: 1036.8px;
-        source: root.art;
-        image-fit: cover;
-        opacity: 0.35;
-    }
-    Rectangle {
-        background: @linear-gradient(180deg, Theme.bg.with-alpha(0) 0%, Theme.bg 80%);
-    }
     VerticalLayout {
         x: (parent.width - 760px) / 2;
         y: (parent.height - (root.panel-height + 56px)) / 2;
