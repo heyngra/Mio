@@ -196,7 +196,7 @@ export component TorrentPicker inherits Rectangle {
                 vertical-alignment: center;
             }
             Text {
-                x: parent.width - 70px - 90px - 80px - 60px - 90px - 100px - 18px - 4 * 16px;
+                x: parent.width - 70px - 90px - 80px - 60px - 90px - 100px - 18px - 4 * 16px - 16px;
                 y: 18px;
                 width: 70px;
                 height: 17.6px;
@@ -208,7 +208,7 @@ export component TorrentPicker inherits Rectangle {
                 vertical-alignment: center;
             }
             Text {
-                x: parent.width - 90px - 80px - 60px - 90px - 100px - 18px - 3 * 16px;
+                x: parent.width - 90px - 80px - 60px - 90px - 100px - 18px - 3 * 16px - 16px;
                 y: 18px;
                 width: 90px;
                 height: 17.6px;
@@ -220,7 +220,7 @@ export component TorrentPicker inherits Rectangle {
                 vertical-alignment: center;
             }
             Text {
-                x: parent.width - 80px - 60px - 90px - 100px - 18px - 2 * 16px;
+                x: parent.width - 80px - 60px - 90px - 100px - 18px - 2 * 16px - 16px;
                 y: 18px;
                 width: 80px;
                 height: 17.6px;
@@ -232,7 +232,7 @@ export component TorrentPicker inherits Rectangle {
                 vertical-alignment: center;
             }
             Text {
-                x: parent.width - 60px - 90px - 100px - 18px - 16px;
+                x: parent.width - 60px - 90px - 100px - 18px - 16px - 16px;
                 y: 18px;
                 width: 60px;
                 height: 17.6px;
@@ -244,7 +244,7 @@ export component TorrentPicker inherits Rectangle {
                 vertical-alignment: center;
             }
             Text {
-                x: parent.width - 90px - 100px - 18px;
+                x: parent.width - 90px - 100px - 18px - 16px;
                 y: 18px;
                 width: 90px;
                 height: 17.6px;
@@ -270,9 +270,9 @@ export component TorrentPicker inherits Rectangle {
         }
         for release[i] in root.releases: Rectangle {
             x: root.pad;
-            y: root.pad + 203.9px + i * 80.9px;
+            y: root.pad + 203.9px + i * 81.5px;
             width: parent.width - 2 * root.pad;
-            height: 76.9px;
+            height: 77.5px;
             border-radius: 16px;
             background: release.best ? Theme.accent-soft : transparent;
             border-width: 1px;
@@ -319,7 +319,7 @@ export component TorrentPicker inherits Rectangle {
                 }
             }
             Text {
-                x: parent.width - 70px - 90px - 80px - 60px - 90px - 100px - 18px - 4 * 16px;
+                x: parent.width - 70px - 90px - 80px - 60px - 90px - 100px - 18px - 4 * 16px - 16px;
                 y: (parent.height - self.height) / 2;
                 width: 70px;
                 height: 21.6px;
@@ -330,7 +330,7 @@ export component TorrentPicker inherits Rectangle {
                 vertical-alignment: center;
             }
             Text {
-                x: parent.width - 90px - 80px - 60px - 90px - 100px - 18px - 3 * 16px;
+                x: parent.width - 90px - 80px - 60px - 90px - 100px - 18px - 3 * 16px - 16px;
                 y: (parent.height - self.height) / 2;
                 width: 90px;
                 height: 21.6px;
@@ -340,15 +340,21 @@ export component TorrentPicker inherits Rectangle {
                 vertical-alignment: center;
             }
             HorizontalLayout {
-                x: parent.width - 80px - 60px - 90px - 100px - 18px - 2 * 16px;
+                x: parent.width - 80px - 60px - 90px - 100px - 18px - 2 * 16px - 16px;
                 y: (parent.height - self.height) / 2;
                 width: 80px;
                 height: 21.6px;
                 spacing: 4px;
-                Icon {
-                    source: Icons.arrow-up;
-                    tint: Theme.ok;
-                    size: 16px;
+                Rectangle {
+                    width: 16px;
+                    height: 21.6px;
+                    Icon {
+                        x: 0px;
+                        y: 2.8px;
+                        source: Icons.arrow-up;
+                        tint: Theme.ok;
+                        size: 16px;
+                    }
                 }
                 Text {
                     text: release.seeds;
@@ -359,7 +365,7 @@ export component TorrentPicker inherits Rectangle {
                 }
             }
             Text {
-                x: parent.width - 60px - 90px - 100px - 18px - 16px;
+                x: parent.width - 60px - 90px - 100px - 18px - 16px - 16px;
                 y: (parent.height - self.height) / 2;
                 width: 60px;
                 height: 21.6px;
@@ -369,7 +375,7 @@ export component TorrentPicker inherits Rectangle {
                 vertical-alignment: center;
             }
             Text {
-                x: parent.width - 90px - 100px - 18px;
+                x: parent.width - 90px - 100px - 18px - 16px;
                 y: (parent.height - self.height) / 2;
                 width: 90px;
                 height: 21.6px;
@@ -397,24 +403,34 @@ export component TorrentPicker inherits Rectangle {
         }
         HorizontalLayout {
             x: root.pad;
-            y: parent.height - root.pad - 52px;
+            y: parent.height - 76.8px;
             width: parent.width - 2 * root.pad;
             height: 52px;
             spacing: 12px;
-            HorizontalLayout {
-                width: self.preferred-width;
-                spacing: 8px;
-                Icon {
-                    source: Icons.memory-stick;
-                    tint: Theme.dim;
-                    size: 16px;
-                }
-                Text {
-                    text: root.free;
-                    color: Theme.dim;
-                    font-size: 14px;
+            VerticalLayout {
+                alignment: center;
+                HorizontalLayout {
+                    width: self.preferred-width;
                     height: 18.9px;
-                    vertical-alignment: center;
+                    spacing: 8px;
+                    Rectangle {
+                        width: 16px;
+                        height: 18.9px;
+                        Icon {
+                            x: 0px;
+                            y: 1.45px;
+                            source: Icons.memory-stick;
+                            tint: Theme.dim;
+                            size: 16px;
+                        }
+                    }
+                    Text {
+                        text: root.free;
+                        color: Theme.dim;
+                        font-size: 14px;
+                        height: 18.9px;
+                        vertical-alignment: center;
+                    }
                 }
             }
             Rectangle {
