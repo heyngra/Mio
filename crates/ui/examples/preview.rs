@@ -5,15 +5,22 @@ use slint::{ComponentHandle, PhysicalSize, Timer, TimerMode};
 use slint_interpreter::{Compiler, ComponentInstance};
 
 const SCALE: f32 = 1.25;
-const SIZE: PhysicalSize = PhysicalSize::new(1920, 1080);
+const SIZE: (u32, u32) = (1920, 1080);
 
 fn main() {
     let mut args = std::env::args().skip(1);
     let Some(name) = args.next() else {
-        eprintln!("usage: preview <name> [out.png]");
+        eprintln!("usage: preview <name> [out.png [WxH@scale]]");
         std::process::exit(2);
     };
     let out = args.next().map(PathBuf::from);
+    let (width, height, scale) = match args.next() {
+        Some(spec) => parse_spec(&spec).unwrap_or_else(|| {
+            eprintln!("preview: the size must look like 1366x768@1, not {spec}");
+            std::process::exit(2);
+        }),
+        None => (SIZE.0, SIZE.1, SCALE),
+    };
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("ui/previews").join(format!("{name}.slint"));
 
     let mut compiler = Compiler::default();
@@ -28,11 +35,11 @@ fn main() {
     };
     let ui = definition.create().expect("create the preview component");
     ui.show().expect("show the window");
-    fit(&ui);
+    fit(&ui, width, height, scale);
     let weak = ui.as_weak();
     Timer::single_shot(Duration::from_millis(100), move || {
         if let Some(ui) = weak.upgrade() {
-            fit(&ui);
+            fit(&ui, width, height, scale);
         }
     });
 
@@ -52,10 +59,16 @@ fn main() {
     }
 }
 
-fn fit(ui: &ComponentInstance) {
+fn parse_spec(spec: &str) -> Option<(u32, u32, f32)> {
+    let (size, scale) = spec.split_once('@')?;
+    let (width, height) = size.split_once('x')?;
+    Some((width.parse().ok()?, height.parse().ok()?, scale.parse().ok()?))
+}
+
+fn fit(ui: &ComponentInstance, width: u32, height: u32, scale: f32) {
     let window = ui.window();
-    window.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: SCALE });
-    window.set_size(SIZE);
+    window.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: scale });
+    window.set_size(PhysicalSize::new(width, height));
 }
 
 fn capture(ui: &ComponentInstance, out: &Path) {
