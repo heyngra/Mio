@@ -795,7 +795,7 @@ export component PlayerScreen inherits Rectangle {
     }
     if root.scrub-open: VerticalLayout {
         x: clamp(32px + (root.avail - 64px) * root.scrub-pos - self.width / 2, 16px, root.avail - self.width - 16px);
-        y: parent.height - self.height - 150px;
+        y: parent.height - self.height - 132px;
         width: 400px;
         height: self.preferred-height;
         spacing: 6px;
@@ -832,17 +832,17 @@ export component PlayerScreen inherits Rectangle {
         HorizontalLayout {
             alignment: center;
             spacing: 8px;
-            Text {
-                text: root.scrub-delta;
-                color: root.scrub-cancel ? Theme.danger : Theme.accent;
-                font-size: 16px;
-                font-weight: 700;
-            }
             if root.scrub-chapter != "": Text {
                 text: "·  " + root.scrub-chapter;
                 color: #ffffffc0;
                 font-size: 16px;
                 font-weight: 600;
+            }
+            Text {
+                text: root.scrub-delta;
+                color: root.scrub-cancel ? Theme.danger : Theme.accent;
+                font-size: 16px;
+                font-weight: 700;
             }
         }
     }
