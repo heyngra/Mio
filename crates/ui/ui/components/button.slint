@@ -5,6 +5,7 @@ import { FocusRing } from "focus-ring.slint";
 export component Button inherits Rectangle {
     in property <string> text;
     in property <image> icon;
+    in property <bool> icon-end: false;
     in property <string> kind: "normal";
     in property <bool> small: false;
     in property <bool> enabled: true;
@@ -31,7 +32,7 @@ export component Button inherits Rectangle {
     content := HorizontalLayout {
         alignment: center;
         spacing: 10px;
-        if root.icon.width > 0: Rectangle {
+        if root.icon.width > 0 && !root.icon-end: Rectangle {
             width: 20px;
             height: parent.height;
             Icon {
@@ -48,6 +49,17 @@ export component Button inherits Rectangle {
             font-size: small ? 15px : Theme.font;
             font-weight: 600;
             vertical-alignment: center;
+        }
+        if root.icon.width > 0 && root.icon-end: Rectangle {
+            width: 20px;
+            height: parent.height;
+            Icon {
+                x: 0px;
+                y: (parent.height - self.height) / 2;
+                source: root.icon;
+                tint: root.fg;
+                size: 20px;
+            }
         }
     }
     area := TouchArea {

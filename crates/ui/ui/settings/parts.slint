@@ -15,6 +15,7 @@ export component SettingsRow inherits Rectangle {
     in property <string> value;
     in property <image> trailing-icon;
     in property <bool> chevron;
+    in property <bool> checked;
     in property <image> action-icon;
     in property <string> button-text;
     in property <float> button-opacity: 1.0;
@@ -110,6 +111,15 @@ export component SettingsRow inherits Rectangle {
                 y: 18.9px;
                 source: Icons.chevron-right;
                 tint: Theme.faint;
+                size: 20px;
+            }
+        }
+        if root.checked: Rectangle {
+            width: 20px;
+            Icon {
+                y: 18.9px;
+                source: Icons.check;
+                tint: Theme.accent;
                 size: 20px;
             }
         }

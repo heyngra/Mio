@@ -1,0 +1,165 @@
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Icon } from "../components/icon.slint";
+import { Button } from "../components/button.slint";
+
+export component ChoicePanel inherits Rectangle {
+    in property <int> rows: 1;
+    height: root.rows * 64px + 1.6px;
+    background: Theme.surface-2;
+    border-radius: 18px;
+    border-width: 0.8px;
+    border-color: Theme.line;
+    VerticalLayout {
+        x: 0.8px;
+        y: 0.8px;
+        width: parent.width - 1.6px;
+        height: parent.height - 1.6px;
+        @children
+    }
+}
+
+export component StepNav inherits Rectangle {
+    in property <bool> back: true;
+    in property <bool> skip: true;
+    in property <bool> next-chevron: true;
+    in property <string> next: "Next";
+    callback back-clicked();
+    callback skip-clicked();
+    callback next-clicked();
+    height: 52px;
+    HorizontalLayout {
+        height: 52px;
+        spacing: 12px;
+        if root.back: Button {
+            text: "Back";
+            icon: Icons.chevron-left;
+            kind: "ghost";
+            clicked => {
+                root.back-clicked();
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+        if root.skip: Button {
+            text: "Skip";
+            clicked => {
+                root.skip-clicked();
+            }
+        }
+        if root.next-chevron: Button {
+            text: root.next;
+            icon: Icons.chevron-right;
+            icon-end: true;
+            kind: "primary";
+            clicked => {
+                root.next-clicked();
+            }
+        }
+        if !root.next-chevron: Button {
+            text: root.next;
+            kind: "primary";
+            clicked => {
+                root.next-clicked();
+            }
+        }
+    }
+}
+
+export component OnboardingFrame inherits Rectangle {
+    in property <int> step;
+    in property <length> panel-height;
+    in property <image> art;
+    private property <[string]> labels: ["Language", "Keyboard", "Wi-Fi", "Theme", "Accounts"];
+    private property <[string]> numbers: ["1", "2", "3", "4", "5"];
+    background: Theme.bg;
+    if root.art.width > 0: Image {
+        x: -153.6px;
+        y: -86.4px;
+        width: 1843.2px;
+        height: 1036.8px;
+        source: root.art;
+        image-fit: cover;
+        opacity: 0.35;
+    }
+    Rectangle {
+        background: @linear-gradient(180deg, Theme.bg.with-alpha(0) 0%, Theme.bg 80%);
+    }
+    VerticalLayout {
+        x: (parent.width - 760px) / 2;
+        y: (parent.height - (root.panel-height + 56px)) / 2;
+        width: 760px;
+        spacing: 28px;
+        HorizontalLayout {
+            height: 28px;
+            alignment: center;
+            for label[i] in root.labels: HorizontalLayout {
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle {
+                        width: 28px;
+                        height: parent.height;
+                        border-radius: 14px;
+                        background: i < root.step ? Theme.accent : i == root.step ? Theme.accent-soft : Theme.surface-2;
+                        if i < root.step: Icon {
+                            x: 6px;
+                            y: 6px;
+                            source: Icons.check;
+                            tint: Theme.on-accent;
+                            size: 16px;
+                        }
+                        if i >= root.step: Text {
+                            x: 0px;
+                            y: 0px;
+                            width: parent.width;
+                            height: parent.height;
+                            text: root.numbers[i];
+                            color: i == root.step ? Theme.accent : Theme.faint;
+                            font-size: 13px;
+                            font-weight: 800;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                    Text {
+                        text: label;
+                        color: i <= root.step ? Theme.text : Theme.faint;
+                        font-size: Theme.font-small;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                }
+                if i < root.labels.length - 1: Rectangle {
+                    width: 36px;
+                    height: parent.height;
+                    Rectangle {
+                        x: 0px;
+                        y: 13px;
+                        width: 36px;
+                        height: 2px;
+                        background: Theme.surface-3;
+                    }
+                }
+            }
+        }
+        Rectangle {
+            height: root.panel-height;
+            border-radius: 32px;
+            background: Theme.surface;
+            border-width: 0.8px;
+            border-color: Theme.line;
+            drop-shadow-color: Theme.shadow;
+            drop-shadow-blur: 80px;
+            drop-shadow-offset-y: 30px;
+            VerticalLayout {
+                x: 36.8px;
+                y: 36.8px;
+                width: parent.width - 73.6px;
+                height: parent.height - 73.6px;
+                @children
+            }
+        }
+    }
+}
