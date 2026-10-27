@@ -32,13 +32,6 @@ component Swatch inherits Rectangle {
                 border-radius: 6px;
                 background: @linear-gradient(90deg, root.data.surface 0%, root.data.accent.with-alpha(0.4) 100%);
             }
-            HorizontalLayout {
-                vertical-stretch: 1;
-                spacing: 4px;
-                Rectangle { border-radius: 5px; background: root.data.surface; }
-                Rectangle { border-radius: 5px; background: root.data.surface; }
-                Rectangle { border-radius: 5px; background: root.data.accent; }
-            }
         }
     }
     TouchArea {
