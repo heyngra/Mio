@@ -10,7 +10,7 @@ component Tab inherits Rectangle {
     in property <string> text;
     in property <bool> on;
     callback clicked();
-    horizontal-stretch: 1;
+    width: 103.9px;
     height: 40px;
     border-radius: 20px;
     background: root.on ? #ffffff26 : transparent;
@@ -33,9 +33,15 @@ component SheetRow inherits Rectangle {
     in property <RowData> data;
     in property <bool> selected;
     callback clicked();
-    height: 104.4px;
-    border-radius: 16px;
-    background: root.data.marker == 1 ? Theme.accent.with-alpha(0.25) : area.has-hover ? #ffffff12 : transparent;
+    height: 108.4px;
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: 104.4px;
+        border-radius: 16px;
+        background: root.data.marker == 1 ? Theme.accent.with-alpha(0.25) : area.has-hover ? #ffffff12 : transparent;
+    }
     if root.data.thumb.width > 0: Rectangle {
         x: 10px;
         y: 10px;
@@ -193,7 +199,7 @@ export component Sheet inherits Rectangle {
     TouchArea { }
     VerticalLayout {
         padding: 24px;
-        spacing: 18px;
+        spacing: 10px;
         Rectangle {
             height: 49.6px;
             border-radius: 24px;
@@ -234,12 +240,12 @@ export component Sheet inherits Rectangle {
             }
         }
         if root.heading != "": Rectangle {
-            height: 23px;
+            height: 31px;
             Text {
                 x: 0px;
-                y: 0px;
+                y: 8px;
                 width: self.preferred-width;
-                height: parent.height;
+                height: 23px;
                 text: root.heading;
                 color: #ffffff;
                 font-size: 17px;
@@ -248,9 +254,9 @@ export component Sheet inherits Rectangle {
             }
             if root.note != "": Text {
                 x: parent.width - self.width;
-                y: 0px;
+                y: 8px;
                 width: self.preferred-width;
-                height: parent.height;
+                height: 23px;
                 text: root.note;
                 color: #ffffffa0;
                 font-size: 14px;
