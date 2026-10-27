@@ -27,7 +27,7 @@ component RecentRow inherits Rectangle {
     }
     Text {
         x: 74px;
-        y: 12px;
+        y: 10.7px;
         width: parent.width - 74px - 44px - 18px;
         height: 21.6px;
         text: root.title;
@@ -39,7 +39,7 @@ component RecentRow inherits Rectangle {
     }
     Text {
         x: 74px;
-        y: 35.6px;
+        y: 34.3px;
         width: parent.width - 74px - 44px - 18px;
         height: 18.9px;
         text: root.meta;
@@ -346,9 +346,15 @@ export component TorrentsScreen inherits Rectangle {
                 spacing: 8px;
                 Rectangle {
                     width: 12px;
-                    height: 12px;
-                    border-radius: 3px;
-                    background: Theme.accent.with-alpha(0.45);
+                    height: 18.9px;
+                    Rectangle {
+                        x: 0px;
+                        y: 3.45px;
+                        width: 12px;
+                        height: 12px;
+                        border-radius: 3px;
+                        background: Theme.accent.with-alpha(0.45);
+                    }
                 }
                 Text {
                     text: @tr("Kept for seeking back");
@@ -364,9 +370,15 @@ export component TorrentsScreen inherits Rectangle {
                 spacing: 8px;
                 Rectangle {
                     width: 12px;
-                    height: 12px;
-                    border-radius: 3px;
-                    background: Theme.accent;
+                    height: 18.9px;
+                    Rectangle {
+                        x: 0px;
+                        y: 3.45px;
+                        width: 12px;
+                        height: 12px;
+                        border-radius: 3px;
+                        background: Theme.accent;
+                    }
                 }
                 Text {
                     text: @tr("Buffered ahead");
@@ -382,9 +394,15 @@ export component TorrentsScreen inherits Rectangle {
                 spacing: 8px;
                 Rectangle {
                     width: 12px;
-                    height: 12px;
-                    border-radius: 3px;
-                    background: Theme.surface-3;
+                    height: 18.9px;
+                    Rectangle {
+                        x: 0px;
+                        y: 3.45px;
+                        width: 12px;
+                        height: 12px;
+                        border-radius: 3px;
+                        background: Theme.surface-3;
+                    }
                 }
                 Text {
                     text: @tr("Not in RAM");
@@ -425,13 +443,24 @@ export component TorrentsScreen inherits Rectangle {
             Rectangle {
                 horizontal-stretch: 1;
             }
-            Text {
-                text: root.playhead;
-                color: Theme.text;
-                font-size: 13px;
-                font-weight: 600;
-                height: 17.6px;
-                vertical-alignment: center;
+            HorizontalLayout {
+                width: self.preferred-width;
+                spacing: 6px;
+                Path {
+                    width: 9px;
+                    height: 8px;
+                    y: 4.8px;
+                    commands: "M 0 8 L 4.5 0 L 9 8 Z";
+                    fill: Theme.text;
+                }
+                Text {
+                    text: root.playhead;
+                    color: Theme.text;
+                    font-size: 13px;
+                    font-weight: 600;
+                    height: 17.6px;
+                    vertical-alignment: center;
+                }
             }
             Rectangle {
                 horizontal-stretch: 1;
@@ -481,24 +510,26 @@ export component TorrentsScreen inherits Rectangle {
         Path {
             x: 20px;
             y: 55.7px;
-            width: parent.width - 40px;
+            width: 884px;
             height: 120px;
-            viewbox-width: 600;
-            viewbox-height: 100;
+            viewbox-x: 0;
+            viewbox-y: 0;
+            viewbox-width: 884;
+            viewbox-height: 120;
             commands: root.chart-area;
             fill: Theme.accent.with-alpha(0.18);
         }
         Path {
             x: 20px;
             y: 55.7px;
-            width: parent.width - 40px;
+            width: 884px;
             height: 120px;
-            viewbox-width: 600;
-            viewbox-height: 100;
+            viewbox-x: 0;
+            viewbox-y: 0;
+            viewbox-width: 884;
+            viewbox-height: 120;
             commands: root.chart-line;
-            fill: transparent;
-            stroke: Theme.accent;
-            stroke-width: 2.5px;
+            fill: Theme.accent;
         }
         HorizontalLayout {
             x: 20px;
@@ -509,9 +540,9 @@ export component TorrentsScreen inherits Rectangle {
             alignment: start;
             HorizontalLayout {
                 width: self.preferred-width;
-                spacing: 8px;
+                spacing: 4px;
                 Text {
-                    text: root.session-down;
+                    text: @tr("Session");
                     color: Theme.text;
                     font-size: 14px;
                     font-weight: 600;
@@ -522,10 +553,17 @@ export component TorrentsScreen inherits Rectangle {
                     tint: Theme.text;
                     size: 16px;
                 }
+                Text {
+                    text: root.session-down;
+                    color: Theme.text;
+                    font-size: 14px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
             }
             HorizontalLayout {
                 width: self.preferred-width;
-                spacing: 8px;
+                spacing: 4px;
                 Icon {
                     source: Icons.arrow-up;
                     tint: Theme.dim;
@@ -566,6 +604,13 @@ export component TorrentsScreen inherits Rectangle {
                 root.resume(0);
             }
         }
+        Rectangle {
+            x: 0px;
+            y: 70.5px;
+            width: parent.width;
+            height: 1px;
+            background: Theme.line;
+        }
         RecentRow {
             y: 71.5px;
             title: root.older-title;
@@ -573,6 +618,13 @@ export component TorrentsScreen inherits Rectangle {
             resume => {
                 root.resume(1);
             }
+        }
+        Rectangle {
+            x: 0px;
+            y: 135.4px;
+            width: parent.width;
+            height: 1px;
+            background: Theme.line;
         }
         RecentRow {
             y: 136.4px;
