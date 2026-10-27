@@ -8,6 +8,7 @@ export component Toast inherits Rectangle {
     in property <ToastData> data;
     callback action();
     callback dismiss();
+    in property <float> timer: -1;
     private property <color> tone: data.kind == "warn" ? Theme.warn : data.kind == "ok" ? Theme.ok : data.kind == "danger" ? Theme.danger : Theme.accent;
     height: box.preferred-height;
     border-radius: 18px;
@@ -53,6 +54,24 @@ export component Toast inherits Rectangle {
                 wrap: word-wrap;
                 min-height: 19.6px;
                 vertical-alignment: center;
+            }
+            if root.timer >= 0: Rectangle {
+                height: 11px;
+                Rectangle {
+                    x: 0px;
+                    y: 8px;
+                    width: parent.width;
+                    height: 3px;
+                    border-radius: 2px;
+                    background: Theme.surface-3;
+                    Rectangle {
+                        x: 0px;
+                        width: parent.width * clamp(root.timer, 0.0, 1.0);
+                        height: parent.height;
+                        border-radius: 2px;
+                        background: Theme.accent;
+                    }
+                }
             }
             if root.data.action != "": Rectangle {
                 height: 44px + 10px;
