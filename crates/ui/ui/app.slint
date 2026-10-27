@@ -162,6 +162,22 @@ export component AppWindow inherits Window {
                 if root.view == 5: SeriesScreen {
                     width: parent.width;
                     height: parent.height;
+                    data: Browse.series;
+                    focus-part: Browse.series-focus;
+                    action: Browse.series-action;
+                    episode: Browse.series-episode;
+                    back => {
+                        Browse.series-back();
+                    }
+                    action-picked(i) => {
+                        Browse.series-action-picked(i);
+                    }
+                    range-picked(i) => {
+                        Browse.series-range-picked(i);
+                    }
+                    episode-picked(i) => {
+                        Browse.series-episode-picked(i);
+                    }
                 }
                 if root.view == 6: SearchScreen {
                     width: parent.width;

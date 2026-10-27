@@ -242,6 +242,8 @@ impl App {
                 let number = episode_number(episode, i);
                 EpisodeData {
                     number: number.into(),
+                    thumb: Default::default(),
+                    warn: SharedString::new(),
                     label: SharedString::new(),
                     synopsis: SharedString::new(),
                     minutes: SharedString::new(),
@@ -257,6 +259,8 @@ impl App {
 
         Some(SeriesData {
             title: series.title.clone().into(),
+            banner: Default::default(),
+            cover: Default::default(),
             native: SharedString::new(),
             score: SharedString::new(),
             facts: ModelRc::new(VecModel::from(
