@@ -104,7 +104,7 @@ function toast(icon, kind, t, b, { action, timer } = {}) {
     </div><div class="x">${ic("x", "i20")}</div></div>`;
 }
 
-function osk({ suggestions = [] } = {}) {
+function osk({ suggestions = [], go = "Search" } = {}) {
   const rows = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
   const key = (k, cls = "", w) => `<div class="k ${cls}" ${w ? `style="flex-basis:${w}px"` : ""}>${k}</div>`;
   return `<div class="osk">
@@ -112,7 +112,7 @@ function osk({ suggestions = [] } = {}) {
       <div class="grow"></div><div class="chip">${ic("keyboard", "i20")}Hide</div></div>
     <div class="krow">${[..."1234567890"].map((k) => key(k, "mod", 94)).join("")}</div>
     <div class="krow">${[...rows[0]].map((k) => key(k)).join("")}${key(ic("delete"), "mod", 120)}</div>
-    <div class="krow">${key(ic("arrow-big-up"), "mod", 80)}${[...rows[1]].map((k) => key(k)).join("")}${key("Search", "go", 170)}</div>
+    <div class="krow">${key(ic("arrow-big-up"), "mod", 80)}${[...rows[1]].map((k) => key(k)).join("")}${key(go, "go", 170)}</div>
     <div class="krow">${key("?123", "mod", 120)}${[...rows[2]].map((k) => key(k)).join("")}${key("-", "", 94)}${key(";", "", 94)}${key(ic("globe"), "mod", 94)}</div>
     <div class="krow">${key("", "", 640)}</div>
   </div>`;

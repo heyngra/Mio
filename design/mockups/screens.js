@@ -518,10 +518,10 @@ SCREENS.gamepad = () => {
       <div class="grow"></div><span class="row gap8">${ic("gamepad-2", "i20")}Xbox controller</span></div>`);
 };
 
-function onboarding(step, body) {
+function onboarding(step, body, { raised = false } = {}) {
   const steps = ["Language", "Keyboard", "Wi-Fi", "Theme", "Accounts"];
   return `<div style="position:absolute;inset:0;background:var(--bg);overflow:hidden">
-    <div class="col" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:760px">
+    <div class="col" style="position:absolute;left:50%;${raised ? "top:20px;transform:translateX(-50%)" : "top:50%;transform:translate(-50%,-50%)"};width:760px">
       <div class="row gap8" style="justify-content:center">${steps.map((s, i) => `<div class="row gap8" style="font-weight:600;font-size:14px;color:${i <= step ? "var(--text)" : "var(--faint)"}">
         <div style="width:28px;height:28px;border-radius:14px;display:grid;place-items:center;font-size:13px;font-weight:800;background:${i < step ? "var(--accent)" : i === step ? "var(--accent-soft)" : "var(--surface-2)"};color:${i < step ? "var(--on-accent)" : i === step ? "var(--accent)" : "var(--faint)"}">${i < step ? ic("check", "i16") : i + 1}</div>${s}</div>${i < steps.length - 1 ? `<div style="width:36px;height:2px;background:var(--surface-3)"></div>` : ""}`).join("")}</div>
       <div class="panel" style="margin-top:28px;padding:36px;border-radius:32px;box-shadow:0 30px 80px var(--shadow)">${body}</div>
@@ -550,6 +550,15 @@ SCREENS["onboarding-wifi"] = () => onboarding(2, `
     ${listRow("wifi-low", "UPC Wi-Free", "Open", "")}
   </div>
   ${obNav()}`);
+SCREENS["onboarding-wifi-password"] = ({ error = "" } = {}) => `${onboarding(2, `
+  <h1>Join HomeNet</h1>
+  <div class="dim" style="margin-top:6px;font-size:15px">Secured · strong signal</div>
+  <div class="row gap12" style="margin-top:22px;height:56px;padding:0 18px;border-radius:16px;background:var(--surface-2);border:2px solid var(--accent)">
+    <span style="color:var(--dim)">${ic("lock", "i20")}</span>
+    <span class="grow" style="font-size:17px;letter-spacing:2px">••••••••<span style="display:inline-block;width:2px;height:22px;background:var(--accent);vertical-align:middle;margin-left:2px"></span></span>
+    <span class="row gap8" style="color:var(--dim);font-weight:600">${ic("eye", "i20")}Show</span></div>
+  <div style="margin-top:10px;height:21.6px;color:var(--danger);font-size:15px">${error}</div>
+  ${obNav({ skip: false, next: "Join" })}`, { raised: true })}${osk({ go: "Join" })}`;
 SCREENS["onboarding-theme"] = () => onboarding(3, `
   <h1>Pick a look</h1>
   <div class="row" style="margin-top:24px;gap:14px;flex-wrap:wrap">${THEMES.map((t) => themeCard(t, t[0] === document.documentElement.dataset.theme, 218)).join("")}</div>
