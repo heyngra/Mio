@@ -1,0 +1,587 @@
+import { Theme } from "../theme.slint";
+import { Button } from "../components/button.slint";
+import { Tag } from "../components/tag.slint";
+import { Chip } from "../components/chip.slint";
+import { Icon } from "../components/icon.slint";
+import { Icons } from "../icons.slint";
+
+component RecentRow inherits Rectangle {
+    in property <string> title;
+    in property <string> meta;
+    callback resume();
+    height: 64px;
+    Rectangle {
+        x: 18px;
+        y: 12px;
+        width: 40px;
+        height: 40px;
+        border-radius: Theme.r-small;
+        background: Theme.surface-2;
+        Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: Icons.history;
+            tint: Theme.dim;
+            size: 20px;
+        }
+    }
+    Text {
+        x: 74px;
+        y: 12px;
+        width: parent.width - 74px - 44px - 18px;
+        height: 21.6px;
+        text: root.title;
+        color: Theme.text;
+        font-size: 16px;
+        font-weight: 600;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Text {
+        x: 74px;
+        y: 35.6px;
+        width: parent.width - 74px - 44px - 18px;
+        height: 18.9px;
+        text: root.meta;
+        color: Theme.dim;
+        font-size: 14px;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        x: parent.width - 62.8px;
+        y: 10px;
+        width: 44px;
+        height: 44px;
+        border-radius: 22px;
+        border-width: 1px;
+        border-color: Theme.line;
+        Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: Icons.rotate-cw;
+            tint: Theme.text;
+            size: 20px;
+        }
+        TouchArea {
+            clicked => {
+                root.resume();
+            }
+        }
+    }
+}
+export component TorrentsScreen inherits Rectangle {
+    in property <string> title;
+    in property <image> cover-art;
+    in property <string> state;
+    in property <image> state-icon;
+    in property <string> batch;
+    in property <string> indexer;
+    in property <string> meta;
+    in property <string> down;
+    in property <string> up;
+    in property <string> peers;
+    in property <string> memory;
+    in property <[int]> pieces;
+    in property <string> playhead;
+    in property <string> duration;
+    in property <string> session-down;
+    in property <string> session-up;
+    in property <string> link;
+    in property <string> chart-line;
+    in property <string> chart-area;
+    in property <string> recent-title;
+    in property <string> recent-meta;
+    in property <string> older-title;
+    in property <string> older-meta;
+    in property <string> oldest-title;
+    in property <string> oldest-meta;
+    callback add-torrent();
+    callback pause();
+    callback stop();
+    callback resume(int);
+
+    private property <length> side: 40px;
+
+    HorizontalLayout {
+        x: root.side;
+        y: 28px;
+        width: parent.width - 2 * root.side - 450px;
+        height: 56px;
+        spacing: 16px;
+        Text {
+            text: @tr("Torrents");
+            color: Theme.text;
+            font-size: 30px;
+            font-weight: 800;
+            letter-spacing: -0.6px;
+            height: 56px;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+        VerticalLayout {
+            alignment: center;
+            Chip {
+                text: @tr("VPN · WireGuard (NL)");
+                icon: Icons.shield-check;
+                icon-size: 16px;
+                on: true;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Button {
+                text: @tr("Add torrent");
+                icon: Icons.plus;
+                kind: "primary";
+                clicked => {
+                    root.add-torrent();
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        x: root.side;
+        y: 104px;
+        width: parent.width - 2 * root.side;
+        height: 284.1px;
+        border-radius: 18px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.line;
+        Rectangle {
+            x: 22px;
+            y: 22px;
+            width: parent.width - 44px;
+            height: 136px;
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: 96px;
+                height: 136px;
+                border-radius: 12px;
+                clip: true;
+                background: Theme.surface-2;
+                Image {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.cover-art;
+                    image-fit: cover;
+                }
+            }
+            HorizontalLayout {
+                x: 116px;
+                y: 0px;
+                width: parent.width - 116px;
+                height: 136px;
+                spacing: 20px;
+                Rectangle {
+                    width: parent.width - 112.8px - 20px;
+                    height: 123.6px;
+                    y: 6.2px;
+                    HorizontalLayout {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: 24px;
+                        spacing: 8px;
+                        alignment: start;
+                        Tag {
+                            text: root.state;
+                            icon: root.state-icon;
+                            kind: "accent";
+                        }
+                        Tag {
+                            text: root.batch;
+                        }
+                        Tag {
+                            text: root.indexer;
+                        }
+                    }
+                    Text {
+                        x: 0px;
+                        y: 34px;
+                        width: parent.width;
+                        height: 28.4px;
+                        text: root.title;
+                        color: Theme.text;
+                        font-size: 21px;
+                        font-weight: 700;
+                        letter-spacing: -0.2px;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        x: 0px;
+                        y: 66.4px;
+                        width: parent.width;
+                        height: 21.6px;
+                        text: root.meta;
+                        color: Theme.dim;
+                        font-size: 16px;
+                        vertical-alignment: center;
+                    }
+                    HorizontalLayout {
+                        x: 0px;
+                        y: 102px;
+                        width: parent.width;
+                        height: 21.6px;
+                        spacing: 24px;
+                        alignment: start;
+                        stats-down := HorizontalLayout {
+                            width: self.preferred-width;
+                            spacing: 8px;
+                            Icon {
+                                source: Icons.arrow-down;
+                                tint: Theme.text;
+                                size: 20px;
+                            }
+                            Text {
+                                text: root.down;
+                                color: Theme.text;
+                                font-size: 16px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                        }
+                        HorizontalLayout {
+                            width: self.preferred-width;
+                            spacing: 8px;
+                            Icon {
+                                source: Icons.arrow-up;
+                                tint: Theme.dim;
+                                size: 20px;
+                            }
+                            Text {
+                                text: root.up;
+                                color: Theme.dim;
+                                font-size: 16px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                        }
+                        HorizontalLayout {
+                            width: self.preferred-width;
+                            spacing: 8px;
+                            Icon {
+                                source: Icons.users;
+                                tint: Theme.dim;
+                                size: 20px;
+                            }
+                            Text {
+                                text: root.peers;
+                                color: Theme.dim;
+                                font-size: 16px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                        }
+                        HorizontalLayout {
+                            width: self.preferred-width;
+                            spacing: 8px;
+                            Icon {
+                                source: Icons.memory-stick;
+                                tint: Theme.dim;
+                                size: 20px;
+                            }
+                            Text {
+                                text: root.memory;
+                                color: Theme.dim;
+                                font-size: 16px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 8px;
+                    alignment: center;
+                    Button {
+                        width: 112.8px;
+                        text: @tr("Pause");
+                        icon: Icons.pause;
+                        small: true;
+                        clicked => {
+                            root.pause();
+                        }
+                    }
+                    Button {
+                        width: 112.8px;
+                        text: @tr("Stop");
+                        icon: Icons.x;
+                        small: true;
+                        kind: "danger";
+                        clicked => {
+                            root.stop();
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            x: 22px;
+            y: 180.8px;
+            width: parent.width - 44px;
+            height: 18.9px;
+            spacing: 12px;
+            Text {
+                text: @tr("Episode 7 in RAM");
+                color: Theme.dim;
+                font-size: 14px;
+                font-weight: 600;
+                height: 18.9px;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+            HorizontalLayout {
+                width: self.preferred-width;
+                spacing: 8px;
+                Rectangle {
+                    width: 12px;
+                    height: 12px;
+                    border-radius: 3px;
+                    background: Theme.accent.with-alpha(0.45);
+                }
+                Text {
+                    text: @tr("Kept for seeking back");
+                    color: Theme.faint;
+                    font-size: 14px;
+                    font-weight: 600;
+                    height: 18.9px;
+                    vertical-alignment: center;
+                }
+            }
+            HorizontalLayout {
+                width: self.preferred-width;
+                spacing: 8px;
+                Rectangle {
+                    width: 12px;
+                    height: 12px;
+                    border-radius: 3px;
+                    background: Theme.accent;
+                }
+                Text {
+                    text: @tr("Buffered ahead");
+                    color: Theme.faint;
+                    font-size: 14px;
+                    font-weight: 600;
+                    height: 18.9px;
+                    vertical-alignment: center;
+                }
+            }
+            HorizontalLayout {
+                width: self.preferred-width;
+                spacing: 8px;
+                Rectangle {
+                    width: 12px;
+                    height: 12px;
+                    border-radius: 3px;
+                    background: Theme.surface-3;
+                }
+                Text {
+                    text: @tr("Not in RAM");
+                    color: Theme.faint;
+                    font-size: 14px;
+                    font-weight: 600;
+                    height: 18.9px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        HorizontalLayout {
+            x: 22px;
+            y: 209.7px;
+            width: parent.width - 44px;
+            height: 28px;
+            spacing: 2px;
+            for piece in root.pieces: Rectangle {
+                height: 28px;
+                border-radius: 2px;
+                background: piece == 1 ? Theme.accent.with-alpha(0.45) : piece == 2 ? #ffffff : piece == 3 ? Theme.accent : Theme.surface-3;
+            }
+        }
+        HorizontalLayout {
+            x: 22px;
+            y: 243.7px;
+            width: parent.width - 44px;
+            height: 17.6px;
+            spacing: 8px;
+            Text {
+                text: "0:00";
+                color: Theme.faint;
+                font-size: 13px;
+                font-weight: 600;
+                height: 17.6px;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+            Text {
+                text: root.playhead;
+                color: Theme.text;
+                font-size: 13px;
+                font-weight: 600;
+                height: 17.6px;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+            Text {
+                text: root.duration;
+                color: Theme.faint;
+                font-size: 13px;
+                font-weight: 600;
+                height: 17.6px;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    Rectangle {
+        x: root.side;
+        y: 408.1px;
+        width: parent.width - 2 * root.side - 440px;
+        height: 234.7px;
+        border-radius: 18px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.line;
+        Text {
+            x: 20px;
+            y: 20px;
+            width: self.preferred-width;
+            height: 23px;
+            text: @tr("Network");
+            color: Theme.text;
+            font-size: 17px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+        Text {
+            x: parent.width - self.width - 20px;
+            y: 20px;
+            width: self.preferred-width;
+            height: 23px;
+            text: @tr("Last 2 minutes");
+            color: Theme.dim;
+            font-size: 14px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        Path {
+            x: 20px;
+            y: 55.7px;
+            width: parent.width - 40px;
+            height: 120px;
+            viewbox-width: 600;
+            viewbox-height: 100;
+            commands: root.chart-area;
+            fill: Theme.accent.with-alpha(0.18);
+        }
+        Path {
+            x: 20px;
+            y: 55.7px;
+            width: parent.width - 40px;
+            height: 120px;
+            viewbox-width: 600;
+            viewbox-height: 100;
+            commands: root.chart-line;
+            fill: transparent;
+            stroke: Theme.accent;
+            stroke-width: 2.5px;
+        }
+        HorizontalLayout {
+            x: 20px;
+            y: 193.3px;
+            width: parent.width - 40px;
+            height: 20.5px;
+            spacing: 24px;
+            alignment: start;
+            HorizontalLayout {
+                width: self.preferred-width;
+                spacing: 8px;
+                Text {
+                    text: root.session-down;
+                    color: Theme.text;
+                    font-size: 14px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                Icon {
+                    source: Icons.arrow-down;
+                    tint: Theme.text;
+                    size: 16px;
+                }
+            }
+            HorizontalLayout {
+                width: self.preferred-width;
+                spacing: 8px;
+                Icon {
+                    source: Icons.arrow-up;
+                    tint: Theme.dim;
+                    size: 16px;
+                }
+                Text {
+                    text: root.session-up;
+                    color: Theme.dim;
+                    font-size: 14px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+            }
+            Text {
+                text: root.link;
+                color: Theme.dim;
+                font-size: 14px;
+                font-weight: 600;
+                height: 18.9px;
+                vertical-alignment: center;
+            }
+        }
+    }
+    Rectangle {
+        x: parent.width - root.side - 420px;
+        y: 408.1px;
+        width: 420px;
+        height: 234.7px;
+        border-radius: 18px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.line;
+        RecentRow {
+            y: 6.8px;
+            title: root.recent-title;
+            meta: root.recent-meta;
+            resume => {
+                root.resume(0);
+            }
+        }
+        RecentRow {
+            y: 71.5px;
+            title: root.older-title;
+            meta: root.older-meta;
+            resume => {
+                root.resume(1);
+            }
+        }
+        RecentRow {
+            y: 136.4px;
+            title: root.oldest-title;
+            meta: root.oldest-meta;
+            resume => {
+                root.resume(2);
+            }
+        }
+    }
+}
+
