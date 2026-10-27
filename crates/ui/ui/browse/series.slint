@@ -1,23 +1,38 @@
 import { Theme, Focus } from "../theme.slint";
-import { Browse } from "state.slint";
-import { SeriesData } from "../types.slint";
+import { SeriesData, SourceData } from "../types.slint";
 import { Button } from "../components/button.slint";
 import { Tag } from "../components/tag.slint";
+import { Chip } from "../components/chip.slint";
+import { Star } from "../components/star.slint";
 import { FilterSeg } from "../components/seg.slint";
 import { Icon } from "../components/icon.slint";
 import { Icons } from "../icons.slint";
 
 export component SeriesScreen inherits Rectangle {
+    in property <SeriesData> data;
+    in property <int> focus-part: 0;
+    in property <int> action: 0;
+    in property <int> episode: 0;
+    in property <string> sort-label: "Oldest first";
+    callback back();
+    callback action-picked(int);
+    callback range-picked(int);
+    callback episode-picked(int);
+
     private property <length> side: 40px;
-    private property <SeriesData> data: Browse.series;
     private property <length> body-top: 711px;
-    private property <int> focus-episode: Browse.series-episode;
+    private property <length> row-step: 155.8px;
+    private property <length> row-h: 151.8px;
+    private property <length> text-x: 274px;
 
     page := Flickable {
+        x: 0px;
+        y: 0px;
         width: parent.width;
         height: parent.height;
         content-width: parent.width;
-        content-height: root.body-top + root.data.episodes.length * 156px + 40px;
+        content-height: root.body-top + root.data.episodes.length * root.row-step + 40px;
+
         Rectangle {
             x: 0px;
             y: 0px;
@@ -25,8 +40,17 @@ export component SeriesScreen inherits Rectangle {
             height: 380px;
             clip: true;
             background: @linear-gradient(135deg, root.data.c1 0%, root.data.c2 100%);
-            Text {
+            if root.data.banner.width > 0: Image {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                source: root.data.banner;
+                image-fit: cover;
+            }
+            if root.data.banner.width <= 0: Text {
                 x: parent.width * 0.34;
+                y: 0px;
                 width: parent.width * 0.66;
                 height: parent.height;
                 text: root.data.initials;
@@ -37,9 +61,17 @@ export component SeriesScreen inherits Rectangle {
                 vertical-alignment: center;
             }
             Rectangle {
-                background: @linear-gradient(90deg, Theme.hero-fade 0%, Theme.hero-fade.with-alpha(0.82) 36%, Theme.hero-fade.with-alpha(0.15) 70%, Theme.hero-fade.with-alpha(0.25) 100%);
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                background: @linear-gradient(90deg, Theme.hero-fade.with-alpha(0.97) 0%, Theme.hero-fade.with-alpha(0.82) 36%, Theme.hero-fade.with-alpha(0.15) 70%, Theme.hero-fade.with-alpha(0.25) 100%);
             }
             Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
                 background: @linear-gradient(0deg, Theme.hero-fade 0%, #00000000 45%);
             }
         }
@@ -53,7 +85,7 @@ export component SeriesScreen inherits Rectangle {
                 icon: Icons.chevron-left;
                 small: true;
                 clicked => {
-                    Browse.series-back();
+                    root.back();
                 }
             }
         }
@@ -66,10 +98,26 @@ export component SeriesScreen inherits Rectangle {
             drop-shadow-blur: 22px;
             drop-shadow-offset-y: 8px;
             Rectangle {
-                border-radius: Theme.r-card - 2px;
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                border-radius: Theme.r-art;
                 clip: true;
                 background: @linear-gradient(135deg, root.data.c1 0%, root.data.c2 100%);
-                Text {
+                if root.data.cover.width > 0: Image {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.data.cover;
+                    image-fit: cover;
+                }
+                if root.data.cover.width <= 0: Text {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: parent.height;
                     text: root.data.initials;
                     color: #ffffff48;
                     font-size: 64px;
@@ -80,21 +128,22 @@ export component SeriesScreen inherits Rectangle {
             }
         }
         if root.data.native != "": Text {
-            x: 274px;
-            y: 325px;
-            width: parent.width - 314px;
-            height: 22px;
+            x: root.text-x;
+            y: 320.7px;
+            width: parent.width - root.text-x - root.side;
+            height: 21.6px;
             text: root.data.native;
             color: Theme.faint;
-            font-size: Theme.font;
+            font-size: 16px;
             font-weight: 600;
             overflow: elide;
+            vertical-alignment: center;
         }
         Text {
-            x: 274px;
-            y: 351px;
-            width: parent.width - 314px;
-            height: 52px;
+            x: root.text-x;
+            y: 346.3px;
+            width: parent.width - root.text-x - root.side;
+            height: 56.7px;
             text: root.data.title;
             color: Theme.text;
             font-size: 42px;
@@ -104,66 +153,76 @@ export component SeriesScreen inherits Rectangle {
             overflow: elide;
         }
         HorizontalLayout {
-            x: 274px;
+            x: root.text-x;
             y: 415px;
-            width: parent.width - 314px;
+            width: parent.width - root.text-x - root.side;
             height: 24px;
             spacing: 12px;
             alignment: start;
             if root.data.score != "": HorizontalLayout {
+                width: self.preferred-width;
                 spacing: 5px;
-                alignment: center;
-                Icon {
-                    source: Icons.star;
-                    tint: Theme.warn;
-                    size: 16px;
+                alignment: start;
+                Star {
+                    width: 16px;
+                    height: 16px;
                 }
                 Text {
                     text: root.data.score;
                     color: Theme.warn;
-                    font-size: Theme.font;
+                    font-size: 16px;
                     font-weight: 700;
+                    height: 21.6px;
                     vertical-alignment: center;
                 }
             }
             for fact in root.data.facts: HorizontalLayout {
+                width: self.preferred-width;
                 spacing: 12px;
-                alignment: center;
+                alignment: start;
                 Rectangle {
                     width: 4px;
-                    height: 4px;
-                    border-radius: 2px;
-                    background: Theme.faint;
-                    y: (parent.height - self.height) / 2;
+                    height: 24px;
+                    Rectangle {
+                        x: 0px;
+                        y: 10px;
+                        width: 4px;
+                        height: 4px;
+                        border-radius: 2px;
+                        background: Theme.faint;
+                    }
                 }
                 Text {
                     text: fact;
                     color: Theme.dim;
-                    font-size: Theme.font;
+                    font-size: 16px;
                     font-weight: 500;
+                    height: 21.6px;
                     vertical-alignment: center;
                 }
             }
             for genre in root.data.genres: Tag {
                 text: genre;
                 kind: "normal";
-                y: (parent.height - self.height) / 2;
             }
         }
         Text {
             x: root.side;
             y: 469px;
-            width: min(860px, parent.width - 434px);
-            height: 74px;
+            width: 860px;
+            height: 74.4px;
             text: root.data.synopsis;
             color: Theme.dim;
-            font-size: Theme.font;
+            font-size: 16px;
+            font-weight: 400;
+            line-height-factor: Theme.lh-desc;
             wrap: word-wrap;
             overflow: elide;
+            vertical-alignment: top;
         }
         HorizontalLayout {
             x: root.side;
-            y: 565px;
+            y: 565.4px;
             height: 52px;
             spacing: 12px;
             alignment: start;
@@ -171,33 +230,45 @@ export component SeriesScreen inherits Rectangle {
                 text: root.data.primary;
                 icon: Icons.play;
                 kind: "primary";
-                focused: Browse.series-focus == 0 && Browse.series-action == 0;
+                focused: root.focus-part == 0 && root.action == 0;
                 clicked => {
-                    Browse.series-action-picked(0);
+                    root.action-picked(0);
                 }
             }
             Button {
                 text: root.data.progress;
                 icon: Icons.list-checks;
-                focused: Browse.series-focus == 0 && Browse.series-action == 1;
+                focused: root.focus-part == 0 && root.action == 1;
                 clicked => {
-                    Browse.series-action-picked(1);
+                    root.action-picked(1);
                 }
             }
             Button {
                 text: @tr("Find torrents");
                 icon: Icons.magnet;
-                enabled: false;
+                focused: root.focus-part == 0 && root.action == 2;
                 clicked => {
-                    Browse.series-action-picked(2);
+                    root.action-picked(2);
                 }
             }
-            Button {
-                text: "";
-                icon: Icons.ellipsis;
-                focused: Browse.series-focus == 0 && Browse.series-action == 3;
-                clicked => {
-                    Browse.series-action-picked(3);
+            Rectangle {
+                width: 52px;
+                height: 52px;
+                border-radius: 26px;
+                background: Theme.surface-2;
+                border-width: 1px;
+                border-color: Theme.line;
+                Icon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    source: Icons.ellipsis;
+                    tint: Theme.text;
+                    size: 20px;
+                }
+                TouchArea {
+                    clicked => {
+                        root.action-picked(3);
+                    }
                 }
             }
         }
@@ -205,13 +276,14 @@ export component SeriesScreen inherits Rectangle {
             x: parent.width - root.side - 330px;
             y: 469px;
             width: 330px;
-            height: 12px + root.data.sources.length * 64px;
+            height: 13.6px + root.data.sources.length * 64px;
             border-radius: 18px;
             background: Theme.surface;
             border-width: 1px;
             border-color: Theme.line;
             for source[i] in root.data.sources: Rectangle {
-                y: 6px + i * 64px;
+                x: 0px;
+                y: 6.8px + i * 64px;
                 width: parent.width;
                 height: 64px;
                 HorizontalLayout {
@@ -225,7 +297,9 @@ export component SeriesScreen inherits Rectangle {
                         border-radius: Theme.r-small;
                         background: i == 0 ? Theme.accent-soft : Theme.surface-2;
                         Icon {
-                            source: Icons.hard-drive;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            source: i == 0 ? Icons.hard-drive : Icons.magnet;
                             tint: i == 0 ? Theme.accent : Theme.dim;
                             size: 20px;
                         }
@@ -237,41 +311,56 @@ export component SeriesScreen inherits Rectangle {
                         Text {
                             text: source.title;
                             color: Theme.text;
-                            font-size: Theme.font;
+                            font-size: 16px;
                             font-weight: 600;
+                            height: 21.6px;
                             overflow: elide;
+                            vertical-alignment: center;
                         }
                         Text {
                             text: source.subtitle;
                             color: Theme.dim;
-                            font-size: Theme.font-small;
+                            font-size: 14px;
+                            height: 18.9px;
                             overflow: elide;
+                            vertical-alignment: center;
                         }
                     }
                 }
             }
         }
-        FilterSeg {
+        HorizontalLayout {
             x: root.side;
-            y: 647px;
-            items: root.data.tabs;
-            current: 0;
-        }
-        if root.data.range-shown: FilterSeg {
-            x: parent.width - root.side - self.width;
-            y: 647px;
-            items: root.data.ranges;
-            current: root.data.range;
-            focused: Browse.series-focus == 1 ? root.data.range : -1;
-            picked(i) => {
-                Browse.series-range-picked(i);
+            y: 647.4px;
+            width: parent.width - 2 * root.side;
+            height: 49.6px;
+            spacing: 12px;
+            FilterSeg {
+                items: root.data.tabs;
+                current: 0;
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+            if root.data.range-shown: FilterSeg {
+                items: root.data.ranges;
+                current: root.data.range;
+                focused: root.focus-part == 1 ? root.data.range : -1;
+                picked(i) => {
+                    root.range-picked(i);
+                }
+            }
+            Chip {
+                text: root.sort-label;
+                icon: Icons.arrow-up-down;
+                icon-size: 16px;
             }
         }
         for ep[i] in root.data.episodes: Rectangle {
             x: root.side;
-            y: root.body-top + i * 156px;
+            y: root.body-top + i * root.row-step;
             width: parent.width - 2 * root.side;
-            height: 152px;
+            height: root.row-h;
             border-radius: 18px;
             background: ep.current ? Theme.accent-soft : transparent;
             HorizontalLayout {
@@ -279,11 +368,24 @@ export component SeriesScreen inherits Rectangle {
                 spacing: 20px;
                 Rectangle {
                     width: 220px;
-                    height: 123.75px;
+                    height: 123.8px;
                     clip: true;
                     border-radius: 12px;
                     background: @linear-gradient(135deg, root.data.c1 0%, root.data.c2 100%);
-                    Text {
+                    if ep.thumb.width > 0: Image {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: parent.height;
+                        source: ep.thumb;
+                        image-fit: cover;
+                        opacity: ep.watched ? 0.55 : 1.0;
+                    }
+                    if ep.thumb.width <= 0: Text {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: parent.height;
                         text: ep.number;
                         color: #ffffff40;
                         font-size: 48px;
@@ -292,22 +394,31 @@ export component SeriesScreen inherits Rectangle {
                         vertical-alignment: center;
                     }
                     if ep.watched: Rectangle {
-                        background: #00000059;
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: parent.height;
                         Icon {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
                             source: Icons.circle-check;
                             tint: #ffffff;
                             size: 36px;
-                            x: (parent.width - self.width) / 2;
-                            y: (parent.height - self.height) / 2;
                         }
                     }
                     if ep.progress >= 0: Rectangle {
+                        x: 0px;
                         y: parent.height - self.height;
                         width: parent.width;
                         height: 5px;
                         background: #00000080;
                         Rectangle {
+                            x: 0px;
+                            y: 0px;
                             width: parent.width * clamp(ep.progress, 0.0, 1.0);
+                            height: parent.height;
+                            border-top-right-radius: 3px;
+                            border-bottom-right-radius: 3px;
                             background: Theme.accent;
                         }
                     }
@@ -317,32 +428,38 @@ export component SeriesScreen inherits Rectangle {
                     alignment: center;
                     horizontal-stretch: 1;
                     HorizontalLayout {
-                        height: 24px;
+                        height: 23px;
                         spacing: 8px;
                         alignment: start;
                         Text {
                             text: ep.number;
                             color: Theme.dim;
-                            font-size: Theme.font;
+                            font-size: 16px;
                             font-weight: 700;
+                            height: 21.6px;
                             vertical-alignment: center;
                         }
                         Text {
                             text: ep.label;
                             color: Theme.text;
-                            font-size: Theme.font-lg;
+                            font-size: 17px;
                             font-weight: 700;
+                            height: 23px;
                             vertical-alignment: center;
                             overflow: elide;
                         }
+                        if ep.warn != "": Tag {
+                            text: ep.warn;
+                            kind: "warn";
+                        }
                     }
                     Text {
-                        height: 40px;
+                        height: 18.9px;
                         text: ep.synopsis;
                         color: Theme.dim;
-                        font-size: Theme.font-small;
-                        wrap: word-wrap;
+                        font-size: 14px;
                         overflow: elide;
+                        vertical-alignment: center;
                     }
                     HorizontalLayout {
                         height: 24px;
@@ -350,40 +467,37 @@ export component SeriesScreen inherits Rectangle {
                         alignment: start;
                         Tag {
                             text: ep.minutes;
-                            y: (parent.height - self.height) / 2;
                         }
                         Tag {
                             text: ep.quality;
-                            y: (parent.height - self.height) / 2;
                         }
                         Tag {
                             text: ep.audio;
-                            y: (parent.height - self.height) / 2;
                         }
                         if ep.left != "": Tag {
                             text: ep.left;
                             kind: "accent";
-                            y: (parent.height - self.height) / 2;
                         }
                     }
                 }
                 Button {
+                    width: 44px;
                     text: "";
                     icon: ep.watched ? Icons.rotate-ccw : Icons.play;
                     kind: "ghost";
                     small: true;
-                    y: (parent.height - self.height) / 2;
+                    focused: root.focus-part == 2 && i == root.episode;
                     clicked => {
-                        Browse.series-episode-picked(i);
+                        root.episode-picked(i);
                     }
                 }
             }
             TouchArea {
                 clicked => {
-                    Browse.series-episode-picked(i);
+                    root.episode-picked(i);
                 }
             }
-            if Browse.series-focus == 2 && i == Browse.series-episode: Rectangle {
+            if root.focus-part == 2 && i == root.episode: Rectangle {
                 x: 3px;
                 y: 3px;
                 width: parent.width - 6px;
@@ -395,12 +509,12 @@ export component SeriesScreen inherits Rectangle {
             }
         }
     }
-    changed focus-episode => {
-        if Browse.series-focus == 2 {
-            if root.body-top + Browse.series-episode * 156px < -page.content-y + 80px {
-                page.content-y = -(root.body-top + Browse.series-episode * 156px - 80px);
-            } else if root.body-top + Browse.series-episode * 156px + 152px > -page.content-y + page.height {
-                page.content-y = -(root.body-top + Browse.series-episode * 156px + 152px - page.height + 24px);
+    changed episode => {
+        if root.focus-part == 2 {
+            if root.body-top + root.episode * root.row-step < -page.content-y + 80px {
+                page.content-y = -(root.body-top + root.episode * root.row-step - 80px);
+            } else if root.body-top + root.episode * root.row-step + root.row-h > -page.content-y + page.height {
+                page.content-y = -(root.body-top + root.episode * root.row-step + root.row-h - page.height + 24px);
             }
         }
     }
