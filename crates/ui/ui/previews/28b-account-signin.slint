@@ -1,0 +1,86 @@
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Rail } from "../shell/rail.slint";
+import { Status } from "../shell/status.slint";
+import { AccountsScreen } from "../settings/accounts.slint";
+import { SignInDialog } from "../overlays/sign-in.slint";
+
+export component Preview inherits Window {
+    background: Theme.bg;
+    default-font-family: Theme.font-family;
+
+    Rail {
+        x: 0px;
+        y: 0px;
+        width: 92px;
+        height: 864px;
+        active: 6;
+        torrents: 1;
+        show-schedule: true;
+        show-torrents: true;
+    }
+
+    AccountsScreen {
+        x: 92px;
+        y: 0px;
+        width: 1444px;
+        height: 864px;
+        anilist: {
+            logo: #02a9ff,
+            logo-text: "AL",
+            name: "AniList",
+            primary: true,
+            signed-in: true,
+            line: "yuki_watches · synced 2 min ago",
+            episodes: "412 episodes",
+            days: "8.2 days",
+        };
+        mal: {
+            logo: #2e51a2,
+            logo-text: "MAL",
+            name: "MyAnimeList",
+            primary: false,
+            signed-in: false,
+            line: "Not signed in",
+            episodes: "",
+            days: "",
+        };
+        sync-source: "AniList";
+        watched-at: "80%";
+        private-mode: false;
+        notify-new: true;
+    }
+
+    status-bar := Rectangle {
+        x: 0px;
+        y: 16px;
+        width: 1536px;
+        height: 44px;
+        Status {
+            x: 1536px - self.pill-width - 20px;
+            y: 0px;
+            data: {
+                speed: "",
+                not-saving: false,
+                volume-icon: Icons.volume-2,
+                wifi-icon: Icons.wifi,
+                battery-icon: Icons.battery-full,
+                battery-text: "78%",
+                battery-low: false,
+                time: "21:42",
+            };
+        }
+    }
+
+    SignInDialog {
+        x: 0px;
+        y: 0px;
+        width: 1536px;
+        height: 864px;
+        logo-color: #2e51a2;
+        logo-text: "MAL";
+        title: "Sign in to MyAnimeList";
+        waiting: "Waiting";
+        qr: [true, true, true, true, true, true, true, false, false, true, false, false, true, true, false, true, true, false, true, true, true, true, true, true, true, true, false, false, false, false, false, true, false, true, true, true, true, false, false, true, true, false, false, true, false, false, false, false, false, true, true, false, true, true, true, false, true, false, true, false, true, true, false, false, true, true, true, false, true, false, true, true, true, false, true, true, false, true, true, true, false, true, false, true, true, true, false, false, true, false, false, false, false, true, false, true, true, true, false, true, true, false, true, true, true, false, true, false, false, false, true, true, true, true, false, false, true, false, true, false, true, true, true, false, true, true, false, false, false, false, false, true, false, false, false, false, true, false, false, false, true, true, false, true, false, false, false, false, false, true, true, true, true, true, true, true, true, false, false, false, false, false, false, false, false, true, true, false, true, true, true, true, true, true, true, false, false, false, false, false, false, false, false, false, true, false, true, true, true, false, false, true, false, false, false, false, false, false, false, false, true, false, true, false, true, false, false, false, true, true, false, true, false, false, false, false, true, false, true, false, false, true, false, true, true, true, true, true, true, false, false, false, false, false, true, false, true, false, true, false, true, false, false, true, false, false, false, true, true, true, false, true, false, true, true, true, false, false, false, true, false, true, true, true, false, false, false, true, false, true, true, false, true, true, true, true, true, false, false, true, true, false, false, false, true, true, false, true, true, false, true, false, false, false, true, true, true, true, true, false, true, false, false, true, true, true, false, false, false, false, true, true, true, false, true, false, true, false, false, true, false, true, false, false, true, false, false, true, true, true, true, true, true, false, true, true, true, true, false, false, false, false, false, false, true, true, false, false, false, true, false, false, true, false, true, true, false, false, false, false, true, true, false, true, false, false, false, true, false, false, false, true, true, false, true, false, false, false, false, false, false, false, false, true, true, true, false, true, true, true, true, true, false, false, false, false, true, true, true, true, true, true, true, true, false, false, true, true, false, false, false, true, true, true, true, true, false, false, true, false, true, true, true, true, true, false, false, false, false, false, false, false, false, false, true, true, true, false, true, false, false, false, true, false, true, true, false, true, true, false, true, true, true, true, true, true, true, false, false, true, false, false, false, false, true, true, false, false, true, true, false, false, true, false, true, true, false, false, false, false, false, true, false, true, true, false, false, true, true, true, true, true, true, true, true, false, false, true, false, true, true, false, true, true, true, false, true, false, false, false, true, true, true, false, true, false, true, false, true, true, true, false, true, false, true, true, false, true, true, true, false, true, false, false, true, true, true, true, true, false, true, false, false, true, true, false, false, false, true, true, true, false, true, true, true, false, true, false, true, false, false, false, false, true, false, false, false, false, false, false, false, true, false, true, true, true, false, false, false, false, false, true, false, false, true, false, true, true, true, true, true, true, true, false, false, true, true, false, true, false, true, true, true, true, true, true, true, false, false, false, false, false, false, false, false, true, false, false, false, true, true, false, true, false, false];
+    }
+}
