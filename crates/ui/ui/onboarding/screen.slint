@@ -3,6 +3,7 @@ import { Onboarding } from "state.slint";
 import { KeyboardStep } from "keyboard.slint";
 import { WifiStep } from "wifi.slint";
 import { LookStep } from "look.slint";
+import { WifiPasswordStep } from "password.slint";
 
 export component OnboardingScreen inherits Rectangle {
     if Onboarding.kind == 0: KeyboardStep {
@@ -64,6 +65,31 @@ export component OnboardingScreen inherits Rectangle {
         }
         next-clicked => {
             Onboarding.next();
+        }
+    }
+    if Onboarding.kind == 3: WifiPasswordStep {
+        width: parent.width;
+        height: parent.height;
+        labels: Onboarding.labels;
+        step: Onboarding.step-index;
+        network: Onboarding.network;
+        detail: Onboarding.detail;
+        value: Onboarding.value;
+        revealed: Onboarding.revealed;
+        error: Onboarding.error;
+        join: Onboarding.join;
+        can-back: true;
+        back-clicked => {
+            Onboarding.back();
+        }
+        join-clicked => {
+            Onboarding.next();
+        }
+        reveal-clicked => {
+            Onboarding.reveal();
+        }
+        field-clicked => {
+            Onboarding.field();
         }
     }
 }

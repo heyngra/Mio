@@ -9,9 +9,17 @@ export global Onboarding {
     in property <string> typed;
     in property <string> note;
     in property <bool> can-back;
+    in property <string> network;
+    in property <string> detail;
+    in property <string> value;
+    in property <bool> revealed;
+    in property <string> error;
+    in property <string> join;
     callback row-picked(int);
     callback theme-picked(int);
     callback back();
     callback skip();
     callback next();
+    callback reveal();
+    callback field();
 }

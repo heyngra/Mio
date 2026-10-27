@@ -109,3 +109,4 @@ chevron-up
 sliders-vertical
 maximize
 undo-2
+eye

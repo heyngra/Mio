@@ -379,6 +379,7 @@ export component AppWindow inherits Window {
                 }
                 }
                 if root.osk-visible: Osk {
+                    go-label: root.view == 8 ? "Join" : @tr("Search");
                     y: parent.height - self.height;
                     width: parent.width;
                     typed(text) => {

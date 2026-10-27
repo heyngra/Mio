@@ -56,7 +56,16 @@ pub enum BatteryStep {
     Suspend,
 }
 
+pub(super) const SCHEDULE_AVAILABLE: bool = false;
+pub(super) const TORRENTS_AVAILABLE: bool = false;
+
 impl App {
+    fn open_page(&mut self, screen: Screen) {
+        self.leave_screen();
+        self.screen = screen;
+        self.show_screen();
+    }
+
     pub(super) fn init_shell(&mut self) {
         self.battery = battery();
         self.sync_status();
@@ -280,6 +289,8 @@ impl App {
             Screen::Home => 0,
             Screen::Search => 1,
             Screen::Library => 2,
+            Screen::Schedule => 3,
+            Screen::Torrents => 5,
             Screen::Series => self.series_back_rail(),
             Screen::Browser => 4,
             Screen::Settings | Screen::Folders | Screen::Wifi | Screen::Keyboard | Screen::Theme => 6,
@@ -332,6 +343,8 @@ impl App {
                 self.show_screen();
             }
             4 => self.handle(Action::OpenBrowser(BrowseMode::Play)),
+            3 if SCHEDULE_AVAILABLE => self.open_page(Screen::Schedule),
+            5 if TORRENTS_AVAILABLE => self.open_page(Screen::Torrents),
             6 => self.handle(Action::OpenSettings),
             _ => {}
         }

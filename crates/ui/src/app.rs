@@ -274,6 +274,7 @@ pub struct App {
     ejecting: bool,
     layouts: ListNav,
     kb_test: String,
+    show_password: bool,
     sheet_focus: usize,
     theme_nav: ListNav,
     overlays: crate::overlays::Overlays,
@@ -376,6 +377,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         ejecting: false,
         layouts: ListNav::new(animeos_system::LAYOUTS.len()),
         kb_test: String::new(),
+        show_password: false,
         sheet_focus: 0,
         theme_nav: ListNav::default(),
         overlays: crate::overlays::Overlays::default(),
@@ -1281,7 +1283,7 @@ impl App {
             return;
         }
         let (title, rows, selected, toolbar, note) = match self.screen {
-            Screen::Home | Screen::Library | Screen::Search => (
+            Screen::Home | Screen::Library | Screen::Search | Screen::Schedule | Screen::Torrents => (
                 String::new(),
                 Vec::new(),
                 0,
@@ -1377,6 +1379,8 @@ impl App {
         ui.set_list_title(title.into());
         ui.set_rail_visible(self.onboarding.is_none());
         ui.set_rail_active(self.rail_index());
+        ui.set_rail_schedule(shell::SCHEDULE_AVAILABLE);
+        ui.set_rail_torrents(shell::TORRENTS_AVAILABLE);
         ui.set_toolbar(ModelRc::new(VecModel::from(
             toolbar
                 .iter()
@@ -1394,6 +1398,8 @@ impl App {
             Screen::Home => 1,
             Screen::Search => 6,
             Screen::Library => 2,
+            Screen::Schedule => 9,
+            Screen::Torrents => 10,
             Screen::Series => 5,
             Screen::Browser => 7,
             Screen::Settings => 4,
@@ -1482,7 +1488,7 @@ impl App {
 
     fn select(&mut self, item: usize) {
         match self.screen {
-            Screen::Home | Screen::Library | Screen::Search => {}
+            Screen::Home | Screen::Library | Screen::Search | Screen::Schedule | Screen::Torrents => {}
             Screen::Series => {
                 if let Some(s) = &mut self.series {
                     s.nav.select(item);
@@ -1507,7 +1513,7 @@ impl App {
 
     fn activate(&mut self, item: usize) -> Option<Action> {
         match self.screen {
-            Screen::Home | Screen::Library | Screen::Search => None,
+            Screen::Home | Screen::Library | Screen::Search | Screen::Schedule | Screen::Torrents => None,
             Screen::Series => {
                 let s = self.series.as_ref()?;
                 s.activate(item, self.library.series.get(s.index)?)
@@ -1533,6 +1539,8 @@ impl App {
                     NetAction::Disconnect => self.disconnect_network(),
                     NetAction::AskPassword(network) => {
                         self.password_for = Some(network);
+                        self.show_password = false;
+                        self.wifi.error = None;
                         self.search.query.clear();
                         self.search.typing = true;
                         self.search.osk = true;
@@ -1560,7 +1568,7 @@ impl App {
 
     fn nav_mut(&mut self) -> Option<&mut ListNav> {
         match self.screen {
-            Screen::Home | Screen::Library | Screen::Search => None,
+            Screen::Home | Screen::Library | Screen::Search | Screen::Schedule | Screen::Torrents => None,
             Screen::Series => self.series.as_mut().map(|s| &mut s.nav),
             Screen::Browser => self.browser.as_mut().map(|b| &mut b.nav),
             Screen::Settings => Some(&mut self.settings.nav),
@@ -1611,12 +1619,18 @@ impl App {
         if self.input_layout_test(input) {
             return None;
         }
+        if self.password_card() && !self.search.typing {
+            return None;
+        }
         match self.screen {
             Screen::Settings => return self.input_settings(input),
             Screen::Theme => return self.input_theme(input),
             Screen::Home => return self.input_home(input),
             Screen::Search => return self.input_search_screen(input),
             Screen::Library => return self.input_library(input),
+            Screen::Schedule | Screen::Torrents => {
+                return input.is_back().then_some(Action::Back);
+            }
             Screen::Series => return self.input_series(input),
             Screen::Browser => return self.input_files(input),
             _ => {}
@@ -1693,6 +1707,7 @@ impl App {
         }
         if password {
             self.search.query = query;
+            self.wifi.error = None;
         } else {
             self.set_query(query);
         }
@@ -1823,7 +1838,12 @@ impl App {
                     self.rebuild_home();
                     self.show_screen();
                 }
-                Screen::Library | Screen::Browser | Screen::Settings | Screen::Search => {
+                Screen::Library
+                | Screen::Browser
+                | Screen::Settings
+                | Screen::Search
+                | Screen::Schedule
+                | Screen::Torrents => {
                     self.search.typing = false;
                     self.search.osk = false;
                     self.screen = Screen::Home;

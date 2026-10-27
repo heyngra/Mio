@@ -231,8 +231,17 @@ impl App {
                 }
                 self.net_status = network.ssid.clone();
                 self.wifi.error = None;
+                self.password_for = None;
+                self.show_password = false;
+                self.search.query.clear();
                 if self.screen == Screen::Wifi && self.onboarding == Some(Step::Wifi) {
                     self.finish_onboarding();
+                    return;
+                }
+                if self.screen == Screen::Wifi && self.onboarding.is_none() {
+                    self.leave_wifi();
+                    self.screen = Screen::Settings;
+                    self.show_screen();
                     return;
                 }
             }
@@ -244,6 +253,10 @@ impl App {
                     wifi::remove_profile(Path::new(IWD_DIR), &network.ssid);
                 }
                 self.wifi.error = Some(format!("{}: {why}", network.ssid));
+                if self.password_for.is_some() {
+                    self.search.typing = true;
+                    self.search.osk = true;
+                }
             }
         }
         self.wifi_refreshing = false;
@@ -289,26 +302,36 @@ impl App {
     }
 
     pub(super) fn submit_password(&mut self) {
-        let Some(network) = self.password_for.take() else {
+        if self.wifi.busy.is_some() {
+            return;
+        }
+        let Some(network) = self.password_for.clone() else {
             return;
         };
-        let passphrase = std::mem::take(&mut self.search.query);
-        self.search.typing = false;
-        self.search.osk = false;
+        let passphrase = self.search.query.clone();
         if !wifi::valid_passphrase(&passphrase) {
             self.wifi.error =
                 Some("A Wi-Fi password has 8 to 63 characters, with no accents.".into());
             self.show_screen();
             return;
         }
+        self.wifi.error = None;
+        self.search.typing = false;
+        self.search.osk = false;
         self.connect_network(network, Some(passphrase));
     }
 
     pub(super) fn cancel_password(&mut self) {
         self.password_for = None;
+        self.show_password = false;
+        self.wifi.error = None;
         self.search.typing = false;
         self.search.osk = false;
         self.search.query.clear();
+        if self.onboarding.is_none() && self.screen == Screen::Wifi {
+            self.leave_wifi();
+            self.screen = Screen::Settings;
+        }
         self.show_screen();
     }
 
