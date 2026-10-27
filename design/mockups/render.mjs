@@ -48,6 +48,7 @@ const SHOTS = [
   ["32-boot-error", "boot-error", "dusk", ...L],
   ["33-onboarding-language", "onboarding-language", "dusk", ...L],
   ["34-onboarding-keyboard", "onboarding-keyboard", "dusk", ...L],
+  ["35b-onboarding-wifi-password", "onboarding-wifi-password", "dusk", ...L],
   ["35-onboarding-wifi", "onboarding-wifi", "dusk", ...L],
   ["36-onboarding-theme", "onboarding-theme", "dusk", ...L],
   ["37-onboarding-accounts", "onboarding-accounts", "dusk", ...L],
