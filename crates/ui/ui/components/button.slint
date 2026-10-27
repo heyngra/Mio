@@ -29,11 +29,16 @@ export component Button inherits Rectangle {
     content := HorizontalLayout {
         alignment: center;
         spacing: 10px;
-        if root.icon.width > 0: Icon {
-            source: root.icon;
-            tint: root.fg;
-            size: 20px;
-            y: (root.h - self.height) / 2;
+        if root.icon.width > 0: Rectangle {
+            width: 20px;
+            height: parent.height;
+            Icon {
+                x: 0px;
+                y: (parent.height - self.height) / 2;
+                source: root.icon;
+                tint: root.fg;
+                size: 20px;
+            }
         }
         if root.text != "": Text {
             text: root.text;

@@ -17,17 +17,23 @@ component Part inherits Rectangle {
         padding-right: 9px;
         spacing: 6px;
         alignment: start;
-        if root.icon.width > 0: Icon {
-            source: root.icon;
-            tint: root.kind == "hl" ? Theme.accent : root.kind == "warn" ? Theme.warn : Theme.text;
-            size: 20px;
+        if root.icon.width > 0: Rectangle {
+            width: 20px;
+            height: parent.height;
+            Icon {
+                x: 0px;
+                y: (parent.height - self.height) / 2;
+                source: root.icon;
+                tint: root.kind == "hl" ? Theme.accent : root.kind == "warn" ? Theme.warn : Theme.text;
+                size: 20px;
+            }
         }
         if root.text != "": Text {
             text: root.text;
             color: root.kind == "hl" ? Theme.accent : root.kind == "warn" ? Theme.warn : Theme.text;
             font-size: 15px;
             font-weight: 600;
-            height: 20.3px;
+            height: 36px;
             vertical-alignment: center;
         }
     }
@@ -46,7 +52,7 @@ export component Status inherits Rectangle {
     callback open-quick();
     callback open-mixer();
     height: 44px;
-    out property <length> pill-width: row.preferred-width + 16px;
+    out property <length> pill-width: row.preferred-width;
     width: root.pill-width;
     border-radius: 22px;
     background: on-video ? #00000066 : Theme.surface.with-alpha(0.88);
@@ -56,6 +62,9 @@ export component Status inherits Rectangle {
     drop-shadow-blur: 20px;
     drop-shadow-offset-y: 6px;
     row := HorizontalLayout {
+        x: 0px;
+        y: 4px;
+        height: 36px;
         padding-left: 8px;
         padding-right: 8px;
         spacing: 2px;
@@ -97,14 +106,18 @@ export component Status inherits Rectangle {
             }
         }
         Rectangle {
-            width: clock.preferred-width + 21px;
+            width: 63.9px;
+            height: 36px;
             clock := Text {
-                x: 12px;
+                x: 9px;
+                y: (parent.height - self.height) / 2;
+                width: parent.width - 21px;
                 text: root.data.time;
                 color: on-video ? #ffffff : Theme.text;
                 font-size: 15px;
                 font-weight: 600;
                 height: 20.3px;
+                overflow: elide;
                 vertical-alignment: center;
             }
             TouchArea {

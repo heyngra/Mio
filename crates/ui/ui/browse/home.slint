@@ -1,6 +1,7 @@
 import { Theme } from "../theme.slint";
 import { Button } from "../components/button.slint";
 import { Icon } from "../components/icon.slint";
+import { Star } from "../components/star.slint";
 import { Icons } from "../icons.slint";
 import { HeroData, ShelfData } from "../types.slint";
 import { Poster, Wide } from "card.slint";
@@ -95,10 +96,9 @@ component Hero inherits Rectangle {
                 width: self.preferred-width;
                 spacing: 5px;
                 alignment: start;
-                Icon {
-                    source: Icons.star;
-                    tint: Theme.warn;
-                    size: 16px;
+                Star {
+                    width: 16px;
+                    height: 16px;
                 }
                 Text {
                     text: root.data.score;
@@ -164,7 +164,7 @@ component Hero inherits Rectangle {
         if root.data.desc != "": Text {
             x: 0px;
             y: 208.9px;
-            width: parent.width;
+            width: 610px;
             height: 73px;
             text: root.data.desc;
             color: Theme.dim;
@@ -240,23 +240,27 @@ component ShelfRow inherits Rectangle {
     private property <length> cards-y: 34px + root.head-h + 16px;
     private property <length> cards-h: root.data.wide ? 236.4px : 317.8px;
     height: root.cards-y + root.cards-h;
-    HorizontalLayout {
+
+    Rectangle {
         x: 40px;
         y: 34px;
-        width: parent.width - 40px;
+        width: parent.width - 80px;
         height: root.head-h;
-        spacing: 12px;
-        Text {
+        head-title := Text {
+            x: 0px;
+            y: 0px;
+            height: parent.height;
             text: root.data.title;
             color: Theme.text;
             font-size: 21px;
             font-weight: 700;
             letter-spacing: -0.2px;
-            height: root.head-h;
             vertical-alignment: center;
         }
         if root.data.tag != "": Rectangle {
-            width: head-tag.preferred-width + 18px;
+            x: head-title.preferred-width + 12px;
+            y: (parent.height - self.height) / 2;
+            width: head-tag.preferred-width;
             height: 24px;
             border-radius: Theme.r-tag;
             background: root.data.tag-accent ? Theme.accent-soft : Theme.surface-3;
@@ -280,24 +284,37 @@ component ShelfRow inherits Rectangle {
                 }
             }
         }
-        Rectangle {
-            horizontal-stretch: 1;
-        }
-        if root.data.more != "": HorizontalLayout {
-            spacing: 4px;
-            alignment: start;
-            Text {
-                text: root.data.more;
-                color: Theme.dim;
-                font-size: 15px;
-                font-weight: 600;
-                height: root.head-h;
-                vertical-alignment: center;
-            }
-            Icon {
-                source: Icons.chevron-right;
-                tint: Theme.dim;
-                size: 20px;
+        if root.data.more != "": Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            HorizontalLayout {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                spacing: 4px;
+                alignment: end;
+                Text {
+                    text: root.data.more;
+                    color: Theme.dim;
+                    font-size: 15px;
+                    font-weight: 600;
+                    height: parent.height;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    width: 20px;
+                    height: parent.height;
+                    Icon {
+                        x: 0px;
+                        y: (parent.height - self.height) / 2;
+                        source: Icons.chevron-right;
+                        tint: Theme.dim;
+                        size: 20px;
+                    }
+                }
             }
             TouchArea {
                 clicked => {
@@ -306,6 +323,7 @@ component ShelfRow inherits Rectangle {
             }
         }
     }
+
     flick := Flickable {
         x: 35px;
         y: root.cards-y;
