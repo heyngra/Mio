@@ -8,7 +8,19 @@ component Art inherits Rectangle {
     in property <CardData> data;
     in property <length> letters: 44px;
     background: @linear-gradient(135deg, root.data.c1 0%, root.data.c2 100%);
-    Text {
+    if root.data.art.width > 0: Image {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        source: root.data.art;
+        image-fit: cover;
+    }
+    if root.data.art.width <= 0: Text {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
         text: root.data.initials;
         color: #ffffff48;
         font-size: root.letters;
@@ -24,7 +36,11 @@ component ProgressBar inherits Rectangle {
     background: #00000080;
     Rectangle {
         x: 0px;
+        y: 0px;
         width: parent.width * clamp(root.value, 0.0, 1.0);
+        height: parent.height;
+        border-top-right-radius: 3px;
+        border-bottom-right-radius: 3px;
         background: Theme.accent;
     }
 }
@@ -35,101 +51,141 @@ export component Poster inherits Rectangle {
     in property <length> card-width: 178px;
     callback clicked();
     width: root.card-width;
-    height: art.height + 10px + 40px;
+    height: art.height + 50.8px;
     art := Rectangle {
+        x: 0px;
         y: 0px;
-        height: root.width * 1.5;
+        width: parent.width;
+        height: root.card-width * 1.5;
         drop-shadow-color: Theme.shadow;
         drop-shadow-blur: 22px;
         drop-shadow-offset-y: 8px;
         Rectangle {
-        border-radius: Theme.r-card - 2px;
-        clip: true;
-        Art {
-            data: root.data;
-            letters: 52px;
-        }
-        if root.data.source.width > 0: Rectangle {
-            x: 8px;
-            y: 8px;
-            width: 28px;
-            height: 28px;
-            border-radius: 14px;
-            background: #000000a0;
-            Icon {
-                source: root.data.source;
-                tint: #ffffff;
-                size: 16px;
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            border-radius: Theme.r-art;
+            clip: true;
+            Art {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                data: root.data;
+                letters: 52px;
             }
-        }
-        if root.data.fresh || root.data.count > 0: HorizontalLayout {
-            x: parent.width - self.width - 8px;
-            y: 8px;
-            height: 28px;
-            spacing: 6px;
-            if root.data.fresh: Rectangle {
-                height: 24px;
-                width: fresh-text.preferred-width + 18px;
-                y: 2px;
-                border-radius: 12px;
-                background: #ff5c8a;
-                drop-shadow-color: #00000060;
-                drop-shadow-blur: 8px;
-                drop-shadow-offset-y: 2px;
-                fresh-text := Text {
-                    text: @tr("NEW");
-                    color: #ffffff;
-                    font-size: 11px;
-                    font-weight: 800;
-                    letter-spacing: 0.6px;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-            }
-            if root.data.count > 0: Rectangle {
-                width: max(28px, num.preferred-width + 16px);
+            if root.data.source.width > 0: Rectangle {
+                x: 8px;
+                y: 8px;
+                width: 28px;
                 height: 28px;
                 border-radius: 14px;
-                background: Theme.accent;
-                drop-shadow-color: #00000060;
-                drop-shadow-blur: 8px;
-                drop-shadow-offset-y: 2px;
-                num := Text {
-                    text: root.data.count;
-                    color: Theme.on-accent;
-                    font-size: 13px;
-                    font-weight: 800;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
+                background: #000000a0;
+                Icon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    source: root.data.source;
+                    tint: #ffffff;
+                    size: 15px;
                 }
             }
-        }
-        if root.data.progress >= 0: ProgressBar {
-            y: parent.height - self.height;
-            value: root.data.progress;
-        }
+            if root.data.fresh || root.data.count > 0: Rectangle {
+                x: 0px;
+                y: 8px;
+                width: parent.width;
+                height: 28px;
+                HorizontalLayout {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width - 8px;
+                    height: parent.height;
+                    spacing: 6px;
+                    alignment: end;
+                    if root.data.fresh: Rectangle {
+                        width: fresh.width;
+                        height: 28px;
+                        fresh := Rectangle {
+                            x: 0px;
+                            y: 0px;
+                            width: fresh-text.preferred-width + 18px;
+                            height: 24px;
+                            border-radius: 12px;
+                            background: #ff5c8a;
+                            drop-shadow-color: #00000060;
+                            drop-shadow-blur: 8px;
+                            drop-shadow-offset-y: 2px;
+                            fresh-text := Text {
+                                x: 0px;
+                                y: 0px;
+                                width: parent.width;
+                                height: parent.height;
+                                text: @tr("NEW");
+                                color: #ffffff;
+                                font-size: 11px;
+                                font-weight: 800;
+                                letter-spacing: 0.6px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    if root.data.count > 0: Rectangle {
+                        width: max(28px, num.preferred-width + 16px);
+                        height: 28px;
+                        border-radius: 14px;
+                        background: Theme.accent;
+                        drop-shadow-color: #00000060;
+                        drop-shadow-blur: 8px;
+                        drop-shadow-offset-y: 2px;
+                        num := Text {
+                            x: 0px;
+                            y: 0px;
+                            width: parent.width;
+                            height: parent.height;
+                            text: root.data.count;
+                            color: Theme.on-accent;
+                            font-size: 13px;
+                            font-weight: 800;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+            if root.data.progress >= 0: ProgressBar {
+                y: parent.height - self.height;
+                value: root.data.progress;
+            }
         }
         FocusRing {
             active: root.focused;
-            radius: Theme.r-card - 2px;
+            radius: Theme.r-art;
         }
     }
     Text {
+        x: 0px;
         y: art.height + 10px;
         width: parent.width;
+        height: 20.3px;
         text: root.data.title;
         color: Theme.text;
         font-size: 15px;
         font-weight: 600;
         overflow: elide;
+        vertical-alignment: center;
     }
     Text {
-        y: art.height + 10px + 22px;
+        x: 0px;
+        y: art.height + 33.3px;
         width: parent.width;
+        height: 17.6px;
         text: root.data.meta;
         color: Theme.dim;
         font-size: 13px;
+        font-weight: 400;
         overflow: elide;
+        vertical-alignment: center;
     }
     TouchArea {
         clicked => {
@@ -143,70 +199,97 @@ export component Wide inherits Rectangle {
     in property <bool> focused;
     callback clicked();
     width: 330px;
-    height: art.height + 10px + (root.data.sub != "" ? 44px : 24px);
+    height: art.height + 50.8px;
     art := Rectangle {
+        x: 0px;
         y: 0px;
+        width: parent.width;
         height: root.width * 9 / 16;
         drop-shadow-color: Theme.shadow;
         drop-shadow-blur: 22px;
         drop-shadow-offset-y: 8px;
         Rectangle {
-        border-radius: Theme.r-card - 2px;
-        clip: true;
-        Art {
-            data: root.data;
-            letters: 64px;
-        }
-        Rectangle {
-            background: @linear-gradient(180deg, #00000000 45%, #000000c0 100%);
-        }
-        Rectangle {
-            x: parent.width - self.width - 12px;
-            y: 12px;
-            width: 40px;
-            height: 40px;
-            border-radius: 20px;
-            background: #000000a0;
-            Icon {
-                source: Icons.play;
-                tint: #ffffff;
-                size: 20px;
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            border-radius: Theme.r-art;
+            clip: true;
+            Art {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                data: root.data;
+                letters: 64px;
             }
-        }
-        Text {
-            x: 14px;
-            y: parent.height - self.height - 14px;
-            text: root.data.on-art;
-            color: #ffffff;
-            font-size: 13px;
-            font-weight: 600;
-        }
-        if root.data.progress >= 0: ProgressBar {
-            y: parent.height - self.height;
-            value: root.data.progress;
-        }
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                background: @linear-gradient(180deg, #00000000 45%, #000000c0 100%);
+            }
+            Rectangle {
+                x: parent.width - self.width - 12px;
+                y: 12px;
+                width: 40px;
+                height: 40px;
+                border-radius: 20px;
+                background: #000000a0;
+                Icon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    source: Icons.play;
+                    tint: #ffffff;
+                    size: 20px;
+                }
+            }
+            Text {
+                x: 14px;
+                y: parent.height - self.height - 14px;
+                width: parent.width - 28px;
+                height: 17.6px;
+                text: root.data.on-art;
+                color: #ffffff;
+                font-size: 13px;
+                font-weight: 600;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            if root.data.progress >= 0: ProgressBar {
+                y: parent.height - self.height;
+                value: root.data.progress;
+            }
         }
         FocusRing {
             active: root.focused;
-            radius: Theme.r-card - 2px;
+            radius: Theme.r-art;
         }
     }
     Text {
+        x: 0px;
         y: art.height + 10px;
         width: parent.width;
+        height: 20.3px;
         text: root.data.title;
         color: Theme.text;
         font-size: 15px;
         font-weight: 600;
         overflow: elide;
+        vertical-alignment: center;
     }
     if root.data.sub != "": Text {
-        y: art.height + 10px + 22px;
+        x: 0px;
+        y: art.height + 33.3px;
         width: parent.width;
+        height: 17.6px;
         text: root.data.sub;
         color: Theme.dim;
         font-size: 13px;
+        font-weight: 400;
         overflow: elide;
+        vertical-alignment: center;
     }
     TouchArea {
         clicked => {
