@@ -1,0 +1,32 @@
+export component TrackerGlyph inherits Rectangle {
+    in property <string> mark;
+    in property <length> font-size: 16px;
+    private property <length> glyph: min(root.width, root.height) * 0.56;
+    if root.mark == "AL": Image {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.glyph;
+        height: root.glyph;
+        source: @image-url("../logos/anilist.svg");
+        colorize: #ffffff;
+    }
+    if root.mark == "MAL": Image {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.glyph * 1.15;
+        height: root.glyph * 1.15;
+        source: @image-url("../logos/myanimelist.svg");
+        colorize: #ffffff;
+    }
+    if root.mark != "AL" && root.mark != "MAL": Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.mark;
+        color: #ffffff;
+        font-size: root.font-size;
+        font-weight: 900;
+        letter-spacing: -0.5px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}

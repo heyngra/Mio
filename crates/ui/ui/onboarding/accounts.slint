@@ -1,4 +1,5 @@
 import { Theme } from "../theme.slint";
+import { TrackerGlyph } from "../components/tracker-glyph.slint";
 import { Icons } from "../icons.slint";
 import { Button } from "../components/button.slint";
 import { OnboardingFrame, StepNav } from "frame.slint";
@@ -32,18 +33,11 @@ component AccountRow inherits Rectangle {
                 height: 44px;
                 border-radius: 11px;
                 background: root.logo-color;
-                Text {
-                    x: 0px;
-                    y: 0px;
+                TrackerGlyph {
                     width: parent.width;
                     height: parent.height;
-                    text: root.logo-text;
-                    color: #ffffff;
+                    mark: root.logo-text;
                     font-size: 13.8px;
-                    font-weight: 900;
-                    letter-spacing: -0.5px;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
                 }
             }
         }

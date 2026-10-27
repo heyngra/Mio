@@ -1,4 +1,5 @@
 import { Theme } from "../theme.slint";
+import { TrackerGlyph } from "../components/tracker-glyph.slint";
 import { Icons } from "../icons.slint";
 import { Tag } from "../components/tag.slint";
 import { Button } from "../components/button.slint";
@@ -36,18 +37,11 @@ component AccountPanel inherits Rectangle {
             height: parent.height;
             border-radius: 14px;
             background: root.data.logo;
-            Text {
-                x: 0px;
-                y: 0px;
+            TrackerGlyph {
                 width: parent.width;
                 height: parent.height;
-                text: root.data.logo-text;
-                color: #ffffff;
+                mark: root.data.logo-text;
                 font-size: 17.5px;
-                font-weight: 900;
-                letter-spacing: -0.5px;
-                horizontal-alignment: center;
-                vertical-alignment: center;
             }
         }
         VerticalLayout {
