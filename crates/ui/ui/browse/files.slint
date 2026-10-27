@@ -1,15 +1,29 @@
 import { Theme } from "../theme.slint";
-import { Browse } from "state.slint";
-import { FilesData, DriveData, FileData } from "../types.slint";
+import { DriveData, FileData } from "../types.slint";
 import { Button } from "../components/button.slint";
 import { Tag } from "../components/tag.slint";
 import { Icon } from "../components/icon.slint";
 import { Icons } from "../icons.slint";
 
 export component FilesScreen inherits Rectangle {
+    in property <[DriveData]> drives;
+    in property <[string]> crumbs;
+    in property <[FileData]> rows;
+    in property <int> selected: -1;
+    in property <bool> places: true;
+    callback drive(int);
+    callback row-clicked(int);
+    callback crumb(int);
+    callback add-folder();
+    callback refresh();
+
     private property <length> side: 40px;
-    private property <FilesData> data: Browse.files;
-    private property <length> card-h: 18px + 18px + 56px;
+    private property <length> card-gap: 16px;
+    private property <int> drive-cols: 3;
+    private property <length> card-w: (root.width - 2 * root.side - (root.drive-cols - 1) * root.card-gap) / root.drive-cols;
+    private property <length> card-h: 99.5px;
+    private property <int> drive-rows: max(1, ceil(root.drives.length / root.drive-cols));
+    private property <length> crumb-y: 102px + root.drive-rows * root.card-h + (root.drive-rows - 1) * root.card-gap + 30px;
 
     Text {
         x: root.side;
@@ -17,15 +31,15 @@ export component FilesScreen inherits Rectangle {
         height: 56px;
         text: @tr("Files");
         color: Theme.text;
-        font-size: Theme.font-title;
+        font-size: 30px;
         font-weight: 800;
         letter-spacing: -0.6px;
         vertical-alignment: center;
     }
-    for drive[i] in root.data.drives: Rectangle {
-        x: root.side + mod(i, 3) * ((root.width - 2 * root.side - 32px) / 3 + 16px);
-        y: 102px + floor(i / 3) * (root.card-h + 16px);
-        width: (root.width - 2 * root.side - 32px) / 3;
+    for drive[i] in root.drives: Rectangle {
+        x: root.side + mod(i, root.drive-cols) * (root.card-w + root.card-gap);
+        y: 102px + floor(i / root.drive-cols) * (root.card-h + root.card-gap);
+        width: root.card-w;
         height: root.card-h;
         border-radius: 18px;
         background: Theme.surface;
@@ -40,114 +54,139 @@ export component FilesScreen inherits Rectangle {
                 border-radius: 16px;
                 background: drive.on ? Theme.accent-soft : Theme.surface-2;
                 Icon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
                     source: drive.icon;
                     tint: drive.on ? Theme.accent : Theme.dim;
                     size: 28px;
                 }
             }
-            VerticalLayout {
-                alignment: center;
-                spacing: 3px;
-                horizontal-stretch: 1;
+            Rectangle {
+                width: parent.width - 56px - 16px - 36px;
+                height: drive.progress >= 0 ? 61.9px : 45.9px;
                 HorizontalLayout {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: 24px;
                     spacing: 8px;
                     Text {
                         text: drive.name;
                         color: Theme.text;
-                        font-size: Theme.font-lg;
+                        font-size: 17px;
                         font-weight: 700;
+                        height: 23px;
                         overflow: elide;
+                        vertical-alignment: center;
                     }
                     if drive.tag != "": Tag {
                         text: drive.tag;
-                        kind: drive.tag-kind;
-                        y: (parent.height - self.height) / 2;
+                        kind: drive.tag_kind;
                     }
                 }
                 Text {
+                    x: 0px;
+                    y: 27px;
+                    width: parent.width;
+                    height: 18.9px;
                     text: drive.subtitle;
                     color: Theme.dim;
-                    font-size: Theme.font-small;
+                    font-size: 14px;
                     overflow: elide;
+                    vertical-alignment: center;
+                }
+                if drive.progress >= 0: Rectangle {
+                    x: 0px;
+                    y: 55.9px;
+                    width: parent.width;
+                    height: 6px;
+                    border-radius: 4px;
+                    background: Theme.surface-3;
+                    Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width * clamp(drive.progress, 0.0, 1.0);
+                        height: parent.height;
+                        border-radius: 4px;
+                        background: Theme.accent;
+                    }
                 }
             }
         }
         TouchArea {
             clicked => {
-                Browse.files-drive(i);
+                root.drive(i);
             }
         }
     }
-    Rectangle {
+    HorizontalLayout {
         x: root.side;
-        y: 102px + ceil(root.data.drives.length / 3) * (root.card-h + 16px) + 30px;
+        y: root.crumb-y;
         width: parent.width - 2 * root.side;
         height: 44px;
-        HorizontalLayout {
-            y: 0px;
-            height: parent.height;
+        spacing: 8px;
+        for crumb[i] in root.crumbs: HorizontalLayout {
+            width: self.preferred-width;
             spacing: 8px;
             alignment: start;
-            for crumb[i] in root.data.crumbs: HorizontalLayout {
-                spacing: 8px;
-                Text {
-                    text: crumb;
-                    color: i == root.data.crumbs.length - 1 ? Theme.text : Theme.dim;
-                    font-size: Theme.font;
-                    font-weight: 600;
-                    vertical-alignment: center;
-                }
-                if i < root.data.crumbs.length - 1: Icon {
-                    source: Icons.chevron-right;
-                    tint: Theme.faint;
-                    size: 16px;
-                }
-                if i < root.data.crumbs.length - 1: TouchArea {
-                    clicked => {
-                        Browse.files-crumb(i);
-                    }
+            Text {
+                text: crumb;
+                color: i == root.crumbs.length - 1 ? Theme.text : Theme.dim;
+                font-size: 16px;
+                font-weight: 600;
+                height: 21.6px;
+                vertical-alignment: center;
+            }
+            if i < root.crumbs.length - 1: Icon {
+                source: Icons.chevron-right;
+                tint: Theme.faint;
+                size: 16px;
+            }
+            if i < root.crumbs.length - 1: TouchArea {
+                clicked => {
+                    root.crumb(i);
                 }
             }
         }
-        HorizontalLayout {
-            x: 0px;
-            y: 0px;
-            width: parent.width;
-            height: parent.height;
-            alignment: end;
-            if root.data.places: Button {
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+        VerticalLayout {
+            alignment: center;
+            if root.places: Button {
                 text: @tr("Refresh drives");
                 icon: Icons.refresh-cw;
                 small: true;
                 clicked => {
-                    Browse.files-refresh();
+                    root.refresh();
                 }
             }
-            if !root.data.places: Button {
+            if !root.places: Button {
                 text: @tr("Add folder to library");
                 icon: Icons.library-big;
                 small: true;
                 clicked => {
-                    Browse.files-add-folder();
+                    root.add-folder();
                 }
             }
         }
     }
-    if !root.data.places: Rectangle {
+    if !root.places: Rectangle {
         x: root.side;
-        y: 102px + ceil(root.data.drives.length / 3) * (root.card-h + 16px) + 30px + 44px + 14px;
+        y: root.crumb-y + 44px + 14px;
         width: parent.width - 2 * root.side;
-        height: max(0px, root.data.rows.length * 64px);
+        height: max(0px, root.rows.length * 64px + 1.6px);
         border-radius: 18px;
         background: Theme.surface;
         border-width: 1px;
         border-color: Theme.line;
         clip: true;
-        for row[i] in root.data.rows: Rectangle {
-            y: i * 64px;
+        for row[i] in root.rows: Rectangle {
+            x: 0px;
+            y: 0.8px + i * 64px;
             width: parent.width;
             height: 64px;
-            background: i == root.data.selected ? Theme.accent-soft : area.has-hover ? Theme.surface-2 : transparent;
+            background: i == root.selected ? Theme.accent-soft : area.has-hover ? Theme.surface-2 : transparent;
             HorizontalLayout {
                 padding-left: 18px;
                 padding-right: 18px;
@@ -156,10 +195,12 @@ export component FilesScreen inherits Rectangle {
                     width: 40px;
                     height: 40px;
                     border-radius: Theme.r-small;
-                    background: row.kind == 0 ? Theme.surface-2 : Theme.accent-soft;
+                    background: row.accent ? Theme.accent-soft : Theme.surface-2;
                     Icon {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
                         source: row.kind == 0 ? Icons.folder : row.kind == 1 ? Icons.film : Icons.file;
-                        tint: row.kind == 0 ? Theme.dim : Theme.accent;
+                        tint: row.accent ? Theme.accent : Theme.dim;
                         size: 20px;
                     }
                 }
@@ -170,29 +211,38 @@ export component FilesScreen inherits Rectangle {
                     Text {
                         text: row.title;
                         color: Theme.text;
-                        font-size: Theme.font;
+                        font-size: 16px;
                         font-weight: 600;
+                        height: 21.6px;
                         overflow: elide;
+                        vertical-alignment: center;
                     }
                     Text {
                         text: row.meta;
                         color: Theme.dim;
-                        font-size: Theme.font-small;
+                        font-size: 14px;
+                        height: 18.9px;
                         overflow: elide;
+                        vertical-alignment: center;
                     }
                 }
-                if row.tag != "": Tag {
-                    text: row.tag;
-                    kind: row.tag-kind;
-                    y: (parent.height - self.height) / 2;
+                if row.tag != "": VerticalLayout {
+                    alignment: center;
+                    Tag {
+                        text: row.tag;
+                        kind: row.tag_kind;
+                    }
                 }
-                if row.kind == 0: Icon {
-                    source: Icons.chevron-right;
-                    tint: Theme.faint;
-                    size: 20px;
+                VerticalLayout {
+                    alignment: center;
+                    Icon {
+                        source: Icons.chevron-right;
+                        tint: Theme.faint;
+                        size: 20px;
+                    }
                 }
             }
-            if i < root.data.rows.length - 1: Rectangle {
+            if i < root.rows.length - 1: Rectangle {
                 x: 18px;
                 y: parent.height - 1px;
                 width: parent.width - 36px;
@@ -201,18 +251,18 @@ export component FilesScreen inherits Rectangle {
             }
             area := TouchArea {
                 clicked => {
-                    Browse.files-row(i);
+                    root.row-clicked(i);
                 }
             }
         }
     }
-    if root.data.places && root.data.drives.length == 0: Text {
+    if root.places && root.drives.length == 0: Text {
         x: root.side;
         y: 102px;
         width: parent.width - 2 * root.side;
+        height: 24px;
         text: @tr("No drives found. Plug one in and choose Refresh drives.");
         color: Theme.dim;
-        font-size: Theme.font;
-        wrap: word-wrap;
+        font-size: 16px;
     }
 }

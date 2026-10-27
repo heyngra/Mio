@@ -722,6 +722,7 @@ impl App {
                 DriveData {
                     name: place.name.clone().into(),
                     subtitle: place.path.display().to_string().into(),
+                    progress: -1.0,
                     tag: if readonly {
                         SharedString::from("Read-only")
                     } else {
@@ -767,6 +768,7 @@ impl App {
                     title: entry.name.clone().into(),
                     meta,
                     kind,
+                    accent: false,
                     tag: tag.into(),
                     tag_kind: tag_kind.into(),
                 }

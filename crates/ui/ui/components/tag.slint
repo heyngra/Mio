@@ -4,7 +4,7 @@ export component Tag inherits Rectangle {
     in property <string> text;
     in property <string> kind: "normal";
     height: 24px;
-    min-width: label.preferred-width + 18px;
+    width: label.preferred-width + 18px;
     border-radius: Theme.r-tag;
     background: kind == "accent" ? Theme.accent-soft
         : kind == "ok" ? Theme.ok.with-alpha(0.18)
