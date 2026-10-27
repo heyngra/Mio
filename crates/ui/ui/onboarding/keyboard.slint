@@ -1,16 +1,19 @@
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { SettingsRow } from "../settings/parts.slint";
-import { OnboardingFrame, ChoicePanel, StepNav } from "frame.slint";
+import { SettingsRowData } from "../settings/parts.slint";
+import { OnboardingFrame, ChoiceList, StepNav } from "frame.slint";
 
 export component KeyboardStep inherits OnboardingFrame {
-    in property <int> layout;
+    in property <[SettingsRowData]> rows;
+    in property <int> selected;
     in property <string> typed;
+    in property <bool> can-back: true;
     callback row-picked(int);
     callback back-clicked();
+    callback skip-clicked();
     callback next-clicked();
     step: 1;
-    panel-height: 543.7px;
+    panel-height: 287.7px + min(root.rows.length, 4) * 64px;
     Text {
         text: "Keyboard layout";
         color: Theme.text;
@@ -23,44 +26,11 @@ export component KeyboardStep inherits OnboardingFrame {
     Rectangle {
         height: 22px;
     }
-    ChoicePanel {
-        rows: 4;
-        SettingsRow {
-            accent: root.layout == 0;
-            checked: root.layout == 0;
-            icon: Icons.keyboard;
-            title: "English (US)";
-            clicked => {
-                root.row-picked(0);
-            }
-        }
-        SettingsRow {
-            accent: root.layout == 1;
-            checked: root.layout == 1;
-            icon: Icons.keyboard;
-            title: "English (UK)";
-            clicked => {
-                root.row-picked(1);
-            }
-        }
-        SettingsRow {
-            accent: root.layout == 2;
-            checked: root.layout == 2;
-            icon: Icons.keyboard;
-            title: "Polish";
-            clicked => {
-                root.row-picked(2);
-            }
-        }
-        SettingsRow {
-            accent: root.layout == 3;
-            checked: root.layout == 3;
-            icon: Icons.keyboard;
-            title: "German";
-            divider: false;
-            clicked => {
-                root.row-picked(3);
-            }
+    ChoiceList {
+        rows: root.rows;
+        selected: root.selected;
+        picked(i) => {
+            root.row-picked(i);
         }
     }
     Rectangle {
@@ -101,8 +71,12 @@ export component KeyboardStep inherits OnboardingFrame {
         height: 26px;
     }
     StepNav {
+        back: root.can-back;
         back-clicked => {
             root.back-clicked();
+        }
+        skip-clicked => {
+            root.skip-clicked();
         }
         next-clicked => {
             root.next-clicked();

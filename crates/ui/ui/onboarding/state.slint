@@ -1,0 +1,17 @@
+import { SettingsRowData } from "../settings/parts.slint";
+
+export global Onboarding {
+    in property <int> kind;
+    in property <int> step-index;
+    in property <[string]> labels;
+    in property <[SettingsRowData]> rows;
+    in property <int> selected;
+    in property <string> typed;
+    in property <string> note;
+    in property <bool> can-back;
+    callback row-picked(int);
+    callback theme-picked(int);
+    callback back();
+    callback skip();
+    callback next();
+}

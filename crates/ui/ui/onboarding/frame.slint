@@ -2,6 +2,7 @@ import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Icon } from "../components/icon.slint";
 import { Button } from "../components/button.slint";
+import { SettingsRow, SettingsRowData } from "../settings/parts.slint";
 
 export component ChoicePanel inherits Rectangle {
     in property <int> rows: 1;
@@ -16,6 +17,46 @@ export component ChoicePanel inherits Rectangle {
         width: parent.width - 1.6px;
         height: parent.height - 1.6px;
         @children
+    }
+}
+
+export component ChoiceList inherits Rectangle {
+    in property <[SettingsRowData]> rows;
+    in property <int> selected;
+    in property <int> max-rows: 4;
+    in property <bool> focused: true;
+    callback picked(int);
+    height: min(root.rows.length, root.max-rows) * 64px + 1.6px;
+    background: Theme.surface-2;
+    border-radius: 18px;
+    border-width: 0.8px;
+    border-color: Theme.line;
+    clip: true;
+    list := Flickable {
+        x: 0.8px;
+        y: 0.8px;
+        width: parent.width - 1.6px;
+        height: parent.height - 1.6px;
+        content-height: root.rows.length * 64px;
+        content-y: -clamp(root.selected * 64px - (root.max-rows - 1) * 32px, 0px, max(0px, root.rows.length * 64px - self.height));
+        interactive: false;
+        for row[i] in root.rows: SettingsRow {
+            y: i * 64px;
+            width: parent.width;
+            icon: row.icon;
+            accent: row.accent;
+            title: row.title;
+            sub: row.sub;
+            tag: row.tag;
+            tag-kind: row.tag-kind;
+            trailing-icon: row.trailing-icon;
+            checked: row.checked;
+            focused: root.focused && i == root.selected;
+            divider: row.divider;
+            clicked => {
+                root.picked(row.id);
+            }
+        }
     }
 }
 
@@ -70,8 +111,7 @@ export component StepNav inherits Rectangle {
 export component OnboardingFrame inherits Rectangle {
     in property <int> step;
     in property <length> panel-height;
-    private property <[string]> labels: ["Language", "Keyboard", "Wi-Fi", "Theme", "Accounts"];
-    private property <[string]> numbers: ["1", "2", "3", "4", "5"];
+    in property <[string]> labels: ["Language", "Keyboard", "Wi-Fi", "Theme", "Accounts"];
     background: Theme.bg;
     VerticalLayout {
         x: (parent.width - 760px) / 2;
@@ -103,7 +143,7 @@ export component OnboardingFrame inherits Rectangle {
                             y: 0px;
                             width: parent.width;
                             height: parent.height;
-                            text: root.numbers[i];
+                            text: "\{i + 1}";
                             color: i == root.step ? Theme.accent : Theme.faint;
                             font-size: 13px;
                             font-weight: 800;

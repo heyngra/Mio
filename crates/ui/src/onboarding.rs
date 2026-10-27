@@ -36,6 +36,23 @@ pub fn next(step: Step, wifi_needed: bool) -> Option<Step> {
     }
 }
 
+pub fn previous(step: Step, wifi_needed: bool) -> Option<Step> {
+    match step {
+        Step::Layout => None,
+        Step::Wifi => Some(Step::Layout),
+        Step::Theme if wifi_needed => Some(Step::Wifi),
+        Step::Theme => Some(Step::Layout),
+    }
+}
+
+pub fn label(step: Step) -> &'static str {
+    match step {
+        Step::Layout => "Keyboard",
+        Step::Wifi => "Wi-Fi",
+        Step::Theme => "Theme",
+    }
+}
+
 pub fn saved_name(step: Step) -> &'static str {
     match step {
         Step::Layout => "layout",
@@ -74,6 +91,15 @@ mod tests {
         assert_eq!(saved_name(Step::Wifi), "wifi");
         assert_eq!(steps(true), [Step::Layout, Step::Wifi, Step::Theme]);
         assert_eq!(steps(false), [Step::Layout, Step::Theme]);
+    }
+
+    #[test]
+    fn back_undoes_next() {
+        assert_eq!(previous(Step::Layout, true), None);
+        assert_eq!(previous(Step::Wifi, true), Some(Step::Layout));
+        assert_eq!(previous(Step::Theme, true), Some(Step::Wifi));
+        assert_eq!(previous(Step::Theme, false), Some(Step::Layout));
+        assert_eq!(label(Step::Wifi), "Wi-Fi");
     }
 
     #[test]
