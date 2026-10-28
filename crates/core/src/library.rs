@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::media::{FileEntry, MediaKey};
-use crate::parse::{Kind, ParsedName, parse_filename};
+use crate::parse::{EpisodeNumber, Kind, ParsedName, parse_filename};
 
 const VIDEO_EXTENSIONS: &[&str] = &[
     "mkv", "mp4", "avi", "webm", "mov", "m4v", "ts", "m2ts", "wmv", "flv", "ogv", "mpg", "mpeg",
@@ -54,7 +54,8 @@ pub fn build_library(files: impl IntoIterator<Item = FileEntry>) -> Library {
             || file.path.to_string_lossy().into_owned(),
             |name| name.to_string_lossy().into_owned(),
         );
-        let parsed = parse_filename(&name);
+        let mut parsed = parse_filename(&name);
+        title_from_folders(&file.path, &mut parsed);
         let mut key = series_key(&parsed.title);
         if key.is_empty() {
             key = parsed.title.to_lowercase();
@@ -79,6 +80,67 @@ pub fn build_library(files: impl IntoIterator<Item = FileEntry>) -> Library {
         .collect();
     series.sort_by_cached_key(|s| (s.title.to_lowercase(), s.title.clone(), s.key.clone()));
     Library { series }
+}
+
+pub fn meaningful_title(title: &str) -> bool {
+    let key = series_key(title);
+    let words: Vec<&str> = key
+        .split(' ')
+        .filter(|w| !w.chars().all(|c| c.is_ascii_digit()))
+        .collect();
+    key.chars().filter(|c| c.is_alphabetic()).count() >= 2
+        && !matches!(
+            words.join(" ").as_str(),
+            "" | "episode" | "ep" | "e" | "video" | "movie" | "film" | "track" | "title"
+        )
+}
+
+fn season_folder(name: &str) -> Option<Option<u32>> {
+    let key = series_key(name);
+    if matches!(key.as_str(), "specials" | "special" | "extras" | "sp") {
+        return Some(None);
+    }
+    let words: Vec<&str> = key.split(' ').collect();
+    let number = match words.as_slice() {
+        ["season", n] => n.parse().ok(),
+        [n, "season"] => n.trim_end_matches(|c: char| c.is_ascii_alphabetic()).parse().ok(),
+        [s] if s.len() <= 3 && s.starts_with('s') => s[1..].parse().ok(),
+        _ => None,
+    }?;
+    Some(Some(number))
+}
+
+fn title_from_folders(path: &Path, parsed: &mut ParsedName) {
+    if meaningful_title(&parsed.title) {
+        return;
+    }
+    for folder in path.ancestors().skip(1).take(3) {
+        let Some(name) = folder.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+            return;
+        };
+        if let Some(season) = season_folder(&name) {
+            if parsed.season.is_none() {
+                parsed.season = season;
+            }
+            continue;
+        }
+        let folder = parse_filename(&name);
+        if meaningful_title(&folder.title) {
+            if parsed.episode.is_none()
+                && let Ok(number) = parsed.title.trim().parse::<u32>()
+                && number < 10_000
+            {
+                parsed.episode = Some(EpisodeNumber {
+                    number,
+                    ..EpisodeNumber::default()
+                });
+            }
+            parsed.title = folder.title;
+            parsed.season = parsed.season.or(folder.season);
+            parsed.year = parsed.year.or(folder.year);
+        }
+        return;
+    }
 }
 
 type EpisodeOrder = (bool, u32, String, u32, String, String);
@@ -440,5 +502,41 @@ mod tests {
             episodes: Vec::new(),
         };
         assert!(series.next_after(Path::new("/m/a.mkv")).is_none());
+    }
+
+    #[test]
+    fn bare_episode_names_take_the_show_and_season_from_their_folders() {
+        let library = build_library([
+            file("/m/Bocchi the Rock/Season 1/Episode 01.mkv"),
+            file("/m/Bocchi the Rock/Season 1/Episode 02.mkv"),
+            file("/m/Bocchi the Rock/Season 2/Episode 01.mkv"),
+            file("/m/[Group] Mushishi (2005) [BD 1080p]/03.mkv"),
+        ]);
+        assert_eq!(library.series.len(), 2);
+        let bocchi = &library.series[0];
+        assert_eq!(bocchi.title, "Bocchi the Rock");
+        assert_eq!(bocchi.episodes.len(), 3);
+        let seasons: Vec<_> = bocchi.episodes.iter().map(|e| e.parsed.season).collect();
+        assert_eq!(seasons, [Some(1), Some(1), Some(2)]);
+        let mushishi = &library.series[1];
+        assert_eq!(mushishi.title, "Mushishi");
+        assert_eq!(mushishi.episodes[0].parsed.year, Some(2005));
+        assert_eq!(mushishi.episodes[0].parsed.episode.as_ref().map(|e| e.number), Some(3));
+    }
+
+    #[test]
+    fn named_files_keep_their_own_title() {
+        let library = build_library([file("/m/Season 2/[G] Show - 01.mkv")]);
+        assert_eq!(library.series[0].title, "Show");
+        assert_eq!(library.series[0].episodes[0].parsed.season, None);
+    }
+
+    #[test]
+    fn meaningful_titles() {
+        assert!(meaningful_title("Bocchi the Rock"));
+        assert!(meaningful_title("Mob Psycho 100"));
+        assert!(!meaningful_title("Episode 01"));
+        assert!(!meaningful_title("01"));
+        assert!(!meaningful_title("EP 5"));
     }
 }
