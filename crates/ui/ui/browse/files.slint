@@ -182,20 +182,43 @@ export component FilesScreen inherits Rectangle {
             }
         }
     }
+    private property <length> panel-y: root.crumb-y + 44px + 14px;
+    private property <length> panel-h: min(root.rows.length * 64px, max(3 * 64px, root.height - root.panel-y - 24px - 1.6px));
+    function reveal() {
+        if (root.selected < 0) {
+            return;
+        }
+        if (root.selected * 64px < -list.content-y) {
+            list.content-y = -root.selected * 64px;
+        } else if ((root.selected + 1) * 64px > -list.content-y + list.height) {
+            list.content-y = -((root.selected + 1) * 64px - list.height);
+        }
+    }
+    changed selected => {
+        root.reveal();
+    }
     if !root.places: Rectangle {
         x: root.side;
-        y: root.crumb-y + 44px + 14px;
+        y: root.panel-y;
         width: parent.width - 2 * root.side;
-        height: max(0px, root.rows.length * 64px + 1.6px);
+        height: max(0px, root.panel-h + 1.6px);
         border-radius: 18px;
         background: Theme.surface;
         border-width: 0.8px;
         border-color: Theme.line;
         clip: true;
+    }
+    list := Flickable {
+        x: root.side + 0.8px;
+        y: root.panel-y + 0.8px;
+        width: parent.width - 2 * root.side - 1.6px;
+        height: root.places ? 0px : root.panel-h;
+        visible: !root.places;
+        content-height: root.rows.length * 64px;
         for row[i] in root.rows: Rectangle {
-            x: 0.8px;
-            y: 0.8px + i * 64px;
-            width: parent.width - 1.6px;
+            x: 0px;
+            y: i * 64px;
+            width: parent.width;
             height: 64px;
             background: i == root.selected ? Theme.accent-soft : area.has-hover ? Theme.surface-2 : transparent;
             HorizontalLayout {

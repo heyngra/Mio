@@ -1,3 +1,4 @@
+import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Button } from "../components/button.slint";
@@ -25,15 +26,15 @@ export component ExtensionsScreen inherits Rectangle {
             root.nav-picked(i);
         }
     }
-    Rectangle {
+    scroll := ScrollView {
         x: 334px;
         y: 28px;
-        width: 980px;
-        height: 670px;
+        width: min(1000px, root.width - 334px);
+        height: root.height - 28px;
         VerticalLayout {
-            width: parent.width;
-            height: parent.height;
+            width: 980px;
             padding-top: 74px;
+            padding-bottom: 24px;
             HorizontalLayout {
                 height: 44px;
                 spacing: 12px;
@@ -73,7 +74,18 @@ export component ExtensionsScreen inherits Rectangle {
                 picked(id) => {
                     root.row-picked(id);
                 }
+                at-focus(y, h) => {
+                    root.reveal(y, h);
+                }
             }
+        }
+    }
+
+    function reveal(y: length, h: length) {
+        if (y - scroll.absolute-position.y < 0) {
+            scroll.content-y = scroll.content-y - (y - scroll.absolute-position.y);
+        } else if (y - scroll.absolute-position.y + h > scroll.visible-height) {
+            scroll.content-y = scroll.content-y - (y - scroll.absolute-position.y + h - scroll.visible-height);
         }
     }
 }

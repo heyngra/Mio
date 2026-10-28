@@ -1,3 +1,4 @@
+import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { SettingsGroup, SettingsGroupData } from "parts.slint";
 import { SettingsNav } from "nav.slint";
@@ -22,15 +23,15 @@ export component SettingsPage inherits Rectangle {
             root.nav-picked(i);
         }
     }
-    Rectangle {
+    scroll := ScrollView {
         x: 334px;
         y: 28px;
-        width: 980px;
-        height: 670px;
+        width: min(1000px, root.width - 334px);
+        height: root.height - 28px;
         VerticalLayout {
-            width: parent.width;
-            height: parent.height;
+            width: 980px;
             padding-top: 74px;
+            padding-bottom: 24px;
             Text {
                 text: root.heading;
                 height: 28.4px;
@@ -49,7 +50,18 @@ export component SettingsPage inherits Rectangle {
                 picked(id) => {
                     root.row-picked(id);
                 }
+                at-focus(y, h) => {
+                    root.reveal(y, h);
+                }
             }
+        }
+    }
+
+    function reveal(y: length, h: length) {
+        if (y - scroll.absolute-position.y < 0) {
+            scroll.content-y = scroll.content-y - (y - scroll.absolute-position.y);
+        } else if (y - scroll.absolute-position.y + h > scroll.visible-height) {
+            scroll.content-y = scroll.content-y - (y - scroll.absolute-position.y + h - scroll.visible-height);
         }
     }
 }
