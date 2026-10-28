@@ -99,8 +99,10 @@ export component TimezonePage inherits Rectangle {
                     TimezoneMap.tapped(self.mouse-x / self.width, self.mouse-y / self.height, false);
                 }
             }
-            clicked => {
-                TimezoneMap.tapped(self.pressed-x / self.width, self.pressed-y / self.height, true);
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.up {
+                    TimezoneMap.tapped(self.mouse-x / self.width, self.mouse-y / self.height, true);
+                }
             }
         }
     }

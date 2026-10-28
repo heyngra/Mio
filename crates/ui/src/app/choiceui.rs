@@ -145,7 +145,7 @@ impl App {
             .collect();
         let g = ui.global::<Choice>();
         g.set_heading("Keyboard layout".into());
-        g.set_sub("Changing it restarts the player for a moment.".into());
+        g.set_sub("".into());
         g.set_rows(ModelRc::new(VecModel::from(close(rows))));
         g.set_selected(self.layouts.index() as i32);
     }

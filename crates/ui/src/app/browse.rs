@@ -999,7 +999,6 @@ impl App {
                 "Mark all watched",
                 Some(Action::MarkSeriesWatched(index)),
             )
-            .body("Every episode counts as watched.")
             .secondary("Cancel", None)
             .key("mark-watched"),
         );
