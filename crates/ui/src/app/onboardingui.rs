@@ -285,10 +285,12 @@ pub(super) fn wire(ui: &crate::AppWindow) {
         with_app(|a| {
             if a.onboarding == Some(Step::Layout) && a.screen == Screen::Keyboard {
                 a.kb_osk = true;
+                a.osk_kept = true;
                 a.show_screen();
             } else if a.password_card() && a.wifi.busy.is_none() {
                 a.search.typing = true;
                 a.search.osk = true;
+                a.osk_kept = true;
                 a.show_screen();
             }
         });

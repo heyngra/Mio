@@ -121,8 +121,12 @@ impl App {
             _ => None,
         }
         .and_then(|i| self.library.series.get(i));
-        let show = series
-            .and_then(|s| self.meta.series(s))
+        let by_id = match cell {
+            Some(Cell::Show(id)) => self.meta.by_id(*id),
+            _ => None,
+        };
+        let show = by_id
+            .or_else(|| series.and_then(|s| self.meta.series(s)))
             .or_else(|| self.meta.titled(&card.art));
         let Some(show) = show else {
             return (None, Image::default());
@@ -195,7 +199,7 @@ impl App {
                 cards: self.cards_model(&s.cards, &s.cells, s.wide),
             })
             .collect();
-        b.set_shelves(ModelRc::new(VecModel::from(shelves)));
+        crate::models::sync_shelves(b.get_shelves(), shelves, |m| b.set_shelves(m));
         b.set_row(self.home.nav.row() as i32);
         b.set_col(self.home.nav.col() as i32);
         let note = if self.library.series.is_empty() && self.home.is_empty() {
@@ -223,7 +227,8 @@ impl App {
             .iter()
             .map(|&e| Cell::Series(view.entries[e].series))
             .collect();
-        b.set_grid(self.cards_model(&view.cards, &cells, false));
+        let grid = slint::Model::iter(&self.cards_model(&view.cards, &cells, false)).collect();
+        crate::models::sync(b.get_grid(), grid, |m| b.set_grid(m));
         b.set_grid_selected(view.selected() as i32);
         let status: Vec<FilterItem> = Status::ALL
             .iter()
@@ -850,36 +855,37 @@ impl App {
     }
 
     fn anilist_cards(&self) -> Vec<CardData> {
-        self.search
-            .anilist
-            .shows
-            .iter()
-            .map(|s| {
-                let title = s.title().to_string();
-                let (c1, c2) = art::colors(&title);
-                let local = self.meta.local_series(&self.library, s.id).is_some();
-                let mut facts = vec![s.format_label().to_string()];
-                facts.extend(s.year.map(|y| y.to_string()));
-                if local {
-                    facts.push("On this PC".into());
-                }
-                CardData {
-                    title: title.as_str().into(),
-                    meta: facts.into_iter().filter(|f| !f.is_empty()).collect::<Vec<_>>().join(" · ").into(),
-                    sub: SharedString::new(),
-                    on_art: SharedString::new(),
-                    count: 0,
-                    fresh: false,
-                    progress: -1.0,
-                    source: if local { icon("hard-drive") } else { Image::default() },
-                    folder: false,
-                    art: self.meta.image(&s.cover, ArtKind::Cover),
-                    c1: art::color(c1),
-                    c2: art::color(c2),
-                    initials: art::initials(&title).into(),
-                }
-            })
-            .collect()
+        self.search.anilist.shows.iter().map(|s| self.show_card(s, self.show_line(s))).collect()
+    }
+
+    pub(super) fn show_line(&self, s: &Show) -> String {
+        let mut facts = vec![s.format_label().to_string()];
+        facts.extend(s.year.map(|y| y.to_string()));
+        if self.meta.local_series(&self.library, s.id).is_some() {
+            facts.push("On this PC".into());
+        }
+        facts.into_iter().filter(|f| !f.is_empty()).collect::<Vec<_>>().join(" · ")
+    }
+
+    pub(super) fn show_card(&self, s: &Show, meta: String) -> CardData {
+        let title = s.title().to_string();
+        let (c1, c2) = art::colors(&title);
+        let local = self.meta.local_series(&self.library, s.id).is_some();
+        CardData {
+            title: title.as_str().into(),
+            meta: meta.into(),
+            sub: SharedString::new(),
+            on_art: SharedString::new(),
+            count: 0,
+            fresh: false,
+            progress: -1.0,
+            source: if local { icon("hard-drive") } else { Image::default() },
+            folder: false,
+            art: self.meta.image(&s.cover, ArtKind::Cover),
+            c1: art::color(c1),
+            c2: art::color(c2),
+            initials: art::initials(&title).into(),
+        }
     }
 
     pub(super) fn sync_search(&mut self) {
@@ -950,7 +956,7 @@ impl App {
             ""
         };
         b.set_search_note(note.into());
-        b.set_search_shelves(ModelRc::new(VecModel::from(shelves)));
+        crate::models::sync_shelves(b.get_search_shelves(), shelves, |m| b.set_search_shelves(m));
         let shelf = self.search.shelf.min(kinds.len().saturating_sub(1));
         let on_shelves = !self.search.typing && self.search.bar.is_none() && !kinds.is_empty();
         b.set_search_shelf(if on_shelves { shelf as i32 } else { -1 });
@@ -1070,6 +1076,7 @@ impl App {
         }
         self.search.typing = true;
         self.search.osk = true;
+        self.osk_kept = true;
         self.show_screen();
     }
 
@@ -1106,13 +1113,16 @@ impl App {
     }
 
     pub(super) fn search_more(&mut self, shelf: usize) {
-        if self.search_kinds().get(shelf) == Some(&ShelfKind::AniList)
-            && self.search.anilist.more
-            && self.search.anilist.token == 0
-        {
-            let page = self.search.anilist.page + 1;
-            self.search_anilist_page(page);
+        if self.search_kinds().get(shelf) != Some(&ShelfKind::AniList) {
+            return;
         }
+        let query = self.search.query.trim().to_string();
+        let title = if query.is_empty() { "Trending on AniList".to_string() } else { format!("\u{201c}{query}\u{201d}") };
+        let subtitle = if query.is_empty() { "With the search filters" } else { "Results on AniList" };
+        let Some(filter) = self.anilist_filter() else { return };
+        self.search.typing = false;
+        self.search.osk = false;
+        self.open_shows(&title, subtitle, filter);
     }
 
     pub(super) fn input_search_screen(&mut self, input: Input) -> Option<Action> {
@@ -1338,6 +1348,10 @@ impl App {
             .as_ref()
             .map_or(0, |b| b.nav.index());
         match input.key {
+            Key::Enter | Key::Space if places && self.browser.as_ref()?.places.get(index).is_some_and(|p| p.locked) => {
+                self.locked_drive_toast();
+                None
+            }
             Key::Enter | Key::Space => self.browser.as_mut()?.activate(index),
             Key::Escape | Key::Backspace => {
                 let went_up = self.browser.as_mut().is_some_and(|b| b.go_up());
@@ -1357,11 +1371,21 @@ impl App {
             return;
         }
         let Some(browser) = &mut self.browser else { return };
-        let Some(place) = browser.places.get(index).filter(|p| !p.locked) else {
+        let Some(place) = browser.places.get(index) else { return };
+        if place.locked {
+            self.locked_drive_toast();
             return;
-        };
+        }
         browser.enter_dir(place.path.clone());
         self.sync_files();
+    }
+
+    fn locked_drive_toast(&mut self) {
+        self.push_toast(
+            crate::overlays::Toast::new(Kind::Info, "lock", "This drive is encrypted").body(
+                "Windows encrypted it with BitLocker or Device encryption, so Anime OS cannot read it. Turn                  encryption off in Windows to play from it here.",
+            ),
+        );
     }
 
     pub(super) fn files_row(&mut self, index: usize) {
@@ -1523,7 +1547,7 @@ impl App {
     }
 
     pub(super) fn series_back(&mut self) {
-        if self.ignore_input || self.screen != Screen::Series {
+        if self.ignore_input || !matches!(self.screen, Screen::Series | Screen::Preview) {
             return;
         }
         self.handle(Action::Back);

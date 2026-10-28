@@ -250,6 +250,7 @@ impl App {
                 self.search.query.clear();
                 self.search.typing = true;
                 self.search.osk = true;
+                self.osk_kept = true;
                 self.show_screen();
             }
             None => {}

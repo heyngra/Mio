@@ -58,7 +58,7 @@ export component SearchScreen inherits Rectangle {
             vertical-alignment: center;
         }
         if root.caret: Rectangle {
-            x: 58px + label.preferred-width;
+            x: root.text == "" ? 55px : 58px + label.preferred-width;
             y: 20px;
             width: 2px;
             height: 24px;

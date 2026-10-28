@@ -34,7 +34,8 @@ impl App {
         {
             eprintln!("animeos: cannot set the brightness: {e:#}");
         }
-        self.restore_wifi_profiles();
+        let saved = self.restore_wifi_profiles();
+        self.auto_join(saved);
         if let Err(e) = animeos_system::keys::watch(|key| post(move |app| app.media_key(key))) {
             eprintln!("animeos: media keys unavailable: {e:#}");
         }
@@ -94,24 +95,65 @@ impl App {
         });
     }
 
-    fn restore_wifi_profiles(&self) {
+    fn restore_wifi_profiles(&self) -> Vec<String> {
         if !cfg!(target_os = "linux") {
-            return;
+            return Vec::new();
         }
         let Ok(saved) = self.store.settings_with_prefix("wifi.") else {
-            return;
+            return Vec::new();
         };
+        let mut names = Vec::new();
         for (name, passphrase) in saved {
             let Some(ssid) = wifi::ssid_from_setting(&name) else {
                 continue;
             };
-            if !Path::new(IWD_DIR)
-                .join(wifi::profile_file_name(&ssid, "psk"))
-                .exists()
+            let kind = if passphrase.is_empty() { "open" } else { "psk" };
+            if !Path::new(IWD_DIR).join(wifi::profile_file_name(&ssid, kind)).exists()
                 && let Err(e) = wifi::write_profile(Path::new(IWD_DIR), &ssid, &passphrase)
             {
                 eprintln!("animeos: cannot restore the Wi-Fi profile for {ssid}: {e}");
             }
+            names.push(ssid);
+        }
+        names
+    }
+
+    fn auto_join(&self, saved: Vec<String>) {
+        if !cfg!(target_os = "linux") || saved.is_empty() {
+            return;
+        }
+        std::thread::spawn(move || {
+            let Ok(client) = Wifi::open() else { return };
+            let deadline = std::time::Instant::now() + Duration::from_secs(15);
+            let mut scanned = false;
+            while std::time::Instant::now() < deadline {
+                if let Ok(Some(ssid)) = client.connected_ssid() {
+                    post(move |app| app.joined(ssid));
+                    return;
+                }
+                if !scanned {
+                    scanned = client.scan().is_ok();
+                }
+                let networks = client.networks().unwrap_or_default();
+                if let Some(network) = networks.into_iter().find(|n| saved.contains(&n.ssid)) {
+                    let ssid = network.ssid.clone();
+                    match connect_blocking(&client, &network, None) {
+                        Ok(()) => post(move |app| app.joined(ssid)),
+                        Err(e) => eprintln!("animeos: cannot join {ssid} at start: {e}"),
+                    }
+                    return;
+                }
+                std::thread::sleep(Duration::from_secs(1));
+            }
+        });
+    }
+
+    fn joined(&mut self, ssid: String) {
+        self.net_status = ssid;
+        self.meta.retry(&self.library);
+        self.sync_status();
+        if self.screen == Screen::Settings {
+            self.show_screen();
         }
     }
 
@@ -222,7 +264,8 @@ impl App {
         self.wifi.busy = None;
         match result {
             Ok(()) => {
-                if let Some(p) = passphrase
+                let saved = passphrase.clone().or_else(|| (!network.secured).then(String::new));
+                if let Some(p) = saved
                     && let Err(e) = self
                         .store
                         .set_setting(&wifi::setting_name(&network.ssid), &p)
@@ -257,6 +300,7 @@ impl App {
                 if self.password_for.is_some() {
                     self.search.typing = true;
                     self.search.osk = true;
+                    self.osk_kept = true;
                 }
             }
         }

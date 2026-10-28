@@ -91,7 +91,7 @@ impl Meta {
                 self.full_asked.borrow_mut().clear();
                 false
             }
-            Event::Browsed { .. } | Event::Schedule { .. } | Event::Failed { .. } => false,
+            Event::Browsed { .. } | Event::Schedule { .. } | Event::Shelves { .. } | Event::Failed { .. } => false,
         }
     }
 

@@ -14,6 +14,7 @@ mod library;
 mod input;
 mod meta;
 mod metrics;
+mod models;
 mod nav;
 mod onboarding;
 mod overlays;

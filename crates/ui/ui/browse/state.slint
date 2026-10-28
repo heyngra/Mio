@@ -69,6 +69,17 @@ export global Browse {
     in property <[CardData]> schedule-season;
     in property <string> schedule-note;
     in property <int> schedule-bar: -1;
+    in property <string> schedule-sort: "Popularity";
+    callback schedule-sort-clicked();
+    in property <string> shows-title;
+    in property <string> shows-subtitle;
+    in property <[CardData]> shows-cards;
+    in property <int> shows-selected: -1;
+    in property <bool> shows-back-focused;
+    in property <string> shows-note;
+    callback shows-back();
+    callback shows-picked(int);
+    callback shows-seen(int);
     callback schedule-season-picked(int);
     callback schedule-season-seen(int);
     callback schedule-week-picked(int);
