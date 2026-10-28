@@ -3,13 +3,17 @@ use std::sync::Arc;
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
-use animeos_anilist::{Event, Service, queries};
+use animeos_anilist::{Ask, Event, Filter, Service, now, queries};
 use animeos_core::library::build_library;
 use animeos_core::media::FileEntry;
 use animeos_store::{SqliteStore, Store};
 
 fn main() {
-    let files = std::env::args().skip(1).map(|name| FileEntry {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(flag) = args.first().filter(|a| a.starts_with("--")) {
+        return ask(flag, args.get(1).cloned().unwrap_or_default());
+    }
+    let files = args.into_iter().map(|name| FileEntry {
         path: PathBuf::from(name),
         size: 1,
     });
@@ -55,7 +59,64 @@ fn main() {
                 );
             }
             Event::Offline => println!("offline"),
-            Event::Art { .. } => {}
+            _ => {}
+        }
+    }
+}
+
+fn ask(flag: &str, value: String) {
+    let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let (tx, rx) = channel();
+    let tx = std::sync::Mutex::new(tx);
+    let service = Service::start(store, move |e| {
+        let _ = tx.lock().unwrap().send(e);
+    });
+    service.ask(match flag {
+        "--search" => Ask::Browse {
+            token: 1,
+            filter: Filter {
+                search: value,
+                ..Filter::default()
+            },
+            page: 1,
+        },
+        "--schedule" => Ask::Schedule {
+            token: 1,
+            from: now(),
+            to: now() + 86_400,
+        },
+        _ => Ask::Show(value.parse().unwrap_or(154587)),
+    });
+    while let Ok(event) = rx.recv_timeout(Duration::from_secs(30)) {
+        match event {
+            Event::Browsed { shows, more, .. } => {
+                for s in shows {
+                    println!("{} ({}, {} {})", s.title(), s.id, s.format_label(), s.season_label());
+                }
+                println!("more: {more}");
+                return;
+            }
+            Event::Schedule { airings, done, .. } => {
+                if done {
+                    for a in airings {
+                        println!("{} E{} at {}", a.show.title(), a.episode, a.at);
+                    }
+                    return;
+                }
+            }
+            Event::Updated(s) => {
+                println!("{}: next {:?} at {:?}", s.title(), s.next_episode, s.next_airing);
+                for r in &s.related {
+                    println!("  {} {} ({})", r.relation, r.show.title(), r.show.id);
+                }
+                for c in &s.characters {
+                    println!("  {} ({}) voiced by {}", c.name, c.role, c.voice);
+                }
+                if s.episodes_at > 0 {
+                    return;
+                }
+            }
+            other => println!("{other:?}"),
         }
     }
 }

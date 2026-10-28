@@ -11,12 +11,14 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use animeos_store::Store;
 use serde::{Deserialize, Serialize};
 
+pub use api::{Airing, Filter};
 pub use art::{ArtKind, Picture};
 pub use matching::{Query, match_key, queries};
-pub use model::{EpisodeInfo, Show};
+pub use model::{Character, EpisodeInfo, Related, Show, relation_label};
 
 use api::{Http, is_offline};
 
+const WEEK_TTL: i64 = 6 * 3600;
 const OFFLINE_BACKOFF: Duration = Duration::from_secs(45);
 const NOT_FOUND_TTL: i64 = 3 * 86_400;
 const FINISHED_TTL: i64 = 30 * 86_400;
@@ -34,6 +36,26 @@ pub enum Event {
         picture: Option<Picture>,
     },
     Offline,
+    Browsed {
+        token: u64,
+        page: u32,
+        shows: Vec<Arc<Show>>,
+        more: bool,
+    },
+    Schedule {
+        token: u64,
+        airings: Vec<Airing>,
+        done: bool,
+        stale: bool,
+    },
+    Failed { token: u64 },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Ask {
+    Browse { token: u64, filter: Filter, page: u32 },
+    Schedule { token: u64, from: i64, to: i64 },
+    Show(i64),
 }
 
 type Deliver = Arc<dyn Fn(Event) + Send + Sync>;
@@ -58,6 +80,7 @@ impl Gate {
 
 pub struct Service {
     lookups: Sender<Vec<Query>>,
+    asks: Sender<Ask>,
     art: Sender<(String, ArtKind)>,
 }
 
@@ -85,13 +108,36 @@ impl Service {
                 }
             });
         }
+        let (asks, ask_rx) = channel::<Ask>();
+        {
+            let (store, deliver, gate) = (store.clone(), deliver.clone(), gate.clone());
+            spawn("anilist-ask", move || {
+                let mut worker = Worker {
+                    store,
+                    deliver,
+                    gate,
+                    http: Http::new(),
+                };
+                while let Ok(first) = ask_rx.recv() {
+                    let mut asks = vec![first];
+                    asks.extend(ask_rx.try_iter());
+                    for ask in latest(asks) {
+                        worker.ask(ask);
+                    }
+                }
+            });
+        }
         let (art, art_rx) = channel::<(String, ArtKind)>();
         let art_rx = Arc::new(Mutex::new(art_rx));
         for n in 0..ART_THREADS {
             let (store, deliver, gate, art_rx) = (store.clone(), deliver.clone(), gate.clone(), art_rx.clone());
             spawn(&format!("anilist-art-{n}"), move || art_worker(&*store, &deliver, &gate, &art_rx));
         }
-        Self { lookups, art }
+        Self { lookups, asks, art }
+    }
+
+    pub fn ask(&self, ask: Ask) {
+        let _ = self.asks.send(ask);
     }
 
     pub fn resolve(&self, queries: Vec<Query>) {
@@ -103,6 +149,26 @@ impl Service {
     pub fn art(&self, url: String, kind: ArtKind) {
         let _ = self.art.send((url, kind));
     }
+}
+
+fn latest(asks: Vec<Ask>) -> Vec<Ask> {
+    let mut out: Vec<Ask> = Vec::new();
+    for ask in asks.into_iter().rev() {
+        let seen = out.iter().any(|o| match (o, &ask) {
+            (Ask::Browse { .. }, Ask::Browse { .. }) | (Ask::Schedule { .. }, Ask::Schedule { .. }) => true,
+            (Ask::Show(a), Ask::Show(b)) => a == b,
+            _ => false,
+        });
+        if !seen {
+            out.push(ask);
+        }
+    }
+    out.sort_by_key(|a| match a {
+        Ask::Show(_) => 0,
+        Ask::Browse { .. } => 1,
+        Ask::Schedule { .. } => 2,
+    });
+    out
 }
 
 fn spawn(name: &str, f: impl FnOnce() + Send + 'static) {
@@ -140,6 +206,16 @@ fn show_blob(id: i64) -> String {
     format!("al-s-{id}")
 }
 
+#[derive(Serialize, Deserialize)]
+struct Week {
+    at: i64,
+    airings: Vec<Airing>,
+}
+
+fn week_blob(from: i64) -> String {
+    format!("al-w-{from}")
+}
+
 fn art_blob(url: &str, kind: ArtKind) -> String {
     format!("al-a{}-{:016x}", kind as u8, hash(url))
 }
@@ -158,7 +234,7 @@ fn save<T: Serialize>(store: &dyn Store, name: &str, value: &T) {
 }
 
 fn stale(show: &Show, now: i64) -> bool {
-    now - show.fetched_at > if show.airing() { AIRING_TTL } else { FINISHED_TTL }
+    !show.full || now - show.fetched_at > if show.airing() { AIRING_TTL } else { FINISHED_TTL }
 }
 
 fn episodes_stale(show: &Show, now: i64) -> bool {
@@ -282,27 +358,136 @@ impl Worker {
             if !episodes_stale(&show, now) || !done.insert(show.id) {
                 continue;
             }
-            let mut show = load::<Show>(&*self.store, &show_blob(show.id)).unwrap_or_else(|| (*show).clone());
-            match api::episodes(&mut self.http, show.id) {
-                Ok(episodes) => {
-                    for (number, info) in episodes {
-                        let old = show.episode_info.remove(&number).unwrap_or_default();
-                        show.episode_info.insert(
-                            number,
-                            EpisodeInfo {
-                                title: if info.title.is_empty() { old.title } else { info.title },
-                                image: if info.image.is_empty() { old.image } else { info.image },
-                                ..info
-                            },
-                        );
+            let show = load::<Show>(&*self.store, &show_blob(show.id)).unwrap_or_else(|| (*show).clone());
+            let show = self.with_episodes(show, now)?;
+            (self.deliver)(Event::Updated(Arc::new(show)));
+        }
+        Ok(())
+    }
+
+    fn with_episodes(&mut self, mut show: Show, now: i64) -> Result<Show, Stop> {
+        match api::episodes(&mut self.http, show.id) {
+            Ok(episodes) => {
+                for (number, info) in episodes {
+                    let old = show.episode_info.remove(&number).unwrap_or_default();
+                    show.episode_info.insert(
+                        number,
+                        EpisodeInfo {
+                            title: if info.title.is_empty() { old.title } else { info.title },
+                            image: if info.image.is_empty() { old.image } else { info.image },
+                            ..info
+                        },
+                    );
+                }
+            }
+            Err(e) if is_offline(&e) => return Err(Stop::Offline),
+            Err(e) => eprintln!("animeos: no episode details for AniList {}: {e:#}", show.id),
+        }
+        show.episodes_at = now;
+        save(&*self.store, &show_blob(show.id), &show);
+        Ok(show)
+    }
+
+    fn ask(&mut self, ask: Ask) {
+        let now = now();
+        let token = match &ask {
+            Ask::Browse { token, .. } | Ask::Schedule { token, .. } => Some(*token),
+            Ask::Show(_) => None,
+        };
+        let cached_week = match &ask {
+            Ask::Schedule { from, .. } => load::<Week>(&*self.store, &week_blob(*from)),
+            _ => None,
+        };
+        if let (Ask::Schedule { token, .. }, Some(week)) = (&ask, &cached_week)
+            && now - week.at < WEEK_TTL
+        {
+            (self.deliver)(Event::Schedule {
+                token: *token,
+                airings: week.airings.clone(),
+                done: true,
+                stale: false,
+            });
+            return;
+        }
+        if let Ask::Show(id) = &ask
+            && let Some(show) = load::<Show>(&*self.store, &show_blob(*id))
+        {
+            let done = !stale(&show, now) && !episodes_stale(&show, now);
+            (self.deliver)(Event::Updated(Arc::new(show)));
+            if done {
+                return;
+            }
+        }
+        let result = if self.gate.offline() {
+            Err(Stop::Offline)
+        } else {
+            self.answer(ask, now)
+        };
+        if let Err(stop) = result {
+            match stop {
+                Stop::Offline => {
+                    self.gate.fail();
+                    (self.deliver)(Event::Offline);
+                }
+                Stop::Failed(e) => eprintln!("animeos: AniList: {e:#}"),
+            }
+            match (token, cached_week) {
+                (Some(token), Some(week)) => (self.deliver)(Event::Schedule {
+                    token,
+                    airings: week.airings,
+                    done: true,
+                    stale: true,
+                }),
+                (Some(token), None) => (self.deliver)(Event::Failed { token }),
+                (None, _) => {}
+            }
+        }
+    }
+
+    fn answer(&mut self, ask: Ask, now: i64) -> Result<(), Stop> {
+        match ask {
+            Ask::Browse { token, filter, page } => {
+                let (shows, more) = api::browse(&mut self.http, &filter, page, now)?;
+                (self.deliver)(Event::Browsed {
+                    token,
+                    page,
+                    shows: shows.into_iter().map(Arc::new).collect(),
+                    more,
+                });
+            }
+            Ask::Schedule { token, from, to } => {
+                let mut airings = Vec::new();
+                for page in 1..=10 {
+                    let (more_airings, more) = api::schedule_page(&mut self.http, from, to, page, now)?;
+                    airings.extend(more_airings);
+                    let done = !more || page == 10;
+                    (self.deliver)(Event::Schedule {
+                        token,
+                        airings: airings.clone(),
+                        done,
+                        stale: false,
+                    });
+                    if done {
+                        break;
                     }
                 }
-                Err(e) if is_offline(&e) => return Err(Stop::Offline),
-                Err(e) => eprintln!("animeos: no episode details for AniList {}: {e:#}", show.id),
+                save(&*self.store, &week_blob(from), &Week { at: now, airings });
             }
-            show.episodes_at = now;
-            save(&*self.store, &show_blob(show.id), &show);
-            (self.deliver)(Event::Updated(Arc::new(show)));
+            Ask::Show(id) => {
+                let Some(mut show) = api::details(&mut self.http, &[id], now)?.pop() else {
+                    return Ok(());
+                };
+                if let Some(old) = load::<Show>(&*self.store, &show_blob(id)) {
+                    show.episode_info = old.episode_info;
+                    show.episodes_at = old.episodes_at;
+                }
+                save(&*self.store, &show_blob(id), &show);
+                (self.deliver)(Event::Updated(Arc::new(show.clone())));
+                if episodes_stale(&show, now) {
+                    let show = self.with_episodes(show, now)?;
+                    (self.deliver)(Event::Updated(Arc::new(show)));
+                }
+            }
         }
         Ok(())
     }
@@ -483,6 +668,7 @@ mod tests {
             id: 7,
             fetched_at: now(),
             episodes_at: now(),
+            full: true,
             ..Show::default()
         };
         save(&*store, &show_blob(7), &show);
@@ -491,6 +677,46 @@ mod tests {
         worker.resolve(vec![query("show#1")]);
         assert!(matches!(events.try_recv().unwrap(), Event::Matched(_)));
         assert!(events.try_recv().is_err());
+    }
+
+    #[test]
+    fn only_the_newest_page_and_schedule_are_answered() {
+        let browse = |token| Ask::Browse {
+            token,
+            filter: Filter::default(),
+            page: 1,
+        };
+        let week = |token| Ask::Schedule { token, from: 0, to: 1 };
+        let asks = vec![browse(1), week(2), Ask::Show(5), browse(3), Ask::Show(5), week(4), Ask::Show(6)];
+        assert_eq!(latest(asks), vec![Ask::Show(6), Ask::Show(5), browse(3), week(4)]);
+    }
+
+    #[test]
+    fn offline_schedules_come_from_the_cache() {
+        let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
+        let airing = Airing {
+            episode: 3,
+            at: 100,
+            show: Show::default(),
+        };
+        save(&*store, &week_blob(50), &Week { at: 0, airings: vec![airing.clone()] });
+        let (mut worker, events) = worker(store);
+        worker.ask(Ask::Schedule { token: 9, from: 50, to: 60 });
+        assert!(matches!(events.try_recv().unwrap(), Event::Offline));
+        match events.try_recv().unwrap() {
+            Event::Schedule { token, airings, stale, .. } => {
+                assert_eq!((token, stale), (9, true));
+                assert_eq!(airings, vec![airing]);
+            }
+            other => panic!("{other:?}"),
+        }
+        worker.ask(Ask::Browse {
+            token: 10,
+            filter: Filter::default(),
+            page: 1,
+        });
+        assert!(matches!(events.try_recv().unwrap(), Event::Offline));
+        assert!(matches!(events.try_recv().unwrap(), Event::Failed { token: 10 }));
     }
 
     #[test]
