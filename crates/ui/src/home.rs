@@ -20,6 +20,7 @@ pub enum Cell {
         series: Option<usize>,
     },
     Series(usize),
+    Show(i64),
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -403,6 +404,14 @@ impl HomeState {
             .iter()
             .take_while(|s| s.title == "Continue watching" || s.title == "New episodes")
             .count();
+        self.insert_shelf(at, shelf);
+    }
+
+    pub fn push_shelf(&mut self, shelf: Shelf) {
+        self.insert_shelf(self.shelves.len(), shelf);
+    }
+
+    fn insert_shelf(&mut self, at: usize, shelf: Shelf) {
         let offset = usize::from(self.hero.is_some());
         let (row, col) = (self.nav.row(), self.nav.col());
         self.shelves.insert(at, shelf);
@@ -445,6 +454,7 @@ impl HomeState {
                 series,
             }),
             Cell::Series(i) => Some(Action::OpenSeries(i)),
+            Cell::Show(id) => Some(Action::OpenShow(id)),
         }
     }
 

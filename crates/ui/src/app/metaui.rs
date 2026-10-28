@@ -16,6 +16,8 @@ impl App {
                 self.meta_offline = false;
                 if token == self.search_token() {
                     self.search_browsed(page, shows, more);
+                } else if token == self.shows_token() {
+                    self.shows_browsed(page, shows, more);
                 } else if token == self.schedule.season_token() {
                     self.schedule_season_loaded(page, shows, more);
                 }
@@ -26,9 +28,19 @@ impl App {
                 self.schedule_loaded(token, airings, done, stale);
                 return;
             }
+            Event::Shelves { token, lists, fresh } => {
+                if token == self.home_lists_token {
+                    self.home_lists_loaded(lists, fresh);
+                }
+                return;
+            }
             Event::Failed { token } => {
                 if token == self.search_token() {
                     self.search_failed();
+                } else if token == self.shows_token() {
+                    self.shows_failed();
+                } else if token == self.home_lists_token {
+                    self.home_lists_failed();
                 } else {
                     self.schedule_failed(token);
                 }
@@ -67,6 +79,7 @@ impl App {
             Screen::Library => self.sync_library(),
             Screen::Series => self.sync_series(),
             Screen::Preview => self.sync_preview(),
+            Screen::Shows => self.sync_shows(),
             Screen::Search => self.sync_search(),
             Screen::Schedule => self.sync_schedule(),
             _ => {}

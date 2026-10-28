@@ -299,8 +299,10 @@ impl App {
                 Some(Screen::Library) => 2,
                 Some(Screen::Schedule) => 3,
                 Some(Screen::Series) => self.series_back_rail(),
+                Some(Screen::Shows) => self.shows_rail(),
                 _ => 0,
             },
+            Screen::Shows => self.shows_rail(),
             Screen::Browser => 4,
             Screen::Settings
             | Screen::Folders
@@ -321,8 +323,17 @@ impl App {
                 Some(Screen::Search) => 1,
                 Some(Screen::Library) => 2,
                 Some(Screen::Schedule) => 3,
+                Some(Screen::Shows) => self.shows_rail(),
                 _ => 0,
             },
+            Screen::Shows => self.shows_rail(),
+            _ => 0,
+        }
+    }
+
+    fn shows_rail(&self) -> i32 {
+        match self.shows.as_ref().map(|s| s.back) {
+            Some(Screen::Search) => 1,
             _ => 0,
         }
     }

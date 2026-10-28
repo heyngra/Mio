@@ -18,6 +18,7 @@ import { SearchScreen } from "browse/search.slint";
 import { FilesScreen } from "browse/files.slint";
 import { ScheduleScreen } from "browse/schedule.slint";
 import { TorrentsScreen } from "browse/torrents.slint";
+import { ShowsScreen } from "browse/shows.slint";
 import { SettingsScreen } from "settings/screen.slint";
 import { Settings } from "settings/state.slint";
 import { OnboardingScreen } from "onboarding/screen.slint";
@@ -280,6 +281,10 @@ export component AppWindow inherits Window {
                     season: Browse.schedule-season;
                     note: Browse.schedule-note;
                     bar-focus: Browse.schedule-bar;
+                    sort: Browse.schedule-sort;
+                    sort-clicked => {
+                        Browse.schedule-sort-clicked();
+                    }
                     season-picked(i) => {
                         Browse.schedule-season-picked(i);
                     }
@@ -303,6 +308,25 @@ export component AppWindow inherits Window {
                     }
                     show-clicked(d, i) => {
                         Browse.schedule-show(d, i);
+                    }
+                }
+                if root.view == 13: ShowsScreen {
+                    width: parent.width;
+                    height: parent.height;
+                    title: Browse.shows-title;
+                    subtitle: Browse.shows-subtitle;
+                    cards: Browse.shows-cards;
+                    selected: Browse.shows-selected;
+                    back-focused: Browse.shows-back-focused;
+                    note: Browse.shows-note;
+                    back => {
+                        Browse.shows-back();
+                    }
+                    picked(i) => {
+                        Browse.shows-picked(i);
+                    }
+                    seen(n) => {
+                        Browse.shows-seen(n);
                     }
                 }
                 if root.view == 10: TorrentsScreen {

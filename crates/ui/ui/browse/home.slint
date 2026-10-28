@@ -97,9 +97,12 @@ component Hero inherits Rectangle {
                 width: self.preferred-width;
                 spacing: 5px;
                 alignment: start;
-                Star {
-                    width: 16px;
-                    height: 16px;
+                VerticalLayout {
+                    alignment: center;
+                    Star {
+                        width: 16px;
+                        height: 16px;
+                    }
                 }
                 Text {
                     text: root.data.score;

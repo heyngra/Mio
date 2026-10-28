@@ -9,6 +9,7 @@ use crate::nav::ListNav;
 pub(super) enum Pick {
     Search(usize),
     LibraryGenre,
+    ScheduleSort,
 }
 
 pub(super) struct PickerState {
@@ -66,6 +67,7 @@ impl App {
         match picker.pick {
             Pick::Search(chip) => self.search_facet_picked(chip, value),
             Pick::LibraryGenre => self.library_genre_picked(value),
+            Pick::ScheduleSort => self.schedule_sort_picked(index),
         }
     }
 

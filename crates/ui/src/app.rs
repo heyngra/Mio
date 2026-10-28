@@ -46,6 +46,7 @@ mod metaui;
 mod picker;
 mod preview;
 mod schedule;
+mod shows;
 mod choiceui;
 mod onboardingui;
 mod sheets;
@@ -346,6 +347,7 @@ pub struct App {
     layouts: ListNav,
     kb_test: String,
     kb_osk: bool,
+    osk_kept: bool,
     thumbs: Option<animeos_player::Thumbnailer>,
     zones: Vec<animeos_system::timezone::Zone>,
     tz_nav: ListNav,
@@ -367,6 +369,11 @@ pub struct App {
     meta_offline: bool,
     search_timer: Timer,
     preview: Option<preview::Preview>,
+    shows: Option<shows::ShowsState>,
+    home_lists: Vec<Vec<std::sync::Arc<animeos_anilist::Show>>>,
+    home_lists_token: u64,
+    home_lists_at: Option<std::time::Instant>,
+    home_lists_failed: Option<std::time::Instant>,
     schedule: schedule::ScheduleState,
     picker: Option<picker::PickerState>,
 }
@@ -379,7 +386,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         eprintln!("animeos: cannot use the saved keyboard layout: {e:#}");
     }
     let ui = AppWindow::new()?;
-    hide_cursor_on_touch(&ui);
+    watch_pointer(&ui);
     let snapshots = deps.snapshots.clone();
     let clip = deps.snapshot_clip.clone();
     let prefs = Prefs::load(&*deps.store);
@@ -468,6 +475,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         layouts: ListNav::new(animeos_system::LAYOUTS.len()),
         kb_test: String::new(),
         kb_osk: false,
+        osk_kept: false,
         thumbs: animeos_player::Thumbnailer::new(|frame| {
             let _ = slint::invoke_from_event_loop(move || {
                 with_app(|a| a.thumb_ready(frame));
@@ -495,6 +503,11 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         meta_offline: false,
         search_timer: Timer::default(),
         preview: None,
+        shows: None,
+        home_lists: Vec::new(),
+        home_lists_token: 0,
+        home_lists_at: None,
+        home_lists_failed: None,
         schedule: schedule::ScheduleState::default(),
         picker: None,
     };
@@ -819,6 +832,18 @@ fn wire_callbacks(ui: &AppWindow) {
     b.on_schedule_season_picked(|i| {
         with_app(|a| a.schedule_poster_clicked(i as usize));
     });
+    b.on_shows_back(|| {
+        with_app(App::shows_back);
+    });
+    b.on_shows_picked(|i| {
+        with_app(|a| a.shows_picked(i as usize));
+    });
+    b.on_shows_seen(|n| {
+        with_app(|a| a.shows_seen(n as usize));
+    });
+    b.on_schedule_sort_clicked(|| {
+        with_app(App::schedule_sort_clicked);
+    });
     b.on_schedule_season_seen(|n| {
         with_app(|a| a.schedule_season_seen(n as usize));
     });
@@ -866,9 +891,11 @@ fn wire_callbacks(ui: &AppWindow) {
     });
     b.on_shelf_more(|row| {
         with_app(|a| {
-            let schedule = a.home.shelves.get(row as usize).is_some_and(|s| s.more == "Schedule");
+            let Some(shelf) = a.home.shelves.get(row as usize) else { return };
+            let (title, schedule) = (shelf.title.clone(), shelf.more == "Schedule");
             if schedule {
                 a.navigate(3);
+            } else if a.open_home_list(&title) {
             } else {
                 a.toggle_history(!a.home_history);
             }
@@ -1500,6 +1527,15 @@ impl App {
         {
             self.home.add_shelf(shelf);
         }
+        if self.search.query.is_empty() {
+            if let Some(shelf) = self.sequels_shelf() {
+                self.home.push_shelf(shelf);
+            }
+            for shelf in self.anilist_shelves() {
+                self.home.push_shelf(shelf);
+            }
+            self.ask_home_lists();
+        }
     }
 
     fn airing_shelf(&self) -> Option<crate::home::Shelf> {
@@ -1545,7 +1581,7 @@ impl App {
             return;
         }
         let (title, rows, selected, toolbar, note) = match self.screen {
-            Screen::Home | Screen::Library | Screen::Search | Screen::Schedule | Screen::Torrents | Screen::Preview => (
+            Screen::Home | Screen::Library | Screen::Search | Screen::Schedule | Screen::Torrents | Screen::Preview | Screen::Shows => (
                 String::new(),
                 Vec::new(),
                 0,
@@ -1662,6 +1698,7 @@ impl App {
             Screen::Schedule => 9,
             Screen::Torrents => 10,
             Screen::Series | Screen::Preview => 5,
+            Screen::Shows => 13,
             Screen::Browser => 7,
             Screen::Settings => 4,
             _ => 0,
@@ -1672,6 +1709,7 @@ impl App {
             Screen::Library => self.sync_library(),
             Screen::Series => self.sync_series(),
             Screen::Preview => self.sync_preview(),
+            Screen::Shows => self.sync_shows(),
             Screen::Schedule => self.sync_schedule(),
             Screen::Browser => self.sync_files(),
             Screen::Settings => self.sync_settings(),
@@ -1756,7 +1794,7 @@ impl App {
 
     fn select(&mut self, item: usize) {
         match self.screen {
-            Screen::Home | Screen::Library | Screen::Search | Screen::Schedule | Screen::Torrents | Screen::Preview => {}
+            Screen::Home | Screen::Library | Screen::Search | Screen::Schedule | Screen::Torrents | Screen::Preview | Screen::Shows => {}
             Screen::Series => {
                 if let Some(s) = &mut self.series {
                     s.nav.select(item);
@@ -1782,7 +1820,7 @@ impl App {
 
     fn activate(&mut self, item: usize) -> Option<Action> {
         match self.screen {
-            Screen::Home | Screen::Library | Screen::Search | Screen::Schedule | Screen::Torrents | Screen::Preview => None,
+            Screen::Home | Screen::Library | Screen::Search | Screen::Schedule | Screen::Torrents | Screen::Preview | Screen::Shows => None,
             Screen::Series => {
                 let s = self.series.as_ref()?;
                 s.activate(item, self.library.series.get(s.index)?)
@@ -1814,6 +1852,7 @@ impl App {
                         self.search.query.clear();
                         self.search.typing = true;
                         self.search.osk = true;
+                        self.osk_kept = true;
                     }
                 }
                 None
@@ -1839,7 +1878,7 @@ impl App {
 
     fn nav_mut(&mut self) -> Option<&mut ListNav> {
         match self.screen {
-            Screen::Home | Screen::Library | Screen::Search | Screen::Schedule | Screen::Torrents | Screen::Preview => None,
+            Screen::Home | Screen::Library | Screen::Search | Screen::Schedule | Screen::Torrents | Screen::Preview | Screen::Shows => None,
             Screen::Series => self.series.as_mut().map(|s| &mut s.nav),
             Screen::Browser => self.browser.as_mut().map(|b| &mut b.nav),
             Screen::Settings => Some(&mut self.settings.nav),
@@ -1912,6 +1951,7 @@ impl App {
             }
             Screen::Series => return self.input_series(input),
             Screen::Preview => return self.input_preview(input),
+            Screen::Shows => return self.input_shows(input),
             Screen::Browser => return self.input_files(input),
             Screen::Timezone => return self.input_timezone(input),
             _ => {}
@@ -2061,6 +2101,17 @@ impl App {
         }
     }
 
+    fn tap_released(&mut self, y: f32) {
+        let Some(ui) = self.ui() else { return };
+        if !ui.get_osk_visible() || self.osk_kept {
+            return;
+        }
+        let top = ui.window().size().to_logical(ui.window().scale_factor()).height - ui.global::<crate::Theme>().get_osk_h();
+        if y < top {
+            self.close_osk();
+        }
+    }
+
     fn close_osk(&mut self) {
         if self.kb_osk {
             self.kb_osk = false;
@@ -2087,12 +2138,13 @@ impl App {
         match action {
             Action::Play { path, series } => self.start(path, series),
             Action::MarkSeriesWatched(index) => self.mark_series_watched(index),
+            Action::OpenShow(id) => self.open_show(id),
             Action::OpenSeries(i) => {
                 if let Some(series) = self.library.series.get(i) {
                     self.series = Some(SeriesState::open(i, series, &*self.store));
                     if matches!(
                         self.screen,
-                        Screen::Home | Screen::Library | Screen::Search | Screen::Schedule | Screen::Preview
+                        Screen::Home | Screen::Library | Screen::Search | Screen::Schedule | Screen::Preview | Screen::Shows
                     ) {
                         self.view.series_back = self.screen;
                     }
@@ -2147,6 +2199,7 @@ impl App {
                 }
                 self.search.typing = true;
                 self.search.osk = true;
+                self.osk_kept = true;
                 self.show_screen();
             }
             Action::Power(power) => {
@@ -2175,6 +2228,7 @@ impl App {
                     self.show_screen();
                 }
                 Screen::Preview => self.preview_back(),
+                Screen::Shows => self.leave_shows(),
                 Screen::Library
                 | Screen::Browser
                 | Screen::Settings
@@ -2217,10 +2271,22 @@ pub(crate) enum Step {
     Rail(i32),
     Play(PathBuf),
     NextCard,
+    Do(fn(&mut App)),
     Quit,
 }
 
 impl App {
+    pub(crate) fn snap(&mut self, n: u32) {
+        match n {
+            0 => {
+                self.open_home_list("Top rated");
+            }
+            1 => self.series_back(),
+            2 => self.shows_back(),
+            _ => self.search_more(1),
+        }
+    }
+
     pub(crate) fn run_step(&mut self, step: Step) {
         let was_ignoring = std::mem::replace(&mut self.ignore_input, false);
         match step {
@@ -2234,6 +2300,7 @@ impl App {
             Step::Rail(id) => self.navigate(id),
             Step::Play(path) => self.start(path, None),
             Step::NextCard => self.preview_next(),
+            Step::Do(f) => f(self),
             Step::Quit => {
                 let _ = slint::quit_event_loop();
             }
@@ -2242,17 +2309,39 @@ impl App {
     }
 }
 
-fn hide_cursor_on_touch(ui: &AppWindow) {
-    use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
-    ui.window().on_winit_window_event(|window, event| {
+fn watch_pointer(ui: &AppWindow) {
+    use slint::winit_030::winit::event::{ElementState, TouchPhase, WindowEvent};
+    use slint::winit_030::{EventResult, WinitWindowAccessor};
+    let cursor = std::cell::Cell::new((0.0f64, 0.0f64));
+    ui.window().on_winit_window_event(move |window, event| {
+        let mut press = None;
         match event {
-            WindowEvent::Touch(_) => {
+            WindowEvent::Touch(touch) => {
                 window.with_winit_window(|w| w.set_cursor_visible(false));
+                match touch.phase {
+                    TouchPhase::Started => press = Some((true, touch.location.y)),
+                    TouchPhase::Ended => press = Some((false, touch.location.y)),
+                    _ => {}
+                }
             }
-            WindowEvent::CursorMoved { .. } => {
+            WindowEvent::CursorMoved { position, .. } => {
                 window.with_winit_window(|w| w.set_cursor_visible(true));
+                cursor.set((position.x, position.y));
             }
+            WindowEvent::MouseInput { state, .. } => press = Some((*state == ElementState::Pressed, cursor.get().1)),
             _ => {}
+        }
+        match press {
+            Some((true, _)) => {
+                with_app(|a| a.osk_kept = false);
+            }
+            Some((false, y)) => {
+                let y = y as f32 / window.scale_factor();
+                slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+                    with_app(|a| a.tap_released(y));
+                });
+            }
+            None => {}
         }
         EventResult::Propagate
     });
