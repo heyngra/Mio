@@ -324,7 +324,10 @@ impl App {
         }
         match id {
             0 => {
-                if self.screen != Screen::Home {
+                if self.screen == Screen::Home {
+                    self.toggle_history(false);
+                } else {
+                    self.home_history = false;
                     self.leave_screen();
                     self.screen = Screen::Home;
                     self.rebuild_home();

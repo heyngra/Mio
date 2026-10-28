@@ -32,9 +32,10 @@ import { Mixer } from "overlays/mixer.slint";
 import { AddTorrentModal } from "overlays/add-torrent.slint";
 import { TorrentPicker } from "overlays/torrent-picker.slint";
 import { SignInDialog } from "overlays/sign-in.slint";
+import { CardMenu, CardMenuSheet, MenuItem } from "overlays/card-menu.slint";
 import { Icons } from "icons.slint";
 
-export { RowData, Palette, Theme, Icons, ToastData, ModalData, StatusData, Focus, Player, Browse, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData, FilterItem, Settings, Onboarding, Choice, TimezoneMap, MapDot, Overlay, TileData, SettingsRowData, SettingsGroupData, SettingsSliders, AccountData }
+export { RowData, Palette, Theme, Icons, ToastData, ModalData, StatusData, Focus, Player, Browse, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData, FilterItem, Settings, Onboarding, Choice, TimezoneMap, MapDot, CardMenu, MenuItem, Overlay, TileData, SettingsRowData, SettingsGroupData, SettingsSliders, AccountData }
 
 export component AppWindow inherits Window {
     title: "Anime OS";
@@ -79,6 +80,7 @@ export component AppWindow inherits Window {
     in property <string> input-hint: @tr("Search the library");
     in property <string> search-text;
     in property <bool> osk-visible: false;
+    in property <string> osk-layout: "us";
 
     callback key(string, bool) -> bool;
     callback row-clicked(int);
@@ -139,6 +141,12 @@ export component AppWindow inherits Window {
                     }
                     card-clicked(r, c) => {
                         Browse.card-clicked(r, c);
+                    }
+                    card-held(r, c) => {
+                        Browse.card-held(r, c);
+                    }
+                    hero-more => {
+                        Browse.hero-more();
                     }
                     shelf-more(i) => {
                         Browse.shelf-more(i);
@@ -409,7 +417,8 @@ export component AppWindow inherits Window {
                 }
                 }
                 if root.osk-visible: Osk {
-                    go-label: root.view == 8 ? "Join" : @tr("Search");
+                    go-label: root.view == 8 ? (Onboarding.kind == 0 ? "Done" : "Join") : @tr("Search");
+                    layout: root.osk-layout;
                     y: parent.height - self.height;
                     width: parent.width;
                     typed(text) => {
@@ -589,6 +598,10 @@ export component AppWindow inherits Window {
             cancelled => {
                 Overlay.close();
             }
+        }
+        if CardMenu.open: CardMenuSheet {
+            width: parent.width;
+            height: parent.height;
         }
         if root.modal-open: Modal {
             width: parent.width;
