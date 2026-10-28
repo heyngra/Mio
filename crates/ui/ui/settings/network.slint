@@ -18,6 +18,7 @@ export component NetworkScreen inherits Rectangle {
     SettingsNav {
         x: 40px;
         y: 28px;
+        height: root.height - 28px;
         active: 4;
         updates-badge: root.updates-badge;
         focused: root.nav-focused;
@@ -28,7 +29,7 @@ export component NetworkScreen inherits Rectangle {
     Rectangle {
         x: 334px;
         y: 28px;
-        width: 980px;
+        width: min(980px, root.width - 334px - 24px);
         height: root.height - 28px;
         VerticalLayout {
             width: parent.width;
@@ -75,7 +76,7 @@ export component NetworkScreen inherits Rectangle {
                 vertical-stretch: 1;
                 horizontal-stretch: 1;
                 VerticalLayout {
-                    width: 980px;
+                    width: parent.width;
                     for group in root.groups: SettingsGroup {
                         data: group;
                         key-stop: root.key-stop;
