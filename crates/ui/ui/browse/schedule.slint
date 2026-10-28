@@ -25,6 +25,7 @@ export component ScheduleScreen inherits Rectangle {
     callback shift(int);
     callback show-clicked(int, int);
     callback season-picked(int);
+    callback season-seen(int);
 
     private property <length> side: 40px;
     private property <length> top: 173.6px;
@@ -291,6 +292,11 @@ export component ScheduleScreen inherits Rectangle {
         text: root.note;
         color: Theme.dim;
         font-size: 16px;
+    }
+    private property <int> season-rows-seen: floor((-season-page.viewport-y + season-page.height) / (root.poster-h + root.grid-gap)) + 1;
+    private property <int> seen-count: root.mode == 1 ? min(root.season.length, root.season-rows-seen * root.poster-cols) : 0;
+    changed seen-count => {
+        root.season-seen(root.seen-count);
     }
     private property <length> sel-top: root.mode == 0 ? root.sel-show * root.card-step
         : floor(root.sel-show / root.poster-cols) * (root.poster-h + root.grid-gap);
