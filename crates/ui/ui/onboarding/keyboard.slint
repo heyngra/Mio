@@ -8,12 +8,15 @@ export component KeyboardStep inherits OnboardingFrame {
     in property <int> selected;
     in property <string> typed;
     in property <bool> can-back: true;
+    in property <bool> osk: false;
     callback row-picked(int);
+    callback field-clicked();
     callback back-clicked();
     callback skip-clicked();
     callback next-clicked();
     step: 1;
-    panel-height: 287.7px + min(root.rows.length, 4) * 64px;
+    panel-height: 287.7px + min(root.rows.length, root.osk ? 1 : 4) * 64px;
+    raised: root.osk;
     Text {
         text: "Keyboard layout";
         color: Theme.text;
@@ -29,6 +32,7 @@ export component KeyboardStep inherits OnboardingFrame {
     ChoiceList {
         rows: root.rows;
         selected: root.selected;
+        max-rows: root.osk ? 1 : 4;
         picked(i) => {
             root.row-picked(i);
         }
@@ -42,6 +46,11 @@ export component KeyboardStep inherits OnboardingFrame {
         background: Theme.surface-2;
         border-width: 1.6px;
         border-color: Theme.accent;
+        TouchArea {
+            clicked => {
+                root.field-clicked();
+            }
+        }
         HorizontalLayout {
             x: 19.6px;
             width: parent.width - 39.2px;
