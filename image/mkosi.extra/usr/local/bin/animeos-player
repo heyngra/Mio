@@ -4,6 +4,18 @@ splash=0
 grep -qw splash /proc/cmdline && command -v plymouth >/dev/null && splash=1
 [ "$splash" = 1 ] && exec >/dev/kmsg 2>&1
 progress() { [ "$splash" = 1 ] && plymouth system-update --progress="$1" 2>/dev/null; return 0; }
+end_splash() {
+	command -v plymouth >/dev/null || return 0
+	if [ "$splash" = 1 ]; then
+		plymouth system-update --progress=100 2>/dev/null
+		plymouth quit --retain-splash 2>/dev/null
+		splash=0
+	else
+		plymouth quit 2>/dev/null
+	fi
+	return 0
+}
+[ "$splash" = 0 ] && end_splash
 
 RUN=/run/animeos
 DATA=/usr/share/animeos
@@ -15,11 +27,7 @@ grep -q animeos.log_ui /proc/cmdline && export ANIMEOS_LOG_UI=1
 systemd-detect-virt -q 2>/dev/null && export WLR_DRM_NO_ATOMIC=1
 
 run_app() {
-	if [ "$splash" = 1 ]; then
-		plymouth system-update --progress=100 2>/dev/null
-		plymouth quit --retain-splash 2>/dev/null
-		splash=0
-	fi
+	end_splash
 	layout=$(cat "$RUN/xkb-layout" 2>/dev/null)
 	[ -n "$layout" ] && export XKB_DEFAULT_LAYOUT="$layout"
 	/usr/bin/cage -s -- /usr/bin/animeos "$@"
@@ -65,6 +73,7 @@ else
 fi
 
 say "PLAYER_START test_mode=$test_mode clip=$clip"
+end_splash
 /usr/bin/cage -s -- /usr/bin/animeos $selftest_args "$clip" >"$RUN/selftest.log" 2>&1
 rc=$?
 say "PLAYER_RESULT rc=$rc"
