@@ -1,0 +1,215 @@
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use anyhow::Result;
+
+use crate::mpv::{Event, Player as Mpv};
+
+pub struct Frame {
+    pub time: f64,
+    pub width: u32,
+    pub height: u32,
+    pub rgb: Vec<u8>,
+}
+
+const WIDTH: u32 = 320;
+const FRAME_TIMEOUT: Duration = Duration::from_secs(3);
+
+#[derive(Default)]
+struct Want {
+    file: Option<PathBuf>,
+    generation: u64,
+    time: Option<f64>,
+}
+
+struct Shared {
+    want: Mutex<Want>,
+    changed: Condvar,
+    quit: AtomicBool,
+}
+
+pub struct Thumbnailer {
+    shared: Arc<Shared>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Thumbnailer {
+    pub fn new(ready: impl Fn(Frame) + Send + 'static) -> Result<Self> {
+        let dir = std::env::temp_dir().join(format!("animeos-thumbs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir)?;
+        let shared = Arc::new(Shared {
+            want: Mutex::new(Want::default()),
+            changed: Condvar::new(),
+            quit: AtomicBool::new(false),
+        });
+        let worker = shared.clone();
+        let thread = std::thread::Builder::new()
+            .name("animeos-thumbs".into())
+            .spawn(move || {
+                if let Err(e) = run(&worker, &dir, &ready) {
+                    eprintln!("animeos: seek previews are off: {e:#}");
+                }
+                let _ = std::fs::remove_dir_all(&dir);
+            })?;
+        Ok(Self {
+            shared,
+            thread: Some(thread),
+        })
+    }
+
+    pub fn open(&self, file: Option<&Path>) {
+        let mut want = self.shared.want.lock().unwrap();
+        want.file = file.map(Path::to_path_buf);
+        want.generation += 1;
+        want.time = None;
+        self.shared.changed.notify_one();
+    }
+
+    pub fn request(&self, seconds: f64) {
+        let mut want = self.shared.want.lock().unwrap();
+        want.time = Some(seconds);
+        self.shared.changed.notify_one();
+    }
+}
+
+impl Drop for Thumbnailer {
+    fn drop(&mut self) {
+        self.shared.quit.store(true, Ordering::SeqCst);
+        self.shared.changed.notify_one();
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+fn run(shared: &Shared, dir: &Path, ready: &dyn Fn(Frame)) -> Result<()> {
+    let mpv = Mpv::new()?;
+    let outdir = dir.to_string_lossy().into_owned();
+    let scale = format!("scale=w={WIDTH}:h=-2");
+    for (name, value) in [
+        ("vo", "image"),
+        ("vo-image-format", "jpg"),
+        ("vo-image-jpeg-quality", "75"),
+        ("vo-image-outdir", outdir.as_str()),
+        ("vf", scale.as_str()),
+        ("hwdec", "no"),
+        ("aid", "no"),
+        ("sid", "no"),
+        ("sub-auto", "no"),
+        ("pause", "yes"),
+        ("keep-open", "yes"),
+        ("idle", "yes"),
+        ("hr-seek", "no"),
+        ("vd-lavc-skiploopfilter", "all"),
+        ("vd-lavc-threads", "2"),
+        ("demuxer-max-bytes", "8MiB"),
+        ("terminal", "no"),
+        ("load-scripts", "no"),
+        ("ytdl", "no"),
+        ("osc", "no"),
+    ] {
+        mpv.set_option(name, value)?;
+    }
+    mpv.initialize()?;
+    let mut generation = 0;
+    let mut loaded = false;
+    loop {
+        let (file, time) = {
+            let mut want = shared.want.lock().unwrap();
+            while !shared.quit.load(Ordering::SeqCst) && want.generation == generation && want.time.is_none() {
+                want = shared.changed.wait(want).unwrap();
+            }
+            if shared.quit.load(Ordering::SeqCst) {
+                return Ok(());
+            }
+            let file = (want.generation != generation).then(|| {
+                generation = want.generation;
+                want.file.clone()
+            });
+            (file, want.time.take())
+        };
+        if let Some(file) = file {
+            loaded = false;
+            match file {
+                Some(path) => {
+                    let path = path.to_string_lossy().into_owned();
+                    if mpv.command(&["loadfile", &path]).is_ok() {
+                        loaded = wait_for(&mpv, |e| matches!(e, Event::FileLoaded));
+                    }
+                }
+                None => {
+                    let _ = mpv.command(&["stop"]);
+                }
+            }
+            clear(dir);
+        }
+        let Some(time) = time.filter(|_| loaded) else { continue };
+        clear(dir);
+        if mpv.command(&["seek", &format!("{time:.3}"), "absolute+keyframes"]).is_err()
+            || !wait_for(&mpv, |e| matches!(e, Event::PlaybackRestart))
+        {
+            continue;
+        }
+        let deadline = Instant::now() + Duration::from_millis(500);
+        while Instant::now() < deadline {
+            if let Some(file) = newest(dir) {
+                if let Some((width, height, rgb)) = std::fs::read(&file).ok().and_then(|b| decode(&b)) {
+                    ready(Frame { time, width, height, rgb });
+                    break;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+fn wait_for(mpv: &Mpv, done: impl Fn(&Event) -> bool) -> bool {
+    let deadline = Instant::now() + FRAME_TIMEOUT;
+    let mut hit = None;
+    while hit.is_none() {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return false;
+        }
+        mpv.wait_events(left.as_secs_f64().min(0.1), |e| {
+            if hit.is_none() {
+                if done(&e) {
+                    hit = Some(true);
+                } else if matches!(e, Event::EndFile { .. } | Event::Shutdown) {
+                    hit = Some(false);
+                }
+            }
+        });
+    }
+    hit == Some(true)
+}
+
+fn newest(dir: &Path) -> Option<PathBuf> {
+    std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "jpg"))
+        .max()
+}
+
+fn decode(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    use zune_core::colorspace::ColorSpace;
+    use zune_core::options::DecoderOptions;
+    let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGB);
+    let mut decoder = zune_jpeg::JpegDecoder::new_with_options(zune_core::bytestream::ZCursor::new(bytes), options);
+    let rgb = decoder.decode().ok()?;
+    let (w, h) = decoder.dimensions()?;
+    (rgb.len() == w * h * 3).then_some((w as u32, h as u32, rgb))
+}
+
+fn clear(dir: &Path) {
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for e in entries.flatten() {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}

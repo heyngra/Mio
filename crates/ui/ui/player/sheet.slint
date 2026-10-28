@@ -255,6 +255,8 @@ export component Sheet inherits Rectangle {
     in property <[StepData]> steps;
     in property <[OptionData]> options;
     in property <[SwitchData]> switches;
+    in property <bool> episodes: true;
+    in property <bool> subs: true;
     callback open(int);
     callback pick(int);
     callback choice(int);
@@ -283,14 +285,14 @@ export component Sheet inherits Rectangle {
             HorizontalLayout {
                 padding: 4px;
                 spacing: 2px;
-                Tab {
+                if root.episodes: Tab {
                     text: @tr("Episodes");
                     on: root.tab == 0;
                     clicked => {
                         root.open(0);
                     }
                 }
-                Tab {
+                if root.subs: Tab {
                     text: @tr("Subtitles");
                     on: root.tab == 1;
                     clicked => {

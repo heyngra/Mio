@@ -101,6 +101,8 @@ impl App {
         p.set_muted(self.prefs.muted);
         p.set_volume_icon(icon(volume_icon(self.prefs.muted, self.prefs.volume)));
         p.set_has_next(self.playing.as_ref().is_some_and(|p| p.next.is_some()));
+        p.set_has_episodes(self.playing.as_ref().is_some_and(|p| p.series.is_some()));
+        p.set_has_subs(!self.pstate.sub_tracks.is_empty());
         p.set_skip_visible(skip(&self.pstate.chapters, position).is_some());
         p.set_skip_label(skip_label(&self.pstate.chapters, position).into());
         p.set_buffering(self.pstate.loaded && self.pstate.buffering);
@@ -463,7 +465,11 @@ impl App {
     }
 
     pub(super) fn video_down(&mut self, x: f32, y: f32) {
-        if self.ignore_input || self.view.menu.is_some() {
+        if self.ignore_input {
+            return;
+        }
+        if self.view.menu.is_some() {
+            self.close_menu();
             return;
         }
         self.view.gesture.down(x, y);
@@ -564,7 +570,6 @@ impl App {
         let just_now = self.view.last_poke.elapsed() < POKE_THROTTLE;
         match gesture::toggle_controls(
             self.view.overlay_shown,
-            self.pstate.paused,
             just_now,
             self.view.menu.is_some(),
         ) {
@@ -661,6 +666,9 @@ impl App {
                 .unwrap_or_default()
                 .into(),
         );
+        if let Some(thumbs) = &self.thumbs {
+            thumbs.request(target);
+        }
         p.set_scrub_fine(preview.is_some_and(|p| p.fine));
         p.set_scrub_cancel(preview.is_some_and(|p| p.cancel));
         p.set_scrub_open(true);
@@ -673,7 +681,22 @@ impl App {
 
     fn hide_scrub(&mut self) {
         if let Some(ui) = self.ui() {
-            ui.global::<Player>().set_scrub_open(false);
+            let p = ui.global::<Player>();
+            p.set_scrub_open(false);
+            p.set_scrub_image(slint::Image::default());
+        }
+    }
+
+    pub(super) fn thumb_ready(&mut self, frame: animeos_player::Frame) {
+        let buffer = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::clone_from_slice(&frame.rgb, frame.width, frame.height);
+        let image = slint::Image::from_rgb8(buffer);
+        if self.card_menu_frame(&image) {
+            return;
+        }
+        let Some(ui) = self.ui() else { return };
+        let p = ui.global::<Player>();
+        if p.get_scrub_open() {
+            p.set_scrub_image(image);
         }
     }
 

@@ -181,3 +181,29 @@ fn position_follows_seeks_in_both_directions() {
         );
     }
 }
+
+#[test]
+fn seek_previews_arrive_as_frames() {
+    let Some(path) = clip() else { return };
+    let (tx, rx) = std::sync::mpsc::channel();
+    let thumbs = match animeos_player::Thumbnailer::new(move |frame| {
+        let _ = tx.send(frame);
+    }) {
+        Ok(t) => t,
+        Err(e) => panic!("Thumbnailer::new failed: {e:#}"),
+    };
+    thumbs.open(Some(&path));
+    for t in [30.0, 5.0] {
+        thumbs.request(t);
+        let started = Instant::now();
+        let frame = match rx.recv_timeout(Duration::from_secs(10)) {
+            Ok(v) => v,
+            Err(_) if Player::new_headless(config(), || {}).is_err() => return,
+            Err(e) => panic!("no preview for {t}: {e}"),
+        };
+        eprintln!("preview at {}: {}x{} in {:?}", frame.time, frame.width, frame.height, started.elapsed());
+        assert_eq!(frame.time, t);
+        assert_eq!(frame.width, 320);
+        assert_eq!(frame.rgb.len(), (frame.width * frame.height * 3) as usize);
+    }
+}
