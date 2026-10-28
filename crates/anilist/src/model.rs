@@ -17,6 +17,8 @@ pub struct Show {
     pub season: String,
     pub year: Option<u32>,
     pub score: Option<u32>,
+    pub popularity: Option<u32>,
+    pub favourites: Option<u32>,
     pub genres: Vec<String>,
     pub studio: String,
     pub description: String,

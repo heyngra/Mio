@@ -11,7 +11,8 @@ use crate::model::{Character, EpisodeInfo, Related, Show, fix_quotes, plain_desc
 
 const ANILIST: &str = "https://graphql.anilist.co";
 const ANIZIP: &str = "https://api.ani.zip/mappings";
-const ANILIST_SPACING: Duration = Duration::from_millis(2100);
+const ANILIST_SPACING: Duration = Duration::from_millis(2300);
+const ANILIST_BURST: u32 = 4;
 const MAX_JSON: u64 = 32 << 20;
 const MAX_IMAGE: u64 = 12 << 20;
 
@@ -42,7 +43,7 @@ fn take_turn() {
         let now = Instant::now();
         let at = next.map_or(now, |n| n.max(now));
         *next = Some(at + ANILIST_SPACING);
-        at - now
+        (at - now).saturating_sub(ANILIST_SPACING * (ANILIST_BURST - 1))
     };
     std::thread::sleep(wait);
 }
@@ -123,10 +124,10 @@ impl Http {
 }
 
 const SEARCH_FIELDS: &str = "id format episodes seasonYear title { romaji english native } synonyms";
-const CARD_FIELDS: &str = "id idMal format status episodes duration season seasonYear averageScore genres isAdult
+const CARD_FIELDS: &str = "id idMal format status episodes duration season seasonYear averageScore popularity favourites genres isAdult
     title { romaji english native } description(asHtml: false) coverImage { large } bannerImage
     studios(isMain: true) { nodes { name } } nextAiringEpisode { episode airingAt }";
-const DETAIL_FIELDS: &str = "id idMal format status episodes duration season seasonYear averageScore genres isAdult
+const DETAIL_FIELDS: &str = "id idMal format status episodes duration season seasonYear averageScore popularity favourites genres isAdult
     title { romaji english native } description(asHtml: false) coverImage { large } bannerImage
     studios(isMain: true) { nodes { name } } nextAiringEpisode { episode airingAt }
     streamingEpisodes { title thumbnail }
@@ -220,7 +221,8 @@ pub fn details(http: &mut Http, ids: &[i64], now: i64) -> Result<Vec<Show>> {
         .collect())
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, serde::Serialize, Deserialize)]
+#[serde(default)]
 pub struct Filter {
     pub search: String,
     pub genre: Option<String>,
@@ -231,15 +233,12 @@ pub struct Filter {
     pub sort: Option<String>,
 }
 
-pub fn browse(http: &mut Http, filter: &Filter, page: u32, now: i64) -> Result<(Vec<Show>, bool)> {
+fn media_args(filter: &Filter, prefix: &str, params: &mut Vec<String>, variables: &mut serde_json::Map<String, Value>) -> String {
     let mut args = vec!["type: ANIME".to_string(), "isAdult: false".to_string()];
-    let mut variables = serde_json::Map::new();
-    let mut params = vec!["$page: Int".to_string()];
-    variables.insert("page".into(), json!(page.max(1)));
     let mut arg = |name: &str, kind: &str, value: Value| {
-        params.push(format!("${name}: {kind}"));
-        args.push(format!("{name}: ${name}"));
-        variables.insert(name.into(), value);
+        params.push(format!("${prefix}{name}: {kind}"));
+        args.push(format!("{name}: ${prefix}{name}"));
+        variables.insert(format!("{prefix}{name}"), value);
     };
     let search = filter.search.trim();
     if !search.is_empty() {
@@ -270,10 +269,17 @@ pub fn browse(http: &mut Http, filter: &Filter, page: u32, now: i64) -> Result<(
         "SEARCH_MATCH".into()
     };
     arg("sort", "[MediaSort]", json!([sort]));
+    args.join(", ")
+}
+
+pub fn browse(http: &mut Http, filter: &Filter, page: u32, now: i64) -> Result<(Vec<Show>, bool)> {
+    let mut variables = serde_json::Map::new();
+    let mut params = vec!["$page: Int".to_string()];
+    variables.insert("page".into(), json!(page.max(1)));
+    let args = media_args(filter, "", &mut params, &mut variables);
     let query = format!(
-        "query ({}) {{ Page(page: $page, perPage: 24) {{ pageInfo {{ hasNextPage }} media({}) {{ {CARD_FIELDS} }} }} }}",
+        "query ({}) {{ Page(page: $page, perPage: 24) {{ pageInfo {{ hasNextPage }} media({args}) {{ {CARD_FIELDS} }} }} }}",
         params.join(", "),
-        args.join(", ")
     );
     let data = http.anilist(&query, Value::Object(variables))?;
     let shows = data["Page"]["media"]
@@ -283,6 +289,34 @@ pub fn browse(http: &mut Http, filter: &Filter, page: u32, now: i64) -> Result<(
         .map(|m| show(m, now))
         .collect();
     Ok((shows, data["Page"]["pageInfo"]["hasNextPage"].as_bool().unwrap_or(false)))
+}
+
+pub fn browse_many(http: &mut Http, filters: &[Filter], per_page: u32, now: i64) -> Result<Vec<Vec<Show>>> {
+    if filters.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut variables = serde_json::Map::new();
+    let mut params = Vec::new();
+    let pages: Vec<String> = filters
+        .iter()
+        .enumerate()
+        .map(|(i, filter)| {
+            let args = media_args(filter, &format!("l{i}_"), &mut params, &mut variables);
+            format!("l{i}: Page(page: 1, perPage: {per_page}) {{ media({args}) {{ {CARD_FIELDS} }} }}")
+        })
+        .collect();
+    let query = format!("query ({}) {{ {} }}", params.join(", "), pages.join(" "));
+    let data = http.anilist(&query, Value::Object(variables))?;
+    Ok((0..filters.len())
+        .map(|i| {
+            data[format!("l{i}")]["media"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|m| show(m, now))
+                .collect()
+        })
+        .collect())
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, Deserialize)]
@@ -331,6 +365,8 @@ fn show(media: &Value, now: i64) -> Show {
         season: text(&media["season"]),
         year: media["seasonYear"].as_u64().map(|n| n as u32),
         score: media["averageScore"].as_u64().map(|n| n as u32),
+        popularity: media["popularity"].as_u64().map(|n| n as u32),
+        favourites: media["favourites"].as_u64().map(|n| n as u32),
         genres: media["genres"]
             .as_array()
             .into_iter()
