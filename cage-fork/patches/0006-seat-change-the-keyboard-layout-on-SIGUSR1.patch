@@ -1,0 +1,111 @@
+From 7f671febf977c81347cc06c529eda7f98f3be1fc Mon Sep 17 00:00:00 2001
+From: heyngra <heyngra.wspolpraca@gmail.com>
+Date: Wed, 28 Oct 2026 02:32:09 +0100
+Subject: [PATCH] seat: change the keyboard layout on SIGUSR1
+
+A new keyboard layout needed a new compositor, so the session restarted and the console showed for
+a moment. On SIGUSR1 cage now reads the layout from /run/animeos/xkb-layout and sets the keymap of
+every keyboard group, which wlroots sends to the client. Keyboards plugged in later get it from
+XKB_DEFAULT_LAYOUT.
+---
+ cage.c |  5 +++++
+ seat.c | 43 +++++++++++++++++++++++++++++++++++++++++++
+ seat.h |  1 +
+ 3 files changed, 49 insertions(+)
+
+diff --git a/cage.c b/cage.c
+index f6b1394..9e79677 100644
+--- a/cage.c
++++ b/cage.c
+@@ -215,6 +215,9 @@ handle_signal(int signal, void *data)
+ 	case SIGTERM:
+ 		server_terminate(server);
+ 		return 0;
++	case SIGUSR1:
++		seat_reload_keymap(server->seat);
++		return 0;
+ 	default:
+ 		return 0;
+ 	}
+@@ -312,6 +315,7 @@ main(int argc, char *argv[])
+ 	struct wl_event_loop *event_loop = wl_display_get_event_loop(server.wl_display);
+ 	struct wl_event_source *sigint_source = wl_event_loop_add_signal(event_loop, SIGINT, handle_signal, &server);
+ 	struct wl_event_source *sigterm_source = wl_event_loop_add_signal(event_loop, SIGTERM, handle_signal, &server);
++	struct wl_event_source *sigusr1_source = wl_event_loop_add_signal(event_loop, SIGUSR1, handle_signal, &server);
+ 
+ 	server.backend = wlr_backend_autocreate(event_loop, &server.session);
+ 	if (!server.backend) {
+@@ -609,6 +613,7 @@ end:
+ 
+ 	wl_event_source_remove(sigint_source);
+ 	wl_event_source_remove(sigterm_source);
++	wl_event_source_remove(sigusr1_source);
+ 	if (sigchld_source) {
+ 		wl_event_source_remove(sigchld_source);
+ 	}
+diff --git a/seat.c b/seat.c
+index 195b820..b9086ca 100644
+--- a/seat.c
++++ b/seat.c
+@@ -465,6 +465,46 @@ handle_new_keyboard(struct cg_seat *seat, struct wlr_keyboard *keyboard, bool vi
+ 	wlr_seat_set_keyboard(seat->seat, keyboard);
+ }
+ 
++#define CG_LAYOUT_FILE "/run/animeos/xkb-layout"
++
++void
++seat_reload_keymap(struct cg_seat *seat)
++{
++	char layout[64] = {0};
++	FILE *f = fopen(CG_LAYOUT_FILE, "r");
++	if (!f) {
++		wlr_log(WLR_ERROR, "Cannot read %s", CG_LAYOUT_FILE);
++		return;
++	}
++	size_t n = fread(layout, 1, sizeof(layout) - 1, f);
++	fclose(f);
++	while (n > 0 && (layout[n - 1] == '\n' || layout[n - 1] == ' ')) {
++		layout[--n] = '\0';
++	}
++	if (n == 0) {
++		return;
++	}
++	setenv("XKB_DEFAULT_LAYOUT", layout, 1);
++
++	struct xkb_context *context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
++	if (!context) {
++		return;
++	}
++	struct xkb_keymap *keymap = xkb_keymap_new_from_names(context, NULL, XKB_KEYMAP_COMPILE_NO_FLAGS);
++	if (!keymap) {
++		wlr_log(WLR_ERROR, "No keymap for layout %s", layout);
++		xkb_context_unref(context);
++		return;
++	}
++	struct cg_keyboard_group *group;
++	wl_list_for_each (group, &seat->keyboard_groups, link) {
++		wlr_keyboard_set_keymap(&group->wlr_group->keyboard, keymap);
++	}
++	xkb_keymap_unref(keymap);
++	xkb_context_unref(context);
++	wlr_log(WLR_INFO, "Keyboard layout is now %s", layout);
++}
++
+ static void
+ handle_virtual_keyboard(struct wl_listener *listener, void *data)
+ {
+diff --git a/seat.h b/seat.h
+index 1537151..b03c5e2 100644
+--- a/seat.h
++++ b/seat.h
+@@ -90,6 +90,7 @@ struct cg_drag_icon {
+ void seat_map_touch_devices(struct cg_seat *seat);
+ struct cg_seat *seat_create(struct cg_server *server, struct wlr_backend *backend);
+ void seat_destroy(struct cg_seat *seat);
++void seat_reload_keymap(struct cg_seat *seat);
+ struct cg_view *seat_get_focus(struct cg_seat *seat);
+ void seat_set_focus(struct cg_seat *seat, struct cg_view *view);
+ void seat_center_cursor(struct cg_seat *seat);
+-- 
+2.55.0.windows.3
+
