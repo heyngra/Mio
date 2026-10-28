@@ -1,0 +1,220 @@
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Show {
+    pub id: i64,
+    pub id_mal: Option<i64>,
+    pub romaji: String,
+    pub english: String,
+    pub native: String,
+    pub format: String,
+    pub status: String,
+    pub episodes: Option<u32>,
+    pub duration: Option<u32>,
+    pub season: String,
+    pub year: Option<u32>,
+    pub score: Option<u32>,
+    pub genres: Vec<String>,
+    pub studio: String,
+    pub description: String,
+    pub cover: String,
+    pub banner: String,
+    pub episode_info: BTreeMap<u32, EpisodeInfo>,
+    pub fetched_at: i64,
+    pub episodes_at: i64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EpisodeInfo {
+    pub title: String,
+    pub synopsis: String,
+    pub image: String,
+    pub minutes: Option<u32>,
+    pub aired: String,
+}
+
+impl Show {
+    pub fn title(&self) -> &str {
+        if !self.english.is_empty() {
+            &self.english
+        } else if !self.romaji.is_empty() {
+            &self.romaji
+        } else {
+            &self.native
+        }
+    }
+
+    pub fn alt_titles(&self) -> String {
+        let title = self.title();
+        [&self.native, &self.romaji]
+            .into_iter()
+            .filter(|t| !t.is_empty() && t.as_str() != title)
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join(" · ")
+    }
+
+    pub fn format_label(&self) -> &str {
+        match self.format.as_str() {
+            "TV" => "TV",
+            "TV_SHORT" => "TV Short",
+            "MOVIE" => "Movie",
+            "SPECIAL" => "Special",
+            "OVA" => "OVA",
+            "ONA" => "ONA",
+            "MUSIC" => "Music",
+            other => other,
+        }
+    }
+
+    pub fn season_label(&self) -> String {
+        let mut season = String::new();
+        let mut chars = self.season.chars();
+        if let Some(first) = chars.next() {
+            season.push(first);
+            season.extend(chars.flat_map(char::to_lowercase));
+        }
+        match (season.is_empty(), self.year) {
+            (false, Some(year)) => format!("{season} {year}"),
+            (true, Some(year)) => year.to_string(),
+            _ => String::new(),
+        }
+    }
+
+    pub fn score_label(&self) -> String {
+        self.score
+            .filter(|s| *s > 0)
+            .map_or_else(String::new, |s| format!("{:.1}", s as f32 / 10.0))
+    }
+
+    pub fn is_movie(&self) -> bool {
+        self.format == "MOVIE"
+    }
+
+    pub fn airing(&self) -> bool {
+        matches!(self.status.as_str(), "RELEASING" | "NOT_YET_RELEASED")
+    }
+
+    pub fn episode(&self, number: u32) -> Option<&EpisodeInfo> {
+        self.episode_info.get(&number)
+    }
+}
+
+pub fn plain_description(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(start) = rest.find('<') {
+        out.push_str(&rest[..start]);
+        let is_tag = rest[start + 1..].starts_with(|c: char| c.is_ascii_alphabetic() || c == '/');
+        match rest[start..].find('>').filter(|_| is_tag) {
+            Some(end) => {
+                let tag = rest[start + 1..start + end].trim().to_ascii_lowercase();
+                if tag.starts_with("br") || tag == "p" || tag == "/p" {
+                    out.push('\n');
+                }
+                rest = &rest[start + end + 1..];
+            }
+            _ => {
+                out.push('<');
+                rest = &rest[start + 1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    let decoded = decode_entities(&out);
+    let without_source = strip_notes(&decoded);
+    let mut text = String::with_capacity(without_source.len());
+    for paragraph in without_source.split('\n').map(str::trim).filter(|p| !p.is_empty()) {
+        if !text.is_empty() {
+            text.push(' ');
+        }
+        text.push_str(paragraph);
+    }
+    text
+}
+
+fn strip_notes(text: &str) -> String {
+    let mut out = text.to_string();
+    for (open, close) in [("(Source:", ')'), ("[Source:", ']'), ("[Written by MAL Rewrite", ']')] {
+        while let Some(start) = out.find(open) {
+            let end = out[start..].find(close).map_or(out.len(), |e| start + e + 1);
+            out.replace_range(start..end, "");
+        }
+    }
+    out.trim().to_string()
+}
+
+fn decode_entities(text: &str) -> String {
+    if !text.contains('&') {
+        return text.to_string();
+    }
+    const NAMED: &[(&str, &str)] = &[
+        ("&lt;", "<"),
+        ("&gt;", ">"),
+        ("&quot;", "\""),
+        ("&apos;", "'"),
+        ("&#039;", "'"),
+        ("&#39;", "'"),
+        ("&nbsp;", " "),
+        ("&mdash;", "—"),
+        ("&ndash;", "–"),
+        ("&hellip;", "…"),
+        ("&rsquo;", "’"),
+        ("&lsquo;", "‘"),
+        ("&rdquo;", "”"),
+        ("&ldquo;", "“"),
+        ("&amp;", "&"),
+    ];
+    let mut out = text.to_string();
+    for (entity, plain) in NAMED {
+        out = out.replace(entity, plain);
+    }
+    out
+}
+
+pub fn fix_quotes(text: &str) -> String {
+    text.replace('`', "'")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn descriptions_lose_tags_entities_and_the_source() {
+        let html = "The adventure is over.<br><br>\n<i>Frieren</i> &amp; friends &mdash; &quot;elf&quot;.<br>\n(Source: Crunchyroll)";
+        assert_eq!(plain_description(html), "The adventure is over. Frieren & friends — \"elf\".");
+        assert_eq!(plain_description("a < b and c > d"), "a < b and c > d");
+        assert_eq!(plain_description(""), "");
+    }
+
+    #[test]
+    fn labels_follow_the_mockups() {
+        let show = Show {
+            romaji: "Sousou no Frieren".into(),
+            english: "Frieren: Beyond Journey's End".into(),
+            native: "葬送のフリーレン".into(),
+            format: "TV".into(),
+            season: "FALL".into(),
+            year: Some(2023),
+            score: Some(89),
+            ..Show::default()
+        };
+        assert_eq!(show.title(), "Frieren: Beyond Journey's End");
+        assert_eq!(show.alt_titles(), "葬送のフリーレン · Sousou no Frieren");
+        assert_eq!(show.season_label(), "Fall 2023");
+        assert_eq!(show.score_label(), "8.9");
+        let bare = Show {
+            romaji: "Bocchi".into(),
+            ..Show::default()
+        };
+        assert_eq!(bare.title(), "Bocchi");
+        assert_eq!(bare.alt_titles(), "");
+        assert_eq!(bare.season_label(), "");
+        assert_eq!(bare.score_label(), "");
+    }
+}

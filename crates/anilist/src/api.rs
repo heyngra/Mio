@@ -1,0 +1,360 @@
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, anyhow, bail};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::matching::Candidate;
+use crate::model::{EpisodeInfo, Show, fix_quotes, plain_description};
+
+const ANILIST: &str = "https://graphql.anilist.co";
+const ANIZIP: &str = "https://api.ani.zip/mappings";
+const ANILIST_SPACING: Duration = Duration::from_millis(2100);
+const MAX_JSON: u64 = 32 << 20;
+const MAX_IMAGE: u64 = 12 << 20;
+
+#[derive(Debug)]
+pub struct Offline;
+
+impl std::fmt::Display for Offline {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("offline")
+    }
+}
+
+impl std::error::Error for Offline {}
+
+pub fn is_offline(error: &anyhow::Error) -> bool {
+    error.downcast_ref::<Offline>().is_some()
+}
+
+pub struct Http {
+    agent: ureq::Agent,
+    last_anilist: Option<Instant>,
+}
+
+impl Default for Http {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Http {
+    pub fn new() -> Self {
+        let agent = ureq::Agent::config_builder()
+            .timeout_resolve(Some(Duration::from_secs(4)))
+            .timeout_connect(Some(Duration::from_secs(5)))
+            .timeout_global(Some(Duration::from_secs(25)))
+            .http_status_as_error(false)
+            .user_agent(concat!("AnimeOS/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .into();
+        Self {
+            agent,
+            last_anilist: None,
+        }
+    }
+
+    fn read(response: &mut ureq::http::Response<ureq::Body>, limit: u64) -> Result<Vec<u8>> {
+        response
+            .body_mut()
+            .with_config()
+            .limit(limit)
+            .read_to_vec()
+            .map_err(|e| anyhow!(e).context(Offline))
+    }
+
+    pub fn get(&mut self, url: &str, limit: u64) -> Result<Option<Vec<u8>>> {
+        let mut response = self.agent.get(url).call().map_err(|e| anyhow!(e).context(Offline))?;
+        match response.status().as_u16() {
+            200 => Self::read(&mut response, limit).map(Some),
+            404 | 410 => Ok(None),
+            status => bail!("GET {url}: HTTP {status}"),
+        }
+    }
+
+    pub fn image(&mut self, url: &str) -> Result<Option<Vec<u8>>> {
+        self.get(url, MAX_IMAGE)
+    }
+
+    pub fn anilist(&mut self, query: &str, variables: Value) -> Result<Value> {
+        let body = serde_json::to_vec(&json!({ "query": query, "variables": variables }))?;
+        for _ in 0..3 {
+            if let Some(last) = self.last_anilist {
+                let wait = ANILIST_SPACING.saturating_sub(last.elapsed());
+                std::thread::sleep(wait);
+            }
+            self.last_anilist = Some(Instant::now());
+            let mut response = self
+                .agent
+                .post(ANILIST)
+                .header("Accept", "application/json")
+                .header("Content-Type", "application/json")
+                .send(&body[..])
+                .map_err(|e| anyhow!(e).context(Offline))?;
+            let status = response.status().as_u16();
+            if status == 429 {
+                let wait = response
+                    .headers()
+                    .get("retry-after")
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| v.parse::<u64>().ok())
+                    .unwrap_or(30)
+                    .min(65);
+                std::thread::sleep(Duration::from_secs(wait));
+                continue;
+            }
+            let bytes = Self::read(&mut response, MAX_JSON)?;
+            let value: Value = serde_json::from_slice(&bytes).context("AniList answered with something else than JSON")?;
+            if status != 200 {
+                bail!("AniList: HTTP {status}: {}", value["errors"]);
+            }
+            return Ok(value["data"].clone());
+        }
+        bail!("AniList kept rate-limiting")
+    }
+}
+
+const SEARCH_FIELDS: &str = "id format episodes seasonYear title { romaji english native } synonyms";
+const DETAIL_FIELDS: &str = "id idMal format status episodes duration season seasonYear averageScore genres
+    title { romaji english native } description(asHtml: false) coverImage { large } bannerImage
+    studios(isMain: true) { nodes { name } } streamingEpisodes { title thumbnail }";
+
+pub fn search(http: &mut Http, titles: &[String]) -> Result<Vec<Vec<Candidate>>> {
+    if titles.is_empty() {
+        return Ok(Vec::new());
+    }
+    let params: Vec<String> = (0..titles.len()).map(|i| format!("$s{i}: String")).collect();
+    let pages: Vec<String> = (0..titles.len())
+        .map(|i| {
+            format!("q{i}: Page(perPage: 8) {{ media(search: $s{i}, type: ANIME, sort: SEARCH_MATCH) {{ {SEARCH_FIELDS} }} }}")
+        })
+        .collect();
+    let query = format!("query ({}) {{ {} }}", params.join(", "), pages.join(" "));
+    let variables: serde_json::Map<String, Value> = titles
+        .iter()
+        .enumerate()
+        .map(|(i, t)| (format!("s{i}"), Value::String(t.clone())))
+        .collect();
+    let data = http.anilist(&query, Value::Object(variables))?;
+    Ok((0..titles.len())
+        .map(|i| {
+            data[format!("q{i}")]["media"]
+                .as_array()
+                .map(|list| list.iter().map(candidate).collect())
+                .unwrap_or_default()
+        })
+        .collect())
+}
+
+fn candidate(media: &Value) -> Candidate {
+    let mut titles: Vec<String> = ["romaji", "english", "native"]
+        .iter()
+        .filter_map(|k| media["title"][k].as_str().map(str::to_string))
+        .collect();
+    if let Some(synonyms) = media["synonyms"].as_array() {
+        titles.extend(synonyms.iter().filter_map(|s| s.as_str().map(str::to_string)));
+    }
+    Candidate {
+        id: media["id"].as_i64().unwrap_or_default(),
+        titles,
+        format: media["format"].as_str().unwrap_or_default().to_string(),
+        episodes: media["episodes"].as_u64().map(|n| n as u32),
+        year: media["seasonYear"].as_u64().map(|n| n as u32),
+    }
+}
+
+pub fn sequels(http: &mut Http, ids: &[i64]) -> Result<BTreeMap<i64, i64>> {
+    if ids.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let query = "query ($ids: [Int]) { Page(perPage: 50) { media(id_in: $ids, type: ANIME) {
+        id relations { edges { relationType node { id type format } } } } } }";
+    let data = http.anilist(query, json!({ "ids": ids }))?;
+    let mut out = BTreeMap::new();
+    for media in data["Page"]["media"].as_array().into_iter().flatten() {
+        let sequel = media["relations"]["edges"].as_array().into_iter().flatten().find(|e| {
+            e["relationType"] == "SEQUEL"
+                && e["node"]["type"] == "ANIME"
+                && matches!(e["node"]["format"].as_str(), Some("TV" | "TV_SHORT" | "ONA"))
+        });
+        if let (Some(id), Some(next)) = (media["id"].as_i64(), sequel.and_then(|e| e["node"]["id"].as_i64())) {
+            out.insert(id, next);
+        }
+    }
+    Ok(out)
+}
+
+pub fn details(http: &mut Http, ids: &[i64], now: i64) -> Result<Vec<Show>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let query = format!(
+        "query ($ids: [Int]) {{ Page(perPage: 50) {{ media(id_in: $ids, type: ANIME) {{ {DETAIL_FIELDS} }} }} }}"
+    );
+    let data = http.anilist(&query, json!({ "ids": ids }))?;
+    Ok(data["Page"]["media"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|m| show(m, now))
+        .collect())
+}
+
+fn text(value: &Value) -> String {
+    value.as_str().unwrap_or_default().to_string()
+}
+
+fn show(media: &Value, now: i64) -> Show {
+    let mut show = Show {
+        id: media["id"].as_i64().unwrap_or_default(),
+        id_mal: media["idMal"].as_i64(),
+        romaji: text(&media["title"]["romaji"]),
+        english: text(&media["title"]["english"]),
+        native: text(&media["title"]["native"]),
+        format: text(&media["format"]),
+        status: text(&media["status"]),
+        episodes: media["episodes"].as_u64().map(|n| n as u32),
+        duration: media["duration"].as_u64().map(|n| n as u32),
+        season: text(&media["season"]),
+        year: media["seasonYear"].as_u64().map(|n| n as u32),
+        score: media["averageScore"].as_u64().map(|n| n as u32),
+        genres: media["genres"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|g| g.as_str().map(str::to_string))
+            .collect(),
+        studio: text(&media["studios"]["nodes"][0]["name"]),
+        description: plain_description(media["description"].as_str().unwrap_or_default()),
+        cover: text(&media["coverImage"]["large"]),
+        banner: text(&media["bannerImage"]),
+        fetched_at: now,
+        ..Show::default()
+    };
+    for episode in media["streamingEpisodes"].as_array().into_iter().flatten() {
+        let title = episode["title"].as_str().unwrap_or_default();
+        let Some((number, name)) = streaming_title(title) else { continue };
+        show.episode_info.entry(number).or_insert_with(|| EpisodeInfo {
+            title: name.to_string(),
+            image: text(&episode["thumbnail"]),
+            ..EpisodeInfo::default()
+        });
+    }
+    show
+}
+
+fn streaming_title(title: &str) -> Option<(u32, &str)> {
+    let rest = title.strip_prefix("Episode ")?;
+    let digits = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
+    let number = rest[..digits].parse().ok()?;
+    let name = rest[digits..].trim_start_matches([' ', '-', ':', '–']).trim();
+    Some((number, name))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct AniZip {
+    episodes: BTreeMap<String, AniZipEpisode>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct AniZipEpisode {
+    title: BTreeMap<String, Option<String>>,
+    overview: Option<String>,
+    summary: Option<String>,
+    image: Option<String>,
+    runtime: Option<u32>,
+    length: Option<u32>,
+    airdate: Option<String>,
+}
+
+pub fn episodes(http: &mut Http, anilist_id: i64) -> Result<BTreeMap<u32, EpisodeInfo>> {
+    let Some(bytes) = http.get(&format!("{ANIZIP}?anilist_id={anilist_id}"), MAX_JSON)? else {
+        return Ok(BTreeMap::new());
+    };
+    parse_anizip(&bytes)
+}
+
+fn parse_anizip(bytes: &[u8]) -> Result<BTreeMap<u32, EpisodeInfo>> {
+    let data: AniZip = serde_json::from_slice(bytes).context("ani.zip answered with something unexpected")?;
+    let pick = |e: &AniZipEpisode, keys: &[&str]| {
+        keys.iter()
+            .find_map(|k| e.title.get(*k).cloned().flatten().filter(|t| !t.trim().is_empty()))
+            .unwrap_or_default()
+    };
+    Ok(data
+        .episodes
+        .into_iter()
+        .filter_map(|(key, e)| {
+            let number = key.parse::<u32>().ok()?;
+            let synopsis = e
+                .overview
+                .clone()
+                .or(e.summary.clone())
+                .map(|s| plain_description(&fix_quotes(&s)))
+                .unwrap_or_default();
+            Some((
+                number,
+                EpisodeInfo {
+                    title: fix_quotes(&pick(&e, &["en", "x-jat", "ja"])),
+                    synopsis,
+                    image: e.image.clone().unwrap_or_default(),
+                    minutes: e.runtime.or(e.length).filter(|m| *m > 0),
+                    aired: e.airdate.clone().unwrap_or_default(),
+                },
+            ))
+        })
+        .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn streaming_titles_split_into_number_and_name() {
+        assert_eq!(streaming_title("Episode 3 - Killing Magic"), Some((3, "Killing Magic")));
+        assert_eq!(streaming_title("Episode 12"), Some((12, "")));
+        assert_eq!(streaming_title("Special"), None);
+    }
+
+    #[test]
+    fn anizip_episodes_take_english_titles_and_skip_specials() {
+        let json = r#"{"episodes":{
+            "1":{"title":{"ja":"冒険の終わり","en":"The Journey`s End","x-jat":"Bouken no Owari"},"overview":"The world celebrates.","image":"https://x/1.jpg","runtime":26,"length":30,"airdate":"2023-09-29"},
+            "2":{"title":{"x-jat":"Betsu ni"},"summary":"Magic.\nSource: Crunchyroll","length":24},
+            "S1":{"title":{"en":"Special"}}
+        }}"#;
+        let episodes = parse_anizip(json.as_bytes()).unwrap();
+        assert_eq!(episodes.len(), 2);
+        let first = &episodes[&1];
+        assert_eq!(first.title, "The Journey's End");
+        assert_eq!(first.synopsis, "The world celebrates.");
+        assert_eq!(first.minutes, Some(26));
+        assert_eq!(first.aired, "2023-09-29");
+        assert_eq!(episodes[&2].title, "Betsu ni");
+        assert_eq!(episodes[&2].minutes, Some(24));
+    }
+
+    #[test]
+    fn details_read_the_media_object() {
+        let media = json!({
+            "id": 154587, "idMal": 52991, "format": "TV", "status": "FINISHED", "episodes": 28, "duration": 24,
+            "season": "FALL", "seasonYear": 2023, "averageScore": 89, "genres": ["Adventure", "Drama"],
+            "title": {"romaji": "Sousou no Frieren", "english": "Frieren: Beyond Journey's End", "native": "葬送のフリーレン"},
+            "description": "An elf.<br>(Source: Crunchyroll)", "coverImage": {"large": "https://c"}, "bannerImage": null,
+            "studios": {"nodes": [{"name": "Madhouse"}]},
+            "streamingEpisodes": [{"title": "Episode 2 - It Didn't Have to Be Magic...", "thumbnail": "https://t2"}]
+        });
+        let show = show(&media, 5);
+        assert_eq!(show.studio, "Madhouse");
+        assert_eq!(show.description, "An elf.");
+        assert_eq!(show.banner, "");
+        assert_eq!(show.episode(2).unwrap().title, "It Didn't Have to Be Magic...");
+        assert_eq!(show.episode(2).unwrap().image, "https://t2");
+        assert_eq!(show.fetched_at, 5);
+    }
+}
