@@ -1,5 +1,9 @@
 #!/bin/sh
 say() { echo "ANIMEOS: $*"; }
+splash=0
+grep -qw splash /proc/cmdline && command -v plymouth >/dev/null && splash=1
+[ "$splash" = 1 ] && exec >/dev/kmsg 2>&1
+progress() { [ "$splash" = 1 ] && plymouth system-update --progress="$1" 2>/dev/null; return 0; }
 
 RUN=/run/animeos
 DATA=/usr/share/animeos
@@ -11,14 +15,14 @@ grep -q animeos.log_ui /proc/cmdline && export ANIMEOS_LOG_UI=1
 systemd-detect-virt -q 2>/dev/null && export WLR_DRM_NO_ATOMIC=1
 
 run_app() {
-	while :; do
-		layout=$(cat "$RUN/xkb-layout" 2>/dev/null)
-		[ -n "$layout" ] && export XKB_DEFAULT_LAYOUT="$layout"
-		/usr/bin/cage -s -- /usr/bin/animeos "$@"
-		rc=$?
-		[ "$rc" = 10 ] || return "$rc"
-		say "SESSION_RESTART layout=$(cat "$RUN/xkb-layout" 2>/dev/null)"
-	done
+	if [ "$splash" = 1 ]; then
+		plymouth system-update --progress=100 2>/dev/null
+		plymouth quit --retain-splash 2>/dev/null
+		splash=0
+	fi
+	layout=$(cat "$RUN/xkb-layout" 2>/dev/null)
+	[ -n "$layout" ] && export XKB_DEFAULT_LAYOUT="$layout"
+	/usr/bin/cage -s -- /usr/bin/animeos "$@"
 }
 
 /usr/bin/pipewire >"$RUN/pipewire.log" 2>&1 &
@@ -36,6 +40,7 @@ while [ -S /run/user/0/pipewire-0 ] && [ "$(sinks)" = 0 ] && [ "$i" -lt 50 ]; do
 done
 say "AUDIO_SOCKET $([ -S /run/user/0/pipewire-0 ] && echo ok || echo missing)"
 say "AUDIO_SINKS $(sinks)"
+progress 90
 
 if grep -q 'animeos.player=prod' /proc/cmdline; then
 	say "PLAYER_START prod"

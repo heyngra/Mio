@@ -38,7 +38,7 @@ animeos_copy()
 		[ "$c_n" -gt 64 ] && c_n=64
 		dd if="$1" of="$2" bs=1M skip="$c_at" seek="$c_at" count="$c_n" iflag=fullblock conv=notrunc 2>/dev/null || return 1
 		c_at=$((c_at + c_n))
-		animeos_progress $((c_at * 85 / c_total))
+		animeos_progress $((c_at * 70 / c_total))
 	done
 }
 
@@ -175,6 +175,6 @@ mountroot()
 		cp -a /animeos-dev/. "${rootmnt}/" && animeos_say "development files applied over the root"
 	fi
 
-	animeos_progress 100
+	animeos_progress 75
 	animeos_say "root ready (mode: $mode)"
 }

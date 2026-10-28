@@ -1,5 +1,6 @@
 #!/bin/sh
 say() { echo "ANIMEOS: $*"; }
+grep -qw splash /proc/cmdline && exec >/dev/kmsg 2>&1
 
 say "BOOT_OK kernel=$(uname -r)"
 say "SECUREBOOT $(mokutil --sb-state 2>&1 | head -n1)"
