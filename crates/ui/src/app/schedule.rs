@@ -18,6 +18,13 @@ type Season = (&'static str, i64);
 const POSTER_STEP: f32 = 198.0;
 const BAR: usize = 6;
 const HIDE_AIRED: usize = 2;
+pub(super) const SORTS: [(&str, &str); 5] = [
+    ("Popularity", "POPULARITY_DESC"),
+    ("Score", "SCORE_DESC"),
+    ("Trending", "TRENDING_DESC"),
+    ("Favourites", "FAVOURITES_DESC"),
+    ("Title", "TITLE_ROMAJI"),
+];
 const RETRY: Duration = Duration::from_secs(30);
 
 #[derive(Default)]
@@ -27,6 +34,7 @@ pub(super) struct ScheduleState {
     pub season: i64,
     pub my_list: bool,
     pub hide_aired: bool,
+    pub sort: usize,
     pub day: Option<usize>,
     pub show: usize,
     pub poster: usize,
@@ -118,7 +126,7 @@ impl App {
             filter: Filter {
                 season: Some(season.to_string()),
                 year: Some(year as u32),
-                sort: Some("POPULARITY_DESC".into()),
+                sort: Some(SORTS[self.schedule.sort].1.into()),
                 ..Filter::default()
             },
             page,
@@ -218,6 +226,16 @@ impl App {
                 .filter(|s| s.season == season && s.year == Some(year as u32))
                 .collect();
             shows.dedup_by_key(|s| s.id);
+            let key = |s: &Show| match self.schedule.sort {
+                1 => s.score,
+                3 => s.favourites,
+                _ => s.popularity,
+            };
+            if self.schedule.sort == 4 {
+                shows.sort_by_key(|s| s.title().to_lowercase());
+            } else {
+                shows.sort_by_key(|s| std::cmp::Reverse(key(s)));
+            }
             return shows;
         }
         self.schedule
@@ -260,13 +278,14 @@ impl App {
                 )),
             })
             .collect();
+        let state_sort = self.schedule.sort;
         let season_cards: Vec<CardData> = self
             .season_shows()
             .iter()
             .map(|s| {
                 let title = s.title().to_string();
                 let (c1, c2) = art::colors(&title);
-                let meta = match (s.next_episode, s.next_airing) {
+                let airs = match (s.next_episode, s.next_airing) {
                     (Some(n), Some(at)) => format!("E{n} {}", calendar::airs_label(at, now, offset)),
                     _ => [s.format_label().to_string(), s.studio.clone()]
                         .into_iter()
@@ -274,6 +293,13 @@ impl App {
                         .collect::<Vec<_>>()
                         .join(" · "),
                 };
+                let by = match state_sort {
+                    1 => s.score.map(|n| format!("{n}%")),
+                    3 => s.favourites.map(|n| format!("{} favs", short_count(n))),
+                    4 => None,
+                    _ => s.popularity.map(|n| format!("{} members", short_count(n))),
+                };
+                let meta = by.map_or(airs.clone(), |by| format!("{by} · {airs}"));
                 CardData {
                     title: title.as_str().into(),
                     meta: meta.into(),
@@ -338,6 +364,7 @@ impl App {
         b.set_schedule_mode(state.mode as i32);
         b.set_schedule_my_list(state.my_list);
         b.set_schedule_hide_aired(state.hide_aired);
+        b.set_schedule_sort(SORTS[state.sort].0.into());
         b.set_schedule_note(note.into());
         let (sel_day, sel_show) = match (state.mode, state.day) {
             (0, Some(day)) if !days[day].is_empty() => (day as i32, state.show.min(days[day].len() - 1) as i32),
@@ -346,8 +373,26 @@ impl App {
         };
         b.set_schedule_sel_day(sel_day);
         b.set_schedule_sel_show(sel_show);
-        b.set_schedule_days(ModelRc::new(VecModel::from(ui_days)));
-        b.set_schedule_season(ModelRc::new(VecModel::from(season_cards)));
+        crate::models::sync(b.get_schedule_days(), ui_days, |m| b.set_schedule_days(m));
+        crate::models::sync(b.get_schedule_season(), season_cards, |m| b.set_schedule_season(m));
+    }
+
+    pub(super) fn schedule_sort_clicked(&mut self) {
+        let items = SORTS.iter().map(|(label, _)| label.to_string()).collect();
+        self.open_picker(super::picker::Pick::ScheduleSort, "Sort by", items, self.schedule.sort);
+    }
+
+    pub(super) fn schedule_sort_picked(&mut self, index: usize) {
+        if index == self.schedule.sort || index >= SORTS.len() {
+            return;
+        }
+        let state = &mut self.schedule;
+        state.sort = index;
+        state.poster = 0;
+        state.shows = None;
+        state.season_token = 0;
+        state.season_failed = None;
+        self.sync_schedule();
     }
 
     pub(super) fn schedule_mode_picked(&mut self, mode: usize) {
@@ -402,7 +447,7 @@ impl App {
     }
 
     fn input_schedule_bar(&mut self, stop: usize, input: Input) -> Option<Action> {
-        let skip = |s: usize, mode: usize| mode == 1 && s == HIDE_AIRED;
+        let skip = |_: usize, _: usize| false;
         let mode = self.schedule.mode;
         match input.key {
             Key::Left => {
@@ -424,7 +469,8 @@ impl App {
                 match stop {
                     0 => self.schedule_mode_picked(1 - mode),
                     1 => self.schedule_toggle(true),
-                    2 => self.schedule_toggle(false),
+                    HIDE_AIRED if mode == 1 => self.schedule_sort_clicked(),
+                    HIDE_AIRED => self.schedule_toggle(false),
                     3 => self.schedule_shift(-1),
                     4 => self.schedule_shift(0),
                     _ => self.schedule_shift(1),
@@ -524,5 +570,28 @@ mod tests {
         let (next, _) = week_start(1, now, 0);
         assert_eq!(next, monday + 7);
         assert_eq!(current_season(1, now, 0), ("WINTER", 2027));
+    }
+}
+
+fn short_count(n: u32) -> String {
+    match n {
+        0..1_000 => n.to_string(),
+        1_000..100_000 => format!("{:.1}k", n as f32 / 1_000.0).replace(".0k", "k"),
+        100_000..1_000_000 => format!("{}k", n / 1_000),
+        _ => format!("{:.1}M", n as f32 / 1_000_000.0).replace(".0M", "M"),
+    }
+}
+
+#[cfg(test)]
+mod count_tests {
+    use super::short_count;
+
+    #[test]
+    fn counts_are_short() {
+        assert_eq!(short_count(950), "950");
+        assert_eq!(short_count(12_345), "12.3k");
+        assert_eq!(short_count(2_000), "2k");
+        assert_eq!(short_count(345_678), "345k");
+        assert_eq!(short_count(1_234_567), "1.2M");
     }
 }
