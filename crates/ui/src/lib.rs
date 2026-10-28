@@ -2,6 +2,7 @@ slint::include_modules!();
 
 mod app;
 mod browser;
+mod calendar;
 mod display;
 mod fmt;
 mod gesture;

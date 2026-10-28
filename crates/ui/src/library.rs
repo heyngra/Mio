@@ -74,6 +74,8 @@ pub struct Entry {
     pub watched: usize,
     pub watching: bool,
     pub last: i64,
+    pub genres: Vec<String>,
+    pub movie: Option<bool>,
 }
 
 impl Entry {
@@ -104,7 +106,7 @@ pub struct LibraryState {
     pub status: Status,
     pub unwatched: bool,
     pub movies: bool,
-    pub genre: Option<&'static str>,
+    pub genre: Option<String>,
     pub sort: Sort,
     pub focus: Focus,
     pub chip: usize,
@@ -179,6 +181,27 @@ impl LibraryState {
         }
     }
 
+    pub fn annotate(&mut self, info: impl Fn(usize) -> (Vec<String>, Option<bool>)) {
+        let keep = self.focused_series();
+        for entry in &mut self.entries {
+            (entry.genres, entry.movie) = info(entry.series);
+        }
+        self.refilter(keep);
+    }
+
+    pub fn genres(&self) -> Vec<String> {
+        let mut genres: Vec<String> = self.entries.iter().flat_map(|e| e.genres.iter().cloned()).collect();
+        genres.sort();
+        genres.dedup();
+        genres
+    }
+
+    pub fn set_genre(&mut self, genre: Option<String>) {
+        let keep = self.focused_series();
+        self.genre = genre;
+        self.refilter(keep);
+    }
+
     pub fn pick_chip(&mut self, index: usize) {
         let keep = self.focused_series();
         match index {
@@ -190,8 +213,8 @@ impl LibraryState {
         self.refilter(keep);
     }
 
-    pub fn genre_label(&self) -> &'static str {
-        self.genre.unwrap_or("Genre")
+    pub fn genre_label(&self) -> &str {
+        self.genre.as_deref().unwrap_or("Genre")
     }
 
     pub fn sort_label(&self) -> &'static str {
@@ -208,7 +231,8 @@ impl LibraryState {
             .enumerate()
             .filter(|(_, e)| e.matches(status))
             .filter(|(_, e)| !filters.0 || e.unwatched())
-            .filter(|(_, e)| !filters.1 || format_of(e.episodes) == "Movie")
+            .filter(|(_, e)| !filters.1 || e.movie.unwrap_or(format_of(e.episodes) == "Movie"))
+            .filter(|(_, e)| self.genre.as_ref().is_none_or(|g| e.genres.contains(g)))
             .map(|(i, _)| i)
             .collect();
         match sort {
@@ -273,6 +297,8 @@ fn collect(library: &Library, store: &dyn Store) -> Vec<Entry> {
                 watched,
                 watching,
                 last,
+                genres: Vec::new(),
+                movie: None,
             }
         })
         .collect()

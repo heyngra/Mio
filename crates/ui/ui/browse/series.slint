@@ -1,5 +1,6 @@
 import { Theme, Focus } from "../theme.slint";
 import { SeriesData, SourceData } from "../types.slint";
+import { Poster } from "card.slint";
 import { Button } from "../components/button.slint";
 import { Tag } from "../components/tag.slint";
 import { Chip } from "../components/chip.slint";
@@ -18,12 +19,26 @@ export component SeriesScreen inherits Rectangle {
     callback action-picked(int);
     callback range-picked(int);
     callback episode-picked(int);
+    callback tab-picked(int);
+    callback related-picked(int);
 
     private property <length> side: 40px;
     private property <length> body-top: 711px;
     private property <length> row-step: 155.8px;
     private property <length> row-h: 151.8px;
     private property <length> text-x: 274px;
+    private property <length> poster-w: 178px;
+    private property <length> poster-h: 318px;
+    private property <length> grid-gap: 20px;
+    private property <int> poster-cols: max(1, floor((root.width - 2 * root.side + root.grid-gap) / (root.poster-w + root.grid-gap)));
+    private property <length> person-h: 112px;
+    private property <int> person-cols: max(1, floor((root.width - 2 * root.side + root.grid-gap) / (300px + root.grid-gap)));
+    private property <length> person-w: (root.width - 2 * root.side - (root.person-cols - 1) * root.grid-gap) / root.person-cols;
+    private property <length> list-h: root.data.tab == 1
+        ? ceil(root.data.related.length / root.poster-cols) * (root.poster-h + root.grid-gap)
+        : root.data.tab == 2
+        ? ceil(root.data.characters.length / root.person-cols) * (root.person-h + root.grid-gap)
+        : root.data.episodes.length * root.row-step;
 
     page := Flickable {
         x: 0px;
@@ -31,7 +46,7 @@ export component SeriesScreen inherits Rectangle {
         width: parent.width;
         height: parent.height;
         content-width: parent.width;
-        content-height: root.body-top + root.data.episodes.length * root.row-step + 40px;
+        content-height: root.body-top + max(root.list-h, root.data.note != "" ? 60px : 0px) + 40px;
 
         Rectangle {
             x: 0px;
@@ -220,7 +235,7 @@ export component SeriesScreen inherits Rectangle {
             overflow: elide;
             vertical-alignment: top;
         }
-        HorizontalLayout {
+        if root.data.local: HorizontalLayout {
             x: root.side;
             y: 565.4px;
             height: 52px;
@@ -348,12 +363,16 @@ export component SeriesScreen inherits Rectangle {
             spacing: 12px;
             FilterSeg {
                 items: root.data.tabs;
-                current: 0;
+                current: root.data.tab;
+                focused: root.focus-part == 3 ? root.data.tab : -1;
+                picked(i) => {
+                    root.tab-picked(i);
+                }
             }
             Rectangle {
                 horizontal-stretch: 1;
             }
-            if root.data.range-shown: FilterSeg {
+            if root.data.range-shown && root.data.tab == 0: FilterSeg {
                 items: root.data.ranges;
                 current: root.data.range;
                 focused: root.focus-part == 1 ? root.data.range : -1;
@@ -361,7 +380,7 @@ export component SeriesScreen inherits Rectangle {
                     root.range-picked(i);
                 }
             }
-            VerticalLayout {
+            if root.data.tab == 0 && root.data.local: VerticalLayout {
                 alignment: center;
                 Chip {
                     text: root.sort-label;
@@ -370,7 +389,92 @@ export component SeriesScreen inherits Rectangle {
                 }
             }
         }
+        if root.data.note != "": Text {
+            x: root.side;
+            y: root.body-top + 12px;
+            width: parent.width - 2 * root.side;
+            height: 24px;
+            text: root.data.note;
+            color: Theme.dim;
+            font-size: 16px;
+        }
+        if root.data.tab == 1: Rectangle {
+            x: root.side;
+            y: root.body-top;
+            width: parent.width - 2 * root.side;
+            height: root.list-h;
+            for card[i] in root.data.related: Poster {
+                x: mod(i, root.poster-cols) * (root.poster-w + root.grid-gap);
+                y: floor(i / root.poster-cols) * (root.poster-h + root.grid-gap);
+                card-width: root.poster-w;
+                data: card;
+                focused: root.focus-part == 2 && i == root.episode;
+                clicked => {
+                    root.related-picked(i);
+                }
+            }
+        }
+        if root.data.tab == 2: Rectangle {
+            x: root.side;
+            y: root.body-top;
+            width: parent.width - 2 * root.side;
+            height: root.list-h;
+            for person[i] in root.data.characters: Rectangle {
+                x: mod(i, root.person-cols) * (root.person-w + root.grid-gap);
+                y: floor(i / root.person-cols) * (root.person-h + root.grid-gap);
+                width: root.person-w;
+                height: root.person-h;
+                border-radius: 16px;
+                background: Theme.surface;
+                border-width: root.focus-part == 2 && i == root.episode && Focus.visible ? 2px : 1px;
+                border-color: root.focus-part == 2 && i == root.episode && Focus.visible ? Theme.accent : Theme.line;
+                HorizontalLayout {
+                    padding: 10px;
+                    spacing: 14px;
+                    Rectangle {
+                        width: 68px;
+                        height: 92px;
+                        border-radius: 10px;
+                        clip: true;
+                        background: Theme.surface-2;
+                        if person.image.width > 0: Image {
+                            x: 0px;
+                            y: 0px;
+                            width: parent.width;
+                            height: parent.height;
+                            source: person.image;
+                            image-fit: cover;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 4px;
+                        horizontal-stretch: 1;
+                        Text {
+                            text: person.name;
+                            color: Theme.text;
+                            font-size: 16px;
+                            font-weight: 700;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: person.role;
+                            color: Theme.accent;
+                            font-size: 13px;
+                            font-weight: 600;
+                        }
+                        if person.voice != "": Text {
+                            text: person.voice;
+                            color: Theme.dim;
+                            font-size: 14px;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+        }
         for ep[i] in root.data.episodes: Rectangle {
+            visible: root.data.tab == 0;
             x: root.side;
             y: root.body-top + i * root.row-step;
             width: parent.width - 2 * root.side;
@@ -495,7 +599,7 @@ export component SeriesScreen inherits Rectangle {
                         }
                     }
                 }
-                VerticalLayout {
+                if root.data.local: VerticalLayout {
                     alignment: center;
                     Button {
                         width: 44px;
@@ -527,12 +631,18 @@ export component SeriesScreen inherits Rectangle {
             }
         }
     }
+    private property <length> ring-top: root.data.tab == 1
+        ? root.body-top + floor(root.episode / root.poster-cols) * (root.poster-h + root.grid-gap)
+        : root.data.tab == 2
+        ? root.body-top + floor(root.episode / root.person-cols) * (root.person-h + root.grid-gap)
+        : root.body-top + root.episode * root.row-step;
+    private property <length> ring-h: root.data.tab == 1 ? root.poster-h : root.data.tab == 2 ? root.person-h : root.row-h;
     changed episode => {
         if root.focus-part == 2 {
-            if root.body-top + root.episode * root.row-step < -page.content-y + 80px {
-                page.content-y = -(root.body-top + root.episode * root.row-step - 80px);
-            } else if root.body-top + root.episode * root.row-step + root.row-h > -page.content-y + page.height {
-                page.content-y = -(root.body-top + root.episode * root.row-step + root.row-h - page.height + 24px);
+            if root.ring-top < -page.content-y + 80px {
+                page.content-y = -(root.ring-top - 80px);
+            } else if root.ring-top + root.ring-h > -page.content-y + page.height {
+                page.content-y = -(root.ring-top + root.ring-h - page.height + 24px);
             }
         }
     }

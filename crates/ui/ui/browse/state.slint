@@ -26,6 +26,9 @@ export global Browse {
     in property <bool> search-filters;
     in property <[ShelfData]> search-shelves;
     in property <int> search-selected;
+    in property <int> search-shelf: -1;
+    in property <int> search-bar: -1;
+    in property <string> search-note;
     in property <FilesData> files;
     in property <string> note;
     callback card-clicked(int, int);
@@ -42,6 +45,8 @@ export global Browse {
     callback series-action-picked(int);
     callback series-range-picked(int);
     callback series-episode-picked(int);
+    callback series-tab-picked(int);
+    callback series-related-picked(int);
     callback search-focus();
     callback search-clear();
     callback search-filters-toggled();
@@ -56,6 +61,15 @@ export global Browse {
     callback files-refresh();
     in property <[ScheduleDay]> schedule-days;
     in property <string> schedule-week;
+    in property <int> schedule-mode;
+    in property <bool> schedule-my-list;
+    in property <bool> schedule-hide-aired;
+    in property <int> schedule-sel-day: -1;
+    in property <int> schedule-sel-show: -1;
+    in property <[CardData]> schedule-season;
+    in property <string> schedule-note;
+    in property <int> schedule-bar: -1;
+    callback schedule-season-picked(int);
     callback schedule-week-picked(int);
     callback schedule-my-list-toggled();
     callback schedule-hide-aired-toggled();

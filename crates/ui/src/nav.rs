@@ -15,6 +15,10 @@ impl ListNav {
         self.len == 0
     }
 
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
     pub fn index(&self) -> usize {
         self.index
     }

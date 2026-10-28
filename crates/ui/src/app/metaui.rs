@@ -11,8 +11,42 @@ const RETRY: Duration = Duration::from_secs(90);
 
 impl App {
     pub(super) fn meta_event(&mut self, event: Event) {
+        let event = match event {
+            Event::Browsed { token, page, shows, more } => {
+                self.meta_offline = false;
+                if token == self.search_token() {
+                    self.search_browsed(page, shows, more);
+                } else if token == self.schedule.season_token() {
+                    self.schedule_season_loaded(page, shows, more);
+                }
+                return;
+            }
+            Event::Schedule { token, airings, done, stale } => {
+                self.meta_offline = stale;
+                self.schedule_loaded(token, airings, done, stale);
+                return;
+            }
+            Event::Failed { token } => {
+                if token == self.search_token() {
+                    self.search_failed();
+                } else {
+                    self.schedule_failed(token);
+                }
+                return;
+            }
+            Event::Matched(_) => {
+                self.annotate_library();
+                event
+            }
+            other => other,
+        };
         let offline = matches!(event, Event::Offline);
-        if self.meta.apply(event) && !self.meta_timer.running() {
+        if offline {
+            self.meta_offline = true;
+        } else if matches!(&event, Event::Updated(show) if show.full) {
+            self.meta_offline = false;
+        }
+        if (self.meta.apply(event) || offline) && !self.meta_timer.running() {
             self.meta_timer.start(TimerMode::SingleShot, BATCH, || {
                 with_app(App::meta_redraw);
             });
@@ -26,10 +60,15 @@ impl App {
 
     fn meta_redraw(&mut self) {
         match self.screen {
-            Screen::Home => self.sync_home(),
+            Screen::Home => {
+                self.rebuild_home();
+                self.sync_home();
+            }
             Screen::Library => self.sync_library(),
             Screen::Series => self.sync_series(),
+            Screen::Preview => self.sync_preview(),
             Screen::Search => self.sync_search(),
+            Screen::Schedule => self.sync_schedule(),
             _ => {}
         }
     }
