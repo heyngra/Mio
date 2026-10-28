@@ -610,6 +610,21 @@ fn select_mountable(devs: &[BlockDev]) -> Vec<(&BlockDev, MountSpec)> {
         .collect()
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BootSector {
+    Ntfs,
+    BitLocker,
+    Other,
+}
+
+fn boot_sector(sector: &[u8]) -> BootSector {
+    match sector.get(3..11) {
+        Some(b"NTFS    ") => BootSector::Ntfs,
+        Some(b"-FVE-FS-") => BootSector::BitLocker,
+        _ => BootSector::Other,
+    }
+}
+
 fn select_locked(devs: &[BlockDev]) -> Vec<&BlockDev> {
     let boot = boot_disks(devs);
     devs.iter()
@@ -677,9 +692,46 @@ mod linux {
     use anyhow::{Context, Result, bail};
 
     use super::{
-        MOUNT_ROOT, MountSpec, Place, locked_place, parse_lsblk, parse_mountinfo, select_locked, select_mountable,
+        BlockDev, BootSector, MOUNT_ROOT, MountSpec, Place, boot_sector, locked_place, parse_lsblk, parse_mountinfo,
+        select_locked, select_mountable,
         unique_dir_name,
     };
+
+    const BITLOCKER_ROOT: &str = "/run/animeos/bitlocker";
+
+    fn read_boot_sector(device: &str) -> BootSector {
+        use std::io::Read;
+        let mut sector = [0u8; 512];
+        match fs::File::open(device).and_then(|mut f| f.read_exact(&mut sector)) {
+            Ok(()) => boot_sector(&sector),
+            Err(_) => BootSector::Other,
+        }
+    }
+
+    fn opened_bitlocker(dev: &BlockDev) -> std::path::PathBuf {
+        Path::new(BITLOCKER_ROOT).join(&dev.name).join("dislocker-file")
+    }
+
+    fn open_clear_key(dev: &BlockDev) -> Result<std::path::PathBuf> {
+        let image = opened_bitlocker(dev);
+        if image.exists() {
+            return Ok(image);
+        }
+        let dir = image.parent().context("no directory for the BitLocker image")?;
+        fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
+        let output = Command::new("dislocker-fuse")
+            .args(["--readonly", "--clearkey", "-V"])
+            .arg(&dev.path)
+            .arg("--")
+            .arg(dir)
+            .output()
+            .context("cannot run dislocker")?;
+        if !output.status.success() || !image.exists() {
+            let _ = fs::remove_dir(dir);
+            bail!("no clear key: {}", String::from_utf8_lossy(&output.stderr).trim());
+        }
+        Ok(image)
+    }
 
     pub fn mount_all() -> Result<Vec<Place>> {
         let output = Command::new("lsblk")
@@ -716,8 +768,41 @@ mod linux {
 
         fs::create_dir_all(MOUNT_ROOT).with_context(|| format!("cannot create {MOUNT_ROOT}"))?;
 
+        let mut mountable = select_mountable(&devs);
+        let mut images = Vec::new();
+        for dev in select_locked(&devs) {
+            match read_boot_sector(&dev.path) {
+                BootSector::Ntfs => mountable.extend(super::mount_spec("ntfs").map(|spec| (dev, spec))),
+                BootSector::BitLocker | BootSector::Other => match open_clear_key(dev) {
+                    Ok(image) => images.push((dev, image)),
+                    Err(e) => eprintln!("animeos-sources: {} stays locked: {e}", dev.path),
+                },
+            }
+        }
         let mut places = Vec::new();
-        for (dev, spec) in select_mountable(&devs) {
+        for (dev, image) in images {
+            let dir_name = unique_dir_name(dev, &used);
+            let dir = Path::new(MOUNT_ROOT).join(&dir_name);
+            if fs::create_dir_all(&dir).is_err() {
+                continue;
+            }
+            let Some(spec) = super::mount_spec("ntfs") else { continue };
+            match mount_readonly(&image.to_string_lossy(), &dir, &spec) {
+                Ok(()) => {
+                    used.insert(dir_name.to_lowercase());
+                    places.push(Place {
+                        name: dev.label.clone().unwrap_or(dir_name),
+                        path: dir,
+                        locked: false,
+                    });
+                }
+                Err(e) => {
+                    eprintln!("animeos-sources: cannot mount the opened BitLocker {}: {e}", dev.path);
+                    let _ = fs::remove_dir(&dir);
+                }
+            }
+        }
+        for (dev, spec) in mountable {
             let dir_name = unique_dir_name(dev, &used);
             let dir = Path::new(MOUNT_ROOT).join(&dir_name);
             if let Err(e) = fs::create_dir_all(&dir) {
@@ -785,7 +870,11 @@ mod linux {
         let Ok(devs) = parse_lsblk(&String::from_utf8_lossy(&output.stdout)) else {
             return Vec::new();
         };
-        select_locked(&devs).into_iter().map(locked_place).collect()
+        select_locked(&devs)
+            .into_iter()
+            .filter(|d| !opened_bitlocker(d).exists() && read_boot_sector(&d.path) != BootSector::Ntfs)
+            .map(locked_place)
+            .collect()
     }
 }
 
@@ -965,6 +1054,18 @@ bogus line
             .map(|(d, _)| d.name.as_str())
             .collect();
         assert_eq!(picked, ["nvme0n1p3"]);
+    }
+
+    #[test]
+    fn boot_sectors_say_what_they_are() {
+        let mut ntfs = [0u8; 512];
+        ntfs[3..11].copy_from_slice(b"NTFS    ");
+        assert_eq!(boot_sector(&ntfs), BootSector::Ntfs);
+        let mut bde = [0u8; 512];
+        bde[3..11].copy_from_slice(b"-FVE-FS-");
+        assert_eq!(boot_sector(&bde), BootSector::BitLocker);
+        assert_eq!(boot_sector(&[0u8; 512]), BootSector::Other);
+        assert_eq!(boot_sector(&[0u8; 4]), BootSector::Other);
     }
 
     #[test]
