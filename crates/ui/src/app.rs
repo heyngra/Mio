@@ -1349,13 +1349,13 @@ impl App {
                     (
                         "Welcome to Anime OS",
                         vec![("Keep the current layout", Action::OnboardingNext)],
-                        "Choose your keyboard layout.",
+                        "",
                     )
                 } else {
                     (
                         "Keyboard layout",
                         vec![("Back", Action::Back)],
-                        "Changing it restarts the player for a moment.",
+                        "",
                     )
                 };
                 (title.to_string(), rows, selected, toolbar, note.to_string())
@@ -1365,16 +1365,12 @@ impl App {
                 self.theme_rows(),
                 self.theme_nav.index(),
                 vec![("Done", Action::OnboardingNext)],
-                "You can change it later in Settings.".to_string(),
+                String::new(),
             ),
             Screen::Folders => {
                 let rows = self.folders.rows();
                 let selected = model_index(&rows, self.folders.nav.index());
-                let note = if rows.is_empty() {
-                    "No folders yet."
-                } else {
-                    "Choose a folder to remove it from the library."
-                };
+                let note = if rows.is_empty() { "No folders yet." } else { "" };
                 (
                     "Library folders".to_string(),
                     rows,

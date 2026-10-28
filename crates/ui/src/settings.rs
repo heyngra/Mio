@@ -133,25 +133,17 @@ impl DataState {
     pub fn notice(self) -> &'static str {
         match self {
             DataState::Desktop | DataState::Stick => "",
-            DataState::NoRoom => {
-                "This stick has no room for saved data, so history and settings are lost at shutdown."
-            }
-            DataState::Removed => {
-                "The stick was removed. You can keep going, but nothing is saved."
-            }
-            DataState::Ejected => {
-                "The stick is ejected and can be removed. Anime OS keeps running, but nothing is saved."
-            }
-            DataState::Failed => {
-                "Anime OS could not open its saved data on the stick, so nothing is saved."
-            }
+            DataState::NoRoom => "No room on the stick. Nothing is saved.",
+            DataState::Removed => "Stick removed. Nothing is saved.",
+            DataState::Ejected => "Stick ejected. Nothing is saved.",
+            DataState::Failed => "Could not open the saved data. Nothing is saved.",
         }
     }
 
     fn summary(self) -> &'static str {
         match self {
             DataState::Desktop => "Saved on this computer",
-            DataState::Stick => "Saved on the stick, encrypted",
+            DataState::Stick => "Saved on the stick",
             DataState::NoRoom => "Not saved (no room on the stick)",
             DataState::Removed => "Not saved (stick removed)",
             DataState::Ejected => "Not saved (stick ejected)",
@@ -448,7 +440,6 @@ impl SettingsState {
             Item::Brightness => PageRow {
                 icon: "sun",
                 title: "Screen brightness".into(),
-                sub: "Drag, or Left and Right".into(),
                 value: view.brightness.map_or(String::new(), |b| format!("{b} %")),
                 slider: view.brightness.map(|b| f32::from(b) / 100.0),
                 ..row
@@ -481,7 +472,6 @@ impl SettingsState {
                 PageRow {
                     icon: "volume-2",
                     title: "Volume".into(),
-                    sub: "Drag, or Left and Right. Enter mutes".into(),
                     value,
                     slider: Some(if view.prefs.muted { 0.0 } else { f32::from(view.prefs.volume) / 100.0 }),
                     ..row
@@ -544,8 +534,7 @@ impl SettingsState {
             },
             Item::Eject => PageRow {
                 icon: "usb",
-                title: "Eject the stick safely".into(),
-                sub: "Saves everything and lets you pull the stick. Anime OS keeps running.".into(),
+                title: "Eject the stick".into(),
                 chevron: true,
                 ..row
             },
@@ -555,14 +544,13 @@ impl SettingsState {
                         icon: "trash-2",
                         accent: true,
                         title: "Press again to forget this device".into(),
-                        sub: "Deletes this computer's history, settings and Wi-Fi passwords from the stick".into(),
+                        sub: "History, settings and Wi-Fi passwords".into(),
                         ..row
                     }
                 } else {
                     PageRow {
                         icon: "trash-2",
                         title: "Forget this device".into(),
-                        sub: "Deletes what this computer saved on the stick".into(),
                         ..row
                     }
                 }
@@ -954,9 +942,9 @@ mod tests {
         assert_eq!(DataState::Stick.notice(), "");
         assert_eq!(DataState::Desktop.notice(), "");
         assert!(DataState::Removed.notice().contains("removed"));
-        assert!(DataState::Ejected.notice().contains("can be removed"));
-        assert!(DataState::NoRoom.notice().contains("no room"));
-        assert!(DataState::Failed.notice().contains("could not open"));
+        assert!(DataState::Ejected.notice().contains("ejected"));
+        assert!(DataState::NoRoom.notice().contains("No room"));
+        assert!(DataState::Failed.notice().contains("Could not open"));
         assert!(DataState::Stick.saving() && !DataState::Removed.saving());
     }
 

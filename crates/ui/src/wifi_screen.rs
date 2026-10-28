@@ -96,9 +96,9 @@ impl WifiState {
             Adapter::Looking => "Looking for Wi-Fi...".into(),
             Adapter::Missing(why) => why.clone(),
             Adapter::Ready if self.networks.is_empty() => {
-                "No networks found yet. Scanning...".into()
+                "Scanning\u{2026}".into()
             }
-            Adapter::Ready => "Choose a network. A saved network connects on its own.".into(),
+            Adapter::Ready => String::new(),
         }
     }
 }
@@ -185,7 +185,7 @@ mod tests {
         s.adapter = Adapter::Missing("No Wi-Fi adapter".into());
         assert_eq!(s.note(), "No Wi-Fi adapter");
         s.adapter = Adapter::Ready;
-        assert!(s.note().starts_with("No networks"));
+        assert!(s.note().starts_with("Scanning"));
         s.busy = Some("Connecting to Home...".into());
         assert_eq!(s.note(), "Connecting to Home...");
     }

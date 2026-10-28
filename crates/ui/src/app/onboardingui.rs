@@ -189,7 +189,7 @@ impl App {
         match input.key {
             Key::Char(c) if !c.is_control() => self.kb_test.push(c),
             Key::Space => self.kb_test.push(' '),
-            Key::Backspace if !self.kb_test.is_empty() => {
+            Key::Backspace => {
                 self.kb_test.pop();
             }
             _ => return false,

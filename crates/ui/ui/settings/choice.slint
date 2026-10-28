@@ -51,9 +51,9 @@ export component ChoicePage inherits Rectangle {
     }
     ChoiceList {
         x: 40px;
-        y: 170px;
+        y: Choice.sub == "" ? 146px : 170px;
         width: root.column;
-        max-rows: max(3, floor((root.height - 170px - 40px) / 64px));
+        max-rows: max(3, floor((root.height - self.y - 40px) / 64px));
         rows: Choice.rows;
         selected: Choice.selected;
         picked(i) => {
