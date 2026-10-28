@@ -269,13 +269,12 @@ impl Taps {
 
 pub fn toggle_controls(
     controls_up: bool,
-    paused: bool,
     shown_just_now: bool,
     sheet_open: bool,
 ) -> ToggleEffect {
     if sheet_open {
         ToggleEffect::CloseSheet
-    } else if controls_up && !paused && !shown_just_now {
+    } else if controls_up && !shown_just_now {
         ToggleEffect::Hide
     } else {
         ToggleEffect::Show
@@ -453,11 +452,10 @@ mod tests {
     #[test]
     fn controls_toggle_rules() {
         use ToggleEffect::*;
-        assert_eq!(toggle_controls(false, false, false, false), Show);
-        assert_eq!(toggle_controls(true, false, false, false), Hide);
-        assert_eq!(toggle_controls(true, false, true, false), Show);
-        assert_eq!(toggle_controls(true, true, false, false), Show);
-        assert_eq!(toggle_controls(true, false, false, true), CloseSheet);
+        assert_eq!(toggle_controls(false, false, false), Show);
+        assert_eq!(toggle_controls(true, false, false), Hide);
+        assert_eq!(toggle_controls(true, true, false), Show);
+        assert_eq!(toggle_controls(true, false, true), CloseSheet);
     }
 
     #[test]

@@ -149,7 +149,8 @@ impl BrowserState {
     pub fn activate(&mut self, index: usize) -> Option<Action> {
         match &self.location {
             Location::Places => {
-                let path = self.places.get(index)?.path.clone();
+                let place = self.places.get(index).filter(|p| !p.locked)?;
+                let path = place.path.clone();
                 self.enter_dir(path);
                 None
             }
@@ -204,6 +205,7 @@ mod tests {
         Place {
             name: name.into(),
             path: PathBuf::from(path),
+            locked: false,
         }
     }
 

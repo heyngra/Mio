@@ -41,6 +41,7 @@ use crate::wifi_screen::{self, NetAction, WifiState};
 use crate::{AppWindow, RowData};
 
 mod browse;
+mod cardmenu;
 mod choiceui;
 mod onboardingui;
 mod sheets;
@@ -72,8 +73,6 @@ pub struct Deps {
     pub snapshots: Option<PathBuf>,
     pub snapshot_clip: Option<PathBuf>,
 }
-
-pub static RESTART: AtomicBool = AtomicBool::new(false);
 
 pub fn refresh() {
     post(App::store_detached);
@@ -275,10 +274,16 @@ pub struct App {
     ejecting: bool,
     layouts: ListNav,
     kb_test: String,
+    kb_osk: bool,
+    thumbs: Option<animeos_player::Thumbnailer>,
     zones: Vec<animeos_system::timezone::Zone>,
     tz_nav: ListNav,
+    wifi_picked: bool,
+    pw_caret: usize,
     show_password: bool,
     sheet_focus: usize,
+    card_menu: Option<cardmenu::MenuState>,
+    home_history: bool,
     theme_nav: ListNav,
     overlays: crate::overlays::Overlays,
     toast_timer: Timer,
@@ -290,10 +295,9 @@ pub struct App {
 pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     if let Some(want) = deps.store.setting("kb_layout").ok().flatten()
         && want != animeos_system::current_layout()
-        && let Ok(true) = animeos_system::request_layout(&want)
+        && let Err(e) = animeos_system::request_layout(&want)
     {
-        RESTART.store(true, Ordering::SeqCst);
-        return Ok(());
+        eprintln!("animeos: cannot use the saved keyboard layout: {e:#}");
     }
     let ui = AppWindow::new()?;
     hide_cursor_on_touch(&ui);
@@ -381,10 +385,22 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         ejecting: false,
         layouts: ListNav::new(animeos_system::LAYOUTS.len()),
         kb_test: String::new(),
+        kb_osk: false,
+        thumbs: animeos_player::Thumbnailer::new(|frame| {
+            let _ = slint::invoke_from_event_loop(move || {
+                with_app(|a| a.thumb_ready(frame));
+            });
+        })
+        .map_err(|e| eprintln!("animeos: no seek previews: {e:#}"))
+        .ok(),
         zones: Vec::new(),
         tz_nav: ListNav::new(0),
+        wifi_picked: false,
+        pw_caret: 0,
         show_password: false,
         sheet_focus: 0,
+        card_menu: None,
+        home_history: false,
         theme_nav: ListNav::default(),
         overlays: crate::overlays::Overlays::default(),
         toast_timer: Timer::default(),
@@ -546,6 +562,7 @@ fn wire_callbacks(ui: &AppWindow) {
     onboardingui::wire(ui);
     choiceui::wire(ui);
     sheets::wire(ui);
+    cardmenu::wire(ui);
     ui.on_key(|text, shift| with_app(|a| a.key(text.as_str(), shift)).unwrap_or(false));
     ui.on_row_clicked(|i| {
         with_app(|a| a.row_clicked(i as usize));
@@ -701,7 +718,7 @@ fn wire_callbacks(ui: &AppWindow) {
         with_app(|a| a.hero_action(1));
     });
     b.on_shelf_more(|_| {
-        with_app(|a| a.navigate(2));
+        with_app(|a| a.toggle_history(!a.home_history));
     });
     b.on_grid_cols_changed(|n| {
         with_app(|a| a.grid_cols(n as usize));
@@ -860,7 +877,7 @@ impl App {
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_else(|| folder.display().to_string());
-            places.push(Place { name, path: folder });
+            places.push(Place { name, path: folder, locked: false });
         }
         if let Some(b) = &mut self.browser {
             b.mounting = false;
@@ -888,6 +905,9 @@ impl App {
             _ => 0.0,
         };
         self.player.set_sub_visibility(self.prefs.subtitles);
+        if let Some(thumbs) = &self.thumbs {
+            thumbs.open(Some(&path));
+        }
         if let Err(e) = self.player.load(&path, start) {
             eprintln!("animeos: cannot load {}: {e:#}", path.display());
         }
@@ -950,6 +970,9 @@ impl App {
     fn stop(&mut self) {
         self.save_progress(false);
         self.player.stop();
+        if let Some(thumbs) = &self.thumbs {
+            thumbs.open(None);
+        }
         self.playing = None;
         self.overlay_timer.stop();
         self.tick_timer.stop();
@@ -1019,7 +1042,17 @@ impl App {
         };
         let (paused, ended, loaded) = (self.pstate.paused, self.pstate.ended, self.pstate.loaded);
         let pause_started = paused && !playing.was_paused;
+        let resumed = !paused && playing.was_paused;
         playing.was_paused = paused;
+        if pause_started {
+            self.view.overlay_shown = true;
+            self.sync_player();
+        } else if resumed && self.view.overlay_shown {
+            self.poke_overlay(true);
+        }
+        let Some(playing) = &mut self.playing else {
+            return;
+        };
         let due = fmt::save_due(playing.last_save.elapsed(), paused, pause_started);
         let finished_now = ended && !playing.ended_handled;
         playing.ended_handled |= ended;
@@ -1082,7 +1115,7 @@ impl App {
     }
 
     fn overlay_visible(&self) -> bool {
-        self.pstate.paused || self.view.menu.is_some() || self.view.overlay_shown
+        self.view.menu.is_some() || self.view.overlay_shown
     }
 
     fn poke_overlay(&mut self, force: bool) {
@@ -1100,6 +1133,9 @@ impl App {
     }
 
     fn hide_overlay(&mut self) {
+        if self.pstate.paused {
+            return;
+        }
         self.view.overlay_shown = false;
         self.sync_player();
         self.retime();
@@ -1279,6 +1315,13 @@ impl App {
 
     fn rebuild_home(&mut self) {
         let history = self.store.history(HISTORY_LIMIT).unwrap_or_default();
+        if self.home_history {
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+            let local = now + animeos_system::timezone::offset_minutes() * 60;
+            let today = now - local.rem_euclid(86_400);
+            self.home = HomeState::history(&history, &self.library, today);
+            return;
+        }
         let folders = self.store.folders().unwrap_or_default();
         self.home = HomeState::build(
             &history,
@@ -1465,7 +1508,8 @@ impl App {
         }
         let typing_screen = password || self.screen == Screen::Search;
 
-        ui.set_osk_visible(typing_screen && self.search.typing && self.search.osk);
+        ui.set_osk_visible(typing_screen && self.search.typing && self.search.osk || self.layout_osk());
+        ui.set_osk_layout(animeos_system::current_layout().into());
         if std::env::var_os("ANIMEOS_LOG_UI").is_some() {
             eprintln!(
                 "ui: screen={:?} rows={} selected={} input={} osk={} banner={:?} warn={:?}",
@@ -1555,6 +1599,7 @@ impl App {
                     NetAction::Disconnect => self.disconnect_network(),
                     NetAction::AskPassword(network) => {
                         self.password_for = Some(network);
+                        self.pw_caret = 0;
                         self.show_password = false;
                         self.wifi.error = None;
                         self.search.query.clear();
@@ -1615,6 +1660,9 @@ impl App {
         if self.input_modal(input) {
             return true;
         }
+        if self.input_card_menu(input) {
+            return true;
+        }
         if self.input_sheet(input) {
             return true;
         }
@@ -1657,6 +1705,9 @@ impl App {
         if let Some(nav) = self.nav_mut()
             && nav.apply(input)
         {
+            if self.screen == Screen::Wifi {
+                self.wifi_picked = true;
+            }
             return None;
         }
         let index = self.nav_mut().map_or(0, |n| n.index());
@@ -1692,6 +1743,9 @@ impl App {
 
     fn input_search(&mut self, input: Input) -> Option<Action> {
         let password = self.password_for.is_some();
+        if password && self.input_password(input) {
+            return None;
+        }
         let mut query = self.search.query.clone();
         match input.key {
             Key::Char(c) => query.push(c),
@@ -1733,6 +1787,35 @@ impl App {
         None
     }
 
+    fn input_password(&mut self, input: Input) -> bool {
+        let len = self.search.query.chars().count();
+        let caret = self.pw_caret.min(len);
+        let at = |q: &str, c: usize| q.char_indices().nth(c).map_or(q.len(), |(i, _)| i);
+        match input.key {
+            Key::Left => self.pw_caret = caret.saturating_sub(1),
+            Key::Right => self.pw_caret = (caret + 1).min(len),
+            Key::Home | Key::Up => self.pw_caret = 0,
+            Key::End | Key::Down => self.pw_caret = len,
+            Key::Char(_) | Key::Space => {
+                let c = if let Key::Char(c) = input.key { c } else { ' ' };
+                let i = at(&self.search.query, caret);
+                self.search.query.insert(i, c);
+                self.pw_caret = caret + 1;
+                self.wifi.error = None;
+            }
+            Key::Backspace if caret > 0 => {
+                let i = at(&self.search.query, caret - 1);
+                self.search.query.remove(i);
+                self.pw_caret = caret - 1;
+                self.wifi.error = None;
+            }
+            Key::Backspace => {}
+            _ => return false,
+        }
+        self.show_screen();
+        true
+    }
+
     fn set_query(&mut self, query: String) {
         self.search.query = query;
         self.search.nav = ListNav::new(0);
@@ -1747,6 +1830,14 @@ impl App {
             return;
         }
         if let Some(input) = input::parse(text, false) {
+            if self.layout_osk() {
+                if input.key == Key::Enter {
+                    self.close_osk();
+                } else {
+                    self.input_layout_test(input);
+                }
+                return;
+            }
             let action = if self.password_for.is_some() {
                 self.input_search(input)
             } else {
@@ -1757,6 +1848,11 @@ impl App {
     }
 
     fn close_osk(&mut self) {
+        if self.kb_osk {
+            self.kb_osk = false;
+            self.show_screen();
+            return;
+        }
         if self.password_for.is_some() {
             self.cancel_password();
             return;

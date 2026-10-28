@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use animeos_system::stick::Stick;
@@ -7,7 +6,7 @@ use animeos_system::wifi::{self, IWD_DIR, Network, Wifi};
 use animeos_system::{Backlight, LAYOUTS, current_layout, request_layout, wired_up};
 use slint::{Timer, TimerMode};
 
-use super::{App, RESTART, post, with_app};
+use super::{App, post, with_app};
 use crate::onboarding::{self, Step};
 use crate::screen::{Action, Screen};
 use crate::settings::DataState;
@@ -118,6 +117,7 @@ impl App {
 
     pub(super) fn open_wifi(&mut self) {
         self.screen = Screen::Wifi;
+        self.wifi_picked = false;
         self.wifi = WifiState::new();
         self.password_for = None;
         self.search.typing = false;
@@ -235,7 +235,7 @@ impl App {
                 self.show_password = false;
                 self.search.query.clear();
                 if self.screen == Screen::Wifi && self.onboarding == Some(Step::Wifi) {
-                    self.finish_onboarding();
+                    self.onboarding_next();
                     return;
                 }
                 if self.screen == Screen::Wifi && self.onboarding.is_none() {
@@ -513,16 +513,9 @@ impl App {
             eprintln!("animeos: cannot save the keyboard layout: {e:#}");
         }
         let during_onboarding = self.onboarding == Some(Step::Layout);
-        if during_onboarding {
-            self.remember_step(Some(Step::Layout));
-        }
         let unchanged = code == current_layout();
         match request_layout(code) {
-            Ok(true) if !unchanged => {
-                RESTART.store(true, Ordering::SeqCst);
-                let _ = slint::quit_event_loop();
-            }
-            Ok(_) => self.after_layout(during_onboarding, unchanged),
+            Ok(()) => self.after_layout(during_onboarding, unchanged),
             Err(e) => {
                 self.notice = format!("Could not change the keyboard layout: {e:#}");
                 self.after_layout(during_onboarding, false);
