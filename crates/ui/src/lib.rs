@@ -11,6 +11,7 @@ mod grid;
 mod icons;
 mod library;
 mod input;
+mod meta;
 mod metrics;
 mod nav;
 mod onboarding;

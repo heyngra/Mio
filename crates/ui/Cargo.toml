@@ -11,6 +11,7 @@ animeos-core.workspace = true
 animeos-store.workspace = true
 animeos-player.workspace = true
 animeos-sources.workspace = true
+animeos-anilist.workspace = true
 animeos-system.workspace = true
 anyhow.workspace = true
 slint = { version = "1.18", default-features = false, features = ["std", "compat-1-2", "renderer-femtovg", "backend-winit", "backend-winit-wayland", "backend-winit-x11", "raw-window-handle-06", "unstable-winit-030"] }

@@ -230,6 +230,7 @@ impl App {
                     eprintln!("animeos: cannot save the Wi-Fi password: {e:#}");
                 }
                 self.net_status = network.ssid.clone();
+                self.meta.retry(&self.library);
                 self.wifi.error = None;
                 self.password_for = None;
                 self.show_password = false;

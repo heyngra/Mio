@@ -110,11 +110,11 @@ component Hero inherits Rectangle {
                     vertical-alignment: center;
                 }
             }
-            for fact in root.data.facts: HorizontalLayout {
+            for fact[i] in root.data.facts: HorizontalLayout {
                 width: self.preferred-width;
                 spacing: 10px;
                 alignment: start;
-                Rectangle {
+                if i > 0 || root.data.score != "": Rectangle {
                     width: 4px;
                     height: 21.6px;
                     Rectangle {
