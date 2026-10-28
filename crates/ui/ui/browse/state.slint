@@ -29,6 +29,8 @@ export global Browse {
     in property <FilesData> files;
     in property <string> note;
     callback card-clicked(int, int);
+    callback card-held(int, int);
+    callback hero-more();
     callback grid-clicked(int);
     callback hero-play();
     callback hero-episodes();

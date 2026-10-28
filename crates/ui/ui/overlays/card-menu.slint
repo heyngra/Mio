@@ -1,0 +1,141 @@
+import { Theme } from "../theme.slint";
+import { Icon } from "../components/icon.slint";
+import { FocusRing } from "../components/focus-ring.slint";
+
+export struct MenuItem {
+    label: string,
+    icon: image,
+    danger: bool,
+}
+
+export global CardMenu {
+    in property <bool> open;
+    in property <string> title;
+    in property <string> meta;
+    in property <image> frame;
+    in property <float> progress: -1;
+    in property <color> c1;
+    in property <color> c2;
+    in property <string> initials;
+    in property <[MenuItem]> items;
+    in property <int> focused: -1;
+    callback picked(int);
+    callback close();
+}
+
+export component CardMenuSheet inherits Rectangle {
+    background: Theme.scrim;
+    TouchArea {
+        clicked => {
+            CardMenu.close();
+        }
+    }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: min(480px, parent.width - 2 * Theme.pad);
+        height: box.preferred-height;
+        border-radius: 28px;
+        background: Theme.surface;
+        border-width: 0.8px;
+        border-color: Theme.line;
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-blur: 80px;
+        drop-shadow-offset-y: 30px;
+        clip: true;
+        TouchArea { }
+        box := VerticalLayout {
+            padding: 0.8px;
+            spacing: 0px;
+            Rectangle {
+                height: self.width * 9 / 16;
+                background: @linear-gradient(135deg, CardMenu.c1 0%, CardMenu.c2 100%);
+                Text {
+                    text: CardMenu.initials;
+                    color: #ffffff48;
+                    font-size: 64px;
+                    font-weight: 800;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                if CardMenu.frame.width > 0: Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: CardMenu.frame;
+                    image-fit: cover;
+                }
+                if CardMenu.progress >= 0: Rectangle {
+                    y: parent.height - self.height;
+                    height: 5px;
+                    background: #00000080;
+                    Rectangle {
+                        x: 0px;
+                        width: parent.width * clamp(CardMenu.progress, 0.0, 1.0);
+                        background: Theme.accent;
+                    }
+                }
+            }
+            VerticalLayout {
+                padding-left: 24px;
+                padding-right: 24px;
+                padding-top: 18px;
+                padding-bottom: 10px;
+                spacing: 4px;
+                Text {
+                    text: CardMenu.title;
+                    color: Theme.text;
+                    font-size: 21px;
+                    font-weight: 700;
+                    overflow: elide;
+                }
+                if CardMenu.meta != "": Text {
+                    text: CardMenu.meta;
+                    color: Theme.dim;
+                    font-size: Theme.font;
+                    overflow: elide;
+                }
+            }
+            VerticalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                padding-bottom: 12px;
+                for item[i] in CardMenu.items: Rectangle {
+                    height: 52px;
+                    border-radius: 14px;
+                    background: area.pressed || area.has-hover ? Theme.surface-2 : transparent;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 14px;
+                        Rectangle {
+                            width: 22px;
+                            Icon {
+                                x: 0px;
+                                y: (parent.height - self.height) / 2;
+                                source: item.icon;
+                                tint: item.danger ? Theme.danger : Theme.dim;
+                                size: 22px;
+                            }
+                        }
+                        Text {
+                            text: item.label;
+                            color: item.danger ? Theme.danger : Theme.text;
+                            font-size: 16px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                    }
+                    FocusRing {
+                        active: CardMenu.focused == i;
+                        radius: 14px;
+                    }
+                    area := TouchArea {
+                        clicked => {
+                            CardMenu.picked(i);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -10,6 +10,7 @@ component Hero inherits Rectangle {
     in property <HeroData> data;
     callback play();
     callback episodes();
+    callback more();
     height: 420px;
 
     if root.data.banner.width > 0: Image {
@@ -196,19 +197,10 @@ component Hero inherits Rectangle {
                     root.episodes();
                 }
             }
-            Rectangle {
-                width: 52px;
-                height: 52px;
-                border-radius: 26px;
-                background: Theme.surface-2;
-                border-width: 1px;
-                border-color: Theme.line;
-                Icon {
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                    source: Icons.ellipsis;
-                    tint: Theme.text;
-                    size: 20px;
+            Button {
+                icon: Icons.ellipsis;
+                clicked => {
+                    root.more();
                 }
             }
         }
@@ -234,6 +226,7 @@ export component ShelfRow inherits Rectangle {
     in property <int> focus-col;
     in property <bool> outline;
     callback clicked(int);
+    callback held(int);
     callback more-clicked();
     private property <length> card-w: root.data.wide ? 330px : 178px;
     private property <length> step: root.card-w + 20px;
@@ -354,6 +347,9 @@ export component ShelfRow inherits Rectangle {
                 clicked => {
                     root.clicked(i);
                 }
+                held => {
+                    root.held(i);
+                }
             }
         }
     }
@@ -379,6 +375,8 @@ export component HomeScreen inherits Rectangle {
     callback hero-play();
     callback hero-episodes();
     callback card-clicked(int, int);
+    callback card-held(int, int);
+    callback hero-more();
     callback shelf-more(int);
 
     private property <int> hero-rows: root.has-hero ? 1 : 0;
@@ -403,6 +401,9 @@ export component HomeScreen inherits Rectangle {
                 episodes => {
                     root.hero-episodes();
                 }
+                more => {
+                    root.hero-more();
+                }
             }
             for shelf[i] in root.shelves: ShelfRow {
                 data: shelf;
@@ -410,6 +411,9 @@ export component HomeScreen inherits Rectangle {
                 focus-col: root.focus-row == i + root.hero-rows ? root.focus-col : -1;
                 clicked(c) => {
                     root.card-clicked(i + root.hero-rows, c);
+                }
+                held(c) => {
+                    root.card-held(i + root.hero-rows, c);
                 }
                 more-clicked => {
                     root.shelf-more(i);
