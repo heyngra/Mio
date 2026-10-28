@@ -201,6 +201,7 @@ export component Wide inherits Rectangle {
     in property <bool> focused;
     in property <bool> outline;
     callback clicked();
+    callback held();
     private property <float> art-scale: root.outline && root.focused ? 1.04 : 1.0;
     width: 330px;
     height: root.width * 9 / 16 + 50.8px;
@@ -319,9 +320,29 @@ export component Wide inherits Rectangle {
         overflow: elide;
         vertical-alignment: center;
     }
-    TouchArea {
+    private property <bool> was-held;
+    area := TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.was-held = false;
+                if e.button == PointerEventButton.right {
+                    root.was-held = true;
+                    root.held();
+                }
+            }
+        }
         clicked => {
-            root.clicked();
+            if !root.was-held {
+                root.clicked();
+            }
+        }
+    }
+    Timer {
+        interval: 500ms;
+        running: area.pressed && !root.was-held && abs(area.mouse-x - area.pressed-x) + abs(area.mouse-y - area.pressed-y) < 12px;
+        triggered => {
+            root.was-held = true;
+            root.held();
         }
     }
 }

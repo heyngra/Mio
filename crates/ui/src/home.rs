@@ -58,6 +58,7 @@ pub struct Hero {
     pub play: String,
     pub series: Option<usize>,
     pub path: PathBuf,
+    pub record: Option<WatchRecord>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -66,6 +67,54 @@ pub struct HomeState {
     pub hero: Option<Hero>,
     pub shelves: Vec<Shelf>,
     pub searching: bool,
+    pub history: bool,
+}
+
+fn record_card(record: &WatchRecord, library: &Library) -> (Cell, Card) {
+    let series = find_series(library, record);
+    let title = series
+        .map(|i| library.series[i].title.clone())
+        .unwrap_or_else(|| record_title(record));
+    let episode = series
+        .and_then(|i| library.series[i].episodes.iter().find(|e| e.file.key() == record.key))
+        .and_then(|e| fmt::episode_label(&e.parsed));
+    let state = if watching(record) {
+        fmt::left((record.duration - record.position).max(0.0))
+    } else {
+        "Watched".to_string()
+    };
+    let on_art = match &episode {
+        Some(label) => format!("{label} · {state}"),
+        None => state.clone(),
+    };
+    let card = Card {
+        title: title.clone(),
+        meta: state,
+        on_art,
+        progress: (record.duration > 0.0).then(|| (record.position / record.duration).clamp(0.0, 1.0) as f32),
+        art: title,
+        ..Card::default()
+    };
+    (
+        Cell::Continue {
+            record: record.clone(),
+            series,
+        },
+        card,
+    )
+}
+
+fn day_group(updated_at: i64, today: i64) -> &'static str {
+    const DAY: i64 = 86_400;
+    if updated_at >= today {
+        "Today"
+    } else if updated_at >= today - DAY {
+        "Yesterday"
+    } else if updated_at >= today - 6 * DAY {
+        "This week"
+    } else {
+        "Earlier"
+    }
 }
 
 pub fn series_card(series: &Series, source: &'static str) -> Card {
@@ -309,6 +358,42 @@ impl HomeState {
             hero,
             shelves,
             searching,
+            history: false,
+        }
+    }
+
+    pub fn history(history: &[WatchRecord], library: &Library, today: i64) -> Self {
+        let mut shelves: Vec<Shelf> = Vec::new();
+        for record in history {
+            let group = day_group(record.updated_at, today);
+            let (cell, card) = record_card(record, library);
+            match shelves.last_mut() {
+                Some(shelf) if shelf.title == group => {
+                    shelf.cells.push(cell);
+                    shelf.cards.push(card);
+                }
+                _ => shelves.push(Shelf {
+                    title: group.into(),
+                    wide: true,
+                    tag: "",
+                    tag_icon: "",
+                    tag_accent: false,
+                    more: "",
+                    cells: vec![cell],
+                    cards: vec![card],
+                }),
+            }
+        }
+        if let Some(first) = shelves.first_mut() {
+            first.more = "Home";
+        }
+        let nav = GridNav::new(shelves.iter().map(|s| s.cells.len()).collect());
+        Self {
+            nav,
+            hero: None,
+            shelves,
+            searching: false,
+            history: true,
         }
     }
 
@@ -377,6 +462,7 @@ fn hero_for(record: &WatchRecord, library: &Library) -> Hero {
         play,
         series,
         path: PathBuf::from(&record.key.0),
+        record: Some(record.clone()),
     }
 }
 
@@ -403,6 +489,7 @@ fn library_hero(library: &Library) -> Option<Hero> {
         play: "Play".into(),
         series: Some(0),
         path: first.file.path.clone(),
+        record: None,
     })
 }
 
@@ -435,6 +522,25 @@ mod tests {
             duration,
             updated_at: 1,
         }
+    }
+
+    #[test]
+    fn history_is_grouped_by_day_newest_first() {
+        let lib = library();
+        let today = 10 * 86_400;
+        let mut a = record("D:/anime/[G] Show A - 02.mkv", 1400.0, 1400.0);
+        a.updated_at = today + 60;
+        let mut b = record("D:/anime/[G] Show A - 01.mkv", 300.0, 1400.0);
+        b.updated_at = today - 60;
+        let mut c = record("D:/x/clip.mkv", 10.0, 100.0);
+        c.updated_at = today - 30 * 86_400;
+        let state = HomeState::history(&[a, b, c], &lib, today);
+        let titles: Vec<_> = state.shelves.iter().map(|s| s.title.as_str()).collect();
+        assert_eq!(titles, ["Today", "Yesterday", "Earlier"]);
+        assert_eq!(state.shelves[0].more, "Home");
+        assert_eq!(state.shelves[0].cards[0].meta, "Watched");
+        assert!(state.hero.is_none());
+        assert!(matches!(state.activate(1, 0), Some(Action::Play { .. })));
     }
 
     fn build(hist: &[WatchRecord], lib: &Library, query: &str) -> HomeState {

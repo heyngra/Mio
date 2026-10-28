@@ -337,7 +337,10 @@ impl App {
         match input.key {
             Key::Enter | Key::Space => self.home.activate(self.home.nav.row(), self.home.nav.col()),
             Key::Escape | Key::Backspace => {
-                if !self.search.query.is_empty() {
+                if self.home.history {
+                    self.toggle_history(false);
+                    None
+                } else if !self.search.query.is_empty() {
                     self.set_query(String::new());
                     None
                 } else if self.esc_quits {
@@ -416,6 +419,16 @@ impl App {
             },
             Focus::Grid => {}
         }
+    }
+
+    pub(super) fn toggle_history(&mut self, on: bool) {
+        if self.ignore_input || self.screen != Screen::Home || self.home_history == on {
+            return;
+        }
+        self.home_history = on;
+        self.home = Default::default();
+        self.rebuild_home();
+        self.show_screen();
     }
 
     pub(super) fn card_clicked(&mut self, row: usize, col: usize) {
@@ -721,9 +734,15 @@ impl App {
                 let readonly = place.path.starts_with("/run/animeos/mnt");
                 DriveData {
                     name: place.name.clone().into(),
-                    subtitle: place.path.display().to_string().into(),
+                    subtitle: if place.locked {
+                        SharedString::from("BitLocker")
+                    } else {
+                        place.path.display().to_string().into()
+                    },
                     progress: -1.0,
-                    tag: if readonly {
+                    tag: if place.locked {
+                        SharedString::from("Locked")
+                    } else if readonly {
                         SharedString::from("Read-only")
                     } else {
                         SharedString::new()
@@ -735,7 +754,7 @@ impl App {
                     } else {
                         here.is_some_and(|dir| dir == place.path)
                     },
-                    icon: icon("hard-drive"),
+                    icon: icon(if place.locked { "lock" } else { "hard-drive" }),
                 }
             })
             .collect();
@@ -825,7 +844,7 @@ impl App {
             return;
         }
         let Some(browser) = &mut self.browser else { return };
-        let Some(place) = browser.places.get(index) else {
+        let Some(place) = browser.places.get(index).filter(|p| !p.locked) else {
             return;
         };
         browser.enter_dir(place.path.clone());
@@ -881,7 +900,7 @@ impl App {
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_else(|| folder.display().to_string());
-            places.push(Place { name, path: folder });
+            places.push(Place { name, path: folder, locked: false });
         }
         places
     }
