@@ -33,6 +33,9 @@ export component ChoiceList inherits Rectangle {
     border-color: Theme.line;
     clip: true;
     function reveal() {
+        if (root.selected < 0) {
+            return;
+        }
         if (root.selected * 64px < -list.content-y) {
             list.content-y = -root.selected * 64px;
         } else if ((root.selected + 1) * 64px > -list.content-y + list.height) {
@@ -125,8 +128,14 @@ export component OnboardingFrame inherits Rectangle {
     in property <length> panel-height;
     in property <bool> raised: false;
     callback step-picked(int);
+    callback blank-clicked();
     in property <[string]> labels: ["Language", "Keyboard", "Wi-Fi", "Theme", "Accounts"];
     background: Theme.bg;
+    TouchArea {
+        clicked => {
+            root.blank-clicked();
+        }
+    }
     VerticalLayout {
         x: (parent.width - 760px) / 2;
         y: root.raised ? 20px : (parent.height - (root.panel-height + 56px)) / 2;

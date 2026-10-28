@@ -18,6 +18,10 @@ export component OnboardingScreen inherits Rectangle {
         selected: Onboarding.selected;
         typed: Onboarding.typed;
         can-back: Onboarding.can-back;
+        osk: Onboarding.osk;
+        field-clicked => {
+            Onboarding.field();
+        }
         row-picked(i) => {
             Onboarding.row-picked(i);
         }
@@ -45,6 +49,9 @@ export component OnboardingScreen inherits Rectangle {
         can-back: Onboarding.can-back;
         row-picked(i) => {
             Onboarding.row-picked(i);
+        }
+        blank-clicked => {
+            Onboarding.blank();
         }
         back-clicked => {
             Onboarding.back();
@@ -87,6 +94,7 @@ export component OnboardingScreen inherits Rectangle {
         network: Onboarding.network;
         detail: Onboarding.detail;
         value: Onboarding.value;
+        after: Onboarding.after;
         revealed: Onboarding.revealed;
         error: Onboarding.error;
         join: Onboarding.join;

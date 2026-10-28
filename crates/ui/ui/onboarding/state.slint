@@ -9,9 +9,11 @@ export global Onboarding {
     in property <string> typed;
     in property <string> note;
     in property <bool> can-back;
+    in property <bool> osk;
     in property <string> network;
     in property <string> detail;
     in property <string> value;
+    in property <string> after;
     in property <bool> revealed;
     in property <string> error;
     in property <string> join;
@@ -23,4 +25,5 @@ export global Onboarding {
     callback step-picked(int);
     callback reveal();
     callback field();
+    callback blank();
 }
