@@ -104,7 +104,7 @@ pub fn offset_text() -> String {
 }
 
 #[cfg(target_os = "linux")]
-fn offset_minutes() -> i64 {
+pub fn offset_minutes() -> i64 {
     let now = unsafe { libc::time(std::ptr::null_mut()) };
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     if unsafe { libc::localtime_r(&now, &mut tm) }.is_null() {
@@ -114,7 +114,7 @@ fn offset_minutes() -> i64 {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn offset_minutes() -> i64 {
+pub fn offset_minutes() -> i64 {
     0
 }
 
