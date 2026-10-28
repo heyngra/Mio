@@ -1,0 +1,29 @@
+From d0010ab8352e5e82d962a91dd9e78591f21b6633 Mon Sep 17 00:00:00 2001
+From: Anime OS <animeos@localhost>
+Date: Wed, 28 Oct 2026 15:39:02 +0100
+Subject: [PATCH] cage: paint the boot splash's color under everything, so
+ there is no black flash before the first frame
+
+---
+ cage.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/cage.c b/cage.c
+index 9e79677..bb0645c 100644
+--- a/cage.c
++++ b/cage.c
+@@ -366,6 +366,11 @@ main(int argc, char *argv[])
+ 
+ 	server.scene_output_layout = wlr_scene_attach_output_layout(server.scene, server.output_layout);
+ 
++	const float background[4] = {14 / 255.0f, 15 / 255.0f, 20 / 255.0f, 1.0f};
++	if (!wlr_scene_rect_create(&server.scene->tree, 32768, 32768, background)) {
++		wlr_log(WLR_ERROR, "Unable to create the background");
++	}
++
+ 	struct wlr_compositor *compositor = wlr_compositor_create(server.wl_display, 6, server.renderer);
+ 	if (!compositor) {
+ 		wlr_log(WLR_ERROR, "Unable to create the wlroots compositor");
+-- 
+2.47.3
+
