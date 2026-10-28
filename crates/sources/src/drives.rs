@@ -677,7 +677,7 @@ mod linux {
     use anyhow::{Context, Result, bail};
 
     use super::{
-        MOUNT_ROOT, MountSpec, Place, parse_lsblk, parse_mountinfo, select_mountable,
+        MOUNT_ROOT, MountSpec, Place, locked_place, parse_lsblk, parse_mountinfo, select_locked, select_mountable,
         unique_dir_name,
     };
 
