@@ -9,6 +9,7 @@ use anyhow::Result;
 pub struct Place {
     pub name: String,
     pub path: PathBuf,
+    pub locked: bool,
 }
 
 const MOUNT_ROOT: &str = "/run/animeos/mnt";
@@ -60,12 +61,15 @@ pub fn places() -> Vec<Place> {
         out.extend(places_from_mountinfo(&text));
     }
     #[cfg(target_os = "linux")]
+    out.extend(linux::locked());
+    #[cfg(target_os = "linux")]
     {
         let demo = PathBuf::from("/usr/share/animeos/demo");
         if demo.is_dir() {
             out.push(Place {
                 name: "Demo clips".into(),
                 path: demo,
+                locked: false,
             });
         }
     }
@@ -77,12 +81,14 @@ pub fn places() -> Vec<Place> {
                 out.push(Place {
                     name: "Videos".into(),
                     path: videos,
+                    locked: false,
                 });
             }
         }
         out.push(Place {
             name: "Home".into(),
             path: home,
+            locked: false,
         });
     }
     out
@@ -118,6 +124,7 @@ fn windows_drives() -> Vec<Place> {
             Place {
                 name: format!("{letter}:"),
                 path: PathBuf::from(format!("{letter}:\\")),
+                locked: false,
             }
         })
         .collect()
@@ -186,6 +193,7 @@ fn places_from_mountinfo(text: &str) -> Vec<Place> {
         let place = Place {
             name,
             path: path.to_path_buf(),
+            locked: false,
         };
         if path.parent() == Some(Path::new(MOUNT_ROOT)) {
             ours.push(place);
@@ -520,7 +528,10 @@ fn boot_disks(devs: &[BlockDev]) -> HashSet<&str> {
             let esp = d
                 .label
                 .as_deref()
-                .is_some_and(|l| l.eq_ignore_ascii_case("ESP"));
+                .is_some_and(|l| l.eq_ignore_ascii_case("ESP"))
+                && d.partlabel
+                    .as_deref()
+                    .is_some_and(|l| l.eq_ignore_ascii_case("ESP"));
             root_slot || img || esp
         })
         .map(|d| d.disk.as_str())
@@ -531,6 +542,7 @@ fn boot_disks(devs: &[BlockDev]) -> HashSet<&str> {
 struct MountSpec {
     fs_type: &'static str,
     option_sets: Vec<String>,
+    fallback: Option<(&'static str, String)>,
 }
 
 const BASE_OPTIONS: &str = "ro,nosuid,nodev,noexec,noatime";
@@ -543,8 +555,12 @@ fn mount_spec(fstype: &str) -> Option<MountSpec> {
             format!("{BASE_OPTIONS},{extra}")
         }
     };
+    let mut fallback = None;
     let (fs_type, option_sets) = match fstype.to_ascii_lowercase().as_str() {
-        "ntfs" | "ntfs3" => ("ntfs3", vec![with("iocharset=utf8,umask=022")]),
+        "ntfs" | "ntfs3" => {
+            fallback = Some(("ntfs-3g", with("umask=022")));
+            ("ntfs3", vec![with("iocharset=utf8,umask=022")])
+        }
         "exfat" => ("exfat", vec![with("iocharset=utf8,umask=022")]),
         "vfat" => (
             "vfat",
@@ -564,6 +580,7 @@ fn mount_spec(fstype: &str) -> Option<MountSpec> {
     Some(MountSpec {
         fs_type,
         option_sets,
+        fallback,
     })
 }
 
@@ -591,6 +608,30 @@ fn select_mountable(devs: &[BlockDev]) -> Vec<(&BlockDev, MountSpec)> {
             Some((d, spec))
         })
         .collect()
+}
+
+fn select_locked(devs: &[BlockDev]) -> Vec<&BlockDev> {
+    let boot = boot_disks(devs);
+    devs.iter()
+        .filter(|d| !boot.contains(d.disk.as_str()) && !is_virtual_dev(d) && !d.has_children)
+        .filter(|d| {
+            d.fstype
+                .as_deref()
+                .is_some_and(|f| f.eq_ignore_ascii_case("BitLocker"))
+        })
+        .collect()
+}
+
+fn locked_place(dev: &BlockDev) -> Place {
+    let name = match dev.label.as_deref().filter(|l| !l.is_empty()) {
+        Some(label) => label.to_string(),
+        None => format!("{} GB drive", (dev.size + 500_000_000) / 1_000_000_000),
+    };
+    Place {
+        name,
+        path: PathBuf::from(&dev.path),
+        locked: true,
+    }
 }
 
 fn sanitize_dir_name(raw: &str) -> String {
@@ -689,6 +730,7 @@ mod linux {
                     places.push(Place {
                         name: dev.label.clone().unwrap_or(dir_name),
                         path: dir,
+                        locked: false,
                     });
                 }
                 Err(e) => {
@@ -701,11 +743,16 @@ mod linux {
     }
 
     fn mount_readonly(device: &str, dir: &Path, spec: &MountSpec) -> Result<()> {
-        let mut last_error = String::new();
-        for options in &spec.option_sets {
+        let attempts = spec
+            .option_sets
+            .iter()
+            .map(|o| (spec.fs_type, o.as_str()))
+            .chain(spec.fallback.as_ref().map(|(t, o)| (*t, o.as_str())));
+        let mut errors = Vec::new();
+        for (fs_type, options) in attempts {
             let output = Command::new("mount")
                 .arg("-t")
-                .arg(spec.fs_type)
+                .arg(fs_type)
                 .arg("-o")
                 .arg(options)
                 .arg(device)
@@ -715,9 +762,30 @@ mod linux {
             if output.status.success() {
                 return Ok(());
             }
-            last_error = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            errors.push(format!(
+                "{fs_type}: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
         }
-        bail!("{last_error}")
+        bail!("{}", errors.join("; "))
+    }
+
+    pub fn locked() -> Vec<Place> {
+        let Ok(output) = Command::new("lsblk")
+            .args([
+                "-J",
+                "-b",
+                "-o",
+                "NAME,PATH,FSTYPE,LABEL,SIZE,MOUNTPOINTS,RM,TYPE,PKNAME,PARTLABEL",
+            ])
+            .output()
+        else {
+            return Vec::new();
+        };
+        let Ok(devs) = parse_lsblk(&String::from_utf8_lossy(&output.stdout)) else {
+            return Vec::new();
+        };
+        select_locked(&devs).into_iter().map(locked_place).collect()
     }
 }
 
@@ -869,6 +937,7 @@ bogus line
     fn excludes_boot_stick_by_any_marker() {
         let mut esp = dev("sdx1", Some("vfat"), "sdx");
         esp.label = Some("ESP".into());
+        esp.partlabel = Some("ESP".into());
         let data = dev("sdx3", Some("ext4"), "sdx");
         assert!(select_mountable(&[esp, data]).is_empty());
 
@@ -882,6 +951,30 @@ bogus line
             .map(|(d, _)| d.name.as_str())
             .collect();
         assert_eq!(picked, ["sdz1"]);
+    }
+
+    #[test]
+    fn a_pc_efi_partition_labelled_esp_is_not_the_stick() {
+        let mut esp = dev("nvme0n1p1", Some("vfat"), "nvme0n1");
+        esp.label = Some("ESP".into());
+        esp.partlabel = Some("EFI system partition".into());
+        let windows = dev("nvme0n1p3", Some("ntfs"), "nvme0n1");
+        let devs = [esp, windows];
+        let picked: Vec<_> = select_mountable(&devs)
+            .into_iter()
+            .map(|(d, _)| d.name.as_str())
+            .collect();
+        assert_eq!(picked, ["nvme0n1p3"]);
+    }
+
+    #[test]
+    fn bitlocker_drives_are_listed_as_locked() {
+        let devs = parse_lsblk(LSBLK).unwrap();
+        let locked: Vec<_> = select_locked(&devs).into_iter().map(locked_place).collect();
+        assert_eq!(locked.len(), 1);
+        assert_eq!(locked[0].path, PathBuf::from("/dev/sda3"));
+        assert!(locked[0].locked);
+        assert_eq!(locked[0].name, "0 GB drive");
     }
 
     #[test]
@@ -928,6 +1021,9 @@ bogus line
     #[test]
     fn options_per_filesystem() {
         assert_eq!(mount_spec("ntfs").unwrap().fs_type, "ntfs3");
+        let (fallback, options) = mount_spec("ntfs").unwrap().fallback.unwrap();
+        assert_eq!(fallback, "ntfs-3g");
+        assert!(options.starts_with("ro,"));
         assert!(mount_spec("ext4").unwrap().option_sets[0].contains("noload"));
         assert_eq!(mount_spec("ext4").unwrap().option_sets.len(), 1);
         assert!(mount_spec("xfs").unwrap().option_sets[0].contains("norecovery"));
