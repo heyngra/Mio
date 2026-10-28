@@ -9,3 +9,5 @@ publish.workspace = true
 animeos-core.workspace = true
 anyhow.workspace = true
 libloading = "0.8"
+zune-core = "0.5"
+zune-jpeg = "0.5"

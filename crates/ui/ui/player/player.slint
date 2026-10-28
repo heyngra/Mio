@@ -191,6 +191,10 @@ component PBtn inherits Rectangle {
         border-width: 2px;
         border-color: #ffffffd0;
         tag := Text {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
             text: root.label;
             color: #ffffff;
             font-size: 14px;
@@ -219,7 +223,8 @@ component Jump inherits Rectangle {
         size: 40px;
     }
     Text {
-        y: 27px;
+        x: 0px;
+        y: (parent.height - self.height) / 2;
         height: 14px;
         width: parent.width;
         text: "10";
@@ -768,7 +773,7 @@ export component PlayerScreen inherits Rectangle {
             height: 56px;
             Text {
                 x: 0px;
-                y: 2.7px;
+                y: root.subtitle == "" ? (parent.height - self.height) / 2 : 2.7px;
                 width: parent.width;
                 height: 27px;
                 text: root.title;
@@ -928,7 +933,7 @@ export component PlayerScreen inherits Rectangle {
             if !root.scrub-open: PBtn {
                 icon: root.volume-icon;
                 clicked => {
-                    Player.toggle-mute();
+                    root.open-mixer();
                 }
             }
             if !root.scrub-open: HorizontalLayout {
@@ -961,7 +966,7 @@ export component PlayerScreen inherits Rectangle {
                     Player.cycle-speed();
                 }
             }
-            if !root.scrub-open: PBtn {
+            if !root.scrub-open && Player.has-subs: PBtn {
                 icon: Icons.captions;
                 clicked => {
                     Player.open-sheet(1);
@@ -973,7 +978,7 @@ export component PlayerScreen inherits Rectangle {
                     Player.open-sheet(2);
                 }
             }
-            if !root.scrub-open: PBtn {
+            if !root.scrub-open && Player.has-episodes: PBtn {
                 icon: Icons.list-video;
                 clicked => {
                     Player.open-sheet(0);
@@ -1203,6 +1208,8 @@ export component PlayerScreen inherits Rectangle {
         steps: root.sheet-steps;
         options: root.sheet-options;
         switches: root.sheet-switches;
+        episodes: Player.has-episodes;
+        subs: Player.has-subs;
         open(t) => {
             Player.open-sheet(t);
         }

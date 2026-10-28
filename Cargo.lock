@@ -123,6 +123,8 @@ dependencies = [
  "animeos-core",
  "anyhow",
  "libloading",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]

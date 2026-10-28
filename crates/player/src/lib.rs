@@ -1,4 +1,5 @@
 mod mpv;
+mod thumbs;
 
 use std::collections::VecDeque;
 use std::path::Path;
@@ -12,6 +13,7 @@ use anyhow::{Result, anyhow};
 use mpv::{Event, ObserveKind, Value};
 
 pub use mpv::{GlResolver, NativeDisplay};
+pub use thumbs::{Frame, Thumbnailer};
 
 use mpv::Player as Mpv;
 
@@ -98,6 +100,7 @@ struct Core {
     position: AtomicU64,
     cached: AtomicU64,
     playing: AtomicBool,
+    video_logged: AtomicBool,
     quit: AtomicBool,
     commands: Mutex<VecDeque<Command>>,
     events_pending: AtomicBool,
@@ -252,7 +255,11 @@ impl Core {
                 state.audio_id = self.selected("aid");
                 state.sub_id = self.selected("sid");
             }
-            Event::PlaybackRestart => {}
+            Event::PlaybackRestart => {
+                if !self.video_logged.swap(true, Ordering::AcqRel) {
+                    self.log_video();
+                }
+            }
             Event::EndFile { eof, error } => match error {
                 Some(e) => state.error = Some(e),
                 None => state.ended |= eof,
@@ -284,6 +291,23 @@ impl Core {
         true
     }
 
+    fn log_video(&self) {
+        let get = |name: &str| self.mpv.get_string(name).unwrap_or_else(|| "-".into());
+        eprintln!(
+            "animeos-player: video {} {}x{} {} hwdec={} colormatrix={} fps={} deinterlace={} deband={} vf={}",
+            get("video-codec"),
+            get("video-params/w"),
+            get("video-params/h"),
+            get("video-params/pixelformat"),
+            get("hwdec-current"),
+            get("video-params/colormatrix"),
+            get("container-fps"),
+            get("deinterlace"),
+            get("deband"),
+            get("vf"),
+        );
+    }
+
     fn set_position(&self, position: Option<f64>) -> bool {
         let bits = position.unwrap_or(f64::NAN).to_bits();
         self.position.swap(bits, Ordering::AcqRel) != bits
@@ -302,6 +326,7 @@ impl Core {
         let result = match command {
             Command::Load { path, start } => {
                 self.state.lock().unwrap().reset_for_load();
+                self.video_logged.store(false, Ordering::Release);
                 let _ = self.set_position(None);
                 *self.info.lock().unwrap() = Info::default();
                 let result = if start > 0.5 {
@@ -467,6 +492,7 @@ impl Player {
             position: AtomicU64::new(f64::NAN.to_bits()),
             cached: AtomicU64::new(f64::NAN.to_bits()),
             playing: AtomicBool::new(false),
+            video_logged: AtomicBool::new(false),
             quit: AtomicBool::new(false),
             commands: Mutex::new(VecDeque::new()),
             events_pending: AtomicBool::new(false),
