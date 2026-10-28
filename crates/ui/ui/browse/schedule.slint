@@ -1,25 +1,43 @@
-import { Theme } from "../theme.slint";
-import { ScheduleDay } from "../types.slint";
+import { Theme, Focus } from "../theme.slint";
+import { ScheduleDay, CardData, FilterItem } from "../types.slint";
 import { FilterSeg } from "../components/seg.slint";
 import { Chip } from "../components/chip.slint";
 import { Tag } from "../components/tag.slint";
 import { Button } from "../components/button.slint";
 import { Icons } from "../icons.slint";
+import { Poster } from "card.slint";
 
 export component ScheduleScreen inherits Rectangle {
     in property <[ScheduleDay]> days;
     in property <string> week;
+    in property <int> mode;
+    in property <bool> my-list;
+    in property <bool> hide-aired;
+    in property <int> sel-day: -1;
+    in property <int> sel-show: -1;
+    in property <[CardData]> season;
+    in property <string> note;
+    in property <int> bar-focus: -1;
     callback week-picked(int);
     callback my-list-toggled();
     callback hide-aired-toggled();
     callback today();
     callback shift(int);
     callback show-clicked(int, int);
+    callback season-picked(int);
 
     private property <length> side: 40px;
+    private property <length> top: 173.6px;
     private property <length> col-gap: 14px;
+    private property <length> card-step: 107.6px;
     private property <int> cols: max(1, root.days.length);
     private property <length> col-w: (root.width - 2 * root.side - (root.cols - 1) * root.col-gap) / root.cols;
+    private property <int> most: max(1, root.days[0].shows.length, root.days[1].shows.length, root.days[2].shows.length,
+        root.days[3].shows.length, root.days[4].shows.length, root.days[5].shows.length, root.days[6].shows.length);
+    private property <length> poster-w: 178px;
+    private property <length> poster-h: 318px;
+    private property <length> grid-gap: 20px;
+    private property <int> poster-cols: max(1, floor((root.width - 2 * root.side + root.grid-gap) / (root.poster-w + root.grid-gap)));
 
     Text {
         x: root.side;
@@ -35,7 +53,7 @@ export component ScheduleScreen inherits Rectangle {
     Text {
         x: root.side + 150.6px;
         y: 31px;
-        width: 300px;
+        width: 400px;
         height: 56px;
         text: root.week;
         color: Theme.dim;
@@ -53,28 +71,35 @@ export component ScheduleScreen inherits Rectangle {
             alignment: center;
             FilterSeg {
                 items: [
-                    { label: "Week", count: "", on: true, disabled: false },
-                    { label: "Season", count: "", on: false, disabled: false },
+                    { label: @tr("Week"), count: "", on: root.mode == 0, disabled: false },
+                    { label: @tr("Season"), count: "", on: root.mode == 1, disabled: false },
                 ];
-                current: 0;
-            }
-        }
-        VerticalLayout {
-            alignment: center;
-            Chip {
-                text: @tr("My list only");
-                icon: Icons.list-checks;
-                icon-size: 16px;
-                on: true;
-                clicked => {
-                    root.my-list-toggled();
+                current: root.mode;
+                focused: root.bar-focus == 0 ? root.mode : -1;
+                picked(i) => {
+                    root.week-picked(i);
                 }
             }
         }
         VerticalLayout {
             alignment: center;
             Chip {
+                text: @tr("My library only");
+                icon: Icons.list-checks;
+                icon-size: 16px;
+                on: root.my-list;
+                focused: root.bar-focus == 1;
+                clicked => {
+                    root.my-list-toggled();
+                }
+            }
+        }
+        if root.mode == 0: VerticalLayout {
+            alignment: center;
+            Chip {
                 text: @tr("Hide aired");
+                on: root.hide-aired;
+                focused: root.bar-focus == 2;
                 clicked => {
                     root.hide-aired-toggled();
                 }
@@ -91,6 +116,7 @@ export component ScheduleScreen inherits Rectangle {
                 icon: Icons.chevron-left;
                 small: true;
                 kind: "normal";
+                focused: root.bar-focus == 3;
                 clicked => {
                     root.shift(-1);
                 }
@@ -102,6 +128,7 @@ export component ScheduleScreen inherits Rectangle {
                 width: 83px;
                 text: @tr("Today");
                 small: true;
+                focused: root.bar-focus == 4;
                 clicked => {
                     root.today();
                 }
@@ -115,27 +142,26 @@ export component ScheduleScreen inherits Rectangle {
                 icon: Icons.chevron-right;
                 small: true;
                 kind: "normal";
+                focused: root.bar-focus == 5;
                 clicked => {
                     root.shift(1);
                 }
             }
         }
     }
-    for day[d] in root.days: Rectangle {
-        x: root.side + d * (root.col-w + root.col-gap);
-        y: 173.6px;
-        width: root.col-w;
-        height: 470.4px;
-        Rectangle {
-            x: 0px;
-            y: 0px;
-            width: parent.width;
+    if root.mode == 0: Rectangle {
+        x: root.side;
+        y: root.top;
+        width: parent.width - 2 * root.side;
+        height: 40px;
+        for day[d] in root.days: Rectangle {
+            x: d * (root.col-w + root.col-gap);
+            width: root.col-w;
             height: 40px;
             border-radius: 12px;
             background: day.today ? Theme.accent : transparent;
             Text {
                 x: 12px;
-                y: 0px;
                 width: self.preferred-width;
                 height: parent.height;
                 text: day.label;
@@ -144,9 +170,8 @@ export component ScheduleScreen inherits Rectangle {
                 font-weight: 700;
                 vertical-alignment: center;
             }
-            if day.today: Text {
+            if day.today && root.col-w > 130px: Text {
                 x: parent.width - self.width - 12px;
-                y: 0px;
                 width: self.preferred-width;
                 height: parent.height;
                 text: @tr("TODAY");
@@ -156,72 +181,132 @@ export component ScheduleScreen inherits Rectangle {
                 vertical-alignment: center;
             }
         }
-        for show[s] in day.shows: Rectangle {
-            x: 0px;
-            y: 52px + s * 107.6px;
-            width: parent.width;
-            height: 95.6px;
-            border-radius: 16px;
-            background: Theme.surface;
-            border-width: 1px;
-            border-color: show.mine ? Theme.accent.with-alpha(0.5) : Theme.line;
-            HorizontalLayout {
-                padding: 10px;
-                spacing: 12px;
-                Rectangle {
-                    width: 52px;
-                    height: 74px;
-                    border-radius: 9px;
-                    clip: true;
-                    background: Theme.surface-2;
-                    if show.cover.width > 0: Image {
-                        x: 0px;
-                        y: 0px;
-                        width: parent.width;
-                        height: parent.height;
-                        source: show.cover;
-                        image-fit: cover;
-                    }
-                }
-                VerticalLayout {
-                    alignment: center;
-                    spacing: 6px;
-                    horizontal-stretch: 1;
-                    Text {
-                        text: show.title;
-                        color: Theme.text;
-                        font-size: 14px;
-                        font-weight: 600;
-                        height: 18.9px;
-                        overflow: elide;
-                        vertical-alignment: center;
-                    }
-                    HorizontalLayout {
-                        height: 24px;
-                        spacing: 8px;
-                        alignment: start;
-                        if show.aired: Tag {
-                            text: show.tag;
-                            kind: "ok";
+    }
+    week-page := Flickable {
+        x: 0px;
+        y: root.top + 52px;
+        width: parent.width;
+        height: parent.height - root.top - 52px;
+        visible: root.mode == 0;
+        viewport-height: root.most * root.card-step + 24px;
+        for day[d] in root.days: Rectangle {
+            x: root.side + d * (root.col-w + root.col-gap);
+            y: 0px;
+            width: root.col-w;
+            height: day.shows.length * root.card-step;
+            for show[s] in day.shows: Rectangle {
+                x: 0px;
+                y: s * root.card-step;
+                width: parent.width;
+                height: 95.6px;
+                border-radius: 16px;
+                background: Theme.surface;
+                border-width: root.bar-focus < 0 && d == root.sel-day && s == root.sel-show && Focus.visible ? 2px : 1px;
+                border-color: root.bar-focus < 0 && d == root.sel-day && s == root.sel-show && Focus.visible ? Theme.accent
+                    : show.mine ? Theme.accent.with-alpha(0.5) : Theme.line;
+                HorizontalLayout {
+                    padding: 10px;
+                    spacing: 12px;
+                    Rectangle {
+                        width: 52px;
+                        height: 74px;
+                        border-radius: 9px;
+                        clip: true;
+                        background: Theme.surface-2;
+                        if show.cover.width > 0: Image {
+                            x: 0px;
+                            y: 0px;
+                            width: parent.width;
+                            height: parent.height;
+                            source: show.cover;
+                            image-fit: cover;
                         }
-                        if !show.aired: Tag {
-                            text: show.tag;
-                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 6px;
+                        horizontal-stretch: 1;
                         Text {
-                            text: show.episode;
-                            color: Theme.dim;
-                            font-size: 13px;
-                            font-weight: 400;
-                            height: 24px;
+                            text: show.title;
+                            color: Theme.text;
+                            font-size: 14px;
+                            font-weight: 600;
+                            height: 18.9px;
+                            overflow: elide;
                             vertical-alignment: center;
                         }
+                        HorizontalLayout {
+                            height: 24px;
+                            spacing: 8px;
+                            alignment: start;
+                            if show.aired: Tag {
+                                text: show.tag;
+                                kind: "ok";
+                            }
+                            if !show.aired: Tag {
+                                text: show.tag;
+                            }
+                            Text {
+                                text: show.episode;
+                                color: Theme.dim;
+                                font-size: 13px;
+                                font-weight: 400;
+                                height: 24px;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+                TouchArea {
+                    clicked => {
+                        root.show-clicked(d, s);
                     }
                 }
             }
-            TouchArea {
-                clicked => {
-                    root.show-clicked(d, s);
-                }
+        }
+    }
+    season-page := Flickable {
+        x: 0px;
+        y: root.top;
+        width: parent.width;
+        height: parent.height - root.top;
+        visible: root.mode == 1;
+        viewport-height: ceil(root.season.length / root.poster-cols) * (root.poster-h + root.grid-gap) + 24px;
+        for card[i] in root.season: Poster {
+            x: root.side + mod(i, root.poster-cols) * (root.poster-w + root.grid-gap);
+            y: floor(i / root.poster-cols) * (root.poster-h + root.grid-gap);
+            card-width: root.poster-w;
+            data: card;
+            focused: root.bar-focus < 0 && i == root.sel-show;
+            clicked => {
+                root.season-picked(i);
+            }
+        }
+    }
+    if root.note != "": Text {
+        x: root.side;
+        y: root.top + (root.mode == 0 ? 64px : 12px);
+        width: parent.width - 2 * root.side;
+        height: 24px;
+        text: root.note;
+        color: Theme.dim;
+        font-size: 16px;
+    }
+    private property <length> sel-top: root.mode == 0 ? root.sel-show * root.card-step
+        : floor(root.sel-show / root.poster-cols) * (root.poster-h + root.grid-gap);
+    private property <length> sel-h: root.mode == 0 ? 95.6px : root.poster-h;
+    changed sel-top => {
+        if root.mode == 0 {
+            if root.sel-top < -week-page.viewport-y {
+                week-page.viewport-y = -root.sel-top;
+            } else if root.sel-top + root.sel-h > -week-page.viewport-y + week-page.height {
+                week-page.viewport-y = -(root.sel-top + root.sel-h - week-page.height + 12px);
+            }
+        } else {
+            if root.sel-top < -season-page.viewport-y {
+                season-page.viewport-y = -root.sel-top;
+            } else if root.sel-top + root.sel-h > -season-page.viewport-y + season-page.height {
+                season-page.viewport-y = -(root.sel-top + root.sel-h - season-page.height + 12px);
             }
         }
     }

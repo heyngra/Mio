@@ -1,8 +1,8 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use animeos_anilist::{ArtKind, EpisodeInfo, Event, Picture, Service, Show, queries};
+use animeos_anilist::{Ask, ArtKind, EpisodeInfo, Event, Picture, Service, Show, queries};
 use animeos_core::library::{Episode, Library, Series, series_key};
 use animeos_core::parse::Kind;
 use slint::{Image, Rgb8Pixel, SharedPixelBuffer};
@@ -17,6 +17,8 @@ pub struct Meta {
     seasons: HashMap<String, Vec<(u32, String)>>,
     asked: HashSet<String>,
     art: RefCell<ArtCache>,
+    tokens: Cell<u64>,
+    full_asked: RefCell<HashSet<i64>>,
 }
 
 #[derive(Default)]
@@ -69,7 +71,7 @@ impl Meta {
                     self.asked.remove(&key);
                     let id = show.map(|show| {
                         let id = show.id;
-                        self.shows.insert(id, show);
+                        self.keep(show);
                         id
                     });
                     self.matches.insert(key, id);
@@ -77,14 +79,60 @@ impl Meta {
                 true
             }
             Event::Updated(show) => {
-                self.shows.insert(show.id, show);
+                if show.full {
+                    self.full_asked.borrow_mut().remove(&show.id);
+                }
+                self.keep(show);
                 true
             }
             Event::Art { url, kind, picture } => self.art.borrow_mut().arrived((url, kind), picture),
             Event::Offline => {
                 self.asked.clear();
+                self.full_asked.borrow_mut().clear();
                 false
             }
+            Event::Browsed { .. } | Event::Schedule { .. } | Event::Failed { .. } => false,
+        }
+    }
+
+    pub fn keep(&mut self, show: Arc<Show>) {
+        let keep_old = self
+            .shows
+            .get(&show.id)
+            .is_some_and(|old| old.full && !show.full);
+        if !keep_old {
+            self.shows.insert(show.id, show);
+        }
+    }
+
+    pub fn by_id(&self, id: i64) -> Option<&Show> {
+        self.shows.get(&id).map(|s| &**s)
+    }
+
+    pub fn full(&self, id: i64) -> Option<&Show> {
+        let show = self.by_id(id);
+        if show.is_none_or(|s| !s.full || s.episodes_at == 0) && self.full_asked.borrow_mut().insert(id) {
+            self.ask(Ask::Show(id));
+        }
+        show
+    }
+
+    pub fn local_series(&self, library: &Library, id: i64) -> Option<usize> {
+        library.series.iter().position(|series| {
+            self.seasons
+                .get(&series.key)
+                .is_some_and(|keys| keys.iter().any(|(_, key)| self.matches.get(key) == Some(&Some(id))))
+        })
+    }
+
+    pub fn token(&self) -> u64 {
+        self.tokens.set(self.tokens.get() + 1);
+        self.tokens.get()
+    }
+
+    pub fn ask(&self, ask: Ask) {
+        if let Some(service) = &self.service {
+            service.ask(ask);
         }
     }
 

@@ -56,7 +56,7 @@ pub enum BatteryStep {
     Suspend,
 }
 
-pub(super) const SCHEDULE_AVAILABLE: bool = false;
+pub(super) const SCHEDULE_AVAILABLE: bool = true;
 pub(super) const TORRENTS_AVAILABLE: bool = false;
 
 impl App {
@@ -294,6 +294,13 @@ impl App {
             Screen::Schedule => 3,
             Screen::Torrents => 5,
             Screen::Series => self.series_back_rail(),
+            Screen::Preview => match self.preview.as_ref().map(|p| p.back) {
+                Some(Screen::Search) => 1,
+                Some(Screen::Library) => 2,
+                Some(Screen::Schedule) => 3,
+                Some(Screen::Series) => self.series_back_rail(),
+                _ => 0,
+            },
             Screen::Browser => 4,
             Screen::Settings
             | Screen::Folders
@@ -306,7 +313,18 @@ impl App {
     }
 
     fn series_back_rail(&self) -> i32 {
-        if self.view.series_back == Screen::Library { 2 } else { 0 }
+        match self.view.series_back {
+            Screen::Library => 2,
+            Screen::Search => 1,
+            Screen::Schedule => 3,
+            Screen::Preview => match self.preview.as_ref().map(|p| p.back) {
+                Some(Screen::Search) => 1,
+                Some(Screen::Library) => 2,
+                Some(Screen::Schedule) => 3,
+                _ => 0,
+            },
+            _ => 0,
+        }
     }
 
     fn leave_screen(&mut self) {

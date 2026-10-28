@@ -397,6 +397,25 @@ impl HomeState {
         }
     }
 
+    pub fn add_shelf(&mut self, shelf: Shelf) {
+        let at = self
+            .shelves
+            .iter()
+            .take_while(|s| s.title == "Continue watching" || s.title == "New episodes")
+            .count();
+        let offset = usize::from(self.hero.is_some());
+        let (row, col) = (self.nav.row(), self.nav.col());
+        self.shelves.insert(at, shelf);
+        let mut rows = Vec::new();
+        if self.hero.is_some() {
+            rows.push(HERO_BUTTONS);
+        }
+        rows.extend(self.shelves.iter().map(|s| s.cells.len()));
+        self.nav = GridNav::new(rows);
+        let row = if row >= at + offset { row + 1 } else { row };
+        self.nav.select(row, col);
+    }
+
     pub fn shelf_of(&self, row: usize) -> Option<&Shelf> {
         let offset = usize::from(self.hero.is_some());
         row.checked_sub(offset).and_then(|r| self.shelves.get(r))

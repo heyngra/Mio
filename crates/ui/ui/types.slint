@@ -191,6 +191,13 @@ export struct FilesData {
     places: bool,
 }
 
+export struct CharacterData {
+    name: string,
+    role: string,
+    voice: string,
+    image: image,
+}
+
 export struct SeriesData {
     title: string,
     banner: image,
@@ -211,4 +218,9 @@ export struct SeriesData {
     range: int,
     range-shown: bool,
     episodes: [EpisodeData],
+    local: bool,
+    tab: int,
+    related: [CardData],
+    characters: [CharacterData],
+    note: string,
 }

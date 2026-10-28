@@ -10,6 +10,7 @@ pub enum Screen {
     Schedule,
     Torrents,
     Series,
+    Preview,
     Browser,
     Settings,
     Folders,

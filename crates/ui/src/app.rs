@@ -26,7 +26,7 @@ use crate::theme;
 use crate::fmt;
 use crate::gesture::{Gesture, Taps};
 use crate::home::HomeState;
-use crate::library::{LibraryState, Status};
+use crate::library::LibraryState;
 use crate::input::{self, Input, Key};
 use crate::metrics::Counters;
 use crate::nav::ListNav;
@@ -43,6 +43,9 @@ use crate::{AppWindow, RowData};
 mod browse;
 mod cardmenu;
 mod metaui;
+mod picker;
+mod preview;
+mod schedule;
 mod choiceui;
 mod onboardingui;
 mod sheets;
@@ -166,7 +169,65 @@ struct Search {
     scope: usize,
     filters: bool,
     facets: Facets,
+    bar: Option<usize>,
+    shelf: usize,
     nav: ListNav,
+    anilist: AniSearch,
+}
+
+#[derive(Default)]
+struct AniSearch {
+    filter: Option<animeos_anilist::Filter>,
+    token: u64,
+    page: u32,
+    shows: Vec<Arc<animeos_anilist::Show>>,
+    more: bool,
+    loading: bool,
+    failed: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ShelfKind {
+    Local,
+    AniList,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SearchStatus {
+    Watching,
+    Completed,
+    Airing,
+    Finished,
+    Upcoming,
+}
+
+impl SearchStatus {
+    const ALL: [SearchStatus; 5] = [
+        SearchStatus::Airing,
+        SearchStatus::Finished,
+        SearchStatus::Upcoming,
+        SearchStatus::Watching,
+        SearchStatus::Completed,
+    ];
+
+    fn label(self) -> &'static str {
+        match self {
+            SearchStatus::Watching => "Watching",
+            SearchStatus::Completed => "Completed",
+            SearchStatus::Airing => "Airing",
+            SearchStatus::Finished => "Finished",
+            SearchStatus::Upcoming => "Not yet aired",
+        }
+    }
+
+    fn anilist(self) -> Option<&'static str> {
+        match self {
+            SearchStatus::Airing => Some("RELEASING"),
+            SearchStatus::Finished => Some("FINISHED"),
+            SearchStatus::Upcoming => Some("NOT_YET_RELEASED"),
+            _ => None,
+        }
+    }
 }
 
 impl Search {
@@ -180,8 +241,17 @@ impl Search {
 
 #[derive(Default)]
 struct Facets {
+    genre: Option<String>,
+    year: Option<u32>,
+    season: Option<(&'static str, u32)>,
     format: Option<&'static str>,
-    status: Option<Status>,
+    status: Option<SearchStatus>,
+}
+
+impl Facets {
+    fn is_empty(&self) -> bool {
+        self.genre.is_none() && self.year.is_none() && self.season.is_none() && self.format.is_none() && self.status.is_none()
+    }
 }
 
 
@@ -294,6 +364,11 @@ pub struct App {
     meta: crate::meta::Meta,
     meta_timer: Timer,
     meta_retry_timer: Timer,
+    meta_offline: bool,
+    search_timer: Timer,
+    preview: Option<preview::Preview>,
+    schedule: schedule::ScheduleState,
+    picker: Option<picker::PickerState>,
 }
 
 pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
@@ -417,6 +492,11 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         meta,
         meta_timer: Timer::default(),
         meta_retry_timer: Timer::default(),
+        meta_offline: false,
+        search_timer: Timer::default(),
+        preview: None,
+        schedule: schedule::ScheduleState::default(),
+        picker: None,
     };
     app.apply_prefs_to_player();
     app.init_system();
@@ -572,6 +652,7 @@ fn wire_callbacks(ui: &AppWindow) {
     onboardingui::wire(ui);
     choiceui::wire(ui);
     sheets::wire(ui);
+    picker::wire(ui);
     cardmenu::wire(ui);
     ui.on_key(|text, shift| with_app(|a| a.key(text.as_str(), shift)).unwrap_or(false));
     ui.on_row_clicked(|i| {
@@ -682,10 +763,61 @@ fn wire_callbacks(ui: &AppWindow) {
         with_app(|a| a.series_action(i as usize));
     });
     b.on_series_range_picked(|i| {
-        with_app(|a| a.series_range_picked(i as usize));
+        with_app(|a| {
+            if a.screen == Screen::Preview {
+                a.preview_range_picked(i as usize);
+            } else {
+                a.series_range_picked(i as usize);
+            }
+        });
     });
     b.on_series_episode_picked(|i| {
-        with_app(|a| a.series_episode_picked(i as usize));
+        with_app(|a| {
+            if a.screen == Screen::Preview {
+                a.preview_item_picked(i as usize);
+            } else {
+                a.series_episode_picked(i as usize);
+            }
+        });
+    });
+    b.on_series_tab_picked(|i| {
+        with_app(|a| {
+            if a.screen == Screen::Preview {
+                a.preview_tab_picked(i as usize);
+            } else {
+                a.series_tab_picked(i as usize);
+            }
+        });
+    });
+    b.on_series_related_picked(|i| {
+        with_app(|a| {
+            if a.screen == Screen::Preview {
+                a.preview_item_picked(i as usize);
+            } else {
+                a.series_related_picked(i as usize);
+            }
+        });
+    });
+    b.on_schedule_week_picked(|i| {
+        with_app(|a| a.schedule_mode_picked(i as usize));
+    });
+    b.on_schedule_my_list_toggled(|| {
+        with_app(|a| a.schedule_toggle(true));
+    });
+    b.on_schedule_hide_aired_toggled(|| {
+        with_app(|a| a.schedule_toggle(false));
+    });
+    b.on_schedule_today(|| {
+        with_app(|a| a.schedule_shift(0));
+    });
+    b.on_schedule_shift(|d| {
+        with_app(|a| a.schedule_shift(d as i64));
+    });
+    b.on_schedule_show(|d, i| {
+        with_app(|a| a.schedule_show_clicked(d as usize, i as usize));
+    });
+    b.on_schedule_season_picked(|i| {
+        with_app(|a| a.schedule_poster_clicked(i as usize));
     });
     b.on_search_focus(|| {
         with_app(App::search_focus);
@@ -702,10 +834,12 @@ fn wire_callbacks(ui: &AppWindow) {
     b.on_search_chip_picked(|i| {
         with_app(|a| a.search_chip_picked(i as usize));
     });
-    b.on_search_result(|_s, c| {
-        with_app(|a| a.search_result(c as usize));
+    b.on_search_result(|s, c| {
+        with_app(|a| a.search_result(s as usize, c as usize));
     });
-    b.on_search_more(|_s| {});
+    b.on_search_more(|s| {
+        with_app(|a| a.search_more(s as usize));
+    });
     b.on_files_drive(|i| {
         with_app(|a| a.files_drive(i as usize));
     });
@@ -727,8 +861,15 @@ fn wire_callbacks(ui: &AppWindow) {
     b.on_hero_episodes(|| {
         with_app(|a| a.hero_action(1));
     });
-    b.on_shelf_more(|_| {
-        with_app(|a| a.toggle_history(!a.home_history));
+    b.on_shelf_more(|row| {
+        with_app(|a| {
+            let schedule = a.home.shelves.get(row as usize).is_some_and(|s| s.more == "Schedule");
+            if schedule {
+                a.navigate(3);
+            } else {
+                a.toggle_history(!a.home_history);
+            }
+        });
     });
     b.on_grid_cols_changed(|n| {
         with_app(|a| a.grid_cols(n as usize));
@@ -1351,6 +1492,48 @@ impl App {
             Some(&self.home),
             &self.search.query,
         );
+        if self.search.query.is_empty()
+            && let Some(shelf) = self.airing_shelf()
+        {
+            self.home.add_shelf(shelf);
+        }
+    }
+
+    fn airing_shelf(&self) -> Option<crate::home::Shelf> {
+        let now = animeos_anilist::now();
+        let offset = crate::calendar::local_offset();
+        let mut airing: Vec<(i64, usize, u32)> = self
+            .library
+            .series
+            .iter()
+            .enumerate()
+            .filter_map(|(i, series)| {
+                let show = self.meta.series(series)?;
+                let at = show.next_airing.filter(|at| *at > now && *at < now + 7 * 86_400)?;
+                Some((at, i, show.next_episode?))
+            })
+            .collect();
+        if airing.is_empty() {
+            return None;
+        }
+        airing.sort();
+        let cards = airing
+            .iter()
+            .map(|&(at, i, episode)| crate::home::Card {
+                meta: format!("E{episode} {}", crate::calendar::airs_label(at, now, offset)),
+                ..crate::home::series_card(&self.library.series[i], "")
+            })
+            .collect();
+        Some(crate::home::Shelf {
+            title: "Airing this week".into(),
+            wide: false,
+            tag: "On this PC",
+            tag_icon: "hard-drive",
+            tag_accent: true,
+            more: "Schedule",
+            cells: airing.iter().map(|&(_, i, _)| crate::home::Cell::Series(i)).collect(),
+            cards,
+        })
     }
 
     fn show_screen(&mut self) {
@@ -1359,7 +1542,7 @@ impl App {
             return;
         }
         let (title, rows, selected, toolbar, note) = match self.screen {
-            Screen::Home | Screen::Library | Screen::Search | Screen::Schedule | Screen::Torrents => (
+            Screen::Home | Screen::Library | Screen::Search | Screen::Schedule | Screen::Torrents | Screen::Preview => (
                 String::new(),
                 Vec::new(),
                 0,
@@ -1475,7 +1658,7 @@ impl App {
             Screen::Library => 2,
             Screen::Schedule => 9,
             Screen::Torrents => 10,
-            Screen::Series => 5,
+            Screen::Series | Screen::Preview => 5,
             Screen::Browser => 7,
             Screen::Settings => 4,
             _ => 0,
@@ -1485,6 +1668,8 @@ impl App {
             Screen::Search => self.sync_search(),
             Screen::Library => self.sync_library(),
             Screen::Series => self.sync_series(),
+            Screen::Preview => self.sync_preview(),
+            Screen::Schedule => self.sync_schedule(),
             Screen::Browser => self.sync_files(),
             Screen::Settings => self.sync_settings(),
             Screen::Timezone => self.sync_timezone(),
@@ -1568,7 +1753,7 @@ impl App {
 
     fn select(&mut self, item: usize) {
         match self.screen {
-            Screen::Home | Screen::Library | Screen::Search | Screen::Schedule | Screen::Torrents => {}
+            Screen::Home | Screen::Library | Screen::Search | Screen::Schedule | Screen::Torrents | Screen::Preview => {}
             Screen::Series => {
                 if let Some(s) = &mut self.series {
                     s.nav.select(item);
@@ -1594,7 +1779,7 @@ impl App {
 
     fn activate(&mut self, item: usize) -> Option<Action> {
         match self.screen {
-            Screen::Home | Screen::Library | Screen::Search | Screen::Schedule | Screen::Torrents => None,
+            Screen::Home | Screen::Library | Screen::Search | Screen::Schedule | Screen::Torrents | Screen::Preview => None,
             Screen::Series => {
                 let s = self.series.as_ref()?;
                 s.activate(item, self.library.series.get(s.index)?)
@@ -1651,7 +1836,7 @@ impl App {
 
     fn nav_mut(&mut self) -> Option<&mut ListNav> {
         match self.screen {
-            Screen::Home | Screen::Library | Screen::Search | Screen::Schedule | Screen::Torrents => None,
+            Screen::Home | Screen::Library | Screen::Search | Screen::Schedule | Screen::Torrents | Screen::Preview => None,
             Screen::Series => self.series.as_mut().map(|s| &mut s.nav),
             Screen::Browser => self.browser.as_mut().map(|b| &mut b.nav),
             Screen::Settings => Some(&mut self.settings.nav),
@@ -1679,6 +1864,9 @@ impl App {
             ui.global::<crate::Focus>().set_visible(true);
         }
         if self.input_modal(input) {
+            return true;
+        }
+        if self.input_picker(input) {
             return true;
         }
         if self.input_card_menu(input) {
@@ -1715,10 +1903,12 @@ impl App {
             Screen::Home => return self.input_home(input),
             Screen::Search => return self.input_search_screen(input),
             Screen::Library => return self.input_library(input),
-            Screen::Schedule | Screen::Torrents => {
+            Screen::Schedule => return self.input_schedule(input),
+            Screen::Torrents => {
                 return input.is_back().then_some(Action::Back);
             }
             Screen::Series => return self.input_series(input),
+            Screen::Preview => return self.input_preview(input),
             Screen::Browser => return self.input_files(input),
             Screen::Timezone => return self.input_timezone(input),
             _ => {}
@@ -1897,7 +2087,10 @@ impl App {
             Action::OpenSeries(i) => {
                 if let Some(series) = self.library.series.get(i) {
                     self.series = Some(SeriesState::open(i, series, &*self.store));
-                    if matches!(self.screen, Screen::Home | Screen::Library) {
+                    if matches!(
+                        self.screen,
+                        Screen::Home | Screen::Library | Screen::Search | Screen::Schedule | Screen::Preview
+                    ) {
                         self.view.series_back = self.screen;
                     }
                     self.screen = Screen::Series;
@@ -1972,9 +2165,13 @@ impl App {
                 }
                 Screen::Series => {
                     self.screen = self.view.series_back;
+                    if self.screen == Screen::Preview && self.preview.is_none() {
+                        self.screen = Screen::Home;
+                    }
                     self.rebuild_home();
                     self.show_screen();
                 }
+                Screen::Preview => self.preview_back(),
                 Screen::Library
                 | Screen::Browser
                 | Screen::Settings

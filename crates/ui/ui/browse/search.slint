@@ -15,6 +15,9 @@ export component SearchScreen inherits Rectangle {
     in property <bool> filters: true;
     in property <[ShelfData]> shelves;
     in property <int> selected: 0;
+    in property <int> selected-shelf: -1;
+    in property <int> bar-focus: -1;
+    in property <string> note;
     callback field-clicked();
     callback clear();
     callback filters-toggled();
@@ -25,7 +28,7 @@ export component SearchScreen inherits Rectangle {
 
     private property <length> side: 40px;
     private property <length> top: 157.6px;
-    private property <bool> empty: root.text != "" && (root.shelves.length == 0 || root.shelves[0].cards.length == 0);
+    private property <bool> empty: root.text != "" && root.shelves.length == 0 && root.note == "";
 
     Rectangle {
         x: root.side;
@@ -117,6 +120,7 @@ export component SearchScreen inherits Rectangle {
         scope-seg := FilterSeg {
             items: root.scope;
             current: root.scope-index;
+            focused: root.bar-focus >= 0 && root.bar-focus < 4 ? root.bar-focus : -1;
             picked(i) => {
                 root.scope-picked(i);
             }
@@ -133,6 +137,7 @@ export component SearchScreen inherits Rectangle {
                     icon-size: 16px;
                     icon-right: chip.on && chip.icon.width > 0;
                     on: chip.on;
+                    focused: root.bar-focus == 4 + i;
                     clicked => {
                         root.chip-picked(i);
                     }
@@ -154,7 +159,7 @@ export component SearchScreen inherits Rectangle {
             spacing: 0px;
             for shelf[s] in root.shelves: ShelfRow {
                 data: shelf;
-                focus-col: -1;
+                focus-col: s == root.selected-shelf ? root.selected : -1;
                 clicked(c) => {
                     root.result(s, c);
                 }
@@ -163,6 +168,15 @@ export component SearchScreen inherits Rectangle {
                 }
             }
         }
+    }
+    if root.note != "": Text {
+        x: root.side;
+        y: root.top + content.preferred-height + 8px + page.viewport-y;
+        width: parent.width - 2 * root.side;
+        height: 24px;
+        text: root.note;
+        color: Theme.dim;
+        font-size: 16px;
     }
     if root.empty: Text {
         x: root.side;

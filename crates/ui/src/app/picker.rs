@@ -1,0 +1,88 @@
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+
+use super::{App, with_app};
+use crate::Picker;
+use crate::input::{Input, Key};
+use crate::nav::ListNav;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Pick {
+    Search(usize),
+    LibraryGenre,
+}
+
+pub(super) struct PickerState {
+    pick: Pick,
+    items: Vec<String>,
+    nav: ListNav,
+}
+
+pub(super) fn wire(ui: &crate::AppWindow) {
+    let g = ui.global::<Picker>();
+    g.on_picked(|i| {
+        with_app(|app| app.picker_picked(i as usize));
+    });
+    g.on_close(|| {
+        with_app(App::close_picker);
+    });
+}
+
+impl App {
+    pub(super) fn open_picker(&mut self, pick: Pick, title: &str, items: Vec<String>, start: usize) {
+        let mut nav = ListNav::new(items.len());
+        nav.select(start);
+        self.picker = Some(PickerState { pick, items, nav });
+        if let Some(ui) = self.ui() {
+            let g = ui.global::<Picker>();
+            g.set_title(title.into());
+            g.set_current(-1);
+        }
+        self.sync_picker();
+    }
+
+    fn sync_picker(&self) {
+        let Some(ui) = self.ui() else { return };
+        let g = ui.global::<Picker>();
+        let Some(picker) = &self.picker else {
+            g.set_open(false);
+            return;
+        };
+        g.set_items(ModelRc::new(VecModel::from(
+            picker.items.iter().map(|i| SharedString::from(i.as_str())).collect::<Vec<_>>(),
+        )));
+        g.set_focused(picker.nav.index() as i32);
+        g.set_open(true);
+    }
+
+    pub(super) fn close_picker(&mut self) {
+        self.picker = None;
+        self.sync_picker();
+    }
+
+    fn picker_picked(&mut self, index: usize) {
+        let Some(picker) = self.picker.take() else { return };
+        self.sync_picker();
+        let Some(value) = picker.items.get(index) else { return };
+        match picker.pick {
+            Pick::Search(chip) => self.search_facet_picked(chip, value),
+            Pick::LibraryGenre => self.library_genre_picked(value),
+        }
+    }
+
+    pub(super) fn input_picker(&mut self, input: Input) -> bool {
+        let Some(picker) = &mut self.picker else { return false };
+        match input.key {
+            Key::Enter | Key::Space => {
+                let index = picker.nav.index();
+                self.picker_picked(index);
+            }
+            Key::Escape | Key::Backspace => self.close_picker(),
+            _ => {
+                if picker.nav.apply(input) {
+                    self.sync_picker();
+                }
+            }
+        }
+        true
+    }
+}

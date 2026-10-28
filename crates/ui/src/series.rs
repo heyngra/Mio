@@ -12,6 +12,7 @@ pub const PER_PAGE: usize = 12;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Focus {
     Actions,
+    Tabs,
     Range,
     #[default]
     Episodes,
@@ -25,6 +26,8 @@ pub struct SeriesState {
     pub focus: Focus,
     pub action: usize,
     pub range: usize,
+    pub tab: usize,
+    pub other: ListNav,
 }
 
 impl SeriesState {
@@ -50,6 +53,8 @@ impl SeriesState {
             focus: Focus::default(),
             action: 0,
             range: current / PER_PAGE,
+            tab: 0,
+            other: ListNav::new(0),
         }
     }
 
