@@ -38,9 +38,25 @@ pub trait Store: Send + Sync {
     fn settings_with_prefix(&self, prefix: &str) -> Result<Vec<(String, String)>>;
     fn detach(&self) {}
     fn reattach(&self) {}
+    fn blob(&self, _name: &str) -> Result<Option<Vec<u8>>> {
+        Ok(None)
+    }
+    fn set_blob(&self, _name: &str, _bytes: &[u8]) -> Result<()> {
+        Ok(())
+    }
     fn forget_device(&self) -> Result<()> {
         anyhow::bail!("this store has nothing to forget")
     }
+}
+
+fn check_blob_name(name: &str) -> Result<()> {
+    if name.is_empty()
+        || name.len() > 96
+        || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        anyhow::bail!("bad blob name {name:?}");
+    }
+    Ok(())
 }
 
 fn folder_string(path: &Path) -> String {
@@ -168,6 +184,17 @@ pub(crate) mod tests {
         assert_eq!(store.settings_with_prefix("wifi.").unwrap().len(), 1);
     }
 
+    pub(crate) fn blobs_contract(store: &dyn Store) {
+        assert_eq!(store.blob("art-1").unwrap(), None);
+        store.set_blob("art-1", b"one").unwrap();
+        store.set_blob("art-1", &[0, 255, 7]).unwrap();
+        store.set_blob("show_2", b"").unwrap();
+        assert_eq!(store.blob("art-1").unwrap().as_deref(), Some(&[0u8, 255, 7][..]));
+        assert_eq!(store.blob("show_2").unwrap().as_deref(), Some(&b""[..]));
+        assert!(store.set_blob("../escape", b"x").is_err());
+        assert!(store.blob("a/b").is_err());
+    }
+
     pub(crate) fn run_all(store: &dyn Store) {
         contract(store);
         folders_contract(store);
@@ -186,6 +213,7 @@ pub(crate) mod tests {
         let store = SqliteStore::open_in_memory().unwrap();
         assert!(store.is_persistent());
         run_all(&store);
+        blobs_contract(&store);
     }
 
     #[test]
