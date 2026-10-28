@@ -35,6 +35,8 @@ fun set_progress(progress) {
     if (progress < 0) progress = 0;
     if (progress > 1) progress = 1;
     inner = Math.Int((bar.width - 2 * bar.cap) * progress);
+    if (inner == bar.drawn) return;
+    bar.drawn = inner;
     if (progress <= 0) {
         left.sprite.SetOpacity(0);
         right.sprite.SetOpacity(0);
@@ -53,9 +55,75 @@ fun set_progress(progress) {
     }
 }
 
+bar.drawn = -1;
 set_progress(0);
 
+line.y = bar.y + bar.height + 18 * k;
+line.h = 22 * k;
+msg.sprite = Sprite();
+msg.w = 0;
+digit.w = Image("digit-0.png").GetWidth() / 2 * k;
+for (i = 0; i < 10; i++)
+    digit.image[i] = Image("digit-" + i + ".png").Scale(digit.w, line.h);
+pct.image = Image("percent.png");
+pct.w = pct.image.GetWidth() / 2 * k;
+pct.sprite = Sprite(pct.image.Scale(pct.w, line.h));
+for (i = 0; i < 3; i++)
+    num.sprite[i] = Sprite();
+shown.number = -1;
+
+fun place_line(number) {
+    digits = 1;
+    if (number >= 10) digits = 2;
+    if (number >= 100) digits = 3;
+    gap = 10 * k;
+    if (msg.w == 0) gap = 0;
+    width = msg.w + gap + digits * digit.w + pct.w;
+    x = cx - width / 2;
+    msg.sprite.SetPosition(x, line.y, 4);
+    x = x + msg.w + gap;
+    value = number;
+    for (i = 0; i < 3; i++) {
+        num.sprite[i].SetOpacity(0);
+    }
+    for (i = digits - 1; i >= 0; i--) {
+        num.sprite[i].SetImage(digit.image[value % 10]);
+        num.sprite[i].SetPosition(x + i * digit.w, line.y, 4);
+        num.sprite[i].SetOpacity(1);
+        value = Math.Int(value / 10);
+    }
+    pct.sprite.SetPosition(x + digits * digit.w, line.y, 4);
+}
+
+fun message_callback(text) {
+    image = Image("msg-" + text + ".png");
+    if (!image) return;
+    msg.w = image.GetWidth() / 2 * k;
+    msg.sprite.SetImage(image.Scale(msg.w, line.h));
+    msg.sprite.SetOpacity(1);
+    place_line(Math.Max(0, shown.number));
+}
+Plymouth.SetMessageFunction(message_callback);
+
+state.target = 0;
+state.creep = 0;
+shown.progress = 0;
 fun system_update_callback(progress) {
-    set_progress(progress / 100);
+    state.target = progress / 100;
+    if (state.creep < state.target) state.creep = state.target;
 }
 Plymouth.SetSystemUpdateFunction(system_update_callback);
+
+fun refresh_callback() {
+    if (state.creep < Math.Min(state.target + 0.04, 0.99)) state.creep = state.creep + 0.0004;
+    goal = Math.Max(state.target, state.creep);
+    shown.progress = shown.progress + (goal - shown.progress) * 0.12;
+    if (goal - shown.progress < 0.001) shown.progress = goal;
+    set_progress(shown.progress);
+    number = Math.Int(shown.progress * 100 + 0.5);
+    if (number != shown.number) {
+        shown.number = number;
+        place_line(number);
+    }
+}
+Plymouth.SetRefreshFunction(refresh_callback);
