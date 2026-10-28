@@ -1,40 +1,56 @@
-Window.SetBackgroundTopColor(0, 0, 0);
-Window.SetBackgroundBottomColor(0, 0, 0);
+Window.SetBackgroundTopColor(0.0549, 0.0588, 0.0784);
+Window.SetBackgroundBottomColor(0.0549, 0.0588, 0.0784);
 
 k = Window.GetHeight() / 1080;
 cx = Window.GetWidth() / 2;
-cy = Window.GetHeight() / 2;
+cy = Window.GetHeight() / 2 - 60 * k;
 
 logo.image = Image("logo.png");
-logo.size = 150 * k;
-logo.image = logo.image.Scale(logo.size, logo.size);
-logo.sprite = Sprite(logo.image);
-logo.sprite.SetX(cx - logo.size / 2);
-logo.sprite.SetY(cy - 112 * k);
+logo.size = 240 * k;
+logo.sprite = Sprite(logo.image.Scale(logo.size, logo.size));
+logo.sprite.SetPosition(cx - logo.size / 2, cy - logo.size / 2, 1);
 
-bar.width = 275 * k;
-bar.height = Math.Max(2, Math.Int(5 * k));
+word.image = Image("wordmark.png");
+word.w = word.image.GetWidth() / 2 * k;
+word.h = word.image.GetHeight() / 2 * k;
+word.sprite = Sprite(word.image.Scale(word.w, word.h));
+word.sprite.SetPosition(cx - word.w / 2, cy + 88 * k, 1);
+
+bar.width = 240 * k;
+bar.height = Math.Max(4, Math.Int(6 * k));
+bar.cap = bar.height / 2;
 bar.x = cx - bar.width / 2;
-bar.y = cy - 112 * k + logo.size + 70 * k;
+bar.y = cy + 172 * k;
 
-track.image = Image("track.png").Scale(bar.width, bar.height);
-track.sprite = Sprite(track.image);
-track.sprite.SetPosition(bar.x, bar.y, 1);
+track.sprite = Sprite(Image("track.png").Scale(bar.width, bar.height));
+track.sprite.SetPosition(bar.x, bar.y, 2);
 
-fill.source = Image("fill.png");
-fill.sprite = Sprite();
-fill.sprite.SetPosition(bar.x, bar.y, 2);
+left.sprite = Sprite(Image("fill-left.png").Scale(bar.cap, bar.height));
+right.sprite = Sprite(Image("fill-right.png").Scale(bar.cap, bar.height));
+middle.source = Image("fill.png");
+middle.sprite = Sprite();
+left.sprite.SetPosition(bar.x, bar.y, 3);
 
 fun set_progress(progress) {
     if (progress < 0) progress = 0;
     if (progress > 1) progress = 1;
-    width = Math.Int(bar.width * progress);
-    if (width < 1) {
-        fill.sprite.SetOpacity(0);
+    inner = Math.Int((bar.width - 2 * bar.cap) * progress);
+    if (progress <= 0) {
+        left.sprite.SetOpacity(0);
+        right.sprite.SetOpacity(0);
+        middle.sprite.SetOpacity(0);
         return;
     }
-    fill.sprite.SetImage(fill.source.Scale(width, bar.height));
-    fill.sprite.SetOpacity(1);
+    left.sprite.SetOpacity(1);
+    right.sprite.SetOpacity(1);
+    right.sprite.SetPosition(bar.x + bar.cap + inner, bar.y, 3);
+    if (inner < 1) {
+        middle.sprite.SetOpacity(0);
+    } else {
+        middle.sprite.SetImage(middle.source.Scale(inner, bar.height));
+        middle.sprite.SetPosition(bar.x + bar.cap, bar.y, 3);
+        middle.sprite.SetOpacity(1);
+    }
 }
 
 set_progress(0);
