@@ -819,6 +819,9 @@ fn wire_callbacks(ui: &AppWindow) {
     b.on_schedule_season_picked(|i| {
         with_app(|a| a.schedule_poster_clicked(i as usize));
     });
+    b.on_schedule_season_seen(|n| {
+        with_app(|a| a.schedule_season_seen(n as usize));
+    });
     b.on_search_focus(|| {
         with_app(App::search_focus);
     });

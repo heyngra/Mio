@@ -91,6 +91,25 @@ impl App {
         }
     }
 
+    pub(super) fn schedule_season_seen(&mut self, seen: usize) {
+        if self.screen == crate::screen::Screen::Schedule {
+            self.season_near(seen);
+        }
+    }
+
+    fn season_near(&mut self, seen: usize) {
+        let state = &self.schedule;
+        if state.mode != 1 || state.my_list || state.season_token != 0 {
+            return;
+        }
+        let Some((season, list, true)) = &state.shows else { return };
+        let (season, len) = (*season, list.len());
+        if seen + self.page_cols(POSTER_STEP) * 2 >= len {
+            let page = self.schedule.season_page + 1;
+            self.ask_season(season, page);
+        }
+    }
+
     fn ask_season(&mut self, (season, year): (&'static str, i64), page: u32) {
         let token = self.meta.token();
         self.schedule.season_token = token;
@@ -451,14 +470,7 @@ impl App {
                         self.sync_schedule();
                     } else if let Some(next) = grid_step(self.schedule.poster, len, cols, key) {
                         self.schedule.poster = next;
-                        let more = self.schedule.shows.as_ref().is_some_and(|(_, _, more)| *more);
-                        if more && next + cols * 2 >= len && self.schedule.season_token == 0 {
-                            let season = self.schedule.shows.as_ref().map(|(s, _, _)| *s);
-                            let page = self.schedule.season_page + 1;
-                            if let Some(season) = season {
-                                self.ask_season(season, page);
-                            }
-                        }
+                        self.season_near(next + 1);
                         self.sync_schedule();
                     }
                 }
