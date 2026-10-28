@@ -85,6 +85,14 @@ fn ask(flag: &str, value: String) {
             from: now(),
             to: now() + 86_400,
         },
+        "--shelves" => Ask::Shelves {
+            token: 1,
+            key: "lookup".into(),
+            filters: vec![
+                Filter { sort: Some("TRENDING_DESC".into()), ..Filter::default() },
+                Filter { genre: Some(value), sort: Some("SCORE_DESC".into()), ..Filter::default() },
+            ],
+        },
         _ => Ask::Show(value.parse().unwrap_or(154587)),
     });
     while let Ok(event) = rx.recv_timeout(Duration::from_secs(30)) {
@@ -94,6 +102,13 @@ fn ask(flag: &str, value: String) {
                     println!("{} ({}, {} {})", s.title(), s.id, s.format_label(), s.season_label());
                 }
                 println!("more: {more}");
+                return;
+            }
+            Event::Shelves { lists, .. } => {
+                for (i, list) in lists.iter().enumerate() {
+                    let titles: Vec<String> = list.iter().take(5).map(|s| format!("{} ({:?} members)", s.title(), s.popularity)).collect();
+                    println!("shelf {i}: {} shows: {}", list.len(), titles.join(", "));
+                }
                 return;
             }
             Event::Schedule { airings, done, .. } => {

@@ -24,7 +24,7 @@ const NOT_FOUND_TTL: i64 = 3 * 86_400;
 const FINISHED_TTL: i64 = 30 * 86_400;
 const AIRING_TTL: i64 = 86_400;
 const SEARCH_CHUNK: usize = 6;
-const ART_THREADS: usize = 2;
+const ART_THREADS: usize = 6;
 
 #[derive(Debug)]
 pub enum Event {
@@ -48,6 +48,11 @@ pub enum Event {
         done: bool,
         stale: bool,
     },
+    Shelves {
+        token: u64,
+        lists: Vec<Vec<Arc<Show>>>,
+        fresh: bool,
+    },
     Failed { token: u64 },
 }
 
@@ -56,6 +61,7 @@ pub enum Ask {
     Browse { token: u64, filter: Filter, page: u32 },
     Schedule { token: u64, from: i64, to: i64 },
     Show(i64),
+    Shelves { token: u64, key: String, filters: Vec<Filter> },
 }
 
 type Deliver = Arc<dyn Fn(Event) + Send + Sync>;
@@ -156,6 +162,7 @@ fn latest(asks: Vec<Ask>) -> Vec<Ask> {
     for ask in asks.into_iter().rev() {
         let seen = out.iter().any(|o| match (o, &ask) {
             (Ask::Browse { .. }, Ask::Browse { .. }) | (Ask::Schedule { .. }, Ask::Schedule { .. }) => true,
+            (Ask::Shelves { key: a, .. }, Ask::Shelves { key: b, .. }) => a == b,
             (Ask::Show(a), Ask::Show(b)) => a == b,
             _ => false,
         });
@@ -167,6 +174,7 @@ fn latest(asks: Vec<Ask>) -> Vec<Ask> {
         Ask::Show(_) => 0,
         Ask::Browse { .. } => 1,
         Ask::Schedule { .. } => 2,
+        Ask::Shelves { .. } => 3,
     });
     out
 }
@@ -210,6 +218,20 @@ fn show_blob(id: i64) -> String {
 struct Week {
     at: i64,
     airings: Vec<Airing>,
+}
+
+const SHELVES_TTL: i64 = 3 * 3600;
+const SHELF_LEN: u32 = 20;
+
+#[derive(Serialize, Deserialize)]
+struct Shelves {
+    at: i64,
+    filters: Vec<Filter>,
+    lists: Vec<Vec<Show>>,
+}
+
+fn shelves_blob(key: &str) -> String {
+    format!("al-h-{key}")
 }
 
 fn week_blob(from: i64) -> String {
@@ -391,9 +413,25 @@ impl Worker {
     fn ask(&mut self, ask: Ask) {
         let now = now();
         let token = match &ask {
-            Ask::Browse { token, .. } | Ask::Schedule { token, .. } => Some(*token),
+            Ask::Browse { token, .. } | Ask::Schedule { token, .. } | Ask::Shelves { token, .. } => Some(*token),
             Ask::Show(_) => None,
         };
+        let mut have_shelves = false;
+        if let Ask::Shelves { token, key, filters } = &ask
+            && let Some(cached) = load::<Shelves>(&*self.store, &shelves_blob(key))
+            && cached.filters == *filters
+        {
+            let fresh = now - cached.at < SHELVES_TTL;
+            (self.deliver)(Event::Shelves {
+                token: *token,
+                lists: cached.lists.into_iter().map(|l| l.into_iter().map(Arc::new).collect()).collect(),
+                fresh,
+            });
+            if fresh {
+                return;
+            }
+            have_shelves = true;
+        }
         let cached_week = match &ask {
             Ask::Schedule { from, .. } => load::<Week>(&*self.store, &week_blob(*from)),
             _ => None,
@@ -438,6 +476,7 @@ impl Worker {
                     done: true,
                     stale: true,
                 }),
+                (Some(_), None) if have_shelves => {}
                 (Some(token), None) => (self.deliver)(Event::Failed { token }),
                 (None, _) => {}
             }
@@ -472,6 +511,15 @@ impl Worker {
                     }
                 }
                 save(&*self.store, &week_blob(from), &Week { at: now, airings });
+            }
+            Ask::Shelves { token, key, filters } => {
+                let lists = api::browse_many(&mut self.http, &filters, SHELF_LEN, now)?;
+                (self.deliver)(Event::Shelves {
+                    token,
+                    lists: lists.iter().map(|l| l.iter().cloned().map(Arc::new).collect()).collect(),
+                    fresh: true,
+                });
+                save(&*self.store, &shelves_blob(&key), &Shelves { at: now, filters, lists });
             }
             Ask::Show(id) => {
                 let Some(mut show) = api::details(&mut self.http, &[id], now)?.pop() else {
