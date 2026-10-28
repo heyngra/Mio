@@ -1,6 +1,7 @@
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Button } from "../components/button.slint";
+import { WorldLand } from "world.slint";
 
 export struct MapDot {
     x: float,
@@ -31,6 +32,41 @@ export component TimezonePage inherits Rectangle {
     in property <string> offset: TimezoneMap.offset;
     private property <float> aspect: 1440 / 568;
     private property <length> map-w: min(root.width - 80px, (root.height - 150px - 170px) * aspect);
+    private property <length> map-h: root.map-w / root.aspect;
+    private property <float> zoom: 1;
+    private property <length> pan-x: 0px;
+    private property <length> pan-y: 0px;
+    private property <length> press-pan-x;
+    private property <length> press-pan-y;
+    private property <bool> dragged;
+    private property <float> pinch-zoom;
+    function zoom-to(z: float, fx: length, fy: length) {
+        let nz = clamp(z, 1, 8);
+        let mx = (root.pan-x + fx) / root.zoom;
+        let my = (root.pan-y + fy) / root.zoom;
+        root.zoom = nz;
+        root.move-view(mx * nz - fx, my * nz - fy);
+    }
+    function move-view(x: length, y: length) {
+        root.pan-x = clamp(x, 0px, root.map-w * root.zoom - root.map-w);
+        root.pan-y = clamp(y, 0px, root.map-h * root.zoom - root.map-h);
+    }
+    changed picked-x => {
+        root.follow();
+    }
+    changed picked-y => {
+        root.follow();
+    }
+    function follow() {
+        if (root.zoom <= 1 || root.picked-x < 0) {
+            return;
+        }
+        let px = root.picked-x * root.map-w * root.zoom;
+        let py = root.picked-y * root.map-h * root.zoom;
+        if (px < root.pan-x + 24px || px > root.pan-x + root.map-w - 24px || py < root.pan-y + 24px || py > root.pan-y + root.map-h - 24px) {
+            root.move-view(px - root.map-w / 2, py - root.map-h / 2);
+        }
+    }
     Button {
         x: 40px;
         y: 28px;
@@ -57,27 +93,32 @@ export component TimezonePage inherits Rectangle {
         x: (root.width - root.map-w) / 2;
         y: 150px;
         width: root.map-w;
-        height: root.map-w / root.aspect;
+        height: root.map-h;
         background: Theme.surface;
         border-radius: Theme.r-card;
-        Image {
-            width: parent.width;
-            height: parent.height;
-            source: @image-url("../images/world.svg");
-            colorize: Theme.surface-3;
-            image-fit: fill;
+        clip: true;
+        world := Rectangle {
+            x: -root.pan-x;
+            y: -root.pan-y;
+            width: root.map-w * root.zoom;
+            height: root.map-h * root.zoom;
+            WorldLand {
+                width: parent.width;
+                height: parent.height;
+                fill: Theme.surface-3;
+            }
         }
         for d in root.dots: Rectangle {
-            x: d.x * parent.width - 2px;
-            y: d.y * parent.height - 2px;
+            x: world.x + d.x * world.width - 2px;
+            y: world.y + d.y * world.height - 2px;
             width: 4px;
             height: 4px;
             border-radius: 2px;
             background: Theme.faint;
         }
         if root.picked-x >= 0: Rectangle {
-            x: root.picked-x * parent.width - 11px;
-            y: root.picked-y * parent.height - 11px;
+            x: world.x + root.picked-x * world.width - 11px;
+            y: world.y + root.picked-y * world.height - 11px;
             width: 22px;
             height: 22px;
             border-radius: 11px;
@@ -93,15 +134,64 @@ export component TimezonePage inherits Rectangle {
                 background: Theme.accent;
             }
         }
-        TouchArea {
-            moved => {
-                if self.pressed {
-                    TimezoneMap.tapped(self.mouse-x / self.width, self.mouse-y / self.height, false);
+        ScaleRotateGestureHandler {
+            started => {
+                root.pinch-zoom = root.zoom;
+            }
+            updated => {
+                root.zoom-to(root.pinch-zoom * self.scale, self.center.x, self.center.y);
+            }
+            touch := TouchArea {
+                moved => {
+                    if !self.pressed {
+                        return;
+                    }
+                    if abs(self.mouse-x - self.pressed-x) + abs(self.mouse-y - self.pressed-y) > 8px {
+                        root.dragged = true;
+                    }
+                    if root.zoom > 1 {
+                        if root.dragged {
+                            root.move-view(root.press-pan-x - (self.mouse-x - self.pressed-x), root.press-pan-y - (self.mouse-y - self.pressed-y));
+                        }
+                    } else {
+                        TimezoneMap.tapped(self.mouse-x / self.width, self.mouse-y / self.height, false);
+                    }
+                }
+                pointer-event(e) => {
+                    if e.kind == PointerEventKind.down {
+                        root.press-pan-x = root.pan-x;
+                        root.press-pan-y = root.pan-y;
+                        root.dragged = false;
+                    } else if e.kind == PointerEventKind.up && !(root.zoom > 1 && root.dragged) {
+                        TimezoneMap.tapped((root.pan-x + self.mouse-x) / world.width, (root.pan-y + self.mouse-y) / world.height, true);
+                    }
+                }
+                scroll-event(e) => {
+                    root.zoom-to(root.zoom * (e.delta-y > 0 ? 1.25 : 0.8), self.mouse-x, self.mouse-y);
+                    EventResult.accept
                 }
             }
-            pointer-event(e) => {
-                if e.kind == PointerEventKind.up {
-                    TimezoneMap.tapped(self.mouse-x / self.width, self.mouse-y / self.height, true);
+        }
+        VerticalLayout {
+            x: parent.width - self.width - 12px;
+            y: parent.height - self.height - 12px;
+            width: 44px;
+            height: 96px;
+            spacing: 8px;
+            Button {
+                icon: Icons.plus;
+                small: true;
+                enabled: root.zoom < 8;
+                clicked => {
+                    root.zoom-to(root.zoom * 2, root.map-w / 2, root.map-h / 2);
+                }
+            }
+            Button {
+                icon: Icons.minus;
+                small: true;
+                enabled: root.zoom > 1;
+                clicked => {
+                    root.zoom-to(root.zoom / 2, root.map-w / 2, root.map-h / 2);
                 }
             }
         }
