@@ -25,6 +25,35 @@ pub struct Show {
     pub episode_info: BTreeMap<u32, EpisodeInfo>,
     pub fetched_at: i64,
     pub episodes_at: i64,
+    pub next_episode: Option<u32>,
+    pub next_airing: Option<i64>,
+    pub related: Vec<Related>,
+    pub characters: Vec<Character>,
+    pub full: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Related {
+    pub relation: String,
+    pub show: Show,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Character {
+    pub name: String,
+    pub role: String,
+    pub image: String,
+    pub voice: String,
+}
+
+pub fn relation_label(relation: &str) -> String {
+    let mut label = relation.replace('_', " ").to_lowercase();
+    if let Some(first) = label.get(..1) {
+        label.replace_range(..1, &first.to_uppercase());
+    }
+    label
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

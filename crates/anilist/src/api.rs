@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -6,7 +7,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::matching::Candidate;
-use crate::model::{EpisodeInfo, Show, fix_quotes, plain_description};
+use crate::model::{Character, EpisodeInfo, Related, Show, fix_quotes, plain_description};
 
 const ANILIST: &str = "https://graphql.anilist.co";
 const ANIZIP: &str = "https://api.ani.zip/mappings";
@@ -31,7 +32,19 @@ pub fn is_offline(error: &anyhow::Error) -> bool {
 
 pub struct Http {
     agent: ureq::Agent,
-    last_anilist: Option<Instant>,
+}
+
+static NEXT_ANILIST: Mutex<Option<Instant>> = Mutex::new(None);
+
+fn take_turn() {
+    let wait = {
+        let mut next = NEXT_ANILIST.lock().unwrap_or_else(|p| p.into_inner());
+        let now = Instant::now();
+        let at = next.map_or(now, |n| n.max(now));
+        *next = Some(at + ANILIST_SPACING);
+        at - now
+    };
+    std::thread::sleep(wait);
 }
 
 impl Default for Http {
@@ -50,10 +63,7 @@ impl Http {
             .user_agent(concat!("AnimeOS/", env!("CARGO_PKG_VERSION")))
             .build()
             .into();
-        Self {
-            agent,
-            last_anilist: None,
-        }
+        Self { agent }
     }
 
     fn read(response: &mut ureq::http::Response<ureq::Body>, limit: u64) -> Result<Vec<u8>> {
@@ -81,11 +91,7 @@ impl Http {
     pub fn anilist(&mut self, query: &str, variables: Value) -> Result<Value> {
         let body = serde_json::to_vec(&json!({ "query": query, "variables": variables }))?;
         for _ in 0..3 {
-            if let Some(last) = self.last_anilist {
-                let wait = ANILIST_SPACING.saturating_sub(last.elapsed());
-                std::thread::sleep(wait);
-            }
-            self.last_anilist = Some(Instant::now());
+            take_turn();
             let mut response = self
                 .agent
                 .post(ANILIST)
@@ -117,9 +123,17 @@ impl Http {
 }
 
 const SEARCH_FIELDS: &str = "id format episodes seasonYear title { romaji english native } synonyms";
-const DETAIL_FIELDS: &str = "id idMal format status episodes duration season seasonYear averageScore genres
+const CARD_FIELDS: &str = "id idMal format status episodes duration season seasonYear averageScore genres isAdult
     title { romaji english native } description(asHtml: false) coverImage { large } bannerImage
-    studios(isMain: true) { nodes { name } } streamingEpisodes { title thumbnail }";
+    studios(isMain: true) { nodes { name } } nextAiringEpisode { episode airingAt }";
+const DETAIL_FIELDS: &str = "id idMal format status episodes duration season seasonYear averageScore genres isAdult
+    title { romaji english native } description(asHtml: false) coverImage { large } bannerImage
+    studios(isMain: true) { nodes { name } } nextAiringEpisode { episode airingAt }
+    streamingEpisodes { title thumbnail }
+    relations { edges { relationType node { id type format status episodes seasonYear
+        title { romaji english native } coverImage { large } } } }
+    characters(sort: [ROLE, RELEVANCE], perPage: 18) { edges { role node { name { full } image { medium } }
+        voiceActors(language: JAPANESE, sort: RELEVANCE) { name { full } } } }";
 
 pub fn search(http: &mut Http, titles: &[String]) -> Result<Vec<Vec<Candidate>>> {
     if titles.is_empty() {
@@ -198,8 +212,105 @@ pub fn details(http: &mut Http, ids: &[i64], now: i64) -> Result<Vec<Show>> {
         .as_array()
         .into_iter()
         .flatten()
-        .map(|m| show(m, now))
+        .map(|m| {
+            let mut show = show(m, now);
+            show.full = true;
+            show
+        })
         .collect())
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct Filter {
+    pub search: String,
+    pub genre: Option<String>,
+    pub year: Option<u32>,
+    pub season: Option<String>,
+    pub format: Option<String>,
+    pub status: Option<String>,
+    pub sort: Option<String>,
+}
+
+pub fn browse(http: &mut Http, filter: &Filter, page: u32, now: i64) -> Result<(Vec<Show>, bool)> {
+    let mut args = vec!["type: ANIME".to_string(), "isAdult: false".to_string()];
+    let mut variables = serde_json::Map::new();
+    let mut params = vec!["$page: Int".to_string()];
+    variables.insert("page".into(), json!(page.max(1)));
+    let mut arg = |name: &str, kind: &str, value: Value| {
+        params.push(format!("${name}: {kind}"));
+        args.push(format!("{name}: ${name}"));
+        variables.insert(name.into(), value);
+    };
+    let search = filter.search.trim();
+    if !search.is_empty() {
+        arg("search", "String", json!(search));
+    }
+    if let Some(genre) = &filter.genre {
+        arg("genre", "String", json!(genre));
+    }
+    if let Some(year) = filter.year {
+        if filter.season.is_some() {
+            arg("seasonYear", "Int", json!(year));
+        } else {
+            arg("startDate_like", "String", json!(format!("{year}%")));
+        }
+    }
+    if let Some(season) = &filter.season {
+        arg("season", "MediaSeason", json!(season));
+    }
+    if let Some(format) = &filter.format {
+        arg("format", "MediaFormat", json!(format));
+    }
+    if let Some(status) = &filter.status {
+        arg("status", "MediaStatus", json!(status));
+    }
+    let sort = if search.is_empty() {
+        filter.sort.clone().unwrap_or_else(|| "POPULARITY_DESC".into())
+    } else {
+        "SEARCH_MATCH".into()
+    };
+    arg("sort", "[MediaSort]", json!([sort]));
+    let query = format!(
+        "query ({}) {{ Page(page: $page, perPage: 24) {{ pageInfo {{ hasNextPage }} media({}) {{ {CARD_FIELDS} }} }} }}",
+        params.join(", "),
+        args.join(", ")
+    );
+    let data = http.anilist(&query, Value::Object(variables))?;
+    let shows = data["Page"]["media"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|m| show(m, now))
+        .collect();
+    Ok((shows, data["Page"]["pageInfo"]["hasNextPage"].as_bool().unwrap_or(false)))
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, Deserialize)]
+pub struct Airing {
+    pub episode: u32,
+    pub at: i64,
+    pub show: Show,
+}
+
+pub fn schedule_page(http: &mut Http, from: i64, to: i64, page: u32, now: i64) -> Result<(Vec<Airing>, bool)> {
+    let query = format!(
+        "query ($page: Int, $from: Int, $to: Int) {{ Page(page: $page, perPage: 50) {{ pageInfo {{ hasNextPage }}
+        airingSchedules(airingAt_greater: $from, airingAt_lesser: $to, sort: TIME) {{ episode airingAt
+        media {{ {CARD_FIELDS} }} }} }} }}"
+    );
+    let data = http.anilist(&query, json!({ "page": page, "from": from, "to": to }))?;
+    let airings = data["Page"]["airingSchedules"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|entry| !entry["media"]["isAdult"].as_bool().unwrap_or(false))
+        .map(|entry| Airing {
+            episode: entry["episode"].as_u64().unwrap_or_default() as u32,
+            at: entry["airingAt"].as_i64().unwrap_or_default(),
+            show: show(&entry["media"], now),
+        })
+        .collect();
+    Ok((airings, data["Page"]["pageInfo"]["hasNextPage"].as_bool().unwrap_or(false)))
 }
 
 fn text(value: &Value) -> String {
@@ -231,8 +342,28 @@ fn show(media: &Value, now: i64) -> Show {
         cover: text(&media["coverImage"]["large"]),
         banner: text(&media["bannerImage"]),
         fetched_at: now,
+        next_episode: media["nextAiringEpisode"]["episode"].as_u64().map(|n| n as u32),
+        next_airing: media["nextAiringEpisode"]["airingAt"].as_i64(),
         ..Show::default()
     };
+    for edge in media["relations"]["edges"].as_array().into_iter().flatten() {
+        let node = &edge["node"];
+        if node["type"] != "ANIME" || node["format"] == "MUSIC" {
+            continue;
+        }
+        show.related.push(Related {
+            relation: text(&edge["relationType"]),
+            show: crate::api::show(node, now),
+        });
+    }
+    for edge in media["characters"]["edges"].as_array().into_iter().flatten() {
+        show.characters.push(Character {
+            name: text(&edge["node"]["name"]["full"]),
+            role: text(&edge["role"]),
+            image: text(&edge["node"]["image"]["medium"]),
+            voice: text(&edge["voiceActors"][0]["name"]["full"]),
+        });
+    }
     for episode in media["streamingEpisodes"].as_array().into_iter().flatten() {
         let title = episode["title"].as_str().unwrap_or_default();
         let Some((number, name)) = streaming_title(title) else { continue };
