@@ -16,6 +16,7 @@ export component SettingsPage inherits Rectangle {
     SettingsNav {
         x: 40px;
         y: 28px;
+        height: root.height - 28px;
         active: root.page;
         updates-badge: root.updates-badge;
         focused: root.nav-focused;
@@ -29,7 +30,7 @@ export component SettingsPage inherits Rectangle {
         width: min(1000px, root.width - 334px);
         height: root.height - 28px;
         VerticalLayout {
-            width: 980px;
+            width: min(980px, root.width - 334px - 24px);
             padding-top: 74px;
             padding-bottom: 24px;
             Text {

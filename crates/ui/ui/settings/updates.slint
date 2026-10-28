@@ -22,6 +22,7 @@ export component UpdatesScreen inherits Rectangle {
     SettingsNav {
         x: 40px;
         y: 28px;
+        height: root.height - 28px;
         active: 10;
         updates-badge: root.updates-badge;
         focused: root.nav-focused;
@@ -35,7 +36,7 @@ export component UpdatesScreen inherits Rectangle {
         width: min(1000px, root.width - 334px);
         height: root.height - 28px;
         VerticalLayout {
-            width: 980px;
+            width: min(980px, root.width - 334px - 24px);
             padding-top: 74px;
             padding-bottom: 24px;
             if root.available: Rectangle {

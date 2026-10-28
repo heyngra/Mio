@@ -41,9 +41,16 @@ export component SettingsNav inherits Rectangle {
         letter-spacing: -0.6px;
         vertical-alignment: center;
     }
+    list := Flickable {
+        x: -6px;
+        y: 72px;
+        width: 282px;
+        height: root.height - 72px;
+        content-height: root.items.length * 56px + 8px;
+        interactive: self.content-height > self.height;
     for item[i] in root.items: Rectangle {
-        x: 0px;
-        y: 78px + i * 56px;
+        x: 6px;
+        y: 6px + i * 56px;
         width: 270px;
         height: 52px;
         border-radius: 16px;
@@ -104,6 +111,20 @@ export component SettingsNav inherits Rectangle {
         FocusRing {
             active: i == root.active && root.focused;
             radius: 16px;
+        }
+    }
+    }
+    changed active => {
+        root.reveal();
+    }
+    init => {
+        root.reveal();
+    }
+    function reveal() {
+        if (6px + root.active * 56px < -list.content-y) {
+            list.content-y = -root.active * 56px;
+        } else if (6px + root.active * 56px + 52px + 6px > -list.content-y + list.height) {
+            list.content-y = -(6px + root.active * 56px + 52px + 6px - list.height);
         }
     }
 }
