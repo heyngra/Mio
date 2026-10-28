@@ -28,6 +28,12 @@ animeos_progress()
 	return 0
 }
 
+animeos_message()
+{
+	[ "$animeos_splash" = 1 ] && plymouth display-message --text="$1" 2>/dev/null
+	return 0
+}
+
 animeos_copy()
 {
 	c_total=$(($3 / 1048576))
@@ -35,7 +41,7 @@ animeos_copy()
 	: >"$2"
 	while [ "$c_at" -lt "$c_total" ]; do
 		c_n=$((c_total - c_at))
-		[ "$c_n" -gt 64 ] && c_n=64
+		[ "$c_n" -gt 16 ] && c_n=16
 		dd if="$1" of="$2" bs=1M skip="$c_at" seek="$c_at" count="$c_n" iflag=fullblock conv=notrunc 2>/dev/null || return 1
 		c_at=$((c_at + c_n))
 		animeos_progress $((c_at * 70 / c_total))
@@ -103,6 +109,7 @@ mountroot()
 
 	dev="/dev/disk/by-partlabel/root-$slot"
 	animeos_say "waiting for $dev"
+	animeos_message find
 	i=0
 	while [ ! -b "$dev" ]; do
 		if [ $i -ge 90 ]; then
@@ -133,6 +140,7 @@ mountroot()
 	if [ "$mode" = ram ]; then
 		mount -t tmpfs -o "size=$((bytes / 1024 + 4096))k,mode=0700" tmpfs "$work/img" || panic "animeos: cannot create the RAM disk"
 		animeos_say "copying the root image to RAM"
+		animeos_message copy
 		src="$work/img/root.sfs"
 		want=$((((bytes + 1048575) / 1048576) * 1048576))
 		copied=0
@@ -145,6 +153,7 @@ mountroot()
 				break
 			fi
 			animeos_say "copy attempt $try failed: got $copied of $want bytes"
+			animeos_message retry
 			rm -f "$src"
 			try=$((try + 1))
 		done
@@ -159,6 +168,7 @@ mountroot()
 		fi
 	fi
 	if [ "$mode" = usb ]; then
+		animeos_message stick
 		if ! mount -t squashfs -o ro "$dev" "$work/ro"; then
 			animeos_diagnose "$dev" "$bytes" "$((((bytes + 1048575) / 1048576) * 1048576))"
 			panic "animeos: cannot mount the root image from $dev"
@@ -176,5 +186,6 @@ mountroot()
 	fi
 
 	animeos_progress 75
+	[ "$mode" = ram ] && animeos_message root
 	animeos_say "root ready (mode: $mode)"
 }

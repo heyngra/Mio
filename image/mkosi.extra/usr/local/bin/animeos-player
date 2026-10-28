@@ -4,6 +4,7 @@ splash=0
 grep -qw splash /proc/cmdline && command -v plymouth >/dev/null && splash=1
 [ "$splash" = 1 ] && exec >/dev/kmsg 2>&1
 progress() { [ "$splash" = 1 ] && plymouth system-update --progress="$1" 2>/dev/null; return 0; }
+message() { [ "$splash" = 1 ] && plymouth display-message --text="$1" 2>/dev/null; return 0; }
 end_splash() {
 	command -v plymouth >/dev/null || return 0
 	if [ "$splash" = 1 ]; then
@@ -33,6 +34,8 @@ run_app() {
 	/usr/bin/cage -s -- /usr/bin/animeos "$@"
 }
 
+message sound
+progress 80
 /usr/bin/pipewire >"$RUN/pipewire.log" 2>&1 &
 /usr/bin/wireplumber >"$RUN/wireplumber.log" 2>&1 &
 sinks() { pw-dump 2>/dev/null | grep -c '"media.class": "Audio/Sink"'; }
@@ -48,6 +51,7 @@ while [ -S /run/user/0/pipewire-0 ] && [ "$(sinks)" = 0 ] && [ "$i" -lt 50 ]; do
 done
 say "AUDIO_SOCKET $([ -S /run/user/0/pipewire-0 ] && echo ok || echo missing)"
 say "AUDIO_SINKS $(sinks)"
+message app
 progress 90
 
 if grep -q 'animeos.player=prod' /proc/cmdline; then

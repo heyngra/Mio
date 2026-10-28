@@ -53,6 +53,33 @@ cap.crop((0, 0, h // 2, h)).save(f"{out}/fill-left.png")
 cap.crop((h // 2, 0, h, h)).save(f"{out}/fill-right.png")
 Image.new("RGBA", (1, h), ACCENT + (255,)).save(f"{out}/fill.png")
 
+DIM = (0x9a, 0xa0, 0xb4)
+MESSAGES = {
+    "find": "Looking for the Anime OS stick",
+    "copy": "Copying Anime OS to RAM",
+    "retry": "Copying again",
+    "stick": "Running from the stick, keep it plugged in",
+    "root": "Starting the system",
+    "sound": "Starting sound",
+    "app": "Opening Anime OS",
+}
+font = ImageFont.truetype(f"{fonts}/Inter-SemiBold.ttf", 15 * S)
+line_h = 22 * S
+for key, text in MESSAGES.items():
+    box = font.getbbox(text)
+    img = Image.new("RGBA", (box[2] + 2 * S, line_h), (0, 0, 0, 0))
+    ImageDraw.Draw(img).text((0, line_h / 2), text, font=font, fill=DIM + (255,), anchor="lm")
+    img.save(f"{out}/msg-{key}.png")
+cell = max(font.getbbox(str(n))[2] for n in range(10))
+for n in range(10):
+    img = Image.new("RGBA", (cell, line_h), (0, 0, 0, 0))
+    ImageDraw.Draw(img).text((cell / 2, line_h / 2), str(n), font=font, fill=TEXT + (255,), anchor="mm")
+    img.save(f"{out}/digit-{n}.png")
+box = font.getbbox("%")
+img = Image.new("RGBA", (box[2] + S, line_h), (0, 0, 0, 0))
+ImageDraw.Draw(img).text((0, line_h / 2), "%", font=font, fill=TEXT + (255,), anchor="lm")
+img.save(f"{out}/percent.png")
+
 if not preview:
     sys.exit(0)
 prev = Image.new("RGBA", (1920, 1080), BG + (255,))
