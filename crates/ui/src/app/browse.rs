@@ -1,5 +1,6 @@
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
 
+use animeos_anilist::{ArtKind, Show};
 use animeos_core::library::{Episode, Series};
 use animeos_core::resume::ResumeState;
 use animeos_sources::drives::{self, Place};
@@ -8,8 +9,7 @@ use animeos_sources::local::EntryKind;
 use super::App;
 use crate::art;
 use crate::browser::human_size;
-use crate::home::Card;
-use crate::home::format_of;
+use crate::home::{Card, Cell, format_of};
 use crate::icons::icon;
 use crate::input::{Input, Key};
 use crate::library::{Focus, Sort, Status};
@@ -30,10 +30,14 @@ fn episode_number(episode: &Episode, index: usize) -> String {
     }
 }
 
-fn card_data(card: &Card) -> CardData {
+fn card_data(card: &Card, show: Option<&Show>, art: Image) -> CardData {
     let (c1, c2) = art::colors(&card.art);
+    let title = match show {
+        Some(show) if card.title == card.art => show.title().to_string(),
+        _ => card.title.clone(),
+    };
     CardData {
-        title: card.title.clone().into(),
+        title: title.into(),
         meta: card.meta.clone().into(),
         sub: card.sub.clone().into(),
         on_art: card.on_art.clone().into(),
@@ -42,40 +46,102 @@ fn card_data(card: &Card) -> CardData {
         progress: card.progress.unwrap_or(-1.0),
         source: icon(card.source),
         folder: false,
-        art: Default::default(),
+        art,
         c1: art::color(c1),
         c2: art::color(c2),
         initials: art::initials(&card.art).into(),
     }
 }
 
-fn cards_model(cards: &[Card]) -> ModelRc<CardData> {
-    ModelRc::new(VecModel::from(
-        cards.iter().map(card_data).collect::<Vec<_>>(),
-    ))
+fn show_facts(show: &Show, episodes: usize) -> Vec<String> {
+    [show.format_label().to_string(), show.season_label(), episode_count(show, episodes), show.studio.clone()]
+        .into_iter()
+        .filter(|f| !f.is_empty())
+        .collect()
+}
+
+fn episode_count(show: &Show, files: usize) -> String {
+    match (show.is_movie(), show.episodes.map_or(files, |n| n as usize)) {
+        (true, _) | (_, 0) => String::new(),
+        (_, 1) => "1 episode".to_string(),
+        (_, n) => format!("{n} episodes"),
+    }
+}
+
+fn strings(list: impl IntoIterator<Item = String>) -> ModelRc<SharedString> {
+    ModelRc::new(VecModel::from(list.into_iter().map(SharedString::from).collect::<Vec<_>>()))
 }
 
 impl App {
+    fn cards_model(&self, cards: &[Card], cells: &[Cell], wide: bool) -> ModelRc<CardData> {
+        let data: Vec<CardData> = cards
+            .iter()
+            .enumerate()
+            .map(|(i, card)| {
+                let (show, art) = self.card_art(card, cells.get(i), wide);
+                card_data(card, show, art)
+            })
+            .collect();
+        ModelRc::new(VecModel::from(data))
+    }
+
+    fn card_art(&self, card: &Card, cell: Option<&Cell>, wide: bool) -> (Option<&Show>, Image) {
+        let series = match cell {
+            Some(Cell::Series(i)) => Some(*i),
+            Some(Cell::Continue { series, .. }) => *series,
+            _ => None,
+        }
+        .and_then(|i| self.library.series.get(i));
+        let show = series
+            .and_then(|s| self.meta.series(s))
+            .or_else(|| self.meta.titled(&card.art));
+        let Some(show) = show else {
+            return (None, Image::default());
+        };
+        if !wide {
+            return (Some(show), self.meta.image(&show.cover, ArtKind::Cover));
+        }
+        let still = match (cell, series) {
+            (Some(Cell::Continue { record, .. }), Some(series)) => series
+                .episodes
+                .iter()
+                .find(|e| e.file.key() == record.key)
+                .and_then(|e| self.meta.episode(series, e))
+                .and_then(|(_, info)| info)
+                .map(|info| info.image.as_str())
+                .filter(|url| !url.is_empty()),
+            _ => None,
+        };
+        let art = match still {
+            Some(url) => self.meta.image(url, ArtKind::Still),
+            None if !show.banner.is_empty() => self.meta.image(&show.banner, ArtKind::Still),
+            None => self.meta.image(&show.cover, ArtKind::Cover),
+        };
+        (Some(show), art)
+    }
+
     pub(super) fn sync_home(&self) {
         let Some(ui) = self.ui() else { return };
         let b = ui.global::<Browse>();
         match &self.home.hero {
             Some(h) => {
                 let (c1, c2) = art::colors(&h.title);
+                let series = h.series.and_then(|i| self.library.series.get(i));
+                let show = series.and_then(|s| self.meta.series(s));
+                let episodes = series.map_or(1, |s| s.episodes.len());
                 b.set_has_hero(true);
                 b.set_hero(HeroData {
                     kicker: h.kicker.into(),
-                    title: h.title.clone().into(),
-                    score: h.score.clone().into(),
-                    facts: ModelRc::new(VecModel::from(
-                        h.facts.iter().map(|f| f.as_str().into()).collect::<Vec<SharedString>>(),
-                    )),
-                    genres: ModelRc::new(VecModel::from(
-                        h.genres.iter().map(|g| g.to_string().into()).collect::<Vec<SharedString>>(),
-                    )),
-                    desc: h.desc.clone().into(),
+                    title: show.map_or(h.title.as_str(), Show::title).into(),
+                    score: show.map_or_else(|| h.score.clone(), Show::score_label).into(),
+                    facts: strings(show.map_or_else(|| h.facts.clone(), |s| show_facts(s, episodes))),
+                    genres: strings(match show {
+                        Some(s) => s.genres.iter().take(4).cloned().collect::<Vec<_>>(),
+                        None => h.genres.iter().map(|g| g.to_string()).collect(),
+                    }),
+                    desc: show.map_or(h.desc.as_str(), |s| s.description.as_str()).into(),
                     play: h.play.clone().into(),
-                    banner: Default::default(),
+                    banner: show.map_or_else(Image::default, |s| self.meta.image(&s.banner, ArtKind::Banner)),
                     c1: art::color(c1),
                     c2: art::color(c2),
                     initials: art::initials(&h.title).into(),
@@ -97,7 +163,7 @@ impl App {
                 tag_accent: s.tag_accent,
                 more: s.more.into(),
                 wide: s.wide,
-                cards: cards_model(&s.cards),
+                cards: self.cards_model(&s.cards, &s.cells, s.wide),
             })
             .collect();
         b.set_shelves(ModelRc::new(VecModel::from(shelves)));
@@ -123,7 +189,12 @@ impl App {
         let Some(ui) = self.ui() else { return };
         let b = ui.global::<Browse>();
         let view = &self.library_view;
-        b.set_grid(cards_model(&view.cards));
+        let cells: Vec<Cell> = view
+            .visible
+            .iter()
+            .map(|&e| Cell::Series(view.entries[e].series))
+            .collect();
+        b.set_grid(self.cards_model(&view.cards, &cells, false));
         b.set_grid_selected(view.selected() as i32);
         let status: Vec<FilterItem> = Status::ALL
             .iter()
@@ -207,14 +278,35 @@ impl App {
         let watched = state.watched();
         let current = state.current();
         let (first, last) = state.page(series);
+        let show = self.meta.series(series);
+        let banner = show.map_or_else(Image::default, |s| self.meta.image(&s.banner, ArtKind::Banner));
+        let cover = show.map_or_else(Image::default, |s| self.meta.image(&s.cover, ArtKind::Cover));
 
-        let facts = vec![
-            crate::home::format_of(total).to_string(),
-            match total {
-                1 => "1 episode".to_string(),
-                n => format!("{n} episodes"),
-            },
-        ];
+        let facts: Vec<String> = match show {
+            Some(show) => {
+                let head = [show.format_label().to_string(), show.season_label()]
+                    .into_iter()
+                    .filter(|f| !f.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                let length = [episode_count(show, total), show.duration.map_or_else(String::new, |m| format!("{m} min"))]
+                    .into_iter()
+                    .filter(|f| !f.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                [head, length, show.studio.clone()]
+                    .into_iter()
+                    .filter(|f| !f.is_empty())
+                    .collect()
+            }
+            None => vec![
+                crate::home::format_of(total).to_string(),
+                match total {
+                    1 => "1 episode".to_string(),
+                    n => format!("{n} episodes"),
+                },
+            ],
+        };
         let sources = self.series_sources(series);
         let tabs = vec![FilterItem {
             label: SharedString::from("Episodes"),
@@ -241,13 +333,21 @@ impl App {
             .map(|i| {
                 let episode = &series.episodes[i];
                 let number = episode_number(episode, i);
+                let (season_show, info) = self
+                    .meta
+                    .episode(series, episode)
+                    .map_or((None, None), |(s, info)| (Some(s), info));
+                let minutes = info
+                    .and_then(|e| e.minutes)
+                    .or(season_show.and_then(|s| s.duration))
+                    .map_or_else(SharedString::new, |m| format!("{m} min").into());
                 EpisodeData {
                     number: number.into(),
-                    thumb: Default::default(),
+                    thumb: info.map_or_else(Image::default, |e| self.meta.image(&e.image, ArtKind::Still)),
                     warn: SharedString::new(),
-                    label: SharedString::new(),
-                    synopsis: SharedString::new(),
-                    minutes: SharedString::new(),
+                    label: info.map_or_else(SharedString::new, |e| e.title.as_str().into()),
+                    synopsis: info.map_or_else(SharedString::new, |e| e.synopsis.as_str().into()),
+                    minutes,
                     quality: SharedString::new(),
                     audio: SharedString::new(),
                     left: state.left(i).into(),
@@ -259,16 +359,14 @@ impl App {
             .collect();
 
         Some(SeriesData {
-            title: series.title.clone().into(),
-            banner: Default::default(),
-            cover: Default::default(),
-            native: SharedString::new(),
-            score: SharedString::new(),
-            facts: ModelRc::new(VecModel::from(
-                facts.into_iter().map(SharedString::from).collect::<Vec<_>>(),
-            )),
-            genres: ModelRc::new(VecModel::from(Vec::<SharedString>::new())),
-            synopsis: SharedString::new(),
+            title: show.map_or(series.title.as_str(), Show::title).into(),
+            banner,
+            cover,
+            native: show.map_or_else(String::new, Show::alt_titles).into(),
+            score: show.map_or_else(String::new, Show::score_label).into(),
+            facts: strings(facts),
+            genres: strings(show.into_iter().flat_map(|s| s.genres.iter().take(3).cloned())),
+            synopsis: show.map_or("", |s| s.description.as_str()).into(),
             primary: if total == 0 {
                 SharedString::from("Continue")
             } else {
@@ -476,7 +574,15 @@ impl App {
         self.library_view
             .entries
             .iter()
-            .filter(|e| needle.is_empty() || e.title.to_lowercase().contains(&needle))
+            .filter(|e| {
+                needle.is_empty()
+                    || e.title.to_lowercase().contains(&needle)
+                    || self.library.series.get(e.series).and_then(|s| self.meta.series(s)).is_some_and(|s| {
+                        [&s.english, &s.romaji, &s.native]
+                            .iter()
+                            .any(|t| t.to_lowercase().contains(&needle))
+                    })
+            })
             .filter(|e| facets.format.is_none_or(|f| format_of(e.episodes) == f))
             .filter(|e| match facets.status {
                 Some(Status::Watching) => e.watching,
@@ -533,7 +639,7 @@ impl App {
             tag_accent: false,
             more: SharedString::new(),
             wide: false,
-            cards: cards_model(&cards),
+            cards: self.cards_model(&cards, &[], false),
         }])));
         b.set_search_selected(self.search.nav.index() as i32);
     }

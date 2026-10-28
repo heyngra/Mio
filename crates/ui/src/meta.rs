@@ -1,0 +1,280 @@
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use animeos_anilist::{ArtKind, EpisodeInfo, Event, Picture, Service, Show, queries};
+use animeos_core::library::{Episode, Library, Series, series_key};
+use animeos_core::parse::Kind;
+use slint::{Image, Rgb8Pixel, SharedPixelBuffer};
+
+const ART_BUDGET: usize = 64 << 20;
+
+#[derive(Default)]
+pub struct Meta {
+    service: Option<Service>,
+    matches: HashMap<String, Option<i64>>,
+    shows: HashMap<i64, Arc<Show>>,
+    seasons: HashMap<String, Vec<(u32, String)>>,
+    asked: HashSet<String>,
+    art: RefCell<ArtCache>,
+}
+
+#[derive(Default)]
+struct ArtCache {
+    images: HashMap<(String, ArtKind), (Image, usize, u64)>,
+    bytes: usize,
+    clock: u64,
+    wanted: HashSet<(String, ArtKind)>,
+    failed: HashSet<(String, ArtKind)>,
+}
+
+impl Meta {
+    pub fn new(service: Service) -> Self {
+        Self {
+            service: Some(service),
+            ..Self::default()
+        }
+    }
+
+    pub fn lookup(&mut self, library: &Library) {
+        self.seasons.clear();
+        let mut wanted = Vec::new();
+        for series in &library.series {
+            let list = queries(series);
+            self.seasons.insert(
+                series.key.clone(),
+                list.iter().map(|q| (q.season, q.key.clone())).collect(),
+            );
+            wanted.extend(
+                list.into_iter()
+                    .filter(|q| !self.matches.contains_key(&q.key) && !self.asked.contains(&q.key)),
+            );
+        }
+        self.asked.extend(wanted.iter().map(|q| q.key.clone()));
+        if let Some(service) = &self.service {
+            service.resolve(wanted);
+        }
+    }
+
+    pub fn retry(&mut self, library: &Library) {
+        self.asked.clear();
+        self.art.borrow_mut().failed.clear();
+        self.lookup(library);
+    }
+
+    pub fn apply(&mut self, event: Event) -> bool {
+        match event {
+            Event::Matched(list) => {
+                for (key, show) in list {
+                    self.asked.remove(&key);
+                    let id = show.map(|show| {
+                        let id = show.id;
+                        self.shows.insert(id, show);
+                        id
+                    });
+                    self.matches.insert(key, id);
+                }
+                true
+            }
+            Event::Updated(show) => {
+                self.shows.insert(show.id, show);
+                true
+            }
+            Event::Art { url, kind, picture } => self.art.borrow_mut().arrived((url, kind), picture),
+            Event::Offline => {
+                self.asked.clear();
+                false
+            }
+        }
+    }
+
+    fn show(&self, key: &str) -> Option<&Show> {
+        let id = (*self.matches.get(key)?)?;
+        self.shows.get(&id).map(|s| &**s)
+    }
+
+    pub fn series(&self, series: &Series) -> Option<&Show> {
+        self.by_key(&series.key)
+    }
+
+    pub fn titled(&self, title: &str) -> Option<&Show> {
+        self.by_key(&series_key(title))
+    }
+
+    fn by_key(&self, key: &str) -> Option<&Show> {
+        self.seasons
+            .get(key)?
+            .iter()
+            .find_map(|(_, match_key)| self.show(match_key))
+    }
+
+    pub fn episode(&self, series: &Series, episode: &Episode) -> Option<(&Show, Option<&EpisodeInfo>)> {
+        let season = episode.parsed.season.unwrap_or(1).max(1);
+        let seasons = self.seasons.get(&series.key)?;
+        let show = seasons
+            .iter()
+            .find(|(s, _)| *s == season)
+            .and_then(|(_, key)| self.show(key))
+            .or_else(|| self.series(series))?;
+        let info = match (&episode.parsed.kind, &episode.parsed.episode) {
+            (Kind::Episode, Some(number)) => show.episode(number.number),
+            (Kind::Episode, None) if show.is_movie() || series.episodes.len() == 1 => show.episode(1),
+            _ => None,
+        };
+        Some((show, info))
+    }
+
+    pub fn image(&self, url: &str, kind: ArtKind) -> Image {
+        if url.is_empty() {
+            return Image::default();
+        }
+        let mut art = self.art.borrow_mut();
+        art.clock += 1;
+        let clock = art.clock;
+        let key = (url.to_string(), kind);
+        if let Some((image, _, used)) = art.images.get_mut(&key) {
+            *used = clock;
+            return image.clone();
+        }
+        if !art.failed.contains(&key)
+            && art.wanted.insert(key)
+            && let Some(service) = &self.service
+        {
+            service.art(url.to_string(), kind);
+        }
+        Image::default()
+    }
+}
+
+impl ArtCache {
+    fn arrived(&mut self, key: (String, ArtKind), picture: Option<Picture>) -> bool {
+        self.wanted.remove(&key);
+        let Some(picture) = picture else {
+            self.failed.insert(key);
+            return false;
+        };
+        let size = picture.rgb.len();
+        let buffer = SharedPixelBuffer::<Rgb8Pixel>::clone_from_slice(&picture.rgb, picture.width, picture.height);
+        self.clock += 1;
+        if let Some((_, old, _)) = self.images.insert(key, (Image::from_rgb8(buffer), size, self.clock)) {
+            self.bytes -= old;
+        }
+        self.bytes += size;
+        while self.bytes > ART_BUDGET && self.images.len() > 1 {
+            let Some(oldest) = self
+                .images
+                .iter()
+                .min_by_key(|(_, (_, _, used))| *used)
+                .map(|(key, _)| key.clone())
+            else {
+                break;
+            };
+            if let Some((_, size, _)) = self.images.remove(&oldest) {
+                self.bytes -= size;
+            }
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use animeos_core::library::build_library;
+    use animeos_core::media::FileEntry;
+
+    use super::*;
+
+    fn library() -> Library {
+        build_library(
+            ["[G] Show S01E01.mkv", "[G] Show S01E02.mkv", "[G] Show S02E01.mkv"]
+                .into_iter()
+                .map(|n| FileEntry {
+                    path: PathBuf::from(format!("D:/anime/{n}")),
+                    size: 1,
+                }),
+        )
+    }
+
+    fn show(id: i64, title: &str) -> Arc<Show> {
+        let mut show = Show {
+            id,
+            romaji: title.into(),
+            ..Show::default()
+        };
+        show.episode_info.insert(
+            1,
+            EpisodeInfo {
+                title: format!("{title} one"),
+                ..EpisodeInfo::default()
+            },
+        );
+        Arc::new(show)
+    }
+
+    #[test]
+    fn episodes_find_the_show_of_their_season() {
+        let library = library();
+        let mut meta = Meta::default();
+        meta.lookup(&library);
+        assert_eq!(meta.asked.len(), 2);
+        assert!(meta.series(&library.series[0]).is_none());
+        meta.apply(Event::Matched(vec![
+            ("show#1".into(), Some(show(1, "Show"))),
+            ("show#2".into(), Some(show(2, "Show II"))),
+        ]));
+        assert!(meta.asked.is_empty());
+        let series = &library.series[0];
+        assert_eq!(meta.series(series).unwrap().id, 1);
+        assert_eq!(meta.titled("[G] show").map(|s| s.id), None);
+        assert_eq!(meta.titled("Show").map(|s| s.id), Some(1));
+        let second = series.episodes.iter().find(|e| e.parsed.season == Some(2)).unwrap();
+        let (found, info) = meta.episode(series, second).unwrap();
+        assert_eq!(found.id, 2);
+        assert_eq!(info.unwrap().title, "Show II one");
+        meta.lookup(&library);
+        assert!(meta.asked.is_empty());
+    }
+
+    #[test]
+    fn a_missing_season_falls_back_to_the_series_show() {
+        let library = library();
+        let mut meta = Meta::default();
+        meta.lookup(&library);
+        meta.apply(Event::Matched(vec![("show#1".into(), Some(show(1, "Show"))), ("show#2".into(), None)]));
+        let series = &library.series[0];
+        let second = series.episodes.iter().find(|e| e.parsed.season == Some(2)).unwrap();
+        assert_eq!(meta.episode(series, second).unwrap().0.id, 1);
+    }
+
+    #[test]
+    fn offline_lets_the_lookups_be_asked_again() {
+        let library = library();
+        let mut meta = Meta::default();
+        meta.lookup(&library);
+        assert!(!meta.apply(Event::Offline));
+        assert!(meta.asked.is_empty());
+        meta.lookup(&library);
+        assert_eq!(meta.asked.len(), 2);
+    }
+
+    #[test]
+    fn the_art_cache_drops_the_oldest_picture_past_its_budget() {
+        let mut art = ArtCache::default();
+        let big = |n: u8| Picture {
+            width: 2048,
+            height: 2048,
+            rgb: vec![n; 2048 * 2048 * 3],
+        };
+        for n in 0..6 {
+            assert!(art.arrived((format!("u{n}"), ArtKind::Banner), Some(big(n))));
+        }
+        assert!(art.bytes <= ART_BUDGET);
+        assert!(!art.images.contains_key(&("u0".to_string(), ArtKind::Banner)));
+        assert!(art.images.contains_key(&("u5".to_string(), ArtKind::Banner)));
+        let gone = ("gone".to_string(), ArtKind::Cover);
+        assert!(!art.arrived(gone.clone(), None));
+        assert!(art.failed.contains(&gone));
+    }
+}

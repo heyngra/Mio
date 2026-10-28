@@ -42,6 +42,7 @@ use crate::{AppWindow, RowData};
 
 mod browse;
 mod cardmenu;
+mod metaui;
 mod choiceui;
 mod onboardingui;
 mod sheets;
@@ -290,6 +291,9 @@ pub struct App {
     clock_timer: Timer,
     battery: Option<animeos_system::Battery>,
     battery_stages: shell::BatteryStages,
+    meta: crate::meta::Meta,
+    meta_timer: Timer,
+    meta_retry_timer: Timer,
 }
 
 pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
@@ -339,6 +343,9 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     }
     install_video(&ui, &player, &counters, &display_hz, &scale);
 
+    let meta = crate::meta::Meta::new(animeos_anilist::Service::start(deps.store.clone(), |event| {
+        post(move |app| app.meta_event(event))
+    }));
     let mut app = App {
         ui: ui.as_weak(),
         store: deps.store,
@@ -407,6 +414,9 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         clock_timer: Timer::default(),
         battery: None,
         battery_stages: shell::BatteryStages::default(),
+        meta,
+        meta_timer: Timer::default(),
+        meta_retry_timer: Timer::default(),
     };
     app.apply_prefs_to_player();
     app.init_system();
@@ -852,6 +862,7 @@ impl App {
         self.rebuild_library();
         self.rebuild_home();
         self.show_screen();
+        self.meta.lookup(&self.library);
     }
 
     fn refresh_drives(&mut self) {
@@ -955,10 +966,20 @@ impl App {
             .and_then(|i| self.library.series.get(i))
             .and_then(|s| {
                 let key = MediaKey::from_path(path);
-                s.episodes
-                    .iter()
-                    .find(|e| e.file.key() == key)
-                    .map(|e| (s.title.clone(), fmt::episode_label(&e.parsed)))
+                s.episodes.iter().find(|e| e.file.key() == key).map(|e| {
+                    let label = fmt::episode_label(&e.parsed);
+                    match self.meta.episode(s, e) {
+                        Some((show, info)) => {
+                            let name = info.map(|i| i.title.as_str()).filter(|t| !t.is_empty());
+                            let label = match (label, name) {
+                                (Some(label), Some(name)) => Some(format!("{label} · {name}")),
+                                (label, name) => label.or(name.map(str::to_string)),
+                            };
+                            (show.title().to_string(), label)
+                        }
+                        None => (s.title.clone(), label),
+                    }
+                })
             });
         match episode {
             Some((title, Some(label))) => (title, label),

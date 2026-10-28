@@ -176,11 +176,11 @@ export component SeriesScreen inherits Rectangle {
                     vertical-alignment: center;
                 }
             }
-            for fact in root.data.facts: HorizontalLayout {
+            for fact[i] in root.data.facts: HorizontalLayout {
                 width: self.preferred-width;
                 spacing: 12px;
                 alignment: start;
-                Rectangle {
+                if i > 0 || root.data.score != "": Rectangle {
                     width: 4px;
                     height: 24px;
                     Rectangle {
@@ -480,13 +480,13 @@ export component SeriesScreen inherits Rectangle {
                         padding-top: 4px;
                         spacing: 8px;
                         alignment: start;
-                        Tag {
+                        if ep.minutes != "": Tag {
                             text: ep.minutes;
                         }
-                        Tag {
+                        if ep.quality != "": Tag {
                             text: ep.quality;
                         }
-                        Tag {
+                        if ep.audio != "": Tag {
                             text: ep.audio;
                         }
                         if ep.left != "": Tag {
