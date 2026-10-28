@@ -12,8 +12,6 @@ use animeos_store::{MemoryStore, SecureStore, SqliteStore, Store, derive, load_o
 use animeos_system::stick::Stick;
 use animeos_ui::{DataState, Deps};
 
-const EXIT_RESTART: u8 = 10;
-
 fn open_folder_store(dir: &Path) -> Arc<dyn Store> {
     match SqliteStore::open(&dir.join("animeos.db")) {
         Ok(store) => Arc::new(store),
@@ -114,9 +112,6 @@ fn main() -> anyhow::Result<ExitCode> {
             std::thread::spawn(move || selftest::run(args, remote, selftest_input));
         }
     })?;
-    if animeos_ui::RESTART.load(Ordering::SeqCst) {
-        return Ok(ExitCode::from(EXIT_RESTART));
-    }
     Ok(ExitCode::from(
         selftest::EXIT_CODE.load(Ordering::SeqCst) as u8
     ))

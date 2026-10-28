@@ -91,26 +91,35 @@ pub const LAYOUTS: &[Layout] = &[
 pub const LAYOUT_FILE: &str = "/run/animeos/xkb-layout";
 
 pub fn current_layout() -> String {
-    std::env::var("XKB_DEFAULT_LAYOUT")
+    fs::read_to_string(LAYOUT_FILE)
         .ok()
+        .map(|s| s.trim().to_string())
         .filter(|v| !v.is_empty())
+        .or_else(|| std::env::var("XKB_DEFAULT_LAYOUT").ok().filter(|v| !v.is_empty()))
         .unwrap_or_else(|| "us".into())
 }
 
-pub fn request_layout(code: &str) -> Result<bool> {
-    request_layout_at(Path::new(LAYOUT_FILE), code)
+pub fn request_layout(code: &str) -> Result<()> {
+    request_layout_at(Path::new(LAYOUT_FILE), code)?;
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        let parent = unsafe { libc::getppid() };
+        if parent > 1 && unsafe { libc::kill(parent, libc::SIGUSR1) } != 0 {
+            anyhow::bail!("could not reach the compositor: {}", std::io::Error::last_os_error());
+        }
+    }
+    Ok(())
 }
 
-fn request_layout_at(file: &Path, code: &str) -> Result<bool> {
+fn request_layout_at(file: &Path, code: &str) -> Result<()> {
     anyhow::ensure!(
         LAYOUTS.iter().any(|l| l.code == code),
         "unknown keyboard layout {code:?}"
     );
-    if fs::read_to_string(file).is_ok_and(|old| old.trim() == code) {
-        return Ok(false);
+    if let Some(dir) = file.parent() {
+        let _ = fs::create_dir_all(dir);
     }
-    fs::write(file, code).with_context(|| format!("writing {}", file.display()))?;
-    Ok(true)
+    fs::write(file, code).with_context(|| format!("writing {}", file.display()))
 }
 
 #[cfg(test)]
@@ -120,11 +129,7 @@ mod tests {
     #[test]
     fn only_known_layouts_are_accepted() {
         let file = std::env::temp_dir().join(format!("animeos-xkb-{}", std::process::id()));
-        assert!(request_layout_at(&file, "de").unwrap());
-        assert!(
-            !request_layout_at(&file, "de").unwrap(),
-            "asking twice is not a change"
-        );
+        request_layout_at(&file, "de").unwrap();
         assert_eq!(fs::read_to_string(&file).unwrap(), "de");
         assert!(request_layout_at(&file, "../../etc").is_err());
         assert!(request_layout_at(&file, "").is_err());
