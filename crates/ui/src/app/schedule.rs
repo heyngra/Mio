@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
 
@@ -13,9 +14,11 @@ use crate::screen::Action;
 use crate::{Browse, CardData, ScheduleDay, ScheduleShow};
 
 const DAY: i64 = 86_400;
+type Season = (&'static str, i64);
 const POSTER_STEP: f32 = 198.0;
 const BAR: usize = 6;
 const HIDE_AIRED: usize = 2;
+const RETRY: Duration = Duration::from_secs(30);
 
 #[derive(Default)]
 pub(super) struct ScheduleState {
@@ -31,11 +34,15 @@ pub(super) struct ScheduleState {
     week_token: u64,
     airings: Option<(i64, Vec<Airing>)>,
     stale: bool,
-    week_failed: bool,
+    week_failed: Option<(i64, Instant)>,
     season_token: u64,
-    shows: Option<((&'static str, i64), Vec<Arc<Show>>, bool)>,
+    shows: Option<(Season, Vec<Arc<Show>>, bool)>,
     season_page: u32,
-    season_failed: bool,
+    season_failed: Option<(Season, Instant)>,
+}
+
+fn failed_lately<T: PartialEq>(failed: &Option<(T, Instant)>, what: &T) -> bool {
+    failed.as_ref().is_some_and(|(f, at)| f == what && at.elapsed() < RETRY)
 }
 
 impl ScheduleState {
@@ -61,9 +68,11 @@ impl App {
         let state = &mut self.schedule;
         if state.mode == 0 {
             let (_, from) = week_start(state.week, now, offset);
-            if state.airings.as_ref().is_none_or(|(at, _)| *at != from) && state.week_token == 0 {
+            if state.airings.as_ref().is_none_or(|(at, _)| *at != from)
+                && state.week_token == 0
+                && !failed_lately(&state.week_failed, &from)
+            {
                 state.week_token = self.meta.token();
-                state.week_failed = false;
                 self.meta.ask(Ask::Schedule {
                     token: state.week_token,
                     from,
@@ -72,7 +81,10 @@ impl App {
             }
         } else {
             let season = current_season(state.season, now, offset);
-            if state.shows.as_ref().is_none_or(|(s, _, _)| *s != season) && state.season_token == 0 {
+            if state.shows.as_ref().is_none_or(|(s, _, _)| *s != season)
+                && state.season_token == 0
+                && !failed_lately(&state.season_failed, &season)
+            {
                 state.season_page = 1;
                 self.ask_season(season, 1);
             }
@@ -82,7 +94,6 @@ impl App {
     fn ask_season(&mut self, (season, year): (&'static str, i64), page: u32) {
         let token = self.meta.token();
         self.schedule.season_token = token;
-        self.schedule.season_failed = false;
         self.meta.ask(Ask::Browse {
             token,
             filter: Filter {
@@ -135,12 +146,14 @@ impl App {
     }
 
     pub(super) fn schedule_failed(&mut self, token: u64) {
+        let now = animeos_anilist::now();
+        let offset = calendar::local_offset();
         if token == self.schedule.week_token {
             self.schedule.week_token = 0;
-            self.schedule.week_failed = true;
+            self.schedule.week_failed = Some((week_start(self.schedule.week, now, offset).1, Instant::now()));
         } else if token == self.schedule.season_token {
             self.schedule.season_token = 0;
-            self.schedule.season_failed = true;
+            self.schedule.season_failed = Some((current_season(self.schedule.season, now, offset), Instant::now()));
         } else {
             return;
         }
@@ -287,11 +300,11 @@ impl App {
                         ""
                     }
                 }
-                _ if state.week_failed => "No connection. The schedule appears once Anime OS is online.",
+                _ if state.week_failed.is_some_and(|(f, _)| f == start_of(monday, offset)) => "No connection. The schedule appears once Anime OS is online.",
                 _ => "Loading...",
             }
         } else if state.shows.is_none() && !state.my_list {
-            if state.season_failed {
+            if state.season_token == 0 && state.season_failed.is_some() {
                 "No connection. The season appears once Anime OS is online."
             } else {
                 "Loading..."
