@@ -62,8 +62,13 @@ pub fn profile_text(passphrase: &str) -> String {
 
 pub fn write_profile(dir: &Path, ssid: &str, passphrase: &str) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
-    let path = dir.join(profile_file_name(ssid, "psk"));
-    std::fs::write(&path, profile_text(passphrase))?;
+    let (kind, text) = if passphrase.is_empty() {
+        ("open", "[Settings]\nAutoConnect=true\n".to_string())
+    } else {
+        ("psk", profile_text(passphrase))
+    };
+    let path = dir.join(profile_file_name(ssid, kind));
+    std::fs::write(&path, text)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
