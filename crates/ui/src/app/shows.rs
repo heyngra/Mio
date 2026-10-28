@@ -1,0 +1,317 @@
+use std::sync::Arc;
+
+use animeos_anilist::{Ask, Filter, Show};
+use slint::ComponentHandle;
+
+use super::App;
+use super::preview::grid_step;
+use crate::Browse;
+use crate::input::{Input, Key};
+use crate::screen::{Action, Screen};
+
+const POSTER_STEP: f32 = 198.0;
+
+pub(super) struct ShowsState {
+    pub title: String,
+    pub subtitle: String,
+    filter: Filter,
+    pub list: Vec<Arc<Show>>,
+    page: u32,
+    more: bool,
+    pub token: u64,
+    failed: bool,
+    selected: Option<usize>,
+    pub back: Screen,
+}
+
+impl App {
+    pub(super) fn open_shows(&mut self, title: &str, subtitle: &str, filter: Filter) {
+        let back = if self.screen == Screen::Shows {
+            self.shows.as_ref().map_or(Screen::Home, |s| s.back)
+        } else {
+            self.screen
+        };
+        self.shows = Some(ShowsState {
+            title: title.to_string(),
+            subtitle: subtitle.to_string(),
+            filter,
+            list: Vec::new(),
+            page: 0,
+            more: true,
+            token: 0,
+            failed: false,
+            selected: Some(0),
+            back,
+        });
+        self.shows_ask(1);
+        self.screen = Screen::Shows;
+        self.show_screen();
+    }
+
+    fn shows_ask(&mut self, page: u32) {
+        let token = self.meta.token();
+        let Some(state) = &mut self.shows else { return };
+        state.token = token;
+        state.failed = false;
+        let filter = state.filter.clone();
+        self.meta.ask(Ask::Browse { token, filter, page });
+    }
+
+    pub(super) fn shows_token(&self) -> u64 {
+        self.shows.as_ref().map_or(0, |s| s.token)
+    }
+
+    pub(super) fn shows_browsed(&mut self, page: u32, shows: Vec<Arc<Show>>, more: bool) {
+        for show in &shows {
+            self.meta.keep(show.clone());
+        }
+        let Some(state) = &mut self.shows else { return };
+        state.token = 0;
+        if page == 1 {
+            state.list.clear();
+        }
+        for show in shows {
+            if !state.list.iter().any(|s| s.id == show.id) {
+                state.list.push(show);
+            }
+        }
+        state.page = page;
+        state.more = more;
+        if self.screen == Screen::Shows {
+            self.sync_shows();
+        }
+    }
+
+    pub(super) fn shows_failed(&mut self) {
+        let Some(state) = &mut self.shows else { return };
+        state.token = 0;
+        state.failed = true;
+        if self.screen == Screen::Shows {
+            self.sync_shows();
+        }
+    }
+
+    pub(super) fn shows_seen(&mut self, seen: usize) {
+        if self.screen != Screen::Shows {
+            return;
+        }
+        let cols = self.page_cols(POSTER_STEP);
+        let Some(state) = &self.shows else { return };
+        if state.more && !state.failed && state.token == 0 && seen + cols * 2 >= state.list.len() {
+            let page = state.page + 1;
+            self.shows_ask(page);
+        }
+    }
+
+    pub(super) fn shows_picked(&mut self, index: usize) {
+        if self.ignore_input || self.screen != Screen::Shows {
+            return;
+        }
+        let Some(state) = &mut self.shows else { return };
+        let Some(id) = state.list.get(index).map(|s| s.id) else { return };
+        state.selected = Some(index);
+        self.open_show(id);
+    }
+
+    pub(super) fn shows_back(&mut self) {
+        if self.ignore_input || self.screen != Screen::Shows {
+            return;
+        }
+        self.handle(Action::Back);
+    }
+
+    pub(super) fn leave_shows(&mut self) {
+        self.screen = self.shows.take().map_or(Screen::Home, |s| s.back);
+        if self.screen == Screen::Home {
+            self.rebuild_home();
+        }
+        self.show_screen();
+    }
+
+    pub(super) fn sync_shows(&self) {
+        let Some(ui) = self.ui() else { return };
+        let b = ui.global::<Browse>();
+        let Some(state) = &self.shows else { return };
+        let cards: Vec<_> = state.list.iter().map(|s| self.show_card(s, self.show_line(s))).collect();
+        let note = if state.failed {
+            "No connection to AniList. The list appears once Anime OS is online."
+        } else if state.token != 0 {
+            "Loading..."
+        } else if state.list.is_empty() {
+            "Nothing on AniList fits that."
+        } else {
+            ""
+        };
+        b.set_shows_title(state.title.as_str().into());
+        b.set_shows_subtitle(state.subtitle.as_str().into());
+        b.set_shows_selected(state.selected.map_or(-1, |i| i.min(cards.len().saturating_sub(1)) as i32));
+        b.set_shows_back_focused(state.selected.is_none());
+        b.set_shows_note(note.into());
+        crate::models::sync(b.get_shows_cards(), cards, |m| b.set_shows_cards(m));
+    }
+
+    pub(super) fn input_shows(&mut self, input: Input) -> Option<Action> {
+        if input.is_back() {
+            return Some(Action::Back);
+        }
+        let cols = self.page_cols(POSTER_STEP);
+        let state = self.shows.as_mut()?;
+        let len = state.list.len();
+        match (state.selected, input.key) {
+            (None, Key::Enter | Key::Space) => return Some(Action::Back),
+            (None, Key::Down) if len > 0 => state.selected = Some(0),
+            (None, _) => return None,
+            (Some(i), Key::Enter | Key::Space) => {
+                self.shows_picked(i);
+                return None;
+            }
+            (Some(i), Key::Up) if i < cols => state.selected = None,
+            (Some(i), key) => {
+                let next = grid_step(i.min(len.saturating_sub(1)), len, cols, key)?;
+                state.selected = Some(next);
+                self.shows_seen(next + 1);
+            }
+        }
+        self.sync_shows();
+        None
+    }
+}
+
+pub(super) fn home_lists(now: i64, offset: i64) -> Vec<(&'static str, String, Filter)> {
+    use crate::calendar::{day_of, season_label, season_of, shift_season};
+    let (season, year) = season_of(day_of(now, offset));
+    let (next, next_year) = shift_season(season, year, 1);
+    let sorted = |sort: &str| Filter {
+        sort: Some(sort.into()),
+        ..Filter::default()
+    };
+    let in_season = |season: &str, year: i64| Filter {
+        season: Some(season.into()),
+        year: Some(year as u32),
+        sort: Some("POPULARITY_DESC".into()),
+        ..Filter::default()
+    };
+    let genre = |genre: &str| Filter {
+        genre: Some(genre.into()),
+        sort: Some("TRENDING_DESC".into()),
+        ..Filter::default()
+    };
+    vec![
+        ("Trending now", "Trending on AniList".into(), sorted("TRENDING_DESC")),
+        ("Popular this season", season_label(season, year), in_season(season, year)),
+        ("Coming next season", season_label(next, next_year), in_season(next, next_year)),
+        ("All-time popular", "The most members on AniList".into(), sorted("POPULARITY_DESC")),
+        ("Top rated", "The best scores on AniList".into(), sorted("SCORE_DESC")),
+        ("Romance", "Trending romance".into(), genre("Romance")),
+        ("Action", "Trending action".into(), genre("Action")),
+        ("Comedy", "Trending comedy".into(), genre("Comedy")),
+        ("Fantasy", "Trending fantasy".into(), genre("Fantasy")),
+    ]
+}
+
+impl App {
+    pub(super) fn ask_home_lists(&mut self) {
+        let failed_lately = self.home_lists_failed.is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(60));
+        if self.home_lists_token != 0 || failed_lately || self.home_lists_at.is_some_and(|at| at.elapsed() < HOME_REFRESH) {
+            return;
+        }
+        let token = self.meta.token();
+        self.home_lists_token = token;
+        let filters = home_lists(animeos_anilist::now(), crate::calendar::local_offset())
+            .into_iter()
+            .map(|(_, _, f)| f)
+            .collect();
+        self.meta.ask(Ask::Shelves {
+            token,
+            key: "home".into(),
+            filters,
+        });
+    }
+
+    pub(super) fn home_lists_loaded(&mut self, lists: Vec<Vec<Arc<Show>>>, fresh: bool) {
+        if fresh {
+            self.home_lists_token = 0;
+            self.home_lists_at = Some(std::time::Instant::now());
+        }
+        for show in lists.iter().flatten() {
+            self.meta.keep(show.clone());
+        }
+        self.home_lists = lists;
+        if self.screen == Screen::Home {
+            self.rebuild_home();
+            self.sync_home();
+        }
+    }
+
+    pub(super) fn home_lists_failed(&mut self) {
+        self.home_lists_token = 0;
+        self.home_lists_failed = Some(std::time::Instant::now());
+    }
+
+    pub(super) fn anilist_shelves(&self) -> Vec<crate::home::Shelf> {
+        let lists = home_lists(animeos_anilist::now(), crate::calendar::local_offset());
+        lists
+            .iter()
+            .zip(&self.home_lists)
+            .filter(|(_, shows)| !shows.is_empty())
+            .map(|((title, _, _), shows)| shows_shelf(self, title, shows.iter().map(|s| &**s), "More"))
+            .collect()
+    }
+
+    pub(super) fn sequels_shelf(&mut self) -> Option<crate::home::Shelf> {
+        let mut sequels: Vec<Show> = Vec::new();
+        for series in &self.library.series {
+            let Some(show) = self.meta.series(series) else { continue };
+            for related in show.related.iter().filter(|r| r.relation == "SEQUEL") {
+                let s = &related.show;
+                let out = matches!(s.status.as_str(), "FINISHED" | "RELEASING");
+                let anime = !matches!(s.format.as_str(), "MANGA" | "NOVEL" | "ONE_SHOT" | "");
+                if out && anime && sequels.iter().all(|q| q.id != s.id) {
+                    sequels.push(s.clone());
+                }
+            }
+        }
+        sequels.retain(|s| self.meta.local_series(&self.library, s.id).is_none());
+        if sequels.is_empty() {
+            return None;
+        }
+        for s in &sequels {
+            self.meta.keep(Arc::new(s.clone()));
+        }
+        Some(shows_shelf(self, "Sequels you missed", sequels.iter(), ""))
+    }
+
+    pub(super) fn open_home_list(&mut self, title: &str) -> bool {
+        let lists = home_lists(animeos_anilist::now(), crate::calendar::local_offset());
+        let Some((title, subtitle, filter)) = lists.into_iter().find(|(t, _, _)| *t == title) else {
+            return false;
+        };
+        self.open_shows(title, &subtitle, filter);
+        true
+    }
+}
+
+const HOME_REFRESH: std::time::Duration = std::time::Duration::from_secs(3 * 3600);
+
+fn shows_shelf<'a>(app: &App, title: &str, shows: impl Iterator<Item = &'a Show>, more: &'static str) -> crate::home::Shelf {
+    let shows: Vec<&Show> = shows.collect();
+    crate::home::Shelf {
+        title: title.to_string(),
+        wide: false,
+        tag: "",
+        tag_icon: "",
+        tag_accent: false,
+        more,
+        cells: shows.iter().map(|s| crate::home::Cell::Show(s.id)).collect(),
+        cards: shows
+            .iter()
+            .map(|s| crate::home::Card {
+                title: s.title().to_string(),
+                meta: app.show_line(s),
+                source: if app.meta.local_series(&app.library, s.id).is_some() { "hard-drive" } else { "" },
+                art: s.title().to_string(),
+                ..crate::home::Card::default()
+            })
+            .collect(),
+    }
+}
