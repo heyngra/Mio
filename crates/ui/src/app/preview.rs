@@ -420,10 +420,8 @@ impl App {
                 let up_leaves = if preview.tab == 0 { index == page_top } else { index < cols };
                 if input.key == Key::Up && up_leaves {
                     preview.part = if preview.tab == 0 && count > PER_PAGE { Part::Range } else { Part::Tabs };
-                } else if let Some(next) = grid_step(index, preview.nav.len(), cols, input.key) {
-                    preview.nav.select(next);
                 } else {
-                    return None;
+                    preview.nav.select(grid_step(index, preview.nav.len(), cols, input.key)?);
                 }
             }
         }
