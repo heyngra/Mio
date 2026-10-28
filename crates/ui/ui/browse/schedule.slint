@@ -13,6 +13,7 @@ export component ScheduleScreen inherits Rectangle {
     in property <int> mode;
     in property <bool> my-list;
     in property <bool> hide-aired;
+    in property <string> sort;
     in property <int> sel-day: -1;
     in property <int> sel-show: -1;
     in property <[CardData]> season;
@@ -21,6 +22,7 @@ export component ScheduleScreen inherits Rectangle {
     callback week-picked(int);
     callback my-list-toggled();
     callback hide-aired-toggled();
+    callback sort-clicked();
     callback today();
     callback shift(int);
     callback show-clicked(int, int);
@@ -92,6 +94,18 @@ export component ScheduleScreen inherits Rectangle {
                 focused: root.bar-focus == 1;
                 clicked => {
                     root.my-list-toggled();
+                }
+            }
+        }
+        if root.mode == 1: VerticalLayout {
+            alignment: center;
+            Chip {
+                text: root.sort;
+                icon: Icons.arrow-up-down;
+                icon-size: 16px;
+                focused: root.bar-focus == 2;
+                clicked => {
+                    root.sort-clicked();
                 }
             }
         }
