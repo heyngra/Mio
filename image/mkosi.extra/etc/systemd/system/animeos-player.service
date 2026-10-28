@@ -3,12 +3,12 @@ Description=Anime OS player under cage (phase 1 spike)
 ConditionKernelCommandLine=animeos.mode=player
 After=systemd-user-sessions.service systemd-udev-settle.service getty@tty1.service animeos-data.service iwd.service plymouth-start.service
 Wants=systemd-udev-settle.service animeos-data.service iwd.service
-Conflicts=getty@tty1.service plymouth-quit.service
-OnFailure=plymouth-quit.service
+Conflicts=getty@tty1.service
 
 [Service]
 Type=simple
 ExecStart=/usr/local/bin/animeos-player
+ExecStopPost=-/bin/plymouth quit
 ExecStopPost=-/bin/systemctl --no-block start getty@tty1.service
 StandardInput=tty
 TTYPath=/dev/tty1
