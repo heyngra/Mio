@@ -7,7 +7,7 @@ use animeos_core::media::MediaKey;
 use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
-use crate::{Store, WatchRecord, folder_string};
+use crate::{Store, WatchRecord, check_blob_name, folder_string};
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -27,6 +27,11 @@ const MIGRATIONS: &[&str] = &["
     CREATE TABLE setting (
         name TEXT PRIMARY KEY NOT NULL,
         value TEXT NOT NULL
+    );
+", "
+    CREATE TABLE blob (
+        name TEXT PRIMARY KEY NOT NULL,
+        bytes BLOB NOT NULL
     );
 "];
 
@@ -197,6 +202,23 @@ impl Store for SqliteStore {
     fn remove_setting(&self, name: &str) -> Result<()> {
         self.conn()
             .execute("DELETE FROM setting WHERE name = ?1", params![name])?;
+        Ok(())
+    }
+
+    fn blob(&self, name: &str) -> Result<Option<Vec<u8>>> {
+        check_blob_name(name)?;
+        Ok(self
+            .conn()
+            .query_row("SELECT bytes FROM blob WHERE name = ?1", params![name], |row| row.get(0))
+            .optional()?)
+    }
+
+    fn set_blob(&self, name: &str, bytes: &[u8]) -> Result<()> {
+        check_blob_name(name)?;
+        self.conn().execute(
+            "INSERT INTO blob (name, bytes) VALUES (?1, ?2) ON CONFLICT(name) DO UPDATE SET bytes = excluded.bytes",
+            params![name, bytes],
+        )?;
         Ok(())
     }
 

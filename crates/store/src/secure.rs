@@ -9,9 +9,10 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::crypt::{self, DeviceKeys};
-use crate::{MemoryStore, Store, WatchRecord};
+use crate::{MemoryStore, Store, WatchRecord, check_blob_name};
 
 const FILE_NAME: &str = "store.bin";
+const BLOB_DIR: &str = "cache";
 
 #[derive(Serialize, Deserialize, Default)]
 struct Snapshot {
@@ -205,6 +206,25 @@ impl Store for SecureStore {
         self.mem.settings_with_prefix(prefix)
     }
 
+    fn blob(&self, name: &str) -> Result<Option<Vec<u8>>> {
+        check_blob_name(name)?;
+        let path = self.dir.join(BLOB_DIR).join(name);
+        match fs::read(&path) {
+            Ok(bytes) => Ok(crypt::open(&self.key, &bytes).ok()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
+        }
+    }
+
+    fn set_blob(&self, name: &str, bytes: &[u8]) -> Result<()> {
+        check_blob_name(name)?;
+        if !self.attached.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        let sealed = crypt::seal(&self.key, bytes)?;
+        crypt::write_atomic(&self.dir.join(BLOB_DIR).join(name), &sealed)
+    }
+
     fn detach(&self) {
         if self.attached.swap(false, Ordering::AcqRel)
             && let Some(hook) = self.hook().as_ref()
@@ -282,6 +302,21 @@ mod tests {
             duration: 1400.0,
             updated_at: 9,
         }
+    }
+
+    #[test]
+    fn blobs_are_sealed_files_and_skipped_while_detached() {
+        let dir = TempDir::new("blobs");
+        let store = SecureStore::open(&dir.0, &keys(3)).unwrap();
+        crate::tests::blobs_contract(&store);
+        store.set_blob("show-1", b"Sousou no Frieren").unwrap();
+        let raw = fs::read(dir.0.join(BLOB_DIR).join("show-1")).unwrap();
+        assert!(!String::from_utf8_lossy(&raw).contains("Frieren"));
+        let other = SecureStore::open(&dir.0, &keys(4)).unwrap();
+        assert_eq!(other.blob("show-1").unwrap(), None);
+        store.detach();
+        store.set_blob("later", b"x").unwrap();
+        assert_eq!(store.blob("later").unwrap(), None);
     }
 
     #[test]
