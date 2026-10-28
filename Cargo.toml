@@ -6,6 +6,7 @@ members = [
     "crates/player",
     "crates/system",
     "crates/sources",
+    "crates/anilist",
     "crates/ui",
     "crates/animeos",
     "spikes/slint-mpv",
@@ -26,6 +27,7 @@ animeos-core = { path = "crates/core" }
 animeos-store = { path = "crates/store" }
 animeos-player = { path = "crates/player" }
 animeos-sources = { path = "crates/sources" }
+animeos-anilist = { path = "crates/anilist" }
 animeos-ui = { path = "crates/ui" }
 animeos-system = { path = "crates/system" }
 
