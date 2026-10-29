@@ -15,15 +15,18 @@ export component SeriesScreen inherits Rectangle {
     in property <int> action: 0;
     in property <int> episode: 0;
     in property <string> sort-label: "Oldest first";
+    in property <bool> synopsis-open;
     callback back();
     callback action-picked(int);
     callback range-picked(int);
     callback episode-picked(int);
     callback tab-picked(int);
     callback related-picked(int);
+    callback synopsis-picked();
+    callback synopsis-long-changed(bool);
 
     private property <length> side: 40px;
-    private property <length> body-top: 711px;
+    private property <length> body-top: 711px + root.below-shift;
     private property <length> row-step: 155.8px;
     private property <length> row-h: 151.8px;
     private property <length> text-x: 274px;
@@ -39,6 +42,12 @@ export component SeriesScreen inherits Rectangle {
         : root.data.tab == 2
         ? ceil(root.data.characters.length / root.person-cols) * (root.person-h + root.grid-gap)
         : root.data.episodes.length * root.row-step;
+    private property <length> synopsis-w: min(850px, root.width - 2 * root.side - 354px);
+    private property <length> synopsis-clamp: 74.4px;
+    private property <length> synopsis-full: desc.preferred-height;
+    private property <bool> synopsis-long: root.synopsis-full > root.synopsis-clamp;
+    private property <length> synopsis-grow: root.synopsis-open ? max(0px, root.synopsis-full - root.synopsis-clamp) : 0px;
+    private property <length> below-shift: root.synopsis-grow + (root.synopsis-long && root.data.local ? 48px : 0px);
 
     page := Flickable {
         x: 0px;
@@ -223,11 +232,11 @@ export component SeriesScreen inherits Rectangle {
                 kind: "normal";
             }
         }
-        Text {
+        desc := Text {
             x: root.side;
             y: 469px;
-            width: min(850px, parent.width - 2 * root.side - 354px);
-            height: 74.4px;
+            width: root.synopsis-w;
+            height: root.synopsis-open ? root.synopsis-full : min(root.synopsis-full, root.synopsis-clamp);
             text: root.data.synopsis;
             color: Theme.dim;
             font-size: 16px;
@@ -237,9 +246,22 @@ export component SeriesScreen inherits Rectangle {
             overflow: elide;
             vertical-alignment: top;
         }
+        if root.synopsis-long: Button {
+            x: root.side;
+            y: 469px + (root.synopsis-open ? root.synopsis-full : root.synopsis-clamp) + 4px;
+            text: root.synopsis-open ? @tr("See less") : @tr("See more");
+            icon: root.synopsis-open ? Icons.chevron-up : Icons.chevron-down;
+            icon-end: true;
+            kind: "ghost";
+            small: true;
+            focused: root.focus-part == 4;
+            clicked => {
+                root.synopsis-picked();
+            }
+        }
         if root.data.local: HorizontalLayout {
             x: root.side;
-            y: 565.4px;
+            y: 565.4px + root.below-shift;
             height: 52px;
             spacing: 12px;
             alignment: start;
@@ -359,7 +381,7 @@ export component SeriesScreen inherits Rectangle {
         }
         HorizontalLayout {
             x: root.side;
-            y: 647.4px;
+            y: 647.4px + root.below-shift;
             width: parent.width - 2 * root.side;
             height: 49.6px;
             spacing: 12px;
@@ -639,6 +661,17 @@ export component SeriesScreen inherits Rectangle {
         ? root.body-top + floor(root.episode / root.person-cols) * (root.person-h + root.grid-gap)
         : root.body-top + root.episode * root.row-step;
     private property <length> ring-h: root.data.tab == 1 ? root.poster-h : root.data.tab == 2 ? root.person-h : root.row-h;
+    changed focus-part => {
+        if root.focus-part == 4 {
+            page.content-y = 0px;
+        }
+    }
+    init => {
+        root.synopsis-long-changed(root.synopsis-long);
+    }
+    changed synopsis-long => {
+        root.synopsis-long-changed(root.synopsis-long);
+    }
     changed episode => {
         if root.focus-part == 2 {
             if root.ring-top < -page.content-y + 80px {

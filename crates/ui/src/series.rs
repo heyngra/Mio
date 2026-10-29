@@ -16,6 +16,7 @@ pub enum Focus {
     Range,
     #[default]
     Episodes,
+    Synopsis,
 }
 
 pub struct SeriesState {
@@ -28,6 +29,7 @@ pub struct SeriesState {
     pub range: usize,
     pub tab: usize,
     pub other: ListNav,
+    pub synopsis_open: bool,
 }
 
 impl SeriesState {
@@ -55,6 +57,7 @@ impl SeriesState {
             range: current / PER_PAGE,
             tab: 0,
             other: ListNav::new(0),
+            synopsis_open: false,
         }
     }
 

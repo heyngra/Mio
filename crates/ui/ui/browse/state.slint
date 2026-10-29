@@ -18,6 +18,8 @@ export global Browse {
     in property <int> series-focus;
     in property <int> series-action;
     in property <int> series-episode;
+    in property <bool> series-synopsis-open;
+    in-out property <bool> series-synopsis-long;
     in property <string> search-text;
     in property <bool> search-caret;
     in property <[FilterItem]> search-scope;
@@ -47,6 +49,7 @@ export global Browse {
     callback series-episode-picked(int);
     callback series-tab-picked(int);
     callback series-related-picked(int);
+    callback series-synopsis-picked();
     callback search-focus();
     callback search-clear();
     callback search-filters-toggled();
