@@ -435,7 +435,6 @@ const repoModal = ({ url = "", error = false, keys = true } = {}) => `<div class
   <div class="dim" style="margin-top:6px">Paste or type the address of a Shiru or Hayase extension repository</div>
   <div class="field focus" style="margin-top:22px;${error ? "border-color:var(--danger)" : ""}"><span class="grow ell" style="color:var(--text)">${url}<span style="display:inline-block;width:2px;height:24px;background:var(--accent);vertical-align:middle;margin-left:2px"></span></span>
     <div class="btn sm icon ghost">${ic("clipboard-paste", "i20")}</div></div>
-  ${error ? `<div style="margin-top:10px;font-size:14px;color:var(--danger)">This isn't a Shiru or Hayase repository. The address should point to an index.json file.</div>` : ""}
   <div class="actions"><div class="btn ghost">Cancel</div><div class="btn primary">Add</div></div></div>`;
 SCREENS["extension-add"] = () => over(SCREENS["settings-extensions"](), repoModal({ url: "…Nicothekiller/Hayase-Extensions/raw/branch/main/index.json" }) + osk({ go: "Add" }));
 SCREENS["extension-add-error"] = () => over(SCREENS["settings-extensions"](), repoModal({ url: "https://example.org/anime", error: true, keys: false }));

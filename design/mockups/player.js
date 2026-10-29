@@ -152,7 +152,7 @@ SCREENS["player-buffering"] = ({ lowRam = false } = {}) => playerBase({ controls
       <circle cx="44" cy="44" r="38" stroke="var(--accent)" stroke-width="7" fill="none" stroke-dasharray="239" stroke-dashoffset="160" stroke-linecap="round" transform="rotate(-90 44 44)"/></svg>
     <div style="font-weight:700;font-size:18px">Buffering 34%</div>
     <div style="height:40px;padding:0 16px;border-radius:20px;background:#000000a0;display:flex;align-items:center;gap:16px;font-weight:600;font-size:14px;color:#ffffffd0">
-      <span class="row gap4">${ic("arrow-down", "i16")}6.2 MB/s</span><span class="row gap4">${ic("users", "i16")}38 peers</span>${lowRam ? "" : `<span class="row gap4">${ic("shield-check", "i16")}VPN</span>`}</div>${lowRam ? `<div style="font-size:14px;font-weight:600;color:#ffffffa0">Low memory: seeking back may download again</div>` : ""}</div>` });
+      <span class="row gap4">${ic("arrow-down", "i16")}6.2 MB/s</span><span class="row gap4">${ic("users", "i16")}38 peers</span>${lowRam ? "" : `<span class="row gap4">${ic("shield-check", "i16")}VPN</span>`}</div></div>` });
 
 SCREENS["player-buffering-lowram"] = () => SCREENS["player-buffering"]({ lowRam: true });
 
