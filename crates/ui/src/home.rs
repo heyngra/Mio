@@ -414,6 +414,74 @@ impl HomeState {
         }
     }
 
+    pub fn history(history: &[WatchRecord], library: &Library, today: i64) -> Self {
+        let mut shelves: Vec<Shelf> = Vec::new();
+        for record in history {
+            let group = day_group(record.updated_at, today);
+            let (cell, card) = record_card(record, library);
+            match shelves.last_mut() {
+                Some(shelf) if shelf.title == group => {
+                    shelf.cells.push(cell);
+                    shelf.cards.push(card);
+                }
+                _ => shelves.push(Shelf {
+                    title: group.into(),
+                    wide: true,
+                    tag: "",
+                    tag_icon: "",
+                    tag_accent: false,
+                    more: "",
+                    cells: vec![cell],
+                    cards: vec![card],
+                }),
+            }
+        }
+        if let Some(first) = shelves.first_mut() {
+            first.more = "Home";
+        }
+        let nav = GridNav::new(shelves.iter().map(|s| s.cells.len()).collect());
+        Self {
+            nav,
+            hero: None,
+            slides: Vec::new(),
+            slide: 0,
+            shelves,
+            searching: false,
+            history: true,
+        }
+    }
+
+    pub fn add_shelf(&mut self, shelf: Shelf) {
+        let at = self
+            .shelves
+            .iter()
+            .take_while(|s| s.title == "Continue watching" || s.title == "New episodes")
+            .count();
+        self.insert_shelf(at, shelf);
+    }
+
+    pub fn push_shelf(&mut self, shelf: Shelf) {
+        self.insert_shelf(self.shelves.len(), shelf);
+    }
+
+    fn insert_shelf(&mut self, at: usize, shelf: Shelf) {
+        let offset = usize::from(self.hero.is_some());
+        let (row, col) = (self.nav.row(), self.nav.col());
+        self.shelves.insert(at, shelf);
+        self.nav = self.grid();
+        let row = if row >= at + offset { row + 1 } else { row };
+        self.nav.select(row, col);
+    }
+
+    fn grid(&self) -> GridNav {
+        let mut rows = Vec::new();
+        if let Some(hero) = &self.hero {
+            rows.push(hero.buttons());
+        }
+        rows.extend(self.shelves.iter().map(|s| s.cells.len()));
+        GridNav::new(rows)
+    }
+
     pub fn shelf_of(&self, row: usize) -> Option<&Shelf> {
         let offset = usize::from(self.hero.is_some());
         row.checked_sub(offset).and_then(|r| self.shelves.get(r))
