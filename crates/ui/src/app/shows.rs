@@ -248,22 +248,31 @@ impl App {
         self.home_lists_failed = Some(std::time::Instant::now());
     }
 
-    pub(super) fn airing_hero(&self) -> Option<crate::home::Hero> {
-        let airing = |list: usize| self.home_lists.get(list)?.iter().find(|s| s.status == "RELEASING");
-        let show = airing(1).or_else(|| airing(0))?;
-        Some(crate::home::Hero {
-            kicker: "AIRING THIS SEASON",
-            title: show.title().to_string(),
-            score: String::new(),
-            facts: Vec::new(),
-            genres: Vec::new(),
-            desc: String::new(),
-            play: "Details".into(),
-            series: None,
-            path: std::path::PathBuf::new(),
-            record: None,
-            show: Some(show.id),
-        })
+    pub(super) fn airing_heroes(&self) -> Vec<crate::home::Hero> {
+        let mut heroes: Vec<crate::home::Hero> = Vec::new();
+        let lists = [1, 0].into_iter().filter_map(|list| self.home_lists.get(list)).flatten();
+        for show in lists.filter(|s| s.status == "RELEASING") {
+            if heroes.len() == crate::home::HERO_SLIDES {
+                break;
+            }
+            if heroes.iter().any(|h| h.show == Some(show.id)) {
+                continue;
+            }
+            heroes.push(crate::home::Hero {
+                kicker: "AIRING THIS SEASON",
+                title: show.title().to_string(),
+                score: String::new(),
+                facts: Vec::new(),
+                genres: Vec::new(),
+                desc: String::new(),
+                play: "Details".into(),
+                series: None,
+                path: std::path::PathBuf::new(),
+                record: None,
+                show: Some(show.id),
+            });
+        }
+        heroes
     }
 
     pub(super) fn anilist_shelves(&self) -> Vec<crate::home::Shelf> {
