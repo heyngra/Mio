@@ -113,7 +113,7 @@ SCREENS["player-skip"] = () => playerBase({ controls: false, sub: "", extra: `
   <div class="skip">Skip opening${ic("chevrons-right", "i20")}</div>
   <div style="position:absolute;left:32px;right:32px;bottom:24px">${seekbar(0.03, { buffered: 0.2 })}</div>` });
 
-SCREENS["player-next"] = () => playerBase({ controls: false, extra: `
+SCREENS["player-next"] = ({ release = false } = {}) => playerBase({ controls: false, extra: `
   <div style="position:absolute;inset:0;background:linear-gradient(90deg,transparent 30%,#000000e0 72%)"></div>
   <div style="position:absolute;right:40px;bottom:60px;width:460px">
     <div style="color:#ffffffb0;font-weight:700;letter-spacing:1px;font-size:14px">UP NEXT</div>
@@ -124,9 +124,16 @@ SCREENS["player-next"] = () => playerBase({ controls: false, extra: `
           <circle cx="52" cy="52" r="46" stroke="var(--accent)" stroke-width="6" fill="none" stroke-dasharray="289" stroke-dashoffset="100" stroke-linecap="round" transform="rotate(-90 52 52)"/>
           <text x="52" y="62" text-anchor="middle" fill="#fff" font-size="30" font-weight="800" font-family="Inter">7</text></svg></div></div>
     <div style="font-size:22px;font-weight:700;margin-top:14px">Episode 6 · ${epTitle(FRIEREN, 6)}</div>
+    ${release ? `<div class="row gap12" style="margin-top:10px;font-size:15px;font-weight:600;color:#ffffffd0">
+      <span class="grow ell">SubsPlease · 1080p · 1.4 GB</span><span style="color:var(--accent);font-weight:700;flex:none">Change</span></div>
+    <div class="row gap12" style="margin-top:12px">
+      <div style="flex:1;height:5px;border-radius:3px;background:#ffffff26;overflow:hidden"><div style="width:100%;height:100%;background:var(--accent)"></div></div>
+      <span style="font-size:14px;font-weight:600;color:#ffffffb0">Ready</span></div>` : ""}
     <div class="row gap12" style="margin-top:18px"><div class="btn primary grow">${ic("play", "i20")}Play now</div><div class="btn" style="background:#ffffff1f;color:#fff;border-color:#ffffff1f">Cancel</div></div>
   </div>
   <div style="position:absolute;left:32px;right:32px;bottom:24px;opacity:.6">${seekbar(0.955, { buffered: 1 })}</div>` });
+
+SCREENS["player-next-release"] = () => SCREENS["player-next"]({ release: true });
 
 SCREENS["player-gestures"] = () => playerBase({ controls: false, sub: "Even if I find a spell to fix it,<br>it won't bring back the time I lost.", extra: `
   <div style="position:absolute;left:0;top:0;bottom:0;width:36%;background:radial-gradient(ellipse at 0% 50%,#ffffff38,transparent 70%);border-radius:0 50% 50% 0"></div>
@@ -139,13 +146,15 @@ SCREENS["player-gestures"] = () => playerBase({ controls: false, sub: "Even if I
   <div style="position:absolute;left:50%;top:40px;transform:translateX(-50%);height:44px;padding:0 20px;border-radius:22px;background:#000000a0;display:flex;align-items:center;gap:10px;font-weight:700">
     ${ic("sun", "i20")}<div style="width:160px;height:6px;border-radius:3px;background:#ffffff38;overflow:hidden"><div style="width:70%;height:100%;background:#fff"></div></div>70%</div>` });
 
-SCREENS["player-buffering"] = () => playerBase({ controls: true, paused: false, pos: 0.31, hideCenter: true, status: { torrent: "6.2 MB/s" }, extra: `
+SCREENS["player-buffering"] = ({ lowRam = false } = {}) => playerBase({ controls: true, paused: false, pos: 0.31, hideCenter: true, status: { torrent: "6.2 MB/s" }, extra: `
   <div class="col" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);align-items:center;gap:14px;padding:28px 32px 24px;border-radius:24px;background:#000000b8">
     <svg width="88" height="88" viewBox="0 0 88 88"><circle cx="44" cy="44" r="38" stroke="#ffffff30" stroke-width="7" fill="none"/>
       <circle cx="44" cy="44" r="38" stroke="var(--accent)" stroke-width="7" fill="none" stroke-dasharray="239" stroke-dashoffset="160" stroke-linecap="round" transform="rotate(-90 44 44)"/></svg>
     <div style="font-weight:700;font-size:18px">Buffering 34%</div>
     <div style="height:40px;padding:0 16px;border-radius:20px;background:#000000a0;display:flex;align-items:center;gap:16px;font-weight:600;font-size:14px;color:#ffffffd0">
-      <span class="row gap4">${ic("arrow-down", "i16")}6.2 MB/s</span><span class="row gap4">${ic("users", "i16")}38 peers</span><span class="row gap4">${ic("shield-check", "i16")}VPN</span></div></div>` });
+      <span class="row gap4">${ic("arrow-down", "i16")}6.2 MB/s</span><span class="row gap4">${ic("users", "i16")}38 peers</span>${lowRam ? "" : `<span class="row gap4">${ic("shield-check", "i16")}VPN</span>`}</div>${lowRam ? `<div style="font-size:14px;font-weight:600;color:#ffffffa0">Low memory: seeking back may download again</div>` : ""}</div>` });
+
+SCREENS["player-buffering-lowram"] = () => SCREENS["player-buffering"]({ lowRam: true });
 
 SCREENS["player-battery"] = () => over(playerBase({ controls: true, paused: true, hideCenter: true, status: { battery: 6 } }), `
   <div class="scrim" style="background:#000000a8"></div><div class="modal">

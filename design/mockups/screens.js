@@ -77,7 +77,7 @@ SCREENS.library = () => {
     </div>`, { status: {} });
 };
 
-SCREENS.series = () => {
+SCREENS.series = (o = {}) => {
   const s = FRIEREN;
   const ep = (n, state) => {
     const watched = state === "w", cur = state === "c";
@@ -129,7 +129,7 @@ SCREENS.series = () => {
       </div>
       <div class="panel" style="width:330px;padding:6px 0">
         ${listRow("hard-drive", "Samsung T7", "Anime/Frieren · 10 files", "", { accent: true })}
-        ${listRow("magnet", "Torrent sources", "Nyaa, SubsPlease · 28 episodes", "")}
+        ${o.noSources ? listRow("magnet", "No torrent sources", "Add a repository in Settings → Extensions", "") : listRow("magnet", "Torrent sources", "Nyaa, SubsPlease · 28 episodes", "")}
       </div>
     </div>
     <div class="row gap12" style="margin-top:30px">
@@ -142,6 +142,8 @@ SCREENS.series = () => {
   `, { status: { torrent: null } });
 };
 
+SCREENS["series-no-sources"] = () => SCREENS.series({ noSources: true });
+
 function searchPage({ typing = false } = {}) {
   const results = [MUSHOKU, MOB, ABYSS, KAGUYA, REZERO, OSHI, BOCCHI];
   return `
@@ -150,7 +152,7 @@ function searchPage({ typing = false } = {}) {
       <span class="faint">${ic("x-circle", "i20")}</span></div>
       <div class="btn icon" style="height:64px;width:64px">${ic("sliders-horizontal")}</div></div>
     <div class="row gap12" style="margin-top:16px">
-      <div class="seg"><div class="on">All</div><div>${ic("hard-drive", "i20")}This PC</div><div>${ic("globe", "i20")}AniList</div><div>${ic("puzzle", "i20")}Extensions</div></div>
+      <div class="seg"><div class="on">All</div><div>${ic("hard-drive", "i20")}This PC</div><div>${ic("globe", "i20")}AniList</div></div>
       <div class="chip">Genre</div><div class="chip">Year</div><div class="chip on">Fall 2026${ic("x", "i16")}</div><div class="chip">Format</div><div class="chip">Status</div>
     </div>
     ${typing ? `
@@ -292,9 +294,9 @@ SCREENS["torrent-add"] = () => {
   return over(SCREENS.torrents(), modal);
 };
 
-SCREENS["torrent-picker"] = () => {
-  const r = (best, group, name, res, size, se, le, age, tags, ext) => `<div class="row gap16" style="padding:14px 18px;border-radius:16px;${best ? "background:var(--accent-soft);border:1px solid color-mix(in srgb,var(--accent) 45%,transparent)" : "border:1px solid transparent"}">
-    <div class="grow"><div class="row gap8">${best ? `<span class="tag solid">${ic("sparkles", "i16")}Best</span>` : ""}<span style="font-weight:700">${group}</span>${tags.map((t) => `<span class="tag">${t}</span>`).join("")}</div>
+SCREENS["torrent-picker"] = (o = {}) => {
+  const r = (best, group, name, res, size, se, le, age, tags, ext, flag = {}) => `<div class="row gap16" style="${flag.dim ? "opacity:.7;" : ""}padding:14px 18px;border-radius:16px;${best ? "background:var(--accent-soft);border:1px solid color-mix(in srgb,var(--accent) 45%,transparent)" : "border:1px solid transparent"}">
+    <div class="grow"><div class="row gap8">${best ? `<span class="tag solid">${ic("sparkles", "i16")}Best</span>` : ""}<span style="font-weight:700">${group}</span>${flag.warn ? `<span class="tag warn">May stutter</span>` : ""}${tags.map((t) => `<span class="tag">${t}</span>`).join("")}</div>
       <div class="dim ell" style="font-size:14px;margin-top:5px">${name}</div></div>
     <div style="width:70px;font-weight:700">${res}</div><div style="width:90px" class="dim">${size}</div>
     <div style="width:80px;color:var(--ok);font-weight:700" class="row gap4">${ic("arrow-up", "i16")}${se}</div>
@@ -303,24 +305,63 @@ SCREENS["torrent-picker"] = () => {
   const body = `<div class="scrim"></div><div class="sheet" style="left:120px;right:120px;top:60px;bottom:60px;border-radius:28px;padding:28px">
     <div class="row gap16"><img src="${A(DANDADAN.cover)}" style="width:64px;height:90px;border-radius:10px;object-fit:cover">
       <div class="grow"><div class="dim" style="font-weight:600">Find torrents</div><h2 style="font-size:26px;margin-top:4px">${title(DANDADAN)} · Episode 6</h2>
-      <div class="dim" style="margin-top:4px">3 extensions searched · 14 releases</div></div><div class="btn icon">${ic("x")}</div></div>
+      <div class="dim" style="margin-top:4px">${o.sub || "3 extensions searched · 14 releases"}</div></div><div class="btn icon">${ic("x")}</div></div>
     <div class="row gap12" style="margin-top:20px"><div class="seg"><div class="on">Episode 6</div><div>Batch</div></div>
       <div class="chip on">1080p</div><div class="chip">720p</div><div class="chip">4K</div><div class="chip">Dual audio</div><div class="chip">Hide fewer than 5 seeds</div>
       <div class="grow"></div><div class="chip">${ic("arrow-up-down", "i16")}Seeders</div></div>
-    <div class="row gap16 faint" style="padding:18px 18px 8px;font-size:13px;font-weight:700;letter-spacing:.4px">
+    ${o.table || `<div class="row gap16 faint" style="padding:18px 18px 8px;font-size:13px;font-weight:700;letter-spacing:.4px">
       <div class="grow">RELEASE</div><div style="width:70px">QUALITY</div><div style="width:90px">SIZE</div><div style="width:80px">SEEDS</div><div style="width:60px">PEERS</div><div style="width:90px">AGE</div><div style="width:100px">SOURCE</div></div>
     <div class="col gap4">
       ${r(true, "SubsPlease", "[SubsPlease] Dandadan - 06 (1080p) [A1B2C3D4].mkv", "1080p", "1.4 GB", "2.1k", "96", "2 h", ["Simulcast"], "SubsPlease")}
       ${r(false, "Erai-raws", "[Erai-raws] Dandadan - 06 [1080p][Multiple Subtitle][HEVC].mkv", "1080p", "720 MB", "640", "41", "2 h", ["HEVC", "Multi-sub"], "Nyaa")}
       ${r(false, "ToonsHub", "Dandadan S01E06 1080p CR WEB-DL AAC2.0 H 264-ToonsHub", "1080p", "1.3 GB", "312", "22", "3 h", ["WEB-DL"], "Nyaa")}
       ${r(false, "Judas", "[Judas] Dandadan - S01E06 [1080p][HEVC x265 10bit][Dual-Audio]", "1080p", "480 MB", "188", "12", "5 h", ["Dual audio", "10-bit"], "AnimeTosho")}
-      ${r(false, "SubsPlease", "[SubsPlease] Dandadan - 06 (720p) [E5F6A7B8].mkv", "720p", "720 MB", "820", "30", "2 h", [], "SubsPlease")}
-    </div>
+      ${o.stutter ? r(false, "ASW", "[ASW] Dandadan - 06 [1080p AV1 Opus].mkv", "1080p", "310 MB", "950", "60", "2 h", ["AV1"], "Nyaa", { dim: true, warn: true }) : r(false, "SubsPlease", "[SubsPlease] Dandadan - 06 (720p) [E5F6A7B8].mkv", "720p", "720 MB", "820", "30", "2 h", [], "SubsPlease")}
+    </div>`}
     <div class="row gap12" style="position:absolute;left:28px;right:28px;bottom:24px">
       <span class="dim row gap8" style="font-size:14px">${ic("memory-stick", "i16")}3.4 GB RAM free</span><div class="grow"></div>
-      <div class="chip">${ic("toggle-right", "i16")}Auto-pick best next time</div><div class="btn primary">${ic("play", "i20")}Play SubsPlease 1080p</div></div>
+      ${o.footer || `<div class="chip">${ic("toggle-right", "i16")}Auto-pick best next time</div><div class="btn primary">${ic("play", "i20")}Play SubsPlease 1080p</div>`}</div>
   </div>`;
   return over(SCREENS.series(), body);
+};
+SCREENS["picker-empty"] = () => SCREENS["torrent-picker"]({
+  sub: "3 extensions searched · no releases",
+  table: `<div style="height:400px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center">
+    <div style="width:72px;height:72px;border-radius:24px;background:var(--surface-2);color:var(--dim);display:grid;place-items:center">${ic("search-x", "i36")}</div>
+    <h2 style="margin-top:20px">No releases for episode 6</h2>
+    <div class="dim" style="margin-top:8px">Try Batch, another resolution, or turn off Hide fewer than 5 seeds</div>
+    <div class="panel" style="width:480px;margin-top:26px;padding:6px 0">
+      <div class="row gap12" style="height:52px;padding:0 18px"><span class="faint">${ic("circle-minus", "i20")}</span><span style="font-weight:600">Nyaa</span><span class="dim">· no results</span></div>
+      <div class="row gap12" style="height:52px;padding:0 18px"><span class="faint">${ic("circle-minus", "i20")}</span><span style="font-weight:600">SubsPlease</span><span class="dim">· no results</span></div>
+      <div class="row gap12" style="height:52px;padding:0 18px;color:var(--warn)">${ic("triangle-alert", "i20")}<span style="font-weight:600">AnimeTosho</span><span>· couldn't be reached</span><div class="grow"></div><span style="font-weight:700;color:var(--accent)">Retry</span></div>
+    </div></div>`,
+  footer: `<div class="chip">${ic("toggle-right", "i16")}Auto-pick best next time</div>`,
+});
+SCREENS["picker-offline"] = () => SCREENS["torrent-picker"]({
+  sub: "No internet connection",
+  table: `<div style="height:400px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center">
+    <div style="width:72px;height:72px;border-radius:24px;background:var(--surface-2);color:var(--dim);display:grid;place-items:center">${ic("wifi-off", "i36")}</div>
+    <h2 style="margin-top:20px">You're offline</h2>
+    <div class="dim" style="margin-top:8px">Connect to Wi-Fi to search for torrents</div></div>`,
+  footer: `<div class="btn primary">${ic("wifi", "i20")}Wi-Fi settings</div>`,
+});
+SCREENS["picker-stutter"] = () => SCREENS["torrent-picker"]({ stutter: true });
+
+SCREENS["torrent-files"] = () => {
+  const fileRow = (n, size, sel, watched) => `<div class="row gap16" style="height:60px;padding:0 16px;border-radius:14px;${sel ? "background:var(--accent-soft);border:1px solid color-mix(in srgb,var(--accent) 45%,transparent)" : "border:1px solid transparent"}">
+    <span style="width:40px;font-weight:700;color:${sel ? "var(--accent)" : "var(--dim)"}">E${n}</span>
+    <div class="grow ell" style="font-weight:600">[Judas] Vinland Saga - ${String(n).padStart(2, "0")} (BD 1080p HEVC x265 10bit Dual-Audio).mkv</div>
+    <span class="dim" style="width:70px;text-align:right;font-size:14px;font-weight:600">${size}</span>
+    <span style="width:20px;color:var(--ok)">${watched ? ic("check", "i20") : ""}</span></div>`;
+  const modal = `<div class="scrim"></div><div class="modal" style="width:640px">
+    <h2>Choose an episode</h2>
+    <div class="row dim" style="margin-top:6px;font-size:14px"><span class="ell" style="min-width:0">[Judas] Vinland Saga S1 (BD 1080p HEVC x265 10bit Dual-Audio)</span><span style="flex:none;margin-left:6px">· 24 files · 34.2 GB</span></div>
+    <div class="col gap4" style="margin-top:20px">
+      ${fileRow(5, "1.4 GB", false, false)}${fileRow(6, "1.3 GB", false, true)}${fileRow(7, "1.4 GB", true, false)}${fileRow(8, "1.5 GB", false, false)}
+      ${fileRow(9, "1.4 GB", false, false)}${fileRow(10, "1.3 GB", false, false)}${fileRow(11, "1.4 GB", false, false)}</div>
+    <div class="row gap12" style="margin-top:22px"><span class="dim row gap8" style="font-size:14px">${ic("memory-stick", "i16")}3.4 GB RAM free</span><div class="grow"></div>
+      <div class="btn primary">${ic("play", "i20")}Play episode 7</div></div></div>`;
+  return over(SCREENS.torrents(), modal);
 };
 
 const SETTINGS_CATS = [
@@ -387,6 +428,57 @@ SCREENS["settings-extensions"] = () => settings("Extensions", `
   ${group("REPOSITORIES", `
     ${listRow("link", "Hayase-Extensions", "codeberg.org/Nicothekiller/Hayase-Extensions · 4 extensions", `<div class="btn sm icon ghost">${ic("trash-2", "i20")}</div>`)}
     ${listRow("link", "shiru-extensions", "github.com/…/shiru-extensions · 6 extensions", `<div class="btn sm icon ghost">${ic("trash-2", "i20")}</div>`)}`)}
+`);
+
+const repoModal = ({ url = "", error = false, keys = true } = {}) => `<div class="scrim"></div><div class="modal" style="width:720px;${keys ? "top:64px;transform:translateX(-50%)" : ""}">
+  <h2>Add repository</h2>
+  <div class="dim" style="margin-top:6px">Paste or type the address of a Shiru or Hayase extension repository</div>
+  <div class="field focus" style="margin-top:22px;${error ? "border-color:var(--danger)" : ""}"><span class="grow ell" style="color:var(--text)">${url}<span style="display:inline-block;width:2px;height:24px;background:var(--accent);vertical-align:middle;margin-left:2px"></span></span>
+    <div class="btn sm icon ghost">${ic("clipboard-paste", "i20")}</div></div>
+  ${error ? `<div style="margin-top:10px;font-size:14px;color:var(--danger)">This isn't a Shiru or Hayase repository. The address should point to an index.json file.</div>` : ""}
+  <div class="dim" style="margin-top:14px;font-size:14px">Extensions are made by other people. Anime OS ships none and can't check what they return.</div>
+  <div class="actions"><div class="btn ghost">Cancel</div><div class="btn primary">Add</div></div></div>`;
+SCREENS["extension-add"] = () => over(SCREENS["settings-extensions"](), repoModal({ url: "…Nicothekiller/Hayase-Extensions/raw/branch/main/index.json" }) + osk({ go: "Add" }));
+SCREENS["extension-add-error"] = () => over(SCREENS["settings-extensions"](), repoModal({ url: "https://example.org/anime", error: true, keys: false }));
+
+SCREENS["extension-settings"] = () => settings("Extensions", `
+  <div class="btn sm">${ic("chevron-left", "i20")}Back</div>
+  <div class="row gap20" style="margin-top:22px">
+    <div style="width:64px;height:64px;border-radius:20px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center">${ic("puzzle", "i28")}</div>
+    <div class="grow"><h2 style="font-size:26px">AnimeTosho</h2><div class="dim" style="margin-top:2px">v1.3.0 · github.com/…/shiru-extensions</div></div>
+  </div>
+  <div class="row gap8" style="margin-top:18px"><span class="tag">Medium accuracy</span><span class="tag">Moderate speed</span><span class="tag warn">${ic("triangle-alert", "i16")}Unregulated</span></div>
+  <div class="row gap12" style="margin-top:12px;font-size:14px"><span style="color:var(--warn)">${ic("triangle-alert", "i16")}</span><span class="dim">Anyone can upload to this source without an account. Releases may be mislabelled.</span></div>
+  ${group("SOURCE", listRow("power", "Enabled", "", toggle(true), { accent: true }))}
+  ${group("SETTINGS", `
+    ${listRow("key-round", "API key", "", `<span class="dim" style="font-weight:600;letter-spacing:2px">••••••••</span><span class="faint">${ic("pencil", "i20")}</span>`)}
+    ${listRow("file-video", "Include raw releases", "", toggle(false))}
+    ${listRow("languages", "Preferred language", "", valueChevron("English"))}
+    ${listRow("list-filter", "Release types", "", valueChevron("Sub, Dual audio"))}`)}
+  ${group("ABOUT", `<div class="dim" style="padding:18px;line-height:1.5">Searches AnimeTosho's feed by AniDB episode id, with a title search as the fallback.</div>`)}
+`);
+
+SCREENS["settings-extensions-empty"] = () => settings("Extensions", `
+  <div class="row gap12"><h2>Extensions</h2><div class="grow"></div><div class="btn sm">${ic("refresh-cw", "i20")}Check updates</div><div class="btn sm primary">${ic("plus", "i20")}Add repository</div></div>
+  <div class="panel col" style="margin-top:24px;padding:56px 40px;align-items:center;text-align:center">
+    <div style="width:72px;height:72px;border-radius:24px;background:var(--surface-2);color:var(--dim);display:grid;place-items:center">${ic("puzzle", "i36")}</div>
+    <h2 style="margin-top:22px">No extensions yet</h2>
+    <div class="dim" style="margin-top:10px;max-width:560px;line-height:1.5">Anime OS ships without torrent sources. Add a Shiru or Hayase repository to find episodes.</div>
+  </div>`);
+
+SCREENS["settings-torrents"] = () => settings("Torrents", `
+  <h2>Torrents</h2>
+  ${group("MEMORY", `
+    ${listRow("memory-stick", "Memory for torrents", "", valueChevron("Automatic · 3.4 GB"))}
+    ${listRow("rewind", "Keep for seeking back", "", valueChevron("10%"))}`)}
+  <div class="dim" style="margin:12px 4px 0;font-size:14px">Torrents live in RAM only and are never written to a disk.</div>
+  ${group("UPLOAD", `
+    ${listRow("upload", "Upload while watching", "", toggle(true))}
+    ${listRow("gauge", "Upload limit", "", valueChevron("No limit"))}`)}
+  <div class="dim" style="margin:12px 4px 0;font-size:14px">Nothing is shared after you stop a torrent.</div>
+  ${group("HISTORY", `
+    ${listRow("history", "Torrent history", "", valueChevron("Last 50 shows"))}
+    ${listRow("trash-2", `<span style="color:var(--danger)">Clear torrent history</span>`, "", "")}`)}
 `);
 
 SCREENS["settings-updates"] = () => settings("Updates", `
