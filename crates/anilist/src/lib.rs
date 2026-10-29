@@ -1,5 +1,6 @@
 pub mod api;
 pub mod art;
+pub mod jikan;
 pub mod matching;
 pub mod model;
 
@@ -17,6 +18,7 @@ pub use matching::{Query, match_key, queries};
 pub use model::{Character, EpisodeInfo, Related, Show, relation_label};
 
 use api::{Http, is_offline};
+use jikan::Jikan;
 
 const WEEK_TTL: i64 = 6 * 3600;
 const OFFLINE_BACKOFF: Duration = Duration::from_secs(45);
@@ -103,6 +105,7 @@ impl Service {
                     deliver,
                     gate,
                     http: Http::new(),
+                    jikan: Jikan::default(),
                 };
                 while let Ok(mut batch) = lookup_rx.recv() {
                     while let Ok(more) = lookup_rx.try_recv() {
@@ -123,6 +126,7 @@ impl Service {
                     deliver,
                     gate,
                     http: Http::new(),
+                    jikan: Jikan::default(),
                 };
                 while let Ok(first) = ask_rx.recv() {
                     let mut asks = vec![first];
@@ -268,6 +272,7 @@ struct Worker {
     deliver: Deliver,
     gate: Arc<Gate>,
     http: Http,
+    jikan: Jikan,
 }
 
 enum Stop {
@@ -355,7 +360,7 @@ impl Worker {
         let mut fresh: Vec<Arc<Show>> = Vec::new();
         for chunk in ids.chunks(50) {
             let mut matched = Vec::new();
-            for mut show in api::details(&mut self.http, chunk, now)? {
+            for mut show in self.details(chunk, now)? {
                 if let Some(old) = load::<Show>(&*self.store, &show_blob(show.id)) {
                     for (number, info) in old.episode_info {
                         show.episode_info.insert(number, info);
@@ -486,7 +491,10 @@ impl Worker {
     fn answer(&mut self, ask: Ask, now: i64) -> Result<(), Stop> {
         match ask {
             Ask::Browse { token, filter, page } => {
-                let (shows, more) = api::browse(&mut self.http, &filter, page, now)?;
+                let (shows, more) = self.either(
+                    |w| api::browse(&mut w.http, &filter, page, now),
+                    |w| w.jikan.browse(&filter, page, 24, now),
+                )?;
                 (self.deliver)(Event::Browsed {
                     token,
                     page,
@@ -497,7 +505,10 @@ impl Worker {
             Ask::Schedule { token, from, to } => {
                 let mut airings = Vec::new();
                 for page in 1..=10 {
-                    let (more_airings, more) = api::schedule_page(&mut self.http, from, to, page, now)?;
+                    let (more_airings, more) = self.either(
+                        |w| api::schedule_page(&mut w.http, from, to, page, now),
+                        |w| w.jikan.schedule_page(from, to, page, now),
+                    )?;
                     airings.extend(more_airings);
                     let done = !more || page == 10;
                     (self.deliver)(Event::Schedule {
@@ -513,7 +524,10 @@ impl Worker {
                 save(&*self.store, &week_blob(from), &Week { at: now, airings });
             }
             Ask::Shelves { token, key, filters } => {
-                let lists = api::browse_many(&mut self.http, &filters, SHELF_LEN, now)?;
+                let lists = self.either(
+                    |w| api::browse_many(&mut w.http, &filters, SHELF_LEN, now),
+                    |w| w.jikan.browse_many(&filters, SHELF_LEN, now),
+                )?;
                 (self.deliver)(Event::Shelves {
                     token,
                     lists: lists.iter().map(|l| l.iter().cloned().map(Arc::new).collect()).collect(),
@@ -522,7 +536,7 @@ impl Worker {
                 save(&*self.store, &shelves_blob(&key), &Shelves { at: now, filters, lists });
             }
             Ask::Show(id) => {
-                let Some(mut show) = api::details(&mut self.http, &[id], now)?.pop() else {
+                let Some(mut show) = self.details(&[id], now)?.pop() else {
                     return Ok(());
                 };
                 if let Some(old) = load::<Show>(&*self.store, &show_blob(id)) {
@@ -540,6 +554,95 @@ impl Worker {
         Ok(())
     }
 
+    fn either<T>(
+        &mut self,
+        anilist: impl FnOnce(&mut Self) -> anyhow::Result<T>,
+        jikan: impl FnOnce(&mut Self) -> anyhow::Result<T>,
+    ) -> Result<T, Stop> {
+        let worse = |a: anyhow::Error, j: anyhow::Error| {
+            if is_offline(&a) && is_offline(&j) {
+                Stop::Offline
+            } else {
+                Stop::Failed(anyhow::anyhow!("AniList: {a:#}; Jikan: {j:#}"))
+            }
+        };
+        if jikan::anilist_resting() {
+            match jikan(self) {
+                Ok(value) => Ok(value),
+                Err(j) => {
+                    eprintln!("animeos: Jikan refused ({j:#}), asking AniList");
+                    match anilist(self) {
+                        Ok(value) => {
+                            jikan::anilist_back();
+                            Ok(value)
+                        }
+                        Err(a) => Err(worse(a, j)),
+                    }
+                }
+            }
+        } else {
+            match anilist(self) {
+                Ok(value) => Ok(value),
+                Err(a) => {
+                    eprintln!("animeos: AniList refused ({a:#}), asking Jikan");
+                    jikan::anilist_refused();
+                    jikan(self).map_err(|j| worse(a, j))
+                }
+            }
+        }
+    }
+
+    fn details(&mut self, ids: &[i64], now: i64) -> Result<Vec<Show>, Stop> {
+        let (anilist_ids, mal_ids): (Vec<i64>, Vec<i64>) = ids.iter().partition(|id| **id > 0);
+        let mal_ids: Vec<i64> = mal_ids.iter().map(|id| -id).collect();
+        let mut shows = Vec::new();
+        if !anilist_ids.is_empty() {
+            shows.extend(self.either(
+                |w| api::details(&mut w.http, &anilist_ids, now),
+                |w| w.jikan_for_anilist(&anilist_ids, now),
+            )?);
+        }
+        if !mal_ids.is_empty() {
+            shows.extend(self.either(
+                |w| api::details_mal(&mut w.http, &mal_ids, now),
+                |w| w.jikan.details(&mal_ids, now),
+            )?);
+        }
+        Ok(shows)
+    }
+
+    fn jikan_for_anilist(&mut self, ids: &[i64], now: i64) -> anyhow::Result<Vec<Show>> {
+        let mut shows = Vec::new();
+        for &id in ids {
+            let old = load::<Show>(&*self.store, &show_blob(id));
+            if old.as_ref().is_some_and(|s| s.full) {
+                continue;
+            }
+            let mal = match old.and_then(|s| s.id_mal) {
+                Some(mal) => Some(mal),
+                None => api::mal_id(&mut self.http, id)?,
+            };
+            let Some(mal) = mal else { continue };
+            for mut show in self.jikan.details(&[mal], now)? {
+                show.id = id;
+                shows.push(show);
+            }
+        }
+        Ok(shows)
+    }
+
+    fn sequels(&mut self, ids: &[i64]) -> Result<BTreeMap<i64, i64>, Stop> {
+        let (anilist_ids, mal_ids): (Vec<i64>, Vec<i64>) = ids.iter().partition(|id| **id > 0);
+        let mut next = api::sequels(&mut self.http, &anilist_ids)?;
+        let mal_ids: Vec<i64> = mal_ids.iter().map(|id| -id).collect();
+        if !mal_ids.is_empty() {
+            for (id, sequel) in self.jikan.sequels(&mal_ids)? {
+                next.insert(-id, -sequel);
+            }
+        }
+        Ok(next)
+    }
+
     fn search(&mut self, chunk: &[Query]) -> Result<Vec<Option<i64>>, Stop> {
         let mut titles = Vec::new();
         let mut slots = Vec::new();
@@ -551,7 +654,7 @@ impl Worker {
             }
             slots.push(first..titles.len());
         }
-        let results = api::search(&mut self.http, &titles)?;
+        let results = self.either(|w| api::search(&mut w.http, &titles), |w| w.jikan.search(&titles))?;
         let mut picks = Vec::new();
         let mut walks: HashMap<usize, (i64, u32)> = HashMap::new();
         for (i, (query, slot)) in chunk.iter().zip(slots).enumerate() {
@@ -574,7 +677,7 @@ impl Worker {
         }
         while walks.values().any(|(_, steps)| *steps > 0) {
             let ids: Vec<i64> = walks.values().filter(|(_, s)| *s > 0).map(|(id, _)| *id).collect();
-            let next = api::sequels(&mut self.http, &ids)?;
+            let next = self.sequels(&ids)?;
             let mut moved = false;
             for (id, steps) in walks.values_mut() {
                 if *steps == 0 {
@@ -677,6 +780,7 @@ mod tests {
             }),
             gate,
             http: Http::new(),
+            jikan: Jikan::default(),
         };
         (worker, rx)
     }
@@ -765,6 +869,22 @@ mod tests {
         });
         assert!(matches!(events.try_recv().unwrap(), Event::Offline));
         assert!(matches!(events.try_recv().unwrap(), Event::Failed { token: 10 }));
+    }
+
+    #[test]
+    fn a_refusal_of_one_source_asks_the_other() {
+        let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
+        let (mut worker, _events) = worker(store);
+        let refused = |_: &mut Worker| -> anyhow::Result<i32> { Err(anyhow::anyhow!("HTTP 503")) };
+        let offline = |_: &mut Worker| -> anyhow::Result<i32> { Err(anyhow::anyhow!("no route").context(api::Offline)) };
+        assert!(matches!(worker.either(refused, |_| Ok(2)), Ok(2)));
+        assert!(jikan::anilist_resting());
+        assert!(matches!(worker.either(|_| Ok(1), |_| Ok(2)), Ok(2)));
+        assert!(matches!(worker.either(|_| Ok(1), refused), Ok(1)));
+        assert!(!jikan::anilist_resting());
+        assert!(matches!(worker.either(offline, offline), Err(Stop::Offline)));
+        assert!(matches!(worker.either(refused, offline), Err(Stop::Failed(_))));
+        jikan::anilist_back();
     }
 
     #[test]
