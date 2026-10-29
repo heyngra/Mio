@@ -242,15 +242,23 @@ impl Loader {
     }
 
     pub fn sources(&self, spec: &str) -> Result<Vec<SourceConfig>> {
+        self.sources_with(spec, true)
+    }
+
+    pub fn sources_fresh(&self, spec: &str) -> Result<Vec<SourceConfig>> {
+        self.sources_with(spec, false)
+    }
+
+    fn sources_with(&self, spec: &str, cached: bool) -> Result<Vec<SourceConfig>> {
         let mut out = Vec::new();
         let mut seen = HashSet::new();
-        self.collect(&normalize_spec(spec), 0, &mut out, &mut seen)?;
+        self.collect(&normalize_spec(spec), 0, cached, &mut out, &mut seen)?;
         let mut ids = HashSet::new();
         out.retain(|s| ids.insert(s.id.clone()));
         Ok(out)
     }
 
-    fn index(&self, spec: &str) -> Result<Index> {
+    fn index(&self, spec: &str, cached: bool) -> Result<Index> {
         let name = format!("ext-index-{}", fnv(spec));
         match fetch_first(&self.http, &index_candidates(spec, &self.hosts)) {
             Ok((_, body)) => {
@@ -259,8 +267,8 @@ impl Loader {
                 Ok(index)
             }
             Err(e) => {
-                let cached: Option<String> = self.blob_json(&name);
-                match cached {
+                let stored: Option<String> = if cached { self.blob_json(&name) } else { None };
+                match stored {
                     Some(body) => parse_index(&body),
                     None => Err(e),
                 }
@@ -268,11 +276,18 @@ impl Loader {
         }
     }
 
-    fn collect(&self, spec: &str, depth: usize, out: &mut Vec<SourceConfig>, seen: &mut HashSet<String>) -> Result<()> {
+    fn collect(
+        &self,
+        spec: &str,
+        depth: usize,
+        cached: bool,
+        out: &mut Vec<SourceConfig>,
+        seen: &mut HashSet<String>,
+    ) -> Result<()> {
         if depth > MAX_DEPTH || !seen.insert(spec.to_string()) {
             return Ok(());
         }
-        let (sources, pointers) = match self.index(spec).map_err(|e| anyhow!("{spec}: {e}"))? {
+        let (sources, pointers) = match self.index(spec, cached).map_err(|e| anyhow!("{spec}: {e}"))? {
             Index::Sources(s) => (s, vec![]),
             Index::Repositories(p) => (vec![], p),
             Index::Mixed(s, p) => (s, p),
@@ -290,7 +305,7 @@ impl Loader {
         for fallbacks in pointers {
             let mut error = None;
             for pointer in &fallbacks {
-                match self.collect(&join_spec(spec, pointer), depth + 1, out, seen) {
+                match self.collect(&join_spec(spec, pointer), depth + 1, cached, out, seen) {
                     Ok(()) => {
                         error = None;
                         break;

@@ -4,6 +4,7 @@ pub mod loader;
 pub mod manifest;
 pub mod query;
 pub mod rank;
+pub mod repository;
 pub mod runtime;
 
 use std::collections::{BTreeMap, HashMap};
@@ -49,6 +50,8 @@ pub struct SourceInfo {
     pub kind: String,
     pub accuracy: Option<String>,
     pub speed: Option<String>,
+    pub media: Option<String>,
+    pub languages: Vec<String>,
     pub nsfw: bool,
     pub unregulated: bool,
     pub deprecated: bool,
@@ -57,6 +60,20 @@ pub struct SourceInfo {
     pub status: Status,
     pub settings: Vec<Setting>,
     pub values: BTreeMap<String, Value>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RepositoryInfo {
+    pub link: String,
+    pub name: String,
+    pub address: String,
+    pub sources: usize,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct UpdateReport {
+    pub updated: usize,
+    pub failed: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -132,6 +149,22 @@ impl Extensions {
             .unwrap_or_default()
     }
 
+    pub fn repository_info(&self) -> Vec<RepositoryInfo> {
+        let state = self.shared.state.lock().unwrap();
+        self.repositories()
+            .into_iter()
+            .map(|link| {
+                let spec = loader::normalize_spec(&link);
+                RepositoryInfo {
+                    sources: state.entries.iter().filter(|e| e.repository == spec).count(),
+                    name: repository::name(&link),
+                    address: repository::address(&link),
+                    link,
+                }
+            })
+            .collect()
+    }
+
     fn save_repositories(&self, list: &[String]) {
         if let Err(e) = self.shared.store.set_setting(REPOSITORIES_SETTING, &serde_json::to_string(list).unwrap_or_default()) {
             eprintln!("extensions: cannot save the repository list: {e}");
@@ -158,6 +191,8 @@ impl Extensions {
             kind: c.kind.clone(),
             accuracy: c.accuracy.clone(),
             speed: c.speed.clone(),
+            media: c.media.clone(),
+            languages: c.languages.clone(),
             nsfw: c.nsfw,
             unregulated: c.unregulated,
             deprecated: c.deprecated,
@@ -234,6 +269,36 @@ impl Extensions {
         });
     }
 
+    pub fn check_updates(&self, done: impl FnOnce(UpdateReport) + Send + 'static) {
+        let this = self.clone();
+        thread::spawn(move || {
+            let mut report = UpdateReport::default();
+            for link in this.repositories() {
+                match this.check_repository(&link) {
+                    Ok(updated) => report.updated += updated,
+                    Err(e) => {
+                        eprintln!("extensions: {link}: {e}");
+                        report.failed.push(link);
+                    }
+                }
+            }
+            done(report);
+        });
+    }
+
+    fn check_repository(&self, link: &str) -> Result<usize, String> {
+        let spec = loader::normalize_spec(link);
+        let fresh = self.shared.loader.sources_fresh(&spec).map_err(|e| format!("{e:#}"))?;
+        let changed: Vec<SourceConfig> = {
+            let state = self.shared.state.lock().unwrap();
+            fresh
+                .into_iter()
+                .filter(|c| state.entries.iter().any(|e| e.config.id == c.id && e.config.version != c.version))
+                .collect()
+        };
+        Ok(self.reload(&spec, changed))
+    }
+
     fn load_repository(&self, link: &str, remember: bool) -> Result<Vec<SourceInfo>, String> {
         let spec = loader::normalize_spec(link);
         let configs = self.shared.loader.sources(&spec).map_err(|e| format!("{e:#}"))?;
@@ -244,12 +309,18 @@ impl Extensions {
                 self.save_repositories(&list);
             }
         }
+        self.reload(&spec, configs);
+        let state = self.shared.state.lock().unwrap();
+        Ok(state.entries.iter().filter(|e| e.repository == spec).map(|e| self.info(e)).collect())
+    }
+
+    fn reload(&self, spec: &str, configs: Vec<SourceConfig>) -> usize {
         {
             let mut state = self.shared.state.lock().unwrap();
             for config in &configs {
                 state.entries.retain(|e| e.config.id != config.id);
                 let status = if config.supported() { Status::Loading } else { Status::Unsupported };
-                state.entries.push(Entry { config: config.clone(), repository: spec.clone(), status });
+                state.entries.push(Entry { config: config.clone(), repository: spec.to_string(), status });
             }
         }
         let workers: Vec<_> = configs
@@ -265,18 +336,16 @@ impl Extensions {
                             Status::Failed(e)
                         }
                     };
+                    let ready = status == Status::Ready;
                     let mut state = this.shared.state.lock().unwrap();
                     if let Some(entry) = state.entries.iter_mut().find(|e| e.config.id == config.id) {
                         entry.status = status;
                     }
+                    ready
                 })
             })
             .collect();
-        for worker in workers {
-            let _ = worker.join();
-        }
-        let state = self.shared.state.lock().unwrap();
-        Ok(state.entries.iter().filter(|e| e.repository == spec).map(|e| self.info(e)).collect())
+        workers.into_iter().filter_map(|worker| worker.join().ok()).filter(|ready| *ready).count()
     }
 
     fn load_source(&self, config: &SourceConfig) -> Result<(), String> {
