@@ -40,6 +40,8 @@ pub struct SourceConfig {
     pub kind: String,
     pub accuracy: Option<String>,
     pub speed: Option<String>,
+    pub media: Option<String>,
+    pub languages: Vec<String>,
     pub nsfw: bool,
     pub unregulated: bool,
     pub deprecated: bool,
@@ -175,6 +177,8 @@ fn parse_source(m: &Map<String, Value>) -> Option<SourceConfig> {
         kind: m.get("type").and_then(Value::as_str).unwrap_or("torrent").to_string(),
         accuracy: m.get("accuracy").and_then(Value::as_str).map(str::to_string),
         speed: m.get("speed").and_then(Value::as_str).map(str::to_string),
+        media: m.get("media").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string),
+        languages: strings(m.get("languages")),
         nsfw: flag(m.get("nsfw")),
         unregulated: flag(m.get("unregulated")),
         deprecated: flag(m.get("deprecated")),
@@ -259,9 +263,11 @@ mod tests {
     #[test]
     fn hayase_source_uses_code_and_options() {
         let json = r#"[{"id":"h","name":"H","version":"1","type":"torrent","code":["https://a/x.js","https://b/x.js"],
-            "update":"https://a/index.json","options":{"quality":{"type":"string","description":"q","default":"1080"},"strict":{"type":"boolean","description":"s","default":true}}}]"#;
+            "update":"https://a/index.json","media":"sub","languages":["US"],"options":{"quality":{"type":"string","description":"q","default":"1080"},"strict":{"type":"boolean","description":"s","default":true}}}]"#;
         let Index::Sources(list) = parse_index(json).unwrap() else { panic!("sources") };
         assert_eq!(list[0].main, ["https://a/x.js", "https://b/x.js"]);
+        assert_eq!(list[0].media.as_deref(), Some("sub"));
+        assert_eq!(list[0].languages, ["US"]);
         assert_eq!(list[0].settings.len(), 2);
         let effective = effective_settings(&list[0], &BTreeMap::new());
         assert_eq!(effective["quality"], "1080");
