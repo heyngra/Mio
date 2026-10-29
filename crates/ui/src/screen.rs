@@ -26,6 +26,7 @@ pub enum Screen {
 pub enum BrowseMode {
     Play,
     PickFolder,
+    PickTorrent,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -49,6 +50,7 @@ pub enum Action {
     ForgetNetwork,
     OnboardingNext,
     AddFolder(PathBuf),
+    PickTorrent(PathBuf),
     RemoveFolder(PathBuf),
     RefreshDrives,
     Search,

@@ -2,11 +2,16 @@ import { Theme } from "../theme.slint";
 import { Button } from "../components/button.slint";
 import { Icon } from "../components/icon.slint";
 import { Icons } from "../icons.slint";
+import { FocusRing } from "../components/focus-ring.slint";
 
 export component AddTorrentModal inherits Rectangle {
     in property <string> link;
     in property <string> size;
     in property <string> free;
+    in property <bool> osk;
+    in property <bool> ready;
+    in property <int> focused: -1;
+    callback field-tapped();
     callback paste();
     callback pick-file();
     callback cancel();
@@ -22,7 +27,7 @@ export component AddTorrentModal inherits Rectangle {
     }
     Rectangle {
         x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
+        y: root.osk ? max(16px, parent.height - Theme.osk-h - self.height - 16px) : (parent.height - self.height) / 2;
         width: 640px;
         height: 395.2px;
         border-radius: 28px;
@@ -52,7 +57,7 @@ export component AddTorrentModal inherits Rectangle {
             border-radius: 16px;
             background: Theme.surface;
             border-width: 1.6px;
-            border-color: Theme.accent;
+            border-color: root.focused == 0 || root.link != "" ? Theme.accent : Theme.line;
             Icon {
                 x: 19.6px;
                 y: (parent.height - self.height) / 2;
@@ -65,8 +70,8 @@ export component AddTorrentModal inherits Rectangle {
                 y: 0px;
                 width: parent.width - 71.6px;
                 height: parent.height;
-                text: root.link;
-                color: Theme.text;
+                text: root.link == "" ? @tr("Paste a magnet link") : root.link + (root.osk ? "|" : "");
+                color: root.link == "" ? Theme.dim : Theme.text;
                 font-size: 17px;
                 font-weight: 400;
                 overflow: elide;
@@ -74,8 +79,12 @@ export component AddTorrentModal inherits Rectangle {
             }
             TouchArea {
                 clicked => {
-                    root.paste();
+                    root.field-tapped();
                 }
+            }
+            FocusRing {
+                active: root.focused == 0;
+                radius: 16px;
             }
         }
         HorizontalLayout {
@@ -92,6 +101,7 @@ export component AddTorrentModal inherits Rectangle {
                     width: parent.width;
                     text: @tr("Paste");
                     icon: Icons.clipboard-paste;
+                    focused: root.focused == 1;
                     clicked => {
                         root.paste();
                     }
@@ -105,6 +115,7 @@ export component AddTorrentModal inherits Rectangle {
                     width: parent.width;
                     text: @tr(".torrent from a drive");
                     icon: Icons.file;
+                    focused: root.focused == 2;
                     clicked => {
                         root.pick-file();
                     }
@@ -161,6 +172,7 @@ export component AddTorrentModal inherits Rectangle {
             Button {
                 text: @tr("Cancel");
                 kind: "ghost";
+                focused: root.focused == 3;
                 clicked => {
                     root.cancel();
                 }
@@ -169,6 +181,8 @@ export component AddTorrentModal inherits Rectangle {
                 text: @tr("Play");
                 icon: Icons.play;
                 kind: "primary";
+                enabled: root.ready;
+                focused: root.focused == 4;
                 clicked => {
                     root.play();
                 }

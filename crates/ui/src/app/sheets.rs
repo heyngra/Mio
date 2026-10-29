@@ -24,7 +24,7 @@ const POWER_OFF: i32 = 105;
 const SLIDER_STEP: i32 = 5;
 
 impl App {
-    fn sheet(&self) -> i32 {
+    pub(super) fn sheet(&self) -> i32 {
         self.ui().map_or(0, |ui| ui.global::<Overlay>().get_open())
     }
 
@@ -44,6 +44,9 @@ impl App {
     }
 
     pub(super) fn close_sheet(&mut self) {
+        if matches!(self.sheet(), super::torrents::ADD | super::torrents::FILES) {
+            self.torrent_sheet_closed();
+        }
         if let Some(ui) = self.ui() {
             ui.global::<Overlay>().set_open(0);
         }
@@ -131,6 +134,9 @@ impl App {
         let open = self.sheet();
         if open == 0 {
             return false;
+        }
+        if matches!(open, super::torrents::ADD | super::torrents::FILES) {
+            return self.input_torrent_sheet(open, input);
         }
         match input.key {
             Key::Escape | Key::Backspace => self.close_sheet(),

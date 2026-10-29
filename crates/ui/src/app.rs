@@ -54,6 +54,7 @@ mod playerui;
 mod settingsui;
 mod shell;
 mod system;
+mod torrents;
 
 const SCAN_DEPTH: usize = 8;
 const HISTORY_LIMIT: usize = 50;
@@ -149,6 +150,18 @@ impl Remote {
     pub fn close(&self) {
         let _ = slint::quit_event_loop();
     }
+}
+
+enum Playable {
+    File(PathBuf),
+    Stream(StreamSpec),
+}
+
+struct StreamSpec {
+    url: String,
+    title: String,
+    file_index: usize,
+    info_hash: String,
 }
 
 struct Playing {
@@ -304,6 +317,7 @@ pub struct App {
     ui: slint::Weak<AppWindow>,
     store: Arc<dyn Store>,
     player: Player,
+    torrents: torrents::Torrents,
     counters: Arc<Counters>,
     shared: Arc<Mutex<State>>,
     display_hz: Arc<AtomicU64>,
@@ -433,6 +447,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         ui: ui.as_weak(),
         store: deps.store,
         player: player.clone(),
+        torrents: torrents::Torrents::new(),
         counters: counters.clone(),
         shared: shared.clone(),
         display_hz: display_hz.clone(),
@@ -670,6 +685,7 @@ fn wire_callbacks(ui: &AppWindow) {
     picker::wire(ui);
     cardmenu::wire(ui);
     ui.on_key(|text, shift| with_app(|a| a.key(text.as_str(), shift)).unwrap_or(false));
+    torrents::wire(ui);
     ui.on_row_clicked(|i| {
         with_app(|a| a.row_clicked(i as usize));
     });
@@ -1088,8 +1104,23 @@ impl App {
     }
 
     fn start(&mut self, path: PathBuf, series: Option<usize>) {
+        if let Some((hash, file)) = path.to_str().and_then(torrents::parse_watch_key) {
+            self.torrent_resume_key(&hash, file);
+            return;
+        }
+        self.begin(Playable::File(path), series);
+    }
+
+    fn begin(&mut self, what: Playable, series: Option<usize>) {
         self.save_progress(false);
-        let key = MediaKey::from_path(&path);
+        let (path, stream) = match what {
+            Playable::File(path) => (path, None),
+            Playable::Stream(spec) => (PathBuf::from(&spec.title), Some(spec)),
+        };
+        let key = match &stream {
+            Some(s) => torrents::watch_key(&s.info_hash, s.file_index),
+            None => MediaKey::from_path(&path),
+        };
         let start = match self.store.watch(&key) {
             Ok(Some(r)) => resume_position(Some(Progress {
                 position: r.position,
@@ -1099,12 +1130,16 @@ impl App {
         };
         self.player.set_sub_visibility(self.prefs.subtitles);
         if let Some(thumbs) = &self.thumbs {
-            thumbs.open(Some(&path));
+            thumbs.open(if stream.is_some() { None } else { Some(&path) });
         }
-        if let Err(e) = self.player.load(&path, start) {
+        let loaded = match &stream {
+            Some(s) => self.player.load_stream(&s.url, start, self.torrents.mpv_cache()),
+            None => self.player.load(&path, start),
+        };
+        if let Err(e) = loaded {
             eprintln!("animeos: cannot load {}: {e:#}", path.display());
         }
-        let series = series.or_else(|| self.find_series(&path));
+        let series = if stream.is_some() { None } else { series.or_else(|| self.find_series(&path)) };
         let next = series
             .and_then(|i| self.library.series.get(i))
             .and_then(|s| s.next_after(&path))
@@ -1120,7 +1155,7 @@ impl App {
             overlay_shown: true,
             ..PlayerView::new()
         };
-        let header = self.header_for(&path, series);
+        let header = if stream.is_some() { (fmt::display_title(&path), String::new()) } else { self.header_for(&path, series) };
         self.playing = Some(Playing {
             title: fmt::display_title(&path),
             header,
@@ -1355,6 +1390,7 @@ impl App {
         {
             self.save_progress(false);
         }
+        self.feed_torrent_position();
         self.sync_player();
     }
 
@@ -1685,7 +1721,8 @@ impl App {
         ui.set_rail_visible(self.onboarding.is_none());
         ui.set_rail_active(self.rail_index());
         ui.set_rail_schedule(shell::SCHEDULE_AVAILABLE);
-        ui.set_rail_torrents(shell::TORRENTS_AVAILABLE);
+        ui.set_rail_torrents(true);
+        ui.set_torrent_count(i32::from(self.torrents.is_open()));
         ui.set_toolbar(ModelRc::new(VecModel::from(
             toolbar
                 .iter()
@@ -1721,6 +1758,7 @@ impl App {
             Screen::Series => self.sync_series(),
             Screen::Preview => self.sync_preview(),
             Screen::Shows => self.sync_shows(),
+            Screen::Torrents => self.sync_torrents(),
             Screen::Schedule => self.sync_schedule(),
             Screen::Browser => self.sync_files(),
             Screen::Settings => self.sync_settings(),
@@ -1768,6 +1806,7 @@ impl App {
 
         ui.set_osk_visible(typing_screen && self.search.typing && self.search.osk || self.layout_osk());
         ui.set_osk_layout(animeos_system::current_layout().into());
+        self.retime_torrents();
         if std::env::var_os("ANIMEOS_LOG_UI").is_some() {
             eprintln!(
                 "ui: screen={:?} rows={} selected={} input={} osk={} banner={:?} warn={:?}",
@@ -1957,9 +1996,7 @@ impl App {
             Screen::Search => return self.input_search_screen(input),
             Screen::Library => return self.input_library(input),
             Screen::Schedule => return self.input_schedule(input),
-            Screen::Torrents => {
-                return input.is_back().then_some(Action::Back);
-            }
+            Screen::Torrents => return self.input_torrents(input),
             Screen::Series => return self.input_series(input),
             Screen::Preview => return self.input_preview(input),
             Screen::Shows => return self.input_shows(input),
@@ -1997,7 +2034,7 @@ impl App {
                 let went_up = self.browser.as_mut().is_some_and(|b| b.go_up());
                 if went_up { None } else { Some(Action::Back) }
             }
-            (Screen::Browser, Key::Char(c)) if c.eq_ignore_ascii_case(&'a') => self
+            (Screen::Browser, Key::Char(c)) if c.eq_ignore_ascii_case(&'a') && self.browser.as_ref().is_some_and(|b| b.mode != BrowseMode::PickTorrent) => self
                 .browser
                 .as_ref()
                 .and_then(|b| b.current_dir())
@@ -2201,6 +2238,7 @@ impl App {
                 self.start_scan();
                 self.show_screen();
             }
+            Action::PickTorrent(path) => self.torrent_file_picked(path),
             Action::RefreshDrives => self.refresh_drives(),
             Action::Search => {
                 if self.screen != Screen::Search {
@@ -2221,6 +2259,9 @@ impl App {
             }
             Action::Back => match self.screen {
                 Screen::Player => self.stop(),
+                Screen::Browser if self.browser.as_ref().is_some_and(|b| b.mode == BrowseMode::PickTorrent) => {
+                    self.torrent_pick_cancelled();
+                }
                 Screen::Folders | Screen::Keyboard | Screen::Theme | Screen::Timezone => {
                     self.screen = Screen::Settings;
                     self.show_screen();
@@ -2282,6 +2323,7 @@ pub(crate) enum Step {
     Rail(i32),
     Play(PathBuf),
     NextCard,
+    Link(String),
     Quit,
 }
 
@@ -2299,6 +2341,7 @@ impl App {
             Step::Rail(id) => self.navigate(id),
             Step::Play(path) => self.start(path, None),
             Step::NextCard => self.preview_next(),
+            Step::Link(text) => self.snap_torrent_link(text),
             Step::Quit => {
                 let _ = slint::quit_event_loop();
             }

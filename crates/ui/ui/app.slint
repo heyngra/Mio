@@ -6,7 +6,7 @@ import { Rail } from "shell/rail.slint";
 import { Status } from "shell/status.slint";
 import { Toast } from "overlays/toast.slint";
 import { Modal } from "overlays/modal.slint";
-import { ToastData, ModalData, StatusData, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData, FilterItem } from "types.slint";
+import { ToastData, ModalData, StatusData, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData, FilterItem, HistoryData, TorrentFileData } from "types.slint";
 import { Osk } from "osk.slint";
 import { PlayerScreen } from "player/player.slint";
 import { Player } from "player/state.slint";
@@ -32,12 +32,13 @@ import { QuickSettings, TileData } from "overlays/quick-settings.slint";
 import { Mixer } from "overlays/mixer.slint";
 import { AddTorrentModal } from "overlays/add-torrent.slint";
 import { TorrentPicker } from "overlays/torrent-picker.slint";
+import { TorrentFilesModal } from "overlays/torrent-files.slint";
 import { SignInDialog } from "overlays/sign-in.slint";
 import { CardMenu, CardMenuSheet, MenuItem } from "overlays/card-menu.slint";
 import { Picker, PickerSheet } from "overlays/picker.slint";
 import { Icons } from "icons.slint";
 
-export { RowData, Palette, Theme, Icons, ToastData, ModalData, StatusData, Focus, Player, Browse, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData, FilterItem, Settings, Onboarding, Choice, TimezoneMap, MapDot, CardMenu, MenuItem, Picker, Overlay, TileData, SettingsRowData, SettingsGroupData, SettingsSliders, AccountData }
+export { RowData, Palette, Theme, Icons, ToastData, ModalData, StatusData, Focus, Player, Browse, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData, FilterItem, Settings, Onboarding, Choice, TimezoneMap, MapDot, CardMenu, MenuItem, Picker, Overlay, TileData, SettingsRowData, SettingsGroupData, SettingsSliders, AccountData, HistoryData, TorrentFileData }
 
 export component AppWindow inherits Window {
     title: "Anime OS";
@@ -364,12 +365,11 @@ export component AppWindow inherits Window {
                     link: Browse.torrent-link;
                     chart-line: Browse.torrent-chart-line;
                     chart-area: Browse.torrent-chart-area;
-                    recent-title: Browse.torrent-recent-title;
-                    recent-meta: Browse.torrent-recent-meta;
-                    older-title: Browse.torrent-older-title;
-                    older-meta: Browse.torrent-older-meta;
-                    oldest-title: Browse.torrent-oldest-title;
-                    oldest-meta: Browse.torrent-oldest-meta;
+                    history: Browse.torrent-history;
+                    ram-label: Browse.torrent-ram-label;
+                    active: Browse.torrent-active;
+                    paused: Browse.torrent-paused;
+                    focused: Browse.torrent-focused;
                     add-torrent => {
                         Browse.torrent-add();
                     }
@@ -617,6 +617,12 @@ export component AppWindow inherits Window {
             link: Overlay.link;
             size: Overlay.link-size;
             free: Overlay.link-free;
+            osk: Overlay.link-osk;
+            ready: Overlay.link-ready;
+            focused: Overlay.focused;
+            field-tapped => {
+                Overlay.link-tapped();
+            }
             paste => {
                 Overlay.paste();
             }
@@ -628,6 +634,37 @@ export component AppWindow inherits Window {
             }
             play => {
                 Overlay.play-link();
+            }
+        }
+        if Overlay.open == 3 && Overlay.link-osk: Osk {
+            go-label: @tr("Done");
+            layout: root.osk-layout;
+            y: parent.height - self.height;
+            width: parent.width;
+            typed(text) => {
+                Overlay.osk-typed(text);
+            }
+            close => {
+                Overlay.osk-close();
+            }
+        }
+        if Overlay.open == 6: TorrentFilesModal {
+            width: parent.width;
+            height: parent.height;
+            name: Overlay.files-name;
+            summary: Overlay.files-summary;
+            files: Overlay.files;
+            selected: Overlay.files-selected;
+            free: Overlay.files-free;
+            play-label: Overlay.files-play;
+            close => {
+                Overlay.close();
+            }
+            picked(i) => {
+                Overlay.file-picked(i);
+            }
+            play => {
+                Overlay.play-file();
             }
         }
         if Overlay.open == 4: TorrentPicker {

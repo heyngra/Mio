@@ -57,7 +57,6 @@ pub enum BatteryStep {
 }
 
 pub(super) const SCHEDULE_AVAILABLE: bool = true;
-pub(super) const TORRENTS_AVAILABLE: bool = false;
 
 impl App {
     fn open_page(&mut self, screen: Screen) {
@@ -142,7 +141,7 @@ impl App {
             },
             battery: self.battery,
             not_saving: !self.data.saving(),
-            torrent_speed: None,
+            torrent_speed: self.torrents.speed(),
             time: local_hm(),
         }
     }
@@ -383,7 +382,7 @@ impl App {
             }
             4 => self.handle(Action::OpenBrowser(BrowseMode::Play)),
             3 if SCHEDULE_AVAILABLE => self.open_page(Screen::Schedule),
-            5 if TORRENTS_AVAILABLE => self.open_page(Screen::Torrents),
+            5 => self.open_page(Screen::Torrents),
             6 => self.handle(Action::OpenSettings),
             _ => {}
         }
