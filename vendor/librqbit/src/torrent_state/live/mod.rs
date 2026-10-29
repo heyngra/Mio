@@ -746,6 +746,16 @@ impl TorrentStateLive {
         }
     }
 
+    /// How many connected peers have every piece (animeos patch).
+    pub fn live_seeds(&self) -> u32 {
+        let total = self.lengths.total_pieces() as usize;
+        self.peers
+            .states
+            .iter()
+            .filter(|e| e.value().get_live().is_some_and(|l| l.has_full_torrent(total)))
+            .count() as u32
+    }
+
     pub fn per_peer_stats_snapshot(&self, filter: PeerStatsFilter) -> PeerStatsSnapshot {
         PeerStatsSnapshot {
             peers: self
