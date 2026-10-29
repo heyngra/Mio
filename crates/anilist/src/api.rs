@@ -38,12 +38,16 @@ pub struct Http {
 static NEXT_ANILIST: Mutex<Option<Instant>> = Mutex::new(None);
 
 fn take_turn() {
+    take_turn_at(&NEXT_ANILIST, ANILIST_SPACING, ANILIST_BURST);
+}
+
+pub(crate) fn take_turn_at(next: &Mutex<Option<Instant>>, spacing: Duration, burst: u32) {
     let wait = {
-        let mut next = NEXT_ANILIST.lock().unwrap_or_else(|p| p.into_inner());
+        let mut next = next.lock().unwrap_or_else(|p| p.into_inner());
         let now = Instant::now();
         let at = next.map_or(now, |n| n.max(now));
-        *next = Some(at + ANILIST_SPACING);
-        (at - now).saturating_sub(ANILIST_SPACING * (ANILIST_BURST - 1))
+        *next = Some(at + spacing);
+        (at - now).saturating_sub(spacing * (burst - 1))
     };
     std::thread::sleep(wait);
 }
@@ -202,11 +206,23 @@ pub fn sequels(http: &mut Http, ids: &[i64]) -> Result<BTreeMap<i64, i64>> {
 }
 
 pub fn details(http: &mut Http, ids: &[i64], now: i64) -> Result<Vec<Show>> {
+    details_by(http, "id_in", ids, now)
+}
+
+pub fn details_mal(http: &mut Http, mal_ids: &[i64], now: i64) -> Result<Vec<Show>> {
+    let mut shows = details_by(http, "idMal_in", mal_ids, now)?;
+    for show in &mut shows {
+        show.id = -show.id_mal.unwrap_or_default();
+    }
+    Ok(shows)
+}
+
+fn details_by(http: &mut Http, field: &str, ids: &[i64], now: i64) -> Result<Vec<Show>> {
     if ids.is_empty() {
         return Ok(Vec::new());
     }
     let query = format!(
-        "query ($ids: [Int]) {{ Page(perPage: 50) {{ media(id_in: $ids, type: ANIME) {{ {DETAIL_FIELDS} }} }} }}"
+        "query ($ids: [Int]) {{ Page(perPage: 50) {{ media({field}: $ids, type: ANIME) {{ {DETAIL_FIELDS} }} }} }}"
     );
     let data = http.anilist(&query, json!({ "ids": ids }))?;
     Ok(data["Page"]["media"]
@@ -438,11 +454,23 @@ struct AniZipEpisode {
     airdate: Option<String>,
 }
 
-pub fn episodes(http: &mut Http, anilist_id: i64) -> Result<BTreeMap<u32, EpisodeInfo>> {
-    let Some(bytes) = http.get(&format!("{ANIZIP}?anilist_id={anilist_id}"), MAX_JSON)? else {
+fn anizip_url(id: i64) -> String {
+    if id < 0 { format!("{ANIZIP}?mal_id={}", -id) } else { format!("{ANIZIP}?anilist_id={id}") }
+}
+
+pub fn episodes(http: &mut Http, id: i64) -> Result<BTreeMap<u32, EpisodeInfo>> {
+    let Some(bytes) = http.get(&anizip_url(id), MAX_JSON)? else {
         return Ok(BTreeMap::new());
     };
     parse_anizip(&bytes)
+}
+
+pub fn mal_id(http: &mut Http, anilist_id: i64) -> Result<Option<i64>> {
+    let Some(bytes) = http.get(&anizip_url(anilist_id), MAX_JSON)? else {
+        return Ok(None);
+    };
+    let value: Value = serde_json::from_slice(&bytes).context("ani.zip answered with something else than JSON")?;
+    Ok(value["mappings"]["mal_id"].as_i64())
 }
 
 fn parse_anizip(bytes: &[u8]) -> Result<BTreeMap<u32, EpisodeInfo>> {
