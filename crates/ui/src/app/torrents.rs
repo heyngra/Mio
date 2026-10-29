@@ -70,6 +70,7 @@ pub(super) struct Torrents {
     resolving: Option<OpenHandle>,
     waiting: bool,
     failed: bool,
+    failed_reason: String,
     meta: Option<Meta>,
     videos: Vec<FileMeta>,
     chosen: usize,
@@ -100,6 +101,7 @@ impl Torrents {
             resolving: None,
             waiting: false,
             failed: false,
+            failed_reason: "".to_owned(),
             meta: None,
             videos: Vec::new(),
             chosen: 0,
@@ -141,6 +143,7 @@ impl Torrents {
         self.focus = FIELD;
         self.waiting = false;
         self.failed = false;
+        self.failed_reason = "".to_owned();
         self.meta = None;
         self.reopen = None;
     }
@@ -283,11 +286,12 @@ impl App {
         let t = &self.torrents;
         let g = ui.global::<Overlay>();
         let ram = self.ram_free_text();
+        let failed_reason = t.failed_reason.clone();
         let (size, free) = if let Some(meta) = &t.meta {
             let size = if meta.videos().next().is_some() { human_size(meta.total_size) } else { "No video".into() };
             (size, format!("· {ram}"))
         } else if t.failed {
-            ("No answer".into(), String::new())
+            (format!("No answer: {0}", failed_reason).into(), String::new())
         } else if t.waiting {
             ("Connecting".into(), String::new())
         } else {
@@ -348,6 +352,7 @@ impl App {
             Err(e) => {
                 eprintln!("animeos: torrent metadata: {e}");
                 self.torrents.failed = true;
+                self.torrents.failed_reason = e;
                 self.torrents.hash = None;
                 if reopen.is_some() {
                     self.push_toast(Toast::new(Kind::Warn, "magnet", "Could not reach this torrent"));
@@ -1030,6 +1035,7 @@ impl Torrents {
         self.focus = FIELD;
         self.waiting = false;
         self.failed = false;
+        self.failed_reason = "".to_owned();
         self.meta = None;
         self.reopen = None;
         self.resolving = None;

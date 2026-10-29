@@ -718,6 +718,14 @@ impl Session {
                     b
                 };
 
+                // The image has no system certificate store: trust the bundled roots instead (animeos patch).
+                #[cfg(feature = "rust-tls")]
+                let builder = builder.tls_certs_only(
+                    webpki_root_certs::TLS_SERVER_ROOT_CERTS
+                        .iter()
+                        .filter_map(|c| reqwest::Certificate::from_der(c.as_ref()).ok()),
+                );
+
                 builder
                     .user_agent(&client_name_and_version)
                     .build()
