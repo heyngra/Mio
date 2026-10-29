@@ -9,36 +9,40 @@ use jikan_moe::common::structs::character::CharacterRole;
 use jikan_moe::common::utils::Images;
 use jikan_moe::{JikanClient, JikanError};
 
-use crate::api::{Airing, Filter, Offline, take_turn_at};
+use crate::api::{Airing, Filter, Offline};
 use crate::matching::Candidate;
 use crate::model::{Character, Related, Show, plain_description};
+use crate::pace::{Pacer, Priority};
 
-const SPACING: Duration = Duration::from_millis(1100);
-const BURST: u32 = 3;
-static NEXT: Mutex<Option<Instant>> = Mutex::new(None);
+static JIKAN_PACE: Pacer = Pacer::new(Duration::from_millis(1100), 3);
 
 const ANILIST_REST: Duration = Duration::from_secs(10 * 60);
-static ANILIST_REFUSED: Mutex<Option<Instant>> = Mutex::new(None);
+static ANILIST_RESTS_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
 
 pub fn anilist_resting() -> bool {
     if std::env::var("ANIMEOS_METADATA").is_ok_and(|v| v == "jikan") {
         return true;
     }
-    let refused = ANILIST_REFUSED.lock().unwrap_or_else(|p| p.into_inner());
-    refused.is_some_and(|at| at.elapsed() < ANILIST_REST)
+    anilist_rest_until().is_some()
 }
 
-pub fn anilist_refused() {
-    *ANILIST_REFUSED.lock().unwrap_or_else(|p| p.into_inner()) = Some(Instant::now());
+pub fn anilist_rest_until() -> Option<Instant> {
+    let until = *ANILIST_RESTS_UNTIL.lock().unwrap_or_else(|p| p.into_inner());
+    until.filter(|until| *until > Instant::now())
+}
+
+pub fn anilist_refused(until: Option<Instant>) {
+    *ANILIST_RESTS_UNTIL.lock().unwrap_or_else(|p| p.into_inner()) = Some(until.unwrap_or_else(|| Instant::now() + ANILIST_REST));
 }
 
 pub fn anilist_back() {
-    *ANILIST_REFUSED.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    *ANILIST_RESTS_UNTIL.lock().unwrap_or_else(|p| p.into_inner()) = None;
 }
 
 #[derive(Default)]
 pub struct Jikan {
     inner: Option<(tokio::runtime::Runtime, JikanClient)>,
+    pub priority: Priority,
 }
 
 impl Jikan {
@@ -59,7 +63,7 @@ impl Jikan {
         }
         let Some((runtime, client)) = &self.inner else { unreachable!() };
         for _ in 0..3 {
-            take_turn_at(&NEXT, SPACING, BURST);
+            JIKAN_PACE.take(self.priority);
             match runtime.block_on(call(client)) {
                 Ok(value) => return Ok(Some(value)),
                 Err(JikanError::NotFound) => return Ok(None),
