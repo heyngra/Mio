@@ -459,6 +459,7 @@ impl Worker {
                         show.episode_info.insert(number, info);
                     }
                     show.episodes_at = old.episodes_at;
+                    show.mappings = old.mappings;
                 }
                 save(&*self.store, &show_blob(show.id), &show);
                 let show = Arc::new(show);
@@ -487,7 +488,10 @@ impl Worker {
 
     fn with_episodes(&mut self, mut show: Show, now: i64) -> Result<Show, Stop> {
         match api::episodes(&mut self.http, show.id) {
-            Ok(episodes) => {
+            Ok((episodes, mappings)) => {
+                if !mappings.is_empty() {
+                    show.mappings = mappings;
+                }
                 for (number, info) in episodes {
                     let old = show.episode_info.remove(&number).unwrap_or_default();
                     show.episode_info.insert(
@@ -649,6 +653,7 @@ impl Worker {
                 if let Some(old) = load::<Show>(&*self.store, &show_blob(id)) {
                     show.episode_info = old.episode_info;
                     show.episodes_at = old.episodes_at;
+                    show.mappings = old.mappings;
                 }
                 save(&*self.store, &show_blob(id), &show);
                 (self.deliver)(Event::Updated(Arc::new(show.clone())));
