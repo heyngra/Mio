@@ -115,7 +115,11 @@ struct Info {
 }
 
 enum Command {
-    Load { path: String, start: f64 },
+    Load {
+        path: String,
+        start: f64,
+        cache: Option<u64>,
+    },
     Stop,
     Pause(bool),
     SeekRelative(f64),
@@ -322,9 +326,21 @@ impl Core {
         };
     }
 
+    fn set_demuxer_cache(&self, cache: Option<u64>) {
+        let (ahead, behind) = match cache {
+            Some(bytes) => (bytes / 4 * 3, bytes / 4),
+            None => (64 << 20, 0),
+        };
+        let _ = self.mpv.set_property("demuxer-max-bytes", &ahead.to_string());
+        let _ = self
+            .mpv
+            .set_property("demuxer-max-back-bytes", &behind.to_string());
+    }
+
     fn exec(&self, command: Command) {
         let result = match command {
-            Command::Load { path, start } => {
+            Command::Load { path, start, cache } => {
+                self.set_demuxer_cache(cache);
                 self.state.lock().unwrap().reset_for_load();
                 self.video_logged.store(false, Ordering::Release);
                 let _ = self.set_position(None);
@@ -561,13 +577,22 @@ impl Player {
         self.inner.core.frame_pending.load(Ordering::Acquire)
     }
 
-    pub fn load(&self, path: &Path, start: f64) -> Result<()> {
-        let path = path
+    pub fn load(&self, source: impl AsRef<std::ffi::OsStr>, start: f64) -> Result<()> {
+        self.load_with(source.as_ref(), start, None)
+    }
+
+    pub fn load_stream(&self, url: &str, start: f64, cache_bytes: u64) -> Result<()> {
+        self.load_with(url.as_ref(), start, Some(cache_bytes))
+    }
+
+    fn load_with(&self, source: &std::ffi::OsStr, start: f64, cache: Option<u64>) -> Result<()> {
+        let path = source
             .to_str()
-            .ok_or_else(|| anyhow!("path is not valid UTF-8: {}", path.display()))?;
+            .ok_or_else(|| anyhow!("path is not valid UTF-8: {}", Path::new(source).display()))?;
         self.send(Command::Load {
             path: path.to_owned(),
             start,
+            cache,
         });
         Ok(())
     }
