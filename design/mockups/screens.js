@@ -129,7 +129,7 @@ SCREENS.series = (o = {}) => {
       </div>
       <div class="panel" style="width:330px;padding:6px 0">
         ${listRow("hard-drive", "Samsung T7", "Anime/Frieren · 10 files", "", { accent: true })}
-        ${o.noSources ? listRow("magnet", "No torrent sources", "Add a repository in Settings → Extensions", "") : listRow("magnet", "Torrent sources", "Nyaa, SubsPlease · 28 episodes", "")}
+        ${o.noSources ? listRow("magnet", "No torrent sources", "Add one in Settings → Extensions", "") : listRow("magnet", "Torrent sources", "Nyaa, SubsPlease · 28 episodes", "")}
       </div>
     </div>
     <div class="row gap12" style="margin-top:30px">
@@ -331,9 +331,9 @@ SCREENS["picker-empty"] = () => SCREENS["torrent-picker"]({
     <h2 style="margin-top:20px">No releases for episode 6</h2>
     <div class="dim" style="margin-top:8px">Try Batch, another resolution, or turn off Hide fewer than 5 seeds</div>
     <div class="panel" style="width:480px;margin-top:26px;padding:6px 0">
-      <div class="row gap12" style="height:52px;padding:0 18px"><span class="faint">${ic("circle-minus", "i20")}</span><span style="font-weight:600">Nyaa</span><span class="dim">· no results</span></div>
-      <div class="row gap12" style="height:52px;padding:0 18px"><span class="faint">${ic("circle-minus", "i20")}</span><span style="font-weight:600">SubsPlease</span><span class="dim">· no results</span></div>
-      <div class="row gap12" style="height:52px;padding:0 18px;color:var(--warn)">${ic("triangle-alert", "i20")}<span style="font-weight:600">AnimeTosho</span><span>· couldn't be reached</span><div class="grow"></div><span style="font-weight:700;color:var(--accent)">Retry</span></div>
+      <div class="row gap12" style="height:52px;padding:0 18px"><span class="faint">${ic("circle-minus", "i20")}</span><span><b style="font-weight:600">Nyaa</b> <span class="dim">· no results</span></span></div>
+      <div class="row gap12" style="height:52px;padding:0 18px"><span class="faint">${ic("circle-minus", "i20")}</span><span><b style="font-weight:600">SubsPlease</b> <span class="dim">· no results</span></span></div>
+      <div class="row gap12" style="height:52px;padding:0 18px;color:var(--warn)">${ic("triangle-alert", "i20")}<span><b style="font-weight:600">AnimeTosho</b> · couldn't be reached</span><div class="grow"></div><span style="font-weight:700;color:var(--accent)">Retry</span></div>
     </div></div>`,
   footer: `<div class="chip">${ic("toggle-right", "i16")}Auto-pick best next time</div>`,
 });
