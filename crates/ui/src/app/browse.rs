@@ -160,7 +160,10 @@ impl App {
             Some(h) => {
                 let (c1, c2) = art::colors(&h.title);
                 let series = h.series.and_then(|i| self.library.series.get(i));
-                let show = series.and_then(|s| self.meta.series(s));
+                let show = match h.show {
+                    Some(id) => self.meta.full(id),
+                    None => series.and_then(|s| self.meta.series(s)),
+                };
                 let episodes = series.map_or(1, |s| s.episodes.len());
                 b.set_has_hero(true);
                 b.set_hero(HeroData {

@@ -1530,6 +1530,7 @@ impl App {
             &folders,
             Some(&self.home),
             &self.search.query,
+            self.airing_hero(),
         );
         if self.search.query.is_empty()
             && let Some(shelf) = self.airing_shelf()

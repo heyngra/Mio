@@ -60,6 +60,13 @@ pub struct Hero {
     pub series: Option<usize>,
     pub path: PathBuf,
     pub record: Option<WatchRecord>,
+    pub show: Option<i64>,
+}
+
+impl Hero {
+    fn buttons(&self) -> usize {
+        if self.show.is_some() { 1 } else { HERO_BUTTONS }
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -204,6 +211,7 @@ impl HomeState {
         folders: &[PathBuf],
         previous: Option<&HomeState>,
         query: &str,
+        fallback: Option<Hero>,
     ) -> Self {
         let needle = query.trim().to_lowercase();
         let searching = !needle.is_empty();
@@ -241,7 +249,8 @@ impl HomeState {
             hero = resumable
                 .first()
                 .map(|r| hero_for(r, library))
-                .or_else(|| library_hero(library));
+                .or_else(|| library_hero(library))
+                .or(fallback);
             if !resumable.is_empty() {
                 let (cells, cards): (Vec<_>, Vec<_>) = resumable
                     .iter()
@@ -343,8 +352,8 @@ impl HomeState {
             shelves.extend(folder_shelves(library, folders, &all));
         }
         let mut rows = Vec::new();
-        if hero.is_some() {
-            rows.push(HERO_BUTTONS);
+        if let Some(hero) = &hero {
+            rows.push(hero.buttons());
         }
         rows.extend(shelves.iter().map(|s| s.cells.len()));
         let mut nav = GridNav::new(rows);
@@ -415,14 +424,18 @@ impl HomeState {
         let offset = usize::from(self.hero.is_some());
         let (row, col) = (self.nav.row(), self.nav.col());
         self.shelves.insert(at, shelf);
-        let mut rows = Vec::new();
-        if self.hero.is_some() {
-            rows.push(HERO_BUTTONS);
-        }
-        rows.extend(self.shelves.iter().map(|s| s.cells.len()));
-        self.nav = GridNav::new(rows);
+        self.nav = self.grid();
         let row = if row >= at + offset { row + 1 } else { row };
         self.nav.select(row, col);
+    }
+
+    fn grid(&self) -> GridNav {
+        let mut rows = Vec::new();
+        if let Some(hero) = &self.hero {
+            rows.push(hero.buttons());
+        }
+        rows.extend(self.shelves.iter().map(|s| s.cells.len()));
+        GridNav::new(rows)
     }
 
     pub fn shelf_of(&self, row: usize) -> Option<&Shelf> {
@@ -435,7 +448,7 @@ impl HomeState {
             Some(shelf) => shelf.cells.get(col).cloned(),
             None if self.hero.is_some() && row == 0 => match col {
                 0 => Some(Cell::HeroPlay),
-                1 => Some(Cell::HeroEpisodes),
+                1 if self.hero.as_ref().is_some_and(|h| h.show.is_none()) => Some(Cell::HeroEpisodes),
                 _ => None,
             },
             None => None,
@@ -444,9 +457,12 @@ impl HomeState {
 
     pub fn activate(&self, row: usize, col: usize) -> Option<Action> {
         match self.cell_at(row, col)? {
-            Cell::HeroPlay => self.hero.as_ref().map(|h| Action::Play {
-                path: h.path.clone(),
-                series: h.series,
+            Cell::HeroPlay => self.hero.as_ref().map(|h| match h.show {
+                Some(id) => Action::OpenShow(id),
+                None => Action::Play {
+                    path: h.path.clone(),
+                    series: h.series,
+                },
             }),
             Cell::HeroEpisodes => self.hero.as_ref().and_then(|h| h.series).map(Action::OpenSeries),
             Cell::Continue { record, series } => Some(Action::Play {
@@ -492,6 +508,7 @@ fn hero_for(record: &WatchRecord, library: &Library) -> Hero {
         series,
         path: PathBuf::from(&record.key.0),
         record: Some(record.clone()),
+        show: None,
     }
 }
 
@@ -519,6 +536,7 @@ fn library_hero(library: &Library) -> Option<Hero> {
         series: Some(0),
         path: first.file.path.clone(),
         record: None,
+        show: None,
     })
 }
 
@@ -573,7 +591,7 @@ mod tests {
     }
 
     fn build(hist: &[WatchRecord], lib: &Library, query: &str) -> HomeState {
-        HomeState::build(hist, lib, &[], None, query)
+        HomeState::build(hist, lib, &[], None, query, None)
     }
 
     #[test]
@@ -613,7 +631,7 @@ mod tests {
     fn each_library_folder_gets_a_shelf() {
         let lib = library();
         let folders = vec![PathBuf::from("D:/anime")];
-        let one = HomeState::build(&[], &lib, &folders, None, "");
+        let one = HomeState::build(&[], &lib, &folders, None, "", None);
         assert_eq!(one.shelves[0].title, "Library");
         let lib2 = build_library(
             ["D:/a/[G] A - 01.mkv", "E:/b/[G] B - 01.mkv"]
@@ -624,7 +642,7 @@ mod tests {
                 }),
         );
         let folders = vec![PathBuf::from("D:/a"), PathBuf::from("E:/b")];
-        let two = HomeState::build(&[], &lib2, &folders, None, "");
+        let two = HomeState::build(&[], &lib2, &folders, None, "", None);
         let titles: Vec<&str> = two.shelves.iter().map(|s| s.title.as_str()).collect();
         assert_eq!(titles, ["a", "b"]);
         assert_eq!(two.shelves[0].tag, "Read-only");
@@ -647,7 +665,7 @@ mod tests {
         let lib = library();
         let mut state = build(&[], &lib, "");
         state.nav.select(1, 1);
-        let rebuilt = HomeState::build(&[], &lib, &[], Some(&state), "");
+        let rebuilt = HomeState::build(&[], &lib, &[], Some(&state), "", None);
         assert_eq!((rebuilt.nav.row(), rebuilt.nav.col()), (1, 1));
     }
 
