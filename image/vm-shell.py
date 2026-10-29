@@ -231,6 +231,7 @@ def main():
     ap.add_argument("--pull", action="store_true", help="unplug the USB stick before the commands (implies --copy)")
     ap.add_argument("--copy", action="store_true", help="copy the root image to RAM as on a real boot (about 5 s); without it the root runs from the stick (animeos.nocopy)")
     ap.add_argument("--screenshot", metavar="PNG", help="save the screen after the commands")
+    ap.add_argument("--boot-shot", action="append", default=[], metavar="SECONDS:PNG", help="save the screen this long after QEMU starts, during the boot (the splash); repeatable")
     ap.add_argument("--timeout", type=int, default=120, help="seconds for the boot, --wait-for and each command")
     ap.add_argument("--memory", default="3G")
     ap.add_argument("--cpus", type=int, help="VM CPUs (default: half of this machine's threads)")
@@ -295,6 +296,19 @@ def main():
     ]
     print(f"[vm] {accel}, entry '{args.entry}': {cmdline}")
     qemu = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    if args.boot_shot:
+        import threading
+
+        def boot_shots(started):
+            for spec in sorted(args.boot_shot, key=lambda s: float(s.split(":", 1)[0])):
+                at, png = spec.split(":", 1)
+                time.sleep(max(0.0, started + float(at) - time.time()))
+                ppm = os.path.join(tmp, f"boot-{at}.ppm")
+                qmp(qmp_sock, ("screendump", {"filename": ppm}))
+                subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", ppm, png], check=False)
+                print(f"[vm] boot screen at {at} s saved to {png}")
+
+        threading.Thread(target=boot_shots, args=(time.time(),), daemon=True).start()
     rc = 0
     try:
         serial = None
