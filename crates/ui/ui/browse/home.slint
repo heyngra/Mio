@@ -13,198 +13,261 @@ component Hero inherits Rectangle {
     callback more();
     callback slide(int);
     height: 420px;
-
-    if root.data.banner.width > 0: Image {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: parent.height;
-        source: root.data.banner;
-        image-fit: cover;
-    }
-    if root.data.banner.width <= 0: Rectangle {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: parent.height;
-        background: @linear-gradient(135deg, root.data.c1 0%, root.data.c2 100%);
-        Text {
-            x: parent.width * 0.42;
-            y: 0px;
-            width: parent.width * 0.58;
-            height: parent.height;
-            text: root.data.initials;
-            color: #ffffff1a;
-            font-size: 300px;
-            font-weight: 800;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-    }
-    Rectangle {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: parent.height;
-        background: @linear-gradient(90deg, Theme.hero-fade.with-alpha(0.97) 0%, Theme.hero-fade.with-alpha(0.82) 36%, Theme.hero-fade.with-alpha(0.15) 70%, Theme.hero-fade.with-alpha(0.25) 100%);
-    }
-    Rectangle {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: parent.height;
-        background: @linear-gradient(0deg, Theme.hero-fade 0%, #00000000 45%);
+    clip: true;
+    private property <length> drag-x;
+    private property <bool> dragging;
+    private property <int> dir: 1;
+    private property <length> threshold: max(80px, root.width * 0.15);
+    animate drag-x {
+        duration: root.dragging ? 0ms : 180ms;
+        easing: ease-out;
     }
 
-    body := Rectangle {
-        x: 40px;
-        y: parent.height - self.height - 36px;
-        width: 620px;
-        height: 356.9px;
-        Text {
-            x: 0px;
-            y: 0px;
-            width: parent.width;
-            height: 18.9px;
-            text: root.data.kicker;
-            color: Theme.accent;
-            font-size: 14px;
-            font-weight: 700;
-            letter-spacing: 1.2px;
-            vertical-alignment: center;
+    leave := Timer {
+        interval: 180ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.slide(Math.mod(root.data.dot + root.dir + root.data.dots, root.data.dots));
+            root.dragging = true;
+            root.drag-x = root.dir * root.width;
+            enter.running = true;
         }
-        Text {
-            x: 0px;
-            y: 28.9px;
-            width: parent.width;
-            height: 92.4px;
-            text: root.data.title;
-            color: Theme.text;
-            font-size: 44px;
-            font-weight: 800;
-            letter-spacing: -1.2px;
-            line-height-factor: Theme.lh-tight;
-            wrap: word-wrap;
-            overflow: clip;
-            vertical-alignment: top;
+    }
+    enter := Timer {
+        interval: 30ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.dragging = false;
+            root.drag-x = 0px;
         }
-        HorizontalLayout {
-            x: 0px;
-            y: 135.3px;
-            height: 21.6px;
-            spacing: 10px;
-            alignment: start;
-            if root.data.score != "": HorizontalLayout {
-                width: self.preferred-width;
-                spacing: 5px;
-                alignment: start;
-                VerticalLayout {
-                    alignment: center;
-                    Star {
-                        width: 16px;
-                        height: 16px;
-                    }
-                }
-                Text {
-                    text: root.data.score;
-                    color: Theme.warn;
-                    font-size: 16px;
-                    font-weight: 700;
-                    height: 21.6px;
-                    vertical-alignment: center;
+    }
+
+    swipe := TouchArea {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && !leave.running && !enter.running {
+                root.dragging = true;
+            } else if root.dragging && (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                root.dragging = false;
+                if event.kind == PointerEventKind.up && root.data.dots > 1 && abs(root.drag-x) > root.threshold {
+                    root.dir = root.drag-x < 0px ? 1 : -1;
+                    root.drag-x = -root.dir * root.width;
+                    leave.running = true;
+                } else {
+                    root.drag-x = 0px;
                 }
             }
-            for fact[i] in root.data.facts: HorizontalLayout {
-                width: self.preferred-width;
+        }
+        moved => {
+            if root.dragging {
+                root.drag-x = clamp((self.mouse-x - self.pressed-x) * (root.data.dots > 1 ? 1 : 0.2), -root.width, root.width);
+            }
+        }
+    }
+
+    slide-layer := Rectangle {
+        x: root.drag-x;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        opacity: 1 - min(abs(root.drag-x) / max(root.width, 1px), 1) * 0.6;
+        if root.data.banner.width > 0: Image {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            source: root.data.banner;
+            image-fit: cover;
+        }
+        if root.data.banner.width <= 0: Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            background: @linear-gradient(135deg, root.data.c1 0%, root.data.c2 100%);
+            Text {
+                x: parent.width * 0.42;
+                y: 0px;
+                width: parent.width * 0.58;
+                height: parent.height;
+                text: root.data.initials;
+                color: #ffffff1a;
+                font-size: 300px;
+                font-weight: 800;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            background: @linear-gradient(90deg, Theme.hero-fade.with-alpha(0.97) 0%, Theme.hero-fade.with-alpha(0.82) 36%, Theme.hero-fade.with-alpha(0.15) 70%, Theme.hero-fade.with-alpha(0.25) 100%);
+        }
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            background: @linear-gradient(0deg, Theme.hero-fade 0%, #00000000 45%);
+        }
+
+        body := Rectangle {
+            x: 40px;
+            y: parent.height - self.height - 36px;
+            width: 620px;
+            height: 356.9px;
+            Text {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: 18.9px;
+                text: root.data.kicker;
+                color: Theme.accent;
+                font-size: 14px;
+                font-weight: 700;
+                letter-spacing: 1.2px;
+                vertical-alignment: center;
+            }
+            Text {
+                x: 0px;
+                y: 28.9px;
+                width: parent.width;
+                height: 92.4px;
+                text: root.data.title;
+                color: Theme.text;
+                font-size: 44px;
+                font-weight: 800;
+                letter-spacing: -1.2px;
+                line-height-factor: Theme.lh-tight;
+                wrap: word-wrap;
+                overflow: clip;
+                vertical-alignment: top;
+            }
+            HorizontalLayout {
+                x: 0px;
+                y: 135.3px;
+                height: 21.6px;
                 spacing: 10px;
                 alignment: start;
-                if i > 0 || root.data.score != "": Rectangle {
-                    width: 4px;
-                    height: 21.6px;
-                    Rectangle {
-                        x: 0px;
-                        y: 8.8px;
-                        width: 4px;
-                        height: 4px;
-                        border-radius: 2px;
-                        background: Theme.faint;
+                if root.data.score != "": HorizontalLayout {
+                    width: self.preferred-width;
+                    spacing: 5px;
+                    alignment: start;
+                    VerticalLayout {
+                        alignment: center;
+                        Star {
+                            width: 16px;
+                            height: 16px;
+                        }
+                    }
+                    Text {
+                        text: root.data.score;
+                        color: Theme.warn;
+                        font-size: 16px;
+                        font-weight: 700;
+                        height: 21.6px;
+                        vertical-alignment: center;
                     }
                 }
-                Text {
-                    text: fact;
-                    color: Theme.dim;
-                    font-size: 16px;
-                    font-weight: 500;
-                    height: 21.6px;
-                    vertical-alignment: center;
+                for fact[i] in root.data.facts: HorizontalLayout {
+                    width: self.preferred-width;
+                    spacing: 10px;
+                    alignment: start;
+                    if i > 0 || root.data.score != "": Rectangle {
+                        width: 4px;
+                        height: 21.6px;
+                        Rectangle {
+                            x: 0px;
+                            y: 8.8px;
+                            width: 4px;
+                            height: 4px;
+                            border-radius: 2px;
+                            background: Theme.faint;
+                        }
+                    }
+                    Text {
+                        text: fact;
+                        color: Theme.dim;
+                        font-size: 16px;
+                        font-weight: 500;
+                        height: 21.6px;
+                        vertical-alignment: center;
+                    }
                 }
             }
-        }
-        if root.data.genres.length > 0: HorizontalLayout {
-            x: 0px;
-            y: 170.9px;
-            height: 24px;
-            spacing: 10px;
-            alignment: start;
-            for genre in root.data.genres: Rectangle {
+            if root.data.genres.length > 0: HorizontalLayout {
+                x: 0px;
+                y: 170.9px;
                 height: 24px;
-                width: tag-text.preferred-width + 18px;
-                border-radius: Theme.r-tag;
-                background: Theme.surface-3;
-                tag-text := Text {
-                    x: 0px;
-                    y: 0px;
-                    width: parent.width;
-                    height: parent.height;
-                    text: genre;
-                    color: Theme.dim;
-                    font-size: 12px;
-                    font-weight: 700;
-                    letter-spacing: 0.2px;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
+                spacing: 10px;
+                alignment: start;
+                for genre in root.data.genres: Rectangle {
+                    height: 24px;
+                    width: tag-text.preferred-width + 18px;
+                    border-radius: Theme.r-tag;
+                    background: Theme.surface-3;
+                    tag-text := Text {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: parent.height;
+                        text: genre;
+                        color: Theme.dim;
+                        font-size: 12px;
+                        font-weight: 700;
+                        letter-spacing: 0.2px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
                 }
             }
-        }
-        if root.data.desc != "": Text {
-            x: 0px;
-            y: 208.9px;
-            width: 610px;
-            height: 73px;
-            text: root.data.desc;
-            color: Theme.dim;
-            font-size: 16px;
-            font-weight: 400;
-            line-height-factor: Theme.lh-loose;
-            wrap: word-wrap;
-            overflow: elide;
-            vertical-alignment: top;
-        }
-        HorizontalLayout {
-            x: 0px;
-            y: 304.9px;
-            height: 52px;
-            spacing: 12px;
-            alignment: start;
-            Button {
-                text: root.data.play;
-                icon: Icons.play;
-                kind: "primary";
-                clicked => {
-                    root.play();
-                }
+            if root.data.desc != "": Text {
+                x: 0px;
+                y: 208.9px;
+                width: 610px;
+                height: 73px;
+                text: root.data.desc;
+                color: Theme.dim;
+                font-size: 16px;
+                font-weight: 400;
+                line-height-factor: Theme.lh-loose;
+                wrap: word-wrap;
+                overflow: elide;
+                vertical-alignment: top;
             }
-            if root.data.series: Button {
-                text: @tr("Episodes");
-                icon: Icons.list-video;
-                clicked => {
-                    root.episodes();
+            HorizontalLayout {
+                x: 0px;
+                y: 304.9px;
+                height: 52px;
+                spacing: 12px;
+                alignment: start;
+                Button {
+                    text: root.data.play;
+                    icon: Icons.play;
+                    kind: "primary";
+                    clicked => {
+                        root.play();
+                    }
                 }
-            }
-            Button {
-                icon: Icons.ellipsis;
-                clicked => {
-                    root.more();
+                if root.data.series: Button {
+                    text: @tr("Episodes");
+                    icon: Icons.list-video;
+                    clicked => {
+                        root.episodes();
+                    }
+                }
+                Button {
+                    icon: Icons.ellipsis;
+                    clicked => {
+                        root.more();
+                    }
                 }
             }
         }
