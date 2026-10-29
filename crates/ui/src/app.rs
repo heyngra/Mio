@@ -2271,22 +2271,10 @@ pub(crate) enum Step {
     Rail(i32),
     Play(PathBuf),
     NextCard,
-    Do(fn(&mut App)),
     Quit,
 }
 
 impl App {
-    pub(crate) fn snap(&mut self, n: u32) {
-        match n {
-            0 => {
-                self.open_home_list("Top rated");
-            }
-            1 => self.series_back(),
-            2 => self.shows_back(),
-            _ => self.search_more(1),
-        }
-    }
-
     pub(crate) fn run_step(&mut self, step: Step) {
         let was_ignoring = std::mem::replace(&mut self.ignore_input, false);
         match step {
@@ -2300,7 +2288,6 @@ impl App {
             Step::Rail(id) => self.navigate(id),
             Step::Play(path) => self.start(path, None),
             Step::NextCard => self.preview_next(),
-            Step::Do(f) => f(self),
             Step::Quit => {
                 let _ = slint::quit_event_loop();
             }
