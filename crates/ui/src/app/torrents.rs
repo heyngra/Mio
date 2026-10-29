@@ -395,9 +395,10 @@ impl App {
             self.push_toast(Toast::new(Kind::Warn, "file", "This is not a torrent file"));
             return;
         };
-        let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        let hash = Link::File(bytes.clone()).info_hash().unwrap_or_default();
+        let name = path.file_stem().map_or_else(String::new, |n| n.to_string_lossy().replace(['&', '#', ' '], "+"));
         self.torrent_return_to_sheet();
-        self.torrents.text = name;
+        self.torrents.text = format!("magnet:?xt=urn:btih:{hash}&dn={name}");
         self.torrents.file = Some(bytes);
         self.resolve_link();
         self.show_add_sheet();
