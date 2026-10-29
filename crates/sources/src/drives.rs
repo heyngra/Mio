@@ -517,25 +517,25 @@ fn parse_lsblk(text: &str) -> Result<Vec<BlockDev>, String> {
     Ok(devs)
 }
 
-fn boot_disks(devs: &[BlockDev]) -> HashSet<&str> {
-    devs.iter()
-        .filter(|d| {
-            let root_slot = d
-                .partlabel
-                .as_deref()
-                .is_some_and(|l| l.len() >= 5 && l[..5].eq_ignore_ascii_case("root-"));
-            let img = d.mountpoints.iter().any(|m| m == IMG_MOUNT);
-            let esp = d
-                .label
-                .as_deref()
-                .is_some_and(|l| l.eq_ignore_ascii_case("ESP"))
-                && d.partlabel
-                    .as_deref()
-                    .is_some_and(|l| l.eq_ignore_ascii_case("ESP"));
-            root_slot || img || esp
-        })
-        .map(|d| d.disk.as_str())
-        .collect()
+fn is_app_partition(dev: &BlockDev) -> bool {
+    let root_slot = dev
+        .partlabel
+        .as_deref()
+        .is_some_and(|l| l.len() >= 5 && l[..5].eq_ignore_ascii_case("root-"));
+    let data = dev
+        .partlabel
+        .as_deref()
+        .is_some_and(|l| l.eq_ignore_ascii_case("data"));
+    let img = dev.mountpoints.iter().any(|m| m == IMG_MOUNT);
+    let esp = dev
+        .label
+        .as_deref()
+        .is_some_and(|l| l.eq_ignore_ascii_case("ESP"))
+        && dev
+            .partlabel
+            .as_deref()
+            .is_some_and(|l| l.eq_ignore_ascii_case("ESP"));
+    root_slot || data || img || esp
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -598,9 +598,8 @@ fn is_host_efi_partition(dev: &BlockDev) -> bool {
 }
 
 fn select_mountable(devs: &[BlockDev]) -> Vec<(&BlockDev, MountSpec)> {
-    let boot = boot_disks(devs);
     devs.iter()
-        .filter(|d| !boot.contains(d.disk.as_str()))
+        .filter(|d| !is_app_partition(d))
         .filter(|d| !is_virtual_dev(d) && !d.has_children && d.mountpoints.is_empty())
         .filter(|d| !is_host_efi_partition(d))
         .filter_map(|d| {
@@ -626,9 +625,8 @@ fn boot_sector(sector: &[u8]) -> BootSector {
 }
 
 fn select_locked(devs: &[BlockDev]) -> Vec<&BlockDev> {
-    let boot = boot_disks(devs);
     devs.iter()
-        .filter(|d| !boot.contains(d.disk.as_str()) && !is_virtual_dev(d) && !d.has_children)
+        .filter(|d| !is_app_partition(d) && !is_virtual_dev(d) && !d.has_children)
         .filter(|d| {
             d.fstype
                 .as_deref()
@@ -1023,16 +1021,18 @@ bogus line
     }
 
     #[test]
-    fn excludes_boot_stick_by_any_marker() {
+    fn excludes_app_partitions_by_any_marker() {
         let mut esp = dev("sdx1", Some("vfat"), "sdx");
         esp.label = Some("ESP".into());
         esp.partlabel = Some("ESP".into());
-        let data = dev("sdx3", Some("ext4"), "sdx");
+        let mut data = dev("sdx3", Some("ext4"), "sdx");
+        data.partlabel = Some("data".into());
         assert!(select_mountable(&[esp, data]).is_empty());
 
         let mut root = dev("sdy2", Some("ext4"), "sdy");
         root.partlabel = Some("Root-B".into());
-        let data = dev("sdy3", Some("ext4"), "sdy");
+        let mut data = dev("sdy3", Some("ext4"), "sdy");
+        data.partlabel = Some("data".into());
         let other = dev("sdz1", Some("ext4"), "sdz");
         let devs = [root, data, other];
         let picked: Vec<_> = select_mountable(&devs)
