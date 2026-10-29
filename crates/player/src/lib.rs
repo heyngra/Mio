@@ -329,7 +329,7 @@ impl Core {
     fn set_demuxer_cache(&self, cache: Option<u64>) {
         let (ahead, behind) = match cache {
             Some(bytes) => (bytes / 4 * 3, bytes / 4),
-            None => (64 << 20, 0),
+            None => (64 << 20, 50 << 20),
         };
         let _ = self.mpv.set_property("demuxer-max-bytes", &ahead.to_string());
         let _ = self
