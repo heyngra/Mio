@@ -1,4 +1,4 @@
-import { CardData, ShelfData, HeroData, FilterItem, SeriesData, FilesData, ScheduleDay } from "../types.slint";
+import { CardData, ShelfData, HeroData, FilterItem, SeriesData, FilesData, ScheduleDay, HistoryData } from "../types.slint";
 
 export global Browse {
     in property <bool> has-hero;
@@ -114,12 +114,11 @@ export global Browse {
     in property <string> torrent-link;
     in property <string> torrent-chart-line;
     in property <string> torrent-chart-area;
-    in property <string> torrent-recent-title;
-    in property <string> torrent-recent-meta;
-    in property <string> torrent-older-title;
-    in property <string> torrent-older-meta;
-    in property <string> torrent-oldest-title;
-    in property <string> torrent-oldest-meta;
+    in property <[HistoryData]> torrent-history;
+    in property <string> torrent-ram-label;
+    in property <bool> torrent-active;
+    in property <bool> torrent-paused;
+    in property <int> torrent-focused: -1;
     callback torrent-add();
     callback torrent-pause();
     callback torrent-stop();

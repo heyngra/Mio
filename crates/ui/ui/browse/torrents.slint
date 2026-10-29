@@ -1,13 +1,15 @@
 import { Theme } from "../theme.slint";
 import { Button } from "../components/button.slint";
 import { Tag } from "../components/tag.slint";
-import { Chip } from "../components/chip.slint";
 import { Icon } from "../components/icon.slint";
 import { Icons } from "../icons.slint";
+import { FocusRing } from "../components/focus-ring.slint";
+import { HistoryData } from "../types.slint";
 
 component RecentRow inherits Rectangle {
     in property <string> title;
     in property <string> meta;
+    in property <bool> focused;
     callback resume();
     height: 64px;
     Rectangle {
@@ -68,6 +70,10 @@ component RecentRow inherits Rectangle {
                 root.resume();
             }
         }
+        FocusRing {
+            active: root.focused;
+            radius: 22px;
+        }
     }
 }
 export component TorrentsScreen inherits Rectangle {
@@ -90,12 +96,11 @@ export component TorrentsScreen inherits Rectangle {
     in property <string> link;
     in property <string> chart-line;
     in property <string> chart-area;
-    in property <string> recent-title;
-    in property <string> recent-meta;
-    in property <string> older-title;
-    in property <string> older-meta;
-    in property <string> oldest-title;
-    in property <string> oldest-meta;
+    in property <[HistoryData]> history;
+    in property <string> ram-label;
+    in property <bool> paused;
+    in property <bool> active;
+    in property <int> focused: -1;
     callback add-torrent();
     callback pause();
     callback stop();
@@ -123,19 +128,11 @@ export component TorrentsScreen inherits Rectangle {
         }
         VerticalLayout {
             alignment: center;
-            Chip {
-                text: @tr("VPN · WireGuard (NL)");
-                icon: Icons.shield-check;
-                icon-size: 16px;
-                on: true;
-            }
-        }
-        VerticalLayout {
-            alignment: center;
             Button {
                 text: @tr("Add torrent");
                 icon: Icons.plus;
                 kind: "primary";
+                focused: root.focused == 0;
                 clicked => {
                     root.add-torrent();
                 }
@@ -143,7 +140,19 @@ export component TorrentsScreen inherits Rectangle {
         }
     }
 
+    if !root.active: Text {
+        x: root.side;
+        y: 104px;
+        width: parent.width - 2 * root.side;
+        height: 284.1px;
+        text: @tr("No torrent open");
+        color: Theme.dim;
+        font-size: 16px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
     Rectangle {
+        visible: root.active;
         x: root.side;
         y: 104px;
         width: parent.width - 2 * root.side;
@@ -196,10 +205,10 @@ export component TorrentsScreen inherits Rectangle {
                             icon: root.state-icon;
                             kind: "accent";
                         }
-                        Tag {
+                        if root.batch != "": Tag {
                             text: root.batch;
                         }
-                        Tag {
+                        if root.indexer != "": Tag {
                             text: root.indexer;
                         }
                     }
@@ -304,9 +313,10 @@ export component TorrentsScreen inherits Rectangle {
                     alignment: center;
                     Button {
                         width: 112.8px;
-                        text: @tr("Pause");
-                        icon: Icons.pause;
+                        text: root.paused ? @tr("Resume") : @tr("Pause");
+                        icon: root.paused ? Icons.play : Icons.pause;
                         small: true;
+                        focused: root.focused == 1;
                         clicked => {
                             root.pause();
                         }
@@ -317,6 +327,7 @@ export component TorrentsScreen inherits Rectangle {
                         icon: Icons.x;
                         small: true;
                         kind: "danger";
+                        focused: root.focused == 2;
                         clicked => {
                             root.stop();
                         }
@@ -331,7 +342,7 @@ export component TorrentsScreen inherits Rectangle {
             height: 18.9px;
             spacing: 12px;
             Text {
-                text: @tr("Episode 7 in RAM");
+                text: root.ram-label;
                 color: Theme.dim;
                 font-size: 14px;
                 font-weight: 600;
@@ -510,7 +521,7 @@ export component TorrentsScreen inherits Rectangle {
         Path {
             x: 20px;
             y: 55.7px;
-            width: 884px;
+            width: parent.width - 40px;
             height: 120px;
             viewbox-x: 0;
             viewbox-y: 0;
@@ -522,7 +533,7 @@ export component TorrentsScreen inherits Rectangle {
         Path {
             x: 20px;
             y: 55.7px;
-            width: 884px;
+            width: parent.width - 40px;
             height: 120px;
             viewbox-x: 0;
             viewbox-y: 0;
@@ -596,44 +607,30 @@ export component TorrentsScreen inherits Rectangle {
         background: Theme.surface;
         border-width: 1px;
         border-color: Theme.line;
-        RecentRow {
-            y: 6.8px;
-            title: root.recent-title;
-            meta: root.recent-meta;
-            resume => {
-                root.resume(0);
-            }
-        }
-        Rectangle {
+        Flickable {
             x: 0px;
-            y: 70.5px;
+            y: 6px;
             width: parent.width;
-            height: 1px;
-            background: Theme.line;
-        }
-        RecentRow {
-            y: 71.5px;
-            title: root.older-title;
-            meta: root.older-meta;
-            resume => {
-                root.resume(1);
+            height: parent.height - 12px;
+            content-width: self.width;
+            content-height: 0.8px + root.history.length * 64.8px;
+            for entry[i] in root.history: RecentRow {
+                y: 0.8px + i * 64.8px;
+                title: entry.title;
+                meta: entry.meta;
+                focused: root.focused == 10 + i;
+                resume => {
+                    root.resume(i);
+                }
             }
-        }
-        Rectangle {
-            x: 0px;
-            y: 135.4px;
-            width: parent.width;
-            height: 1px;
-            background: Theme.line;
-        }
-        RecentRow {
-            y: 136.4px;
-            title: root.oldest-title;
-            meta: root.oldest-meta;
-            resume => {
-                root.resume(2);
+            for entry[i] in root.history: Rectangle {
+                visible: i > 0;
+                x: 0px;
+                y: -0.2px + i * 64.8px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.line;
             }
         }
     }
 }
-

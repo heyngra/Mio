@@ -786,6 +786,7 @@ impl App {
             self.tick_timer.stop();
         }
         self.wake_for_next(card);
+        self.retime_torrents();
     }
 
     fn wake_for_next(&mut self, card: bool) {

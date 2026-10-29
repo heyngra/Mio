@@ -1,0 +1,207 @@
+import { Theme } from "../theme.slint";
+import { TorrentFileData } from "../types.slint";
+import { Button } from "../components/button.slint";
+import { Icon } from "../components/icon.slint";
+import { Icons } from "../icons.slint";
+
+component FileRow inherits Rectangle {
+    in property <TorrentFileData> file;
+    in property <bool> selected;
+    callback clicked();
+    height: 60px;
+    border-radius: 14px;
+    border-width: 0.8px;
+    background: root.selected ? Theme.accent-soft : transparent;
+    border-color: root.selected ? Theme.accent.with-alpha(0.45) : transparent;
+    Text {
+        x: 16.8px;
+        y: 0px;
+        width: 40px;
+        height: parent.height;
+        text: root.file.episode;
+        color: root.selected ? Theme.accent : Theme.dim;
+        font-size: 16px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+    Text {
+        x: 72.8px;
+        y: 0px;
+        width: 362.8px;
+        height: parent.height;
+        text: root.file.name;
+        color: Theme.text;
+        font-size: 16px;
+        font-weight: 600;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Text {
+        x: 451.6px;
+        y: 0px;
+        width: 70px;
+        height: parent.height;
+        text: root.file.size;
+        color: Theme.dim;
+        font-size: 14px;
+        font-weight: 600;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+    if root.file.watched: Icon {
+        x: 537.6px;
+        y: (parent.height - self.height) / 2;
+        source: Icons.check;
+        tint: Theme.ok;
+        size: 20px;
+    }
+    TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component TorrentFilesModal inherits Rectangle {
+    in property <string> name;
+    in property <string> summary;
+    in property <[TorrentFileData]> files;
+    in property <int> selected;
+    in property <string> free;
+    in property <string> play-label;
+    callback close();
+    callback picked(int);
+    callback play();
+
+    function reveal() {
+        let top = root.selected * 64px;
+        if (top < -list.content-y) {
+            list.content-y = -top;
+        } else if (top + 60px > -list.content-y + list.height) {
+            list.content-y = -(top + 60px - list.height);
+        }
+    }
+    changed selected => {
+        root.reveal();
+    }
+    init => {
+        root.reveal();
+    }
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: Theme.scrim;
+        TouchArea {
+            clicked => {
+                root.close();
+            }
+        }
+    }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 640px;
+        height: 660.9px;
+        border-radius: 28px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.line;
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-blur: 80px;
+        drop-shadow-offset-y: 30px;
+        TouchArea { }
+        Text {
+            x: 32px;
+            y: 32.8px;
+            width: parent.width - 64px;
+            height: 32.4px;
+            text: @tr("Choose an episode");
+            color: Theme.text;
+            font-size: 24px;
+            font-weight: 700;
+            letter-spacing: -0.2px;
+            vertical-alignment: center;
+        }
+        HorizontalLayout {
+            x: 32px;
+            y: 71.2px;
+            width: parent.width - 64px;
+            height: 18.9px;
+            spacing: 6px;
+            Text {
+                text: root.name;
+                color: Theme.dim;
+                font-size: 14px;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.summary;
+                color: Theme.dim;
+                font-size: 14px;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+        }
+        list := Flickable {
+            x: 32px;
+            y: 110.1px;
+            width: parent.width - 64px;
+            height: 444px;
+            content-width: self.width;
+            content-height: max(self.height, root.files.length * 64px - 4px);
+            for file[i] in root.files: FileRow {
+                y: i * 64px;
+                width: parent.width;
+                file: file;
+                selected: i == root.selected;
+                clicked => {
+                    root.picked(i);
+                }
+            }
+        }
+        HorizontalLayout {
+            x: 32px;
+            y: 576.1px;
+            width: parent.width - 64px;
+            height: 52px;
+            spacing: 12px;
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Rectangle {
+                    width: 16px;
+                    Icon {
+                        x: 0px;
+                        y: (parent.height - self.height) / 2;
+                        source: Icons.memory-stick;
+                        tint: Theme.dim;
+                        size: 16px;
+                    }
+                }
+                Text {
+                    text: root.free;
+                    color: Theme.dim;
+                    font-size: 14px;
+                    vertical-alignment: center;
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+            Button {
+                text: root.play-label;
+                icon: Icons.play;
+                kind: "primary";
+                clicked => {
+                    root.play();
+                }
+            }
+        }
+    }
+}

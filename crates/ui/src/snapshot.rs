@@ -58,6 +58,30 @@ pub fn script(clip: Option<PathBuf>) -> Vec<(Step, Option<&'static str>)> {
         }
         steps.push((Wait, Some("player-autoplay")));
     }
+    if let Ok(link) = std::env::var("ANIMEOS_SNAP_TORRENT") {
+        steps.truncate(0);
+        if std::env::var_os("ANIMEOS_SNAP_ONBOARD").is_some() {
+            steps.extend([(Wait, Some("onb-1")), (Keys(&["
+"]), Some("onb-2")), (Keys(&["
+"]), Some("onb-3")), (Keys(&["
+"]), Some("onb-4"))]);
+        }
+        steps.extend([(Wait, None), (Rail(5), Some("torrents-empty")), (Keys(&["\n"]), None), (Link(link), Some("torrent-add-connecting"))]);
+        for _ in 0..12 {
+            steps.push((Wait, None));
+        }
+        steps.push((Wait, Some("torrent-add-ready")));
+        steps.push((Keys(&["\n"]), None));
+        for _ in 0..14 {
+            steps.push((Wait, None));
+        }
+        steps.push((Wait, Some("torrent-player")));
+        steps.push((Keys(&["\u{1b}"]), None));
+        for _ in 0..6 {
+            steps.push((Wait, None));
+        }
+        steps.push((Wait, Some("torrents-open")));
+    }
     steps.push((Quit, None));
     steps
 }

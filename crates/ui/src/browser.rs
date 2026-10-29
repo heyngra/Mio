@@ -165,11 +165,18 @@ impl BrowserState {
                         path: entry.path,
                         series: None,
                     }),
+                    EntryKind::Other if self.mode == BrowseMode::PickTorrent && is_torrent_file(&entry.path) => {
+                        Some(Action::PickTorrent(entry.path))
+                    }
                     _ => None,
                 }
             }
         }
     }
+}
+
+fn is_torrent_file(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("torrent"))
 }
 
 fn parent_of(dir: &Path, places: &[Place]) -> Option<PathBuf> {

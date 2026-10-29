@@ -118,7 +118,7 @@ fn chunks(s: &str) -> impl Iterator<Item = (bool, &str)> {
     })
 }
 
-fn natural_cmp(a: &str, b: &str) -> Ordering {
+pub fn natural_cmp(a: &str, b: &str) -> Ordering {
     let mut left = chunks(a);
     let mut right = chunks(b);
     loop {

@@ -1,4 +1,4 @@
-import { ReleaseData, OutputData } from "../types.slint";
+import { ReleaseData, OutputData, TorrentFileData } from "../types.slint";
 import { TileData } from "quick-settings.slint";
 
 export global Overlay {
@@ -39,9 +39,23 @@ export global Overlay {
     in property <string> link;
     in property <string> link-size;
     in property <string> link-free;
+    in property <bool> link-osk;
+    in property <bool> link-ready;
+    callback link-tapped();
     callback paste();
     callback pick-file();
     callback play-link();
+    callback osk-typed(string);
+    callback osk-close();
+
+    in property <string> files-name;
+    in property <string> files-summary;
+    in property <[TorrentFileData]> files;
+    in property <int> files-selected;
+    in property <string> files-free;
+    in property <string> files-play;
+    callback file-picked(int);
+    callback play-file();
 
     in property <string> picker-title;
     in property <image> picker-art;

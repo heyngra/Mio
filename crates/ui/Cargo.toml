@@ -13,9 +13,13 @@ animeos-player.workspace = true
 animeos-sources.workspace = true
 animeos-anilist.workspace = true
 animeos-system.workspace = true
+animeos-torrent.workspace = true
 anyhow.workspace = true
 slint = { version = "1.18", default-features = false, features = ["std", "compat-1-2", "renderer-femtovg", "backend-winit", "backend-winit-wayland", "backend-winit-x11", "raw-window-handle-06", "unstable-winit-030"] }
 raw-window-handle = "0.6"
+arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 [dev-dependencies]
 slint-interpreter = { version = "1.18", default-features = false, features = ["std", "compat-1-2", "renderer-femtovg", "backend-winit", "backend-winit-wayland", "backend-winit-x11"] }
