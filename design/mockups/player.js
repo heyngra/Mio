@@ -146,15 +146,13 @@ SCREENS["player-gestures"] = () => playerBase({ controls: false, sub: "Even if I
   <div style="position:absolute;left:50%;top:40px;transform:translateX(-50%);height:44px;padding:0 20px;border-radius:22px;background:#000000a0;display:flex;align-items:center;gap:10px;font-weight:700">
     ${ic("sun", "i20")}<div style="width:160px;height:6px;border-radius:3px;background:#ffffff38;overflow:hidden"><div style="width:70%;height:100%;background:#fff"></div></div>70%</div>` });
 
-SCREENS["player-buffering"] = ({ lowRam = false } = {}) => playerBase({ controls: true, paused: false, pos: 0.31, hideCenter: true, status: { torrent: "6.2 MB/s" }, extra: `
+SCREENS["player-buffering"] = () => playerBase({ controls: true, paused: false, pos: 0.31, hideCenter: true, status: { torrent: "6.2 MB/s" }, extra: `
   <div class="col" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);align-items:center;gap:14px;padding:28px 32px 24px;border-radius:24px;background:#000000b8">
     <svg width="88" height="88" viewBox="0 0 88 88"><circle cx="44" cy="44" r="38" stroke="#ffffff30" stroke-width="7" fill="none"/>
       <circle cx="44" cy="44" r="38" stroke="var(--accent)" stroke-width="7" fill="none" stroke-dasharray="239" stroke-dashoffset="160" stroke-linecap="round" transform="rotate(-90 44 44)"/></svg>
     <div style="font-weight:700;font-size:18px">Buffering 34%</div>
     <div style="height:40px;padding:0 16px;border-radius:20px;background:#000000a0;display:flex;align-items:center;gap:16px;font-weight:600;font-size:14px;color:#ffffffd0">
-      <span class="row gap4">${ic("arrow-down", "i16")}6.2 MB/s</span><span class="row gap4">${ic("users", "i16")}38 peers</span>${lowRam ? "" : `<span class="row gap4">${ic("shield-check", "i16")}VPN</span>`}</div></div>` });
-
-SCREENS["player-buffering-lowram"] = () => SCREENS["player-buffering"]({ lowRam: true });
+      <span class="row gap4">${ic("arrow-down", "i16")}6.2 MB/s</span><span class="row gap4">${ic("users", "i16")}38 peers</span><span class="row gap4">${ic("shield-check", "i16")}VPN</span></div></div>` });
 
 SCREENS["player-battery"] = () => over(playerBase({ controls: true, paused: true, hideCenter: true, status: { battery: 6 } }), `
   <div class="scrim" style="background:#000000a8"></div><div class="modal">

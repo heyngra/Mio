@@ -74,7 +74,6 @@ const SHOTS = [
   ["68-settings-extensions-empty", "settings-extensions-empty", "dusk", ...L],
   ["69-settings-torrents", "settings-torrents", "dusk", ...L],
   ["70-player-next-release", "player-next-release", "dusk", ...L],
-  ["71-player-buffering-lowram", "player-buffering-lowram", "dusk", ...L],
 ];
 
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".jpg": "image/jpeg", ".png": "image/png" };
