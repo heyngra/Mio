@@ -342,6 +342,7 @@ impl Engine {
             uploaded = l.snapshot.uploaded_bytes;
         }
         stats.peers = peers;
+        stats.seeds = torrent.live().map_or(0, |l| l.live_seeds());
         stats.session_down += fetched;
         stats.session_up += uploaded;
         stats.ram_used = current.opened.store.used_bytes();
