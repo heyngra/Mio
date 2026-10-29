@@ -2323,7 +2323,6 @@ pub(crate) enum Step {
     Rail(i32),
     Play(PathBuf),
     NextCard,
-    Link(String),
     Quit,
 }
 
@@ -2341,7 +2340,6 @@ impl App {
             Step::Rail(id) => self.navigate(id),
             Step::Play(path) => self.start(path, None),
             Step::NextCard => self.preview_next(),
-            Step::Link(text) => self.snap_torrent_link(text),
             Step::Quit => {
                 let _ = slint::quit_event_loop();
             }

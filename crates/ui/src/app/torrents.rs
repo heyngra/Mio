@@ -70,7 +70,6 @@ pub(super) struct Torrents {
     resolving: Option<OpenHandle>,
     waiting: bool,
     failed: bool,
-    failed_reason: String,
     meta: Option<Meta>,
     videos: Vec<FileMeta>,
     chosen: usize,
@@ -101,7 +100,6 @@ impl Torrents {
             resolving: None,
             waiting: false,
             failed: false,
-            failed_reason: "".to_owned(),
             meta: None,
             videos: Vec::new(),
             chosen: 0,
@@ -143,7 +141,6 @@ impl Torrents {
         self.focus = FIELD;
         self.waiting = false;
         self.failed = false;
-        self.failed_reason = "".to_owned();
         self.meta = None;
         self.reopen = None;
     }
@@ -286,12 +283,11 @@ impl App {
         let t = &self.torrents;
         let g = ui.global::<Overlay>();
         let ram = self.ram_free_text();
-        let failed_reason = t.failed_reason.clone();
         let (size, free) = if let Some(meta) = &t.meta {
             let size = if meta.videos().next().is_some() { human_size(meta.total_size) } else { "No video".into() };
             (size, format!("· {ram}"))
         } else if t.failed {
-            (format!("No answer: {0}", failed_reason).into(), String::new())
+            ("No answer".into(), String::new())
         } else if t.waiting {
             ("Connecting".into(), String::new())
         } else {
@@ -352,7 +348,6 @@ impl App {
             Err(e) => {
                 eprintln!("animeos: torrent metadata: {e}");
                 self.torrents.failed = true;
-                self.torrents.failed_reason = e;
                 self.torrents.hash = None;
                 if reopen.is_some() {
                     self.push_toast(Toast::new(Kind::Warn, "magnet", "Could not reach this torrent"));
@@ -726,7 +721,7 @@ impl App {
     }
 
     fn torrent_tick(&mut self) {
-    self.feed_torrent_position();
+        self.feed_torrent_position();
         let Some(engine) = &self.torrents.engine else { return };
         let stats = engine.stats();
         self.torrents.samples.push_back(stats.down_bps);
@@ -836,7 +831,9 @@ impl App {
         }.into());
         b.set_torrent_down(speed_text(s.down_bps).into());
         b.set_torrent_up(speed_text(s.up_bps).into());
-        b.set_torrent_peers(if s.peers == 1 { "1 peer".to_string() } else { format!("{} peers", s.peers) }.into());
+        let peers = if s.peers == 1 { "1 peer".to_string() } else { format!("{} peers", s.peers) };
+        let seeds = if s.seeds == 1 { "1 seed".to_string() } else { format!("{} seeds", s.seeds) };
+        b.set_torrent_peers(format!("{peers} · {seeds}").into());
         b.set_torrent_memory(ram_text(s.ram_used, s.ram_budget.max(1)).into());
         b.set_torrent_pieces(ModelRc::new(VecModel::from(pieces)));
         b.set_torrent_playhead(playhead.into());
@@ -1035,7 +1032,6 @@ impl Torrents {
         self.focus = FIELD;
         self.waiting = false;
         self.failed = false;
-        self.failed_reason = "".to_owned();
         self.meta = None;
         self.reopen = None;
         self.resolving = None;
@@ -1129,15 +1125,5 @@ mod tests {
         assert_eq!(ago(t, t), "Today");
         assert_eq!(ago(t - day, t), "Yesterday");
         assert_eq!(ago(t - 3 * day, t), "3 days ago");
-    }
-}
-
-impl App {
-    pub(crate) fn snap_torrent_link(&mut self, text: String) {
-        if self.sheet() != ADD {
-            return;
-        }
-        self.torrents.text = text;
-        self.add_text_changed();
     }
 }
