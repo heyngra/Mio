@@ -401,86 +401,17 @@ impl HomeState {
         }
     }
 
-    pub fn slide_key(&mut self, key: crate::input::Key) -> bool {
+    pub fn slide_dir(&self, key: crate::input::Key) -> Option<i32> {
         use crate::input::Key;
-        let Some(buttons) = self.hero.as_ref().map(Hero::buttons) else { return false };
+        let buttons = self.hero.as_ref().map(Hero::buttons)?;
         if self.nav.row() != 0 || self.slides.len() < 2 {
-            return false;
+            return None;
         }
         match key {
-            Key::Left if self.nav.col() == 0 => self.step_slide(-1),
-            Key::Right if self.nav.col() + 1 >= buttons => self.step_slide(1),
-            _ => return false,
+            Key::Left if self.nav.col() == 0 => Some(-1),
+            Key::Right if self.nav.col() + 1 >= buttons => Some(1),
+            _ => None,
         }
-        true
-    }
-
-    pub fn history(history: &[WatchRecord], library: &Library, today: i64) -> Self {
-        let mut shelves: Vec<Shelf> = Vec::new();
-        for record in history {
-            let group = day_group(record.updated_at, today);
-            let (cell, card) = record_card(record, library);
-            match shelves.last_mut() {
-                Some(shelf) if shelf.title == group => {
-                    shelf.cells.push(cell);
-                    shelf.cards.push(card);
-                }
-                _ => shelves.push(Shelf {
-                    title: group.into(),
-                    wide: true,
-                    tag: "",
-                    tag_icon: "",
-                    tag_accent: false,
-                    more: "",
-                    cells: vec![cell],
-                    cards: vec![card],
-                }),
-            }
-        }
-        if let Some(first) = shelves.first_mut() {
-            first.more = "Home";
-        }
-        let nav = GridNav::new(shelves.iter().map(|s| s.cells.len()).collect());
-        Self {
-            nav,
-            hero: None,
-            slides: Vec::new(),
-            slide: 0,
-            shelves,
-            searching: false,
-            history: true,
-        }
-    }
-
-    pub fn add_shelf(&mut self, shelf: Shelf) {
-        let at = self
-            .shelves
-            .iter()
-            .take_while(|s| s.title == "Continue watching" || s.title == "New episodes")
-            .count();
-        self.insert_shelf(at, shelf);
-    }
-
-    pub fn push_shelf(&mut self, shelf: Shelf) {
-        self.insert_shelf(self.shelves.len(), shelf);
-    }
-
-    fn insert_shelf(&mut self, at: usize, shelf: Shelf) {
-        let offset = usize::from(self.hero.is_some());
-        let (row, col) = (self.nav.row(), self.nav.col());
-        self.shelves.insert(at, shelf);
-        self.nav = self.grid();
-        let row = if row >= at + offset { row + 1 } else { row };
-        self.nav.select(row, col);
-    }
-
-    fn grid(&self) -> GridNav {
-        let mut rows = Vec::new();
-        if let Some(hero) = &self.hero {
-            rows.push(hero.buttons());
-        }
-        rows.extend(self.shelves.iter().map(|s| s.cells.len()));
-        GridNav::new(rows)
     }
 
     pub fn shelf_of(&self, row: usize) -> Option<&Shelf> {
@@ -733,8 +664,8 @@ mod tests {
         state.goto_slide(0);
         state.step_slide(-1);
         assert_eq!(state.slide, HERO_SLIDES - 1);
-        assert!(state.slide_key(crate::input::Key::Right));
-        assert_eq!(state.slide, 0);
+        assert_eq!(state.slide_dir(crate::input::Key::Right), Some(1));
+        assert_eq!(state.slide_dir(crate::input::Key::Left), Some(-1));
         let hist = vec![record("D:/anime/[G] Show A - 01.mkv", 300.0, 1400.0)];
         let state = HomeState::build(&hist, &library(), &[], None, "", vec![airing(1)]);
         assert_eq!(state.slides.len(), 1);

@@ -3,6 +3,9 @@ import { CardData, ShelfData, HeroData, FilterItem, SeriesData, FilesData, Sched
 export global Browse {
     in property <bool> has-hero;
     in property <HeroData> hero;
+    in property <[HeroData]> hero-slides;
+    in-out property <int> hero-go;
+    in property <int> hero-go-dir;
     in property <[ShelfData]> shelves;
     in property <int> row;
     in property <int> col;

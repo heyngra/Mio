@@ -6,31 +6,253 @@ import { Icons } from "../icons.slint";
 import { HeroData, ShelfData } from "../types.slint";
 import { Poster, Wide } from "card.slint";
 
+component HeroLayer inherits Rectangle {
+    in property <HeroData> data;
+    callback play();
+    callback episodes();
+    callback more();
+
+    if root.data.banner.width > 0: Image {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        source: root.data.banner;
+        image-fit: cover;
+    }
+    if root.data.banner.width <= 0: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: @linear-gradient(135deg, root.data.c1 0%, root.data.c2 100%);
+        Text {
+            x: parent.width * 0.42;
+            y: 0px;
+            width: parent.width * 0.58;
+            height: parent.height;
+            text: root.data.initials;
+            color: #ffffff1a;
+            font-size: 300px;
+            font-weight: 800;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: @linear-gradient(90deg, Theme.hero-fade.with-alpha(0.97) 0%, Theme.hero-fade.with-alpha(0.82) 36%, Theme.hero-fade.with-alpha(0.15) 70%, Theme.hero-fade.with-alpha(0.25) 100%);
+    }
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: @linear-gradient(0deg, Theme.hero-fade 0%, #00000000 45%);
+    }
+
+    body := Rectangle {
+        x: 40px;
+        y: parent.height - self.height - 36px;
+        width: 620px;
+        height: 356.9px;
+        Text {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: 18.9px;
+            text: root.data.kicker;
+            color: Theme.accent;
+            font-size: 14px;
+            font-weight: 700;
+            letter-spacing: 1.2px;
+            vertical-alignment: center;
+        }
+        Text {
+            x: 0px;
+            y: 28.9px;
+            width: parent.width;
+            height: 92.4px;
+            text: root.data.title;
+            color: Theme.text;
+            font-size: 44px;
+            font-weight: 800;
+            letter-spacing: -1.2px;
+            line-height-factor: Theme.lh-tight;
+            wrap: word-wrap;
+            overflow: clip;
+            vertical-alignment: top;
+        }
+        HorizontalLayout {
+            x: 0px;
+            y: 135.3px;
+            height: 21.6px;
+            spacing: 10px;
+            alignment: start;
+            if root.data.score != "": HorizontalLayout {
+                width: self.preferred-width;
+                spacing: 5px;
+                alignment: start;
+                VerticalLayout {
+                    alignment: center;
+                    Star {
+                        width: 16px;
+                        height: 16px;
+                    }
+                }
+                Text {
+                    text: root.data.score;
+                    color: Theme.warn;
+                    font-size: 16px;
+                    font-weight: 700;
+                    height: 21.6px;
+                    vertical-alignment: center;
+                }
+            }
+            for fact[i] in root.data.facts: HorizontalLayout {
+                width: self.preferred-width;
+                spacing: 10px;
+                alignment: start;
+                if i > 0 || root.data.score != "": Rectangle {
+                    width: 4px;
+                    height: 21.6px;
+                    Rectangle {
+                        x: 0px;
+                        y: 8.8px;
+                        width: 4px;
+                        height: 4px;
+                        border-radius: 2px;
+                        background: Theme.faint;
+                    }
+                }
+                Text {
+                    text: fact;
+                    color: Theme.dim;
+                    font-size: 16px;
+                    font-weight: 500;
+                    height: 21.6px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        if root.data.genres.length > 0: HorizontalLayout {
+            x: 0px;
+            y: 170.9px;
+            height: 24px;
+            spacing: 10px;
+            alignment: start;
+            for genre in root.data.genres: Rectangle {
+                height: 24px;
+                width: tag-text.preferred-width + 18px;
+                border-radius: Theme.r-tag;
+                background: Theme.surface-3;
+                tag-text := Text {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: parent.height;
+                    text: genre;
+                    color: Theme.dim;
+                    font-size: 12px;
+                    font-weight: 700;
+                    letter-spacing: 0.2px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        if root.data.desc != "": Text {
+            x: 0px;
+            y: 208.9px;
+            width: 610px;
+            height: 73px;
+            text: root.data.desc;
+            color: Theme.dim;
+            font-size: 16px;
+            font-weight: 400;
+            line-height-factor: Theme.lh-loose;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: top;
+        }
+        HorizontalLayout {
+            x: 0px;
+            y: 304.9px;
+            height: 52px;
+            spacing: 12px;
+            alignment: start;
+            Button {
+                text: root.data.play;
+                icon: Icons.play;
+                kind: "primary";
+                clicked => {
+                    root.play();
+                }
+            }
+            if root.data.series: Button {
+                text: @tr("Episodes");
+                icon: Icons.list-video;
+                clicked => {
+                    root.episodes();
+                }
+            }
+            if root.data.more: Button {
+                icon: Icons.ellipsis;
+                clicked => {
+                    root.more();
+                }
+            }
+        }
+    }
+
+}
+
 component Hero inherits Rectangle {
     in property <HeroData> data;
+    in property <[HeroData]> slides;
+    in property <int> go;
+    in property <int> go-dir;
     callback play();
     callback episodes();
     callback more();
     callback slide(int);
     height: 420px;
     clip: true;
-    private property <length> drag-x;
+    private property <length> offset;
     private property <bool> dragging;
+    private property <int> count: root.data.dots;
     private property <int> dir: 1;
+    private property <int> target;
     private property <length> threshold: max(80px, root.width * 0.15);
-    animate drag-x {
-        duration: root.dragging ? 0ms : 180ms;
-        easing: ease-out;
+    animate offset {
+        duration: root.dragging ? 0ms : 320ms;
+        easing: ease-in-out;
+    }
+
+    function turn(step: int, to: int) {
+        if root.count < 2 || root.dragging || leave.running || enter.running {
+            return;
+        }
+        root.dir = step;
+        root.target = to;
+        root.offset = -step * root.width;
+        leave.running = true;
+    }
+    changed go => {
+        root.turn(root.go-dir, Math.mod(root.data.dot + root.go-dir + root.count, root.count));
     }
 
     leave := Timer {
-        interval: 180ms;
+        interval: 330ms;
         running: false;
         triggered => {
             self.running = false;
-            root.slide(Math.mod(root.data.dot + root.dir + root.data.dots, root.data.dots));
+            root.slide(root.target);
             root.dragging = true;
-            root.drag-x = root.dir * root.width;
+            root.offset = 0px;
             enter.running = true;
         }
     }
@@ -40,236 +262,70 @@ component Hero inherits Rectangle {
         triggered => {
             self.running = false;
             root.dragging = false;
-            root.drag-x = 0px;
         }
     }
 
-    swipe := TouchArea {
+    swipe := SwipeGestureHandler {
         x: 0px;
         y: 0px;
         width: parent.width;
         height: parent.height;
-        pointer-event(event) => {
-            if event.kind == PointerEventKind.down && !leave.running && !enter.running {
+        enabled: root.count > 1;
+        handle-swipe-left: true;
+        handle-swipe-right: true;
+        moved => {
+            if self.swiping && !leave.running && !enter.running {
                 root.dragging = true;
-            } else if root.dragging && (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                root.offset = clamp(self.current-position.x - self.pressed-position.x, -root.width, root.width);
+            }
+        }
+        swiped => {
+            if root.dragging {
                 root.dragging = false;
-                if event.kind == PointerEventKind.up && root.data.dots > 1 && abs(root.drag-x) > root.threshold {
-                    root.dir = root.drag-x < 0px ? 1 : -1;
-                    root.drag-x = -root.dir * root.width;
+                if abs(root.offset) > root.threshold {
+                    root.dir = root.offset < 0px ? 1 : -1;
+                    root.target = Math.mod(root.data.dot + root.dir + root.count, root.count);
+                    root.offset = -root.dir * root.width;
                     leave.running = true;
                 } else {
-                    root.drag-x = 0px;
+                    root.offset = 0px;
                 }
             }
         }
-        moved => {
-            if root.dragging {
-                root.drag-x = clamp((self.mouse-x - self.pressed-x) * (root.data.dots > 1 ? 1 : 0.2), -root.width, root.width);
-            }
-        }
-    }
-
-    slide-layer := Rectangle {
-        x: root.drag-x;
-        y: 0px;
-        width: parent.width;
-        height: parent.height;
-        opacity: 1 - min(abs(root.drag-x) / max(root.width, 1px), 1) * 0.6;
-        if root.data.banner.width > 0: Image {
-            x: 0px;
-            y: 0px;
-            width: parent.width;
-            height: parent.height;
-            source: root.data.banner;
-            image-fit: cover;
-        }
-        if root.data.banner.width <= 0: Rectangle {
-            x: 0px;
-            y: 0px;
-            width: parent.width;
-            height: parent.height;
-            background: @linear-gradient(135deg, root.data.c1 0%, root.data.c2 100%);
-            Text {
-                x: parent.width * 0.42;
-                y: 0px;
-                width: parent.width * 0.58;
-                height: parent.height;
-                text: root.data.initials;
-                color: #ffffff1a;
-                font-size: 300px;
-                font-weight: 800;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
-        }
-        Rectangle {
-            x: 0px;
-            y: 0px;
-            width: parent.width;
-            height: parent.height;
-            background: @linear-gradient(90deg, Theme.hero-fade.with-alpha(0.97) 0%, Theme.hero-fade.with-alpha(0.82) 36%, Theme.hero-fade.with-alpha(0.15) 70%, Theme.hero-fade.with-alpha(0.25) 100%);
-        }
-        Rectangle {
-            x: 0px;
-            y: 0px;
-            width: parent.width;
-            height: parent.height;
-            background: @linear-gradient(0deg, Theme.hero-fade 0%, #00000000 45%);
+        cancelled => {
+            root.dragging = false;
+            root.offset = 0px;
         }
 
-        body := Rectangle {
-            x: 40px;
-            y: parent.height - self.height - 36px;
-            width: 620px;
-            height: 356.9px;
-            Text {
-                x: 0px;
-                y: 0px;
-                width: parent.width;
-                height: 18.9px;
-                text: root.data.kicker;
-                color: Theme.accent;
-                font-size: 14px;
-                font-weight: 700;
-                letter-spacing: 1.2px;
-                vertical-alignment: center;
+        if root.count > 1: HeroLayer {
+            x: root.offset - root.width;
+            y: 0px;
+            width: root.width;
+            height: root.height;
+            data: root.slides[Math.mod(root.data.dot - 1 + root.count, root.count)];
+        }
+        HeroLayer {
+            x: root.offset;
+            y: 0px;
+            width: root.width;
+            height: root.height;
+            data: root.data;
+            play => {
+                root.play();
             }
-            Text {
-                x: 0px;
-                y: 28.9px;
-                width: parent.width;
-                height: 92.4px;
-                text: root.data.title;
-                color: Theme.text;
-                font-size: 44px;
-                font-weight: 800;
-                letter-spacing: -1.2px;
-                line-height-factor: Theme.lh-tight;
-                wrap: word-wrap;
-                overflow: clip;
-                vertical-alignment: top;
+            episodes => {
+                root.episodes();
             }
-            HorizontalLayout {
-                x: 0px;
-                y: 135.3px;
-                height: 21.6px;
-                spacing: 10px;
-                alignment: start;
-                if root.data.score != "": HorizontalLayout {
-                    width: self.preferred-width;
-                    spacing: 5px;
-                    alignment: start;
-                    VerticalLayout {
-                        alignment: center;
-                        Star {
-                            width: 16px;
-                            height: 16px;
-                        }
-                    }
-                    Text {
-                        text: root.data.score;
-                        color: Theme.warn;
-                        font-size: 16px;
-                        font-weight: 700;
-                        height: 21.6px;
-                        vertical-alignment: center;
-                    }
-                }
-                for fact[i] in root.data.facts: HorizontalLayout {
-                    width: self.preferred-width;
-                    spacing: 10px;
-                    alignment: start;
-                    if i > 0 || root.data.score != "": Rectangle {
-                        width: 4px;
-                        height: 21.6px;
-                        Rectangle {
-                            x: 0px;
-                            y: 8.8px;
-                            width: 4px;
-                            height: 4px;
-                            border-radius: 2px;
-                            background: Theme.faint;
-                        }
-                    }
-                    Text {
-                        text: fact;
-                        color: Theme.dim;
-                        font-size: 16px;
-                        font-weight: 500;
-                        height: 21.6px;
-                        vertical-alignment: center;
-                    }
-                }
+            more => {
+                root.more();
             }
-            if root.data.genres.length > 0: HorizontalLayout {
-                x: 0px;
-                y: 170.9px;
-                height: 24px;
-                spacing: 10px;
-                alignment: start;
-                for genre in root.data.genres: Rectangle {
-                    height: 24px;
-                    width: tag-text.preferred-width + 18px;
-                    border-radius: Theme.r-tag;
-                    background: Theme.surface-3;
-                    tag-text := Text {
-                        x: 0px;
-                        y: 0px;
-                        width: parent.width;
-                        height: parent.height;
-                        text: genre;
-                        color: Theme.dim;
-                        font-size: 12px;
-                        font-weight: 700;
-                        letter-spacing: 0.2px;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                }
-            }
-            if root.data.desc != "": Text {
-                x: 0px;
-                y: 208.9px;
-                width: 610px;
-                height: 73px;
-                text: root.data.desc;
-                color: Theme.dim;
-                font-size: 16px;
-                font-weight: 400;
-                line-height-factor: Theme.lh-loose;
-                wrap: word-wrap;
-                overflow: elide;
-                vertical-alignment: top;
-            }
-            HorizontalLayout {
-                x: 0px;
-                y: 304.9px;
-                height: 52px;
-                spacing: 12px;
-                alignment: start;
-                Button {
-                    text: root.data.play;
-                    icon: Icons.play;
-                    kind: "primary";
-                    clicked => {
-                        root.play();
-                    }
-                }
-                if root.data.series: Button {
-                    text: @tr("Episodes");
-                    icon: Icons.list-video;
-                    clicked => {
-                        root.episodes();
-                    }
-                }
-                Button {
-                    icon: Icons.ellipsis;
-                    clicked => {
-                        root.more();
-                    }
-                }
-            }
+        }
+        if root.count > 1: HeroLayer {
+            x: root.offset + root.width;
+            y: 0px;
+            width: root.width;
+            height: root.height;
+            data: root.slides[Math.mod(root.data.dot + 1, root.count)];
         }
     }
 
@@ -290,7 +346,9 @@ component Hero inherits Rectangle {
                 width: parent.width + 8px;
                 height: 34px;
                 clicked => {
-                    root.slide(i);
+                    if i != root.data.dot {
+                        root.turn(i > root.data.dot ? 1 : -1, i);
+                    }
                 }
             }
         }
@@ -455,6 +513,9 @@ export component HomeScreen inherits Rectangle {
     callback hero-more();
     callback hero-slide(int);
     callback shelf-more(int);
+    in property <[HeroData]> hero-slides;
+    in property <int> hero-go;
+    in property <int> hero-go-dir;
 
     private property <int> hero-rows: root.has-hero ? 1 : 0;
 
@@ -472,6 +533,9 @@ export component HomeScreen inherits Rectangle {
             spacing: 0px;
             if root.has-hero: Hero {
                 data: root.hero;
+                slides: root.hero-slides;
+                go: root.hero-go;
+                go-dir: root.hero-go-dir;
                 play => {
                     root.hero-play();
                 }
