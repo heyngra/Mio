@@ -248,6 +248,24 @@ impl App {
         self.home_lists_failed = Some(std::time::Instant::now());
     }
 
+    pub(super) fn airing_hero(&self) -> Option<crate::home::Hero> {
+        let airing = |list: usize| self.home_lists.get(list)?.iter().find(|s| s.status == "RELEASING");
+        let show = airing(1).or_else(|| airing(0))?;
+        Some(crate::home::Hero {
+            kicker: "AIRING THIS SEASON",
+            title: show.title().to_string(),
+            score: String::new(),
+            facts: Vec::new(),
+            genres: Vec::new(),
+            desc: String::new(),
+            play: "Details".into(),
+            series: None,
+            path: std::path::PathBuf::new(),
+            record: None,
+            show: Some(show.id),
+        })
+    }
+
     pub(super) fn anilist_shelves(&self) -> Vec<crate::home::Shelf> {
         let lists = home_lists(animeos_anilist::now(), crate::calendar::local_offset());
         lists

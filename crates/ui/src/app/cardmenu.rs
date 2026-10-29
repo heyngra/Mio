@@ -94,7 +94,7 @@ impl App {
         if self.ignore_input || self.screen != Screen::Home {
             return;
         }
-        let Some(hero) = self.home.hero.clone() else { return };
+        let Some(hero) = self.home.hero.clone().filter(|h| h.show.is_none()) else { return };
         let meta = if hero.record.is_some() { hero.play } else { hero.facts.join(" \u{b7} ") };
         self.open_card_menu(hero.path, hero.title, meta, hero.record, hero.series);
     }
