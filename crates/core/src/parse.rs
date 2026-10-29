@@ -52,7 +52,7 @@ static TECH: LazyLock<Regex> = LazyLock::new(|| {
     )
 });
 static SXE: LazyLock<Regex> = LazyLock::new(|| {
-    re(r"(?i)(?:^|\s)(?:S(\d{1,2})\s?)?E(\d{1,4})(?:v(\d{1,2}))?(?:\s?[-~]\s?E?(\d{1,4}))?(?:\s|$)")
+    re(r"(?i)(?:^|\s)(?:S(\d{1,2})\s?)?E(\d{1,4})(?:v(\d{1,2}))?(?:\s?[-~]\s?E?(\d{1,4}))?(?:\s|-|:|$)")
 });
 static SPECIAL_DASH: LazyLock<Regex> = LazyLock::new(|| {
     re(
