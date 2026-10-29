@@ -178,6 +178,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "animeos-torrent"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "librqbit",
+ "librqbit-core",
+ "tokio",
+]
+
+[[package]]
 name = "animeos-ui"
 version = "0.0.0"
 dependencies = [
@@ -187,8 +197,12 @@ dependencies = [
  "animeos-sources",
  "animeos-store",
  "animeos-system",
+ "animeos-torrent",
  "anyhow",
+ "arboard",
  "raw-window-handle",
+ "serde",
+ "serde_json",
  "slint",
  "slint-build",
  "slint-interpreter",
@@ -6018,16 +6032,6 @@ dependencies = [
  "raw-window-handle",
  "slint",
  "slint-build",
-]
-
-[[package]]
-name = "spike-torrent-ram"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "librqbit",
- "librqbit-core",
- "tokio",
 ]
 
 [[package]]

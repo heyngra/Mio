@@ -200,7 +200,7 @@ fn test_video(args: &[String]) -> Result<(), String> {
 }
 
 fn torrent(args: &[String]) -> Result<(), String> {
-    let mut cmd = cargo(&["run", "--release", "-p", "spike-torrent-ram", "--"]);
+    let mut cmd = cargo(&["run", "--release", "-p", "animeos-torrent", "--example", "stream", "--"]);
     if args.is_empty() {
         cmd.args(["--budget-mb", "96", "--keep-behind-mb", "16", BBB_MAGNET]);
     } else {
@@ -214,7 +214,7 @@ fn test_torrent(_: &[String]) -> Result<(), String> {
     run(&mut cargo(&[
         "test",
         "-p",
-        "spike-torrent-ram",
+        "animeos-torrent",
         "--",
         "--nocapture",
     ]))

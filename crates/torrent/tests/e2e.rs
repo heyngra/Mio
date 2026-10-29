@@ -1,102 +1,25 @@
 use std::net::{Ipv4Addr, SocketAddr};
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
+use animeos_torrent::engine::{Config, Core as Engine, Stream};
 use anyhow::{Context, Result, bail, ensure};
-use librqbit::spawn_utils::BlockingSpawner;
-use librqbit::{
-    AddTorrent, AddTorrentOptions, CreateTorrentOptions, ListenerOptions, Session, SessionOptions,
-    create_torrent,
-};
-use spike_torrent_ram::engine::{Config, Engine, Stream};
+use librqbit::AddTorrent;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::time::{sleep, timeout};
 
-const MIB: u64 = 1 << 20;
-const FILE_LEN: u64 = 48 * MIB;
-const PIECE_LEN: u32 = 256 * 1024;
-const BUDGET: u64 = 16 * MIB;
-const KEEP_BEHIND: u64 = 4 * MIB;
-const BLOCK: u32 = 16 * 1024;
+mod common;
+use common::*;
 
 static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-fn byte_at(i: u64) -> u8 {
-    let x = i.wrapping_mul(0x9E37_79B9_7F4A_7C15);
-    (x >> 56) as u8 ^ (i >> 12) as u8
-}
-
-struct Fixture {
-    dir: PathBuf,
-    _seeder: Arc<Session>,
-    seeder_addr: SocketAddr,
-    torrent_bytes: Vec<u8>,
-}
-
 impl Fixture {
-    async fn new(name: &str) -> Result<Self> {
-        let dir = std::env::temp_dir().join(format!("animeos-spike-{}-{name}", std::process::id()));
-        std::fs::create_dir_all(&dir)?;
-        let data: Vec<u8> = (0..FILE_LEN).map(byte_at).collect();
-        std::fs::write(dir.join("episode.mkv"), data)?;
-        let torrent = create_torrent(
-            &dir,
-            CreateTorrentOptions {
-                piece_length: Some(PIECE_LEN),
-                ..Default::default()
-            },
-            &BlockingSpawner::new(1),
-        )
-        .await?;
-        let torrent_bytes = torrent.as_bytes()?.to_vec();
-
-        let seeder = Session::new_with_opts(
-            dir.clone(),
-            SessionOptions {
-                dht: None,
-                persistence: None,
-                disable_trackers: true,
-                disable_local_service_discovery: true,
-                listen: Some(ListenerOptions {
-                    listen_addr: (Ipv4Addr::LOCALHOST, 0).into(),
-                    ..Default::default()
-                }),
-                ..Default::default()
-            },
-        )
-        .await?;
-        timeout(
-            Duration::from_secs(60),
-            seeder
-                .add_torrent(
-                    AddTorrent::from_bytes(torrent_bytes.clone()),
-                    Some(AddTorrentOptions {
-                        output_folder: Some(path_str(&dir)?),
-                        overwrite: true,
-                        ..Default::default()
-                    }),
-                )
-                .await?
-                .into_handle()
-                .context("no handle")?
-                .wait_until_completed(),
-        )
-        .await
-        .context("seeder did not finish checking the file")??;
-        let seeder_addr = seeder.listen_addr().context("seeder is not listening")?;
-        Ok(Self {
-            dir,
-            _seeder: seeder,
-            seeder_addr,
-            torrent_bytes,
-        })
-    }
-
     async fn start(&self, listen: bool) -> Result<(Engine, Stream)> {
         let engine = Engine::new(Config {
+            upload_bps: None,
+            bind_interface: None,
             budget_bytes: BUDGET,
             keep_behind_bytes: KEEP_BEHIND,
             dht: false,
@@ -114,16 +37,7 @@ impl Fixture {
         assert_eq!(stream.file_len, FILE_LEN);
         Ok((engine, stream))
     }
-}
 
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.dir);
-    }
-}
-
-fn path_str(path: &Path) -> Result<String> {
-    Ok(path.to_str().context("utf8 path")?.to_owned())
 }
 
 fn http_addr(stream: &Stream) -> String {
