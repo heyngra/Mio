@@ -1,0 +1,47 @@
+[
+  {
+    "id": "fixture-nyaa",
+    "name": "Fixture Nyaa",
+    "version": "1.0.0",
+    "main": "sources/nyaalike.js",
+    "update": "{{BASE}}/repo",
+    "type": "torrent",
+    "speed": "fast",
+    "accuracy": "medium",
+    "description": "A small Nyaa-like source for tests: a JSON search API, filtered by episode with anitomyscript.",
+    "settings": [
+      { "type": "text", "key": "api", "label": "API", "default": "{{BASE}}/api" },
+      { "type": "text", "key": "token", "label": "Token", "secret": true },
+      { "type": "toggle", "key": "trusted", "label": "Trusted only", "default": false }
+    ]
+  },
+  {
+    "id": "fixture-hayase",
+    "name": "Fixture Hayase",
+    "version": "1.0.0",
+    "code": "sources/hayase.js",
+    "update": "{{BASE}}/repo/index.json",
+    "type": "torrent",
+    "accuracy": "high",
+    "ratio": 0,
+    "media": "sub",
+    "languages": ["US"],
+    "options": { "api": { "type": "string", "description": "API", "default": "{{BASE}}/api" } }
+  },
+  {
+    "id": "fixture-broken",
+    "name": "Fixture Broken",
+    "version": "1.0.0",
+    "main": "sources/broken.js",
+    "update": "{{BASE}}/repo",
+    "type": "torrent"
+  },
+  {
+    "id": "fixture-nzb",
+    "name": "Fixture NZB",
+    "version": "1.0.0",
+    "code": "sources/hayase.js",
+    "update": "{{BASE}}/repo",
+    "type": "nzb"
+  }
+]
