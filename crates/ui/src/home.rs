@@ -394,13 +394,6 @@ impl HomeState {
         self.nav.select(row, col.min(self.hero.as_ref().map_or(0, |h| h.buttons() - 1)));
     }
 
-    pub fn step_slide(&mut self, step: i32) {
-        let n = self.slides.len() as i32;
-        if n > 1 {
-            self.goto_slide((self.slide as i32 + step).rem_euclid(n) as usize);
-        }
-    }
-
     pub fn slide_dir(&self, key: crate::input::Key) -> Option<i32> {
         use crate::input::Key;
         let buttons = self.hero.as_ref().map(Hero::buttons)?;
@@ -727,10 +720,10 @@ mod tests {
         assert_eq!(state.slides.len(), HERO_SLIDES);
         assert_eq!(state.activate(0, 0), Some(Action::OpenShow(1)));
         assert_eq!(state.activate(0, 1), None);
-        state.step_slide(1);
+        state.goto_slide(1);
         assert_eq!(state.activate(0, 0), Some(Action::OpenShow(2)));
         state.goto_slide(0);
-        state.step_slide(-1);
+        state.goto_slide(HERO_SLIDES - 1);
         assert_eq!(state.slide, HERO_SLIDES - 1);
         assert_eq!(state.slide_dir(crate::input::Key::Right), Some(1));
         assert_eq!(state.slide_dir(crate::input::Key::Left), Some(-1));

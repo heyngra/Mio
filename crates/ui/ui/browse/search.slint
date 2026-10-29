@@ -171,7 +171,7 @@ export component SearchScreen inherits Rectangle {
     }
     if root.note != "": Text {
         x: root.side;
-        y: root.top + content.preferred-height + 8px + page.viewport-y;
+        y: root.top + content.preferred-height + 8px + page.content-y;
         width: parent.width - 2 * root.side;
         height: 24px;
         text: root.note;

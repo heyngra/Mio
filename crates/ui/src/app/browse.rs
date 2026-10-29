@@ -1541,10 +1541,8 @@ impl App {
         if self.ignore_input || self.screen != Screen::Series {
             return None;
         }
-        let Some(state) = self.series.as_mut() else { return None };
-        let Some(series) = self.library.series.get(state.index) else {
-            return None;
-        };
+        let state = self.series.as_mut()?;
+        let series = self.library.series.get(state.index)?;
         state.action = index;
         match index {
             0 => {
@@ -1580,7 +1578,7 @@ impl App {
         let Some(series) = self.library.series.get(state.index) else {
             return;
         };
-        state.pick_range(page, &*series);
+        state.pick_range(page, series);
         self.sync_series();
     }
 

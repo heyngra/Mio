@@ -61,7 +61,7 @@ impl Theme {
 
     pub fn palette(self) -> Palette {
         let c = |argb: u32| Color::from_argb_encoded(argb);
-        let rgba = |v: u32| c((v << 24) | (v >> 8));
+        let rgba = |v: u32| c(v.rotate_right(8));
         let p = match self {
             Theme::Dusk => Tokens {
                 bg: 0x0e0f14ff, surface: 0x171920ff, surface_2: 0x1f222bff, surface_3: 0x2a2e39ff,
@@ -166,7 +166,7 @@ pub fn auto_scale(width_px: i32, height_px: i32, width_mm: i32, height_mm: i32) 
     };
     scale = (((scale + 0.01) * 4.0).floor() / 4.0).clamp(1.0, 3.0);
     let max_for_height = (f64::from(height_px) / 720.0 * 4.0).floor() / 4.0;
-    scale.min(max_for_height.max(1.0) as f64) as f32
+    scale.min(max_for_height.max(1.0)) as f32
 }
 
 pub fn load_scale_override(store: &dyn Store) -> Option<f32> {

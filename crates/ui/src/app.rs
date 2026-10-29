@@ -1264,7 +1264,6 @@ impl App {
             self.save_progress(true);
             if has_next && !self.view.next_cancelled {
                 self.play_next();
-                return;
             }
         } else if loaded && due {
             self.save_progress(false);

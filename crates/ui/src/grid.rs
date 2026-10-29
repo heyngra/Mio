@@ -21,7 +21,7 @@ impl GridNav {
     pub fn wrapped(len: usize, cols: usize) -> Self {
         let cols = cols.max(1);
         let mut rows = vec![cols; len / cols];
-        if len % cols > 0 {
+        if !len.is_multiple_of(cols) {
             rows.push(len % cols);
         }
         Self::new(rows)
