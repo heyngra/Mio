@@ -185,6 +185,13 @@ export component AppWindow inherits Window {
                     focus-part: Browse.series-focus;
                     action: Browse.series-action;
                     episode: Browse.series-episode;
+                    synopsis-open: Browse.series-synopsis-open;
+                    synopsis-picked => {
+                        Browse.series-synopsis-picked();
+                    }
+                    synopsis-long-changed(long) => {
+                        Browse.series-synopsis-long = long;
+                    }
                     back => {
                         Browse.series-back();
                     }

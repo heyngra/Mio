@@ -21,6 +21,7 @@ pub(super) enum Part {
     Tabs,
     Range,
     List,
+    Synopsis,
 }
 
 impl Part {
@@ -29,6 +30,7 @@ impl Part {
             Part::Tabs => 3,
             Part::Range => 1,
             Part::List => 2,
+            Part::Synopsis => 4,
         }
     }
 }
@@ -40,6 +42,7 @@ pub(super) struct Preview {
     pub tab: usize,
     pub part: Part,
     pub nav: ListNav,
+    pub synopsis_open: bool,
 }
 
 impl Preview {
@@ -51,6 +54,7 @@ impl Preview {
             tab: 0,
             part: Part::List,
             nav: ListNav::new(0),
+            synopsis_open: false,
         }
     }
 }
@@ -325,6 +329,7 @@ impl App {
             preview.nav.index()
         };
         let part = preview.part.ui();
+        let synopsis_open = preview.synopsis_open;
         if let Some(preview) = &mut self.preview
             && preview.nav.len() != len
         {
@@ -335,7 +340,16 @@ impl App {
         let b = ui.global::<Browse>();
         b.set_series(data);
         b.set_series_focus(part);
+        b.set_series_synopsis_open(synopsis_open);
         b.set_series_episode(selected as i32);
+    }
+
+    pub(super) fn preview_synopsis_picked(&mut self) {
+        if let Some(preview) = &mut self.preview {
+            preview.synopsis_open = !preview.synopsis_open;
+            preview.part = Part::Synopsis;
+        }
+        self.sync_preview();
     }
 
     pub(super) fn preview_tab_picked(&mut self, tab: usize) {
@@ -387,14 +401,21 @@ impl App {
             .as_ref()
             .and_then(|p| self.meta.by_id(p.id))
             .map_or(0, episode_count);
+        let long = self.synopsis_long();
         let Some(preview) = &mut self.preview else { return None };
         match preview.part {
             Part::Tabs => match input.key {
                 Key::Left => preview.tab = preview.tab.saturating_sub(1),
                 Key::Right => preview.tab = (preview.tab + 1).min(TABS.len() - 1),
+                Key::Up if long => preview.part = Part::Synopsis,
                 Key::Down => {
                     preview.part = if preview.tab == 0 && count > PER_PAGE { Part::Range } else { Part::List };
                 }
+                _ => return None,
+            },
+            Part::Synopsis => match input.key {
+                Key::Enter | Key::Space => preview.synopsis_open = !preview.synopsis_open,
+                Key::Down => preview.part = Part::Tabs,
                 _ => return None,
             },
             Part::Range => {

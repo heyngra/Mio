@@ -299,8 +299,10 @@ impl App {
             Some(SeriesFocus::Actions) => 0,
             Some(SeriesFocus::Range) => 1,
             Some(SeriesFocus::Tabs) => 3,
+            Some(SeriesFocus::Synopsis) => 4,
             _ => 2,
         });
+        ui_data.set_series_synopsis_open(state.is_some_and(|s| s.synopsis_open));
         ui_data.set_series_action(state.map_or(0, |s| s.action as i32));
         ui_data.set_series_episode(state.map_or(0, |s| if s.tab == 0 { s.local() } else { s.other.index() } as i32));
     }
@@ -1454,6 +1456,7 @@ impl App {
         {
             return self.input_series_grid(input);
         }
+        let long = self.synopsis_long();
         let key = {
             let Some(state) = self.series.as_mut() else {
                 return Some(Action::Back);
@@ -1461,7 +1464,7 @@ impl App {
             let Some(series) = self.library.series.get(state.index) else {
                 return Some(Action::Back);
             };
-            series_key(state, series, input)
+            series_key(state, series, input, long)
         };
         match key {
             SeriesKey::None => None,
@@ -1528,6 +1531,21 @@ impl App {
         };
         state.pick_range(page, &*series);
         self.sync_series();
+    }
+
+    pub(super) fn series_synopsis_picked(&mut self) {
+        if self.ignore_input || self.screen != Screen::Series {
+            return;
+        }
+        let Some(state) = self.series.as_mut() else { return };
+        state.synopsis_open = !state.synopsis_open;
+        state.focus = SeriesFocus::Synopsis;
+        self.sync_series();
+    }
+
+    pub(super) fn synopsis_long(&self) -> bool {
+        self.ui()
+            .is_some_and(|ui| ui.global::<Browse>().get_series_synopsis_long())
     }
 
     pub(super) fn series_episode_picked(&mut self, local: usize) {
@@ -1619,7 +1637,7 @@ fn next_action(from: usize, forward: bool) -> usize {
     at
 }
 
-fn series_key(state: &mut SeriesState, series: &Series, input: Input) -> SeriesKey {
+fn series_key(state: &mut SeriesState, series: &Series, input: Input, long: bool) -> SeriesKey {
     match state.focus {
         SeriesFocus::Actions => match input.key {
             Key::Left => {
@@ -1630,11 +1648,27 @@ fn series_key(state: &mut SeriesState, series: &Series, input: Input) -> SeriesK
                 state.action = next_action(state.action, true);
                 SeriesKey::Sync
             }
+            Key::Up if long => {
+                state.focus = SeriesFocus::Synopsis;
+                SeriesKey::Sync
+            }
             Key::Down => {
                 state.focus = SeriesFocus::Tabs;
                 SeriesKey::Sync
             }
             Key::Enter | Key::Space => SeriesKey::Action,
+            Key::Escape | Key::Backspace => SeriesKey::Back,
+            _ => SeriesKey::None,
+        },
+        SeriesFocus::Synopsis => match input.key {
+            Key::Enter | Key::Space => {
+                state.synopsis_open = !state.synopsis_open;
+                SeriesKey::Sync
+            }
+            Key::Down => {
+                state.focus = SeriesFocus::Actions;
+                SeriesKey::Sync
+            }
             Key::Escape | Key::Backspace => SeriesKey::Back,
             _ => SeriesKey::None,
         },
@@ -1704,3 +1738,43 @@ fn series_key(state: &mut SeriesState, series: &Series, input: Input) -> SeriesK
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use animeos_core::library::build_library;
+    use animeos_core::media::FileEntry;
+    use animeos_store::MemoryStore;
+    use std::path::PathBuf;
+
+    fn series() -> Series {
+        let library = build_library((1..=3).map(|n| FileEntry {
+            path: PathBuf::from(format!("D:/anime/[G] Show - {n:02}.mkv")),
+            size: 1,
+        }));
+        library.series.into_iter().next().unwrap()
+    }
+
+    #[test]
+    fn up_from_the_buttons_reaches_see_more_only_when_the_text_runs_long() {
+        let show = series();
+        let mut state = SeriesState::open(0, &show, &MemoryStore::new());
+        state.focus = SeriesFocus::Actions;
+        series_key(&mut state, &show, Input::plain(Key::Up), false);
+        assert_eq!(state.focus, SeriesFocus::Actions);
+        series_key(&mut state, &show, Input::plain(Key::Up), true);
+        assert_eq!(state.focus, SeriesFocus::Synopsis);
+    }
+
+    #[test]
+    fn enter_opens_and_closes_the_description_and_down_leaves_it() {
+        let show = series();
+        let mut state = SeriesState::open(0, &show, &MemoryStore::new());
+        state.focus = SeriesFocus::Synopsis;
+        series_key(&mut state, &show, Input::plain(Key::Enter), true);
+        assert!(state.synopsis_open);
+        series_key(&mut state, &show, Input::plain(Key::Space), true);
+        assert!(!state.synopsis_open);
+        series_key(&mut state, &show, Input::plain(Key::Down), true);
+        assert_eq!(state.focus, SeriesFocus::Actions);
+    }
+}

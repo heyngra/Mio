@@ -811,6 +811,15 @@ fn wire_callbacks(ui: &AppWindow) {
             }
         });
     });
+    b.on_series_synopsis_picked(|| {
+        with_app(|a| {
+            if a.screen == Screen::Preview {
+                a.preview_synopsis_picked();
+            } else {
+                a.series_synopsis_picked();
+            }
+        });
+    });
     b.on_schedule_week_picked(|i| {
         with_app(|a| a.schedule_mode_picked(i as usize));
     });
