@@ -2175,7 +2175,7 @@ impl App {
         self.show_screen();
     }
 
-    fn handle(&mut self, action: Action) {
+    pub(super) fn handle(&mut self, action: Action) {
         if self.ignore_input {
             return;
         }

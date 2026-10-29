@@ -58,6 +58,39 @@ pub fn script(clip: Option<PathBuf>) -> Vec<(Step, Option<&'static str>)> {
         }
         steps.push((Wait, Some("player-autoplay")));
     }
+    if std::env::var_os("ANIMEOS_SNAP_PICK").is_some() {
+        const DOWN: &str = "\u{f701}";
+        const UP: &str = "\u{f700}";
+        const LEFT: &str = "\u{f702}";
+        const RIGHT: &str = "\u{f703}";
+        const ENTER: &str = "\n";
+        steps.truncate(0);
+        steps.extend([
+            (Wait, None),
+            (Rail(5), None),
+            (Keys(&[ENTER]), None),
+            (Keys(&[DOWN, RIGHT, ENTER]), Some("pick-1")),
+        ]);
+        if let Ok(keys) = std::env::var("ANIMEOS_SNAP_KEYS") {
+            let list: Vec<&str> = keys.split(',').collect();
+            for (i, k) in list.iter().enumerate() {
+                let key: &'static [&'static str] = match *k {
+                    "d" => &[DOWN],
+                    "u" => &[UP],
+                    "l" => &[LEFT],
+                    "r" => &[RIGHT],
+                    _ => &[ENTER],
+                };
+                steps.push((Keys(key), (i + 1 == list.len()).then_some("pick-2")));
+            }
+        }
+        for _ in 0..14 {
+            steps.push((Wait, None));
+        }
+        steps.push((Wait, Some("pick-3")));
+        steps.push((Quit, None));
+        return steps;
+    }
     if let Ok(link) = std::env::var("ANIMEOS_SNAP_TORRENT") {
         steps.truncate(0);
         if std::env::var_os("ANIMEOS_SNAP_ONBOARD").is_some() {
