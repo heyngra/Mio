@@ -436,7 +436,6 @@ const repoModal = ({ url = "", error = false, keys = true } = {}) => `<div class
   <div class="field focus" style="margin-top:22px;${error ? "border-color:var(--danger)" : ""}"><span class="grow ell" style="color:var(--text)">${url}<span style="display:inline-block;width:2px;height:24px;background:var(--accent);vertical-align:middle;margin-left:2px"></span></span>
     <div class="btn sm icon ghost">${ic("clipboard-paste", "i20")}</div></div>
   ${error ? `<div style="margin-top:10px;font-size:14px;color:var(--danger)">This isn't a Shiru or Hayase repository. The address should point to an index.json file.</div>` : ""}
-  <div class="dim" style="margin-top:14px;font-size:14px">Extensions are made by other people. Anime OS ships none and can't check what they return.</div>
   <div class="actions"><div class="btn ghost">Cancel</div><div class="btn primary">Add</div></div></div>`;
 SCREENS["extension-add"] = () => over(SCREENS["settings-extensions"](), repoModal({ url: "…u/Hayase-Extensions/raw/branch/main/index.json" }) + osk({ go: "Add" }));
 SCREENS["extension-add-error"] = () => over(SCREENS["settings-extensions"](), repoModal({ url: "https://example.org/anime", error: true, keys: false }));
@@ -455,7 +454,6 @@ SCREENS["extension-settings"] = () => settings("Extensions", `
     ${listRow("file-video", "Include raw releases", "", toggle(false))}
     ${listRow("languages", "Preferred language", "", valueChevron("English"))}
     ${listRow("list-filter", "Release types", "", valueChevron("Sub, Dual audio"))}`)}
-  ${group("ABOUT", `<div class="dim" style="padding:18px;line-height:1.5">Searches AnimeTosho's feed by AniDB episode id, with a title search as the fallback.</div>`)}
 `);
 
 SCREENS["settings-extensions-empty"] = () => settings("Extensions", `
@@ -463,7 +461,7 @@ SCREENS["settings-extensions-empty"] = () => settings("Extensions", `
   <div class="panel col" style="margin-top:24px;padding:56px 40px;align-items:center;text-align:center">
     <div style="width:72px;height:72px;border-radius:24px;background:var(--surface-2);color:var(--dim);display:grid;place-items:center">${ic("puzzle", "i36")}</div>
     <h2 style="margin-top:22px">No extensions yet</h2>
-    <div class="dim" style="margin-top:10px;max-width:560px;line-height:1.5">Anime OS ships without torrent sources. Add a Shiru or Hayase repository to find episodes.</div>
+    <div class="dim" style="margin-top:10px;max-width:560px;line-height:1.5">Add a Shiru or Hayase repository to find episodes.</div>
   </div>`);
 
 SCREENS["settings-torrents"] = () => settings("Torrents", `
