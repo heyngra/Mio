@@ -72,6 +72,11 @@ const TASKS: &[Task] = &[
         run: test_torrent,
     },
     Task {
+        name: "ext-test",
+        help: "Load a torrent-source repository and print the ranked releases for an episode. Args: <index.json link> <anilist id> <episode> [--resolution 1080] [--movie] [--batch]",
+        run: ext_test,
+    },
+    Task {
         name: "test",
         help: "All Rust tests",
         run: test,
@@ -218,6 +223,12 @@ fn test_torrent(_: &[String]) -> Result<(), String> {
         "--",
         "--nocapture",
     ]))
+}
+
+fn ext_test(args: &[String]) -> Result<(), String> {
+    let mut cmd = cargo(&["run", "-p", "animeos-extensions", "--example", "ext_test", "--"]);
+    cmd.args(args);
+    run(&mut cmd)
 }
 
 fn test(_: &[String]) -> Result<(), String> {
