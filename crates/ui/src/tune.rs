@@ -33,8 +33,8 @@ impl Default for Tune {
             boost: false,
             aspect: 0,
             zoom: 0,
-            deband: false,
-            deinterlace: false,
+            deband: true,
+            deinterlace: true,
         }
     }
 }
