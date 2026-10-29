@@ -11,6 +11,7 @@ component Hero inherits Rectangle {
     callback play();
     callback episodes();
     callback more();
+    callback slide(int);
     height: 420px;
 
     if root.data.banner.width > 0: Image {
@@ -220,6 +221,15 @@ component Hero inherits Rectangle {
             height: 10px;
             border-radius: 5px;
             background: i == root.data.dot ? Theme.accent : Theme.text.with-alpha(0.3);
+            TouchArea {
+                x: -4px;
+                y: -12px;
+                width: parent.width + 8px;
+                height: 34px;
+                clicked => {
+                    root.slide(i);
+                }
+            }
         }
     }
 }
@@ -380,6 +390,7 @@ export component HomeScreen inherits Rectangle {
     callback card-clicked(int, int);
     callback card-held(int, int);
     callback hero-more();
+    callback hero-slide(int);
     callback shelf-more(int);
 
     private property <int> hero-rows: root.has-hero ? 1 : 0;
@@ -406,6 +417,9 @@ export component HomeScreen inherits Rectangle {
                 }
                 more => {
                     root.hero-more();
+                }
+                slide(i) => {
+                    root.hero-slide(i);
                 }
             }
             for shelf[i] in root.shelves: ShelfRow {

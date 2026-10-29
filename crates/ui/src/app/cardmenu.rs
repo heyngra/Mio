@@ -241,4 +241,7 @@ pub(super) fn wire(ui: &crate::AppWindow) {
     b.on_hero_more(|| {
         with_app(App::hero_more);
     });
+    b.on_hero_slide(|i| {
+        with_app(|a| a.hero_slide(i as usize));
+    });
 }

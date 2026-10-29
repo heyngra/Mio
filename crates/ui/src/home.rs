@@ -10,6 +10,7 @@ use crate::screen::Action;
 
 const CONTINUE_LIMIT: usize = 12;
 const HERO_BUTTONS: usize = 2;
+pub const HERO_SLIDES: usize = 6;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Cell {
@@ -73,6 +74,8 @@ impl Hero {
 pub struct HomeState {
     pub nav: GridNav,
     pub hero: Option<Hero>,
+    pub slides: Vec<Hero>,
+    pub slide: usize,
     pub shelves: Vec<Shelf>,
     pub searching: bool,
     pub history: bool,
@@ -211,11 +214,11 @@ impl HomeState {
         folders: &[PathBuf],
         previous: Option<&HomeState>,
         query: &str,
-        fallback: Option<Hero>,
+        fallback: Vec<Hero>,
     ) -> Self {
         let needle = query.trim().to_lowercase();
         let searching = !needle.is_empty();
-        let mut hero = None;
+        let mut slides: Vec<Hero> = Vec::new();
         let mut shelves = Vec::new();
         if searching {
             let found: Vec<usize> = library
@@ -246,11 +249,19 @@ impl HomeState {
                 .filter(|r| watching(r))
                 .take(CONTINUE_LIMIT)
                 .collect();
-            hero = resumable
-                .first()
-                .map(|r| hero_for(r, library))
-                .or_else(|| library_hero(library))
-                .or(fallback);
+            for record in &resumable {
+                let hero = hero_for(record, library);
+                if slides.len() < HERO_SLIDES && (hero.series.is_none() || slides.iter().all(|h| h.series != hero.series)) {
+                    slides.push(hero);
+                }
+            }
+            if slides.is_empty() {
+                slides.extend(library_hero(library));
+            }
+            if slides.is_empty() {
+                slides = fallback;
+                slides.truncate(HERO_SLIDES);
+            }
             if !resumable.is_empty() {
                 let (cells, cards): (Vec<_>, Vec<_>) = resumable
                     .iter()
@@ -351,25 +362,57 @@ impl HomeState {
             let all: Vec<usize> = (0..library.series.len()).collect();
             shelves.extend(folder_shelves(library, folders, &all));
         }
-        let mut rows = Vec::new();
-        if let Some(hero) = &hero {
-            rows.push(hero.buttons());
-        }
-        rows.extend(shelves.iter().map(|s| s.cells.len()));
-        let mut nav = GridNav::new(rows);
-        if let Some(prev) = previous
-            && prev.hero.is_some() == hero.is_some()
-            && prev.searching == searching
-        {
-            nav.select(prev.nav.row(), prev.nav.col());
-        }
-        Self {
-            nav,
+        let slide = previous
+            .filter(|p| p.searching == searching && p.slides.len() == slides.len())
+            .map_or(0, |p| p.slide);
+        let hero = slides.get(slide).cloned();
+        let mut state = Self {
+            nav: GridNav::new(Vec::new()),
             hero,
+            slides,
+            slide,
             shelves,
             searching,
             history: false,
+        };
+        state.nav = state.grid();
+        if let Some(prev) = previous
+            && prev.hero.is_some() == state.hero.is_some()
+            && prev.searching == searching
+        {
+            state.nav.select(prev.nav.row(), prev.nav.col());
         }
+        state
+    }
+
+    pub fn goto_slide(&mut self, i: usize) {
+        let Some(hero) = self.slides.get(i) else { return };
+        self.slide = i;
+        self.hero = Some(hero.clone());
+        let (row, col) = (self.nav.row(), self.nav.col());
+        self.nav = self.grid();
+        self.nav.select(row, col.min(self.hero.as_ref().map_or(0, |h| h.buttons() - 1)));
+    }
+
+    pub fn step_slide(&mut self, step: i32) {
+        let n = self.slides.len() as i32;
+        if n > 1 {
+            self.goto_slide((self.slide as i32 + step).rem_euclid(n) as usize);
+        }
+    }
+
+    pub fn slide_key(&mut self, key: crate::input::Key) -> bool {
+        use crate::input::Key;
+        let Some(buttons) = self.hero.as_ref().map(Hero::buttons) else { return false };
+        if self.nav.row() != 0 || self.slides.len() < 2 {
+            return false;
+        }
+        match key {
+            Key::Left if self.nav.col() == 0 => self.step_slide(-1),
+            Key::Right if self.nav.col() + 1 >= buttons => self.step_slide(1),
+            _ => return false,
+        }
+        true
     }
 
     pub fn history(history: &[WatchRecord], library: &Library, today: i64) -> Self {
@@ -401,6 +444,8 @@ impl HomeState {
         Self {
             nav,
             hero: None,
+            slides: Vec::new(),
+            slide: 0,
             shelves,
             searching: false,
             history: true,
@@ -591,7 +636,7 @@ mod tests {
     }
 
     fn build(hist: &[WatchRecord], lib: &Library, query: &str) -> HomeState {
-        HomeState::build(hist, lib, &[], None, query, None)
+        HomeState::build(hist, lib, &[], None, query, Vec::new())
     }
 
     #[test]
@@ -631,7 +676,7 @@ mod tests {
     fn each_library_folder_gets_a_shelf() {
         let lib = library();
         let folders = vec![PathBuf::from("D:/anime")];
-        let one = HomeState::build(&[], &lib, &folders, None, "", None);
+        let one = HomeState::build(&[], &lib, &folders, None, "", Vec::new());
         assert_eq!(one.shelves[0].title, "Library");
         let lib2 = build_library(
             ["D:/a/[G] A - 01.mkv", "E:/b/[G] B - 01.mkv"]
@@ -642,7 +687,7 @@ mod tests {
                 }),
         );
         let folders = vec![PathBuf::from("D:/a"), PathBuf::from("E:/b")];
-        let two = HomeState::build(&[], &lib2, &folders, None, "", None);
+        let two = HomeState::build(&[], &lib2, &folders, None, "", Vec::new());
         let titles: Vec<&str> = two.shelves.iter().map(|s| s.title.as_str()).collect();
         assert_eq!(titles, ["a", "b"]);
         assert_eq!(two.shelves[0].tag, "Read-only");
@@ -660,12 +705,48 @@ mod tests {
         assert_eq!(state.activate(9, 0), None);
     }
 
+    fn airing(id: i64) -> Hero {
+        Hero {
+            kicker: "AIRING THIS SEASON",
+            title: format!("Show {id}"),
+            score: String::new(),
+            facts: Vec::new(),
+            genres: Vec::new(),
+            desc: String::new(),
+            play: "Details".into(),
+            series: None,
+            path: PathBuf::new(),
+            record: None,
+            show: Some(id),
+        }
+    }
+
+    #[test]
+    fn the_hero_falls_back_to_airing_shows_that_turn_and_open_their_page() {
+        let slides: Vec<Hero> = (1..=8).map(airing).collect();
+        let mut state = HomeState::build(&[], &Library::default(), &[], None, "", slides);
+        assert_eq!(state.slides.len(), HERO_SLIDES);
+        assert_eq!(state.activate(0, 0), Some(Action::OpenShow(1)));
+        assert_eq!(state.activate(0, 1), None);
+        state.step_slide(1);
+        assert_eq!(state.activate(0, 0), Some(Action::OpenShow(2)));
+        state.goto_slide(0);
+        state.step_slide(-1);
+        assert_eq!(state.slide, HERO_SLIDES - 1);
+        assert!(state.slide_key(crate::input::Key::Right));
+        assert_eq!(state.slide, 0);
+        let hist = vec![record("D:/anime/[G] Show A - 01.mkv", 300.0, 1400.0)];
+        let state = HomeState::build(&hist, &library(), &[], None, "", vec![airing(1)]);
+        assert_eq!(state.slides.len(), 1);
+        assert_eq!(state.hero.unwrap().kicker, "CONTINUE WATCHING");
+    }
+
     #[test]
     fn rebuild_keeps_the_selection() {
         let lib = library();
         let mut state = build(&[], &lib, "");
         state.nav.select(1, 1);
-        let rebuilt = HomeState::build(&[], &lib, &[], Some(&state), "", None);
+        let rebuilt = HomeState::build(&[], &lib, &[], Some(&state), "", Vec::new());
         assert_eq!((rebuilt.nav.row(), rebuilt.nav.col()), (1, 1));
     }
 

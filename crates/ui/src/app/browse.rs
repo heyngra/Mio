@@ -82,6 +82,8 @@ pub(super) fn series_facts(show: &Show, files: usize) -> Vec<String> {
         .collect()
 }
 
+const HERO_TURN: std::time::Duration = std::time::Duration::from_secs(8);
+
 fn show_facts(show: &Show, episodes: usize) -> Vec<String> {
     [show.format_label().to_string(), show.season_label(), episode_count(show, episodes), show.studio.clone()]
         .into_iter()
@@ -182,12 +184,13 @@ impl App {
                     c2: art::color(c2),
                     initials: art::initials(&h.title).into(),
                     series: h.series.is_some(),
-                    dots: 0,
-                    dot: 0,
+                    dots: if self.home.slides.len() > 1 { self.home.slides.len() as i32 } else { 0 },
+                    dot: self.home.slide as i32,
                 });
             }
             None => b.set_has_hero(false),
         }
+        self.arm_hero_timer(false);
         let shelves: Vec<ShelfData> = self
             .home
             .shelves
@@ -560,6 +563,11 @@ impl App {
     }
 
     pub(super) fn input_home(&mut self, input: Input) -> Option<Action> {
+        if self.home.slide_key(input.key) {
+            self.sync_home();
+            self.arm_hero_timer(true);
+            return None;
+        }
         if self.home.nav.apply(input) {
             self.sync_home();
             return None;
@@ -1445,6 +1453,34 @@ impl App {
             places.push(Place { name, path: folder, locked: false });
         }
         places
+    }
+
+    pub(super) fn arm_hero_timer(&self, restart: bool) {
+        let turning = self.screen == Screen::Home && !self.home.searching && !self.home.history && self.home.slides.len() > 1;
+        if !turning {
+            self.hero_timer.stop();
+        } else if restart || !self.hero_timer.running() {
+            self.hero_timer.start(slint::TimerMode::Repeated, HERO_TURN, || {
+                super::with_app(App::turn_hero);
+            });
+        }
+    }
+
+    fn turn_hero(&mut self) {
+        if self.screen != Screen::Home || self.ignore_input || self.card_menu.is_some() {
+            return;
+        }
+        self.home.step_slide(1);
+        self.sync_home();
+    }
+
+    pub(super) fn hero_slide(&mut self, i: usize) {
+        if self.screen != Screen::Home {
+            return;
+        }
+        self.home.goto_slide(i);
+        self.sync_home();
+        self.arm_hero_timer(true);
     }
 
     pub(super) fn hero_action(&mut self, col: usize) {

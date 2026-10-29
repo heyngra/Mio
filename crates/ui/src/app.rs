@@ -368,6 +368,7 @@ pub struct App {
     meta_retry_timer: Timer,
     meta_offline: bool,
     search_timer: Timer,
+    hero_timer: Timer,
     preview: Option<preview::Preview>,
     shows: Option<shows::ShowsState>,
     home_lists: Vec<Vec<std::sync::Arc<animeos_anilist::Show>>>,
@@ -502,6 +503,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         meta_retry_timer: Timer::default(),
         meta_offline: false,
         search_timer: Timer::default(),
+        hero_timer: Timer::default(),
         preview: None,
         shows: None,
         home_lists: Vec::new(),
@@ -1530,7 +1532,7 @@ impl App {
             &folders,
             Some(&self.home),
             &self.search.query,
-            self.airing_hero(),
+            self.airing_heroes(),
         );
         if self.search.query.is_empty()
             && let Some(shelf) = self.airing_shelf()
