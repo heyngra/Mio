@@ -471,11 +471,9 @@ SCREENS["settings-torrents"] = () => settings("Torrents", `
   ${group("MEMORY", `
     ${listRow("memory-stick", "Memory for torrents", "", valueChevron("Automatic · 3.4 GB"))}
     ${listRow("rewind", "Keep for seeking back", "", valueChevron("10%"))}`)}
-  <div class="dim" style="margin:12px 4px 0;font-size:14px">Torrents live in RAM only and are never written to a disk.</div>
   ${group("UPLOAD", `
     ${listRow("upload", "Upload while watching", "", toggle(true))}
     ${listRow("gauge", "Upload limit", "", valueChevron("No limit"))}`)}
-  <div class="dim" style="margin:12px 4px 0;font-size:14px">Nothing is shared after you stop a torrent.</div>
   ${group("HISTORY", `
     ${listRow("history", "Torrent history", "", valueChevron("Last 50 shows"))}
     ${listRow("trash-2", `<span style="color:var(--danger)">Clear torrent history</span>`, "", "")}`)}
