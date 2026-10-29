@@ -49,7 +49,7 @@ export component PickerSheet inherits Rectangle {
             y: 68px;
             width: parent.width - 16px;
             height: parent.height - 76px;
-            viewport-height: Picker.items.length * root.row-h;
+            content-height: Picker.items.length * root.row-h;
             for item[i] in Picker.items: Rectangle {
                 y: i * root.row-h;
                 height: root.row-h;
@@ -82,10 +82,10 @@ export component PickerSheet inherits Rectangle {
     }
     private property <int> focused: Picker.focused;
     changed focused => {
-        if self.focused * root.row-h < -list.viewport-y {
-            list.viewport-y = -self.focused * root.row-h;
-        } else if (self.focused + 1) * root.row-h > -list.viewport-y + list.height {
-            list.viewport-y = -((self.focused + 1) * root.row-h - list.height);
+        if self.focused * root.row-h < -list.content-y {
+            list.content-y = -self.focused * root.row-h;
+        } else if (self.focused + 1) * root.row-h > -list.content-y + list.height {
+            list.content-y = -((self.focused + 1) * root.row-h - list.height);
         }
     }
 }

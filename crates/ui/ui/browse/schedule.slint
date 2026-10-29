@@ -203,7 +203,7 @@ export component ScheduleScreen inherits Rectangle {
         width: parent.width;
         height: parent.height - root.top - 52px;
         visible: root.mode == 0;
-        viewport-height: root.most * root.card-step + 24px;
+        content-height: root.most * root.card-step + 24px;
         for day[d] in root.days: Rectangle {
             x: root.side + d * (root.col-w + root.col-gap);
             y: 0px;
@@ -286,7 +286,7 @@ export component ScheduleScreen inherits Rectangle {
         width: parent.width;
         height: parent.height - root.top;
         visible: root.mode == 1;
-        viewport-height: ceil(root.season.length / root.poster-cols) * (root.poster-h + root.grid-gap) + 24px;
+        content-height: ceil(root.season.length / root.poster-cols) * (root.poster-h + root.grid-gap) + 24px;
         for card[i] in root.season: Poster {
             x: root.side + mod(i, root.poster-cols) * (root.poster-w + root.grid-gap);
             y: floor(i / root.poster-cols) * (root.poster-h + root.grid-gap);
@@ -307,7 +307,7 @@ export component ScheduleScreen inherits Rectangle {
         color: Theme.dim;
         font-size: 16px;
     }
-    private property <int> season-rows-seen: floor((-season-page.viewport-y + season-page.height) / (root.poster-h + root.grid-gap)) + 1;
+    private property <int> season-rows-seen: floor((-season-page.content-y + season-page.height) / (root.poster-h + root.grid-gap)) + 1;
     private property <int> seen-count: root.mode == 1 ? min(root.season.length, root.season-rows-seen * root.poster-cols) : 0;
     changed seen-count => {
         root.season-seen(root.seen-count);
@@ -317,16 +317,16 @@ export component ScheduleScreen inherits Rectangle {
     private property <length> sel-h: root.mode == 0 ? 95.6px : root.poster-h;
     changed sel-top => {
         if root.mode == 0 {
-            if root.sel-top < -week-page.viewport-y {
-                week-page.viewport-y = -root.sel-top;
-            } else if root.sel-top + root.sel-h > -week-page.viewport-y + week-page.height {
-                week-page.viewport-y = -(root.sel-top + root.sel-h - week-page.height + 12px);
+            if root.sel-top < -week-page.content-y {
+                week-page.content-y = -root.sel-top;
+            } else if root.sel-top + root.sel-h > -week-page.content-y + week-page.height {
+                week-page.content-y = -(root.sel-top + root.sel-h - week-page.height + 12px);
             }
         } else {
-            if root.sel-top < -season-page.viewport-y {
-                season-page.viewport-y = -root.sel-top;
-            } else if root.sel-top + root.sel-h > -season-page.viewport-y + season-page.height {
-                season-page.viewport-y = -(root.sel-top + root.sel-h - season-page.height + 12px);
+            if root.sel-top < -season-page.content-y {
+                season-page.content-y = -root.sel-top;
+            } else if root.sel-top + root.sel-h > -season-page.content-y + season-page.height {
+                season-page.content-y = -(root.sel-top + root.sel-h - season-page.height + 12px);
             }
         }
     }
