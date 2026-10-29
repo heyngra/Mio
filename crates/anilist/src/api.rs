@@ -157,7 +157,7 @@ const SEARCH_FIELDS: &str = "id format episodes seasonYear title { romaji englis
 const CARD_FIELDS: &str = "id idMal format status episodes duration season seasonYear averageScore popularity favourites genres isAdult
     title { romaji english native } description(asHtml: false) coverImage { large } bannerImage
     studios(isMain: true) { nodes { name } } nextAiringEpisode { episode airingAt }";
-const DETAIL_FIELDS: &str = "id idMal format status episodes duration season seasonYear averageScore popularity favourites genres isAdult
+const DETAIL_FIELDS: &str = "id idMal format status episodes duration season seasonYear averageScore popularity favourites genres isAdult synonyms
     title { romaji english native } description(asHtml: false) coverImage { large } bannerImage
     studios(isMain: true) { nodes { name } } nextAiringEpisode { episode airingAt }
     streamingEpisodes { title thumbnail }
@@ -400,6 +400,10 @@ fn show(media: &Value, now: i64) -> Show {
         romaji: text(&media["title"]["romaji"]),
         english: text(&media["title"]["english"]),
         native: text(&media["title"]["native"]),
+        synonyms: media["synonyms"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_string)).collect())
+            .unwrap_or_default(),
         format: text(&media["format"]),
         status: text(&media["status"]),
         episodes: media["episodes"].as_u64().map(|n| n as u32),
@@ -466,6 +470,7 @@ fn streaming_title(title: &str) -> Option<(u32, &str)> {
 #[serde(default)]
 struct AniZip {
     episodes: BTreeMap<String, AniZipEpisode>,
+    mappings: serde_json::Map<String, Value>,
 }
 
 #[derive(Deserialize, Default)]
@@ -478,6 +483,14 @@ struct AniZipEpisode {
     runtime: Option<u32>,
     length: Option<u32>,
     airdate: Option<String>,
+    #[serde(rename = "anidbEid")]
+    anidb_eid: Option<u32>,
+    #[serde(rename = "tvdbId")]
+    tvdb_eid: Option<u32>,
+    #[serde(rename = "seasonNumber")]
+    season_number: Option<u32>,
+    #[serde(rename = "absoluteEpisodeNumber")]
+    absolute_number: Option<u32>,
 }
 
 fn anizip_url(id: i64) -> String {
@@ -485,9 +498,9 @@ fn anizip_url(id: i64) -> String {
     if id < 0 { format!("{base}?mal_id={}", -id) } else { format!("{base}?anilist_id={id}") }
 }
 
-pub fn episodes(http: &mut Http, id: i64) -> Result<BTreeMap<u32, EpisodeInfo>> {
+pub fn episodes(http: &mut Http, id: i64) -> Result<(BTreeMap<u32, EpisodeInfo>, serde_json::Map<String, Value>)> {
     let Some(bytes) = http.get(&anizip_url(id), MAX_JSON)? else {
-        return Ok(BTreeMap::new());
+        return Ok(Default::default());
     };
     parse_anizip(&bytes)
 }
@@ -500,14 +513,14 @@ pub fn mal_id(http: &mut Http, anilist_id: i64) -> Result<Option<i64>> {
     Ok(value["mappings"]["mal_id"].as_i64())
 }
 
-fn parse_anizip(bytes: &[u8]) -> Result<BTreeMap<u32, EpisodeInfo>> {
+fn parse_anizip(bytes: &[u8]) -> Result<(BTreeMap<u32, EpisodeInfo>, serde_json::Map<String, Value>)> {
     let data: AniZip = serde_json::from_slice(bytes).context("ani.zip answered with something unexpected")?;
     let pick = |e: &AniZipEpisode, keys: &[&str]| {
         keys.iter()
             .find_map(|k| e.title.get(*k).cloned().flatten().filter(|t| !t.trim().is_empty()))
             .unwrap_or_default()
     };
-    Ok(data
+    let episodes = data
         .episodes
         .into_iter()
         .filter_map(|(key, e)| {
@@ -526,10 +539,15 @@ fn parse_anizip(bytes: &[u8]) -> Result<BTreeMap<u32, EpisodeInfo>> {
                     image: e.image.clone().unwrap_or_default(),
                     minutes: e.runtime.or(e.length).filter(|m| *m > 0),
                     aired: e.airdate.clone().unwrap_or_default(),
+                    anidb_eid: e.anidb_eid,
+                    tvdb_eid: e.tvdb_eid,
+                    season_number: e.season_number,
+                    absolute_number: e.absolute_number,
                 },
             ))
         })
-        .collect())
+        .collect();
+    Ok((episodes, data.mappings))
 }
 
 #[cfg(test)]
@@ -546,17 +564,21 @@ mod tests {
     #[test]
     fn anizip_episodes_take_english_titles_and_skip_specials() {
         let json = r#"{"episodes":{
-            "1":{"title":{"ja":"冒険の終わり","en":"The Journey`s End","x-jat":"Bouken no Owari"},"overview":"The world celebrates.","image":"https://x/1.jpg","runtime":26,"length":30,"airdate":"2023-09-29"},
+            "1":{"title":{"ja":"冒険の終わり","en":"The Journey`s End","x-jat":"Bouken no Owari"},"overview":"The world celebrates.","image":"https://x/1.jpg","runtime":26,"length":30,"airdate":"2023-09-29","anidbEid":271,"tvdbId":9001,"seasonNumber":1,"absoluteEpisodeNumber":1},
             "2":{"title":{"x-jat":"Betsu ni"},"summary":"Magic.\nSource: Crunchyroll","length":24},
             "S1":{"title":{"en":"Special"}}
-        }}"#;
-        let episodes = parse_anizip(json.as_bytes()).unwrap();
+        },"mappings":{"anidb_id":17617,"thetvdb_id":424536,"imdb_id":"tt22248376"}}"#;
+        let (episodes, mappings) = parse_anizip(json.as_bytes()).unwrap();
         assert_eq!(episodes.len(), 2);
         let first = &episodes[&1];
         assert_eq!(first.title, "The Journey's End");
         assert_eq!(first.synopsis, "The world celebrates.");
         assert_eq!(first.minutes, Some(26));
         assert_eq!(first.aired, "2023-09-29");
+        assert_eq!((first.anidb_eid, first.tvdb_eid, first.season_number, first.absolute_number), (Some(271), Some(9001), Some(1), Some(1)));
+        assert_eq!(mappings["anidb_id"], 17617);
+        assert_eq!(mappings["imdb_id"], "tt22248376");
+        assert_eq!(episodes[&2].anidb_eid, None);
         assert_eq!(episodes[&2].title, "Betsu ni");
         assert_eq!(episodes[&2].minutes, Some(24));
     }

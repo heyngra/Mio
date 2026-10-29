@@ -10,6 +10,7 @@ pub struct Show {
     pub romaji: String,
     pub english: String,
     pub native: String,
+    pub synonyms: Vec<String>,
     pub format: String,
     pub status: String,
     pub episodes: Option<u32>,
@@ -33,6 +34,7 @@ pub struct Show {
     pub characters: Vec<Character>,
     pub full: bool,
     pub fallback: bool,
+    pub mappings: serde_json::Map<String, serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -67,6 +69,10 @@ pub struct EpisodeInfo {
     pub image: String,
     pub minutes: Option<u32>,
     pub aired: String,
+    pub anidb_eid: Option<u32>,
+    pub tvdb_eid: Option<u32>,
+    pub season_number: Option<u32>,
+    pub absolute_number: Option<u32>,
 }
 
 impl Show {
