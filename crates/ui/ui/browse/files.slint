@@ -11,6 +11,7 @@ export component FilesScreen inherits Rectangle {
     in property <[FileData]> rows;
     in property <int> selected: -1;
     in property <bool> places: true;
+    in property <bool> picking;
     callback drive(int);
     callback row-clicked(int);
     callback crumb(int);
@@ -163,7 +164,7 @@ export component FilesScreen inherits Rectangle {
         Rectangle {
             horizontal-stretch: 1;
         }
-        Button {
+        if !root.picking: Button {
             y: 0px;
             text: @tr("Add folder to library");
             icon: Icons.library-big;
