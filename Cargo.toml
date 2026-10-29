@@ -11,6 +11,7 @@ members = [
     "crates/animeos",
     "spikes/slint-mpv",
     "crates/torrent",
+    "crates/extensions",
     "xtask",
 ]
 
@@ -31,6 +32,7 @@ animeos-anilist = { path = "crates/anilist" }
 animeos-ui = { path = "crates/ui" }
 animeos-system = { path = "crates/system" }
 animeos-torrent = { path = "crates/torrent" }
+animeos-extensions = { path = "crates/extensions" }
 
 [patch.crates-io]
 librqbit = { path = "vendor/librqbit" }
