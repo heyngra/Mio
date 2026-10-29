@@ -1,0 +1,429 @@
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::{Arc, LazyLock};
+
+use animeos_store::Store;
+use anyhow::{Result, anyhow, bail};
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use url::Url;
+
+use crate::http::Http;
+use crate::manifest::{Index, SourceConfig, parse_index};
+use crate::runtime::{ANITOMY_MODULE, resolve_specifier};
+
+const MAX_MODULES: usize = 64;
+const MAX_DEPTH: usize = 3;
+
+pub fn fnv(text: &str) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in text.bytes() {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{hash:016x}")
+}
+
+fn has_scheme(spec: &str) -> bool {
+    spec.starts_with("gh:") || spec.starts_with("npm:") || spec.starts_with("http://") || spec.starts_with("https://")
+}
+
+pub fn normalize_spec(spec: &str) -> String {
+    let spec = spec.trim();
+    if let Some(rest) = spec.strip_prefix("https://github.com/").or_else(|| spec.strip_prefix("http://github.com/")) {
+        let parts: Vec<&str> = rest.trim_end_matches('/').split('/').collect();
+        if parts.len() >= 2 {
+            let (user, repo) = (parts[0], parts[1].trim_end_matches(".git"));
+            if parts.len() >= 4 && (parts[2] == "tree" || parts[2] == "blob") {
+                return format!("gh:{user}/{repo}@{}/{}", parts[3], parts[4..].join("/")).trim_end_matches('/').to_string();
+            }
+            if parts.len() == 2 {
+                return format!("gh:{user}/{repo}");
+            }
+        }
+    }
+    spec.to_string()
+}
+
+fn last_segment_has_extension(path: &str) -> bool {
+    path.rsplit('/').next().is_some_and(|s| s.contains('.'))
+}
+
+pub fn join_spec(base: &str, rel: &str) -> String {
+    let rel = rel.trim();
+    if has_scheme(rel) {
+        return normalize_spec(rel);
+    }
+    let rel = rel.trim_start_matches("./");
+    if base.starts_with("gh:") || base.starts_with("npm:") {
+        let (scheme, rest) = base.split_once(':').unwrap();
+        let mut parts: Vec<&str> = rest.split('/').filter(|p| !p.is_empty()).collect();
+        let fixed = if scheme == "gh" || parts.first().is_some_and(|p| p.starts_with('@')) { 2 } else { 1 };
+        if parts.len() > fixed && last_segment_has_extension(parts[parts.len() - 1]) {
+            parts.pop();
+        }
+        for piece in rel.split('/') {
+            match piece {
+                "" | "." => {}
+                ".." => {
+                    if parts.len() > fixed {
+                        parts.pop();
+                    }
+                }
+                other => parts.push(other),
+            }
+        }
+        return format!("{scheme}:{}", parts.join("/"));
+    }
+    let Ok(mut url) = Url::parse(base) else { return rel.to_string() };
+    if !url.path().ends_with('/') && !last_segment_has_extension(url.path()) {
+        url.set_path(&format!("{}/", url.path()));
+    }
+    url.join(rel).map(String::from).unwrap_or_else(|_| rel.to_string())
+}
+
+#[derive(Debug, Clone)]
+pub struct Hosts {
+    pub raw_github: String,
+    pub jsdelivr: String,
+    pub unpkg: String,
+    pub esm: String,
+}
+
+impl Default for Hosts {
+    fn default() -> Self {
+        Self {
+            raw_github: "https://raw.githubusercontent.com".into(),
+            jsdelivr: "https://cdn.jsdelivr.net".into(),
+            unpkg: "https://unpkg.com".into(),
+            esm: "https://esm.sh".into(),
+        }
+    }
+}
+
+fn variants(path: &str) -> Vec<String> {
+    let path = path.trim_matches('/');
+    let ext = path.rsplit('/').next().and_then(|s| s.rsplit_once('.')).map(|(_, e)| e.to_ascii_lowercase());
+    if matches!(ext.as_deref(), Some("js" | "mjs" | "cjs" | "json")) {
+        return vec![path.to_string()];
+    }
+    if path.is_empty() {
+        return vec!["index.js".into()];
+    }
+    vec![format!("{path}.js"), path.to_string(), format!("{path}/index.js")]
+}
+
+fn candidates(spec: &str, file_variants: bool, hosts: &Hosts) -> Vec<String> {
+    let spec = normalize_spec(spec);
+    let pick = |path: &str| if file_variants { variants(path) } else { vec![path.trim_matches('/').to_string()] };
+    if let Some(rest) = spec.strip_prefix("gh:") {
+        let mut parts = rest.splitn(3, '/');
+        let (user, repo_ref, path) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+        let (repo, git_ref) = repo_ref.split_once('@').map_or((repo_ref, None), |(r, g)| (r, Some(g)));
+        let mut out = Vec::new();
+        for file in pick(path) {
+            out.push(format!("{}/{user}/{repo}/{}/{file}", hosts.raw_github, git_ref.unwrap_or("HEAD")));
+        }
+        for file in pick(path) {
+            let at = git_ref.map(|g| format!("@{g}")).unwrap_or_default();
+            out.push(format!("{}/gh/{user}/{repo}{at}/{file}", hosts.jsdelivr));
+        }
+        for file in pick(path) {
+            out.push(format!("{}/gh/{user}/{repo_ref}/{file}", hosts.esm));
+        }
+        return out;
+    }
+    if let Some(rest) = spec.strip_prefix("npm:") {
+        let mut parts: Vec<&str> = rest.split('/').collect();
+        let package = if parts[0].starts_with('@') && parts.len() > 1 {
+            let scope = parts.remove(0);
+            format!("{scope}/{}", parts.remove(0))
+        } else {
+            parts.remove(0).to_string()
+        };
+        let path = parts.join("/");
+        let mut out = Vec::new();
+        let hosts = [format!("{}/npm", hosts.jsdelivr), hosts.unpkg.clone(), hosts.esm.clone()];
+        for host in hosts {
+            if path.is_empty() && !file_variants {
+                out.push(format!("{host}/{package}"));
+                continue;
+            }
+            for file in pick(&path) {
+                out.push(format!("{host}/{package}/{file}"));
+            }
+        }
+        return out;
+    }
+    if let Ok(url) = Url::parse(&spec) {
+        if !file_variants {
+            return vec![spec];
+        }
+        return variants(url.path()).into_iter().map(|path| {
+            let mut u = url.clone();
+            u.set_path(&format!("/{path}"));
+            u.to_string()
+        }).collect();
+    }
+    vec![spec]
+}
+
+pub fn index_candidates(spec: &str, hosts: &Hosts) -> Vec<String> {
+    let spec = normalize_spec(spec);
+    let path_is_json = |p: &str| p.split(['?', '#']).next().unwrap_or("").to_ascii_lowercase().ends_with(".json");
+    if path_is_json(&spec) {
+        return candidates(&spec, false, hosts);
+    }
+    candidates(&format!("{}/index.json", spec.trim_end_matches('/')), false, hosts)
+}
+
+pub fn module_candidates(spec: &str, hosts: &Hosts) -> Vec<String> {
+    candidates(spec, true, hosts)
+}
+
+fn fetch_first(http: &Http, urls: &[String]) -> Result<(String, String)> {
+    let mut problems = Vec::new();
+    for url in urls {
+        match http.get_text(url) {
+            Ok(Some(body)) if !body.trim().is_empty() => return Ok((url.clone(), body)),
+            Ok(Some(_)) => problems.push(format!("{url}: empty")),
+            Ok(None) => problems.push(format!("{url}: not found")),
+            Err(e) => problems.push(format!("{url}: {e}")),
+        }
+    }
+    bail!("could not fetch it ({})", problems.join("; "))
+}
+
+static IMPORT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?:^|[;}\s])(?:import|export)\s*(?:[\w$*{}\s,]*?\sfrom\s*)?["']([^"'\n]+)["']|import\s*\(\s*["']([^"'\n]+)["']\s*\)"#)
+        .expect("static regex is valid")
+});
+
+static BLOCK_COMMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)/\*.*?\*/").expect("static regex is valid"));
+
+pub fn imports(code: &str) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let code = BLOCK_COMMENT.replace_all(code, " ");
+    IMPORT
+        .captures_iter(&code)
+        .filter_map(|c| c.get(1).or_else(|| c.get(2)).map(|m| m.as_str().to_string()))
+        .filter(|s| seen.insert(s.clone()))
+        .collect()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Bundle {
+    pub version: String,
+    pub entry: String,
+    pub modules: HashMap<String, String>,
+    pub alias: HashMap<String, String>,
+}
+
+pub struct Loader {
+    pub http: Http,
+    pub hosts: Hosts,
+    pub store: Arc<dyn Store>,
+}
+
+impl Loader {
+    fn blob_json<T: for<'de> Deserialize<'de>>(&self, name: &str) -> Option<T> {
+        let bytes = self.store.blob(name).ok().flatten()?;
+        serde_json::from_slice(&bytes).ok()
+    }
+
+    fn save_blob<T: Serialize>(&self, name: &str, value: &T) {
+        match serde_json::to_vec(value) {
+            Ok(bytes) => {
+                if let Err(e) = self.store.set_blob(name, &bytes) {
+                    eprintln!("extensions: cannot cache {name}: {e}");
+                }
+            }
+            Err(e) => eprintln!("extensions: cannot cache {name}: {e}"),
+        }
+    }
+
+    pub fn sources(&self, spec: &str) -> Result<Vec<SourceConfig>> {
+        let mut out = Vec::new();
+        let mut seen = HashSet::new();
+        self.collect(&normalize_spec(spec), 0, &mut out, &mut seen)?;
+        let mut ids = HashSet::new();
+        out.retain(|s| ids.insert(s.id.clone()));
+        Ok(out)
+    }
+
+    fn index(&self, spec: &str) -> Result<Index> {
+        let name = format!("ext-index-{}", fnv(spec));
+        match fetch_first(&self.http, &index_candidates(spec, &self.hosts)) {
+            Ok((_, body)) => {
+                let index = parse_index(&body)?;
+                self.save_blob(&name, &body);
+                Ok(index)
+            }
+            Err(e) => {
+                let cached: Option<String> = self.blob_json(&name);
+                match cached {
+                    Some(body) => parse_index(&body),
+                    None => Err(e),
+                }
+            }
+        }
+    }
+
+    fn collect(&self, spec: &str, depth: usize, out: &mut Vec<SourceConfig>, seen: &mut HashSet<String>) -> Result<()> {
+        if depth > MAX_DEPTH || !seen.insert(spec.to_string()) {
+            return Ok(());
+        }
+        let (sources, pointers) = match self.index(spec).map_err(|e| anyhow!("{spec}: {e}"))? {
+            Index::Sources(s) => (s, vec![]),
+            Index::Repositories(p) => (vec![], p),
+            Index::Mixed(s, p) => (s, p),
+        };
+        for mut source in sources {
+            source.update = source.update.iter().map(|u| join_spec(spec, u)).collect();
+            if source.update.is_empty() {
+                source.update = vec![spec.to_string()];
+            }
+            let base = source.update[0].clone();
+            source.main = source.main.iter().map(|m| join_spec(&base, m)).collect();
+            out.push(source);
+        }
+        let mut first_error = None;
+        for fallbacks in pointers {
+            let mut error = None;
+            for pointer in &fallbacks {
+                match self.collect(&join_spec(spec, pointer), depth + 1, out, seen) {
+                    Ok(()) => {
+                        error = None;
+                        break;
+                    }
+                    Err(e) => error = Some(e),
+                }
+            }
+            if let Some(e) = error {
+                eprintln!("extensions: {e}");
+                first_error.get_or_insert(e);
+            }
+        }
+        match first_error {
+            Some(e) if out.is_empty() => Err(e),
+            _ => Ok(()),
+        }
+    }
+
+    fn bundle_name(config: &SourceConfig) -> String {
+        format!("ext-code-{}", fnv(&format!("{}\n{}", config.update.first().map(String::as_str).unwrap_or(""), config.id)))
+    }
+
+    pub fn bundle(&self, config: &SourceConfig) -> Result<Bundle> {
+        let name = Self::bundle_name(config);
+        let cached: Option<Bundle> = self.blob_json(&name);
+        if let Some(bundle) = &cached
+            && bundle.version == config.version
+        {
+            return Ok(bundle.clone());
+        }
+        match self.fetch_bundle(config) {
+            Ok(bundle) => {
+                self.save_blob(&name, &bundle);
+                Ok(bundle)
+            }
+            Err(e) => match cached {
+                Some(old) => {
+                    eprintln!("extensions: {} {}: {e}; using the cached version {}", config.id, config.version, old.version);
+                    Ok(old)
+                }
+                None => Err(e),
+            },
+        }
+    }
+
+    fn fetch_bundle(&self, config: &SourceConfig) -> Result<Bundle> {
+        if config.main.is_empty() {
+            bail!("the manifest names no code");
+        }
+        let mut errors = Vec::new();
+        let mut entry = None;
+        for spec in &config.main {
+            match fetch_first(&self.http, &module_candidates(spec, &self.hosts)) {
+                Ok(found) => {
+                    entry = Some(found);
+                    break;
+                }
+                Err(e) => errors.push(format!("{spec}: {e}")),
+            }
+        }
+        let Some((entry_url, code)) = entry else { bail!("{}", errors.join("; ")) };
+
+        let mut modules = HashMap::new();
+        let mut alias = HashMap::new();
+        modules.insert(entry_url.clone(), code.clone());
+        let mut queue = vec![(entry_url.clone(), code)];
+        while let Some((base, code)) = queue.pop() {
+            for specifier in imports(&code) {
+                let Some(resolved) = resolve_specifier(&base, &specifier) else { continue };
+                if resolved == ANITOMY_MODULE || modules.contains_key(&resolved) || alias.contains_key(&resolved) {
+                    continue;
+                }
+                if modules.len() >= MAX_MODULES {
+                    eprintln!("extensions: {} imports more than {MAX_MODULES} modules; the rest is not fetched", config.id);
+                    break;
+                }
+                match fetch_first(&self.http, &module_candidates(&resolved, &self.hosts)) {
+                    Ok((url, body)) => {
+                        if url != resolved {
+                            alias.insert(resolved, url.clone());
+                        }
+                        if !modules.contains_key(&url) {
+                            modules.insert(url.clone(), body.clone());
+                            queue.push((url, body));
+                        }
+                    }
+                    Err(e) => eprintln!("extensions: {}: import {specifier}: {e}", config.id),
+                }
+            }
+        }
+        Ok(Bundle { version: config.version.clone(), entry: entry_url, modules, alias })
+    }
+
+    pub fn stored_settings(store: &dyn Store, id: &str) -> BTreeMap<String, serde_json::Value> {
+        store
+            .setting(&format!("ext.settings.{id}"))
+            .ok()
+            .flatten()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn specs_join_and_resolve_to_hosts() {
+        assert_eq!(join_spec("gh:u/r/nyaasearch", "sources/nyaa"), "gh:u/r/nyaasearch/sources/nyaa");
+        assert_eq!(join_spec("gh:u/r/dir/index.json", "../x.js"), "gh:u/r/x.js");
+        assert_eq!(join_spec("npm:pkg", "a/b"), "npm:pkg/a/b");
+        assert_eq!(join_spec("https://h/dir/index.json", "x.js"), "https://h/dir/x.js");
+        assert_eq!(join_spec("https://h/dir", "x.js"), "https://h/dir/x.js");
+        assert_eq!(join_spec("gh:u/r", "https://elsewhere/x.js"), "https://elsewhere/x.js");
+        assert_eq!(normalize_spec("https://github.com/u/r"), "gh:u/r");
+        assert_eq!(normalize_spec("https://github.com/u/r/tree/dev/sub/dir"), "gh:u/r@dev/sub/dir");
+
+        let hosts = Hosts::default();
+        let gh = module_candidates("gh:u/r/dir/main", &hosts);
+        assert_eq!(gh[0], "https://raw.githubusercontent.com/u/r/HEAD/dir/main.js");
+        assert!(gh.contains(&"https://cdn.jsdelivr.net/gh/u/r/dir/main.js".to_string()));
+        let npm = module_candidates("npm:@s/pkg@1/dist/x.js", &hosts);
+        assert_eq!(npm[0], "https://cdn.jsdelivr.net/npm/@s/pkg@1/dist/x.js");
+        assert_eq!(npm[1], "https://unpkg.com/@s/pkg@1/dist/x.js");
+        assert_eq!(module_candidates("https://h/a/b.js", &hosts), ["https://h/a/b.js"]);
+        assert_eq!(index_candidates("gh:u/r/dir", &hosts)[0], "https://raw.githubusercontent.com/u/r/HEAD/dir/index.json");
+        assert_eq!(index_candidates("https://h/x/index.json", &hosts), ["https://h/x/index.json"]);
+    }
+
+    #[test]
+    fn imports_are_found() {
+        let code = "import A from './a.js'\nimport { b } from \"../b.js\";\nexport * from './c.js'\nimport './d.js'\nconst e = await import('./e.js')\nconst s = 'not an import';\nimport x,{y} from 'bare'";
+        assert_eq!(imports(code), ["./a.js", "../b.js", "./c.js", "./d.js", "./e.js", "bare"]);
+    }
+}
