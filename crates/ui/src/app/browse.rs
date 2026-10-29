@@ -19,7 +19,7 @@ use crate::input::{Input, Key};
 use crate::library::{Focus, Sort, Status};
 use crate::nav::ListNav;
 use crate::overlays::{Kind, Modal};
-use crate::screen::{Action, Screen};
+use crate::screen::{Action, BrowseMode, Screen};
 use crate::series::{Focus as SeriesFocus, PER_PAGE, SeriesState};
 use crate::browser::Location;
 use crate::{Browse, CardData, DriveData, EpisodeData, FileData, FilesData, FilterItem, HeroData, SeriesData, ShelfData, SourceData};
@@ -1343,6 +1343,7 @@ impl App {
             rows: ModelRc::new(VecModel::from(rows)),
             selected: browser.nav.index() as i32,
             places: browser.location == Location::Places,
+            picking: browser.mode == BrowseMode::PickTorrent,
         });
     }
 
