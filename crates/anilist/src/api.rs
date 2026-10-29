@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -7,12 +6,13 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::matching::Candidate;
+use crate::pace::{Pacer, Priority};
 use crate::model::{Character, EpisodeInfo, Related, Show, fix_quotes, plain_description};
 
 const ANILIST: &str = "https://graphql.anilist.co";
 const ANIZIP: &str = "https://api.ani.zip/mappings";
-const ANILIST_SPACING: Duration = Duration::from_millis(2300);
-const ANILIST_BURST: u32 = 4;
+static ANILIST_PACE: Pacer = Pacer::new(Duration::from_millis(2300), 4);
+const SHORT_WAIT: Duration = Duration::from_secs(3);
 const MAX_JSON: u64 = 32 << 20;
 const MAX_IMAGE: u64 = 12 << 20;
 
@@ -31,25 +31,41 @@ pub fn is_offline(error: &anyhow::Error) -> bool {
     error.downcast_ref::<Offline>().is_some()
 }
 
+#[derive(Debug)]
+pub struct Limited {
+    pub until: Instant,
+}
+
+impl std::fmt::Display for Limited {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("rate-limited")
+    }
+}
+
+impl std::error::Error for Limited {}
+
+pub fn limited_until(error: &anyhow::Error) -> Option<Instant> {
+    error.downcast_ref::<Limited>().map(|limited| limited.until)
+}
+
+fn retry_after(response: &ureq::http::Response<ureq::Body>) -> Duration {
+    let seconds = response
+        .headers()
+        .get("retry-after")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(30)
+        .min(65);
+    Duration::from_secs(seconds)
+}
+
+fn anilist_url() -> String {
+    std::env::var("ANIMEOS_ANILIST_URL").unwrap_or_else(|_| ANILIST.into())
+}
+
 pub struct Http {
     agent: ureq::Agent,
-}
-
-static NEXT_ANILIST: Mutex<Option<Instant>> = Mutex::new(None);
-
-fn take_turn() {
-    take_turn_at(&NEXT_ANILIST, ANILIST_SPACING, ANILIST_BURST);
-}
-
-pub(crate) fn take_turn_at(next: &Mutex<Option<Instant>>, spacing: Duration, burst: u32) {
-    let wait = {
-        let mut next = next.lock().unwrap_or_else(|p| p.into_inner());
-        let now = Instant::now();
-        let at = next.map_or(now, |n| n.max(now));
-        *next = Some(at + spacing);
-        (at - now).saturating_sub(spacing * (burst - 1))
-    };
-    std::thread::sleep(wait);
+    pub priority: Priority,
 }
 
 impl Default for Http {
@@ -68,7 +84,10 @@ impl Http {
             .user_agent(concat!("AnimeOS/", env!("CARGO_PKG_VERSION")))
             .build()
             .into();
-        Self { agent }
+        Self {
+            agent,
+            priority: Priority::default(),
+        }
     }
 
     fn read(response: &mut ureq::http::Response<ureq::Body>, limit: u64) -> Result<Vec<u8>> {
@@ -85,6 +104,9 @@ impl Http {
         match response.status().as_u16() {
             200 => Self::read(&mut response, limit).map(Some),
             404 | 410 => Ok(None),
+            429 => Err(anyhow::Error::new(Limited {
+                until: Instant::now() + retry_after(&response),
+            })),
             status => bail!("GET {url}: HTTP {status}"),
         }
     }
@@ -95,26 +117,31 @@ impl Http {
 
     pub fn anilist(&mut self, query: &str, variables: Value) -> Result<Value> {
         let body = serde_json::to_vec(&json!({ "query": query, "variables": variables }))?;
-        for _ in 0..3 {
-            take_turn();
+        let mut retried = false;
+        loop {
+            if let Some(until) = ANILIST_PACE.blocked_until()
+                && until.saturating_duration_since(Instant::now()) > SHORT_WAIT
+            {
+                return Err(anyhow::Error::new(Limited { until }));
+            }
+            ANILIST_PACE.take(self.priority);
+            let url = anilist_url();
             let mut response = self
                 .agent
-                .post(ANILIST)
+                .post(url.as_str())
                 .header("Accept", "application/json")
                 .header("Content-Type", "application/json")
                 .send(&body[..])
                 .map_err(|e| anyhow!(e).context(Offline))?;
             let status = response.status().as_u16();
             if status == 429 {
-                let wait = response
-                    .headers()
-                    .get("retry-after")
-                    .and_then(|v| v.to_str().ok())
-                    .and_then(|v| v.parse::<u64>().ok())
-                    .unwrap_or(30)
-                    .min(65);
-                std::thread::sleep(Duration::from_secs(wait));
-                continue;
+                let until = Instant::now() + retry_after(&response);
+                ANILIST_PACE.block_until(until);
+                if !retried && until.saturating_duration_since(Instant::now()) <= SHORT_WAIT {
+                    retried = true;
+                    continue;
+                }
+                return Err(anyhow::Error::new(Limited { until }));
             }
             let bytes = Self::read(&mut response, MAX_JSON)?;
             let value: Value = serde_json::from_slice(&bytes).context("AniList answered with something else than JSON")?;
@@ -123,7 +150,6 @@ impl Http {
             }
             return Ok(value["data"].clone());
         }
-        bail!("AniList kept rate-limiting")
     }
 }
 
@@ -455,7 +481,8 @@ struct AniZipEpisode {
 }
 
 fn anizip_url(id: i64) -> String {
-    if id < 0 { format!("{ANIZIP}?mal_id={}", -id) } else { format!("{ANIZIP}?anilist_id={id}") }
+    let base = std::env::var("ANIMEOS_ANIZIP_URL").unwrap_or_else(|_| ANIZIP.into());
+    if id < 0 { format!("{base}?mal_id={}", -id) } else { format!("{base}?anilist_id={id}") }
 }
 
 pub fn episodes(http: &mut Http, id: i64) -> Result<BTreeMap<u32, EpisodeInfo>> {
@@ -551,5 +578,12 @@ mod tests {
         assert_eq!(show.episode(2).unwrap().title, "It Didn't Have to Be Magic...");
         assert_eq!(show.episode(2).unwrap().image, "https://t2");
         assert_eq!(show.fetched_at, 5);
+    }
+
+    #[test]
+    fn a_refusal_for_now_says_when_to_ask_again() {
+        let until = Instant::now() + Duration::from_secs(9);
+        assert_eq!(limited_until(&anyhow::Error::new(Limited { until })), Some(until));
+        assert_eq!(limited_until(&anyhow!("HTTP 500")), None);
     }
 }

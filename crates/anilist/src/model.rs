@@ -32,6 +32,7 @@ pub struct Show {
     pub related: Vec<Related>,
     pub characters: Vec<Character>,
     pub full: bool,
+    pub fallback: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
