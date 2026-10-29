@@ -155,38 +155,45 @@ impl App {
         (Some(show), art)
     }
 
+    fn hero_data(&self, h: &crate::home::Hero) -> HeroData {
+        let (c1, c2) = art::colors(&h.title);
+        let series = h.series.and_then(|i| self.library.series.get(i));
+        let show = match h.show {
+            Some(id) => self.meta.full(id),
+            None => series.and_then(|s| self.meta.series(s)),
+        };
+        let episodes = series.map_or(1, |s| s.episodes.len());
+        HeroData {
+            kicker: h.kicker.into(),
+            title: show.map_or(h.title.as_str(), Show::title).into(),
+            score: show.map_or_else(|| h.score.clone(), Show::score_label).into(),
+            facts: strings(show.map_or_else(|| h.facts.clone(), |s| show_facts(s, episodes))),
+            genres: strings(match show {
+                Some(s) => s.genres.iter().take(4).cloned().collect::<Vec<_>>(),
+                None => h.genres.iter().map(|g| g.to_string()).collect(),
+            }),
+            desc: show.map_or(h.desc.as_str(), |s| s.description.as_str()).into(),
+            play: h.play.clone().into(),
+            banner: show.map_or_else(Image::default, |s| self.meta.image(&s.banner, ArtKind::Banner)),
+            c1: art::color(c1),
+            c2: art::color(c2),
+            initials: art::initials(&h.title).into(),
+            series: h.series.is_some(),
+            more: h.show.is_none(),
+            dots: if self.home.slides.len() > 1 { self.home.slides.len() as i32 } else { 0 },
+            dot: self.home.slide as i32,
+        }
+    }
+
     pub(super) fn sync_home(&self) {
         let Some(ui) = self.ui() else { return };
         let b = ui.global::<Browse>();
         match &self.home.hero {
             Some(h) => {
-                let (c1, c2) = art::colors(&h.title);
-                let series = h.series.and_then(|i| self.library.series.get(i));
-                let show = match h.show {
-                    Some(id) => self.meta.full(id),
-                    None => series.and_then(|s| self.meta.series(s)),
-                };
-                let episodes = series.map_or(1, |s| s.episodes.len());
                 b.set_has_hero(true);
-                b.set_hero(HeroData {
-                    kicker: h.kicker.into(),
-                    title: show.map_or(h.title.as_str(), Show::title).into(),
-                    score: show.map_or_else(|| h.score.clone(), Show::score_label).into(),
-                    facts: strings(show.map_or_else(|| h.facts.clone(), |s| show_facts(s, episodes))),
-                    genres: strings(match show {
-                        Some(s) => s.genres.iter().take(4).cloned().collect::<Vec<_>>(),
-                        None => h.genres.iter().map(|g| g.to_string()).collect(),
-                    }),
-                    desc: show.map_or(h.desc.as_str(), |s| s.description.as_str()).into(),
-                    play: h.play.clone().into(),
-                    banner: show.map_or_else(Image::default, |s| self.meta.image(&s.banner, ArtKind::Banner)),
-                    c1: art::color(c1),
-                    c2: art::color(c2),
-                    initials: art::initials(&h.title).into(),
-                    series: h.series.is_some(),
-                    dots: if self.home.slides.len() > 1 { self.home.slides.len() as i32 } else { 0 },
-                    dot: self.home.slide as i32,
-                });
+                b.set_hero(self.hero_data(h));
+                let slides: Vec<HeroData> = self.home.slides.iter().map(|h| self.hero_data(h)).collect();
+                b.set_hero_slides(ModelRc::new(VecModel::from(slides)));
             }
             None => b.set_has_hero(false),
         }
@@ -563,9 +570,8 @@ impl App {
     }
 
     pub(super) fn input_home(&mut self, input: Input) -> Option<Action> {
-        if self.home.slide_key(input.key) {
-            self.sync_home();
-            self.arm_hero_timer(true);
+        if let Some(step) = self.home.slide_dir(input.key) {
+            self.request_turn(step);
             return None;
         }
         if self.home.nav.apply(input) {
@@ -1470,8 +1476,14 @@ impl App {
         if self.screen != Screen::Home || self.ignore_input || self.card_menu.is_some() {
             return;
         }
-        self.home.step_slide(1);
-        self.sync_home();
+        self.request_turn(1);
+    }
+
+    fn request_turn(&self, step: i32) {
+        let Some(ui) = self.ui() else { return };
+        let b = ui.global::<Browse>();
+        b.set_hero_go_dir(step);
+        b.set_hero_go(b.get_hero_go().wrapping_add(1));
     }
 
     pub(super) fn hero_slide(&mut self, i: usize) {
