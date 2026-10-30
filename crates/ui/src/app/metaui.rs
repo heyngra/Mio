@@ -68,7 +68,7 @@ impl App {
         if let Some(id) = updated {
             self.find_show_arrived(id);
         }
-        if matched {
+        if matched || updated.is_some() {
             self.refresh_keys();
             self.migrate_torrent_keys();
         }

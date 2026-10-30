@@ -2,13 +2,15 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use animeos_anilist::{Ask, ArtKind, EpisodeInfo, Event, Picture, Query, Service, Show, queries};
+use animeos_anilist::matching::{self, Candidate};
+use animeos_anilist::{Ask, ArtKind, EpisodeInfo, Event, Picture, Query, Service, Show, match_key, queries};
 use animeos_core::library::{Episode, Library, Series, series_key};
 use animeos_core::parse::{Kind, parse_filename};
 use animeos_store::WatchRecord;
 use slint::{Image, Rgb8Pixel, SharedPixelBuffer};
 
 const ART_BUDGET: usize = 64 << 20;
+const PREQUEL_STEPS: usize = 8;
 
 #[derive(Default)]
 pub struct Meta {
@@ -18,6 +20,7 @@ pub struct Meta {
     seasons: HashMap<String, Vec<(u32, String)>>,
     extra: HashMap<String, Vec<(u32, String)>>,
     extra_queries: HashMap<String, Query>,
+    queries: HashMap<String, Query>,
     asked: HashSet<String>,
     art: RefCell<ArtCache>,
     tokens: Cell<u64>,
@@ -50,6 +53,7 @@ impl Meta {
                 series.key.clone(),
                 list.iter().map(|q| (q.season, q.key.clone())).collect(),
             );
+            self.queries.extend(list.iter().map(|q| (q.key.clone(), q.clone())));
             wanted.extend(
                 list.into_iter()
                     .filter(|q| !self.matches.contains_key(&q.key) && !self.asked.contains(&q.key)),
@@ -68,6 +72,7 @@ impl Meta {
             list.iter().map(|q| (q.season, q.key.clone())).collect(),
         );
         self.extra_queries.extend(list.iter().map(|q| (q.key.clone(), q.clone())));
+        self.queries.extend(list.iter().map(|q| (q.key.clone(), q.clone())));
         let wanted: Vec<_> = list
             .into_iter()
             .filter(|q| !self.matches.contains_key(&q.key) && !self.asked.contains(&q.key))
@@ -197,8 +202,7 @@ impl Meta {
     }
 
     pub fn season_entry(&self, series: &Series, season: u32) -> Option<&Show> {
-        let entries = self.seasons.get(&series.key)?;
-        entries.iter().find(|(s, _)| *s == season).and_then(|(_, key)| self.show(key))
+        self.season_show(&series.key, season)
     }
 
     pub fn ask_streamed(&self, history: &[WatchRecord]) {
@@ -229,8 +233,46 @@ impl Meta {
             .and_then(|(_, match_key)| self.show(match_key));
         match own {
             Some(show) => Some(show),
-            None if season == 1 => self.by_key(key),
+            None if season == 1 => self.first_season_show(key, entries),
             None => None,
+        }
+    }
+
+    fn first_season_show(&self, key: &str, entries: &[(u32, String)]) -> Option<&Show> {
+        let earliest = entries.iter().find_map(|(_, match_key)| self.show(match_key))?;
+        let Chain::Root(root) = self.prequel_root(earliest) else {
+            return None;
+        };
+        let matches_series = self
+            .queries
+            .get(&match_key(key, 1))
+            .is_some_and(|query| matching::best(query, &[candidate_of(root)]).is_some());
+        Some(if matches_series { root } else { earliest })
+    }
+
+    fn prequel_root<'a>(&'a self, earliest: &'a Show) -> Chain<'a> {
+        let Some(mut show) = self.known_in_full(earliest.id) else {
+            return Chain::Pending;
+        };
+        for _ in 0..PREQUEL_STEPS {
+            let Some(prequel) = show.related.iter().find(|r| r.relation == "PREQUEL" && r.show.id > 0) else {
+                return Chain::Root(show);
+            };
+            match self.known_in_full(prequel.show.id) {
+                Some(next) => show = next,
+                None => return Chain::Pending,
+            }
+        }
+        Chain::Root(show)
+    }
+
+    fn known_in_full(&self, id: i64) -> Option<&Show> {
+        match self.by_id(id) {
+            Some(show) if show.full => Some(show),
+            _ => {
+                self.full(id);
+                None
+            }
         }
     }
 
@@ -275,6 +317,25 @@ impl Meta {
             service.art(url.to_string(), kind);
         }
         Image::default()
+    }
+}
+
+enum Chain<'a> {
+    Pending,
+    Root(&'a Show),
+}
+
+fn candidate_of(show: &Show) -> Candidate {
+    Candidate {
+        id: show.id,
+        titles: [&show.romaji, &show.english, &show.native]
+            .into_iter()
+            .cloned()
+            .chain(show.synonyms.iter().cloned())
+            .collect(),
+        format: show.format.clone(),
+        episodes: show.episodes,
+        year: show.year,
     }
 }
 
@@ -402,6 +463,44 @@ mod tests {
         assert_eq!(meta.torrent_file_key("[G] Show S01E03.mkv"), Some((animeos_core::media::MediaKey::al(1, 3), 1)));
         meta.apply(Event::Matched(vec![("show#2".into(), Some(show(2, "Show II")))]));
         assert_eq!(meta.torrent_file_key("[G] Show S02E03.mkv"), Some((animeos_core::media::MediaKey::al(2, 3), 2)));
+    }
+
+    fn full_with_prequel(id: i64, title: &str, prequel: Option<i64>) -> Arc<Show> {
+        let mut found = Show::clone(&show(id, title));
+        found.full = true;
+        found.related = prequel
+            .map(|id| animeos_anilist::Related { relation: "PREQUEL".into(), show: Show { id, ..Show::default() } })
+            .into_iter()
+            .collect();
+        Arc::new(found)
+    }
+
+    #[test]
+    fn the_first_season_takes_the_root_of_its_chain_when_its_own_entry_is_not_known() {
+        let library = library();
+        let mut meta = Meta::default();
+        meta.lookup(&library);
+        meta.apply(Event::Matched(vec![("show#1".into(), None), ("show#2".into(), Some(show(2, "Show II")))]));
+        let series = &library.series[0];
+        let first = series.episodes.iter().find(|e| e.parsed.season == Some(1) && e.parsed.episode.is_some()).unwrap();
+        assert_eq!(meta.episode_key(series, first), None);
+        meta.apply(Event::Updated(full_with_prequel(2, "Show II", Some(1))));
+        assert_eq!(meta.episode_key(series, first), None);
+        meta.apply(Event::Updated(full_with_prequel(1, "Show", None)));
+        assert_eq!(meta.episode_key(series, first), Some(animeos_core::media::MediaKey::al(1, 1)));
+    }
+
+    #[test]
+    fn a_first_season_root_that_does_not_match_the_series_is_not_taken() {
+        let library = library();
+        let mut meta = Meta::default();
+        meta.lookup(&library);
+        meta.apply(Event::Matched(vec![("show#1".into(), None), ("show#2".into(), Some(show(2, "Show II")))]));
+        meta.apply(Event::Updated(full_with_prequel(2, "Show II", Some(1))));
+        meta.apply(Event::Updated(full_with_prequel(1, "Something Else", None)));
+        let series = &library.series[0];
+        let first = series.episodes.iter().find(|e| e.parsed.season == Some(1) && e.parsed.episode.is_some()).unwrap();
+        assert_eq!(meta.episode_key(series, first), Some(animeos_core::media::MediaKey::al(2, 1)));
     }
 
     #[test]
