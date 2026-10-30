@@ -8,13 +8,18 @@ const SECRET: &str = "••••••••";
 pub fn source_row(id: usize, source: &SourceInfo, same: bool) -> PageRow {
     let mut sub = format!("v{}", source.version);
     if !same {
-        sub.push_str(&format!(" · {}", repository::address(&source.repository)));
+        sub.push_str(&format!(" · {}", short_address(&source.repository)));
     }
     if let Some(media) = &source.media {
         sub.push_str(&format!(" · {}", capitalise(media)));
     }
     if !source.languages.is_empty() {
-        sub.push_str(&format!(" · {}", source.languages.join(", ")));
+        let languages: Vec<&str> = source
+            .languages
+            .iter()
+            .map(|l| if l.eq_ignore_ascii_case("all") { "All languages" } else { l.as_str() })
+            .collect();
+        sub.push_str(&format!(" · {}", languages.join(", ")));
     }
     let (tag, tag_kind) = match &source.status {
         Status::Loading => ("Loading".to_owned(), "normal"),
@@ -49,7 +54,7 @@ pub fn repository_row(id: usize, repo: &RepositoryInfo) -> PageRow {
         id,
         icon: "link",
         title: repo.name.clone(),
-        sub: format!("{} · {count}", repo.address),
+        sub: format!("{} · {count}", short_address(&repo.link)),
         action_icon: "trash-2",
         ..PageRow::default()
     }
@@ -176,6 +181,20 @@ fn group(title: &str, mut rows: Vec<PageRow>) -> PageGroup {
     }
 }
 
+pub fn short_address(link: &str) -> String {
+    let address = repository::address(link);
+    let name = repository::name(link);
+    let host = address.split('/').next().unwrap_or_default();
+    let host = if host == "raw.githubusercontent.com" { "github.com" } else { host };
+    if name == host {
+        host.to_owned()
+    } else if address.split('/').nth(1) == Some(name.as_str()) {
+        format!("{host}/{name}")
+    } else {
+        format!("{host}/…/{name}")
+    }
+}
+
 fn label_of(options: &[animeos_extensions::SettingOption], value: &str) -> String {
     options
         .iter()
@@ -251,13 +270,23 @@ pub(crate) mod tests {
         first.media = Some("sub".into());
         first.languages = vec!["US".into()];
         let row = source_row(2, &first, false);
-        assert_eq!(row.sub, "v1.2.0 · example.org/Hayase-Extensions/raw/branch/main · Sub · US");
+        assert_eq!(row.sub, "v1.2.0 · example.org/Hayase-Extensions · Sub · US");
         assert_eq!((row.tag.as_str(), row.tag_kind), ("High accuracy", "ok"));
         assert_eq!(row.switch, Some(true));
         assert!(row.accent && !row.locked);
 
         let second = source_row(3, &source("tosho", repo), true);
         assert_eq!(second.sub, "v1.2.0");
+    }
+
+    #[test]
+    fn addresses_are_shortened_to_the_host_and_the_name() {
+        assert_eq!(short_address("https://raw.githubusercontent.com/u/shiru-extensions/HEAD/index.json"), "github.com/…/shiru-extensions");
+        assert_eq!(short_address("https://example.org/repo/index.json"), "example.org/repo");
+        assert_eq!(short_address("https://example.org/index.json"), "example.org");
+        let mut s = source("x", "https://example.org/index.json");
+        s.languages = vec!["ALL".into()];
+        assert_eq!(source_row(0, &s, false).sub, "v1.2.0 · example.org · All languages");
     }
 
     #[test]

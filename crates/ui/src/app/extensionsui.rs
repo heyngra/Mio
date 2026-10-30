@@ -315,7 +315,7 @@ impl App {
         let groups: Vec<_> = page.groups.iter().map(super::settingsui::to_group).collect();
         let g = ui.global::<Settings>();
         g.set_source_name(source.name.as_str().into());
-        g.set_source_sub(format!("v{} · {}", source.version, repository::address(&source.repository)).into());
+        g.set_source_sub(format!("v{} · {}", source.version, ext_page::short_address(&source.repository)).into());
         let (accuracy, kind) = ext_page::accuracy(source).unwrap_or(("", "normal"));
         g.set_source_accuracy(accuracy.into());
         g.set_source_accuracy_kind(kind.into());
