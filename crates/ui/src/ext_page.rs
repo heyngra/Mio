@@ -6,12 +6,10 @@ use crate::settings::{Page, PageGroup, PageRow};
 const SECRET: &str = "••••••••";
 
 pub fn source_row(id: usize, source: &SourceInfo, same: bool) -> PageRow {
-    let from = if same {
-        "same repository".to_owned()
-    } else {
-        repository::address(&source.repository)
-    };
-    let mut sub = format!("v{} · {from}", source.version);
+    let mut sub = format!("v{}", source.version);
+    if !same {
+        sub.push_str(&format!(" · {}", repository::address(&source.repository)));
+    }
     if let Some(media) = &source.media {
         sub.push_str(&format!(" · {}", capitalise(media)));
     }
@@ -259,7 +257,7 @@ pub(crate) mod tests {
         assert!(row.accent && !row.locked);
 
         let second = source_row(3, &source("tosho", repo), true);
-        assert_eq!(second.sub, "v1.2.0 · same repository");
+        assert_eq!(second.sub, "v1.2.0");
     }
 
     #[test]

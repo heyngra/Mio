@@ -49,6 +49,15 @@ fn source<'a>(sources: &'a [SourceInfo], id: &str) -> &'a SourceInfo {
     sources.iter().find(|s| s.id == id).unwrap_or_else(|| panic!("no source {id}"))
 }
 
+fn index_with_extra_source(base: &str) -> String {
+    let mut list: Value = serde_json::from_str(&INDEX.replace("{{BASE}}", base)).unwrap();
+    let mut extra = list.as_array().unwrap().iter().find(|e| e["id"] == "fixture-nyaa").unwrap().clone();
+    extra["id"] = json!("fixture-nyaa-2");
+    extra["name"] = json!("Fixture Nyaa 2");
+    list.as_array_mut().unwrap().push(extra);
+    list.to_string()
+}
+
 fn index_with_version(base: &str, id: &str, version: &str) -> String {
     let mut list: Value = serde_json::from_str(&INDEX.replace("{{BASE}}", base)).unwrap();
     for entry in list.as_array_mut().unwrap() {
@@ -88,7 +97,7 @@ fn checking_finds_nothing_when_the_versions_match() {
     wait(|done| ext.add_repository(&server.url("/repo/index.json"), move |r| done(r))).unwrap();
 
     let report = wait(|done| ext.check_updates(move |r| done(r)));
-    assert_eq!(report, UpdateReport { updated: 0, failed: vec![] });
+    assert_eq!(report, UpdateReport { added: 0, updated: 0, failed: vec![] });
     assert_eq!(source(&ext.sources(), "fixture-nyaa").version, "1.0.0");
 }
 
@@ -101,11 +110,28 @@ fn checking_reloads_the_source_whose_version_changed() {
 
     *index.lock().unwrap() = Some(index_with_version(&server.url(""), "fixture-nyaa", "1.0.1"));
     let report = wait(|done| ext.check_updates(move |r| done(r)));
-    assert_eq!(report, UpdateReport { updated: 1, failed: vec![] });
+    assert_eq!(report, UpdateReport { added: 0, updated: 1, failed: vec![] });
     let sources = ext.sources();
     assert_eq!(source(&sources, "fixture-nyaa").version, "1.0.1");
     assert_eq!(source(&sources, "fixture-nyaa").status, Status::Ready);
     assert_eq!(sources.len(), 4);
+}
+
+#[test]
+fn checking_adds_the_sources_a_repository_gained() {
+    let index: Index = Arc::default();
+    let server = serve(&index);
+    let ext = Extensions::start(Arc::new(SqliteStore::open_in_memory().unwrap()) as Arc<dyn Store>, options());
+    wait(|done| ext.add_repository(&server.url("/repo/index.json"), move |r| done(r))).unwrap();
+    assert_eq!(ext.sources().len(), 4);
+
+    *index.lock().unwrap() = Some(index_with_extra_source(&server.url("")));
+    let report = wait(|done| ext.check_updates(move |r| done(r)));
+    assert_eq!(report, UpdateReport { added: 1, updated: 0, failed: vec![] });
+    let sources = ext.sources();
+    assert_eq!(sources.len(), 5);
+    assert_eq!(source(&sources, "fixture-nyaa-2").status, Status::Ready);
+    assert_eq!(source(&sources, "fixture-nyaa").version, "1.0.0");
 }
 
 #[test]
@@ -118,7 +144,7 @@ fn a_repository_that_cannot_be_reached_is_reported_and_keeps_its_sources() {
 
     *index.lock().unwrap() = None;
     let report = wait(|done| ext.check_updates(move |r| done(r)));
-    assert_eq!(report, UpdateReport { updated: 0, failed: vec![link.clone()] });
+    assert_eq!(report, UpdateReport { added: 0, updated: 0, failed: vec![link.clone()] });
     assert_eq!(ext.repositories(), [link]);
     let sources = ext.sources();
     assert_eq!(sources.len(), 4);

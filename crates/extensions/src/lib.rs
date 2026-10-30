@@ -72,6 +72,7 @@ pub struct RepositoryInfo {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct UpdateReport {
+    pub added: usize,
     pub updated: usize,
     pub failed: Vec<String>,
 }
@@ -275,7 +276,10 @@ impl Extensions {
             let mut report = UpdateReport::default();
             for link in this.repositories() {
                 match this.check_repository(&link) {
-                    Ok(updated) => report.updated += updated,
+                    Ok((added, updated)) => {
+                        report.added += added;
+                        report.updated += updated;
+                    }
                     Err(e) => {
                         eprintln!("extensions: {link}: {e}");
                         report.failed.push(link);
@@ -286,17 +290,24 @@ impl Extensions {
         });
     }
 
-    fn check_repository(&self, link: &str) -> Result<usize, String> {
+    fn check_repository(&self, link: &str) -> Result<(usize, usize), String> {
         let spec = loader::normalize_spec(link);
         let fresh = self.shared.loader.sources_fresh(&spec).map_err(|e| format!("{e:#}"))?;
-        let changed: Vec<SourceConfig> = {
+        let (gained, changed) = {
             let state = self.shared.state.lock().unwrap();
-            fresh
-                .into_iter()
-                .filter(|c| state.entries.iter().any(|e| e.config.id == c.id && e.config.version != c.version))
-                .collect()
+            let (mut gained, mut changed) = (Vec::new(), Vec::new());
+            for config in fresh {
+                match state.entries.iter().find(|e| e.config.id == config.id) {
+                    None => gained.push(config),
+                    Some(entry) if entry.config.version != config.version => changed.push(config),
+                    Some(_) => {}
+                }
+            }
+            (gained, changed)
         };
-        Ok(self.reload(&spec, changed))
+        let updated = self.reload(&spec, changed);
+        let added = self.reload(&spec, gained);
+        Ok((added, updated))
     }
 
     fn load_repository(&self, link: &str, remember: bool) -> Result<Vec<SourceInfo>, String> {
