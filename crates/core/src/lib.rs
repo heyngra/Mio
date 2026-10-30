@@ -1,3 +1,4 @@
+pub mod batch;
 pub mod chapters;
 pub mod library;
 pub mod media;
