@@ -16,7 +16,7 @@ use crate::browser::human_size;
 use crate::home::{Card, Cell, format_of};
 use crate::icons::icon;
 use crate::input::{Input, Key};
-use crate::library::{Focus, Sort, Status};
+use crate::library::{CHIP_GENRE, CHIP_SORT, CHIP_TORRENTS, Focus, Sort, Status, Streamed};
 use crate::nav::ListNav;
 use crate::overlays::{Kind, Modal};
 use crate::screen::{Action, Screen};
@@ -238,11 +238,7 @@ impl App {
         let Some(ui) = self.ui() else { return };
         let b = ui.global::<Browse>();
         let view = &self.library_view;
-        let cells: Vec<Cell> = view
-            .visible
-            .iter()
-            .map(|&e| Cell::Series(view.entries[e].series))
-            .collect();
+        let cells = view.cells();
         let grid = slint::Model::iter(&self.cards_model(&view.cards, &cells, false)).collect();
         crate::models::sync(b.get_grid(), grid, |m| b.set_grid(m));
         b.set_grid_selected(view.selected() as i32);
@@ -275,6 +271,13 @@ impl App {
                 icon: Default::default(),
                 count: SharedString::new(),
                 on: view.movies,
+                disabled: false,
+            },
+            FilterItem {
+                label: "Downloaded from torrents".into(),
+                icon: Default::default(),
+                count: SharedString::new(),
+                on: view.torrents,
                 disabled: false,
             },
             FilterItem {
@@ -590,6 +593,29 @@ impl App {
         self.annotate_library();
     }
 
+    pub(super) fn refresh_streamed(&mut self) {
+        self.torrent_history_load();
+        let ask = self.library_view.torrents;
+        let shows: Vec<Streamed> = self
+            .torrents
+            .history
+            .iter()
+            .filter(|e| e.show != 0)
+            .map(|e| {
+                let show = if ask { self.meta.full(e.show) } else { self.meta.by_id(e.show) };
+                Streamed {
+                    show: e.show,
+                    title: show.map_or_else(|| e.title.clone(), |s| s.title().to_string()),
+                    meta: show.map(|s| self.show_line(s)).unwrap_or_default(),
+                    local: self.meta.local_series(&self.library, e.show),
+                    genres: show.map(|s| s.genres.clone()).unwrap_or_default(),
+                    movie: show.map(|s| s.is_movie()),
+                }
+            })
+            .collect();
+        self.library_view.set_streamed(shows);
+    }
+
     pub(super) fn annotate_library(&mut self) {
         let (library, meta) = (&self.library, &self.meta);
         self.library_view.annotate(|i| {
@@ -599,6 +625,7 @@ impl App {
                 .and_then(|s| meta.series(s))
                 .map_or((Vec::new(), None), |s| (s.genres.clone(), Some(s.is_movie())))
         });
+        self.refresh_streamed();
     }
 
     fn library_genre_chip(&mut self) {
@@ -622,6 +649,14 @@ impl App {
         self.library_view.set_genre(Some(genre.to_string()));
         self.library_view.focus = Focus::Chips;
         self.sync_library();
+    }
+
+    pub(super) fn library_show_torrents(&mut self) {
+        if !self.library_view.torrents {
+            self.library_view.pick_chip(CHIP_TORRENTS);
+        }
+        self.refresh_streamed();
+        self.library_view.focus = Focus::Grid;
     }
 
     pub(super) fn grid_cols(&mut self, cols: usize) {
@@ -697,7 +732,7 @@ impl App {
 
     fn input_library_header(&mut self, input: Input) {
         let count = Status::ALL.len();
-        let chip_count = 4;
+        let chip_count = 5;
         let view = &mut self.library_view;
         match view.focus {
             Focus::Status => match input.key {
@@ -719,8 +754,14 @@ impl App {
                 Key::Right => view.chip = (view.chip + 1) % chip_count,
                 Key::Up => view.focus = Focus::Status,
                 Key::Down => view.focus = Focus::Grid,
-                Key::Enter | Key::Space if view.chip == 2 => self.library_genre_chip(),
-                Key::Enter | Key::Space => view.pick_chip(view.chip),
+                Key::Enter | Key::Space if view.chip == CHIP_GENRE => self.library_genre_chip(),
+                Key::Enter | Key::Space => {
+                    let chip = view.chip;
+                    view.pick_chip(chip);
+                    if chip == CHIP_TORRENTS {
+                        self.refresh_streamed();
+                    }
+                }
                 Key::Escape | Key::Backspace => view.focus = Focus::Grid,
                 _ => {}
             },
@@ -772,12 +813,15 @@ impl App {
             return;
         }
         self.library_view.focus = Focus::Chips;
-        self.library_view.chip = index.min(3);
-        if index == 2 {
+        self.library_view.chip = index.min(CHIP_SORT);
+        if index == CHIP_GENRE {
             self.library_genre_chip();
             return;
         }
         self.library_view.pick_chip(index);
+        if index == CHIP_TORRENTS {
+            self.refresh_streamed();
+        }
         self.sync_library();
     }
 

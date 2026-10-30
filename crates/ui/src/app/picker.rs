@@ -10,6 +10,9 @@ pub(super) enum Pick {
     Search(usize),
     LibraryGenre,
     ScheduleSort,
+    TorrentMemory,
+    TorrentKeepBack,
+    TorrentUploadLimit,
 }
 
 pub(super) struct PickerState {
@@ -41,6 +44,13 @@ impl App {
         self.sync_picker();
     }
 
+    pub(super) fn open_picker_at(&mut self, pick: Pick, title: &str, items: Vec<String>, current: usize) {
+        self.open_picker(pick, title, items, current);
+        if let Some(ui) = self.ui() {
+            ui.global::<Picker>().set_current(current as i32);
+        }
+    }
+
     fn sync_picker(&self) {
         let Some(ui) = self.ui() else { return };
         let g = ui.global::<Picker>();
@@ -68,6 +78,9 @@ impl App {
             Pick::Search(chip) => self.search_facet_picked(chip, value),
             Pick::LibraryGenre => self.library_genre_picked(value),
             Pick::ScheduleSort => self.schedule_sort_picked(index),
+            Pick::TorrentMemory | Pick::TorrentKeepBack | Pick::TorrentUploadLimit => {
+                self.torrent_setting_picked(picker.pick, index);
+            }
         }
     }
 

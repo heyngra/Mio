@@ -58,6 +58,8 @@ mod settingsui;
 mod shell;
 mod system;
 mod torrents;
+mod torrentset;
+mod upnext;
 
 const SCAN_DEPTH: usize = 8;
 const HISTORY_LIMIT: usize = 50;
@@ -330,6 +332,7 @@ pub struct App {
     store: Arc<dyn Store>,
     player: Player,
     torrents: torrents::Torrents,
+    upnext: upnext::UpNext,
     counters: Arc<Counters>,
     shared: Arc<Mutex<State>>,
     display_hz: Arc<AtomicU64>,
@@ -423,6 +426,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     let snapshots = deps.snapshots.clone();
     let clip = deps.snapshot_clip.clone();
     let prefs = Prefs::load(&*deps.store);
+    let torrent_prefs = crate::torrent_prefs::TorrentPrefs::load(&*deps.store);
     let config = deps.player_config;
     let hardware = system::Hardware::probe();
     let stick_attached = deps.data == DataState::Stick;
@@ -469,7 +473,8 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         store: aliases.clone(),
         aliases,
         player: player.clone(),
-        torrents: torrents::Torrents::new(),
+        torrents: torrents::Torrents::new(torrent_prefs),
+        upnext: upnext::UpNext::new(),
         counters: counters.clone(),
         shared: shared.clone(),
         display_hz: display_hz.clone(),
@@ -796,6 +801,9 @@ fn wire_callbacks(ui: &AppWindow) {
     });
     p.on_next_cancel(|| {
         with_app(App::cancel_next);
+    });
+    p.on_next_change(|| {
+        with_app(App::next_change);
     });
     p.on_skip(|| {
         with_app(App::skip);
@@ -1167,7 +1175,12 @@ impl App {
         };
         self.player.set_sub_visibility(self.prefs.subtitles);
         if let Some(thumbs) = &self.thumbs {
-            thumbs.open(if stream.is_some() { None } else { Some(&path) });
+            if stream.is_some() {
+                let ram = self.torrents.thumbnail_url();
+                thumbs.open_source(ram.as_deref());
+            } else {
+                thumbs.open(Some(&path));
+            }
         }
         let loaded = match &stream {
             Some(s) => self.player.load_stream(&s.url, start, self.torrents.mpv_cache()),
@@ -1186,9 +1199,10 @@ impl App {
                 })
             });
         let next = match &stream {
-            Some(s) => s.next.map(Next::Stream),
+            Some(s) => s.next.map(Next::Stream).or_else(|| self.stream_next_find(&s.key)),
             None => next,
         };
+        self.upnext_reset(stream.is_none());
         let back_to = if self.screen == Screen::Player {
             self.view.back_to
         } else {
@@ -1260,6 +1274,7 @@ impl App {
         if let Some(thumbs) = &self.thumbs {
             thumbs.open(None);
         }
+        self.upnext_reset(true);
         self.playing = None;
         self.overlay_timer.stop();
         self.tick_timer.stop();
@@ -1365,12 +1380,17 @@ impl App {
         match self.playing.as_ref().and_then(|p| p.next.clone()) {
             Some(Next::File(path)) => self.start(path, None),
             Some(Next::Stream(file)) => self.torrent_play_next(file),
-            Some(Next::Find { show, episode }) => self.open_find(show, episode, true),
+            Some(Next::Find { show, episode }) => {
+                if !self.upnext_play(show, episode) {
+                    self.open_find(show, episode, true);
+                }
+            }
             None => {}
         }
     }
 
     fn cancel_next(&mut self) {
+        self.upnext_reset(true);
         self.view.next_cancelled = true;
         self.view.next_at = None;
         self.view.next_timer.stop();
@@ -1560,6 +1580,7 @@ impl App {
                 'm' => self.toggle_mute(),
                 'a' => self.cycle_audio(),
                 'v' => self.cycle_subs(),
+                'c' if self.next_shown() && self.next_can_change() => self.next_change(),
                 'c' => self.toggle_menu(Menu::Chapters),
                 'e' => self.toggle_menu(Menu::Episodes),
                 's' => self.skip(),
@@ -2397,6 +2418,13 @@ impl App {
             Action::AddRepository => self.open_add_repository(),
             Action::OpenExtension(index) => self.open_extension(index),
             Action::RemoveRepository(index) => self.remove_repository_at(index),
+            Action::TorrentMemory
+            | Action::TorrentKeepBack
+            | Action::TorrentUpload
+            | Action::TorrentUploadLimit
+            | Action::OpenTorrentHistory
+            | Action::ClearTorrentHistory
+            | Action::ConfirmClearTorrentHistory => self.handle_torrent_settings(action),
             Action::OpenKeyboard
             | Action::OpenTimezone
             | Action::SelectLayout(_)

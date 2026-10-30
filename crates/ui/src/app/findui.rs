@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use animeos_anilist::ArtKind;
 use animeos_core::batch::Wanted;
-use animeos_extensions::{Prefs, Release, SEED_FLOOR, SearchOutcome, SearchRequest, Status, build_query, choose};
+use animeos_extensions::{Prefs, Release, SEED_FLOOR, SearchOutcome, SearchRequest, Status, build_query, is_batch, pick_release};
 use animeos_torrent::Link;
 use slint::{ComponentHandle, ModelRc, SharedString, TimerMode, VecModel};
 
@@ -132,10 +132,6 @@ fn may_stutter(probe: Option<bool>, learned: Option<bool>) -> bool {
     !probe.or(learned).unwrap_or(false)
 }
 
-fn is_batch(release: &Release) -> bool {
-    release.kind.as_deref() == Some("batch")
-}
-
 fn chip_fits(res: u8, release: &Release) -> bool {
     match res {
         1 => release.resolution == Some(1080),
@@ -152,17 +148,50 @@ fn settle(releases: &[Release], batch: bool, res: u8) -> (bool, u8) {
     (batch, res)
 }
 
-fn pick_release(releases: &[Release], last: Option<(&str, Option<u32>)>, warn: impl Fn(&Release) -> bool) -> Option<Release> {
-    for stutter in [false, true] {
-        for batch in [false, true] {
-            let scope: Vec<Release> =
-                releases.iter().filter(|r| is_batch(r) == batch && warn(r) == stutter).cloned().collect();
-            if let Some(i) = choose(&scope, last, |_| false) {
-                return Some(scope[i].clone());
-            }
-        }
+fn layout_rows(releases: &[Release], warns: &[bool], batch: bool, res: u8, dual: bool, floor: bool, sort: Sort) -> Vec<usize> {
+    let mut rows: Vec<usize> = (0..releases.len())
+        .filter(|&i| {
+            let r = &releases[i];
+            is_batch(r) == batch
+                && chip_fits(res, r)
+                && (!dual || r.tags.iter().any(|t| t.eq_ignore_ascii_case("dual audio")))
+                && (!floor || r.seeders >= SEED_FLOOR)
+        })
+        .collect();
+    rows.sort_by(|&a, &b| {
+        let (x, y) = (&releases[a], &releases[b]);
+        warns[a].cmp(&warns[b]).then_with(|| match sort {
+            Sort::Seeders => y.seeders.cmp(&x.seeders),
+            Sort::Newest => parse_date(&y.date).cmp(&parse_date(&x.date)),
+            Sort::Size => y.size.cmp(&x.size),
+        })
+    });
+    if let Some(at) = rows.iter().position(|&i| !warns[i] && releases[i].seeders >= SEED_FLOOR) {
+        let best = rows.remove(at);
+        rows.insert(0, best);
     }
-    None
+    rows
+}
+
+pub(super) struct UpNextPick {
+    pub release: Release,
+    pub change: bool,
+}
+
+pub(super) fn choose_up_next(
+    releases: &[Release],
+    auto: bool,
+    last: Option<(&str, Option<u32>)>,
+    warn: impl Fn(&Release) -> bool,
+) -> Option<UpNextPick> {
+    if auto {
+        return pick_release(releases, last, warn).map(|release| UpNextPick { release, change: false });
+    }
+    let warns: Vec<bool> = releases.iter().map(&warn).collect();
+    let (batch, res) = settle(releases, false, 1);
+    let rows = layout_rows(releases, &warns, batch, res, false, false, Sort::Seeders);
+    let top = releases.get(*rows.first()?)?;
+    (top.seeders > 0).then(|| UpNextPick { release: top.clone(), change: true })
 }
 
 impl Find {
@@ -186,28 +215,7 @@ impl Find {
     }
 
     fn lay_out(&mut self, warns: &[bool]) {
-        let releases = &self.outcome.releases;
-        let mut rows: Vec<usize> = (0..releases.len())
-            .filter(|&i| {
-                let r = &releases[i];
-                self.scope_matches(r)
-                    && chip_fits(self.res, r)
-                    && (!self.dual || r.tags.iter().any(|t| t.eq_ignore_ascii_case("dual audio")))
-                    && (!self.floor || r.seeders >= SEED_FLOOR)
-            })
-            .collect();
-        rows.sort_by(|&a, &b| {
-            let (x, y) = (&releases[a], &releases[b]);
-            warns[a].cmp(&warns[b]).then_with(|| match self.sort {
-                Sort::Seeders => y.seeders.cmp(&x.seeders),
-                Sort::Newest => parse_date(&y.date).cmp(&parse_date(&x.date)),
-                Sort::Size => y.size.cmp(&x.size),
-            })
-        });
-        if let Some(at) = rows.iter().position(|&i| !warns[i] && releases[i].seeders >= SEED_FLOOR) {
-            let best = rows.remove(at);
-            rows.insert(0, best);
-        }
+        let rows = layout_rows(&self.outcome.releases, warns, self.batch, self.res, self.dual, self.floor, self.sort);
         self.shown = rows;
         self.selected = self.selected.min(self.shown.len().saturating_sub(1));
     }
@@ -249,7 +257,7 @@ impl App {
         let _ = self.store.set_setting(&format!("hw.{key}"), if hardware { "1" } else { "0" });
     }
 
-    fn release_warn(&self, release: &Release) -> bool {
+    pub(super) fn release_warn(&self, release: &Release) -> bool {
         release.hard_to_decode
             && decode_key(release).is_none_or(|key| may_stutter(animeos_player::hwdec::answer(key), self.decode_known(key)))
     }
@@ -262,11 +270,11 @@ impl App {
         format!("find.last.{show}")
     }
 
-    fn auto_on(&self, show: i64) -> bool {
+    pub(super) fn auto_on(&self, show: i64) -> bool {
         self.store.setting(&Self::auto_key(show)).ok().flatten().is_some_and(|v| v == "1")
     }
 
-    fn last_choice(&self, show: i64) -> Option<(String, Option<u32>)> {
+    pub(super) fn last_choice(&self, show: i64) -> Option<(String, Option<u32>)> {
         let text = self.store.setting(&Self::last_key(show)).ok().flatten()?;
         let (group, res) = text.rsplit_once('|')?;
         Some((group.to_owned(), res.parse().ok()))
@@ -366,10 +374,8 @@ impl App {
         self.find_token();
     }
 
-    fn find_search(&mut self) {
-        let Some(find) = &self.find else { return };
-        let (show, episode) = (find.show, find.episode);
-        let Some(info) = self.meta.by_id(show) else { return };
+    pub(super) fn search_request(&self, show: i64, episode: u32) -> Option<(SearchRequest, Wanted)> {
+        let info = self.meta.by_id(show)?;
         let query = build_query(info, Some(episode), RESOLUTION);
         let wanted = Wanted {
             episode,
@@ -384,6 +390,13 @@ impl App {
             query: Some(query),
             prefs: Prefs { resolution: RESOLUTION.into(), seed_floor: SEED_FLOOR },
         };
+        Some((request, wanted))
+    }
+
+    fn find_search(&mut self) {
+        let Some(find) = &self.find else { return };
+        let (show, episode) = (find.show, find.episode);
+        let Some((request, wanted)) = self.search_request(show, episode) else { return };
         let asked: Vec<(String, String)> = self
             .ext
             .sources
@@ -811,6 +824,8 @@ pub(super) fn wire(ui: &crate::AppWindow) {
 
 #[cfg(test)]
 mod tests {
+    use animeos_extensions::choose;
+
     use super::*;
 
     fn release(group: &str, resolution: u32, seeders: u32) -> Release {
@@ -834,6 +849,28 @@ mod tests {
             hard_to_decode: false,
             best: false,
         }
+    }
+
+    #[test]
+    fn up_next_with_auto_pick_on_takes_the_pick_and_offers_no_change() {
+        let list = vec![release("A", 1080, 900), release("B", 1080, 300)];
+        let pick = choose_up_next(&list, true, Some(("B", Some(1080))), |_| false).expect("a release");
+        assert_eq!(pick.release.group.as_deref(), Some("B"));
+        assert!(!pick.change);
+    }
+
+    #[test]
+    fn up_next_with_auto_pick_off_takes_the_top_result_and_offers_change() {
+        let list = vec![release("A", 1080, 900), release("B", 1080, 300)];
+        let pick = choose_up_next(&list, false, Some(("B", Some(1080))), |_| false).expect("a release");
+        assert_eq!(pick.release.group.as_deref(), Some("A"));
+        assert!(pick.change);
+        let stutter = |r: &Release| r.group.as_deref() == Some("A");
+        assert_eq!(choose_up_next(&list, false, None, stutter).unwrap().release.group.as_deref(), Some("B"));
+        assert!(choose_up_next(&[release("A", 1080, 0)], false, None, |_| false).is_none());
+        assert!(choose_up_next(&[], false, None, |_| false).is_none());
+        let batches = vec![batch("C", 1080, 50)];
+        assert!(is_batch(&choose_up_next(&batches, false, None, |_| false).unwrap().release));
     }
 
     #[test]
@@ -907,6 +944,22 @@ mod tests {
         let stutter = |r: &Release| r.group.as_deref() == Some("B");
         assert_eq!(pick_release(&mixed, None, stutter).and_then(|r| r.group), Some("A".to_string()));
         assert!(pick_release(&[], None, |_| false).is_none());
+    }
+
+    #[test]
+    fn auto_pick_takes_a_healthy_batch_over_a_dying_episode_release() {
+        let name = |r: Option<Release>| r.and_then(|r| r.group);
+        let dying = vec![release("E", 1080, 1), batch("B", 1080, 900)];
+        assert_eq!(name(pick_release(&dying, None, |_| false)), Some("B".to_string()));
+        let healthy = vec![release("E", 1080, 40), batch("B", 1080, 900)];
+        assert_eq!(name(pick_release(&healthy, None, |_| false)), Some("E".to_string()));
+        let thin = vec![batch("B", 1080, 2), release("E", 1080, 1)];
+        assert_eq!(name(pick_release(&thin, None, |_| false)), Some("E".to_string()));
+        let stutter = |r: &Release| r.group.as_deref() == Some("E");
+        assert_eq!(name(pick_release(&healthy, None, stutter)), Some("B".to_string()));
+        let dead = vec![release("E", 1080, 0), batch("B", 1080, 0)];
+        assert!(pick_release(&dead, None, |_| false).is_none());
+        assert!(pick_release(&dead, None, |_| true).is_none());
     }
 
     #[test]

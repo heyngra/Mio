@@ -243,11 +243,10 @@ impl Meta {
         let Chain::Root(root) = self.prequel_root(earliest) else {
             return None;
         };
-        let matches_series = self
-            .queries
+        self.queries
             .get(&match_key(key, 1))
-            .is_some_and(|query| matching::best(query, &[candidate_of(root)]).is_some());
-        Some(if matches_series { root } else { earliest })
+            .is_some_and(|query| matching::best(query, &[candidate_of(root)]).is_some())
+            .then_some(root)
     }
 
     fn prequel_root<'a>(&'a self, earliest: &'a Show) -> Chain<'a> {
@@ -500,7 +499,40 @@ mod tests {
         meta.apply(Event::Updated(full_with_prequel(1, "Something Else", None)));
         let series = &library.series[0];
         let first = series.episodes.iter().find(|e| e.parsed.season == Some(1) && e.parsed.episode.is_some()).unwrap();
-        assert_eq!(meta.episode_key(series, first), Some(animeos_core::media::MediaKey::al(2, 1)));
+        assert_eq!(meta.episode_key(series, first), None);
+        assert!(meta.season_entry(series, 1).is_none());
+        let second = series.episodes.iter().find(|e| e.parsed.season == Some(2)).unwrap();
+        assert_eq!(meta.episode_key(series, second), Some(animeos_core::media::MediaKey::al(2, 1)));
+    }
+
+    #[test]
+    fn no_two_files_of_a_series_share_an_al_key() {
+        let library = library();
+        let series = &library.series[0];
+        let keys = |meta: &Meta| {
+            let mut keys: Vec<_> = series
+                .episodes
+                .iter()
+                .filter_map(|episode| meta.episode_key(series, episode).map(|key| (key, episode.parsed.season)))
+                .collect();
+            keys.sort_by_key(|(key, _)| key.0.clone());
+            keys
+        };
+        let distinct = |keys: &[(animeos_core::media::MediaKey, Option<u32>)]| {
+            keys.windows(2).all(|pair| pair[0].0 != pair[1].0)
+        };
+        let mut meta = Meta::default();
+        meta.lookup(&library);
+        assert!(distinct(&keys(&meta)));
+        meta.apply(Event::Matched(vec![("show#2".into(), Some(show(2, "Show II")))]));
+        assert!(distinct(&keys(&meta)));
+        meta.apply(Event::Updated(full_with_prequel(2, "Show II", Some(1))));
+        meta.apply(Event::Updated(full_with_prequel(1, "Something Else", None)));
+        assert!(distinct(&keys(&meta)));
+        meta.apply(Event::Matched(vec![("show#1".into(), Some(show(1, "Show")))]));
+        let all = keys(&meta);
+        assert_eq!(all.len(), 3);
+        assert!(distinct(&all));
     }
 
     #[test]
