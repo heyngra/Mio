@@ -157,6 +157,24 @@ static WEB_DL: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\bweb[ ._-]?dl\b"));
 static WEB_RIP: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\bweb[ ._-]?rip\b"));
 static BLURAY: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(?:blu[ ._-]?ray|bdrip|bd[ ._-]?rip|bdmv|bd)\b"));
 
+pub const SEED_FLOOR: u32 = 5;
+
+pub fn choose(releases: &[Release], last: Option<(&str, Option<u32>)>, warn: impl Fn(&Release) -> bool) -> Option<usize> {
+    let fits = |r: &Release| !warn(r) && r.seeders >= SEED_FLOOR;
+    if let Some((group, resolution)) = last
+        && let Some(i) = releases.iter().position(|r| {
+            fits(r) && r.group.as_deref().is_some_and(|g| g.eq_ignore_ascii_case(group)) && r.resolution == resolution
+        })
+    {
+        return Some(i);
+    }
+    releases
+        .iter()
+        .position(|r| r.best && !warn(r))
+        .or_else(|| releases.iter().position(fits))
+        .or_else(|| releases.iter().position(|r| !warn(r)))
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Release {
     pub title: String,
