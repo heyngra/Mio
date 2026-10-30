@@ -133,6 +133,14 @@ impl Show {
         self.format == "MOVIE"
     }
 
+    pub fn aired(&self) -> Option<u32> {
+        match self.status.as_str() {
+            "RELEASING" => self.next_episode.map(|next| next.saturating_sub(1)),
+            "NOT_YET_RELEASED" => Some(0),
+            _ => self.episodes,
+        }
+    }
+
     pub fn airing(&self) -> bool {
         matches!(self.status.as_str(), "RELEASING" | "NOT_YET_RELEASED")
     }
@@ -228,6 +236,29 @@ mod tests {
         assert_eq!(plain_description(html), "The adventure is over. Frieren & friends — \"elf\".");
         assert_eq!(plain_description("a < b and c > d"), "a < b and c > d");
         assert_eq!(plain_description(""), "");
+    }
+
+    #[test]
+    fn aired_counts_only_the_episodes_out_so_far() {
+        let airing = Show {
+            status: "RELEASING".into(),
+            episodes: Some(12),
+            next_episode: Some(9),
+            ..Show::default()
+        };
+        assert_eq!(airing.aired(), Some(8));
+        let waiting = Show {
+            status: "NOT_YET_RELEASED".into(),
+            episodes: Some(12),
+            ..Show::default()
+        };
+        assert_eq!(waiting.aired(), Some(0));
+        let done = Show {
+            status: "FINISHED".into(),
+            episodes: Some(12),
+            ..Show::default()
+        };
+        assert_eq!(done.aired(), Some(12));
     }
 
     #[test]
