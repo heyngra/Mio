@@ -18,7 +18,7 @@ use serde_json::Value;
 
 pub use manifest::{Setting, SettingKind, SettingOption, SourceConfig};
 pub use query::{TorrentQuery, build as build_query};
-pub use rank::{Accuracy, Codec, Prefs, Release, SEED_FLOOR, choose};
+pub use rank::{Accuracy, Codec, Prefs, Release, SEED_FLOOR, choose, choose_alive, choose_fitting, is_batch, pick_release};
 
 use loader::{Hosts, Loader};
 use runtime::{Handle, Job, ModuleStore, Modules};
