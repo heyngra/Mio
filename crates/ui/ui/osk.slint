@@ -53,6 +53,7 @@ component Key inherits Rectangle {
 export component Osk inherits Rectangle {
     in property <[string]> suggestions;
     in property <string> go-label: @tr("Search");
+    in property <bool> dim: false;
     callback typed(string);
     callback close();
     callback suggest(int);
@@ -254,5 +255,10 @@ export component Osk inherits Rectangle {
                 }
             }
         }
+    }
+    if root.dim: Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: Theme.scrim;
     }
 }

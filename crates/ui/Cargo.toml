@@ -8,6 +8,7 @@ build = "build.rs"
 
 [dependencies]
 animeos-core.workspace = true
+animeos-extensions.workspace = true
 animeos-store.workspace = true
 animeos-player.workspace = true
 animeos-sources.workspace = true

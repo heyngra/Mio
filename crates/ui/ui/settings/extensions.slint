@@ -1,18 +1,21 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
+import { Icon } from "../components/icon.slint";
 import { Button } from "../components/button.slint";
 import { SettingsGroup, SettingsGroupData } from "parts.slint";
 import { SettingsNav } from "nav.slint";
 
 export component ExtensionsScreen inherits Rectangle {
-    in property <bool> actions: false;
     in property <[SettingsGroupData]> groups;
     in property <int> key-stop: -1;
     in property <bool> nav-focused: true;
     in property <string> updates-badge;
+    in property <bool> checking: false;
     callback nav-picked(int);
     callback row-picked(int);
+    callback row-switched(int, bool);
+    callback row-action(int);
     callback check-updates();
     callback add-repository();
 
@@ -30,7 +33,7 @@ export component ExtensionsScreen inherits Rectangle {
     scroll := ScrollView {
         x: 334px;
         y: 28px;
-        width: min(1000px, root.width - 334px);
+        width: min(980px, root.width - 334px);
         height: root.height - 28px;
         VerticalLayout {
             width: min(980px, root.width - 334px - 24px);
@@ -51,21 +54,75 @@ export component ExtensionsScreen inherits Rectangle {
                 Rectangle {
                     horizontal-stretch: 1;
                 }
-                if root.actions: Button {
+                Button {
                     text: "Check updates";
-                    icon: Icons.refresh-cw;
+                    icon: root.checking ? Icons.loader : Icons.refresh-cw;
                     small: true;
+                    enabled: !root.checking;
+                    focused: root.key-stop == 0;
                     clicked => {
                         root.check-updates();
                     }
                 }
-                if root.actions: Button {
+                Button {
                     text: "Add repository";
                     icon: Icons.plus;
                     kind: "primary";
                     small: true;
+                    focused: root.key-stop == 1;
                     clicked => {
                         root.add-repository();
+                    }
+                }
+            }
+            if root.groups.length == 0: Rectangle {
+                height: 294px;
+                Rectangle {
+                    y: 24px;
+                    width: parent.width;
+                    height: 270px;
+                    background: Theme.surface;
+                    border-radius: 18px;
+                    border-width: 0.8px;
+                    border-color: Theme.line;
+                    Rectangle {
+                        x: (parent.width - self.width) / 2;
+                        y: 56px;
+                        width: 72px;
+                        height: 72px;
+                        border-radius: 24px;
+                        background: Theme.surface-2;
+                        Icon {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            source: Icons.puzzle;
+                            tint: Theme.dim;
+                            size: 36px;
+                        }
+                    }
+                    Text {
+                        x: 0px;
+                        y: 150.8px;
+                        width: parent.width;
+                        height: 28.4px;
+                        text: "No extensions yet";
+                        color: Theme.text;
+                        font-size: Theme.font-xl;
+                        font-weight: 700;
+                        letter-spacing: -0.2px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        x: 0px;
+                        y: 189.1px;
+                        width: parent.width;
+                        height: 24px;
+                        text: "Add a Shiru or Hayase repository to find episodes.";
+                        color: Theme.dim;
+                        font-size: Theme.font;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
                     }
                 }
             }
@@ -74,6 +131,12 @@ export component ExtensionsScreen inherits Rectangle {
                 key-stop: root.key-stop;
                 picked(id) => {
                     root.row-picked(id);
+                }
+                switched(id, on) => {
+                    root.row-switched(id, on);
+                }
+                action-picked(id) => {
+                    root.row-action(id);
                 }
                 at-focus(y, h) => {
                     root.reveal(y, h);

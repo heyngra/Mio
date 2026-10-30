@@ -110,3 +110,7 @@ sliders-vertical
 maximize
 undo-2
 eye
+key-round
+list-filter
+pencil
+triangle-alert

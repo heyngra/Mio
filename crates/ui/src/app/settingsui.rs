@@ -1,7 +1,7 @@
 use std::sync::atomic::Ordering;
 
 use animeos_system::{timezone, wired_up};
-use slint::{Color, ComponentHandle, Image, Model, ModelRc, SharedString, TimerMode, VecModel};
+use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, TimerMode, VecModel};
 
 use super::{App, with_app};
 use crate::icons;
@@ -92,6 +92,10 @@ impl App {
         }
         let index = self.settings.nav.index();
         match input.key {
+            Key::Space if matches!(self.settings.item_at(index), Some(crate::settings::Item::Extension(_))) => {
+                self.toggle_extension_row(index);
+                None
+            }
             Key::Enter | Key::Space => {
                 let action = self.activate(index);
                 if action.is_some() {
@@ -200,6 +204,9 @@ impl App {
             networks: &self.wifi.networks,
             wifi_note: &wifi_note,
             wired: wired_up(),
+            extensions: &self.ext.sources,
+            repositories: &self.ext.repositories,
+            checking: self.ext.checking,
         };
         let page = self.settings.page(&view);
         let key_stop = if self.settings.in_page {
@@ -218,6 +225,7 @@ impl App {
         }
         settings.set_key_stop(key_stop);
         settings.set_nav_focused(!self.settings.in_page);
+        settings.set_checking(page.checking);
         settings.set_anilist(tracker((2, 169, 255), "AL", "AniList"));
         settings.set_mal(tracker((46, 81, 162), "MAL", "MyAnimeList"));
         if self.wifi_live() && !self.wifi_timer.running() {
@@ -230,7 +238,10 @@ impl App {
     }
 
     pub(super) fn settings_row(&mut self, id: usize) {
-        if self.ignore_input || self.screen != Screen::Settings {
+        if self.ignore_input || !matches!(self.screen, Screen::Settings | Screen::ExtensionSource) {
+            return;
+        }
+        if matches!(self.settings.item_at(id), Some(crate::settings::Item::Repository(_))) {
             return;
         }
         self.select(id);
@@ -258,7 +269,7 @@ impl App {
     }
 }
 
-fn to_group(group: &PageGroup) -> SettingsGroupData {
+pub(super) fn to_group(group: &PageGroup) -> SettingsGroupData {
     let rows: Vec<SettingsRowData> = group.rows.iter().map(to_row).collect();
     SettingsGroupData {
         title: group.title.as_str().into(),
@@ -279,13 +290,14 @@ fn to_row(row: &PageRow) -> SettingsRowData {
         trailing_icon: icons::icon(row.trailing_icon),
         chevron: row.chevron,
         checked: false,
-        action_icon: Image::default(),
+        action_icon: icons::icon(row.action_icon),
         button_text: SharedString::new(),
         button_opacity: 1.0,
         slider_on: row.slider.is_some(),
         slider: row.slider.unwrap_or(0.0),
         switch_state: match row.switch {
             None => 0,
+            Some(_) if row.locked => 3,
             Some(false) => 1,
             Some(true) => 2,
         },

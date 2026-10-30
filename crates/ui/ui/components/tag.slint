@@ -11,13 +11,14 @@ export component Tag inherits Rectangle {
     background: kind == "accent" ? Theme.accent-soft
         : kind == "ok" ? Theme.ok.with-alpha(0.18)
         : kind == "warn" ? Theme.warn.with-alpha(0.18)
+        : kind == "danger" ? Theme.danger.with-alpha(0.18)
         : kind == "solid" ? Theme.accent
         : Theme.surface-3;
     if root.icon.width > 0: Icon {
         x: 9px;
         y: 4px;
         source: root.icon;
-        tint: kind == "accent" ? Theme.accent : kind == "ok" ? Theme.ok : kind == "warn" ? Theme.warn : kind == "solid" ? Theme.on-accent : Theme.dim;
+        tint: kind == "accent" ? Theme.accent : kind == "ok" ? Theme.ok : kind == "warn" ? Theme.warn : kind == "danger" ? Theme.danger : kind == "solid" ? Theme.on-accent : Theme.dim;
         size: 16px;
     }
     label := Text {
@@ -26,7 +27,7 @@ export component Tag inherits Rectangle {
         width: self.preferred-width;
         height: parent.height;
         text: root.text;
-        color: kind == "accent" ? Theme.accent : kind == "ok" ? Theme.ok : kind == "warn" ? Theme.warn : kind == "solid" ? Theme.on-accent : Theme.dim;
+        color: kind == "accent" ? Theme.accent : kind == "ok" ? Theme.ok : kind == "warn" ? Theme.warn : kind == "danger" ? Theme.danger : kind == "solid" ? Theme.on-accent : Theme.dim;
         font-size: 12px;
         font-weight: 700;
         letter-spacing: 0.2px;

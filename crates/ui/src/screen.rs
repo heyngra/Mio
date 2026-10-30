@@ -19,6 +19,8 @@ pub enum Screen {
     Keyboard,
     Theme,
     Timezone,
+    ExtensionSource,
+    ExtensionChoice,
     Player,
 }
 
@@ -43,6 +45,10 @@ pub enum Action {
     OpenFolders,
     OpenKeyboard,
     OpenTimezone,
+    CheckExtensionUpdates,
+    AddRepository,
+    OpenExtension(usize),
+    RemoveRepository(usize),
     SelectLayout(&'static str),
     EjectStick,
     ForgetDevice,

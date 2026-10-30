@@ -10,7 +10,7 @@ use animeos_torrent::{Budget, Config, Engine, FileMeta, Link, Meta, OpenHandle, 
 use serde::{Deserialize, Serialize};
 use slint::{ComponentHandle, Image, ModelRc, SharedString, TimerMode, VecModel};
 
-use super::{App, post, with_app};
+use super::{App, field, post, with_app};
 use crate::browser::human_size;
 use crate::icons::icon;
 use crate::input::{self, Input, Key};
@@ -366,14 +366,8 @@ impl App {
     }
 
     pub(super) fn torrent_paste(&mut self) {
-        let Some(text) = arboard::Clipboard::new().and_then(|mut c| c.get_text()).ok() else {
-            return;
-        };
-        let text = text.trim();
-        if text.is_empty() || text.len() > 8192 {
-            return;
-        }
-        self.torrents.text = text.to_owned();
+        let Some(text) = field::clipboard() else { return };
+        self.torrents.text = text;
         self.add_text_changed();
     }
 
@@ -576,12 +570,8 @@ impl App {
     fn torrent_osk_key(&mut self, input: Input) {
         let t = &mut self.torrents;
         t.focus = FIELD;
-        match input.key {
-            Key::Char(c) => t.text.push(c),
-            Key::Backspace => {
-                t.text.pop();
-            }
-            _ => return,
+        if !field::typed(&mut t.text, input.key) {
+            return;
         }
         self.add_text_changed();
     }
@@ -1053,10 +1043,10 @@ pub(super) fn wire(ui: &crate::AppWindow) {
         with_app(App::torrent_play_link);
     });
     g.on_osk_typed(|text| {
-        with_app(|a| a.torrent_osk_typed(text.as_str()));
+        with_app(|a| a.sheet_osk_typed(text.as_str()));
     });
     g.on_osk_close(|| {
-        with_app(App::torrent_osk_close);
+        with_app(App::sheet_osk_close);
     });
     g.on_file_picked(|i| {
         with_app(|a| a.files_picked(i as usize));

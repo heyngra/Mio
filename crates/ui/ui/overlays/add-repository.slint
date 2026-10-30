@@ -1,0 +1,149 @@
+import { Theme } from "../theme.slint";
+import { Button } from "../components/button.slint";
+import { Icons } from "../icons.slint";
+import { FocusRing } from "../components/focus-ring.slint";
+
+export component AddRepositoryModal inherits Rectangle {
+    in property <string> title;
+    in property <string> sub;
+    in property <string> text;
+    in property <string> action: "Add";
+    in property <bool> osk;
+    in property <bool> error;
+    in property <bool> ready;
+    in property <bool> busy;
+    in property <int> focused: -1;
+    callback field-tapped();
+    callback paste();
+    callback cancel();
+    callback primary();
+
+    private property <length> field-y: root.sub != "" ? 114.8px : 87.2px;
+    private property <length> buttons-y: root.field-y + 83.2px;
+    private property <image> no-icon;
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: Theme.scrim;
+        TouchArea {
+            clicked => {
+                root.cancel();
+            }
+        }
+    }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: root.osk ? 64px : (parent.height - self.height) / 2;
+        width: 720px;
+        height: root.sub != "" ? 283.6px : 256px;
+        border-radius: 28px;
+        background: Theme.surface;
+        border-width: 0.8px;
+        border-color: Theme.line;
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-blur: 80px;
+        drop-shadow-offset-y: 30px;
+        TouchArea { }
+        Text {
+            x: 32.8px;
+            y: 32.8px;
+            width: parent.width - 65.6px;
+            height: 32.4px;
+            text: root.title;
+            color: Theme.text;
+            font-size: 24px;
+            font-weight: 700;
+            letter-spacing: -0.2px;
+            vertical-alignment: center;
+        }
+        if root.sub != "": Text {
+            x: 32.8px;
+            y: 71.2px;
+            width: parent.width - 65.6px;
+            height: 21.6px;
+            text: root.sub;
+            color: Theme.dim;
+            font-size: Theme.font;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            x: 32.8px;
+            y: root.field-y;
+            width: parent.width - 65.6px;
+            height: 56px;
+            border-radius: 16px;
+            background: Theme.surface;
+            border-width: 1.6px;
+            border-color: root.error ? Theme.danger : root.focused == 0 ? Theme.accent : Theme.line;
+            text-view := Text {
+                x: 19.6px;
+                y: 0px;
+                width: parent.width - 63.6px - 44px - 12px;
+                height: parent.height;
+                text: root.text;
+                color: Theme.text;
+                font-size: 17px;
+                font-weight: 400;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            if root.focused == 0: Rectangle {
+                x: 19.6px + min(text-view.preferred-width, text-view.width) + 2px;
+                y: (parent.height - self.height) / 2;
+                width: 2px;
+                height: 24px;
+                background: Theme.accent;
+            }
+            TouchArea {
+                clicked => {
+                    root.field-tapped();
+                }
+            }
+            Button {
+                x: parent.width - 44px - 19.6px;
+                y: (parent.height - self.height) / 2;
+                kind: "ghost";
+                small: true;
+                icon: Icons.clipboard-paste;
+                focused: root.focused == 1;
+                clicked => {
+                    root.paste();
+                }
+            }
+            FocusRing {
+                active: root.focused == 0;
+                radius: 16px;
+            }
+        }
+        HorizontalLayout {
+            x: 32.8px;
+            y: root.buttons-y;
+            width: parent.width - 65.6px;
+            height: 52px;
+            spacing: 12px;
+            alignment: end;
+            Button {
+                text: @tr("Cancel");
+                kind: "ghost";
+                focused: root.focused == 2;
+                clicked => {
+                    root.cancel();
+                }
+            }
+            Button {
+                text: root.action;
+                icon: root.busy ? Icons.loader : root.no-icon;
+                kind: "primary";
+                enabled: root.ready;
+                focused: root.focused == 3;
+                clicked => {
+                    root.primary();
+                }
+            }
+        }
+    }
+}

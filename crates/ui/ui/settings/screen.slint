@@ -49,11 +49,24 @@ export component SettingsScreen inherits Rectangle {
         key-stop: Settings.key-stop;
         nav-focused: Settings.nav-focused;
         updates-badge: Settings.updates-badge;
+        checking: Settings.checking;
         nav-picked(i) => {
             Settings.nav-picked(i);
         }
         row-picked(i) => {
             Settings.row-picked(i);
+        }
+        row-switched(i, on) => {
+            Settings.row-switched(i, on);
+        }
+        row-action(i) => {
+            Settings.row-action(i);
+        }
+        check-updates => {
+            Settings.row-picked(0);
+        }
+        add-repository => {
+            Settings.row-picked(1);
         }
     }
     if Settings.page == 7: AccountsScreen {

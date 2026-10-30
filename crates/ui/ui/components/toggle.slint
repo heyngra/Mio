@@ -2,10 +2,12 @@ import { Theme } from "../theme.slint";
 
 export component Toggle inherits Rectangle {
     in-out property <bool> on;
+    in property <bool> enabled: true;
     callback toggled(bool);
     width: 52px;
     height: 32px;
     border-radius: 16px;
+    opacity: root.enabled ? 1.0 : 0.4;
     background: on ? Theme.accent : Theme.surface-3;
     animate background { duration: Theme.press; }
     Rectangle {
@@ -22,6 +24,7 @@ export component Toggle inherits Rectangle {
         y: -8px;
         width: parent.width + 16px;
         height: parent.height + 16px;
+        enabled: root.enabled;
         clicked => {
             root.toggled(!root.on);
         }

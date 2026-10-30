@@ -42,6 +42,8 @@ use crate::{AppWindow, RowData};
 
 mod browse;
 mod cardmenu;
+mod extensionsui;
+mod field;
 mod metaui;
 mod picker;
 mod preview;
@@ -391,6 +393,7 @@ pub struct App {
     home_lists_failed: Option<std::time::Instant>,
     schedule: schedule::ScheduleState,
     picker: Option<picker::PickerState>,
+    ext: extensionsui::ExtState,
 }
 
 pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
@@ -443,6 +446,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     let meta = crate::meta::Meta::new(animeos_anilist::Service::start(deps.store.clone(), |event| {
         post(move |app| app.meta_event(event))
     }));
+    let ext = extensionsui::ExtState::start(deps.store.clone());
     let mut app = App {
         ui: ui.as_weak(),
         store: deps.store,
@@ -527,6 +531,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         home_lists_failed: None,
         schedule: schedule::ScheduleState::default(),
         picker: None,
+        ext,
     };
     app.apply_prefs_to_player();
     app.init_system();
@@ -546,6 +551,9 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         crate::snapshot::start(&ui, dir, crate::snapshot::script(clip));
     }
     with_app(App::on_wake);
+    slint::Timer::single_shot(std::time::Duration::ZERO, || {
+        with_app(App::restore_extensions);
+    });
     on_ready(Remote {
         player,
         counters,
@@ -681,6 +689,7 @@ fn set_scale(ui: &slint::Weak<AppWindow>, scale: f32) {
 fn wire_callbacks(ui: &AppWindow) {
     onboardingui::wire(ui);
     choiceui::wire(ui);
+    extensionsui::wire(ui);
     sheets::wire(ui);
     picker::wire(ui);
     cardmenu::wire(ui);
@@ -1649,7 +1658,9 @@ impl App {
                 Vec::new(),
                 String::new(),
             ),
-            Screen::Settings | Screen::Timezone => (String::new(), Vec::new(), 0, Vec::new(), String::new()),
+            Screen::Settings | Screen::Timezone | Screen::ExtensionSource | Screen::ExtensionChoice => {
+                (String::new(), Vec::new(), 0, Vec::new(), String::new())
+            }
             Screen::Wifi => {
                 let rows = self.wifi.rows();
                 let selected = model_index(&rows, self.wifi.nav.index());
@@ -1749,6 +1760,7 @@ impl App {
             Screen::Shows => 13,
             Screen::Browser => 7,
             Screen::Settings => 4,
+            Screen::ExtensionSource => 14,
             _ => 0,
         });
         match self.screen {
@@ -1763,6 +1775,7 @@ impl App {
             Screen::Browser => self.sync_files(),
             Screen::Settings => self.sync_settings(),
             Screen::Timezone => self.sync_timezone(),
+            Screen::ExtensionSource => self.sync_extension_source(),
             _ => {}
         }
         if first_run {
@@ -1859,6 +1872,8 @@ impl App {
                 self.settings.nav.select(item);
                 self.settings.in_page = true;
             }
+            Screen::ExtensionSource => self.ext.source_nav.select(item),
+            Screen::ExtensionChoice => self.ext.choice_nav.select(item),
             Screen::Folders => self.folders.nav.select(item),
             Screen::Wifi => self.wifi.nav.select(item),
             Screen::Keyboard => self.layouts.select(item),
@@ -1889,6 +1904,11 @@ impl App {
                     None
                 }
             },
+            Screen::ExtensionSource => {
+                self.activate_extension_source(item);
+                None
+            }
+            Screen::ExtensionChoice => self.choose_extension_option(item),
             Screen::Folders => self.folders.activate(item),
             Screen::Wifi => {
                 match self.wifi.activate(item)? {
@@ -1932,6 +1952,8 @@ impl App {
             Screen::Series => self.series.as_mut().map(|s| &mut s.nav),
             Screen::Browser => self.browser.as_mut().map(|b| &mut b.nav),
             Screen::Settings => Some(&mut self.settings.nav),
+            Screen::ExtensionSource => Some(&mut self.ext.source_nav),
+            Screen::ExtensionChoice => Some(&mut self.ext.choice_nav),
             Screen::Folders => Some(&mut self.folders.nav),
             Screen::Wifi => Some(&mut self.wifi.nav),
             Screen::Keyboard => Some(&mut self.layouts),
@@ -2015,6 +2037,10 @@ impl App {
         let index = self.nav_mut().map_or(0, |n| n.index());
         match (self.screen, input.key) {
             (Screen::Series, Key::Enter) | (Screen::Folders, Key::Enter) => self.activate(index),
+            (Screen::ExtensionSource | Screen::ExtensionChoice, Key::Enter | Key::Space) => self.activate(index),
+            (Screen::ExtensionSource | Screen::ExtensionChoice, Key::Escape | Key::Backspace | Key::Left) => {
+                Some(Action::Back)
+            }
             (Screen::Series | Screen::Folders, Key::Escape | Key::Backspace) => {
                 Some(Action::Back)
             }
@@ -2262,6 +2288,8 @@ impl App {
                 Screen::Browser if self.browser.as_ref().is_some_and(|b| b.mode == BrowseMode::PickTorrent) => {
                     self.torrent_pick_cancelled();
                 }
+                Screen::ExtensionSource => self.close_extension_source(),
+                Screen::ExtensionChoice => self.close_extension_choice(),
                 Screen::Folders | Screen::Keyboard | Screen::Theme | Screen::Timezone => {
                     self.screen = Screen::Settings;
                     self.show_screen();
@@ -2298,6 +2326,10 @@ impl App {
             Action::Quit => {
                 let _ = slint::quit_event_loop();
             }
+            Action::CheckExtensionUpdates => self.check_extension_updates(),
+            Action::AddRepository => self.open_add_repository(),
+            Action::OpenExtension(index) => self.open_extension(index),
+            Action::RemoveRepository(index) => self.remove_repository_at(index),
             Action::OpenKeyboard
             | Action::OpenTimezone
             | Action::SelectLayout(_)

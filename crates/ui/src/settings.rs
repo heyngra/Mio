@@ -1,8 +1,10 @@
 use std::path::PathBuf;
 
+use animeos_extensions::{RepositoryInfo, SourceInfo};
 use animeos_store::Store;
 use animeos_system::wifi::Network;
 
+use crate::ext_page;
 use crate::nav::ListNav;
 use crate::rows::Row;
 use crate::screen::Action;
@@ -221,6 +223,10 @@ pub enum Item {
     Forget,
     Version,
     Screen,
+    CheckUpdates,
+    AddRepository,
+    Extension(usize),
+    Repository(usize),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -251,6 +257,9 @@ pub struct SettingsView<'a> {
     pub networks: &'a [Network],
     pub wifi_note: &'a str,
     pub wired: bool,
+    pub extensions: &'a [SourceInfo],
+    pub repositories: &'a [RepositoryInfo],
+    pub checking: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -268,6 +277,8 @@ pub struct PageRow {
     pub switch: Option<bool>,
     pub slider: Option<f32>,
     pub divider: bool,
+    pub action_icon: &'static str,
+    pub locked: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -281,6 +292,7 @@ pub struct Page {
     pub cards: bool,
     pub groups: Vec<PageGroup>,
     pub note: String,
+    pub checking: bool,
 }
 
 pub struct SettingsState {
@@ -293,6 +305,8 @@ pub struct SettingsState {
     stick_attached: bool,
     networks: usize,
     has_ethernet: bool,
+    extensions: usize,
+    repositories: usize,
 }
 
 fn groups_of(
@@ -301,6 +315,7 @@ fn groups_of(
     stick_attached: bool,
     networks: usize,
     has_ethernet: bool,
+    extensions: (usize, usize),
 ) -> Vec<(&'static str, Vec<Item>)> {
     match category {
         Category::Appearance => {
@@ -331,11 +346,15 @@ fn groups_of(
         }
         Category::Input => vec![("", vec![Item::Keyboard])],
         Category::About => vec![("", vec![Item::Version, Item::Screen])],
-        Category::Player
-        | Category::Torrents
-        | Category::Extensions
-        | Category::Accounts
-        | Category::Updates => Vec::new(),
+        Category::Extensions => vec![
+            ("", vec![Item::CheckUpdates, Item::AddRepository]),
+            (
+                "TORRENT SOURCES · SHIRU AND HAYASE FORMAT",
+                (0..extensions.0).map(Item::Extension).collect(),
+            ),
+            ("REPOSITORIES", (0..extensions.1).map(Item::Repository).collect()),
+        ],
+        Category::Player | Category::Torrents | Category::Accounts | Category::Updates => Vec::new(),
     }
 }
 
@@ -351,6 +370,8 @@ impl SettingsState {
             stick_attached,
             networks: 0,
             has_ethernet: animeos_system::wired_present(),
+            extensions: 0,
+            repositories: 0,
         };
         state.lay_out();
         state.nav = ListNav::new(state.items.len());
@@ -375,6 +396,7 @@ impl SettingsState {
             self.stick_attached,
             self.networks,
             self.has_ethernet,
+            (self.extensions, self.repositories),
         )
         .into_iter()
         .filter(|(_, items)| !items.is_empty())
@@ -387,20 +409,23 @@ impl SettingsState {
 
     pub fn page(&mut self, view: &SettingsView) -> Page {
         self.networks = view.networks.len();
+        self.extensions = view.extensions.len();
+        self.repositories = view.repositories.len();
         self.lay_out();
         self.nav.resize(self.items.len());
         let mut page = Page {
             note: view.wifi_note.to_owned(),
+            checking: view.checking,
             ..Page::default()
         };
         let mut id = 0;
         for (title, items) in self.groups() {
             let mut rows = Vec::new();
             for item in items {
-                if item == Item::Theme {
-                    page.cards = true;
-                } else {
-                    rows.push(self.row(id, item, view));
+                match item {
+                    Item::Theme => page.cards = true,
+                    Item::CheckUpdates | Item::AddRepository => {}
+                    _ => rows.push(self.row(id, item, view)),
                 }
                 id += 1;
             }
@@ -567,6 +592,18 @@ impl SettingsState {
                 value: view.screen.into(),
                 ..row
             },
+            Item::CheckUpdates | Item::AddRepository => row,
+            Item::Extension(i) => match view.extensions.get(i) {
+                Some(source) => {
+                    let same = view.extensions[..i].iter().any(|s| s.repository == source.repository);
+                    ext_page::source_row(id, source, same)
+                }
+                None => row,
+            },
+            Item::Repository(i) => match view.repositories.get(i) {
+                Some(repo) => ext_page::repository_row(id, repo),
+                None => row,
+            },
         }
     }
 
@@ -590,6 +627,10 @@ impl SettingsState {
                 Some(Outcome::PrefsChanged)
             }
             Item::Version | Item::Screen | Item::Wired | Item::Brightness | Item::Data => None,
+            Item::CheckUpdates => Some(Outcome::Action(Action::CheckExtensionUpdates)),
+            Item::AddRepository => Some(Outcome::Action(Action::AddRepository)),
+            Item::Extension(i) => Some(Outcome::Action(Action::OpenExtension(i))),
+            Item::Repository(i) => Some(Outcome::Action(Action::RemoveRepository(i))),
             Item::Network(i) => Some(Outcome::Network(i)),
             Item::Keyboard => Some(Outcome::Action(Action::OpenKeyboard)),
             Item::Subtitles => {
@@ -699,7 +740,54 @@ mod tests {
             wifi_note: "",
             wired: false,
             timezone: "UTC",
+            extensions: &[],
+            repositories: &[],
+            checking: false,
         }
+    }
+
+    #[test]
+    fn extensions_has_its_header_stops_then_the_sources_then_the_repositories() {
+        let prefs = Prefs::default();
+        let mut state = SettingsState::new(false, false);
+        state.select_category(6);
+        let link = "https://example.org/Hayase-Extensions/raw/branch/main/index.json";
+        let sources = [ext_page::tests::source("a", link), ext_page::tests::source("b", link)];
+        let repos = [RepositoryInfo {
+            link: link.into(),
+            name: "Hayase-Extensions".into(),
+            address: "example.org/Hayase-Extensions/raw/branch/main".into(),
+            sources: 2,
+        }];
+        let page = state.page(&SettingsView {
+            extensions: &sources,
+            repositories: &repos,
+            checking: true,
+            ..view(&prefs, &[])
+        });
+        assert!(page.checking);
+        assert_eq!(
+            state.items,
+            [Item::CheckUpdates, Item::AddRepository, Item::Extension(0), Item::Extension(1), Item::Repository(0)]
+        );
+        let titles: Vec<&str> = page.groups.iter().map(|g| g.title.as_str()).collect();
+        assert_eq!(titles, ["TORRENT SOURCES · SHIRU AND HAYASE FORMAT", "REPOSITORIES"]);
+        let rows: Vec<&PageRow> = page.groups.iter().flat_map(|g| &g.rows).collect();
+        assert_eq!(rows.iter().map(|r| r.id).collect::<Vec<_>>(), [2, 3, 4]);
+        assert_eq!(rows[1].sub, "v1.2.0 · same repository");
+        assert_eq!(state.activate(0, &mut Prefs::default()), Some(Outcome::Action(Action::CheckExtensionUpdates)));
+        assert_eq!(state.activate(2, &mut Prefs::default()), Some(Outcome::Action(Action::OpenExtension(0))));
+        assert_eq!(state.activate(4, &mut Prefs::default()), Some(Outcome::Action(Action::RemoveRepository(0))));
+    }
+
+    #[test]
+    fn extensions_without_a_repository_has_only_the_header_buttons() {
+        let prefs = Prefs::default();
+        let mut state = SettingsState::new(false, false);
+        state.select_category(6);
+        let page = state.page(&view(&prefs, &[]));
+        assert!(page.groups.is_empty());
+        assert_eq!(state.items, [Item::CheckUpdates, Item::AddRepository]);
     }
 
     fn at(state: &mut SettingsState, item: Item, networks: &[Network]) -> usize {

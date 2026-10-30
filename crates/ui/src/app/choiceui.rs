@@ -17,7 +17,15 @@ fn on_map((lat, lon): (f32, f32)) -> (f32, f32) {
 
 impl App {
     pub(super) fn choice_view(&self) -> bool {
-        self.screen == Screen::Keyboard && self.onboarding.is_none()
+        (self.screen == Screen::Keyboard && self.onboarding.is_none()) || self.screen == Screen::ExtensionChoice
+    }
+
+    fn choice_picked(&mut self, index: usize) {
+        if self.screen == Screen::ExtensionChoice {
+            self.extension_choice_picked(index);
+        } else {
+            self.row_clicked(index);
+        }
     }
 
     pub(super) fn open_timezones(&mut self) {
@@ -131,6 +139,9 @@ impl App {
     }
 
     pub(super) fn sync_choice(&mut self) {
+        if self.screen == Screen::ExtensionChoice {
+            return self.sync_extension_choice();
+        }
         let Some(ui) = self.ui() else { return };
         let current = self
             .store
@@ -154,7 +165,7 @@ impl App {
 pub(super) fn wire(ui: &crate::AppWindow) {
     let g = ui.global::<Choice>();
     g.on_picked(|i| {
-        with_app(|a| a.row_clicked(i as usize));
+        with_app(|a| a.choice_picked(i as usize));
     });
     g.on_back(|| {
         with_app(|a| a.handle(Action::Back));
