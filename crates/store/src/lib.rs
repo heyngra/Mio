@@ -1,8 +1,10 @@
 pub mod crypt;
+pub mod keys;
 pub mod machine_id;
 mod memory;
 mod secure;
 mod sqlite;
+pub mod torrent_history;
 
 use std::path::{Path, PathBuf};
 
@@ -10,6 +12,7 @@ use animeos_core::media::MediaKey;
 use anyhow::Result;
 
 pub use crypt::{DeviceKeys, Salt, derive, load_or_create_salt};
+pub use keys::AliasStore;
 pub use memory::MemoryStore;
 pub use secure::SecureStore;
 pub use sqlite::SqliteStore;
