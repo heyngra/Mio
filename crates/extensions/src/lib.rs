@@ -18,7 +18,7 @@ use serde_json::Value;
 
 pub use manifest::{Setting, SettingKind, SettingOption, SourceConfig};
 pub use query::{TorrentQuery, build as build_query};
-pub use rank::{Accuracy, Codec, Prefs, Release};
+pub use rank::{Accuracy, Codec, Prefs, Release, SEED_FLOOR, choose};
 
 use loader::{Hosts, Loader};
 use runtime::{Handle, Job, ModuleStore, Modules};
@@ -417,6 +417,15 @@ impl Extensions {
     }
 
     pub fn search(&self, request: SearchRequest, done: impl FnOnce(SearchOutcome) + Send + 'static) {
+        self.search_live(request, |_| {}, done);
+    }
+
+    pub fn search_live(
+        &self,
+        request: SearchRequest,
+        update: impl Fn(SearchOutcome) + Send + Sync + 'static,
+        done: impl FnOnce(SearchOutcome) + Send + 'static,
+    ) {
         let Some(query) = request.query.clone() else {
             thread::spawn(move || done(SearchOutcome::default()));
             return;
@@ -445,6 +454,7 @@ impl Extensions {
 
         struct Tally {
             name: String,
+            remaining: usize,
             answers: Vec<(String, String)>,
             errors: Vec<String>,
         }
@@ -453,35 +463,12 @@ impl Extensions {
             tallies: BTreeMap<String, Tally>,
             done: Option<Box<dyn FnOnce(SearchOutcome) + Send>>,
         }
-        let order: Vec<String> = targets.iter().map(|(id, _)| id.clone()).collect();
-        let pending = Arc::new(Mutex::new(Pending {
-            remaining: targets.len() * methods.len(),
-            tallies: targets
-                .iter()
-                .map(|(id, name)| (id.clone(), Tally { name: name.clone(), answers: vec![], errors: vec![] }))
-                .collect(),
-            done: Some(Box::new(done)),
-        }));
-        let prefs = request.prefs.clone();
-
-        let finish = {
-            let pending = pending.clone();
-            move |id: String, method: String, result: Result<String, String>| {
-                let mut p = pending.lock().unwrap();
-                if let Some(t) = p.tallies.get_mut(&id) {
-                    match result {
-                        Ok(text) => t.answers.push((method, text)),
-                        Err(e) => t.errors.push(format!("{method}: {e}")),
-                    }
-                }
-                p.remaining -= 1;
-                if p.remaining > 0 {
-                    return;
-                }
+        impl Pending {
+            fn outcome(&self, order: &[String], prefs: &Prefs) -> SearchOutcome {
                 let mut outcome = SearchOutcome::default();
                 let mut answers = Vec::new();
-                for id in &order {
-                    let Some(t) = p.tallies.get(id) else { continue };
+                for id in order {
+                    let Some(t) = self.tallies.get(id).filter(|t| t.remaining == 0) else { continue };
                     if t.answers.is_empty() {
                         outcome.failures.push(Failure {
                             source: id.clone(),
@@ -505,7 +492,46 @@ impl Extensions {
                     }
                     answers.push((id.clone(), raws));
                 }
-                outcome.releases = rank::merge(answers, &prefs);
+                outcome.releases = rank::merge(answers, prefs);
+                outcome
+            }
+        }
+        let order: Vec<String> = targets.iter().map(|(id, _)| id.clone()).collect();
+        let pending = Arc::new(Mutex::new(Pending {
+            remaining: targets.len() * methods.len(),
+            tallies: targets
+                .iter()
+                .map(|(id, name)| {
+                    (id.clone(), Tally { name: name.clone(), remaining: methods.len(), answers: vec![], errors: vec![] })
+                })
+                .collect(),
+            done: Some(Box::new(done)),
+        }));
+        let prefs = request.prefs.clone();
+
+        let finish = {
+            let pending = pending.clone();
+            move |id: String, method: String, result: Result<String, String>| {
+                let mut p = pending.lock().unwrap();
+                let mut source_done = false;
+                if let Some(t) = p.tallies.get_mut(&id) {
+                    match result {
+                        Ok(text) => t.answers.push((method, text)),
+                        Err(e) => t.errors.push(format!("{method}: {e}")),
+                    }
+                    t.remaining -= 1;
+                    source_done = t.remaining == 0;
+                }
+                p.remaining -= 1;
+                if p.remaining > 0 {
+                    if source_done {
+                        let partial = p.outcome(&order, &prefs);
+                        drop(p);
+                        update(partial);
+                    }
+                    return;
+                }
+                let outcome = p.outcome(&order, &prefs);
                 if let Some(done) = p.done.take() {
                     drop(p);
                     done(outcome);

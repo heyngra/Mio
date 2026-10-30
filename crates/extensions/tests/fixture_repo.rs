@@ -167,3 +167,76 @@ fn a_repository_loads_and_a_query_gives_a_ranked_answer() {
     assert_eq!(again.sources().iter().filter(|s| s.status == Status::Ready).count(), 3);
     assert_eq!(again.sources().iter().find(|s| s.id == "fixture-nyaa").unwrap().values["token"], "s3cret");
 }
+
+#[test]
+fn a_pick_opens_finds_its_file_and_plays_under_the_episode_key() {
+    use animeos_core::batch::{BatchFile, Wanted, pick_episode};
+    use animeos_core::media::MediaKey;
+    use animeos_store::WatchRecord;
+    use animeos_extensions::choose;
+    use animeos_store::AliasStore;
+    use animeos_torrent::{Config as TorrentConfig, Engine, Link};
+
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let fixture = rt.block_on(seeder::Fixture::new("m4-play")).unwrap();
+    let hash = librqbit::torrent_from_bytes(&fixture.torrent_bytes).unwrap().info_hash.as_string();
+    let server = serve(&hash, fixture.seeder_addr);
+    let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let ext = Extensions::start(store.clone(), options());
+    load(&ext, &server.url("/repo/index.json"));
+
+    let first = ask(&ext, request(5, false)).releases;
+    let warn = |r: &animeos_extensions::Release| r.hard_to_decode;
+    let picked = choose(&first, None, warn).expect("a release");
+    assert_eq!(first[picked].hash, hash);
+    assert!(first[picked].best);
+
+    let group = first[picked].group.clone().unwrap();
+    let again = ask(&ext, request(6, false)).releases;
+    let next = choose(&again, Some((group.as_str(), first[picked].resolution)), warn).expect("a release");
+    assert!(again[next].title.contains("06"), "{}", again[next].title);
+    assert!(!again[next].hard_to_decode);
+    let stutter = ask(&ext, request(5, false)).releases;
+    let only_stutter: Vec<_> = stutter.into_iter().filter(|r| r.hard_to_decode).collect();
+    assert_eq!(choose(&only_stutter, None, warn), None);
+
+    let engine = Engine::start(TorrentConfig {
+        budget_bytes: seeder::BUDGET,
+        keep_behind_bytes: seeder::KEEP_BEHIND,
+        dht: false,
+        disable_trackers: true,
+        listen: Some((std::net::Ipv4Addr::LOCALHOST, 0).into()),
+        initial_peers: vec![fixture.seeder_addr],
+        ..TorrentConfig::default()
+    });
+    let link = Link::from_release(&first[picked].link, &first[picked].hash).expect("a link");
+    let (tx, rx) = channel();
+    engine.open(link, move |m| drop(tx.send(m)));
+    let meta = rx.recv_timeout(Duration::from_secs(60)).unwrap().expect("metadata");
+    let files: Vec<BatchFile> = meta.files.iter().map(|f| BatchFile { index: f.index, path: f.path.clone(), size: f.size }).collect();
+    let wanted = Wanted { episode: 5, absolute: Some(5), season: Some(1), episode_count: Some(12) };
+    let file = pick_episode(&files, wanted).expect("the episode's file");
+    assert_eq!(files[file].path, "episode.mkv");
+    let batch: Vec<BatchFile> = (1..=12)
+        .map(|n| BatchFile { index: n - 1, path: format!("Test Show/[Fixture] Test Show - {n:02} (1080p).mkv"), size: 1 })
+        .collect();
+    assert_eq!(pick_episode(&batch, wanted), Some(4));
+    assert_eq!(pick_episode(&batch, Wanted { episode: 13, absolute: None, ..wanted }), None);
+
+    let (tx, rx) = channel();
+    engine.stream(file, move |u| drop(tx.send(u)));
+    let url = rx.recv_timeout(Duration::from_secs(60)).unwrap().expect("a stream URL");
+    assert!(url.starts_with("http://127.0.0.1:"), "{url}");
+    engine.stop();
+
+    let episode = MediaKey::al(1000, 5);
+    let file_key = MediaKey::torrent(&meta.info_hash, file);
+    let aliased = AliasStore::new(store.clone());
+    assert!(aliased.set_aliases([(file_key.clone(), episode.clone())]));
+    let record = |key: &MediaKey| WatchRecord { key: key.clone(), title: "Test Show".into(), position: 600.0, duration: 1400.0, updated_at: 1 };
+    aliased.save_watch(&record(&file_key)).unwrap();
+    assert_eq!(store.watch(&episode).unwrap().expect("saved under al:").position, 600.0);
+    assert!(store.watch(&file_key).unwrap().is_none(), "nothing is kept under bt:");
+    assert_eq!(aliased.watch(&file_key).unwrap().unwrap().position, 600.0);
+    assert_eq!(aliased.watch(&episode).unwrap().unwrap().position, 600.0);
+}
