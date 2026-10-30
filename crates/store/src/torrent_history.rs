@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::Store;
 
 pub const MAX_SHOWS: usize = 50;
+pub const MAX_EPISODES: usize = 100;
 const SETTING: &str = "torrent.history";
 const OLD_BLOB: &str = "torrent-history";
 
@@ -145,18 +146,36 @@ fn save(store: &dyn Store, entries: &[Entry]) -> Result<()> {
     store.set_setting(SETTING, &serde_json::to_string(entries)?)
 }
 
-pub fn record(store: &dyn Store, mut entry: Entry) -> Result<Vec<Entry>> {
+pub fn blob_name(hash: &str) -> String {
+    format!("torrent-{hash}")
+}
+
+pub fn record(store: &dyn Store, mut entry: Entry) -> Result<Vec<Played>> {
     let mut entries = load(store);
     let mut episodes = vec![entry.played()];
     if let Some(old) = entries.iter().find(|e| e.same(&entry)) {
         episodes.extend(old.episodes.iter().filter(|p| p.episode != entry.episode).cloned());
     }
+    let mut dropped = episodes.split_off(episodes.len().min(MAX_EPISODES));
     entry.episodes = episodes;
     entries.retain(|e| !e.same(&entry));
     entries.insert(0, entry);
-    let dropped = entries.split_off(entries.len().min(MAX_SHOWS));
+    let gone = entries.split_off(entries.len().min(MAX_SHOWS));
+    dropped.extend(gone.into_iter().flat_map(|e| e.episodes));
     save(store, &entries)?;
+    forget_files(store, &entries, &dropped);
     Ok(dropped)
+}
+
+fn forget_files(store: &dyn Store, kept: &[Entry], dropped: &[Played]) {
+    let used: std::collections::HashSet<&str> =
+        kept.iter().flat_map(|e| e.episodes.iter().map(|p| p.hash.as_str())).collect();
+    for gone in dropped
+        .iter()
+        .filter(|p| !p.link.starts_with("magnet:") && !p.link.starts_with("http") && !used.contains(p.hash.as_str()))
+    {
+        let _ = store.set_blob(&blob_name(&gone.hash), &[]);
+    }
 }
 
 pub fn find_episode<'a>(history: &'a [Entry], key: &str) -> Option<(&'a Entry, &'a Played)> {
@@ -165,7 +184,30 @@ pub fn find_episode<'a>(history: &'a [Entry], key: &str) -> Option<(&'a Entry, &
         .find_map(|entry| entry.episodes.iter().find(|p| p.episode == key).map(|p| (entry, p)))
 }
 
+pub fn rekey(store: &dyn Store, moves: &[(MediaKey, MediaKey)]) -> Result<bool> {
+    let mut entries = load(store);
+    let mut changed = false;
+    let mut change = |key: &mut String| {
+        if let Some((_, new)) = moves.iter().find(|(old, _)| old.0 == *key) {
+            *key = new.0.clone();
+            changed = true;
+        }
+    };
+    for entry in &mut entries {
+        change(&mut entry.episode);
+        for played in &mut entry.episodes {
+            change(&mut played.episode);
+        }
+    }
+    if changed {
+        save(store, &entries)?;
+    }
+    Ok(changed)
+}
+
 pub fn clear(store: &dyn Store) -> Result<()> {
+    let all: Vec<Played> = load(store).into_iter().flat_map(|e| e.episodes).collect();
+    forget_files(store, &[], &all);
     store.set_setting(SETTING, "[]")?;
     store.set_blob(OLD_BLOB, b"[]")
 }
@@ -212,7 +254,7 @@ mod tests {
         assert_eq!(load(&store).len(), MAX_SHOWS);
         let dropped = record(&store, entry(99, &"9".repeat(40), 99)).unwrap();
         assert_eq!(dropped.len(), 1);
-        assert_eq!(dropped[0].show, 1);
+        assert_eq!(dropped[0].episode, "al:1:1");
         let list = load(&store);
         assert_eq!(list.len(), MAX_SHOWS);
         assert_eq!(list[0].show, 99);
@@ -263,6 +305,76 @@ mod tests {
         let (_, seven) = find_episode(&list, "al:1:7").unwrap();
         assert_eq!((seven.hash.as_str(), seven.file), ("bb", 5));
         assert!(find_episode(&list, "al:1:9").is_none());
+    }
+
+    fn episode_of(show: i64, n: u32, hash: &str, link: &str) -> Entry {
+        let mut e = entry(show, hash, i64::from(n));
+        e.episode = format!("al:{show}:{n}");
+        e.link = link.into();
+        e
+    }
+
+    #[test]
+    fn a_show_keeps_its_newest_hundred_episodes() {
+        let store = MemoryStore::new();
+        let mut dropped = Vec::new();
+        for n in 1..=120 {
+            dropped.extend(record(&store, episode_of(7, n, &format!("{n:040}"), "magnet:?xt=urn:btih:x")).unwrap());
+        }
+        let list = load(&store);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].episodes.len(), MAX_EPISODES);
+        assert_eq!(list[0].episodes[0].episode, "al:7:120");
+        assert_eq!(list[0].episodes[MAX_EPISODES - 1].episode, "al:7:21");
+        assert!(find_episode(&list, "al:7:20").is_none());
+        assert_eq!(dropped.len(), 20);
+        record(&store, episode_of(7, 50, "aa", "aa")).unwrap();
+        assert_eq!(load(&store)[0].episodes.len(), MAX_EPISODES);
+    }
+
+    #[test]
+    fn a_dropped_episodes_torrent_file_goes_unless_a_kept_episode_uses_it() {
+        let store = SqliteStore::open_in_memory().unwrap();
+        let blob = |hash: &str| store.blob(&blob_name(hash)).unwrap().unwrap_or_default();
+        store.set_blob(&blob_name("aa"), b"file-a").unwrap();
+        store.set_blob(&blob_name("bb"), b"file-b").unwrap();
+        record(&store, episode_of(7, 1, "aa", "aa")).unwrap();
+        for n in 2..=101 {
+            record(&store, episode_of(7, n, "bb", "bb")).unwrap();
+        }
+        assert_eq!(load(&store)[0].episodes.len(), MAX_EPISODES);
+        assert!(blob("aa").is_empty());
+        assert_eq!(blob("bb"), b"file-b");
+        record(&store, episode_of(7, 102, "bb", "bb")).unwrap();
+        assert_eq!(blob("bb"), b"file-b");
+    }
+
+    #[test]
+    fn clearing_also_clears_the_kept_torrent_files() {
+        let store = SqliteStore::open_in_memory().unwrap();
+        store.set_blob(&blob_name("aa"), b"file-a").unwrap();
+        record(&store, episode_of(1, 1, "aa", "aa")).unwrap();
+        clear(&store).unwrap();
+        assert!(load(&store).is_empty());
+        assert!(store.blob(&blob_name("aa")).unwrap().unwrap_or_default().is_empty());
+    }
+
+    #[test]
+    fn a_matched_torrents_episodes_move_to_their_al_keys() {
+        let store = MemoryStore::new();
+        let mut by_hand = entry(0, "abc", 10);
+        by_hand.episode = "bt:abc:2".into();
+        by_hand.file = 2;
+        record(&store, by_hand).unwrap();
+        assert!(find_episode(&load(&store), "al:5:3").is_none());
+        let moves = [(MediaKey("bt:abc:2".into()), MediaKey::al(5, 3))];
+        assert!(rekey(&store, &moves).unwrap());
+        let list = load(&store);
+        let (row, played) = find_episode(&list, "al:5:3").unwrap();
+        assert_eq!((played.hash.as_str(), played.file), ("abc", 2));
+        assert_eq!(row.episode, "al:5:3");
+        assert!(find_episode(&list, "bt:abc:2").is_none());
+        assert!(!rekey(&store, &moves).unwrap());
     }
 
     #[test]

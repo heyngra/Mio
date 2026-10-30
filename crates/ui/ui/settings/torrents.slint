@@ -1,0 +1,66 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { SettingsGroup, SettingsGroupData } from "parts.slint";
+import { SettingsNav } from "nav.slint";
+
+export component TorrentsScreen inherits Rectangle {
+    in property <[SettingsGroupData]> groups;
+    in property <int> key-stop: -1;
+    in property <bool> nav-focused: true;
+    in property <string> updates-badge;
+    callback nav-picked(int);
+    callback row-picked(int);
+
+    SettingsNav {
+        x: 40px;
+        y: 28px;
+        height: root.height - 28px;
+        active: 5;
+        updates-badge: root.updates-badge;
+        focused: root.nav-focused;
+        picked(i) => {
+            root.nav-picked(i);
+        }
+    }
+    scroll := ScrollView {
+        x: 334px;
+        y: 28px;
+        width: min(980px, root.width - 334px);
+        height: root.height - 28px;
+        VerticalLayout {
+            width: min(980px, root.width - 334px - 24px);
+            padding-top: 74px;
+            padding-bottom: 24px;
+            Text {
+                text: "Torrents";
+                height: 28.4px;
+                color: Theme.text;
+                font-size: Theme.font-xl;
+                font-weight: 700;
+                letter-spacing: -0.2px;
+                vertical-alignment: center;
+            }
+            for group in root.groups: SettingsGroup {
+                data: group;
+                key-stop: root.key-stop;
+                picked(id) => {
+                    root.row-picked(id);
+                }
+                switched(id, v) => {
+                    root.row-picked(id);
+                }
+                at-focus(y, h) => {
+                    root.reveal(y, h);
+                }
+            }
+        }
+    }
+
+    function reveal(y: length, h: length) {
+        if (y - scroll.absolute-position.y < 0) {
+            scroll.content-y = scroll.content-y - (y - scroll.absolute-position.y);
+        } else if (y - scroll.absolute-position.y + h > scroll.visible-height) {
+            scroll.content-y = scroll.content-y - (y - scroll.absolute-position.y + h - scroll.visible-height);
+        }
+    }
+}

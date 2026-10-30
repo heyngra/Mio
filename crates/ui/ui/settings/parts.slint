@@ -25,6 +25,7 @@ export struct SettingsRowData {
     slider-on: bool,
     slider: float,
     divider: bool,
+    danger: bool,
 }
 
 export global SettingsSliders {
@@ -56,6 +57,7 @@ export component SettingsRow inherits Rectangle {
     in property <float> slider: 0.0;
     callback slider-moved(float);
     in property <bool> divider: true;
+    in property <bool> danger: false;
     callback clicked();
     callback switched(bool);
     callback action();
@@ -98,7 +100,7 @@ export component SettingsRow inherits Rectangle {
             spacing: 2px;
             Text {
                 text: root.title;
-                color: Theme.text;
+                color: root.danger ? Theme.danger : Theme.text;
                 font-size: Theme.font;
                 font-weight: 600;
                 overflow: elide;
@@ -280,6 +282,7 @@ export component SettingsGroup inherits Rectangle {
                 slider-on: row.slider-on;
                 slider: row.slider;
                 divider: row.divider;
+                danger: row.danger;
                 focused: row.id == root.key-stop;
                 clicked => {
                     root.picked(row.id);

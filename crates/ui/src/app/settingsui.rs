@@ -207,6 +207,7 @@ impl App {
             extensions: &self.ext.sources,
             repositories: &self.ext.repositories,
             checking: self.ext.checking,
+            torrents: self.torrents_view(),
         };
         let page = self.settings.page(&view);
         let key_stop = if self.settings.in_page {
@@ -302,6 +303,7 @@ fn to_row(row: &PageRow) -> SettingsRowData {
             Some(true) => 2,
         },
         divider: row.divider,
+        danger: row.danger,
     }
 }
 
