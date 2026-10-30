@@ -27,6 +27,7 @@ pub(super) fn choice(index: usize, icon: &str, title: &str, sub: &str, chosen: b
         slider_on: false,
         slider: 0.0,
         divider: true,
+        danger: false,
     }
 }
 

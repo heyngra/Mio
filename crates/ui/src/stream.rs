@@ -1,0 +1,101 @@
+pub use animeos_core::upnext::{Step, next_step};
+
+pub fn buffered_fraction(
+    position: f64,
+    duration: f64,
+    file_len: u64,
+    ahead_bytes: u64,
+    mpv_until: Option<f64>,
+) -> f32 {
+    if duration <= 0.0 {
+        return 0.0;
+    }
+    let held = if file_len > 0 {
+        position + ahead_bytes as f64 / file_len as f64 * duration
+    } else {
+        position
+    };
+    let end = held.max(mpv_until.unwrap_or(0.0)).max(position).min(duration);
+    (end / duration).clamp(0.0, 1.0) as f32
+}
+
+pub fn release_label(group: Option<&str>, resolution: Option<u32>, size: u64, size_text: impl Fn(u64) -> String) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    parts.extend(group.filter(|g| !g.is_empty()).map(str::to_owned));
+    parts.extend(resolution.map(|r| if r == 2160 { "4K".to_owned() } else { format!("{r}p") }));
+    if size > 0 {
+        parts.push(size_text(size));
+    }
+    parts.join(" · ")
+}
+
+pub fn prebuffer_status(held: Option<(u64, u64)>) -> (String, f32) {
+    match held {
+        Some((held, target)) if target > 0 => {
+            let part = (held as f64 / target as f64).clamp(0.0, 1.0);
+            if held >= target { ("Ready".to_owned(), 1.0) } else { (format!("{}%", (part * 100.0) as u32), part as f32) }
+        }
+        _ => (String::new(), 0.0),
+    }
+}
+
+pub fn has_next_episode(aired: Option<u32>, episode: u32) -> bool {
+    aired.is_some_and(|aired| episode < aired)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_bar_shows_what_the_torrent_holds_ahead_of_the_playhead() {
+        let f = buffered_fraction(300.0, 1000.0, 1000 << 20, 100 << 20, None);
+        assert!((f - 0.4).abs() < 1e-4, "{f}");
+    }
+
+    #[test]
+    fn a_gap_right_after_the_playhead_leaves_nothing_buffered_even_when_later_pieces_are_held() {
+        let f = buffered_fraction(300.0, 1000.0, 1000 << 20, 0, None);
+        assert!((f - 0.3).abs() < 1e-4, "{f}");
+    }
+
+    #[test]
+    fn a_full_file_fills_the_bar() {
+        let f = buffered_fraction(10.0, 1000.0, 1000 << 20, 1000 << 20, None);
+        assert_eq!(f, 1.0);
+    }
+
+    #[test]
+    fn mpvs_own_cache_counts_when_it_is_further() {
+        let f = buffered_fraction(300.0, 1000.0, 1000 << 20, 10 << 20, Some(500.0));
+        assert!((f - 0.5).abs() < 1e-4, "{f}");
+        let f = buffered_fraction(300.0, 1000.0, 1000 << 20, 100 << 20, Some(320.0));
+        assert!((f - 0.4).abs() < 1e-4, "{f}");
+    }
+
+    #[test]
+    fn an_unknown_length_or_size_gives_no_more_than_the_position() {
+        assert_eq!(buffered_fraction(10.0, 0.0, 100, 50, None), 0.0);
+        let f = buffered_fraction(250.0, 1000.0, 0, 50, None);
+        assert!((f - 0.25).abs() < 1e-4);
+    }
+
+    #[test]
+    fn the_card_names_the_release_and_how_ready_it_is() {
+        let size = |b: u64| format!("{:.1} GB", b as f64 / (1u64 << 30) as f64);
+        assert_eq!(release_label(Some("SubsPlease"), Some(1080), 1503238554, size), "SubsPlease · 1080p · 1.4 GB");
+        assert_eq!(release_label(None, Some(2160), 0, size), "4K");
+        assert_eq!(release_label(Some(""), None, 0, size), "");
+        assert_eq!(prebuffer_status(Some((20, 20))), ("Ready".to_owned(), 1.0));
+        assert_eq!(prebuffer_status(Some((5, 20))), ("25%".to_owned(), 0.25));
+        assert_eq!(prebuffer_status(None), (String::new(), 0.0));
+    }
+
+    #[test]
+    fn a_next_episode_exists_only_when_it_has_aired() {
+        assert!(has_next_episode(Some(12), 11));
+        assert!(!has_next_episode(Some(12), 12));
+        assert!(!has_next_episode(None, 1));
+        assert!(!has_next_episode(Some(5), 5));
+    }
+}

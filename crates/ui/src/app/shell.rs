@@ -339,7 +339,7 @@ impl App {
         }
     }
 
-    fn leave_screen(&mut self) {
+    pub(super) fn leave_screen(&mut self) {
         match self.screen {
             Screen::Wifi => self.leave_wifi(),
             Screen::Player => self.stop(),

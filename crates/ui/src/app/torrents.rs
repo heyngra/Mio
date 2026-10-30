@@ -1,4 +1,4 @@
-use std::collections::{HashSet, VecDeque};
+use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -7,6 +7,7 @@ use animeos_core::batch::{BatchFile, Wanted, pick_episode};
 use animeos_core::library::build_library;
 use animeos_core::media::{FileEntry, MediaKey};
 use animeos_core::parse::parse_filename;
+use animeos_core::subs::{self, SubMatch};
 use animeos_core::resume::{Progress, ResumeState, classify};
 use animeos_torrent::stats::{MAP_AHEAD, MAP_BEHIND, MAP_PLAYHEAD};
 use animeos_torrent::{Budget, Config, Engine, FileMeta, Link, Meta, OpenHandle, State, Stats};
@@ -57,14 +58,17 @@ struct Current {
     key: MediaKey,
     show: i64,
     files: Vec<BatchFile>,
+    all_files: Vec<BatchFile>,
     target: Option<Target>,
     position: f64,
     duration: f64,
 }
 
 pub(super) struct Torrents {
-    engine: Option<Engine>,
-    budget: Budget,
+    pub(super) engine: Option<Engine>,
+    pub(super) budget: Budget,
+    pub(super) automatic: Budget,
+    pub(super) prefs: crate::torrent_prefs::TorrentPrefs,
     text: String,
     file: Option<Vec<u8>>,
     link: Option<Link>,
@@ -87,15 +91,21 @@ pub(super) struct Torrents {
     timer: slint::Timer,
     pushed_speed: String,
     stop: i32,
-    history: Vec<HistoryEntry>,
-    history_loaded: bool,
+    pub(super) history: Vec<HistoryEntry>,
+    pub(super) history_loaded: bool,
 }
 
 impl Torrents {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(prefs: crate::torrent_prefs::TorrentPrefs) -> Self {
+        let mut automatic = Budget::detect();
+        if let Some(mb) = std::env::var("ANIMEOS_TORRENT_BUDGET_MB").ok().and_then(|v| v.parse::<u64>().ok()) {
+            automatic.torrent_bytes = mb << 20;
+        }
         Self {
             engine: None,
-            budget: Budget::detect(),
+            budget: prefs.budget(automatic),
+            automatic,
+            prefs,
             text: String::new(),
             file: None,
             link: None,
@@ -125,6 +135,14 @@ impl Torrents {
 
     pub(super) fn is_open(&self) -> bool {
         self.current.is_some()
+    }
+
+    pub(super) fn current_link(&self) -> Option<Link> {
+        self.current.as_ref().map(|c| c.link.clone())
+    }
+
+    pub(super) fn thumbnail_url(&self) -> Option<String> {
+        self.engine.as_ref()?.thumbnail_url()
     }
 
     pub(super) fn speed(&self) -> Option<u64> {
@@ -164,7 +182,14 @@ pub(super) fn watch_key(info_hash: &str, file_index: usize) -> MediaKey {
     MediaKey::torrent(info_hash, file_index)
 }
 
-fn batch_files(meta: &Meta) -> Vec<BatchFile> {
+const MAX_SUBTITLE: u64 = 4 << 20;
+
+fn subtitle_files(current: &Current) -> Vec<SubMatch> {
+    let Some(video) = current.all_files.iter().find(|f| f.index == current.file_index) else { return Vec::new() };
+    subs::subtitles_for(&current.all_files, video, current.videos)
+}
+
+pub(super) fn batch_files(meta: &Meta) -> Vec<BatchFile> {
     meta.videos()
         .map(|f| BatchFile { index: f.index, path: f.path.clone(), size: f.size })
         .collect()
@@ -190,6 +215,18 @@ fn ram_text(used: u64, budget: u64) -> String {
 
 fn speed_text(bps: u64) -> String {
     if bps == 0 { "0 kB/s".into() } else { format_speed(bps) }
+}
+
+pub(super) fn buffer_pill(bps: u64, peers: u32) -> (String, String) {
+    let peers = if peers == 1 { "1 peer".to_string() } else { format!("{peers} peers") };
+    (speed_text(bps), peers)
+}
+
+pub(super) struct StreamBuffer {
+    pub file_size: u64,
+    pub ahead: u64,
+    pub down_bps: u64,
+    pub peers: u32,
 }
 
 fn ago(date: i64, now: i64) -> String {
@@ -247,21 +284,20 @@ fn chart_paths(samples: &VecDeque<u64>) -> (String, String) {
 }
 
 impl App {
-    fn torrent_engine(&mut self) -> Engine {
+    pub(super) fn torrent_engine(&mut self) -> Engine {
         if self.torrents.engine.is_none() {
-            let mut budget = Budget::detect();
-            if let Some(mb) = std::env::var("ANIMEOS_TORRENT_BUDGET_MB")
-                .ok()
-                .and_then(|v| v.parse::<u64>().ok())
-            {
-                budget.torrent_bytes = mb << 20;
-            }
+            let prefs = self.torrents.prefs;
+            let budget = prefs.budget(self.torrents.automatic);
             self.torrents.budget = budget;
             let cfg = Config {
                 budget_bytes: budget.torrent_bytes,
+                keep_behind_bytes: prefs.keep_behind_bytes(budget),
+                upload_bps: prefs.upload_bps(),
                 ..Config::default()
             };
-            self.torrents.engine = Some(Engine::start(cfg));
+            let engine = Engine::start(cfg);
+            engine.set_upload(prefs.upload, prefs.upload_bps());
+            self.torrents.engine = Some(engine);
         }
         self.torrents.engine.clone().expect("engine was just started")
     }
@@ -369,12 +405,11 @@ impl App {
             }
             Err(e) => {
                 eprintln!("animeos: torrent metadata: {e}");
-                self.torrents.failed = true;
-                self.torrents.hash = None;
-                if reopen.is_some() || self.torrents.target.is_some() {
+                let (toast, wanted) = self.torrents.metadata_failed(reopen.is_some());
+                if toast {
                     self.push_toast(Toast::new(Kind::Warn, "magnet", "Could not reach this torrent"));
                 }
-                if let Some(target) = self.torrents.target.take() {
+                if let Some(target) = wanted {
                     self.open_find(target.show, target.wanted.episode, false);
                 }
             }
@@ -635,6 +670,7 @@ impl App {
             key,
             show,
             files: batch_files(&meta),
+            all_files: meta.files.iter().map(|f| BatchFile { index: f.index, path: f.path.clone(), size: f.size }).collect(),
             target,
             position: 0.0,
             duration: 0.0,
@@ -648,6 +684,10 @@ impl App {
     }
 
     pub(super) fn torrent_open_for(&mut self, link: Link, target: Target) {
+        self.torrent_open_with(link, target, true);
+    }
+
+    pub(super) fn torrent_open_with(&mut self, link: Link, target: Target, say: bool) {
         let engine = self.torrent_engine();
         self.torrents.reset_sheet();
         self.torrents.hash = link.info_hash();
@@ -659,7 +699,9 @@ impl App {
             post(move |app| app.torrent_meta(token, result));
         });
         self.torrents.resolving = Some(handle);
-        self.push_toast(Toast::new(Kind::Info, "magnet", "Opening torrent").key("torrent-open"));
+        if say {
+            self.push_toast(Toast::new(Kind::Info, "magnet", "Opening torrent").key("torrent-open"));
+        }
     }
 
     fn torrent_stream_ready(&mut self, current: Current, result: Result<String, String>) {
@@ -685,11 +727,34 @@ impl App {
         };
         self.torrents.samples.clear();
         self.torrents.stats = Stats::default();
+        let subtitles = subtitle_files(&current);
+        let (hash, key) = (current.info_hash.clone(), current.key.clone());
         self.torrents.current = Some(current);
         self.torrents.reset_sheet_keep_current();
         self.begin(super::Playable::Stream(spec), None);
+        self.torrent_fetch_subtitles(&hash, &key, subtitles);
         self.sync_rail_torrents();
         self.retime_torrents();
+    }
+
+    fn torrent_fetch_subtitles(&mut self, hash: &str, key: &MediaKey, subtitles: Vec<SubMatch>) {
+        let Some(engine) = &self.torrents.engine else { return };
+        for sub in subtitles {
+            let key = key.clone();
+            engine.read_file(hash, sub.index, MAX_SUBTITLE, move |result| {
+                post(move |app| app.torrent_subtitle_arrived(&key, sub, result));
+            });
+        }
+    }
+
+    fn torrent_subtitle_arrived(&mut self, key: &MediaKey, sub: SubMatch, result: Result<Vec<u8>, String>) {
+        if !self.playing.as_ref().is_some_and(|p| p.stream && p.key == *key) {
+            return;
+        }
+        match result {
+            Ok(bytes) => self.player.add_subtitle(subs::decode_text(&bytes), sub.title, sub.lang),
+            Err(e) => eprintln!("animeos: cannot read the subtitle {}: {e}", sub.path),
+        }
     }
 
     pub(super) fn feed_torrent_position(&mut self) {
@@ -704,6 +769,15 @@ impl App {
 
     pub(super) fn torrent_playing(&self) -> bool {
         self.playing.as_ref().is_some_and(|p| p.stream)
+    }
+
+    pub(super) fn stream_buffer(&self) -> Option<StreamBuffer> {
+        if !self.torrent_playing() {
+            return None;
+        }
+        let current = self.torrents.current.as_ref()?;
+        let s = &self.torrents.stats;
+        Some(StreamBuffer { file_size: current.file_size, ahead: s.buffered_ahead, down_bps: s.down_bps, peers: s.peers })
     }
 
     pub(super) fn torrent_toggle_pause(&mut self) {
@@ -743,13 +817,13 @@ impl App {
 
     fn torrent_data_visible(&self) -> bool {
         match self.screen {
-            Screen::Player => self.view.overlay_shown,
+            Screen::Player => self.view.overlay_shown || self.pstate.buffering || (self.upnext.wants_stats() && self.next_card().is_some()),
             _ => true,
         }
     }
 
     pub(super) fn retime_torrents(&mut self) {
-        let want = self.torrents.is_open() && self.torrent_data_visible();
+        let want = (self.torrents.is_open() || self.upnext.holds()) && self.torrent_data_visible();
         let running = self.torrents.timer.running();
         if want && !running {
             self.torrents.timer.start(TimerMode::Repeated, STATS_EVERY, || {
@@ -770,8 +844,11 @@ impl App {
             self.torrents.samples.pop_front();
         }
         self.torrents.stats = stats;
+        self.upnext_progress();
         if self.screen == Screen::Torrents {
             self.sync_torrents();
+        } else if self.screen == Screen::Player {
+            self.sync_player();
         }
         let speed = self.status_info().speed_text();
         if speed != self.torrents.pushed_speed {
@@ -928,16 +1005,12 @@ impl App {
         None
     }
 
-    fn torrent_history_load(&mut self) {
+    pub(super) fn torrent_history_load(&mut self) {
         if self.torrents.history_loaded {
             return;
         }
         self.torrents.history_loaded = true;
         self.torrents.history = torrent_history::load(&*self.store);
-    }
-
-    fn torrent_blob_name(hash: &str) -> String {
-        format!("torrent-{hash}")
     }
 
     fn torrent_history_add(&mut self, current: &Current) {
@@ -947,7 +1020,7 @@ impl App {
             Link::Hash(h) => format!("magnet:?xt=urn:btih:{h}"),
             Link::Url(u) => u.clone(),
             Link::File(bytes) => {
-                if let Err(e) = self.store.set_blob(&Self::torrent_blob_name(&current.info_hash), bytes) {
+                if let Err(e) = self.store.set_blob(&torrent_history::blob_name(&current.info_hash), bytes) {
                     eprintln!("animeos: cannot keep the torrent file: {e:#}");
                 }
                 current.info_hash.clone()
@@ -966,25 +1039,10 @@ impl App {
             wanted: current.target.as_ref().map(|t| t.wanted.into()),
             episodes: Vec::new(),
         };
-        match torrent_history::record(&*self.store, entry) {
-            Ok(dropped) => self.forget_torrent_files(&dropped),
-            Err(e) => eprintln!("animeos: cannot save the torrent history: {e:#}"),
+        if let Err(e) = torrent_history::record(&*self.store, entry) {
+            eprintln!("animeos: cannot save the torrent history: {e:#}");
         }
         self.torrents.history = torrent_history::load(&*self.store);
-    }
-
-    fn forget_torrent_files(&self, dropped: &[HistoryEntry]) {
-        let kept: HashSet<String> = torrent_history::load(&*self.store)
-            .iter()
-            .flat_map(|e| e.episodes.iter().map(|p| p.hash.clone()))
-            .collect();
-        let files = dropped
-            .iter()
-            .flat_map(|e| e.episodes.iter())
-            .filter(|p| !p.link.starts_with("magnet:") && !p.link.starts_with("http"));
-        for gone in files.filter(|p| !kept.contains(&p.hash)) {
-            let _ = self.store.set_blob(&Self::torrent_blob_name(&gone.hash), &[]);
-        }
     }
 
     fn history_link(&self, entry: &HistoryEntry) -> Link {
@@ -994,7 +1052,7 @@ impl App {
         if entry.link.starts_with("http") {
             return Link::Url(entry.link.clone());
         }
-        match self.store.blob(&Self::torrent_blob_name(&entry.hash)).ok().flatten() {
+        match self.store.blob(&torrent_history::blob_name(&entry.hash)).ok().flatten() {
             Some(bytes) if !bytes.is_empty() => Link::File(bytes),
             _ => Link::Hash(entry.hash.clone()),
         }
@@ -1071,14 +1129,7 @@ impl App {
         if let Some(c) = &self.torrents.current {
             files.extend(c.files.iter().map(|f| (c.info_hash.clone(), f.index, f.path.clone())));
         }
-        let mut moves = Vec::new();
-        for (hash, index, path) in files {
-            let Some((key, _)) = self.meta.torrent_file_key(file_name(&path)) else { continue };
-            let pair = (watch_key(&hash, index), key);
-            if !moves.contains(&pair) {
-                moves.push(pair);
-            }
-        }
+        let moves = key_moves(&self.meta, files);
         if moves.is_empty() {
             return;
         }
@@ -1086,6 +1137,11 @@ impl App {
             Ok(0) => {}
             Ok(_) => self.rebuild_home(),
             Err(e) => eprintln!("animeos: cannot move the progress of a torrent to episode keys: {e:#}"),
+        }
+        match torrent_history::rekey(&*self.store, &moves) {
+            Ok(true) => self.torrents.history = torrent_history::load(&*self.store),
+            Ok(false) => {}
+            Err(e) => eprintln!("animeos: cannot move the torrent history to episode keys: {e:#}"),
         }
         for (old, new) in &moves {
             if let Some(c) = &mut self.torrents.current
@@ -1105,13 +1161,7 @@ impl App {
     }
 
     fn stream_key(&self, hash: &str, path: &str, file: usize, target: Option<&Target>) -> (MediaKey, i64) {
-        if let Some(t) = target {
-            return (MediaKey::al(t.show, t.wanted.episode), t.show);
-        }
-        if let Some(found) = self.meta.torrent_file_key(file_name(path)) {
-            return found;
-        }
-        (watch_key(hash, file), 0)
+        file_key(&self.meta, hash, path, file, target)
     }
 
     fn stream_header(&self, current: &Current) -> ((String, String), Option<usize>) {
@@ -1241,6 +1291,37 @@ pub(super) fn wire(ui: &crate::AppWindow) {
     });
 }
 
+fn file_key(meta: &crate::meta::Meta, hash: &str, path: &str, file: usize, target: Option<&Target>) -> (MediaKey, i64) {
+    if let Some(t) = target {
+        return (MediaKey::al(t.show, t.wanted.episode), t.show);
+    }
+    if let Some(found) = meta.torrent_file_key(file_name(path)) {
+        return found;
+    }
+    (watch_key(hash, file), 0)
+}
+
+fn key_moves(meta: &crate::meta::Meta, files: Vec<(String, usize, String)>) -> Vec<(MediaKey, MediaKey)> {
+    let mut moves = Vec::new();
+    for (hash, index, path) in files {
+        let Some((key, _)) = meta.torrent_file_key(file_name(&path)) else { continue };
+        let pair = (watch_key(&hash, index), key);
+        if !moves.contains(&pair) {
+            moves.push(pair);
+        }
+    }
+    moves
+}
+
+impl Torrents {
+    fn metadata_failed(&mut self, reopen: bool) -> (bool, Option<Target>) {
+        self.failed = true;
+        self.hash = None;
+        let toast = reopen || self.target.is_some();
+        (toast, self.target.take())
+    }
+}
+
 fn save_choice(store: &dyn Store, target: &Target) {
     if let Some(choice) = &target.choice {
         let _ = store.set_setting(&App::last_key(target.show), choice);
@@ -1249,6 +1330,13 @@ fn save_choice(store: &dyn Store, target: &Target) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_buffering_card_reads_speed_and_peers() {
+        assert_eq!(super::buffer_pill(6_200_000, 38), ("6.2 MB/s".to_string(), "38 peers".to_string()));
+        assert_eq!(super::buffer_pill(0, 1), ("0 kB/s".to_string(), "1 peer".to_string()));
+    }
+
+    use animeos_core::library::build_library;
     use animeos_store::MemoryStore;
 
     use super::*;
@@ -1266,6 +1354,57 @@ mod tests {
         assert_eq!(store.setting(&App::last_key(9)).unwrap(), None);
         save_choice(&store, &target(Some("Group|1080")));
         assert_eq!(store.setting(&App::last_key(9)).unwrap().as_deref(), Some("Group|1080"));
+    }
+
+    #[test]
+    fn a_failed_open_leaves_the_last_choice_and_hands_the_episode_back() {
+        let store = MemoryStore::new();
+        store.set_setting(&App::last_key(9), "Old|720").unwrap();
+        let mut torrents = Torrents::new(Default::default());
+        torrents.hash = Some("aa".into());
+        torrents.target = Some(Target {
+            show: 9,
+            title: "T".into(),
+            wanted: Wanted { episode: 4, ..Wanted::default() },
+            choice: Some("Group|1080".into()),
+        });
+        let (toast, wanted) = torrents.metadata_failed(false);
+        assert!(toast && torrents.failed && torrents.hash.is_none() && torrents.target.is_none());
+        assert_eq!(wanted.as_ref().map(|t| (t.show, t.wanted.episode)), Some((9, 4)));
+        assert_eq!(store.setting(&App::last_key(9)).unwrap().as_deref(), Some("Old|720"));
+        save_choice(&store, &wanted.unwrap());
+        assert_eq!(store.setting(&App::last_key(9)).unwrap().as_deref(), Some("Group|1080"));
+        let (toast, wanted) = Torrents::new(Default::default()).metadata_failed(false);
+        assert!(!toast && wanted.is_none());
+    }
+
+    fn shown(id: i64, title: &str) -> std::sync::Arc<animeos_anilist::Show> {
+        std::sync::Arc::new(animeos_anilist::Show { id, romaji: title.into(), ..Default::default() })
+    }
+
+    fn hand_added(names: &[&str]) -> crate::meta::Meta {
+        let torrent = build_library(names.iter().map(|n| FileEntry { path: PathBuf::from(format!("bt/{n}")), size: 1 }));
+        let mut meta = crate::meta::Meta::default();
+        meta.lookup_extra(&torrent.series[0]);
+        meta
+    }
+
+    #[test]
+    fn a_hand_added_season_two_file_is_never_keyed_as_season_one() {
+        use animeos_anilist::Event;
+        let mut meta = hand_added(&["[G] Show S01E03.mkv", "[G] Show S02E03.mkv"]);
+        meta.apply(Event::Matched(vec![("show#1".into(), Some(shown(1, "Show")))]));
+        let hash = "ab".repeat(20);
+        let (key, show) = file_key(&meta, &hash, "[G] Show S02E03.mkv", 1, None);
+        assert_eq!((key, show), (watch_key(&hash, 1), 0));
+        let files = vec![(hash.clone(), 0, "[G] Show S01E03.mkv".to_string()), (hash.clone(), 1, "[G] Show S02E03.mkv".to_string())];
+        assert_eq!(key_moves(&meta, files.clone()), vec![(watch_key(&hash, 0), MediaKey::al(1, 3))]);
+        meta.apply(Event::Matched(vec![("show#2".into(), Some(shown(2, "Show II")))]));
+        assert_eq!(file_key(&meta, &hash, "[G] Show S02E03.mkv", 1, None), (MediaKey::al(2, 3), 2));
+        assert_eq!(
+            key_moves(&meta, files),
+            vec![(watch_key(&hash, 0), MediaKey::al(1, 3)), (watch_key(&hash, 1), MediaKey::al(2, 3))]
+        );
     }
 
     #[test]
