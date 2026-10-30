@@ -890,7 +890,6 @@ impl App {
     }
 
     pub(super) fn search_failed(&mut self) {
-        self.search.anilist.token = 0;
         self.search.anilist.loading = false;
         self.search.anilist.failed = true;
         if self.screen == Screen::Search {

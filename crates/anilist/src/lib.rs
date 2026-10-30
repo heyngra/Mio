@@ -31,6 +31,7 @@ const SEARCH_CHUNK: usize = 6;
 const ART_THREADS: usize = 6;
 const RETRY_LATER: Duration = Duration::from_secs(5 * 60);
 const RETRY_FLOOR: Duration = Duration::from_secs(1);
+const BROWSE_RETRY: Duration = Duration::from_secs(8);
 const ART_TRIES: u32 = 4;
 const ART_RETRY: Duration = Duration::from_secs(10);
 
@@ -166,18 +167,24 @@ impl Service {
                             Err(_) => break,
                         },
                     };
-                    let mut asks: Vec<Ask> = first.into_iter().collect();
-                    asks.extend(ask_rx.try_iter());
+                    let mut fresh: Vec<Ask> = first.into_iter().collect();
+                    fresh.extend(ask_rx.try_iter());
                     let time = Instant::now();
+                    if fresh.iter().any(|a| matches!(a, Ask::Browse { .. })) {
+                        owed.retain(|(_, ask)| !matches!(ask, Ask::Browse { .. }));
+                    }
                     let (due, waiting): (Vec<_>, Vec<_>) = owed.into_iter().partition(|(at, _)| *at <= time);
                     owed = waiting;
-                    asks.extend(due.into_iter().map(|(_, ask)| ask));
+                    let mut asks: Vec<Ask> = due.into_iter().map(|(_, ask)| ask).collect();
+                    asks.extend(fresh);
                     for ask in latest(asks) {
                         worker.ask(ask.clone());
-                        if kept(&ask)
-                            && let Some(at) = worker.later.take()
-                        {
-                            owed.push((at.max(time + RETRY_FLOOR), ask));
+                        if let Some(at) = worker.later.take() {
+                            if kept(&ask) {
+                                owed.push((at.max(time + RETRY_FLOOR), ask));
+                            } else if matches!(ask, Ask::Browse { .. }) {
+                                owed.push((at.min(time + BROWSE_RETRY).max(time + RETRY_FLOOR), ask));
+                            }
                         }
                     }
                 }
