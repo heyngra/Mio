@@ -74,6 +74,7 @@ pub struct RepositoryInfo {
 pub struct UpdateReport {
     pub added: usize,
     pub updated: usize,
+    pub removed: usize,
     pub failed: Vec<String>,
 }
 
@@ -240,18 +241,28 @@ impl Extensions {
         });
     }
 
-    pub fn restore(&self, done: impl FnOnce(Vec<(String, Result<usize, String>)>) + Send + 'static) {
+    pub fn restore(
+        &self,
+        cached: impl FnOnce(Vec<(String, Result<usize, String>)>) + Send + 'static,
+        done: impl FnOnce(UpdateReport) + Send + 'static,
+    ) {
         let this = self.clone();
         thread::spawn(move || {
             let report = this
                 .repositories()
                 .into_iter()
                 .map(|link| {
-                    let r = this.load_repository(&link, false).map(|v| v.len());
+                    let spec = loader::normalize_spec(&link);
+                    let r = this.shared.loader.sources_cached(&spec).map_err(|e| format!("{e:#}")).map(|configs| {
+                        let count = configs.len();
+                        this.reload(&spec, configs);
+                        count
+                    });
                     (link, r)
                 })
                 .collect();
-            done(report);
+            cached(report);
+            done(this.check_all());
         });
     }
 
@@ -272,27 +283,42 @@ impl Extensions {
 
     pub fn check_updates(&self, done: impl FnOnce(UpdateReport) + Send + 'static) {
         let this = self.clone();
-        thread::spawn(move || {
-            let mut report = UpdateReport::default();
-            for link in this.repositories() {
-                match this.check_repository(&link) {
-                    Ok((added, updated)) => {
-                        report.added += added;
-                        report.updated += updated;
-                    }
-                    Err(e) => {
-                        eprintln!("extensions: {link}: {e}");
-                        report.failed.push(link);
-                    }
-                }
-            }
-            done(report);
-        });
+        thread::spawn(move || done(this.check_all()));
     }
 
-    fn check_repository(&self, link: &str) -> Result<(usize, usize), String> {
+    fn check_all(&self) -> UpdateReport {
+        let mut report = UpdateReport::default();
+        for link in self.repositories() {
+            match self.check_repository(&link) {
+                Ok((added, updated, removed)) => {
+                    report.added += added;
+                    report.updated += updated;
+                    report.removed += removed;
+                }
+                Err(e) => {
+                    eprintln!("extensions: {link}: {e}");
+                    report.failed.push(link);
+                }
+            }
+        }
+        report
+    }
+
+    fn check_repository(&self, link: &str) -> Result<(usize, usize, usize), String> {
         let spec = loader::normalize_spec(link);
         let fresh = self.shared.loader.sources_fresh(&spec).map_err(|e| format!("{e:#}"))?;
+        let removed = {
+            let mut state = self.shared.state.lock().unwrap();
+            let before = state.entries.len();
+            state.entries.retain(|e| {
+                let keep = e.repository != spec || fresh.iter().any(|c| c.id == e.config.id);
+                if !keep {
+                    self.shared.runtime.forget(&e.config.id);
+                }
+                keep
+            });
+            before - state.entries.len()
+        };
         let (gained, changed) = {
             let state = self.shared.state.lock().unwrap();
             let (mut gained, mut changed) = (Vec::new(), Vec::new());
@@ -307,7 +333,7 @@ impl Extensions {
         };
         let updated = self.reload(&spec, changed);
         let added = self.reload(&spec, gained);
-        Ok((added, updated))
+        Ok((added, updated, removed))
     }
 
     fn load_repository(&self, link: &str, remember: bool) -> Result<Vec<SourceInfo>, String> {

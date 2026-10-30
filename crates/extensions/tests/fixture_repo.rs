@@ -161,7 +161,7 @@ fn a_repository_loads_and_a_query_gives_a_ranked_answer() {
     assert_eq!(Extensions::start(store.clone(), options()).repositories().len(), 1);
 
     let again = Extensions::start(store, options());
-    let restored = wait(|done| again.restore(move |r| done(r)));
+    let restored = wait(|done| again.restore(move |r| done(r), |_| {}));
     assert_eq!(restored.len(), 1);
     assert_eq!(restored[0].1, Ok(4));
     assert_eq!(again.sources().iter().filter(|s| s.status == Status::Ready).count(), 3);

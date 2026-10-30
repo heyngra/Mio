@@ -92,7 +92,7 @@ impl ExtState {
 
 impl App {
     pub(super) fn restore_extensions(&mut self) {
-        self.ext.engine.restore(|_| post(App::refresh_extensions));
+        self.ext.engine.restore(|_| post(App::refresh_extensions), |_| post(App::refresh_extensions));
     }
 
     pub(super) fn refresh_extensions(&mut self) {
@@ -147,7 +147,14 @@ impl App {
             };
             self.push_toast(Toast::new(Kind::Ok, "circle-check", text));
         }
-        if report.added == 0 && report.updated == 0 && report.failed.is_empty() {
+        if report.removed > 0 {
+            let text = match report.removed {
+                1 => "1 extension removed".to_owned(),
+                n => format!("{n} extensions removed"),
+            };
+            self.push_toast(Toast::new(Kind::Ok, "circle-check", text));
+        }
+        if report.added == 0 && report.updated == 0 && report.removed == 0 && report.failed.is_empty() {
             self.push_toast(Toast::new(Kind::Ok, "circle-check", "Extensions are up to date"));
         }
         for link in &report.failed {
