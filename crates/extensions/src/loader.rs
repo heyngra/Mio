@@ -210,6 +210,13 @@ pub fn imports(code: &str) -> Vec<String> {
         .collect()
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Mode {
+    Fresh,
+    Fallback,
+    Cached,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Bundle {
     pub version: String,
@@ -242,14 +249,18 @@ impl Loader {
     }
 
     pub fn sources(&self, spec: &str) -> Result<Vec<SourceConfig>> {
-        self.sources_with(spec, true)
+        self.sources_with(spec, Mode::Fallback)
     }
 
     pub fn sources_fresh(&self, spec: &str) -> Result<Vec<SourceConfig>> {
-        self.sources_with(spec, false)
+        self.sources_with(spec, Mode::Fresh)
     }
 
-    fn sources_with(&self, spec: &str, cached: bool) -> Result<Vec<SourceConfig>> {
+    pub fn sources_cached(&self, spec: &str) -> Result<Vec<SourceConfig>> {
+        self.sources_with(spec, Mode::Cached)
+    }
+
+    fn sources_with(&self, spec: &str, cached: Mode) -> Result<Vec<SourceConfig>> {
         let mut out = Vec::new();
         let mut seen = HashSet::new();
         self.collect(&normalize_spec(spec), 0, cached, &mut out, &mut seen)?;
@@ -258,8 +269,12 @@ impl Loader {
         Ok(out)
     }
 
-    fn index(&self, spec: &str, cached: bool) -> Result<Index> {
+    fn index(&self, spec: &str, cached: Mode) -> Result<Index> {
         let name = format!("ext-index-{}", fnv(spec));
+        if cached == Mode::Cached {
+            let body: String = self.blob_json(&name).ok_or_else(|| anyhow!("nothing is stored for it"))?;
+            return parse_index(&body);
+        }
         match fetch_first(&self.http, &index_candidates(spec, &self.hosts)) {
             Ok((_, body)) => {
                 let index = parse_index(&body)?;
@@ -267,7 +282,7 @@ impl Loader {
                 Ok(index)
             }
             Err(e) => {
-                let stored: Option<String> = if cached { self.blob_json(&name) } else { None };
+                let stored: Option<String> = if cached == Mode::Fallback { self.blob_json(&name) } else { None };
                 match stored {
                     Some(body) => parse_index(&body),
                     None => Err(e),
@@ -280,7 +295,7 @@ impl Loader {
         &self,
         spec: &str,
         depth: usize,
-        cached: bool,
+        cached: Mode,
         out: &mut Vec<SourceConfig>,
         seen: &mut HashSet<String>,
     ) -> Result<()> {
