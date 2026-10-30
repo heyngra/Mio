@@ -4,6 +4,7 @@ use animeos_core::chapters::{Chapter, Skip, ending, opening, skip};
 use animeos_core::resume::ResumeState;
 use slint::{ComponentHandle, ModelRc, SharedString, TimerMode, VecModel};
 
+use super::torrents::buffer_pill;
 use super::{App, NEXT_LEAD, OVERLAY_TIMEOUT, POKE_THROTTLE, TICK, to_model, with_app};
 use crate::art;
 use crate::fmt;
@@ -83,9 +84,13 @@ impl App {
         p.set_error(self.pstate.error.clone().unwrap_or_default().into());
         p.set_controls(controls);
         p.set_position(fraction);
-        let buffered = match self.player.buffered_until() {
-            Some(t) if duration > 0.0 => (t / duration).clamp(0.0, 1.0) as f32,
-            _ => fraction,
+        let mpv_until = self.player.buffered_until();
+        let buffered = match self.stream_buffer() {
+            Some(held) => crate::stream::buffered_fraction(position, duration, held.file_size, held.ahead, mpv_until),
+            None => match mpv_until {
+                Some(t) if duration > 0.0 => (t / duration).clamp(0.0, 1.0) as f32,
+                _ => fraction,
+            },
         };
         p.set_buffered(buffered.max(fraction));
         p.set_time_now(fmt::time(position).into());
@@ -100,6 +105,10 @@ impl App {
         p.set_volume(self.prefs.volume as f32 / 100.0);
         p.set_muted(self.prefs.muted);
         p.set_volume_icon(icon(volume_icon(self.prefs.muted, self.prefs.volume)));
+        let (release, status, ready) = self.upnext.card();
+        p.set_next_release(release.into());
+        p.set_next_status(status.into());
+        p.set_next_ready(ready);
         p.set_has_next(self.playing.as_ref().is_some_and(|p| p.next.is_some()));
         p.set_has_episodes(self.playing.as_ref().is_some_and(|p| p.series.is_some()));
         p.set_has_subs(!self.pstate.sub_tracks.is_empty());
@@ -107,6 +116,9 @@ impl App {
         p.set_skip_label(skip_label(&self.pstate.chapters, position).into());
         p.set_buffering(self.pstate.loaded && self.pstate.buffering);
         p.set_buffer_percent(self.pstate.buffer_percent as i32);
+        let (speed, peers) = self.stream_buffer().map_or_else(Default::default, |s| buffer_pill(s.down_bps, s.peers));
+        p.set_buffer_speed(speed.into());
+        p.set_buffer_peers(peers.into());
         let stats = if self.show_stats {
             self.stats_text()
         } else {
@@ -786,6 +798,7 @@ impl App {
             self.tick_timer.stop();
         }
         self.wake_for_next(card);
+        self.upnext_arm();
         self.retime_torrents();
     }
 

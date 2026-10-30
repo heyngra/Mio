@@ -117,6 +117,9 @@ const ICONS: &[(&str, &[u8])] = &[
     ("triangle-alert", include_bytes!("../ui/icons/triangle-alert.svg")),
     ("circle-minus", include_bytes!("../ui/icons/circle-minus.svg")),
     ("search-x", include_bytes!("../ui/icons/search-x.svg")),
+    ("rewind", include_bytes!("../ui/icons/rewind.svg")),
+    ("upload", include_bytes!("../ui/icons/upload.svg")),
+    ("gauge", include_bytes!("../ui/icons/gauge.svg")),
 ];
 
 pub(crate) fn svg(name: &str) -> Option<&'static [u8]> {
