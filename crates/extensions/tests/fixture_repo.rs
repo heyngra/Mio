@@ -198,7 +198,8 @@ fn a_pick_opens_finds_its_file_and_plays_under_the_episode_key() {
     assert!(!again[next].hard_to_decode);
     let stutter = ask(&ext, request(5, false)).releases;
     let only_stutter: Vec<_> = stutter.into_iter().filter(|r| r.hard_to_decode).collect();
-    assert_eq!(choose(&only_stutter, None, warn), None);
+    let last_resort = choose(&only_stutter, None, warn).expect("a release that may stutter");
+    assert!(only_stutter[last_resort].seeders > 0);
 
     let engine = Engine::start(TorrentConfig {
         budget_bytes: seeder::BUDGET,
@@ -214,7 +215,7 @@ fn a_pick_opens_finds_its_file_and_plays_under_the_episode_key() {
     engine.open(link, move |m| drop(tx.send(m)));
     let meta = rx.recv_timeout(Duration::from_secs(60)).unwrap().expect("metadata");
     let files: Vec<BatchFile> = meta.files.iter().map(|f| BatchFile { index: f.index, path: f.path.clone(), size: f.size }).collect();
-    let wanted = Wanted { episode: 5, absolute: Some(5), season: Some(1), episode_count: Some(12) };
+    let wanted = Wanted { episode: 5, absolute: Some(5), season: Some(1), episode_count: Some(12), movie: false };
     let file = pick_episode(&files, wanted).expect("the episode's file");
     assert_eq!(files[file].path, "episode.mkv");
     let batch: Vec<BatchFile> = (1..=12)
@@ -264,7 +265,7 @@ fn a_batch_streams_the_file_of_the_episode() {
     let meta = rx.recv_timeout(Duration::from_secs(60)).unwrap().expect("metadata");
     assert_eq!(meta.videos().count(), 5);
     let files: Vec<BatchFile> = meta.files.iter().map(|f| BatchFile { index: f.index, path: f.path.clone(), size: f.size }).collect();
-    let wanted = Wanted { episode: 3, absolute: None, season: Some(1), episode_count: Some(5) };
+    let wanted = Wanted { episode: 3, absolute: None, season: Some(1), episode_count: Some(5), movie: false };
     let file = pick_episode(&files, wanted).expect("episode 3 is in the batch");
     let picked = files.iter().find(|f| f.index == file).unwrap();
     assert!(picked.path.contains("Test Show - 03"), "{}", picked.path);
