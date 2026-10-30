@@ -4,6 +4,7 @@ mod app;
 mod browser;
 mod calendar;
 mod display;
+mod ext_page;
 mod fmt;
 mod gesture;
 mod home;

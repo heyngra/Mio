@@ -20,6 +20,7 @@ import { ScheduleScreen } from "browse/schedule.slint";
 import { TorrentsScreen } from "browse/torrents.slint";
 import { ShowsScreen } from "browse/shows.slint";
 import { SettingsScreen } from "settings/screen.slint";
+import { ExtensionSourceScreen } from "settings/source.slint";
 import { Settings } from "settings/state.slint";
 import { OnboardingScreen } from "onboarding/screen.slint";
 import { ChoicePage, Choice } from "settings/choice.slint";
@@ -31,6 +32,7 @@ import { Overlay } from "overlays/state.slint";
 import { QuickSettings, TileData } from "overlays/quick-settings.slint";
 import { Mixer } from "overlays/mixer.slint";
 import { AddTorrentModal } from "overlays/add-torrent.slint";
+import { AddRepositoryModal } from "overlays/add-repository.slint";
 import { TorrentPicker } from "overlays/torrent-picker.slint";
 import { TorrentFilesModal } from "overlays/torrent-files.slint";
 import { SignInDialog } from "overlays/sign-in.slint";
@@ -282,6 +284,32 @@ export component AppWindow inherits Window {
                 if root.view == 4: SettingsScreen {
                     width: parent.width;
                     height: parent.height;
+                }
+                if root.view == 14: ExtensionSourceScreen {
+                    width: parent.width;
+                    height: parent.height;
+                    name: Settings.source-name;
+                    sub: Settings.source-sub;
+                    accuracy: Settings.source-accuracy;
+                    accuracy-kind: Settings.source-accuracy-kind;
+                    speed: Settings.source-speed;
+                    unregulated: Settings.source-unregulated;
+                    groups: Settings.groups;
+                    key-stop: Settings.key-stop;
+                    nav-focused: Settings.nav-focused;
+                    updates-badge: Settings.updates-badge;
+                    nav-picked(i) => {
+                        Settings.nav-picked(i);
+                    }
+                    row-picked(i) => {
+                        Settings.row-picked(i);
+                    }
+                    row-switched(i, on) => {
+                        Settings.row-switched(i, on);
+                    }
+                    back => {
+                        Settings.source-back();
+                    }
                 }
                 if root.view == 9: ScheduleScreen {
                     width: parent.width;
@@ -637,11 +665,37 @@ export component AppWindow inherits Window {
                 Overlay.play-link();
             }
         }
-        if Overlay.open == 3 && Overlay.link-osk: Osk {
-            go-label: @tr("Done");
+        if Overlay.open == 7: AddRepositoryModal {
+            width: parent.width;
+            height: parent.height;
+            title: Overlay.repo-title;
+            sub: Overlay.repo-sub;
+            text: Overlay.repo-text;
+            action: Overlay.repo-action;
+            osk: Overlay.repo-osk;
+            error: Overlay.repo-error;
+            ready: Overlay.repo-ready;
+            busy: Overlay.repo-busy;
+            focused: Overlay.focused;
+            field-tapped => {
+                Overlay.repo-tapped();
+            }
+            paste => {
+                Overlay.repo-paste();
+            }
+            cancel => {
+                Overlay.repo-cancel();
+            }
+            primary => {
+                Overlay.repo-primary();
+            }
+        }
+        if (Overlay.open == 3 && Overlay.link-osk) || (Overlay.open == 7 && Overlay.repo-osk): Osk {
+            go-label: Overlay.open == 7 ? Overlay.repo-action : @tr("Done");
             layout: root.osk-layout;
             y: parent.height - self.height;
             width: parent.width;
+            dim: Overlay.open == 7;
             typed(text) => {
                 Overlay.osk-typed(text);
             }

@@ -83,6 +83,9 @@ export component NetworkScreen inherits Rectangle {
                         picked(id) => {
                             root.row-picked(id);
                         }
+                        switched(id, v) => {
+                            root.row-picked(id);
+                        }
                         at-focus(y, h) => {
                             root.reveal(y, h);
                         }

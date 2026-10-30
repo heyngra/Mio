@@ -53,6 +53,22 @@ impl App {
         self.sync_overlays();
     }
 
+    pub(super) fn sheet_osk_typed(&mut self, text: &str) {
+        match self.sheet() {
+            super::torrents::ADD => self.torrent_osk_typed(text),
+            super::extensionsui::REPO => self.extension_osk_typed(text),
+            _ => {}
+        }
+    }
+
+    pub(super) fn sheet_osk_close(&mut self) {
+        match self.sheet() {
+            super::torrents::ADD => self.torrent_osk_close(),
+            super::extensionsui::REPO => self.extension_osk_close(),
+            _ => {}
+        }
+    }
+
     fn quick_stops(&self) -> Vec<i32> {
         let mut stops = Vec::new();
         if self.has_wifi_tile() {
@@ -88,7 +104,7 @@ impl App {
     pub(super) fn sync_sheet(&mut self) {
         let Some(ui) = self.ui() else { return };
         let open = self.sheet();
-        if open == 0 {
+        if open == 0 || open == super::extensionsui::REPO {
             return;
         }
         let status = self.status_info();
@@ -137,6 +153,9 @@ impl App {
         }
         if matches!(open, super::torrents::ADD | super::torrents::FILES) {
             return self.input_torrent_sheet(open, input);
+        }
+        if open == super::extensionsui::REPO {
+            return self.input_extension_sheet(input);
         }
         match input.key {
             Key::Escape | Key::Backspace => self.close_sheet(),

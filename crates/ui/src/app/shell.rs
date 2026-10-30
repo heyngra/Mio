@@ -308,7 +308,9 @@ impl App {
             | Screen::Wifi
             | Screen::Keyboard
             | Screen::Theme
-            | Screen::Timezone => 6,
+            | Screen::Timezone
+            | Screen::ExtensionSource
+            | Screen::ExtensionChoice => 6,
             Screen::Player => 0,
         }
     }

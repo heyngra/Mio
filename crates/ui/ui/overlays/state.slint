@@ -48,6 +48,19 @@ export global Overlay {
     callback osk-typed(string);
     callback osk-close();
 
+    in property <string> repo-title;
+    in property <string> repo-sub;
+    in property <string> repo-text;
+    in property <string> repo-action;
+    in property <bool> repo-osk;
+    in property <bool> repo-error;
+    in property <bool> repo-ready;
+    in property <bool> repo-busy;
+    callback repo-tapped();
+    callback repo-paste();
+    callback repo-cancel();
+    callback repo-primary();
+
     in property <string> files-name;
     in property <string> files-summary;
     in property <[TorrentFileData]> files;

@@ -12,7 +12,17 @@ export global Settings {
     in property <[SettingsGroupData]> groups;
     in property <AccountData> anilist;
     in property <AccountData> mal;
+    in property <bool> checking;
+    in property <string> source-name;
+    in property <string> source-sub;
+    in property <string> source-accuracy;
+    in property <string> source-accuracy-kind: "normal";
+    in property <string> source-speed;
+    in property <bool> source-unregulated;
     callback nav-picked(int);
     callback row-picked(int);
+    callback row-switched(int, bool);
+    callback row-action(int);
+    callback source-back();
     callback theme-picked(int);
 }
