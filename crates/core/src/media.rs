@@ -7,6 +7,24 @@ impl MediaKey {
     pub fn from_path(path: &Path) -> Self {
         Self(path.to_string_lossy().replace('\\', "/"))
     }
+
+    pub fn al(anilist_id: i64, episode: u32) -> Self {
+        Self(format!("al:{anilist_id}:{episode}"))
+    }
+
+    pub fn parse_al(&self) -> Option<(i64, u32)> {
+        let (id, episode) = self.0.strip_prefix("al:")?.split_once(':')?;
+        Some((id.parse().ok()?, episode.parse().ok()?))
+    }
+
+    pub fn torrent(info_hash: &str, file: usize) -> Self {
+        Self(format!("bt:{info_hash}:{file}"))
+    }
+
+    pub fn parse_torrent(&self) -> Option<(String, usize)> {
+        let (hash, file) = self.0.strip_prefix("bt:")?.split_once(':')?;
+        Some((hash.to_owned(), file.parse().ok()?))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -18,5 +36,35 @@ pub struct FileEntry {
 impl FileEntry {
     pub fn key(&self) -> MediaKey {
         MediaKey::from_path(&self.path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn al_keys_round_trip() {
+        let key = MediaKey::al(154587, 6);
+        assert_eq!(key.0, "al:154587:6");
+        assert_eq!(key.parse_al(), Some((154587, 6)));
+        assert_eq!(MediaKey::al(-52991, 1).parse_al(), Some((-52991, 1)));
+        assert_eq!(MediaKey("D:/anime/a.mkv".into()).parse_al(), None);
+        assert_eq!(MediaKey("al:x:1".into()).parse_al(), None);
+        assert_eq!(MediaKey("bt:abc:1".into()).parse_al(), None);
+    }
+
+    #[test]
+    fn torrent_keys_round_trip() {
+        let key = MediaKey::torrent("abc123", 4);
+        assert_eq!(key.0, "bt:abc123:4");
+        assert_eq!(key.parse_torrent(), Some(("abc123".into(), 4)));
+        assert_eq!(MediaKey::from_path(Path::new("D:\\a\\b.mkv")).parse_torrent(), None);
+        assert_eq!(MediaKey::al(1, 2).parse_torrent(), None);
+    }
+
+    #[test]
+    fn path_keys_use_forward_slashes() {
+        assert_eq!(MediaKey::from_path(Path::new("D:\\anime\\a.mkv")).0, "D:/anime/a.mkv");
     }
 }
