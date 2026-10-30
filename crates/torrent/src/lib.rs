@@ -27,6 +27,7 @@ pub enum Link {
     Magnet(String),
     File(Vec<u8>),
     Hash(String),
+    Url(String),
 }
 
 impl Link {
@@ -39,10 +40,22 @@ impl Link {
         hex.then(|| Link::Hash(text.to_ascii_lowercase()))
     }
 
+    pub fn from_release(link: &str, hash: &str) -> Option<Link> {
+        let link = link.trim();
+        if link.len() >= 8 && link[..8].eq_ignore_ascii_case("magnet:?") {
+            return Link::parse(link);
+        }
+        if link.starts_with("http://") || link.starts_with("https://") {
+            return Some(Link::Url(link.to_owned()));
+        }
+        Link::parse(hash).or_else(|| Link::parse(link))
+    }
+
     pub fn info_hash(&self) -> Option<String> {
         match self {
             Link::Magnet(m) => magnet_hash(m),
             Link::Hash(h) => Some(h.clone()),
+            Link::Url(_) => None,
             Link::File(bytes) => librqbit::torrent_from_bytes(bytes)
                 .ok()
                 .map(|t| t.info_hash.as_string()),
@@ -53,6 +66,7 @@ impl Link {
         match self {
             Link::Magnet(m) => AddTorrent::from_url(m.clone()),
             Link::Hash(h) => AddTorrent::from_url(format!("magnet:?xt=urn:btih:{h}")),
+            Link::Url(u) => AddTorrent::from_url(u.clone()),
             Link::File(bytes) => AddTorrent::from_bytes(bytes.clone()),
         }
     }
@@ -490,6 +504,12 @@ mod tests {
         assert_eq!(Link::parse(&format!("  {hash}\n")), Some(Link::Hash(hash.into())));
         assert_eq!(Link::Magnet(magnet).info_hash().as_deref(), Some(hash));
         assert_eq!(Link::parse("https://example.com/a.torrent"), None);
+        assert_eq!(
+            Link::from_release("https://example.com/a.torrent", hash),
+            Some(Link::Url("https://example.com/a.torrent".into()))
+        );
+        assert_eq!(Link::from_release("", hash), Some(Link::Hash(hash.into())));
+        assert_eq!(Link::from_release("not a link", ""), None);
         assert_eq!(Link::parse("magnet:?dn=nothing"), None);
         assert_eq!(Link::parse(""), None);
     }
