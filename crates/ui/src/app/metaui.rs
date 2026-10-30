@@ -70,6 +70,7 @@ impl App {
         }
         if matched {
             self.refresh_keys();
+            self.migrate_torrent_keys();
         }
         if (changed || offline) && !self.meta_timer.running() {
             self.meta_timer.start(TimerMode::SingleShot, BATCH, || {
@@ -112,7 +113,10 @@ impl App {
                 self.sync_home();
             }
             Screen::Library => self.sync_library(),
-            Screen::Series => self.sync_series(),
+            Screen::Series => {
+                self.series_rows_changed();
+                self.sync_series();
+            }
             Screen::Preview => self.sync_preview(),
             Screen::Shows => self.sync_shows(),
             Screen::Search => self.sync_search(),

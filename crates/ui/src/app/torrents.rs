@@ -1,9 +1,11 @@
 use std::collections::VecDeque;
 use std::fmt::Write as _;
+use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use animeos_core::batch::{BatchFile, Wanted, pick_episode};
-use animeos_core::media::MediaKey;
+use animeos_core::library::build_library;
+use animeos_core::media::{FileEntry, MediaKey};
 use animeos_core::parse::parse_filename;
 use animeos_core::resume::{Progress, ResumeState, classify};
 use animeos_torrent::stats::{MAP_AHEAD, MAP_BEHIND, MAP_PLAYHEAD};
@@ -344,6 +346,9 @@ impl App {
         match result {
             Ok(meta) => {
                 let target = self.torrents.target.clone();
+                if target.is_none() {
+                    self.lookup_torrent_show(&meta);
+                }
                 let found = target
                     .as_ref()
                     .and_then(|t| pick_episode(&batch_files(&meta), t.wanted));
@@ -1034,6 +1039,55 @@ impl App {
         self.push_toast(Toast::new(Kind::Info, "magnet", "Opening torrent").key("torrent-open"));
     }
 
+    fn lookup_torrent_show(&mut self, meta: &Meta) {
+        let files = meta.videos().map(|f| FileEntry { path: PathBuf::from(&f.path), size: f.size });
+        if let Some(series) = build_library(files).series.first() {
+            self.meta.lookup_extra(series);
+        }
+    }
+
+    pub(super) fn migrate_torrent_keys(&mut self) {
+        let mut files: Vec<(String, usize, String)> = Vec::new();
+        if let Some(meta) = &self.torrents.meta {
+            files.extend(meta.videos().map(|f| (meta.info_hash.clone(), f.index, f.path.clone())));
+        }
+        if let Some(c) = &self.torrents.current {
+            files.extend(c.files.iter().map(|f| (c.info_hash.clone(), f.index, f.path.clone())));
+        }
+        let mut moves = Vec::new();
+        for (hash, index, path) in files {
+            let parsed = parse_filename(file_name(&path));
+            let (Some(show), Some(number)) = (self.meta.titled(&parsed.title), parsed.episode.as_ref()) else { continue };
+            let pair = (watch_key(&hash, index), MediaKey::al(show.id, number.number));
+            if !moves.contains(&pair) {
+                moves.push(pair);
+            }
+        }
+        if moves.is_empty() {
+            return;
+        }
+        match animeos_store::keys::migrate(&**self.aliases.inner(), &moves) {
+            Ok(0) => {}
+            Ok(_) => self.rebuild_home(),
+            Err(e) => eprintln!("animeos: cannot move the progress of a torrent to episode keys: {e:#}"),
+        }
+        for (old, new) in &moves {
+            if let Some(c) = &mut self.torrents.current
+                && c.key == *old
+                && let Some((show, _)) = new.parse_al()
+            {
+                c.key = new.clone();
+                c.show = show;
+            }
+            if let Some(p) = &mut self.playing
+                && p.stream
+                && p.key == *old
+            {
+                p.key = new.clone();
+            }
+        }
+    }
+
     fn stream_key(&self, hash: &str, path: &str, file: usize, target: Option<&Target>) -> (MediaKey, i64) {
         if let Some(t) = target {
             return (MediaKey::al(t.show, t.wanted.episode), t.show);
@@ -1047,7 +1101,11 @@ impl App {
 
     fn stream_header(&self, current: &Current) -> ((String, String), Option<usize>) {
         let Some(t) = &current.target else {
-            return ((current.title.clone(), String::new()), None);
+            let known = current.key.parse_al().and_then(|(id, n)| Some((self.meta.by_id(id)?.title().to_owned(), n)));
+            return match known {
+                Some((title, n)) => ((title, format!("E{n}")), None),
+                None => ((current.title.clone(), String::new()), None),
+            };
         };
         let next = next_target(t).and_then(|n| pick_episode(&current.files, n.wanted)).filter(|f| *f != current.file_index);
         ((t.title.clone(), format!("E{}", t.wanted.episode)), next)

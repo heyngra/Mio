@@ -15,6 +15,7 @@ pub struct Meta {
     matches: HashMap<String, Option<i64>>,
     shows: HashMap<i64, Arc<Show>>,
     seasons: HashMap<String, Vec<(u32, String)>>,
+    extra: HashMap<String, Vec<(u32, String)>>,
     asked: HashSet<String>,
     art: RefCell<ArtCache>,
     tokens: Cell<u64>,
@@ -52,6 +53,22 @@ impl Meta {
                     .filter(|q| !self.matches.contains_key(&q.key) && !self.asked.contains(&q.key)),
             );
         }
+        self.asked.extend(wanted.iter().map(|q| q.key.clone()));
+        if let Some(service) = &self.service {
+            service.resolve(wanted);
+        }
+    }
+
+    pub fn lookup_extra(&mut self, series: &Series) {
+        let list = queries(series);
+        self.extra.insert(
+            series.key.clone(),
+            list.iter().map(|q| (q.season, q.key.clone())).collect(),
+        );
+        let wanted: Vec<_> = list
+            .into_iter()
+            .filter(|q| !self.matches.contains_key(&q.key) && !self.asked.contains(&q.key))
+            .collect();
         self.asked.extend(wanted.iter().map(|q| q.key.clone()));
         if let Some(service) = &self.service {
             service.resolve(wanted);
@@ -165,7 +182,8 @@ impl Meta {
 
     fn by_key(&self, key: &str) -> Option<&Show> {
         self.seasons
-            .get(key)?
+            .get(key)
+            .or_else(|| self.extra.get(key))?
             .iter()
             .find_map(|(_, match_key)| self.show(match_key))
     }

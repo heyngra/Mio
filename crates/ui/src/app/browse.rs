@@ -20,7 +20,7 @@ use crate::library::{Focus, Sort, Status};
 use crate::nav::ListNav;
 use crate::overlays::{Kind, Modal};
 use crate::screen::{Action, Screen};
-use crate::series::{Focus as SeriesFocus, PER_PAGE, SeriesState};
+use crate::series::{Focus as SeriesFocus, PER_PAGE, Remote, Row, SeriesState};
 use crate::browser::Location;
 use crate::{Browse, CardData, DriveData, EpisodeData, FileData, FilesData, FilterItem, HeroData, SeriesData, ShelfData, SourceData};
 
@@ -323,6 +323,28 @@ impl App {
         ui_data.set_series_episode(state.map_or(0, |s| if s.tab == 0 { s.local() } else { s.other.index() } as i32));
     }
 
+    pub(super) fn series_remote(&self, series: &Series) -> Option<Remote> {
+        if !self.has_sources() {
+            return None;
+        }
+        let show = self.meta.series(series)?;
+        let show = self.meta.full(show.id).filter(|s| s.full && !s.is_movie())?;
+        if series.episodes.iter().any(|e| e.parsed.season.is_some_and(|n| n > 1)) {
+            return None;
+        }
+        let count = show.episodes.or(show.next_episode.map(|n| n.saturating_sub(1)))?;
+        (count > 0).then_some(Remote { show: show.id, count })
+    }
+
+    pub(super) fn series_rows_changed(&mut self) {
+        let Some(index) = self.series.as_ref().map(|s| s.index) else { return };
+        let Some(series) = self.library.series.get(index) else { return };
+        let remote = self.series_remote(series);
+        if let Some(state) = &mut self.series {
+            state.reopen(series, &*self.store, remote);
+        }
+    }
+
     fn series_data(&self) -> Option<SeriesData> {
         let state = self.series.as_ref()?;
         let series = self.library.series.get(state.index)?;
@@ -330,7 +352,7 @@ impl App {
         let total = series.episodes.len();
         let watched = state.watched();
         let current = state.current();
-        let (first, last) = state.page(series);
+        let (first, last) = state.page();
         let show = self.meta.series(series);
         let banner = show.map_or_else(Image::default, |s| self.meta.image(&s.banner, ArtKind::Banner));
         let cover = show.map_or_else(Image::default, |s| self.meta.image(&s.cover, ArtKind::Cover));
@@ -346,11 +368,11 @@ impl App {
             ],
         };
         let sources = self.series_sources(series);
-        let pages = state.pages(series);
+        let pages = state.pages();
         let ranges: Vec<FilterItem> = (0..pages)
             .map(|page| {
                 let start = page * PER_PAGE + 1;
-                let end = ((page + 1) * PER_PAGE).min(total);
+                let end = ((page + 1) * PER_PAGE).min(state.rows.len());
                 FilterItem {
                     label: format!("{start}–{end}").into(),
                     icon: slint::Image::default(),
@@ -362,12 +384,17 @@ impl App {
             .collect();
         let episodes: Vec<EpisodeData> = (first..last)
             .map(|i| {
-                let episode = &series.episodes[i];
-                let number = episode_number(episode, i);
-                let (season_show, info) = self
-                    .meta
-                    .episode(series, episode)
-                    .map_or((None, None), |(s, info)| (Some(s), info));
+                let (number, season_show, info) = match state.rows[i] {
+                    Row::Local(at) => {
+                        let episode = &series.episodes[at];
+                        let (season_show, info) = self
+                            .meta
+                            .episode(series, episode)
+                            .map_or((None, None), |(s, info)| (Some(s), info));
+                        (episode_number(episode, at), season_show, info)
+                    }
+                    Row::Remote(n) => (n.to_string(), show, show.and_then(|s| s.episode(n))),
+                };
                 let minutes = info
                     .and_then(|e| e.minutes)
                     .or(season_show.and_then(|s| s.duration))
@@ -398,12 +425,12 @@ impl App {
             facts: strings(facts),
             genres: strings(show.into_iter().flat_map(|s| s.genres.iter().take(3).cloned())),
             synopsis: show.map_or("", |s| s.description.as_str()).into(),
-            primary: if total == 0 {
-                SharedString::from("Continue")
-            } else {
-                format!("Continue episode {}", episode_number(&series.episodes[current], current)).into()
+            primary: match state.rows.get(current) {
+                None => SharedString::from("Continue"),
+                Some(Row::Local(at)) => format!("Continue episode {}", episode_number(&series.episodes[*at], *at)).into(),
+                Some(Row::Remote(n)) => format!("Continue episode {n}").into(),
             },
-            progress: format!("Watching · {watched} / {total}").into(),
+            progress: format!("Watching · {watched} / {}", state.rows.len()).into(),
             c1: art::color(c1),
             c2: art::color(c2),
             initials: art::initials(&series.title).into(),
@@ -411,7 +438,7 @@ impl App {
             tabs: self.tab_items(state.tab, show),
             ranges: ModelRc::new(VecModel::from(ranges)),
             range: state.range as i32,
-            range_shown: state.range_shown(series),
+            range_shown: state.range_shown(),
             episodes: ModelRc::new(VecModel::from(episodes)),
             local: true,
             play: false,
@@ -1539,10 +1566,10 @@ impl App {
             let Some(state) = self.series.as_mut() else {
                 return Some(Action::Back);
             };
-            let Some(series) = self.library.series.get(state.index) else {
+            if self.library.series.get(state.index).is_none() {
                 return Some(Action::Back);
-            };
-            series_key(state, series, input, long)
+            }
+            series_key(state, input, long)
         };
         match key {
             SeriesKey::None => None,
@@ -1574,13 +1601,13 @@ impl App {
         match index {
             0 => {
                 let current = state.current();
-                state.jump_to(current, series);
+                state.jump_to(current);
                 let action = state.activate(state.local(), series);
                 self.after_action(action);
                 None
             }
             1 => {
-                state.jump_to_current(series);
+                state.jump_to_current();
                 self.sync_series();
                 None
             }
@@ -1611,10 +1638,7 @@ impl App {
             return;
         }
         let Some(state) = self.series.as_mut() else { return };
-        let Some(series) = self.library.series.get(state.index) else {
-            return;
-        };
-        state.pick_range(page, series);
+        state.pick_range(page);
         self.sync_series();
     }
 
@@ -1642,7 +1666,7 @@ impl App {
             return;
         };
         state.focus = SeriesFocus::Episodes;
-        if state.is_current_page(state.range * PER_PAGE + local, series) {
+        if state.is_current_page(state.range * PER_PAGE + local) {
             state.nav.select(state.range * PER_PAGE + local);
         }
         let action = state.activate(local, series);
@@ -1691,9 +1715,10 @@ impl App {
                 self.save_failed = true;
             }
         }
-        if let Some(state) = &mut self.series {
+        let remote = self.library.series.get(index).and_then(|s| self.series_remote(s));
+        if let (Some(state), Some(series)) = (&mut self.series, self.library.series.get(index)) {
             let nav = state.nav.index();
-            *state = SeriesState::open(index, series, &*self.store);
+            *state = SeriesState::open(index, series, &*self.store, remote);
             state.nav.select(nav);
         }
         self.rebuild_library();
@@ -1722,7 +1747,7 @@ fn next_action(from: usize, forward: bool) -> usize {
     at
 }
 
-fn series_key(state: &mut SeriesState, series: &Series, input: Input, long: bool) -> SeriesKey {
+fn series_key(state: &mut SeriesState, input: Input, long: bool) -> SeriesKey {
     match state.focus {
         SeriesFocus::Actions => match input.key {
             Key::Left => {
@@ -1768,7 +1793,7 @@ fn series_key(state: &mut SeriesState, series: &Series, input: Input, long: bool
                 SeriesKey::Sync
             }
             Key::Down => {
-                state.focus = if state.tab == 0 && state.range_shown(series) {
+                state.focus = if state.tab == 0 && state.range_shown() {
                     SeriesFocus::Range
                 } else {
                     SeriesFocus::Episodes
@@ -1780,14 +1805,14 @@ fn series_key(state: &mut SeriesState, series: &Series, input: Input, long: bool
         },
         SeriesFocus::Range => match input.key {
             Key::Left | Key::Right => {
-                let pages = state.pages(series);
+                let pages = state.pages();
                 let at = state.range;
                 let next = if input.key == Key::Left {
                     (at + pages - 1) % pages
                 } else {
                     (at + 1) % pages
                 };
-                state.pick_range(next, series);
+                state.pick_range(next);
                 SeriesKey::Sync
             }
             Key::Up => {
@@ -1803,7 +1828,7 @@ fn series_key(state: &mut SeriesState, series: &Series, input: Input, long: bool
         },
         SeriesFocus::Episodes => match input.key {
             Key::Up if state.local() == 0 => {
-                state.focus = if state.range_shown(series) {
+                state.focus = if state.range_shown() {
                     SeriesFocus::Range
                 } else {
                     SeriesFocus::Tabs
@@ -1813,7 +1838,7 @@ fn series_key(state: &mut SeriesState, series: &Series, input: Input, long: bool
             Key::Enter | Key::Space => SeriesKey::Episode,
             Key::Escape | Key::Backspace => SeriesKey::Back,
             _ => {
-                if state.step(input, series) {
+                if state.step(input) {
                     SeriesKey::Sync
                 } else {
                     SeriesKey::None
@@ -1842,24 +1867,24 @@ mod tests {
     #[test]
     fn up_from_the_buttons_reaches_see_more_only_when_the_text_runs_long() {
         let show = series();
-        let mut state = SeriesState::open(0, &show, &MemoryStore::new());
+        let mut state = SeriesState::open(0, &show, &MemoryStore::new(), None);
         state.focus = SeriesFocus::Actions;
-        series_key(&mut state, &show, Input::plain(Key::Up), false);
+        series_key(&mut state, Input::plain(Key::Up), false);
         assert_eq!(state.focus, SeriesFocus::Actions);
-        series_key(&mut state, &show, Input::plain(Key::Up), true);
+        series_key(&mut state, Input::plain(Key::Up), true);
         assert_eq!(state.focus, SeriesFocus::Synopsis);
     }
 
     #[test]
     fn enter_opens_and_closes_the_description_and_down_leaves_it() {
         let show = series();
-        let mut state = SeriesState::open(0, &show, &MemoryStore::new());
+        let mut state = SeriesState::open(0, &show, &MemoryStore::new(), None);
         state.focus = SeriesFocus::Synopsis;
-        series_key(&mut state, &show, Input::plain(Key::Enter), true);
+        series_key(&mut state, Input::plain(Key::Enter), true);
         assert!(state.synopsis_open);
-        series_key(&mut state, &show, Input::plain(Key::Space), true);
+        series_key(&mut state, Input::plain(Key::Space), true);
         assert!(!state.synopsis_open);
-        series_key(&mut state, &show, Input::plain(Key::Down), true);
+        series_key(&mut state, Input::plain(Key::Down), true);
         assert_eq!(state.focus, SeriesFocus::Actions);
     }
 }

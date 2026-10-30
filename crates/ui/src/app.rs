@@ -1272,11 +1272,16 @@ impl App {
 
     fn refresh_after_playback(&mut self) {
         self.rebuild_home();
+        let remote = self
+            .series
+            .as_ref()
+            .and_then(|s| self.library.series.get(s.index))
+            .and_then(|series| self.series_remote(series));
         if let Some(s) = &mut self.series {
             let index = s.index;
             if let Some(series) = self.library.series.get(index) {
                 let nav = s.nav.index();
-                *s = SeriesState::open(index, series, &*self.store);
+                *s = SeriesState::open(index, series, &*self.store, remote);
                 s.nav.select(nav);
             }
         }
@@ -2250,9 +2255,11 @@ impl App {
             Action::Play { path, series } => self.start(path, series),
             Action::MarkSeriesWatched(index) => self.mark_series_watched(index),
             Action::OpenShow(id) => self.open_show(id),
+            Action::Find { show, episode, auto } => self.open_find(show, episode, auto),
             Action::OpenSeries(i) => {
                 if let Some(series) = self.library.series.get(i) {
-                    self.series = Some(SeriesState::open(i, series, &*self.store));
+                    let remote = self.series_remote(series);
+                    self.series = Some(SeriesState::open(i, series, &*self.store, remote));
                     if matches!(
                         self.screen,
                         Screen::Home | Screen::Library | Screen::Search | Screen::Schedule | Screen::Preview | Screen::Shows
