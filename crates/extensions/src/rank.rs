@@ -161,6 +161,7 @@ pub const SEED_FLOOR: u32 = 5;
 
 pub fn choose(releases: &[Release], last: Option<(&str, Option<u32>)>, warn: impl Fn(&Release) -> bool) -> Option<usize> {
     let fits = |r: &Release| !warn(r) && r.seeders >= SEED_FLOOR;
+    let alive = |r: &Release| r.seeders > 0;
     if let Some((group, resolution)) = last
         && let Some(i) = releases.iter().position(|r| {
             fits(r) && r.group.as_deref().is_some_and(|g| g.eq_ignore_ascii_case(group)) && r.resolution == resolution
@@ -170,9 +171,10 @@ pub fn choose(releases: &[Release], last: Option<(&str, Option<u32>)>, warn: imp
     }
     releases
         .iter()
-        .position(|r| r.best && !warn(r))
+        .position(|r| r.best && alive(r) && !warn(r))
         .or_else(|| releases.iter().position(fits))
-        .or_else(|| releases.iter().position(|r| !warn(r)))
+        .or_else(|| releases.iter().position(|r| alive(r) && !warn(r)))
+        .or_else(|| releases.iter().position(alive))
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -413,6 +415,14 @@ mod tests {
         let any = merge(vec![("a".into(), vec![raw("[G] Show - 01 (480p)", H1, 50, "low")])], &Prefs::default());
         assert!(any[0].best);
         assert_eq!(any[0].magnet(), format!("magnet:?xt=urn:btih:{H1}"));
+    }
+
+    #[test]
+    fn a_release_with_no_seeders_is_never_picked() {
+        let silent = analyse(&raw("[A] Show - 01 (1080p)", H1, 0, "high"));
+        assert_eq!(choose(std::slice::from_ref(&silent), None, |_| false), None);
+        let heard = analyse(&raw("[B] Show - 01 (1080p)", H1, 3, "high"));
+        assert_eq!(choose(&[silent, heard], None, |_| false), Some(1));
     }
 
     #[test]
