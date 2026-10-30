@@ -38,6 +38,11 @@ pub enum Action {
         series: Option<usize>,
     },
     OpenSeries(usize),
+    Find {
+        show: i64,
+        episode: u32,
+        auto: bool,
+    },
     OpenShow(i64),
     MarkSeriesWatched(usize),
     OpenBrowser(BrowseMode),

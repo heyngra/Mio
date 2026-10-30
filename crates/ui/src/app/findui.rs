@@ -11,6 +11,7 @@ use crate::calendar::days_from_civil;
 use crate::input::{Input, Key};
 use crate::overlays::{Kind, Toast};
 use crate::screen::{Action, Screen};
+use crate::series::Row;
 use crate::{Overlay, PickerSourceData, ReleaseData};
 
 pub(super) const FIND: i32 = 4;
@@ -182,12 +183,15 @@ impl App {
         let show = self.meta.series(series)?;
         let number_of = |e: &animeos_core::library::Episode| e.parsed.episode.as_ref().map(|n| n.number);
         let local: Vec<u32> = series.episodes.iter().filter_map(number_of).collect();
-        let watched = series
-            .episodes
+        let watched = state
+            .rows
             .iter()
             .zip(&state.states)
             .filter(|(_, s)| **s == animeos_core::resume::ResumeState::Watched)
-            .filter_map(|(e, _)| number_of(e))
+            .filter_map(|(row, _)| match row {
+                Row::Local(i) => number_of(&series.episodes[*i]),
+                Row::Remote(n) => Some(*n),
+            })
             .max()
             .unwrap_or(0);
         let count = show.episodes.or(show.next_episode.map(|n| n.saturating_sub(1))).unwrap_or(u32::MAX);
@@ -620,19 +624,17 @@ impl App {
             })
             .collect();
         let in_scope = find.outcome.releases.iter().filter(|r| find.scope_matches(r)).count();
-        let n = find.asked.len();
+        let n = if find.searching || find.waiting {
+            find.outcome.answered.len() + find.outcome.failures.len()
+        } else {
+            find.asked.len()
+        };
         let extensions = if n == 1 { "1 extension".to_owned() } else { format!("{n} extensions") };
         let summary = if state == 2 {
             "No internet connection".to_owned()
-        } else if find.searching || find.waiting {
-            match in_scope {
-                0 => format!("Searching {extensions}"),
-                1 => format!("Searching {extensions} · 1 release"),
-                m => format!("Searching {extensions} · {m} releases"),
-            }
         } else {
             match in_scope {
-                0 => format!("{extensions} searched · no releases"),
+                0 if !(find.searching || find.waiting) => format!("{extensions} searched · no releases"),
                 1 => format!("{extensions} searched · 1 release"),
                 m => format!("{extensions} searched · {m} releases"),
             }
@@ -641,25 +643,10 @@ impl App {
             ("You're offline".to_owned(), "Connect to Wi-Fi to search for torrents".to_owned())
         } else {
             let what = if find.batch { "batches".to_owned() } else { format!("episode {}", find.episode) };
-            let mut tries: Vec<&str> = Vec::new();
-            if !find.batch {
-                tries.push("Batch");
-            }
-            if find.res != 0 {
-                tries.push("another resolution");
-            }
-            let floor = format!("turn off Hide fewer than {SEED_FLOOR} seeds");
-            if find.floor {
-                tries.push(&floor);
-            }
-            let hint = match tries.as_slice() {
-                [] => String::new(),
-                [one] => format!("Try {one}"),
-                [a, b] => format!("Try {a} or {b}"),
-                [a, b, c] => format!("Try {a}, {b}, or {c}"),
-                _ => String::new(),
-            };
-            (format!("No releases for {what}"), hint)
+            (
+                format!("No releases for {what}"),
+                format!("Try Batch, another resolution, or turn off Hide fewer than {SEED_FLOOR} seeds"),
+            )
         };
         let sources: Vec<PickerSourceData> = find
             .asked

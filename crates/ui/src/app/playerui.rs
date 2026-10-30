@@ -191,7 +191,7 @@ impl App {
                         "This file is not part of a series".into(),
                     );
                 };
-                let state = SeriesState::open(series.0, series.1, &*self.store);
+                let state = SeriesState::open(series.0, series.1, &*self.store, None);
                 let current = self.playing.as_ref().map(|p| &p.key);
                 let watched = state
                     .states
