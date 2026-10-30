@@ -125,6 +125,9 @@ impl App {
         .and_then(|i| self.library.series.get(i));
         let by_id = match cell {
             Some(Cell::Show(id)) => self.meta.by_id(*id),
+            Some(Cell::Continue { record, series: None }) => {
+                record.key.parse_al().and_then(|(id, _)| self.meta.by_id(id))
+            }
             _ => None,
         };
         let show = by_id
