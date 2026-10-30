@@ -1595,7 +1595,14 @@ impl App {
     }
 
     fn rebuild_home(&mut self) {
-        let history = self.store.history(HISTORY_LIMIT).unwrap_or_default();
+        let mut history = self.store.history(HISTORY_LIMIT).unwrap_or_default();
+        for record in &mut history {
+            if let Some((id, _)) = record.key.parse_al()
+                && let Some(show) = self.meta.by_id(id)
+            {
+                record.title = show.title().to_owned();
+            }
+        }
         if self.home_history {
             let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
             let local = now + animeos_system::timezone::offset_minutes() * 60;
@@ -1609,23 +1616,19 @@ impl App {
             &self.library,
             &folders,
             Some(&self.home),
-            &self.search.query,
+            "",
             self.airing_heroes(),
         );
-        if self.search.query.is_empty()
-            && let Some(shelf) = self.airing_shelf()
-        {
+        if let Some(shelf) = self.airing_shelf() {
             self.home.add_shelf(shelf);
         }
-        if self.search.query.is_empty() {
-            if let Some(shelf) = self.sequels_shelf() {
-                self.home.push_shelf(shelf);
-            }
-            for shelf in self.anilist_shelves() {
-                self.home.push_shelf(shelf);
-            }
-            self.ask_home_lists();
+        if let Some(shelf) = self.sequels_shelf() {
+            self.home.push_shelf(shelf);
         }
+        for shelf in self.anilist_shelves() {
+            self.home.push_shelf(shelf);
+        }
+        self.ask_home_lists();
     }
 
     fn airing_shelf(&self) -> Option<crate::home::Shelf> {

@@ -88,7 +88,8 @@ fn record_card(record: &WatchRecord, library: &Library) -> (Cell, Card) {
         .unwrap_or_else(|| record_title(record));
     let episode = series
         .and_then(|i| library.series[i].episodes.iter().find(|e| e.file.key() == record.key))
-        .and_then(|e| fmt::episode_label(&e.parsed));
+        .and_then(|e| fmt::episode_label(&e.parsed))
+        .or_else(|| stream_label(record));
     let state = if watching(record) {
         fmt::left((record.duration - record.position).max(0.0))
     } else {
@@ -152,6 +153,11 @@ fn watching(record: &WatchRecord) -> bool {
         })),
         ResumeState::Watched
     )
+}
+
+fn stream_label(record: &WatchRecord) -> Option<String> {
+    let (_, episode) = record.key.parse_al()?;
+    Some(format!("E{episode}"))
 }
 
 fn record_title(record: &WatchRecord) -> String {
@@ -273,7 +279,8 @@ impl HomeState {
                             .unwrap_or_else(|| record_title(r));
                         let episode = series
                             .and_then(|i| library.series[i].episodes.iter().find(|e| e.file.key() == r.key))
-                            .and_then(|e| fmt::episode_label(&e.parsed));
+                            .and_then(|e| fmt::episode_label(&e.parsed))
+                            .or_else(|| stream_label(r));
                         let on_art = match &episode {
                             Some(label) => format!("{label} · {}", fmt::left(left)),
                             None => fmt::left(left),
@@ -495,8 +502,8 @@ impl HomeState {
     pub fn activate(&self, row: usize, col: usize) -> Option<Action> {
         match self.cell_at(row, col)? {
             Cell::HeroPlay => self.hero.as_ref().map(|h| match h.show {
-                Some(id) => Action::OpenShow(id),
-                None => Action::Play {
+                Some(id) if h.record.is_none() => Action::OpenShow(id),
+                _ => Action::Play {
                     path: h.path.clone(),
                     series: h.series,
                 },
@@ -527,7 +534,9 @@ fn hero_for(record: &WatchRecord, library: &Library) -> Hero {
             .iter()
             .find(|e| e.file.key() == record.key)
             .and_then(|e| fmt::episode_label(&e.parsed))
-    });
+    })
+    .or_else(|| stream_label(record));
+    let streamed = series.is_none().then(|| record.key.parse_al()).flatten().map(|(id, _)| id);
     let episodes = series.map_or(1, |i| library.series[i].episodes.len());
     let left = fmt::left((record.duration - record.position).max(0.0));
     let play = match &episode {
@@ -538,14 +547,14 @@ fn hero_for(record: &WatchRecord, library: &Library) -> Hero {
         kicker: "CONTINUE WATCHING",
         title: title.clone(),
         score: String::new(),
-        facts: facts_for(episodes),
+        facts: if streamed.is_some() { Vec::new() } else { facts_for(episodes) },
         genres: Vec::new(),
         desc: String::new(),
         play,
         series,
         path: PathBuf::from(&record.key.0),
         record: Some(record.clone()),
-        show: None,
+        show: streamed,
     }
 }
 
