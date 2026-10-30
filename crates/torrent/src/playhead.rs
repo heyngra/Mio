@@ -10,6 +10,7 @@ pub struct Playhead {
     next_reader: AtomicU64,
     readers: Mutex<HashMap<u64, u64>>,
     player: AtomicU64,
+    protected: Mutex<Vec<u64>>,
 }
 
 pub struct ReaderGuard {
@@ -25,7 +26,16 @@ impl Playhead {
             next_reader: AtomicU64::new(0),
             readers: Mutex::new(HashMap::new()),
             player: AtomicU64::new(NO_PLAYER_POSITION),
+            protected: Mutex::new(Vec::new()),
         })
+    }
+
+    pub fn set_protected(&self, offsets: Vec<u64>) {
+        *self.protected.lock().unwrap() = offsets;
+    }
+
+    pub fn protected(&self) -> Vec<u64> {
+        self.protected.lock().unwrap().clone()
     }
 
     pub fn open_reader(self: &Arc<Self>, file_offset: u64) -> ReaderGuard {

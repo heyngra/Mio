@@ -8,9 +8,8 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use librqbit::limits::LimitsConfig;
 use librqbit::{
-    AddTorrent, AddTorrentOptions, AddTorrentResponse, DhtSessionConfig, ListenerMode,
-    ListenerOptions, ManagedTorrent, Session, SessionOptions, TorrentStateLive,
-    set_stream_lookahead,
+    AddTorrent, AddTorrentOptions, AddTorrentResponse, DhtSessionConfig, FileStream, ListenerMode,
+    ListenerOptions, Lookahead, ManagedTorrent, Session, SessionOptions, TorrentStateLive,
 };
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
@@ -24,6 +23,7 @@ const RESERVE: u64 = 512 << 20;
 const FALLBACK: u64 = 1 << 30;
 const MPV_CACHE_MAX: u64 = 150 << 20;
 const MPV_CACHE_MIN: u64 = 16 << 20;
+pub const PREBUFFER_BYTES: u64 = 20 << 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Budget {
@@ -65,6 +65,7 @@ pub fn default_budget_bytes() -> u64 {
 pub struct Config {
     pub budget_bytes: u64,
     pub keep_behind_bytes: u64,
+    pub prebuffer_bytes: u64,
     pub upload_bps: Option<u32>,
     pub bind_interface: Option<String>,
     pub dht: bool,
@@ -78,6 +79,7 @@ impl Default for Config {
         Self {
             budget_bytes: default_budget_bytes(),
             keep_behind_bytes: 64 << 20,
+            prebuffer_bytes: PREBUFFER_BYTES,
             upload_bps: None,
             bind_interface: None,
             dht: true,
@@ -85,6 +87,40 @@ impl Default for Config {
             listen: None,
             initial_peers: Vec::new(),
         }
+    }
+}
+
+impl Config {
+    pub fn prebuffer_share(&self) -> u64 {
+        self.prebuffer_bytes.min(self.budget_bytes / 2)
+    }
+}
+
+pub struct Limits {
+    pub store_bytes: AtomicU64,
+    pub window_bytes: AtomicU64,
+    pub warm_ahead_bytes: AtomicU64,
+    pub keep_behind_bytes: AtomicU64,
+}
+
+impl Limits {
+    pub fn new(budget: u64) -> Arc<Self> {
+        Self::with_keep_behind(budget, 0)
+    }
+
+    pub fn with_keep_behind(budget: u64, keep_behind: u64) -> Arc<Self> {
+        Arc::new(Self {
+            store_bytes: AtomicU64::new(budget),
+            window_bytes: AtomicU64::new(budget),
+            warm_ahead_bytes: AtomicU64::new(0),
+            keep_behind_bytes: AtomicU64::new(keep_behind),
+        })
+    }
+
+    pub fn reset(&self, budget: u64) {
+        self.store_bytes.store(budget, Ordering::Relaxed);
+        self.window_bytes.store(budget, Ordering::Relaxed);
+        self.warm_ahead_bytes.store(0, Ordering::Relaxed);
     }
 }
 
@@ -135,7 +171,38 @@ pub struct Stream {
     pub torrent: Arc<ManagedTorrent>,
     pub stats: Arc<ManagerStats>,
     pub playhead: Arc<Playhead>,
+    pub lookahead: Lookahead,
+    pub ram_url: String,
     tasks: Vec<JoinHandle<()>>,
+}
+
+pub struct Warm {
+    pub file_index: usize,
+    pub file_len: u64,
+    pub file_abs_offset: u64,
+    pub target: u64,
+    pub store: Arc<RamStore>,
+    pub same_torrent: bool,
+    stream: FileStream,
+    task: Option<JoinHandle<()>>,
+}
+
+impl Warm {
+    pub fn held(&self) -> u64 {
+        self.store.cached_run(self.file_abs_offset, self.file_len)
+    }
+
+    pub fn lookahead(&self) -> u64 {
+        self.stream.lookahead()
+    }
+}
+
+impl Drop for Warm {
+    fn drop(&mut self) {
+        if let Some(task) = &self.task {
+            task.abort();
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -205,6 +272,17 @@ impl Core {
 
     pub fn config(&self) -> &Config {
         &self.cfg
+    }
+
+    pub fn set_upload(&self, enabled: bool, bps: Option<u32>) {
+        let limits = &self.session.ratelimits;
+        limits.set_upload_bps(bps.and_then(NonZeroU32::new));
+        limits.set_upload_enabled(enabled);
+    }
+
+    pub fn upload(&self) -> (bool, Option<u32>) {
+        let limits = &self.session.ratelimits;
+        (limits.upload_enabled(), limits.get_upload_bps().map(NonZeroU32::get))
     }
 
     pub async fn open(&self, add: AddTorrent<'_>) -> Result<Opened> {
@@ -280,6 +358,11 @@ impl Core {
     }
 
     pub async fn stream(&self, opened: &Opened, file_index: usize) -> Result<Stream> {
+        self.stream_with(opened, file_index, Limits::with_keep_behind(self.cfg.budget_bytes, self.cfg.keep_behind_bytes))
+            .await
+    }
+
+    pub async fn stream_with(&self, opened: &Opened, file_index: usize, limits: Arc<Limits>) -> Result<Stream> {
         let file = opened
             .files
             .get(file_index)
@@ -288,36 +371,40 @@ impl Core {
         let (file_len, file_name) = (file.size, file.path.clone());
         let piece_len = opened.piece_len;
 
-        let window = WindowConfig {
-            budget_bytes: self.cfg.budget_bytes,
-            keep_behind_bytes: self.cfg.keep_behind_bytes,
+        let first = WindowConfig {
+            budget_bytes: limits.window_bytes.load(Ordering::Relaxed),
+            keep_behind_bytes: limits.keep_behind_bytes.load(Ordering::Relaxed),
             piece_len,
         };
-        set_stream_lookahead(window.lookahead_bytes(1));
-
+        let lookahead: Lookahead = Arc::new(AtomicU64::new(first.lookahead_bytes(1)));
         let playhead = Playhead::new(file_abs_offset, file_len);
         let stats = Arc::new(ManagerStats::default());
-        let manager = tokio::spawn(manage(
-            opened.store.clone(),
-            opened.torrent.clone(),
-            playhead.clone(),
-            window,
-            opened.allocated.clone(),
-            stats.clone(),
-        ));
+        let manager = tokio::spawn(manage(Manage {
+            store: opened.store.clone(),
+            torrent: opened.torrent.clone(),
+            playhead: playhead.clone(),
+            piece_len,
+            limits,
+            lookahead: lookahead.clone(),
+            allocated: opened.allocated.clone(),
+            stats: stats.clone(),
+        }));
 
         let source = Arc::new(Source {
             torrent: opened.torrent.clone(),
+            store: opened.store.clone(),
             file_id: file_index,
             file_len,
             file_abs_offset,
             content_type: http::content_type(&file_name),
             playhead: playhead.clone(),
+            lookahead: lookahead.clone(),
         });
         let (addr, server) = http::serve(source).await?;
 
         Ok(Stream {
             url: format!("http://{addr}/"),
+            ram_url: format!("http://{addr}/{}", http::RAM_PATH),
             file_index,
             file_name,
             file_len,
@@ -327,7 +414,45 @@ impl Core {
             torrent: opened.torrent.clone(),
             stats,
             playhead,
+            lookahead,
             tasks: vec![manager, server],
+        })
+    }
+
+    pub async fn warm(&self, opened: &Opened, file_index: usize, target: u64, same_torrent: bool) -> Result<Warm> {
+        let file = opened
+            .files
+            .get(file_index)
+            .context("no such file in the torrent")?;
+        let (file_len, file_abs_offset, piece_len) = (file.size, opened.offsets[file_index], opened.piece_len);
+        let window = WindowConfig { budget_bytes: target, keep_behind_bytes: 0, piece_len };
+        let lookahead: Lookahead = Arc::new(AtomicU64::new(window.lookahead_bytes(1)));
+        let stream = opened
+            .torrent
+            .clone()
+            .stream_with_lookahead(file_index, lookahead.clone())
+            .await?;
+        let task = (!same_torrent).then(|| {
+            tokio::spawn(manage(Manage {
+                store: opened.store.clone(),
+                torrent: opened.torrent.clone(),
+                playhead: Playhead::new(file_abs_offset, file_len),
+                piece_len,
+                limits: Limits::new(target),
+                lookahead,
+                allocated: opened.allocated.clone(),
+                stats: Arc::new(ManagerStats::default()),
+            }))
+        });
+        Ok(Warm {
+            file_index,
+            file_len,
+            file_abs_offset,
+            target,
+            store: opened.store.clone(),
+            same_torrent,
+            stream,
+            task,
         })
     }
 
@@ -347,27 +472,33 @@ impl Core {
     }
 }
 
-async fn manage(
+struct Manage {
     store: Arc<RamStore>,
     torrent: Arc<ManagedTorrent>,
     playhead: Arc<Playhead>,
-    window: WindowConfig,
+    piece_len: u64,
+    limits: Arc<Limits>,
+    lookahead: Lookahead,
     allocated: Arc<Notify>,
     stats: Arc<ManagerStats>,
-) {
+}
+
+async fn manage(m: Manage) {
+    let Manage { store, torrent, playhead, piece_len, limits, lookahead, allocated, stats } = m;
     let mut tick = tokio::time::interval(Duration::from_millis(250));
-    let mut streams = 1;
     loop {
         tokio::select! {
             () = allocated.notified() => {}
             _ = tick.tick() => {}
         }
-        let readers = playhead.reader_count().max(1);
-        if readers != streams {
-            streams = readers;
-            set_stream_lookahead(window.lookahead_bytes(streams));
-        }
-        if store.used_bytes() <= window.budget_bytes {
+        let window = WindowConfig {
+            budget_bytes: limits.window_bytes.load(Ordering::Relaxed),
+            keep_behind_bytes: limits.keep_behind_bytes.load(Ordering::Relaxed),
+            piece_len,
+        };
+        let streams = playhead.reader_count().max(1);
+        lookahead.store(window.lookahead_bytes(streams), Ordering::Relaxed);
+        if store.used_bytes() <= limits.store_bytes.load(Ordering::Relaxed) {
             continue;
         }
         let Some(live) = torrent.live() else { continue };
@@ -376,19 +507,23 @@ async fn manage(
             live,
             stats: stats.clone(),
         };
-        let heads: Vec<u32> = playhead
+        let mut heads: Vec<u32> = playhead
             .heads()
             .iter()
-            .map(|offset| (offset / window.piece_len) as u32)
+            .chain(playhead.protected().iter())
+            .map(|offset| (offset / piece_len) as u32)
             .collect();
+        heads.sort_unstable();
+        heads.dedup();
+        let warm_ahead = limits.warm_ahead_bytes.load(Ordering::Relaxed).div_ceil(piece_len) as u32;
         let order = eviction_order(
             &store.stored_pieces(),
             &heads,
             window.keep_behind_pieces(),
-            window.ahead_pieces(streams),
+            window.ahead_pieces(streams).max(warm_ahead),
         );
         for piece in order {
-            if store.used_bytes() <= window.budget_bytes {
+            if store.used_bytes() <= limits.store_bytes.load(Ordering::Relaxed) {
                 break;
             }
             evictor.evict(piece);

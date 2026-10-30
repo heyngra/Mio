@@ -22,6 +22,7 @@ impl Fixture {
             bind_interface: None,
             budget_bytes: BUDGET,
             keep_behind_bytes: KEEP_BEHIND,
+            prebuffer_bytes: 0,
             dht: false,
             disable_trackers: true,
             listen: listen.then(|| (Ipv4Addr::LOCALHOST, 0).into()),

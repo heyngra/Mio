@@ -3,20 +3,25 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
-use librqbit::ManagedTorrent;
+use librqbit::{Lookahead, ManagedTorrent};
 
 use crate::playhead::Playhead;
+use crate::ram::RamStore;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
 
+pub const RAM_PATH: &str = "ram";
+
 pub struct Source {
     pub torrent: Arc<ManagedTorrent>,
+    pub store: Arc<RamStore>,
     pub file_id: usize,
     pub file_len: u64,
     pub file_abs_offset: u64,
     pub content_type: &'static str,
     pub playhead: Arc<Playhead>,
+    pub lookahead: Lookahead,
 }
 
 pub fn content_type(name: &str) -> &'static str {
@@ -99,12 +104,18 @@ async fn handle(mut sock: TcpStream, src: Arc<Source>) -> Result<()> {
     let head = read_head(&mut sock).await?;
     let mut lines = head.split("\r\n");
     let request_line = lines.next().context("empty request")?;
-    let method = request_line.split(' ').next().unwrap_or("");
+    let mut parts = request_line.split(' ');
+    let method = parts.next().unwrap_or("");
+    let path = parts.next().unwrap_or("/");
+    let ram_only = path.trim_start_matches('/').split('?').next() == Some(RAM_PATH);
     let range_header = lines
         .filter_map(|l| l.split_once(':'))
         .find(|(k, _)| k.eq_ignore_ascii_case("range"))
         .map(|(_, v)| v.to_owned());
 
+    if ram_only {
+        return handle_ram(&mut sock, &src, method, range_header.as_deref()).await;
+    }
     let (status, start, end) = match parse_range(range_header.as_deref(), src.file_len) {
         Ok(Some((s, e))) => ("206 Partial Content", s, e),
         Ok(None) => ("200 OK", 0, src.file_len.saturating_sub(1)),
@@ -139,7 +150,11 @@ async fn handle(mut sock: TcpStream, src: Arc<Source>) -> Result<()> {
     }
 
     let reader = src.playhead.open_reader(start);
-    let mut stream = src.torrent.clone().stream(src.file_id).await?;
+    let mut stream = src
+        .torrent
+        .clone()
+        .stream_with_lookahead(src.file_id, src.lookahead.clone())
+        .await?;
     stream.seek(SeekFrom::Start(start)).await?;
     let mut pos = start;
     let mut remaining = body_len;
@@ -154,6 +169,53 @@ async fn handle(mut sock: TcpStream, src: Arc<Source>) -> Result<()> {
         pos += n as u64;
         remaining -= n as u64;
         reader.set(pos);
+    }
+    Ok(())
+}
+
+async fn handle_ram(sock: &mut TcpStream, src: &Source, method: &str, range: Option<&str>) -> Result<()> {
+    let refuse = |status: &str| {
+        format!("HTTP/1.1 {status}\r\nContent-Range: bytes */{}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", src.file_len)
+    };
+    let open_ended = range.is_some_and(|r| r.trim().ends_with('-'));
+    let (status, start, mut end) = match parse_range(range, src.file_len) {
+        Ok(Some((s, e))) => ("206 Partial Content", s, e),
+        Ok(None) => ("200 OK", 0, src.file_len.saturating_sub(1)),
+        Err(()) => {
+            sock.write_all(refuse("416 Range Not Satisfiable").as_bytes()).await?;
+            return Ok(());
+        }
+    };
+    let wanted = end - start + 1;
+    let held = src.store.cached_run(src.file_abs_offset + start, wanted);
+    if held == 0 || (held < wanted && !open_ended && status.starts_with("206")) {
+        sock.write_all(refuse("416 Range Not Satisfiable").as_bytes()).await?;
+        return Ok(());
+    }
+    end = start + held - 1;
+    let body_len = end - start + 1;
+    let mut response = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: {}\r\nAccept-Ranges: bytes\r\nContent-Length: {body_len}\r\nConnection: close\r\n",
+        src.content_type
+    );
+    if status.starts_with("206") || held < src.file_len {
+        response = response.replacen("200 OK", "206 Partial Content", 1);
+        response.push_str(&format!("Content-Range: bytes {start}-{end}/{}\r\n", src.file_len));
+    }
+    response.push_str("\r\n");
+    sock.write_all(response.as_bytes()).await?;
+    if method == "HEAD" {
+        return Ok(());
+    }
+    let mut chunk = vec![0u8; 64 * 1024];
+    let mut pos = start;
+    while pos <= end {
+        let n = chunk.len().min((end - pos + 1) as usize);
+        if !src.store.copy_cached(src.file_abs_offset + pos, &mut chunk[..n]) {
+            break;
+        }
+        sock.write_all(&chunk[..n]).await?;
+        pos += n as u64;
     }
     Ok(())
 }
