@@ -133,13 +133,21 @@ impl App {
     fn updates_checked(&mut self, report: UpdateReport) {
         self.ext.checking = false;
         self.refresh_extensions();
+        if report.added > 0 {
+            let text = match report.added {
+                1 => "1 new extension".to_owned(),
+                n => format!("{n} new extensions"),
+            };
+            self.push_toast(Toast::new(Kind::Ok, "circle-check", text));
+        }
         if report.updated > 0 {
             let text = match report.updated {
                 1 => "1 extension updated".to_owned(),
                 n => format!("{n} extensions updated"),
             };
             self.push_toast(Toast::new(Kind::Ok, "circle-check", text));
-        } else if report.failed.is_empty() {
+        }
+        if report.added == 0 && report.updated == 0 && report.failed.is_empty() {
             self.push_toast(Toast::new(Kind::Ok, "circle-check", "Extensions are up to date"));
         }
         for link in &report.failed {

@@ -774,7 +774,7 @@ mod tests {
         assert_eq!(titles, ["TORRENT SOURCES · SHIRU AND HAYASE FORMAT", "REPOSITORIES"]);
         let rows: Vec<&PageRow> = page.groups.iter().flat_map(|g| &g.rows).collect();
         assert_eq!(rows.iter().map(|r| r.id).collect::<Vec<_>>(), [2, 3, 4]);
-        assert_eq!(rows[1].sub, "v1.2.0 · same repository");
+        assert_eq!(rows[1].sub, "v1.2.0");
         assert_eq!(state.activate(0, &mut Prefs::default()), Some(Outcome::Action(Action::CheckExtensionUpdates)));
         assert_eq!(state.activate(2, &mut Prefs::default()), Some(Outcome::Action(Action::OpenExtension(0))));
         assert_eq!(state.activate(4, &mut Prefs::default()), Some(Outcome::Action(Action::RemoveRepository(0))));
