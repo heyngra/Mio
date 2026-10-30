@@ -10,6 +10,7 @@ use animeos_core::parse::parse_filename;
 use animeos_core::resume::{Progress, ResumeState, classify};
 use animeos_torrent::stats::{MAP_AHEAD, MAP_BEHIND, MAP_PLAYHEAD};
 use animeos_torrent::{Budget, Config, Engine, FileMeta, Link, Meta, OpenHandle, State, Stats};
+use animeos_store::Store;
 use animeos_store::torrent_history::{self, Entry as HistoryEntry};
 use slint::{ComponentHandle, Image, ModelRc, SharedString, TimerMode, VecModel};
 
@@ -671,10 +672,8 @@ impl App {
             }
         };
         self.torrent_history_add(&current);
-        if let Some(target) = &current.target
-            && let Some(choice) = &target.choice
-        {
-            let _ = self.store.set_setting(&Self::last_key(target.show), choice);
+        if let Some(target) = &current.target {
+            save_choice(&*self.store, target);
         }
         let (header, next) = self.stream_header(&current);
         let spec = super::StreamSpec {
@@ -1242,9 +1241,32 @@ pub(super) fn wire(ui: &crate::AppWindow) {
     });
 }
 
+fn save_choice(store: &dyn Store, target: &Target) {
+    if let Some(choice) = &target.choice {
+        let _ = store.set_setting(&App::last_key(target.show), choice);
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use animeos_store::MemoryStore;
+
     use super::*;
+
+    #[test]
+    fn the_choice_is_remembered_only_when_the_torrent_streams() {
+        let store = MemoryStore::new();
+        let target = |choice: Option<&str>| Target {
+            show: 9,
+            title: "T".into(),
+            wanted: Wanted::default(),
+            choice: choice.map(str::to_owned),
+        };
+        save_choice(&store, &target(None));
+        assert_eq!(store.setting(&App::last_key(9)).unwrap(), None);
+        save_choice(&store, &target(Some("Group|1080")));
+        assert_eq!(store.setting(&App::last_key(9)).unwrap().as_deref(), Some("Group|1080"));
+    }
 
     #[test]
     fn the_next_episode_stops_at_the_last() {
