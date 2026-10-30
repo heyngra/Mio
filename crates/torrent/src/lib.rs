@@ -19,7 +19,7 @@ pub use stats::{State, Stats};
 
 use engine::{Core, Opened, Stream};
 
-pub const METADATA_TIMEOUT: Duration = Duration::from_secs(30);
+pub const METADATA_TIMEOUT: Duration = Duration::from_secs(60);
 pub const DEFAULT_BUCKETS: usize = 120;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -241,6 +241,15 @@ impl Engine {
         link: Link,
         done: impl FnOnce(Result<Meta, String>) + Send + 'static,
     ) -> OpenHandle {
+        self.open_within(link, METADATA_TIMEOUT, done)
+    }
+
+    fn open_within(
+        &self,
+        link: Link,
+        limit: Duration,
+        done: impl FnOnce(Result<Meta, String>) + Send + 'static,
+    ) -> OpenHandle {
         let shared = self.shared.clone();
         let (id, previous) = {
             let mut inner = shared.inner.lock().unwrap();
@@ -258,7 +267,7 @@ impl Engine {
         }
         let task_shared = shared.clone();
         let task = shared.rt.spawn(async move {
-            let result = resolve(&task_shared, &link, id).await;
+            let result = resolve(&task_shared, &link, id, limit).await;
             done(result.map_err(|e| format!("{e:#}")));
         });
         shared.inner.lock().unwrap().open_task = Some(task);
@@ -405,7 +414,7 @@ impl Shared {
     }
 }
 
-async fn resolve(shared: &Arc<Shared>, link: &Link, id: u64) -> Result<Meta> {
+async fn resolve(shared: &Arc<Shared>, link: &Link, id: u64, limit: Duration) -> Result<Meta> {
     let core = shared.core().await?;
     if let Some(hash) = link.info_hash() {
         let current = {
@@ -420,9 +429,9 @@ async fn resolve(shared: &Arc<Shared>, link: &Link, id: u64) -> Result<Meta> {
             return Ok(publish(shared, id, opened));
         }
     }
-    let opened = tokio::time::timeout(METADATA_TIMEOUT, core.open(link.add()))
+    let opened = tokio::time::timeout(limit, core.open(link.add()))
         .await
-        .map_err(|_| anyhow!("no metadata after {} s", METADATA_TIMEOUT.as_secs()))??;
+        .map_err(|_| anyhow!("no metadata within {limit:?}"))??;
     Ok(publish(shared, id, Arc::new(opened)))
 }
 
@@ -512,6 +521,25 @@ mod tests {
         assert_eq!(Link::from_release("not a link", ""), None);
         assert_eq!(Link::parse("magnet:?dn=nothing"), None);
         assert_eq!(Link::parse(""), None);
+    }
+
+    #[test]
+    fn a_magnet_without_metadata_gives_up_at_the_time_limit() {
+        let engine = Engine::start(Config {
+            dht: false,
+            ..Config::default()
+        });
+        let hash = "dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c";
+        let link = Link::parse(&format!("magnet:?xt=urn:btih:{hash}&tr=http%3A%2F%2F127.0.0.1%3A9%2Fannounce")).unwrap();
+        let limit = Duration::from_millis(400);
+        let started = std::time::Instant::now();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _open = engine.open_within(link, limit, move |result| {
+            let _ = tx.send(result);
+        });
+        let result = rx.recv_timeout(Duration::from_secs(30)).expect("the open gives up");
+        assert!(result.is_err_and(|e| e.contains("no metadata")));
+        assert!(started.elapsed() >= limit);
     }
 
     #[test]
