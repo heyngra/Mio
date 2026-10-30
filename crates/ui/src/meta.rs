@@ -2,9 +2,10 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use animeos_anilist::{Ask, ArtKind, EpisodeInfo, Event, Picture, Service, Show, queries};
+use animeos_anilist::{Ask, ArtKind, EpisodeInfo, Event, Picture, Query, Service, Show, queries};
 use animeos_core::library::{Episode, Library, Series, series_key};
-use animeos_core::parse::Kind;
+use animeos_core::parse::{Kind, parse_filename};
+use animeos_store::WatchRecord;
 use slint::{Image, Rgb8Pixel, SharedPixelBuffer};
 
 const ART_BUDGET: usize = 64 << 20;
@@ -16,6 +17,7 @@ pub struct Meta {
     shows: HashMap<i64, Arc<Show>>,
     seasons: HashMap<String, Vec<(u32, String)>>,
     extra: HashMap<String, Vec<(u32, String)>>,
+    extra_queries: HashMap<String, Query>,
     asked: HashSet<String>,
     art: RefCell<ArtCache>,
     tokens: Cell<u64>,
@@ -65,6 +67,7 @@ impl Meta {
             series.key.clone(),
             list.iter().map(|q| (q.season, q.key.clone())).collect(),
         );
+        self.extra_queries.extend(list.iter().map(|q| (q.key.clone(), q.clone())));
         let wanted: Vec<_> = list
             .into_iter()
             .filter(|q| !self.matches.contains_key(&q.key) && !self.asked.contains(&q.key))
@@ -79,6 +82,16 @@ impl Meta {
         self.asked.clear();
         self.art.borrow_mut().failed.clear();
         self.lookup(library);
+        let again: Vec<Query> = self
+            .extra_queries
+            .values()
+            .filter(|q| !self.matches.contains_key(&q.key))
+            .cloned()
+            .collect();
+        self.asked.extend(again.iter().map(|q| q.key.clone()));
+        if let Some(service) = &self.service {
+            service.resolve(again);
+        }
     }
 
     pub fn apply(&mut self, event: Event) -> bool {
@@ -134,16 +147,17 @@ impl Meta {
         show
     }
 
+    pub fn ask_full_again(&self, id: i64) {
+        self.full_asked.borrow_mut().remove(&id);
+        self.full(id);
+    }
+
     pub fn local_series(&self, library: &Library, id: i64) -> Option<usize> {
         library.series.iter().position(|series| {
             self.seasons
                 .get(&series.key)
                 .is_some_and(|keys| keys.iter().any(|(_, key)| self.matches.get(key) == Some(&Some(id))))
         })
-    }
-
-    pub fn settled(&self) -> bool {
-        self.asked.is_empty() && !self.seasons.is_empty()
     }
 
     pub fn episode_key(&self, series: &Series, episode: &Episode) -> Option<animeos_core::media::MediaKey> {
@@ -167,6 +181,12 @@ impl Meta {
         }
     }
 
+    pub fn cancel_retries(&self, token: u64) {
+        if let Some(service) = &self.service {
+            service.cancel_retries(token);
+        }
+    }
+
     fn show(&self, key: &str) -> Option<&Show> {
         let id = (*self.matches.get(key)?)?;
         self.shows.get(&id).map(|s| &**s)
@@ -174,6 +194,19 @@ impl Meta {
 
     pub fn series(&self, series: &Series) -> Option<&Show> {
         self.by_key(&series.key)
+    }
+
+    pub fn season_entry(&self, series: &Series, season: u32) -> Option<&Show> {
+        let entries = self.seasons.get(&series.key)?;
+        entries.iter().find(|(s, _)| *s == season).and_then(|(_, key)| self.show(key))
+    }
+
+    pub fn ask_streamed(&self, history: &[WatchRecord]) {
+        for record in history {
+            if let Some((id, _)) = record.key.parse_al() {
+                self.full(id);
+            }
+        }
     }
 
     pub fn titled(&self, title: &str) -> Option<&Show> {
@@ -188,14 +221,33 @@ impl Meta {
             .find_map(|(_, match_key)| self.show(match_key))
     }
 
-    pub fn episode(&self, series: &Series, episode: &Episode) -> Option<(&Show, Option<&EpisodeInfo>)> {
-        let season = episode.parsed.season.unwrap_or(1).max(1);
-        let seasons = self.seasons.get(&series.key)?;
-        let show = seasons
+    fn season_show(&self, key: &str, season: u32) -> Option<&Show> {
+        let entries = self.seasons.get(key).or_else(|| self.extra.get(key))?;
+        let own = entries
             .iter()
             .find(|(s, _)| *s == season)
-            .and_then(|(_, key)| self.show(key))
-            .or_else(|| self.series(series))?;
+            .and_then(|(_, match_key)| self.show(match_key));
+        match own {
+            Some(show) => Some(show),
+            None if season == 1 => self.by_key(key),
+            None => None,
+        }
+    }
+
+    pub fn file_show(&self, file_name: &str) -> Option<&Show> {
+        let parsed = parse_filename(file_name);
+        self.season_show(&series_key(&parsed.title), parsed.season.unwrap_or(1).max(1))
+    }
+
+    pub fn torrent_file_key(&self, file_name: &str) -> Option<(animeos_core::media::MediaKey, i64)> {
+        let show = self.file_show(file_name)?;
+        let number = parse_filename(file_name).episode?;
+        Some((animeos_core::media::MediaKey::al(show.id, number.number), show.id))
+    }
+
+    pub fn episode(&self, series: &Series, episode: &Episode) -> Option<(&Show, Option<&EpisodeInfo>)> {
+        let season = episode.parsed.season.unwrap_or(1).max(1);
+        let show = self.season_show(&series.key, season)?;
         let info = match (&episode.parsed.kind, &episode.parsed.episode) {
             (Kind::Episode, Some(number)) => show.episode(number.number),
             (Kind::Episode, None) if show.is_movie() || series.episodes.len() == 1 => show.episode(1),
@@ -318,14 +370,68 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_season_falls_back_to_the_series_show() {
+    fn a_season_above_one_has_no_key_until_its_own_entry_is_known() {
         let library = library();
         let mut meta = Meta::default();
         meta.lookup(&library);
-        meta.apply(Event::Matched(vec![("show#1".into(), Some(show(1, "Show"))), ("show#2".into(), None)]));
+        meta.apply(Event::Matched(vec![("show#1".into(), Some(show(1, "Show")))]));
         let series = &library.series[0];
+        let first = series.episodes.iter().find(|e| e.parsed.season == Some(1) && e.parsed.episode.is_some()).unwrap();
         let second = series.episodes.iter().find(|e| e.parsed.season == Some(2)).unwrap();
-        assert_eq!(meta.episode(series, second).unwrap().0.id, 1);
+        assert_eq!(meta.episode_key(series, first), Some(animeos_core::media::MediaKey::al(1, 1)));
+        assert_eq!(meta.episode(series, second).map(|(s, _)| s.id), None);
+        assert_eq!(meta.episode_key(series, second), None);
+        meta.apply(Event::Matched(vec![("show#2".into(), None)]));
+        assert_eq!(meta.episode_key(series, second), None);
+        meta.apply(Event::Matched(vec![("show#2".into(), Some(show(2, "Show II")))]));
+        assert_eq!(meta.episode_key(series, second), Some(animeos_core::media::MediaKey::al(2, 1)));
+    }
+
+    #[test]
+    fn a_hand_added_file_takes_the_show_of_its_own_season() {
+        let torrent = build_library(
+            ["[G] Show S01E03.mkv", "[G] Show S02E03.mkv"].into_iter().map(|n| FileEntry {
+                path: PathBuf::from(format!("bt/{n}")),
+                size: 1,
+            }),
+        );
+        let mut meta = Meta::default();
+        meta.lookup_extra(&torrent.series[0]);
+        meta.apply(Event::Matched(vec![("show#1".into(), Some(show(1, "Show")))]));
+        assert_eq!(meta.torrent_file_key("[G] Show S02E03.mkv"), None);
+        assert_eq!(meta.torrent_file_key("[G] Show S01E03.mkv"), Some((animeos_core::media::MediaKey::al(1, 3), 1)));
+        meta.apply(Event::Matched(vec![("show#2".into(), Some(show(2, "Show II")))]));
+        assert_eq!(meta.torrent_file_key("[G] Show S02E03.mkv"), Some((animeos_core::media::MediaKey::al(2, 3), 2)));
+    }
+
+    #[test]
+    fn home_asks_for_the_streamed_shows_it_does_not_know() {
+        let streamed = |id: i64| WatchRecord {
+            key: animeos_core::media::MediaKey::al(id, 3),
+            title: String::new(),
+            position: 100.0,
+            duration: 1400.0,
+            updated_at: 1,
+        };
+        let mut meta = Meta::default();
+        meta.keep(Arc::new(Show { id: 7, full: true, episodes_at: 5, ..Show::default() }));
+        meta.ask_streamed(&[streamed(7), streamed(42)]);
+        assert!(meta.full_asked.borrow().contains(&42));
+        assert!(!meta.full_asked.borrow().contains(&7));
+    }
+
+    #[test]
+    fn retry_asks_again_for_a_hand_added_lookup_that_failed() {
+        let torrent = build_library(std::iter::once(FileEntry { path: PathBuf::from("bt/[G] Other - 03.mkv"), size: 1 }));
+        let mut meta = Meta::default();
+        meta.lookup_extra(&torrent.series[0]);
+        assert_eq!(meta.asked.len(), 1);
+        meta.apply(Event::Failed { token: 1 });
+        meta.retry(&library());
+        assert!(meta.asked.contains("other#1"));
+        meta.apply(Event::Matched(vec![("other#1".into(), Some(show(1, "Other")))]));
+        meta.retry(&library());
+        assert!(!meta.asked.contains("other#1"));
     }
 
     #[test]

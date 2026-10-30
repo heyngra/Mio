@@ -191,7 +191,7 @@ impl App {
                         "This file is not part of a series".into(),
                     );
                 };
-                let state = SeriesState::open(series.0, series.1, &*self.store, None);
+                let state = SeriesState::open(series.0, series.1, &*self.store, self.series_remote(series.1));
                 let current = self.playing.as_ref().map(|p| &p.key);
                 let watched = state
                     .states
@@ -819,6 +819,10 @@ impl App {
         let (show, episode) = match next {
             super::Next::File(path) => self.header_for(path, series),
             super::Next::Stream(file) => self.torrent_next_header(*file),
+            super::Next::Find { show, episode } => {
+                let title = self.meta.by_id(*show).map_or_else(String::new, |s| s.title().to_string());
+                (title, format!("E{episode}"))
+            }
         };
         let title = if episode.is_empty() {
             show.clone()

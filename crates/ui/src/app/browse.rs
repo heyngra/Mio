@@ -20,7 +20,7 @@ use crate::library::{Focus, Sort, Status};
 use crate::nav::ListNav;
 use crate::overlays::{Kind, Modal};
 use crate::screen::{Action, Screen};
-use crate::series::{Focus as SeriesFocus, PER_PAGE, Remote, Row, SeriesState};
+use crate::series::{Focus as SeriesFocus, PER_PAGE, Remote, Row, SeriesState, remote_of};
 use crate::browser::Location;
 use crate::{Browse, CardData, DriveData, EpisodeData, FileData, FilesData, FilterItem, HeroData, SeriesData, ShelfData, SourceData};
 
@@ -165,7 +165,7 @@ impl App {
             Some(id) => self.meta.full(id),
             None => series.and_then(|s| self.meta.series(s)),
         };
-        let episodes = series.map_or(1, |s| s.episodes.len());
+        let episodes = series.map_or(0, |s| s.episodes.len());
         HeroData {
             kicker: h.kicker.into(),
             title: show.map_or(h.title.as_str(), Show::title).into(),
@@ -323,17 +323,21 @@ impl App {
         ui_data.set_series_episode(state.map_or(0, |s| if s.tab == 0 { s.local() } else { s.other.index() } as i32));
     }
 
-    pub(super) fn series_remote(&self, series: &Series) -> Option<Remote> {
+    pub(super) fn series_remote(&self, series: &Series) -> Vec<Remote> {
         if !self.has_sources() {
-            return None;
+            return Vec::new();
         }
-        let show = self.meta.series(series)?;
-        let show = self.meta.full(show.id).filter(|s| s.full && !s.is_movie())?;
-        if series.episodes.iter().any(|e| e.parsed.season.is_some_and(|n| n > 1)) {
-            return None;
-        }
-        let count = show.episodes.or(show.next_episode.map(|n| n.saturating_sub(1)))?;
-        (count > 0).then_some(Remote { show: show.id, count })
+        let mut seasons: Vec<u32> = series.episodes.iter().map(|e| e.parsed.season.unwrap_or(1).max(1)).collect();
+        seasons.sort_unstable();
+        seasons.dedup();
+        seasons
+            .into_iter()
+            .filter_map(|season| {
+                let id = self.meta.season_entry(series, season)?.id;
+                let show = self.meta.full(id).filter(|s| s.full && !s.is_movie())?;
+                remote_of(season, show)
+            })
+            .collect()
     }
 
     pub(super) fn series_rows_changed(&mut self) {
@@ -393,7 +397,10 @@ impl App {
                             .map_or((None, None), |(s, info)| (Some(s), info));
                         (episode_number(episode, at), season_show, info)
                     }
-                    Row::Remote(n) => (n.to_string(), show, show.and_then(|s| s.episode(n))),
+                    Row::Remote { show: id, episode: n } => {
+                        let season_show = self.meta.by_id(id);
+                        (n.to_string(), season_show, season_show.and_then(|s| s.episode(n)))
+                    }
                 };
                 let minutes = info
                     .and_then(|e| e.minutes)
@@ -428,7 +435,7 @@ impl App {
             primary: match state.rows.get(current) {
                 None => SharedString::from("Continue"),
                 Some(Row::Local(at)) => format!("Continue episode {}", episode_number(&series.episodes[*at], *at)).into(),
-                Some(Row::Remote(n)) => format!("Continue episode {n}").into(),
+                Some(Row::Remote { episode, .. }) => format!("Continue episode {episode}").into(),
             },
             progress: format!("Watching · {watched} / {}", state.rows.len()).into(),
             c1: art::color(c1),
@@ -1715,7 +1722,7 @@ impl App {
                 self.save_failed = true;
             }
         }
-        let remote = self.library.series.get(index).and_then(|s| self.series_remote(s));
+        let remote = self.library.series.get(index).map(|s| self.series_remote(s)).unwrap_or_default();
         if let (Some(state), Some(series)) = (&mut self.series, self.library.series.get(index)) {
             let nav = state.nav.index();
             *state = SeriesState::open(index, series, &*self.store, remote);
@@ -1867,7 +1874,7 @@ mod tests {
     #[test]
     fn up_from_the_buttons_reaches_see_more_only_when_the_text_runs_long() {
         let show = series();
-        let mut state = SeriesState::open(0, &show, &MemoryStore::new(), None);
+        let mut state = SeriesState::open(0, &show, &MemoryStore::new(), Vec::new());
         state.focus = SeriesFocus::Actions;
         series_key(&mut state, Input::plain(Key::Up), false);
         assert_eq!(state.focus, SeriesFocus::Actions);
@@ -1878,7 +1885,7 @@ mod tests {
     #[test]
     fn enter_opens_and_closes_the_description_and_down_leaves_it() {
         let show = series();
-        let mut state = SeriesState::open(0, &show, &MemoryStore::new(), None);
+        let mut state = SeriesState::open(0, &show, &MemoryStore::new(), Vec::new());
         state.focus = SeriesFocus::Synopsis;
         series_key(&mut state, Input::plain(Key::Enter), true);
         assert!(state.synopsis_open);

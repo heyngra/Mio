@@ -57,6 +57,10 @@ impl ScheduleState {
     pub(super) fn season_token(&self) -> u64 {
         self.season_token
     }
+
+    pub(super) fn take_asks(&mut self) -> [u64; 2] {
+        [std::mem::take(&mut self.week_token), std::mem::take(&mut self.season_token)]
+    }
 }
 
 fn week_start(week: i64, now: i64, offset: i64) -> (i64, i64) {

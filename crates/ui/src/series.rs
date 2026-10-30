@@ -1,3 +1,6 @@
+use std::path::Path;
+
+use animeos_anilist::Show;
 use animeos_core::library::Series;
 use animeos_core::media::MediaKey;
 use animeos_core::resume::{Progress, ResumeState, classify};
@@ -23,20 +26,26 @@ pub enum Focus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Row {
     Local(usize),
-    Remote(u32),
+    Remote { show: i64, episode: u32 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Remote {
+    pub season: u32,
     pub show: i64,
     pub count: u32,
+}
+
+pub fn remote_of(season: u32, show: &Show) -> Option<Remote> {
+    let count = show.aired()?;
+    (count > 0).then_some(Remote { season, show: show.id, count })
 }
 
 pub struct SeriesState {
     pub index: usize,
     pub nav: ListNav,
     pub rows: Vec<Row>,
-    pub remote: Option<Remote>,
+    pub remote: Vec<Remote>,
     pub states: Vec<ResumeState>,
     pub durations: Vec<f64>,
     pub focus: Focus,
@@ -47,39 +56,58 @@ pub struct SeriesState {
     pub synopsis_open: bool,
 }
 
-fn rows_of(series: &Series, remote: Option<Remote>) -> Vec<Row> {
-    let number = |i: usize| series.episodes[i].parsed.episode.as_ref().map(|n| n.number);
-    let Some(remote) = remote else {
+fn rows_of(series: &Series, remotes: &[Remote]) -> Vec<Row> {
+    if remotes.is_empty() {
         return (0..series.episodes.len()).map(Row::Local).collect();
-    };
+    }
+    let season_of = |i: usize| series.episodes[i].parsed.season.unwrap_or(1).max(1);
+    let number = |i: usize| series.episodes[i].parsed.episode.as_ref().map(|n| n.number);
+    let mut seasons: Vec<u32> = (0..series.episodes.len()).map(season_of).chain(remotes.iter().map(|r| r.season)).collect();
+    seasons.sort_unstable();
+    seasons.dedup();
     let mut rows = Vec::new();
-    let mut placed = vec![false; series.episodes.len()];
-    for n in 1..=remote.count {
-        let mut found = false;
-        for i in 0..series.episodes.len() {
-            if number(i) == Some(n) {
-                rows.push(Row::Local(i));
-                placed[i] = true;
-                found = true;
+    for season in seasons {
+        let locals: Vec<usize> = (0..series.episodes.len()).filter(|&i| season_of(i) == season).collect();
+        let Some(remote) = remotes.iter().find(|r| r.season == season) else {
+            rows.extend(locals.into_iter().map(Row::Local));
+            continue;
+        };
+        let mut placed = vec![false; series.episodes.len()];
+        for n in 1..=remote.count {
+            let mut found = false;
+            for &i in &locals {
+                if number(i) == Some(n) {
+                    rows.push(Row::Local(i));
+                    placed[i] = true;
+                    found = true;
+                }
+            }
+            if !found {
+                rows.push(Row::Remote { show: remote.show, episode: n });
             }
         }
-        if !found {
-            rows.push(Row::Remote(n));
-        }
+        rows.extend(locals.into_iter().filter(|&i| !placed[i]).map(Row::Local));
     }
-    rows.extend((0..series.episodes.len()).filter(|i| !placed[*i]).map(Row::Local));
     rows
 }
 
+pub fn next_row(series: &Series, remotes: &[Remote], path: &Path) -> Option<Row> {
+    let key = MediaKey::from_path(path);
+    let at = series.episodes.iter().position(|e| e.file.key() == key)?;
+    let rows = rows_of(series, remotes);
+    let place = rows.iter().position(|r| *r == Row::Local(at))?;
+    rows.get(place + 1).copied()
+}
+
 impl SeriesState {
-    pub fn open(index: usize, series: &Series, store: &dyn Store, remote: Option<Remote>) -> Self {
-        let rows = rows_of(series, remote);
+    pub fn open(index: usize, series: &Series, store: &dyn Store, remote: Vec<Remote>) -> Self {
+        let rows = rows_of(series, &remote);
         let mut states = Vec::with_capacity(rows.len());
         let mut durations = Vec::with_capacity(rows.len());
         for row in &rows {
             let key = match row {
                 Row::Local(i) => series.episodes[*i].file.key(),
-                Row::Remote(n) => MediaKey::al(remote.map_or(0, |r| r.show), *n),
+                Row::Remote { show, episode } => MediaKey::al(*show, *episode),
             };
             let record = store.watch(&key).ok().flatten();
             durations.push(record.as_ref().map_or(0.0, |r| r.duration));
@@ -107,12 +135,12 @@ impl SeriesState {
         }
     }
 
-    pub fn reopen(&mut self, series: &Series, store: &dyn Store, remote: Option<Remote>) {
+    pub fn reopen(&mut self, series: &Series, store: &dyn Store, remote: Vec<Remote>) {
         if remote == self.remote {
             return;
         }
         let kept = self.rows.get(self.nav.index()).copied();
-        let mut fresh = Self::open(self.index, series, store, remote);
+        let mut fresh = Self::open(self.index, series, store, remote.clone());
         fresh.focus = self.focus;
         fresh.action = self.action;
         fresh.tab = self.tab;
@@ -161,9 +189,9 @@ impl SeriesState {
                 path: series.episodes[*i].file.path.clone(),
                 series: Some(self.index),
             },
-            Row::Remote(n) => Action::Find {
-                show: self.remote?.show,
-                episode: *n,
+            Row::Remote { show, episode } => Action::Find {
+                show: *show,
+                episode: *episode,
                 auto: true,
             },
         })
@@ -277,7 +305,7 @@ mod tests {
         store
             .save_watch(&record("D:/anime/[G] Show - 02.mkv", 300.0, 1400.0))
             .unwrap();
-        let state = SeriesState::open(0, &show, &store, None);
+        let state = SeriesState::open(0, &show, &store, Vec::new());
         assert_eq!(state.current(), 1);
         assert_eq!(state.watched(), 0);
         assert_eq!(state.left(1), "18 min left");
@@ -292,20 +320,20 @@ mod tests {
         store
             .save_watch(&record("D:/anime/[G] Show - 20.mkv", 300.0, 1400.0))
             .unwrap();
-        let state = SeriesState::open(0, &show, &store, None);
+        let state = SeriesState::open(0, &show, &store, Vec::new());
         assert_eq!(state.range, 1);
         assert_eq!(state.page(), (12, 24));
         assert!(state.range_shown());
         assert_eq!(state.pages(), 3);
         assert_eq!(state.local(), 7);
         let short = series(12);
-        assert!(!SeriesState::open(0, &short, &MemoryStore::new(), None).range_shown());
+        assert!(!SeriesState::open(0, &short, &MemoryStore::new(), Vec::new()).range_shown());
     }
 
     #[test]
     fn the_page_follows_the_selection() {
         let show = series(30);
-        let mut state = SeriesState::open(0, &show, &MemoryStore::new(), None);
+        let mut state = SeriesState::open(0, &show, &MemoryStore::new(), Vec::new());
         for _ in 0..13 {
             state.step(Input::plain(crate::input::Key::Down));
         }
@@ -317,7 +345,7 @@ mod tests {
     #[test]
     fn picking_a_range_jumps_the_list_to_its_first_episode() {
         let show = series(28);
-        let mut state = SeriesState::open(0, &show, &MemoryStore::new(), None);
+        let mut state = SeriesState::open(0, &show, &MemoryStore::new(), Vec::new());
         state.pick_range(1);
         assert_eq!(state.range, 1);
         assert_eq!(state.nav.index(), 12);
@@ -333,7 +361,7 @@ mod tests {
         store
             .save_watch(&record("D:/anime/[G] Show - 20.mkv", 300.0, 1400.0))
             .unwrap();
-        let mut state = SeriesState::open(0, &show, &store, None);
+        let mut state = SeriesState::open(0, &show, &store, Vec::new());
         state.nav.select(0);
         state.range = 0;
         state.jump_to_current();
@@ -345,7 +373,7 @@ mod tests {
     #[test]
     fn activation_plays_the_episode_of_the_page() {
         let show = series(20);
-        let mut state = SeriesState::open(0, &show, &MemoryStore::new(), None);
+        let mut state = SeriesState::open(0, &show, &MemoryStore::new(), Vec::new());
         state.pick_range(1);
         assert_eq!(
             state.activate(1, &show),
@@ -370,10 +398,18 @@ mod tests {
                 updated_at: 1,
             })
             .unwrap();
-        let state = SeriesState::open(0, &show, &store, Some(Remote { show: 7, count: 6 }));
+        let remote = vec![Remote { season: 1, show: 7, count: 6 }];
+        let state = SeriesState::open(0, &show, &store, remote);
         assert_eq!(
             state.rows,
-            vec![Row::Local(0), Row::Local(1), Row::Local(2), Row::Remote(4), Row::Remote(5), Row::Remote(6)]
+            vec![
+                Row::Local(0),
+                Row::Local(1),
+                Row::Local(2),
+                Row::Remote { show: 7, episode: 4 },
+                Row::Remote { show: 7, episode: 5 },
+                Row::Remote { show: 7, episode: 6 },
+            ]
         );
         assert_eq!(state.current(), 3);
         assert_eq!(
@@ -390,10 +426,64 @@ mod tests {
     fn reopening_keeps_the_selected_episode() {
         let show = series(3);
         let store = MemoryStore::new();
-        let mut state = SeriesState::open(0, &show, &store, None);
+        let mut state = SeriesState::open(0, &show, &store, Vec::new());
         state.nav.select(2);
-        state.reopen(&show, &store, Some(Remote { show: 7, count: 6 }));
+        state.reopen(&show, &store, vec![Remote { season: 1, show: 7, count: 6 }]);
         assert_eq!(state.rows.len(), 6);
         assert_eq!(state.rows[state.nav.index()], Row::Local(2));
+    }
+
+    fn two_seasons() -> Series {
+        let paths = ["[G] Show S01E01.mkv", "[G] Show S01E02.mkv", "[G] Show S02E01.mkv"];
+        let library = build_library(paths.iter().map(|p| FileEntry {
+            path: PathBuf::from(format!("D:/anime/{p}")),
+            size: 1,
+        }));
+        library.series.into_iter().next().unwrap()
+    }
+
+    #[test]
+    fn every_known_season_gets_its_missing_rows_in_order() {
+        let show = two_seasons();
+        let remote = vec![
+            Remote { season: 1, show: 1, count: 12 },
+            Remote { season: 2, show: 2, count: 12 },
+        ];
+        let state = SeriesState::open(0, &show, &MemoryStore::new(), remote);
+        let mut expected = vec![Row::Local(0), Row::Local(1)];
+        expected.extend((3..=12).map(|episode| Row::Remote { show: 1, episode }));
+        expected.push(Row::Local(2));
+        expected.extend((2..=12).map(|episode| Row::Remote { show: 2, episode }));
+        assert_eq!(state.rows, expected);
+        assert_eq!(state.rows.len(), 24);
+        assert_eq!(state.activate(3, &show), Some(Action::Find { show: 1, episode: 4, auto: true }));
+    }
+
+    #[test]
+    fn a_season_that_is_not_known_yet_has_no_missing_rows() {
+        let show = two_seasons();
+        let state = SeriesState::open(0, &show, &MemoryStore::new(), vec![Remote { season: 1, show: 1, count: 3 }]);
+        assert_eq!(state.rows, vec![Row::Local(0), Row::Local(1), Row::Remote { show: 1, episode: 3 }, Row::Local(2)]);
+    }
+
+    #[test]
+    fn the_row_after_the_last_file_before_a_missing_episode_is_that_episode() {
+        let show = series(2);
+        let remote = vec![Remote { season: 1, show: 7, count: 3 }];
+        let path = PathBuf::from("D:/anime/[G] Show - 02.mkv");
+        assert_eq!(next_row(&show, &remote, &path), Some(Row::Remote { show: 7, episode: 3 }));
+        assert_eq!(next_row(&show, &remote, &PathBuf::from("D:/anime/[G] Show - 01.mkv")), Some(Row::Local(1)));
+        assert_eq!(next_row(&show, &[], &path), None);
+        assert_eq!(next_row(&show, &[], &PathBuf::from("D:/anime/[G] Show - 01.mkv")), Some(Row::Local(1)));
+    }
+
+    #[test]
+    fn an_airing_show_has_rows_for_the_episodes_that_aired() {
+        let airing = Show { id: 9, status: "RELEASING".into(), episodes: Some(12), next_episode: Some(9), ..Show::default() };
+        let remote = remote_of(1, &airing).unwrap();
+        assert_eq!(remote.count, 8);
+        let state = SeriesState::open(0, &series(1), &MemoryStore::new(), vec![remote]);
+        assert_eq!(state.rows.len(), 8);
+        assert_eq!(state.rows.iter().filter(|r| matches!(r, Row::Remote { .. })).count(), 7);
     }
 }

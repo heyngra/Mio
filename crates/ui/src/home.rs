@@ -543,11 +543,12 @@ fn hero_for(record: &WatchRecord, library: &Library) -> Hero {
         Some(label) => format!("{label} · {left}"),
         None => format!("Continue · {left}"),
     };
+    let stream = series.is_none() && (record.key.parse_al().is_some() || record.key.parse_torrent().is_some());
     Hero {
         kicker: "CONTINUE WATCHING",
         title: title.clone(),
         score: String::new(),
-        facts: if streamed.is_some() { Vec::new() } else { facts_for(episodes) },
+        facts: if stream { Vec::new() } else { facts_for(episodes) },
         genres: Vec::new(),
         desc: String::new(),
         play,
@@ -656,6 +657,21 @@ mod tests {
         let state = build(&[], &library(), "");
         assert_eq!(state.hero.unwrap().kicker, "FROM YOUR LIBRARY");
         assert!(build(&[], &Library::default(), "").is_empty());
+    }
+
+    #[test]
+    fn a_streamed_episode_has_no_movie_facts() {
+        let streamed = WatchRecord {
+            key: MediaKey::al(42, 3),
+            title: String::new(),
+            position: 100.0,
+            duration: 1400.0,
+            updated_at: 1,
+        };
+        let hero = hero_for(&streamed, &library());
+        assert!(hero.facts.is_empty());
+        assert_eq!(hero.show, Some(42));
+        assert_eq!(hero_for(&record("D:/gone/[G] Gone - 01.mkv", 100.0, 1400.0), &library()).facts, facts_for(1));
     }
 
     #[test]
