@@ -3,7 +3,7 @@ use std::{
     io::SeekFrom,
     sync::{
         Arc,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicU64, AtomicUsize, Ordering},
     },
     task::{Poll, Waker},
     time::Instant,
@@ -28,14 +28,12 @@ type StreamId = usize;
 // 32 mb lookahead by default.
 const PER_STREAM_BUF_DEFAULT: u64 = 32 * 1024 * 1024;
 
-static STREAM_LOOKAHEAD: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(PER_STREAM_BUF_DEFAULT);
-
-pub fn set_stream_lookahead(bytes: u64) {
-    STREAM_LOOKAHEAD.store(bytes, std::sync::atomic::Ordering::Relaxed);
-}
+/// The prefetch distance of a stream. Every stream has its own (a caller can share one value between several
+/// streams of a file), so a torrent can have a playing stream with a large window next to a small pre-buffering one.
+pub type Lookahead = Arc<AtomicU64>;
 
 struct StreamState {
+    lookahead: Lookahead,
     file_id: usize,
     file_len: u64,
     file_abs_offset: u64,
@@ -50,7 +48,7 @@ impl StreamState {
 
     fn queue<'a>(&self, lengths: &'a Lengths) -> impl Iterator<Item = ValidPieceIndex> + use<'a> {
         let start = self.file_abs_offset + self.position;
-        let lookahead = STREAM_LOOKAHEAD.load(std::sync::atomic::Ordering::Relaxed);
+        let lookahead = self.lookahead.load(Ordering::Relaxed);
         let end = (start + lookahead).min(self.file_abs_offset + self.file_len);
         let dpl = lengths.default_piece_length();
         let start_id = (start / dpl as u64).try_into().unwrap();
@@ -139,6 +137,7 @@ impl TorrentStreams {
 }
 
 pub struct FileStream {
+    lookahead: Lookahead,
     torrent: ManagedTorrentHandle,
     metadata: Arc<TorrentMetadata>,
     streams: Arc<TorrentStreams>,
@@ -359,6 +358,17 @@ impl ManagedTorrent {
     }
 
     pub async fn stream(self: Arc<Self>, file_id: usize) -> anyhow::Result<FileStream> {
+        self.stream_with_lookahead(file_id, Arc::new(AtomicU64::new(PER_STREAM_BUF_DEFAULT)))
+            .await
+    }
+
+    /// Like `stream`, with the prefetch distance in `lookahead` instead of the default. The value is read each time
+    /// the download loop picks pieces, so changing it moves the window of this stream and no other.
+    pub async fn stream_with_lookahead(
+        self: Arc<Self>,
+        file_id: usize,
+        lookahead: Lookahead,
+    ) -> anyhow::Result<FileStream> {
         let metadata = self
             .metadata
             .load_full()
@@ -371,6 +381,7 @@ impl ManagedTorrent {
         let streams = self.streams()?;
         let blocking_permit = self.shared().spawner.semaphore().acquire_owned().await?;
         let s = FileStream {
+            lookahead: lookahead.clone(),
             stream_id: streams.next_id(),
             streams: streams.clone(),
             file_id,
@@ -386,6 +397,7 @@ impl ManagedTorrent {
         streams.streams.insert(
             s.stream_id,
             StreamState {
+                lookahead,
                 file_id,
                 position: 0,
                 waker: None,
@@ -401,6 +413,16 @@ impl ManagedTorrent {
 }
 
 impl FileStream {
+    /// The prefetch distance of this stream, in bytes.
+    pub fn lookahead(&self) -> u64 {
+        self.lookahead.load(Ordering::Relaxed)
+    }
+
+    /// Sets the prefetch distance of this stream. Streams that share the value move together.
+    pub fn set_lookahead(&self, bytes: u64) {
+        self.lookahead.store(bytes, Ordering::Relaxed);
+    }
+
     pub fn position(&self) -> u64 {
         self.position
     }

@@ -76,6 +76,37 @@ impl RamStore {
             .is_some_and(Option::is_some)
     }
 
+    pub fn cached_run(&self, abs: u64, max: u64) -> u64 {
+        let total = self.lengths.total_length();
+        let end = abs.saturating_add(max).min(total);
+        if abs >= end {
+            return 0;
+        }
+        let dpl = u64::from(self.lengths.default_piece_length());
+        let pieces = self.pieces.read().unwrap();
+        let mut at = abs;
+        while at < end {
+            let piece = (at / dpl) as usize;
+            if !pieces.get(piece).is_some_and(Option::is_some) {
+                break;
+            }
+            at = ((piece as u64 + 1) * dpl).min(end);
+        }
+        at - abs
+    }
+
+    pub fn copy_cached(&self, abs: u64, buf: &mut [u8]) -> bool {
+        let Ok(segments) = self.segments(abs, buf.len()) else { return false };
+        let pieces = self.pieces.read().unwrap();
+        let mut done = 0;
+        for (piece, in_piece, n) in segments {
+            let Some(Some(data)) = pieces.get(piece as usize) else { return false };
+            buf[done..done + n].copy_from_slice(&data[in_piece..in_piece + n]);
+            done += n;
+        }
+        true
+    }
+
     pub fn drop_piece(&self, piece: u32) -> u64 {
         let freed = self
             .pieces

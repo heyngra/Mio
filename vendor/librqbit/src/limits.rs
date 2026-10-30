@@ -56,6 +56,8 @@ impl Limit {
 pub struct Limits {
     down: Limit,
     up: Limit,
+    /// Anime OS: whether chunks are sent to peers at all. Off, requests for them go unanswered.
+    up_enabled: std::sync::atomic::AtomicBool,
 }
 
 impl Limits {
@@ -63,7 +65,16 @@ impl Limits {
         Self {
             down: Limit::new(config.download_bps),
             up: Limit::new(config.upload_bps),
+            up_enabled: std::sync::atomic::AtomicBool::new(true),
         }
+    }
+
+    pub fn set_upload_enabled(&self, on: bool) {
+        self.up_enabled.store(on, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn upload_enabled(&self) -> bool {
+        self.up_enabled.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     pub async fn prepare_for_upload(&self, len: NonZeroU32) -> crate::Result<()> {

@@ -441,6 +441,15 @@ impl TorrentStateLive {
         )>,
     ) -> crate::Result<()> {
         while let Some((tx, ci)) = rx.recv().await {
+            // Anime OS: with uploading switched off no chunk is sent.
+            if self
+                .shared
+                .session
+                .upgrade()
+                .is_some_and(|session| !session.ratelimits.upload_enabled())
+            {
+                continue;
+            }
             tokio::select! {
                 _ = tx.closed() => {
                     continue;
