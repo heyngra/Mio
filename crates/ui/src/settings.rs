@@ -227,6 +227,12 @@ pub enum Item {
     AddRepository,
     Extension(usize),
     Repository(usize),
+    TorrentMemory,
+    TorrentKeepBack,
+    TorrentUpload,
+    TorrentUploadLimit,
+    TorrentHistory,
+    TorrentClear,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -260,6 +266,15 @@ pub struct SettingsView<'a> {
     pub extensions: &'a [SourceInfo],
     pub repositories: &'a [RepositoryInfo],
     pub checking: bool,
+    pub torrents: TorrentsView,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TorrentsView {
+    pub memory: String,
+    pub keep_back: String,
+    pub upload: bool,
+    pub upload_limit: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -279,6 +294,7 @@ pub struct PageRow {
     pub divider: bool,
     pub action_icon: &'static str,
     pub locked: bool,
+    pub danger: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -354,7 +370,12 @@ fn groups_of(
             ),
             ("REPOSITORIES", (0..extensions.1).map(Item::Repository).collect()),
         ],
-        Category::Player | Category::Torrents | Category::Accounts | Category::Updates => Vec::new(),
+        Category::Torrents => vec![
+            ("MEMORY", vec![Item::TorrentMemory, Item::TorrentKeepBack]),
+            ("UPLOAD", vec![Item::TorrentUpload, Item::TorrentUploadLimit]),
+            ("HISTORY", vec![Item::TorrentHistory, Item::TorrentClear]),
+        ],
+        Category::Player | Category::Accounts | Category::Updates => Vec::new(),
     }
 }
 
@@ -604,6 +625,46 @@ impl SettingsState {
                 Some(repo) => ext_page::repository_row(id, repo),
                 None => row,
             },
+            Item::TorrentMemory => PageRow {
+                icon: "memory-stick",
+                title: "Memory for torrents".into(),
+                value: view.torrents.memory.clone(),
+                chevron: true,
+                ..row
+            },
+            Item::TorrentKeepBack => PageRow {
+                icon: "rewind",
+                title: "Keep for seeking back".into(),
+                value: view.torrents.keep_back.clone(),
+                chevron: true,
+                ..row
+            },
+            Item::TorrentUpload => PageRow {
+                icon: "upload",
+                title: "Upload while watching".into(),
+                switch: Some(view.torrents.upload),
+                ..row
+            },
+            Item::TorrentUploadLimit => PageRow {
+                icon: "gauge",
+                title: "Upload limit".into(),
+                value: view.torrents.upload_limit.clone(),
+                chevron: true,
+                ..row
+            },
+            Item::TorrentHistory => PageRow {
+                icon: "history",
+                title: "Torrent history".into(),
+                value: format!("Last {} shows", animeos_store::torrent_history::MAX_SHOWS),
+                chevron: true,
+                ..row
+            },
+            Item::TorrentClear => PageRow {
+                icon: "trash-2",
+                title: "Clear torrent history".into(),
+                danger: true,
+                ..row
+            },
         }
     }
 
@@ -641,6 +702,12 @@ impl SettingsState {
                 prefs.muted = !prefs.muted;
                 Some(Outcome::PrefsChanged)
             }
+            Item::TorrentMemory => Some(Outcome::Action(Action::TorrentMemory)),
+            Item::TorrentKeepBack => Some(Outcome::Action(Action::TorrentKeepBack)),
+            Item::TorrentUpload => Some(Outcome::Action(Action::TorrentUpload)),
+            Item::TorrentUploadLimit => Some(Outcome::Action(Action::TorrentUploadLimit)),
+            Item::TorrentHistory => Some(Outcome::Action(Action::OpenTorrentHistory)),
+            Item::TorrentClear => Some(Outcome::Action(Action::ClearTorrentHistory)),
             Item::Folders => Some(Outcome::Action(Action::OpenFolders)),
             Item::Eject => Some(Outcome::Action(Action::EjectStick)),
             Item::Forget => {
@@ -743,6 +810,7 @@ mod tests {
             extensions: &[],
             repositories: &[],
             checking: false,
+            torrents: TorrentsView::default(),
         }
     }
 
@@ -839,10 +907,66 @@ mod tests {
     }
 
     #[test]
+    fn the_torrents_page_has_the_rows_of_the_design_word_for_word() {
+        let prefs = Prefs::default();
+        let mut state = SettingsState::new(false, false);
+        state.select_category(5);
+        let page = state.page(&SettingsView {
+            torrents: TorrentsView {
+                memory: "Automatic · 3.4 GB".into(),
+                keep_back: "10%".into(),
+                upload: true,
+                upload_limit: "No limit".into(),
+            },
+            ..view(&prefs, &[])
+        });
+        let titles: Vec<&str> = page.groups.iter().map(|g| g.title.as_str()).collect();
+        assert_eq!(titles, ["MEMORY", "UPLOAD", "HISTORY"]);
+        let rows: Vec<(&str, &str, Option<bool>, bool, bool)> = page
+            .groups
+            .iter()
+            .flat_map(|g| &g.rows)
+            .map(|r| (r.title.as_str(), r.value.as_str(), r.switch, r.chevron, r.danger))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("Memory for torrents", "Automatic · 3.4 GB", None, true, false),
+                ("Keep for seeking back", "10%", None, true, false),
+                ("Upload while watching", "", Some(true), false, false),
+                ("Upload limit", "No limit", None, true, false),
+                ("Torrent history", "Last 50 shows", None, true, false),
+                ("Clear torrent history", "", None, false, true),
+            ]
+        );
+        assert_eq!(state.items.len(), 6);
+    }
+
+    #[test]
+    fn each_torrents_row_asks_for_its_own_action() {
+        let mut state = SettingsState::new(false, false);
+        state.select_category(5);
+        state.page(&view(&Prefs::default(), &[]));
+        let mut prefs = Prefs::default();
+        let actions: Vec<Option<Outcome>> = (0..6).map(|i| state.activate(i, &mut prefs)).collect();
+        assert_eq!(
+            actions,
+            [
+                Some(Outcome::Action(Action::TorrentMemory)),
+                Some(Outcome::Action(Action::TorrentKeepBack)),
+                Some(Outcome::Action(Action::TorrentUpload)),
+                Some(Outcome::Action(Action::TorrentUploadLimit)),
+                Some(Outcome::Action(Action::OpenTorrentHistory)),
+                Some(Outcome::Action(Action::ClearTorrentHistory)),
+            ]
+        );
+    }
+
+    #[test]
     fn a_page_without_rows_shows_no_groups() {
         let prefs = Prefs::default();
         let mut state = SettingsState::new(false, false);
-        for category in [Category::Torrents, Category::Extensions, Category::Accounts, Category::Updates] {
+        for category in [Category::Extensions, Category::Accounts, Category::Updates] {
             let at = Category::ALL.iter().position(|c| *c == category).unwrap();
             state.select_category(at);
             let page = state.page(&view(&prefs, &[]));

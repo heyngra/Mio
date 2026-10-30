@@ -5,6 +5,7 @@ import { NetworkScreen } from "network.slint";
 import { ExtensionsScreen } from "extensions.slint";
 import { AccountsScreen } from "accounts.slint";
 import { UpdatesScreen } from "updates.slint";
+import { TorrentsScreen } from "torrents.slint";
 import { SettingsPage } from "page.slint";
 
 export component SettingsScreen inherits Rectangle {
@@ -31,6 +32,20 @@ export component SettingsScreen inherits Rectangle {
         width: parent.width;
         height: parent.height;
         note: Settings.note;
+        groups: Settings.groups;
+        key-stop: Settings.key-stop;
+        nav-focused: Settings.nav-focused;
+        updates-badge: Settings.updates-badge;
+        nav-picked(i) => {
+            Settings.nav-picked(i);
+        }
+        row-picked(i) => {
+            Settings.row-picked(i);
+        }
+    }
+    if Settings.page == 5: TorrentsScreen {
+        width: parent.width;
+        height: parent.height;
         groups: Settings.groups;
         key-stop: Settings.key-stop;
         nav-focused: Settings.nav-focused;
@@ -99,7 +114,7 @@ export component SettingsScreen inherits Rectangle {
             Settings.row-picked(i);
         }
     }
-    if Settings.page != 0 && Settings.page != 4 && Settings.page != 6 && Settings.page != 7 && Settings.page != 10: SettingsPage {
+    if Settings.page != 0 && Settings.page != 4 && Settings.page != 5 && Settings.page != 6 && Settings.page != 7 && Settings.page != 10: SettingsPage {
         width: parent.width;
         height: parent.height;
         page: Settings.page;
