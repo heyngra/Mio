@@ -104,9 +104,16 @@ struct Core {
     video_logged: AtomicBool,
     quit: AtomicBool,
     commands: Mutex<VecDeque<Command>>,
+    pending_subs: Mutex<Vec<SubSource>>,
     events_pending: AtomicBool,
     frame_pending: Arc<AtomicBool>,
     wake: Arc<dyn Fn() + Send + Sync>,
+}
+
+struct SubSource {
+    text: String,
+    title: String,
+    lang: Option<String>,
 }
 
 #[derive(Default)]
@@ -123,6 +130,7 @@ enum Command {
         cache: Option<u64>,
     },
     Stop,
+    AddSub(SubSource),
     Pause(bool),
     SeekRelative(f64),
     SeekAbsolute(f64),
@@ -256,6 +264,10 @@ impl Core {
             }
             Event::FileLoaded => {
                 state.loaded = true;
+                let waiting: Vec<SubSource> = self.pending_subs.lock().unwrap().drain(..).collect();
+                for sub in &waiting {
+                    self.add_sub(sub);
+                }
                 self.read_tracks(state);
                 self.read_chapters(state);
                 state.audio_id = self.selected("aid");
@@ -342,9 +354,18 @@ impl Core {
             .set_property("demuxer-max-back-bytes", &behind.to_string());
     }
 
+    fn add_sub(&self, sub: &SubSource) {
+        let url = format!("memory://{}", sub.text);
+        let lang = sub.lang.as_deref().unwrap_or("");
+        if let Err(e) = self.mpv.command(&["sub-add", &url, "auto", &sub.title, lang]) {
+            eprintln!("animeos: mpv cannot add the subtitle {}: {e:#}", sub.title);
+        }
+    }
+
     fn exec(&self, command: Command) {
         let result = match command {
             Command::Load { path, start, cache } => {
+                self.pending_subs.lock().unwrap().clear();
                 self.set_demuxer_cache(cache);
                 self.state.lock().unwrap().reset_for_load();
                 self.video_logged.store(false, Ordering::Release);
@@ -363,7 +384,18 @@ impl Core {
                 }
                 result
             }
-            Command::Stop => self.mpv.command(&["stop"]),
+            Command::Stop => {
+                self.pending_subs.lock().unwrap().clear();
+                self.mpv.command(&["stop"])
+            }
+            Command::AddSub(sub) => {
+                if self.state.lock().unwrap().loaded {
+                    self.add_sub(&sub);
+                } else {
+                    self.pending_subs.lock().unwrap().push(sub);
+                }
+                Ok(())
+            }
             Command::Pause(paused) => self
                 .mpv
                 .set_property("pause", if paused { "yes" } else { "no" }),
@@ -516,6 +548,7 @@ impl Player {
             video_logged: AtomicBool::new(false),
             quit: AtomicBool::new(false),
             commands: Mutex::new(VecDeque::new()),
+            pending_subs: Mutex::new(Vec::new()),
             events_pending: AtomicBool::new(false),
             frame_pending: Arc::new(AtomicBool::new(false)),
             wake: Arc::new(wake),
@@ -604,6 +637,10 @@ impl Player {
 
     pub fn stop(&self) {
         self.send(Command::Stop);
+    }
+
+    pub fn add_subtitle(&self, text: String, title: String, lang: Option<String>) {
+        self.send(Command::AddSub(SubSource { text, title, lang }));
     }
 
     pub fn set_pause(&self, paused: bool) {

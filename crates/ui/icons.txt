@@ -116,3 +116,6 @@ pencil
 triangle-alert
 circle-minus
 search-x
+rewind
+upload
+gauge

@@ -17,10 +17,11 @@ pub struct Frame {
 
 const WIDTH: u32 = 320;
 const FRAME_TIMEOUT: Duration = Duration::from_secs(3);
+const REOPEN_AFTER: Duration = Duration::from_secs(2);
 
 #[derive(Default)]
 struct Want {
-    file: Option<PathBuf>,
+    file: Option<String>,
     generation: u64,
     time: Option<f64>,
 }
@@ -62,8 +63,12 @@ impl Thumbnailer {
     }
 
     pub fn open(&self, file: Option<&Path>) {
+        self.open_source(file.map(|p| p.to_string_lossy().into_owned()).as_deref());
+    }
+
+    pub fn open_source(&self, source: Option<&str>) {
         let mut want = self.shared.want.lock().unwrap();
-        want.file = file.map(Path::to_path_buf);
+        want.file = source.map(str::to_owned);
         want.generation += 1;
         want.time = None;
         self.shared.changed.notify_one();
@@ -117,6 +122,8 @@ fn run(shared: &Shared, dir: &Path, ready: &dyn Fn(Frame)) -> Result<()> {
     mpv.initialize()?;
     let mut generation = 0;
     let mut loaded = false;
+    let mut current: Option<String> = None;
+    let mut tried = Instant::now();
     loop {
         let (file, time) = {
             let mut want = shared.want.lock().unwrap();
@@ -133,18 +140,13 @@ fn run(shared: &Shared, dir: &Path, ready: &dyn Fn(Frame)) -> Result<()> {
             (file, want.time.take())
         };
         if let Some(file) = file {
-            loaded = false;
-            match file {
-                Some(path) => {
-                    let path = path.to_string_lossy().into_owned();
-                    if mpv.command(&["loadfile", &path]).is_ok() {
-                        loaded = wait_for(&mpv, |e| matches!(e, Event::FileLoaded));
-                    }
-                }
-                None => {
-                    let _ = mpv.command(&["stop"]);
-                }
-            }
+            current = file;
+            loaded = load(&mpv, current.as_deref());
+            tried = Instant::now();
+            clear(dir);
+        } else if !loaded && time.is_some() && current.is_some() && tried.elapsed() >= REOPEN_AFTER {
+            loaded = load(&mpv, current.as_deref());
+            tried = Instant::now();
             clear(dir);
         }
         let Some(time) = time.filter(|_| loaded) else { continue };
@@ -163,6 +165,16 @@ fn run(shared: &Shared, dir: &Path, ready: &dyn Fn(Frame)) -> Result<()> {
                 }
             }
             std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+fn load(mpv: &Mpv, source: Option<&str>) -> bool {
+    match source {
+        Some(path) => mpv.command(&["loadfile", path]).is_ok() && wait_for(mpv, |e| matches!(e, Event::FileLoaded)),
+        None => {
+            let _ = mpv.command(&["stop"]);
+            false
         }
     }
 }

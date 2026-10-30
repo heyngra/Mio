@@ -322,6 +322,9 @@ export component PlayerScreen inherits Rectangle {
     in property <color> next-c2: Player.next-c2;
     in property <image> next-thumb: Player.next-thumb;
     in property <string> next-initials: Player.next-initials;
+    in property <string> next-release: Player.next-release;
+    in property <string> next-status: Player.next-status;
+    in property <float> next-ready: Player.next-ready;
     in property <bool> scrub-open: Player.scrub-open;
     in property <float> scrub-pos: Player.scrub-pos;
     in property <float> scrub-ghost: Player.scrub-ghost;
@@ -1166,6 +1169,66 @@ export component PlayerScreen inherits Rectangle {
             font-weight: 700;
             overflow: elide;
             vertical-alignment: center;
+        }
+        if root.next-release != "": Rectangle {
+            height: 8px;
+        }
+        if root.next-release != "": HorizontalLayout {
+            spacing: 12px;
+            height: 20px;
+            Text {
+                horizontal-stretch: 1;
+                text: root.next-release;
+                color: #ffffffd0;
+                font-size: 15px;
+                font-weight: 600;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            Text {
+                horizontal-stretch: 0;
+                text: @tr("Change");
+                color: Theme.accent;
+                font-size: 15px;
+                font-weight: 700;
+                vertical-alignment: center;
+                TouchArea {
+                    clicked => {
+                        Player.next-change();
+                    }
+                }
+            }
+        }
+        if root.next-status != "": Rectangle {
+            height: 12px;
+        }
+        if root.next-status != "": HorizontalLayout {
+            spacing: 12px;
+            height: 19px;
+            Rectangle {
+                horizontal-stretch: 1;
+                Rectangle {
+                    y: (parent.height - 5px) / 2;
+                    height: 5px;
+                    width: parent.width;
+                    border-radius: 3px;
+                    background: #ffffff26;
+                    clip: true;
+                    Rectangle {
+                        x: 0px;
+                        width: parent.width * root.next-ready;
+                        background: Theme.accent;
+                    }
+                }
+            }
+            Text {
+                horizontal-stretch: 0;
+                text: root.next-status;
+                color: #ffffffb0;
+                font-size: 14px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
         }
         Rectangle {
             height: 18px;

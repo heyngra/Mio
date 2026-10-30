@@ -35,6 +35,9 @@ export global Player {
     in property <color> next-c2;
     in property <image> next-thumb;
     in property <string> next-initials;
+    in property <string> next-release;
+    in property <string> next-status;
+    in property <float> next-ready;
 
     in property <bool> scrub-open;
     in property <float> scrub-pos;
@@ -97,4 +100,5 @@ export global Player {
     callback skip();
     callback next-now();
     callback next-cancel();
+    callback next-change();
 }
