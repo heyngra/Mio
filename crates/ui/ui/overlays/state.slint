@@ -1,4 +1,4 @@
-import { ReleaseData, OutputData, TorrentFileData } from "../types.slint";
+import { ReleaseData, PickerSourceData, OutputData, TorrentFileData } from "../types.slint";
 import { TileData } from "quick-settings.slint";
 
 export global Overlay {
@@ -76,8 +76,30 @@ export global Overlay {
     in property <[ReleaseData]> releases;
     in property <string> picker-play;
     in property <string> picker-free;
+    in property <int> picker-state;
+    in property <int> picker-scope;
+    in property <string> picker-scope-label;
+    in property <int> picker-res;
+    in property <bool> picker-dual;
+    in property <bool> picker-floor;
+    in property <string> picker-floor-label;
+    in property <string> picker-sort;
+    in property <bool> picker-auto;
+    in property <int> picker-selected;
+    in property <int> picker-stop: -1;
+    in property <string> picker-empty-title;
+    in property <string> picker-empty-hint;
+    in property <[PickerSourceData]> picker-sources;
     callback release-picked(int);
+    callback play-selected();
     callback auto-pick();
+    callback picker-scope-set(int);
+    callback picker-res-set(int);
+    callback picker-dual-toggle();
+    callback picker-floor-toggle();
+    callback picker-sort-cycle();
+    callback picker-retry(int);
+    callback picker-wifi();
 
     in property <color> sign-in-color;
     in property <string> sign-in-logo;

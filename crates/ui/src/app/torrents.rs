@@ -2,12 +2,13 @@ use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use animeos_core::batch::{BatchFile, Wanted, pick_episode};
 use animeos_core::media::MediaKey;
 use animeos_core::parse::parse_filename;
 use animeos_core::resume::{Progress, ResumeState, classify};
 use animeos_torrent::stats::{MAP_AHEAD, MAP_BEHIND, MAP_PLAYHEAD};
 use animeos_torrent::{Budget, Config, Engine, FileMeta, Link, Meta, OpenHandle, State, Stats};
-use serde::{Deserialize, Serialize};
+use animeos_store::torrent_history::{self, Entry as HistoryEntry};
 use slint::{ComponentHandle, Image, ModelRc, SharedString, TimerMode, VecModel};
 
 use super::{App, field, post, with_app};
@@ -24,9 +25,7 @@ pub(super) const FILES: i32 = 6;
 
 const STATS_EVERY: Duration = Duration::from_secs(1);
 const SAMPLES: usize = 120;
-const HISTORY_MAX: usize = 50;
 const MAX_TORRENT_FILE: u64 = 16 << 20;
-const HISTORY_BLOB: &str = "torrent-history";
 
 const FIELD: i32 = 0;
 const PASTE: i32 = 1;
@@ -34,16 +33,14 @@ const FILE: i32 = 2;
 const CANCEL: i32 = 3;
 const PLAY: i32 = 4;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct HistoryEntry {
-    hash: String,
-    title: String,
-    size: u64,
-    date: i64,
-    file: usize,
-    magnet: Option<String>,
+#[derive(Debug, Clone)]
+pub(super) struct Target {
+    pub show: i64,
+    pub title: String,
+    pub wanted: Wanted,
 }
 
+#[derive(Clone)]
 struct Current {
     title: String,
     link: Link,
@@ -53,6 +50,10 @@ struct Current {
     file_size: u64,
     total_size: u64,
     videos: usize,
+    key: MediaKey,
+    show: i64,
+    files: Vec<BatchFile>,
+    target: Option<Target>,
     position: f64,
     duration: f64,
 }
@@ -75,6 +76,7 @@ pub(super) struct Torrents {
     chosen: usize,
     return_to: Screen,
     reopen: Option<(u64, usize)>,
+    pub(super) target: Option<Target>,
     current: Option<Current>,
     stats: Stats,
     samples: VecDeque<u64>,
@@ -105,6 +107,7 @@ impl Torrents {
             chosen: 0,
             return_to: Screen::Home,
             reopen: None,
+            target: None,
             current: None,
             stats: Stats::default(),
             samples: VecDeque::new(),
@@ -143,6 +146,7 @@ impl Torrents {
         self.failed = false;
         self.meta = None;
         self.reopen = None;
+        self.target = None;
     }
 }
 
@@ -153,13 +157,13 @@ fn now() -> i64 {
 }
 
 pub(super) fn watch_key(info_hash: &str, file_index: usize) -> MediaKey {
-    MediaKey(format!("bt:{info_hash}:{file_index}"))
+    MediaKey::torrent(info_hash, file_index)
 }
 
-pub(super) fn parse_watch_key(key: &str) -> Option<(String, usize)> {
-    let rest = key.strip_prefix("bt:")?;
-    let (hash, file) = rest.split_once(':')?;
-    Some((hash.to_owned(), file.parse().ok()?))
+fn batch_files(meta: &Meta) -> Vec<BatchFile> {
+    meta.videos()
+        .map(|f| BatchFile { index: f.index, path: f.path.clone(), size: f.size })
+        .collect()
 }
 
 fn file_name(path: &str) -> &str {
@@ -258,7 +262,7 @@ impl App {
         self.torrents.engine.clone().expect("engine was just started")
     }
 
-    fn ram_free_text(&self) -> String {
+    pub(super) fn ram_free_text(&self) -> String {
         format!("{} RAM free", human_size(self.torrents.budget.torrent_bytes))
     }
 
@@ -339,9 +343,20 @@ impl App {
         let reopen = self.torrents.reopen.take_if(|(t, _)| *t == token);
         match result {
             Ok(meta) => {
+                let target = self.torrents.target.clone();
+                let found = target
+                    .as_ref()
+                    .and_then(|t| pick_episode(&batch_files(&meta), t.wanted));
                 self.torrents.meta = Some(meta);
                 if let Some((_, file)) = reopen {
                     self.torrent_play(file);
+                    return;
+                }
+                if target.is_some() {
+                    match found {
+                        Some(file) => self.torrent_play(file),
+                        None => self.torrent_no_episode(),
+                    }
                     return;
                 }
             }
@@ -349,7 +364,7 @@ impl App {
                 eprintln!("animeos: torrent metadata: {e}");
                 self.torrents.failed = true;
                 self.torrents.hash = None;
-                if reopen.is_some() {
+                if reopen.is_some() || self.torrents.target.is_some() {
                     self.push_toast(Toast::new(Kind::Warn, "magnet", "Could not reach this torrent"));
                 }
             }
@@ -596,6 +611,8 @@ impl App {
         }
         let videos = meta.videos().count();
         let title = if meta.name.is_empty() { file_name(&file.path).to_owned() } else { meta.name.clone() };
+        let target = self.torrents.target.take();
+        let (key, show) = self.stream_key(&meta.info_hash, &file.path, file_index, target.as_ref());
         let current = Current {
             title,
             link,
@@ -605,6 +622,10 @@ impl App {
             file_size: file.size,
             total_size: meta.total_size,
             videos,
+            key,
+            show,
+            files: batch_files(&meta),
+            target,
             position: 0.0,
             duration: 0.0,
         };
@@ -614,6 +635,21 @@ impl App {
         engine.stream(file_index, move |result| {
             post(move |app| app.torrent_stream_ready(current, result));
         });
+    }
+
+    pub(super) fn torrent_open_for(&mut self, link: Link, target: Target) {
+        let engine = self.torrent_engine();
+        self.torrents.reset_sheet();
+        self.torrents.hash = link.info_hash();
+        self.torrents.link = Some(link.clone());
+        self.torrents.target = Some(target);
+        self.torrents.waiting = true;
+        let token = self.torrents.token;
+        let handle = engine.open(link, move |result| {
+            post(move |app| app.torrent_meta(token, result));
+        });
+        self.torrents.resolving = Some(handle);
+        self.push_toast(Toast::new(Kind::Info, "magnet", "Opening torrent").key("torrent-open"));
     }
 
     fn torrent_stream_ready(&mut self, current: Current, result: Result<String, String>) {
@@ -626,11 +662,13 @@ impl App {
             }
         };
         self.torrent_history_add(&current);
+        let (header, next) = self.stream_header(&current);
         let spec = super::StreamSpec {
             url,
             title: current.file_name.clone(),
-            file_index: current.file_index,
-            info_hash: current.info_hash.clone(),
+            key: current.key.clone(),
+            header,
+            next,
         };
         self.torrents.samples.clear();
         self.torrents.stats = Stats::default();
@@ -652,7 +690,7 @@ impl App {
     }
 
     pub(super) fn torrent_playing(&self) -> bool {
-        matches!(&self.playing, Some(p) if p.key.0.starts_with("bt:"))
+        self.playing.as_ref().is_some_and(|p| p.stream)
     }
 
     pub(super) fn torrent_toggle_pause(&mut self) {
@@ -883,21 +921,7 @@ impl App {
             return;
         }
         self.torrents.history_loaded = true;
-        let bytes = self.store.blob(HISTORY_BLOB).ok().flatten();
-        if let Some(entries) = bytes.and_then(|b| serde_json::from_slice::<Vec<HistoryEntry>>(&b).ok()) {
-            self.torrents.history = entries;
-        }
-    }
-
-    fn torrent_history_save(&self) {
-        match serde_json::to_vec(&self.torrents.history) {
-            Ok(bytes) => {
-                if let Err(e) = self.store.set_blob(HISTORY_BLOB, &bytes) {
-                    eprintln!("animeos: cannot save the torrent history: {e:#}");
-                }
-            }
-            Err(e) => eprintln!("animeos: cannot save the torrent history: {e}"),
-        }
+        self.torrents.history = torrent_history::load(&*self.store);
     }
 
     fn torrent_blob_name(hash: &str) -> String {
@@ -906,40 +930,45 @@ impl App {
 
     fn torrent_history_add(&mut self, current: &Current) {
         self.torrent_history_load();
-        let magnet = match &current.link {
-            Link::Magnet(m) => Some(m.clone()),
-            Link::Hash(h) => Some(format!("magnet:?xt=urn:btih:{h}")),
+        let link = match &current.link {
+            Link::Magnet(m) => m.clone(),
+            Link::Hash(h) => format!("magnet:?xt=urn:btih:{h}"),
+            Link::Url(u) => u.clone(),
             Link::File(bytes) => {
                 if let Err(e) = self.store.set_blob(&Self::torrent_blob_name(&current.info_hash), bytes) {
                     eprintln!("animeos: cannot keep the torrent file: {e:#}");
                 }
-                None
+                current.info_hash.clone()
             }
         };
-        let history = &mut self.torrents.history;
-        history.retain(|e| e.hash != current.info_hash);
-        history.insert(
-            0,
-            HistoryEntry {
-                hash: current.info_hash.clone(),
-                title: current.title.clone(),
-                size: current.total_size,
-                date: now(),
-                file: current.file_index,
-                magnet,
-            },
-        );
-        for dropped in history.split_off(history.len().min(HISTORY_MAX)) {
-            if dropped.magnet.is_none() {
-                let _ = self.store.set_blob(&Self::torrent_blob_name(&dropped.hash), &[]);
+        let title = current.target.as_ref().map_or_else(|| current.title.clone(), |t| t.title.clone());
+        let entry = HistoryEntry {
+            show: current.show,
+            title,
+            episode: current.key.0.clone(),
+            link,
+            hash: current.info_hash.clone(),
+            file: current.file_index,
+            size: current.total_size,
+            date: now(),
+        };
+        match torrent_history::record(&*self.store, entry) {
+            Ok(dropped) => {
+                for gone in dropped.iter().filter(|e| !e.link.starts_with("magnet:") && !e.link.starts_with("http")) {
+                    let _ = self.store.set_blob(&Self::torrent_blob_name(&gone.hash), &[]);
+                }
             }
+            Err(e) => eprintln!("animeos: cannot save the torrent history: {e:#}"),
         }
-        self.torrent_history_save();
+        self.torrents.history = torrent_history::load(&*self.store);
     }
 
     fn history_link(&self, entry: &HistoryEntry) -> Link {
-        if let Some(m) = &entry.magnet {
-            return Link::Magnet(m.clone());
+        if entry.link.starts_with("magnet:") {
+            return Link::Magnet(entry.link.clone());
+        }
+        if entry.link.starts_with("http") {
+            return Link::Url(entry.link.clone());
         }
         match self.store.blob(&Self::torrent_blob_name(&entry.hash)).ok().flatten() {
             Some(bytes) if !bytes.is_empty() => Link::File(bytes),
@@ -958,23 +987,37 @@ impl App {
             .nth(index)
             .cloned();
         if let Some(entry) = entry {
-            self.torrent_reopen(&entry);
+            self.torrent_reopen(&entry, None);
         }
     }
 
-    pub(super) fn torrent_resume_key(&mut self, hash: &str, file: usize) {
+    pub(super) fn torrent_resume_key(&mut self, key: &MediaKey) {
         self.torrent_history_load();
-        let entry = self.torrents.history.iter().find(|e| e.hash == hash).cloned().map(|mut e| {
-            e.file = file;
-            e
-        });
+        let entry = if let Some((show, episode)) = key.parse_al() {
+            self.torrents.history.iter().find(|e| e.show == show).cloned().map(|e| (e, Some(episode)))
+        } else if let Some((hash, file)) = key.parse_torrent() {
+            self.torrents.history.iter().find(|e| e.hash == hash).cloned().map(|mut e| {
+                e.file = file;
+                (e, None)
+            })
+        } else {
+            None
+        };
         match entry {
-            Some(entry) => self.torrent_reopen(&entry),
+            Some((entry, Some(episode))) => {
+                let target = Target {
+                    show: entry.show,
+                    title: entry.title.clone(),
+                    wanted: Wanted { episode, ..Wanted::default() },
+                };
+                self.torrent_reopen(&entry, Some(target));
+            }
+            Some((entry, None)) => self.torrent_reopen(&entry, None),
             None => self.push_toast(Toast::new(Kind::Warn, "magnet", "This torrent is not in the history any more")),
         }
     }
 
-    fn torrent_reopen(&mut self, entry: &HistoryEntry) {
+    fn torrent_reopen(&mut self, entry: &HistoryEntry, target: Option<Target>) {
         let engine = self.torrent_engine();
         let link = self.history_link(entry);
         self.torrents.reset_sheet();
@@ -982,7 +1025,8 @@ impl App {
         self.torrents.hash = link.info_hash();
         self.torrents.waiting = true;
         let token = self.torrents.token;
-        self.torrents.reopen = Some((token, entry.file));
+        self.torrents.reopen = target.is_none().then_some((token, entry.file));
+        self.torrents.target = target;
         let handle = engine.open(link, move |result| {
             post(move |app| app.torrent_meta(token, result));
         });
@@ -990,9 +1034,64 @@ impl App {
         self.push_toast(Toast::new(Kind::Info, "magnet", "Opening torrent").key("torrent-open"));
     }
 
+    fn stream_key(&self, hash: &str, path: &str, file: usize, target: Option<&Target>) -> (MediaKey, i64) {
+        if let Some(t) = target {
+            return (MediaKey::al(t.show, t.wanted.episode), t.show);
+        }
+        let parsed = parse_filename(file_name(path));
+        if let (Some(show), Some(number)) = (self.meta.titled(&parsed.title), parsed.episode.as_ref()) {
+            return (MediaKey::al(show.id, number.number), show.id);
+        }
+        (watch_key(hash, file), 0)
+    }
+
+    fn stream_header(&self, current: &Current) -> ((String, String), Option<usize>) {
+        let Some(t) = &current.target else {
+            return ((current.title.clone(), String::new()), None);
+        };
+        let next = next_target(t).and_then(|n| pick_episode(&current.files, n.wanted)).filter(|f| *f != current.file_index);
+        ((t.title.clone(), format!("E{}", t.wanted.episode)), next)
+    }
+
+    pub(super) fn torrent_next_header(&self, _file: usize) -> (String, String) {
+        let target = self.torrents.current.as_ref().and_then(|c| c.target.as_ref());
+        match (target, target.and_then(next_target)) {
+            (Some(t), Some(n)) => (t.title.clone(), format!("E{}", n.wanted.episode)),
+            _ => (String::new(), String::new()),
+        }
+    }
+
+    pub(super) fn torrent_play_next(&mut self, file: usize) {
+        let Some(mut current) = self.torrents.current.clone() else { return };
+        let Some(next) = current.target.as_ref().and_then(next_target) else { return };
+        let Some(entry) = current.files.iter().find(|f| f.index == file).cloned() else { return };
+        current.key = MediaKey::al(next.show, next.wanted.episode);
+        current.target = Some(next);
+        current.file_index = file;
+        current.file_name = file_name(&entry.path).to_owned();
+        current.file_size = entry.size;
+        let Some(engine) = &self.torrents.engine else { return };
+        engine.stream(file, move |result| {
+            post(move |app| app.torrent_stream_ready(current, result));
+        });
+    }
+
+    fn torrent_no_episode(&mut self) {
+        self.push_toast(Toast::new(Kind::Warn, "magnet", "This episode is not in this torrent"));
+    }
+
     pub(super) fn files_picked(&mut self, index: usize) {
         self.files_select(index);
     }
+}
+
+fn next_target(t: &Target) -> Option<Target> {
+    let episode = t.wanted.episode + 1;
+    if t.wanted.episode_count.is_some_and(|count| episode > count) {
+        return None;
+    }
+    let wanted = Wanted { episode, absolute: t.wanted.absolute.map(|a| a + 1), ..t.wanted };
+    Some(Target { wanted, ..t.clone() })
 }
 
 fn move_focus(at: i32, key: Key) -> i32 {
@@ -1074,11 +1173,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn watch_keys_round_trip() {
-        let key = watch_key("abc123", 4);
-        assert_eq!(key.0, "bt:abc123:4");
-        assert_eq!(parse_watch_key(&key.0), Some(("abc123".into(), 4)));
-        assert_eq!(parse_watch_key("D:/anime/a.mkv"), None);
+    fn the_next_episode_stops_at_the_last() {
+        let target = |episode, count| Target {
+            show: 1,
+            title: "T".into(),
+            wanted: Wanted { episode, episode_count: count, ..Wanted::default() },
+        };
+        assert_eq!(next_target(&target(5, Some(12))).map(|t| t.wanted.episode), Some(6));
+        assert!(next_target(&target(12, Some(12))).is_none());
+        assert_eq!(next_target(&target(12, None)).map(|t| t.wanted.episode), Some(13));
     }
 
     #[test]

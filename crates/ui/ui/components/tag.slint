@@ -5,8 +5,9 @@ export component Tag inherits Rectangle {
     in property <string> text;
     in property <image> icon;
     in property <string> kind: "normal";
+    in property <length> label-limit: 10000px;
     height: 24px;
-    width: 9px + (root.icon.width > 0 ? 21px : 0px) + label.preferred-width + 9px;
+    width: min(root.label-limit, 9px + (root.icon.width > 0 ? 21px : 0px) + label.preferred-width + 9px);
     border-radius: Theme.r-tag;
     background: kind == "accent" ? Theme.accent-soft
         : kind == "ok" ? Theme.ok.with-alpha(0.18)
@@ -24,8 +25,9 @@ export component Tag inherits Rectangle {
     label := Text {
         x: 9px + (root.icon.width > 0 ? 21px : 0px);
         y: 0px;
-        width: self.preferred-width;
+        width: root.width - 18px - (root.icon.width > 0 ? 21px : 0px);
         height: parent.height;
+        overflow: elide;
         text: root.text;
         color: kind == "accent" ? Theme.accent : kind == "ok" ? Theme.ok : kind == "warn" ? Theme.warn : kind == "danger" ? Theme.danger : kind == "solid" ? Theme.on-accent : Theme.dim;
         font-size: 12px;

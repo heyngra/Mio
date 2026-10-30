@@ -18,6 +18,7 @@ export component SeriesScreen inherits Rectangle {
     in property <bool> synopsis-open;
     callback back();
     callback action-picked(int);
+    callback source-picked(int);
     callback range-picked(int);
     callback episode-picked(int);
     callback tab-picked(int);
@@ -325,6 +326,11 @@ export component SeriesScreen inherits Rectangle {
                 y: 6.8px + i * 64px;
                 width: parent.width;
                 height: 64px;
+                TouchArea {
+                    clicked => {
+                        root.source-picked(i);
+                    }
+                }
                 HorizontalLayout {
                     padding-left: 18px;
                     padding-right: 18px;
@@ -623,7 +629,7 @@ export component SeriesScreen inherits Rectangle {
                         }
                     }
                 }
-                if root.data.local: VerticalLayout {
+                if root.data.local || root.data.play: VerticalLayout {
                     alignment: center;
                     Button {
                         width: 44px;

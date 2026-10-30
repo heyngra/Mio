@@ -1,5 +1,5 @@
 import { Theme } from "../theme.slint";
-import { ReleaseData } from "../types.slint";
+import { ReleaseData, PickerSourceData } from "../types.slint";
 import { Button } from "../components/button.slint";
 import { Chip } from "../components/chip.slint";
 import { Tag } from "../components/tag.slint";
@@ -14,9 +14,31 @@ export component TorrentPicker inherits Rectangle {
     in property <[ReleaseData]> releases;
     in property <string> play;
     in property <string> free;
+    in property <int> state: 0;
+    in property <int> scope: 0;
+    in property <string> scope-label;
+    in property <int> res: 0;
+    in property <bool> dual: false;
+    in property <bool> floor: false;
+    in property <string> floor-label;
+    in property <string> sort-label;
+    in property <bool> auto: false;
+    in property <int> selected: 0;
+    in property <int> focus-stop: -1;
+    in property <string> empty-title;
+    in property <string> empty-hint;
+    in property <[PickerSourceData]> sources;
     callback close();
     callback pick(int);
+    callback play-selected();
     callback auto-pick();
+    callback set-scope(int);
+    callback set-res(int);
+    callback toggle-dual();
+    callback toggle-floor();
+    callback cycle-sort();
+    callback retry(int);
+    callback wifi-settings();
 
     private property <length> pad: 28px;
 
@@ -129,41 +151,69 @@ export component TorrentPicker inherits Rectangle {
                 alignment: center;
                 FilterSeg {
                     items: [
-                        { label: "Episode 6", count: "", on: true, disabled: false },
-                        { label: "Batch", count: "", on: false, disabled: false },
+                        { label: root.scope-label, count: "", on: root.scope == 0, disabled: false },
+                        { label: "Batch", count: "", on: root.scope == 1, disabled: false },
                     ];
-                    current: 0;
+                    current: root.scope;
+                    focused: root.focus-stop >= 0 && root.focus-stop <= 1 ? root.focus-stop : -1;
+                    picked(i) => {
+                        root.set-scope(i);
+                    }
                 }
             }
             VerticalLayout {
                 alignment: center;
                 Chip {
                     text: "1080p";
-                    on: true;
+                    on: root.res == 1;
+                    focused: root.focus-stop == 2;
+                    clicked => {
+                        root.set-res(1);
+                    }
                 }
             }
             VerticalLayout {
                 alignment: center;
                 Chip {
                     text: "720p";
+                    on: root.res == 2;
+                    focused: root.focus-stop == 3;
+                    clicked => {
+                        root.set-res(2);
+                    }
                 }
             }
             VerticalLayout {
                 alignment: center;
                 Chip {
                     text: "4K";
+                    on: root.res == 3;
+                    focused: root.focus-stop == 4;
+                    clicked => {
+                        root.set-res(3);
+                    }
                 }
             }
             VerticalLayout {
                 alignment: center;
                 Chip {
                     text: @tr("Dual audio");
+                    on: root.dual;
+                    focused: root.focus-stop == 5;
+                    clicked => {
+                        root.toggle-dual();
+                    }
                 }
             }
             VerticalLayout {
                 alignment: center;
                 Chip {
-                    text: @tr("Hide fewer than 5 seeds");
+                    text: root.floor-label;
+                    on: root.floor;
+                    focused: root.focus-stop == 6;
+                    clicked => {
+                        root.toggle-floor();
+                    }
                 }
             }
             Rectangle {
@@ -172,13 +222,17 @@ export component TorrentPicker inherits Rectangle {
             VerticalLayout {
                 alignment: center;
                 Chip {
-                    text: @tr("Seeders");
+                    text: root.sort-label;
                     icon: Icons.arrow-up-down;
                     icon-size: 16px;
+                    focused: root.focus-stop == 7;
+                    clicked => {
+                        root.cycle-sort();
+                    }
                 }
             }
         }
-        Rectangle {
+        if root.state == 0: Rectangle {
             x: root.pad;
             y: root.pad + 160px;
             width: parent.width - 2 * root.pad;
@@ -268,144 +322,283 @@ export component TorrentPicker inherits Rectangle {
                 vertical-alignment: center;
             }
         }
-        for release[i] in root.releases: Rectangle {
+        if root.state == 0: list := Flickable {
             x: root.pad;
-            y: root.pad + 203.9px + i * 81.5px;
+            y: root.pad + 203.9px;
             width: parent.width - 2 * root.pad;
-            height: 77.5px;
-            border-radius: 16px;
-            background: release.best ? Theme.accent-soft : transparent;
-            border-width: 1px;
-            border-color: release.best ? Theme.accent.with-alpha(0.45) : transparent;
+            height: parent.height - 76.8px - 8px - self.y;
+            content-height: root.releases.length * 81.5px;
             Rectangle {
-                x: 18.8px;
-                y: 14px;
-                width: parent.width - 36px - 70px - 90px - 80px - 60px - 90px - 100px - 6 * 16px;
-                height: 48px;
-                HorizontalLayout {
-                    x: 0px;
-                    y: 0px;
-                    width: parent.width;
-                    height: 24px;
-                    spacing: 8px;
-                    if release.best: Tag {
-                        text: "Best";
-                        icon: Icons.sparkles;
-                        kind: "solid";
+                width: 0px;
+                height: 0px;
+                property <int> sel: root.selected;
+                changed sel => {
+                    if root.selected * 81.5px < -list.content-y {
+                        list.content-y = -root.selected * 81.5px;
+                    } else if (root.selected + 1) * 81.5px > -list.content-y + list.height {
+                        list.content-y = list.height - (root.selected + 1) * 81.5px;
+                    }
+                }
+            }
+            for release[i] in root.releases: Rectangle {
+                x: 0px;
+                y: i * 81.5px;
+                width: list.width;
+                height: 77.5px;
+                border-radius: 16px;
+                background: release.best ? Theme.accent-soft : i == root.selected && root.focus-stop < 0 ? Theme.surface-2 : transparent;
+                opacity: release.warn ? 0.7 : 1.0;
+                border-width: 1px;
+                border-color: release.best ? Theme.accent.with-alpha(0.45) : i == root.selected && root.focus-stop < 0 ? Theme.line : transparent;
+                Rectangle {
+                    x: 18.8px;
+                    y: 14px;
+                    width: parent.width - 36px - 70px - 90px - 80px - 60px - 90px - 100px - 6 * 16px;
+                    height: 48px;
+                    HorizontalLayout {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: 24px;
+                        spacing: 8px;
+                        if release.best: Tag {
+                            text: "Best";
+                            icon: Icons.sparkles;
+                            kind: "solid";
+                        }
+                        Text {
+                            width: self.preferred-width;
+                            text: release.group;
+                            color: Theme.text;
+                            font-size: 16px;
+                            font-weight: 700;
+                            height: 21.6px;
+                            vertical-alignment: center;
+                        }
+                        if release.warn: Tag {
+                            text: @tr("May stutter");
+                            kind: "warn";
+                        }
+                        for tag in release.tags: Tag {
+                            text: tag;
+                        }
                     }
                     Text {
-                        width: self.preferred-width;
-                        text: release.group;
-                        color: Theme.text;
-                        font-size: 16px;
-                        font-weight: 700;
-                        height: 21.6px;
+                        x: 0px;
+                        y: 29px;
+                        width: parent.width;
+                        height: 18.9px;
+                        text: release.name;
+                        color: Theme.dim;
+                        font-size: 14px;
+                        overflow: elide;
                         vertical-alignment: center;
                     }
-                    for tag in release.tags: Tag {
-                        text: tag;
-                    }
                 }
                 Text {
-                    x: 0px;
-                    y: 29px;
-                    width: parent.width;
-                    height: 18.9px;
-                    text: release.name;
-                    color: Theme.dim;
-                    font-size: 14px;
-                    overflow: elide;
-                    vertical-alignment: center;
-                }
-            }
-            Text {
-                x: parent.width - 70px - 90px - 80px - 60px - 90px - 100px - 18px - 4 * 16px - 16px;
-                y: (parent.height - self.height) / 2;
-                width: 70px;
-                height: 21.6px;
-                text: release.quality;
-                color: Theme.text;
-                font-size: 16px;
-                font-weight: 700;
-                vertical-alignment: center;
-            }
-            Text {
-                x: parent.width - 90px - 80px - 60px - 90px - 100px - 18px - 3 * 16px - 16px;
-                y: (parent.height - self.height) / 2;
-                width: 90px;
-                height: 21.6px;
-                text: release.size;
-                color: Theme.dim;
-                font-size: 16px;
-                vertical-alignment: center;
-            }
-            HorizontalLayout {
-                x: parent.width - 80px - 60px - 90px - 100px - 18px - 2 * 16px - 16px;
-                y: (parent.height - self.height) / 2;
-                width: 80px;
-                height: 21.6px;
-                spacing: 4px;
-                Rectangle {
-                    width: 16px;
+                    x: parent.width - 70px - 90px - 80px - 60px - 90px - 100px - 18px - 4 * 16px - 16px;
+                    y: (parent.height - self.height) / 2;
+                    width: 70px;
                     height: 21.6px;
-                    Icon {
-                        x: 0px;
-                        y: 2.8px;
-                        source: Icons.arrow-up;
-                        tint: Theme.ok;
-                        size: 16px;
-                    }
-                }
-                Text {
-                    text: release.seeds;
-                    color: Theme.ok;
+                    text: release.quality;
+                    color: Theme.text;
                     font-size: 16px;
                     font-weight: 700;
                     vertical-alignment: center;
                 }
-            }
-            Text {
-                x: parent.width - 60px - 90px - 100px - 18px - 16px - 16px;
-                y: (parent.height - self.height) / 2;
-                width: 60px;
-                height: 21.6px;
-                text: release.peers;
-                color: Theme.dim;
-                font-size: 16px;
-                vertical-alignment: center;
-            }
-            Text {
-                x: parent.width - 90px - 100px - 18px - 16px;
-                y: (parent.height - self.height) / 2;
-                width: 90px;
-                height: 21.6px;
-                text: release.age;
-                color: Theme.dim;
-                font-size: 16px;
-                vertical-alignment: center;
-            }
-            Rectangle {
-                x: parent.width - 100px - 18px;
-                y: (parent.height - 24px) / 2;
-                width: 100px;
-                height: 24px;
-                Tag {
-                    x: 0px;
-                    y: 0px;
-                    text: release.source;
+                Text {
+                    x: parent.width - 90px - 80px - 60px - 90px - 100px - 18px - 3 * 16px - 16px;
+                    y: (parent.height - self.height) / 2;
+                    width: 90px;
+                    height: 21.6px;
+                    text: release.size;
+                    color: Theme.dim;
+                    font-size: 16px;
+                    vertical-alignment: center;
+                }
+                HorizontalLayout {
+                    x: parent.width - 80px - 60px - 90px - 100px - 18px - 2 * 16px - 16px;
+                    y: (parent.height - self.height) / 2;
+                    width: 80px;
+                    height: 21.6px;
+                    spacing: 4px;
+                    Rectangle {
+                        width: 16px;
+                        height: 21.6px;
+                        Icon {
+                            x: 0px;
+                            y: 2.8px;
+                            source: Icons.arrow-up;
+                            tint: Theme.ok;
+                            size: 16px;
+                        }
+                    }
+                    Text {
+                        text: release.seeds;
+                        color: Theme.ok;
+                        font-size: 16px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                }
+                Text {
+                    x: parent.width - 60px - 90px - 100px - 18px - 16px - 16px;
+                    y: (parent.height - self.height) / 2;
+                    width: 60px;
+                    height: 21.6px;
+                    text: release.peers;
+                    color: Theme.dim;
+                    font-size: 16px;
+                    vertical-alignment: center;
+                }
+                Text {
+                    x: parent.width - 90px - 100px - 18px - 16px;
+                    y: (parent.height - self.height) / 2;
+                    width: 90px;
+                    height: 21.6px;
+                    text: release.age;
+                    color: Theme.dim;
+                    font-size: 16px;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    x: parent.width - 100px - 18px;
+                    y: (parent.height - 24px) / 2;
+                    width: 100px;
+                    height: 24px;
+                    Tag {
+                        x: 0px;
+                        y: 0px;
+                        text: release.source;
+                        label-limit: 100px;
+                    }
+                }
+                TouchArea {
+                    clicked => {
+                        root.pick(i);
+                    }
                 }
             }
-            TouchArea {
-                clicked => {
-                    root.pick(i);
+        }
+        if root.state != 0: Rectangle {
+            x: root.pad;
+            y: root.pad + 160px;
+            width: parent.width - 2 * root.pad;
+            height: parent.height - 76.8px - self.y;
+            Rectangle {
+                x: (parent.width - 72px) / 2;
+                y: root.state == 1 ? 27.6px : 125.4px;
+                width: 72px;
+                height: 72px;
+                border-radius: 24px;
+                background: Theme.surface-2;
+                Icon {
+                    x: 18px;
+                    y: 18px;
+                    source: root.state == 1 ? Icons.search-x : Icons.wifi-off;
+                    tint: Theme.dim;
+                    size: 36px;
+                }
+            }
+            Text {
+                x: 0px;
+                y: root.state == 1 ? 119.6px : 217.4px;
+                width: parent.width;
+                height: 28.4px;
+                text: root.empty-title;
+                color: Theme.text;
+                font-size: 21px;
+                font-weight: 700;
+                letter-spacing: -0.2px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            Text {
+                x: 0px;
+                y: root.state == 1 ? 156px : 253.8px;
+                width: parent.width;
+                height: 21.6px;
+                text: root.empty-hint;
+                color: Theme.dim;
+                font-size: 16px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            if root.state == 1: Rectangle {
+                x: (parent.width - 480px) / 2;
+                y: 203.6px;
+                width: 480px;
+                height: min(12px + root.sources.length * 52px + 1.6px, parent.height - self.y);
+                border-radius: 18px;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.line;
+                clip: true;
+                Flickable {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: parent.height;
+                    content-height: 12px + root.sources.length * 52px;
+                    for source[i] in root.sources: Rectangle {
+                        x: 0px;
+                        y: 6px + i * 52px;
+                        width: parent.width;
+                        height: 52px;
+                        Icon {
+                            x: 18px;
+                            y: 16px;
+                            source: source.failed ? Icons.triangle-alert : Icons.circle-minus;
+                            tint: source.failed ? Theme.warn : Theme.faint;
+                            size: 20px;
+                        }
+                        HorizontalLayout {
+                            x: 50px;
+                            y: 0px;
+                            width: parent.width - 50px - 80px;
+                            height: 52px;
+                            spacing: 6px;
+                            Text {
+                                width: self.preferred-width;
+                                text: source.name;
+                                color: source.failed ? Theme.warn : Theme.text;
+                                font-size: 16px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: source.note;
+                                color: source.failed ? Theme.warn : Theme.dim;
+                                font-size: 16px;
+                                overflow: elide;
+                                vertical-alignment: center;
+                            }
+                        }
+                        if source.failed: Text {
+                            x: parent.width - 18px - self.preferred-width;
+                            y: 0px;
+                            width: self.preferred-width;
+                            height: 52px;
+                            text: @tr("Retry");
+                            color: Theme.accent;
+                            font-size: 16px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                            TouchArea {
+                                clicked => {
+                                    root.retry(i);
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
         HorizontalLayout {
             x: root.pad;
-            y: parent.height - 76.8px;
+            y: parent.height - 24px - self.height;
             width: parent.width - 2 * root.pad;
-            height: 52px;
+            height: root.state == 1 ? 40px : 52px;
             spacing: 12px;
             VerticalLayout {
                 alignment: center;
@@ -436,25 +629,38 @@ export component TorrentPicker inherits Rectangle {
             Rectangle {
                 horizontal-stretch: 1;
             }
-            VerticalLayout {
+            if root.state != 2: VerticalLayout {
                 alignment: center;
                 Chip {
                     text: @tr("Auto-pick best next time");
                     icon: Icons.toggle-right;
                     icon-size: 16px;
+                    on: root.auto;
+                    focused: root.focus-stop == 8;
                     clicked => {
                         root.auto-pick();
                     }
                 }
             }
-            VerticalLayout {
+            if root.state == 0: VerticalLayout {
                 alignment: center;
                 Button {
                     text: root.play;
                     icon: Icons.play;
                     kind: "primary";
                     clicked => {
-                        root.pick(0);
+                        root.play-selected();
+                    }
+                }
+            }
+            if root.state == 2: VerticalLayout {
+                alignment: center;
+                Button {
+                    text: @tr("Wi-Fi settings");
+                    icon: Icons.wifi;
+                    kind: "primary";
+                    clicked => {
+                        root.wifi-settings();
                     }
                 }
             }

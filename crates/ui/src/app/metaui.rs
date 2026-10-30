@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use animeos_anilist::Event;
+use animeos_core::media::MediaKey;
 use slint::TimerMode;
 
 use super::{App, with_app};
@@ -58,7 +59,19 @@ impl App {
         } else if matches!(&event, Event::Updated(show) if show.full) {
             self.meta_offline = false;
         }
-        if (self.meta.apply(event) || offline) && !self.meta_timer.running() {
+        let matched = matches!(event, Event::Matched(_));
+        let updated = match &event {
+            Event::Updated(show) if show.full => Some(show.id),
+            _ => None,
+        };
+        let changed = self.meta.apply(event);
+        if let Some(id) = updated {
+            self.find_show_arrived(id);
+        }
+        if matched {
+            self.refresh_keys();
+        }
+        if (changed || offline) && !self.meta_timer.running() {
             self.meta_timer.start(TimerMode::SingleShot, BATCH, || {
                 with_app(App::meta_redraw);
             });
@@ -67,6 +80,28 @@ impl App {
             self.meta_retry_timer.start(TimerMode::SingleShot, RETRY, || {
                 with_app(|app| app.meta.retry(&app.library));
             });
+        }
+    }
+
+    pub(super) fn refresh_keys(&mut self) {
+        let pairs: Vec<(MediaKey, MediaKey)> = self
+            .library
+            .series
+            .iter()
+            .flat_map(|s| {
+                s.episodes
+                    .iter()
+                    .filter_map(|e| Some((e.file.key(), self.meta.episode_key(s, e)?)))
+            })
+            .collect();
+        let changed = self.aliases.set_aliases(pairs.iter().cloned());
+        if self.meta.settled() && !animeos_store::keys::migrated(&*self.store) {
+            match animeos_store::keys::migrate_once(&**self.aliases.inner(), &pairs) {
+                Ok(_) => self.rebuild_home(),
+                Err(e) => eprintln!("animeos: cannot move the progress to episode keys: {e:#}"),
+            }
+        } else if changed {
+            self.rebuild_home();
         }
     }
 

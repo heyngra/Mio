@@ -45,7 +45,7 @@ pub fn iso_week(day: i64) -> u32 {
     ((thursday - jan1) / 7 + 1) as u32
 }
 
-fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
+pub fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = y.div_euclid(400);
     let yoe = y.rem_euclid(400);

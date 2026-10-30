@@ -19,7 +19,7 @@ use crate::input::{Input, Key};
 use crate::library::{Focus, Sort, Status};
 use crate::nav::ListNav;
 use crate::overlays::{Kind, Modal};
-use crate::screen::{Action, BrowseMode, Screen};
+use crate::screen::{Action, Screen};
 use crate::series::{Focus as SeriesFocus, PER_PAGE, SeriesState};
 use crate::browser::Location;
 use crate::{Browse, CardData, DriveData, EpisodeData, FileData, FilesData, FilterItem, HeroData, SeriesData, ShelfData, SourceData};
@@ -411,6 +411,7 @@ impl App {
             range_shown: state.range_shown(series),
             episodes: ModelRc::new(VecModel::from(episodes)),
             local: true,
+            play: false,
             tab: state.tab as i32,
             related: ModelRc::new(VecModel::from(show.map_or_else(Vec::new, |s| self.related_cards(s)))),
             characters: ModelRc::new(VecModel::from(show.map_or_else(Vec::new, |s| self.character_data(s)))),
@@ -520,7 +521,31 @@ impl App {
                 .into(),
             });
         }
+        if self.has_sources() {
+            let show = self.meta.series(series);
+            let names = show
+                .and_then(|s| self.find_answered.get(&s.id))
+                .cloned()
+                .unwrap_or_else(|| self.enabled_source_names());
+            let episodes = show.and_then(|s| s.episodes).unwrap_or(series.episodes.len() as u32);
+            out.push(SourceData {
+                title: "Torrent sources".into(),
+                subtitle: format!("{} · {episodes} episodes", names.join(", ")).into(),
+            });
+        } else {
+            out.push(SourceData {
+                title: "No torrent sources".into(),
+                subtitle: "Add one in Settings → Extensions".into(),
+            });
+        }
         out
+    }
+
+    pub(super) fn series_source_picked(&mut self, index: usize) {
+        if self.ignore_input || self.screen != Screen::Series || index == 0 {
+            return;
+        }
+        self.series_action(2);
     }
 
     pub(super) fn rebuild_library(&mut self) {
@@ -925,7 +950,6 @@ impl App {
             scope("All", "", 0, false),
             scope("This PC", "hard-drive", 1, false),
             scope("AniList", "globe", 2, false),
-            scope("Extensions", "puzzle", 3, true),
         ])));
         b.set_search_scope_index(self.search.scope as i32);
         b.set_search_chips(ModelRc::new(VecModel::from(self.search_chips())));
@@ -1343,7 +1367,7 @@ impl App {
             rows: ModelRc::new(VecModel::from(rows)),
             selected: browser.nav.index() as i32,
             places: browser.location == Location::Places,
-            picking: browser.mode == BrowseMode::PickTorrent,
+            picking: browser.mode == crate::screen::BrowseMode::PickTorrent,
         });
     }
 
@@ -1556,6 +1580,15 @@ impl App {
             1 => {
                 state.jump_to_current(series);
                 self.sync_series();
+                None
+            }
+            2 => {
+                let index = state.index;
+                if let Some((show, episode)) = self.find_next_missing(index) {
+                    self.open_find(show, episode, false);
+                } else if !self.has_sources() {
+                    self.open_extensions_settings();
+                }
                 None
             }
             3 => {
