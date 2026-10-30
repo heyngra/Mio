@@ -114,3 +114,5 @@ key-round
 list-filter
 pencil
 triangle-alert
+circle-minus
+search-x

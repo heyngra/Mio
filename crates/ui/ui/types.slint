@@ -147,6 +147,12 @@ export struct ReleaseData {
     age: string,
     source: string,
     best: bool,
+    warn: bool,
+}
+export struct PickerSourceData {
+    name: string,
+    note: string,
+    failed: bool,
 }
 export struct ScheduleShow {
     title: string,
@@ -221,6 +227,7 @@ export struct SeriesData {
     range-shown: bool,
     episodes: [EpisodeData],
     local: bool,
+    play: bool,
     tab: int,
     related: [CardData],
     characters: [CharacterData],

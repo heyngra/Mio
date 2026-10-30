@@ -318,6 +318,7 @@ impl App {
             range_shown: preview.tab == 0 && count > PER_PAGE,
             episodes: ModelRc::new(VecModel::from(episodes)),
             local: false,
+            play: preview.tab == 0 && self.has_sources(),
             tab: preview.tab as i32,
             related: ModelRc::new(VecModel::from(show.map_or_else(Vec::new, |s| self.related_cards(s)))),
             characters: ModelRc::new(VecModel::from(show.map_or_else(Vec::new, |s| self.character_data(s)))),
@@ -383,6 +384,10 @@ impl App {
         }
         let base = if tab == 0 { preview.nav.index() / PER_PAGE * PER_PAGE } else { 0 };
         preview.nav.select(base + index);
+        if tab == 0 && self.has_sources() {
+            self.open_find(id, (base + index) as u32 + 1, true);
+            return;
+        }
         self.sync_preview();
     }
 

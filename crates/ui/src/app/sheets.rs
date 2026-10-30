@@ -47,6 +47,9 @@ impl App {
         if matches!(self.sheet(), super::torrents::ADD | super::torrents::FILES) {
             self.torrent_sheet_closed();
         }
+        if self.sheet() == super::findui::FIND {
+            self.find_closed();
+        }
         if let Some(ui) = self.ui() {
             ui.global::<Overlay>().set_open(0);
         }
@@ -104,7 +107,7 @@ impl App {
     pub(super) fn sync_sheet(&mut self) {
         let Some(ui) = self.ui() else { return };
         let open = self.sheet();
-        if open == 0 || open == super::extensionsui::REPO {
+        if open == 0 || open == super::extensionsui::REPO || open == super::findui::FIND {
             return;
         }
         let status = self.status_info();
@@ -156,6 +159,9 @@ impl App {
         }
         if open == super::extensionsui::REPO {
             return self.input_extension_sheet(input);
+        }
+        if open == super::findui::FIND {
+            return self.input_find(input);
         }
         match input.key {
             Key::Escape | Key::Backspace => self.close_sheet(),

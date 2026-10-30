@@ -125,6 +125,20 @@ impl Meta {
         })
     }
 
+    pub fn settled(&self) -> bool {
+        self.asked.is_empty() && !self.seasons.is_empty()
+    }
+
+    pub fn episode_key(&self, series: &Series, episode: &Episode) -> Option<animeos_core::media::MediaKey> {
+        let (show, _) = self.episode(series, episode)?;
+        let number = match (&episode.parsed.kind, &episode.parsed.episode) {
+            (Kind::Episode, Some(n)) => n.number,
+            (Kind::Episode, None) if show.is_movie() || series.episodes.len() == 1 => 1,
+            _ => return None,
+        };
+        Some(animeos_core::media::MediaKey::al(show.id, number))
+    }
+
     pub fn token(&self) -> u64 {
         self.tokens.set(self.tokens.get() + 1);
         self.tokens.get()

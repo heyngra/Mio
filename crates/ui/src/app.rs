@@ -43,6 +43,7 @@ use crate::{AppWindow, RowData};
 mod browse;
 mod cardmenu;
 mod extensionsui;
+mod findui;
 mod field;
 mod metaui;
 mod picker;
@@ -162,8 +163,15 @@ enum Playable {
 struct StreamSpec {
     url: String,
     title: String,
-    file_index: usize,
-    info_hash: String,
+    key: MediaKey,
+    header: (String, String),
+    next: Option<usize>,
+}
+
+#[derive(Clone)]
+enum Next {
+    File(PathBuf),
+    Stream(usize),
 }
 
 struct Playing {
@@ -171,7 +179,8 @@ struct Playing {
     title: String,
     header: (String, String),
     series: Option<usize>,
-    next: Option<PathBuf>,
+    next: Option<Next>,
+    stream: bool,
     last_save: Instant,
     ended_handled: bool,
     was_paused: bool,
@@ -394,6 +403,10 @@ pub struct App {
     schedule: schedule::ScheduleState,
     picker: Option<picker::PickerState>,
     ext: extensionsui::ExtState,
+    aliases: Arc<animeos_store::AliasStore>,
+    find: Option<findui::Find>,
+    find_tokens: u64,
+    find_answered: std::collections::HashMap<i64, Vec<String>>,
 }
 
 pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
@@ -447,9 +460,11 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         post(move |app| app.meta_event(event))
     }));
     let ext = extensionsui::ExtState::start(deps.store.clone());
+    let aliases = Arc::new(animeos_store::AliasStore::new(deps.store));
     let mut app = App {
         ui: ui.as_weak(),
-        store: deps.store,
+        store: aliases.clone(),
+        aliases,
         player: player.clone(),
         torrents: torrents::Torrents::new(),
         counters: counters.clone(),
@@ -532,6 +547,9 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         schedule: schedule::ScheduleState::default(),
         picker: None,
         ext,
+        find: None,
+        find_tokens: 0,
+        find_answered: std::collections::HashMap::new(),
     };
     app.apply_prefs_to_player();
     app.init_system();
@@ -695,6 +713,7 @@ fn wire_callbacks(ui: &AppWindow) {
     cardmenu::wire(ui);
     ui.on_key(|text, shift| with_app(|a| a.key(text.as_str(), shift)).unwrap_or(false));
     torrents::wire(ui);
+    findui::wire(ui);
     ui.on_row_clicked(|i| {
         with_app(|a| a.row_clicked(i as usize));
     });
@@ -798,6 +817,9 @@ fn wire_callbacks(ui: &AppWindow) {
     });
     b.on_series_back(|| {
         with_app(App::series_back);
+    });
+    b.on_series_source_picked(|i| {
+        with_app(|a| a.series_source_picked(i as usize));
     });
     b.on_series_action_picked(|i| {
         with_app(|a| a.series_action(i as usize));
@@ -1070,6 +1092,7 @@ impl App {
         self.rebuild_home();
         self.show_screen();
         self.meta.lookup(&self.library);
+        self.refresh_keys();
     }
 
     fn refresh_drives(&mut self) {
@@ -1113,8 +1136,9 @@ impl App {
     }
 
     fn start(&mut self, path: PathBuf, series: Option<usize>) {
-        if let Some((hash, file)) = path.to_str().and_then(torrents::parse_watch_key) {
-            self.torrent_resume_key(&hash, file);
+        let key = MediaKey(path.to_string_lossy().into_owned());
+        if key.parse_torrent().is_some() || key.parse_al().is_some() {
+            self.torrent_resume_key(&key);
             return;
         }
         self.begin(Playable::File(path), series);
@@ -1127,7 +1151,7 @@ impl App {
             Playable::Stream(spec) => (PathBuf::from(&spec.title), Some(spec)),
         };
         let key = match &stream {
-            Some(s) => torrents::watch_key(&s.info_hash, s.file_index),
+            Some(s) => s.key.clone(),
             None => MediaKey::from_path(&path),
         };
         let start = match self.store.watch(&key) {
@@ -1152,7 +1176,11 @@ impl App {
         let next = series
             .and_then(|i| self.library.series.get(i))
             .and_then(|s| s.next_after(&path))
-            .map(|e| e.file.path.clone());
+            .map(|e| Next::File(e.file.path.clone()));
+        let next = match &stream {
+            Some(s) => s.next.map(Next::Stream),
+            None => next,
+        };
         let back_to = if self.screen == Screen::Player {
             self.view.back_to
         } else {
@@ -1164,13 +1192,17 @@ impl App {
             overlay_shown: true,
             ..PlayerView::new()
         };
-        let header = if stream.is_some() { (fmt::display_title(&path), String::new()) } else { self.header_for(&path, series) };
+        let header = match &stream {
+            Some(s) => s.header.clone(),
+            None => self.header_for(&path, series),
+        };
         self.playing = Some(Playing {
             title: fmt::display_title(&path),
             header,
             series,
             key,
             next,
+            stream: stream.is_some(),
             last_save: Instant::now(),
             ended_handled: false,
             was_paused: false,
@@ -1311,13 +1343,15 @@ impl App {
             }
         } else if loaded && due {
             self.save_progress(false);
+            self.learn_decoding();
         }
     }
 
     fn play_next(&mut self) {
-        let next = self.playing.as_ref().and_then(|p| p.next.clone());
-        if let Some(path) = next {
-            self.start(path, None);
+        match self.playing.as_ref().and_then(|p| p.next.clone()) {
+            Some(Next::File(path)) => self.start(path, None),
+            Some(Next::Stream(file)) => self.torrent_play_next(file),
+            None => {}
         }
     }
 
@@ -1334,7 +1368,7 @@ impl App {
             return;
         };
         if let Some(playing) = &mut self.playing {
-            playing.next = Some(path);
+            playing.next = Some(Next::File(path));
         }
         let duration = self.pstate.duration;
         if duration > 0.0 {

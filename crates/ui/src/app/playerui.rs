@@ -814,9 +814,12 @@ impl App {
 }
 
 impl App {
-    fn next_card_text(&self, next: &std::path::Path) -> (String, String) {
+    fn next_card_text(&self, next: &super::Next) -> (String, String) {
         let series = self.playing.as_ref().and_then(|p| p.series);
-        let (show, episode) = self.header_for(next, series);
+        let (show, episode) = match next {
+            super::Next::File(path) => self.header_for(path, series),
+            super::Next::Stream(file) => self.torrent_next_header(*file),
+        };
         let title = if episode.is_empty() {
             show.clone()
         } else {

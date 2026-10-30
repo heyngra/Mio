@@ -143,15 +143,19 @@ export component Preview inherits Window {
         height: 864px;
         title: "DAN DA DAN · Episode 6";
         cover-art: @image-url("../../../../.local/mockup-assets/art/171018-cover.jpg");
-        summary: "3 extensions searched · 14 releases";
         free: "3.4 GB RAM free";
+        scope-label: "Episode 6";
+        floor-label: "Hide fewer than 5 seeds";
+        sort-label: "Seeders";
+        res: 1;
+        summary: "3 extensions searched · 14 releases";
         play: "Play SubsPlease 1080p";
         releases: [
-            { group: "SubsPlease", name: "[SubsPlease] Dandadan - 06 (1080p) [A1B2C3D4].mkv", tags: ["Simulcast"], quality: "1080p", size: "1.4 GB", seeds: "2.1k", peers: "96", age: "2 h", source: "SubsPlease", best: true },
-            { group: "Erai-raws", name: "[Erai-raws] Dandadan - 06 [1080p][Multiple Subtitle][HEVC].mkv", tags: ["HEVC", "Multi-sub"], quality: "1080p", size: "720 MB", seeds: "640", peers: "41", age: "2 h", source: "Nyaa", best: false },
-            { group: "ToonsHub", name: "Dandadan S01E06 1080p CR WEB-DL AAC2.0 H 264-ToonsHub", tags: ["WEB-DL"], quality: "1080p", size: "1.3 GB", seeds: "312", peers: "22", age: "3 h", source: "Nyaa", best: false },
-            { group: "Judas", name: "[Judas] Dandadan - S01E06 [1080p][HEVC x265 10bit][Dual-Audio]", tags: ["Dual audio", "10-bit"], quality: "1080p", size: "480 MB", seeds: "188", peers: "12", age: "5 h", source: "AnimeTosho", best: false },
-            { group: "SubsPlease", name: "[SubsPlease] Dandadan - 06 (720p) [E5F6A7B8].mkv", tags: [], quality: "720p", size: "720 MB", seeds: "820", peers: "30", age: "2 h", source: "SubsPlease", best: false },
+            { group: "SubsPlease", name: "[SubsPlease] Dandadan - 06 (1080p) [A1B2C3D4].mkv", tags: ["Simulcast"], quality: "1080p", size: "1.4 GB", seeds: "2.1k", peers: "96", age: "2 h", source: "SubsPlease", best: true, warn: false },
+            { group: "Erai-raws", name: "[Erai-raws] Dandadan - 06 [1080p][Multiple Subtitle][HEVC].mkv", tags: ["HEVC", "Multi-sub"], quality: "1080p", size: "720 MB", seeds: "640", peers: "41", age: "2 h", source: "Nyaa", best: false, warn: false },
+            { group: "ToonsHub", name: "Dandadan S01E06 1080p CR WEB-DL AAC2.0 H 264-ToonsHub", tags: ["WEB-DL"], quality: "1080p", size: "1.3 GB", seeds: "312", peers: "22", age: "3 h", source: "Nyaa", best: false, warn: false },
+            { group: "Judas", name: "[Judas] Dandadan - S01E06 [1080p][HEVC x265 10bit][Dual-Audio]", tags: ["Dual audio", "10-bit"], quality: "1080p", size: "480 MB", seeds: "188", peers: "12", age: "5 h", source: "AnimeTosho", best: false, warn: false },
+            { group: "SubsPlease", name: "[SubsPlease] Dandadan - 06 (720p) [E5F6A7B8].mkv", tags: [], quality: "720p", size: "720 MB", seeds: "820", peers: "30", age: "2 h", source: "SubsPlease", best: false, warn: false },
         ];
     }
     status-bar := Rectangle {

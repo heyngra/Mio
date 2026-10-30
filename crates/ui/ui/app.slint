@@ -207,6 +207,9 @@ export component AppWindow inherits Window {
                     action-picked(i) => {
                         Browse.series-action-picked(i);
                     }
+                    source-picked(i) => {
+                        Browse.series-source-picked(i);
+                    }
                     range-picked(i) => {
                         Browse.series-range-picked(i);
                     }
@@ -731,14 +734,52 @@ export component AppWindow inherits Window {
             releases: Overlay.releases;
             play: Overlay.picker-play;
             free: Overlay.picker-free;
+            state: Overlay.picker-state;
+            scope: Overlay.picker-scope;
+            scope-label: Overlay.picker-scope-label;
+            res: Overlay.picker-res;
+            dual: Overlay.picker-dual;
+            floor: Overlay.picker-floor;
+            floor-label: Overlay.picker-floor-label;
+            sort-label: Overlay.picker-sort;
+            auto: Overlay.picker-auto;
+            selected: Overlay.picker-selected;
+            focus-stop: Overlay.picker-stop;
+            empty-title: Overlay.picker-empty-title;
+            empty-hint: Overlay.picker-empty-hint;
+            sources: Overlay.picker-sources;
             close => {
                 Overlay.close();
             }
             pick(i) => {
                 Overlay.release-picked(i);
             }
+            play-selected => {
+                Overlay.play-selected();
+            }
             auto-pick => {
                 Overlay.auto-pick();
+            }
+            set-scope(i) => {
+                Overlay.picker-scope-set(i);
+            }
+            set-res(i) => {
+                Overlay.picker-res-set(i);
+            }
+            toggle-dual => {
+                Overlay.picker-dual-toggle();
+            }
+            toggle-floor => {
+                Overlay.picker-floor-toggle();
+            }
+            cycle-sort => {
+                Overlay.picker-sort-cycle();
+            }
+            retry(i) => {
+                Overlay.picker-retry(i);
+            }
+            wifi-settings => {
+                Overlay.picker-wifi();
             }
         }
         if Overlay.open == 5: SignInDialog {
