@@ -32,6 +32,7 @@ const ART_THREADS: usize = 6;
 const RETRY_LATER: Duration = Duration::from_secs(5 * 60);
 const RETRY_FLOOR: Duration = Duration::from_secs(1);
 const BROWSE_RETRY: Duration = Duration::from_secs(8);
+const BROWSE_TRIES: u32 = 20;
 const ART_TRIES: u32 = 4;
 const ART_RETRY: Duration = Duration::from_secs(10);
 
@@ -154,6 +155,7 @@ impl Service {
             spawn("anilist-ask", move || {
                 let mut worker = Worker::new(store, deliver, gate);
                 let mut owed: Vec<(Instant, Ask)> = Vec::new();
+                let mut browse_tries = 0;
                 loop {
                     let next = owed.iter().map(|(at, _)| *at).min();
                     let first = match next {
@@ -171,6 +173,7 @@ impl Service {
                     fresh.extend(ask_rx.try_iter());
                     let time = Instant::now();
                     if fresh.iter().any(|a| matches!(a, Ask::Browse { .. })) {
+                        browse_tries = 0;
                         owed.retain(|(_, ask)| !matches!(ask, Ask::Browse { .. }));
                     }
                     let (due, waiting): (Vec<_>, Vec<_>) = owed.into_iter().partition(|(at, _)| *at <= time);
@@ -179,12 +182,17 @@ impl Service {
                     asks.extend(fresh);
                     for ask in latest(asks) {
                         worker.ask(ask.clone());
-                        if let Some(at) = worker.later.take() {
-                            if kept(&ask) {
+                        let at = worker.later.take();
+                        if kept(&ask) {
+                            if let Some(at) = at {
                                 owed.push((at.max(time + RETRY_FLOOR), ask));
-                            } else if matches!(ask, Ask::Browse { .. }) {
-                                owed.push((at.min(time + BROWSE_RETRY).max(time + RETRY_FLOOR), ask));
                             }
+                        } else if worker.failed && browse_tries < BROWSE_TRIES {
+                            browse_tries += 1;
+                            let at = at.map_or(time + BROWSE_RETRY, |at| at.min(time + BROWSE_RETRY));
+                            owed.push((at.max(time + RETRY_FLOOR), ask));
+                        } else if !worker.failed {
+                            browse_tries = 0;
                         }
                     }
                 }
@@ -333,6 +341,7 @@ struct Worker {
     jikan: Jikan,
     fallback: bool,
     later: Option<Instant>,
+    failed: bool,
 }
 
 enum Stop {
@@ -356,6 +365,7 @@ impl Worker {
             jikan: Jikan::default(),
             fallback: false,
             later: None,
+            failed: false,
         }
     }
 
@@ -525,6 +535,7 @@ impl Worker {
     fn ask(&mut self, ask: Ask) {
         self.fallback = false;
         self.later = None;
+        self.failed = false;
         self.set_priority(if matches!(ask, Ask::Show(_)) { Priority::Page } else { Priority::Visible });
         let now = now();
         let token = match &ask {
@@ -596,7 +607,10 @@ impl Worker {
                     stale: true,
                 }),
                 (Some(_), None) if have_shelves => {}
-                (Some(token), None) => (self.deliver)(Event::Failed { token }),
+                (Some(token), None) => {
+                    self.failed = true;
+                    (self.deliver)(Event::Failed { token });
+                }
                 (None, _) => {}
             }
         }

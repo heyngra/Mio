@@ -56,7 +56,7 @@ impl App {
         let offline = matches!(event, Event::Offline);
         if offline {
             self.meta_offline = true;
-        } else if matches!(&event, Event::Updated(show) if show.full) {
+        } else if matches!(&event, Event::Updated(show) if show.full) || matches!(&event, Event::Browsed { .. } | Event::Shelves { .. }) {
             self.meta_offline = false;
         }
         let matched = matches!(event, Event::Matched(_));
