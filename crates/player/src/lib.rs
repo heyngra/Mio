@@ -1,3 +1,4 @@
+pub mod hwdec;
 mod mpv;
 mod thumbs;
 
