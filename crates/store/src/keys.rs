@@ -1,0 +1,295 @@
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, RwLock};
+
+use animeos_core::media::MediaKey;
+use animeos_core::resume::{Progress, ResumeState, classify};
+use anyhow::Result;
+
+use crate::{Store, WatchRecord};
+
+const MIGRATED: &str = "migrated.al-keys";
+
+#[derive(Default)]
+struct Aliases {
+    forward: HashMap<String, String>,
+    back: HashMap<String, String>,
+}
+
+pub struct AliasStore {
+    inner: Arc<dyn Store>,
+    aliases: RwLock<Aliases>,
+}
+
+impl AliasStore {
+    pub fn new(inner: Arc<dyn Store>) -> Self {
+        Self { inner, aliases: RwLock::default() }
+    }
+
+    pub fn inner(&self) -> &Arc<dyn Store> {
+        &self.inner
+    }
+
+    pub fn set_aliases(&self, pairs: impl IntoIterator<Item = (MediaKey, MediaKey)>) -> bool {
+        let mut next = Aliases::default();
+        for (file, episode) in pairs {
+            next.back.entry(episode.0.clone()).or_insert_with(|| file.0.clone());
+            next.forward.insert(file.0, episode.0);
+        }
+        let mut current = self.aliases.write().unwrap_or_else(|p| p.into_inner());
+        let changed = current.forward != next.forward;
+        *current = next;
+        changed
+    }
+
+    fn episode_key(&self, key: &MediaKey) -> MediaKey {
+        let aliases = self.aliases.read().unwrap_or_else(|p| p.into_inner());
+        aliases.forward.get(&key.0).map_or_else(|| key.clone(), |k| MediaKey(k.clone()))
+    }
+
+    fn file_key(&self, key: &MediaKey) -> MediaKey {
+        let aliases = self.aliases.read().unwrap_or_else(|p| p.into_inner());
+        aliases.back.get(&key.0).map_or_else(|| key.clone(), |k| MediaKey(k.clone()))
+    }
+}
+
+impl Store for AliasStore {
+    fn is_persistent(&self) -> bool {
+        self.inner.is_persistent()
+    }
+
+    fn watch(&self, key: &MediaKey) -> Result<Option<WatchRecord>> {
+        let record = self.inner.watch(&self.episode_key(key))?;
+        let record = match record {
+            Some(r) => Some(r),
+            None => self.inner.watch(key)?,
+        };
+        Ok(record.map(|mut r| {
+            r.key = key.clone();
+            r
+        }))
+    }
+
+    fn save_watch(&self, record: &WatchRecord) -> Result<()> {
+        let mut record = record.clone();
+        record.key = self.episode_key(&record.key);
+        self.inner.save_watch(&record)
+    }
+
+    fn history(&self, limit: usize) -> Result<Vec<WatchRecord>> {
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for mut record in self.inner.history(limit.saturating_mul(2).saturating_add(8))? {
+            record.key = self.file_key(&record.key);
+            if seen.insert(record.key.0.clone()) {
+                out.push(record);
+            }
+        }
+        out.truncate(limit);
+        Ok(out)
+    }
+
+    fn forget_watch(&self, key: &MediaKey) -> Result<()> {
+        self.inner.forget_watch(&self.episode_key(key))?;
+        self.inner.forget_watch(key)
+    }
+
+    fn folders(&self) -> Result<Vec<PathBuf>> {
+        self.inner.folders()
+    }
+
+    fn add_folder(&self, path: PathBuf) -> Result<()> {
+        self.inner.add_folder(path)
+    }
+
+    fn remove_folder(&self, path: &Path) -> Result<()> {
+        self.inner.remove_folder(path)
+    }
+
+    fn setting(&self, name: &str) -> Result<Option<String>> {
+        self.inner.setting(name)
+    }
+
+    fn set_setting(&self, name: &str, value: &str) -> Result<()> {
+        self.inner.set_setting(name, value)
+    }
+
+    fn remove_setting(&self, name: &str) -> Result<()> {
+        self.inner.remove_setting(name)
+    }
+
+    fn settings_with_prefix(&self, prefix: &str) -> Result<Vec<(String, String)>> {
+        self.inner.settings_with_prefix(prefix)
+    }
+
+    fn detach(&self) {
+        self.inner.detach();
+    }
+
+    fn reattach(&self) {
+        self.inner.reattach();
+    }
+
+    fn blob(&self, name: &str) -> Result<Option<Vec<u8>>> {
+        self.inner.blob(name)
+    }
+
+    fn set_blob(&self, name: &str, bytes: &[u8]) -> Result<()> {
+        self.inner.set_blob(name, bytes)
+    }
+
+    fn forget_device(&self) -> Result<()> {
+        self.inner.forget_device()
+    }
+}
+
+fn watched(record: &WatchRecord) -> bool {
+    classify(Some(Progress { position: record.position, duration: record.duration })) == ResumeState::Watched
+}
+
+pub fn merge(old: &WatchRecord, new: &WatchRecord) -> WatchRecord {
+    let (newest, other) = if old.updated_at > new.updated_at { (old, new) } else { (new, old) };
+    let mut merged = newest.clone();
+    if !watched(newest) && watched(other) {
+        merged.position = other.position;
+        merged.duration = other.duration;
+    }
+    merged.updated_at = old.updated_at.max(new.updated_at);
+    merged
+}
+
+pub fn migrate_once(store: &dyn Store, moves: &[(MediaKey, MediaKey)]) -> Result<Option<usize>> {
+    if store.setting(MIGRATED)?.is_some() {
+        return Ok(None);
+    }
+    let moved = migrate(store, moves)?;
+    store.set_setting(MIGRATED, "1")?;
+    Ok(Some(moved))
+}
+
+pub fn migrated(store: &dyn Store) -> bool {
+    store.setting(MIGRATED).ok().flatten().is_some()
+}
+
+fn migrate(store: &dyn Store, moves: &[(MediaKey, MediaKey)]) -> Result<usize> {
+    let mut moved = 0;
+    for (old_key, new_key) in moves {
+        if old_key == new_key {
+            continue;
+        }
+        let Some(old) = store.watch(old_key)? else { continue };
+        let merged = match store.watch(new_key)? {
+            Some(new) => merge(&old, &WatchRecord { key: new_key.clone(), ..new }),
+            None => old,
+        };
+        store.save_watch(&WatchRecord { key: new_key.clone(), ..merged })?;
+        store.forget_watch(old_key)?;
+        moved += 1;
+    }
+    Ok(moved)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::MemoryStore;
+
+    fn record(key: &str, position: f64, updated_at: i64) -> WatchRecord {
+        WatchRecord { key: MediaKey(key.into()), title: key.into(), position, duration: 1400.0, updated_at }
+    }
+
+    fn key(s: &str) -> MediaKey {
+        MediaKey(s.into())
+    }
+
+    #[test]
+    fn the_newest_position_wins() {
+        let merged = merge(&record("a", 300.0, 10), &record("b", 600.0, 20));
+        assert_eq!((merged.position, merged.updated_at), (600.0, 20));
+        let merged = merge(&record("a", 900.0, 30), &record("b", 600.0, 20));
+        assert_eq!((merged.position, merged.updated_at), (900.0, 30));
+    }
+
+    #[test]
+    fn watched_stays_watched() {
+        let watched_before = record("a", 1399.0, 10);
+        let started_again = record("b", 100.0, 20);
+        let merged = merge(&watched_before, &started_again);
+        assert!(super::watched(&merged));
+        assert_eq!(merged.updated_at, 20);
+        assert!(!super::watched(&merge(&record("a", 100.0, 1), &record("b", 200.0, 2))));
+    }
+
+    #[test]
+    fn moving_keys_merges_and_forgets_the_old_one() {
+        let store = MemoryStore::new();
+        store.save_watch(&record("D:/a/ep1.mkv", 300.0, 10)).unwrap();
+        store.save_watch(&record("al:5:1", 700.0, 5)).unwrap();
+        store.save_watch(&record("D:/a/ep2.mkv", 400.0, 11)).unwrap();
+        store.save_watch(&record("bt:abc:3", 1399.0, 12)).unwrap();
+        store.save_watch(&record("D:/a/other.mkv", 50.0, 13)).unwrap();
+        let moves = [
+            (key("D:/a/ep1.mkv"), key("al:5:1")),
+            (key("D:/a/ep2.mkv"), key("al:5:2")),
+            (key("bt:abc:3"), key("al:5:3")),
+            (key("D:/a/missing.mkv"), key("al:5:9")),
+        ];
+        assert_eq!(migrate_once(&store, &moves).unwrap(), Some(3));
+        assert_eq!(store.watch(&key("al:5:1")).unwrap().unwrap().position, 300.0);
+        assert_eq!(store.watch(&key("al:5:2")).unwrap().unwrap().position, 400.0);
+        assert!(super::watched(&store.watch(&key("al:5:3")).unwrap().unwrap()));
+        assert_eq!(store.watch(&key("D:/a/ep1.mkv")).unwrap(), None);
+        assert_eq!(store.watch(&key("bt:abc:3")).unwrap(), None);
+        assert!(store.watch(&key("D:/a/other.mkv")).unwrap().is_some());
+        assert_eq!(store.watch(&key("al:5:9")).unwrap(), None);
+    }
+
+    #[test]
+    fn running_it_twice_changes_nothing() {
+        let store = MemoryStore::new();
+        store.save_watch(&record("D:/a/ep1.mkv", 300.0, 10)).unwrap();
+        let moves = [(key("D:/a/ep1.mkv"), key("al:5:1"))];
+        assert!(!migrated(&store));
+        assert_eq!(migrate_once(&store, &moves).unwrap(), Some(1));
+        assert!(migrated(&store));
+        let after = store.history(10).unwrap();
+        assert_eq!(migrate_once(&store, &moves).unwrap(), None);
+        store.save_watch(&record("D:/a/ep1.mkv", 800.0, 50)).unwrap();
+        assert_eq!(migrate_once(&store, &moves).unwrap(), None);
+        assert_eq!(store.watch(&key("al:5:1")).unwrap(), after.into_iter().next());
+        let fresh = MemoryStore::new();
+        fresh.save_watch(&record("D:/a/ep1.mkv", 300.0, 10)).unwrap();
+        migrate(&fresh, &moves).unwrap();
+        let once = fresh.history(10).unwrap();
+        migrate(&fresh, &moves).unwrap();
+        assert_eq!(fresh.history(10).unwrap(), once);
+    }
+
+    #[test]
+    fn a_matched_file_and_a_stream_share_one_position() {
+        let store = AliasStore::new(Arc::new(MemoryStore::new()));
+        assert!(store.set_aliases([(key("D:/a/ep1.mkv"), key("al:5:1"))]));
+        store.save_watch(&record("al:5:1", 500.0, 10)).unwrap();
+        let read = store.watch(&key("D:/a/ep1.mkv")).unwrap().unwrap();
+        assert_eq!((read.key.0.as_str(), read.position), ("D:/a/ep1.mkv", 500.0));
+        store.save_watch(&record("D:/a/ep1.mkv", 900.0, 20)).unwrap();
+        assert_eq!(store.inner().watch(&key("al:5:1")).unwrap().unwrap().position, 900.0);
+        assert_eq!(store.inner().watch(&key("D:/a/ep1.mkv")).unwrap(), None);
+        let history = store.history(10).unwrap();
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].key.0, "D:/a/ep1.mkv");
+        store.save_watch(&record("al:5:2", 30.0, 30)).unwrap();
+        assert_eq!(store.history(10).unwrap()[0].key.0, "al:5:2");
+        assert!(!store.set_aliases([(key("D:/a/ep1.mkv"), key("al:5:1"))]));
+    }
+
+    #[test]
+    fn a_file_played_before_it_was_matched_keeps_its_own_record_until_moved() {
+        let store = AliasStore::new(Arc::new(MemoryStore::new()));
+        store.inner().save_watch(&record("D:/a/ep1.mkv", 300.0, 10)).unwrap();
+        store.set_aliases([(key("D:/a/ep1.mkv"), key("al:5:1"))]);
+        assert_eq!(store.watch(&key("D:/a/ep1.mkv")).unwrap().unwrap().position, 300.0);
+        store.forget_watch(&key("D:/a/ep1.mkv")).unwrap();
+        assert_eq!(store.watch(&key("D:/a/ep1.mkv")).unwrap(), None);
+    }
+}
