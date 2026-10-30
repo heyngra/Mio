@@ -240,3 +240,60 @@ fn a_pick_opens_finds_its_file_and_plays_under_the_episode_key() {
     assert_eq!(aliased.watch(&file_key).unwrap().unwrap().position, 600.0);
     assert_eq!(aliased.watch(&episode).unwrap().unwrap().position, 600.0);
 }
+
+#[test]
+fn a_batch_streams_the_file_of_the_episode() {
+    use animeos_core::batch::{BatchFile, Wanted, pick_episode};
+    use animeos_torrent::{Config as TorrentConfig, Engine, Link};
+    use std::io::{Read, Write};
+
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let fixture = rt.block_on(seeder::Fixture::batch("m4-batch", 5)).unwrap();
+    let hash = librqbit::torrent_from_bytes(&fixture.torrent_bytes).unwrap().info_hash.as_string();
+    let engine = Engine::start(TorrentConfig {
+        budget_bytes: seeder::BUDGET,
+        keep_behind_bytes: seeder::KEEP_BEHIND,
+        dht: false,
+        disable_trackers: true,
+        listen: Some((std::net::Ipv4Addr::LOCALHOST, 0).into()),
+        initial_peers: vec![fixture.seeder_addr],
+        ..TorrentConfig::default()
+    });
+    let (tx, rx) = channel();
+    engine.open(Link::Magnet(format!("magnet:?xt=urn:btih:{hash}&x.pe={}", fixture.seeder_addr)), move |m| drop(tx.send(m)));
+    let meta = rx.recv_timeout(Duration::from_secs(60)).unwrap().expect("metadata");
+    assert_eq!(meta.videos().count(), 5);
+    let files: Vec<BatchFile> = meta.files.iter().map(|f| BatchFile { index: f.index, path: f.path.clone(), size: f.size }).collect();
+    let wanted = Wanted { episode: 3, absolute: None, season: Some(1), episode_count: Some(5) };
+    let file = pick_episode(&files, wanted).expect("episode 3 is in the batch");
+    let picked = files.iter().find(|f| f.index == file).unwrap();
+    assert!(picked.path.contains("Test Show - 03"), "{}", picked.path);
+
+    let (tx, rx) = channel();
+    engine.stream(file, move |u| drop(tx.send(u)));
+    let url = rx.recv_timeout(Duration::from_secs(60)).unwrap().expect("a stream URL");
+    let rest = url.strip_prefix("http://").unwrap();
+    let (host, path) = rest.split_once('/').unwrap();
+    let mut socket = std::net::TcpStream::connect(host).unwrap();
+    socket.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
+    write!(socket, "GET /{path} HTTP/1.1\r\nHost: {host}\r\nRange: bytes=0-15\r\nConnection: close\r\n\r\n").unwrap();
+    let mut reply = Vec::new();
+    let split = loop {
+        let mut chunk = [0u8; 4096];
+        let n = socket.read(&mut chunk).unwrap();
+        assert!(n > 0, "the stream closed early: {}", String::from_utf8_lossy(&reply));
+        reply.extend_from_slice(&chunk[..n]);
+        if let Some(split) = reply.windows(4).position(|w| w == b"\r\n\r\n")
+            && reply.len() >= split + 4 + 16
+        {
+            break split;
+        }
+    };
+    let head = String::from_utf8_lossy(&reply[..split]).to_lowercase();
+    assert!(head.starts_with("http/1.1 206"), "{head}");
+    assert!(head.contains(&format!("/{}", 5 * seeder::MIB)), "{head}");
+    let body = &reply[split + 4..];
+    let expected: Vec<u8> = (0..16).map(seeder::byte_at).collect();
+    assert_eq!(&body[..16], expected.as_slice());
+    engine.stop();
+}

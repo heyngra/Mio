@@ -171,7 +171,7 @@ pub fn migrated(store: &dyn Store) -> bool {
     store.setting(MIGRATED).ok().flatten().is_some()
 }
 
-fn migrate(store: &dyn Store, moves: &[(MediaKey, MediaKey)]) -> Result<usize> {
+pub fn migrate(store: &dyn Store, moves: &[(MediaKey, MediaKey)]) -> Result<usize> {
     let mut moved = 0;
     for (old_key, new_key) in moves {
         if old_key == new_key {
