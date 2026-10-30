@@ -95,14 +95,10 @@ impl App {
                     .filter_map(|e| Some((e.file.key(), self.meta.episode_key(s, e)?)))
             })
             .collect();
-        let changed = self.aliases.set_aliases(pairs.iter().cloned());
-        if self.meta.settled() && !animeos_store::keys::migrated(&*self.store) {
-            match animeos_store::keys::migrate_once(&**self.aliases.inner(), &pairs) {
-                Ok(_) => self.rebuild_home(),
-                Err(e) => eprintln!("animeos: cannot move the progress to episode keys: {e:#}"),
-            }
-        } else if changed {
-            self.rebuild_home();
+        match self.aliases.align(pairs) {
+            Ok(Some(_)) => self.rebuild_home(),
+            Ok(None) => {}
+            Err(e) => eprintln!("animeos: cannot move the progress to episode keys: {e:#}"),
         }
     }
 

@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -40,6 +40,7 @@ pub(super) struct Target {
     pub show: i64,
     pub title: String,
     pub wanted: Wanted,
+    pub choice: Option<String>,
 }
 
 #[derive(Clone)]
@@ -372,6 +373,9 @@ impl App {
                 if reopen.is_some() || self.torrents.target.is_some() {
                     self.push_toast(Toast::new(Kind::Warn, "magnet", "Could not reach this torrent"));
                 }
+                if let Some(target) = self.torrents.target.take() {
+                    self.open_find(target.show, target.wanted.episode, false);
+                }
             }
         }
         if self.sheet() == ADD {
@@ -667,6 +671,11 @@ impl App {
             }
         };
         self.torrent_history_add(&current);
+        if let Some(target) = &current.target
+            && let Some(choice) = &target.choice
+        {
+            let _ = self.store.set_setting(&Self::last_key(target.show), choice);
+        }
         let (header, next) = self.stream_header(&current);
         let spec = super::StreamSpec {
             url,
@@ -784,8 +793,7 @@ impl App {
     }
 
     fn torrent_cover(&self, title: &str) -> Image {
-        let parsed = parse_filename(title);
-        let show = self.meta.titled(&parsed.title);
+        let show = self.meta.file_show(title);
         show.map_or_else(Image::default, |s| self.meta.image(&s.cover, animeos_anilist::ArtKind::Cover))
     }
 
@@ -956,16 +964,28 @@ impl App {
             file: current.file_index,
             size: current.total_size,
             date: now(),
+            wanted: current.target.as_ref().map(|t| t.wanted.into()),
+            episodes: Vec::new(),
         };
         match torrent_history::record(&*self.store, entry) {
-            Ok(dropped) => {
-                for gone in dropped.iter().filter(|e| !e.link.starts_with("magnet:") && !e.link.starts_with("http")) {
-                    let _ = self.store.set_blob(&Self::torrent_blob_name(&gone.hash), &[]);
-                }
-            }
+            Ok(dropped) => self.forget_torrent_files(&dropped),
             Err(e) => eprintln!("animeos: cannot save the torrent history: {e:#}"),
         }
         self.torrents.history = torrent_history::load(&*self.store);
+    }
+
+    fn forget_torrent_files(&self, dropped: &[HistoryEntry]) {
+        let kept: HashSet<String> = torrent_history::load(&*self.store)
+            .iter()
+            .flat_map(|e| e.episodes.iter().map(|p| p.hash.clone()))
+            .collect();
+        let files = dropped
+            .iter()
+            .flat_map(|e| e.episodes.iter())
+            .filter(|p| !p.link.starts_with("magnet:") && !p.link.starts_with("http"));
+        for gone in files.filter(|p| !kept.contains(&p.hash)) {
+            let _ = self.store.set_blob(&Self::torrent_blob_name(&gone.hash), &[]);
+        }
     }
 
     fn history_link(&self, entry: &HistoryEntry) -> Link {
@@ -998,27 +1018,25 @@ impl App {
 
     pub(super) fn torrent_resume_key(&mut self, key: &MediaKey) {
         self.torrent_history_load();
-        let entry = if let Some((show, episode)) = key.parse_al() {
-            self.torrents.history.iter().find(|e| e.show == show).cloned().map(|e| (e, Some(episode)))
-        } else if let Some((hash, file)) = key.parse_torrent() {
-            self.torrents.history.iter().find(|e| e.hash == hash).cloned().map(|mut e| {
-                e.file = file;
-                (e, None)
-            })
+        let found = torrent_history::find_episode(&self.torrents.history, &key.0).map(|(show, played)| {
+            let mut torrent = show.clone();
+            torrent.link = played.link.clone();
+            torrent.hash = played.hash.clone();
+            torrent.file = played.file;
+            let target = key.parse_al().map(|(id, episode)| Target {
+                show: id,
+                title: show.title.clone(),
+                wanted: played.wanted.map_or(Wanted { episode, ..Wanted::default() }, Wanted::from),
+                choice: None,
+            });
+            (torrent, target)
+        });
+        if let Some((torrent, target)) = found {
+            self.torrent_reopen(&torrent, target);
+        } else if let Some((show, episode)) = key.parse_al() {
+            self.open_find(show, episode, true);
         } else {
-            None
-        };
-        match entry {
-            Some((entry, Some(episode))) => {
-                let target = Target {
-                    show: entry.show,
-                    title: entry.title.clone(),
-                    wanted: Wanted { episode, ..Wanted::default() },
-                };
-                self.torrent_reopen(&entry, Some(target));
-            }
-            Some((entry, None)) => self.torrent_reopen(&entry, None),
-            None => self.push_toast(Toast::new(Kind::Warn, "magnet", "This torrent is not in the history any more")),
+            self.push_toast(Toast::new(Kind::Warn, "magnet", "This torrent is not in the history any more"));
         }
     }
 
@@ -1056,9 +1074,8 @@ impl App {
         }
         let mut moves = Vec::new();
         for (hash, index, path) in files {
-            let parsed = parse_filename(file_name(&path));
-            let (Some(show), Some(number)) = (self.meta.titled(&parsed.title), parsed.episode.as_ref()) else { continue };
-            let pair = (watch_key(&hash, index), MediaKey::al(show.id, number.number));
+            let Some((key, _)) = self.meta.torrent_file_key(file_name(&path)) else { continue };
+            let pair = (watch_key(&hash, index), key);
             if !moves.contains(&pair) {
                 moves.push(pair);
             }
@@ -1092,9 +1109,8 @@ impl App {
         if let Some(t) = target {
             return (MediaKey::al(t.show, t.wanted.episode), t.show);
         }
-        let parsed = parse_filename(file_name(path));
-        if let (Some(show), Some(number)) = (self.meta.titled(&parsed.title), parsed.episode.as_ref()) {
-            return (MediaKey::al(show.id, number.number), show.id);
+        if let Some(found) = self.meta.torrent_file_key(file_name(path)) {
+            return found;
         }
         (watch_key(hash, file), 0)
     }
@@ -1236,6 +1252,7 @@ mod tests {
             show: 1,
             title: "T".into(),
             wanted: Wanted { episode, episode_count: count, ..Wanted::default() },
+            choice: None,
         };
         assert_eq!(next_target(&target(5, Some(12))).map(|t| t.wanted.episode), Some(6));
         assert!(next_target(&target(12, Some(12))).is_none());

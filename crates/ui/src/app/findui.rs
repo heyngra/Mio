@@ -1,11 +1,13 @@
+use std::time::Duration;
+
 use animeos_anilist::ArtKind;
 use animeos_core::batch::Wanted;
 use animeos_extensions::{Prefs, Release, SEED_FLOOR, SearchOutcome, SearchRequest, Status, build_query, choose};
 use animeos_torrent::Link;
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, TimerMode, VecModel};
 
 use super::torrents::Target;
-use super::{App, post};
+use super::{App, post, with_app};
 use crate::browser::human_size;
 use crate::calendar::days_from_civil;
 use crate::input::{Input, Key};
@@ -18,6 +20,7 @@ pub(super) const FIND: i32 = 4;
 
 const RESOLUTION: &str = "1080";
 const ROW: usize = 5;
+const DETAILS_WAIT: Duration = Duration::from_secs(10);
 
 const STOP_EPISODE: i32 = 0;
 const STOP_BATCH: i32 = 1;
@@ -125,9 +128,61 @@ fn decode_key(release: &Release) -> Option<&'static str> {
     }
 }
 
+fn may_stutter(probe: Option<bool>, learned: Option<bool>) -> bool {
+    !probe.or(learned).unwrap_or(false)
+}
+
+fn is_batch(release: &Release) -> bool {
+    release.kind.as_deref() == Some("batch")
+}
+
+fn chip_fits(res: u8, release: &Release) -> bool {
+    match res {
+        1 => release.resolution == Some(1080),
+        2 => release.resolution == Some(720),
+        3 => release.resolution == Some(2160),
+        _ => true,
+    }
+}
+
+fn settle(releases: &[Release], batch: bool, res: u8) -> (bool, u8) {
+    let batch = batch || (!releases.is_empty() && releases.iter().all(is_batch));
+    let scope: Vec<&Release> = releases.iter().filter(|r| is_batch(r) == batch).collect();
+    let res = if res == 1 && !scope.is_empty() && !scope.iter().any(|r| r.resolution == Some(1080)) { 0 } else { res };
+    (batch, res)
+}
+
+fn pick_release(releases: &[Release], last: Option<(&str, Option<u32>)>, warn: impl Fn(&Release) -> bool) -> Option<Release> {
+    for stutter in [false, true] {
+        for batch in [false, true] {
+            let scope: Vec<Release> =
+                releases.iter().filter(|r| is_batch(r) == batch && warn(r) == stutter).cloned().collect();
+            if let Some(i) = choose(&scope, last, |_| false) {
+                return Some(scope[i].clone());
+            }
+        }
+    }
+    None
+}
+
 impl Find {
     fn scope_matches(&self, r: &Release) -> bool {
-        (r.kind.as_deref() == Some("batch")) == self.batch
+        is_batch(r) == self.batch
+    }
+
+    fn waited_out(&mut self, token: u64) -> bool {
+        if self.token != token || !self.waiting {
+            return false;
+        }
+        self.waiting = false;
+        true
+    }
+
+    fn retry(&mut self) -> Option<bool> {
+        if self.offline {
+            return None;
+        }
+        Some(std::mem::take(&mut self.waiting))
     }
 
     fn lay_out(&mut self, warns: &[bool]) {
@@ -136,12 +191,7 @@ impl Find {
             .filter(|&i| {
                 let r = &releases[i];
                 self.scope_matches(r)
-                    && match self.res {
-                        1 => r.resolution == Some(1080),
-                        2 => r.resolution == Some(720),
-                        3 => r.resolution == Some(2160),
-                        _ => true,
-                    }
+                    && chip_fits(self.res, r)
                     && (!self.dual || r.tags.iter().any(|t| t.eq_ignore_ascii_case("dual audio")))
                     && (!self.floor || r.seeders >= SEED_FLOOR)
             })
@@ -178,28 +228,13 @@ impl App {
     }
 
     pub(super) fn find_next_missing(&self, index: usize) -> Option<(i64, u32)> {
-        let series = self.library.series.get(index)?;
-        let state = self.series.as_ref()?;
-        let show = self.meta.series(series)?;
-        let number_of = |e: &animeos_core::library::Episode| e.parsed.episode.as_ref().map(|n| n.number);
-        let local: Vec<u32> = series.episodes.iter().filter_map(number_of).collect();
-        let watched = state
-            .rows
-            .iter()
-            .zip(&state.states)
-            .filter(|(_, s)| **s == animeos_core::resume::ResumeState::Watched)
-            .filter_map(|(row, _)| match row {
-                Row::Local(i) => number_of(&series.episodes[*i]),
-                Row::Remote(n) => Some(*n),
-            })
-            .max()
-            .unwrap_or(0);
-        let count = show.episodes.or(show.next_episode.map(|n| n.saturating_sub(1))).unwrap_or(u32::MAX);
-        let mut next = watched + 1;
-        while local.contains(&next) && next < count {
-            next += 1;
-        }
-        Some((show.id, next.min(count.max(1))))
+        let state = self.series.as_ref().filter(|s| s.index == index)?;
+        let after = state.states.iter().rposition(|s| *s == animeos_core::resume::ResumeState::Watched).map_or(0, |last| last + 1);
+        let missing = |row: &Row| match row {
+            Row::Remote { show, episode } => Some((*show, *episode)),
+            Row::Local(_) => None,
+        };
+        state.rows[after..].iter().find_map(missing).or_else(|| state.rows.iter().find_map(missing))
     }
 
     fn decode_known(&self, key: &str) -> Option<bool> {
@@ -215,14 +250,15 @@ impl App {
     }
 
     fn release_warn(&self, release: &Release) -> bool {
-        release.hard_to_decode && decode_key(release).is_none_or(|key| self.decode_known(key) != Some(true))
+        release.hard_to_decode
+            && decode_key(release).is_none_or(|key| may_stutter(animeos_player::hwdec::answer(key), self.decode_known(key)))
     }
 
     fn auto_key(show: i64) -> String {
         format!("find.auto.{show}")
     }
 
-    fn last_key(show: i64) -> String {
+    pub(super) fn last_key(show: i64) -> String {
         format!("find.last.{show}")
     }
 
@@ -279,8 +315,12 @@ impl App {
         if auto {
             self.push_toast(Toast::new(Kind::Info, "magnet", "Opening torrent").key("torrent-open"));
         }
-        if !offline && !waiting {
-            self.find_search();
+        if !offline {
+            if waiting {
+                self.find_wait_for_details(token);
+            } else {
+                self.find_search();
+            }
         }
         self.sync_find();
     }
@@ -291,7 +331,26 @@ impl App {
             return;
         }
         find.waiting = false;
+        self.find_wait.stop();
         if !find.offline {
+            self.find_search();
+        }
+        self.sync_find();
+    }
+
+    fn find_wait_for_details(&mut self, token: u64) {
+        self.find_wait.start(TimerMode::SingleShot, DETAILS_WAIT, move || {
+            with_app(|app| app.find_deadline(token));
+        });
+    }
+
+    fn find_deadline(&mut self, token: u64) {
+        let Some(find) = &mut self.find else { return };
+        if !find.waited_out(token) {
+            return;
+        }
+        let online = !find.offline;
+        if online {
             self.find_search();
         }
         self.sync_find();
@@ -303,6 +362,7 @@ impl App {
     }
 
     fn find_cancel(&mut self) {
+        self.find_wait.stop();
         self.find_token();
     }
 
@@ -316,6 +376,7 @@ impl App {
             absolute: query.absolute_episode.filter(|a| *a != episode),
             season: query.season,
             episode_count: query.episode_count,
+            movie: info.is_movie(),
         };
         let request = SearchRequest {
             movie: info.is_movie(),
@@ -363,6 +424,7 @@ impl App {
             if !answered.is_empty() {
                 self.find_answered.insert(find.show, answered);
             }
+            (find.batch, find.res) = settle(&find.outcome.releases, find.batch, find.res);
         }
         find.lay_out(&warns);
         if find.auto && done {
@@ -377,14 +439,13 @@ impl App {
     fn find_auto_play(&mut self) {
         let Some(find) = &self.find else { return };
         let last = self.last_choice(find.show);
-        let releases: Vec<Release> =
-            find.outcome.releases.iter().filter(|r| find.scope_matches(r)).cloned().collect();
-        let picked = choose(&releases, last.as_ref().map(|(g, r)| (g.as_str(), *r)), |r| self.release_warn(r));
-        match picked.and_then(|i| releases.get(i)) {
-            Some(release) => {
-                let release = release.clone();
-                self.find_play_release(&release);
-            }
+        let picked = pick_release(
+            &find.outcome.releases,
+            last.as_ref().map(|(g, r)| (g.as_str(), *r)),
+            |r| self.release_warn(r),
+        );
+        match picked {
+            Some(release) => self.find_play_release(&release),
             None => {
                 if let Some(find) = &mut self.find {
                     find.auto = false;
@@ -414,12 +475,10 @@ impl App {
             self.push_toast(Toast::new(Kind::Warn, "magnet", "Could not open this torrent"));
             return;
         };
-        let target = Target { show: find.show, title: find.title.clone(), wanted: find.wanted };
-        let (show, resolution) = (find.show, release.resolution);
-        if let Some(group) = &release.group {
-            let text = format!("{group}|{}", resolution.map_or_else(String::new, |r| r.to_string()));
-            let _ = self.store.set_setting(&Self::last_key(show), &text);
-        }
+        let choice = release.group.as_ref().map(|group| {
+            format!("{group}|{}", release.resolution.map_or_else(String::new, |r| r.to_string()))
+        });
+        let target = Target { show: find.show, title: find.title.clone(), wanted: find.wanted, choice };
         if let Some(ui) = self.ui() {
             ui.global::<Overlay>().set_open(0);
         }
@@ -490,10 +549,13 @@ impl App {
     }
 
     pub(super) fn find_retry(&mut self) {
-        let Some(find) = &self.find else { return };
-        if find.offline || find.waiting {
-            return;
+        let Some(find) = &mut self.find else { return };
+        let show = find.show;
+        let Some(asked_again) = find.retry() else { return };
+        if asked_again {
+            self.meta.ask_full_again(show);
         }
+        self.find_wait.stop();
         self.find_search();
         self.sync_find();
     }
@@ -784,14 +846,105 @@ mod tests {
     }
 
     #[test]
-    fn auto_pick_skips_what_may_stutter_and_what_has_no_seeds() {
+    fn auto_pick_skips_what_may_stutter_while_something_else_fits() {
         let mut list = vec![release("A", 1080, 900), release("B", 1080, 2), release("C", 1080, 50)];
         list[0].best = true;
         let warn = |r: &Release| r.group.as_deref() == Some("A");
         assert_eq!(choose(&list, None, warn), Some(2));
-        assert_eq!(choose(&list, None, |_| true), None);
+        assert_eq!(choose(&list, None, |_| true), Some(0));
         let thin = vec![release("D", 1080, 1)];
         assert_eq!(choose(&thin, None, |_| false), Some(0));
+    }
+
+    #[test]
+    fn the_probe_decides_and_what_the_player_learned_stands_in() {
+        assert!(!may_stutter(Some(true), None));
+        assert!(!may_stutter(Some(true), Some(false)));
+        assert!(may_stutter(Some(false), None));
+        assert!(may_stutter(Some(false), Some(true)));
+        assert!(!may_stutter(None, Some(true)));
+        assert!(may_stutter(None, Some(false)));
+        assert!(may_stutter(None, None));
+    }
+
+    fn batch(group: &str, resolution: u32, seeders: u32) -> Release {
+        let mut r = release(group, resolution, seeders);
+        r.kind = Some("batch".into());
+        r
+    }
+
+    fn picker(waiting: bool, offline: bool) -> Find {
+        Find {
+            show: 1,
+            title: String::new(),
+            cover: String::new(),
+            episode: 1,
+            wanted: Wanted::default(),
+            auto: false,
+            batch: false,
+            res: 1,
+            dual: false,
+            floor: false,
+            sort: Sort::Seeders,
+            token: 7,
+            searching: false,
+            waiting,
+            offline,
+            outcome: SearchOutcome::default(),
+            asked: Vec::new(),
+            shown: Vec::new(),
+            selected: 0,
+            stop: None,
+        }
+    }
+
+    #[test]
+    fn auto_pick_takes_a_batch_only_when_no_episode_release_fits() {
+        let batches = vec![batch("A", 1080, 900)];
+        assert_eq!(pick_release(&batches, None, |_| false).and_then(|r| r.group), Some("A".to_string()));
+        let mixed = vec![batch("A", 1080, 900), release("B", 1080, 40)];
+        assert_eq!(pick_release(&mixed, None, |_| false).and_then(|r| r.group), Some("B".to_string()));
+        let stutter = |r: &Release| r.group.as_deref() == Some("B");
+        assert_eq!(pick_release(&mixed, None, stutter).and_then(|r| r.group), Some("A".to_string()));
+        assert!(pick_release(&[], None, |_| false).is_none());
+    }
+
+    #[test]
+    fn a_search_with_only_batches_ends_on_the_batch_scope() {
+        let only = vec![batch("A", 1080, 40), batch("B", 720, 900)];
+        assert_eq!(settle(&only, false, 1), (true, 1));
+        assert_eq!(settle(&[batch("B", 720, 900)], false, 1), (true, 0));
+        let episodes = vec![release("A", 1080, 40), batch("B", 720, 900)];
+        assert_eq!(settle(&episodes, false, 1), (false, 1));
+        assert_eq!(settle(&[], false, 1), (false, 1));
+    }
+
+    #[test]
+    fn a_search_with_no_1080p_release_ends_on_any_with_every_release_shown() {
+        let mut unknown = release("C", 0, 9);
+        unknown.resolution = None;
+        let list = vec![release("A", 720, 40), unknown];
+        let (batch_scope, res) = settle(&list, false, 1);
+        assert_eq!((batch_scope, res), (false, 0));
+        assert!(list.iter().all(|r| chip_fits(res, r)));
+    }
+
+    #[test]
+    fn the_wait_for_details_ends_once_for_the_picker_that_started_it() {
+        let mut waiting = picker(true, false);
+        assert!(!waiting.waited_out(6));
+        assert!(waiting.waited_out(7));
+        assert!(!waiting.waited_out(7));
+        assert!(!waiting.waiting);
+    }
+
+    #[test]
+    fn retry_while_waiting_asks_again_and_searches() {
+        let mut waiting = picker(true, false);
+        assert_eq!(waiting.retry(), Some(true));
+        assert!(!waiting.waiting);
+        assert_eq!(waiting.retry(), Some(false));
+        assert_eq!(picker(true, true).retry(), None);
     }
 
     #[test]

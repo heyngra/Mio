@@ -172,6 +172,7 @@ struct StreamSpec {
 enum Next {
     File(PathBuf),
     Stream(usize),
+    Find { show: i64, episode: u32 },
 }
 
 struct Playing {
@@ -406,6 +407,7 @@ pub struct App {
     aliases: Arc<animeos_store::AliasStore>,
     find: Option<findui::Find>,
     find_tokens: u64,
+    find_wait: Timer,
     find_answered: std::collections::HashMap<i64, Vec<String>>,
 }
 
@@ -438,6 +440,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
             }
         }
     };
+    animeos_player::hwdec::start();
     let player = Player::new(config, wake)?;
     let counters = Arc::new(Counters::default());
     let shared = Arc::new(Mutex::new(State::default()));
@@ -549,6 +552,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         ext,
         find: None,
         find_tokens: 0,
+        find_wait: Timer::default(),
         find_answered: std::collections::HashMap::new(),
     };
     app.apply_prefs_to_player();
@@ -1174,9 +1178,13 @@ impl App {
         }
         let series = if stream.is_some() { None } else { series.or_else(|| self.find_series(&path)) };
         let next = series
-            .and_then(|i| self.library.series.get(i))
-            .and_then(|s| s.next_after(&path))
-            .map(|e| Next::File(e.file.path.clone()));
+            .and_then(|i| self.library.series.get(i).map(|s| (s, self.series_remote(s))))
+            .and_then(|(s, remote)| {
+                Some(match crate::series::next_row(s, &remote, &path)? {
+                    crate::series::Row::Local(i) => Next::File(s.episodes[i].file.path.clone()),
+                    crate::series::Row::Remote { show, episode } => Next::Find { show, episode },
+                })
+            });
         let next = match &stream {
             Some(s) => s.next.map(Next::Stream),
             None => next,
@@ -1276,7 +1284,8 @@ impl App {
             .series
             .as_ref()
             .and_then(|s| self.library.series.get(s.index))
-            .and_then(|series| self.series_remote(series));
+            .map(|series| self.series_remote(series))
+            .unwrap_or_default();
         if let Some(s) = &mut self.series {
             let index = s.index;
             if let Some(series) = self.library.series.get(index) {
@@ -1356,6 +1365,7 @@ impl App {
         match self.playing.as_ref().and_then(|p| p.next.clone()) {
             Some(Next::File(path)) => self.start(path, None),
             Some(Next::Stream(file)) => self.torrent_play_next(file),
+            Some(Next::Find { show, episode }) => self.open_find(show, episode, true),
             None => {}
         }
     }
@@ -1601,6 +1611,7 @@ impl App {
 
     fn rebuild_home(&mut self) {
         let mut history = self.store.history(HISTORY_LIMIT).unwrap_or_default();
+        self.meta.ask_streamed(&history);
         for record in &mut history {
             if let Some((id, _)) = record.key.parse_al()
                 && let Some(show) = self.meta.by_id(id)
@@ -1673,7 +1684,19 @@ impl App {
         })
     }
 
+    fn cancel_page_retries(&mut self) {
+        let [week, season] = self.schedule.take_asks();
+        for token in [self.search_token(), self.shows_token(), week, season] {
+            if token != 0 {
+                self.meta.cancel_retries(token);
+            }
+        }
+    }
+
     fn show_screen(&mut self) {
+        if !matches!(self.screen, Screen::Search | Screen::Shows | Screen::Schedule) {
+            self.cancel_page_retries();
+        }
         let Some(ui) = self.ui() else { return };
         if self.screen == Screen::Player {
             return;

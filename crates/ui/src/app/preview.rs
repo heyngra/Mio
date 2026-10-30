@@ -61,12 +61,7 @@ impl Preview {
 
 fn episode_count(show: &Show) -> usize {
     let known = show.episode_info.keys().next_back().copied().unwrap_or(0);
-    let count = match (show.next_episode, show.episodes) {
-        (Some(next), _) => next.saturating_sub(1).max(known.min(next)),
-        (None, Some(n)) => n,
-        (None, None) => known,
-    };
-    count as usize
+    show.aired().unwrap_or(known) as usize
 }
 
 pub(super) fn grid_step(index: usize, len: usize, cols: usize, key: Key) -> Option<usize> {
@@ -473,13 +468,17 @@ mod tests {
     #[test]
     fn airing_shows_list_the_aired_episodes() {
         let mut show = Show {
-            episodes: Some(24),
-            next_episode: Some(5),
+            status: "RELEASING".into(),
+            episodes: Some(12),
+            next_episode: Some(9),
             ..Show::default()
         };
-        assert_eq!(episode_count(&show), 4);
+        assert_eq!(episode_count(&show), 8);
+        show.status = "NOT_YET_RELEASED".into();
         show.next_episode = None;
-        assert_eq!(episode_count(&show), 24);
+        assert_eq!(episode_count(&show), 0);
+        show.status = "FINISHED".into();
+        assert_eq!(episode_count(&show), 12);
         show.episodes = None;
         assert_eq!(episode_count(&show), 0);
     }
