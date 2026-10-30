@@ -214,7 +214,7 @@ impl Service {
     }
 
     pub fn cancel_retries(&self, token: u64) {
-        self.cancelled.lock().unwrap_or_else(PoisonError::into_inner).insert(token);
+        remember_cancelled(&mut self.cancelled.lock().unwrap_or_else(PoisonError::into_inner), token);
     }
 
     pub fn resolve(&self, queries: Vec<Query>) {
@@ -258,6 +258,16 @@ fn page_token(ask: &Ask) -> Option<u64> {
     match ask {
         Ask::Browse { token, .. } | Ask::Schedule { token, .. } => Some(*token),
         Ask::Show(_) | Ask::Shelves { .. } => None,
+    }
+}
+
+const CANCELLED_KEPT: usize = 64;
+
+fn remember_cancelled(cancelled: &mut HashSet<u64>, token: u64) {
+    cancelled.insert(token);
+    while cancelled.len() > CANCELLED_KEPT {
+        let Some(oldest) = cancelled.iter().min().copied() else { break };
+        cancelled.remove(&oldest);
     }
 }
 
@@ -1115,6 +1125,17 @@ mod tests {
         drop_cancelled(&mut owed, &HashSet::from([3, 6]));
         let left: Vec<Ask> = owed.into_iter().map(|(_, ask)| ask).collect();
         assert_eq!(left, vec![browse(4), Ask::Show(5)]);
+    }
+
+    #[test]
+    fn the_cancelled_tokens_do_not_grow_past_64() {
+        let mut cancelled = HashSet::new();
+        for token in 1..=200 {
+            remember_cancelled(&mut cancelled, token);
+        }
+        assert_eq!(cancelled.len(), 64);
+        assert!(cancelled.contains(&200) && cancelled.contains(&137));
+        assert!(!cancelled.contains(&136));
     }
 
     #[test]

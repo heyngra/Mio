@@ -160,8 +160,13 @@ static BLURAY: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(?:blu[ ._-]?ray|bd
 pub const SEED_FLOOR: u32 = 5;
 
 pub fn choose(releases: &[Release], last: Option<(&str, Option<u32>)>, warn: impl Fn(&Release) -> bool) -> Option<usize> {
+    choose_fitting(releases, last, &warn)
+        .or_else(|| choose_alive(releases, &warn))
+        .or_else(|| releases.iter().position(|r| r.seeders > 0))
+}
+
+pub fn choose_fitting(releases: &[Release], last: Option<(&str, Option<u32>)>, warn: impl Fn(&Release) -> bool) -> Option<usize> {
     let fits = |r: &Release| !warn(r) && r.seeders >= SEED_FLOOR;
-    let alive = |r: &Release| r.seeders > 0;
     if let Some((group, resolution)) = last
         && let Some(i) = releases.iter().position(|r| {
             fits(r) && r.group.as_deref().is_some_and(|g| g.eq_ignore_ascii_case(group)) && r.resolution == resolution
@@ -171,10 +176,37 @@ pub fn choose(releases: &[Release], last: Option<(&str, Option<u32>)>, warn: imp
     }
     releases
         .iter()
-        .position(|r| r.best && alive(r) && !warn(r))
+        .position(|r| r.best && r.seeders > 0 && !warn(r))
         .or_else(|| releases.iter().position(fits))
-        .or_else(|| releases.iter().position(|r| alive(r) && !warn(r)))
-        .or_else(|| releases.iter().position(alive))
+}
+
+pub fn choose_alive(releases: &[Release], warn: impl Fn(&Release) -> bool) -> Option<usize> {
+    releases.iter().position(|r| r.seeders > 0 && !warn(r))
+}
+
+pub fn is_batch(release: &Release) -> bool {
+    release.kind.as_deref() == Some("batch")
+}
+
+pub fn pick_release(releases: &[Release], last: Option<(&str, Option<u32>)>, warn: impl Fn(&Release) -> bool) -> Option<Release> {
+    for stutter in [false, true] {
+        let scopes = [false, true].map(|batch| -> Vec<Release> {
+            releases.iter().filter(|r| is_batch(r) == batch && warn(r) == stutter).cloned().collect()
+        });
+        for fitting in [true, false] {
+            for scope in &scopes {
+                let at = if fitting {
+                    choose_fitting(scope, last, |_| false)
+                } else {
+                    choose_alive(scope, |_| false)
+                };
+                if let Some(i) = at {
+                    return Some(scope[i].clone());
+                }
+            }
+        }
+    }
+    None
 }
 
 #[derive(Debug, Clone, Serialize)]
