@@ -423,7 +423,7 @@ SCREENS["settings-extensions"] = () => settings("Extensions", `
   <div class="row gap12"><h2>Extensions</h2><div class="grow"></div><div class="btn sm">${ic("refresh-cw", "i20")}Check updates</div><div class="btn sm primary">${ic("plus", "i20")}Add repository</div></div>
   ${group("TORRENT SOURCES · SHIRU AND HAYASE FORMAT", `
     ${listRow("puzzle", "Nyaa", "v2.0.1 · codeberg.org/…/Hayase-Extensions · Sub · All languages", `<span class="tag">Medium accuracy</span>${toggle(true)}`, { accent: true })}
-    ${listRow("puzzle", "SubsPlease", "v1.0.2 · same repository · Sub · English", `<span class="tag ok">High accuracy</span>${toggle(true)}`, { accent: true })}
+    ${listRow("puzzle", "SubsPlease", "v1.0.2 · Sub · English", `<span class="tag ok">High accuracy</span>${toggle(true)}`, { accent: true })}
     ${listRow("puzzle", "AnimeTosho", "v1.3.0 · github.com/…/shiru-extensions", `<span class="tag">Medium accuracy</span>${toggle(false)}`)}`)}
   ${group("REPOSITORIES", `
     ${listRow("link", "Hayase-Extensions", "codeberg.org/Nicothekiller/Hayase-Extensions · 4 extensions", `<div class="btn sm icon ghost">${ic("trash-2", "i20")}</div>`)}
