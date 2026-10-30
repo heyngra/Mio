@@ -112,6 +112,7 @@ struct Core {
 struct Info {
     hwdec: Option<String>,
     container_fps: Option<f64>,
+    codec: Option<(String, String)>,
 }
 
 enum Command {
@@ -320,9 +321,12 @@ impl Core {
     fn refresh_info(&self) {
         let hwdec = non_empty(self.mpv.get_string("hwdec-current"));
         let container_fps = self.mpv.get_f64("container-fps");
+        let codec = non_empty(self.mpv.get_string("video-codec"))
+            .zip(non_empty(self.mpv.get_string("video-params/pixelformat")).or(Some(String::new())));
         *self.info.lock().unwrap() = Info {
             hwdec,
             container_fps,
+            codec,
         };
     }
 
@@ -653,6 +657,21 @@ impl Player {
 
     pub fn hwdec_current(&self) -> Option<String> {
         self.inner.core.info.lock().unwrap().hwdec.clone()
+    }
+
+    pub fn decode_report(&self) -> Option<(String, bool)> {
+        let info = self.inner.core.info.lock().unwrap();
+        let hardware = info.hwdec.as_deref().map(|h| h != "no")?;
+        let (codec, format) = info.codec.as_ref()?;
+        let codec = codec.to_ascii_lowercase();
+        let name = if codec.contains("hevc") || codec.contains("h265") {
+            if format.contains("10") { "hevc10" } else { "hevc" }
+        } else if codec.contains("av1") {
+            "av1"
+        } else {
+            "avc"
+        };
+        Some((name.to_owned(), hardware))
     }
 
     pub fn container_fps(&self) -> Option<f64> {
