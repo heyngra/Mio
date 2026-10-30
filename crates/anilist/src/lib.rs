@@ -98,6 +98,7 @@ pub struct Service {
     lookups: Sender<Vec<Query>>,
     asks: Sender<Ask>,
     art: Arc<ArtQueue>,
+    cancelled: Arc<Mutex<HashSet<u64>>>,
 }
 
 impl Drop for Service {
@@ -111,6 +112,7 @@ impl Service {
         let deliver: Deliver = Arc::new(deliver);
         let gate = Arc::new(Gate::default());
         let (lookups, lookup_rx) = channel::<Vec<Query>>();
+        let cancelled = Arc::new(Mutex::new(HashSet::new()));
         {
             let (store, deliver, gate) = (store.clone(), deliver.clone(), gate.clone());
             spawn("anilist", move || {
@@ -151,7 +153,7 @@ impl Service {
         }
         let (asks, ask_rx) = channel::<Ask>();
         {
-            let (store, deliver, gate) = (store.clone(), deliver.clone(), gate.clone());
+            let (store, deliver, gate, cancelled) = (store.clone(), deliver.clone(), gate.clone(), cancelled.clone());
             spawn("anilist-ask", move || {
                 let mut worker = Worker::new(store, deliver, gate);
                 let mut owed: Vec<(Instant, Ask)> = Vec::new();
@@ -176,6 +178,7 @@ impl Service {
                         browse_tries = 0;
                         owed.retain(|(_, ask)| !matches!(ask, Ask::Browse { .. }));
                     }
+                    drop_cancelled(&mut owed, &cancelled.lock().unwrap_or_else(PoisonError::into_inner));
                     let (due, waiting): (Vec<_>, Vec<_>) = owed.into_iter().partition(|(at, _)| *at <= time);
                     owed = waiting;
                     let mut asks: Vec<Ask> = due.into_iter().map(|(_, ask)| ask).collect();
@@ -203,11 +206,15 @@ impl Service {
             let (store, deliver, gate, art) = (store.clone(), deliver.clone(), gate.clone(), art.clone());
             spawn(&format!("anilist-art-{n}"), move || art_worker(&*store, &deliver, &gate, &art));
         }
-        Self { lookups, asks, art }
+        Self { lookups, asks, art, cancelled }
     }
 
     pub fn ask(&self, ask: Ask) {
         let _ = self.asks.send(ask);
+    }
+
+    pub fn cancel_retries(&self, token: u64) {
+        self.cancelled.lock().unwrap_or_else(PoisonError::into_inner).insert(token);
     }
 
     pub fn resolve(&self, queries: Vec<Query>) {
@@ -245,6 +252,17 @@ fn latest(asks: Vec<Ask>) -> Vec<Ask> {
 
 fn kept(ask: &Ask) -> bool {
     !matches!(ask, Ask::Browse { .. })
+}
+
+fn page_token(ask: &Ask) -> Option<u64> {
+    match ask {
+        Ask::Browse { token, .. } | Ask::Schedule { token, .. } => Some(*token),
+        Ask::Show(_) | Ask::Shelves { .. } => None,
+    }
+}
+
+fn drop_cancelled(owed: &mut Vec<(Instant, Ask)>, cancelled: &HashSet<u64>) {
+    owed.retain(|(_, ask)| !page_token(ask).is_some_and(|token| cancelled.contains(&token)));
 }
 
 fn spawn(name: &str, f: impl FnOnce() + Send + 'static) {
@@ -1082,6 +1100,21 @@ mod tests {
         let week = |token| Ask::Schedule { token, from: 0, to: 1 };
         let asks = vec![browse(1), week(2), Ask::Show(5), browse(3), Ask::Show(5), week(4), Ask::Show(6)];
         assert_eq!(latest(asks), vec![Ask::Show(6), Ask::Show(5), browse(3), week(4)]);
+    }
+
+    #[test]
+    fn a_page_whose_screen_was_left_is_not_asked_again() {
+        let browse = |token| Ask::Browse {
+            token,
+            filter: Filter::default(),
+            page: 1,
+        };
+        let week = |token| Ask::Schedule { token, from: 0, to: 1 };
+        let now = Instant::now();
+        let mut owed = vec![(now, browse(3)), (now, browse(4)), (now, week(6)), (now, Ask::Show(5))];
+        drop_cancelled(&mut owed, &HashSet::from([3, 6]));
+        let left: Vec<Ask> = owed.into_iter().map(|(_, ask)| ask).collect();
+        assert_eq!(left, vec![browse(4), Ask::Show(5)]);
     }
 
     #[test]
