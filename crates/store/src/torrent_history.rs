@@ -1,3 +1,5 @@
+use animeos_core::batch::Wanted;
+use animeos_core::media::MediaKey;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
@@ -6,6 +8,49 @@ use crate::Store;
 pub const MAX_SHOWS: usize = 50;
 const SETTING: &str = "torrent.history";
 const OLD_BLOB: &str = "torrent-history";
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Want {
+    pub episode: u32,
+    pub absolute: Option<u32>,
+    pub season: Option<u32>,
+    pub episode_count: Option<u32>,
+    pub movie: bool,
+}
+
+impl From<Wanted> for Want {
+    fn from(w: Wanted) -> Self {
+        Self {
+            episode: w.episode,
+            absolute: w.absolute,
+            season: w.season,
+            episode_count: w.episode_count,
+            movie: w.movie,
+        }
+    }
+}
+
+impl From<Want> for Wanted {
+    fn from(w: Want) -> Self {
+        Self {
+            episode: w.episode,
+            absolute: w.absolute,
+            season: w.season,
+            episode_count: w.episode_count,
+            movie: w.movie,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Played {
+    pub episode: String,
+    pub link: String,
+    pub hash: String,
+    pub file: usize,
+    pub wanted: Option<Want>,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
@@ -17,11 +62,28 @@ pub struct Entry {
     pub file: usize,
     pub size: u64,
     pub date: i64,
+    #[serde(default)]
+    pub wanted: Option<Want>,
+    #[serde(default)]
+    pub episodes: Vec<Played>,
 }
 
 impl Entry {
     fn same(&self, other: &Entry) -> bool {
         if self.show != 0 || other.show != 0 { self.show == other.show } else { self.hash == other.hash }
+    }
+
+    fn played(&self) -> Played {
+        let wanted = self.wanted.or_else(|| {
+            MediaKey(self.episode.clone()).parse_al().map(|(_, episode)| Want { episode, ..Want::default() })
+        });
+        Played {
+            episode: self.episode.clone(),
+            link: self.link.clone(),
+            hash: self.hash.clone(),
+            file: self.file,
+            wanted,
+        }
     }
 }
 
@@ -36,6 +98,16 @@ struct OldEntry {
 }
 
 pub fn load(store: &dyn Store) -> Vec<Entry> {
+    let mut entries = read(store);
+    for entry in &mut entries {
+        if entry.episodes.is_empty() {
+            entry.episodes.push(entry.played());
+        }
+    }
+    entries
+}
+
+fn read(store: &dyn Store) -> Vec<Entry> {
     if let Some(entries) = store
         .setting(SETTING)
         .ok()
@@ -61,6 +133,8 @@ pub fn load(store: &dyn Store) -> Vec<Entry> {
                     file: o.file,
                     size: o.size,
                     date: o.date,
+                    wanted: None,
+                    episodes: Vec::new(),
                 })
                 .collect()
         })
@@ -71,13 +145,24 @@ fn save(store: &dyn Store, entries: &[Entry]) -> Result<()> {
     store.set_setting(SETTING, &serde_json::to_string(entries)?)
 }
 
-pub fn record(store: &dyn Store, entry: Entry) -> Result<Vec<Entry>> {
+pub fn record(store: &dyn Store, mut entry: Entry) -> Result<Vec<Entry>> {
     let mut entries = load(store);
+    let mut episodes = vec![entry.played()];
+    if let Some(old) = entries.iter().find(|e| e.same(&entry)) {
+        episodes.extend(old.episodes.iter().filter(|p| p.episode != entry.episode).cloned());
+    }
+    entry.episodes = episodes;
     entries.retain(|e| !e.same(&entry));
     entries.insert(0, entry);
     let dropped = entries.split_off(entries.len().min(MAX_SHOWS));
     save(store, &entries)?;
     Ok(dropped)
+}
+
+pub fn find_episode<'a>(history: &'a [Entry], key: &str) -> Option<(&'a Entry, &'a Played)> {
+    history
+        .iter()
+        .find_map(|entry| entry.episodes.iter().find(|p| p.episode == key).map(|p| (entry, p)))
 }
 
 pub fn clear(store: &dyn Store) -> Result<()> {
@@ -100,6 +185,8 @@ mod tests {
             file: 0,
             size: 1 << 30,
             date,
+            wanted: None,
+            episodes: Vec::new(),
         }
     }
 
@@ -113,7 +200,7 @@ mod tests {
         record(&store, again.clone()).unwrap();
         let list = load(&store);
         assert_eq!(list.iter().map(|e| e.show).collect::<Vec<_>>(), [1, 2]);
-        assert_eq!(list[0], again);
+        assert_eq!((list[0].hash.as_str(), list[0].episode.as_str(), list[0].date), ("cc", "al:1:2", 30));
     }
 
     #[test]
@@ -150,6 +237,66 @@ mod tests {
         assert!(load(&store).is_empty());
         record(&store, entry(2, "bb", 20)).unwrap();
         assert_eq!(load(&store).len(), 1);
+    }
+
+    #[test]
+    fn each_episode_keeps_the_torrent_and_file_it_played_from() {
+        let store = MemoryStore::new();
+        let third = Want { episode: 3, absolute: Some(28), season: Some(2), episode_count: Some(12), movie: false };
+        let mut from_a = entry(1, "aa", 10);
+        from_a.episode = "al:1:3".into();
+        from_a.file = 2;
+        from_a.wanted = Some(third);
+        record(&store, from_a).unwrap();
+        let mut from_b = entry(1, "bb", 20);
+        from_b.episode = "al:1:7".into();
+        from_b.file = 5;
+        from_b.wanted = Some(Want { episode: 7, ..Want::default() });
+        record(&store, from_b).unwrap();
+
+        let list = load(&store);
+        assert_eq!(list.len(), 1);
+        assert_eq!((list[0].episode.as_str(), list[0].hash.as_str()), ("al:1:7", "bb"));
+        let (row, three) = find_episode(&list, "al:1:3").unwrap();
+        assert_eq!(row.show, 1);
+        assert_eq!((three.hash.as_str(), three.file, three.wanted), ("aa", 2, Some(third)));
+        let (_, seven) = find_episode(&list, "al:1:7").unwrap();
+        assert_eq!((seven.hash.as_str(), seven.file), ("bb", 5));
+        assert!(find_episode(&list, "al:1:9").is_none());
+    }
+
+    #[test]
+    fn playing_an_episode_again_replaces_its_record() {
+        let store = MemoryStore::new();
+        let mut first = entry(1, "aa", 10);
+        first.episode = "al:1:3".into();
+        record(&store, first).unwrap();
+        let mut again = entry(1, "cc", 20);
+        again.episode = "al:1:3".into();
+        record(&store, again).unwrap();
+        let list = load(&store);
+        assert_eq!(list[0].episodes.len(), 1);
+        assert_eq!(find_episode(&list, "al:1:3").map(|(_, p)| p.hash.as_str()), Some("cc"));
+    }
+
+    #[test]
+    fn an_entry_from_before_the_episode_list_reads_as_its_one_episode() {
+        let store = MemoryStore::new();
+        let old = serde_json::json!([{
+            "show": 1,
+            "title": "Show",
+            "episode": "al:1:4",
+            "link": "magnet:?xt=urn:btih:aa",
+            "hash": "aa",
+            "file": 0,
+            "size": 5,
+            "date": 7
+        }]);
+        store.set_setting("torrent.history", &old.to_string()).unwrap();
+        let list = load(&store);
+        assert_eq!(list.len(), 1);
+        let (_, four) = find_episode(&list, "al:1:4").unwrap();
+        assert_eq!((four.hash.as_str(), four.file, four.wanted.map(|w| w.episode)), ("aa", 0, Some(4)));
     }
 
     #[test]
