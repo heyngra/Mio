@@ -18,6 +18,7 @@ pub struct Wanted {
     pub absolute: Option<u32>,
     pub season: Option<u32>,
     pub episode_count: Option<u32>,
+    pub movie: bool,
 }
 
 fn re(pattern: &str) -> Regex {
