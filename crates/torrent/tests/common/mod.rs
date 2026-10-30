@@ -32,10 +32,28 @@ pub struct Fixture {
 }
 impl Fixture {
     pub async fn new(name: &str) -> Result<Self> {
+        Self::with_files(name, &[("episode.mkv", FILE_LEN)]).await
+    }
+
+    pub async fn batch(name: &str, count: u64) -> Result<Self> {
+        let files: Vec<(String, u64)> = (1..=count)
+            .map(|n| (format!("Test Show/[Fixture] Test Show - {n:02} (1080p).mkv"), (2 + n) * MIB))
+            .collect();
+        let files: Vec<(&str, u64)> = files.iter().map(|(p, l)| (p.as_str(), *l)).collect();
+        Self::with_files(name, &files).await
+    }
+
+    pub async fn with_files(name: &str, files: &[(&str, u64)]) -> Result<Self> {
         let dir = std::env::temp_dir().join(format!("animeos-spike-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&dir)?;
-        let data: Vec<u8> = (0..FILE_LEN).map(byte_at).collect();
-        std::fs::write(dir.join("episode.mkv"), data)?;
+        for (path, len) in files {
+            let target = dir.join(path);
+            if let Some(parent) = target.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            let data: Vec<u8> = (0..*len).map(byte_at).collect();
+            std::fs::write(target, data)?;
+        }
         let torrent = create_torrent(
             &dir,
             CreateTorrentOptions {
