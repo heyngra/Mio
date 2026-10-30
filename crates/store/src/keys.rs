@@ -8,8 +8,6 @@ use anyhow::Result;
 
 use crate::{Store, WatchRecord};
 
-const MIGRATED: &str = "migrated.al-keys";
-
 #[derive(Default)]
 struct Aliases {
     forward: HashMap<String, String>,
@@ -42,6 +40,14 @@ impl AliasStore {
         changed
     }
 
+    pub fn align(&self, pairs: impl IntoIterator<Item = (MediaKey, MediaKey)>) -> Result<Option<usize>> {
+        let pairs: Vec<(MediaKey, MediaKey)> = pairs.into_iter().collect();
+        if !self.set_aliases(pairs.iter().cloned()) {
+            return Ok(None);
+        }
+        migrate(&*self.inner, &pairs).map(Some)
+    }
+
     fn episode_key(&self, key: &MediaKey) -> MediaKey {
         let aliases = self.aliases.read().unwrap_or_else(|p| p.into_inner());
         aliases.forward.get(&key.0).map_or_else(|| key.clone(), |k| MediaKey(k.clone()))
@@ -59,10 +65,11 @@ impl Store for AliasStore {
     }
 
     fn watch(&self, key: &MediaKey) -> Result<Option<WatchRecord>> {
-        let record = self.inner.watch(&self.episode_key(key))?;
-        let record = match record {
-            Some(r) => Some(r),
-            None => self.inner.watch(key)?,
+        let episode = self.inner.watch(&self.episode_key(key))?;
+        let own = self.inner.watch(key)?;
+        let record = match (episode, own) {
+            (Some(e), Some(o)) => Some(if o.updated_at > e.updated_at { o } else { e }),
+            (e, o) => e.or(o),
         };
         Ok(record.map(|mut r| {
             r.key = key.clone();
@@ -150,25 +157,14 @@ fn watched(record: &WatchRecord) -> bool {
 pub fn merge(old: &WatchRecord, new: &WatchRecord) -> WatchRecord {
     let (newest, other) = if old.updated_at > new.updated_at { (old, new) } else { (new, old) };
     let mut merged = newest.clone();
-    if !watched(newest) && watched(other) {
+    if classify(Some(Progress { position: newest.position, duration: newest.duration })) == ResumeState::Unwatched
+        && watched(other)
+    {
         merged.position = other.position;
         merged.duration = other.duration;
     }
     merged.updated_at = old.updated_at.max(new.updated_at);
     merged
-}
-
-pub fn migrate_once(store: &dyn Store, moves: &[(MediaKey, MediaKey)]) -> Result<Option<usize>> {
-    if store.setting(MIGRATED)?.is_some() {
-        return Ok(None);
-    }
-    let moved = migrate(store, moves)?;
-    store.set_setting(MIGRATED, "1")?;
-    Ok(Some(moved))
-}
-
-pub fn migrated(store: &dyn Store) -> bool {
-    store.setting(MIGRATED).ok().flatten().is_some()
 }
 
 pub fn migrate(store: &dyn Store, moves: &[(MediaKey, MediaKey)]) -> Result<usize> {
@@ -211,13 +207,18 @@ mod tests {
     }
 
     #[test]
-    fn watched_stays_watched() {
-        let watched_before = record("a", 1399.0, 10);
-        let started_again = record("b", 100.0, 20);
-        let merged = merge(&watched_before, &started_again);
-        assert!(super::watched(&merged));
-        assert_eq!(merged.updated_at, 20);
+    fn a_rewatch_resumes_where_it_was_played_again() {
+        let merged = merge(&record("a", 1399.0, 10), &record("b", 100.0, 20));
+        assert_eq!((merged.position, super::watched(&merged), merged.updated_at), (100.0, false, 20));
+        assert!(super::watched(&merge(&record("a", 100.0, 10), &record("b", 1399.0, 20))));
         assert!(!super::watched(&merge(&record("a", 100.0, 1), &record("b", 200.0, 2))));
+    }
+
+    #[test]
+    fn a_newer_record_that_never_started_keeps_the_watched_state() {
+        let merged = merge(&record("a", 1399.0, 10), &record("b", 3.0, 20));
+        assert!(super::watched(&merged));
+        assert_eq!((merged.position, merged.updated_at), (1399.0, 20));
     }
 
     #[test]
@@ -234,7 +235,7 @@ mod tests {
             (key("bt:abc:3"), key("al:5:3")),
             (key("D:/a/missing.mkv"), key("al:5:9")),
         ];
-        assert_eq!(migrate_once(&store, &moves).unwrap(), Some(3));
+        assert_eq!(migrate(&store, &moves).unwrap(), 3);
         assert_eq!(store.watch(&key("al:5:1")).unwrap().unwrap().position, 300.0);
         assert_eq!(store.watch(&key("al:5:2")).unwrap().unwrap().position, 400.0);
         assert!(super::watched(&store.watch(&key("al:5:3")).unwrap().unwrap()));
@@ -245,24 +246,44 @@ mod tests {
     }
 
     #[test]
-    fn running_it_twice_changes_nothing() {
+    fn moving_twice_changes_nothing() {
         let store = MemoryStore::new();
         store.save_watch(&record("D:/a/ep1.mkv", 300.0, 10)).unwrap();
         let moves = [(key("D:/a/ep1.mkv"), key("al:5:1"))];
-        assert!(!migrated(&store));
-        assert_eq!(migrate_once(&store, &moves).unwrap(), Some(1));
-        assert!(migrated(&store));
+        assert_eq!(migrate(&store, &moves).unwrap(), 1);
         let after = store.history(10).unwrap();
-        assert_eq!(migrate_once(&store, &moves).unwrap(), None);
-        store.save_watch(&record("D:/a/ep1.mkv", 800.0, 50)).unwrap();
-        assert_eq!(migrate_once(&store, &moves).unwrap(), None);
-        assert_eq!(store.watch(&key("al:5:1")).unwrap(), after.into_iter().next());
-        let fresh = MemoryStore::new();
-        fresh.save_watch(&record("D:/a/ep1.mkv", 300.0, 10)).unwrap();
-        migrate(&fresh, &moves).unwrap();
-        let once = fresh.history(10).unwrap();
-        migrate(&fresh, &moves).unwrap();
-        assert_eq!(fresh.history(10).unwrap(), once);
+        assert_eq!(migrate(&store, &moves).unwrap(), 0);
+        assert_eq!(store.history(10).unwrap(), after);
+    }
+
+    #[test]
+    fn matches_that_arrive_in_two_batches_move_every_record() {
+        let store = AliasStore::new(Arc::new(MemoryStore::new()));
+        let files = ["D:/a/ep1.mkv", "D:/a/ep2.mkv", "D:/a/ep3.mkv", "D:/a/ep4.mkv"];
+        for (n, file) in files.iter().enumerate() {
+            store.inner().save_watch(&record(file, 300.0 + n as f64, 10 + n as i64)).unwrap();
+        }
+        let pair = |n: usize| (key(files[n - 1]), key(&format!("al:5:{n}")));
+        assert_eq!(store.align([pair(1), pair(2)]).unwrap(), Some(2));
+        assert!(store.inner().watch(&key(files[2])).unwrap().is_some());
+        assert_eq!(store.align((1..=4).map(pair)).unwrap(), Some(2));
+        for (n, file) in files.iter().enumerate() {
+            assert_eq!(store.inner().watch(&key(file)).unwrap(), None);
+            let moved = store.inner().watch(&key(&format!("al:5:{}", n + 1))).unwrap();
+            assert_eq!(moved.map(|r| r.position), Some(300.0 + n as f64));
+        }
+        assert_eq!(store.align((1..=4).map(pair)).unwrap(), None);
+    }
+
+    #[test]
+    fn the_newer_of_a_file_and_its_episode_record_counts() {
+        let store = AliasStore::new(Arc::new(MemoryStore::new()));
+        store.set_aliases([(key("D:/a/ep1.mkv"), key("al:5:1"))]);
+        store.inner().save_watch(&record("al:5:1", 500.0, 10)).unwrap();
+        store.inner().save_watch(&record("D:/a/ep1.mkv", 900.0, 20)).unwrap();
+        assert_eq!(store.watch(&key("D:/a/ep1.mkv")).unwrap().unwrap().position, 900.0);
+        store.inner().save_watch(&record("al:5:1", 700.0, 30)).unwrap();
+        assert_eq!(store.watch(&key("D:/a/ep1.mkv")).unwrap().unwrap().position, 700.0);
     }
 
     #[test]
