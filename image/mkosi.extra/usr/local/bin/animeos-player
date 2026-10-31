@@ -23,6 +23,7 @@ DATA=/usr/share/animeos
 mkdir -p "$RUN" /run/user/0
 chmod 700 /run/user/0
 export XDG_RUNTIME_DIR=/run/user/0 LIBSEAT_BACKEND=builtin RUST_BACKTRACE=1 ANIMEOS_STICK=/run/animeos/stick ANIMEOS_AUTOMOUNT=1
+export MALLOC_MMAP_THRESHOLD_=131072 MALLOC_ARENA_MAX=2
 grep -q animeos.log_ui /proc/cmdline && export ANIMEOS_LOG_UI=1
 
 systemd-detect-virt -q 2>/dev/null && export WLR_DRM_NO_ATOMIC=1

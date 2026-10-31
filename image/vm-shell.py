@@ -234,6 +234,7 @@ def main():
     ap.add_argument("--boot-shot", action="append", default=[], metavar="SECONDS:PNG", help="save the screen this long after QEMU starts, during the boot (the splash); repeatable")
     ap.add_argument("--timeout", type=int, default=120, help="seconds for the boot, --wait-for and each command")
     ap.add_argument("--memory", default="3G")
+    ap.add_argument("--net", action="store_true", help="a wired network (QEMU user networking): the guest reaches this machine at 10.0.2.2")
     ap.add_argument("--cpus", type=int, help="VM CPUs (default: half of this machine's threads)")
     ap.add_argument("-q", "--quiet", action="store_true", help="do not print the ANIMEOS boot lines")
     args = ap.parse_args()
@@ -291,7 +292,7 @@ def main():
         "-device", "usb-storage,bus=xhci.0,drive=stick,id=stickdev",
         "-vga", "none", "-device", "virtio-gpu-pci,xres=1920,yres=1080", "-device", "usb-tablet",
         "-audiodev", "none,id=snd0", "-device", "intel-hda", "-device", "hda-duplex,audiodev=snd0",
-        "-nic", "none", "-display", "none",
+        "-nic", "user,model=virtio-net-pci" if args.net else "none", "-display", "none",
         "-serial", f"unix:{serial_sock},server=on,wait=off", "-qmp", f"unix:{qmp_sock},server=on,wait=off",
     ]
     print(f"[vm] {accel}, entry '{args.entry}': {cmdline}")
