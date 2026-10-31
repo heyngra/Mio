@@ -20,6 +20,7 @@ use crate::policy::{WindowConfig, eviction_order};
 use crate::ram::{RamStorageFactory, RamStore};
 
 const RESERVE: u64 = 512 << 20;
+const PLAYBACK: u64 = 256 << 20;
 const FALLBACK: u64 = 1 << 30;
 const MPV_CACHE_MAX: u64 = 150 << 20;
 const MPV_CACHE_MIN: u64 = 16 << 20;
@@ -54,7 +55,7 @@ fn available_bytes() -> u64 {
         .lines()
         .find_map(|l| l.strip_prefix("MemAvailable:"))
         .and_then(|v| v.split_whitespace().next()?.parse::<u64>().ok())
-        .map_or(FALLBACK, |kib| (kib * 1024).saturating_sub(RESERVE))
+        .map_or(FALLBACK, |kib| (kib * 1024).saturating_sub(RESERVE + PLAYBACK))
 }
 
 pub fn default_budget_bytes() -> u64 {

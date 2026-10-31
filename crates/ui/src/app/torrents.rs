@@ -42,6 +42,7 @@ pub(super) struct Target {
     pub title: String,
     pub wanted: Wanted,
     pub choice: Option<String>,
+    pub source: String,
 }
 
 #[derive(Clone)]
@@ -891,8 +892,12 @@ impl App {
         }
     }
 
-    fn torrent_cover(&self, title: &str) -> Image {
-        let show = self.meta.file_show(title);
+    fn torrent_cover(&self, current: &Current) -> Image {
+        let show = (current.show != 0)
+            .then(|| self.meta.by_id(current.show))
+            .flatten()
+            .or_else(|| self.meta.file_show(&current.title))
+            .or_else(|| self.meta.file_show(&current.file_name));
         show.map_or_else(Image::default, |s| self.meta.image(&s.cover, animeos_anilist::ArtKind::Cover))
     }
 
@@ -960,11 +965,11 @@ impl App {
         };
         b.set_torrent_active(true);
         b.set_torrent_title(current.title.clone().into());
-        b.set_torrent_cover_art(self.torrent_cover(&current.title));
+        b.set_torrent_cover_art(self.torrent_cover(current));
         b.set_torrent_state(label.into());
         b.set_torrent_state_icon(icon(glyph));
         b.set_torrent_batch(if current.videos > 1 { format!("Batch · {} files", current.videos) } else { String::new() }.into());
-        b.set_torrent_indexer(SharedString::new());
+        b.set_torrent_indexer(current.target.as_ref().map_or_else(String::new, |t| t.source.clone()).into());
         b.set_torrent_meta(match episode {
             Some(n) => format!("Episode {n} · {}", human_size(current.total_size)),
             None => human_size(current.total_size),
@@ -1108,6 +1113,7 @@ impl App {
                 title: show.title.clone(),
                 wanted: played.wanted.map_or(Wanted { episode, ..Wanted::default() }, Wanted::from),
                 choice: None,
+                source: String::new(),
             });
             (torrent, target)
         });
@@ -1377,6 +1383,7 @@ mod tests {
             title: "T".into(),
             wanted: Wanted::default(),
             choice: choice.map(str::to_owned),
+            source: String::new(),
         };
         save_choice(&store, &target(None));
         assert_eq!(store.setting(&App::last_key(9)).unwrap(), None);
@@ -1395,6 +1402,7 @@ mod tests {
             title: "T".into(),
             wanted: Wanted { episode: 4, ..Wanted::default() },
             choice: Some("Group|1080".into()),
+            source: String::new(),
         });
         let (toast, wanted) = torrents.metadata_failed(false);
         assert!(toast && torrents.failed && torrents.hash.is_none() && torrents.target.is_none());
@@ -1442,6 +1450,7 @@ mod tests {
             title: "T".into(),
             wanted: Wanted { episode, episode_count: count, ..Wanted::default() },
             choice: None,
+            source: String::new(),
         };
         assert_eq!(next_target(&target(5, Some(12))).map(|t| t.wanted.episode), Some(6));
         assert!(next_target(&target(12, Some(12))).is_none());

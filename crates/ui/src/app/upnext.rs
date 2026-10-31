@@ -288,7 +288,8 @@ impl App {
             return false;
         };
         let choice = if found.change { None } else { super::findui::choice_of(&found.release) };
-        let target = Target { show, title: found.title, wanted: found.wanted, choice };
+        let source = self.source_name(&found.release);
+        let target = Target { show, title: found.title, wanted: found.wanted, choice, source };
         let quiet = self.upnext.pre == Pre::Held;
         self.torrent_open_with(found.link, target, !quiet);
         true
