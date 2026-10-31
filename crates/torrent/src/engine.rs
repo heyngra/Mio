@@ -319,6 +319,16 @@ impl Drop for Stream {
     }
 }
 
+fn magnet_peers(add: &AddTorrent<'_>) -> Vec<SocketAddr> {
+    let AddTorrent::Url(url) = add else { return Vec::new() };
+    let Some(query) = url.strip_prefix("magnet:?") else { return Vec::new() };
+    query
+        .split('&')
+        .filter_map(|pair| pair.strip_prefix("x.pe="))
+        .filter_map(|peer| peer.replace("%3A", ":").replace("%3a", ":").parse().ok())
+        .collect()
+}
+
 impl Core {
     pub async fn new(cfg: Config) -> Result<Self> {
         let opts = SessionOptions {
@@ -373,10 +383,12 @@ impl Core {
             let options = AddTorrentOptions {
                 storage_factory: Some(factory.boxed_factory()),
                 only_files_regex: Some(r"(?i)\.(mkv|mp4|m4v|webm|avi)$".into()),
-                initial_peers: (!self.cfg.initial_peers.is_empty()).then(|| self.cfg.initial_peers.clone()),
                 ..Default::default()
             };
-            match self.session.add_torrent(add(), Some(options)).await? {
+            let add = add();
+            let peers: Vec<SocketAddr> = self.cfg.initial_peers.iter().copied().chain(magnet_peers(&add)).collect();
+            let options = AddTorrentOptions { initial_peers: (!peers.is_empty()).then_some(peers), ..options };
+            match self.session.add_torrent(add, Some(options)).await? {
                 AddTorrentResponse::Added(id, torrent) => return self.adopt(id, torrent, &factory).await,
                 AddTorrentResponse::AlreadyManaged(id, _) => {
                     if let Some(opened) = self.registry.wait_open(id).await {
