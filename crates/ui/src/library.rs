@@ -73,6 +73,8 @@ pub struct Streamed {
     pub local: Option<usize>,
     pub genres: Vec<String>,
     pub movie: Option<bool>,
+    pub episodes: usize,
+    pub watched: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,7 +103,7 @@ impl Entry {
     }
 
     pub fn unwatched(&self) -> bool {
-        self.watched < self.episodes || self.show.is_some()
+        self.watched < self.episodes || (self.show.is_some() && self.episodes == 0)
     }
 
     fn matches(&self, status: Status) -> bool {
@@ -190,8 +192,8 @@ impl LibraryState {
                     show: Some(s.show),
                     title: s.title.clone(),
                     card,
-                    episodes: 0,
-                    watched: 0,
+                    episodes: s.episodes,
+                    watched: s.watched,
                     watching: false,
                     last: 0,
                     genres: s.genres.clone(),
@@ -574,6 +576,8 @@ mod tests {
             local,
             genres: Vec::new(),
             movie: None,
+            episodes: 0,
+            watched: 0,
         }
     }
 
@@ -618,6 +622,19 @@ mod tests {
         state.pick_chip(CHIP_MOVIES);
         state.pick_chip(CHIP_SORT);
         assert_eq!(titles(&state), ["Gamma", "Zeta"]);
+    }
+
+    #[test]
+    fn a_streamed_only_show_watched_to_its_last_aired_episode_is_not_unwatched() {
+        let mut state = with_history();
+        let lib = library();
+        let gamma = lib.series.iter().position(|s| s.title == "Gamma").unwrap();
+        let finished = Streamed { episodes: 12, watched: 12, ..streamed(7, "Zeta", None) };
+        let halfway = Streamed { episodes: 12, watched: 5, ..streamed(8, "Eta", None) };
+        state.set_streamed(vec![finished, halfway, streamed(3, "Gamma", Some(gamma))]);
+        state.pick_chip(CHIP_TORRENTS);
+        state.pick_chip(CHIP_UNWATCHED);
+        assert_eq!(titles(&state), ["Eta", "Gamma"]);
     }
 
     #[test]

@@ -67,6 +67,7 @@ impl App {
         let changed = self.meta.apply(event);
         if let Some(id) = updated {
             self.find_show_arrived(id);
+            self.upnext_show_arrived(id);
         }
         if matched || updated.is_some() {
             self.refresh_keys();

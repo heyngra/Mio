@@ -412,6 +412,7 @@ pub struct App {
     find_tokens: u64,
     find_wait: Timer,
     find_answered: std::collections::HashMap<i64, Vec<String>>,
+    decoded: std::collections::HashMap<String, bool>,
 }
 
 pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
@@ -427,6 +428,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     let clip = deps.snapshot_clip.clone();
     let prefs = Prefs::load(&*deps.store);
     let torrent_prefs = crate::torrent_prefs::TorrentPrefs::load(&*deps.store);
+    let decoded = findui::load_decoded(&*deps.store);
     let config = deps.player_config;
     let hardware = system::Hardware::probe();
     let stick_attached = deps.data == DataState::Stick;
@@ -559,6 +561,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         find_tokens: 0,
         find_wait: Timer::default(),
         find_answered: std::collections::HashMap::new(),
+        decoded,
     };
     app.apply_prefs_to_player();
     app.init_system();
@@ -1069,6 +1072,7 @@ impl App {
             *shared = self.pstate.clone();
         }
         self.after_state();
+        self.torrent_subtitles_next();
         if self.screen == Screen::Player {
             self.sync_player();
             self.retime();
