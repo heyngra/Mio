@@ -3,16 +3,16 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use animeos_core::batch::{BatchFile, Wanted, next_file, pick_episode};
-use animeos_core::library::build_library;
-use animeos_core::media::{FileEntry, MediaKey};
-use animeos_core::parse::parse_filename;
-use animeos_core::subs::{self, SubMatch};
-use animeos_core::resume::{Progress, ResumeState, classify};
-use animeos_torrent::stats::{MAP_AHEAD, MAP_BEHIND, MAP_PLAYHEAD};
-use animeos_torrent::{Budget, Config, Engine, FileMeta, Link, Meta, OpenHandle, State, Stats};
-use animeos_store::Store;
-use animeos_store::torrent_history::{self, Entry as HistoryEntry};
+use mio_core::batch::{BatchFile, Wanted, next_file, pick_episode};
+use mio_core::library::build_library;
+use mio_core::media::{FileEntry, MediaKey};
+use mio_core::parse::parse_filename;
+use mio_core::subs::{self, SubMatch};
+use mio_core::resume::{Progress, ResumeState, classify};
+use mio_torrent::stats::{MAP_AHEAD, MAP_BEHIND, MAP_PLAYHEAD};
+use mio_torrent::{Budget, Config, Engine, FileMeta, Link, Meta, OpenHandle, State, Stats};
+use mio_store::Store;
+use mio_store::torrent_history::{self, Entry as HistoryEntry};
 use slint::{ComponentHandle, Image, ModelRc, SharedString, TimerMode, VecModel};
 
 use super::{App, field, post, with_app};
@@ -106,7 +106,7 @@ struct SubsDue {
 impl Torrents {
     pub(super) fn new(prefs: crate::torrent_prefs::TorrentPrefs) -> Self {
         let mut automatic = Budget::detect();
-        if let Some(mb) = std::env::var("ANIMEOS_TORRENT_BUDGET_MB").ok().and_then(|v| v.parse::<u64>().ok()) {
+        if let Some(mb) = std::env::var("MIO_TORRENT_BUDGET_MB").ok().and_then(|v| v.parse::<u64>().ok()) {
             automatic.torrent_bytes = mb << 20;
         }
         Self {
@@ -248,7 +248,7 @@ pub(super) struct StreamBuffer {
 }
 
 fn ago(date: i64, now: i64) -> String {
-    let offset = animeos_system::timezone::offset_minutes() * 60;
+    let offset = mio_system::timezone::offset_minutes() * 60;
     let day = |t: i64| (t + offset).div_euclid(86_400);
     match day(now) - day(date) {
         ..=0 => "Today".into(),
@@ -422,7 +422,7 @@ impl App {
                 }
             }
             Err(e) => {
-                eprintln!("animeos: torrent metadata: {e}");
+                eprintln!("mio: torrent metadata: {e}");
                 let (toast, wanted) = self.torrents.metadata_failed(reopen.is_some());
                 if toast {
                     self.push_toast(Toast::new(Kind::Warn, "magnet", "Could not reach this torrent"));
@@ -492,7 +492,7 @@ impl App {
             0 => {}
             1 => self.torrent_play(videos[0].index),
             _ => {
-                videos.sort_by(|a, b| animeos_sources::local::natural_cmp(&a.path, &b.path));
+                videos.sort_by(|a, b| mio_sources::local::natural_cmp(&a.path, &b.path));
                 let hash = meta.info_hash.clone();
                 let chosen = videos
                     .iter()
@@ -719,7 +719,7 @@ impl App {
         let url = match result {
             Ok(url) => url,
             Err(e) => {
-                eprintln!("animeos: cannot stream the torrent: {e}");
+                eprintln!("mio: cannot stream the torrent: {e}");
                 self.push_toast(Toast::new(Kind::Warn, "magnet", "Could not start this torrent"));
                 return;
             }
@@ -776,7 +776,7 @@ impl App {
         }
         match result {
             Ok(bytes) => self.player.add_subtitle(subs::decode_text(&bytes), sub.title, sub.lang),
-            Err(e) => eprintln!("animeos: cannot read the subtitle {}: {e}", sub.path),
+            Err(e) => eprintln!("mio: cannot read the subtitle {}: {e}", sub.path),
         }
         self.torrent_subtitles_next();
     }
@@ -898,7 +898,7 @@ impl App {
             .flatten()
             .or_else(|| self.meta.file_show(&current.title))
             .or_else(|| self.meta.file_show(&current.file_name));
-        show.map_or_else(Image::default, |s| self.meta.image(&s.cover, animeos_anilist::ArtKind::Cover))
+        show.map_or_else(Image::default, |s| self.meta.image(&s.cover, mio_anilist::ArtKind::Cover))
     }
 
     pub(super) fn sync_torrents(&mut self) {
@@ -993,7 +993,7 @@ impl App {
     }
 
     fn torrent_link_text(&self) -> String {
-        if animeos_system::wired_up() {
+        if mio_system::wired_up() {
             "Wired".into()
         } else if matches!(self.net_status.as_str(), "" | "Not connected" | "No Wi-Fi") {
             String::new()
@@ -1049,7 +1049,7 @@ impl App {
             Link::Url { url, .. } => url.clone(),
             Link::File(bytes) => {
                 if let Err(e) = self.store.set_blob(&torrent_history::blob_name(&current.info_hash), bytes) {
-                    eprintln!("animeos: cannot keep the torrent file: {e:#}");
+                    eprintln!("mio: cannot keep the torrent file: {e:#}");
                 }
                 current.info_hash.clone()
             }
@@ -1069,7 +1069,7 @@ impl App {
         };
         match torrent_history::record(&*self.store, entry) {
             Ok(recorded) => self.torrents.history = recorded.entries,
-            Err(e) => eprintln!("animeos: cannot save the torrent history: {e:#}"),
+            Err(e) => eprintln!("mio: cannot save the torrent history: {e:#}"),
         }
     }
 
@@ -1162,15 +1162,15 @@ impl App {
         if moves.is_empty() {
             return;
         }
-        match animeos_store::keys::migrate(&**self.aliases.inner(), &moves) {
+        match mio_store::keys::migrate(&**self.aliases.inner(), &moves) {
             Ok(0) => {}
             Ok(_) => self.rebuild_home(),
-            Err(e) => eprintln!("animeos: cannot move the progress of a torrent to episode keys: {e:#}"),
+            Err(e) => eprintln!("mio: cannot move the progress of a torrent to episode keys: {e:#}"),
         }
         match torrent_history::rekey(&*self.store, &moves) {
             Ok(true) => self.torrents.history = torrent_history::load(&*self.store),
             Ok(false) => {}
-            Err(e) => eprintln!("animeos: cannot move the torrent history to episode keys: {e:#}"),
+            Err(e) => eprintln!("mio: cannot move the torrent history to episode keys: {e:#}"),
         }
         for (old, new) in &moves {
             if let Some(c) = &mut self.torrents.current
@@ -1370,8 +1370,8 @@ mod tests {
         assert_eq!(super::buffer_pill(0, 1), ("0 kB/s".to_string(), "1 peer".to_string()));
     }
 
-    use animeos_core::library::build_library;
-    use animeos_store::MemoryStore;
+    use mio_core::library::build_library;
+    use mio_store::MemoryStore;
 
     use super::*;
 
@@ -1414,8 +1414,8 @@ mod tests {
         assert!(!toast && wanted.is_none());
     }
 
-    fn shown(id: i64, title: &str) -> std::sync::Arc<animeos_anilist::Show> {
-        std::sync::Arc::new(animeos_anilist::Show { id, romaji: title.into(), ..Default::default() })
+    fn shown(id: i64, title: &str) -> std::sync::Arc<mio_anilist::Show> {
+        std::sync::Arc::new(mio_anilist::Show { id, romaji: title.into(), ..Default::default() })
     }
 
     fn hand_added(names: &[&str]) -> crate::meta::Meta {
@@ -1427,7 +1427,7 @@ mod tests {
 
     #[test]
     fn a_hand_added_season_two_file_is_never_keyed_as_season_one() {
-        use animeos_anilist::Event;
+        use mio_anilist::Event;
         let mut meta = hand_added(&["[G] Show S01E03.mkv", "[G] Show S02E03.mkv"]);
         meta.apply(Event::Matched(vec![("show#1".into(), Some(shown(1, "Show")))]));
         let hash = "ab".repeat(20);

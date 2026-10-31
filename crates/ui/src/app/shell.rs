@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use animeos_system::{Battery, Power, battery, local_hm, millis_to_next_minute, wired_up};
+use mio_system::{Battery, Power, battery, local_hm, millis_to_next_minute, wired_up};
 use slint::{ModelRc, SharedString, TimerMode, VecModel};
 
 use super::{App, with_app};

@@ -158,7 +158,7 @@ pub fn start(ui: &AppWindow, dir: PathBuf, steps: Vec<(Step, Option<&'static str
 }
 
 fn window_size() -> Option<slint::PhysicalSize> {
-    let value = std::env::var("ANIMEOS_WINDOW").ok()?;
+    let value = std::env::var("MIO_WINDOW").ok()?;
     let (w, h) = value.split_once('x')?;
     let w: u32 = w.trim().parse().ok()?;
     let h: u32 = h.trim().parse().ok()?;

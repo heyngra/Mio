@@ -8,7 +8,7 @@ pub mod torrent_history;
 
 use std::path::{Path, PathBuf};
 
-use animeos_core::media::MediaKey;
+use mio_core::media::MediaKey;
 use anyhow::Result;
 
 pub use crypt::{DeviceKeys, Salt, derive, load_or_create_salt};

@@ -5,17 +5,17 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use animeos_core::chapters::skip_target;
-use animeos_core::library::{Library, build_library};
-use animeos_core::media::MediaKey;
-use animeos_core::resume::{Progress, resume_position, worth_saving};
-use animeos_player::{NativeDisplay, Player, PlayerConfig, State};
-use animeos_sources::drives::{self, Place};
-use animeos_sources::local;
-use animeos_store::{Store, WatchRecord};
-use animeos_system::Backlight;
-use animeos_system::stick::Stick;
-use animeos_system::wifi::{Network, Wifi};
+use mio_core::chapters::skip_target;
+use mio_core::library::{Library, build_library};
+use mio_core::media::MediaKey;
+use mio_core::resume::{Progress, resume_position, worth_saving};
+use mio_player::{NativeDisplay, Player, PlayerConfig, State};
+use mio_sources::drives::{self, Place};
+use mio_sources::local;
+use mio_store::{Store, WatchRecord};
+use mio_system::Backlight;
+use mio_system::stick::Stick;
+use mio_system::wifi::{Network, Wifi};
 use anyhow::Result;
 use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
@@ -206,10 +206,10 @@ struct Search {
 
 #[derive(Default)]
 struct AniSearch {
-    filter: Option<animeos_anilist::Filter>,
+    filter: Option<mio_anilist::Filter>,
     token: u64,
     page: u32,
-    shows: Vec<Arc<animeos_anilist::Show>>,
+    shows: Vec<Arc<mio_anilist::Show>>,
     more: bool,
     loading: bool,
     failed: bool,
@@ -382,8 +382,8 @@ pub struct App {
     kb_test: String,
     kb_osk: bool,
     osk_kept: bool,
-    thumbs: Option<animeos_player::Thumbnailer>,
-    zones: Vec<animeos_system::timezone::Zone>,
+    thumbs: Option<mio_player::Thumbnailer>,
+    zones: Vec<mio_system::timezone::Zone>,
     tz_nav: ListNav,
     wifi_picked: bool,
     pw_caret: usize,
@@ -395,7 +395,7 @@ pub struct App {
     overlays: crate::overlays::Overlays,
     toast_timer: Timer,
     clock_timer: Timer,
-    battery: Option<animeos_system::Battery>,
+    battery: Option<mio_system::Battery>,
     battery_stages: shell::BatteryStages,
     meta: crate::meta::Meta,
     meta_timer: Timer,
@@ -405,14 +405,14 @@ pub struct App {
     hero_timer: Timer,
     preview: Option<preview::Preview>,
     shows: Option<shows::ShowsState>,
-    home_lists: Vec<Vec<std::sync::Arc<animeos_anilist::Show>>>,
+    home_lists: Vec<Vec<std::sync::Arc<mio_anilist::Show>>>,
     home_lists_token: u64,
     home_lists_at: Option<std::time::Instant>,
     home_lists_failed: Option<std::time::Instant>,
     schedule: schedule::ScheduleState,
     picker: Option<picker::PickerState>,
     ext: extensionsui::ExtState,
-    aliases: Arc<animeos_store::AliasStore>,
+    aliases: Arc<mio_store::AliasStore>,
     find: Option<findui::Find>,
     find_tokens: u64,
     find_wait: Timer,
@@ -422,10 +422,10 @@ pub struct App {
 
 pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     if let Some(want) = deps.store.setting("kb_layout").ok().flatten()
-        && want != animeos_system::current_layout()
-        && let Err(e) = animeos_system::request_layout(&want)
+        && want != mio_system::current_layout()
+        && let Err(e) = mio_system::request_layout(&want)
     {
-        eprintln!("animeos: cannot use the saved keyboard layout: {e:#}");
+        eprintln!("mio: cannot use the saved keyboard layout: {e:#}");
     }
     let ui = AppWindow::new()?;
     watch_pointer(&ui);
@@ -452,13 +452,13 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
             }
         }
     };
-    animeos_player::hwdec::start();
+    mio_player::hwdec::start();
     let player = Player::new(config, wake)?;
     let counters = Arc::new(Counters::default());
     let shared = Arc::new(Mutex::new(State::default()));
     let display_hz = Arc::new(AtomicU64::new(f64::NAN.to_bits()));
 
-    let scale_override = std::env::var("ANIMEOS_SCALE")
+    let scale_override = std::env::var("MIO_SCALE")
         .ok()
         .and_then(|v| v.parse::<f32>().ok())
         .filter(|v| (1.0..=3.0).contains(v))
@@ -471,11 +471,11 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     }
     install_video(&ui, &player, &counters, &display_hz, &scale);
 
-    let meta = crate::meta::Meta::new(animeos_anilist::Service::start(deps.store.clone(), |event| {
+    let meta = crate::meta::Meta::new(mio_anilist::Service::start(deps.store.clone(), |event| {
         post(move |app| app.meta_event(event))
     }));
     let ext = extensionsui::ExtState::start(deps.store.clone());
-    let aliases = Arc::new(animeos_store::AliasStore::new(deps.store));
+    let aliases = Arc::new(mio_store::AliasStore::new(deps.store));
     let mut app = App {
         ui: ui.as_weak(),
         store: aliases.clone(),
@@ -523,16 +523,16 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         net_status: String::new(),
         onboarding: None,
         ejecting: false,
-        layouts: ListNav::new(animeos_system::LAYOUTS.len()),
+        layouts: ListNav::new(mio_system::LAYOUTS.len()),
         kb_test: String::new(),
         kb_osk: false,
         osk_kept: false,
-        thumbs: animeos_player::Thumbnailer::new(|frame| {
+        thumbs: mio_player::Thumbnailer::new(|frame| {
             let _ = slint::invoke_from_event_loop(move || {
                 with_app(|a| a.thumb_ready(frame));
             });
         })
-        .map_err(|e| eprintln!("animeos: no seek previews: {e:#}"))
+        .map_err(|e| eprintln!("mio: no seek previews: {e:#}"))
         .ok(),
         zones: Vec::new(),
         tz_nav: ListNav::new(0),
@@ -575,7 +575,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     app.apply_look();
     app.rebuild_home();
     app.start_scan();
-    if std::env::var_os("ANIMEOS_AUTOMOUNT").is_some() {
+    if std::env::var_os("MIO_AUTOMOUNT").is_some() {
         app.refresh_drives();
     }
     if let Some(path) = deps.open {
@@ -632,7 +632,7 @@ fn install_video(
                 match Video::setup(api, &player, display) {
                     Ok(v) => video = Some(v),
                     Err(e) => {
-                        eprintln!("animeos: cannot set up video: {e}");
+                        eprintln!("mio: cannot set up video: {e}");
                         std::process::exit(2);
                     }
                 }
@@ -651,7 +651,7 @@ fn install_video(
         }
     });
     if let Err(e) = result {
-        eprintln!("animeos: cannot install the video renderer: {e}");
+        eprintln!("mio: cannot install the video renderer: {e}");
         std::process::exit(2);
     }
 }
@@ -674,7 +674,7 @@ fn native_display(ui: &AppWindow) -> NativeDisplay {
         NativeDisplay::X11(_) => "x11",
         NativeDisplay::None => "none",
     };
-    eprintln!("animeos: native display handed to mpv: {name}");
+    eprintln!("mio: native display handed to mpv: {name}");
     display
 }
 
@@ -685,7 +685,7 @@ fn watch_refresh_rate(
     ui: slint::Weak<AppWindow>,
     scale: Arc<ScaleState>,
 ) {
-    let forced = std::env::var("ANIMEOS_DISPLAY_HZ")
+    let forced = std::env::var("MIO_DISPLAY_HZ")
         .ok()
         .and_then(|v| v.parse::<f64>().ok());
     match (forced, display) {
@@ -1129,7 +1129,7 @@ impl App {
         }
         std::thread::spawn(|| {
             if let Err(e) = drives::mount_host_drives_readonly() {
-                eprintln!("animeos: mounting drives failed: {e:#}");
+                eprintln!("mio: mounting drives failed: {e:#}");
             }
             let places = drives::places();
             post(move |app| app.finish_mount(places));
@@ -1203,7 +1203,7 @@ impl App {
             None => self.player.load(&path, start),
         };
         if let Err(e) = loaded {
-            eprintln!("animeos: cannot load {}: {e:#}", path.display());
+            eprintln!("mio: cannot load {}: {e:#}", path.display());
         }
         let series = if stream.is_some() { None } else { series.or_else(|| self.find_series(&path)) };
         let next = series
@@ -1352,7 +1352,7 @@ impl App {
                 .map_or(0, |d| d.as_secs() as i64),
         };
         if let Err(e) = self.store.save_watch(&record) {
-            eprintln!("animeos: cannot save progress: {e:#}");
+            eprintln!("mio: cannot save progress: {e:#}");
             self.save_failed = true;
         }
     }
@@ -1658,7 +1658,7 @@ impl App {
         }
         if self.home_history {
             let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-            let local = now + animeos_system::timezone::offset_minutes() * 60;
+            let local = now + mio_system::timezone::offset_minutes() * 60;
             let today = now - local.rem_euclid(86_400);
             self.home = HomeState::history(&history, &self.library, today);
             return;
@@ -1685,7 +1685,7 @@ impl App {
     }
 
     fn airing_shelf(&self) -> Option<crate::home::Shelf> {
-        let now = animeos_anilist::now();
+        let now = mio_anilist::now();
         let offset = crate::calendar::local_offset();
         let mut airing: Vec<(i64, usize, u32)> = self
             .library
@@ -1793,7 +1793,7 @@ impl App {
                 let selected = self.layouts.index();
                 let (title, toolbar, note) = if self.onboarding.is_some() {
                     (
-                        "Welcome to Anime OS",
+                        "Welcome to Mio",
                         vec![("Keep the current layout", Action::OnboardingNext)],
                         "",
                     )
@@ -1920,9 +1920,9 @@ impl App {
         let typing_screen = password || self.screen == Screen::Search;
 
         ui.set_osk_visible(typing_screen && self.search.typing && self.search.osk || self.layout_osk());
-        ui.set_osk_layout(animeos_system::current_layout().into());
+        ui.set_osk_layout(mio_system::current_layout().into());
         self.retime_torrents();
-        if std::env::var_os("ANIMEOS_LOG_UI").is_some() {
+        if std::env::var_os("MIO_LOG_UI").is_some() {
             eprintln!(
                 "ui: screen={:?} rows={} selected={} input={} osk={} banner={:?} warn={:?}",
                 self.screen,
@@ -2029,7 +2029,7 @@ impl App {
                 }
                 None
             }
-            Screen::Keyboard => animeos_system::LAYOUTS
+            Screen::Keyboard => mio_system::LAYOUTS
                 .get(item)
                 .map(|l| Action::SelectLayout(l.code)),
             Screen::Theme => {
@@ -2350,7 +2350,7 @@ impl App {
             }
             Action::AddFolder(path) => {
                 if let Err(e) = self.store.add_folder(path) {
-                    eprintln!("animeos: cannot add folder: {e:#}");
+                    eprintln!("mio: cannot add folder: {e:#}");
                     self.save_failed = true;
                 }
                 self.screen = Screen::Home;
@@ -2359,7 +2359,7 @@ impl App {
             }
             Action::RemoveFolder(path) => {
                 if let Err(e) = self.store.remove_folder(&path) {
-                    eprintln!("animeos: cannot remove folder: {e:#}");
+                    eprintln!("mio: cannot remove folder: {e:#}");
                     self.save_failed = true;
                 }
                 let selected = self.folders.nav.index();
@@ -2382,7 +2382,7 @@ impl App {
                 self.show_screen();
             }
             Action::Power(power) => {
-                if let Err(e) = animeos_system::power(power) {
+                if let Err(e) = mio_system::power(power) {
                     self.notice = format!("{e:#}");
                 }
                 self.show_screen();

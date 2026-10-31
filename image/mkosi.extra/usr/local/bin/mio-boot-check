@@ -1,38 +1,38 @@
 #!/bin/sh
-say() { echo "ANIMEOS: $*"; }
+say() { echo "MIO: $*"; }
 grep -qw splash /proc/cmdline && exec >/dev/kmsg 2>&1
 
 say "BOOT_OK kernel=$(uname -r)"
 say "SECUREBOOT $(mokutil --sb-state 2>&1 | head -n1)"
 say "LOCKDOWN $(cat /sys/kernel/security/lockdown 2>/dev/null || echo unknown)"
 say "ROOT_FS $(findmnt -n -o FSTYPE,SOURCE /)"
-say "BOOT_MODE $(cat /run/animeos/boot-mode 2>/dev/null || echo unknown)"
-say "ROOT_IMAGE_BYTES $(stat -c %s /run/animeos/img/root.sfs 2>/dev/null || echo 0)"
+say "BOOT_MODE $(cat /run/mio/boot-mode 2>/dev/null || echo unknown)"
+say "ROOT_IMAGE_BYTES $(stat -c %s /run/mio/img/root.sfs 2>/dev/null || echo 0)"
 say "LOGIN bin=$([ -x /bin/login ] && echo ok || echo MISSING) pam=$([ -f /etc/pam.d/login ] && echo ok || echo MISSING) root_pw=$(awk -F: '$1=="root"{print ($2=="x"||$2=="")?"unlockable":"LOCKED"}' /etc/passwd)"
 say "FIRMWARE iwlwifi=$(ls /lib/firmware/iwlwifi-8265* >/dev/null 2>&1 && echo ok || echo MISSING) i915=$(ls /lib/firmware/i915/kbl_dmc* >/dev/null 2>&1 && echo ok || echo MISSING)"
 say "MEM $(grep -E 'MemTotal|MemAvailable' /proc/meminfo | tr -s ' ' | tr '\n' ' ')"
 
-grep -q 'animeos.mode=player' /proc/cmdline || { systemctl start --no-block getty@tty1.service; exit 0; }
+grep -q 'mio.mode=player' /proc/cmdline || { systemctl start --no-block getty@tty1.service; exit 0; }
 
-if grep -q 'animeos.player=test' /proc/cmdline; then
+if grep -q 'mio.player=test' /proc/cmdline; then
 	i=0
-	while [ ! -e /run/animeos/player-done ] && [ "$i" -lt 360 ]; do
+	while [ ! -e /run/mio/player-done ] && [ "$i" -lt 360 ]; do
 		sleep 2
 		i=$((i + 1))
 	done
-	[ -e /run/animeos/player-done ] || { say "PLAYER_TIMEOUT"; tail -n 25 /run/animeos/selftest.log 2>/dev/null | sed "s/^/ANIMEOS: PLAYER_LOG /"; }
+	[ -e /run/mio/player-done ] || { say "PLAYER_TIMEOUT"; tail -n 25 /run/mio/selftest.log 2>/dev/null | sed "s/^/MIO: PLAYER_LOG /"; }
 fi
 
-if ! grep -q 'animeos.player=test\|animeos.player=prod' /proc/cmdline && [ -x /usr/bin/cage ] && ls /dev/dri/card* >/dev/null 2>&1; then
+if ! grep -q 'mio.player=test\|mio.player=prod' /proc/cmdline && [ -x /usr/bin/cage ] && ls /dev/dri/card* >/dev/null 2>&1; then
 	mkdir -p /run/user/0 && chmod 700 /run/user/0
 	XDG_RUNTIME_DIR=/run/user/0 LIBSEAT_BACKEND=builtin WLR_RENDERER_ALLOW_SOFTWARE=1 timeout 20 /usr/bin/cage -- sleep 2 >/run/cage-check.log 2>&1
 	rc=$?
-	grep -E "\[INFO\].*(Output|Touch)|\[ERROR\]" /run/cage-check.log | cut -d' ' -f2- | sort -u | head -n 12 | sed 's/^/ANIMEOS: CAGE /'
+	grep -E "\[INFO\].*(Output|Touch)|\[ERROR\]" /run/cage-check.log | cut -d' ' -f2- | sort -u | head -n 12 | sed 's/^/MIO: CAGE /'
 	say "CAGE_EXIT $rc info_lines=$(grep -c '\[INFO\]' /run/cage-check.log)"
 fi
 
 count=12 pause=2
-if grep -q 'animeos.test=poweroff' /proc/cmdline; then
+if grep -q 'mio.test=poweroff' /proc/cmdline; then
 	count=3 pause=0.5
 fi
 i=1
@@ -44,7 +44,7 @@ while [ "$i" -le "$count" ]; do
 	[ "$i" -gt "$count" ] || sleep "$pause"
 done
 
-if grep -q 'animeos.test=poweroff' /proc/cmdline; then
+if grep -q 'mio.test=poweroff' /proc/cmdline; then
 	say "TEST_DONE"
 	systemctl poweroff
 fi

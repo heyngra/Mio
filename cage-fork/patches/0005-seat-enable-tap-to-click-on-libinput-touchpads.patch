@@ -1,5 +1,5 @@
 From 3b3fb6690eb45c43e5ed62476adc7845274d9ed8 Mon Sep 17 00:00:00 2001
-From: animeos <dev@animeos.local>
+From: heyngra <heyngra.wspolpraca@gmail.com>
 Date: Sun, 25 Oct 2026 15:49:29 +0100
 Subject: [PATCH] seat: enable tap to click on libinput touchpads
 

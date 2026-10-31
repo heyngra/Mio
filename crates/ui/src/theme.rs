@@ -1,4 +1,4 @@
-use animeos_store::Store;
+use mio_store::Store;
 use slint::Color;
 
 use crate::Palette;

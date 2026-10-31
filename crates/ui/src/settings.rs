@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
-use animeos_extensions::{RepositoryInfo, SourceInfo};
-use animeos_store::Store;
-use animeos_system::wifi::Network;
+use mio_extensions::{RepositoryInfo, SourceInfo};
+use mio_store::Store;
+use mio_system::wifi::Network;
 
 use crate::ext_page;
 use crate::nav::ListNav;
@@ -390,7 +390,7 @@ impl SettingsState {
             has_backlight,
             stick_attached,
             networks: 0,
-            has_ethernet: animeos_system::wired_present(),
+            has_ethernet: mio_system::wired_present(),
             extensions: 0,
             repositories: 0,
         };
@@ -603,7 +603,7 @@ impl SettingsState {
             }
             Item::Version => PageRow {
                 icon: "info",
-                title: "Anime OS".into(),
+                title: "Mio".into(),
                 value: env!("CARGO_PKG_VERSION").into(),
                 ..row
             },
@@ -655,7 +655,7 @@ impl SettingsState {
             Item::TorrentHistory => PageRow {
                 icon: "history",
                 title: "Torrent history".into(),
-                value: format!("Last {} shows", animeos_store::torrent_history::MAX_SHOWS),
+                value: format!("Last {} shows", mio_store::torrent_history::MAX_SHOWS),
                 chevron: true,
                 ..row
             },
@@ -779,7 +779,7 @@ impl FoldersState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use animeos_store::MemoryStore;
+    use mio_store::MemoryStore;
 
     fn network(ssid: &str) -> Network {
         Network {

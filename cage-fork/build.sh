@@ -4,7 +4,7 @@ set -eu
 CAGE_TAG="${CAGE_TAG:-v0.2.0}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DESTDIR="${1:-$HERE/out}"
-WORK="${WORK:-${TMPDIR:-/tmp}/animeos-cage-build}"
+WORK="${WORK:-${TMPDIR:-/tmp}/mio-cage-build}"
 
 rm -rf "$WORK"
 mkdir -p "$WORK"

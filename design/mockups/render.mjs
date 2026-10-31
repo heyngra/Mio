@@ -92,10 +92,11 @@ const server = createServer(async (req, res) => {
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const port = server.address().port;
 
-const browser = [
+const browser = process.env.MIO_BROWSER || [
   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
   "C:/Program Files/Google/Chrome/Application/chrome.exe",
 ].find(existsSync);
+if (!browser) throw new Error("no Edge or Chrome found: set MIO_BROWSER to a Chromium-based browser");
 await mkdir(out, { recursive: true });
 const profile = await mkdtemp(join(tmpdir(), "mockups-"));
 const measuring = process.argv[2] === "--measure";

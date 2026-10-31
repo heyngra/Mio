@@ -56,7 +56,7 @@ def make_corrupt_copy(image, tmp, wipe_trailer):
     return out
 
 def cpu_budget():
-    return max(2, int(os.environ.get("ANIMEOS_VM_CPUS") or 0) or (os.cpu_count() or 4) // 2)
+    return max(2, int(os.environ.get("MIO_VM_CPUS") or 0) or (os.cpu_count() or 4) // 2)
 
 def run_suite(image):
     me = os.path.abspath(__file__)
@@ -105,7 +105,7 @@ def main():
     if args.suite:
         return run_suite(args.image)
 
-    tmp = tempfile.mkdtemp(prefix="animeos-qemu-")
+    tmp = tempfile.mkdtemp(prefix="mio-qemu-")
     serial_log = os.path.join(tmp, "serial.log")
     stick = f"if=none,id=stick,format=raw,file={args.image},snapshot=on"
     if args.corrupt:
@@ -154,7 +154,7 @@ def main():
                     text = f.read()
             except FileNotFoundError:
                 continue
-            for m in re.finditer(r"ANIMEOS: (\S+) ?(.*)", text):
+            for m in re.finditer(r"MIO: (\S+) ?(.*)", text):
                 results.setdefault(m.group(1), m.group(2).strip())
             if not args.no_pull and pulled_at is None and "BOOT_OK" in results:
                 print("[test] hot-unplugging the USB stick")
@@ -163,10 +163,10 @@ def main():
                     print("[test] device_del failed:", r["error"])
                 pulled_at = len(text)
             if pulled_at is not None:
-                alive_after_pull = len(re.findall(r"ANIMEOS: ALIVE \d+ ", text[pulled_at:]))
+                alive_after_pull = len(re.findall(r"MIO: ALIVE \d+ ", text[pulled_at:]))
             if "TEST_DONE" in results:
                 break
-            if args.corrupt and re.search(r"animeos: CHECK: (checksum MISMATCH|no checksum trailer|the root image on the stick is intact)", text):
+            if args.corrupt and re.search(r"mio: CHECK: (checksum MISMATCH|no checksum trailer|the root image on the stick is intact)", text):
                 break
         if not results:
             shot = serial_log + ".ppm"
@@ -190,7 +190,7 @@ def main():
     failures = []
     if args.corrupt:
         want = "checksum MISMATCH" if args.corrupt == "end" else "no checksum trailer"
-        lines = re.findall(r"animeos: .*", text)
+        lines = re.findall(r"mio: .*", text)
         for line in lines:
             print("   ", line)
         ok = want in text
@@ -204,7 +204,7 @@ def main():
         if not ok:
             failures.append(name)
 
-    for line in re.findall(r"ANIMEOS: .*", text):
+    for line in re.findall(r"MIO: .*", text):
         print("   ", line)
     check("booted to userspace", "BOOT_OK" in results)
     check("root image copied to RAM", results.get("BOOT_MODE") == "ram", results.get("BOOT_MODE", ""))

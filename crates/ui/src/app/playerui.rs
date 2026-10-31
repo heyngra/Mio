@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
-use animeos_core::chapters::{Chapter, Skip, ending, opening, skip};
-use animeos_core::resume::ResumeState;
+use mio_core::chapters::{Chapter, Skip, ending, opening, skip};
+use mio_core::resume::ResumeState;
 use slint::{ComponentHandle, ModelRc, SharedString, TimerMode, VecModel};
 
 use super::torrents::buffer_pill;
@@ -715,7 +715,7 @@ impl App {
         }
     }
 
-    pub(super) fn thumb_ready(&mut self, frame: animeos_player::Frame) {
+    pub(super) fn thumb_ready(&mut self, frame: mio_player::Frame) {
         let buffer = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::clone_from_slice(&frame.rgb, frame.width, frame.height);
         let image = slint::Image::from_rgb8(buffer);
         if self.card_menu_frame(&image) {
@@ -850,7 +850,7 @@ impl App {
             Some((show.title().to_string(), episode, info))
         });
         if let Some((show, episode, info)) = known.filter(|(_, _, info)| !info.title.is_empty()) {
-            let thumb = self.meta.image(&info.image, animeos_anilist::ArtKind::Still);
+            let thumb = self.meta.image(&info.image, mio_anilist::ArtKind::Still);
             return (show, format!("Episode {episode} · {}", info.title), thumb);
         }
         let series = self.playing.as_ref().and_then(|p| p.series);

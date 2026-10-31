@@ -1,4 +1,4 @@
-pub use animeos_core::upnext::{Step, next_step};
+pub use mio_core::upnext::{Step, next_step};
 
 pub fn buffered_fraction(
     position: f64,

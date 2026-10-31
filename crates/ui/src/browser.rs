@@ -1,10 +1,10 @@
 use std::path::{Path, PathBuf};
 
-use animeos_core::media::MediaKey;
-use animeos_core::resume::{Progress, ResumeState, classify};
-use animeos_sources::drives::Place;
-use animeos_sources::local::{self, DirEntry, EntryKind};
-use animeos_store::Store;
+use mio_core::media::MediaKey;
+use mio_core::resume::{Progress, ResumeState, classify};
+use mio_sources::drives::Place;
+use mio_sources::local::{self, DirEntry, EntryKind};
+use mio_store::Store;
 
 use crate::nav::ListNav;
 use crate::screen::{Action, BrowseMode};
@@ -206,7 +206,7 @@ pub fn human_size(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use animeos_store::MemoryStore;
+    use mio_store::MemoryStore;
 
     fn place(name: &str, path: &str) -> Place {
         Place {
@@ -249,7 +249,7 @@ mod tests {
 
     #[test]
     fn browsing_a_real_directory() {
-        let dir = std::env::temp_dir().join(format!("animeos-ui-browser-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("mio-ui-browser-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         std::fs::write(dir.join("[G] Show - 01.mkv"), b"x").unwrap();
         std::fs::write(dir.join("notes.txt"), b"x").unwrap();
@@ -281,7 +281,7 @@ mod tests {
 
     #[test]
     fn picking_a_folder_does_not_start_a_video() {
-        let dir = std::env::temp_dir().join(format!("animeos-ui-pick-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("mio-ui-pick-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("episode.mkv"), b"x").unwrap();
         let mut state =
@@ -293,13 +293,13 @@ mod tests {
 
     #[test]
     fn a_started_file_says_how_much_is_left() {
-        let dir = std::env::temp_dir().join(format!("animeos-ui-watch-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("mio-ui-watch-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("episode.mkv");
         std::fs::write(&path, b"x").unwrap();
         let store = MemoryStore::new();
         store
-            .save_watch(&animeos_store::WatchRecord {
+            .save_watch(&mio_store::WatchRecord {
                 key: MediaKey::from_path(&path),
                 title: "episode".into(),
                 position: 300.0,

@@ -1,5 +1,5 @@
 [package]
-name = "animeos-ui"
+name = "mio-ui"
 version = "0.0.0"
 edition.workspace = true
 license.workspace = true
@@ -7,14 +7,14 @@ publish.workspace = true
 build = "build.rs"
 
 [dependencies]
-animeos-core.workspace = true
-animeos-extensions.workspace = true
-animeos-store.workspace = true
-animeos-player.workspace = true
-animeos-sources.workspace = true
-animeos-anilist.workspace = true
-animeos-system.workspace = true
-animeos-torrent.workspace = true
+mio-core.workspace = true
+mio-extensions.workspace = true
+mio-store.workspace = true
+mio-player.workspace = true
+mio-sources.workspace = true
+mio-anilist.workspace = true
+mio-system.workspace = true
+mio-torrent.workspace = true
 anyhow.workspace = true
 slint = { version = "1.18", default-features = false, features = ["std", "compat-1-2", "renderer-femtovg", "backend-winit", "backend-winit-wayland", "backend-winit-x11", "raw-window-handle-06", "unstable-winit-030"] }
 raw-window-handle = "0.6"

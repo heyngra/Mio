@@ -3,7 +3,7 @@ use std::net::{Ipv4Addr, TcpStream};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use animeos_torrent::{Config, Engine, Link};
+use mio_torrent::{Config, Engine, Link};
 
 mod common;
 use common::*;

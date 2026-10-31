@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
-use animeos_core::media::MediaKey;
+use mio_core::media::MediaKey;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
@@ -54,7 +54,7 @@ impl SecureStore {
                 Ok(snapshot) => restore(&mem, snapshot),
                 Err(e) => {
                     eprintln!(
-                        "animeos: {}: {e:#}; starting empty and keeping the old file as store.bad",
+                        "mio: {}: {e:#}; starting empty and keeping the old file as store.bad",
                         file.display()
                     );
                     let _ = fs::rename(&file, dir.join("store.bad"));
@@ -95,7 +95,7 @@ impl SecureStore {
             .and_then(|plain| crypt::seal(&self.key, &plain))
             .and_then(|sealed| crypt::write_atomic(&self.file(), &sealed));
         if let Err(e) = result {
-            eprintln!("animeos: cannot save to the stick: {e:#}");
+            eprintln!("mio: cannot save to the stick: {e:#}");
             self.detach();
         }
     }
@@ -271,7 +271,7 @@ mod tests {
     impl TempDir {
         fn new(name: &str) -> Self {
             let dir =
-                std::env::temp_dir().join(format!("animeos-secure-{name}-{}", std::process::id()));
+                std::env::temp_dir().join(format!("mio-secure-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).unwrap();
             Self(dir)

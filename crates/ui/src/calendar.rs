@@ -1,7 +1,7 @@
 const DAY: i64 = 86_400;
 
 pub fn local_offset() -> i64 {
-    animeos_system::timezone::offset_minutes() * 60
+    mio_system::timezone::offset_minutes() * 60
 }
 const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 

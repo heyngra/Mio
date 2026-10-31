@@ -1,9 +1,9 @@
 use std::path::Path;
 use std::time::Duration;
 
-use animeos_system::stick::Stick;
-use animeos_system::wifi::{self, IWD_DIR, Network, Wifi};
-use animeos_system::{Backlight, LAYOUTS, current_layout, request_layout, wired_up};
+use mio_system::stick::Stick;
+use mio_system::wifi::{self, IWD_DIR, Network, Wifi};
+use mio_system::{Backlight, LAYOUTS, current_layout, request_layout, wired_up};
 use slint::{Timer, TimerMode};
 
 use super::{App, post, with_app};
@@ -32,31 +32,31 @@ impl App {
         if let (Some(light), Some(percent)) = (&self.backlight, self.prefs.brightness)
             && let Err(e) = light.set_percent(percent)
         {
-            eprintln!("animeos: cannot set the brightness: {e:#}");
+            eprintln!("mio: cannot set the brightness: {e:#}");
         }
         let saved = self.restore_wifi_profiles();
         self.auto_join(saved);
-        if let Err(e) = animeos_system::keys::watch(|key| post(move |app| app.media_key(key))) {
-            eprintln!("animeos: media keys unavailable: {e:#}");
+        if let Err(e) = mio_system::keys::watch(|key| post(move |app| app.media_key(key))) {
+            eprintln!("mio: media keys unavailable: {e:#}");
         }
         if self.data == DataState::Stick
             && let Some(stick) = self.stick.clone()
             && let Err(e) = stick.watch(|| post(App::stick_removed))
         {
-            eprintln!("animeos: cannot watch the stick: {e:#}");
+            eprintln!("mio: cannot watch the stick: {e:#}");
         }
         if matches!(self.data, DataState::NoRoom | DataState::Failed)
             && let Some(boot) = Stick::boot()
             && let Err(e) = boot.watch(|| post(App::boot_stick_removed))
         {
-            eprintln!("animeos: cannot watch the boot stick: {e:#}");
+            eprintln!("mio: cannot watch the boot stick: {e:#}");
         }
         if let Some(stick) = &self.stick
             && let Err(e) = Stick::watch_return(&stick.mount, |back| {
                 post(move |app| app.stick_returned(back))
             })
         {
-            eprintln!("animeos: cannot watch for the stick coming back: {e:#}");
+            eprintln!("mio: cannot watch for the stick coming back: {e:#}");
         }
         self.refresh_net_status();
         let onboarded = self
@@ -65,7 +65,7 @@ impl App {
             .ok()
             .flatten()
             .is_some()
-            || std::env::var_os("ANIMEOS_SKIP_ONBOARDING").is_some();
+            || std::env::var_os("MIO_SKIP_ONBOARDING").is_some();
         let saved = self.store.setting(onboarding::STEP).ok().flatten();
         if let Some(step) = onboarding::start_step(onboarded, saved.as_deref()) {
             self.begin_onboarding(step);
@@ -111,7 +111,7 @@ impl App {
             if !Path::new(IWD_DIR).join(wifi::profile_file_name(&ssid, kind)).exists()
                 && let Err(e) = wifi::write_profile(Path::new(IWD_DIR), &ssid, &passphrase)
             {
-                eprintln!("animeos: cannot restore the Wi-Fi profile for {ssid}: {e}");
+                eprintln!("mio: cannot restore the Wi-Fi profile for {ssid}: {e}");
             }
             names.push(ssid);
         }
@@ -139,7 +139,7 @@ impl App {
                     let ssid = network.ssid.clone();
                     match connect_blocking(&client, &network, None) {
                         Ok(()) => post(move |app| app.joined(ssid)),
-                        Err(e) => eprintln!("animeos: cannot join {ssid} at start: {e}"),
+                        Err(e) => eprintln!("mio: cannot join {ssid} at start: {e}"),
                     }
                     return;
                 }
@@ -270,7 +270,7 @@ impl App {
                         .store
                         .set_setting(&wifi::setting_name(&network.ssid), &p)
                 {
-                    eprintln!("animeos: cannot save the Wi-Fi password: {e:#}");
+                    eprintln!("mio: cannot save the Wi-Fi password: {e:#}");
                 }
                 self.net_status = network.ssid.clone();
                 self.meta.retry(&self.library);
@@ -410,14 +410,14 @@ impl App {
             return;
         }
         if self.stick.as_ref().is_none_or(|old| old.id != back.id) {
-            eprintln!("animeos: a different stick was plugged in, so it is not used");
+            eprintln!("mio: a different stick was plugged in, so it is not used");
             std::thread::spawn(move || {
                 let _ = back.eject();
             });
             return;
         }
         if let Err(e) = back.watch(|| post(App::stick_removed)) {
-            eprintln!("animeos: cannot watch the stick: {e:#}");
+            eprintln!("mio: cannot watch the stick: {e:#}");
         }
         self.stick = Some(back);
         self.data = DataState::Stick;
@@ -518,8 +518,8 @@ impl App {
         }
     }
 
-    fn media_key(&mut self, key: animeos_system::keys::MediaKey) {
-        use animeos_system::keys::MediaKey::*;
+    fn media_key(&mut self, key: mio_system::keys::MediaKey) {
+        use mio_system::keys::MediaKey::*;
         match key {
             BrightnessUp => self.step_brightness(5),
             BrightnessDown => self.step_brightness(-5),
@@ -555,7 +555,7 @@ impl App {
 
     pub(super) fn select_layout(&mut self, code: &'static str) {
         if let Err(e) = self.store.set_setting("kb_layout", code) {
-            eprintln!("animeos: cannot save the keyboard layout: {e:#}");
+            eprintln!("mio: cannot save the keyboard layout: {e:#}");
         }
         let during_onboarding = self.onboarding == Some(Step::Layout);
         let unchanged = code == current_layout();
@@ -600,7 +600,7 @@ impl App {
                     .ok()
                     .flatten()
                     .unwrap_or_else(|| self.current_layout_code());
-                if let Some(at) = animeos_system::LAYOUTS.iter().position(|l| l.code == current) {
+                if let Some(at) = mio_system::LAYOUTS.iter().position(|l| l.code == current) {
                     self.layouts.select(at);
                 }
                 self.screen = Screen::Keyboard;

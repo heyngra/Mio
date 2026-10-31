@@ -13,7 +13,7 @@ use crate::machine_id::MachineId;
 
 const MAGIC: &[u8; 4] = b"ANOS";
 const VERSION: u8 = 1;
-const AAD: &[u8] = b"animeos store v1";
+const AAD: &[u8] = b"mio store v1";
 const NONCE_LEN: usize = 12;
 pub const SALT_LEN: usize = 32;
 const HEADER_LEN: usize = MAGIC.len() + 1 + NONCE_LEN;
@@ -39,7 +39,7 @@ pub fn derive(machine: Option<&MachineId>, salt: &Salt) -> DeviceKeys {
     let Some(machine) = machine else {
         let mut key = [0u8; 32];
         Hkdf::<Sha256>::new(Some(salt), b"unbound")
-            .expand(b"animeos store key", &mut key)
+            .expand(b"mio store key", &mut key)
             .expect("32 bytes fit");
         return DeviceKeys {
             dir_name: "unbound".into(),
@@ -48,10 +48,10 @@ pub fn derive(machine: Option<&MachineId>, salt: &Salt) -> DeviceKeys {
     };
     let mut key = [0u8; 32];
     Hkdf::<Sha256>::new(Some(salt), &machine.digest)
-        .expand(b"animeos store key", &mut key)
+        .expand(b"mio store key", &mut key)
         .expect("32 bytes fit");
     let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(salt).expect("HMAC takes any key length");
-    mac.update(b"animeos machine folder");
+    mac.update(b"mio machine folder");
     mac.update(&machine.digest);
     let tag = mac.finalize().into_bytes();
     let dir_name: String = tag.iter().take(16).map(|b| format!("{b:02x}")).collect();
@@ -96,7 +96,7 @@ pub fn seal(key: &[u8; 32], plain: &[u8]) -> Result<Vec<u8>> {
 
 pub fn open(key: &[u8; 32], file: &[u8]) -> Result<Vec<u8>> {
     if file.len() < HEADER_LEN || &file[..MAGIC.len()] != MAGIC {
-        bail!("not an Anime OS store file");
+        bail!("not a Mio store file");
     }
     if file[MAGIC.len()] != VERSION {
         bail!("store file version {} is not supported", file[MAGIC.len()]);
@@ -202,7 +202,7 @@ mod tests {
 
     #[test]
     fn the_salt_is_created_once_and_kept() {
-        let dir = std::env::temp_dir().join(format!("animeos-salt-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("mio-salt-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let path = dir.join("install-salt");
         let first = load_or_create_salt(&path).unwrap();

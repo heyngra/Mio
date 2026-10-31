@@ -50,7 +50,7 @@ mod tests {
 
     #[test]
     fn reads_the_battery_and_skips_the_charger() {
-        let root = std::env::temp_dir().join(format!("animeos-bat-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("mio-bat-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         supply(&root, "AC", "Mains", "1\n", "\n");
         assert_eq!(battery_in(&root), None);

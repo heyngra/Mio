@@ -4,11 +4,11 @@
 Fast because it skips what a debug run does not need: the kernel is booted directly (no UEFI, no GRUB), the root runs
 from the stick instead of being copied to RAM first (unless --copy), and files changed since the last build are put on
 top of the root at boot instead of rebuilding the image. They go in a cpio appended to the initramfs, which the
-initramfs copies over the root (see scripts/animeos). That covers everything under image/mkosi.extra except the
+initramfs copies over the root (see scripts/mio). That covers everything under image/mkosi.extra except the
 initramfs itself, and with --app the freshly built player binary.
 
     python3 image/vm-shell.py 'systemctl is-active getty@tty1' 'journalctl -b -u getty@tty1 | tail -3'
-    python3 image/vm-shell.py --entry player --wait-for PLAYER_RESULT --screenshot /tmp/shot.png 'cat /run/animeos/selftest.log'
+    python3 image/vm-shell.py --entry player --wait-for PLAYER_RESULT --screenshot /tmp/shot.png 'cat /run/mio/selftest.log'
 """
 import argparse
 import json
@@ -22,8 +22,8 @@ import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXTRA = os.path.join(REPO, "image", "mkosi.extra")
-WORK = os.environ.get("WORK", "/var/tmp/animeos-build")
-DEFAULT_IMAGE = f"{WORK}/out/animeos-{os.environ.get('VERSION', '0.0.0-spike')}-test.img"
+WORK = os.environ.get("WORK", "/var/tmp/mio-build")
+DEFAULT_IMAGE = f"{WORK}/out/mio-{os.environ.get('VERSION', '0.0.0-spike')}-test.img"
 ENTRIES = {"console": "console only", "player": "player test"}
 ANSI = re.compile(rb"\x1b\[[0-9;?]*[a-zA-Z]|\x1b[()][0-9A-Za-z]|\r")
 
@@ -37,7 +37,7 @@ def kernel_cmdline(grub_cfg, entry):
     for m in re.finditer(r'menuentry "([^"]*)" \{(.*?)\}', text, re.S):
         if ENTRIES[entry].lower() in m.group(1).lower():
             line = re.search(r"^\s*linux\s+\S+\s+(.*)$", m.group(2), re.M).group(1)
-            return " ".join(a for a in line.split() if a != "animeos.test=poweroff")
+            return " ".join(a for a in line.split() if a != "mio.test=poweroff")
     raise SystemExit(f"no '{ENTRIES[entry]}' entry in the image's grub.cfg")
 
 
@@ -54,14 +54,14 @@ def cpio(files):
         out.extend(b"\0" * (-len(out) % 4))
         ino += 1
 
-    dirs = {"animeos-dev"}
+    dirs = {"mio-dev"}
     for path in files:
-        parts = ("animeos-dev/" + path.strip("/")).split("/")[:-1]
+        parts = ("mio-dev/" + path.strip("/")).split("/")[:-1]
         dirs.update("/".join(parts[:i]) for i in range(1, len(parts) + 1))
     for d in sorted(dirs):
         add(d, 0o040755)
     for path, (data, mode) in sorted(files.items()):
-        add("animeos-dev/" + path.strip("/"), 0o100000 | mode, data)
+        add("mio-dev/" + path.strip("/"), 0o100000 | mode, data)
     add("TRAILER!!!", 0)
     return bytes(out)
 
@@ -83,9 +83,12 @@ def changed_extra_files(since, everything):
 
 
 def build_app():
+    prebuilt = os.environ.get("MIO_APP_BIN")
+    if prebuilt:
+        return open(prebuilt, "rb").read()
     env = dict(os.environ, CARGO_TARGET_DIR=f"{WORK}/target", PATH=os.path.expanduser("~/.cargo/bin") + ":" + os.environ["PATH"])
-    subprocess.run(["cargo", "build", "--release", "--manifest-path", f"{REPO}/Cargo.toml", "-p", "animeos"], env=env, check=True)
-    return open(f"{WORK}/target/release/animeos", "rb").read()
+    subprocess.run(["cargo", "build", "--release", "--manifest-path", f"{REPO}/Cargo.toml", "-p", "mio-os"], env=env, check=True)
+    return open(f"{WORK}/target/release/mio", "rb").read()
 
 
 class Serial:
@@ -125,7 +128,7 @@ class Serial:
         body = self.buf[mark:end]
         rc = int(re.search(rb" (\d+)$", body).group(1))
         body = ANSI.sub(b"", body[: body.rfind(token.encode())]).decode(errors="replace")
-        return rc, re.sub(r"^root@animeos[^\n]*# ?$\n?", "", body, flags=re.M).strip("\n")
+        return rc, re.sub(r"^root@mio[^\n]*# ?$\n?", "", body, flags=re.M).strip("\n")
 
 
 def qmp(path, *commands):
@@ -211,7 +214,7 @@ def pick_accel():
 
 
 def cpu_budget():
-    return max(2, int(os.environ.get("ANIMEOS_VM_CPUS") or 0) or (os.cpu_count() or 4) // 2)
+    return max(2, int(os.environ.get("MIO_VM_CPUS") or 0) or (os.cpu_count() or 4) // 2)
 
 
 def main():
@@ -222,21 +225,21 @@ def main():
     ap.add_argument("--append", default="", help="extra kernel command line arguments")
     ap.add_argument("--all-extra", action="store_true", help="put all of image/mkosi.extra on top, not only files changed since the build")
     ap.add_argument("--no-extra", action="store_true", help="boot the image as built")
-    ap.add_argument("--app", action="store_true", help="build the player (cargo, release) and use it as /usr/bin/animeos")
+    ap.add_argument("--app", action="store_true", help="build the player (cargo, release) and use it as /usr/bin/mio")
     ap.add_argument("--file", action="append", default=[], metavar="LOCAL:REMOTE", help="also put this file on the root")
     ap.add_argument("--wait-for", metavar="REGEX", help="before the commands, wait until this appears on the serial console")
     ap.add_argument("--disk-mib", type=int, help="make the stick this big (MiB), so the first boot has room to create the data partition")
     ap.add_argument("--keep", metavar="FILE", help="keep the stick's changes in this qcow2 file between runs (made with --disk-mib on first use)")
     ap.add_argument("--script", metavar="STEPS", help="after boot, run steps separated by semicolons: sleep N; keys ret down shift-a; type TEXT; shot FILE.png; sh COMMAND")
     ap.add_argument("--pull", action="store_true", help="unplug the USB stick before the commands (implies --copy)")
-    ap.add_argument("--copy", action="store_true", help="copy the root image to RAM as on a real boot (about 5 s); without it the root runs from the stick (animeos.nocopy)")
+    ap.add_argument("--copy", action="store_true", help="copy the root image to RAM as on a real boot (about 5 s); without it the root runs from the stick (mio.nocopy)")
     ap.add_argument("--screenshot", metavar="PNG", help="save the screen after the commands")
     ap.add_argument("--boot-shot", action="append", default=[], metavar="SECONDS:PNG", help="save the screen this long after QEMU starts, during the boot (the splash); repeatable")
     ap.add_argument("--timeout", type=int, default=120, help="seconds for the boot, --wait-for and each command")
     ap.add_argument("--memory", default="3G")
     ap.add_argument("--net", action="store_true", help="a wired network (QEMU user networking): the guest reaches this machine at 10.0.2.2")
     ap.add_argument("--cpus", type=int, help="VM CPUs (default: half of this machine's threads)")
-    ap.add_argument("-q", "--quiet", action="store_true", help="do not print the ANIMEOS boot lines")
+    ap.add_argument("-q", "--quiet", action="store_true", help="do not print the MIO boot lines")
     args = ap.parse_args()
 
     t0 = time.time()
@@ -253,7 +256,7 @@ def main():
     if "console=ttyS0" not in cmdline:
         cmdline += " console=ttyS0,115200"
     if not (args.copy or args.pull):
-        cmdline += " animeos.nocopy"
+        cmdline += " mio.nocopy"
     cmdline = f"{cmdline} {args.append}".strip()
 
     files = {}
@@ -262,7 +265,7 @@ def main():
         for rel in skipped:
             print(f"[vm] NOT applied (needs an image rebuild): {rel}")
     if args.app:
-        files["usr/bin/animeos"] = (build_app(), 0o755)
+        files["usr/bin/mio"] = (build_app(), 0o755)
     for spec in args.file:
         local, remote = spec.rsplit(":", 1)
         files[remote] = (open(local, "rb").read(), 0o755 if os.access(local, os.X_OK) or "/bin/" in remote else 0o644)
@@ -324,7 +327,7 @@ def main():
         if serial is None:
             raise SystemExit("no serial socket")
 
-        if serial.wait_for(rb"root@animeos[^\n]*# ", args.timeout) is None:
+        if serial.wait_for(rb"root@mio[^\n]*# ", args.timeout) is None:
             print(ANSI.sub(b"", serial.buf[-3000:]).decode(errors="replace"))
             raise SystemExit(f"[vm] no root shell on the serial console after {args.timeout} s; log: {serial_log}")
         print(f"[vm] root shell after {time.time() - t0:.1f} s")
@@ -334,8 +337,8 @@ def main():
             rc = 1
         if not args.quiet:
             text = ANSI.sub(b"", serial.buf).decode(errors="replace")
-            for line in re.findall(r"(?:ANIMEOS|animeos): .*", text):
-                print("   ", re.sub(r"^.*?(ANIMEOS|animeos): ", r"\1: ", line))
+            for line in re.findall(r"(?:MIO|mio): .*", text):
+                print("   ", re.sub(r"^.*?(MIO|mio): ", r"\1: ", line))
         if args.pull:
             print("[vm] unplugging the USB stick:", qmp(qmp_sock, ("device_del", {"id": "stickdev"}))[0])
             time.sleep(1)

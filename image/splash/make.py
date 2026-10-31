@@ -1,8 +1,8 @@
 import sys
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-out, fonts = sys.argv[1], sys.argv[2]
-preview = sys.argv[3] if len(sys.argv) > 3 else None
+out, fonts, cjk = sys.argv[1], sys.argv[2], sys.argv[3]
+preview = sys.argv[4] if len(sys.argv) > 4 else None
 S = 2
 BG = (0x0e, 0x0f, 0x14)
 ACCENT = (0x8a, 0xa4, 0xff)
@@ -32,15 +32,15 @@ for y in range(tile):
 mask = Image.new("L", (tile, tile), 0)
 ImageDraw.Draw(mask).rounded_rectangle((0, 0, tile - 1, tile - 1), 38 * S, fill=255)
 logo.paste(grad, (pad, pad), mask)
-font = ImageFont.truetype(f"{fonts}/Inter-ExtraBold.ttf", 46 * S)
+font = ImageFont.truetype(cjk, 46 * S)
 d = ImageDraw.Draw(logo)
-d.text((size / 2, size / 2), "AO", font=font, fill=ON_ACCENT, anchor="mm")
+d.text((size / 2, size / 2), "澪", font=font, fill=ON_ACCENT, anchor="mm")
 logo.save(f"{out}/logo.png")
 
 font = ImageFont.truetype(f"{fonts}/Inter-ExtraBold.ttf", 34 * S)
-box = font.getbbox("Anime OS")
+box = font.getbbox("Mio")
 word = Image.new("RGBA", (box[2] + 8 * S, 48 * S), (0, 0, 0, 0))
-ImageDraw.Draw(word).text((word.width / 2, word.height / 2), "Anime OS", font=font, fill=TEXT, anchor="mm")
+ImageDraw.Draw(word).text((word.width / 2, word.height / 2), "Mio", font=font, fill=TEXT, anchor="mm")
 word.save(f"{out}/wordmark.png")
 
 h = 6 * S
@@ -55,13 +55,13 @@ Image.new("RGBA", (1, h), ACCENT + (255,)).save(f"{out}/fill.png")
 
 DIM = (0x9a, 0xa0, 0xb4)
 MESSAGES = {
-    "find": "Looking for the Anime OS stick",
-    "copy": "Copying Anime OS to RAM",
+    "find": "Looking for the Mio stick",
+    "copy": "Copying Mio to RAM",
     "retry": "Copying again",
     "stick": "Running from the stick, keep it plugged in",
     "root": "Starting the system",
     "sound": "Starting sound",
-    "app": "Opening Anime OS",
+    "app": "Opening Mio",
 }
 font = ImageFont.truetype(f"{fonts}/Inter-SemiBold.ttf", 15 * S)
 line_h = 22 * S

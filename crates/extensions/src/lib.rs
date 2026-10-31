@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use animeos_store::Store;
+use mio_store::Store;
 use serde_json::Value;
 
 pub use manifest::{Setting, SettingKind, SettingOption, SourceConfig};

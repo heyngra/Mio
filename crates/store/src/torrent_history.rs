@@ -1,5 +1,5 @@
-use animeos_core::batch::Wanted;
-use animeos_core::media::MediaKey;
+use mio_core::batch::Wanted;
+use mio_core::media::MediaKey;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 

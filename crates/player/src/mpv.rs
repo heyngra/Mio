@@ -250,7 +250,7 @@ impl Player {
             "mpv_initialize",
         )?;
         let level =
-            CString::new(std::env::var("ANIMEOS_MPV_LOG").unwrap_or_else(|_| "warn".into()))?;
+            CString::new(std::env::var("MIO_MPV_LOG").unwrap_or_else(|_| "warn".into()))?;
         unsafe { (self.api.mpv_request_log_messages)(self.handle, level.as_ptr()) };
         Ok(())
     }

@@ -1,7 +1,7 @@
 use std::time::Duration;
 
-use animeos_anilist::Event;
-use animeos_core::media::MediaKey;
+use mio_anilist::Event;
+use mio_core::media::MediaKey;
 use slint::TimerMode;
 
 use super::{App, with_app};
@@ -99,7 +99,7 @@ impl App {
         match self.aliases.align(pairs) {
             Ok(Some(_)) => self.rebuild_home(),
             Ok(None) => {}
-            Err(e) => eprintln!("animeos: cannot move the progress to episode keys: {e:#}"),
+            Err(e) => eprintln!("mio: cannot move the progress to episode keys: {e:#}"),
         }
     }
 

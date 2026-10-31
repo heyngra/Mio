@@ -56,7 +56,7 @@ impl Limit {
 pub struct Limits {
     down: Limit,
     up: Limit,
-    /// Anime OS: whether chunks are sent to peers at all. Off, peers that ask are choked; on again, they are unchoked.
+    /// Mio: whether chunks are sent to peers at all. Off, peers that ask are choked; on again, they are unchoked.
     up_enabled: tokio::sync::watch::Sender<bool>,
 }
 

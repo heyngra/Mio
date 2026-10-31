@@ -20,7 +20,7 @@ const ANILIST_REST: Duration = Duration::from_secs(10 * 60);
 static ANILIST_RESTS_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
 
 pub fn anilist_resting() -> bool {
-    if std::env::var("ANIMEOS_METADATA").is_ok_and(|v| v == "jikan") {
+    if std::env::var("MIO_METADATA").is_ok_and(|v| v == "jikan") {
         return true;
     }
     anilist_rest_until().is_some()
@@ -54,7 +54,7 @@ impl Jikan {
                 .context("no runtime for Jikan")?;
             let client = {
                 let _guard = runtime.enter();
-                match std::env::var("ANIMEOS_JIKAN_URL") {
+                match std::env::var("MIO_JIKAN_URL") {
                     Ok(url) => JikanClient::new().set_api_base_url(url),
                     Err(_) => JikanClient::new(),
                 }

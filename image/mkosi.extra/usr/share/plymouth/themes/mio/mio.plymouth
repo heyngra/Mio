@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Mio
+Description=The Mio logo on black with a thin progress bar. No text, no spinner.
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/mio
+ScriptFile=/usr/share/plymouth/themes/mio/mio.script

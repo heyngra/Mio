@@ -1,5 +1,5 @@
 From d0010ab8352e5e82d962a91dd9e78591f21b6633 Mon Sep 17 00:00:00 2001
-From: Anime OS <animeos@localhost>
+From: heyngra <heyngra.wspolpraca@gmail.com>
 Date: Wed, 28 Oct 2026 15:39:02 +0100
 Subject: [PATCH] cage: paint the boot splash's color under everything, so
  there is no black flash before the first frame

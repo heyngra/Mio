@@ -2,9 +2,9 @@ mod common;
 
 use std::sync::Arc;
 
-use animeos_extensions::http::Http;
-use animeos_extensions::loader::{Hosts, Loader};
-use animeos_store::{SqliteStore, Store};
+use mio_extensions::http::Http;
+use mio_extensions::loader::{Hosts, Loader};
+use mio_store::{SqliteStore, Store};
 use common::Server;
 
 fn hosts(base: &str) -> Hosts {

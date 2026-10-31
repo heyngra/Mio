@@ -6,12 +6,12 @@ mod assets;
 mod elevate;
 mod flash;
 mod gpt;
+mod setup;
 mod shrink;
 mod usb;
 
 const VERSION: &str = "0.0.0-spike";
-const DEFAULT_DISTRO: &str = "animeos-build";
-const BUILD_DIR: &str = "/var/tmp/animeos-build/out";
+const BUILD_DIR: &str = "/var/tmp/mio-build/out";
 const BBB_MAGNET: &str = "magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c&dn=Big+Buck+Bunny&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337&tr=udp%3A%2F%2Fexplodie.org%3A6969";
 
 struct Task {
@@ -23,7 +23,7 @@ struct Task {
 const TASKS: &[Task] = &[
     Task {
         name: "image",
-        help: "Build the OS image -> dist/animeos-<version>.img (flash this with Rufus). Reuses cage and the Debian tree when their inputs are unchanged; --full rebuilds them",
+        help: "Build the OS image -> dist/mio-<version>.img (flash this with Rufus). Reuses cage and the Debian tree when their inputs are unchanged; --full rebuilds them",
         run: image,
     },
     Task {
@@ -33,7 +33,7 @@ const TASKS: &[Task] = &[
     },
     Task {
         name: "flash",
-        help: "Write dist/animeos-<version>.img to a USB stick, keeping its other partitions (such as the saved data). Asks for administrator rights (UAC). Args: [--disk N] [--image FILE] [--yes]",
+        help: "Write dist/mio-<version>.img to a USB stick, keeping its other partitions (such as the saved data). Asks for administrator rights (UAC). Args: [--disk N] [--image FILE] [--yes]",
         run: flash::run,
     },
     Task {
@@ -53,7 +53,7 @@ const TASKS: &[Task] = &[
     },
     Task {
         name: "app",
-        help: "Run the app. Args are passed to animeos, e.g. a FILE or --add-folder DIR (default: the Home screen)",
+        help: "Run the app. Args are passed to mio, e.g. a FILE or --add-folder DIR (default: the Home screen)",
         run: app,
     },
     Task {
@@ -88,8 +88,18 @@ const TASKS: &[Task] = &[
     },
     Task {
         name: "i18n",
-        help: "Extract the UI strings into crates/ui/i18n/animeos.pot",
+        help: "Extract the UI strings into crates/ui/i18n/mio.pot",
         run: assets::i18n,
+    },
+    Task {
+        name: "setup",
+        help: "Install what the build needs: the WSL distro (Windows) or system packages (Linux), libmpv (Windows) and the test clip",
+        run: setup::setup,
+    },
+    Task {
+        name: "mockup-assets",
+        help: "Fetch the mockup assets (Inter, Lucide, poster art) into .local/mockup-assets",
+        run: setup::mockup_assets,
     },
     Task {
         name: "all",
@@ -130,53 +140,58 @@ fn print_help() {
 }
 
 fn image(args: &[String]) -> Result<(), String> {
-    linux(&format!(
-        "VERSION={VERSION} bash image/build.sh {}",
+    setup::ensure_build_host()?;
+    host_app()?;
+    linux_root(&format!(
+        "{} VERSION={VERSION} bash image/build.sh {}",
+        app_env(),
         args.join(" ")
     ))?;
     publish_image()
 }
 
 fn image_test(_: &[String]) -> Result<(), String> {
-    linux(&format!(
-        "VERSION={VERSION} bash image/build.sh --fast --with-test-image"
+    setup::ensure_build_host()?;
+    host_app()?;
+    linux_root(&format!(
+        "{} VERSION={VERSION} bash image/build.sh --fast --with-test-image",
+        app_env()
     ))?;
     load_kvm()?;
-    linux(&format!(
-        "mkdir -p dist; cp {BUILD_DIR}/animeos-{VERSION}.img dist/ & cp_pid=$!; \
-         python3 image/test-data.py {BUILD_DIR}/animeos-{VERSION}-test.img > /tmp/animeos-test-data.log 2>&1 & data_pid=$!; \
-         rc=0; python3 image/test-boot.py {BUILD_DIR}/animeos-{VERSION}-test.img --suite || rc=$?; \
-         wait $data_pid || rc=$?; cat /tmp/animeos-test-data.log; \
-         wait $cp_pid; exit $rc"
+    linux_root(&format!(
+        "python3 image/test-data.py {BUILD_DIR}/mio-{VERSION}-test.img > /tmp/mio-test-data.log 2>&1 & data_pid=$!; \
+         rc=0; python3 image/test-boot.py {BUILD_DIR}/mio-{VERSION}-test.img --suite || rc=$?; \
+         wait $data_pid || rc=$?; cat /tmp/mio-test-data.log; exit $rc"
     ))?;
-    print_published();
-    Ok(())
+    publish_image()
 }
 
 fn vm(args: &[String]) -> Result<(), String> {
+    setup::ensure_build_host()?;
+    host_app()?;
     load_kvm()?;
     let quoted: Vec<String> = args
         .iter()
         .map(|a| format!("'{}'", a.replace('\'', r"'\''")))
         .collect();
-    linux(&format!("python3 image/vm-shell.py {}", quoted.join(" ")))
+    linux_root(&format!("{} python3 image/vm-shell.py {}", app_env(), quoted.join(" ")))
 }
 
 fn load_kvm() -> Result<(), String> {
-    linux("modprobe kvm_amd 2>/dev/null || modprobe kvm_intel 2>/dev/null || true")
+    linux_root("modprobe kvm_amd 2>/dev/null || modprobe kvm_intel 2>/dev/null || true")
 }
 
 fn test_cage(args: &[String]) -> Result<(), String> {
     let extra: Vec<String> = args.iter().map(|a| format!("{a:?}")).collect();
-    linux(&format!("bash image/test-cage.sh {}", extra.join(" ")))
+    linux_root(&format!("bash image/test-cage.sh {}", extra.join(" ")))
 }
 
 fn cage(_: &[String]) -> Result<(), String> {
-    linux("bash cage-fork/build.sh /tmp/animeos-cage-out")
+    linux("bash cage-fork/build.sh /tmp/mio-cage-out")
 }
 
 fn app(args: &[String]) -> Result<(), String> {
-    let mut cmd = cargo(&["run", "--release", "-p", "animeos", "--"]);
+    let mut cmd = cargo(&["run", "--release", "-p", "mio-os", "--"]);
     cmd.args(args);
     with_libmpv(&mut cmd)?;
     run(&mut cmd)
@@ -184,16 +199,16 @@ fn app(args: &[String]) -> Result<(), String> {
 
 fn test_video(args: &[String]) -> Result<(), String> {
     let input = if args.is_empty() {
-        vec![default_clip()?]
+        vec![setup::ensure_test_clip()?.display().to_string()]
     } else {
         args.to_vec()
     };
-    let data = env::temp_dir().join("animeos-selftest");
+    let data = env::temp_dir().join("mio-selftest");
     let mut cmd = cargo(&[
         "run",
         "--release",
         "-p",
-        "animeos",
+        "mio-os",
         "--",
         "--selftest",
         "--mute",
@@ -205,7 +220,7 @@ fn test_video(args: &[String]) -> Result<(), String> {
 }
 
 fn torrent(args: &[String]) -> Result<(), String> {
-    let mut cmd = cargo(&["run", "--release", "-p", "animeos-torrent", "--example", "stream", "--"]);
+    let mut cmd = cargo(&["run", "--release", "-p", "mio-torrent", "--example", "stream", "--"]);
     if args.is_empty() {
         cmd.args(["--budget-mb", "96", "--keep-behind-mb", "16", BBB_MAGNET]);
     } else {
@@ -219,14 +234,14 @@ fn test_torrent(_: &[String]) -> Result<(), String> {
     run(&mut cargo(&[
         "test",
         "-p",
-        "animeos-torrent",
+        "mio-torrent",
         "--",
         "--nocapture",
     ]))
 }
 
 fn ext_test(args: &[String]) -> Result<(), String> {
-    let mut cmd = cargo(&["run", "-p", "animeos-extensions", "--example", "ext_test", "--"]);
+    let mut cmd = cargo(&["run", "-p", "mio-extensions", "--example", "ext_test", "--"]);
     cmd.args(args);
     run(&mut cmd)
 }
@@ -237,13 +252,23 @@ fn test(_: &[String]) -> Result<(), String> {
 
 fn all(_: &[String]) -> Result<(), String> {
     test(&[])?;
-    match test_video(&[]) {
-        Err(e) if e.contains("libmpv") || e.contains("test clip") => {
-            println!("skipping test-video: {e}")
-        }
-        other => other?,
-    }
+    test_video(&[])?;
     image_test(&[])
+}
+
+fn host_app() -> Result<(), String> {
+    if cfg!(windows) {
+        return Ok(());
+    }
+    run(&mut cargo(&["build", "--release", "-p", "mio-os"]))
+}
+
+fn app_env() -> String {
+    if cfg!(windows) {
+        String::new()
+    } else {
+        format!("MIO_APP_BIN={}", root().join("target/release/mio").display())
+    }
 }
 
 fn root() -> PathBuf {
@@ -271,38 +296,30 @@ fn run(cmd: &mut Command) -> Result<(), String> {
     }
 }
 
-fn default_clip() -> Result<String, String> {
-    let clip = root().join(".local/media/bbb_1080_h264.mp4");
-    if clip.exists() {
-        Ok(clip.display().to_string())
-    } else {
-        Err("test clip not found at .local/media/bbb_1080_h264.mp4; pass a file: cargo x test-video <FILE>".into())
-    }
-}
-
 fn with_libmpv(cmd: &mut Command) -> Result<(), String> {
     if env::var_os("LIBMPV_PATH").is_some() {
         return Ok(());
     }
-    let lib = if cfg!(windows) {
-        "libmpv-2.dll"
+    if cfg!(windows) {
+        cmd.env("LIBMPV_PATH", setup::ensure_libmpv()?);
     } else {
-        "libmpv.so.2"
-    };
-    let local = root().join(".local/mpv").join(lib);
-    if local.exists() {
-        cmd.env("LIBMPV_PATH", local);
-        Ok(())
-    } else if cfg!(windows) {
-        Err("libmpv not found: put libmpv-2.dll in .local/mpv/ or set LIBMPV_PATH".into())
-    } else {
-        Ok(())
+        setup::host_packages(&["libmpv2"])?;
     }
+    Ok(())
 }
 
 fn linux(script: &str) -> Result<(), String> {
+    run_linux(script, false)
+}
+
+fn linux_root(script: &str) -> Result<(), String> {
+    run_linux(script, true)
+}
+
+fn run_linux(script: &str, as_root: bool) -> Result<(), String> {
+    setup::ensure_build_host()?;
     if cfg!(windows) {
-        let distro = env::var("ANIMEOS_DISTRO").unwrap_or_else(|_| DEFAULT_DISTRO.into());
+        let distro = setup::distro();
         let win_root = root().display().to_string().replace('\\', "/");
         let out = Command::new("wsl")
             .args(["-d", &distro, "--", "wslpath", "-a", &win_root])
@@ -310,9 +327,7 @@ fn linux(script: &str) -> Result<(), String> {
             .map_err(|e| format!("cannot start wsl: {e}"))?;
         let wsl_root = String::from_utf8_lossy(&out.stdout).trim().to_string();
         if !out.status.success() || wsl_root.is_empty() {
-            return Err(format!(
-                "WSL distro '{distro}' is not available. Create it as described in image/README.md, or set ANIMEOS_DISTRO."
-            ));
+            return Err(format!("WSL distro '{distro}' is not usable"));
         }
         run(Command::new("wsl").args([
             "-d",
@@ -323,23 +338,25 @@ fn linux(script: &str) -> Result<(), String> {
             &format!("set -e; cd '{wsl_root}'; {script}"),
         ]))
     } else {
-        run(Command::new("bash").args([
-            "-c",
-            &format!("set -e; cd '{}'; {script}", root().display()),
-        ]))
+        let body = format!("set -e; cd '{}'; {script}", root().display());
+        if as_root {
+            run(&mut setup::elevated(&body))
+        } else {
+            run(Command::new("bash").args(["-c", &body]))
+        }
     }
 }
 
 fn publish_image() -> Result<(), String> {
     linux(&format!(
-        "mkdir -p dist && cp {BUILD_DIR}/animeos-{VERSION}.img dist/"
+        "mkdir -p dist && cp {BUILD_DIR}/mio-{VERSION}.img dist/"
     ))?;
     print_published();
     Ok(())
 }
 
 fn print_published() {
-    let img = root().join("dist").join(format!("animeos-{VERSION}.img"));
+    let img = root().join("dist").join(format!("mio-{VERSION}.img"));
     println!(
         "\nDone: {}\nFlash it with `cargo x flash`, which keeps the saved data on the stick. Rufus in 'DD Image' mode also works, \
          but it rewrites the whole stick and deletes saved data.",

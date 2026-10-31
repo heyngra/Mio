@@ -1,5 +1,5 @@
-use animeos_system::LAYOUTS;
-use animeos_system::wifi::Network;
+use mio_system::LAYOUTS;
+use mio_system::wifi::Network;
 
 use crate::nav::ListNav;
 use crate::rows::{Marker, Row};

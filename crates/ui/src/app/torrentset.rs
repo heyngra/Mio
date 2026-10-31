@@ -1,5 +1,5 @@
-use animeos_store::torrent_history;
-use animeos_torrent::Budget;
+use mio_store::torrent_history;
+use mio_torrent::Budget;
 
 use super::picker::Pick;
 use super::App;
@@ -119,7 +119,7 @@ impl App {
 
     pub(super) fn clear_torrent_history(&mut self) {
         if let Err(e) = torrent_history::clear(&*self.store) {
-            eprintln!("animeos: cannot clear the torrent history: {e:#}");
+            eprintln!("mio: cannot clear the torrent history: {e:#}");
             self.push_toast(
                 crate::overlays::Toast::new(Kind::Warn, "trash-2", "Could not clear the torrent history"),
             );
@@ -140,7 +140,7 @@ impl App {
     }
 }
 
-pub(super) fn apply_to(engine: &animeos_torrent::Engine, prefs: &TorrentPrefs, budget: Budget) {
+pub(super) fn apply_to(engine: &mio_torrent::Engine, prefs: &TorrentPrefs, budget: Budget) {
     engine.set_budget(budget.torrent_bytes);
     engine.set_keep_behind(prefs.keep_behind_bytes(budget));
     engine.set_upload(prefs.upload, prefs.upload_bps());
@@ -149,7 +149,7 @@ pub(super) fn apply_to(engine: &animeos_torrent::Engine, prefs: &TorrentPrefs, b
 #[cfg(test)]
 mod tests {
     use super::*;
-    use animeos_torrent::{Config, Engine};
+    use mio_torrent::{Config, Engine};
 
     fn quiet() -> Config {
         Config { dht: false, disable_trackers: true, ..Config::default() }

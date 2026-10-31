@@ -88,7 +88,7 @@ pub const LAYOUTS: &[Layout] = &[
     },
 ];
 
-pub const LAYOUT_FILE: &str = "/run/animeos/xkb-layout";
+pub const LAYOUT_FILE: &str = "/run/mio/xkb-layout";
 
 pub fn current_layout() -> String {
     fs::read_to_string(LAYOUT_FILE)
@@ -128,7 +128,7 @@ mod tests {
 
     #[test]
     fn only_known_layouts_are_accepted() {
-        let file = std::env::temp_dir().join(format!("animeos-xkb-{}", std::process::id()));
+        let file = std::env::temp_dir().join(format!("mio-xkb-{}", std::process::id()));
         request_layout_at(&file, "de").unwrap();
         assert_eq!(fs::read_to_string(&file).unwrap(), "de");
         assert!(request_layout_at(&file, "../../etc").is_err());

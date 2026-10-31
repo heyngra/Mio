@@ -36,7 +36,7 @@ pub fn watch(on_key: impl Fn(MediaKey) + Send + 'static) -> anyhow::Result<()> {
         anyhow::bail!("no input devices");
     }
     std::thread::Builder::new()
-        .name("animeos-keys".into())
+        .name("mio-keys".into())
         .spawn(move || {
             use std::io::Read;
             const EVENT: usize = 2 * std::mem::size_of::<libc::c_long>() + 8;

@@ -440,7 +440,7 @@ impl TorrentStateLive {
             ChunkInfo,
         )>,
     ) -> crate::Result<()> {
-        // Anime OS: with uploading switched off no chunk is sent. Silently dropping requests would make peers think we
+        // Mio: with uploading switched off no chunk is sent. Silently dropping requests would make peers think we
         // hang (they snub or drop us, which slows our download), so a peer that asks is choked once and remembered,
         // and unchoked again when uploading is switched back on.
         let mut enabled = self.shared.session.upgrade().map(|s| s.ratelimits.watch_upload_enabled());
@@ -778,7 +778,7 @@ impl TorrentStateLive {
         }
     }
 
-    /// How many connected peers have every piece (animeos patch).
+    /// How many connected peers have every piece (mio patch).
     pub fn live_seeds(&self) -> u32 {
         let total = self.lengths.total_pieces() as usize;
         self.peers

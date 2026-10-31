@@ -44,7 +44,7 @@ impl Fixture {
     }
 
     pub async fn with_files(name: &str, files: &[(&str, u64)]) -> Result<Self> {
-        let dir = std::env::temp_dir().join(format!("animeos-spike-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("mio-spike-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&dir)?;
         for (path, len) in files {
             let target = dir.join(path);

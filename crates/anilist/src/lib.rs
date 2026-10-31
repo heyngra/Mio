@@ -10,7 +10,7 @@ use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use animeos_store::Store;
+use mio_store::Store;
 use serde::{Deserialize, Serialize};
 
 pub use api::{Airing, Filter};
@@ -277,7 +277,7 @@ fn drop_cancelled(owed: &mut Vec<(Instant, Ask)>, cancelled: &HashSet<u64>) {
 
 fn spawn(name: &str, f: impl FnOnce() + Send + 'static) {
     if let Err(e) = std::thread::Builder::new().name(name.into()).spawn(f) {
-        eprintln!("animeos: cannot start the {name} thread: {e}");
+        eprintln!("mio: cannot start the {name} thread: {e}");
     }
 }
 
@@ -349,7 +349,7 @@ fn save<T: Serialize>(store: &dyn Store, name: &str, value: &T) {
     if let Ok(bytes) = serde_json::to_vec(value)
         && let Err(e) = store.set_blob(name, &bytes)
     {
-        eprintln!("animeos: cannot cache {name}: {e:#}");
+        eprintln!("mio: cannot cache {name}: {e:#}");
     }
 }
 
@@ -461,7 +461,7 @@ impl Worker {
                 (self.deliver)(Event::Offline);
             }
             Err(Stop::Failed(e)) => {
-                eprintln!("animeos: AniList lookup failed: {e:#}");
+                eprintln!("mio: AniList lookup failed: {e:#}");
                 self.later_after_failure(&e);
             }
         }
@@ -552,7 +552,7 @@ impl Worker {
             }
             Err(e) if is_offline(&e) => return Err(Stop::Offline),
             Err(e) => {
-                eprintln!("animeos: no episode details for AniList {}: {e:#}", show.id);
+                eprintln!("mio: no episode details for AniList {}: {e:#}", show.id);
                 self.later_after_failure(&e);
             }
         }
@@ -623,7 +623,7 @@ impl Worker {
                     (self.deliver)(Event::Offline);
                 }
                 Stop::Failed(e) => {
-                    eprintln!("animeos: AniList: {e:#}");
+                    eprintln!("mio: AniList: {e:#}");
                     self.later_after_failure(&e);
                 }
             }
@@ -735,7 +735,7 @@ impl Worker {
                     Ok(value)
                 }
                 Err(j) => {
-                    eprintln!("animeos: Jikan refused ({j:#}), asking AniList");
+                    eprintln!("mio: Jikan refused ({j:#}), asking AniList");
                     match anilist(self) {
                         Ok(value) => {
                             jikan::anilist_back();
@@ -752,7 +752,7 @@ impl Worker {
             match anilist(self) {
                 Ok(value) => Ok(value),
                 Err(a) => {
-                    eprintln!("animeos: AniList refused ({a:#}), asking Jikan");
+                    eprintln!("mio: AniList refused ({a:#}), asking Jikan");
                     jikan::anilist_refused(api::limited_until(&a));
                     self.later_at(jikan::anilist_rest_until());
                     match jikan(self) {
@@ -1001,12 +1001,12 @@ fn fetch_art(store: &dyn Store, http: &mut Http, gate: &Gate, url: &str, kind: A
         Ok(Some(bytes)) => match art::decode(&bytes, kind) {
             Ok((picture, cached)) => {
                 if let Err(e) = store.set_blob(&name, &cached) {
-                    eprintln!("animeos: cannot cache artwork: {e:#}");
+                    eprintln!("mio: cannot cache artwork: {e:#}");
                 }
                 ArtTry::Done(Some(picture))
             }
             Err(e) => {
-                eprintln!("animeos: {url}: {e:#}");
+                eprintln!("mio: {url}: {e:#}");
                 ArtTry::Done(None)
             }
         },
@@ -1017,7 +1017,7 @@ fn fetch_art(store: &dyn Store, http: &mut Http, gate: &Gate, url: &str, kind: A
         }
         Err(e) => {
             let wait = api::limited_until(&e).map_or(ART_RETRY, |until| until.saturating_duration_since(Instant::now()));
-            eprintln!("animeos: {url}: {e:#}");
+            eprintln!("mio: {url}: {e:#}");
             ArtTry::Again(wait)
         }
     }
@@ -1027,7 +1027,7 @@ fn fetch_art(store: &dyn Store, http: &mut Http, gate: &Gate, url: &str, kind: A
 mod tests {
     use std::sync::mpsc;
 
-    use animeos_store::SqliteStore;
+    use mio_store::SqliteStore;
 
     use super::*;
 

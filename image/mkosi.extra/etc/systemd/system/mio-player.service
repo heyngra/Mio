@@ -1,13 +1,13 @@
 [Unit]
-Description=Anime OS player under cage (phase 1 spike)
-ConditionKernelCommandLine=animeos.mode=player
-After=systemd-user-sessions.service systemd-udev-settle.service getty@tty1.service animeos-data.service iwd.service plymouth-start.service
-Wants=systemd-udev-settle.service animeos-data.service iwd.service
+Description=Mio player under cage (phase 1 spike)
+ConditionKernelCommandLine=mio.mode=player
+After=systemd-user-sessions.service systemd-udev-settle.service getty@tty1.service mio-data.service iwd.service plymouth-start.service
+Wants=systemd-udev-settle.service mio-data.service iwd.service
 Conflicts=getty@tty1.service
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/animeos-player
+ExecStart=/usr/local/bin/mio-player
 ExecStopPost=-/bin/plymouth quit
 ExecStopPost=-/bin/systemctl --no-block start getty@tty1.service
 StandardInput=tty

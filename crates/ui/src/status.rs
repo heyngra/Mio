@@ -1,4 +1,4 @@
-use animeos_system::Battery;
+use mio_system::Battery;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Link {

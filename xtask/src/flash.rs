@@ -11,7 +11,7 @@ use crate::{VERSION, root};
 
 const USAGE: &str = "usage: cargo x flash [--disk ID] [--image FILE] [--yes]\n  \
     --disk ID       the USB stick, as listed (a number on Windows, sdb on Linux, disk4 on macOS) (default: pick from the list)\n  \
-    --image FILE    the image (default: dist/animeos-<version>.img)\n  \
+    --image FILE    the image (default: dist/mio-<version>.img)\n  \
     --yes           write without asking\n  \
     --wipe          erase every partition on the stick instead of keeping them
   \n    --shrink        when the stick is full, shrink its last NTFS/ext4 partition to make room, without asking\n  \
@@ -33,7 +33,7 @@ struct Options {
 impl Options {
     fn parse(args: &[String]) -> Result<Self, String> {
         let mut opts = Self {
-            image: root().join("dist").join(format!("animeos-{VERSION}.img")),
+            image: root().join("dist").join(format!("mio-{VERSION}.img")),
             disk: None,
             file: None,
             yes: false,

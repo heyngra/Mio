@@ -353,7 +353,7 @@ impl Core {
             }),
             ..Default::default()
         };
-        let unused_output: PathBuf = std::env::temp_dir().join("animeos-unused");
+        let unused_output: PathBuf = std::env::temp_dir().join("mio-unused");
         let session = Session::new_with_opts(unused_output, opts).await?;
         let registry = Arc::new(Registry {
             session: Arc::downgrade(&session),
