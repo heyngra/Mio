@@ -20,7 +20,6 @@ const ICONS: &[(&str, &[u8])] = &[
     ("chevron-right", include_bytes!("../ui/icons/chevron-right.svg")),
     ("chevrons-right", include_bytes!("../ui/icons/chevrons-right.svg")),
     ("circle-check", include_bytes!("../ui/icons/circle-check.svg")),
-    ("clipboard-paste", include_bytes!("../ui/icons/clipboard-paste.svg")),
     ("coffee", include_bytes!("../ui/icons/coffee.svg")),
     ("delete", include_bytes!("../ui/icons/delete.svg")),
     ("dot", include_bytes!("../ui/icons/dot.svg")),

@@ -285,7 +285,6 @@ SCREENS["torrent-add"] = () => {
     <h2>Add torrent</h2>
     <div class="field focus" style="margin-top:22px">${ic("magnet", "i20")}<span style="color:var(--text)" class="ell">magnet:?xt=urn:btih:9f4c1e7d…&dn=%5BSubsPlease%5D+Dandadan+-+06</span></div>
     <div class="row gap12" style="margin-top:14px">
-      <div class="btn grow">${ic("clipboard-paste", "i20")}Paste</div>
       <div class="btn grow">${ic("file", "i20")}.torrent from a drive</div>
     </div>
     <div class="panel row gap12" style="margin-top:18px;padding:14px 16px;background:var(--surface-2)">
@@ -432,9 +431,8 @@ SCREENS["settings-extensions"] = () => settings("Extensions", `
 
 const repoModal = ({ url = "", error = false, keys = true } = {}) => `<div class="scrim"></div><div class="modal" style="width:720px;${keys ? "top:64px;transform:translateX(-50%)" : ""}">
   <h2>Add repository</h2>
-  <div class="dim" style="margin-top:6px">Paste or type the address of a Shiru or Hayase extension repository</div>
-  <div class="field focus" style="margin-top:22px;${error ? "border-color:var(--danger)" : ""}"><span class="grow ell" style="color:var(--text)">${url}<span style="display:inline-block;width:2px;height:24px;background:var(--accent);vertical-align:middle;margin-left:2px"></span></span>
-    <div class="btn sm icon ghost">${ic("clipboard-paste", "i20")}</div></div>
+  <div class="dim" style="margin-top:6px">Type the address of a Shiru or Hayase extension repository</div>
+  <div class="field focus" style="margin-top:22px;${error ? "border-color:var(--danger)" : ""}"><span class="grow ell" style="color:var(--text)">${url}<span style="display:inline-block;width:2px;height:24px;background:var(--accent);vertical-align:middle;margin-left:2px"></span></span></div>
   <div class="actions"><div class="btn ghost">Cancel</div><div class="btn primary"${error ? ' style="opacity:.45"' : ""}>Add</div></div></div>`;
 SCREENS["extension-add"] = () => over(SCREENS["settings-extensions"](), repoModal({ url: "…Nicothekiller/Hayase-Extensions/raw/branch/main/index.json" }) + osk({ go: "Add" }));
 SCREENS["extension-add-error"] = () => over(SCREENS["settings-extensions"](), repoModal({ url: "https://example.org/anime", error: true, keys: false }));

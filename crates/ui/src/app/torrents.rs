@@ -32,7 +32,6 @@ const SAMPLES: usize = 120;
 const MAX_TORRENT_FILE: u64 = 16 << 20;
 
 const FIELD: i32 = 0;
-const PASTE: i32 = 1;
 const FILE: i32 = 2;
 const CANCEL: i32 = 3;
 const PLAY: i32 = 4;
@@ -443,12 +442,6 @@ impl App {
         self.sync_add_sheet();
     }
 
-    pub(super) fn torrent_paste(&mut self) {
-        let Some(text) = field::clipboard() else { return };
-        self.torrents.text = text;
-        self.add_text_changed();
-    }
-
     pub(super) fn torrent_pick_file(&mut self) {
         self.torrents.return_to = self.screen;
         if let Some(ui) = self.ui() {
@@ -594,7 +587,6 @@ impl App {
                 self.sync_add_sheet();
             }
             Key::Enter | Key::Space => match t.focus {
-                PASTE => self.torrent_paste(),
                 FILE => self.torrent_pick_file(),
                 CANCEL => self.close_sheet(),
                 PLAY => self.torrent_play_link(),
@@ -1267,13 +1259,10 @@ fn next_target(t: &Target) -> Option<Target> {
 
 fn move_focus(at: i32, key: Key) -> i32 {
     match (at, key) {
-        (FIELD, Key::Down | Key::Right) => PASTE,
-        (PASTE, Key::Right) => FILE,
-        (PASTE | FILE, Key::Up) => FIELD,
-        (PASTE, Key::Down) => CANCEL,
-        (FILE, Key::Left) => PASTE,
+        (FIELD, Key::Down) => FILE,
+        (FILE, Key::Up) => FIELD,
         (FILE, Key::Down) => PLAY,
-        (CANCEL, Key::Up) => PASTE,
+        (CANCEL, Key::Up) => FILE,
         (CANCEL, Key::Right | Key::Down) => PLAY,
         (PLAY, Key::Up) => FILE,
         (PLAY, Key::Left) => CANCEL,
@@ -1285,9 +1274,6 @@ pub(super) fn wire(ui: &crate::AppWindow) {
     let g = ui.global::<Overlay>();
     g.on_link_tapped(|| {
         with_app(App::torrent_field_tapped);
-    });
-    g.on_paste(|| {
-        with_app(App::torrent_paste);
     });
     g.on_pick_file(|| {
         with_app(App::torrent_pick_file);
@@ -1470,11 +1456,10 @@ mod tests {
 
     #[test]
     fn focus_walks_the_sheet() {
-        assert_eq!(move_focus(FIELD, Key::Down), PASTE);
-        assert_eq!(move_focus(PASTE, Key::Right), FILE);
+        assert_eq!(move_focus(FIELD, Key::Down), FILE);
         assert_eq!(move_focus(FILE, Key::Down), PLAY);
         assert_eq!(move_focus(PLAY, Key::Left), CANCEL);
-        assert_eq!(move_focus(CANCEL, Key::Up), PASTE);
+        assert_eq!(move_focus(CANCEL, Key::Up), FILE);
         assert_eq!(move_focus(FIELD, Key::Up), FIELD);
     }
 

@@ -219,7 +219,6 @@ dependencies = [
  "animeos-system",
  "animeos-torrent",
  "anyhow",
- "arboard",
  "raw-window-handle",
  "serde",
  "serde_json",

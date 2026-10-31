@@ -19,7 +19,6 @@ chevron-left
 chevron-right
 chevrons-right
 circle-check
-clipboard-paste
 coffee
 delete
 dot
