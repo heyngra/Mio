@@ -143,12 +143,12 @@ fn run(shared: &Shared, dir: &Path, ready: &dyn Fn(Frame)) -> Result<()> {
         };
         if let Some(file) = file {
             current = file;
-            loaded = load(&mpv, current.as_deref());
+            loaded = load(&mpv, current.as_deref(), dir);
             tried = Instant::now();
             reopen_after = REOPEN_AFTER;
             clear(dir);
         } else if !loaded && time.is_some() && current.is_some() && tried.elapsed() >= reopen_after {
-            loaded = load(&mpv, current.as_deref());
+            loaded = load(&mpv, current.as_deref(), dir);
             tried = Instant::now();
             reopen_after = (reopen_after * 2).min(REOPEN_MAX);
             clear(dir);
@@ -173,9 +173,20 @@ fn run(shared: &Shared, dir: &Path, ready: &dyn Fn(Frame)) -> Result<()> {
     }
 }
 
-fn load(mpv: &Mpv, source: Option<&str>) -> bool {
+fn load(mpv: &Mpv, source: Option<&str>, dir: &Path) -> bool {
     match source {
-        Some(path) => mpv.command(&["loadfile", path]).is_ok() && wait_for(mpv, |e| matches!(e, Event::FileLoaded)),
+        Some(path) => {
+            if mpv.command(&["loadfile", path]).is_err() || !wait_for(mpv, |e| matches!(e, Event::FileLoaded)) {
+                return false;
+            }
+            if wait_for(mpv, |e| matches!(e, Event::PlaybackRestart)) {
+                let deadline = Instant::now() + Duration::from_millis(500);
+                while newest(dir).is_none() && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
+            true
+        }
         None => {
             let _ = mpv.command(&["stop"]);
             false

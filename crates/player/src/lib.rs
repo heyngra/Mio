@@ -68,6 +68,7 @@ pub struct State {
     pub chapters: Vec<Chapter>,
     pub buffering: bool,
     pub buffer_percent: u8,
+    pub seeking: bool,
 }
 
 impl State {
@@ -290,6 +291,7 @@ impl Core {
                     self.read_chapters(state);
                 }
                 ("paused-for-cache", Value::Bool(v)) => state.buffering = v,
+                ("seeking", Value::Bool(v)) => state.seeking = v,
                 ("cache-buffering-state", Value::F64(v)) => {
                     state.buffer_percent = v.clamp(0.0, 100.0) as u8;
                 }
@@ -357,7 +359,9 @@ impl Core {
     fn add_sub(&self, sub: &SubSource) {
         let url = format!("memory://{}", sub.text);
         let lang = sub.lang.as_deref().unwrap_or("");
-        if let Err(e) = self.mpv.command(&["sub-add", &url, "auto", &sub.title, lang]) {
+        let none = self.mpv.get_string("sid").is_none_or(|sid| sid == "no");
+        let flag = if none { "select" } else { "auto" };
+        if let Err(e) = self.mpv.command(&["sub-add", &url, flag, &sub.title, lang]) {
             eprintln!("animeos: mpv cannot add the subtitle {}: {e:#}", sub.title);
         }
     }
@@ -537,6 +541,7 @@ impl Player {
         mpv.observe("chapter-list", 7, ObserveKind::None)?;
         mpv.observe("paused-for-cache", 8, ObserveKind::Bool)?;
         mpv.observe("cache-buffering-state", 9, ObserveKind::F64)?;
+        mpv.observe("seeking", 10, ObserveKind::Bool)?;
 
         let core = Arc::new(Core {
             mpv,

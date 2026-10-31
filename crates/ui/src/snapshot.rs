@@ -62,6 +62,70 @@ pub fn script(clip: Option<PathBuf>) -> Vec<(Step, Option<&'static str>)> {
     steps
 }
 
+pub fn torrent_script(repo: String) -> Vec<(Step, Option<&'static str>)> {
+    use Step::*;
+    const FRIEREN: i64 = 154587;
+    const DOWN: &str = "\u{f701}";
+    const RIGHT: &str = "\u{f703}";
+    const ESC: &str = "\u{1b}";
+    let waits = |n: usize| std::iter::repeat_n((Wait, None), n);
+    let mut steps: Vec<(Step, Option<&'static str>)> = vec![(Wait, None), (Wait, None)];
+    steps.push((Act(crate::screen::Action::AddRepository), None));
+    steps.push((Type(repo), Some("65-extension-add")));
+    steps.push((Keys(&["\n"]), None));
+    steps.extend(waits(5));
+    steps.push((Rail(6), None));
+    steps.push((Keys(&[DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, RIGHT]), Some("27-settings-extensions")));
+    steps.push((Act(crate::screen::Action::OpenShow(FRIEREN)), None));
+    steps.extend(waits(3));
+    steps.push((Wait, Some("03-preview-sources")));
+    steps.push((Find(FRIEREN, 1), None));
+    steps.extend(waits(4));
+    steps.push((Wait, Some("10-torrent-picker")));
+    steps.push((Keys(&["\n"]), None));
+    steps.extend(waits(6));
+    steps.push((Wait, Some("player-stream")));
+    steps.push((Seek(0.6), None));
+    steps.push((Wait, Some("player-seek-1s")));
+    steps.push((Wait, None));
+    steps.push((Wait, Some("19-player-buffering")));
+    steps.extend(waits(6));
+    steps.push((Keys(&["z"]), Some("player-bar-buffered")));
+    steps.push((Scrub(0.62), None));
+    steps.push((Wait, Some("player-scrub-thumbnail")));
+    steps.push((ScrubEnd, None));
+    steps.extend(waits(4));
+    steps.push((Keys(&["e"]), None));
+    steps.push((Keys(&[RIGHT]), Some("15-player-subs")));
+    steps.push((Keys(&[ESC]), None));
+    steps.push((Seek(0.81), None));
+    steps.extend(waits(4));
+    steps.push((Seek(0.85), None));
+    steps.extend(waits(8));
+    steps.push((Wait, Some("70-player-next-release")));
+    steps.extend(waits(14));
+    steps.push((Wait, Some("player-next-episode")));
+    steps.push((Keys(&[ESC, ESC]), None));
+    steps.push((Rail(5), None));
+    steps.push((Wait, Some("08-torrents")));
+    steps.push((Rail(6), None));
+    steps.push((Keys(&[DOWN, DOWN, DOWN, DOWN, DOWN, RIGHT]), Some("69-settings-torrents")));
+    steps.push((Act(crate::screen::Action::OpenTorrentHistory), None));
+    steps.push((Wait, Some("02-library-torrents")));
+    steps.push((Act(crate::screen::Action::ClearTorrentHistory), Some("clear-history-confirm")));
+    steps.push((Act(crate::screen::Action::ConfirmClearTorrentHistory), None));
+    steps.push((Wait, Some("library-torrents-cleared")));
+    steps.push((Rail(5), None));
+    steps.push((Wait, Some("torrents-cleared")));
+    steps.push((Keys(&["\n"]), None));
+    steps.push((Type("magnet:?xt=urn:btih:a696049ef51b79a880a2d555e967ca6d1d84bc89&x.pe=127.0.0.1:8791".into()), None));
+    steps.extend(waits(3));
+    steps.push((Wait, Some("09-torrent-add")));
+    steps.push((Keys(&[ESC, ESC]), None));
+    steps.push((Quit, None));
+    steps
+}
+
 pub fn start(ui: &AppWindow, dir: PathBuf, steps: Vec<(Step, Option<&'static str>)>) {
     let _ = std::fs::create_dir_all(&dir);
     if let Some(size) = window_size() {

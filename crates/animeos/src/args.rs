@@ -13,6 +13,7 @@ pub struct Args {
     pub esc_quits: bool,
     pub selftest: bool,
     pub snapshots: Option<PathBuf>,
+    pub torrent_repo: Option<String>,
     pub slow: bool,
     pub expect_hwdec: Option<String>,
     pub expect_rate: bool,
@@ -25,6 +26,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Args {
         match a.as_str() {
             "--selftest" => out.selftest = true,
             "--snapshots" => out.snapshots = it.next().map(PathBuf::from),
+            "--torrent-repo" => out.torrent_repo = it.next(),
             "--mute" => out.mute = true,
             "--stats" => out.stats = true,
             "--loop" => out.looping = true,
