@@ -14,7 +14,6 @@ export component AddRepositoryModal inherits Rectangle {
     in property <bool> busy;
     in property <int> focused: -1;
     callback field-tapped();
-    callback paste();
     callback cancel();
     callback primary();
 
@@ -82,7 +81,7 @@ export component AddRepositoryModal inherits Rectangle {
             text-view := Text {
                 x: 19.6px;
                 y: 0px;
-                width: parent.width - 63.6px - 44px - 12px;
+                width: parent.width - 39.2px - 4px;
                 height: parent.height;
                 text: root.text;
                 color: Theme.text;
@@ -101,17 +100,6 @@ export component AddRepositoryModal inherits Rectangle {
             TouchArea {
                 clicked => {
                     root.field-tapped();
-                }
-            }
-            Button {
-                x: parent.width - 44px - 19.6px;
-                y: (parent.height - self.height) / 2;
-                kind: "ghost";
-                small: true;
-                icon: Icons.clipboard-paste;
-                focused: root.focused == 1;
-                clicked => {
-                    root.paste();
                 }
             }
             FocusRing {

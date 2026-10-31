@@ -655,9 +655,6 @@ export component AppWindow inherits Window {
             field-tapped => {
                 Overlay.link-tapped();
             }
-            paste => {
-                Overlay.paste();
-            }
             pick-file => {
                 Overlay.pick-file();
             }
@@ -682,9 +679,6 @@ export component AppWindow inherits Window {
             focused: Overlay.focused;
             field-tapped => {
                 Overlay.repo-tapped();
-            }
-            paste => {
-                Overlay.repo-paste();
             }
             cancel => {
                 Overlay.repo-cancel();

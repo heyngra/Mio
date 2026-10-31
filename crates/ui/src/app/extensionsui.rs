@@ -22,7 +22,6 @@ use crate::{Choice, Overlay, Settings};
 pub(super) const REPO: i32 = 7;
 
 const FIELD: i32 = 0;
-const PASTE: i32 = 1;
 const CANCEL: i32 = 2;
 const PRIMARY: i32 = 3;
 
@@ -390,7 +389,7 @@ impl App {
         let (title, sub, action) = match &s.target {
             Target::Repository => (
                 "Add repository",
-                "Paste or type the address of a Shiru or Hayase extension repository",
+                "Type the address of a Shiru or Hayase extension repository",
                 "Add",
             ),
             Target::Setting { label, .. } => (label.as_str(), "", "Save"),
@@ -438,7 +437,6 @@ impl App {
 
     fn extension_sheet_enter(&mut self) {
         match self.ext.sheet.focus {
-            PASTE => self.extension_paste(),
             CANCEL => self.close_sheet(),
             PRIMARY => self.submit_extension_sheet(),
             _ => {
@@ -461,17 +459,6 @@ impl App {
         if field::typed(&mut s.text, key) {
             s.error = false;
         }
-        self.sync_extension_sheet();
-    }
-
-    pub(super) fn extension_paste(&mut self) {
-        if self.ext.sheet.busy {
-            return;
-        }
-        let Some(text) = field::clipboard() else { return };
-        let s = &mut self.ext.sheet;
-        s.text = text;
-        s.error = false;
         self.sync_extension_sheet();
     }
 
@@ -565,10 +552,7 @@ impl App {
 
 fn move_focus(at: i32, key: Key) -> i32 {
     match (at, key) {
-        (FIELD, Key::Right) => PASTE,
         (FIELD, Key::Down) => PRIMARY,
-        (PASTE, Key::Left) => FIELD,
-        (PASTE, Key::Down) => PRIMARY,
         (CANCEL, Key::Up) => FIELD,
         (CANCEL, Key::Right) => PRIMARY,
         (PRIMARY, Key::Left) => CANCEL,
@@ -597,9 +581,6 @@ pub(super) fn wire(ui: &crate::AppWindow) {
     let g = ui.global::<Overlay>();
     g.on_repo_tapped(|| {
         with_app(App::extension_field_tapped);
-    });
-    g.on_repo_paste(|| {
-        with_app(App::extension_paste);
     });
     g.on_repo_cancel(|| {
         with_app(App::close_sheet);
