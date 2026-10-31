@@ -56,8 +56,8 @@ impl Limit {
 pub struct Limits {
     down: Limit,
     up: Limit,
-    /// Anime OS: whether chunks are sent to peers at all. Off, requests for them go unanswered.
-    up_enabled: std::sync::atomic::AtomicBool,
+    /// Anime OS: whether chunks are sent to peers at all. Off, peers that ask are choked; on again, they are unchoked.
+    up_enabled: tokio::sync::watch::Sender<bool>,
 }
 
 impl Limits {
@@ -65,16 +65,21 @@ impl Limits {
         Self {
             down: Limit::new(config.download_bps),
             up: Limit::new(config.upload_bps),
-            up_enabled: std::sync::atomic::AtomicBool::new(true),
+            up_enabled: tokio::sync::watch::Sender::new(true),
         }
     }
 
     pub fn set_upload_enabled(&self, on: bool) {
-        self.up_enabled.store(on, std::sync::atomic::Ordering::Relaxed);
+        self.up_enabled.send_if_modified(|now| std::mem::replace(now, on) != on);
     }
 
     pub fn upload_enabled(&self) -> bool {
-        self.up_enabled.load(std::sync::atomic::Ordering::Relaxed)
+        *self.up_enabled.borrow()
+    }
+
+    /// Follows `upload_enabled`; every torrent's upload scheduler watches it to choke and unchoke its peers.
+    pub fn watch_upload_enabled(&self) -> tokio::sync::watch::Receiver<bool> {
+        self.up_enabled.subscribe()
     }
 
     pub async fn prepare_for_upload(&self, len: NonZeroU32) -> crate::Result<()> {

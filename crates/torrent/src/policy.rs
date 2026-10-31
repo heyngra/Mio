@@ -8,7 +8,7 @@ pub struct WindowConfig {
 impl WindowConfig {
     pub fn lookahead_bytes(&self, streams: usize) -> u64 {
         let n = streams.max(1) as u64;
-        let reserved = n * (self.keep_behind_bytes + 2 * self.piece_len);
+        let reserved = self.keep_behind_bytes + n * 2 * self.piece_len;
         (self.budget_bytes.saturating_sub(reserved) / n).max(2 * self.piece_len)
     }
 
@@ -90,8 +90,18 @@ mod tests {
             piece_len: 10,
         };
         assert_eq!(cfg.lookahead_bytes(1), 1000 - 120);
-        assert_eq!(cfg.lookahead_bytes(2), (1000 - 240) / 2);
+        assert_eq!(cfg.lookahead_bytes(2), (1000 - 100 - 40) / 2);
         assert!(cfg.lookahead_bytes(2) < cfg.lookahead_bytes(1));
+    }
+
+    #[test]
+    fn half_the_window_behind_still_leaves_every_reader_a_window_ahead() {
+        let cfg = WindowConfig {
+            budget_bytes: 1000 << 20,
+            keep_behind_bytes: 500 << 20,
+            piece_len: 1 << 20,
+        };
+        assert_eq!(cfg.lookahead_bytes(3), ((1000 - 500 - 6) << 20) / 3);
     }
 
     #[test]

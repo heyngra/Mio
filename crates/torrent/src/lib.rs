@@ -28,7 +28,7 @@ pub enum Link {
     Magnet(String),
     File(Vec<u8>),
     Hash(String),
-    Url(String),
+    Url { url: String, hash: Option<String> },
 }
 
 impl Link {
@@ -41,13 +41,17 @@ impl Link {
         hex.then(|| Link::Hash(text.to_ascii_lowercase()))
     }
 
+    pub fn url(url: impl Into<String>) -> Link {
+        Link::Url { url: url.into(), hash: None }
+    }
+
     pub fn from_release(link: &str, hash: &str) -> Option<Link> {
         let link = link.trim();
         if link.len() >= 8 && link[..8].eq_ignore_ascii_case("magnet:?") {
             return Link::parse(link);
         }
         if link.starts_with("http://") || link.starts_with("https://") {
-            return Some(Link::Url(link.to_owned()));
+            return Some(Link::Url { url: link.to_owned(), hash: normal_hash(hash) });
         }
         Link::parse(hash).or_else(|| Link::parse(link))
     }
@@ -56,7 +60,7 @@ impl Link {
         match self {
             Link::Magnet(m) => magnet_hash(m),
             Link::Hash(h) => Some(h.clone()),
-            Link::Url(_) => None,
+            Link::Url { hash, .. } => hash.clone(),
             Link::File(bytes) => librqbit::torrent_from_bytes(bytes)
                 .ok()
                 .map(|t| t.info_hash.as_string()),
@@ -67,7 +71,7 @@ impl Link {
         match self {
             Link::Magnet(m) => AddTorrent::from_url(m.clone()),
             Link::Hash(h) => AddTorrent::from_url(format!("magnet:?xt=urn:btih:{h}")),
-            Link::Url(u) => AddTorrent::from_url(u.clone()),
+            Link::Url { url, .. } => AddTorrent::from_url(url.clone()),
             Link::File(bytes) => AddTorrent::from_bytes(bytes.clone()),
         }
     }
@@ -79,6 +83,11 @@ fn magnet_hash(magnet: &str) -> Option<String> {
         let (k, v) = kv.split_once('=')?;
         (k == "xt" && v.len() > 9 && v[..9].eq_ignore_ascii_case("urn:btih:")).then(|| &v[9..])
     })?;
+    normal_hash(value)
+}
+
+fn normal_hash(value: &str) -> Option<String> {
+    let value = value.trim();
     match value.len() {
         40 if value.bytes().all(|b| b.is_ascii_hexdigit()) => Some(value.to_ascii_lowercase()),
         32 => base32_to_hex(value),
@@ -201,34 +210,44 @@ impl Shared {
             return;
         };
         let share = next.warm.target.min(budget / 2);
-        let same = inner.current.as_ref().is_some_and(|c| Arc::ptr_eq(&c.opened, &next.opened));
-        if same {
-            self.limits.store_bytes.store(budget, Ordering::Relaxed);
-            self.limits.window_bytes.store(budget.saturating_sub(share), Ordering::Relaxed);
-            self.limits.warm_ahead_bytes.store(share, Ordering::Relaxed);
+        if next.warm.same_torrent {
+            self.limits.set(budget, budget.saturating_sub(share), share);
         } else {
-            self.limits.store_bytes.store(budget.saturating_sub(share), Ordering::Relaxed);
-            self.limits.window_bytes.store(budget.saturating_sub(share), Ordering::Relaxed);
-            self.limits.warm_ahead_bytes.store(0, Ordering::Relaxed);
+            let rest = budget.saturating_sub(share);
+            self.limits.set(rest, rest, 0);
+        }
+    }
+
+    fn unprotect(inner: &Inner) {
+        if let Some(stream) = inner.current.as_ref().and_then(|c| c.stream.as_ref()) {
+            stream.playhead.set_protected(Vec::new());
         }
     }
 
     fn apply_upload(self: &Arc<Self>) {
+        if let Some(core) = self.core.get() {
+            self.put_upload(core);
+            return;
+        }
         let shared = self.clone();
         self.rt.spawn(async move {
-            let Ok(core) = shared.core().await else { return };
-            let (on, bps) = *shared.upload.lock().unwrap();
-            let open = shared.inner.lock().unwrap().current.is_some();
-            core.set_upload(on && open, bps);
+            if let Ok(core) = shared.core().await {
+                shared.put_upload(&core);
+            }
         });
+    }
+
+    fn put_upload(&self, core: &Core) {
+        let upload = self.upload.lock().unwrap();
+        let open = self.inner.lock().unwrap().current.is_some();
+        core.set_upload(upload.0 && open, upload.1);
     }
 
     async fn core(&self) -> Result<Arc<Core>> {
         self.core
             .get_or_try_init(|| async {
                 let core = Core::new(self.cfg.clone()).await?;
-                let (_, bps) = *self.upload.lock().unwrap();
-                core.set_upload(false, bps);
+                self.put_upload(&core);
                 Ok::<_, anyhow::Error>(Arc::new(core))
             })
             .await
@@ -265,9 +284,7 @@ impl Shared {
         if let Some(task) = task {
             task.abort();
         }
-        if let Some(p) = pending {
-            self.release(p.opened);
-        }
+        drop(pending);
     }
 
     fn drop_prebuffer_task(&self) {
@@ -276,31 +293,15 @@ impl Shared {
         }
     }
 
-    fn drop_prebuffer(self: &Arc<Self>) {
+    fn drop_prebuffer(&self) {
         self.drop_prebuffer_task();
-        let next = self.inner.lock().unwrap().next.take();
+        let next = {
+            let mut inner = self.inner.lock().unwrap();
+            Self::unprotect(&inner);
+            inner.next.take()
+        };
         self.limits.reset(self.budget());
-        if let Some(Next { opened, warm, .. }) = next {
-            drop(warm);
-            self.release(opened);
-        }
-    }
-
-    fn release(self: &Arc<Self>, opened: Arc<Opened>) {
-        let shared = self.clone();
-        self.rt.spawn(async move {
-            let used = {
-                let inner = shared.inner.lock().unwrap();
-                inner.current.as_ref().is_some_and(|c| Arc::ptr_eq(&c.opened, &opened))
-                    || inner.next.as_ref().is_some_and(|n| Arc::ptr_eq(&n.opened, &opened))
-            };
-            if used {
-                return;
-            }
-            if let Ok(core) = shared.core().await {
-                core.remove(&opened).await;
-            }
-        });
+        drop(next);
     }
 }
 
@@ -340,7 +341,7 @@ impl Engine {
     }
 
     pub fn set_keep_behind(&self, bytes: u64) {
-        self.shared.limits.keep_behind_bytes.store(bytes, Ordering::Relaxed);
+        self.shared.limits.set_keep_behind(bytes);
     }
 
     pub fn set_upload(&self, enabled: bool, bps: Option<u32>) {
@@ -349,17 +350,8 @@ impl Engine {
     }
 
     pub fn applied(&self) -> Applied {
-        let shared = self.shared.clone();
-        let (tx, rx) = std::sync::mpsc::channel();
-        self.shared.rt.spawn(async move {
-            let upload = shared.core().await.ok().map(|core| core.upload());
-            let _ = tx.send(upload);
-        });
-        let (upload_on, upload_bps) = rx
-            .recv_timeout(Duration::from_secs(20))
-            .ok()
-            .flatten()
-            .unwrap_or((false, None));
+        let (_, setting) = *self.shared.upload.lock().unwrap();
+        let (upload_on, upload_bps) = self.shared.core.get().map_or((false, setting), |core| core.upload());
         Applied {
             budget_bytes: self.shared.budget(),
             keep_behind_bytes: self.shared.limits.keep_behind_bytes.load(Ordering::Relaxed),
@@ -394,11 +386,9 @@ impl Engine {
         if let Some(task) = previous.0 {
             task.abort();
         }
-        if let Some(p) = previous.1 {
-            shared.release(p.opened);
-        }
         let task_shared = shared.clone();
         let task = shared.rt.spawn(async move {
+            let _previous = previous.1;
             let result = resolve(&task_shared, &link, id, limit).await;
             done(result.map_err(|e| format!("{e:#}")));
         });
@@ -462,10 +452,7 @@ impl Engine {
     pub fn stop(&self) {
         let shared = self.shared.clone();
         shared.drop_prebuffer();
-        let previous = shared.close_current();
-        if let Some(opened) = previous {
-            shared.release(opened);
-        }
+        drop(shared.close_current());
         shared.apply_upload();
     }
 
@@ -589,9 +576,10 @@ impl Engine {
                 .or_else(|| stream.playhead.heads().first().copied())
                 .unwrap_or(stream.file_abs_offset);
             let head = (head_offset / piece_len) as u32;
-            stats.pieces = stats::piece_map(|p| store.has_piece(p), first, last, head, buckets);
-            stats.buffered_ahead =
-                stats::contiguous_ahead(|p| store.has_piece(p), head, last, piece_len);
+            let held = store.held();
+            stats.pieces = stats::piece_map(|p| held.has(p), first, last, head, buckets);
+            stats.buffered_ahead = stats::contiguous_ahead(|p| held.has(p), head, last, piece_len);
+            drop(held);
             if stats.state == State::Downloading
                 && stream.playhead.reader_count() > 0
                 && stats.buffered_ahead < 2 * piece_len
@@ -641,36 +629,24 @@ async fn resolve(shared: &Arc<Shared>, link: &Link, id: u64, limit: Duration) ->
     if let Some(opened) = held {
         return Ok(publish(shared, id, opened));
     }
-    let opened = tokio::time::timeout(limit, core.open(link.add()))
+    let opened = tokio::time::timeout(limit, core.open(|| link.add()))
         .await
         .map_err(|_| anyhow!("no metadata within {limit:?}"))??;
-    Ok(publish(shared, id, Arc::new(opened)))
+    Ok(publish(shared, id, opened))
 }
 
 fn publish(shared: &Arc<Shared>, id: u64, opened: Arc<Opened>) -> Meta {
-    let meta = Meta {
-        info_hash: opened.info_hash.clone(),
-        name: opened.name.clone(),
-        total_size: opened.total_size,
-        files: opened.files.clone(),
-    };
-    let stale = {
-        let mut inner = shared.inner.lock().unwrap();
-        if inner.next_id == id {
-            inner.pending = Some(Pending { id, opened });
-            None
-        } else {
-            Some(opened)
-        }
-    };
-    if let Some(opened) = stale {
-        shared.release(opened);
+    let meta = meta_of(&opened);
+    let mut inner = shared.inner.lock().unwrap();
+    if inner.next_id == id {
+        inner.pending = Some(Pending { id, opened });
     }
     meta
 }
 
 async fn start_stream(shared: &Arc<Shared>, file_index: usize) -> Result<String> {
     let core = shared.core().await?;
+    shared.drop_prebuffer_task();
     let (opened, replaced) = {
         let mut inner = shared.inner.lock().unwrap();
         match inner.pending.take() {
@@ -693,12 +669,7 @@ async fn start_stream(shared: &Arc<Shared>, file_index: usize) -> Result<String>
     };
     let held = shared.inner.lock().unwrap().next.take();
     shared.limits.reset(shared.budget());
-    if let Some(Next { opened: held, warm, .. }) = held {
-        drop(warm);
-        if !Arc::ptr_eq(&held, &opened) {
-            shared.release(held);
-        }
-    }
+    drop(held);
     let old = if replaced.is_some() {
         shared.close_current()
     } else {
@@ -708,9 +679,7 @@ async fn start_stream(shared: &Arc<Shared>, file_index: usize) -> Result<String>
         }
         None
     };
-    if let Some(old) = old {
-        core.remove(&old).await;
-    }
+    drop(old);
     let stream = core.stream_with(&opened, file_index, shared.limits.clone()).await?;
     let url = stream.url.clone();
     shared.inner.lock().unwrap().current = Some(Active {
@@ -766,31 +735,25 @@ async fn start_prebuffer(
     let share = shared.prebuffer_share();
     let hash = link.info_hash();
     let same_hash = |opened: &Opened| hash.as_deref() == Some(opened.info_hash.as_str());
-    let found = {
+    let known = {
         let inner = shared.inner.lock().unwrap();
         inner
             .current
             .as_ref()
-            .filter(|c| same_hash(&c.opened))
-            .map(|c| (c.opened.clone(), true))
-            .or_else(|| {
-                inner
-                    .next
-                    .as_ref()
-                    .filter(|n| n.link == link || same_hash(&n.opened))
-                    .map(|n| (n.opened.clone(), false))
-            })
+            .map(|c| &c.opened)
+            .filter(|o| same_hash(o))
+            .or_else(|| inner.next.as_ref().filter(|n| n.link == link || same_hash(&n.opened)).map(|n| &n.opened))
+            .cloned()
     };
-    let (opened, same) = match found {
-        Some(found) => found,
-        None => (
-            Arc::new(tokio::time::timeout(METADATA_TIMEOUT, core.open(link.add())).await.map_err(|_| anyhow!("no metadata within {METADATA_TIMEOUT:?}"))??),
-            false,
-        ),
+    let opened = match known {
+        Some(opened) => opened,
+        None => tokio::time::timeout(METADATA_TIMEOUT, core.open(|| link.add()))
+            .await
+            .map_err(|_| anyhow!("no metadata within {METADATA_TIMEOUT:?}"))??,
     };
+    let same = shared.inner.lock().unwrap().current.as_ref().is_some_and(|c| Arc::ptr_eq(&c.opened, &opened));
     let meta = meta_of(&opened);
     let Some(file) = pick(&meta) else {
-        shared.release(opened);
         return Err(anyhow!("that episode is not in this torrent"));
     };
     let already = shared
@@ -803,13 +766,12 @@ async fn start_prebuffer(
     if already {
         return Ok(Prebuffered { meta, file });
     }
-    let previous = shared.inner.lock().unwrap().next.take();
-    if let Some(Next { opened: before, warm, .. }) = previous {
-        drop(warm);
-        if !Arc::ptr_eq(&before, &opened) {
-            shared.release(before);
-        }
-    }
+    let previous = {
+        let mut inner = shared.inner.lock().unwrap();
+        Shared::unprotect(&inner);
+        inner.next.take()
+    };
+    drop(previous);
     let warm = core.warm(&opened, file, share, same).await?;
     let mut inner = shared.inner.lock().unwrap();
     if same && let Some(stream) = inner.current.as_ref().and_then(|c| c.stream.as_ref()) {
@@ -832,10 +794,10 @@ mod tests {
         assert_eq!(Link::parse(&format!("  {hash}\n")), Some(Link::Hash(hash.into())));
         assert_eq!(Link::Magnet(magnet).info_hash().as_deref(), Some(hash));
         assert_eq!(Link::parse("https://example.com/a.torrent"), None);
-        assert_eq!(
-            Link::from_release("https://example.com/a.torrent", hash),
-            Some(Link::Url("https://example.com/a.torrent".into()))
-        );
+        let url = Link::from_release("https://example.com/a.torrent", &hash.to_ascii_uppercase()).unwrap();
+        assert_eq!(url, Link::Url { url: "https://example.com/a.torrent".into(), hash: Some(hash.into()) });
+        assert_eq!(url.info_hash().as_deref(), Some(hash));
+        assert_eq!(Link::from_release("https://example.com/a.torrent", "").and_then(|l| l.info_hash()), None);
         assert_eq!(Link::from_release("", hash), Some(Link::Hash(hash.into())));
         assert_eq!(Link::from_release("not a link", ""), None);
         assert_eq!(Link::parse("magnet:?dn=nothing"), None);

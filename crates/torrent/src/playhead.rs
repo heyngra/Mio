@@ -2,6 +2,8 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use tokio::sync::Notify;
+
 const NO_PLAYER_POSITION: u64 = u64::MAX;
 
 pub struct Playhead {
@@ -11,6 +13,7 @@ pub struct Playhead {
     readers: Mutex<HashMap<u64, u64>>,
     player: AtomicU64,
     protected: Mutex<Vec<u64>>,
+    changed: Notify,
 }
 
 pub struct ReaderGuard {
@@ -27,11 +30,17 @@ impl Playhead {
             readers: Mutex::new(HashMap::new()),
             player: AtomicU64::new(NO_PLAYER_POSITION),
             protected: Mutex::new(Vec::new()),
+            changed: Notify::new(),
         })
     }
 
     pub fn set_protected(&self, offsets: Vec<u64>) {
         *self.protected.lock().unwrap() = offsets;
+        self.changed.notify_one();
+    }
+
+    pub async fn changed(&self) {
+        self.changed.notified().await;
     }
 
     pub fn protected(&self) -> Vec<u64> {
@@ -44,6 +53,7 @@ impl Playhead {
             .lock()
             .unwrap()
             .insert(id, file_offset.min(self.file_len));
+        self.changed.notify_one();
         ReaderGuard {
             playhead: self.clone(),
             id,
@@ -110,6 +120,7 @@ impl ReaderGuard {
 impl Drop for ReaderGuard {
     fn drop(&mut self) {
         self.playhead.readers.lock().unwrap().remove(&self.id);
+        self.playhead.changed.notify_one();
     }
 }
 

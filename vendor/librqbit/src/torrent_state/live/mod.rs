@@ -440,14 +440,37 @@ impl TorrentStateLive {
             ChunkInfo,
         )>,
     ) -> crate::Result<()> {
-        while let Some((tx, ci)) = rx.recv().await {
-            // Anime OS: with uploading switched off no chunk is sent.
-            if self
-                .shared
-                .session
-                .upgrade()
-                .is_some_and(|session| !session.ratelimits.upload_enabled())
-            {
+        // Anime OS: with uploading switched off no chunk is sent. Silently dropping requests would make peers think we
+        // hang (they snub or drop us, which slows our download), so a peer that asks is choked once and remembered,
+        // and unchoked again when uploading is switched back on.
+        let mut enabled = self.shared.session.upgrade().map(|s| s.ratelimits.watch_upload_enabled());
+        let mut choked: Vec<UnboundedSender<WriterRequest>> = Vec::new();
+        loop {
+            let (tx, ci) = tokio::select! {
+                request = rx.recv() => match request {
+                    Some(request) => request,
+                    None => break,
+                },
+                Ok(()) = async {
+                    match enabled.as_mut() {
+                        Some(rx) => rx.changed().await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    if enabled.as_ref().is_some_and(|rx| *rx.borrow()) {
+                        for peer in choked.drain(..) {
+                            let _ = peer.send(WriterRequest::Message(Message::Unchoke));
+                        }
+                    }
+                    continue;
+                }
+            };
+            if enabled.as_ref().is_some_and(|rx| !*rx.borrow()) {
+                choked.retain(|peer| !peer.is_closed());
+                if !choked.iter().any(|peer| peer.same_channel(&tx)) {
+                    let _ = tx.send(WriterRequest::Message(Message::Choke));
+                    choked.push(tx);
+                }
                 continue;
             }
             tokio::select! {

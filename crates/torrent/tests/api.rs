@@ -100,3 +100,44 @@ fn the_sync_api_opens_streams_pauses_and_reports_stats() {
     assert!(engine.stats().session_down >= before.min(1));
     assert!(!engine.is_open());
 }
+
+fn quiet_core_config(fixture: &Fixture) -> Config {
+    Config {
+        budget_bytes: BUDGET,
+        keep_behind_bytes: KEEP_BEHIND,
+        dht: false,
+        disable_trackers: true,
+        listen: Some((Ipv4Addr::LOCALHOST, 0).into()),
+        initial_peers: vec![fixture.seeder_addr],
+        ..Config::default()
+    }
+}
+
+fn session_torrents(core: &animeos_torrent::engine::Core) -> usize {
+    core.session.with_torrents(|torrents| torrents.count())
+}
+
+#[test]
+fn opening_a_torrent_that_is_already_in_the_session_shares_it_and_the_last_holder_removes_it() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let fixture = Fixture::new("shared-open").await.unwrap();
+        let core = animeos_torrent::engine::Core::new(quiet_core_config(&fixture)).await.unwrap();
+        let add = || librqbit::AddTorrent::from_bytes(fixture.torrent_bytes.clone());
+        let (a, b) = tokio::join!(core.open(add), core.open(add));
+        let (a, b) = (a.expect("first open"), b.expect("second open"));
+        assert!(std::sync::Arc::ptr_eq(&a, &b), "both opens must share one torrent and one RAM store");
+        assert_eq!(session_torrents(&core), 1);
+        let c = core.open(add).await.expect("third open");
+        assert!(std::sync::Arc::ptr_eq(&a, &c));
+        drop((a, b, c));
+        let again = core.open(add).await.expect("open after the last holder let go");
+        assert_eq!(again.files.len(), 1);
+        drop(again);
+        let end = Instant::now() + Duration::from_secs(10);
+        while session_torrents(&core) > 0 && Instant::now() < end {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(session_torrents(&core), 0, "the last holder letting go removes the torrent");
+    });
+}

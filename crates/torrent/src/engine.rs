@@ -1,9 +1,9 @@
+use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::num::NonZeroU32;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, Weak};
 
 use anyhow::{Context, Result, bail};
 use librqbit::limits::LimitsConfig;
@@ -11,7 +11,7 @@ use librqbit::{
     AddTorrent, AddTorrentOptions, AddTorrentResponse, DhtSessionConfig, FileStream, ListenerMode,
     ListenerOptions, Lookahead, ManagedTorrent, Session, SessionOptions, TorrentStateLive,
 };
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 
 use crate::http::{self, Source};
@@ -90,17 +90,12 @@ impl Default for Config {
     }
 }
 
-impl Config {
-    pub fn prebuffer_share(&self) -> u64 {
-        self.prebuffer_bytes.min(self.budget_bytes / 2)
-    }
-}
-
 pub struct Limits {
     pub store_bytes: AtomicU64,
     pub window_bytes: AtomicU64,
     pub warm_ahead_bytes: AtomicU64,
     pub keep_behind_bytes: AtomicU64,
+    changed: Notify,
 }
 
 impl Limits {
@@ -114,13 +109,24 @@ impl Limits {
             window_bytes: AtomicU64::new(budget),
             warm_ahead_bytes: AtomicU64::new(0),
             keep_behind_bytes: AtomicU64::new(keep_behind),
+            changed: Notify::new(),
         })
     }
 
     pub fn reset(&self, budget: u64) {
-        self.store_bytes.store(budget, Ordering::Relaxed);
-        self.window_bytes.store(budget, Ordering::Relaxed);
-        self.warm_ahead_bytes.store(0, Ordering::Relaxed);
+        self.set(budget, budget, 0);
+    }
+
+    pub fn set(&self, store: u64, window: u64, warm_ahead: u64) {
+        self.store_bytes.store(store, Ordering::Relaxed);
+        self.window_bytes.store(window, Ordering::Relaxed);
+        self.warm_ahead_bytes.store(warm_ahead, Ordering::Relaxed);
+        self.changed.notify_one();
+    }
+
+    pub fn set_keep_behind(&self, bytes: u64) {
+        self.keep_behind_bytes.store(bytes, Ordering::Relaxed);
+        self.changed.notify_one();
     }
 }
 
@@ -133,6 +139,68 @@ pub struct ManagerStats {
 pub struct Core {
     pub session: Arc<Session>,
     cfg: Config,
+    registry: Arc<Registry>,
+}
+
+type TorrentId = usize;
+
+#[derive(Clone)]
+enum Slot {
+    Opening,
+    Open(Weak<Opened>),
+    Failed,
+}
+
+struct Registry {
+    session: Weak<Session>,
+    rt: tokio::runtime::Handle,
+    slots: Mutex<HashMap<TorrentId, watch::Sender<Slot>>>,
+}
+
+impl Registry {
+    fn begin(&self, id: TorrentId) {
+        self.slots.lock().unwrap().insert(id, watch::Sender::new(Slot::Opening));
+    }
+
+    fn set(&self, id: TorrentId, slot: Slot) {
+        if let Some(sender) = self.slots.lock().unwrap().get(&id) {
+            sender.send_replace(slot);
+        }
+    }
+
+    async fn wait_open(&self, id: TorrentId) -> Option<Arc<Opened>> {
+        let mut rx = self.slots.lock().unwrap().get(&id)?.subscribe();
+        let slot = rx.wait_for(|s| !matches!(s, Slot::Opening)).await.ok()?.clone();
+        match slot {
+            Slot::Open(weak) => weak.upgrade(),
+            _ => None,
+        }
+    }
+
+    fn remove(&self, id: TorrentId) {
+        if let Some(sender) = self.slots.lock().unwrap().remove(&id) {
+            sender.send_replace(Slot::Failed);
+        }
+        if let Some(session) = self.session.upgrade() {
+            self.rt.spawn(async move {
+                let _ = session.delete(id.into(), false).await;
+            });
+        }
+    }
+}
+
+struct Adding<'a> {
+    registry: &'a Registry,
+    id: TorrentId,
+    done: bool,
+}
+
+impl Drop for Adding<'_> {
+    fn drop(&mut self) {
+        if !self.done {
+            self.registry.remove(self.id);
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -158,6 +226,14 @@ pub struct Opened {
     pub files: Vec<FileMeta>,
     offsets: Vec<u64>,
     allocated: Arc<Notify>,
+    id: TorrentId,
+    registry: Arc<Registry>,
+}
+
+impl Drop for Opened {
+    fn drop(&mut self) {
+        self.registry.remove(self.id);
+    }
 }
 
 pub struct Stream {
@@ -174,6 +250,7 @@ pub struct Stream {
     pub lookahead: Lookahead,
     pub ram_url: String,
     tasks: Vec<JoinHandle<()>>,
+    _opened: Arc<Opened>,
 }
 
 pub struct Warm {
@@ -267,7 +344,12 @@ impl Core {
         };
         let unused_output: PathBuf = std::env::temp_dir().join("animeos-unused");
         let session = Session::new_with_opts(unused_output, opts).await?;
-        Ok(Self { session, cfg })
+        let registry = Arc::new(Registry {
+            session: Arc::downgrade(&session),
+            rt: tokio::runtime::Handle::current(),
+            slots: Mutex::new(HashMap::new()),
+        });
+        Ok(Self { session, cfg, registry })
     }
 
     pub fn config(&self) -> &Config {
@@ -285,25 +367,33 @@ impl Core {
         (limits.upload_enabled(), limits.get_upload_bps().map(NonZeroU32::get))
     }
 
-    pub async fn open(&self, add: AddTorrent<'_>) -> Result<Opened> {
-        let factory = RamStorageFactory::new();
-        let response = self
-            .session
-            .add_torrent(
-                add,
-                Some(AddTorrentOptions {
-                    storage_factory: Some(factory.boxed_factory()),
-                    only_files_regex: Some(r"(?i)\.(mkv|mp4|m4v|webm|avi)$".into()),
-                    initial_peers: (!self.cfg.initial_peers.is_empty())
-                        .then(|| self.cfg.initial_peers.clone()),
-                    ..Default::default()
-                }),
-            )
-            .await?;
-        let torrent = match response {
-            AddTorrentResponse::Added(_, h) | AddTorrentResponse::AlreadyManaged(_, h) => h,
-            AddTorrentResponse::ListOnly(_) => bail!("unexpected list-only response"),
-        };
+    pub async fn open(&self, add: impl Fn() -> AddTorrent<'static>) -> Result<Arc<Opened>> {
+        for _ in 0..3 {
+            let factory = RamStorageFactory::new();
+            let options = AddTorrentOptions {
+                storage_factory: Some(factory.boxed_factory()),
+                only_files_regex: Some(r"(?i)\.(mkv|mp4|m4v|webm|avi)$".into()),
+                initial_peers: (!self.cfg.initial_peers.is_empty()).then(|| self.cfg.initial_peers.clone()),
+                ..Default::default()
+            };
+            match self.session.add_torrent(add(), Some(options)).await? {
+                AddTorrentResponse::Added(id, torrent) => return self.adopt(id, torrent, &factory).await,
+                AddTorrentResponse::AlreadyManaged(id, _) => {
+                    if let Some(opened) = self.registry.wait_open(id).await {
+                        return Ok(opened);
+                    }
+                    self.registry.remove(id);
+                    let _ = self.session.delete(id.into(), false).await;
+                }
+                AddTorrentResponse::ListOnly(_) => bail!("unexpected list-only response"),
+            }
+        }
+        bail!("the torrent is still leaving the session")
+    }
+
+    async fn adopt(&self, id: TorrentId, torrent: Arc<ManagedTorrent>, factory: &RamStorageFactory) -> Result<Arc<Opened>> {
+        self.registry.begin(id);
+        let mut adding = Adding { registry: &self.registry, id, done: false };
         torrent.wait_until_initialized().await?;
 
         let (_, files, offsets, total_size, piece_len) = torrent.with_metadata(|m| {
@@ -332,7 +422,7 @@ impl Core {
             .live()
             .context("torrent is not live")?
             .clear_background_queue()?;
-        Ok(Opened {
+        let opened = Arc::new(Opened {
             info_hash: torrent.info_hash().as_string(),
             name: torrent.name().unwrap_or_default(),
             torrent,
@@ -342,10 +432,15 @@ impl Core {
             files,
             offsets,
             allocated: factory.allocated(),
-        })
+            id,
+            registry: self.registry.clone(),
+        });
+        self.registry.set(id, Slot::Open(Arc::downgrade(&opened)));
+        adding.done = true;
+        Ok(opened)
     }
 
-    pub async fn start(&self, add: AddTorrent<'_>) -> Result<Stream> {
+    pub async fn start(&self, add: impl Fn() -> AddTorrent<'static>) -> Result<Stream> {
         let opened = self.open(add).await?;
         let index = opened
             .files
@@ -357,12 +452,12 @@ impl Core {
         self.stream(&opened, index).await
     }
 
-    pub async fn stream(&self, opened: &Opened, file_index: usize) -> Result<Stream> {
+    pub async fn stream(&self, opened: &Arc<Opened>, file_index: usize) -> Result<Stream> {
         self.stream_with(opened, file_index, Limits::with_keep_behind(self.cfg.budget_bytes, self.cfg.keep_behind_bytes))
             .await
     }
 
-    pub async fn stream_with(&self, opened: &Opened, file_index: usize, limits: Arc<Limits>) -> Result<Stream> {
+    pub async fn stream_with(&self, opened: &Arc<Opened>, file_index: usize, limits: Arc<Limits>) -> Result<Stream> {
         let file = opened
             .files
             .get(file_index)
@@ -416,6 +511,7 @@ impl Core {
             playhead,
             lookahead,
             tasks: vec![manager, server],
+            _opened: opened.clone(),
         })
     }
 
@@ -464,12 +560,6 @@ impl Core {
         self.session.unpause(&opened.torrent).await
     }
 
-    pub async fn remove(&self, opened: &Opened) {
-        let _ = self
-            .session
-            .delete(opened.torrent.id().into(), false)
-            .await;
-    }
 }
 
 struct Manage {
@@ -485,12 +575,16 @@ struct Manage {
 
 async fn manage(m: Manage) {
     let Manage { store, torrent, playhead, piece_len, limits, lookahead, allocated, stats } = m;
-    let mut tick = tokio::time::interval(Duration::from_millis(250));
+    let mut first = true;
     loop {
-        tokio::select! {
-            () = allocated.notified() => {}
-            _ = tick.tick() => {}
+        if !first {
+            tokio::select! {
+                () = allocated.notified() => {}
+                () = playhead.changed() => {}
+                () = limits.changed.notified() => {}
+            }
         }
+        first = false;
         let window = WindowConfig {
             budget_bytes: limits.window_bytes.load(Ordering::Relaxed),
             keep_behind_bytes: limits.keep_behind_bytes.load(Ordering::Relaxed),

@@ -31,7 +31,7 @@ impl Fixture {
         .await?;
         let stream = timeout(
             Duration::from_secs(30),
-            engine.start(AddTorrent::from_bytes(self.torrent_bytes.clone())),
+            engine.start(|| AddTorrent::from_bytes(self.torrent_bytes.clone())),
         )
         .await
         .context("starting the stream timed out")??;

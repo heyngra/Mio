@@ -1,7 +1,7 @@
 use std::any::TypeId;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock, RwLock};
+use std::sync::{Arc, OnceLock, RwLock, RwLockReadGuard};
 
 use anyhow::{Context, bail};
 use librqbit::storage::{BoxStorageFactory, StorageFactory, StorageFactoryExt, TorrentStorage};
@@ -66,6 +66,10 @@ impl RamStore {
             .filter(|(_, p)| p.is_some())
             .map(|(i, _)| i as u32)
             .collect()
+    }
+
+    pub fn held(&self) -> Held<'_> {
+        Held(self.pieces.read().unwrap())
     }
 
     pub fn has_piece(&self, piece: u32) -> bool {
@@ -140,6 +144,14 @@ impl RamStore {
             len -= n;
         }
         Ok(out)
+    }
+}
+
+pub struct Held<'a>(RwLockReadGuard<'a, Vec<Option<Box<[u8]>>>>);
+
+impl Held<'_> {
+    pub fn has(&self, piece: u32) -> bool {
+        self.0.get(piece as usize).is_some_and(Option::is_some)
     }
 }
 
