@@ -99,6 +99,7 @@ fn main() -> anyhow::Result<ExitCode> {
         stick,
         data,
         snapshots: args.snapshots.clone(),
+        snapshot_repo: args.torrent_repo.clone(),
         snapshot_clip: args
             .snapshots
             .is_some()

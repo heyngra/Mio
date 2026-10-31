@@ -11,6 +11,7 @@ use crate::browser::human_size;
 use crate::screen::Screen;
 use crate::stream::{Step, has_next_episode, next_step, prebuffer_status, release_label};
 
+const HELD_RECHECK: f64 = 2.0;
 const LOOK_AGAIN: Duration = Duration::from_secs(20);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,6 +119,12 @@ impl App {
         has_next_episode(info.aired(), episode).then_some(Next::Find { show, episode: episode + 1 })
     }
 
+    fn rest_held(&self, position: f64) -> bool {
+        let Some(held) = self.stream_buffer() else { return true };
+        let until = self.player.buffered_until();
+        crate::stream::buffered_fraction(position, self.pstate.duration, held.file_size, held.ahead, until) >= 0.999
+    }
+
     pub(super) fn upnext_arm(&mut self) {
         let next = self.playing.as_ref().and_then(|p| p.next.clone());
         let usable = self.screen == Screen::Player
@@ -138,7 +145,10 @@ impl App {
         let position = self.player.position().unwrap_or(0.0);
         let nothing_to_hold = search && self.upnext.searched && !self.upnext.searching && self.upnext.found.is_none();
         let prebuffered = self.upnext.pre != Pre::Idle || nothing_to_hold;
-        let step = next_step(search, self.upnext.searched, prebuffered, position, self.pstate.duration, &self.pstate.chapters);
+        let step = match next_step(search, self.upnext.searched, prebuffered, position, self.pstate.duration, &self.pstate.chapters) {
+            Step::Prebuffer if !self.rest_held(position) => Step::Wait(HELD_RECHECK),
+            step => step,
+        };
         match step {
             Step::Search => self.upnext_search(next),
             Step::Prebuffer => self.upnext_prebuffer(next),

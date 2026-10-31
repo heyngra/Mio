@@ -83,6 +83,7 @@ pub struct Deps {
     pub data: DataState,
     pub snapshots: Option<PathBuf>,
     pub snapshot_clip: Option<PathBuf>,
+    pub snapshot_repo: Option<String>,
 }
 
 pub fn refresh() {
@@ -294,6 +295,8 @@ struct PlayerView {
     hold_timer: Timer,
     tap_timer: Timer,
     hud_timer: Timer,
+    seek_slow: bool,
+    seek_timer: Timer,
     segs_key: Option<(usize, u64)>,
     raised: Option<bool>,
     scrub: Option<f32>,
@@ -316,6 +319,8 @@ impl PlayerView {
             hold_timer: Timer::default(),
             tap_timer: Timer::default(),
             hud_timer: Timer::default(),
+            seek_slow: false,
+            seek_timer: Timer::default(),
             segs_key: None,
             raised: None,
             scrub: None,
@@ -426,6 +431,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     watch_pointer(&ui);
     let snapshots = deps.snapshots.clone();
     let clip = deps.snapshot_clip.clone();
+    let snapshot_repo = deps.snapshot_repo.clone();
     let prefs = Prefs::load(&*deps.store);
     let torrent_prefs = crate::torrent_prefs::TorrentPrefs::load(&*deps.store);
     let decoded = findui::load_decoded(&*deps.store);
@@ -578,7 +584,11 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     APP.with(|a| *a.borrow_mut() = Some(Rc::new(RefCell::new(app))));
     wire_callbacks(&ui);
     if let Some(dir) = snapshots {
-        crate::snapshot::start(&ui, dir, crate::snapshot::script(clip));
+        let steps = match snapshot_repo {
+            Some(repo) => crate::snapshot::torrent_script(repo),
+            None => crate::snapshot::script(clip),
+        };
+        crate::snapshot::start(&ui, dir, steps);
     }
     with_app(App::on_wake);
     slint::Timer::single_shot(std::time::Duration::ZERO, || {
@@ -1067,7 +1077,9 @@ impl App {
     }
 
     fn apply_state(&mut self, state: State) {
+        let seek_started = state.seeking && !self.pstate.seeking;
         self.pstate = state;
+        self.follow_seek(seek_started);
         if let Ok(mut shared) = self.shared.lock() {
             *shared = self.pstate.clone();
         }
@@ -2454,6 +2466,12 @@ pub(crate) enum Step {
     Rail(i32),
     Play(PathBuf),
     NextCard,
+    Type(String),
+    Act(Action),
+    Find(i64, u32),
+    Seek(f64),
+    Scrub(f64),
+    ScrubEnd,
     Quit,
 }
 
@@ -2471,6 +2489,16 @@ impl App {
             Step::Rail(id) => self.navigate(id),
             Step::Play(path) => self.start(path, None),
             Step::NextCard => self.preview_next(),
+            Step::Type(text) => {
+                for c in text.chars() {
+                    self.key(&c.to_string(), false);
+                }
+            }
+            Step::Act(action) => self.handle(action),
+            Step::Find(show, episode) => self.open_find(show, episode, false),
+            Step::Seek(share) => self.player.seek_absolute(self.pstate.duration * share),
+            Step::Scrub(share) => self.show_scrub(self.pstate.duration * share, None),
+            Step::ScrubEnd => self.hide_scrub(),
             Step::Quit => {
                 let _ = slint::quit_event_loop();
             }

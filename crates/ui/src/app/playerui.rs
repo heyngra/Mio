@@ -20,6 +20,7 @@ use crate::tracks::Menu;
 use crate::tune::{ASPECTS, SUB_POSITIONS, delay_text};
 use crate::{OptionData, Player, Seg, StepData, SwitchData};
 
+const SLOW_SEEK: Duration = Duration::from_millis(400);
 const HUD_TIME: Duration = Duration::from_millis(800);
 
 pub fn chapter_at(chapters: &[Chapter], position: f64) -> Option<&Chapter> {
@@ -114,8 +115,8 @@ impl App {
         p.set_has_subs(!self.pstate.sub_tracks.is_empty());
         p.set_skip_visible(skip(&self.pstate.chapters, position).is_some());
         p.set_skip_label(skip_label(&self.pstate.chapters, position).into());
-        p.set_buffering(self.pstate.loaded && self.pstate.buffering);
-        p.set_buffer_percent(self.pstate.buffer_percent as i32);
+        p.set_buffering(self.pstate.loaded && (self.pstate.buffering || self.view.seek_slow));
+        p.set_buffer_percent(if self.pstate.buffering { self.pstate.buffer_percent as i32 } else { 0 });
         let (speed, peers) = self.stream_buffer().map_or_else(Default::default, |s| buffer_pill(s.down_bps, s.peers));
         p.set_buffer_speed(speed.into());
         p.set_buffer_peers(peers.into());
@@ -139,8 +140,9 @@ impl App {
         let next = self.playing.as_ref().and_then(|p| p.next.clone());
         match (self.next_card(), next) {
             (Some((left, fraction)), Some(next)) => {
-                let (show, title) = self.next_card_text(&next);
+                let (show, title, thumb) = self.next_card_text(&next);
                 let (c1, c2) = art::colors(&show);
+                p.set_next_thumb(thumb);
                 p.set_next_open(true);
                 p.set_next_seconds(left.ceil() as i32);
                 p.set_next_fraction(fraction);
@@ -663,7 +665,21 @@ impl App {
         self.sync_player();
     }
 
-    fn show_scrub(&mut self, target: f64, preview: Option<Preview>) {
+    pub(super) fn follow_seek(&mut self, started: bool) {
+        if !self.pstate.seeking {
+            self.view.seek_timer.stop();
+            self.view.seek_slow = false;
+        } else if started {
+            self.view.seek_timer.start(TimerMode::SingleShot, SLOW_SEEK, || {
+                with_app(|app| {
+                    app.view.seek_slow = app.pstate.seeking;
+                    app.sync_player();
+                });
+            });
+        }
+    }
+
+    pub(super) fn show_scrub(&mut self, target: f64, preview: Option<Preview>) {
         let Some(ui) = self.ui() else { return };
         let duration = self.pstate.duration.max(1.0);
         let position = self.player.position().unwrap_or(0.0);
@@ -691,7 +707,7 @@ impl App {
             });
     }
 
-    fn hide_scrub(&mut self) {
+    pub(super) fn hide_scrub(&mut self) {
         if let Some(ui) = self.ui() {
             let p = ui.global::<Player>();
             p.set_scrub_open(false);
@@ -827,7 +843,16 @@ impl App {
 }
 
 impl App {
-    fn next_card_text(&self, next: &super::Next) -> (String, String) {
+    fn next_card_text(&self, next: &super::Next) -> (String, String, slint::Image) {
+        let known = self.next_episode_of(next).and_then(|(show, episode)| {
+            let show = self.meta.by_id(show)?;
+            let info = show.episode(episode)?;
+            Some((show.title().to_string(), episode, info))
+        });
+        if let Some((show, episode, info)) = known.filter(|(_, _, info)| !info.title.is_empty()) {
+            let thumb = self.meta.image(&info.image, animeos_anilist::ArtKind::Still);
+            return (show, format!("Episode {episode} · {}", info.title), thumb);
+        }
         let series = self.playing.as_ref().and_then(|p| p.series);
         let (show, episode) = match next {
             super::Next::File(path) => self.header_for(path, series),
@@ -842,7 +867,15 @@ impl App {
         } else {
             format!("{episode} · {show}")
         };
-        (show, title)
+        (show, title, slint::Image::default())
+    }
+
+    fn next_episode_of(&self, next: &super::Next) -> Option<(i64, u32)> {
+        match next {
+            super::Next::Find { show, episode } => Some((*show, *episode)),
+            super::Next::Stream(file) => self.torrent_next_key(*file)?.parse_al(),
+            super::Next::File(_) => None,
+        }
     }
 }
 

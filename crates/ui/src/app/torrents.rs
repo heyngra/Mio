@@ -1217,6 +1217,17 @@ impl App {
         }
     }
 
+    pub(super) fn torrent_next_key(&self, file: usize) -> Option<MediaKey> {
+        let current = self.torrents.current.as_ref()?;
+        match current.target.as_ref() {
+            Some(t) => next_target(t).map(|n| MediaKey::al(n.show, n.wanted.episode)),
+            None => {
+                let entry = current.files.iter().find(|f| f.index == file)?;
+                Some(self.stream_key(&current.info_hash, &entry.path, file, None).0)
+            }
+        }
+    }
+
     pub(super) fn torrent_play_next(&mut self, file: usize) {
         let Some(mut current) = self.torrents.current.clone() else { return };
         let Some(entry) = current.files.iter().find(|f| f.index == file).cloned() else { return };
