@@ -173,8 +173,11 @@ impl App {
 
     fn upnext_search(&mut self, next: Option<Next>) {
         let Some(Next::Find { show, episode }) = next else { return };
+        let Some((request, wanted)) = self.search_request(show, episode) else {
+            self.meta.full(show);
+            return;
+        };
         self.upnext.searched = true;
-        let Some((request, wanted)) = self.search_request(show, episode) else { return };
         let title = self.meta.by_id(show).map_or_else(String::new, |s| s.title().to_owned());
         let token = self.upnext.token;
         self.upnext.searching = true;
@@ -252,15 +255,29 @@ impl App {
         self.upnext.ready = stats.map(|s| (s.held, s.target));
     }
 
+    pub(super) fn upnext_show_arrived(&mut self, id: i64) {
+        let Some(playing) = &self.playing else { return };
+        let key = playing.key.clone();
+        let refresh = playing.stream && playing.next.is_none() && key.parse_al().is_some_and(|(show, _)| show == id);
+        let waits = matches!(&playing.next, Some(Next::Find { show, .. }) if *show == id) && !self.upnext.searched;
+        if refresh && let Some(next) = self.stream_next_find(&key) {
+            if let Some(playing) = &mut self.playing {
+                playing.next = Some(next);
+            }
+        } else if !waits {
+            return;
+        }
+        if self.screen == Screen::Player {
+            self.sync_player();
+            self.retime();
+        }
+    }
+
     pub(super) fn upnext_play(&mut self, show: i64, episode: u32) -> bool {
         let Some(found) = self.upnext.found.take_if(|f| f.show == show && f.episode == episode) else {
             return false;
         };
-        let choice = found
-            .release
-            .group
-            .as_ref()
-            .map(|group| format!("{group}|{}", found.release.resolution.map_or_else(String::new, |r| r.to_string())));
+        let choice = if found.change { None } else { super::findui::choice_of(&found.release) };
         let target = Target { show, title: found.title, wanted: found.wanted, choice };
         let quiet = self.upnext.pre == Pre::Held;
         self.torrent_open_with(found.link, target, !quiet);

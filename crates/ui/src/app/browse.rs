@@ -603,17 +603,28 @@ impl App {
             .filter(|e| e.show != 0)
             .map(|e| {
                 let show = if ask { self.meta.full(e.show) } else { self.meta.by_id(e.show) };
+                let local = self.meta.local_series(&self.library, e.show);
+                let episodes = if local.is_none() { show.and_then(|s| s.aired()).unwrap_or(0) } else { 0 };
+                let watched = (1..=episodes).take_while(|&n| self.episode_watched(e.show, n)).count();
                 Streamed {
                     show: e.show,
                     title: show.map_or_else(|| e.title.clone(), |s| s.title().to_string()),
                     meta: show.map(|s| self.show_line(s)).unwrap_or_default(),
-                    local: self.meta.local_series(&self.library, e.show),
+                    local,
                     genres: show.map(|s| s.genres.clone()).unwrap_or_default(),
                     movie: show.map(|s| s.is_movie()),
+                    episodes: episodes as usize,
+                    watched,
                 }
             })
             .collect();
         self.library_view.set_streamed(shows);
+    }
+
+    fn episode_watched(&self, show: i64, episode: u32) -> bool {
+        let record = self.store.watch(&animeos_core::media::MediaKey::al(show, episode)).ok().flatten();
+        let progress = record.map(|r| animeos_core::resume::Progress { position: r.position, duration: r.duration });
+        animeos_core::resume::classify(progress) == animeos_core::resume::ResumeState::Watched
     }
 
     pub(super) fn annotate_library(&mut self) {

@@ -173,6 +173,22 @@ fn layout_rows(releases: &[Release], warns: &[bool], batch: bool, res: u8, dual:
     rows
 }
 
+const DECODED: &str = "hw.";
+
+pub(super) fn load_decoded(store: &dyn animeos_store::Store) -> std::collections::HashMap<String, bool> {
+    store
+        .settings_with_prefix(DECODED)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(name, value)| (name.strip_prefix(DECODED).unwrap_or(&name).to_owned(), value == "1"))
+        .collect()
+}
+
+pub(super) fn choice_of(release: &Release) -> Option<String> {
+    let group = release.group.as_ref()?;
+    Some(format!("{group}|{}", release.resolution.map_or_else(String::new, |r| r.to_string())))
+}
+
 pub(super) struct UpNextPick {
     pub release: Release,
     pub change: bool,
@@ -246,7 +262,7 @@ impl App {
     }
 
     fn decode_known(&self, key: &str) -> Option<bool> {
-        self.store.setting(&format!("hw.{key}")).ok().flatten().map(|v| v == "1")
+        self.decoded.get(key).copied()
     }
 
     pub(super) fn learn_decoding(&mut self) {
@@ -254,7 +270,8 @@ impl App {
         if self.decode_known(&key) == Some(hardware) {
             return;
         }
-        let _ = self.store.set_setting(&format!("hw.{key}"), if hardware { "1" } else { "0" });
+        let _ = self.store.set_setting(&format!("{DECODED}{key}"), if hardware { "1" } else { "0" });
+        self.decoded.insert(key, hardware);
     }
 
     pub(super) fn release_warn(&self, release: &Release) -> bool {
@@ -288,9 +305,10 @@ impl App {
             self.open_extensions_settings();
             return;
         }
-        let Some(info) = self.meta.full(show) else { return };
-        let (title, cover) = (info.title().to_owned(), info.cover.clone());
-        let waiting = !info.full;
+        let (title, cover, waiting) = match self.meta.full(show) {
+            Some(info) => (info.title().to_owned(), info.cover.clone(), !info.full),
+            None => (String::new(), String::new(), true),
+        };
         let auto = auto && self.auto_on(show);
         let offline = cfg!(target_os = "linux") && matches!(self.status_info().link, crate::status::Link::Offline);
         self.find_cancel();
@@ -335,8 +353,13 @@ impl App {
 
     pub(super) fn find_show_arrived(&mut self, id: i64) {
         let Some(find) = &mut self.find else { return };
-        if find.show != id || !find.waiting || !self.meta.by_id(id).is_some_and(|s| s.full) {
+        let Some(show) = self.meta.by_id(id).filter(|s| s.full) else { return };
+        if find.show != id || !find.waiting {
             return;
+        }
+        if find.title.is_empty() {
+            find.title = show.title().to_owned();
+            find.cover = show.cover.clone();
         }
         find.waiting = false;
         self.find_wait.stop();
@@ -488,9 +511,7 @@ impl App {
             self.push_toast(Toast::new(Kind::Warn, "magnet", "Could not open this torrent"));
             return;
         };
-        let choice = release.group.as_ref().map(|group| {
-            format!("{group}|{}", release.resolution.map_or_else(String::new, |r| r.to_string()))
-        });
+        let choice = choice_of(release);
         let target = Target { show: find.show, title: find.title.clone(), wanted: find.wanted, choice };
         if let Some(ui) = self.ui() {
             ui.global::<Overlay>().set_open(0);

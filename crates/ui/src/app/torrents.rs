@@ -93,6 +93,14 @@ pub(super) struct Torrents {
     stop: i32,
     pub(super) history: Vec<HistoryEntry>,
     pub(super) history_loaded: bool,
+    subs: Option<SubsDue>,
+}
+
+struct SubsDue {
+    hash: String,
+    key: MediaKey,
+    queue: VecDeque<SubMatch>,
+    reading: bool,
 }
 
 impl Torrents {
@@ -130,6 +138,7 @@ impl Torrents {
             stop: 0,
             history: Vec::new(),
             history_loaded: false,
+            subs: None,
         }
     }
 
@@ -157,6 +166,16 @@ impl Torrents {
         if let Some(handle) = self.resolving.take() {
             handle.cancel();
         }
+        self.clear_sheet();
+        self.target = None;
+    }
+
+    fn reset_sheet_keep_current(&mut self) {
+        self.resolving = None;
+        self.clear_sheet();
+    }
+
+    fn clear_sheet(&mut self) {
         self.token += 1;
         self.text.clear();
         self.file = None;
@@ -168,7 +187,6 @@ impl Torrents {
         self.failed = false;
         self.meta = None;
         self.reopen = None;
-        self.target = None;
     }
 }
 
@@ -731,30 +749,43 @@ impl App {
         let (hash, key) = (current.info_hash.clone(), current.key.clone());
         self.torrents.current = Some(current);
         self.torrents.reset_sheet_keep_current();
+        self.torrents.subs = Some(SubsDue { hash, key, queue: subtitles.into(), reading: false });
         self.begin(super::Playable::Stream(spec), None);
-        self.torrent_fetch_subtitles(&hash, &key, subtitles);
         self.sync_rail_torrents();
         self.retime_torrents();
     }
 
-    fn torrent_fetch_subtitles(&mut self, hash: &str, key: &MediaKey, subtitles: Vec<SubMatch>) {
-        let Some(engine) = &self.torrents.engine else { return };
-        for sub in subtitles {
-            let key = key.clone();
-            engine.read_file(hash, sub.index, MAX_SUBTITLE, move |result| {
-                post(move |app| app.torrent_subtitle_arrived(&key, sub, result));
-            });
+    pub(super) fn torrent_subtitles_next(&mut self) {
+        if !self.pstate.loaded || !self.torrent_playing() {
+            return;
         }
+        let (Some(engine), Some(due)) = (&self.torrents.engine, &mut self.torrents.subs) else { return };
+        if due.reading {
+            return;
+        }
+        let Some(sub) = due.queue.pop_front() else {
+            self.torrents.subs = None;
+            return;
+        };
+        due.reading = true;
+        let key = due.key.clone();
+        engine.read_file(&due.hash, sub.index, MAX_SUBTITLE, move |result| {
+            post(move |app| app.torrent_subtitle_arrived(&key, sub, result));
+        });
     }
 
     fn torrent_subtitle_arrived(&mut self, key: &MediaKey, sub: SubMatch, result: Result<Vec<u8>, String>) {
         if !self.playing.as_ref().is_some_and(|p| p.stream && p.key == *key) {
             return;
         }
+        if let Some(due) = self.torrents.subs.as_mut().filter(|d| d.key == *key) {
+            due.reading = false;
+        }
         match result {
             Ok(bytes) => self.player.add_subtitle(subs::decode_text(&bytes), sub.title, sub.lang),
             Err(e) => eprintln!("animeos: cannot read the subtitle {}: {e}", sub.path),
         }
+        self.torrent_subtitles_next();
     }
 
     pub(super) fn feed_torrent_position(&mut self) {
@@ -1018,7 +1049,7 @@ impl App {
         let link = match &current.link {
             Link::Magnet(m) => m.clone(),
             Link::Hash(h) => format!("magnet:?xt=urn:btih:{h}"),
-            Link::Url(u) => u.clone(),
+            Link::Url { url, .. } => url.clone(),
             Link::File(bytes) => {
                 if let Err(e) = self.store.set_blob(&torrent_history::blob_name(&current.info_hash), bytes) {
                     eprintln!("animeos: cannot keep the torrent file: {e:#}");
@@ -1039,10 +1070,10 @@ impl App {
             wanted: current.target.as_ref().map(|t| t.wanted.into()),
             episodes: Vec::new(),
         };
-        if let Err(e) = torrent_history::record(&*self.store, entry) {
-            eprintln!("animeos: cannot save the torrent history: {e:#}");
+        match torrent_history::record(&*self.store, entry) {
+            Ok(recorded) => self.torrents.history = recorded.entries,
+            Err(e) => eprintln!("animeos: cannot save the torrent history: {e:#}"),
         }
-        self.torrents.history = torrent_history::load(&*self.store);
     }
 
     fn history_link(&self, entry: &HistoryEntry) -> Link {
@@ -1050,7 +1081,7 @@ impl App {
             return Link::Magnet(entry.link.clone());
         }
         if entry.link.starts_with("http") {
-            return Link::Url(entry.link.clone());
+            return Link::Url { url: entry.link.clone(), hash: Some(entry.hash.clone()) };
         }
         match self.store.blob(&torrent_history::blob_name(&entry.hash)).ok().flatten() {
             Some(bytes) if !bytes.is_empty() => Link::File(bytes),
@@ -1230,23 +1261,6 @@ fn move_focus(at: i32, key: Key) -> i32 {
         (PLAY, Key::Up) => FILE,
         (PLAY, Key::Left) => CANCEL,
         (focus, _) => focus,
-    }
-}
-
-impl Torrents {
-    fn reset_sheet_keep_current(&mut self) {
-        self.token += 1;
-        self.text.clear();
-        self.file = None;
-        self.link = None;
-        self.hash = None;
-        self.osk = false;
-        self.focus = FIELD;
-        self.waiting = false;
-        self.failed = false;
-        self.meta = None;
-        self.reopen = None;
-        self.resolving = None;
     }
 }
 
