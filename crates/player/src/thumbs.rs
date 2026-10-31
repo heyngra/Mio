@@ -18,6 +18,7 @@ pub struct Frame {
 const WIDTH: u32 = 320;
 const FRAME_TIMEOUT: Duration = Duration::from_secs(3);
 const REOPEN_AFTER: Duration = Duration::from_secs(2);
+const REOPEN_MAX: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
 struct Want {
@@ -124,6 +125,7 @@ fn run(shared: &Shared, dir: &Path, ready: &dyn Fn(Frame)) -> Result<()> {
     let mut loaded = false;
     let mut current: Option<String> = None;
     let mut tried = Instant::now();
+    let mut reopen_after = REOPEN_AFTER;
     loop {
         let (file, time) = {
             let mut want = shared.want.lock().unwrap();
@@ -143,10 +145,12 @@ fn run(shared: &Shared, dir: &Path, ready: &dyn Fn(Frame)) -> Result<()> {
             current = file;
             loaded = load(&mpv, current.as_deref());
             tried = Instant::now();
+            reopen_after = REOPEN_AFTER;
             clear(dir);
-        } else if !loaded && time.is_some() && current.is_some() && tried.elapsed() >= REOPEN_AFTER {
+        } else if !loaded && time.is_some() && current.is_some() && tried.elapsed() >= reopen_after {
             loaded = load(&mpv, current.as_deref());
             tried = Instant::now();
+            reopen_after = (reopen_after * 2).min(REOPEN_MAX);
             clear(dir);
         }
         let Some(time) = time.filter(|_| loaded) else { continue };
