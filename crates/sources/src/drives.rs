@@ -12,8 +12,8 @@ pub struct Place {
     pub locked: bool,
 }
 
-const MOUNT_ROOT: &str = "/run/animeos/mnt";
-const IMG_MOUNT: &str = "/run/animeos/img";
+const MOUNT_ROOT: &str = "/run/mio/mnt";
+const IMG_MOUNT: &str = "/run/mio/img";
 const EXTERNAL_ROOTS: [&str; 3] = ["/media", "/mnt", "/run/media"];
 
 const PSEUDO_FS: &[&str] = &[
@@ -64,7 +64,7 @@ pub fn places() -> Vec<Place> {
     out.extend(linux::locked());
     #[cfg(target_os = "linux")]
     {
-        let demo = PathBuf::from("/usr/share/animeos/demo");
+        let demo = PathBuf::from("/usr/share/mio/demo");
         if demo.is_dir() {
             out.push(Place {
                 name: "Demo clips".into(),
@@ -695,7 +695,7 @@ mod linux {
         unique_dir_name,
     };
 
-    const BITLOCKER_ROOT: &str = "/run/animeos/bitlocker";
+    const BITLOCKER_ROOT: &str = "/run/mio/bitlocker";
 
     fn read_boot_sector(device: &str) -> BootSector {
         use std::io::Read;
@@ -773,7 +773,7 @@ mod linux {
                 BootSector::Ntfs => mountable.extend(super::mount_spec("ntfs").map(|spec| (dev, spec))),
                 BootSector::BitLocker | BootSector::Other => match open_clear_key(dev) {
                     Ok(image) => images.push((dev, image)),
-                    Err(e) => eprintln!("animeos-sources: {} stays locked: {e}", dev.path),
+                    Err(e) => eprintln!("mio-sources: {} stays locked: {e}", dev.path),
                 },
             }
         }
@@ -795,7 +795,7 @@ mod linux {
                     });
                 }
                 Err(e) => {
-                    eprintln!("animeos-sources: cannot mount the opened BitLocker {}: {e}", dev.path);
+                    eprintln!("mio-sources: cannot mount the opened BitLocker {}: {e}", dev.path);
                     let _ = fs::remove_dir(&dir);
                 }
             }
@@ -804,7 +804,7 @@ mod linux {
             let dir_name = unique_dir_name(dev, &used);
             let dir = Path::new(MOUNT_ROOT).join(&dir_name);
             if let Err(e) = fs::create_dir_all(&dir) {
-                eprintln!("animeos-sources: cannot create {}: {e}", dir.display());
+                eprintln!("mio-sources: cannot create {}: {e}", dir.display());
                 continue;
             }
             match mount_readonly(&dev.path, &dir, &spec) {
@@ -817,7 +817,7 @@ mod linux {
                     });
                 }
                 Err(e) => {
-                    eprintln!("animeos-sources: cannot mount {} read-only: {e}", dev.path);
+                    eprintln!("mio-sources: cannot mount {} read-only: {e}", dev.path);
                     let _ = fs::remove_dir(&dir);
                 }
             }
@@ -883,14 +883,14 @@ mod tests {
     const MOUNTINFO: &str = "\
 22 28 0:21 / /proc rw,nosuid,nodev,noexec,relatime shared:13 - proc proc rw
 28 1 0:25 / / rw,relatime shared:1 - tmpfs rootfs rw
-40 28 259:2 / /run/animeos/mnt/My_Anime ro,nosuid,nodev,noexec,noatime shared:30 - ntfs3 /dev/sda2 ro,uid=0
-41 28 8:17 / /run/animeos/mnt/Data ro,noatime - ext4 /dev/sdb1 ro
+40 28 259:2 / /run/mio/mnt/My_Anime ro,nosuid,nodev,noexec,noatime shared:30 - ntfs3 /dev/sda2 ro,uid=0
+41 28 8:17 / /run/mio/mnt/Data ro,noatime - ext4 /dev/sdb1 ro
 42 28 0:30 / /run/media/user/My\\040Stick rw,relatime shared:40 - exfat /dev/sdc1 rw
 43 28 0:31 / /mnt rw - tmpfs tmpfs rw
 44 28 0:32 / /mnt/share rw - cifs //srv/share rw
 45 28 0:33 / /media/tmp rw - tmpfs tmpfs rw
-46 28 0:34 / /run/animeos/img ro - vfat /dev/sdd2 ro
-47 28 0:35 / /run/animeos/mnt/Data ro - ext4 /dev/sdb1 ro
+46 28 0:34 / /run/mio/img ro - vfat /dev/sdd2 ro
+47 28 0:35 / /run/mio/mnt/Data ro - ext4 /dev/sdb1 ro
 bogus line
 ";
 
@@ -917,7 +917,7 @@ bogus line
     fn parses_mountinfo_lines() {
         let entries = parse_mountinfo(MOUNTINFO);
         assert_eq!(entries.len(), 10);
-        assert_eq!(entries[2].mount_point, "/run/animeos/mnt/My_Anime");
+        assert_eq!(entries[2].mount_point, "/run/mio/mnt/My_Anime");
         assert_eq!(entries[2].fstype, "ntfs3");
         assert_eq!(entries[2].source, "/dev/sda2");
         assert_eq!(entries[4].mount_point, "/run/media/user/My Stick");
@@ -933,8 +933,8 @@ bogus line
         assert_eq!(
             summary,
             [
-                ("My_Anime", "/run/animeos/mnt/My_Anime".to_string()),
-                ("Data", "/run/animeos/mnt/Data".to_string()),
+                ("My_Anime", "/run/mio/mnt/My_Anime".to_string()),
+                ("Data", "/run/mio/mnt/Data".to_string()),
                 ("My Stick", "/run/media/user/My Stick".to_string()),
                 ("share", "/mnt/share".to_string()),
             ]
@@ -953,7 +953,7 @@ bogus line
       },
       {"name": "sdb", "path": "/dev/sdb", "fstype": null, "label": null, "size": 32000000000, "mountpoints": [null], "rm": true, "type": "disk", "pkname": null, "partlabel": null,
          "children": [
-            {"name": "sdb1", "path": "/dev/sdb1", "fstype": "vfat", "label": "ESP", "size": 500000000, "mountpoints": ["/run/animeos/img"], "rm": true, "type": "part", "pkname": "sdb", "partlabel": "ESP"},
+            {"name": "sdb1", "path": "/dev/sdb1", "fstype": "vfat", "label": "ESP", "size": 500000000, "mountpoints": ["/run/mio/img"], "rm": true, "type": "part", "pkname": "sdb", "partlabel": "ESP"},
             {"name": "sdb2", "path": "/dev/sdb2", "fstype": "ext4", "label": "root", "size": 4000000000, "mountpoints": [null], "rm": true, "type": "part", "pkname": "sdb", "partlabel": "root-a"},
             {"name": "sdb3", "path": "/dev/sdb3", "fstype": "ext4", "label": "data", "size": 4000000000, "mountpoints": [null], "rm": true, "type": "part", "pkname": "sdb", "partlabel": "data"}
          ]

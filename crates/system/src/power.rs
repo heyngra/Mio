@@ -21,7 +21,7 @@ impl Power {
 
 pub fn power(action: Power) -> Result<()> {
     if !cfg!(target_os = "linux") {
-        bail!("{} is only available on the Anime OS image", action.verb());
+        bail!("{} is only available on the Mio image", action.verb());
     }
     let status = Command::new("systemctl").arg(action.verb()).status()?;
     if !status.success() {

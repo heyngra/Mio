@@ -8,7 +8,7 @@ members = [
     "crates/sources",
     "crates/anilist",
     "crates/ui",
-    "crates/animeos",
+    "crates/mio",
     "spikes/slint-mpv",
     "crates/torrent",
     "crates/extensions",
@@ -24,15 +24,15 @@ publish = false
 anyhow = "1"
 regex = "1"
 rusqlite = { version = "0.37", features = ["bundled"] }
-animeos-core = { path = "crates/core" }
-animeos-store = { path = "crates/store" }
-animeos-player = { path = "crates/player" }
-animeos-sources = { path = "crates/sources" }
-animeos-anilist = { path = "crates/anilist" }
-animeos-ui = { path = "crates/ui" }
-animeos-system = { path = "crates/system" }
-animeos-torrent = { path = "crates/torrent" }
-animeos-extensions = { path = "crates/extensions" }
+mio-core = { path = "crates/core" }
+mio-store = { path = "crates/store" }
+mio-player = { path = "crates/player" }
+mio-sources = { path = "crates/sources" }
+mio-anilist = { path = "crates/anilist" }
+mio-ui = { path = "crates/ui" }
+mio-system = { path = "crates/system" }
+mio-torrent = { path = "crates/torrent" }
+mio-extensions = { path = "crates/extensions" }
 
 [patch.crates-io]
 librqbit = { path = "vendor/librqbit" }

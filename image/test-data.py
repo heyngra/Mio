@@ -7,9 +7,9 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_IMAGE = os.environ.get("ANIMEOS_TEST_IMAGE", "/var/tmp/animeos-build/out/animeos-0.0.0-spike-test.img")
-BOOT = ["--entry", "console", "--append", "animeos.mode=player animeos.player=prod", "--wait-for", "PLAYER_START prod"]
-MACHINES = "/run/animeos/stick/animeos/machines"
+DEFAULT_IMAGE = os.environ.get("MIO_TEST_IMAGE", "/var/tmp/mio-build/out/mio-0.0.0-spike-test.img")
+BOOT = ["--entry", "console", "--append", "mio.mode=player mio.player=prod", "--wait-for", "PLAYER_START prod"]
+MACHINES = "/run/mio/stick/mio/machines"
 
 
 def vm(image, extra, commands, script=None):
@@ -22,7 +22,7 @@ def vm(image, extra, commands, script=None):
 
 def main():
     image = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_IMAGE
-    tmp = tempfile.mkdtemp(prefix="animeos-data-")
+    tmp = tempfile.mkdtemp(prefix="mio-data-")
     stick = os.path.join(tmp, "stick.qcow2")
     failures = []
 
@@ -34,7 +34,7 @@ def main():
     first = vm(
         image, ["--disk-mib", "3072", "--keep", stick],
         [
-            "grep -c /run/animeos/stick /proc/mounts", f"ls {MACHINES}/*/store.bin",
+            "grep -c /run/mio/stick /proc/mounts", f"ls {MACHINES}/*/store.bin",
             "blockdev --getsize64 /dev/disk/by-partlabel/data", "lsblk -no PARTLABEL /dev/sda",
             "blockdev --getsize64 /dev/disk/by-partlabel/root-a", "blockdev --getsize64 /dev/disk/by-partlabel/root-b",
             "echo ROOTB_MOUNTS=$(grep -c root-b /proc/mounts)",
@@ -58,7 +58,7 @@ def main():
     check("the store survived the reboot", re.search(r"-rw[-r]+ .*/store\.bin", second) is not None)
 
     third = vm(
-        image, ["--keep", stick, "--pull"], ["grep -c /run/animeos/stick /proc/mounts; pgrep -x animeos | head -1"],
+        image, ["--keep", stick, "--pull"], ["grep -c /run/mio/stick /proc/mounts; pgrep -x mio | head -1"],
         script="sleep 6",
     )
     after_pull = re.search(r"\n0\n(\d+)\n", third)
@@ -67,8 +67,8 @@ def main():
 
     fourth = vm(
         image, ["--keep", stick, "--app", "--copy"],
-        [f"grep -c /run/animeos/stick /proc/mounts; stat -c %Y {MACHINES}/*/store.bin"],
-        script=f"sleep 9; sh stat -c %Y {MACHINES}/*/store.bin; unplug; sleep 14; sh grep -c /run/animeos/stick /proc/mounts; plug; sleep 12",
+        [f"grep -c /run/mio/stick /proc/mounts; stat -c %Y {MACHINES}/*/store.bin"],
+        script=f"sleep 9; sh stat -c %Y {MACHINES}/*/store.bin; unplug; sleep 14; sh grep -c /run/mio/stick /proc/mounts; plug; sleep 12",
     )
     nums = [int(ln) for ln in fourth.splitlines() if re.fullmatch(r"\d+", ln.strip())]
     ok = len(nums) == 4

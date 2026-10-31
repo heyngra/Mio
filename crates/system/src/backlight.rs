@@ -83,7 +83,7 @@ mod tests {
 
     #[test]
     fn reads_and_writes_a_fake_backlight() {
-        let root = std::env::temp_dir().join(format!("animeos-backlight-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("mio-backlight-{}", std::process::id()));
         let dir = root.join("intel_backlight");
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("max_brightness"), "1000\n").unwrap();

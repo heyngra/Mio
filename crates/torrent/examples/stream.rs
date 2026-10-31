@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use librqbit::AddTorrent;
-use animeos_torrent::engine::{Config, Core as Engine};
+use mio_torrent::engine::{Config, Core as Engine};
 
 #[tokio::main]
 async fn main() -> Result<()> {

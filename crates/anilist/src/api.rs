@@ -60,7 +60,7 @@ fn retry_after(response: &ureq::http::Response<ureq::Body>) -> Duration {
 }
 
 fn anilist_url() -> String {
-    std::env::var("ANIMEOS_ANILIST_URL").unwrap_or_else(|_| ANILIST.into())
+    std::env::var("MIO_ANILIST_URL").unwrap_or_else(|_| ANILIST.into())
 }
 
 pub struct Http {
@@ -81,7 +81,7 @@ impl Http {
             .timeout_connect(Some(Duration::from_secs(5)))
             .timeout_global(Some(Duration::from_secs(25)))
             .http_status_as_error(false)
-            .user_agent(concat!("AnimeOS/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("Mio/", env!("CARGO_PKG_VERSION")))
             .build()
             .into();
         Self {
@@ -494,7 +494,7 @@ struct AniZipEpisode {
 }
 
 fn anizip_url(id: i64) -> String {
-    let base = std::env::var("ANIMEOS_ANIZIP_URL").unwrap_or_else(|_| ANIZIP.into());
+    let base = std::env::var("MIO_ANIZIP_URL").unwrap_or_else(|_| ANIZIP.into());
     if id < 0 { format!("{base}?mal_id={}", -id) } else { format!("{base}?anilist_id={id}") }
 }
 

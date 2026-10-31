@@ -1,4 +1,4 @@
-use animeos_player::Player;
+use mio_player::Player;
 
 pub const SPEEDS: [f64; 6] = [1.0, 1.25, 1.5, 2.0, 0.5, 0.75];
 pub const SUB_POSITIONS: [&str; 3] = ["Lower", "Default", "Higher"];

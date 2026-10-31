@@ -291,7 +291,7 @@ mod other {
 
     impl Wifi {
         pub fn open() -> Result<Self> {
-            bail!("Wi-Fi is only available on the Anime OS image")
+            bail!("Wi-Fi is only available on the Mio image")
         }
 
         pub fn scan(&self) -> Result<()> {
@@ -303,7 +303,7 @@ mod other {
         }
 
         pub fn connect(&self, _network: &Network) -> Result<()> {
-            bail!("Wi-Fi is only available on the Anime OS image")
+            bail!("Wi-Fi is only available on the Mio image")
         }
 
         pub fn disconnect(&self) -> Result<()> {
@@ -365,7 +365,7 @@ mod tests {
 
     #[test]
     fn profiles_are_written_and_removed() {
-        let dir = std::env::temp_dir().join(format!("animeos-iwd-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("mio-iwd-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         write_profile(&dir, "Home", "hunter2hunter2").unwrap();
         let text = std::fs::read_to_string(dir.join("Home.psk")).unwrap();

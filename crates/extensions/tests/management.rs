@@ -4,9 +4,9 @@ use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use animeos_extensions::runtime::Config;
-use animeos_extensions::{Extensions, Options, SourceInfo, Status, UpdateReport};
-use animeos_store::{SqliteStore, Store};
+use mio_extensions::runtime::Config;
+use mio_extensions::{Extensions, Options, SourceInfo, Status, UpdateReport};
+use mio_store::{SqliteStore, Store};
 use common::{Reply, Server};
 use serde_json::{Value, json};
 

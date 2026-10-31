@@ -3,7 +3,7 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/.." && pwd)"
-WORK="${WORK:-/var/tmp/animeos-build}"
+WORK="${WORK:-/var/tmp/mio-build}"
 OUT="${OUT:-$WORK/out}"
 VERSION="${VERSION:-0.0.0-spike}"
 WITH_TEST=0
@@ -38,12 +38,16 @@ make_clips() {
 }
 
 build_app() {
-    local share="$WORK/app-root/usr/share/animeos"
+    local share="$WORK/app-root/usr/share/mio"
     rm -rf "$WORK/app-root"
     mkdir -p "$WORK/app-root/usr/bin" "$share"
-    PATH="$HOME/.cargo/bin:$PATH" CARGO_TARGET_DIR="$WORK/target" \
-        cargo build --release --manifest-path "$REPO/Cargo.toml" -p animeos
-    install -m 755 "$WORK/target/release/animeos" "$WORK/app-root/usr/bin/animeos"
+    local bin="${MIO_APP_BIN:-}"
+    if [ -z "$bin" ]; then
+        PATH="$HOME/.cargo/bin:$PATH" CARGO_TARGET_DIR="$WORK/target" \
+            cargo build --release --manifest-path "$REPO/Cargo.toml" -p mio-os
+        bin="$WORK/target/release/mio"
+    fi
+    install -m 755 "$bin" "$WORK/app-root/usr/bin/mio"
     make_clips
     cp -a "$WORK/clips/." "$share/"
     rm -f "$share/.sha"
@@ -51,7 +55,7 @@ build_app() {
 
 QUICK=0
 if [ "$FULL" != 1 ] && [ "$(cat "$WORK/inputs.sha" 2>/dev/null)" = "$(inputs_hash)" ] \
-    && [ -d "$WORK/cage-root" ] && ls -d "$WORK"/mkosi.output/animeos* >/dev/null 2>&1; then
+    && [ -d "$WORK/cage-root" ] && ls -d "$WORK"/mkosi.output/mio* >/dev/null 2>&1; then
     QUICK=1
     echo "reusing the cage build and the Debian root tree (pass --full to rebuild them)"
 fi
@@ -69,12 +73,12 @@ fi
 
 echo "== 3/6 root tree (mkosi)"
 if [ "$QUICK" = 1 ]; then
-    ROOT="$(ls -d "$WORK"/mkosi.output/animeos* | head -n1)"
+    ROOT="$(ls -d "$WORK"/mkosi.output/mio* | head -n1)"
     cp -a "$HERE/mkosi.extra/." "$ROOT/"
     cp -a "$WORK/cage-root/." "$ROOT/"
     cp -a "$WORK/app-root/." "$ROOT/"
-    chmod 755 "$ROOT"/usr/local/bin/animeos-*
-    chmod 644 "$ROOT"/etc/systemd/system/animeos-*.service
+    chmod 755 "$ROOT"/usr/local/bin/mio-*
+    chmod 644 "$ROOT"/etc/systemd/system/mio-*.service
 else
     rm -rf "$WORK/mkosi.output" "$WORK/inputs.sha"
     mkosi --directory "$HERE" \
@@ -86,7 +90,7 @@ else
         build
     inputs_hash >"$WORK/inputs.sha"
 fi
-ROOT="$(ls -d "$WORK"/mkosi.output/animeos* 2>/dev/null | head -n1)"
+ROOT="$(ls -d "$WORK"/mkosi.output/mio* 2>/dev/null | head -n1)"
 [ -d "$ROOT" ] || { echo "mkosi did not produce a root tree in $WORK/mkosi.output" >&2; exit 1; }
 
 echo "== 4/6 root image"
@@ -112,9 +116,9 @@ echo "root image: $((SFS_BYTES / MIB)) MiB (zstd $SFS_LEVEL), kernel: ${KERNEL##
 
 make_disk() {
     local name="$1" cmdline="$2" player_cmdline="$3" timeout="$4" hidden="${5:-0}" quiet="${6:-}" prod_entry="" menu_start="set timeout=$4"
-    if [ "$player_cmdline" = "animeos.mode=player" ]; then
-        prod_entry="menuentry \"Anime OS\" {
-    linux /vmlinuz boot=animeos ro $cmdline $quiet animeos.mode=player animeos.player=prod
+    if [ "$player_cmdline" = "mio.mode=player" ]; then
+        prod_entry="menuentry \"Mio\" {
+    linux /vmlinuz boot=mio ro $cmdline $quiet mio.mode=player mio.player=prod
     initrd /initrd.img
 }"
     fi
@@ -139,12 +143,12 @@ fi"
 $menu_start
 set default=0
 $prod_entry
-menuentry "Anime OS: player test (cage + video, self-test first, Esc exits)" {
-    linux /vmlinuz boot=animeos ro $cmdline $player_cmdline
+menuentry "Mio: player test (cage + video, self-test first, Esc exits)" {
+    linux /vmlinuz boot=mio ro $cmdline $player_cmdline
     initrd /initrd.img
 }
-menuentry "Anime OS: console only" {
-    linux /vmlinuz boot=animeos ro $cmdline
+menuentry "Mio: console only" {
+    linux /vmlinuz boot=mio ro $cmdline
     initrd /initrd.img
 }
 GRUBCFG
@@ -172,18 +176,18 @@ size=$((slot_mib * 2048)), type=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709, name="root
 SFDISK
     dd if="$WORK/esp.img" of="$disk" bs=1M seek=1 conv=notrunc status=none
     dd if="$WORK/root.sfs" of="$disk" bs=1M seek=$((1 + esp_mib)) conv=notrunc status=none
-    echo "animeos-root-sha256 $SFS_SHA $SFS_USED" \
+    echo "mio-root-sha256 $SFS_SHA $SFS_USED" \
         | dd of="$disk" bs=1M seek=$((1 + esp_mib + SFS_COPY_MIB)) conv=notrunc status=none
     sfdisk --list "$disk" | sed 's/^/    /'
     echo "built $disk"
 }
 
 echo "== 5/6 flashable image (ESP + disk)"
-make_disk "animeos-$VERSION" "console=tty0 audit=0" "animeos.mode=player" 10 1 \
+make_disk "mio-$VERSION" "console=tty0 audit=0" "mio.mode=player" 10 1 \
     "quiet splash loglevel=3 rd.udev.log_level=3 vt.global_cursor_default=0 systemd.show_status=false"
 if [ "$WITH_TEST" = 1 ]; then
     echo "== 6/6 test image (serial console, software-rendered headless player test, powers off after the self-check)"
-    make_disk "animeos-$VERSION-test" "console=tty0 console=ttyS0,115200 audit=0 usb-storage.delay_use=0 animeos.test=poweroff" \
-        "animeos.mode=player animeos.player=test" 0
+    make_disk "mio-$VERSION-test" "console=tty0 console=ttyS0,115200 audit=0 usb-storage.delay_use=0 mio.test=poweroff" \
+        "mio.mode=player mio.player=test" 0
 fi
-echo "done: $OUT/animeos-$VERSION.img"
+echo "done: $OUT/mio-$VERSION.img"

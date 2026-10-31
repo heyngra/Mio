@@ -1,6 +1,6 @@
 use std::sync::LazyLock;
 
-use animeos_core::parse::parse_filename;
+use mio_core::parse::parse_filename;
 use regex::Regex;
 use serde::Serialize;
 use serde_json::Value;

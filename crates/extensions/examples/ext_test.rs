@@ -2,9 +2,9 @@ use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use animeos_anilist::{Ask, Event, Service, Show};
-use animeos_extensions::{Extensions, Options, Prefs, SearchRequest, Status, build_query};
-use animeos_store::{SqliteStore, Store};
+use mio_anilist::{Ask, Event, Service, Show};
+use mio_extensions::{Extensions, Options, Prefs, SearchRequest, Status, build_query};
+use mio_store::{SqliteStore, Store};
 
 struct Args {
     repository: String,

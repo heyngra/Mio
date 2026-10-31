@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use animeos_core::chapters::Chapter;
+use mio_core::chapters::Chapter;
 use anyhow::{Result, anyhow};
 use mpv::{Event, ObserveKind, Value};
 
@@ -314,7 +314,7 @@ impl Core {
     fn log_video(&self) {
         let get = |name: &str| self.mpv.get_string(name).unwrap_or_else(|| "-".into());
         eprintln!(
-            "animeos-player: video {} {}x{} {} hwdec={} colormatrix={} fps={} deinterlace={} deband={} vf={}",
+            "mio-player: video {} {}x{} {} hwdec={} colormatrix={} fps={} deinterlace={} deband={} vf={}",
             get("video-codec"),
             get("video-params/w"),
             get("video-params/h"),
@@ -362,7 +362,7 @@ impl Core {
         let none = self.mpv.get_string("sid").is_none_or(|sid| sid == "no");
         let flag = if none { "select" } else { "auto" };
         if let Err(e) = self.mpv.command(&["sub-add", &url, flag, &sub.title, lang]) {
-            eprintln!("animeos: mpv cannot add the subtitle {}: {e:#}", sub.title);
+            eprintln!("mio: mpv cannot add the subtitle {}: {e:#}", sub.title);
         }
     }
 
@@ -420,7 +420,7 @@ impl Core {
             Command::Property(name, value) => self.mpv.set_property(name, &value),
         };
         if let Err(e) = result {
-            eprintln!("animeos: mpv command failed: {e:#}");
+            eprintln!("mio: mpv command failed: {e:#}");
         }
     }
 
@@ -560,7 +560,7 @@ impl Player {
         });
         let worker = core.clone();
         let thread = std::thread::Builder::new()
-            .name("animeos-mpv".into())
+            .name("mio-mpv".into())
             .spawn(move || worker.run())?;
         Ok(Self {
             inner: Arc::new(Inner {

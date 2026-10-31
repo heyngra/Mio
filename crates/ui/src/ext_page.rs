@@ -1,4 +1,4 @@
-use animeos_extensions::{RepositoryInfo, Setting, SettingKind, SourceInfo, Status, repository};
+use mio_extensions::{RepositoryInfo, Setting, SettingKind, SourceInfo, Status, repository};
 use serde_json::Value;
 
 use crate::settings::{Page, PageGroup, PageRow};
@@ -195,7 +195,7 @@ pub fn short_address(link: &str) -> String {
     }
 }
 
-fn label_of(options: &[animeos_extensions::SettingOption], value: &str) -> String {
+fn label_of(options: &[mio_extensions::SettingOption], value: &str) -> String {
     options
         .iter()
         .find(|o| o.value == value)
@@ -222,7 +222,7 @@ fn capitalise(text: &str) -> String {
 pub(crate) mod tests {
     use std::collections::BTreeMap;
 
-    use animeos_extensions::SettingOption;
+    use mio_extensions::SettingOption;
     use serde_json::json;
 
     use super::*;

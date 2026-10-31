@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::{Duration, Instant};
 
-use animeos_ui::{Counters, Remote, process_cpu_time};
+use mio_ui::{Counters, Remote, process_cpu_time};
 
 use crate::args::Args;
 
@@ -164,7 +164,7 @@ pub fn run(args: Args, remote: Remote, input: Option<PathBuf>) {
             st.audio_tracks.len(),
             st.sub_tracks.len(),
             st.chapters.len(),
-            animeos_core::chapters::opening(&st.chapters).map(|c| c.title.clone())
+            mio_core::chapters::opening(&st.chapters).map(|c| c.title.clone())
         );
     }
     println!(

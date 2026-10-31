@@ -2,11 +2,11 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use animeos_anilist::matching::{self, Candidate};
-use animeos_anilist::{Ask, ArtKind, EpisodeInfo, Event, Picture, Query, Service, Show, match_key, queries};
-use animeos_core::library::{Episode, Library, Series, series_key};
-use animeos_core::parse::{Kind, parse_filename};
-use animeos_store::WatchRecord;
+use mio_anilist::matching::{self, Candidate};
+use mio_anilist::{Ask, ArtKind, EpisodeInfo, Event, Picture, Query, Service, Show, match_key, queries};
+use mio_core::library::{Episode, Library, Series, series_key};
+use mio_core::parse::{Kind, parse_filename};
+use mio_store::WatchRecord;
 use slint::{Image, Rgb8Pixel, SharedPixelBuffer};
 
 const ART_BUDGET: usize = 64 << 20;
@@ -165,14 +165,14 @@ impl Meta {
         })
     }
 
-    pub fn episode_key(&self, series: &Series, episode: &Episode) -> Option<animeos_core::media::MediaKey> {
+    pub fn episode_key(&self, series: &Series, episode: &Episode) -> Option<mio_core::media::MediaKey> {
         let (show, _) = self.episode(series, episode)?;
         let number = match (&episode.parsed.kind, &episode.parsed.episode) {
             (Kind::Episode, Some(n)) => n.number,
             (Kind::Episode, None) if show.is_movie() || series.episodes.len() == 1 => 1,
             _ => return None,
         };
-        Some(animeos_core::media::MediaKey::al(show.id, number))
+        Some(mio_core::media::MediaKey::al(show.id, number))
     }
 
     pub fn token(&self) -> u64 {
@@ -280,10 +280,10 @@ impl Meta {
         self.season_show(&series_key(&parsed.title), parsed.season.unwrap_or(1).max(1))
     }
 
-    pub fn torrent_file_key(&self, file_name: &str) -> Option<(animeos_core::media::MediaKey, i64)> {
+    pub fn torrent_file_key(&self, file_name: &str) -> Option<(mio_core::media::MediaKey, i64)> {
         let show = self.file_show(file_name)?;
         let number = parse_filename(file_name).episode?;
-        Some((animeos_core::media::MediaKey::al(show.id, number.number), show.id))
+        Some((mio_core::media::MediaKey::al(show.id, number.number), show.id))
     }
 
     pub fn episode(&self, series: &Series, episode: &Episode) -> Option<(&Show, Option<&EpisodeInfo>)> {
@@ -373,8 +373,8 @@ impl ArtCache {
 mod tests {
     use std::path::PathBuf;
 
-    use animeos_core::library::build_library;
-    use animeos_core::media::FileEntry;
+    use mio_core::library::build_library;
+    use mio_core::media::FileEntry;
 
     use super::*;
 
@@ -438,13 +438,13 @@ mod tests {
         let series = &library.series[0];
         let first = series.episodes.iter().find(|e| e.parsed.season == Some(1) && e.parsed.episode.is_some()).unwrap();
         let second = series.episodes.iter().find(|e| e.parsed.season == Some(2)).unwrap();
-        assert_eq!(meta.episode_key(series, first), Some(animeos_core::media::MediaKey::al(1, 1)));
+        assert_eq!(meta.episode_key(series, first), Some(mio_core::media::MediaKey::al(1, 1)));
         assert_eq!(meta.episode(series, second).map(|(s, _)| s.id), None);
         assert_eq!(meta.episode_key(series, second), None);
         meta.apply(Event::Matched(vec![("show#2".into(), None)]));
         assert_eq!(meta.episode_key(series, second), None);
         meta.apply(Event::Matched(vec![("show#2".into(), Some(show(2, "Show II")))]));
-        assert_eq!(meta.episode_key(series, second), Some(animeos_core::media::MediaKey::al(2, 1)));
+        assert_eq!(meta.episode_key(series, second), Some(mio_core::media::MediaKey::al(2, 1)));
     }
 
     #[test]
@@ -459,16 +459,16 @@ mod tests {
         meta.lookup_extra(&torrent.series[0]);
         meta.apply(Event::Matched(vec![("show#1".into(), Some(show(1, "Show")))]));
         assert_eq!(meta.torrent_file_key("[G] Show S02E03.mkv"), None);
-        assert_eq!(meta.torrent_file_key("[G] Show S01E03.mkv"), Some((animeos_core::media::MediaKey::al(1, 3), 1)));
+        assert_eq!(meta.torrent_file_key("[G] Show S01E03.mkv"), Some((mio_core::media::MediaKey::al(1, 3), 1)));
         meta.apply(Event::Matched(vec![("show#2".into(), Some(show(2, "Show II")))]));
-        assert_eq!(meta.torrent_file_key("[G] Show S02E03.mkv"), Some((animeos_core::media::MediaKey::al(2, 3), 2)));
+        assert_eq!(meta.torrent_file_key("[G] Show S02E03.mkv"), Some((mio_core::media::MediaKey::al(2, 3), 2)));
     }
 
     fn full_with_prequel(id: i64, title: &str, prequel: Option<i64>) -> Arc<Show> {
         let mut found = Show::clone(&show(id, title));
         found.full = true;
         found.related = prequel
-            .map(|id| animeos_anilist::Related { relation: "PREQUEL".into(), show: Show { id, ..Show::default() } })
+            .map(|id| mio_anilist::Related { relation: "PREQUEL".into(), show: Show { id, ..Show::default() } })
             .into_iter()
             .collect();
         Arc::new(found)
@@ -486,7 +486,7 @@ mod tests {
         meta.apply(Event::Updated(full_with_prequel(2, "Show II", Some(1))));
         assert_eq!(meta.episode_key(series, first), None);
         meta.apply(Event::Updated(full_with_prequel(1, "Show", None)));
-        assert_eq!(meta.episode_key(series, first), Some(animeos_core::media::MediaKey::al(1, 1)));
+        assert_eq!(meta.episode_key(series, first), Some(mio_core::media::MediaKey::al(1, 1)));
     }
 
     #[test]
@@ -502,7 +502,7 @@ mod tests {
         assert_eq!(meta.episode_key(series, first), None);
         assert!(meta.season_entry(series, 1).is_none());
         let second = series.episodes.iter().find(|e| e.parsed.season == Some(2)).unwrap();
-        assert_eq!(meta.episode_key(series, second), Some(animeos_core::media::MediaKey::al(2, 1)));
+        assert_eq!(meta.episode_key(series, second), Some(mio_core::media::MediaKey::al(2, 1)));
     }
 
     #[test]
@@ -518,7 +518,7 @@ mod tests {
             keys.sort_by_key(|(key, _)| key.0.clone());
             keys
         };
-        let distinct = |keys: &[(animeos_core::media::MediaKey, Option<u32>)]| {
+        let distinct = |keys: &[(mio_core::media::MediaKey, Option<u32>)]| {
             keys.windows(2).all(|pair| pair[0].0 != pair[1].0)
         };
         let mut meta = Meta::default();
@@ -538,7 +538,7 @@ mod tests {
     #[test]
     fn home_asks_for_the_streamed_shows_it_does_not_know() {
         let streamed = |id: i64| WatchRecord {
-            key: animeos_core::media::MediaKey::al(id, 3),
+            key: mio_core::media::MediaKey::al(id, 3),
             title: String::new(),
             position: 100.0,
             duration: 1400.0,

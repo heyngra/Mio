@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
-use animeos_core::media::MediaKey;
-use animeos_core::resume::{Progress, ResumeState, classify};
+use mio_core::media::MediaKey;
+use mio_core::resume::{Progress, ResumeState, classify};
 use anyhow::Result;
 
 use crate::{Store, WatchRecord};

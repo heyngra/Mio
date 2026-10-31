@@ -8,13 +8,13 @@ use std::sync::Arc;
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
-use animeos_anilist::Show;
-use animeos_core::batch::{BatchFile, Wanted, pick_episode};
-use animeos_core::upnext::{Step, next_step};
-use animeos_extensions::runtime::Config;
-use animeos_extensions::{Extensions, Options, Prefs, SearchOutcome, SearchRequest, build_query, pick_release};
-use animeos_store::{SqliteStore, Store};
-use animeos_torrent::{Config as TorrentConfig, Engine, Link, Meta, PREBUFFER_BYTES};
+use mio_anilist::Show;
+use mio_core::batch::{BatchFile, Wanted, pick_episode};
+use mio_core::upnext::{Step, next_step};
+use mio_extensions::runtime::Config;
+use mio_extensions::{Extensions, Options, Prefs, SearchOutcome, SearchRequest, build_query, pick_release};
+use mio_store::{SqliteStore, Store};
+use mio_torrent::{Config as TorrentConfig, Engine, Link, Meta, PREBUFFER_BYTES};
 use common::{Reply, Server};
 use seeder::{Fixture, MIB, PIECE_LEN};
 use serde_json::{Value, json};
@@ -164,7 +164,7 @@ fn three_episodes_from_three_torrents_play_in_a_row_with_the_next_one_already_in
         ..TorrentConfig::default()
     });
 
-    let warn = |r: &animeos_extensions::Release| r.hard_to_decode;
+    let warn = |r: &mio_extensions::Release| r.hard_to_decode;
     let release_for = |episode: u32| {
         let (outcome, wanted) = search(&ext, episode);
         let picked = pick_release(&outcome.releases, Some(("Fixture", Some(1080))), warn).expect("a release");

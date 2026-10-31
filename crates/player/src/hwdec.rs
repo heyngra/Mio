@@ -17,7 +17,7 @@ pub fn start() {
             let _ = ANSWERS.set(answers);
         });
         if let Err(e) = spawned {
-            eprintln!("animeos: cannot start the decoding probe: {e}");
+            eprintln!("mio: cannot start the decoding probe: {e}");
         }
     });
 }

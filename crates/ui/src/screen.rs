@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use animeos_system::Power;
+use mio_system::Power;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {

@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use animeos_core::parse::{Kind, ParsedName, parse_filename};
+use mio_core::parse::{Kind, ParsedName, parse_filename};
 
 pub const SAVE_EVERY: Duration = Duration::from_secs(10);
 

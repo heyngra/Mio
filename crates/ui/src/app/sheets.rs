@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use animeos_system::Power;
+use mio_system::Power;
 use slint::{ComponentHandle, Image, ModelRc, TimerMode, VecModel};
 
 use super::{App, with_app};
@@ -113,7 +113,7 @@ impl App {
         let status = self.status_info();
         let g = ui.global::<Overlay>();
         let tiles = if self.has_wifi_tile() {
-            let sub = if animeos_system::wired_up() {
+            let sub = if mio_system::wired_up() {
                 "Wired".to_string()
             } else if self.net_status.is_empty() {
                 "Not connected".to_string()

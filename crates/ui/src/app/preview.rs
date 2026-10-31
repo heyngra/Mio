@@ -1,6 +1,6 @@
 use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
 
-use animeos_anilist::{ArtKind, Show, relation_label};
+use mio_anilist::{ArtKind, Show, relation_label};
 
 use super::App;
 use super::browse::{series_facts, strings};
@@ -199,7 +199,7 @@ impl App {
 
     pub(super) fn tab_note(&self, tab: usize, show: Option<&Show>, listed: usize) -> &'static str {
         match show {
-            None if self.meta_offline => "No connection. The show appears once Anime OS is online.",
+            None if self.meta_offline => "No connection. The show appears once Mio is online.",
             None => "Loading...",
             Some(s) if listed == 0 && !s.full => {
                 if self.meta_offline { "No connection." } else { "Loading..." }
@@ -231,7 +231,7 @@ impl App {
         let pages = count.div_ceil(PER_PAGE).max(1);
         let (first, last) = ((range * PER_PAGE).min(count), ((range + 1) * PER_PAGE).min(count));
         let offset = calendar::local_offset();
-        let now = animeos_anilist::now();
+        let now = mio_anilist::now();
         let episodes: Vec<EpisodeData> = match (preview.tab, show) {
             (0, Some(show)) => (first..last)
                 .map(|i| {

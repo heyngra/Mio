@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
-use animeos_torrent::engine::{Config, Core as Engine, Stream};
+use mio_torrent::engine::{Config, Core as Engine, Stream};
 use anyhow::{Context, Result, bail, ensure};
 use librqbit::AddTorrent;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};

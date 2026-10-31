@@ -1,4 +1,4 @@
-use animeos_player::{State, Track};
+use mio_player::{State, Track};
 
 use crate::fmt;
 use crate::nav::ListNav;
@@ -136,7 +136,7 @@ pub fn next_in_cycle(tracks: &[Track], current: Option<i64>, allow_off: bool) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use animeos_player::TrackKind;
+    use mio_player::TrackKind;
 
     fn track(id: i64) -> Track {
         Track {

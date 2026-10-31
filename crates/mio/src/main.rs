@@ -6,17 +6,17 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use animeos_player::PlayerConfig;
-use animeos_store::machine_id::{machine_id, read_hardware_ids};
-use animeos_store::{MemoryStore, SecureStore, SqliteStore, Store, derive, load_or_create_salt};
-use animeos_system::stick::Stick;
-use animeos_ui::{DataState, Deps};
+use mio_player::PlayerConfig;
+use mio_store::machine_id::{machine_id, read_hardware_ids};
+use mio_store::{MemoryStore, SecureStore, SqliteStore, Store, derive, load_or_create_salt};
+use mio_system::stick::Stick;
+use mio_ui::{DataState, Deps};
 
 fn open_folder_store(dir: &Path) -> Arc<dyn Store> {
-    match SqliteStore::open(&dir.join("animeos.db")) {
+    match SqliteStore::open(&dir.join("mio.db")) {
         Ok(store) => Arc::new(store),
         Err(e) => {
-            eprintln!("animeos: cannot open the store in {}: {e:#}", dir.display());
+            eprintln!("mio: cannot open the store in {}: {e:#}", dir.display());
             Arc::new(MemoryStore::new())
         }
     }
@@ -25,16 +25,16 @@ fn open_folder_store(dir: &Path) -> Arc<dyn Store> {
 fn open_stick_store(mount: &Path) -> (Arc<dyn Store>, DataState, Option<Stick>) {
     let ram = |state| (Arc::new(MemoryStore::new()) as Arc<dyn Store>, state, None);
     let Some(stick) = Stick::find(mount) else {
-        eprintln!("animeos: no data partition on the stick, so nothing is saved");
+        eprintln!("mio: no data partition on the stick, so nothing is saved");
         return ram(DataState::NoRoom);
     };
-    let root = mount.join("animeos");
+    let root = mount.join("mio");
     let opened = (|| -> anyhow::Result<SecureStore> {
         let salt = load_or_create_salt(&root.join("install-salt"))?;
         let machine = machine_id(&read_hardware_ids());
         if machine.is_none() {
             eprintln!(
-                "animeos: this machine has no usable hardware ID, so its data is not bound to it"
+                "mio: this machine has no usable hardware ID, so its data is not bound to it"
             );
         }
         let keys = derive(machine.as_ref(), &salt);
@@ -42,11 +42,11 @@ fn open_stick_store(mount: &Path) -> (Arc<dyn Store>, DataState, Option<Stick>) 
     })();
     match opened {
         Ok(store) => {
-            store.set_on_detach(animeos_ui::refresh);
+            store.set_on_detach(mio_ui::refresh);
             (Arc::new(store), DataState::Stick, Some(stick))
         }
         Err(e) => {
-            eprintln!("animeos: cannot open the saved data on the stick: {e:#}");
+            eprintln!("mio: cannot open the saved data on the stick: {e:#}");
             ram(DataState::Failed)
         }
     }
@@ -54,7 +54,7 @@ fn open_stick_store(mount: &Path) -> (Arc<dyn Store>, DataState, Option<Stick>) 
 
 fn open_store(args: &args::Args) -> (Arc<dyn Store>, DataState, Option<Stick>) {
     if args.data.is_none()
-        && let Some(mount) = std::env::var_os("ANIMEOS_STICK").map(PathBuf::from)
+        && let Some(mount) = std::env::var_os("MIO_STICK").map(PathBuf::from)
     {
         return open_stick_store(&mount);
     }
@@ -70,7 +70,7 @@ fn main() -> anyhow::Result<ExitCode> {
     let (store, data, stick) = open_store(&args);
     for folder in &args.add_folders {
         if let Err(e) = store.add_folder(folder.clone()) {
-            eprintln!("animeos: cannot add {}: {e:#}", folder.display());
+            eprintln!("mio: cannot add {}: {e:#}", folder.display());
         }
     }
     let player_config = PlayerConfig {
@@ -107,7 +107,7 @@ fn main() -> anyhow::Result<ExitCode> {
             .flatten(),
     };
     let selftest_input = args.selftest.then(|| args.input.clone()).flatten();
-    animeos_ui::run(deps, |remote| {
+    mio_ui::run(deps, |remote| {
         if args.selftest {
             let args = args.clone();
             std::thread::spawn(move || selftest::run(args, remote, selftest_input));

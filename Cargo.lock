@@ -97,138 +97,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "animeos"
-version = "0.0.0"
-dependencies = [
- "animeos-core",
- "animeos-player",
- "animeos-sources",
- "animeos-store",
- "animeos-system",
- "animeos-ui",
- "anyhow",
-]
-
-[[package]]
-name = "animeos-anilist"
-version = "0.0.0"
-dependencies = [
- "animeos-core",
- "animeos-store",
- "anyhow",
- "image",
- "jikan_moe",
- "serde",
- "serde_json",
- "tokio",
- "ureq",
-]
-
-[[package]]
-name = "animeos-core"
-version = "0.0.0"
-dependencies = [
- "regex",
-]
-
-[[package]]
-name = "animeos-extensions"
-version = "0.0.0"
-dependencies = [
- "animeos-anilist",
- "animeos-core",
- "animeos-store",
- "animeos-torrent",
- "anyhow",
- "librqbit",
- "regex",
- "rquickjs",
- "serde",
- "serde_json",
- "tokio",
- "ureq",
- "url",
-]
-
-[[package]]
-name = "animeos-player"
-version = "0.0.0"
-dependencies = [
- "animeos-core",
- "anyhow",
- "libloading",
- "zune-core",
- "zune-jpeg",
-]
-
-[[package]]
-name = "animeos-sources"
-version = "0.0.0"
-dependencies = [
- "animeos-core",
- "anyhow",
- "tempfile",
-]
-
-[[package]]
-name = "animeos-store"
-version = "0.0.0"
-dependencies = [
- "animeos-core",
- "anyhow",
- "chacha20poly1305",
- "getrandom 0.3.4",
- "hkdf",
- "hmac",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2",
-]
-
-[[package]]
-name = "animeos-system"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "libc",
- "windows-sys 0.61.2",
- "zbus",
-]
-
-[[package]]
-name = "animeos-torrent"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "librqbit",
- "librqbit-core",
- "tokio",
-]
-
-[[package]]
-name = "animeos-ui"
-version = "0.0.0"
-dependencies = [
- "animeos-anilist",
- "animeos-core",
- "animeos-extensions",
- "animeos-player",
- "animeos-sources",
- "animeos-store",
- "animeos-system",
- "animeos-torrent",
- "anyhow",
- "raw-window-handle",
- "serde",
- "serde_json",
- "slint",
- "slint-build",
- "slint-interpreter",
- "wayland-client",
-]
-
-[[package]]
 name = "annotate-snippets"
 version = "0.12.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3848,6 +3716,138 @@ dependencies = [
 ]
 
 [[package]]
+name = "mio-anilist"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "image",
+ "jikan_moe",
+ "mio-core",
+ "mio-store",
+ "serde",
+ "serde_json",
+ "tokio",
+ "ureq",
+]
+
+[[package]]
+name = "mio-core"
+version = "0.0.0"
+dependencies = [
+ "regex",
+]
+
+[[package]]
+name = "mio-extensions"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "librqbit",
+ "mio-anilist",
+ "mio-core",
+ "mio-store",
+ "mio-torrent",
+ "regex",
+ "rquickjs",
+ "serde",
+ "serde_json",
+ "tokio",
+ "ureq",
+ "url",
+]
+
+[[package]]
+name = "mio-os"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "mio-core",
+ "mio-player",
+ "mio-sources",
+ "mio-store",
+ "mio-system",
+ "mio-ui",
+]
+
+[[package]]
+name = "mio-player"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "libloading",
+ "mio-core",
+ "zune-core",
+ "zune-jpeg",
+]
+
+[[package]]
+name = "mio-sources"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "mio-core",
+ "tempfile",
+]
+
+[[package]]
+name = "mio-store"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "chacha20poly1305",
+ "getrandom 0.3.4",
+ "hkdf",
+ "hmac",
+ "mio-core",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "mio-system"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "libc",
+ "windows-sys 0.61.2",
+ "zbus",
+]
+
+[[package]]
+name = "mio-torrent"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "librqbit",
+ "librqbit-core",
+ "tokio",
+]
+
+[[package]]
+name = "mio-ui"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "mio-anilist",
+ "mio-core",
+ "mio-extensions",
+ "mio-player",
+ "mio-sources",
+ "mio-store",
+ "mio-system",
+ "mio-torrent",
+ "raw-window-handle",
+ "serde",
+ "serde_json",
+ "slint",
+ "slint-build",
+ "slint-interpreter",
+ "wayland-client",
+]
+
+[[package]]
 name = "moxcms"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6087,8 +6087,8 @@ dependencies = [
 name = "spike-slint-mpv"
 version = "0.0.0"
 dependencies = [
- "animeos-player",
  "anyhow",
+ "mio-player",
  "raw-window-handle",
  "slint",
  "slint-build",
@@ -7862,6 +7862,7 @@ name = "xtask"
 version = "0.0.0"
 dependencies = [
  "getrandom 0.3.4",
+ "sha2",
  "windows-sys 0.61.2",
 ]
 

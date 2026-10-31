@@ -1,4 +1,4 @@
-use animeos_anilist::Show;
+use mio_anilist::Show;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 

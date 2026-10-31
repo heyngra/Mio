@@ -1,11 +1,11 @@
 [Unit]
-Description=Anime OS boot self-check (phase 0 spike)
+Description=Mio boot self-check (phase 0 spike)
 After=multi-user.target systemd-udev-settle.service
 Wants=systemd-udev-settle.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/bin/animeos-boot-check
+ExecStart=/usr/local/bin/mio-boot-check
 StandardOutput=journal+console
 StandardError=journal+console
 TimeoutStartSec=900

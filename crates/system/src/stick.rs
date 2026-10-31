@@ -98,7 +98,7 @@ mod linux {
             let source = source_of(&info, mount)?;
             let partition = Path::new(&source).file_name()?.to_str()?.to_owned();
             let disk = disk_of(&partition)?;
-            let id = fs::read(mount.join("animeos/install-salt")).ok();
+            let id = fs::read(mount.join("mio/install-salt")).ok();
             Some(Self {
                 mount: mount.to_path_buf(),
                 partition,
@@ -123,7 +123,7 @@ mod linux {
             let fd = open_uevents()?;
             let mount = mount.to_path_buf();
             std::thread::Builder::new()
-                .name("animeos-stick-return".into())
+                .name("mio-stick-return".into())
                 .spawn(move || {
                     let mut buf = vec![0u8; 8192];
                     loop {
@@ -148,7 +148,7 @@ mod linux {
                         }
                         match remount(&name, &mount) {
                             Ok(stick) => on_back(stick),
-                            Err(e) => eprintln!("animeos: cannot mount the stick again: {e:#}"),
+                            Err(e) => eprintln!("mio: cannot mount the stick again: {e:#}"),
                         }
                     }
                     unsafe { libc::close(fd) };
@@ -164,7 +164,7 @@ mod linux {
             let fd = open_uevents()?;
             let stick = self.clone();
             std::thread::Builder::new()
-                .name("animeos-stick".into())
+                .name("mio-stick".into())
                 .spawn(move || {
                     let names = [stick.partition.as_str(), stick.disk.as_str()];
                     let mut buf = vec![0u8; 8192];
@@ -261,7 +261,7 @@ mod linux {
             bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
         }
         let disk = disk_of(name).context("finding the disk of the partition")?;
-        let id = fs::read(mount.join("animeos/install-salt")).ok();
+        let id = fs::read(mount.join("mio/install-salt")).ok();
         Ok(Stick {
             mount: mount.to_path_buf(),
             partition: name.to_owned(),
@@ -299,18 +299,18 @@ mod other {
         }
 
         pub fn watch(&self, _on_removed: impl FnOnce() + Send + 'static) -> Result<()> {
-            bail!("the data stick only exists on the Anime OS image")
+            bail!("the data stick only exists on the Mio image")
         }
 
         pub fn watch_return(
             _mount: &Path,
             _on_back: impl Fn(Stick) + Send + 'static,
         ) -> Result<()> {
-            bail!("the data stick only exists on the Anime OS image")
+            bail!("the data stick only exists on the Mio image")
         }
 
         pub fn eject(&self) -> Result<()> {
-            bail!("the data stick only exists on the Anime OS image")
+            bail!("the data stick only exists on the Mio image")
         }
 
         pub fn cleanup(&self) {}
@@ -323,13 +323,13 @@ mod tests {
 
     const INFO: &str = "\
 24 29 0:22 / /sys rw,nosuid,nodev,noexec,relatime shared:7 - sysfs sysfs rw\n\
-91 29 8:3 / /run/animeos/stick rw,nosuid,nodev,noexec,noatime shared:40 - ext4 /dev/sda3 rw,errors=remount-ro\n\
+91 29 8:3 / /run/mio/stick rw,nosuid,nodev,noexec,noatime shared:40 - ext4 /dev/sda3 rw,errors=remount-ro\n\
 92 29 8:4 / /mnt/with\\040space rw - ext4 /dev/disk/by-label/My\\040Disk rw\n";
 
     #[test]
     fn finds_the_device_of_a_mount() {
         assert_eq!(
-            source_of(INFO, Path::new("/run/animeos/stick")).as_deref(),
+            source_of(INFO, Path::new("/run/mio/stick")).as_deref(),
             Some("/dev/sda3")
         );
         assert_eq!(

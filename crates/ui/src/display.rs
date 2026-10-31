@@ -21,14 +21,14 @@ pub fn watch_wayland(
     on_panel: impl Fn(Panel) + Send + 'static,
 ) {
     let spawned = std::thread::Builder::new()
-        .name("animeos-outputs".into())
+        .name("mio-outputs".into())
         .spawn(move || {
             if let Err(e) = linux::run(on_rate, on_panel) {
-                eprintln!("animeos: cannot read the display refresh rate: {e}");
+                eprintln!("mio: cannot read the display refresh rate: {e}");
             }
         });
     if let Err(e) = spawned {
-        eprintln!("animeos: cannot start the output watcher: {e}");
+        eprintln!("mio: cannot start the output watcher: {e}");
     }
 }
 

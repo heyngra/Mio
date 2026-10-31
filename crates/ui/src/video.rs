@@ -3,7 +3,7 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use animeos_player::{GlResolver, NativeDisplay, Player};
+use mio_player::{GlResolver, NativeDisplay, Player};
 use slint::{ComponentHandle, GraphicsAPI};
 
 use crate::AppWindow;

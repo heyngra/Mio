@@ -105,7 +105,7 @@ impl App {
                     .flatten()
                     .unwrap_or_else(|| self.current_layout_code());
                 rows = close(
-                    animeos_system::LAYOUTS
+                    mio_system::LAYOUTS
                         .iter()
                         .enumerate()
                         .map(|(i, l)| choice(i, "keyboard", l.name, "", l.code == current, false))

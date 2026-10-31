@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use animeos_player::{Player, PlayerConfig, State};
+use mio_player::{Player, PlayerConfig, State};
 
 fn config() -> PlayerConfig {
     PlayerConfig {
@@ -186,7 +186,7 @@ fn position_follows_seeks_in_both_directions() {
 fn seek_previews_arrive_as_frames() {
     let Some(path) = clip() else { return };
     let (tx, rx) = std::sync::mpsc::channel();
-    let thumbs = match animeos_player::Thumbnailer::new(move |frame| {
+    let thumbs = match mio_player::Thumbnailer::new(move |frame| {
         let _ = tx.send(frame);
     }) {
         Ok(t) => t,

@@ -1,6 +1,6 @@
-use animeos_core::library::Library;
-use animeos_core::resume::{Progress, ResumeState, classify};
-use animeos_store::{MemoryStore, Store};
+use mio_core::library::Library;
+use mio_core::resume::{Progress, ResumeState, classify};
+use mio_store::{MemoryStore, Store};
 
 use crate::grid::GridNav;
 use crate::home::{Card, Cell, format_of, series_card};
@@ -417,9 +417,9 @@ fn collect(library: &Library, store: &dyn Store) -> Vec<Entry> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use animeos_core::library::build_library;
-    use animeos_core::media::{FileEntry, MediaKey};
-    use animeos_store::WatchRecord;
+    use mio_core::library::build_library;
+    use mio_core::media::{FileEntry, MediaKey};
+    use mio_store::WatchRecord;
     use std::path::PathBuf;
 
     fn library() -> Library {

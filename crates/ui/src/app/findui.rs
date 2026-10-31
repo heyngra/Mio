@@ -1,9 +1,9 @@
 use std::time::Duration;
 
-use animeos_anilist::ArtKind;
-use animeos_core::batch::Wanted;
-use animeos_extensions::{Prefs, Release, SEED_FLOOR, SearchOutcome, SearchRequest, Status, build_query, is_batch, pick_release};
-use animeos_torrent::Link;
+use mio_anilist::ArtKind;
+use mio_core::batch::Wanted;
+use mio_extensions::{Prefs, Release, SEED_FLOOR, SearchOutcome, SearchRequest, Status, build_query, is_batch, pick_release};
+use mio_torrent::Link;
 use slint::{ComponentHandle, ModelRc, SharedString, TimerMode, VecModel};
 
 use super::torrents::Target;
@@ -120,7 +120,7 @@ fn quality_label(resolution: Option<u32>) -> String {
 }
 
 fn decode_key(release: &Release) -> Option<&'static str> {
-    use animeos_extensions::Codec;
+    use mio_extensions::Codec;
     match release.codec {
         Some(Codec::Av1) => Some("av1"),
         Some(Codec::Hevc) if release.ten_bit => Some("hevc10"),
@@ -175,7 +175,7 @@ fn layout_rows(releases: &[Release], warns: &[bool], batch: bool, res: u8, dual:
 
 const DECODED: &str = "hw.";
 
-pub(super) fn load_decoded(store: &dyn animeos_store::Store) -> std::collections::HashMap<String, bool> {
+pub(super) fn load_decoded(store: &dyn mio_store::Store) -> std::collections::HashMap<String, bool> {
     store
         .settings_with_prefix(DECODED)
         .unwrap_or_default()
@@ -258,7 +258,7 @@ impl App {
 
     pub(super) fn find_next_missing(&self, index: usize) -> Option<(i64, u32)> {
         let state = self.series.as_ref().filter(|s| s.index == index)?;
-        let after = state.states.iter().rposition(|s| *s == animeos_core::resume::ResumeState::Watched).map_or(0, |last| last + 1);
+        let after = state.states.iter().rposition(|s| *s == mio_core::resume::ResumeState::Watched).map_or(0, |last| last + 1);
         let missing = |row: &Row| match row {
             Row::Remote { show, episode } => Some((*show, *episode)),
             Row::Local(_) => None,
@@ -281,7 +281,7 @@ impl App {
 
     pub(super) fn release_warn(&self, release: &Release) -> bool {
         release.hard_to_decode
-            && decode_key(release).is_none_or(|key| may_stutter(animeos_player::hwdec::answer(key), self.decode_known(key)))
+            && decode_key(release).is_none_or(|key| may_stutter(mio_player::hwdec::answer(key), self.decode_known(key)))
     }
 
     fn auto_key(show: i64) -> String {
@@ -586,7 +586,7 @@ impl App {
         let Some(show) = self.find.as_ref().map(|f| f.show) else { return };
         let on = !self.auto_on(show);
         if let Err(e) = self.store.set_setting(&Self::auto_key(show), if on { "1" } else { "0" }) {
-            eprintln!("animeos: cannot save the auto-pick choice: {e:#}");
+            eprintln!("mio: cannot save the auto-pick choice: {e:#}");
         }
         self.sync_find();
     }
@@ -693,7 +693,7 @@ impl App {
         let Some(ui) = self.ui() else { return };
         let Some(find) = &self.find else { return };
         let state = self.find_state();
-        let now = animeos_anilist::now();
+        let now = mio_anilist::now();
         let names = |r: &Release| {
             r.sources
                 .first()
@@ -854,7 +854,7 @@ pub(super) fn wire(ui: &crate::AppWindow) {
 
 #[cfg(test)]
 mod tests {
-    use animeos_extensions::choose;
+    use mio_extensions::choose;
 
     use super::*;
 
@@ -868,7 +868,7 @@ mod tests {
             downloads: 0,
             size: 1 << 30,
             date: String::new(),
-            accuracy: animeos_extensions::Accuracy::High,
+            accuracy: mio_extensions::Accuracy::High,
             kind: None,
             sources: Vec::new(),
             group: Some(group.into()),

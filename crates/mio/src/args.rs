@@ -45,7 +45,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Args {
 }
 
 pub fn data_dir(explicit: Option<PathBuf>) -> PathBuf {
-    if let Some(dir) = explicit.or_else(|| std::env::var_os("ANIMEOS_DATA").map(PathBuf::from)) {
+    if let Some(dir) = explicit.or_else(|| std::env::var_os("MIO_DATA").map(PathBuf::from)) {
         return dir;
     }
     let base = if cfg!(windows) {
@@ -55,7 +55,7 @@ pub fn data_dir(explicit: Option<PathBuf>) -> PathBuf {
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
     };
-    base.unwrap_or_else(std::env::temp_dir).join("animeos")
+    base.unwrap_or_else(std::env::temp_dir).join("mio")
 }
 
 #[cfg(test)]

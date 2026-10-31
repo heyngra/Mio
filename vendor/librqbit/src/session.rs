@@ -718,7 +718,7 @@ impl Session {
                     b
                 };
 
-                // The image has no system certificate store: trust the bundled roots instead (animeos patch).
+                // The image has no system certificate store: trust the bundled roots instead (mio patch).
                 #[cfg(feature = "rust-tls")]
                 let builder = builder.tls_certs_only(
                     webpki_root_certs::TLS_SERVER_ROOT_CERTS

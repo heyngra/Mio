@@ -3,8 +3,8 @@ use std::net::{Ipv4Addr, TcpStream};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use animeos_torrent::stats::{MAP_AHEAD, MAP_PLAYHEAD};
-use animeos_torrent::{Config, Engine, Link, State};
+use mio_torrent::stats::{MAP_AHEAD, MAP_PLAYHEAD};
+use mio_torrent::{Config, Engine, Link, State};
 
 mod common;
 use common::*;
@@ -113,7 +113,7 @@ fn quiet_core_config(fixture: &Fixture) -> Config {
     }
 }
 
-fn session_torrents(core: &animeos_torrent::engine::Core) -> usize {
+fn session_torrents(core: &mio_torrent::engine::Core) -> usize {
     core.session.with_torrents(|torrents| torrents.count())
 }
 
@@ -122,7 +122,7 @@ fn opening_a_torrent_that_is_already_in_the_session_shares_it_and_the_last_holde
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
         let fixture = Fixture::new("shared-open").await.unwrap();
-        let core = animeos_torrent::engine::Core::new(quiet_core_config(&fixture)).await.unwrap();
+        let core = mio_torrent::engine::Core::new(quiet_core_config(&fixture)).await.unwrap();
         let add = || librqbit::AddTorrent::from_bytes(fixture.torrent_bytes.clone());
         let (a, b) = tokio::join!(core.open(add), core.open(add));
         let (a, b) = (a.expect("first open"), b.expect("second open"));

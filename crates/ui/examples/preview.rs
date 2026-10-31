@@ -75,7 +75,7 @@ fn capture(ui: &ComponentInstance, out: &Path) {
     match ui.window().take_snapshot() {
         Ok(buffer) => {
             let (w, h) = (buffer.width(), buffer.height());
-            match animeos_ui::write_png(out, w, h, buffer.as_bytes()) {
+            match mio_ui::write_png(out, w, h, buffer.as_bytes()) {
                 Ok(()) => println!("preview: {} ({w}x{h})", out.display()),
                 Err(e) => eprintln!("preview: cannot write {}: {e}", out.display()),
             }

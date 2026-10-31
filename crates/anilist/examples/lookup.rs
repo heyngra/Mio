@@ -3,10 +3,10 @@ use std::sync::Arc;
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
-use animeos_anilist::{Ask, Event, Filter, Service, now, queries};
-use animeos_core::library::build_library;
-use animeos_core::media::FileEntry;
-use animeos_store::{SqliteStore, Store};
+use mio_anilist::{Ask, Event, Filter, Service, now, queries};
+use mio_core::library::build_library;
+use mio_core::media::FileEntry;
+use mio_store::{SqliteStore, Store};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();

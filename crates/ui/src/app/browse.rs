@@ -2,11 +2,11 @@ use std::sync::Arc;
 
 use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
 
-use animeos_anilist::{ArtKind, Filter, Show};
-use animeos_core::library::{Episode, Series};
-use animeos_core::resume::ResumeState;
-use animeos_sources::drives::{self, Place};
-use animeos_sources::local::EntryKind;
+use mio_anilist::{ArtKind, Filter, Show};
+use mio_core::library::{Episode, Series};
+use mio_core::resume::ResumeState;
+use mio_sources::drives::{self, Place};
+use mio_sources::local::EntryKind;
 
 use super::picker::Pick;
 use super::{App, SearchStatus, ShelfKind};
@@ -25,7 +25,7 @@ use crate::browser::Location;
 use crate::{Browse, CardData, DriveData, EpisodeData, FileData, FilesData, FilterItem, HeroData, SeriesData, ShelfData, SourceData};
 
 fn episode_number(episode: &Episode, index: usize) -> String {
-    use animeos_core::parse::Kind;
+    use mio_core::parse::Kind;
     match (&episode.parsed.kind, &episode.parsed.episode) {
         (Kind::Special(label), Some(e)) => format!("{label} {}", e.number),
         (Kind::Special(label), None) => label.clone(),
@@ -622,9 +622,9 @@ impl App {
     }
 
     fn episode_watched(&self, show: i64, episode: u32) -> bool {
-        let record = self.store.watch(&animeos_core::media::MediaKey::al(show, episode)).ok().flatten();
-        let progress = record.map(|r| animeos_core::resume::Progress { position: r.position, duration: r.duration });
-        animeos_core::resume::classify(progress) == animeos_core::resume::ResumeState::Watched
+        let record = self.store.watch(&mio_core::media::MediaKey::al(show, episode)).ok().flatten();
+        let progress = record.map(|r| mio_core::resume::Progress { position: r.position, duration: r.duration });
+        mio_core::resume::classify(progress) == mio_core::resume::ResumeState::Watched
     }
 
     pub(super) fn annotate_library(&mut self) {
@@ -649,7 +649,7 @@ impl App {
         if genres.is_empty() {
             self.push_toast(
                 crate::overlays::Toast::new(Kind::Info, "tag", "No genres yet")
-                    .body("They come from AniList once Anime OS is online."),
+                    .body("They come from AniList once Mio is online."),
             );
             return;
         }
@@ -952,7 +952,7 @@ impl App {
         let token = self.meta.token();
         self.search.anilist.token = token;
         self.search.anilist.loading = true;
-        self.meta.ask(animeos_anilist::Ask::Browse { token, filter, page });
+        self.meta.ask(mio_anilist::Ask::Browse { token, filter, page });
         if self.screen == Screen::Search {
             self.sync_search();
         }
@@ -1155,7 +1155,7 @@ impl App {
             self.show_screen();
             return;
         }
-        let now = animeos_anilist::now();
+        let now = mio_anilist::now();
         let today = calendar::day_of(now, calendar::local_offset());
         let (this_year, _, _) = calendar::civil(today);
         let (season, year) = calendar::season_of(today);
@@ -1388,7 +1388,7 @@ impl App {
             .iter()
             .enumerate()
             .map(|(i, place)| {
-                let readonly = place.path.starts_with("/run/animeos/mnt");
+                let readonly = place.path.starts_with("/run/mio/mnt");
                 DriveData {
                     name: place.name.clone().into(),
                     subtitle: if place.locked {
@@ -1430,7 +1430,7 @@ impl App {
                 let (kind, meta) = match entry.kind {
                     EntryKind::Dir => (0, SharedString::from("Folder")),
                     EntryKind::Video => {
-                        let label = crate::fmt::episode_label(&animeos_core::parse::parse_filename(
+                        let label = crate::fmt::episode_label(&mio_core::parse::parse_filename(
                             &entry.name,
                         ));
                         let meta = match label {
@@ -1518,7 +1518,7 @@ impl App {
     fn locked_drive_toast(&mut self) {
         self.push_toast(
             crate::overlays::Toast::new(Kind::Info, "lock", "This drive is encrypted").body(
-                "Windows encrypted it with BitLocker or Device encryption, so Anime OS cannot read it. Turn                  encryption off in Windows to play from it here.",
+                "Windows encrypted it with BitLocker or Device encryption, so Mio cannot read it. Turn                  encryption off in Windows to play from it here.",
             ),
         );
     }
@@ -1766,7 +1766,7 @@ impl App {
             let key = episode.file.key();
             let known = self.store.watch(&key).ok().flatten().map_or(0.0, |r| r.duration);
             let duration = known.max(1.0);
-            let record = animeos_store::WatchRecord {
+            let record = mio_store::WatchRecord {
                 key,
                 title: crate::fmt::display_title(&episode.file.path),
                 position: duration,
@@ -1913,9 +1913,9 @@ fn series_key(state: &mut SeriesState, input: Input, long: bool) -> SeriesKey {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use animeos_core::library::build_library;
-    use animeos_core::media::FileEntry;
-    use animeos_store::MemoryStore;
+    use mio_core::library::build_library;
+    use mio_core::media::FileEntry;
+    use mio_store::MemoryStore;
     use std::path::PathBuf;
 
     fn series() -> Series {

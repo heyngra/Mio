@@ -1,5 +1,5 @@
-use animeos_store::Store;
-use animeos_torrent::Budget;
+use mio_store::Store;
+use mio_torrent::Budget;
 
 use crate::browser::human_size;
 use crate::status::format_speed;
@@ -100,7 +100,7 @@ pub fn upload_limit_choices() -> Vec<Option<u32>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use animeos_store::MemoryStore;
+    use mio_store::MemoryStore;
 
     fn machine() -> Budget {
         Budget { torrent_bytes: 3 << 30, mpv_bytes: 150 << 20 }

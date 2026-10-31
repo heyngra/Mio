@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
-use animeos_core::media::MediaKey;
+use mio_core::media::MediaKey;
 use anyhow::Result;
 
 use crate::{Store, WatchRecord, folder_string};

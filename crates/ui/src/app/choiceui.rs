@@ -1,4 +1,4 @@
-use animeos_system::{local_hm, timezone};
+use mio_system::{local_hm, timezone};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use super::onboardingui::{choice, close};
@@ -44,7 +44,7 @@ impl App {
         let Some(zone) = self.zones.get(index) else { return };
         let name = zone.name.clone();
         if save && let Err(e) = self.store.set_setting("timezone", &name) {
-            eprintln!("animeos: cannot save the time zone: {e:#}");
+            eprintln!("mio: cannot save the time zone: {e:#}");
         }
         if self.tz_nav.index() != index || timezone::current() != name {
             self.tz_nav.select(index);
@@ -149,7 +149,7 @@ impl App {
             .ok()
             .flatten()
             .unwrap_or_else(|| self.current_layout_code());
-        let rows = animeos_system::LAYOUTS
+        let rows = mio_system::LAYOUTS
             .iter()
             .enumerate()
             .map(|(i, l)| choice(i, "keyboard", l.name, "", l.code == current, false))

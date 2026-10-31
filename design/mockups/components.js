@@ -32,7 +32,7 @@ function rail(active, { torrents = 1 } = {}) {
       ${id === "torrents" && torrents ? `<div class="badge">${torrents}</div>` : ""}
     </div>`;
   return `<div class="rail">
-    <div class="logo">AO</div>
+    <div class="logo">澪</div>
     ${NAV.map(item).join("")}
     <div class="spacer"></div>
     ${item(["settings", "settings", "Settings"])}

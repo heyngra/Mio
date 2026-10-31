@@ -4,7 +4,7 @@ use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use animeos_extensions::runtime::{Config, Handle, Job, ModuleStore, Modules};
+use mio_extensions::runtime::{Config, Handle, Job, ModuleStore, Modules};
 use common::{Reply, Server};
 
 fn modules(code: &[(&str, &str)]) -> Modules {
@@ -176,7 +176,7 @@ fn fetch_can_be_aborted_and_a_big_body_is_refused() {
         std::thread::sleep(Duration::from_millis(1500));
         Reply::ok("late")
     });
-    server.route("/big", |_| Reply::ok(vec![b'x'; (animeos_extensions::http::MAX_BODY + 10) as usize]));
+    server.route("/big", |_| Reply::ok(vec![b'x'; (mio_extensions::http::MAX_BODY + 10) as usize]));
     let base = server.url("");
     let code = format!(
         "const base = '{base}'; export default {{ async single() {{

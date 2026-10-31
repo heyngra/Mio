@@ -40,7 +40,7 @@ pub struct Thumbnailer {
 
 impl Thumbnailer {
     pub fn new(ready: impl Fn(Frame) + Send + 'static) -> Result<Self> {
-        let dir = std::env::temp_dir().join(format!("animeos-thumbs-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("mio-thumbs-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir)?;
         let shared = Arc::new(Shared {
@@ -50,10 +50,10 @@ impl Thumbnailer {
         });
         let worker = shared.clone();
         let thread = std::thread::Builder::new()
-            .name("animeos-thumbs".into())
+            .name("mio-thumbs".into())
             .spawn(move || {
                 if let Err(e) = run(&worker, &dir, &ready) {
-                    eprintln!("animeos: seek previews are off: {e:#}");
+                    eprintln!("mio: seek previews are off: {e:#}");
                 }
                 let _ = std::fs::remove_dir_all(&dir);
             })?;

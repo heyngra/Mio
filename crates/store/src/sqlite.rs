@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
-use animeos_core::media::MediaKey;
+use mio_core::media::MediaKey;
 use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
@@ -244,7 +244,7 @@ mod tests {
 
     impl TempDir {
         fn new(name: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!("animeos-store-{name}-{}", process::id()));
+            let dir = std::env::temp_dir().join(format!("mio-store-{name}-{}", process::id()));
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).unwrap();
             Self(dir)
@@ -270,7 +270,7 @@ mod tests {
     #[test]
     fn survives_reopen() {
         let dir = TempDir::new("reopen");
-        let path = dir.0.join("nested").join("deeper").join("animeos.db");
+        let path = dir.0.join("nested").join("deeper").join("mio.db");
         let saved = record("/a/ep1.mkv", 7);
         {
             let store = SqliteStore::open(&path).unwrap();
@@ -303,7 +303,7 @@ mod tests {
     #[test]
     fn newer_schema_is_rejected() {
         let dir = TempDir::new("newer");
-        let path = dir.0.join("animeos.db");
+        let path = dir.0.join("mio.db");
         drop(SqliteStore::open(&path).unwrap());
         let conn = Connection::open(&path).unwrap();
         conn.pragma_update(None, "user_version", MIGRATIONS.len() + 1)
@@ -315,7 +315,7 @@ mod tests {
     #[test]
     fn corrupt_file_is_an_error() {
         let dir = TempDir::new("corrupt");
-        let path = dir.0.join("animeos.db");
+        let path = dir.0.join("mio.db");
         fs::write(
             &path,
             b"this is definitely not a sqlite database, just text".repeat(100),

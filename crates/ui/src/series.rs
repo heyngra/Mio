@@ -1,10 +1,10 @@
 use std::path::Path;
 
-use animeos_anilist::Show;
-use animeos_core::library::Series;
-use animeos_core::media::MediaKey;
-use animeos_core::resume::{Progress, ResumeState, classify};
-use animeos_store::Store;
+use mio_anilist::Show;
+use mio_core::library::Series;
+use mio_core::media::MediaKey;
+use mio_core::resume::{Progress, ResumeState, classify};
+use mio_store::Store;
 
 use crate::fmt;
 use crate::input::Input;
@@ -263,9 +263,9 @@ pub fn first_to_watch(states: &[ResumeState]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use animeos_core::library::build_library;
-    use animeos_core::media::{FileEntry, MediaKey};
-    use animeos_store::{MemoryStore, WatchRecord};
+    use mio_core::library::build_library;
+    use mio_core::media::{FileEntry, MediaKey};
+    use mio_store::{MemoryStore, WatchRecord};
     use std::path::PathBuf;
 
     fn series(count: usize) -> Series {

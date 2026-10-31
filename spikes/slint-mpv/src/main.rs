@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use animeos_player::{GlResolver, NativeDisplay, Player, PlayerConfig};
+use mio_player::{GlResolver, NativeDisplay, Player, PlayerConfig};
 use slint::ComponentHandle;
 
 const GL_TEXTURE_2D: u32 = 0x0DE1;

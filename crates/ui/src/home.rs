@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use animeos_core::library::{Library, Series};
-use animeos_core::resume::{Progress, ResumeState, classify};
-use animeos_store::WatchRecord;
+use mio_core::library::{Library, Series};
+use mio_core::resume::{Progress, ResumeState, classify};
+use mio_store::WatchRecord;
 
 use crate::fmt;
 use crate::grid::GridNav;
@@ -590,8 +590,8 @@ fn library_hero(library: &Library) -> Option<Hero> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use animeos_core::library::build_library;
-    use animeos_core::media::{FileEntry, MediaKey};
+    use mio_core::library::build_library;
+    use mio_core::media::{FileEntry, MediaKey};
 
     fn library() -> Library {
         build_library(

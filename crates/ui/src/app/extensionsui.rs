@@ -1,11 +1,11 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use animeos_extensions::{
+use mio_extensions::{
     Extensions, Options, RepositoryInfo, Setting, SettingKind, SettingOption, SourceInfo, Status, UpdateReport, loader,
     repository,
 };
-use animeos_store::Store;
+use mio_store::Store;
 use serde_json::Value;
 use slint::{ComponentHandle, ModelRc, VecModel};
 

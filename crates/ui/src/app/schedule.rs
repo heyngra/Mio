@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
 
-use animeos_anilist::{Airing, Ask, ArtKind, Filter, Show};
+use mio_anilist::{Airing, Ask, ArtKind, Filter, Show};
 
 use super::App;
 use super::preview::grid_step;
@@ -75,7 +75,7 @@ fn current_season(season: i64, now: i64, offset: i64) -> (&'static str, i64) {
 
 impl App {
     fn schedule_load(&mut self) {
-        let now = animeos_anilist::now();
+        let now = mio_anilist::now();
         let offset = calendar::local_offset();
         let state = &mut self.schedule;
         if state.mode == 0 {
@@ -144,7 +144,7 @@ impl App {
         if done {
             self.schedule.week_token = 0;
         }
-        let now = animeos_anilist::now();
+        let now = mio_anilist::now();
         let offset = calendar::local_offset();
         let (_, from) = week_start(self.schedule.week, now, offset);
         for airing in &airings {
@@ -160,7 +160,7 @@ impl App {
 
     pub(super) fn schedule_season_loaded(&mut self, page: u32, shows: Vec<Arc<Show>>, more: bool) {
         self.schedule.season_token = 0;
-        let now = animeos_anilist::now();
+        let now = mio_anilist::now();
         let season = current_season(self.schedule.season, now, calendar::local_offset());
         for show in &shows {
             self.meta.keep(show.clone());
@@ -177,7 +177,7 @@ impl App {
     }
 
     pub(super) fn schedule_failed(&mut self, token: u64) {
-        let now = animeos_anilist::now();
+        let now = mio_anilist::now();
         let offset = calendar::local_offset();
         if token == self.schedule.week_token {
             self.schedule.week_token = 0;
@@ -221,7 +221,7 @@ impl App {
 
     fn season_shows(&self) -> Vec<&Show> {
         if self.schedule.my_list {
-            let (season, year) = current_season(self.schedule.season, animeos_anilist::now(), calendar::local_offset());
+            let (season, year) = current_season(self.schedule.season, mio_anilist::now(), calendar::local_offset());
             let mut shows: Vec<&Show> = self
                 .library
                 .series
@@ -251,7 +251,7 @@ impl App {
     pub(super) fn sync_schedule(&mut self) {
         self.schedule_load();
         let Some(ui) = self.ui() else { return };
-        let now = animeos_anilist::now();
+        let now = mio_anilist::now();
         let offset = calendar::local_offset();
         let state = &self.schedule;
         let b = ui.global::<Browse>();
@@ -349,12 +349,12 @@ impl App {
                         ""
                     }
                 }
-                _ if state.week_failed.is_some_and(|(f, _)| f == start_of(monday, offset)) => "No connection. The schedule appears once Anime OS is online.",
+                _ if state.week_failed.is_some_and(|(f, _)| f == start_of(monday, offset)) => "No connection. The schedule appears once Mio is online.",
                 _ => "Loading...",
             }
         } else if state.shows.is_none() && !state.my_list {
             if state.season_token == 0 && state.season_failed.is_some() {
-                "No connection. The season appears once Anime OS is online."
+                "No connection. The season appears once Mio is online."
             } else {
                 "Loading..."
             }
@@ -430,7 +430,7 @@ impl App {
     }
 
     pub(super) fn schedule_show_clicked(&mut self, day: usize, index: usize) {
-        let now = animeos_anilist::now();
+        let now = mio_anilist::now();
         let id = self
             .schedule_days(now, calendar::local_offset())
             .get(day)
@@ -528,7 +528,7 @@ impl App {
             return None;
         }
         let days: Vec<usize> = self
-            .schedule_days(animeos_anilist::now(), calendar::local_offset())
+            .schedule_days(mio_anilist::now(), calendar::local_offset())
             .iter()
             .map(Vec::len)
             .collect();

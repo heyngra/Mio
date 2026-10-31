@@ -1,7 +1,7 @@
 #!/bin/sh
-say() { echo "ANIMEOS: $*"; }
+say() { echo "MIO: $*"; }
 
-MNT=/run/animeos/stick
+MNT=/run/mio/stick
 MIB=2048
 DATA_MIN_MIB=16
 DATA_MAX_MIB=256
@@ -30,7 +30,7 @@ append() {
 		return 1
 	fi
 	say "DATA creating $name ($((sectors / MIB)) MiB) on $disk from sector $start"
-	echo "start=$start, size=$sectors, type=$type, name=$name" | sfdisk --append --quiet --no-reread "$disk" >/run/animeos/sfdisk.log 2>&1 || return 1
+	echo "start=$start, size=$sectors, type=$type, name=$name" | sfdisk --append --quiet --no-reread "$disk" >/run/mio/sfdisk.log 2>&1 || return 1
 	partx -u "$disk" >/dev/null 2>&1 || blockdev --rereadpt "$disk" >/dev/null 2>&1
 	udevadm settle --timeout=10 2>/dev/null
 	i=0
@@ -48,7 +48,7 @@ if [ -z "$data" ] || [ ! -b "$data" ]; then
 	[ "$data_mib" -lt "$DATA_MIN_MIB" ] && data_mib=$DATA_MIN_MIB
 	[ "$data_mib" -gt "$DATA_MAX_MIB" ] && data_mib=$DATA_MAX_MIB
 	if ! append data $((data_mib * MIB)) "$FS_TYPE_LINUX"; then
-		say "DATA none (no room for $data_mib MiB of saved data on $disk, or sfdisk failed: $(tail -n1 /run/animeos/sfdisk.log 2>/dev/null))"
+		say "DATA none (no room for $data_mib MiB of saved data on $disk, or sfdisk failed: $(tail -n1 /run/mio/sfdisk.log 2>/dev/null))"
 		exit 0
 	fi
 	data=$(readlink -f /dev/disk/by-partlabel/data 2>/dev/null)
@@ -59,12 +59,12 @@ if [ -z "$data" ] || [ ! -b "$data" ]; then
 fi
 
 if [ -z "$(blkid -o value -s TYPE "$data" 2>/dev/null)" ]; then
-	if ! mkfs.ext4 -q -F -L animeos-data -m 0 -E lazy_itable_init=1,lazy_journal_init=1 "$data" >/run/animeos/mkfs.log 2>&1; then
-		say "DATA none (mkfs failed: $(tail -n1 /run/animeos/mkfs.log))"
+	if ! mkfs.ext4 -q -F -L mio-data -m 0 -E lazy_itable_init=1,lazy_journal_init=1 "$data" >/run/mio/mkfs.log 2>&1; then
+		say "DATA none (mkfs failed: $(tail -n1 /run/mio/mkfs.log))"
 		exit 0
 	fi
 else
-	e2fsck -p "$data" >/run/animeos/fsck.log 2>&1 || say "DATA fsck says: $(tail -n1 /run/animeos/fsck.log)"
+	e2fsck -p "$data" >/run/mio/fsck.log 2>&1 || say "DATA fsck says: $(tail -n1 /run/mio/fsck.log)"
 fi
 
 if [ ! -b /dev/disk/by-partlabel/root-b ]; then

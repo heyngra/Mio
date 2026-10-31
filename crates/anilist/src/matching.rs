@@ -1,4 +1,4 @@
-use animeos_core::library::{Series, meaningful_title, series_key};
+use mio_core::library::{Series, meaningful_title, series_key};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Query {
@@ -207,8 +207,8 @@ pub fn best(query: &Query, candidates: &[Candidate]) -> Option<(usize, Score)> {
 mod tests {
     use std::path::PathBuf;
 
-    use animeos_core::library::build_library;
-    use animeos_core::media::FileEntry;
+    use mio_core::library::build_library;
+    use mio_core::media::FileEntry;
 
     use super::*;
 

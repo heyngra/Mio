@@ -7,10 +7,10 @@ use std::sync::Arc;
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
-use animeos_anilist::Show;
-use animeos_extensions::runtime::Config;
-use animeos_extensions::{Extensions, Options, Prefs, SearchOutcome, SearchRequest, SourceInfo, Status, build_query};
-use animeos_store::{SqliteStore, Store};
+use mio_anilist::Show;
+use mio_extensions::runtime::Config;
+use mio_extensions::{Extensions, Options, Prefs, SearchOutcome, SearchRequest, SourceInfo, Status, build_query};
+use mio_store::{SqliteStore, Store};
 use common::{Reply, Server};
 use serde_json::{Value, json};
 
@@ -170,12 +170,12 @@ fn a_repository_loads_and_a_query_gives_a_ranked_answer() {
 
 #[test]
 fn a_pick_opens_finds_its_file_and_plays_under_the_episode_key() {
-    use animeos_core::batch::{BatchFile, Wanted, pick_episode};
-    use animeos_core::media::MediaKey;
-    use animeos_store::WatchRecord;
-    use animeos_extensions::choose;
-    use animeos_store::AliasStore;
-    use animeos_torrent::{Config as TorrentConfig, Engine, Link};
+    use mio_core::batch::{BatchFile, Wanted, pick_episode};
+    use mio_core::media::MediaKey;
+    use mio_store::WatchRecord;
+    use mio_extensions::choose;
+    use mio_store::AliasStore;
+    use mio_torrent::{Config as TorrentConfig, Engine, Link};
 
     let rt = tokio::runtime::Runtime::new().unwrap();
     let fixture = rt.block_on(seeder::Fixture::new("m4-play")).unwrap();
@@ -186,7 +186,7 @@ fn a_pick_opens_finds_its_file_and_plays_under_the_episode_key() {
     load(&ext, &server.url("/repo/index.json"));
 
     let first = ask(&ext, request(5, false)).releases;
-    let warn = |r: &animeos_extensions::Release| r.hard_to_decode;
+    let warn = |r: &mio_extensions::Release| r.hard_to_decode;
     let picked = choose(&first, None, warn).expect("a release");
     assert_eq!(first[picked].hash, hash);
     assert!(first[picked].best);
@@ -244,8 +244,8 @@ fn a_pick_opens_finds_its_file_and_plays_under_the_episode_key() {
 
 #[test]
 fn a_batch_streams_the_file_of_the_episode() {
-    use animeos_core::batch::{BatchFile, Wanted, pick_episode};
-    use animeos_torrent::{Config as TorrentConfig, Engine, Link};
+    use mio_core::batch::{BatchFile, Wanted, pick_episode};
+    use mio_torrent::{Config as TorrentConfig, Engine, Link};
     use std::io::{Read, Write};
 
     let rt = tokio::runtime::Runtime::new().unwrap();

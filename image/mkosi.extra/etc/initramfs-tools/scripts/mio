@@ -1,0 +1,191 @@
+mount_top()
+{
+	:
+}
+
+mount_premount()
+{
+	:
+}
+
+mount_bottom()
+{
+	:
+}
+
+mio_say()
+{
+	if [ "$mio_splash" = 1 ]; then
+		echo "mio: $*" >/dev/kmsg 2>/dev/null
+	else
+		echo "mio: $*" >&2
+	fi
+}
+
+mio_progress()
+{
+	[ "$mio_splash" = 1 ] && plymouth system-update --progress="$1" 2>/dev/null
+	return 0
+}
+
+mio_message()
+{
+	[ "$mio_splash" = 1 ] && plymouth display-message --text="$1" 2>/dev/null
+	return 0
+}
+
+mio_copy()
+{
+	c_total=$(($3 / 1048576))
+	c_at=0
+	: >"$2"
+	while [ "$c_at" -lt "$c_total" ]; do
+		c_n=$((c_total - c_at))
+		[ "$c_n" -gt 16 ] && c_n=16
+		dd if="$1" of="$2" bs=1M skip="$c_at" seek="$c_at" count="$c_n" iflag=fullblock conv=notrunc 2>/dev/null || return 1
+		c_at=$((c_at + c_n))
+		mio_progress $((c_at * 70 / c_total))
+	done
+}
+
+mio_meminfo_kb()
+{
+	while read -r key value unit; do
+		if [ "$key" = "$1:" ]; then
+			echo "$value"
+			return
+		fi
+	done < /proc/meminfo
+}
+
+mio_squashfs_size()
+{
+	set -- $(dd if="$1" bs=1 skip=40 count=8 2>/dev/null | od -An -v -tu1)
+	[ $# -eq 8 ] || return 1
+	echo $(($1 + ($2 << 8) + ($3 << 16) + ($4 << 24) + ($5 << 32) + ($6 << 40)))
+}
+
+mio_diagnose()
+{
+	d_dev="$1"
+	d_bytes="$2"
+	d_want="$3"
+	d_trailer=$(dd if="$d_dev" bs=1M skip=$((d_want / 1048576)) count=1 iflag=fullblock 2>/dev/null | head -c 200 | head -n 1 | tr -cd 'a-z0-9 -')
+	set -- $d_trailer
+	if [ "$1" != mio-root-sha256 ]; then
+		mio_say "CHECK: no checksum trailer after the root image: the image on the stick is incomplete or damaged."
+		mio_say "CHECK: re-flash it (Rufus: close and reopen it first, so it re-reads the file size)."
+		return
+	fi
+	d_expected="$2"
+	d_size="$3"
+	mio_say "CHECK: verifying the root image checksum (a few seconds)"
+	d_actual=$(head -c "$d_size" "$d_dev" | sha256sum | cut -d' ' -f1)
+	if [ "$d_actual" = "$d_expected" ]; then
+		mio_say "CHECK: the root image on the stick is intact (checksum matches); the failure has another cause."
+	else
+		mio_say "CHECK: checksum MISMATCH: the root image on the stick is corrupt. Re-flash it, or try another stick."
+	fi
+}
+
+mountroot()
+{
+	. /scripts/functions
+
+	slot=a
+	nocopy=0
+	mio_splash=0
+	for x in $(cat /proc/cmdline); do
+		case "$x" in
+		splash) [ -x /bin/plymouth ] || [ -x /usr/bin/plymouth ] || [ -x /sbin/plymouth ] && mio_splash=1 ;;
+		mio.slot=*) slot="${x#mio.slot=}" ;;
+		mio.nocopy) nocopy=1 ;;
+		esac
+	done
+
+	for m in loop squashfs overlay; do
+		modprobe "$m" 2>/dev/null
+	done
+
+	dev="/dev/disk/by-partlabel/root-$slot"
+	mio_say "waiting for $dev"
+	mio_message find
+	i=0
+	while [ ! -b "$dev" ]; do
+		if [ $i -ge 90 ]; then
+			panic "mio: root partition $dev did not appear. Is the USB stick plugged in?"
+		fi
+		udevadm settle --timeout=1 2>/dev/null
+		sleep 1
+		i=$((i + 1))
+	done
+
+	bytes=$(mio_squashfs_size "$dev") || panic "mio: $dev does not start with a squashfs image"
+	mio_say "root image is $((bytes / 1048576)) MiB"
+
+	work=/run/mio
+	mkdir -p "$work/img" "$work/ro" "$work/rw"
+
+	avail_kb=$(mio_meminfo_kb MemAvailable)
+	need_kb=$((bytes / 1024 + 384 * 1024))
+	mode=ram
+	if [ "$nocopy" = 1 ]; then
+		mode=usb
+		mio_say "mio.nocopy: running from the stick"
+	elif [ "$avail_kb" -lt "$need_kb" ]; then
+		mode=usb
+		mio_say "WARNING: only $((avail_kb / 1024)) MiB RAM free, need $((need_kb / 1024)) MiB: running from the stick, do not remove it"
+	fi
+
+	if [ "$mode" = ram ]; then
+		mount -t tmpfs -o "size=$((bytes / 1024 + 4096))k,mode=0700" tmpfs "$work/img" || panic "mio: cannot create the RAM disk"
+		mio_say "copying the root image to RAM"
+		mio_message copy
+		src="$work/img/root.sfs"
+		want=$((((bytes + 1048575) / 1048576) * 1048576))
+		copied=0
+		try=1
+		while [ $try -le 3 ]; do
+			mio_copy "$dev" "$src" "$want"
+			copied=$(wc -c <"$src")
+			magic=$(dd if="$src" bs=1 count=4 2>/dev/null)
+			if [ "$copied" -eq "$want" ] && [ "$magic" = hsqs ]; then
+				break
+			fi
+			mio_say "copy attempt $try failed: got $copied of $want bytes"
+			mio_message retry
+			rm -f "$src"
+			try=$((try + 1))
+		done
+		if [ "$copied" -eq "$want" ] && [ "$magic" = hsqs ] && mount -t squashfs -o ro,loop "$src" "$work/ro"; then
+			mio_say "root image is in RAM ($copied bytes)"
+		else
+			mio_say "WARNING: could not use the RAM copy ($copied of $want bytes): running from the stick, do not remove it"
+			mio_diagnose "$dev" "$bytes" "$want"
+			mode=usb
+			rm -f "$src"
+			umount "$work/img" 2>/dev/null
+		fi
+	fi
+	if [ "$mode" = usb ]; then
+		mio_message stick
+		if ! mount -t squashfs -o ro "$dev" "$work/ro"; then
+			mio_diagnose "$dev" "$bytes" "$((((bytes + 1048575) / 1048576) * 1048576))"
+			panic "mio: cannot mount the root image from $dev"
+		fi
+	fi
+	echo "$mode" >"$work/boot-mode"
+
+	mount -t tmpfs -o mode=0755 tmpfs "$work/rw" || panic "mio: cannot create the overlay tmpfs"
+	mkdir -p "$work/rw/upper" "$work/rw/work"
+	mount -t overlay overlay -o "lowerdir=$work/ro,upperdir=$work/rw/upper,workdir=$work/rw/work" "${rootmnt}" \
+		|| panic "mio: cannot mount the root overlay"
+
+	if [ -d /mio-dev ]; then
+		cp -a /mio-dev/. "${rootmnt}/" && mio_say "development files applied over the root"
+	fi
+
+	mio_progress 75
+	[ "$mode" = ram ] && mio_message root
+	mio_say "root ready (mode: $mode)"
+}

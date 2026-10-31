@@ -1,6 +1,6 @@
 use std::sync::atomic::Ordering;
 
-use animeos_system::{timezone, wired_up};
+use mio_system::{timezone, wired_up};
 use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, TimerMode, VecModel};
 
 use super::{App, with_app};
@@ -44,7 +44,7 @@ impl App {
             })
             .collect();
         theme.set_swatches(slint::ModelRc::new(slint::VecModel::from(swatches)));
-        if std::env::var_os("ANIMEOS_SCALE").is_none() {
+        if std::env::var_os("MIO_SCALE").is_none() {
             self.scale.set_pick(self.prefs.scale);
             super::set_scale(&ui.as_weak(), self.scale.effective());
         }

@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use animeos_core::resume::{Progress, ResumeState, classify};
-use animeos_store::WatchRecord;
+use mio_core::resume::{Progress, ResumeState, classify};
+use mio_store::WatchRecord;
 use slint::{ComponentHandle, Image, ModelRc, VecModel};
 
 use super::{App, with_app};
@@ -178,7 +178,7 @@ impl App {
                 if let Some(r) = record {
                     let fresh = WatchRecord { position: 0.0, updated_at: now, ..r };
                     if let Err(e) = self.store.save_watch(&fresh) {
-                        eprintln!("animeos: cannot save progress: {e:#}");
+                        eprintln!("mio: cannot save progress: {e:#}");
                     }
                 }
                 Some(Action::Play { path, series })
@@ -192,7 +192,7 @@ impl App {
                         self.store.forget_watch(&r.key)
                     };
                     if let Err(e) = result {
-                        eprintln!("animeos: cannot change the history: {e:#}");
+                        eprintln!("mio: cannot change the history: {e:#}");
                     }
                 }
                 self.rebuild_home();

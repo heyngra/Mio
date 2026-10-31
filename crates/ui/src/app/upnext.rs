@@ -1,8 +1,8 @@
 use std::time::{Duration, Instant};
 
-use animeos_core::batch::{Wanted, pick_episode};
-use animeos_extensions::{Release, SearchOutcome};
-use animeos_torrent::Link;
+use mio_core::batch::{Wanted, pick_episode};
+use mio_extensions::{Release, SearchOutcome};
+use mio_torrent::Link;
 use slint::{Timer, TimerMode};
 
 use super::torrents::{Target, batch_files};
@@ -110,7 +110,7 @@ impl App {
         }
     }
 
-    pub(super) fn stream_next_find(&self, key: &animeos_core::media::MediaKey) -> Option<Next> {
+    pub(super) fn stream_next_find(&self, key: &mio_core::media::MediaKey) -> Option<Next> {
         let (show, episode) = key.parse_al()?;
         if !self.has_sources() {
             return None;
@@ -219,7 +219,7 @@ impl App {
 
     fn upnext_prebuffer(&mut self, next: Option<Next>) {
         let token = self.upnext.token;
-        let done = move |result: Result<animeos_torrent::Prebuffered, String>| {
+        let done = move |result: Result<mio_torrent::Prebuffered, String>| {
             post(move |app| app.upnext_prebuffered(token, result.map(|_| ())));
         };
         match next {
@@ -247,7 +247,7 @@ impl App {
         match result {
             Ok(()) => self.upnext.pre = Pre::Held,
             Err(e) => {
-                eprintln!("animeos: cannot pre-buffer the next episode: {e}");
+                eprintln!("mio: cannot pre-buffer the next episode: {e}");
                 self.upnext.pre = Pre::Failed;
             }
         }
@@ -325,7 +325,7 @@ mod tests {
                 downloads: 0,
                 size: 1 << 30,
                 date: String::new(),
-                accuracy: animeos_extensions::Accuracy::High,
+                accuracy: mio_extensions::Accuracy::High,
                 kind: None,
                 sources: Vec::new(),
                 group: Some("SubsPlease".into()),

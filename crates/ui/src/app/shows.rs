@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use animeos_anilist::{Ask, Filter, Show};
+use mio_anilist::{Ask, Filter, Show};
 use slint::ComponentHandle;
 
 use super::App;
@@ -134,7 +134,7 @@ impl App {
         let Some(state) = &self.shows else { return };
         let cards: Vec<_> = state.list.iter().map(|s| self.show_card(s, self.show_line(s))).collect();
         let note = if state.failed {
-            "No connection to AniList. The list appears once Anime OS is online."
+            "No connection to AniList. The list appears once Mio is online."
         } else if state.token != 0 {
             "Loading..."
         } else if state.list.is_empty() {
@@ -217,7 +217,7 @@ impl App {
         }
         let token = self.meta.token();
         self.home_lists_token = token;
-        let filters = home_lists(animeos_anilist::now(), crate::calendar::local_offset())
+        let filters = home_lists(mio_anilist::now(), crate::calendar::local_offset())
             .into_iter()
             .map(|(_, _, f)| f)
             .collect();
@@ -276,7 +276,7 @@ impl App {
     }
 
     pub(super) fn anilist_shelves(&self) -> Vec<crate::home::Shelf> {
-        let lists = home_lists(animeos_anilist::now(), crate::calendar::local_offset());
+        let lists = home_lists(mio_anilist::now(), crate::calendar::local_offset());
         lists
             .iter()
             .zip(&self.home_lists)
@@ -309,7 +309,7 @@ impl App {
     }
 
     pub(super) fn open_home_list(&mut self, title: &str) -> bool {
-        let lists = home_lists(animeos_anilist::now(), crate::calendar::local_offset());
+        let lists = home_lists(mio_anilist::now(), crate::calendar::local_offset());
         let Some((title, subtitle, filter)) = lists.into_iter().find(|(t, _, _)| *t == title) else {
             return false;
         };

@@ -1,5 +1,5 @@
 #!/bin/sh
-say() { echo "ANIMEOS: $*"; }
+say() { echo "MIO: $*"; }
 splash=0
 grep -qw splash /proc/cmdline && command -v plymouth >/dev/null && splash=1
 [ "$splash" = 1 ] && exec >/dev/kmsg 2>&1
@@ -18,13 +18,13 @@ end_splash() {
 }
 [ "$splash" = 0 ] && end_splash
 
-RUN=/run/animeos
-DATA=/usr/share/animeos
+RUN=/run/mio
+DATA=/usr/share/mio
 mkdir -p "$RUN" /run/user/0
 chmod 700 /run/user/0
-export XDG_RUNTIME_DIR=/run/user/0 LIBSEAT_BACKEND=builtin RUST_BACKTRACE=1 ANIMEOS_STICK=/run/animeos/stick ANIMEOS_AUTOMOUNT=1
+export XDG_RUNTIME_DIR=/run/user/0 LIBSEAT_BACKEND=builtin RUST_BACKTRACE=1 MIO_STICK=/run/mio/stick MIO_AUTOMOUNT=1
 export MALLOC_MMAP_THRESHOLD_=131072 MALLOC_ARENA_MAX=2
-grep -q animeos.log_ui /proc/cmdline && export ANIMEOS_LOG_UI=1
+grep -q mio.log_ui /proc/cmdline && export MIO_LOG_UI=1
 
 systemd-detect-virt -q 2>/dev/null && export WLR_DRM_NO_ATOMIC=1
 
@@ -32,7 +32,7 @@ run_app() {
 	end_splash
 	layout=$(cat "$RUN/xkb-layout" 2>/dev/null)
 	[ -n "$layout" ] && export XKB_DEFAULT_LAYOUT="$layout"
-	/usr/bin/cage -s -- /usr/bin/animeos "$@"
+	/usr/bin/cage -s -- /usr/bin/mio "$@"
 }
 
 message sound
@@ -55,7 +55,7 @@ say "AUDIO_SINKS $(sinks)"
 message app
 progress 90
 
-if grep -q 'animeos.player=prod' /proc/cmdline; then
+if grep -q 'mio.player=prod' /proc/cmdline; then
 	say "PLAYER_START prod"
 	while :; do
 		run_app >>"$RUN/player.log" 2>&1
@@ -66,33 +66,33 @@ if grep -q 'animeos.player=prod' /proc/cmdline; then
 	done
 fi
 
-if grep -q 'animeos.player=test' /proc/cmdline; then
+if grep -q 'mio.player=test' /proc/cmdline; then
 	test_mode=1
 	export WLR_BACKENDS=headless WLR_RENDERER=pixman LIBGL_ALWAYS_SOFTWARE=1
 	clip="$DATA/testclip-small.mp4"
-	selftest_args="--selftest --mute --slow --data /tmp/animeos-selftest"
+	selftest_args="--selftest --mute --slow --data /tmp/mio-selftest"
 else
 	test_mode=0
 	clip="$DATA/testclip-1080p30.mp4"
-	selftest_args="--selftest --mute --expect-hwdec vaapi --expect-rate --data /tmp/animeos-selftest"
+	selftest_args="--selftest --mute --expect-hwdec vaapi --expect-rate --data /tmp/mio-selftest"
 fi
 
 say "PLAYER_START test_mode=$test_mode clip=$clip"
 end_splash
-/usr/bin/cage -s -- /usr/bin/animeos $selftest_args "$clip" >"$RUN/selftest.log" 2>&1
+/usr/bin/cage -s -- /usr/bin/mio $selftest_args "$clip" >"$RUN/selftest.log" 2>&1
 rc=$?
 say "PLAYER_RESULT rc=$rc"
-grep -m1 'native display' "$RUN/selftest.log" | sed 's/^/ANIMEOS: PLAYER_DISPLAY /'
-grep -m1 'selftest playing' "$RUN/selftest.log" | sed 's/^/ANIMEOS: PLAYER_PLAYING /'
-grep -m1 'hwdec-current' "$RUN/selftest.log" | sed 's/^/ANIMEOS: PLAYER_HWDEC /'
-grep -m1 'selftest paused-idle' "$RUN/selftest.log" | sed 's/^/ANIMEOS: PLAYER_IDLE /'
-grep -E 'selftest (PASS|FAIL)' "$RUN/selftest.log" | sed 's/^/ANIMEOS: PLAYER_VERDICT /'
+grep -m1 'native display' "$RUN/selftest.log" | sed 's/^/MIO: PLAYER_DISPLAY /'
+grep -m1 'selftest playing' "$RUN/selftest.log" | sed 's/^/MIO: PLAYER_PLAYING /'
+grep -m1 'hwdec-current' "$RUN/selftest.log" | sed 's/^/MIO: PLAYER_HWDEC /'
+grep -m1 'selftest paused-idle' "$RUN/selftest.log" | sed 's/^/MIO: PLAYER_IDLE /'
+grep -E 'selftest (PASS|FAIL)' "$RUN/selftest.log" | sed 's/^/MIO: PLAYER_VERDICT /'
 
 if [ "$test_mode" = 1 ]; then
-	tail -n 30 "$RUN/selftest.log" | sed 's/^/ANIMEOS: PLAYER_LOG /'
+	tail -n 30 "$RUN/selftest.log" | sed 's/^/MIO: PLAYER_LOG /'
 	touch "$RUN/player-done"
 	exit 0
 fi
 
-/usr/bin/cage -s -- /usr/bin/animeos --stats --esc-quits >"$RUN/player.log" 2>&1
+/usr/bin/cage -s -- /usr/bin/mio --stats --esc-quits >"$RUN/player.log" 2>&1
 say "PLAYER_EXIT rc=$?"

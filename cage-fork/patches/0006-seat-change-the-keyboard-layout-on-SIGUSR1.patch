@@ -4,7 +4,7 @@ Date: Wed, 28 Oct 2026 02:32:09 +0100
 Subject: [PATCH] seat: change the keyboard layout on SIGUSR1
 
 A new keyboard layout needed a new compositor, so the session restarted and the console showed for
-a moment. On SIGUSR1 cage now reads the layout from /run/animeos/xkb-layout and sets the keymap of
+a moment. On SIGUSR1 cage now reads the layout from /run/mio/xkb-layout and sets the keymap of
 every keyboard group, which wlroots sends to the client. Keyboards plugged in later get it from
 XKB_DEFAULT_LAYOUT.
 ---
@@ -51,7 +51,7 @@ index 195b820..b9086ca 100644
  	wlr_seat_set_keyboard(seat->seat, keyboard);
  }
  
-+#define CG_LAYOUT_FILE "/run/animeos/xkb-layout"
++#define CG_LAYOUT_FILE "/run/mio/xkb-layout"
 +
 +void
 +seat_reload_keymap(struct cg_seat *seat)
