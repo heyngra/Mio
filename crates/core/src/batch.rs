@@ -148,9 +148,53 @@ pub fn pick_episode(files: &[BatchFile], wanted: Wanted) -> Option<usize> {
     wanted.absolute.and_then(|a| best(found.iter().filter(|c| covers(c, a)).collect()))
 }
 
+pub fn next_file(files: &[BatchFile], current: usize) -> Option<usize> {
+    let found = candidates(files);
+    let now = found.iter().find(|c| c.index == current)?;
+    let lowest = |season: Option<u32>, after: u32| {
+        let first = found.iter().filter(|c| c.season == season && c.first > after).map(|c| c.first).min()?;
+        best(found.iter().filter(|c| c.season == season && c.first == first).collect())
+    };
+    if let Some(next) = lowest(now.season, now.last) {
+        return Some(next);
+    }
+    let season = now.season?;
+    let later = found.iter().filter_map(|c| c.season).filter(|s| *s > season).min()?;
+    lowest(Some(later), 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_next_file_of_a_hand_added_torrent_follows_the_names() {
+        let batch = files(&[
+            "Show/Show - 01.mkv",
+            "Show/Show - 02.mkv",
+            "Show/Show - 02v2.mkv",
+            "Show/Show - 04.mkv",
+            "Show/Extras/Show - NCOP 01.mkv",
+            "Show/Show - 03.srt",
+        ]);
+        assert_eq!(next_file(&batch, 0), Some(2), "the later version of episode 2");
+        assert_eq!(next_file(&batch, 2), Some(3), "a missing episode 3 is stepped over");
+        assert_eq!(next_file(&batch, 3), None, "the last episode has no next");
+        assert_eq!(next_file(&batch, 4), None, "an extra is not an episode");
+    }
+
+    #[test]
+    fn a_season_pack_goes_on_to_the_next_season() {
+        let pack = files(&[
+            "Pack/Season 1/Show S01E11.mkv",
+            "Pack/Season 1/Show S01E12.mkv",
+            "Pack/Season 2/Show S02E01.mkv",
+            "Pack/Season 2/Show S02E02.mkv",
+        ]);
+        assert_eq!(next_file(&pack, 0), Some(1));
+        assert_eq!(next_file(&pack, 1), Some(2), "season 1's last episode goes on to season 2's first");
+        assert_eq!(next_file(&pack, 3), None);
+    }
 
     fn files(names: &[&str]) -> Vec<BatchFile> {
         names

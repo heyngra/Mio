@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use animeos_core::batch::{BatchFile, Wanted, pick_episode};
+use animeos_core::batch::{BatchFile, Wanted, next_file, pick_episode};
 use animeos_core::library::build_library;
 use animeos_core::media::{FileEntry, MediaKey};
 use animeos_core::parse::parse_filename;
@@ -1197,30 +1197,47 @@ impl App {
 
     fn stream_header(&self, current: &Current) -> ((String, String), Option<usize>) {
         let Some(t) = &current.target else {
-            let known = current.key.parse_al().and_then(|(id, n)| Some((self.meta.by_id(id)?.title().to_owned(), n)));
-            return match known {
-                Some((title, n)) => ((title, format!("E{n}")), None),
-                None => ((current.title.clone(), String::new()), None),
-            };
+            let next = next_file(&current.files, current.file_index);
+            let header = self.hand_added_header(&current.key, &current.title);
+            return (header, next);
         };
         let next = next_target(t).and_then(|n| pick_episode(&current.files, n.wanted)).filter(|f| *f != current.file_index);
         ((t.title.clone(), format!("E{}", t.wanted.episode)), next)
     }
 
-    pub(super) fn torrent_next_header(&self, _file: usize) -> (String, String) {
-        let target = self.torrents.current.as_ref().and_then(|c| c.target.as_ref());
-        match (target, target.and_then(next_target)) {
-            (Some(t), Some(n)) => (t.title.clone(), format!("E{}", n.wanted.episode)),
-            _ => (String::new(), String::new()),
+    fn hand_added_header(&self, key: &MediaKey, fallback: &str) -> (String, String) {
+        let known = key.parse_al().and_then(|(id, n)| Some((self.meta.by_id(id)?.title().to_owned(), n)));
+        match known {
+            Some((title, n)) => (title, format!("E{n}")),
+            None => (fallback.to_owned(), String::new()),
+        }
+    }
+
+    pub(super) fn torrent_next_header(&self, file: usize) -> (String, String) {
+        let Some(current) = self.torrents.current.as_ref() else { return (String::new(), String::new()) };
+        match current.target.as_ref() {
+            Some(t) => next_target(t).map_or((String::new(), String::new()), |n| (t.title.clone(), format!("E{}", n.wanted.episode))),
+            None => {
+                let Some(entry) = current.files.iter().find(|f| f.index == file) else { return (String::new(), String::new()) };
+                let (key, _) = self.stream_key(&current.info_hash, &entry.path, file, None);
+                self.hand_added_header(&key, file_name(&entry.path))
+            }
         }
     }
 
     pub(super) fn torrent_play_next(&mut self, file: usize) {
         let Some(mut current) = self.torrents.current.clone() else { return };
-        let Some(next) = current.target.as_ref().and_then(next_target) else { return };
         let Some(entry) = current.files.iter().find(|f| f.index == file).cloned() else { return };
-        current.key = MediaKey::al(next.show, next.wanted.episode);
-        current.target = Some(next);
+        match current.target.as_ref() {
+            Some(t) => {
+                let Some(next) = next_target(t) else { return };
+                current.key = MediaKey::al(next.show, next.wanted.episode);
+                current.target = Some(next);
+            }
+            None => {
+                (current.key, current.show) = self.stream_key(&current.info_hash, &entry.path, file, None);
+            }
+        }
         current.file_index = file;
         current.file_name = file_name(&entry.path).to_owned();
         current.file_size = entry.size;
