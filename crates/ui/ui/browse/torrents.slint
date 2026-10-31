@@ -490,7 +490,7 @@ export component TorrentsScreen inherits Rectangle {
     Rectangle {
         x: root.side;
         y: 408.1px;
-        width: parent.width - 2 * root.side - 440px;
+        width: parent.width - 2 * root.side - (root.history.length > 0 ? 440px : 0px);
         height: 234.7px;
         border-radius: 18px;
         background: Theme.surface;
@@ -598,7 +598,7 @@ export component TorrentsScreen inherits Rectangle {
             }
         }
     }
-    Rectangle {
+    if root.history.length > 0: Rectangle {
         x: parent.width - root.side - 420px;
         y: 408.1px;
         width: 420px;

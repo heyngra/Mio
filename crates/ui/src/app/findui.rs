@@ -242,6 +242,11 @@ impl App {
         self.ext.sources.iter().any(|s| s.enabled && s.status == Status::Ready)
     }
 
+    pub(super) fn source_name(&self, release: &Release) -> String {
+        let Some(id) = release.sources.first() else { return String::new() };
+        self.ext.sources.iter().find(|s| &s.id == id).map_or_else(String::new, |s| s.name.clone())
+    }
+
     pub(super) fn enabled_source_names(&self) -> Vec<String> {
         self.ext
             .sources
@@ -506,13 +511,17 @@ impl App {
     }
 
     fn find_play_release(&mut self, release: &Release) {
-        let Some(find) = &self.find else { return };
+        if self.find.is_none() {
+            return;
+        }
         let Some(link) = Link::from_release(&release.link, &release.hash) else {
             self.push_toast(Toast::new(Kind::Warn, "magnet", "Could not open this torrent"));
             return;
         };
         let choice = choice_of(release);
-        let target = Target { show: find.show, title: find.title.clone(), wanted: find.wanted, choice };
+        let source = self.source_name(release);
+        let Some(find) = &self.find else { return };
+        let target = Target { show: find.show, title: find.title.clone(), wanted: find.wanted, choice, source };
         if let Some(ui) = self.ui() {
             ui.global::<Overlay>().set_open(0);
         }

@@ -113,7 +113,8 @@ pub fn torrent_script(repo: String) -> Vec<(Step, Option<&'static str>)> {
     steps.push((Act(crate::screen::Action::OpenTorrentHistory), None));
     steps.push((Wait, Some("02-library-torrents")));
     steps.push((Act(crate::screen::Action::ClearTorrentHistory), Some("clear-history-confirm")));
-    steps.push((Act(crate::screen::Action::ConfirmClearTorrentHistory), None));
+    steps.push((Keys(&["
+"]), None));
     steps.push((Wait, Some("library-torrents-cleared")));
     steps.push((Rail(5), None));
     steps.push((Wait, Some("torrents-cleared")));
