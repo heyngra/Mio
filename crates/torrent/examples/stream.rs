@@ -30,10 +30,10 @@ async fn main() -> Result<()> {
         }
     }
     let source = source.context("pass a magnet link, .torrent file or URL")?;
-    let add = if std::path::Path::new(&source).is_file() {
-        AddTorrent::from_bytes(std::fs::read(&source)?)
-    } else {
-        AddTorrent::from_url(source)
+    let file = std::path::Path::new(&source).is_file().then(|| std::fs::read(&source)).transpose()?;
+    let add = || match &file {
+        Some(bytes) => AddTorrent::from_bytes(bytes.clone()),
+        None => AddTorrent::from_url(source.clone()),
     };
 
     println!(
