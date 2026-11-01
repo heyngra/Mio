@@ -5,6 +5,11 @@ pub const SUB_POSITIONS: [&str; 3] = ["Lower", "Default", "Higher"];
 pub const ASPECTS: [&str; 4] = ["Auto", "16:9", "4:3", "Fill"];
 const SUB_POS_VALUES: [i32; 3] = [104, 100, 92];
 const RAISE: i32 = 12;
+pub const BOOST_MAX: i32 = 300;
+pub const BOOST_ON: i32 = 200;
+const BOOST_STEP: i32 = 25;
+const NIGHT: &str = "lavfi=[acompressor=threshold=0.1:ratio=4:attack=10:release=250:makeup=2]";
+const LIMITER: &str = "lavfi=[alimiter=limit=0.95:level=disabled]";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tune {
@@ -14,7 +19,8 @@ pub struct Tune {
     pub sub_size: i32,
     pub sub_pos: usize,
     pub override_styling: bool,
-    pub boost: bool,
+    pub boost: i32,
+    pub night: bool,
     pub aspect: usize,
     pub zoom: i32,
     pub deband: bool,
@@ -30,7 +36,8 @@ impl Default for Tune {
             sub_size: 100,
             sub_pos: 1,
             override_styling: false,
-            boost: false,
+            boost: 100,
+            night: false,
             aspect: 0,
             zoom: 0,
             deband: true,
@@ -71,6 +78,45 @@ impl Tune {
 
     pub fn step_sub_size(&mut self, direction: i32) {
         self.sub_size = (self.sub_size + direction * 10).clamp(50, 200);
+    }
+
+    pub fn step_boost(&mut self, direction: i32) {
+        self.boost = (self.boost + direction * BOOST_STEP).clamp(100, BOOST_MAX);
+    }
+
+    pub fn set_boost_fraction(&mut self, fraction: f32) {
+        let span = (BOOST_MAX - 100) as f32;
+        let raw = 100.0 + fraction.clamp(0.0, 1.0) * span;
+        self.boost = ((raw / 10.0).round() as i32 * 10).clamp(100, BOOST_MAX);
+    }
+
+    pub fn boost_fraction(&self) -> f32 {
+        (self.boost - 100) as f32 / (BOOST_MAX - 100) as f32
+    }
+
+    pub fn boost_on(&self) -> bool {
+        self.boost > 100
+    }
+
+    pub fn boost_text(&self) -> String {
+        if self.boost_on() {
+            format!("{}%", self.boost)
+        } else {
+            "Off".into()
+        }
+    }
+
+    pub fn apply_boost(&self, player: &Player) {
+        let gain = 20.0 * (self.boost as f64 / 100.0).log10();
+        player.set_property("volume-gain", format!("{gain:.2}"));
+        let mut filters = Vec::new();
+        if self.night {
+            filters.push(NIGHT);
+        }
+        if self.boost_on() {
+            filters.push(LIMITER);
+        }
+        player.set_property("af", filters.join(","));
     }
 
     pub fn step_zoom(&mut self, direction: i32) {
@@ -115,7 +161,7 @@ impl Tune {
                 "scale"
             },
         );
-        player.set_property("volume-gain", if self.boost { "6" } else { "0" });
+        self.apply_boost(player);
         player.set_property("video-aspect-override", self.aspect_value());
         player.set_property("panscan", self.panscan());
         player.set_property("video-zoom", self.zoom_value().to_string());

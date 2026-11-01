@@ -8,7 +8,7 @@ use crate::icons::icon;
 use crate::input::{Input, Key};
 use crate::screen::{Action, Screen};
 use crate::settings::{Category, DataState};
-use crate::{Overlay, TileData};
+use crate::{OutputData, Overlay, TileData};
 
 const QUICK: i32 = 1;
 const SOUND: i32 = 2;
@@ -88,6 +88,15 @@ impl App {
         stops
     }
 
+    fn sound_stops(&self) -> Vec<i32> {
+        let mut stops = vec![0];
+        stops.extend((0..self.sound.visible().len() as i32).map(|i| 10 + i));
+        if self.screen == Screen::Player {
+            stops.extend([1, 2]);
+        }
+        stops
+    }
+
     fn has_wifi_tile(&self) -> bool {
         cfg!(target_os = "linux")
     }
@@ -99,7 +108,11 @@ impl App {
                 .get(self.sheet_focus)
                 .copied()
                 .unwrap_or(-1),
-            SOUND => 0,
+            SOUND => self
+                .sound_stops()
+                .get(self.sheet_focus)
+                .copied()
+                .unwrap_or(-1),
             _ => -1,
         }
     }
@@ -144,6 +157,29 @@ impl App {
         g.set_brightness_text(brightness.map_or(String::new(), |p| format!("{p}%")).into());
         g.set_volume(f32::from(self.prefs.volume) / 100.0);
         g.set_volume_text(format!("{}%", self.prefs.volume).into());
+        let outputs: Vec<OutputData> = self
+            .sound
+            .visible()
+            .into_iter()
+            .map(|o| OutputData {
+                icon: icon(super::sound::output_icon(o)),
+                title: o.title.clone().into(),
+                sub: o.sub.clone().into(),
+                selected: o.selected,
+            })
+            .collect();
+        g.set_outputs(ModelRc::new(VecModel::from(outputs)));
+        g.set_player_options(self.screen == Screen::Player);
+        g.set_boost_on(self.tune.boost_on());
+        g.set_boost_level(self.tune.boost_fraction());
+        g.set_boost_text(self.tune.boost_text().into());
+        g.set_night_on(self.tune.night);
+        g.set_output_name(
+            self.sound
+                .current()
+                .map_or_else(String::new, |o| o.title.clone())
+                .into(),
+        );
         g.set_show_stick(self.data == DataState::Stick);
         g.set_stick_state(
             if self.data.saving() {
@@ -172,8 +208,13 @@ impl App {
         }
         match input.key {
             Key::Escape | Key::Backspace => self.close_sheet(),
-            Key::Up | Key::Down if open == QUICK => {
-                let last = self.quick_stops().len().saturating_sub(1);
+            Key::Up | Key::Down if open == QUICK || open == SOUND => {
+                let stops = if open == QUICK {
+                    self.quick_stops().len()
+                } else {
+                    self.sound_stops().len()
+                };
+                let last = stops.saturating_sub(1);
                 self.sheet_focus = if input.key == Key::Down {
                     (self.sheet_focus + 1).min(last)
                 } else {
@@ -191,11 +232,30 @@ impl App {
                 if stop == BRIGHTNESS {
                     self.step_brightness(delta);
                     self.sync_sheet();
-                } else if open == SOUND || stop == VOLUME {
+                } else if stop == 0 && open == SOUND || stop == VOLUME {
                     self.step_volume_by(delta);
+                } else if stop == 1 && open == SOUND {
+                    self.tune.step_boost(delta.signum());
+                    self.boost_changed();
                 }
             }
             Key::Enter | Key::Space if open == QUICK => self.activate_stop(self.sheet_stop()),
+            Key::Enter | Key::Space if open == SOUND => {
+                let stop = self.sheet_stop();
+                if stop == 1 {
+                    self.tune.boost = if self.tune.boost_on() {
+                        100
+                    } else {
+                        crate::tune::BOOST_ON
+                    };
+                    self.boost_changed();
+                } else if stop == 2 {
+                    self.tune.night = !self.tune.night;
+                    self.boost_changed();
+                } else if stop >= 10 {
+                    self.pick_output_at((stop - 10) as usize);
+                }
+            }
             _ => {}
         }
         true
@@ -257,6 +317,14 @@ impl App {
         self.sync_sheet();
     }
 
+    fn boost_changed(&mut self) {
+        self.tune.apply_boost(&self.player);
+        self.sync_sheet();
+        if self.view.menu.is_some() {
+            self.sync_menu();
+        }
+    }
+
     fn clear_toasts(&mut self) {
         let now = Instant::now();
         let ids: Vec<u32> = self.overlays.visible().map(|s| s.id).collect();
@@ -284,6 +352,30 @@ pub(super) fn wire(ui: &crate::AppWindow) {
             a.sync_sheet();
             a.sync_status();
         });
+    });
+    g.on_boost_toggled(|on| {
+        with_app(|a| {
+            a.tune.boost = if on { crate::tune::BOOST_ON } else { 100 };
+            a.boost_changed();
+        });
+    });
+    g.on_boost_changed(|v| {
+        with_app(|a| {
+            a.tune.set_boost_fraction(v);
+            if !a.tune.boost_on() {
+                a.tune.boost = 110;
+            }
+            a.boost_changed();
+        });
+    });
+    g.on_night_toggled(|on| {
+        with_app(|a| {
+            a.tune.night = on;
+            a.boost_changed();
+        });
+    });
+    g.on_output_picked(|i| {
+        with_app(|a| a.pick_output_at(i.max(0) as usize));
     });
     g.on_eject(|| {
         with_app(|a| a.activate_stop(EJECT));

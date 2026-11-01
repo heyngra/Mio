@@ -118,3 +118,9 @@ search-x
 rewind
 upload
 gauge
+headset
+bluetooth
+bluetooth-connected
+bluetooth-off
+loader-circle
+circle-pause

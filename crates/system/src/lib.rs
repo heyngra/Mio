@@ -1,3 +1,4 @@
+pub mod audio;
 mod backlight;
 mod battery;
 mod clock;

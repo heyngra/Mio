@@ -63,6 +63,8 @@ pub enum Action {
     ConfirmClearTorrentHistory,
     SelectLayout(&'static str),
     EjectStick,
+    SelectOutput(String),
+    PauseOnDisconnect,
     ForgetDevice,
     RescanWifi,
     ForgetNetwork,

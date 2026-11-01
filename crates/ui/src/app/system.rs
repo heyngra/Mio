@@ -38,6 +38,7 @@ impl App {
         let saved = self.restore_wifi_profiles();
         self.auto_join(saved);
         watch_routes();
+        self.init_sound();
         if let Err(e) = mio_system::keys::watch(|key| post(move |app| app.media_key(key))) {
             eprintln!("mio: media keys unavailable: {e:#}");
         }
@@ -659,6 +660,8 @@ impl App {
             Action::SelectLayout(code) => self.select_layout(code),
             Action::OpenTimezone => self.open_timezones(),
             Action::EjectStick => self.eject_stick(),
+            Action::SelectOutput(id) => self.choose_output(&id),
+            Action::PauseOnDisconnect => self.toggle_pause_on_disconnect(),
             Action::ForgetDevice => self.forget_device(),
             Action::RescanWifi => {
                 self.wifi_refreshing = false;

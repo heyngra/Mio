@@ -30,10 +30,13 @@ export global Overlay {
     in property <[OutputData]> outputs;
     in property <bool> player-options;
     in property <bool> boost-on;
+    in property <float> boost-level;
+    in property <string> boost-text;
     in property <bool> night-on;
     callback volume-changed(float);
     callback output-picked(int);
     callback boost-toggled(bool);
+    callback boost-changed(float);
     callback night-toggled(bool);
 
     in property <string> link;

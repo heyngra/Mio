@@ -56,6 +56,7 @@ mod settingsui;
 mod sheets;
 mod shell;
 mod shows;
+mod sound;
 mod system;
 mod torrents;
 mod torrentset;
@@ -380,6 +381,7 @@ pub struct App {
     wifi_timer: Timer,
     password_for: Option<Network>,
     net_status: String,
+    sound: sound::Sound,
     onboarding: Option<onboarding::Step>,
     ejecting: bool,
     layouts: ListNav,
@@ -527,6 +529,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         wifi_timer: Timer::default(),
         password_for: None,
         net_status: String::new(),
+        sound: sound::Sound::default(),
         onboarding: None,
         ejecting: false,
         layouts: ListNav::new(mio_system::LAYOUTS.len()),
@@ -1573,9 +1576,15 @@ impl App {
         self.sync_sheet();
     }
 
-    fn apply_prefs_to_player(&self) {
-        self.player.set_volume(self.prefs.volume as f64);
-        self.player.set_mute(self.prefs.muted);
+    fn apply_prefs_to_player(&mut self) {
+        if self.sound.has_sink() {
+            self.player.set_volume(100.0);
+            self.player.set_mute(false);
+            self.sink_volume_changed();
+        } else {
+            self.player.set_volume(self.prefs.volume as f64);
+            self.player.set_mute(self.prefs.muted);
+        }
         self.player.set_sub_visibility(self.prefs.subtitles);
     }
 
@@ -2041,6 +2050,10 @@ impl App {
                 }
                 Outcome::Network(index) => {
                     self.settings_network(index);
+                    None
+                }
+                Outcome::Output(index) => {
+                    self.pick_output_at(index);
                     None
                 }
             },
@@ -2517,6 +2530,8 @@ impl App {
             | Action::OpenTimezone
             | Action::SelectLayout(_)
             | Action::EjectStick
+            | Action::SelectOutput(_)
+            | Action::PauseOnDisconnect
             | Action::ForgetDevice
             | Action::RescanWifi
             | Action::ForgetNetwork

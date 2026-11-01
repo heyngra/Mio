@@ -188,6 +188,24 @@ const ICONS: &[(&str, &[u8])] = &[
     ("rewind", include_bytes!("../ui/icons/rewind.svg")),
     ("upload", include_bytes!("../ui/icons/upload.svg")),
     ("gauge", include_bytes!("../ui/icons/gauge.svg")),
+    ("headset", include_bytes!("../ui/icons/headset.svg")),
+    ("bluetooth", include_bytes!("../ui/icons/bluetooth.svg")),
+    (
+        "bluetooth-connected",
+        include_bytes!("../ui/icons/bluetooth-connected.svg"),
+    ),
+    (
+        "bluetooth-off",
+        include_bytes!("../ui/icons/bluetooth-off.svg"),
+    ),
+    (
+        "loader-circle",
+        include_bytes!("../ui/icons/loader-circle.svg"),
+    ),
+    (
+        "circle-pause",
+        include_bytes!("../ui/icons/circle-pause.svg"),
+    ),
 ];
 
 pub(crate) fn svg(name: &str) -> Option<&'static [u8]> {

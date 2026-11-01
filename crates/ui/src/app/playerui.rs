@@ -311,9 +311,12 @@ impl App {
                 vec![switch("Override styling", t.override_styling)],
             ),
             Menu::Audio => (
-                vec![step("Delay", delay_text(t.audio_delay))],
+                vec![
+                    step("Delay", delay_text(t.audio_delay)),
+                    step("Volume boost", t.boost_text()),
+                ],
                 Vec::new(),
-                vec![switch("Volume boost", t.boost)],
+                Vec::new(),
             ),
             Menu::Video => (
                 vec![step("Zoom", format!("{}%", t.zoom))],
@@ -415,6 +418,11 @@ impl App {
                 self.player
                     .set_property("sub-scale", (self.tune.sub_size as f64 / 100.0).to_string());
             }
+            (Menu::Audio, 1) => {
+                self.tune.step_boost(direction);
+                self.tune.apply_boost(&self.player);
+                self.sync_sheet();
+            }
             (Menu::Audio, _) => {
                 self.tune.step_audio_delay(direction);
                 self.player.set_property(
@@ -450,7 +458,6 @@ impl App {
     pub(super) fn sheet_switch(&mut self, index: usize, on: bool) {
         match (self.view.menu.as_ref().map(|(m, _)| *m), index) {
             (Some(Menu::Subs), 0) => self.tune.override_styling = on,
-            (Some(Menu::Audio), 0) => self.tune.boost = on,
             (Some(Menu::Video), 0) => self.tune.deband = on,
             (Some(Menu::Video), 1) => self.tune.deinterlace = on,
             _ => return,
