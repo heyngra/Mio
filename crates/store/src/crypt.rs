@@ -50,7 +50,8 @@ pub fn derive(machine: Option<&MachineId>, salt: &Salt) -> DeviceKeys {
     Hkdf::<Sha256>::new(Some(salt), &machine.digest)
         .expand(b"mio store key", &mut key)
         .expect("32 bytes fit");
-    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(salt).expect("HMAC takes any key length");
+    let mut mac =
+        <Hmac<Sha256> as KeyInit>::new_from_slice(salt).expect("HMAC takes any key length");
     mac.update(b"mio machine folder");
     mac.update(&machine.digest);
     let tag = mac.finalize().into_bytes();
@@ -76,10 +77,10 @@ pub fn load_or_create_salt(path: &Path) -> Result<Salt> {
 pub fn seal(key: &[u8; 32], plain: &[u8]) -> Result<Vec<u8>> {
     let mut nonce = [0u8; NONCE_LEN];
     getrandom::fill(&mut nonce).map_err(|e| anyhow::anyhow!("no random numbers: {e}"))?;
-    let cipher = ChaCha20Poly1305::new(Key::from_slice(key));
+    let cipher = ChaCha20Poly1305::new(&Key::from(*key));
     let sealed = cipher
         .encrypt(
-            Nonce::from_slice(&nonce),
+            &Nonce::from(nonce),
             Payload {
                 msg: plain,
                 aad: AAD,
@@ -101,11 +102,11 @@ pub fn open(key: &[u8; 32], file: &[u8]) -> Result<Vec<u8>> {
     if file[MAGIC.len()] != VERSION {
         bail!("store file version {} is not supported", file[MAGIC.len()]);
     }
-    let nonce = &file[MAGIC.len() + 1..HEADER_LEN];
-    let cipher = ChaCha20Poly1305::new(Key::from_slice(key));
+    let nonce = Nonce::try_from(&file[MAGIC.len() + 1..HEADER_LEN]).expect("length checked above");
+    let cipher = ChaCha20Poly1305::new(&Key::from(*key));
     cipher
         .decrypt(
-            Nonce::from_slice(nonce),
+            &nonce,
             Payload {
                 msg: &file[HEADER_LEN..],
                 aad: AAD,
