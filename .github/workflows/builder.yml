@@ -16,7 +16,7 @@ jobs:
     outputs:
       image: ${{ steps.tag.outputs.image }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           sparse-checkout: |
             .github/builder
@@ -31,7 +31,7 @@ jobs:
           echo "image=ghcr.io/$owner/mio-builder:$tag" >> "$GITHUB_OUTPUT"
 
       - if: ${{ !env.ACT }}
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
