@@ -48,12 +48,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: |
+      - uses: taiki-e/install-action@nextest
+      - name: Install libfontconfig-dev, and libmpv2 in the background
+        run: |
           sudo rm -f /var/lib/man-db/auto-update
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends libfontconfig-dev
+          setsid sh -c 'sudo apt-get install -y -qq --no-install-recommends libmpv2 > /tmp/libmpv.log 2>&1; echo $? > /tmp/libmpv.done' < /dev/null > /dev/null 2>&1 &
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: test
           save-if: ${{ github.ref == 'refs/heads/master' }}
-      - run: cargo test $TESTS
+      - run: cargo nextest run $TESTS --no-run
+      - name: Wait for libmpv2
+        run: |
+          until [ -f /tmp/libmpv.done ]; do sleep 1; done
+          cat /tmp/libmpv.log
+          exit "$(cat /tmp/libmpv.done)"
+      - run: cargo nextest run $TESTS --no-fail-fast
