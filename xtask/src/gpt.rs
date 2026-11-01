@@ -43,7 +43,9 @@ impl Entry {
 
     pub fn name(&self) -> String {
         let units: Vec<u16> = self.0[56..]
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| u16::from_le_bytes([c[0], c[1]]))
             .take_while(|&u| u != 0)
             .collect();
@@ -146,7 +148,7 @@ fn guid_bytes(text: &str) -> [u8; 16] {
         .map(|b| (b as char).to_digit(16).expect("hex digit") as u8)
         .collect();
     let mut raw = [0u8; 16];
-    for (i, pair) in hex.chunks_exact(2).enumerate() {
+    for (i, pair) in hex.as_chunks::<2>().0.iter().enumerate() {
         raw[i] = pair[0] << 4 | pair[1];
     }
     raw[..4].reverse();
@@ -221,7 +223,9 @@ fn read_table_at<D: Read + Seek>(disk: &mut D, lba: u64) -> Result<Table, String
         return Err("the partition entries fail their CRC".into());
     }
     let entries = raw
-        .chunks_exact(ENTRY_SIZE)
+        .as_chunks::<ENTRY_SIZE>()
+        .0
+        .iter()
         .map(|c| {
             let mut entry = [0u8; ENTRY_SIZE];
             entry.copy_from_slice(c);

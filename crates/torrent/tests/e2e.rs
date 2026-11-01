@@ -125,7 +125,7 @@ impl RawPeer {
             .await
             .context("no handshake reply")??;
         ensure!(
-            &reply[28..48] == &info_hash,
+            reply[28..48] == info_hash,
             "handshake for a different torrent"
         );
         Ok(Self { sock })

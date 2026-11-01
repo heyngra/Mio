@@ -170,18 +170,17 @@ fn run(shared: &Shared, dir: &Path, ready: &dyn Fn(Frame)) -> Result<()> {
         }
         let deadline = Instant::now() + Duration::from_millis(500);
         while Instant::now() < deadline {
-            if let Some(file) = newest(dir) {
-                if let Some((width, height, rgb)) =
+            if let Some(file) = newest(dir)
+                && let Some((width, height, rgb)) =
                     std::fs::read(&file).ok().and_then(|b| decode(&b))
-                {
-                    ready(Frame {
-                        time,
-                        width,
-                        height,
-                        rgb,
-                    });
-                    break;
-                }
+            {
+                ready(Frame {
+                    time,
+                    width,
+                    height,
+                    rgb,
+                });
+                break;
             }
             std::thread::sleep(Duration::from_millis(10));
         }

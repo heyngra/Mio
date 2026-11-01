@@ -70,7 +70,7 @@ pub fn watch(on_key: impl Fn(MediaKey) + Send + 'static) -> anyhow::Result<()> {
                         fd.fd = -1;
                         continue;
                     };
-                    for event in buf[..len].chunks_exact(EVENT) {
+                    for event in buf[..len].as_chunks::<EVENT>().0 {
                         let at = EVENT - 8;
                         let kind = u16::from_ne_bytes([event[at], event[at + 1]]);
                         let code = u16::from_ne_bytes([event[at + 2], event[at + 3]]);

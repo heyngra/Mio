@@ -69,7 +69,7 @@ fn titles(show: &Show) -> Vec<String> {
             name.replace('-', " "),
             name.replace('\'', ""),
             name.replace('"', ""),
-            name.replace('-', " ").replace('\'', "").replace('"', ""),
+            name.replace('-', " ").replace(['\'', '"'], ""),
         ] {
             if !variants.contains(&v) {
                 variants.push(v);

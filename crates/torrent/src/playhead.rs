@@ -66,7 +66,7 @@ impl Playhead {
     }
 
     pub fn set_playback_time(&self, time_pos_secs: f64, duration_secs: f64) {
-        if !(duration_secs > 0.0) || !time_pos_secs.is_finite() {
+        if duration_secs.is_nan() || duration_secs <= 0.0 || !time_pos_secs.is_finite() {
             return;
         }
         let fraction = (time_pos_secs / duration_secs).clamp(0.0, 1.0);

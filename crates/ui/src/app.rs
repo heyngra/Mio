@@ -1420,12 +1420,10 @@ impl App {
         match self.playing.as_ref().and_then(|p| p.next.clone()) {
             Some(Next::File(path)) => self.start(path, None),
             Some(Next::Stream(file)) => self.torrent_play_next(file),
-            Some(Next::Find { show, episode }) => {
-                if !self.upnext_play(show, episode) {
-                    self.open_find(show, episode, true);
-                }
+            Some(Next::Find { show, episode }) if !self.upnext_play(show, episode) => {
+                self.open_find(show, episode, true);
             }
-            None => {}
+            _ => {}
         }
     }
 
