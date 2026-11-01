@@ -23,7 +23,7 @@ publish = false
 [workspace.dependencies]
 anyhow = "1"
 regex = "1"
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.41", features = ["bundled"] }
 mio-core = { path = "crates/core" }
 mio-store = { path = "crates/store" }
 mio-player = { path = "crates/player" }
