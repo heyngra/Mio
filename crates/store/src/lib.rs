@@ -47,6 +47,9 @@ pub trait Store: Send + Sync {
     fn set_blob(&self, _name: &str, _bytes: &[u8]) -> Result<()> {
         Ok(())
     }
+    fn trim_blobs(&self, _prefix: &str, _max_bytes: u64) -> Result<u64> {
+        Ok(0)
+    }
     fn forget_device(&self) -> Result<()> {
         anyhow::bail!("this store has nothing to forget")
     }

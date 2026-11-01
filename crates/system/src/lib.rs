@@ -13,5 +13,5 @@ pub use backlight::Backlight;
 pub use battery::{Battery, battery};
 pub use clock::{local_hm, millis_to_next_minute};
 pub use keyboard::{LAYOUTS, Layout, current_layout, request_layout};
-pub use net::{wired_present, wired_up};
+pub use net::{routed, wired_present, wired_up};
 pub use power::{Power, power};

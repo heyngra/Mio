@@ -33,6 +33,31 @@ fn any_wired(root: &Path, need_link: bool) -> bool {
     })
 }
 
+pub fn routed() -> bool {
+    fs::read_to_string("/proc/net/route").is_ok_and(|t| default_v4(&t))
+        || fs::read_to_string("/proc/net/ipv6_route").is_ok_and(|t| default_v6(&t))
+}
+
+fn default_v4(table: &str) -> bool {
+    table.lines().skip(1).any(|line| {
+        let f: Vec<&str> = line.split_whitespace().collect();
+        f.len() > 3
+            && f[1] == "00000000"
+            && u32::from_str_radix(f[3], 16).is_ok_and(|flags| flags & 1 != 0)
+    })
+}
+
+fn default_v6(table: &str) -> bool {
+    table.lines().any(|line| {
+        let f: Vec<&str> = line.split_whitespace().collect();
+        f.len() > 9
+            && f[0].bytes().all(|b| b == b'0')
+            && f[1] == "00"
+            && f[9] != "lo"
+            && u32::from_str_radix(f[8], 16).is_ok_and(|flags| flags & 1 != 0 && flags & 0x200 == 0)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -69,5 +94,23 @@ mod tests {
         assert!(wired_up_in(&root));
         assert!(!wired_up_in(&root.join("missing")));
         fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn a_default_route_means_routed() {
+        let lan = "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\n\
+                   wlan0\t0001A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\n";
+        assert!(!default_v4(lan));
+        let both = format!("{lan}wlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\n");
+        assert!(default_v4(&both));
+        let zero = "00000000000000000000000000000000 00";
+        let unreachable = format!(
+            "{zero} {zero} 00000000000000000000000000000000 ffffffff 00000001 00000000 00200200 lo\n"
+        );
+        assert!(!default_v6(&unreachable));
+        let v6 = format!(
+            "{zero} {zero} fe800000000000000000000000000001 00000400 00000001 00000000 00000003 wlan0\n"
+        );
+        assert!(default_v6(&v6));
     }
 }

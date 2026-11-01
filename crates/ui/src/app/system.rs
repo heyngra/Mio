@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use mio_system::stick::Stick;
 use mio_system::wifi::{self, IWD_DIR, Network, Wifi};
-use mio_system::{Backlight, LAYOUTS, current_layout, request_layout, wired_up};
+use mio_system::{Backlight, LAYOUTS, current_layout, request_layout, routed, wired_up};
 use slint::{Timer, TimerMode};
 
 use super::{App, post, with_app};
@@ -14,6 +14,7 @@ use crate::wifi_screen::{Adapter, WifiState};
 
 pub(super) const WIFI_REFRESH: Duration = Duration::from_secs(5);
 const FIRST_RESULTS: Duration = Duration::from_millis(2500);
+const ROUTE_POLL: Duration = Duration::from_secs(2);
 
 pub struct Hardware {
     pub backlight: Option<Backlight>,
@@ -36,6 +37,7 @@ impl App {
         }
         let saved = self.restore_wifi_profiles();
         self.auto_join(saved);
+        watch_routes();
         if let Err(e) = mio_system::keys::watch(|key| post(move |app| app.media_key(key))) {
             eprintln!("mio: media keys unavailable: {e:#}");
         }
@@ -670,6 +672,26 @@ impl App {
             _ => return false,
         }
         true
+    }
+}
+
+fn watch_routes() {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    let started = std::thread::Builder::new().name("routes".into()).spawn(|| {
+        let mut was = routed();
+        loop {
+            std::thread::sleep(ROUTE_POLL);
+            let now = routed();
+            if now && !was {
+                post(App::network_up);
+            }
+            was = now;
+        }
+    });
+    if let Err(e) = started {
+        eprintln!("mio: cannot watch the network: {e}");
     }
 }
 

@@ -397,7 +397,7 @@ impl App {
             self.open_extensions_settings();
             return;
         }
-        let (title, cover, waiting) = match self.meta.full(show) {
+        let (title, cover, waiting) = match self.meta.open(show) {
             Some(info) => (info.title().to_owned(), info.cover.clone(), !info.full),
             None => (String::new(), String::new(), true),
         };
@@ -464,6 +464,21 @@ impl App {
         find.waiting = false;
         self.find_wait.stop();
         if !find.offline {
+            self.find_search();
+        }
+        self.sync_find();
+    }
+
+    pub(super) fn find_online(&mut self) {
+        let Some(find) = &mut self.find else { return };
+        if !find.offline {
+            return;
+        }
+        find.offline = false;
+        let (waiting, token) = (find.waiting, find.token);
+        if waiting {
+            self.find_wait_for_details(token);
+        } else {
             self.find_search();
         }
         self.sync_find();

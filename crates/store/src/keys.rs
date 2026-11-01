@@ -162,6 +162,10 @@ impl Store for AliasStore {
         self.inner.set_blob(name, bytes)
     }
 
+    fn trim_blobs(&self, prefix: &str, max_bytes: u64) -> Result<u64> {
+        self.inner.trim_blobs(prefix, max_bytes)
+    }
+
     fn forget_device(&self) -> Result<()> {
         self.inner.forget_device()
     }

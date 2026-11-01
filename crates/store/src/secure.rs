@@ -3,6 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result};
 use mio_core::media::MediaKey;
@@ -13,6 +14,7 @@ use crate::{MemoryStore, Store, WatchRecord, check_blob_name};
 
 const FILE_NAME: &str = "store.bin";
 const BLOB_DIR: &str = "cache";
+const MARK_USED_AFTER: Duration = Duration::from_secs(86_400);
 
 #[derive(Serialize, Deserialize, Default)]
 struct Snapshot {
@@ -84,6 +86,22 @@ impl SecureStore {
 
     fn file(&self) -> PathBuf {
         self.dir.join(FILE_NAME)
+    }
+
+    fn mark_used(&self, path: &Path) {
+        if !self.attached.load(Ordering::Acquire) {
+            return;
+        }
+        let unused_for = fs::metadata(path)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|at| at.elapsed().ok());
+        if unused_for.is_some_and(|age| age > MARK_USED_AFTER) {
+            let _ = fs::File::options()
+                .write(true)
+                .open(path)
+                .and_then(|file| file.set_modified(SystemTime::now()));
+        }
     }
 
     fn persist(&self) {
@@ -210,10 +228,63 @@ impl Store for SecureStore {
         check_blob_name(name)?;
         let path = self.dir.join(BLOB_DIR).join(name);
         match fs::read(&path) {
-            Ok(bytes) => Ok(crypt::open(&self.key, &bytes).ok()),
+            Ok(bytes) => {
+                let plain = crypt::open(&self.key, &bytes).ok();
+                if plain.is_some() {
+                    self.mark_used(&path);
+                }
+                Ok(plain)
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
         }
+    }
+
+    fn trim_blobs(&self, prefix: &str, max_bytes: u64) -> Result<u64> {
+        if !self.attached.load(Ordering::Acquire) {
+            return Ok(0);
+        }
+        let dir = self.dir.join(BLOB_DIR);
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+            Err(e) => return Err(e).with_context(|| format!("listing {}", dir.display())),
+        };
+        let mut files = Vec::new();
+        let mut total = 0;
+        for entry in entries.flatten() {
+            if !entry
+                .file_name()
+                .to_str()
+                .is_some_and(|n| n.starts_with(prefix))
+            {
+                continue;
+            }
+            let Ok(meta) = entry.metadata() else { continue };
+            if meta.is_file() {
+                total += meta.len();
+                files.push((
+                    meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+                    meta.len(),
+                    entry.path(),
+                ));
+            }
+        }
+        if total <= max_bytes {
+            return Ok(0);
+        }
+        files.sort_by_key(|(used, ..)| *used);
+        let goal = max_bytes / 4 * 3;
+        let mut freed = 0;
+        for (_, len, path) in files {
+            if total - freed <= goal {
+                break;
+            }
+            if fs::remove_file(&path).is_ok() {
+                freed += len;
+            }
+        }
+        Ok(freed)
     }
 
     fn set_blob(&self, name: &str, bytes: &[u8]) -> Result<()> {
@@ -317,6 +388,33 @@ mod tests {
         store.detach();
         store.set_blob("later", b"x").unwrap();
         assert_eq!(store.blob("later").unwrap(), None);
+    }
+
+    #[test]
+    fn trimming_drops_the_least_recently_used_blobs_of_a_kind() {
+        let dir = TempDir::new("trim");
+        let store = SecureStore::open(&dir.0, &keys(3)).unwrap();
+        let age = |name: &str, days: u64| {
+            let at = SystemTime::now() - Duration::from_secs(days * 86_400);
+            fs::File::options()
+                .write(true)
+                .open(dir.0.join(BLOB_DIR).join(name))
+                .unwrap()
+                .set_modified(at)
+                .unwrap();
+        };
+        for (name, days) in [("art-old", 9), ("art-used", 8), ("art-new", 1)] {
+            store.set_blob(name, &[7; 1000]).unwrap();
+            age(name, days);
+        }
+        store.set_blob("show-1", &[1; 5000]).unwrap();
+        assert!(store.blob("art-used").unwrap().is_some());
+        assert_eq!(store.trim_blobs("art-", 1 << 20).unwrap(), 0);
+        assert!(store.trim_blobs("art-", 2900).unwrap() > 0);
+        assert_eq!(store.blob("art-old").unwrap(), None);
+        assert!(store.blob("art-used").unwrap().is_some());
+        assert!(store.blob("art-new").unwrap().is_some());
+        assert!(store.blob("show-1").unwrap().is_some());
     }
 
     #[test]

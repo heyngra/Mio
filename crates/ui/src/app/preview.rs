@@ -85,7 +85,7 @@ impl App {
             self.handle(crate::screen::Action::OpenSeries(index));
             return;
         }
-        let _ = self.meta.full(id);
+        let _ = self.meta.open(id);
         match &mut self.preview {
             Some(preview) if self.screen == Screen::Preview => {
                 preview.stack.push(preview.id);
@@ -373,7 +373,7 @@ impl App {
             preview.nav.select(at);
         }
         let b = ui.global::<Browse>();
-        b.set_series(data);
+        b.set_series(crate::models::series(&b.get_series(), data));
         b.set_series_focus(part);
         b.set_series_synopsis_open(synopsis_open);
         b.set_series_episode(selected as i32);

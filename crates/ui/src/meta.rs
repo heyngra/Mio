@@ -1,6 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use mio_anilist::matching::{self, Candidate};
 use mio_anilist::{
@@ -12,6 +13,8 @@ use mio_store::WatchRecord;
 use slint::{Image, Rgb8Pixel, SharedPixelBuffer};
 
 const ART_BUDGET: usize = 64 << 20;
+const ART_IN_VIEW: Duration = Duration::from_secs(10);
+const ART_AGAIN: Duration = Duration::from_secs(60);
 const PREQUEL_STEPS: usize = 8;
 
 #[derive(Default)]
@@ -31,11 +34,10 @@ pub struct Meta {
 
 #[derive(Default)]
 struct ArtCache {
-    images: HashMap<(String, ArtKind), (Image, usize, u64)>,
+    images: HashMap<(String, ArtKind), (Image, usize, Instant)>,
     bytes: usize,
-    clock: u64,
     wanted: HashSet<(String, ArtKind)>,
-    failed: HashSet<(String, ArtKind)>,
+    failed: HashMap<(String, ArtKind), Option<Instant>>,
 }
 
 impl Meta {
@@ -89,8 +91,15 @@ impl Meta {
     }
 
     pub fn retry(&mut self, library: &Library) {
+        if let Some(service) = &self.service {
+            service.network_changed();
+        }
         self.asked.clear();
-        self.art.borrow_mut().failed.clear();
+        self.full_asked.borrow_mut().clear();
+        self.art
+            .borrow_mut()
+            .failed
+            .retain(|_, lost_at| lost_at.is_none());
         self.lookup(library);
         let again: Vec<Query> = self
             .extra_queries
@@ -101,6 +110,15 @@ impl Meta {
         self.asked.extend(again.iter().map(|q| q.key.clone()));
         if let Some(service) = &self.service {
             service.resolve(again);
+        }
+    }
+
+    pub fn refresh(&mut self) {
+        self.asked.clear();
+        let all: Vec<Query> = self.queries.values().cloned().collect();
+        self.asked.extend(all.iter().map(|q| q.key.clone()));
+        if let Some(service) = &self.service {
+            service.resolve(all);
         }
     }
 
@@ -125,14 +143,13 @@ impl Meta {
                 self.keep(show);
                 true
             }
-            Event::Art { url, kind, picture } => {
-                self.art.borrow_mut().arrived((url, kind), picture)
-            }
-            Event::Offline => {
-                self.asked.clear();
-                self.full_asked.borrow_mut().clear();
-                false
-            }
+            Event::Art {
+                url,
+                kind,
+                picture,
+                missing,
+            } => self.art.borrow_mut().arrived((url, kind), picture, missing),
+            Event::Offline => false,
             Event::Browsed { .. }
             | Event::Schedule { .. }
             | Event::Shelves { .. }
@@ -141,13 +158,14 @@ impl Meta {
     }
 
     pub fn keep(&mut self, show: Arc<Show>) {
-        let keep_old = self
-            .shows
-            .get(&show.id)
-            .is_some_and(|old| old.full && !show.full);
-        if !keep_old {
-            self.shows.insert(show.id, show);
-        }
+        let merged = match self.shows.get(&show.id) {
+            Some(old) if !show.supersedes(old) => match old.with_news(&show) {
+                Some(merged) => Arc::new(merged),
+                None => return,
+            },
+            _ => show,
+        };
+        self.shows.insert(merged.id, merged);
     }
 
     pub fn by_id(&self, id: i64) -> Option<&Show> {
@@ -156,17 +174,43 @@ impl Meta {
 
     pub fn full(&self, id: i64) -> Option<&Show> {
         let show = self.by_id(id);
-        if show.is_none_or(|s| !s.full || s.episodes_at == 0)
-            && self.full_asked.borrow_mut().insert(id)
-        {
-            self.ask(Ask::Show(id));
+        if show.is_none_or(|s| !s.full) && self.full_asked.borrow_mut().insert(id) {
+            self.ask(Ask::Details(id));
         }
         show
     }
 
+    pub fn open(&self, id: i64) -> Option<&Show> {
+        self.full_asked.borrow_mut().insert(id);
+        self.ask(Ask::Show(id));
+        self.by_id(id)
+    }
+
+    pub fn owns_key(&self, series: &Series, key: &str) -> bool {
+        self.seasons
+            .get(&series.key)
+            .or_else(|| self.extra.get(&series.key))
+            .is_some_and(|entries| entries.iter().any(|(_, k)| k == key))
+    }
+
+    pub fn open_series(&self, series: &Series) {
+        let entries = self
+            .seasons
+            .get(&series.key)
+            .or_else(|| self.extra.get(&series.key));
+        let ids: Vec<i64> = entries
+            .into_iter()
+            .flatten()
+            .filter_map(|(_, key)| *self.matches.get(key)?)
+            .collect();
+        for id in ids {
+            self.open(id);
+        }
+    }
+
     pub fn ask_full_again(&self, id: i64) {
         self.full_asked.borrow_mut().remove(&id);
-        self.full(id);
+        self.open(id);
     }
 
     pub fn local_series(&self, library: &Library, id: i64) -> Option<usize> {
@@ -337,15 +381,20 @@ impl Meta {
             return Image::default();
         }
         let mut art = self.art.borrow_mut();
-        art.clock += 1;
-        let clock = art.clock;
         let key = (url.to_string(), kind);
         if let Some((image, _, used)) = art.images.get_mut(&key) {
-            *used = clock;
+            *used = Instant::now();
             return image.clone();
         }
-        if !art.failed.contains(&key)
-            && art.wanted.insert(key)
+        match art.failed.get(&key) {
+            Some(None) => return Image::default(),
+            Some(Some(at)) if at.elapsed() < ART_AGAIN => return Image::default(),
+            Some(Some(_)) => {
+                art.failed.remove(&key);
+            }
+            None => {}
+        }
+        if art.wanted.insert(key)
             && let Some(service) = &self.service
         {
             service.art(url.to_string(), kind);
@@ -374,10 +423,10 @@ fn candidate_of(show: &Show) -> Candidate {
 }
 
 impl ArtCache {
-    fn arrived(&mut self, key: (String, ArtKind), picture: Option<Picture>) -> bool {
+    fn arrived(&mut self, key: (String, ArtKind), picture: Option<Picture>, missing: bool) -> bool {
         self.wanted.remove(&key);
         let Some(picture) = picture else {
-            self.failed.insert(key);
+            self.failed.insert(key, (!missing).then(Instant::now));
             return false;
         };
         let size = picture.rgb.len();
@@ -386,18 +435,19 @@ impl ArtCache {
             picture.width,
             picture.height,
         );
-        self.clock += 1;
+        let now = Instant::now();
         if let Some((_, old, _)) = self
             .images
-            .insert(key, (Image::from_rgb8(buffer), size, self.clock))
+            .insert(key, (Image::from_rgb8(buffer), size, now))
         {
             self.bytes -= old;
         }
         self.bytes += size;
-        while self.bytes > ART_BUDGET && self.images.len() > 1 {
+        while self.bytes > ART_BUDGET {
             let Some(oldest) = self
                 .images
                 .iter()
+                .filter(|(_, (_, _, used))| now.duration_since(*used) > ART_IN_VIEW)
                 .min_by_key(|(_, (_, _, used))| *used)
                 .map(|(key, _)| key.clone())
             else {
@@ -700,14 +750,32 @@ mod tests {
     }
 
     #[test]
-    fn offline_lets_the_lookups_be_asked_again() {
+    fn opening_a_series_asks_for_each_matched_season() {
         let library = library();
         let mut meta = Meta::default();
         meta.lookup(&library);
-        assert!(!meta.apply(Event::Offline));
-        assert!(meta.asked.is_empty());
+        meta.apply(Event::Matched(vec![
+            ("show#1".into(), Some(show(1, "Show"))),
+            ("show#2".into(), None),
+        ]));
+        meta.open_series(&library.series[0]);
+        assert!(meta.full_asked.borrow().contains(&1));
+        assert_eq!(meta.full_asked.borrow().len(), 1);
+        assert!(meta.owns_key(&library.series[0], "show#2"));
+        assert!(!meta.owns_key(&library.series[0], "other#1"));
+    }
+
+    #[test]
+    fn offline_leaves_the_asks_with_the_service() {
+        let library = library();
+        let mut meta = Meta::default();
         meta.lookup(&library);
+        meta.full(9);
+        assert!(!meta.apply(Event::Offline));
         assert_eq!(meta.asked.len(), 2);
+        assert!(meta.full_asked.borrow().contains(&9));
+        meta.retry(&library);
+        assert!(meta.full_asked.borrow().is_empty());
     }
 
     #[test]
@@ -718,20 +786,87 @@ mod tests {
             height: 2048,
             rgb: vec![n; 2048 * 2048 * 3],
         };
-        for n in 0..6 {
-            assert!(art.arrived((format!("u{n}"), ArtKind::Banner), Some(big(n))));
+        let key = |n: u8| (format!("u{n}"), ArtKind::Banner);
+        for n in 0..3 {
+            assert!(art.arrived(key(n), Some(big(n)), false));
+        }
+        let long_ago = Instant::now() - ART_IN_VIEW * 3;
+        for (n, (_, _, used)) in art.images.values_mut().enumerate() {
+            *used = long_ago + Duration::from_millis(n as u64);
+        }
+        art.images.get_mut(&key(0)).unwrap().2 = long_ago - Duration::from_secs(1);
+        for n in 3..6 {
+            assert!(art.arrived(key(n), Some(big(n)), false));
         }
         assert!(art.bytes <= ART_BUDGET);
-        assert!(
-            !art.images
-                .contains_key(&("u0".to_string(), ArtKind::Banner))
-        );
-        assert!(
-            art.images
-                .contains_key(&("u5".to_string(), ArtKind::Banner))
-        );
-        let gone = ("gone".to_string(), ArtKind::Cover);
-        assert!(!art.arrived(gone.clone(), None));
-        assert!(art.failed.contains(&gone));
+        assert!(!art.images.contains_key(&key(0)));
+        assert!(art.images.contains_key(&key(5)));
+    }
+
+    #[test]
+    fn pictures_on_screen_are_kept_past_the_budget() {
+        let mut art = ArtCache::default();
+        for n in 0..6u8 {
+            let picture = Picture {
+                width: 2048,
+                height: 2048,
+                rgb: vec![n; 2048 * 2048 * 3],
+            };
+            art.arrived((format!("u{n}"), ArtKind::Banner), Some(picture), false);
+        }
+        assert_eq!(art.images.len(), 6);
+    }
+
+    #[test]
+    fn art_lost_to_the_network_is_asked_again_and_missing_art_is_not() {
+        let meta = Meta::default();
+        let lost = ("https://x/lost.jpg".to_string(), ArtKind::Cover);
+        let gone = ("https://x/gone.jpg".to_string(), ArtKind::Cover);
+        assert!(!meta.art.borrow_mut().arrived(lost.clone(), None, false));
+        assert!(!meta.art.borrow_mut().arrived(gone.clone(), None, true));
+        meta.image(&lost.0, lost.1);
+        meta.image(&gone.0, gone.1);
+        assert!(meta.art.borrow().wanted.is_empty());
+        *meta.art.borrow_mut().failed.get_mut(&lost).unwrap() =
+            Some(Instant::now() - ART_AGAIN * 2);
+        meta.image(&lost.0, lost.1);
+        meta.image(&gone.0, gone.1);
+        assert!(meta.art.borrow().wanted.contains(&lost));
+        assert!(!meta.art.borrow().wanted.contains(&gone));
+    }
+
+    #[test]
+    fn a_thin_copy_of_a_show_does_not_wipe_what_is_known() {
+        let mut meta = Meta::default();
+        meta.keep(Arc::new(Show {
+            id: 3,
+            description: "Long story.".into(),
+            score: Some(77),
+            fetched_at: 5,
+            ..Show::default()
+        }));
+        meta.keep(Arc::new(Show {
+            id: 3,
+            romaji: "Sequel".into(),
+            fetched_at: 9,
+            ..Show::default()
+        }));
+        assert_eq!(meta.by_id(3).unwrap().score, Some(77));
+        assert_eq!(meta.by_id(3).unwrap().description, "Long story.");
+    }
+
+    #[test]
+    fn a_show_known_in_full_is_not_asked_for_again_when_its_episodes_failed() {
+        let mut meta = Meta::default();
+        meta.apply(Event::Updated(Arc::new(Show {
+            id: 5,
+            full: true,
+            episodes_at: 0,
+            ..Show::default()
+        })));
+        meta.full(5);
+        assert!(!meta.full_asked.borrow().contains(&5));
+        meta.full(6);
+        assert!(meta.full_asked.borrow().contains(&6));
     }
 }

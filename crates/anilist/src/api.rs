@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, anyhow, bail};
 use serde::Deserialize;
@@ -13,6 +13,8 @@ const ANILIST: &str = "https://graphql.anilist.co";
 const ANIZIP: &str = "https://api.ani.zip/mappings";
 static ANILIST_PACE: Pacer = Pacer::new(Duration::from_millis(2300), 4);
 const SHORT_WAIT: Duration = Duration::from_secs(3);
+const LIMIT_WINDOW: Duration = Duration::from_secs(60);
+const LONGEST_WAIT: Duration = Duration::from_secs(65);
 const MAX_JSON: u64 = 32 << 20;
 const MAX_IMAGE: u64 = 12 << 20;
 
@@ -32,6 +34,50 @@ pub fn is_offline(error: &anyhow::Error) -> bool {
 }
 
 #[derive(Debug)]
+pub struct Transient;
+
+impl std::fmt::Display for Transient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("connection dropped")
+    }
+}
+
+impl std::error::Error for Transient {}
+
+pub fn is_transient(error: &anyhow::Error) -> bool {
+    error.downcast_ref::<Transient>().is_some()
+}
+
+fn unreachable(error: &ureq::Error) -> bool {
+    use std::io::ErrorKind;
+    match error {
+        ureq::Error::HostNotFound | ureq::Error::ConnectionFailed => true,
+        ureq::Error::Timeout(timeout) => {
+            matches!(timeout, ureq::Timeout::Resolve | ureq::Timeout::Connect)
+        }
+        ureq::Error::Io(e) => !matches!(
+            e.kind(),
+            ErrorKind::ConnectionReset
+                | ErrorKind::ConnectionAborted
+                | ErrorKind::BrokenPipe
+                | ErrorKind::UnexpectedEof
+                | ErrorKind::TimedOut
+                | ErrorKind::Interrupted
+                | ErrorKind::WouldBlock
+        ),
+        _ => false,
+    }
+}
+
+fn transport(error: ureq::Error) -> anyhow::Error {
+    if unreachable(&error) {
+        anyhow!(error).context(Offline)
+    } else {
+        anyhow!(error).context(Transient)
+    }
+}
+
+#[derive(Debug)]
 pub struct Limited {
     pub until: Instant,
 }
@@ -48,21 +94,48 @@ pub fn limited_until(error: &anyhow::Error) -> Option<Instant> {
     error.downcast_ref::<Limited>().map(|limited| limited.until)
 }
 
-fn retry_after(response: &ureq::http::Response<ureq::Body>) -> Duration {
-    let seconds = response
+fn header_u64(response: &ureq::http::Response<ureq::Body>, name: &str) -> Option<u64> {
+    response
         .headers()
-        .get("retry-after")
+        .get(name)
         .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse::<u64>().ok())
-        .unwrap_or(30)
-        .min(65);
-    Duration::from_secs(seconds)
+        .and_then(|v| v.trim().parse::<u64>().ok())
+}
+
+fn reset_wait(response: &ureq::http::Response<ureq::Body>) -> Option<Duration> {
+    let reset = header_u64(response, "x-ratelimit-reset")?;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
+    Some(Duration::from_secs(reset.saturating_sub(now) + 1))
+}
+
+fn retry_after(response: &ureq::http::Response<ureq::Body>) -> Duration {
+    header_u64(response, "retry-after")
+        .map(Duration::from_secs)
+        .or_else(|| reset_wait(response))
+        .unwrap_or(LIMIT_WINDOW)
+        .clamp(Duration::from_secs(1), LONGEST_WAIT)
+}
+
+fn answer(mut value: Value) -> Result<Value> {
+    let data = value["data"].take();
+    let whole = data
+        .as_object()
+        .is_some_and(|fields| fields.values().all(|field| !field.is_null()));
+    match value["errors"]
+        .as_array()
+        .filter(|errors| !errors.is_empty())
+    {
+        Some(errors) if !whole => bail!("GraphQL errors {}", Value::from(errors.clone())),
+        _ if data.is_null() => bail!("AniList answered without data"),
+        _ => Ok(data),
+    }
 }
 
 fn anilist_url() -> String {
     std::env::var("MIO_ANILIST_URL").unwrap_or_else(|_| ANILIST.into())
 }
 
+#[derive(Clone)]
 pub struct Http {
     agent: ureq::Agent,
     pub priority: Priority,
@@ -96,15 +169,11 @@ impl Http {
             .with_config()
             .limit(limit)
             .read_to_vec()
-            .map_err(|e| anyhow!(e).context(Offline))
+            .map_err(|e| anyhow!(e).context(Transient))
     }
 
     pub fn get(&mut self, url: &str, limit: u64) -> Result<Option<Vec<u8>>> {
-        let mut response = self
-            .agent
-            .get(url)
-            .call()
-            .map_err(|e| anyhow!(e).context(Offline))?;
+        let mut response = self.agent.get(url).call().map_err(transport)?;
         match response.status().as_u16() {
             200 => Self::read(&mut response, limit).map(Some),
             404 | 410 => Ok(None),
@@ -136,7 +205,7 @@ impl Http {
                 .header("Accept", "application/json")
                 .header("Content-Type", "application/json")
                 .send(&body[..])
-                .map_err(|e| anyhow!(e).context(Offline))?;
+                .map_err(transport)?;
             let status = response.status().as_u16();
             if status == 429 {
                 let until = Instant::now() + retry_after(&response);
@@ -147,13 +216,19 @@ impl Http {
                 }
                 return Err(anyhow::Error::new(Limited { until }));
             }
+            if header_u64(&response, "x-ratelimit-remaining") == Some(0) {
+                let wait = reset_wait(&response)
+                    .unwrap_or(LIMIT_WINDOW)
+                    .min(LONGEST_WAIT);
+                ANILIST_PACE.block_until(Instant::now() + wait);
+            }
             let bytes = Self::read(&mut response, MAX_JSON)?;
             let value: Value = serde_json::from_slice(&bytes)
                 .context("AniList answered with something else than JSON")?;
             if status != 200 {
                 bail!("AniList: HTTP {status}: {}", value["errors"]);
             }
-            return Ok(value["data"].clone());
+            return answer(value);
         }
     }
 }
@@ -573,10 +648,9 @@ fn anizip_url(id: i64) -> String {
     }
 }
 
-pub fn episodes(
-    http: &mut Http,
-    id: i64,
-) -> Result<(BTreeMap<u32, EpisodeInfo>, serde_json::Map<String, Value>)> {
+pub type Episodes = (BTreeMap<u32, EpisodeInfo>, serde_json::Map<String, Value>);
+
+pub fn episodes(http: &mut Http, id: i64) -> Result<Episodes> {
     let Some(bytes) = http.get(&anizip_url(id), MAX_JSON)? else {
         return Ok(Default::default());
     };
@@ -702,6 +776,21 @@ mod tests {
         );
         assert_eq!(show.episode(2).unwrap().image, "https://t2");
         assert_eq!(show.fetched_at, 5);
+    }
+
+    #[test]
+    fn an_answer_with_errors_and_missing_parts_is_not_taken() {
+        let whole = json!({"data": {"q0": {"media": []}, "q1": {"media": [{"id": 1}]}}});
+        assert_eq!(answer(whole).unwrap()["q1"]["media"][0]["id"], 1);
+        let partial = json!({"data": {"q0": {"media": []}, "q1": null}, "errors": [{"message": "Internal Server Error"}]});
+        assert!(answer(partial).is_err());
+        let none =
+            json!({"data": null, "errors": [{"message": "Too Many Requests.", "status": 429}]});
+        assert!(answer(none).is_err());
+        let warned =
+            json!({"data": {"Page": {"media": []}}, "errors": [{"message": "deprecated"}]});
+        assert!(answer(warned).is_ok());
+        assert!(answer(json!({})).is_err());
     }
 
     #[test]

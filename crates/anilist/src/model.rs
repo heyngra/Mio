@@ -148,6 +148,58 @@ impl Show {
     pub fn episode(&self, number: u32) -> Option<&EpisodeInfo> {
         self.episode_info.get(&number)
     }
+
+    pub fn depth(&self) -> u8 {
+        if self.full {
+            2
+        } else if !self.description.is_empty() || !self.genres.is_empty() || self.score.is_some() {
+            1
+        } else {
+            0
+        }
+    }
+
+    pub fn supersedes(&self, old: &Show) -> bool {
+        match self.depth().cmp(&old.depth()) {
+            std::cmp::Ordering::Greater => true,
+            std::cmp::Ordering::Less => false,
+            std::cmp::Ordering::Equal if self.fallback != old.fallback => !self.fallback,
+            std::cmp::Ordering::Equal => self.fetched_at >= old.fetched_at,
+        }
+    }
+
+    pub fn with_news(&self, newer: &Show) -> Option<Show> {
+        let fresher = newer.fetched_at > self.fetched_at
+            && newer.depth() > 0
+            && newer.fallback == self.fallback;
+        let news = (
+            &newer.status,
+            newer.episodes,
+            newer.next_episode,
+            newer.next_airing,
+            newer.score,
+        );
+        let ours = (
+            &self.status,
+            self.episodes,
+            self.next_episode,
+            self.next_airing,
+            self.score,
+        );
+        if !fresher || news == ours {
+            return None;
+        }
+        Some(Show {
+            status: newer.status.clone(),
+            episodes: newer.episodes,
+            next_episode: newer.next_episode,
+            next_airing: newer.next_airing,
+            score: newer.score,
+            popularity: newer.popularity.or(self.popularity),
+            favourites: newer.favourites.or(self.favourites),
+            ..self.clone()
+        })
+    }
 }
 
 pub fn plain_description(html: &str) -> String {
@@ -272,6 +324,55 @@ mod tests {
             ..Show::default()
         };
         assert_eq!(done.aired(), Some(12));
+    }
+
+    #[test]
+    fn a_thinner_copy_never_replaces_a_richer_one() {
+        let full = Show {
+            id: 1,
+            full: true,
+            description: "An elf.".into(),
+            fetched_at: 10,
+            next_episode: Some(5),
+            ..Show::default()
+        };
+        let card = Show {
+            id: 1,
+            score: Some(80),
+            genres: vec!["Drama".into()],
+            fetched_at: 20,
+            next_episode: Some(6),
+            ..Show::default()
+        };
+        let stub = Show {
+            id: 1,
+            romaji: "Frieren".into(),
+            fetched_at: 30,
+            ..Show::default()
+        };
+        assert!(!card.supersedes(&full));
+        assert!(!stub.supersedes(&card));
+        assert!(card.supersedes(&stub));
+        assert!(
+            !Show {
+                fetched_at: 5,
+                ..card.clone()
+            }
+            .supersedes(&card)
+        );
+        let jikan = Show {
+            fallback: true,
+            fetched_at: 99,
+            ..full.clone()
+        };
+        assert!(!jikan.supersedes(&full));
+        assert!(full.supersedes(&jikan));
+        let merged = full.with_news(&card).unwrap();
+        assert_eq!(merged.next_episode, Some(6));
+        assert_eq!(merged.description, "An elf.");
+        assert!(merged.full);
+        assert!(full.with_news(&stub).is_none());
+        assert!(merged.with_news(&card).is_none());
     }
 
     #[test]
