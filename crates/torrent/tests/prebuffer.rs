@@ -208,7 +208,7 @@ fn two_streams_of_a_batch_each_stay_within_their_own_lookahead() {
     );
     let window = BUDGET - SHARE;
     let ahead = (window - (KEEP_BEHIND + 2 * PIECE)).max(2 * PIECE);
-    let head = 10 * MIB / PIECE;
+    let head = engine.reader_heads().into_iter().max().unwrap() / PIECE;
     let last = playing.iter().max().copied().unwrap();
     assert!(
         (last - head + 1) * PIECE <= ahead + 4 * PIECE,
