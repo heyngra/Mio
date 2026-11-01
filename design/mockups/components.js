@@ -39,12 +39,12 @@ function rail(active, { torrents = 1 } = {}) {
   </div>`;
 }
 
-function status({ torrent = "8.4 MB/s", stick = "ok", battery = 78, charging = false, video = false, time = "21:42" } = {}) {
+function status({ torrent = "8.4 MB/s", stick = "ok", battery = 78, charging = false, video = false, time = "21:42", audio = "volume-2" } = {}) {
   const bat = charging ? "battery-charging" : battery <= 15 ? "battery-low" : battery <= 60 ? "battery-medium" : "battery-full";
   return `<div class="status ${video ? "on-video" : ""}">
     ${torrent ? `<div class="s hl">${ic("arrow-down")}${torrent}</div>` : ""}
     ${stick === "gone" ? `<div class="s warn">${ic("usb")}Not saving</div>` : ""}
-    <div class="s">${ic("volume-2")}</div>
+    <div class="s">${ic(audio)}</div>
     <div class="s">${ic("wifi")}</div>
     <div class="s ${battery <= 15 && !charging ? "warn" : ""}">${ic(bat)}${battery}%</div>
     <div class="s time">${time}</div>
