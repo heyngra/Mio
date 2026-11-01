@@ -71,11 +71,11 @@ fn wait<T: Send + 'static>(start: impl FnOnce(Box<dyn FnOnce(T) + Send>)) -> T {
 
 fn load(ext: &Extensions, link: &str) -> Vec<SourceInfo> {
     let link = link.to_string();
-    wait(|done| ext.add_repository(&link, move |r| done(r))).expect("the repository loads")
+    wait(|done| ext.add_repository(&link, done)).expect("the repository loads")
 }
 
 fn ask(ext: &Extensions, request: SearchRequest) -> SearchOutcome {
-    wait(|done| ext.search(request, move |o| done(o)))
+    wait(|done| ext.search(request, done))
 }
 
 fn request(episode: u32, batch: bool) -> SearchRequest {
@@ -135,9 +135,9 @@ fn a_repository_loads_and_a_query_gives_a_ranked_answer() {
     assert_eq!(by_id("fixture-hayase").values["api"], server.url("/api"));
     assert_eq!(ext.repositories(), [server.url("/repo/index.json")]);
 
-    assert!(wait(|done| ext.validate("fixture-nyaa", move |r| done(r))).unwrap());
-    assert!(wait(|done| ext.validate("fixture-hayase", move |r| done(r))).unwrap());
-    assert!(!wait(|done| ext.validate("fixture-broken", move |r| done(r))).unwrap());
+    assert!(wait(|done| ext.validate("fixture-nyaa", done)).unwrap());
+    assert!(wait(|done| ext.validate("fixture-hayase", done)).unwrap());
+    assert!(!wait(|done| ext.validate("fixture-broken", done)).unwrap());
 
     let outcome = ask(&ext, request(5, false));
     assert_eq!(outcome.failures.len(), 1, "{:?}", outcome.failures);
@@ -217,7 +217,7 @@ fn a_repository_loads_and_a_query_gives_a_ranked_answer() {
     );
 
     let again = Extensions::start(store, options());
-    let restored = wait(|done| again.restore(move |r| done(r), |_| {}));
+    let restored = wait(|done| again.restore(done, |_| {}));
     assert_eq!(restored.len(), 1);
     assert_eq!(restored[0].1, Ok(4));
     assert_eq!(

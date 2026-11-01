@@ -389,13 +389,12 @@ fn main() -> anyhow::Result<()> {
                         player.render(t.fbo as i32, t.w as i32, t.h as i32);
                         unsafe { (gl.bind_framebuffer)(GL_FRAMEBUFFER, saved as u32) };
                         counters.frames.set(counters.frames.get() + 1);
-                        if counters.frames.get() == 90 {
-                            if let Some(dir) = &dump_dir {
+                        if counters.frames.get() == 90
+                            && let Some(dir) = &dump_dir {
                                 let hwdec = player.hwdec_current().unwrap_or_else(|| "none".into());
                                 let path = dir.join(format!("frame-{hwdec}.png"));
                                 dump_frame(gl, t.fbo, t.w, t.h, &path);
                             }
-                        }
                     }
                 }
                 S::AfterRendering => {

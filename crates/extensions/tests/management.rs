@@ -95,7 +95,7 @@ fn a_repository_is_named_and_counts_its_sources() {
         options(),
     );
     let link = server.url("/repo/index.json");
-    let added = wait(|done| ext.add_repository(&link, move |r| done(r))).unwrap();
+    let added = wait(|done| ext.add_repository(&link, done)).unwrap();
 
     let info = ext.repository_info();
     assert_eq!(info.len(), 1);
@@ -121,9 +121,9 @@ fn checking_finds_nothing_when_the_versions_match() {
         Arc::new(SqliteStore::open_in_memory().unwrap()) as Arc<dyn Store>,
         options(),
     );
-    wait(|done| ext.add_repository(&server.url("/repo/index.json"), move |r| done(r))).unwrap();
+    wait(|done| ext.add_repository(&server.url("/repo/index.json"), done)).unwrap();
 
-    let report = wait(|done| ext.check_updates(move |r| done(r)));
+    let report = wait(|done| ext.check_updates(done));
     assert_eq!(
         report,
         UpdateReport {
@@ -144,10 +144,10 @@ fn checking_reloads_the_source_whose_version_changed() {
         Arc::new(SqliteStore::open_in_memory().unwrap()) as Arc<dyn Store>,
         options(),
     );
-    wait(|done| ext.add_repository(&server.url("/repo/index.json"), move |r| done(r))).unwrap();
+    wait(|done| ext.add_repository(&server.url("/repo/index.json"), done)).unwrap();
 
     *index.lock().unwrap() = Some(index_with_version(&server.url(""), "fixture-nyaa", "1.0.1"));
-    let report = wait(|done| ext.check_updates(move |r| done(r)));
+    let report = wait(|done| ext.check_updates(done));
     assert_eq!(
         report,
         UpdateReport {
@@ -171,11 +171,11 @@ fn checking_adds_the_sources_a_repository_gained() {
         Arc::new(SqliteStore::open_in_memory().unwrap()) as Arc<dyn Store>,
         options(),
     );
-    wait(|done| ext.add_repository(&server.url("/repo/index.json"), move |r| done(r))).unwrap();
+    wait(|done| ext.add_repository(&server.url("/repo/index.json"), done)).unwrap();
     assert_eq!(ext.sources().len(), 4);
 
     *index.lock().unwrap() = Some(index_with_extra_source(&server.url("")));
-    let report = wait(|done| ext.check_updates(move |r| done(r)));
+    let report = wait(|done| ext.check_updates(done));
     assert_eq!(
         report,
         UpdateReport {
@@ -200,10 +200,10 @@ fn a_repository_that_cannot_be_reached_is_reported_and_keeps_its_sources() {
         options(),
     );
     let link = server.url("/repo/index.json");
-    wait(|done| ext.add_repository(&link, move |r| done(r))).unwrap();
+    wait(|done| ext.add_repository(&link, done)).unwrap();
 
     *index.lock().unwrap() = None;
-    let report = wait(|done| ext.check_updates(move |r| done(r)));
+    let report = wait(|done| ext.check_updates(done));
     assert_eq!(
         report,
         UpdateReport {
@@ -227,11 +227,11 @@ fn offline_restore_uses_the_cached_index_and_code() {
     let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
     let link = server.url("/repo/index.json");
     let first = Extensions::start(store.clone(), options());
-    wait(|done| first.add_repository(&link, move |r| done(r))).unwrap();
+    wait(|done| first.add_repository(&link, done)).unwrap();
 
     *index.lock().unwrap() = None;
     let again = Extensions::start(store, options());
-    let restored = wait(|done| again.restore(move |r| done(r), |_| {}));
+    let restored = wait(|done| again.restore(done, |_| {}));
     assert_eq!(restored, vec![(link.clone(), Ok(4))]);
     let info = again.repository_info();
     assert_eq!((info[0].name.as_str(), info[0].sources), ("repo", 4));
@@ -259,10 +259,10 @@ fn checking_takes_out_the_sources_a_repository_dropped() {
         Arc::new(SqliteStore::open_in_memory().unwrap()) as Arc<dyn Store>,
         options(),
     );
-    wait(|done| ext.add_repository(&server.url("/repo/index.json"), move |r| done(r))).unwrap();
+    wait(|done| ext.add_repository(&server.url("/repo/index.json"), done)).unwrap();
 
     *index.lock().unwrap() = Some(index_without(&server.url(""), "fixture-hayase"));
-    let report = wait(|done| ext.check_updates(move |r| done(r)));
+    let report = wait(|done| ext.check_updates(done));
     assert_eq!(
         report,
         UpdateReport {
@@ -285,7 +285,7 @@ fn restore_shows_the_stored_sources_before_asking_the_repository() {
     let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
     let link = server.url("/repo/index.json");
     let first = Extensions::start(store.clone(), options());
-    wait(|done| first.add_repository(&link, move |r| done(r))).unwrap();
+    wait(|done| first.add_repository(&link, done)).unwrap();
 
     *index.lock().unwrap() = Some(index_without(&server.url(""), "fixture-hayase"));
     let hits = server.hit_count("/repo/index.json");
