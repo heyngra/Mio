@@ -37,3 +37,4 @@ mio-extensions = { path = "crates/extensions" }
 [patch.crates-io]
 librqbit = { path = "vendor/librqbit" }
 librqbit-utp = { path = "vendor/librqbit-utp" }
+i-slint-core = { path = "vendor/i-slint-core" }
