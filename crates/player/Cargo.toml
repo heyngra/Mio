@@ -8,6 +8,6 @@ publish.workspace = true
 [dependencies]
 mio-core.workspace = true
 anyhow.workspace = true
-libloading = "0.8"
+libloading = "0.9"
 zune-core = "0.5"
 zune-jpeg = "0.5"
