@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use mio_extensions::{RepositoryInfo, SourceInfo};
 use mio_store::Store;
+use mio_system::audio::Output;
 use mio_system::wifi::Network;
 
 use crate::ext_page;
@@ -216,6 +217,8 @@ pub enum Item {
     ReduceMotion,
     Subtitles,
     Volume,
+    Output(usize),
+    PauseOnDisconnect,
     Network(usize),
     Wired,
     Keyboard,
@@ -242,6 +245,7 @@ pub enum Outcome {
     PrefsChanged,
     Action(Action),
     Network(usize),
+    Output(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -269,6 +273,9 @@ pub struct SettingsView<'a> {
     pub repositories: &'a [RepositoryInfo],
     pub checking: bool,
     pub torrents: TorrentsView,
+    pub outputs: &'a [Output],
+    pub output_icons: &'a [&'static str],
+    pub pause_on_disconnect: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -325,6 +332,7 @@ pub struct SettingsState {
     has_ethernet: bool,
     extensions: usize,
     repositories: usize,
+    outputs: usize,
 }
 
 fn groups_of(
@@ -334,6 +342,7 @@ fn groups_of(
     networks: usize,
     has_ethernet: bool,
     extensions: (usize, usize),
+    outputs: usize,
 ) -> Vec<(&'static str, Vec<Item>)> {
     match category {
         Category::Appearance => {
@@ -349,7 +358,11 @@ fn groups_of(
             ]
         }
         Category::Subtitles => vec![("", vec![Item::Subtitles])],
-        Category::Sound => vec![("", vec![Item::Volume])],
+        Category::Sound => vec![
+            ("", vec![Item::Volume]),
+            ("OUTPUT", (0..outputs).map(Item::Output).collect()),
+            ("PLAYBACK", vec![Item::PauseOnDisconnect]),
+        ],
         Category::Network => vec![
             ("", (0..networks).map(Item::Network).collect()),
             (
@@ -408,6 +421,7 @@ impl SettingsState {
             has_ethernet: mio_system::wired_present(),
             extensions: 0,
             repositories: 0,
+            outputs: 0,
         };
         state.lay_out();
         state.nav = ListNav::new(state.items.len());
@@ -433,6 +447,7 @@ impl SettingsState {
             self.networks,
             self.has_ethernet,
             (self.extensions, self.repositories),
+            self.outputs,
         )
         .into_iter()
         .filter(|(_, items)| !items.is_empty())
@@ -451,6 +466,7 @@ impl SettingsState {
         self.networks = view.networks.len();
         self.extensions = view.extensions.len();
         self.repositories = view.repositories.len();
+        self.outputs = view.outputs.len();
         self.lay_out();
         self.nav.resize(self.items.len());
         let mut page = Page {
@@ -546,6 +562,25 @@ impl SettingsState {
                     ..row
                 }
             }
+            Item::Output(i) => {
+                let Some(o) = view.outputs.get(i) else {
+                    return row;
+                };
+                PageRow {
+                    icon: view.output_icons.get(i).copied().unwrap_or("speaker"),
+                    accent: o.selected,
+                    title: o.title.clone(),
+                    sub: o.sub.clone(),
+                    trailing_icon: if o.selected { "circle-check" } else { "" },
+                    ..row
+                }
+            }
+            Item::PauseOnDisconnect => PageRow {
+                icon: "circle-pause",
+                title: "Pause when output disconnects".into(),
+                switch: Some(view.pause_on_disconnect),
+                ..row
+            },
             Item::Network(i) => {
                 let Some(network) = view.networks.get(i) else {
                     return row;
@@ -718,6 +753,8 @@ impl SettingsState {
             Item::Extension(i) => Some(Outcome::Action(Action::OpenExtension(i))),
             Item::Repository(i) => Some(Outcome::Action(Action::RemoveRepository(i))),
             Item::Network(i) => Some(Outcome::Network(i)),
+            Item::Output(i) => Some(Outcome::Output(i)),
+            Item::PauseOnDisconnect => Some(Outcome::Action(Action::PauseOnDisconnect)),
             Item::Keyboard => Some(Outcome::Action(Action::OpenKeyboard)),
             Item::Subtitles => {
                 prefs.subtitles = !prefs.subtitles;
@@ -836,6 +873,9 @@ mod tests {
             repositories: &[],
             checking: false,
             torrents: TorrentsView::default(),
+            outputs: &[],
+            output_icons: &[],
+            pause_on_disconnect: true,
         }
     }
 

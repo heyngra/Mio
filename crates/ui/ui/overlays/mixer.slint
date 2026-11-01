@@ -11,18 +11,22 @@ export component Mixer inherits Rectangle {
     in property <string> volume-text;
     in property <[OutputData]> outputs;
     in property <bool> boost-on;
+    in property <float> boost-level;
+    in property <string> boost-text;
     in property <bool> night-on;
     in property <bool> player-options: true;
     in property <int> focused: -1;
     callback volume-changed(float);
     callback output-picked(int);
     callback boost-toggled(bool);
+    callback boost-changed(float);
     callback night-toggled(bool);
 
     private property <length> outputs-h: root.outputs.length > 0 ? 37.5px + root.outputs.length * 64px : 0px;
     private property <length> player-y: 123.8px + root.outputs-h;
+    private property <length> boost-h: root.boost-on ? 48px : 0px;
     width: 440px;
-    height: root.player-options ? root.player-y + 172.4px : root.player-y + (root.outputs.length > 0 ? 6.8px : 0.8px);
+    height: root.player-options ? root.player-y + 172.4px + root.boost-h : root.player-y + (root.outputs.length > 0 ? 6.8px : 0.8px);
     border-radius: 28px;
     background: Theme.surface;
     border-width: 0.8px;
@@ -179,9 +183,36 @@ export component Mixer inherits Rectangle {
         active: root.focused == 1;
         radius: 16px;
     }
+    if root.player-options && root.boost-on: Icon {
+        x: 24.8px;
+        y: root.player-y + 87.6px + 14px;
+        source: Icons.volume-2;
+        tint: Theme.text;
+        size: 20px;
+    }
+    if root.player-options && root.boost-on: Slider {
+        x: 60.8px;
+        y: root.player-y + 87.6px;
+        width: 290.4px;
+        value: root.boost-level;
+        scrub(v) => {
+            root.boost-changed(v);
+        }
+    }
+    if root.player-options && root.boost-on: Text {
+        x: 363.2px;
+        y: root.player-y + 87.6px + 13.2px;
+        width: 56px;
+        height: 21.6px;
+        text: root.boost-text;
+        color: Theme.text;
+        font-size: 16px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
     if root.player-options: FocusRing {
         x: 20.8px;
-        y: root.player-y + 87.6px;
+        y: root.player-y + 87.6px + root.boost-h;
         width: 398.4px;
         height: 64px;
         active: root.focused == 2;
@@ -197,7 +228,7 @@ export component Mixer inherits Rectangle {
     }
     if root.player-options: Text {
         x: 24.8px;
-        y: root.player-y + 87.6px + 21.2px;
+        y: root.player-y + 87.6px + root.boost-h + 21.2px;
         width: 322.4px;
         height: 21.6px;
         text: "Night mode";
@@ -208,7 +239,7 @@ export component Mixer inherits Rectangle {
     }
     if root.player-options: Toggle {
         x: 363.2px;
-        y: root.player-y + 87.6px + 16px;
+        y: root.player-y + 87.6px + root.boost-h + 16px;
         on: root.night-on;
         toggled(v) => {
             root.night-toggled(v);

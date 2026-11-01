@@ -197,6 +197,10 @@ impl App {
             self.wifi.note()
         };
         let folders = self.store.folders().map_or(0, |f| f.len());
+        let outputs: Vec<mio_system::audio::Output> =
+            self.sound.visible().into_iter().cloned().collect();
+        let output_icons: Vec<&'static str> =
+            outputs.iter().map(super::sound::output_icon).collect();
         let view = SettingsView {
             prefs: &self.prefs,
             folders,
@@ -215,6 +219,9 @@ impl App {
             repositories: &self.ext.repositories,
             checking: self.ext.checking,
             torrents: self.torrents_view(),
+            outputs: &outputs,
+            output_icons: &output_icons,
+            pause_on_disconnect: self.sound.pause_on_disconnect(),
         };
         let page = self.settings.page(&view);
         let key_stop = if self.settings.in_page {

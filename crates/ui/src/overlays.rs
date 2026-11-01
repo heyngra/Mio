@@ -32,6 +32,7 @@ pub struct Toast {
     pub body: String,
     pub action: Option<(String, Action)>,
     pub key: Option<&'static str>,
+    pub timed: bool,
 }
 
 impl Toast {
@@ -43,11 +44,18 @@ impl Toast {
             body: String::new(),
             action: None,
             key: None,
+            timed: false,
         }
     }
 
     pub fn body(mut self, body: impl Into<String>) -> Self {
         self.body = body.into();
+        self
+    }
+
+    pub fn action(mut self, label: impl Into<String>, action: Action) -> Self {
+        self.action = Some((label.into(), action));
+        self.timed = true;
         self
     }
 
@@ -66,7 +74,7 @@ pub struct Shown {
 
 impl Shown {
     fn timeout(&self) -> Option<Duration> {
-        self.toast.action.is_none().then_some(TIMEOUT)
+        (self.toast.action.is_none() || self.toast.timed).then_some(TIMEOUT)
     }
 }
 

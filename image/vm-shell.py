@@ -186,6 +186,10 @@ def run_script(script, qmp_sock, serial, tmp):
             print("[vm] unplug:", qmp(qmp_sock, ("device_del", {"id": "stickdev"}))[0])
         elif verb == "plug":
             print("[vm] plug:", qmp(qmp_sock, ("device_add", {"driver": "usb-storage", "bus": "xhci.0", "drive": "stick", "id": "stickdev"}))[0])
+        elif verb == "audio-plug":
+            print("[vm] audio plug:", qmp(qmp_sock, ("device_add", {"driver": "usb-audio", "bus": "xhci.0", "audiodev": "snd0", "id": "usbaudio"}))[0])
+        elif verb == "audio-unplug":
+            print("[vm] audio unplug:", qmp(qmp_sock, ("device_del", {"id": "usbaudio"}))[0])
         elif verb == "shot":
             ppm = os.path.join(tmp, "screen.ppm")
             qmp(qmp_sock, ("screendump", {"filename": ppm}))
@@ -230,7 +234,7 @@ def main():
     ap.add_argument("--wait-for", metavar="REGEX", help="before the commands, wait until this appears on the serial console")
     ap.add_argument("--disk-mib", type=int, help="make the stick this big (MiB), so the first boot has room to create the data partition")
     ap.add_argument("--keep", metavar="FILE", help="keep the stick's changes in this qcow2 file between runs (made with --disk-mib on first use)")
-    ap.add_argument("--script", metavar="STEPS", help="after boot, run steps separated by semicolons: sleep N; keys ret down shift-a; type TEXT; shot FILE.png; sh COMMAND")
+    ap.add_argument("--script", metavar="STEPS", help="after boot, run steps separated by semicolons: sleep N; keys ret down shift-a; type TEXT; shot FILE.png; sh COMMAND; plug; unplug; audio-plug; audio-unplug")
     ap.add_argument("--pull", action="store_true", help="unplug the USB stick before the commands (implies --copy)")
     ap.add_argument("--copy", action="store_true", help="copy the root image to RAM as on a real boot (about 5 s); without it the root runs from the stick (mio.nocopy)")
     ap.add_argument("--screenshot", metavar="PNG", help="save the screen after the commands")

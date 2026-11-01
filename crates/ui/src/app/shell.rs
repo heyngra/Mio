@@ -152,7 +152,10 @@ impl App {
         ui.set_status(StatusData {
             speed: s.speed_text().into(),
             not_saving: s.not_saving,
-            volume_icon: icon(s.volume_icon()),
+            volume_icon: icon(match self.sound.current() {
+                Some(o) if o.kind.is_personal() && !s.muted && s.volume > 0 => "headphones",
+                _ => s.volume_icon(),
+            }),
             wifi_icon: icon(s.link_icon()),
             battery_icon: icon(s.battery_icon()),
             battery_text: s.battery_text().into(),

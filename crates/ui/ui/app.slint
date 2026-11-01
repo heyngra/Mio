@@ -628,6 +628,8 @@ export component AppWindow inherits Window {
             outputs: Overlay.outputs;
             player-options: Overlay.player-options;
             boost-on: Overlay.boost-on;
+            boost-level: Overlay.boost-level;
+            boost-text: Overlay.boost-text;
             night-on: Overlay.night-on;
             focused: Overlay.focused;
             volume-changed(v) => {
@@ -638,6 +640,9 @@ export component AppWindow inherits Window {
             }
             boost-toggled(v) => {
                 Overlay.boost-toggled(v);
+            }
+            boost-changed(v) => {
+                Overlay.boost-changed(v);
             }
             night-toggled(v) => {
                 Overlay.night-toggled(v);
