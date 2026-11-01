@@ -28,8 +28,10 @@ pub const BUILD_PACKAGES: &[&str] = &[
     "libegl1",
     "libgl1-mesa-dri",
     "libgles2",
+    "libclang-dev",
     "libmpv-dev",
     "libmpv2",
+    "libpipewire-0.3-dev",
     "libva-dev",
     "libva-wayland2",
     "libwayland-dev",
@@ -134,12 +136,15 @@ fn distro_exists(name: &str) -> bool {
 
 fn install_distro(name: &str) -> Result<(), String> {
     println!("installing the WSL distro '{name}' (Debian 13 from Microsoft's WSL catalogue)");
+    let location = crate::root().join(".local").join("wsl");
     run(Command::new("wsl").args([
         "--install",
         "-d",
         "Debian",
         "--name",
         name,
+        "--location",
+        &location.display().to_string(),
         "--no-launch",
         "--web-download",
     ]))
