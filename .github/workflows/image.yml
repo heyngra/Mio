@@ -1,0 +1,65 @@
+name: Image
+
+on:
+  workflow_dispatch:
+    inputs:
+      boot-test:
+        description: Boot the test image in QEMU
+        type: boolean
+        default: true
+      full:
+        description: Rebuild cage and the Debian root tree instead of reusing them
+        type: boolean
+        default: false
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  WORK: /var/tmp/mio-build
+
+jobs:
+  builder:
+    uses: ./.github/workflows/builder.yml
+    permissions:
+      contents: read
+      packages: write
+
+  image:
+    needs: builder
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.builder.outputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: version
+        run: echo "version=dev-$(echo "$GITHUB_SHA" | cut -c1-7)" >> "$GITHUB_OUTPUT"
+
+      - id: build
+        uses: ./.github/actions/build-image
+        with:
+          version: ${{ steps.version.outputs.version }}
+          build-args: --fast ${{ inputs.full && '--full' || '' }}
+          boot-test: ${{ inputs.boot-test }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mio-${{ steps.version.outputs.version }}
+          path: ${{ steps.build.outputs.image }}
+          compression-level: 0
+          retention-days: 7

@@ -1,0 +1,66 @@
+name: Cage fork
+
+on:
+  push:
+    branches: [master]
+    paths: &cage
+      - "cage-fork/**"
+      - "image/test-cage.sh"
+      - ".github/workflows/cage.yml"
+  pull_request:
+    paths: *cage
+  workflow_dispatch:
+
+concurrency:
+  group: cage-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  WORK: /var/tmp/mio-build
+
+jobs:
+  builder:
+    uses: ./.github/workflows/builder.yml
+    permissions:
+      contents: read
+      packages: write
+
+  cage:
+    needs: builder
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.builder.outputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: image
+          save-if: false
+
+      - name: Build and unit-test the cage fork
+        run: |
+          dest="$WORK/cage-root"
+          WORK=/tmp/cage-build sh cage-fork/build.sh "$dest"
+
+      - name: Build the app
+        run: |
+          cargo build --release --locked -p mio-os
+          install -D -m 755 target/release/mio "$WORK/target/release/mio"
+
+      - name: Test clips
+        run: bash image/make-test-clips.sh "$WORK/app-root/usr/share/mio"
+
+      - name: App self-test under the cage fork (headless)
+        run: bash image/test-cage.sh

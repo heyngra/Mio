@@ -9,23 +9,30 @@ VERSION="${VERSION:-0.0.0-spike}"
 WITH_TEST=0
 FULL=0
 SFS_LEVEL=19
+PRINT_HASH=0
 for arg in "$@"; do
     case "$arg" in
     --with-test-image) WITH_TEST=1 ;;
     --full) FULL=1 ;;
     --fast) SFS_LEVEL=3 ;;
+    --inputs-hash) PRINT_HASH=1 ;;
     *) echo "unknown argument $arg" >&2; exit 2 ;;
     esac
 done
-
-[ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
-mkdir -p "$WORK" "$OUT"
-MIB=$((1024 * 1024))
 
 inputs_hash() {
     (cd "$REPO" && cat image/mkosi.conf image/mkosi.postinst.chroot cage-fork/build.sh cage-fork/patches/*.patch \
         $(find image/mkosi.extra/etc/initramfs-tools image/mkosi.extra/etc/plymouth image/mkosi.extra/usr/share/plymouth -type f | sort)) | sha256sum | cut -d' ' -f1
 }
+
+if [ "$PRINT_HASH" = 1 ]; then
+    inputs_hash
+    exit 0
+fi
+
+[ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
+mkdir -p "$WORK" "$OUT"
+MIB=$((1024 * 1024))
 
 make_clips() {
     local sum
@@ -43,9 +50,10 @@ build_app() {
     mkdir -p "$WORK/app-root/usr/bin" "$share"
     local bin="${MIO_APP_BIN:-}"
     if [ -z "$bin" ]; then
-        PATH="$HOME/.cargo/bin:$PATH" CARGO_TARGET_DIR="$WORK/target" \
+        local target="${MIO_TARGET_DIR:-$WORK/target}"
+        PATH="$HOME/.cargo/bin:$PATH" CARGO_TARGET_DIR="$target" \
             cargo build --release --manifest-path "$REPO/Cargo.toml" -p mio-os
-        bin="$WORK/target/release/mio"
+        bin="$target/release/mio"
     fi
     install -m 755 "$bin" "$WORK/app-root/usr/bin/mio"
     make_clips
@@ -60,38 +68,49 @@ if [ "$FULL" != 1 ] && [ "$(cat "$WORK/inputs.sha" 2>/dev/null)" = "$(inputs_has
     echo "reusing the cage build and the Debian root tree (pass --full to rebuild them)"
 fi
 
-echo "== 1/6 app (binary, test clips)"
-build_app
-
-echo "== 2/6 cage fork"
 if [ "$QUICK" = 1 ]; then
+    echo "== 1/6 app (binary, test clips)"
+    build_app
+    echo "== 2/6 cage fork"
     echo "reused"
-else
-    rm -rf "$WORK/cage-root"
-    WORK="$WORK/cage-build" "$REPO/cage-fork/build.sh" "$WORK/cage-root"
-fi
-
-echo "== 3/6 root tree (mkosi)"
-if [ "$QUICK" = 1 ]; then
+    echo "== 3/6 root tree (mkosi)"
     ROOT="$(ls -d "$WORK"/mkosi.output/mio* | head -n1)"
     cp -a "$HERE/mkosi.extra/." "$ROOT/"
     cp -a "$WORK/cage-root/." "$ROOT/"
-    cp -a "$WORK/app-root/." "$ROOT/"
     chmod 755 "$ROOT"/usr/local/bin/mio-*
     chmod 644 "$ROOT"/etc/systemd/system/mio-*.service
 else
+    echo "== 1/6 app (binary, test clips), in the background: $WORK/app.log"
+    build_app >"$WORK/app.log" 2>&1 &
+    APP_PID=$!
+    trap 'kill "$APP_PID" 2>/dev/null || true' EXIT
+
+    echo "== 2/6 cage fork"
+    rm -rf "$WORK/cage-root"
+    WORK="$WORK/cage-build" sh "$REPO/cage-fork/build.sh" "$WORK/cage-root"
+
+    echo "== 3/6 root tree (mkosi)"
     rm -rf "$WORK/mkosi.output" "$WORK/inputs.sha"
     mkosi --directory "$HERE" \
         --force \
         --output-directory "$WORK/mkosi.output" \
         --cache-directory "$WORK/mkosi.cache" \
         --extra-tree "$WORK/cage-root:/" \
-        --extra-tree "$WORK/app-root:/" \
         build
     inputs_hash >"$WORK/inputs.sha"
+
+    echo "== 1/6 app: waiting for the background build"
+    if ! wait "$APP_PID"; then
+        cat "$WORK/app.log"
+        echo "the app build failed" >&2
+        exit 1
+    fi
+    trap - EXIT
+    tail -n 3 "$WORK/app.log"
 fi
 ROOT="$(ls -d "$WORK"/mkosi.output/mio* 2>/dev/null | head -n1)"
 [ -d "$ROOT" ] || { echo "mkosi did not produce a root tree in $WORK/mkosi.output" >&2; exit 1; }
+cp -a "$WORK/app-root/." "$ROOT/"
 
 echo "== 4/6 root image"
 sed -i 's/^root:[^:]*:/root:x:/' "$ROOT/etc/passwd"

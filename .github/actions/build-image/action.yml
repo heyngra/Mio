@@ -1,0 +1,110 @@
+name: Build the Mio image
+description: Builds the flashable image and the test image with image/build.sh, reusing the cage build and the Debian root tree across runs, then boots the test image in QEMU
+
+inputs:
+  version:
+    description: Image version, used in the file names
+    required: true
+  build-args:
+    description: Extra image/build.sh arguments
+    default: ""
+  boot-test:
+    description: Boot the test image in QEMU (normal boot with the stick pulled, damaged images, saved data)
+    default: "true"
+
+outputs:
+  image:
+    description: Path of the flashable image
+    value: ${{ steps.paths.outputs.image }}
+
+runs:
+  using: composite
+  steps:
+    - if: ${{ env.ACT }}
+      shell: bash
+      run: |
+        git config --global --add safe.directory "$GITHUB_WORKSPACE"
+        git ls-files -s | awk '$1 == "100755" { print $4 }' | xargs chmod +x
+
+    - id: paths
+      shell: bash
+      run: |
+        echo "MIO_TARGET_DIR=$GITHUB_WORKSPACE/target" >> "$GITHUB_ENV"
+        echo "inputs=$(bash image/build.sh --inputs-hash)" >> "$GITHUB_OUTPUT"
+        echo "clips=$(sha256sum image/make-test-clips.sh | cut -c1-16)" >> "$GITHUB_OUTPUT"
+        echo "image=$WORK/out/mio-${{ inputs.version }}.img" >> "$GITHUB_OUTPUT"
+        echo "test-image=$WORK/out/mio-${{ inputs.version }}-test.img" >> "$GITHUB_OUTPUT"
+        mkdir -p "$WORK" /var/tmp/mio-cache
+        df -h "$WORK" | tail -n 1
+        ls -l /dev/kvm || true
+
+    - uses: Swatinem/rust-cache@v2
+      with:
+        shared-key: image
+
+    - id: root-cache
+      if: ${{ !contains(inputs.build-args, '--full') }}
+      uses: actions/cache/restore@v4
+      with:
+        path: /var/tmp/mio-cache/root.tar.zst
+        key: mio-root-${{ steps.paths.outputs.inputs }}
+
+    - if: steps.root-cache.outputs.cache-hit == 'true'
+      shell: bash
+      run: |
+        zstd -T0 -dc /var/tmp/mio-cache/root.tar.zst | tar --xattrs --xattrs-include='*' --numeric-owner -xpf - -C "$WORK"
+        rm /var/tmp/mio-cache/root.tar.zst
+
+    - uses: actions/cache@v4
+      with:
+        path: /var/tmp/mio-build/clips
+        key: mio-clips-${{ steps.paths.outputs.clips }}
+
+    - name: Build the image
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: bash image/build.sh --with-test-image ${{ inputs.build-args }}
+
+    - id: pack
+      if: steps.root-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        [ "$(cat "$WORK/inputs.sha")" = "${{ steps.paths.outputs.inputs }}" ]
+        tar --xattrs --xattrs-include='*' --numeric-owner -cpf - -C "$WORK" cage-root mkosi.output inputs.sha \
+          | zstd -T0 -3 -q -o /var/tmp/mio-cache/root.tar.zst
+        ls -lh /var/tmp/mio-cache/root.tar.zst
+
+    - if: steps.pack.outcome == 'success'
+      uses: actions/cache/save@v4
+      with:
+        path: /var/tmp/mio-cache/root.tar.zst
+        key: mio-root-${{ steps.paths.outputs.inputs }}
+
+    - name: Boot test (QEMU)
+      if: inputs.boot-test == 'true'
+      shell: bash
+      env:
+        IMG: ${{ steps.paths.outputs.test-image }}
+      run: |
+        export MIO_APP_BIN="$MIO_TARGET_DIR/release/mio"
+        test -x "$MIO_APP_BIN"
+        python3 image/test-data.py "$IMG" > /tmp/mio-test-data.log 2>&1 &
+        data_pid=$!
+        rc=0
+        python3 image/test-boot.py "$IMG" --suite || rc=$?
+        wait "$data_pid" || rc=$?
+        cat /tmp/mio-test-data.log
+        exit "$rc"
+
+    - if: failure()
+      uses: actions/upload-artifact@v4
+      with:
+        name: boot-logs-${{ inputs.version }}
+        path: |
+          /tmp/mio-qemu-*/serial.log*
+          /tmp/vm-shell-*/*.log
+          /tmp/mio-test-data.log
+          /var/tmp/mio-build/app.log
+        if-no-files-found: ignore
+        retention-days: 7
