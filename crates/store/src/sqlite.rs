@@ -74,7 +74,7 @@ impl SqliteStore {
 }
 
 fn migrate(conn: &mut Connection) -> Result<()> {
-    let version: usize = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    let version = conn.query_row("PRAGMA user_version", [], |row| row.get::<_, u32>(0))? as usize;
     if version > MIGRATIONS.len() {
         bail!(
             "database schema version {version} is newer than supported {}",
@@ -84,7 +84,7 @@ fn migrate(conn: &mut Connection) -> Result<()> {
     for (index, sql) in MIGRATIONS.iter().enumerate().skip(version) {
         let tx = conn.transaction()?;
         tx.execute_batch(sql)?;
-        tx.pragma_update(None, "user_version", index + 1)?;
+        tx.pragma_update(None, "user_version", index as u32 + 1)?;
         tx.commit()?;
     }
     Ok(())
@@ -300,11 +300,11 @@ mod tests {
     #[test]
     fn schema_version_is_set() {
         let store = SqliteStore::open_in_memory().unwrap();
-        let version: usize = store
+        let version: u32 = store
             .conn()
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(version, MIGRATIONS.len());
+        assert_eq!(version as usize, MIGRATIONS.len());
     }
 
     #[test]
@@ -313,7 +313,7 @@ mod tests {
         let path = dir.0.join("mio.db");
         drop(SqliteStore::open(&path).unwrap());
         let conn = Connection::open(&path).unwrap();
-        conn.pragma_update(None, "user_version", MIGRATIONS.len() + 1)
+        conn.pragma_update(None, "user_version", MIGRATIONS.len() as u32 + 1)
             .unwrap();
         drop(conn);
         assert!(SqliteStore::open(&path).is_err());
