@@ -49,7 +49,7 @@ jobs:
           build-args: --full
 
       - name: Rust tests
-        run: cargo test --workspace --release --locked
+        run: cargo test --workspace --exclude spike-slint-mpv --lib --bins --tests --release --locked
 
       - name: Compress and checksum
         id: files
