@@ -38,3 +38,9 @@ mio-extensions = { path = "crates/extensions" }
 librqbit = { path = "vendor/librqbit" }
 librqbit-utp = { path = "vendor/librqbit-utp" }
 i-slint-core = { path = "vendor/i-slint-core" }
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
