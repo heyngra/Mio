@@ -74,6 +74,14 @@ const SHOTS = [
   ["68-settings-extensions-empty", "settings-extensions-empty", "dusk", ...L],
   ["69-settings-torrents", "settings-torrents", "dusk", ...L],
   ["70-player-next-release", "player-next-release", "dusk", ...L],
+  ["80-settings-sound", "settings-sound", "dusk", ...L],
+  ["81-settings-sound-pairing", "settings-sound-pairing", "dusk", ...L],
+  ["82-settings-sound-off", "settings-sound-off", "dusk", ...L],
+  ["83-settings-sound-missing", "settings-sound-missing", "dusk", ...L],
+  ["84-mixer-bluetooth", "mixer-bluetooth", "dusk", ...L],
+  ["85-quick-settings-bluetooth", "quick-settings-bluetooth", "dusk", ...L],
+  ["86-toasts-output", "toasts-output", "dusk", ...L],
+  ["87-player-audio-delay", "player-audio-delay", "dusk", ...L],
 ];
 
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".jpg": "image/jpeg", ".png": "image/png" };
