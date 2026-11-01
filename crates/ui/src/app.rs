@@ -40,6 +40,7 @@ use crate::video::Video;
 use crate::wifi_screen::{self, NetAction, WifiState};
 use crate::{AppWindow, RowData};
 
+mod bluetooth;
 mod browse;
 mod cardmenu;
 mod choiceui;
@@ -382,6 +383,7 @@ pub struct App {
     password_for: Option<Network>,
     net_status: String,
     sound: sound::Sound,
+    btstate: bluetooth::BtState,
     onboarding: Option<onboarding::Step>,
     ejecting: bool,
     layouts: ListNav,
@@ -530,6 +532,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         password_for: None,
         net_status: String::new(),
         sound: sound::Sound::default(),
+        btstate: bluetooth::BtState::default(),
         onboarding: None,
         ejecting: false,
         layouts: ListNav::new(mio_system::LAYOUTS.len()),
@@ -1772,6 +1775,7 @@ impl App {
     }
 
     fn show_screen(&mut self) {
+        self.bt_discovery();
         if !matches!(
             self.screen,
             Screen::Search | Screen::Shows | Screen::Schedule
@@ -2054,6 +2058,10 @@ impl App {
                 }
                 Outcome::Output(index) => {
                     self.pick_output_at(index);
+                    None
+                }
+                Outcome::Bluetooth(pick) => {
+                    self.bt_pick(pick);
                     None
                 }
             },

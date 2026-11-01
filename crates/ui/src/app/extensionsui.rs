@@ -228,8 +228,20 @@ impl App {
         if self.ignore_input {
             return;
         }
-        if let Some(Item::Repository(index)) = self.settings.item_at(id) {
-            self.remove_repository_at(index);
+        match self.settings.item_at(id) {
+            Some(Item::Repository(index)) => self.remove_repository_at(index),
+            Some(Item::BtPaired(index)) => self.bt_forget_paired(index),
+            Some(Item::Output(index)) => {
+                let address = self
+                    .sound
+                    .visible()
+                    .get(index)
+                    .and_then(|o| super::bluetooth::address_of_output(&o.id));
+                if let Some(address) = address {
+                    self.bt_forget(&address);
+                }
+            }
+            _ => {}
         }
     }
 

@@ -39,6 +39,7 @@ impl App {
         self.auto_join(saved);
         watch_routes();
         self.init_sound();
+        self.init_bluetooth();
         if let Err(e) = mio_system::keys::watch(|key| post(move |app| app.media_key(key))) {
             eprintln!("mio: media keys unavailable: {e:#}");
         }

@@ -1,0 +1,375 @@
+use std::collections::HashMap;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use zbus::blocking::{Connection, MessageIterator, Proxy};
+use zbus::message::Type as MessageType;
+use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
+use zbus::{MatchRule, interface};
+
+use super::{Device, Event, OnEvent, Snapshot, is_audio, kind_of};
+
+const SERVICE: &str = "org.bluez";
+const ADAPTER: &str = "org.bluez.Adapter1";
+const DEVICE: &str = "org.bluez.Device1";
+const BATTERY: &str = "org.bluez.Battery1";
+const AGENT_PATH: &str = "/mio/agent";
+
+type Props = HashMap<String, OwnedValue>;
+type Managed = HashMap<OwnedObjectPath, HashMap<String, Props>>;
+
+pub struct Handle {
+    conn: Connection,
+    on_event: Arc<OnEvent>,
+    discovering: Arc<Mutex<bool>>,
+}
+
+#[derive(Debug, zbus::DBusError)]
+#[zbus(prefix = "org.bluez.Error")]
+enum AgentError {
+    #[zbus(error)]
+    ZBus(zbus::Error),
+    Rejected(String),
+}
+
+struct Agent;
+
+#[interface(name = "org.bluez.Agent1")]
+impl Agent {
+    fn release(&self) {}
+
+    fn request_pin_code(&self, _device: OwnedObjectPath) -> Result<String, AgentError> {
+        Err(AgentError::Rejected("no input".into()))
+    }
+
+    fn display_pin_code(&self, _device: OwnedObjectPath, _pincode: String) {}
+
+    fn request_passkey(&self, _device: OwnedObjectPath) -> Result<u32, AgentError> {
+        Err(AgentError::Rejected("no input".into()))
+    }
+
+    fn display_passkey(&self, _device: OwnedObjectPath, _passkey: u32, _entered: u16) {}
+
+    fn request_confirmation(&self, _device: OwnedObjectPath, _passkey: u32) {}
+
+    fn request_authorization(&self, _device: OwnedObjectPath) {}
+
+    fn authorize_service(&self, _device: OwnedObjectPath, _uuid: String) {}
+
+    fn cancel(&self) {}
+}
+
+fn string(props: &Props, name: &str) -> Option<String> {
+    props
+        .get(name)
+        .and_then(|v| String::try_from(v.clone()).ok())
+}
+
+fn flag(props: &Props, name: &str) -> bool {
+    props
+        .get(name)
+        .and_then(|v| bool::try_from(v.clone()).ok())
+        .unwrap_or(false)
+}
+
+fn managed(conn: &Connection) -> zbus::Result<Managed> {
+    let proxy = Proxy::new(conn, SERVICE, "/", "org.freedesktop.DBus.ObjectManager")?;
+    proxy.call("GetManagedObjects", &())
+}
+
+fn adapter_path(m: &Managed) -> Option<OwnedObjectPath> {
+    let mut paths: Vec<&OwnedObjectPath> = m
+        .iter()
+        .filter(|(_, i)| i.contains_key(ADAPTER))
+        .map(|(p, _)| p)
+        .collect();
+    paths.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+    paths.first().map(|p| (*p).clone())
+}
+
+fn snapshot(m: &Managed) -> Snapshot {
+    let Some(adapter) = adapter_path(m) else {
+        return Snapshot::default();
+    };
+    let a = &m[&adapter][ADAPTER];
+    let mut devices: Vec<Device> = m
+        .iter()
+        .filter(|(p, _)| p.as_str().starts_with(adapter.as_str()))
+        .filter_map(|(_, ifaces)| {
+            let d = ifaces.get(DEVICE)?;
+            let class = d.get("Class").and_then(|v| u32::try_from(v.clone()).ok());
+            let icon = string(d, "Icon").unwrap_or_default();
+            let uuids: Vec<String> = d
+                .get("UUIDs")
+                .and_then(|v| Vec::<String>::try_from(v.clone()).ok())
+                .unwrap_or_default();
+            let name = string(d, "Name")?;
+            Some(Device {
+                address: string(d, "Address").unwrap_or_default(),
+                name,
+                kind: kind_of(class, &icon),
+                paired: flag(d, "Paired") || flag(d, "Bonded"),
+                connected: flag(d, "Connected"),
+                battery: ifaces
+                    .get(BATTERY)
+                    .and_then(|b| b.get("Percentage"))
+                    .and_then(|v| u8::try_from(v.clone()).ok()),
+                audio: is_audio(class, &icon, &uuids),
+            })
+        })
+        .collect();
+    devices.sort_by(|a, b| {
+        (a.name.to_lowercase(), &a.address).cmp(&(b.name.to_lowercase(), &b.address))
+    });
+    Snapshot {
+        adapter: Some(string(a, "Address").unwrap_or_default()),
+        powered: flag(a, "Powered"),
+        discovering: flag(a, "Discovering"),
+        devices,
+    }
+}
+
+fn device_path(conn: &Connection, address: &str) -> Option<OwnedObjectPath> {
+    let m = managed(conn).ok()?;
+    m.iter()
+        .find(|(_, i)| {
+            i.get(DEVICE)
+                .and_then(|d| string(d, "Address"))
+                .is_some_and(|a| a.eq_ignore_ascii_case(address))
+        })
+        .map(|(p, _)| p.clone())
+}
+
+fn connected(d: &Proxy<'_>) -> bool {
+    d.get_property::<bool>("Connected").unwrap_or(false)
+}
+
+fn connect_device(h: &Handle, d: &Proxy<'_>, address: String) {
+    for attempt in 0..3 {
+        if connected(d) {
+            return;
+        }
+        match d.call::<_, _, ()>("Connect", &()) {
+            Ok(()) => return,
+            Err(e) => {
+                let text = e.to_string();
+                eprintln!(
+                    "mio: bluetooth: connecting {address} (try {}) failed: {text}",
+                    attempt + 1
+                );
+                if text.contains("AlreadyConnected") {
+                    return;
+                }
+                std::thread::sleep(Duration::from_secs(2));
+            }
+        }
+    }
+    if !connected(d) {
+        (h.on_event)(Event::ConnectFailed(address));
+    }
+}
+
+fn register_agent(conn: &Connection) {
+    let Ok(path) = OwnedObjectPath::try_from(AGENT_PATH) else {
+        return;
+    };
+    if let Ok(manager) = Proxy::new(conn, SERVICE, "/org/bluez", "org.bluez.AgentManager1") {
+        for _ in 0..20 {
+            match manager.call::<_, _, ()>("RegisterAgent", &(&path, "NoInputNoOutput")) {
+                Ok(()) => {
+                    let _: zbus::Result<()> = manager.call("RequestDefaultAgent", &(&path,));
+                    eprintln!("mio: bluetooth: agent registered");
+                    return;
+                }
+                Err(e) if e.to_string().contains("AlreadyExists") => return,
+                Err(e) => {
+                    eprintln!("mio: bluetooth: cannot register the agent yet: {e}");
+                    std::thread::sleep(Duration::from_millis(500));
+                }
+            }
+        }
+    }
+}
+
+fn watch(conn: Connection, on_event: Arc<OnEvent>) {
+    let (dirty_tx, dirty_rx): (Sender<()>, Receiver<()>) = channel();
+    {
+        let conn = conn.clone();
+        let on_event = on_event.clone();
+        std::thread::Builder::new()
+            .name("mio-bt-state".into())
+            .spawn(move || publish(conn, dirty_rx, on_event))
+            .ok();
+    }
+    let _ = dirty_tx.send(());
+    let Ok(rule) = MatchRule::builder()
+        .msg_type(MessageType::Signal)
+        .sender(SERVICE)
+        .map(|b| b.build())
+    else {
+        return;
+    };
+    let Ok(iter) = MessageIterator::for_match_rule(rule, &conn, Some(64)) else {
+        return;
+    };
+    for msg in iter {
+        if msg.is_err() {
+            continue;
+        }
+        if dirty_tx.send(()).is_err() {
+            return;
+        }
+    }
+}
+
+fn publish(conn: Connection, dirty: Receiver<()>, on_event: Arc<OnEvent>) {
+    let mut last: Option<Snapshot> = None;
+    while dirty.recv().is_ok() {
+        loop {
+            match dirty.recv_timeout(Duration::from_millis(150)) {
+                Ok(()) => continue,
+                Err(RecvTimeoutError::Timeout) => break,
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+        }
+        let snap = managed(&conn).map(|m| snapshot(&m)).unwrap_or_default();
+        if last.as_ref() != Some(&snap) {
+            last = Some(snap.clone());
+            on_event(Event::Changed(snap));
+        }
+    }
+}
+
+impl Handle {
+    pub fn start(on_event: OnEvent) -> Option<Handle> {
+        let conn = Connection::system().ok()?;
+        conn.object_server().at(AGENT_PATH, Agent).ok()?;
+        let on_event = Arc::new(on_event);
+        {
+            let conn = conn.clone();
+            let on_event = on_event.clone();
+            std::thread::Builder::new()
+                .name("mio-bt".into())
+                .spawn(move || {
+                    register_agent(&conn);
+                    watch(conn, on_event)
+                })
+                .ok()?;
+        }
+        Some(Handle {
+            conn,
+            on_event,
+            discovering: Arc::new(Mutex::new(false)),
+        })
+    }
+
+    fn adapter(&self) -> Option<Proxy<'static>> {
+        let path = adapter_path(&managed(&self.conn).ok()?)?;
+        Proxy::new(&self.conn, SERVICE, path, ADAPTER).ok()
+    }
+
+    fn device(&self, address: &str) -> Option<Proxy<'static>> {
+        let path = device_path(&self.conn, address)?;
+        Proxy::new(&self.conn, SERVICE, path, DEVICE).ok()
+    }
+
+    fn spawn(&self, f: impl FnOnce(&Handle) + Send + 'static) {
+        let me = Handle {
+            conn: self.conn.clone(),
+            on_event: self.on_event.clone(),
+            discovering: self.discovering.clone(),
+        };
+        std::thread::spawn(move || f(&me));
+    }
+
+    pub fn power(&self, on: bool) {
+        self.spawn(move |h| {
+            if let Some(a) = h.adapter()
+                && let Err(e) = a.set_property("Powered", on)
+            {
+                eprintln!("mio: bluetooth: cannot set the radio: {e}");
+            }
+        });
+    }
+
+    pub fn discover(&self, on: bool) {
+        self.spawn(move |h| {
+            let Some(a) = h.adapter() else { return };
+            let mut active = h.discovering.lock().unwrap_or_else(|e| e.into_inner());
+            if *active == on {
+                return;
+            }
+            if on {
+                let mut filter: HashMap<&str, Value> = HashMap::new();
+                filter.insert("Transport", Value::from("bredr"));
+                let _: zbus::Result<()> = a.call("SetDiscoveryFilter", &(filter,));
+                *active = a.call::<_, _, ()>("StartDiscovery", &()).is_ok();
+            } else {
+                let _: zbus::Result<()> = a.call("StopDiscovery", &());
+                *active = false;
+            }
+        });
+    }
+
+    pub fn pair(&self, address: String) {
+        self.spawn(move |h| {
+            let Some(d) = h.device(&address) else {
+                (h.on_event)(Event::PairFailed(address));
+                return;
+            };
+            match d.call::<_, _, ()>("Pair", &()) {
+                Ok(()) => {}
+                Err(e) if e.to_string().contains("AlreadyExists") => {}
+                Err(e) => {
+                    eprintln!("mio: bluetooth: pairing {address} failed: {e}");
+                    (h.on_event)(Event::PairFailed(address));
+                    return;
+                }
+            }
+            let _ = d.set_property("Trusted", true);
+            (h.on_event)(Event::Paired(address.clone()));
+            std::thread::sleep(Duration::from_millis(1500));
+            connect_device(h, &d, address);
+        });
+    }
+
+    pub fn connect(&self, address: String) {
+        self.spawn(move |h| {
+            let Some(d) = h.device(&address) else { return };
+            let _ = d.set_property("Trusted", true);
+            connect_device(h, &d, address);
+        });
+    }
+
+    pub fn reconnect(&self, address: String) {
+        self.spawn(move |h| {
+            let Some(d) = h.device(&address) else { return };
+            if connected(&d) {
+                return;
+            }
+            if let Err(e) = d.call::<_, _, ()>("Connect", &()) {
+                eprintln!("mio: bluetooth: reconnecting {address} failed: {e}");
+            }
+        });
+    }
+
+    pub fn disconnect(&self, address: String) {
+        self.spawn(move |h| {
+            if let Some(d) = h.device(&address) {
+                let _: zbus::Result<()> = d.call("Disconnect", &());
+            }
+        });
+    }
+
+    pub fn forget(&self, address: String) {
+        self.spawn(move |h| {
+            let (Some(a), Some(path)) = (h.adapter(), device_path(&h.conn, &address)) else {
+                return;
+            };
+            if let Err(e) = a.call::<_, _, ()>("RemoveDevice", &(&path,)) {
+                eprintln!("mio: bluetooth: cannot forget {address}: {e}");
+            }
+        });
+    }
+}

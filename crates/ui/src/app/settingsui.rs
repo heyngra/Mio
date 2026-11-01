@@ -199,8 +199,21 @@ impl App {
         let folders = self.store.folders().map_or(0, |f| f.len());
         let outputs: Vec<mio_system::audio::Output> =
             self.sound.visible().into_iter().cloned().collect();
-        let output_icons: Vec<&'static str> =
-            outputs.iter().map(super::sound::output_icon).collect();
+        let output_extra: Vec<crate::settings::OutputExtra> = outputs
+            .iter()
+            .map(|o| {
+                let address = super::bluetooth::address_of_output(&o.id);
+                crate::settings::OutputExtra {
+                    icon: super::sound::output_icon(o),
+                    value: address
+                        .as_deref()
+                        .and_then(|a| self.bt_battery(a))
+                        .map_or_else(String::new, |b| format!("{b}%")),
+                    forget: address.is_some(),
+                }
+            })
+            .collect();
+        let bluetooth = self.bt_view();
         let view = SettingsView {
             prefs: &self.prefs,
             folders,
@@ -220,7 +233,8 @@ impl App {
             checking: self.ext.checking,
             torrents: self.torrents_view(),
             outputs: &outputs,
-            output_icons: &output_icons,
+            output_extra: &output_extra,
+            bluetooth: &bluetooth,
             pause_on_disconnect: self.sound.pause_on_disconnect(),
         };
         let page = self.settings.page(&view);
