@@ -1,17 +1,13 @@
 name: Dependencies
 
 on:
-  push:
-    branches: [master]
-    paths: &deps
+  pull_request:
+    types: [labeled, synchronize, reopened]
+    paths:
       - "**/Cargo.toml"
       - "Cargo.lock"
       - "deny.toml"
       - ".github/workflows/deps.yml"
-  pull_request:
-    paths: *deps
-  schedule:
-    - cron: "17 6 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -19,6 +15,7 @@ permissions:
 
 jobs:
   cargo-deny:
+    if: ${{ github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'ci') && (github.event.action != 'labeled' || github.event.label.name == 'ci')) }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
