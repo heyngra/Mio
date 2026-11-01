@@ -74,7 +74,22 @@ fn ask(flag: &str, value: String) {
     let service = Service::start(store, move |e| {
         let _ = tx.lock().unwrap().send(e);
     });
-    service.ask(match flag {
+    let asks: Vec<Ask> = match flag {
+        "--details" => value
+            .split(',')
+            .filter_map(|id| id.trim().parse().ok())
+            .map(Ask::Details)
+            .collect(),
+        _ => vec![one_ask(flag, value)],
+    };
+    for ask in asks {
+        service.ask(ask);
+    }
+    print_answers(&rx);
+}
+
+fn one_ask(flag: &str, value: String) -> Ask {
+    match flag {
         "--search" => Ask::Browse {
             token: 1,
             filter: Filter {
@@ -104,7 +119,10 @@ fn ask(flag: &str, value: String) {
             ],
         },
         _ => Ask::Show(value.parse().unwrap_or(154587)),
-    });
+    }
+}
+
+fn print_answers(rx: &std::sync::mpsc::Receiver<Event>) {
     while let Ok(event) = rx.recv_timeout(Duration::from_secs(30)) {
         match event {
             Event::Browsed { shows, more, .. } => {

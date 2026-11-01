@@ -1,6 +1,6 @@
 use slint::{Model, ModelRc, VecModel};
 
-use crate::ShelfData;
+use crate::{SeriesData, ShelfData};
 
 fn update<T: Clone + PartialEq + 'static>(model: &ModelRc<T>, items: &[T]) -> Option<()> {
     let vec = model.as_any().downcast_ref::<VecModel<T>>()?;
@@ -28,6 +28,25 @@ pub fn sync<T: Clone + PartialEq + 'static>(
     if update(&current, &items).is_none() {
         set(ModelRc::new(VecModel::from(items)));
     }
+}
+
+fn reuse<T: Clone + PartialEq + 'static>(old: &ModelRc<T>, new: &mut ModelRc<T>) {
+    let items: Vec<T> = new.iter().collect();
+    if update(old, &items).is_some() {
+        *new = old.clone();
+    }
+}
+
+pub fn series(old: &SeriesData, mut new: SeriesData) -> SeriesData {
+    reuse(&old.facts, &mut new.facts);
+    reuse(&old.genres, &mut new.genres);
+    reuse(&old.sources, &mut new.sources);
+    reuse(&old.tabs, &mut new.tabs);
+    reuse(&old.ranges, &mut new.ranges);
+    reuse(&old.episodes, &mut new.episodes);
+    reuse(&old.related, &mut new.related);
+    reuse(&old.characters, &mut new.characters);
+    new
 }
 
 pub fn sync_shelves(

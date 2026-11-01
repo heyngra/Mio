@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow};
@@ -16,8 +17,16 @@ use crate::pace::{Pacer, Priority};
 
 static JIKAN_PACE: Pacer = Pacer::new(Duration::from_millis(1100), 3);
 
-const ANILIST_REST: Duration = Duration::from_secs(10 * 60);
+const FIRST_REST: Duration = Duration::from_secs(30);
+const LONGEST_REST: Duration = Duration::from_secs(10 * 60);
 static ANILIST_RESTS_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
+static ANILIST_REFUSALS: AtomicU32 = AtomicU32::new(0);
+
+fn rest_after(refusals: u32) -> Duration {
+    FIRST_REST
+        .saturating_mul(1 << refusals.min(5))
+        .min(LONGEST_REST)
+}
 
 pub fn anilist_resting() -> bool {
     if std::env::var("MIO_METADATA").is_ok_and(|v| v == "jikan") {
@@ -34,13 +43,15 @@ pub fn anilist_rest_until() -> Option<Instant> {
 }
 
 pub fn anilist_refused(until: Option<Instant>) {
+    let refusals = ANILIST_REFUSALS.fetch_add(1, Ordering::Relaxed);
     *ANILIST_RESTS_UNTIL
         .lock()
         .unwrap_or_else(|p| p.into_inner()) =
-        Some(until.unwrap_or_else(|| Instant::now() + ANILIST_REST));
+        Some(until.unwrap_or_else(|| Instant::now() + rest_after(refusals)));
 }
 
 pub fn anilist_back() {
+    ANILIST_REFUSALS.store(0, Ordering::Relaxed);
     *ANILIST_RESTS_UNTIL
         .lock()
         .unwrap_or_else(|p| p.into_inner()) = None;
@@ -674,6 +685,14 @@ mod tests {
         );
         assert_eq!(slots, vec![1_744_289_640]);
         assert_eq!(episode_at(mell, slots[0]), Some(2));
+    }
+
+    #[test]
+    fn anilist_rests_longer_each_time_it_refuses_in_a_row() {
+        assert_eq!(rest_after(0), Duration::from_secs(30));
+        assert_eq!(rest_after(1), Duration::from_secs(60));
+        assert_eq!(rest_after(3), Duration::from_secs(240));
+        assert_eq!(rest_after(9), Duration::from_secs(600));
     }
 
     #[test]

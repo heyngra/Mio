@@ -9,6 +9,7 @@ use crate::screen::Screen;
 
 const BATCH: Duration = Duration::from_millis(120);
 const RETRY: Duration = Duration::from_secs(90);
+const REFRESH: Duration = Duration::from_secs(3600);
 
 impl App {
     pub(super) fn meta_event(&mut self, event: Event) {
@@ -61,9 +62,28 @@ impl App {
                 }
                 return;
             }
-            Event::Matched(_) => {
-                self.annotate_library();
-                event
+            Event::Matched(list) => {
+                let open = self
+                    .series
+                    .as_ref()
+                    .filter(|_| self.screen == Screen::Series)
+                    .and_then(|state| self.library.series.get(state.index));
+                let ours = open.is_some_and(|series| {
+                    list.iter()
+                        .any(|(key, show)| show.is_some() && self.meta.owns_key(series, key))
+                });
+                let event = Event::Matched(list);
+                if ours {
+                    self.meta.apply(event);
+                    if let Some(series) = open {
+                        self.meta.open_series(series);
+                    }
+                    self.annotate_library();
+                    Event::Matched(Vec::new())
+                } else {
+                    self.annotate_library();
+                    event
+                }
             }
             other => other,
         };
@@ -76,11 +96,13 @@ impl App {
             self.meta_offline = false;
         }
         let matched = matches!(event, Event::Matched(_));
+        let art = matches!(event, Event::Art { .. });
         let updated = match &event {
             Event::Updated(show) if show.full => Some(show.id),
             _ => None,
         };
         let changed = self.meta.apply(event);
+        self.meta_rebuild |= changed && !art;
         if let Some(id) = updated {
             self.find_show_arrived(id);
             self.upnext_show_arrived(id);
@@ -97,7 +119,29 @@ impl App {
         if offline && !self.meta_retry_timer.running() {
             self.meta_retry_timer
                 .start(TimerMode::SingleShot, RETRY, || {
-                    with_app(|app| app.meta.retry(&app.library));
+                    with_app(|app| {
+                        app.meta.retry(&app.library);
+                        app.meta_rebuild = true;
+                        app.meta_redraw();
+                    });
+                });
+        }
+    }
+
+    pub(super) fn network_up(&mut self) {
+        self.meta.retry(&self.library);
+        self.meta_rebuild = true;
+        self.meta_redraw();
+        self.find_online();
+        self.refresh_net_status();
+        self.sync_status();
+    }
+
+    pub(super) fn keep_meta_fresh(&mut self) {
+        if !self.meta_refresh_timer.running() {
+            self.meta_refresh_timer
+                .start(TimerMode::Repeated, REFRESH, || {
+                    with_app(|app| app.meta.refresh());
                 });
         }
     }
@@ -121,14 +165,19 @@ impl App {
     }
 
     fn meta_redraw(&mut self) {
+        let rebuild = std::mem::take(&mut self.meta_rebuild);
         match self.screen {
             Screen::Home => {
-                self.rebuild_home();
+                if rebuild {
+                    self.rebuild_home();
+                }
                 self.sync_home();
             }
             Screen::Library => self.sync_library(),
             Screen::Series => {
-                self.series_rows_changed();
+                if rebuild {
+                    self.series_rows_changed();
+                }
                 self.sync_series();
             }
             Screen::Preview => self.sync_preview(),

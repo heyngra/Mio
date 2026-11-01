@@ -365,7 +365,7 @@ impl App {
         };
         let state = self.series.as_ref();
         let ui_data = ui.global::<Browse>();
-        ui_data.set_series(data);
+        ui_data.set_series(crate::models::series(&ui_data.get_series(), data));
         ui_data.set_series_focus(match state.map(|s| s.focus) {
             Some(SeriesFocus::Actions) => 0,
             Some(SeriesFocus::Range) => 1,

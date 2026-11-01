@@ -48,7 +48,7 @@ impl Pacer {
         state.waiting.insert(ticket);
         loop {
             let now = Instant::now();
-            let wait = self.wait_from(&state, now);
+            let wait = self.wait_from(&state, now, priority);
             if wait.is_zero() && state.waiting.first() == Some(&ticket) {
                 state.waiting.remove(&ticket);
                 state.next = Some(state.next.map_or(now, |next| next.max(now)) + self.spacing);
@@ -78,10 +78,13 @@ impl Pacer {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn wait_from(&self, state: &State, now: Instant) -> Duration {
+    fn wait_from(&self, state: &State, now: Instant, priority: Priority) -> Duration {
         let blocked = state
             .blocked
             .map_or(Duration::ZERO, |until| until.saturating_duration_since(now));
+        if priority == Priority::Page {
+            return blocked;
+        }
         let ahead = state
             .next
             .map_or(Duration::ZERO, |next| next.saturating_duration_since(now));
@@ -128,6 +131,21 @@ mod tests {
         pacer.take(Priority::Page);
         assert!(started.elapsed() >= Duration::from_millis(120));
         assert!(pacer.blocked_until().is_none());
+    }
+
+    #[test]
+    fn an_opened_page_skips_the_spacing_but_not_a_refusal() {
+        let pacer = Pacer::new(Duration::from_millis(300), 1);
+        pacer.take(Priority::Visible);
+        let started = Instant::now();
+        pacer.take(Priority::Page);
+        assert!(started.elapsed() < Duration::from_millis(100));
+        pacer.take(Priority::Visible);
+        assert!(started.elapsed() >= Duration::from_millis(300));
+        pacer.block_until(Instant::now() + Duration::from_millis(120));
+        let held = Instant::now();
+        pacer.take(Priority::Page);
+        assert!(held.elapsed() >= Duration::from_millis(100));
     }
 
     #[test]

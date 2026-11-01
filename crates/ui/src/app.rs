@@ -404,7 +404,9 @@ pub struct App {
     meta: crate::meta::Meta,
     meta_timer: Timer,
     meta_retry_timer: Timer,
+    meta_refresh_timer: Timer,
     meta_offline: bool,
+    meta_rebuild: bool,
     search_timer: Timer,
     hero_timer: Timer,
     preview: Option<preview::Preview>,
@@ -555,7 +557,9 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         meta,
         meta_timer: Timer::default(),
         meta_retry_timer: Timer::default(),
+        meta_refresh_timer: Timer::default(),
         meta_offline: false,
+        meta_rebuild: false,
         search_timer: Timer::default(),
         hero_timer: Timer::default(),
         preview: None,
@@ -1127,6 +1131,7 @@ impl App {
         self.show_screen();
         self.meta.lookup(&self.library);
         self.refresh_keys();
+        self.keep_meta_fresh();
     }
 
     fn refresh_drives(&mut self) {
@@ -2375,6 +2380,7 @@ impl App {
             Action::OpenSeries(i) => {
                 if let Some(series) = self.library.series.get(i) {
                     let remote = self.series_remote(series);
+                    self.meta.open_series(series);
                     self.series = Some(SeriesState::open(i, series, &*self.store, remote));
                     if matches!(
                         self.screen,
