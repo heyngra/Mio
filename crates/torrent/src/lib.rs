@@ -12,7 +12,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow};
 use librqbit::AddTorrent;
 use tokio::runtime::Runtime;
-use tokio::sync::OnceCell;
+use tokio::sync::{Mutex as AsyncMutex, OnceCell};
 use tokio::task::JoinHandle;
 
 pub use engine::{Budget, Config, FileMeta, PREBUFFER_BYTES, default_budget_bytes};
@@ -198,6 +198,7 @@ struct Shared {
     upload: Mutex<(bool, Option<u32>)>,
     limits: Arc<Limits>,
     inner: Mutex<Inner>,
+    pausing: AsyncMutex<()>,
 }
 
 impl Shared {
@@ -327,6 +328,7 @@ impl Engine {
             upload: Mutex::new((true, cfg.upload_bps)),
             cfg,
             inner: Mutex::new(Inner::default()),
+            pausing: AsyncMutex::new(()),
         });
         let warm = shared.clone();
         shared.rt.spawn(async move {
@@ -453,7 +455,22 @@ impl Engine {
             let Ok(core) = shared.core().await else {
                 return;
             };
-            let _ = if paused {
+            let _turn = shared.pausing.lock().await;
+            let wanted = {
+                let inner = shared.inner.lock().unwrap();
+                inner
+                    .current
+                    .as_ref()
+                    .filter(|c| Arc::ptr_eq(&c.opened, &opened))
+                    .map(|c| c.paused)
+            };
+            let Some(wanted) = wanted else {
+                return;
+            };
+            if opened.torrent.is_paused() == wanted {
+                return;
+            }
+            let _ = if wanted {
                 core.pause(&opened).await
             } else {
                 core.resume(&opened).await
