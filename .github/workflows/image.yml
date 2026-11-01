@@ -45,7 +45,7 @@ jobs:
         password: ${{ secrets.GITHUB_TOKEN }}
       options: --privileged
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - id: version
         run: echo "version=dev-$(echo "$GITHUB_SHA" | cut -c1-7)" >> "$GITHUB_OUTPUT"
@@ -57,7 +57,7 @@ jobs:
           build-args: --fast ${{ inputs.full && '--full' || '' }}
           boot-test: ${{ inputs.boot-test }}
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: mio-${{ steps.version.outputs.version }}
           path: ${{ steps.build.outputs.image }}
