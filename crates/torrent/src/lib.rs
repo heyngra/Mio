@@ -522,6 +522,16 @@ impl Engine {
             .unwrap_or_default()
     }
 
+    pub fn reader_heads(&self) -> Vec<u64> {
+        let inner = self.shared.inner.lock().unwrap();
+        inner
+            .current
+            .as_ref()
+            .and_then(|c| c.stream.as_ref())
+            .map(|s| s.playhead.heads())
+            .unwrap_or_default()
+    }
+
     pub fn read_file(
         &self,
         info_hash: &str,
