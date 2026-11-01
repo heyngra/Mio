@@ -9,13 +9,53 @@ use sha2::{Digest, Sha256};
 use crate::{root, run};
 
 pub const BUILD_PACKAGES: &[&str] = &[
-    "bubblewrap", "build-essential", "ca-certificates", "cpio", "curl", "debootstrap", "dosfstools",
-    "dpkg-dev", "fdisk", "ffmpeg", "file", "fonts-dejavu-core", "git", "grub-efi-amd64-signed", "kmod",
-    "libegl-mesa0", "libegl1", "libgl1-mesa-dri", "libgles2", "libmpv-dev", "libmpv2", "libva-dev",
-    "libva-wayland2", "libwayland-dev", "libwayland-egl1", "libwlroots-0.18-dev", "libxkbcommon-dev",
-    "libxkbcommon0", "meson", "mkosi", "mtools", "ninja-build", "ovmf", "pkg-config", "pkgconf", "python3",
-    "qemu-system-x86", "qemu-utils", "rsync", "scdoc", "shim-signed", "squashfs-tools", "systemd-container",
-    "unzip", "wayland-protocols", "xz-utils", "zstd",
+    "bubblewrap",
+    "build-essential",
+    "ca-certificates",
+    "cpio",
+    "curl",
+    "debootstrap",
+    "dosfstools",
+    "dpkg-dev",
+    "fdisk",
+    "ffmpeg",
+    "file",
+    "fonts-dejavu-core",
+    "git",
+    "grub-efi-amd64-signed",
+    "kmod",
+    "libegl-mesa0",
+    "libegl1",
+    "libgl1-mesa-dri",
+    "libgles2",
+    "libmpv-dev",
+    "libmpv2",
+    "libva-dev",
+    "libva-wayland2",
+    "libwayland-dev",
+    "libwayland-egl1",
+    "libwlroots-0.18-dev",
+    "libxkbcommon-dev",
+    "libxkbcommon0",
+    "meson",
+    "mkosi",
+    "mtools",
+    "ninja-build",
+    "ovmf",
+    "pkg-config",
+    "pkgconf",
+    "python3",
+    "qemu-system-x86",
+    "qemu-utils",
+    "rsync",
+    "scdoc",
+    "shim-signed",
+    "squashfs-tools",
+    "systemd-container",
+    "unzip",
+    "wayland-protocols",
+    "xz-utils",
+    "zstd",
 ];
 const INTER_VERSION: &str = "4.1";
 const LUCIDE_UMD_VERSION: &str = "1.61.0";
@@ -130,13 +170,20 @@ pub fn ensure_libmpv() -> Result<PathBuf, String> {
         download(LIBMPV_URL, &archive)?;
         if sha256(&archive)? != LIBMPV_SHA256 {
             let _ = fs::remove_file(&archive);
-            return Err(format!("{LIBMPV_FILE} failed its SHA-256 check and was removed; run the command again"));
+            return Err(format!(
+                "{LIBMPV_FILE} failed its SHA-256 check and was removed; run the command again"
+            ));
         }
     }
     let extract = downloads.join("mpv-dev");
     fresh_dir(&extract)?;
-    run(Command::new(system_tar()).arg("-xf").arg(&archive).arg("-C").arg(&extract))?;
-    let found = find_file(&extract, "libmpv-2.dll").ok_or("the mpv-dev archive has no libmpv-2.dll")?;
+    run(Command::new(system_tar())
+        .arg("-xf")
+        .arg(&archive)
+        .arg("-C")
+        .arg(&extract))?;
+    let found =
+        find_file(&extract, "libmpv-2.dll").ok_or("the mpv-dev archive has no libmpv-2.dll")?;
     fs::create_dir_all(root().join(".local/mpv")).map_err(|e| e.to_string())?;
     fs::copy(&found, &dll).map_err(|e| e.to_string())?;
     let _ = fs::remove_dir_all(&extract);
@@ -160,7 +207,11 @@ fn sha256(path: &Path) -> Result<String, String> {
     let mut file = File::open(path).map_err(|e| format!("cannot open {}: {e}", path.display()))?;
     let mut hasher = Sha256::new();
     io::copy(&mut file, &mut hasher).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
+    Ok(hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect())
 }
 
 pub fn mockup_assets(_: &[String]) -> Result<(), String> {
@@ -173,7 +224,10 @@ pub fn mockup_assets(_: &[String]) -> Result<(), String> {
         let name = format!("Inter-{INTER_VERSION}.zip");
         let zip = downloads.join(&name);
         if !zip.is_file() {
-            download(&format!("https://github.com/rsms/inter/releases/download/v{INTER_VERSION}/{name}"), &zip)?;
+            download(
+                &format!("https://github.com/rsms/inter/releases/download/v{INTER_VERSION}/{name}"),
+                &zip,
+            )?;
         }
         let extract = downloads.join("inter");
         fresh_dir(&extract)?;
@@ -184,7 +238,10 @@ pub fn mockup_assets(_: &[String]) -> Result<(), String> {
     if !assets.join("lucide.min.js").is_file() {
         let tgz = downloads.join(format!("lucide-{LUCIDE_UMD_VERSION}.tgz"));
         if !tgz.is_file() {
-            download(&format!("https://registry.npmjs.org/lucide/-/lucide-{LUCIDE_UMD_VERSION}.tgz"), &tgz)?;
+            download(
+                &format!("https://registry.npmjs.org/lucide/-/lucide-{LUCIDE_UMD_VERSION}.tgz"),
+                &tgz,
+            )?;
         }
         let extract = downloads.join("lucide");
         fresh_dir(&extract)?;
@@ -194,16 +251,24 @@ pub fn mockup_assets(_: &[String]) -> Result<(), String> {
             .arg("-C")
             .arg(&extract)
             .arg("package/dist/umd/lucide.min.js"))?;
-        fs::copy(extract.join("package/dist/umd/lucide.min.js"), assets.join("lucide.min.js"))
-            .map_err(|e| e.to_string())?;
+        fs::copy(
+            extract.join("package/dist/umd/lucide.min.js"),
+            assets.join("lucide.min.js"),
+        )
+        .map_err(|e| e.to_string())?;
     }
 
     if !assets.join("data.js").is_file() {
         if Command::new("node").arg("--version").output().is_err() {
-            return Err("the mockup art is fetched by design/mockups/fetch-art.mjs: install Node.js first".into());
+            return Err(
+                "the mockup art is fetched by design/mockups/fetch-art.mjs: install Node.js first"
+                    .into(),
+            );
         }
         println!("fetching the mockup art and data from AniList");
-        run(Command::new("node").arg("design/mockups/fetch-art.mjs").current_dir(root()))?;
+        run(Command::new("node")
+            .arg("design/mockups/fetch-art.mjs")
+            .current_dir(root()))?;
     }
     println!("mockup assets -> .local/mockup-assets/");
     Ok(())
@@ -220,7 +285,10 @@ pub fn setup(_: &[String]) -> Result<(), String> {
 }
 
 fn download(url: &str, dest: &Path) -> Result<(), String> {
-    run(Command::new("curl").args(["-sSLf", "-o"]).arg(dest).arg(url))
+    run(Command::new("curl")
+        .args(["-sSLf", "-o"])
+        .arg(dest)
+        .arg(url))
 }
 
 fn system_tar() -> PathBuf {
@@ -235,7 +303,11 @@ fn system_tar() -> PathBuf {
 
 fn extract_zip(zip: &Path, dest: &Path) -> Result<(), String> {
     if cfg!(windows) {
-        run(Command::new(system_tar()).arg("-xf").arg(zip).arg("-C").arg(dest))
+        run(Command::new(system_tar())
+            .arg("-xf")
+            .arg(zip)
+            .arg("-C")
+            .arg(dest))
     } else {
         run(Command::new("unzip").arg("-q").arg(zip).arg("-d").arg(dest))
     }

@@ -165,7 +165,9 @@ impl BrowserState {
                         path: entry.path,
                         series: None,
                     }),
-                    EntryKind::Other if self.mode == BrowseMode::PickTorrent && is_torrent_file(&entry.path) => {
+                    EntryKind::Other
+                        if self.mode == BrowseMode::PickTorrent && is_torrent_file(&entry.path) =>
+                    {
                         Some(Action::PickTorrent(entry.path))
                     }
                     _ => None,
@@ -176,7 +178,8 @@ impl BrowserState {
 }
 
 fn is_torrent_file(path: &Path) -> bool {
-    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("torrent"))
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("torrent"))
 }
 
 fn parent_of(dir: &Path, places: &[Place]) -> Option<PathBuf> {
@@ -284,8 +287,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mio-ui-pick-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("episode.mkv"), b"x").unwrap();
-        let mut state =
-            BrowserState::new(BrowseMode::PickFolder, vec![place("tmp", dir.to_str().unwrap())]);
+        let mut state = BrowserState::new(
+            BrowseMode::PickFolder,
+            vec![place("tmp", dir.to_str().unwrap())],
+        );
         assert!(state.activate(0).is_none());
         assert_eq!(state.activate(0), None);
         std::fs::remove_dir_all(&dir).ok();
@@ -310,11 +315,22 @@ mod tests {
         let mut state =
             BrowserState::new(BrowseMode::Play, vec![place("tmp", dir.to_str().unwrap())]);
         state.activate(0);
-        let entry = state.entries.iter().position(|e| e.name == "episode.mkv").unwrap();
-        assert_eq!(state.watch_state(entry, &store), ("18 min left".into(), "accent".into()));
+        let entry = state
+            .entries
+            .iter()
+            .position(|e| e.name == "episode.mkv")
+            .unwrap();
+        assert_eq!(
+            state.watch_state(entry, &store),
+            ("18 min left".into(), "accent".into())
+        );
         std::fs::write(dir.join("notes.txt"), b"x").unwrap();
         state.enter_dir(dir.clone());
-        let other = state.entries.iter().position(|e| e.name == "notes.txt").unwrap();
+        let other = state
+            .entries
+            .iter()
+            .position(|e| e.name == "notes.txt")
+            .unwrap();
         assert_eq!(state.watch_state(other, &store), ("".into(), "".into()));
         std::fs::remove_dir_all(&dir).ok();
     }

@@ -1,6 +1,6 @@
+use anyhow::Result;
 use mio_core::batch::Wanted;
 use mio_core::media::MediaKey;
-use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 use crate::Store;
@@ -72,12 +72,21 @@ pub struct Entry {
 
 impl Entry {
     fn same(&self, other: &Entry) -> bool {
-        if self.show != 0 || other.show != 0 { self.show == other.show } else { self.hash == other.hash }
+        if self.show != 0 || other.show != 0 {
+            self.show == other.show
+        } else {
+            self.hash == other.hash
+        }
     }
 
     fn played(&self) -> Played {
         let wanted = self.wanted.or_else(|| {
-            MediaKey(self.episode.clone()).parse_al().map(|(_, episode)| Want { episode, ..Want::default() })
+            MediaKey(self.episode.clone())
+                .parse_al()
+                .map(|(_, episode)| Want {
+                    episode,
+                    ..Want::default()
+                })
         });
         Played {
             episode: self.episode.clone(),
@@ -160,7 +169,10 @@ fn save(store: &dyn Store, entries: &[Entry]) -> Result<()> {
             let mut entry = entry.clone();
             let mut written: Vec<(String, String)> = vec![(entry.hash.clone(), entry.link.clone())];
             for played in &mut entry.episodes {
-                if written.iter().any(|(hash, link)| *hash == played.hash && *link == played.link) {
+                if written
+                    .iter()
+                    .any(|(hash, link)| *hash == played.hash && *link == played.link)
+                {
                     played.link.clear();
                 } else if !written.iter().any(|(hash, _)| *hash == played.hash) {
                     written.push((played.hash.clone(), played.link.clone()));
@@ -186,7 +198,12 @@ pub fn record(store: &dyn Store, mut entry: Entry) -> Result<Recorded> {
     let mut entries = load(store);
     let mut episodes = vec![entry.played()];
     if let Some(old) = entries.iter().find(|e| e.same(&entry)) {
-        episodes.extend(old.episodes.iter().filter(|p| p.episode != entry.episode).cloned());
+        episodes.extend(
+            old.episodes
+                .iter()
+                .filter(|p| p.episode != entry.episode)
+                .cloned(),
+        );
     }
     let mut dropped = episodes.split_off(episodes.len().min(MAX_EPISODES));
     entry.episodes = episodes;
@@ -200,20 +217,27 @@ pub fn record(store: &dyn Store, mut entry: Entry) -> Result<Recorded> {
 }
 
 fn forget_files(store: &dyn Store, kept: &[Entry], dropped: &[Played]) {
-    let used: std::collections::HashSet<&str> =
-        kept.iter().flat_map(|e| e.episodes.iter().map(|p| p.hash.as_str())).collect();
-    for gone in dropped
+    let used: std::collections::HashSet<&str> = kept
         .iter()
-        .filter(|p| !p.link.starts_with("magnet:") && !p.link.starts_with("http") && !used.contains(p.hash.as_str()))
-    {
+        .flat_map(|e| e.episodes.iter().map(|p| p.hash.as_str()))
+        .collect();
+    for gone in dropped.iter().filter(|p| {
+        !p.link.starts_with("magnet:")
+            && !p.link.starts_with("http")
+            && !used.contains(p.hash.as_str())
+    }) {
         let _ = store.set_blob(&blob_name(&gone.hash), &[]);
     }
 }
 
 pub fn find_episode<'a>(history: &'a [Entry], key: &str) -> Option<(&'a Entry, &'a Played)> {
-    history
-        .iter()
-        .find_map(|entry| entry.episodes.iter().find(|p| p.episode == key).map(|p| (entry, p)))
+    history.iter().find_map(|entry| {
+        entry
+            .episodes
+            .iter()
+            .find(|p| p.episode == key)
+            .map(|p| (entry, p))
+    })
 }
 
 pub fn rekey(store: &dyn Store, moves: &[(MediaKey, MediaKey)]) -> Result<bool> {
@@ -306,17 +330,31 @@ mod tests {
         record(&store, again.clone()).unwrap();
         let list = load(&store);
         assert_eq!(list.iter().map(|e| e.show).collect::<Vec<_>>(), [1, 2]);
-        assert_eq!((list[0].hash.as_str(), list[0].episode.as_str(), list[0].date), ("cc", "al:1:2", 30));
+        assert_eq!(
+            (
+                list[0].hash.as_str(),
+                list[0].episode.as_str(),
+                list[0].date
+            ),
+            ("cc", "al:1:2", 30)
+        );
     }
 
     #[test]
     fn the_51st_show_drops_the_oldest() {
         let store = SqliteStore::open_in_memory().unwrap();
         for show in 1..=MAX_SHOWS as i64 {
-            assert!(record(&store, entry(show, &format!("{show:040}"), show)).unwrap().dropped.is_empty());
+            assert!(
+                record(&store, entry(show, &format!("{show:040}"), show))
+                    .unwrap()
+                    .dropped
+                    .is_empty()
+            );
         }
         assert_eq!(load(&store).len(), MAX_SHOWS);
-        let dropped = record(&store, entry(99, &"9".repeat(40), 99)).unwrap().dropped;
+        let dropped = record(&store, entry(99, &"9".repeat(40), 99))
+            .unwrap()
+            .dropped;
         assert_eq!(dropped.len(), 1);
         assert_eq!(dropped[0].episode, "al:1:1");
         let list = load(&store);
@@ -332,7 +370,10 @@ mod tests {
         record(&store, entry(0, "bb", 2)).unwrap();
         record(&store, entry(0, "aa", 3)).unwrap();
         let list = load(&store);
-        assert_eq!(list.iter().map(|e| e.hash.as_str()).collect::<Vec<_>>(), ["aa", "bb"]);
+        assert_eq!(
+            list.iter().map(|e| e.hash.as_str()).collect::<Vec<_>>(),
+            ["aa", "bb"]
+        );
     }
 
     #[test]
@@ -348,7 +389,13 @@ mod tests {
     #[test]
     fn each_episode_keeps_the_torrent_and_file_it_played_from() {
         let store = MemoryStore::new();
-        let third = Want { episode: 3, absolute: Some(28), season: Some(2), episode_count: Some(12), movie: false };
+        let third = Want {
+            episode: 3,
+            absolute: Some(28),
+            season: Some(2),
+            episode_count: Some(12),
+            movie: false,
+        };
         let mut from_a = entry(1, "aa", 10);
         from_a.episode = "al:1:3".into();
         from_a.file = 2;
@@ -357,15 +404,24 @@ mod tests {
         let mut from_b = entry(1, "bb", 20);
         from_b.episode = "al:1:7".into();
         from_b.file = 5;
-        from_b.wanted = Some(Want { episode: 7, ..Want::default() });
+        from_b.wanted = Some(Want {
+            episode: 7,
+            ..Want::default()
+        });
         record(&store, from_b).unwrap();
 
         let list = load(&store);
         assert_eq!(list.len(), 1);
-        assert_eq!((list[0].episode.as_str(), list[0].hash.as_str()), ("al:1:7", "bb"));
+        assert_eq!(
+            (list[0].episode.as_str(), list[0].hash.as_str()),
+            ("al:1:7", "bb")
+        );
         let (row, three) = find_episode(&list, "al:1:3").unwrap();
         assert_eq!(row.show, 1);
-        assert_eq!((three.hash.as_str(), three.file, three.wanted), ("aa", 2, Some(third)));
+        assert_eq!(
+            (three.hash.as_str(), three.file, three.wanted),
+            ("aa", 2, Some(third))
+        );
         let (_, seven) = find_episode(&list, "al:1:7").unwrap();
         assert_eq!((seven.hash.as_str(), seven.file), ("bb", 5));
         assert!(find_episode(&list, "al:1:9").is_none());
@@ -383,7 +439,14 @@ mod tests {
         let store = MemoryStore::new();
         let mut dropped = Vec::new();
         for n in 1..=120 {
-            dropped.extend(record(&store, episode_of(7, n, &format!("{n:040}"), "magnet:?xt=urn:btih:x")).unwrap().dropped);
+            dropped.extend(
+                record(
+                    &store,
+                    episode_of(7, n, &format!("{n:040}"), "magnet:?xt=urn:btih:x"),
+                )
+                .unwrap()
+                .dropped,
+            );
         }
         let list = load(&store);
         assert_eq!(list.len(), 1);
@@ -420,7 +483,13 @@ mod tests {
         record(&store, episode_of(1, 1, "aa", "aa")).unwrap();
         clear(&store).unwrap();
         assert!(load(&store).is_empty());
-        assert!(store.blob(&blob_name("aa")).unwrap().unwrap_or_default().is_empty());
+        assert!(
+            store
+                .blob(&blob_name("aa"))
+                .unwrap()
+                .unwrap_or_default()
+                .is_empty()
+        );
     }
 
     #[test]
@@ -463,12 +532,19 @@ mod tests {
     #[test]
     fn a_batchs_link_is_saved_once_and_read_back_for_every_episode() {
         let store = MemoryStore::new();
-        let magnet = format!("magnet:?xt=urn:btih:bb&dn=Batch{}", "&tr=udp%3A%2F%2Ftracker".repeat(20));
+        let magnet = format!(
+            "magnet:?xt=urn:btih:bb&dn=Batch{}",
+            "&tr=udp%3A%2F%2Ftracker".repeat(20)
+        );
         for n in 1..=12 {
             record(&store, episode_of(7, n, "bb", &magnet)).unwrap();
         }
         let saved = store.setting(SETTING).unwrap().unwrap();
-        assert_eq!(saved.matches("tracker").count(), 20, "the magnet is written once, not once per episode");
+        assert_eq!(
+            saved.matches("tracker").count(),
+            20,
+            "the magnet is written once, not once per episode"
+        );
         let list = load(&store);
         assert_eq!(list[0].episodes.len(), 12);
         assert!(list[0].episodes.iter().all(|p| p.link == magnet));
@@ -485,7 +561,10 @@ mod tests {
         record(&store, again).unwrap();
         let list = load(&store);
         assert_eq!(list[0].episodes.len(), 1);
-        assert_eq!(find_episode(&list, "al:1:3").map(|(_, p)| p.hash.as_str()), Some("cc"));
+        assert_eq!(
+            find_episode(&list, "al:1:3").map(|(_, p)| p.hash.as_str()),
+            Some("cc")
+        );
     }
 
     #[test]
@@ -501,21 +580,35 @@ mod tests {
             "size": 5,
             "date": 7
         }]);
-        store.set_setting("torrent.history", &old.to_string()).unwrap();
+        store
+            .set_setting("torrent.history", &old.to_string())
+            .unwrap();
         let list = load(&store);
         assert_eq!(list.len(), 1);
         let (_, four) = find_episode(&list, "al:1:4").unwrap();
-        assert_eq!((four.hash.as_str(), four.file, four.wanted.map(|w| w.episode)), ("aa", 0, Some(4)));
+        assert_eq!(
+            (
+                four.hash.as_str(),
+                four.file,
+                four.wanted.map(|w| w.episode)
+            ),
+            ("aa", 0, Some(4))
+        );
     }
 
     #[test]
     fn the_history_of_the_first_milestone_is_read_once() {
         let store = SqliteStore::open_in_memory().unwrap();
         let old = serde_json::json!([{ "hash": "aa", "title": "T", "size": 5, "date": 7, "file": 2, "magnet": "magnet:?xt=urn:btih:aa" }]);
-        store.set_blob("torrent-history", old.to_string().as_bytes()).unwrap();
+        store
+            .set_blob("torrent-history", old.to_string().as_bytes())
+            .unwrap();
         let list = load(&store);
         assert_eq!(list.len(), 1);
-        assert_eq!((list[0].show, list[0].episode.as_str(), list[0].file), (0, "bt:aa:2", 2));
+        assert_eq!(
+            (list[0].show, list[0].episode.as_str(), list[0].file),
+            (0, "bt:aa:2", 2)
+        );
         record(&store, entry(1, "bb", 20)).unwrap();
         assert_eq!(load(&store).len(), 2);
     }

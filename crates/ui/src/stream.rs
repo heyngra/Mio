@@ -15,14 +15,28 @@ pub fn buffered_fraction(
     } else {
         position
     };
-    let end = held.max(mpv_until.unwrap_or(0.0)).max(position).min(duration);
+    let end = held
+        .max(mpv_until.unwrap_or(0.0))
+        .max(position)
+        .min(duration);
     (end / duration).clamp(0.0, 1.0) as f32
 }
 
-pub fn release_label(group: Option<&str>, resolution: Option<u32>, size: u64, size_text: impl Fn(u64) -> String) -> String {
+pub fn release_label(
+    group: Option<&str>,
+    resolution: Option<u32>,
+    size: u64,
+    size_text: impl Fn(u64) -> String,
+) -> String {
     let mut parts: Vec<String> = Vec::new();
     parts.extend(group.filter(|g| !g.is_empty()).map(str::to_owned));
-    parts.extend(resolution.map(|r| if r == 2160 { "4K".to_owned() } else { format!("{r}p") }));
+    parts.extend(resolution.map(|r| {
+        if r == 2160 {
+            "4K".to_owned()
+        } else {
+            format!("{r}p")
+        }
+    }));
     if size > 0 {
         parts.push(size_text(size));
     }
@@ -33,7 +47,11 @@ pub fn prebuffer_status(held: Option<(u64, u64)>) -> (String, f32) {
     match held {
         Some((held, target)) if target > 0 => {
             let part = (held as f64 / target as f64).clamp(0.0, 1.0);
-            if held >= target { ("Ready".to_owned(), 1.0) } else { (format!("{}%", (part * 100.0) as u32), part as f32) }
+            if held >= target {
+                ("Ready".to_owned(), 1.0)
+            } else {
+                (format!("{}%", (part * 100.0) as u32), part as f32)
+            }
         }
         _ => (String::new(), 0.0),
     }
@@ -83,7 +101,10 @@ mod tests {
     #[test]
     fn the_card_names_the_release_and_how_ready_it_is() {
         let size = |b: u64| format!("{:.1} GB", b as f64 / (1u64 << 30) as f64);
-        assert_eq!(release_label(Some("SubsPlease"), Some(1080), 1503238554, size), "SubsPlease · 1080p · 1.4 GB");
+        assert_eq!(
+            release_label(Some("SubsPlease"), Some(1080), 1503238554, size),
+            "SubsPlease · 1080p · 1.4 GB"
+        );
         assert_eq!(release_label(None, Some(2160), 0, size), "4K");
         assert_eq!(release_label(Some(""), None, 0, size), "");
         assert_eq!(prebuffer_status(Some((20, 20))), ("Ready".to_owned(), 1.0));

@@ -103,7 +103,10 @@ fn season_folder(name: &str) -> Option<Option<u32>> {
     let words: Vec<&str> = key.split(' ').collect();
     let number = match words.as_slice() {
         ["season", n] => n.parse().ok(),
-        [n, "season"] => n.trim_end_matches(|c: char| c.is_ascii_alphabetic()).parse().ok(),
+        [n, "season"] => n
+            .trim_end_matches(|c: char| c.is_ascii_alphabetic())
+            .parse()
+            .ok(),
         [s] if s.len() <= 3 && s.starts_with('s') => s[1..].parse().ok(),
         _ => None,
     }?;
@@ -521,7 +524,14 @@ mod tests {
         let mushishi = &library.series[1];
         assert_eq!(mushishi.title, "Mushishi");
         assert_eq!(mushishi.episodes[0].parsed.year, Some(2005));
-        assert_eq!(mushishi.episodes[0].parsed.episode.as_ref().map(|e| e.number), Some(3));
+        assert_eq!(
+            mushishi.episodes[0]
+                .parsed
+                .episode
+                .as_ref()
+                .map(|e| e.number),
+            Some(3)
+        );
     }
 
     #[test]

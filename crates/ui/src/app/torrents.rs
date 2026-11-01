@@ -7,12 +7,12 @@ use mio_core::batch::{BatchFile, Wanted, next_file, pick_episode};
 use mio_core::library::build_library;
 use mio_core::media::{FileEntry, MediaKey};
 use mio_core::parse::parse_filename;
-use mio_core::subs::{self, SubMatch};
 use mio_core::resume::{Progress, ResumeState, classify};
-use mio_torrent::stats::{MAP_AHEAD, MAP_BEHIND, MAP_PLAYHEAD};
-use mio_torrent::{Budget, Config, Engine, FileMeta, Link, Meta, OpenHandle, State, Stats};
+use mio_core::subs::{self, SubMatch};
 use mio_store::Store;
 use mio_store::torrent_history::{self, Entry as HistoryEntry};
+use mio_torrent::stats::{MAP_AHEAD, MAP_BEHIND, MAP_PLAYHEAD};
+use mio_torrent::{Budget, Config, Engine, FileMeta, Link, Meta, OpenHandle, State, Stats};
 use slint::{ComponentHandle, Image, ModelRc, SharedString, TimerMode, VecModel};
 
 use super::{App, field, post, with_app};
@@ -106,7 +106,10 @@ struct SubsDue {
 impl Torrents {
     pub(super) fn new(prefs: crate::torrent_prefs::TorrentPrefs) -> Self {
         let mut automatic = Budget::detect();
-        if let Some(mb) = std::env::var("MIO_TORRENT_BUDGET_MB").ok().and_then(|v| v.parse::<u64>().ok()) {
+        if let Some(mb) = std::env::var("MIO_TORRENT_BUDGET_MB")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+        {
             automatic.torrent_bytes = mb << 20;
         }
         Self {
@@ -203,13 +206,23 @@ pub(super) fn watch_key(info_hash: &str, file_index: usize) -> MediaKey {
 const MAX_SUBTITLE: u64 = 4 << 20;
 
 fn subtitle_files(current: &Current) -> Vec<SubMatch> {
-    let Some(video) = current.all_files.iter().find(|f| f.index == current.file_index) else { return Vec::new() };
+    let Some(video) = current
+        .all_files
+        .iter()
+        .find(|f| f.index == current.file_index)
+    else {
+        return Vec::new();
+    };
     subs::subtitles_for(&current.all_files, video, current.videos)
 }
 
 pub(super) fn batch_files(meta: &Meta) -> Vec<BatchFile> {
     meta.videos()
-        .map(|f| BatchFile { index: f.index, path: f.path.clone(), size: f.size })
+        .map(|f| BatchFile {
+            index: f.index,
+            path: f.path.clone(),
+            size: f.size,
+        })
         .collect()
 }
 
@@ -228,15 +241,27 @@ fn ram_text(used: u64, budget: u64) -> String {
         .find(|(_, size)| budget as f64 >= *size)
         .copied()
         .unwrap_or(("B", 1.0));
-    format!("{:.1} / {:.1} {unit} RAM", used as f64 / size, budget as f64 / size)
+    format!(
+        "{:.1} / {:.1} {unit} RAM",
+        used as f64 / size,
+        budget as f64 / size
+    )
 }
 
 fn speed_text(bps: u64) -> String {
-    if bps == 0 { "0 kB/s".into() } else { format_speed(bps) }
+    if bps == 0 {
+        "0 kB/s".into()
+    } else {
+        format_speed(bps)
+    }
 }
 
 pub(super) fn buffer_pill(bps: u64, peers: u32) -> (String, String) {
-    let peers = if peers == 1 { "1 peer".to_string() } else { format!("{peers} peers") };
+    let peers = if peers == 1 {
+        "1 peer".to_string()
+    } else {
+        format!("{peers} peers")
+    };
     (speed_text(bps), peers)
 }
 
@@ -268,7 +293,12 @@ fn chart_paths(samples: &VecDeque<u64>) -> (String, String) {
         .map(|i| {
             let from = i.saturating_sub(1);
             let to = (i + 1).min(n - 1);
-            let window = &samples.iter().copied().skip(from).take(to - from + 1).collect::<Vec<_>>();
+            let window = &samples
+                .iter()
+                .copied()
+                .skip(from)
+                .take(to - from + 1)
+                .collect::<Vec<_>>();
             window.iter().sum::<u64>() as f32 / window.len() as f32
         })
         .collect();
@@ -317,11 +347,17 @@ impl App {
             engine.set_upload(prefs.upload, prefs.upload_bps());
             self.torrents.engine = Some(engine);
         }
-        self.torrents.engine.clone().expect("engine was just started")
+        self.torrents
+            .engine
+            .clone()
+            .expect("engine was just started")
     }
 
     pub(super) fn ram_free_text(&self) -> String {
-        format!("{} RAM free", human_size(self.torrents.budget.torrent_bytes))
+        format!(
+            "{} RAM free",
+            human_size(self.torrents.budget.torrent_bytes)
+        )
     }
 
     pub(super) fn open_add_sheet(&mut self) {
@@ -346,7 +382,11 @@ impl App {
         let g = ui.global::<Overlay>();
         let ram = self.ram_free_text();
         let (size, free) = if let Some(meta) = &t.meta {
-            let size = if meta.videos().next().is_some() { human_size(meta.total_size) } else { "No video".into() };
+            let size = if meta.videos().next().is_some() {
+                human_size(meta.total_size)
+            } else {
+                "No video".into()
+            };
             (size, format!("· {ram}"))
         } else if t.failed {
             ("No answer".into(), String::new())
@@ -425,7 +465,11 @@ impl App {
                 eprintln!("mio: torrent metadata: {e}");
                 let (toast, wanted) = self.torrents.metadata_failed(reopen.is_some());
                 if toast {
-                    self.push_toast(Toast::new(Kind::Warn, "magnet", "Could not reach this torrent"));
+                    self.push_toast(Toast::new(
+                        Kind::Warn,
+                        "magnet",
+                        "Could not reach this torrent",
+                    ));
                 }
                 if let Some(target) = wanted {
                     self.open_find(target.show, target.wanted.episode, false);
@@ -462,7 +506,9 @@ impl App {
             return;
         };
         let hash = Link::File(bytes.clone()).info_hash().unwrap_or_default();
-        let name = path.file_stem().map_or_else(String::new, |n| n.to_string_lossy().replace(['&', '#', ' '], "+"));
+        let name = path.file_stem().map_or_else(String::new, |n| {
+            n.to_string_lossy().replace(['&', '#', ' '], "+")
+        });
         self.torrent_return_to_sheet();
         self.torrents.text = format!("magnet:?xt=urn:btih:{hash}&dn={name}");
         self.torrents.file = Some(bytes);
@@ -486,7 +532,9 @@ impl App {
     }
 
     pub(super) fn torrent_play_link(&mut self) {
-        let Some(meta) = &self.torrents.meta else { return };
+        let Some(meta) = &self.torrents.meta else {
+            return;
+        };
         let mut videos: Vec<FileMeta> = meta.videos().cloned().collect();
         match videos.len() {
             0 => {}
@@ -510,7 +558,10 @@ impl App {
 
     fn torrent_watched(&self, hash: &str, file: usize) -> bool {
         let record = self.store.watch(&watch_key(hash, file)).ok().flatten();
-        let progress = record.map(|r| Progress { position: r.position, duration: r.duration });
+        let progress = record.map(|r| Progress {
+            position: r.position,
+            duration: r.duration,
+        });
         classify(progress) == ResumeState::Watched
     }
 
@@ -524,20 +575,26 @@ impl App {
 
     fn sync_files_sheet(&self) {
         let Some(ui) = self.ui() else { return };
-        let (Some(meta), g) = (&self.torrents.meta, ui.global::<Overlay>()) else { return };
+        let (Some(meta), g) = (&self.torrents.meta, ui.global::<Overlay>()) else {
+            return;
+        };
         let rows: Vec<TorrentFileData> = self
             .torrents
             .videos
             .iter()
             .map(|f| TorrentFileData {
-                episode: episode_number(file_name(&f.path)).map_or_else(String::new, |n| format!("E{n}")).into(),
+                episode: episode_number(file_name(&f.path))
+                    .map_or_else(String::new, |n| format!("E{n}"))
+                    .into(),
                 name: file_name(&f.path).into(),
                 size: human_size(f.size).into(),
                 watched: self.torrent_watched(&meta.info_hash, f.index),
             })
             .collect();
         g.set_files_name(meta.name.clone().into());
-        g.set_files_summary(format!("· {} files · {}", rows.len(), human_size(meta.total_size)).into());
+        g.set_files_summary(
+            format!("· {} files · {}", rows.len(), human_size(meta.total_size)).into(),
+        );
         g.set_files(ModelRc::new(VecModel::from(rows)));
         g.set_files_selected(self.torrents.chosen as i32);
         g.set_files_free(self.ram_free_text().into());
@@ -625,7 +682,9 @@ impl App {
         if self.ignore_input || self.sheet() != ADD {
             return;
         }
-        let Some(input) = input::parse(text, false) else { return };
+        let Some(input) = input::parse(text, false) else {
+            return;
+        };
         match input.key {
             Key::Enter => {
                 self.torrents.osk = false;
@@ -659,14 +718,23 @@ impl App {
     }
 
     pub(super) fn torrent_play(&mut self, file_index: usize) {
-        let (Some(meta), Some(link)) = (self.torrents.meta.clone(), self.torrents.link.clone()) else { return };
-        let Some(file) = meta.files.iter().find(|f| f.index == file_index).cloned() else { return };
+        let (Some(meta), Some(link)) = (self.torrents.meta.clone(), self.torrents.link.clone())
+        else {
+            return;
+        };
+        let Some(file) = meta.files.iter().find(|f| f.index == file_index).cloned() else {
+            return;
+        };
         let engine = self.torrent_engine();
         if let Some(ui) = self.ui() {
             ui.global::<Overlay>().set_open(0);
         }
         let videos = meta.videos().count();
-        let title = if meta.name.is_empty() { file_name(&file.path).to_owned() } else { meta.name.clone() };
+        let title = if meta.name.is_empty() {
+            file_name(&file.path).to_owned()
+        } else {
+            meta.name.clone()
+        };
         let target = self.torrents.target.take();
         let (key, show) = self.stream_key(&meta.info_hash, &file.path, file_index, target.as_ref());
         let current = Current {
@@ -681,7 +749,15 @@ impl App {
             key,
             show,
             files: batch_files(&meta),
-            all_files: meta.files.iter().map(|f| BatchFile { index: f.index, path: f.path.clone(), size: f.size }).collect(),
+            all_files: meta
+                .files
+                .iter()
+                .map(|f| BatchFile {
+                    index: f.index,
+                    path: f.path.clone(),
+                    size: f.size,
+                })
+                .collect(),
             target,
             position: 0.0,
             duration: 0.0,
@@ -711,7 +787,9 @@ impl App {
         });
         self.torrents.resolving = Some(handle);
         if say {
-            self.push_toast(Toast::new(Kind::Info, "magnet", "Opening torrent").key("torrent-open"));
+            self.push_toast(
+                Toast::new(Kind::Info, "magnet", "Opening torrent").key("torrent-open"),
+            );
         }
     }
 
@@ -720,7 +798,11 @@ impl App {
             Ok(url) => url,
             Err(e) => {
                 eprintln!("mio: cannot stream the torrent: {e}");
-                self.push_toast(Toast::new(Kind::Warn, "magnet", "Could not start this torrent"));
+                self.push_toast(Toast::new(
+                    Kind::Warn,
+                    "magnet",
+                    "Could not start this torrent",
+                ));
                 return;
             }
         };
@@ -742,7 +824,12 @@ impl App {
         let (hash, key) = (current.info_hash.clone(), current.key.clone());
         self.torrents.current = Some(current);
         self.torrents.reset_sheet_keep_current();
-        self.torrents.subs = Some(SubsDue { hash, key, queue: subtitles.into(), reading: false });
+        self.torrents.subs = Some(SubsDue {
+            hash,
+            key,
+            queue: subtitles.into(),
+            reading: false,
+        });
         self.begin(super::Playable::Stream(spec), None);
         self.sync_rail_torrents();
         self.retime_torrents();
@@ -752,7 +839,9 @@ impl App {
         if !self.pstate.loaded || !self.torrent_playing() {
             return;
         }
-        let (Some(engine), Some(due)) = (&self.torrents.engine, &mut self.torrents.subs) else { return };
+        let (Some(engine), Some(due)) = (&self.torrents.engine, &mut self.torrents.subs) else {
+            return;
+        };
         if due.reading {
             return;
         }
@@ -767,15 +856,26 @@ impl App {
         });
     }
 
-    fn torrent_subtitle_arrived(&mut self, key: &MediaKey, sub: SubMatch, result: Result<Vec<u8>, String>) {
-        if !self.playing.as_ref().is_some_and(|p| p.stream && p.key == *key) {
+    fn torrent_subtitle_arrived(
+        &mut self,
+        key: &MediaKey,
+        sub: SubMatch,
+        result: Result<Vec<u8>, String>,
+    ) {
+        if !self
+            .playing
+            .as_ref()
+            .is_some_and(|p| p.stream && p.key == *key)
+        {
             return;
         }
         if let Some(due) = self.torrents.subs.as_mut().filter(|d| d.key == *key) {
             due.reading = false;
         }
         match result {
-            Ok(bytes) => self.player.add_subtitle(subs::decode_text(&bytes), sub.title, sub.lang),
+            Ok(bytes) => self
+                .player
+                .add_subtitle(subs::decode_text(&bytes), sub.title, sub.lang),
             Err(e) => eprintln!("mio: cannot read the subtitle {}: {e}", sub.path),
         }
         self.torrent_subtitles_next();
@@ -783,7 +883,10 @@ impl App {
 
     pub(super) fn feed_torrent_position(&mut self) {
         let (position, duration) = (self.player.position(), self.pstate.duration);
-        let (Some(engine), Some(current)) = (&self.torrents.engine, &mut self.torrents.current) else { return };
+        let (Some(engine), Some(current)) = (&self.torrents.engine, &mut self.torrents.current)
+        else {
+            return;
+        };
         if let Some(position) = position {
             current.position = position;
             current.duration = duration;
@@ -801,11 +904,18 @@ impl App {
         }
         let current = self.torrents.current.as_ref()?;
         let s = &self.torrents.stats;
-        Some(StreamBuffer { file_size: current.file_size, ahead: s.buffered_ahead, down_bps: s.down_bps, peers: s.peers })
+        Some(StreamBuffer {
+            file_size: current.file_size,
+            ahead: s.buffered_ahead,
+            down_bps: s.down_bps,
+            peers: s.peers,
+        })
     }
 
     pub(super) fn torrent_toggle_pause(&mut self) {
-        let Some(engine) = &self.torrents.engine else { return };
+        let Some(engine) = &self.torrents.engine else {
+            return;
+        };
         if self.torrents.current.is_none() {
             return;
         }
@@ -841,7 +951,11 @@ impl App {
 
     fn torrent_data_visible(&self) -> bool {
         match self.screen {
-            Screen::Player => self.view.overlay_shown || self.pstate.buffering || (self.upnext.wants_stats() && self.next_card().is_some()),
+            Screen::Player => {
+                self.view.overlay_shown
+                    || self.pstate.buffering
+                    || (self.upnext.wants_stats() && self.next_card().is_some())
+            }
             _ => true,
         }
     }
@@ -850,9 +964,11 @@ impl App {
         let want = (self.torrents.is_open() || self.upnext.holds()) && self.torrent_data_visible();
         let running = self.torrents.timer.running();
         if want && !running {
-            self.torrents.timer.start(TimerMode::Repeated, STATS_EVERY, || {
-                with_app(App::torrent_tick);
-            });
+            self.torrents
+                .timer
+                .start(TimerMode::Repeated, STATS_EVERY, || {
+                    with_app(App::torrent_tick);
+                });
             self.torrent_tick();
         } else if !want && running {
             self.torrents.timer.stop();
@@ -861,7 +977,9 @@ impl App {
 
     fn torrent_tick(&mut self) {
         self.feed_torrent_position();
-        let Some(engine) = &self.torrents.engine else { return };
+        let Some(engine) = &self.torrents.engine else {
+            return;
+        };
         let stats = engine.stats();
         self.torrents.samples.push_back(stats.down_bps);
         while self.torrents.samples.len() > SAMPLES {
@@ -898,7 +1016,9 @@ impl App {
             .flatten()
             .or_else(|| self.meta.file_show(&current.title))
             .or_else(|| self.meta.file_show(&current.file_name));
-        show.map_or_else(Image::default, |s| self.meta.image(&s.cover, mio_anilist::ArtKind::Cover))
+        show.map_or_else(Image::default, |s| {
+            self.meta.image(&s.cover, mio_anilist::ArtKind::Cover)
+        })
     }
 
     pub(super) fn sync_torrents(&mut self) {
@@ -958,7 +1078,10 @@ impl App {
         };
         let playhead = match (duration > 0.0, buffered) {
             (true, Some(min)) if s.buffered_ahead > 0 => {
-                format!("{} playhead · {min} min buffered", crate::fmt::time(current.position))
+                format!(
+                    "{} playhead · {min} min buffered",
+                    crate::fmt::time(current.position)
+                )
             }
             (true, _) => format!("{} playhead", crate::fmt::time(current.position)),
             _ => String::new(),
@@ -968,27 +1091,62 @@ impl App {
         b.set_torrent_cover_art(self.torrent_cover(current));
         b.set_torrent_state(label.into());
         b.set_torrent_state_icon(icon(glyph));
-        b.set_torrent_batch(if current.videos > 1 { format!("Batch · {} files", current.videos) } else { String::new() }.into());
-        b.set_torrent_indexer(current.target.as_ref().map_or_else(String::new, |t| t.source.clone()).into());
-        b.set_torrent_meta(match episode {
-            Some(n) => format!("Episode {n} · {}", human_size(current.total_size)),
-            None => human_size(current.total_size),
-        }.into());
+        b.set_torrent_batch(
+            if current.videos > 1 {
+                format!("Batch · {} files", current.videos)
+            } else {
+                String::new()
+            }
+            .into(),
+        );
+        b.set_torrent_indexer(
+            current
+                .target
+                .as_ref()
+                .map_or_else(String::new, |t| t.source.clone())
+                .into(),
+        );
+        b.set_torrent_meta(
+            match episode {
+                Some(n) => format!("Episode {n} · {}", human_size(current.total_size)),
+                None => human_size(current.total_size),
+            }
+            .into(),
+        );
         b.set_torrent_down(speed_text(s.down_bps).into());
         b.set_torrent_up(speed_text(s.up_bps).into());
-        let peers = if s.peers == 1 { "1 peer".to_string() } else { format!("{} peers", s.peers) };
-        let seeds = if s.seeds == 1 { "1 seed".to_string() } else { format!("{} seeds", s.seeds) };
+        let peers = if s.peers == 1 {
+            "1 peer".to_string()
+        } else {
+            format!("{} peers", s.peers)
+        };
+        let seeds = if s.seeds == 1 {
+            "1 seed".to_string()
+        } else {
+            format!("{} seeds", s.seeds)
+        };
         b.set_torrent_peers(format!("{peers} · {seeds}").into());
         b.set_torrent_memory(ram_text(s.ram_used, s.ram_budget.max(1)).into());
         b.set_torrent_pieces(ModelRc::new(VecModel::from(pieces)));
         b.set_torrent_playhead(playhead.into());
-        b.set_torrent_duration(if duration > 0.0 { crate::fmt::time(duration) } else { String::new() }.into());
+        b.set_torrent_duration(
+            if duration > 0.0 {
+                crate::fmt::time(duration)
+            } else {
+                String::new()
+            }
+            .into(),
+        );
         b.set_torrent_session_down(human_size(s.session_down).into());
         b.set_torrent_session_up(human_size(s.session_up).into());
         b.set_torrent_link(self.torrent_link_text().into());
         b.set_torrent_chart_line(line.into());
         b.set_torrent_chart_area(area.into());
-        b.set_torrent_ram_label(episode.map_or_else(|| "In RAM".to_string(), |n| format!("Episode {n} in RAM")).into());
+        b.set_torrent_ram_label(
+            episode
+                .map_or_else(|| "In RAM".to_string(), |n| format!("Episode {n} in RAM"))
+                .into(),
+        );
         b.set_torrent_paused(s.state == State::Paused);
     }
 
@@ -1004,7 +1162,12 @@ impl App {
 
     fn torrent_stops(&self) -> Vec<i32> {
         let open_hash = self.torrents.current.as_ref().map(|c| c.info_hash.as_str());
-        let rows = self.torrents.history.iter().filter(|e| Some(e.hash.as_str()) != open_hash).count();
+        let rows = self
+            .torrents
+            .history
+            .iter()
+            .filter(|e| Some(e.hash.as_str()) != open_hash)
+            .count();
         let mut stops = vec![0];
         if self.torrents.is_open() {
             stops.extend([1, 2]);
@@ -1015,7 +1178,10 @@ impl App {
 
     pub(super) fn input_torrents(&mut self, input: Input) -> Option<Action> {
         let stops = self.torrent_stops();
-        let at = stops.iter().position(|s| *s == self.torrents.stop).unwrap_or(0);
+        let at = stops
+            .iter()
+            .position(|s| *s == self.torrents.stop)
+            .unwrap_or(0);
         match input.key {
             Key::Escape | Key::Backspace => return Some(Action::Back),
             Key::Up | Key::Left => self.torrents.stop = stops[at.saturating_sub(1)],
@@ -1048,13 +1214,19 @@ impl App {
             Link::Hash(h) => format!("magnet:?xt=urn:btih:{h}"),
             Link::Url { url, .. } => url.clone(),
             Link::File(bytes) => {
-                if let Err(e) = self.store.set_blob(&torrent_history::blob_name(&current.info_hash), bytes) {
+                if let Err(e) = self
+                    .store
+                    .set_blob(&torrent_history::blob_name(&current.info_hash), bytes)
+                {
                     eprintln!("mio: cannot keep the torrent file: {e:#}");
                 }
                 current.info_hash.clone()
             }
         };
-        let title = current.target.as_ref().map_or_else(|| current.title.clone(), |t| t.title.clone());
+        let title = current
+            .target
+            .as_ref()
+            .map_or_else(|| current.title.clone(), |t| t.title.clone());
         let entry = HistoryEntry {
             show: current.show,
             title,
@@ -1078,9 +1250,17 @@ impl App {
             return Link::Magnet(entry.link.clone());
         }
         if entry.link.starts_with("http") {
-            return Link::Url { url: entry.link.clone(), hash: Some(entry.hash.clone()) };
+            return Link::Url {
+                url: entry.link.clone(),
+                hash: Some(entry.hash.clone()),
+            };
         }
-        match self.store.blob(&torrent_history::blob_name(&entry.hash)).ok().flatten() {
+        match self
+            .store
+            .blob(&torrent_history::blob_name(&entry.hash))
+            .ok()
+            .flatten()
+        {
             Some(bytes) if !bytes.is_empty() => Link::File(bytes),
             _ => Link::Hash(entry.hash.clone()),
         }
@@ -1103,26 +1283,37 @@ impl App {
 
     pub(super) fn torrent_resume_key(&mut self, key: &MediaKey) {
         self.torrent_history_load();
-        let found = torrent_history::find_episode(&self.torrents.history, &key.0).map(|(show, played)| {
-            let mut torrent = show.clone();
-            torrent.link = played.link.clone();
-            torrent.hash = played.hash.clone();
-            torrent.file = played.file;
-            let target = key.parse_al().map(|(id, episode)| Target {
-                show: id,
-                title: show.title.clone(),
-                wanted: played.wanted.map_or(Wanted { episode, ..Wanted::default() }, Wanted::from),
-                choice: None,
-                source: String::new(),
+        let found =
+            torrent_history::find_episode(&self.torrents.history, &key.0).map(|(show, played)| {
+                let mut torrent = show.clone();
+                torrent.link = played.link.clone();
+                torrent.hash = played.hash.clone();
+                torrent.file = played.file;
+                let target = key.parse_al().map(|(id, episode)| Target {
+                    show: id,
+                    title: show.title.clone(),
+                    wanted: played.wanted.map_or(
+                        Wanted {
+                            episode,
+                            ..Wanted::default()
+                        },
+                        Wanted::from,
+                    ),
+                    choice: None,
+                    source: String::new(),
+                });
+                (torrent, target)
             });
-            (torrent, target)
-        });
         if let Some((torrent, target)) = found {
             self.torrent_reopen(&torrent, target);
         } else if let Some((show, episode)) = key.parse_al() {
             self.open_find(show, episode, true);
         } else {
-            self.push_toast(Toast::new(Kind::Warn, "magnet", "This torrent is not in the history any more"));
+            self.push_toast(Toast::new(
+                Kind::Warn,
+                "magnet",
+                "This torrent is not in the history any more",
+            ));
         }
     }
 
@@ -1144,7 +1335,10 @@ impl App {
     }
 
     fn lookup_torrent_show(&mut self, meta: &Meta) {
-        let files = meta.videos().map(|f| FileEntry { path: PathBuf::from(&f.path), size: f.size });
+        let files = meta.videos().map(|f| FileEntry {
+            path: PathBuf::from(&f.path),
+            size: f.size,
+        });
         if let Some(series) = build_library(files).series.first() {
             self.meta.lookup_extra(series);
         }
@@ -1153,10 +1347,17 @@ impl App {
     pub(super) fn migrate_torrent_keys(&mut self) {
         let mut files: Vec<(String, usize, String)> = Vec::new();
         if let Some(meta) = &self.torrents.meta {
-            files.extend(meta.videos().map(|f| (meta.info_hash.clone(), f.index, f.path.clone())));
+            files.extend(
+                meta.videos()
+                    .map(|f| (meta.info_hash.clone(), f.index, f.path.clone())),
+            );
         }
         if let Some(c) = &self.torrents.current {
-            files.extend(c.files.iter().map(|f| (c.info_hash.clone(), f.index, f.path.clone())));
+            files.extend(
+                c.files
+                    .iter()
+                    .map(|f| (c.info_hash.clone(), f.index, f.path.clone())),
+            );
         }
         let moves = key_moves(&self.meta, files);
         if moves.is_empty() {
@@ -1165,7 +1366,9 @@ impl App {
         match mio_store::keys::migrate(&**self.aliases.inner(), &moves) {
             Ok(0) => {}
             Ok(_) => self.rebuild_home(),
-            Err(e) => eprintln!("mio: cannot move the progress of a torrent to episode keys: {e:#}"),
+            Err(e) => {
+                eprintln!("mio: cannot move the progress of a torrent to episode keys: {e:#}")
+            }
         }
         match torrent_history::rekey(&*self.store, &moves) {
             Ok(true) => self.torrents.history = torrent_history::load(&*self.store),
@@ -1189,7 +1392,13 @@ impl App {
         }
     }
 
-    fn stream_key(&self, hash: &str, path: &str, file: usize, target: Option<&Target>) -> (MediaKey, i64) {
+    fn stream_key(
+        &self,
+        hash: &str,
+        path: &str,
+        file: usize,
+        target: Option<&Target>,
+    ) -> (MediaKey, i64) {
         file_key(&self.meta, hash, path, file, target)
     }
 
@@ -1199,12 +1408,16 @@ impl App {
             let header = self.hand_added_header(&current.key, &current.title);
             return (header, next);
         };
-        let next = next_target(t).and_then(|n| pick_episode(&current.files, n.wanted)).filter(|f| *f != current.file_index);
+        let next = next_target(t)
+            .and_then(|n| pick_episode(&current.files, n.wanted))
+            .filter(|f| *f != current.file_index);
         ((t.title.clone(), format!("E{}", t.wanted.episode)), next)
     }
 
     fn hand_added_header(&self, key: &MediaKey, fallback: &str) -> (String, String) {
-        let known = key.parse_al().and_then(|(id, n)| Some((self.meta.by_id(id)?.title().to_owned(), n)));
+        let known = key
+            .parse_al()
+            .and_then(|(id, n)| Some((self.meta.by_id(id)?.title().to_owned(), n)));
         match known {
             Some((title, n)) => (title, format!("E{n}")),
             None => (fallback.to_owned(), String::new()),
@@ -1212,11 +1425,17 @@ impl App {
     }
 
     pub(super) fn torrent_next_header(&self, file: usize) -> (String, String) {
-        let Some(current) = self.torrents.current.as_ref() else { return (String::new(), String::new()) };
+        let Some(current) = self.torrents.current.as_ref() else {
+            return (String::new(), String::new());
+        };
         match current.target.as_ref() {
-            Some(t) => next_target(t).map_or((String::new(), String::new()), |n| (t.title.clone(), format!("E{}", n.wanted.episode))),
+            Some(t) => next_target(t).map_or((String::new(), String::new()), |n| {
+                (t.title.clone(), format!("E{}", n.wanted.episode))
+            }),
             None => {
-                let Some(entry) = current.files.iter().find(|f| f.index == file) else { return (String::new(), String::new()) };
+                let Some(entry) = current.files.iter().find(|f| f.index == file) else {
+                    return (String::new(), String::new());
+                };
                 let (key, _) = self.stream_key(&current.info_hash, &entry.path, file, None);
                 self.hand_added_header(&key, file_name(&entry.path))
             }
@@ -1229,14 +1448,21 @@ impl App {
             Some(t) => next_target(t).map(|n| MediaKey::al(n.show, n.wanted.episode)),
             None => {
                 let entry = current.files.iter().find(|f| f.index == file)?;
-                Some(self.stream_key(&current.info_hash, &entry.path, file, None).0)
+                Some(
+                    self.stream_key(&current.info_hash, &entry.path, file, None)
+                        .0,
+                )
             }
         }
     }
 
     pub(super) fn torrent_play_next(&mut self, file: usize) {
-        let Some(mut current) = self.torrents.current.clone() else { return };
-        let Some(entry) = current.files.iter().find(|f| f.index == file).cloned() else { return };
+        let Some(mut current) = self.torrents.current.clone() else {
+            return;
+        };
+        let Some(entry) = current.files.iter().find(|f| f.index == file).cloned() else {
+            return;
+        };
         match current.target.as_ref() {
             Some(t) => {
                 let Some(next) = next_target(t) else { return };
@@ -1244,20 +1470,27 @@ impl App {
                 current.target = Some(next);
             }
             None => {
-                (current.key, current.show) = self.stream_key(&current.info_hash, &entry.path, file, None);
+                (current.key, current.show) =
+                    self.stream_key(&current.info_hash, &entry.path, file, None);
             }
         }
         current.file_index = file;
         current.file_name = file_name(&entry.path).to_owned();
         current.file_size = entry.size;
-        let Some(engine) = &self.torrents.engine else { return };
+        let Some(engine) = &self.torrents.engine else {
+            return;
+        };
         engine.stream(file, move |result| {
             post(move |app| app.torrent_stream_ready(current, result));
         });
     }
 
     fn torrent_no_episode(&mut self) {
-        self.push_toast(Toast::new(Kind::Warn, "magnet", "This episode is not in this torrent"));
+        self.push_toast(Toast::new(
+            Kind::Warn,
+            "magnet",
+            "This episode is not in this torrent",
+        ));
     }
 
     pub(super) fn files_picked(&mut self, index: usize) {
@@ -1270,8 +1503,15 @@ fn next_target(t: &Target) -> Option<Target> {
     if t.wanted.episode_count.is_some_and(|count| episode > count) {
         return None;
     }
-    let wanted = Wanted { episode, absolute: t.wanted.absolute.map(|a| a + 1), ..t.wanted };
-    Some(Target { wanted, ..t.clone() })
+    let wanted = Wanted {
+        episode,
+        absolute: t.wanted.absolute.map(|a| a + 1),
+        ..t.wanted
+    };
+    Some(Target {
+        wanted,
+        ..t.clone()
+    })
 }
 
 fn move_focus(at: i32, key: Key) -> i32 {
@@ -1325,7 +1565,13 @@ pub(super) fn wire(ui: &crate::AppWindow) {
     });
 }
 
-fn file_key(meta: &crate::meta::Meta, hash: &str, path: &str, file: usize, target: Option<&Target>) -> (MediaKey, i64) {
+fn file_key(
+    meta: &crate::meta::Meta,
+    hash: &str,
+    path: &str,
+    file: usize,
+    target: Option<&Target>,
+) -> (MediaKey, i64) {
     if let Some(t) = target {
         return (MediaKey::al(t.show, t.wanted.episode), t.show);
     }
@@ -1335,10 +1581,15 @@ fn file_key(meta: &crate::meta::Meta, hash: &str, path: &str, file: usize, targe
     (watch_key(hash, file), 0)
 }
 
-fn key_moves(meta: &crate::meta::Meta, files: Vec<(String, usize, String)>) -> Vec<(MediaKey, MediaKey)> {
+fn key_moves(
+    meta: &crate::meta::Meta,
+    files: Vec<(String, usize, String)>,
+) -> Vec<(MediaKey, MediaKey)> {
     let mut moves = Vec::new();
     for (hash, index, path) in files {
-        let Some((key, _)) = meta.torrent_file_key(file_name(&path)) else { continue };
+        let Some((key, _)) = meta.torrent_file_key(file_name(&path)) else {
+            continue;
+        };
         let pair = (watch_key(&hash, index), key);
         if !moves.contains(&pair) {
             moves.push(pair);
@@ -1366,8 +1617,14 @@ fn save_choice(store: &dyn Store, target: &Target) {
 mod tests {
     #[test]
     fn the_buffering_card_reads_speed_and_peers() {
-        assert_eq!(super::buffer_pill(6_200_000, 38), ("6.2 MB/s".to_string(), "38 peers".to_string()));
-        assert_eq!(super::buffer_pill(0, 1), ("0 kB/s".to_string(), "1 peer".to_string()));
+        assert_eq!(
+            super::buffer_pill(6_200_000, 38),
+            ("6.2 MB/s".to_string(), "38 peers".to_string())
+        );
+        assert_eq!(
+            super::buffer_pill(0, 1),
+            ("0 kB/s".to_string(), "1 peer".to_string())
+        );
     }
 
     use mio_core::library::build_library;
@@ -1388,7 +1645,10 @@ mod tests {
         save_choice(&store, &target(None));
         assert_eq!(store.setting(&App::last_key(9)).unwrap(), None);
         save_choice(&store, &target(Some("Group|1080")));
-        assert_eq!(store.setting(&App::last_key(9)).unwrap().as_deref(), Some("Group|1080"));
+        assert_eq!(
+            store.setting(&App::last_key(9)).unwrap().as_deref(),
+            Some("Group|1080")
+        );
     }
 
     #[test]
@@ -1400,26 +1660,45 @@ mod tests {
         torrents.target = Some(Target {
             show: 9,
             title: "T".into(),
-            wanted: Wanted { episode: 4, ..Wanted::default() },
+            wanted: Wanted {
+                episode: 4,
+                ..Wanted::default()
+            },
             choice: Some("Group|1080".into()),
             source: String::new(),
         });
         let (toast, wanted) = torrents.metadata_failed(false);
         assert!(toast && torrents.failed && torrents.hash.is_none() && torrents.target.is_none());
-        assert_eq!(wanted.as_ref().map(|t| (t.show, t.wanted.episode)), Some((9, 4)));
-        assert_eq!(store.setting(&App::last_key(9)).unwrap().as_deref(), Some("Old|720"));
+        assert_eq!(
+            wanted.as_ref().map(|t| (t.show, t.wanted.episode)),
+            Some((9, 4))
+        );
+        assert_eq!(
+            store.setting(&App::last_key(9)).unwrap().as_deref(),
+            Some("Old|720")
+        );
         save_choice(&store, &wanted.unwrap());
-        assert_eq!(store.setting(&App::last_key(9)).unwrap().as_deref(), Some("Group|1080"));
+        assert_eq!(
+            store.setting(&App::last_key(9)).unwrap().as_deref(),
+            Some("Group|1080")
+        );
         let (toast, wanted) = Torrents::new(Default::default()).metadata_failed(false);
         assert!(!toast && wanted.is_none());
     }
 
     fn shown(id: i64, title: &str) -> std::sync::Arc<mio_anilist::Show> {
-        std::sync::Arc::new(mio_anilist::Show { id, romaji: title.into(), ..Default::default() })
+        std::sync::Arc::new(mio_anilist::Show {
+            id,
+            romaji: title.into(),
+            ..Default::default()
+        })
     }
 
     fn hand_added(names: &[&str]) -> crate::meta::Meta {
-        let torrent = build_library(names.iter().map(|n| FileEntry { path: PathBuf::from(format!("bt/{n}")), size: 1 }));
+        let torrent = build_library(names.iter().map(|n| FileEntry {
+            path: PathBuf::from(format!("bt/{n}")),
+            size: 1,
+        }));
         let mut meta = crate::meta::Meta::default();
         meta.lookup_extra(&torrent.series[0]);
         meta
@@ -1429,17 +1708,35 @@ mod tests {
     fn a_hand_added_season_two_file_is_never_keyed_as_season_one() {
         use mio_anilist::Event;
         let mut meta = hand_added(&["[G] Show S01E03.mkv", "[G] Show S02E03.mkv"]);
-        meta.apply(Event::Matched(vec![("show#1".into(), Some(shown(1, "Show")))]));
+        meta.apply(Event::Matched(vec![(
+            "show#1".into(),
+            Some(shown(1, "Show")),
+        )]));
         let hash = "ab".repeat(20);
         let (key, show) = file_key(&meta, &hash, "[G] Show S02E03.mkv", 1, None);
         assert_eq!((key, show), (watch_key(&hash, 1), 0));
-        let files = vec![(hash.clone(), 0, "[G] Show S01E03.mkv".to_string()), (hash.clone(), 1, "[G] Show S02E03.mkv".to_string())];
-        assert_eq!(key_moves(&meta, files.clone()), vec![(watch_key(&hash, 0), MediaKey::al(1, 3))]);
-        meta.apply(Event::Matched(vec![("show#2".into(), Some(shown(2, "Show II")))]));
-        assert_eq!(file_key(&meta, &hash, "[G] Show S02E03.mkv", 1, None), (MediaKey::al(2, 3), 2));
+        let files = vec![
+            (hash.clone(), 0, "[G] Show S01E03.mkv".to_string()),
+            (hash.clone(), 1, "[G] Show S02E03.mkv".to_string()),
+        ];
+        assert_eq!(
+            key_moves(&meta, files.clone()),
+            vec![(watch_key(&hash, 0), MediaKey::al(1, 3))]
+        );
+        meta.apply(Event::Matched(vec![(
+            "show#2".into(),
+            Some(shown(2, "Show II")),
+        )]));
+        assert_eq!(
+            file_key(&meta, &hash, "[G] Show S02E03.mkv", 1, None),
+            (MediaKey::al(2, 3), 2)
+        );
         assert_eq!(
             key_moves(&meta, files),
-            vec![(watch_key(&hash, 0), MediaKey::al(1, 3)), (watch_key(&hash, 1), MediaKey::al(2, 3))]
+            vec![
+                (watch_key(&hash, 0), MediaKey::al(1, 3)),
+                (watch_key(&hash, 1), MediaKey::al(2, 3))
+            ]
         );
     }
 
@@ -1448,13 +1745,23 @@ mod tests {
         let target = |episode, count| Target {
             show: 1,
             title: "T".into(),
-            wanted: Wanted { episode, episode_count: count, ..Wanted::default() },
+            wanted: Wanted {
+                episode,
+                episode_count: count,
+                ..Wanted::default()
+            },
             choice: None,
             source: String::new(),
         };
-        assert_eq!(next_target(&target(5, Some(12))).map(|t| t.wanted.episode), Some(6));
+        assert_eq!(
+            next_target(&target(5, Some(12))).map(|t| t.wanted.episode),
+            Some(6)
+        );
         assert!(next_target(&target(12, Some(12))).is_none());
-        assert_eq!(next_target(&target(12, None)).map(|t| t.wanted.episode), Some(13));
+        assert_eq!(
+            next_target(&target(12, None)).map(|t| t.wanted.episode),
+            Some(13)
+        );
     }
 
     #[test]

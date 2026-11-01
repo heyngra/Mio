@@ -7,7 +7,11 @@ pub struct Zone {
 
 impl Zone {
     pub fn city(&self) -> String {
-        self.name.rsplit('/').next().unwrap_or(&self.name).replace('_', " ")
+        self.name
+            .rsplit('/')
+            .next()
+            .unwrap_or(&self.name)
+            .replace('_', " ")
     }
 }
 
@@ -19,7 +23,10 @@ fn parse_coordinates(text: &str) -> Option<(f32, f32)> {
         let digits = &part[1..];
         let d: f32 = digits.get(..width)?.parse().ok()?;
         let m: f32 = digits.get(width..width + 2)?.parse().ok()?;
-        let s: f32 = digits.get(width + 2..width + 4).and_then(|s| s.parse().ok()).unwrap_or(0.0);
+        let s: f32 = digits
+            .get(width + 2..width + 4)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0.0);
         Some(sign * (d + m / 60.0 + s / 3600.0))
     };
     Some((degrees(lat, 2)?, degrees(lon, 3)?))
@@ -43,15 +50,27 @@ pub fn parse_zones(text: &str, countries: &str) -> Vec<Zone> {
             let name = parts.next()?.trim();
             let comment = parts.next().unwrap_or("").trim();
             let place = if comment.is_empty() {
-                countries.split(',').map(country).collect::<Vec<_>>().join(", ")
+                countries
+                    .split(',')
+                    .map(country)
+                    .collect::<Vec<_>>()
+                    .join(", ")
             } else {
                 comment.to_string()
             };
-            Some(Zone { name: name.to_string(), place, at })
+            Some(Zone {
+                name: name.to_string(),
+                place,
+                at,
+            })
         })
         .collect();
     if !zones.iter().any(|z| z.name == "UTC") {
-        zones.push(Zone { name: "UTC".into(), place: "Coordinated Universal Time".into(), at: None });
+        zones.push(Zone {
+            name: "UTC".into(),
+            place: "Coordinated Universal Time".into(),
+            at: None,
+        });
     }
     zones.sort_by(|a, b| {
         let lon = |z: &Zone| z.at.map_or(f32::MIN, |(_, lon)| lon);
@@ -100,7 +119,11 @@ pub fn offset_text() -> String {
         return "UTC".into();
     }
     let sign = if minutes < 0 { '-' } else { '+' };
-    format!("UTC{sign}{:02}:{:02}", minutes.abs() / 60, minutes.abs() % 60)
+    format!(
+        "UTC{sign}{:02}:{:02}",
+        minutes.abs() / 60,
+        minutes.abs() % 60
+    )
 }
 
 #[cfg(target_os = "linux")]
@@ -174,8 +197,16 @@ mod tests {
         assert_eq!(zones[1].name, "America/New_York");
         assert_eq!(zones[1].place, "Eastern (most areas)");
         assert_eq!(zones[1].city(), "New York");
-        assert!(zones.iter().any(|z| z.name == "Europe/Warsaw" && z.place == "Poland"));
-        assert!(zones.iter().any(|z| z.name == "Europe/Andorra" && z.place == "Andorra, ES"));
+        assert!(
+            zones
+                .iter()
+                .any(|z| z.name == "Europe/Warsaw" && z.place == "Poland")
+        );
+        assert!(
+            zones
+                .iter()
+                .any(|z| z.name == "Europe/Andorra" && z.place == "Andorra, ES")
+        );
         assert!(zones.iter().any(|z| z.name == "UTC"));
         assert_eq!(parse_zones("", "")[0].name, "UTC");
     }
@@ -191,8 +222,14 @@ mod tests {
     #[test]
     fn a_tap_picks_the_closest_city_and_keys_walk_the_map() {
         let zones = parse_zones(SAMPLE, COUNTRIES);
-        let warsaw = zones.iter().position(|z| z.name == "Europe/Warsaw").unwrap();
-        let andorra = zones.iter().position(|z| z.name == "Europe/Andorra").unwrap();
+        let warsaw = zones
+            .iter()
+            .position(|z| z.name == "Europe/Warsaw")
+            .unwrap();
+        let andorra = zones
+            .iter()
+            .position(|z| z.name == "Europe/Andorra")
+            .unwrap();
         assert_eq!(nearest(&zones, 51.0, 19.0), Some(warsaw));
         assert_eq!(step(&zones, warsaw, 0, -1), Some(andorra));
         assert_eq!(step(&zones, andorra, 1, 0), Some(warsaw));

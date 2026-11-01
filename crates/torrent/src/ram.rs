@@ -100,11 +100,15 @@ impl RamStore {
     }
 
     pub fn copy_cached(&self, abs: u64, buf: &mut [u8]) -> bool {
-        let Ok(segments) = self.segments(abs, buf.len()) else { return false };
+        let Ok(segments) = self.segments(abs, buf.len()) else {
+            return false;
+        };
         let pieces = self.pieces.read().unwrap();
         let mut done = 0;
         for (piece, in_piece, n) in segments {
-            let Some(Some(data)) = pieces.get(piece as usize) else { return false };
+            let Some(Some(data)) = pieces.get(piece as usize) else {
+                return false;
+            };
             buf[done..done + n].copy_from_slice(&data[in_piece..in_piece + n]);
             done += n;
         }

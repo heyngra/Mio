@@ -12,10 +12,15 @@ const CODECS: [(&str, i32); 2] = [("av1", AV1_PROFILE0), ("hevc10", HEVC_MAIN10)
 
 pub fn start() {
     STARTED.call_once(|| {
-        let spawned = std::thread::Builder::new().name("hwdec-probe".into()).spawn(|| {
-            let answers = CODECS.iter().map(|&(key, profile)| (key, probe(profile))).collect();
-            let _ = ANSWERS.set(answers);
-        });
+        let spawned = std::thread::Builder::new()
+            .name("hwdec-probe".into())
+            .spawn(|| {
+                let answers = CODECS
+                    .iter()
+                    .map(|&(key, profile)| (key, probe(profile)))
+                    .collect();
+                let _ = ANSWERS.set(answers);
+            });
         if let Err(e) = spawned {
             eprintln!("mio: cannot start the decoding probe: {e}");
         }
@@ -23,15 +28,24 @@ pub fn start() {
 }
 
 pub fn answer(key: &str) -> Option<bool> {
-    ANSWERS.get()?.iter().find(|(k, _)| *k == key).and_then(|(_, answer)| *answer)
+    ANSWERS
+        .get()?
+        .iter()
+        .find(|(k, _)| *k == key)
+        .and_then(|(_, answer)| *answer)
 }
 
 #[cfg(target_os = "linux")]
 fn probe(profile: i32) -> Option<bool> {
     let nodes = std::fs::read_dir("/dev/dri").ok()?;
     let mut verdict = None;
-    for node in nodes.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("renderD")) {
-        let Ok(render) = std::fs::File::open(node.path()) else { continue };
+    for node in nodes
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("renderD"))
+    {
+        let Ok(render) = std::fs::File::open(node.path()) else {
+            continue;
+        };
         match vaapi_decodes(&render, profile) {
             Some(true) => return Some(true),
             Some(false) => verdict = Some(false),
@@ -58,11 +72,14 @@ fn vaapi_decodes(render: &std::fs::File, profile: i32) -> Option<bool> {
         let va = libloading::Library::new("libva.so.2").ok()?;
         let get_display: libloading::Symbol<unsafe extern "C" fn(c_int) -> Display> =
             drm.get(b"vaGetDisplayDRM\0").ok()?;
-        let initialize: libloading::Symbol<unsafe extern "C" fn(Display, *mut c_int, *mut c_int) -> c_int> =
-            va.get(b"vaInitialize\0").ok()?;
-        let entry_points: libloading::Symbol<unsafe extern "C" fn(Display, c_int, *mut c_int, *mut c_int) -> c_int> =
-            va.get(b"vaQueryConfigEntrypoints\0").ok()?;
-        let terminate: libloading::Symbol<unsafe extern "C" fn(Display) -> c_int> = va.get(b"vaTerminate\0").ok()?;
+        let initialize: libloading::Symbol<
+            unsafe extern "C" fn(Display, *mut c_int, *mut c_int) -> c_int,
+        > = va.get(b"vaInitialize\0").ok()?;
+        let entry_points: libloading::Symbol<
+            unsafe extern "C" fn(Display, c_int, *mut c_int, *mut c_int) -> c_int,
+        > = va.get(b"vaQueryConfigEntrypoints\0").ok()?;
+        let terminate: libloading::Symbol<unsafe extern "C" fn(Display) -> c_int> =
+            va.get(b"vaTerminate\0").ok()?;
 
         let display = get_display(render.as_raw_fd());
         if display.is_null() {

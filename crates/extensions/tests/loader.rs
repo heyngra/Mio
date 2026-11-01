@@ -2,10 +2,10 @@ mod common;
 
 use std::sync::Arc;
 
+use common::Server;
 use mio_extensions::http::Http;
 use mio_extensions::loader::{Hosts, Loader};
 use mio_store::{SqliteStore, Store};
-use common::Server;
 
 fn hosts(base: &str) -> Hosts {
     Hosts {
@@ -17,7 +17,11 @@ fn hosts(base: &str) -> Hosts {
 }
 
 fn loader(store: &Arc<dyn Store>, base: &str) -> Loader {
-    Loader { http: Http::default(), hosts: hosts(base), store: store.clone() }
+    Loader {
+        http: Http::default(),
+        hosts: hosts(base),
+        store: store.clone(),
+    }
 }
 
 fn store() -> Arc<dyn Store> {
@@ -28,7 +32,9 @@ fn repository(server: &Server, version: &str) {
     let base = server.url("");
     server.text(
         "/raw/u/r/HEAD/repo/index.json",
-        &format!(r#"[{{"main":"gh:u/r/repo/a"}},{{"main":"npm:shirupkg"}},{{"main":"{base}/plain"}}]"#),
+        &format!(
+            r#"[{{"main":"gh:u/r/repo/a"}},{{"main":"npm:shirupkg"}},{{"main":"{base}/plain"}}]"#
+        ),
     );
     server.text(
         "/raw/u/r/HEAD/repo/a/index.json",
@@ -39,14 +45,20 @@ fn repository(server: &Server, version: &str) {
         "/raw/u/r/HEAD/repo/a/sources/a.js",
         &format!("import dep from './dep.js'; import cdn from '{base}/cdn/lib.js'; export default {{ v: '{version}', dep, cdn }}"),
     );
-    server.text("/raw/u/r/HEAD/repo/a/sources/dep.js", "export default 'dep'");
+    server.text(
+        "/raw/u/r/HEAD/repo/a/sources/dep.js",
+        "export default 'dep'",
+    );
     server.text("/cdn/lib.js", "export default 'cdn'");
 
     server.text(
         "/unpkg/shirupkg/index.json",
         r#"[{"id":"n","name":"N","version":"2.0.0","main":"main.js","update":"npm:shirupkg","type":"torrent"}]"#,
     );
-    server.text("/unpkg/shirupkg/main.js", "export default { from: 'unpkg' }");
+    server.text(
+        "/unpkg/shirupkg/main.js",
+        "export default { from: 'unpkg' }",
+    );
 
     server.text(
         "/plain/index.json",
@@ -72,9 +84,17 @@ fn both_manifest_formats_and_all_three_main_forms_load() {
     assert_eq!(sources[2].settings[0].key, "q");
 
     let a = loader.bundle(&sources[0]).unwrap();
-    assert!(a.entry.ends_with("/raw/u/r/HEAD/repo/a/sources/a.js"), "{}", a.entry);
+    assert!(
+        a.entry.ends_with("/raw/u/r/HEAD/repo/a/sources/a.js"),
+        "{}",
+        a.entry
+    );
     assert_eq!(a.modules.len(), 3);
-    assert!(a.modules.keys().any(|u| u.ends_with("/repo/a/sources/dep.js")));
+    assert!(
+        a.modules
+            .keys()
+            .any(|u| u.ends_with("/repo/a/sources/dep.js"))
+    );
     assert!(a.modules.keys().any(|u| u.ends_with("/cdn/lib.js")));
     let n = loader.bundle(&sources[1]).unwrap();
     assert!(n.entry.contains("/unpkg/shirupkg/main.js"), "{}", n.entry);
@@ -92,7 +112,10 @@ fn an_import_without_an_extension_is_found_as_a_file_or_a_folder() {
         "/p/index.json",
         &format!(r#"[{{"id":"x","name":"X","version":"1","code":"{base}/p/main.js","update":"{base}/p/index.json"}}]"#),
     );
-    server.text("/p/main.js", "import a from './lib'; import b from './pkg'; export default [a, b]");
+    server.text(
+        "/p/main.js",
+        "import a from './lib'; import b from './pkg'; export default [a, b]",
+    );
     server.text("/p/lib.js", "export default 1");
     server.text("/p/pkg/index.js", "export default 2");
     let store = store();
@@ -101,7 +124,12 @@ fn an_import_without_an_extension_is_found_as_a_file_or_a_folder() {
     let bundle = loader.bundle(&sources[0]).unwrap();
     assert_eq!(bundle.modules.len(), 3);
     assert!(bundle.alias.values().any(|u| u.ends_with("/p/lib.js")));
-    assert!(bundle.alias.values().any(|u| u.ends_with("/p/pkg/index.js")));
+    assert!(
+        bundle
+            .alias
+            .values()
+            .any(|u| u.ends_with("/p/pkg/index.js"))
+    );
 }
 
 #[test]
@@ -122,7 +150,10 @@ fn cached_code_runs_offline_and_a_version_change_fetches_again() {
     let nothing = Server::start();
     let offline = loader(&store, &nothing.url(""));
     let cached = offline.sources("gh:u/r/repo").unwrap();
-    assert_eq!(cached.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["a", "n", "h", "z"]);
+    assert_eq!(
+        cached.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),
+        ["a", "n", "h", "z"]
+    );
     let code = offline.bundle(&cached[0]).unwrap();
     assert_eq!(code.modules.len(), 3);
     assert!(code.modules.values().any(|c| c.contains("v: '1.0.0'")));

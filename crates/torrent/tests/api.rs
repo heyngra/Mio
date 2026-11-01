@@ -16,7 +16,8 @@ fn wait<T>(rx: &mpsc::Receiver<T>) -> T {
 fn read_range(url: &str, start: u64, len: u64) {
     let addr = url.trim_start_matches("http://").trim_end_matches('/');
     let mut sock = TcpStream::connect(addr).unwrap();
-    sock.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
+    sock.set_read_timeout(Some(Duration::from_secs(60)))
+        .unwrap();
     write!(
         sock,
         "GET / HTTP/1.1\r\nHost: x\r\nRange: bytes={start}-{}\r\nConnection: close\r\n\r\n",
@@ -28,7 +29,12 @@ fn read_range(url: &str, start: u64, len: u64) {
     let body = all.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
     assert_eq!(all.len() - body, len as usize);
     for (i, b) in all[body..].iter().enumerate() {
-        assert_eq!(*b, byte_at(start + i as u64), "wrong byte at {}", start + i as u64);
+        assert_eq!(
+            *b,
+            byte_at(start + i as u64),
+            "wrong byte at {}",
+            start + i as u64
+        );
     }
 }
 
@@ -48,7 +54,9 @@ fn the_sync_api_opens_streams_pauses_and_reports_stats() {
     assert_eq!(engine.stats().state, State::Stopped);
 
     let (tx, rx) = mpsc::channel();
-    engine.open(Link::File(fixture.torrent_bytes.clone()), move |m| tx.send(m).unwrap());
+    engine.open(Link::File(fixture.torrent_bytes.clone()), move |m| {
+        tx.send(m).unwrap()
+    });
     let meta = wait(&rx).expect("metadata");
     assert_eq!(meta.total_size, FILE_LEN);
     assert_eq!(meta.files.len(), 1);
@@ -80,11 +88,21 @@ fn the_sync_api_opens_streams_pauses_and_reports_stats() {
     }
     reader.join().unwrap();
     assert!(best_down > 0, "the download speed never showed");
-    assert!(saw_map, "the piece map never showed a playhead with data ahead");
-    assert!(peak_ram <= BUDGET + 8 * u64::from(PIECE_LEN), "RAM {peak_ram} over the budget");
+    assert!(
+        saw_map,
+        "the piece map never showed a playhead with data ahead"
+    );
+    assert!(
+        peak_ram <= BUDGET + 8 * u64::from(PIECE_LEN),
+        "RAM {peak_ram} over the budget"
+    );
     let s = engine.stats();
     assert!(s.peers >= 1);
-    assert!(s.session_down >= FILE_LEN / 2, "session total {}", s.session_down);
+    assert!(
+        s.session_down >= FILE_LEN / 2,
+        "session total {}",
+        s.session_down
+    );
     assert_eq!(s.pieces.len(), 120);
 
     engine.pause();
@@ -92,7 +110,9 @@ fn the_sync_api_opens_streams_pauses_and_reports_stats() {
     engine.resume();
     assert_ne!(engine.stats().state, State::Paused);
     let url2 = url.clone();
-    std::thread::spawn(move || read_range(&url2, 2 * MIB, MIB)).join().unwrap();
+    std::thread::spawn(move || read_range(&url2, 2 * MIB, MIB))
+        .join()
+        .unwrap();
 
     let before = engine.stats().session_down;
     engine.stop();
@@ -122,22 +142,34 @@ fn opening_a_torrent_that_is_already_in_the_session_shares_it_and_the_last_holde
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
         let fixture = Fixture::new("shared-open").await.unwrap();
-        let core = mio_torrent::engine::Core::new(quiet_core_config(&fixture)).await.unwrap();
+        let core = mio_torrent::engine::Core::new(quiet_core_config(&fixture))
+            .await
+            .unwrap();
         let add = || librqbit::AddTorrent::from_bytes(fixture.torrent_bytes.clone());
         let (a, b) = tokio::join!(core.open(add), core.open(add));
         let (a, b) = (a.expect("first open"), b.expect("second open"));
-        assert!(std::sync::Arc::ptr_eq(&a, &b), "both opens must share one torrent and one RAM store");
+        assert!(
+            std::sync::Arc::ptr_eq(&a, &b),
+            "both opens must share one torrent and one RAM store"
+        );
         assert_eq!(session_torrents(&core), 1);
         let c = core.open(add).await.expect("third open");
         assert!(std::sync::Arc::ptr_eq(&a, &c));
         drop((a, b, c));
-        let again = core.open(add).await.expect("open after the last holder let go");
+        let again = core
+            .open(add)
+            .await
+            .expect("open after the last holder let go");
         assert_eq!(again.files.len(), 1);
         drop(again);
         let end = Instant::now() + Duration::from_secs(10);
         while session_torrents(&core) > 0 && Instant::now() < end {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        assert_eq!(session_torrents(&core), 0, "the last holder letting go removes the torrent");
+        assert_eq!(
+            session_torrents(&core),
+            0,
+            "the last holder letting go removes the torrent"
+        );
     });
 }

@@ -135,11 +135,14 @@ impl App {
             .map(|r| {
                 let title = r.show.title().to_string();
                 let (c1, c2) = art::colors(&title);
-                let facts: Vec<String> = [relation_label(&r.relation), r.show.format_label().to_string()]
-                    .into_iter()
-                    .chain(r.show.year.map(|y| y.to_string()))
-                    .filter(|f| !f.is_empty())
-                    .collect();
+                let facts: Vec<String> = [
+                    relation_label(&r.relation),
+                    r.show.format_label().to_string(),
+                ]
+                .into_iter()
+                .chain(r.show.year.map(|y| y.to_string()))
+                .filter(|f| !f.is_empty())
+                .collect();
                 CardData {
                     title: title.as_str().into(),
                     meta: facts.join(" · ").into(),
@@ -181,7 +184,11 @@ impl App {
     }
 
     pub(super) fn tab_items(&self, tab: usize, show: Option<&Show>) -> ModelRc<FilterItem> {
-        let counts = [None, show.map(|s| s.related.len()), show.map(|s| s.characters.len())];
+        let counts = [
+            None,
+            show.map(|s| s.related.len()),
+            show.map(|s| s.characters.len()),
+        ];
         ModelRc::new(VecModel::from(
             TABS.iter()
                 .zip(counts)
@@ -189,7 +196,9 @@ impl App {
                 .map(|(i, (label, count))| FilterItem {
                     label: (*label).into(),
                     icon: Image::default(),
-                    count: count.filter(|n| *n > 0).map_or_else(SharedString::new, |n| n.to_string().into()),
+                    count: count
+                        .filter(|n| *n > 0)
+                        .map_or_else(SharedString::new, |n| n.to_string().into()),
                     on: i == tab,
                     disabled: false,
                 })
@@ -202,7 +211,11 @@ impl App {
             None if self.meta_offline => "No connection. The show appears once Mio is online.",
             None => "Loading...",
             Some(s) if listed == 0 && !s.full => {
-                if self.meta_offline { "No connection." } else { "Loading..." }
+                if self.meta_offline {
+                    "No connection."
+                } else {
+                    "Loading..."
+                }
             }
             Some(_) if listed > 0 => "",
             Some(_) => match tab {
@@ -219,8 +232,12 @@ impl App {
         let show = self.meta.full(preview.id);
         let title = show.map_or("", Show::title).to_string();
         let (c1, c2) = art::colors(&title);
-        let banner = show.map_or_else(Image::default, |s| self.meta.image(&s.banner, ArtKind::Banner));
-        let cover = show.map_or_else(Image::default, |s| self.meta.image(&s.cover, ArtKind::Cover));
+        let banner = show.map_or_else(Image::default, |s| {
+            self.meta.image(&s.banner, ArtKind::Banner)
+        });
+        let cover = show.map_or_else(Image::default, |s| {
+            self.meta.image(&s.cover, ArtKind::Cover)
+        });
         let count = show.map_or(0, episode_count);
         let len = match preview.tab {
             1 => show.map_or(0, |s| s.related.len()),
@@ -229,7 +246,10 @@ impl App {
         };
         let range = preview.nav.index() / PER_PAGE;
         let pages = count.div_ceil(PER_PAGE).max(1);
-        let (first, last) = ((range * PER_PAGE).min(count), ((range + 1) * PER_PAGE).min(count));
+        let (first, last) = (
+            (range * PER_PAGE).min(count),
+            ((range + 1) * PER_PAGE).min(count),
+        );
         let offset = calendar::local_offset();
         let now = mio_anilist::now();
         let episodes: Vec<EpisodeData> = match (preview.tab, show) {
@@ -239,14 +259,17 @@ impl App {
                     let info = show.episode(number);
                     EpisodeData {
                         number: number.to_string().into(),
-                        thumb: info.map_or_else(Image::default, |e| self.meta.image(&e.image, ArtKind::Still)),
+                        thumb: info.map_or_else(Image::default, |e| {
+                            self.meta.image(&e.image, ArtKind::Still)
+                        }),
                         warn: SharedString::new(),
                         label: info
                             .map(|e| e.title.clone())
                             .filter(|t| !t.is_empty())
                             .unwrap_or_else(|| format!("Episode {number}"))
                             .into(),
-                        synopsis: info.map_or_else(SharedString::new, |e| e.synopsis.as_str().into()),
+                        synopsis: info
+                            .map_or_else(SharedString::new, |e| e.synopsis.as_str().into()),
                         minutes: info
                             .and_then(|e| e.minutes)
                             .or(show.duration)
@@ -283,14 +306,23 @@ impl App {
         };
         let ranges: Vec<FilterItem> = (0..pages)
             .map(|page| FilterItem {
-                label: format!("{}–{}", page * PER_PAGE + 1, ((page + 1) * PER_PAGE).min(count)).into(),
+                label: format!(
+                    "{}–{}",
+                    page * PER_PAGE + 1,
+                    ((page + 1) * PER_PAGE).min(count)
+                )
+                .into(),
                 icon: Image::default(),
                 count: SharedString::new(),
                 on: page == range,
                 disabled: false,
             })
             .collect();
-        let listed = if preview.tab == 0 { episodes.len() } else { len };
+        let listed = if preview.tab == 0 {
+            episodes.len()
+        } else {
+            len
+        };
         let note = self.tab_note(preview.tab, show, listed);
         let data = SeriesData {
             title: title.as_str().into(),
@@ -299,7 +331,10 @@ impl App {
             native: show.map_or_else(String::new, Show::alt_titles).into(),
             score: show.map_or_else(String::new, Show::score_label).into(),
             facts: strings(show.map_or_else(Vec::new, |s| series_facts(s, count))),
-            genres: strings(show.into_iter().flat_map(|s| s.genres.iter().take(3).cloned())),
+            genres: strings(
+                show.into_iter()
+                    .flat_map(|s| s.genres.iter().take(3).cloned()),
+            ),
             synopsis: show.map_or("", |s| s.description.as_str()).into(),
             primary: SharedString::new(),
             progress: SharedString::new(),
@@ -315,8 +350,12 @@ impl App {
             local: false,
             play: preview.tab == 0 && self.has_sources(),
             tab: preview.tab as i32,
-            related: ModelRc::new(VecModel::from(show.map_or_else(Vec::new, |s| self.related_cards(s)))),
-            characters: ModelRc::new(VecModel::from(show.map_or_else(Vec::new, |s| self.character_data(s)))),
+            related: ModelRc::new(VecModel::from(
+                show.map_or_else(Vec::new, |s| self.related_cards(s)),
+            )),
+            characters: ModelRc::new(VecModel::from(
+                show.map_or_else(Vec::new, |s| self.character_data(s)),
+            )),
             note: note.into(),
         };
         let selected = if preview.tab == 0 {
@@ -366,18 +405,28 @@ impl App {
     }
 
     pub(super) fn preview_item_picked(&mut self, index: usize) {
-        let Some(preview) = &mut self.preview else { return };
+        let Some(preview) = &mut self.preview else {
+            return;
+        };
         let tab = preview.tab;
         let id = preview.id;
         preview.part = Part::List;
         if tab == 1 {
-            let related = self.meta.by_id(id).and_then(|s| s.related.get(index)).map(|r| r.show.id);
+            let related = self
+                .meta
+                .by_id(id)
+                .and_then(|s| s.related.get(index))
+                .map(|r| r.show.id);
             if let Some(related) = related {
                 self.open_show(related);
                 return;
             }
         }
-        let base = if tab == 0 { preview.nav.index() / PER_PAGE * PER_PAGE } else { 0 };
+        let base = if tab == 0 {
+            preview.nav.index() / PER_PAGE * PER_PAGE
+        } else {
+            0
+        };
         preview.nav.select(base + index);
         if tab == 0 && self.has_sources() {
             self.open_find(id, (base + index) as u32 + 1, true);
@@ -402,14 +451,20 @@ impl App {
             .and_then(|p| self.meta.by_id(p.id))
             .map_or(0, episode_count);
         let long = self.synopsis_long();
-        let Some(preview) = &mut self.preview else { return None };
+        let Some(preview) = &mut self.preview else {
+            return None;
+        };
         match preview.part {
             Part::Tabs => match input.key {
                 Key::Left => preview.tab = preview.tab.saturating_sub(1),
                 Key::Right => preview.tab = (preview.tab + 1).min(TABS.len() - 1),
                 Key::Up if long => preview.part = Part::Synopsis,
                 Key::Down => {
-                    preview.part = if preview.tab == 0 && count > PER_PAGE { Part::Range } else { Part::List };
+                    preview.part = if preview.tab == 0 && count > PER_PAGE {
+                        Part::Range
+                    } else {
+                        Part::List
+                    };
                 }
                 _ => return None,
             },
@@ -432,17 +487,31 @@ impl App {
             Part::List => {
                 if matches!(input.key, Key::Enter | Key::Space) {
                     let index = preview.nav.index();
-                    let local = if preview.tab == 0 { index % PER_PAGE } else { index };
+                    let local = if preview.tab == 0 {
+                        index % PER_PAGE
+                    } else {
+                        index
+                    };
                     self.preview_item_picked(local);
                     return None;
                 }
                 let index = preview.nav.index();
                 let page_top = index / PER_PAGE * PER_PAGE;
-                let up_leaves = if preview.tab == 0 { index == page_top } else { index < cols };
-                if input.key == Key::Up && up_leaves {
-                    preview.part = if preview.tab == 0 && count > PER_PAGE { Part::Range } else { Part::Tabs };
+                let up_leaves = if preview.tab == 0 {
+                    index == page_top
                 } else {
-                    preview.nav.select(grid_step(index, preview.nav.len(), cols, input.key)?);
+                    index < cols
+                };
+                if input.key == Key::Up && up_leaves {
+                    preview.part = if preview.tab == 0 && count > PER_PAGE {
+                        Part::Range
+                    } else {
+                        Part::Tabs
+                    };
+                } else {
+                    preview
+                        .nav
+                        .select(grid_step(index, preview.nav.len(), cols, input.key)?);
                 }
             }
         }

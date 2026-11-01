@@ -93,7 +93,10 @@ impl Prefs {
     }
 
     pub fn step_theme(&mut self, delta: i32) {
-        let at = Theme::ALL.iter().position(|t| *t == self.theme).unwrap_or(0);
+        let at = Theme::ALL
+            .iter()
+            .position(|t| *t == self.theme)
+            .unwrap_or(0);
         self.theme = cycle(&Theme::ALL, at, delta);
     }
 
@@ -202,7 +205,6 @@ impl Category {
             Category::About => "About this PC",
         }
     }
-
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -350,7 +352,14 @@ fn groups_of(
         Category::Sound => vec![("", vec![Item::Volume])],
         Category::Network => vec![
             ("", (0..networks).map(Item::Network).collect()),
-            ("ETHERNET", if has_ethernet { vec![Item::Wired] } else { Vec::new() }),
+            (
+                "ETHERNET",
+                if has_ethernet {
+                    vec![Item::Wired]
+                } else {
+                    Vec::new()
+                },
+            ),
         ],
         Category::Storage => {
             let mut rows = vec![Item::Folders, Item::Data];
@@ -368,11 +377,17 @@ fn groups_of(
                 "TORRENT SOURCES · SHIRU AND HAYASE FORMAT",
                 (0..extensions.0).map(Item::Extension).collect(),
             ),
-            ("REPOSITORIES", (0..extensions.1).map(Item::Repository).collect()),
+            (
+                "REPOSITORIES",
+                (0..extensions.1).map(Item::Repository).collect(),
+            ),
         ],
         Category::Torrents => vec![
             ("MEMORY", vec![Item::TorrentMemory, Item::TorrentKeepBack]),
-            ("UPLOAD", vec![Item::TorrentUpload, Item::TorrentUploadLimit]),
+            (
+                "UPLOAD",
+                vec![Item::TorrentUpload, Item::TorrentUploadLimit],
+            ),
             ("HISTORY", vec![Item::TorrentHistory, Item::TorrentClear]),
         ],
         Category::Player | Category::Accounts | Category::Updates => Vec::new(),
@@ -425,7 +440,11 @@ impl SettingsState {
     }
 
     fn lay_out(&mut self) {
-        self.items = self.groups().into_iter().flat_map(|(_, items)| items).collect();
+        self.items = self
+            .groups()
+            .into_iter()
+            .flat_map(|(_, items)| items)
+            .collect();
     }
 
     pub fn page(&mut self, view: &SettingsView) -> Page {
@@ -519,7 +538,11 @@ impl SettingsState {
                     icon: "volume-2",
                     title: "Volume".into(),
                     value,
-                    slider: Some(if view.prefs.muted { 0.0 } else { f32::from(view.prefs.volume) / 100.0 }),
+                    slider: Some(if view.prefs.muted {
+                        0.0
+                    } else {
+                        f32::from(view.prefs.volume) / 100.0
+                    }),
                     ..row
                 }
             }
@@ -616,7 +639,9 @@ impl SettingsState {
             Item::CheckUpdates | Item::AddRepository => row,
             Item::Extension(i) => match view.extensions.get(i) {
                 Some(source) => {
-                    let same = view.extensions[..i].iter().any(|s| s.repository == source.repository);
+                    let same = view.extensions[..i]
+                        .iter()
+                        .any(|s| s.repository == source.repository);
                     ext_page::source_row(id, source, same)
                 }
                 None => row,
@@ -820,7 +845,10 @@ mod tests {
         let mut state = SettingsState::new(false, false);
         state.select_category(6);
         let link = "https://example.org/Hayase-Extensions/raw/branch/main/index.json";
-        let sources = [ext_page::tests::source("a", link), ext_page::tests::source("b", link)];
+        let sources = [
+            ext_page::tests::source("a", link),
+            ext_page::tests::source("b", link),
+        ];
         let repos = [RepositoryInfo {
             link: link.into(),
             name: "Hayase-Extensions".into(),
@@ -836,16 +864,34 @@ mod tests {
         assert!(page.checking);
         assert_eq!(
             state.items,
-            [Item::CheckUpdates, Item::AddRepository, Item::Extension(0), Item::Extension(1), Item::Repository(0)]
+            [
+                Item::CheckUpdates,
+                Item::AddRepository,
+                Item::Extension(0),
+                Item::Extension(1),
+                Item::Repository(0)
+            ]
         );
         let titles: Vec<&str> = page.groups.iter().map(|g| g.title.as_str()).collect();
-        assert_eq!(titles, ["TORRENT SOURCES · SHIRU AND HAYASE FORMAT", "REPOSITORIES"]);
+        assert_eq!(
+            titles,
+            ["TORRENT SOURCES · SHIRU AND HAYASE FORMAT", "REPOSITORIES"]
+        );
         let rows: Vec<&PageRow> = page.groups.iter().flat_map(|g| &g.rows).collect();
         assert_eq!(rows.iter().map(|r| r.id).collect::<Vec<_>>(), [2, 3, 4]);
         assert_eq!(rows[1].sub, "v1.2.0");
-        assert_eq!(state.activate(0, &mut Prefs::default()), Some(Outcome::Action(Action::CheckExtensionUpdates)));
-        assert_eq!(state.activate(2, &mut Prefs::default()), Some(Outcome::Action(Action::OpenExtension(0))));
-        assert_eq!(state.activate(4, &mut Prefs::default()), Some(Outcome::Action(Action::RemoveRepository(0))));
+        assert_eq!(
+            state.activate(0, &mut Prefs::default()),
+            Some(Outcome::Action(Action::CheckExtensionUpdates))
+        );
+        assert_eq!(
+            state.activate(2, &mut Prefs::default()),
+            Some(Outcome::Action(Action::OpenExtension(0)))
+        );
+        assert_eq!(
+            state.activate(4, &mut Prefs::default()),
+            Some(Outcome::Action(Action::RemoveRepository(0)))
+        );
     }
 
     #[test]
@@ -926,12 +972,26 @@ mod tests {
             .groups
             .iter()
             .flat_map(|g| &g.rows)
-            .map(|r| (r.title.as_str(), r.value.as_str(), r.switch, r.chevron, r.danger))
+            .map(|r| {
+                (
+                    r.title.as_str(),
+                    r.value.as_str(),
+                    r.switch,
+                    r.chevron,
+                    r.danger,
+                )
+            })
             .collect();
         assert_eq!(
             rows,
             [
-                ("Memory for torrents", "Automatic · 3.4 GB", None, true, false),
+                (
+                    "Memory for torrents",
+                    "Automatic · 3.4 GB",
+                    None,
+                    true,
+                    false
+                ),
                 ("Keep for seeking back", "10%", None, true, false),
                 ("Upload while watching", "", Some(true), false, false),
                 ("Upload limit", "No limit", None, true, false),
@@ -986,7 +1046,14 @@ mod tests {
         assert_eq!(page.groups[0].title, "DISPLAY");
         let ids: Vec<usize> = page.groups[0].rows.iter().map(|r| r.id).collect();
         assert_eq!(ids, vec![1, 2]);
-        assert_eq!(page.groups[0].rows.iter().map(|r| r.divider).collect::<Vec<_>>(), vec![true, false]);
+        assert_eq!(
+            page.groups[0]
+                .rows
+                .iter()
+                .map(|r| r.divider)
+                .collect::<Vec<_>>(),
+            vec![true, false]
+        );
         assert_eq!(page.groups[1].title, "DATE AND TIME");
         assert_eq!(page.groups[1].rows[0].id, 3);
         assert_eq!(state.nav.index(), 0);
@@ -1022,7 +1089,10 @@ mod tests {
         assert_eq!(page.groups[1].title, "ETHERNET");
         assert_eq!(page.groups[1].rows[0].sub, "Cable not connected");
         assert_eq!(state.items.len(), 3);
-        assert_eq!(state.activate(1, &mut Prefs::default()), Some(Outcome::Network(1)));
+        assert_eq!(
+            state.activate(1, &mut Prefs::default()),
+            Some(Outcome::Network(1))
+        );
         assert_eq!(state.activate(2, &mut Prefs::default()), None);
     }
 
@@ -1118,7 +1188,12 @@ mod tests {
             ..view(&prefs, &[])
         };
         let page = state.page(&asking);
-        let row = page.groups.iter().flat_map(|g| &g.rows).find(|r| r.id == forget).unwrap();
+        let row = page
+            .groups
+            .iter()
+            .flat_map(|g| &g.rows)
+            .find(|r| r.id == forget)
+            .unwrap();
         assert!(row.title.starts_with("Press again"));
         state.activate(0, &mut prefs);
         assert!(!state.confirm_forget);

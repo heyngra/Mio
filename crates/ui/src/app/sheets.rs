@@ -145,7 +145,14 @@ impl App {
         g.set_volume(f32::from(self.prefs.volume) / 100.0);
         g.set_volume_text(format!("{}%", self.prefs.volume).into());
         g.set_show_stick(self.data == DataState::Stick);
-        g.set_stick_state(if self.data.saving() { "Saving" } else { "Not saving" }.into());
+        g.set_stick_state(
+            if self.data.saving() {
+                "Saving"
+            } else {
+                "Not saving"
+            }
+            .into(),
+        );
         g.set_focused(self.sheet_stop());
     }
 
@@ -175,7 +182,11 @@ impl App {
                 self.sync_sheet();
             }
             Key::Left | Key::Right => {
-                let delta = if input.key == Key::Right { SLIDER_STEP } else { -SLIDER_STEP };
+                let delta = if input.key == Key::Right {
+                    SLIDER_STEP
+                } else {
+                    -SLIDER_STEP
+                };
                 let stop = self.sheet_stop();
                 if stop == BRIGHTNESS {
                     self.step_brightness(delta);

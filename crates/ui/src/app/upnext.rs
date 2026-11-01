@@ -105,7 +105,10 @@ impl UpNext {
 impl App {
     pub(super) fn upnext_reset(&mut self, drop_engine: bool) {
         let held = self.upnext.leave();
-        if held && drop_engine && let Some(engine) = &self.torrents.engine {
+        if held
+            && drop_engine
+            && let Some(engine) = &self.torrents.engine
+        {
             engine.drop_prebuffer();
         }
     }
@@ -116,13 +119,24 @@ impl App {
             return None;
         }
         let info = self.meta.full(show).filter(|s| s.full && !s.is_movie())?;
-        has_next_episode(info.aired(), episode).then_some(Next::Find { show, episode: episode + 1 })
+        has_next_episode(info.aired(), episode).then_some(Next::Find {
+            show,
+            episode: episode + 1,
+        })
     }
 
     fn rest_held(&self, position: f64) -> bool {
-        let Some(held) = self.stream_buffer() else { return true };
+        let Some(held) = self.stream_buffer() else {
+            return true;
+        };
         let until = self.player.buffered_until();
-        crate::stream::buffered_fraction(position, self.pstate.duration, held.file_size, held.ahead, until) >= 0.999
+        crate::stream::buffered_fraction(
+            position,
+            self.pstate.duration,
+            held.file_size,
+            held.ahead,
+            until,
+        ) >= 0.999
     }
 
     pub(super) fn upnext_arm(&mut self) {
@@ -143,9 +157,17 @@ impl App {
             return;
         }
         let position = self.player.position().unwrap_or(0.0);
-        let nothing_to_hold = search && self.upnext.searched && !self.upnext.searching && self.upnext.found.is_none();
+        let nothing_to_hold =
+            search && self.upnext.searched && !self.upnext.searching && self.upnext.found.is_none();
         let prebuffered = self.upnext.pre != Pre::Idle || nothing_to_hold;
-        let step = match next_step(search, self.upnext.searched, prebuffered, position, self.pstate.duration, &self.pstate.chapters) {
+        let step = match next_step(
+            search,
+            self.upnext.searched,
+            prebuffered,
+            position,
+            self.pstate.duration,
+            &self.pstate.chapters,
+        ) {
             Step::Prebuffer if !self.rest_held(position) => Step::Wait(HELD_RECHECK),
             step => step,
         };
@@ -182,13 +204,18 @@ impl App {
     }
 
     fn upnext_search(&mut self, next: Option<Next>) {
-        let Some(Next::Find { show, episode }) = next else { return };
+        let Some(Next::Find { show, episode }) = next else {
+            return;
+        };
         let Some((request, wanted)) = self.search_request(show, episode) else {
             self.meta.full(show);
             return;
         };
         self.upnext.searched = true;
-        let title = self.meta.by_id(show).map_or_else(String::new, |s| s.title().to_owned());
+        let title = self
+            .meta
+            .by_id(show)
+            .map_or_else(String::new, |s| s.title().to_owned());
         let token = self.upnext.token;
         self.upnext.searching = true;
         self.ext.engine.search(request, move |outcome| {
@@ -196,7 +223,15 @@ impl App {
         });
     }
 
-    fn upnext_found(&mut self, token: u64, show: i64, episode: u32, title: String, wanted: Wanted, outcome: SearchOutcome) {
+    fn upnext_found(
+        &mut self,
+        token: u64,
+        show: i64,
+        episode: u32,
+        title: String,
+        wanted: Wanted,
+        outcome: SearchOutcome,
+    ) {
         let last = self.last_choice(show);
         let picked = super::findui::choose_up_next(
             &outcome.releases,
@@ -206,7 +241,15 @@ impl App {
         );
         let found = picked.and_then(|p| {
             let link = Link::from_release(&p.release.link, &p.release.hash)?;
-            Some(Found { show, episode, title, wanted, release: p.release, link, change: p.change })
+            Some(Found {
+                show,
+                episode,
+                title,
+                wanted,
+                release: p.release,
+                link,
+                change: p.change,
+            })
         });
         if !self.upnext.arrived(token, found) {
             return;
@@ -224,13 +267,21 @@ impl App {
         };
         match next {
             Some(Next::Find { .. }) => {
-                let Some(found) = &self.upnext.found else { return };
+                let Some(found) = &self.upnext.found else {
+                    return;
+                };
                 let (link, wanted) = (found.link.clone(), found.wanted);
                 let engine = self.torrent_engine();
-                engine.prebuffer(link, move |meta| pick_episode(&batch_files(meta), wanted), done);
+                engine.prebuffer(
+                    link,
+                    move |meta| pick_episode(&batch_files(meta), wanted),
+                    done,
+                );
             }
             Some(Next::Stream(file)) => {
-                let Some(link) = self.torrents.current_link() else { return };
+                let Some(link) = self.torrents.current_link() else {
+                    return;
+                };
                 let engine = self.torrent_engine();
                 engine.prebuffer(link, move |_| Some(file), done);
             }
@@ -261,15 +312,22 @@ impl App {
         if !self.upnext.wants_stats() {
             return;
         }
-        let stats = self.torrents.engine.as_ref().and_then(|e| e.prebuffer_stats());
+        let stats = self
+            .torrents
+            .engine
+            .as_ref()
+            .and_then(|e| e.prebuffer_stats());
         self.upnext.ready = stats.map(|s| (s.held, s.target));
     }
 
     pub(super) fn upnext_show_arrived(&mut self, id: i64) {
         let Some(playing) = &self.playing else { return };
         let key = playing.key.clone();
-        let refresh = playing.stream && playing.next.is_none() && key.parse_al().is_some_and(|(show, _)| show == id);
-        let waits = matches!(&playing.next, Some(Next::Find { show, .. }) if *show == id) && !self.upnext.searched;
+        let refresh = playing.stream
+            && playing.next.is_none()
+            && key.parse_al().is_some_and(|(show, _)| show == id);
+        let waits = matches!(&playing.next, Some(Next::Find { show, .. }) if *show == id)
+            && !self.upnext.searched;
         if refresh && let Some(next) = self.stream_next_find(&key) {
             if let Some(playing) = &mut self.playing {
                 playing.next = Some(next);
@@ -284,19 +342,35 @@ impl App {
     }
 
     pub(super) fn upnext_play(&mut self, show: i64, episode: u32) -> bool {
-        let Some(found) = self.upnext.found.take_if(|f| f.show == show && f.episode == episode) else {
+        let Some(found) = self
+            .upnext
+            .found
+            .take_if(|f| f.show == show && f.episode == episode)
+        else {
             return false;
         };
-        let choice = if found.change { None } else { super::findui::choice_of(&found.release) };
+        let choice = if found.change {
+            None
+        } else {
+            super::findui::choice_of(&found.release)
+        };
         let source = self.source_name(&found.release);
-        let target = Target { show, title: found.title, wanted: found.wanted, choice, source };
+        let target = Target {
+            show,
+            title: found.title,
+            wanted: found.wanted,
+            choice,
+            source,
+        };
         let quiet = self.upnext.pre == Pre::Held;
         self.torrent_open_with(found.link, target, !quiet);
         true
     }
 
     pub(super) fn next_change(&mut self) {
-        if let Some(Next::Find { show, episode }) = self.playing.as_ref().and_then(|p| p.next.clone()) {
+        if let Some(Next::Find { show, episode }) =
+            self.playing.as_ref().and_then(|p| p.next.clone())
+        {
             self.open_find(show, episode, false);
         }
     }
@@ -315,7 +389,10 @@ mod tests {
             show: 1,
             episode: 6,
             title: "Show".into(),
-            wanted: Wanted { episode: 6, ..Wanted::default() },
+            wanted: Wanted {
+                episode: 6,
+                ..Wanted::default()
+            },
             release: Release {
                 title: String::new(),
                 link: String::new(),
@@ -336,7 +413,9 @@ mod tests {
                 hard_to_decode: false,
                 best: false,
             },
-            link: Link::Magnet("magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into()),
+            link: Link::Magnet(
+                "magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
+            ),
             change,
         }
     }
@@ -365,10 +444,20 @@ mod tests {
         assert!(!up.can_change());
         up.found = Some(found(true));
         assert!(up.can_change());
-        assert_eq!(up.card(), ("SubsPlease · 1080p · 1.0 GB".to_owned(), String::new(), 0.0));
+        assert_eq!(
+            up.card(),
+            ("SubsPlease · 1080p · 1.0 GB".to_owned(), String::new(), 0.0)
+        );
         up.pre = Pre::Held;
         up.ready = Some((10, 20));
-        assert_eq!(up.card(), ("SubsPlease · 1080p · 1.0 GB".to_owned(), "50%".to_owned(), 0.5));
+        assert_eq!(
+            up.card(),
+            (
+                "SubsPlease · 1080p · 1.0 GB".to_owned(),
+                "50%".to_owned(),
+                0.5
+            )
+        );
         up.ready = Some((20, 20));
         assert_eq!(up.card().1, "Ready");
     }

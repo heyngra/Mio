@@ -101,12 +101,19 @@ impl Tune {
     pub fn apply(&self, player: &Player, controls: bool) {
         player.set_property("speed", self.speed_value().to_string());
         player.set_property("sub-delay", (self.sub_delay as f64 / 1000.0).to_string());
-        player.set_property("audio-delay", (self.audio_delay as f64 / 1000.0).to_string());
+        player.set_property(
+            "audio-delay",
+            (self.audio_delay as f64 / 1000.0).to_string(),
+        );
         player.set_property("sub-scale", (self.sub_size as f64 / 100.0).to_string());
         player.set_property("sub-pos", self.sub_pos_value(controls).to_string());
         player.set_property(
             "sub-ass-override",
-            if self.override_styling { "force" } else { "scale" },
+            if self.override_styling {
+                "force"
+            } else {
+                "scale"
+            },
         );
         player.set_property("volume-gain", if self.boost { "6" } else { "0" });
         player.set_property("video-aspect-override", self.aspect_value());

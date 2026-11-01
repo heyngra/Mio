@@ -47,9 +47,7 @@ pub fn piece_map(
             if from <= head && head < to {
                 return MAP_PLAYHEAD;
             }
-            let held = (from..to)
-                .filter(|p| has(first_piece + *p as u32))
-                .count() as u64;
+            let held = (from..to).filter(|p| has(first_piece + *p as u32)).count() as u64;
             if held * 2 < to - from {
                 MAP_EMPTY
             } else if to <= head {
@@ -105,7 +103,11 @@ mod tests {
         let map = piece_map(|_| true, 5, 7, 5, 6);
         assert_eq!(map.len(), 6);
         assert_eq!(map[0], MAP_PLAYHEAD);
-        assert!(map[1..].iter().all(|&v| v == MAP_PLAYHEAD || v == MAP_AHEAD));
+        assert!(
+            map[1..]
+                .iter()
+                .all(|&v| v == MAP_PLAYHEAD || v == MAP_AHEAD)
+        );
         assert_eq!(map[5], MAP_AHEAD);
     }
 

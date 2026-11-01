@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use mio_extensions::{
-    Extensions, Options, RepositoryInfo, Setting, SettingKind, SettingOption, SourceInfo, Status, UpdateReport, loader,
-    repository,
+    Extensions, Options, RepositoryInfo, Setting, SettingKind, SettingOption, SourceInfo, Status,
+    UpdateReport, loader, repository,
 };
 use mio_store::Store;
 use serde_json::Value;
@@ -91,13 +91,19 @@ impl ExtState {
 
 impl App {
     pub(super) fn restore_extensions(&mut self) {
-        self.ext.engine.restore(|_| post(App::refresh_extensions), |_| post(App::refresh_extensions));
+        self.ext.engine.restore(
+            |_| post(App::refresh_extensions),
+            |_| post(App::refresh_extensions),
+        );
     }
 
     pub(super) fn refresh_extensions(&mut self) {
         self.ext.sources = self.ext.engine.sources();
         self.ext.repositories = self.ext.engine.repository_info();
-        if matches!(self.screen, Screen::Settings | Screen::ExtensionSource | Screen::ExtensionChoice) {
+        if matches!(
+            self.screen,
+            Screen::Settings | Screen::ExtensionSource | Screen::ExtensionChoice
+        ) {
             self.show_screen();
         }
     }
@@ -126,7 +132,9 @@ impl App {
         }
         self.ext.checking = true;
         self.show_screen();
-        self.ext.engine.check_updates(|report| post(move |app| app.updates_checked(report)));
+        self.ext
+            .engine
+            .check_updates(|report| post(move |app| app.updates_checked(report)));
     }
 
     fn updates_checked(&mut self, report: UpdateReport) {
@@ -153,18 +161,35 @@ impl App {
             };
             self.push_toast(Toast::new(Kind::Ok, "circle-check", text));
         }
-        if report.added == 0 && report.updated == 0 && report.removed == 0 && report.failed.is_empty() {
-            self.push_toast(Toast::new(Kind::Ok, "circle-check", "Extensions are up to date"));
+        if report.added == 0
+            && report.updated == 0
+            && report.removed == 0
+            && report.failed.is_empty()
+        {
+            self.push_toast(Toast::new(
+                Kind::Ok,
+                "circle-check",
+                "Extensions are up to date",
+            ));
         }
         for link in &report.failed {
             let name = self.repository_name(link);
-            self.push_toast(Toast::new(Kind::Warn, "triangle-alert", format!("Could not reach {name}")));
+            self.push_toast(Toast::new(
+                Kind::Warn,
+                "triangle-alert",
+                format!("Could not reach {name}"),
+            ));
         }
         self.show_screen();
     }
 
     fn set_source_enabled(&mut self, id: &str, on: bool) {
-        if !self.ext.sources.iter().any(|s| s.id == id && s.status == Status::Ready) {
+        if !self
+            .ext
+            .sources
+            .iter()
+            .any(|s| s.id == id && s.status == Status::Ready)
+        {
             return;
         }
         self.ext.engine.set_enabled(id, on);
@@ -189,8 +214,12 @@ impl App {
     }
 
     pub(super) fn toggle_extension_row(&mut self, index: usize) {
-        let Some(Item::Extension(at)) = self.settings.item_at(index) else { return };
-        let Some(source) = self.ext.sources.get(at) else { return };
+        let Some(Item::Extension(at)) = self.settings.item_at(index) else {
+            return;
+        };
+        let Some(source) = self.ext.sources.get(at) else {
+            return;
+        };
         let (id, on) = (source.id.clone(), source.enabled);
         self.set_source_enabled(&id, !on);
     }
@@ -205,14 +234,18 @@ impl App {
     }
 
     pub(super) fn remove_repository_at(&mut self, index: usize) {
-        let Some(repo) = self.ext.repositories.get(index) else { return };
+        let Some(repo) = self.ext.repositories.get(index) else {
+            return;
+        };
         let link = repo.link.clone();
         self.ext.engine.remove_repository(&link);
         self.refresh_extensions();
     }
 
     pub(super) fn open_extension(&mut self, index: usize) {
-        let Some(source) = self.ext.sources.get(index) else { return };
+        let Some(source) = self.ext.sources.get(index) else {
+            return;
+        };
         self.ext.source = Some(source.id.clone());
         self.ext.source_nav = ListNav::new(source.settings.len() + 1);
         self.screen = Screen::ExtensionSource;
@@ -224,22 +257,35 @@ impl App {
         self.ext.source = None;
         self.screen = Screen::Settings;
         self.settings.in_page = true;
-        if let Some(stop) = index.and_then(|i| self.settings.items.iter().position(|item| *item == Item::Extension(i))) {
+        if let Some(stop) = index.and_then(|i| {
+            self.settings
+                .items
+                .iter()
+                .position(|item| *item == Item::Extension(i))
+        }) {
             self.settings.nav.select(stop);
         }
         self.show_screen();
     }
 
     pub(super) fn activate_extension_source(&mut self, stop: usize) {
-        let Some(source) = self.open_source() else { return };
-        let (id, enabled, ready) = (source.id.clone(), source.enabled, source.status == Status::Ready);
+        let Some(source) = self.open_source() else {
+            return;
+        };
+        let (id, enabled, ready) = (
+            source.id.clone(),
+            source.enabled,
+            source.status == Status::Ready,
+        );
         if stop == 0 {
             if ready {
                 self.set_source_enabled(&id, !enabled);
             }
             return;
         }
-        let Some(setting) = source.settings.get(stop - 1).cloned() else { return };
+        let Some(setting) = source.settings.get(stop - 1).cloned() else {
+            return;
+        };
         let current = source.values.get(&setting.key).cloned();
         match setting.kind {
             SettingKind::Toggle => {
@@ -248,7 +294,9 @@ impl App {
             }
             SettingKind::Dropdown(_) | SettingKind::MultiSelect(_) => {
                 let options = options_of(&setting.kind);
-                let at = options.iter().position(|o| is_chosen(&setting.kind, current.as_ref(), &o.value));
+                let at = options
+                    .iter()
+                    .position(|o| is_chosen(&setting.kind, current.as_ref(), &o.value));
                 self.ext.choice = Some(stop - 1);
                 self.ext.choice_nav = ListNav::new(options.len());
                 if let Some(at) = at {
@@ -262,7 +310,9 @@ impl App {
     }
 
     fn set_value(&mut self, id: &str, key: &str, value: Value) {
-        let Some(source) = self.ext.sources.iter().find(|s| s.id == id) else { return };
+        let Some(source) = self.ext.sources.iter().find(|s| s.id == id) else {
+            return;
+        };
         let mut values: BTreeMap<String, Value> = source.values.clone();
         values.insert(key.to_owned(), value);
         self.ext.engine.set_settings(id, values);
@@ -316,12 +366,25 @@ impl App {
 
     pub(super) fn sync_extension_source(&self) {
         let Some(ui) = self.ui() else { return };
-        let Some(source) = self.open_source() else { return };
+        let Some(source) = self.open_source() else {
+            return;
+        };
         let page = ext_page::source_page(source);
-        let groups: Vec<_> = page.groups.iter().map(super::settingsui::to_group).collect();
+        let groups: Vec<_> = page
+            .groups
+            .iter()
+            .map(super::settingsui::to_group)
+            .collect();
         let g = ui.global::<Settings>();
         g.set_source_name(source.name.as_str().into());
-        g.set_source_sub(format!("v{} · {}", source.version, ext_page::short_address(&source.repository)).into());
+        g.set_source_sub(
+            format!(
+                "v{} · {}",
+                source.version,
+                ext_page::short_address(&source.repository)
+            )
+            .into(),
+        );
         let (accuracy, kind) = ext_page::accuracy(source).unwrap_or(("", "normal"));
         g.set_source_accuracy(accuracy.into());
         g.set_source_accuracy_kind(kind.into());
@@ -334,12 +397,23 @@ impl App {
 
     pub(super) fn sync_extension_choice(&self) {
         let Some(ui) = self.ui() else { return };
-        let Some((source, setting)) = self.choice_setting() else { return };
+        let Some((source, setting)) = self.choice_setting() else {
+            return;
+        };
         let current = source.values.get(&setting.key);
         let rows = options_of(&setting.kind)
             .iter()
             .enumerate()
-            .map(|(i, o)| choice(i, "", &o.label, "", is_chosen(&setting.kind, current, &o.value), false))
+            .map(|(i, o)| {
+                choice(
+                    i,
+                    "",
+                    &o.label,
+                    "",
+                    is_chosen(&setting.kind, current, &o.value),
+                    false,
+                )
+            })
             .collect();
         let g = ui.global::<Choice>();
         g.set_heading(setting.label.as_str().into());
@@ -350,8 +424,12 @@ impl App {
 
     fn edit_setting(&mut self, index: usize) {
         let (target, text) = {
-            let Some(source) = self.open_source() else { return };
-            let Some(setting) = source.settings.get(index) else { return };
+            let Some(source) = self.open_source() else {
+                return;
+            };
+            let Some(setting) = source.settings.get(index) else {
+                return;
+            };
             let target = Target::Setting {
                 source: source.id.clone(),
                 key: setting.key.clone(),
@@ -359,7 +437,10 @@ impl App {
                 kind: setting.kind.clone(),
                 secret: setting.secret,
             };
-            (target, ext_page::edit_text(setting, source.values.get(&setting.key)))
+            (
+                target,
+                ext_page::edit_text(setting, source.values.get(&setting.key)),
+            )
         };
         self.open_text_sheet(target, text);
     }
@@ -408,7 +489,9 @@ impl App {
 
     fn sheet_ready(&self) -> bool {
         let s = &self.ext.sheet;
-        !s.busy && !s.error && (matches!(s.target, Target::Setting { .. }) || !s.text.trim().is_empty())
+        !s.busy
+            && !s.error
+            && (matches!(s.target, Target::Setting { .. }) || !s.text.trim().is_empty())
     }
 
     pub(super) fn input_extension_sheet(&mut self, input: Input) -> bool {
@@ -427,7 +510,9 @@ impl App {
             }
             Key::Enter => self.extension_sheet_enter(),
             Key::Space if focus != FIELD => self.extension_sheet_enter(),
-            Key::Backspace if focus == FIELD && !self.ext.sheet.text.is_empty() => self.type_into_field(input.key),
+            Key::Backspace if focus == FIELD && !self.ext.sheet.text.is_empty() => {
+                self.type_into_field(input.key)
+            }
             Key::Backspace => self.close_sheet(),
             key @ (Key::Char(_) | Key::Space) => self.type_into_field(key),
             _ => {}
@@ -472,7 +557,9 @@ impl App {
         if self.ignore_input || self.sheet() != REPO {
             return;
         }
-        let Some(input) = input::parse(text, false) else { return };
+        let Some(input) = input::parse(text, false) else {
+            return;
+        };
         match input.key {
             Key::Enter => self.extension_sheet_enter(),
             Key::Escape => {}
@@ -491,21 +578,34 @@ impl App {
         }
         match self.ext.sheet.target.clone() {
             Target::Repository => self.add_repository_from_sheet(),
-            Target::Setting { source, key, kind, secret, .. } => self.save_setting_from_sheet(&source, &key, &kind, secret),
+            Target::Setting {
+                source,
+                key,
+                kind,
+                secret,
+                ..
+            } => self.save_setting_from_sheet(&source, &key, &kind, secret),
         }
     }
 
     fn add_repository_from_sheet(&mut self) {
         let link = self.ext.sheet.text.trim().to_owned();
         let spec = loader::normalize_spec(&link);
-        if self.ext.repositories.iter().any(|r| loader::normalize_spec(&r.link) == spec) {
+        if self
+            .ext
+            .repositories
+            .iter()
+            .any(|r| loader::normalize_spec(&r.link) == spec)
+        {
             self.close_sheet();
             return;
         }
         let token = self.ext.sheet.token;
         self.ext.sheet.busy = true;
         self.sync_extension_sheet();
-        self.ext.engine.add_repository(&link, move |result| post(move |app| app.repository_added(token, result)));
+        self.ext.engine.add_repository(&link, move |result| {
+            post(move |app| app.repository_added(token, result))
+        });
     }
 
     fn repository_added(&mut self, token: u64, result: Result<Vec<SourceInfo>, String>) {
@@ -528,17 +628,25 @@ impl App {
         }
     }
 
-    fn save_setting_from_sheet(&mut self, source: &str, key: &str, kind: &SettingKind, secret: bool) {
+    fn save_setting_from_sheet(
+        &mut self,
+        source: &str,
+        key: &str,
+        kind: &SettingKind,
+        secret: bool,
+    ) {
         let text = self.ext.sheet.text.clone();
         let value = match kind {
-            SettingKind::Number => match text.trim().parse::<f64>().ok().filter(|n| n.is_finite()) {
-                Some(n) => Value::from(n),
-                None => {
-                    self.ext.sheet.error = true;
-                    self.sync_extension_sheet();
-                    return;
+            SettingKind::Number => {
+                match text.trim().parse::<f64>().ok().filter(|n| n.is_finite()) {
+                    Some(n) => Value::from(n),
+                    None => {
+                        self.ext.sheet.error = true;
+                        self.sync_extension_sheet();
+                        return;
+                    }
                 }
-            },
+            }
             _ if secret && text.is_empty() => {
                 self.close_sheet();
                 return;

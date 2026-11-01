@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use mio_core::chapters::Chapter;
 use anyhow::{Result, anyhow};
+use mio_core::chapters::Chapter;
 use mpv::{Event, ObserveKind, Value};
 
 pub use mpv::{GlResolver, NativeDisplay};
@@ -336,8 +336,9 @@ impl Core {
     fn refresh_info(&self) {
         let hwdec = non_empty(self.mpv.get_string("hwdec-current"));
         let container_fps = self.mpv.get_f64("container-fps");
-        let codec = non_empty(self.mpv.get_string("video-codec"))
-            .zip(non_empty(self.mpv.get_string("video-params/pixelformat")).or(Some(String::new())));
+        let codec = non_empty(self.mpv.get_string("video-codec")).zip(
+            non_empty(self.mpv.get_string("video-params/pixelformat")).or(Some(String::new())),
+        );
         *self.info.lock().unwrap() = Info {
             hwdec,
             container_fps,
@@ -350,7 +351,9 @@ impl Core {
             Some(bytes) => (bytes / 4 * 3, bytes / 4),
             None => (64 << 20, 50 << 20),
         };
-        let _ = self.mpv.set_property("demuxer-max-bytes", &ahead.to_string());
+        let _ = self
+            .mpv
+            .set_property("demuxer-max-bytes", &ahead.to_string());
         let _ = self
             .mpv
             .set_property("demuxer-max-back-bytes", &behind.to_string());
@@ -708,7 +711,11 @@ impl Player {
         let (codec, format) = info.codec.as_ref()?;
         let codec = codec.to_ascii_lowercase();
         let name = if codec.contains("hevc") || codec.contains("h265") {
-            if format.contains("10") { "hevc10" } else { "hevc" }
+            if format.contains("10") {
+                "hevc10"
+            } else {
+                "hevc"
+            }
         } else if codec.contains("av1") {
             "av1"
         } else {

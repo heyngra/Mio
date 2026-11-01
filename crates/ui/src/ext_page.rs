@@ -17,7 +17,13 @@ pub fn source_row(id: usize, source: &SourceInfo, same: bool) -> PageRow {
         let languages: Vec<&str> = source
             .languages
             .iter()
-            .map(|l| if l.eq_ignore_ascii_case("all") { "All languages" } else { l.as_str() })
+            .map(|l| {
+                if l.eq_ignore_ascii_case("all") {
+                    "All languages"
+                } else {
+                    l.as_str()
+                }
+            })
             .collect();
         sub.push_str(&format!(" · {}", languages.join(", ")));
     }
@@ -81,7 +87,10 @@ pub fn source_page(source: &SourceInfo) -> Page {
     if !settings.is_empty() {
         groups.push(group("SETTINGS", settings));
     }
-    Page { groups, ..Page::default() }
+    Page {
+        groups,
+        ..Page::default()
+    }
 }
 
 pub fn edit_text(setting: &Setting, value: Option<&Value>) -> String {
@@ -109,10 +118,12 @@ pub fn value_text(setting: &Setting, value: Option<&Value>) -> String {
             .map(|v| label_of(options, v))
             .collect::<Vec<_>>()
             .join(", "),
-        SettingKind::Text | SettingKind::Number if setting.secret => match value.and_then(Value::as_str) {
-            Some(s) if !s.is_empty() => SECRET.to_owned(),
-            _ => String::new(),
-        },
+        SettingKind::Text | SettingKind::Number if setting.secret => {
+            match value.and_then(Value::as_str) {
+                Some(s) if !s.is_empty() => SECRET.to_owned(),
+                _ => String::new(),
+            }
+        }
         SettingKind::Text => edit_text(setting, value),
         SettingKind::Number => value.map(number_text).unwrap_or_default(),
         SettingKind::Toggle => String::new(),
@@ -129,7 +140,12 @@ pub fn accuracy(source: &SourceInfo) -> Option<(&'static str, &'static str)> {
 }
 
 pub fn speed(source: &SourceInfo) -> &'static str {
-    match source.speed.as_deref().map(str::to_ascii_lowercase).as_deref() {
+    match source
+        .speed
+        .as_deref()
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
         Some("fast") => "Fast",
         Some("medium" | "moderate") => "Moderate speed",
         Some("slow") => "Slow",
@@ -162,7 +178,11 @@ fn setting_row(id: usize, setting: &Setting, value: Option<&Value>) -> PageRow {
             ..row
         },
         SettingKind::Text | SettingKind::Number => PageRow {
-            icon: if setting.secret { "key-round" } else { "pencil" },
+            icon: if setting.secret {
+                "key-round"
+            } else {
+                "pencil"
+            },
             value: value_text(setting, value),
             trailing_icon: "pencil",
             ..row
@@ -185,7 +205,11 @@ pub fn short_address(link: &str) -> String {
     let address = repository::address(link);
     let name = repository::name(link);
     let host = address.split('/').next().unwrap_or_default();
-    let host = if host == "raw.githubusercontent.com" { "github.com" } else { host };
+    let host = if host == "raw.githubusercontent.com" {
+        "github.com"
+    } else {
+        host
+    };
     if name == host {
         host.to_owned()
     } else if address.split('/').nth(1) == Some(name.as_str()) {
@@ -281,12 +305,24 @@ pub(crate) mod tests {
 
     #[test]
     fn addresses_are_shortened_to_the_host_and_the_name() {
-        assert_eq!(short_address("https://raw.githubusercontent.com/u/shiru-extensions/HEAD/index.json"), "github.com/…/shiru-extensions");
-        assert_eq!(short_address("https://example.org/repo/index.json"), "example.org/repo");
-        assert_eq!(short_address("https://example.org/index.json"), "example.org");
+        assert_eq!(
+            short_address("https://raw.githubusercontent.com/u/shiru-extensions/HEAD/index.json"),
+            "github.com/…/shiru-extensions"
+        );
+        assert_eq!(
+            short_address("https://example.org/repo/index.json"),
+            "example.org/repo"
+        );
+        assert_eq!(
+            short_address("https://example.org/index.json"),
+            "example.org"
+        );
         let mut s = source("x", "https://example.org/index.json");
         s.languages = vec!["ALL".into()];
-        assert_eq!(source_row(0, &s, false).sub, "v1.2.0 · example.org · All languages");
+        assert_eq!(
+            source_row(0, &s, false).sub,
+            "v1.2.0 · example.org · All languages"
+        );
     }
 
     #[test]
@@ -317,7 +353,10 @@ pub(crate) mod tests {
         assert_eq!(row.sub, "example.org/repo · 1 extension");
         assert_eq!(row.action_icon, "trash-2");
         let many = RepositoryInfo { sources: 6, ..repo };
-        assert_eq!(repository_row(4, &many).sub, "example.org/repo · 6 extensions");
+        assert_eq!(
+            repository_row(4, &many).sub,
+            "example.org/repo · 6 extensions"
+        );
     }
 
     #[test]
@@ -358,7 +397,10 @@ pub(crate) mod tests {
         let titles: Vec<&str> = page.groups.iter().map(|g| g.title.as_str()).collect();
         assert_eq!(titles, ["SOURCE", "SETTINGS"]);
         let rows: Vec<&PageRow> = page.groups.iter().flat_map(|g| &g.rows).collect();
-        assert_eq!(rows.iter().map(|r| r.id).collect::<Vec<_>>(), [0, 1, 2, 3, 4]);
+        assert_eq!(
+            rows.iter().map(|r| r.id).collect::<Vec<_>>(),
+            [0, 1, 2, 3, 4]
+        );
         assert_eq!(rows[1].value, "••••••••");
         assert_eq!(rows[1].trailing_icon, "pencil");
         assert_eq!(rows[2].switch, Some(true));

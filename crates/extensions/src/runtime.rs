@@ -1,5 +1,5 @@
-use std::collections::{BinaryHeap, HashMap};
 use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex};
@@ -8,7 +8,9 @@ use std::time::{Duration, Instant};
 
 use rquickjs::loader::{Loader, Resolver};
 use rquickjs::module::Declared;
-use rquickjs::{ArrayBuffer, CaughtError, Context, Ctx, Error, Exception, Function, Module, Object, Runtime};
+use rquickjs::{
+    ArrayBuffer, CaughtError, Context, Ctx, Error, Exception, Function, Module, Object, Runtime,
+};
 use url::Url;
 
 use crate::http::{self, Http};
@@ -53,12 +55,34 @@ pub enum Job {
 }
 
 enum Msg {
-    Job { key: String, job: Job, timeout: Duration, done: Done },
-    Forget { key: String },
-    FetchDone { ctx: u64, id: u32, result: Result<http::Response, String> },
-    SetTimer { ctx: u64, id: u32, ms: f64 },
-    ClearTimer { ctx: u64, id: u32 },
-    CallDone { call: u32, ok: bool, text: String },
+    Job {
+        key: String,
+        job: Job,
+        timeout: Duration,
+        done: Done,
+    },
+    Forget {
+        key: String,
+    },
+    FetchDone {
+        ctx: u64,
+        id: u32,
+        result: Result<http::Response, String>,
+    },
+    SetTimer {
+        ctx: u64,
+        id: u32,
+        ms: f64,
+    },
+    ClearTimer {
+        ctx: u64,
+        id: u32,
+    },
+    CallDone {
+        call: u32,
+        ok: bool,
+        text: String,
+    },
     Stop,
 }
 
@@ -80,7 +104,9 @@ impl Drop for Inner {
 impl Handle {
     pub fn spawn(config: Config, modules: Modules) -> Handle {
         let (tx, rx) = channel();
-        let handle = Handle { inner: Arc::new(Inner { tx: tx.clone() }) };
+        let handle = Handle {
+            inner: Arc::new(Inner { tx: tx.clone() }),
+        };
         thread::Builder::new()
             .name("extensions".into())
             .spawn(move || {
@@ -93,7 +119,12 @@ impl Handle {
     }
 
     pub fn run(&self, key: &str, job: Job, timeout: Duration, done: Done) {
-        let msg = Msg::Job { key: key.into(), job, timeout, done };
+        let msg = Msg::Job {
+            key: key.into(),
+            job,
+            timeout,
+            done,
+        };
         if let Err(std::sync::mpsc::SendError(Msg::Job { done, .. })) = self.inner.tx.send(msg) {
             done(Err("the extension runtime is not running".into()));
         }
@@ -118,10 +149,19 @@ struct Source {
 
 fn describe(ctx: &Ctx<'_>, error: Error) -> String {
     let text = CaughtError::from_error(ctx, error).to_string();
-    text.lines().next().unwrap_or("unknown error").trim().to_string()
+    text.lines()
+        .next()
+        .unwrap_or("unknown error")
+        .trim()
+        .to_string()
 }
 
-fn event_loop(config: Config, modules: Modules, tx: Sender<Msg>, rx: Receiver<Msg>) -> Result<(), String> {
+fn event_loop(
+    config: Config,
+    modules: Modules,
+    tx: Sender<Msg>,
+    rx: Receiver<Msg>,
+) -> Result<(), String> {
     let runtime = Runtime::new().map_err(|e| e.to_string())?;
     runtime.set_memory_limit(config.memory_limit);
     runtime.set_max_stack_size(512 * 1024);
@@ -182,7 +222,11 @@ fn event_loop(config: Config, modules: Modules, tx: Sender<Msg>, rx: Receiver<Ms
                 }
                 Msg::SetTimer { ctx, id, ms } => {
                     cancelled.remove(&(ctx, id));
-                    timers.push(Reverse((Instant::now() + Duration::from_secs_f64(ms.max(0.0) / 1000.0), ctx, id)));
+                    timers.push(Reverse((
+                        Instant::now() + Duration::from_secs_f64(ms.max(0.0) / 1000.0),
+                        ctx,
+                        id,
+                    )));
                 }
                 Msg::ClearTimer { ctx, id } => {
                     cancelled.insert((ctx, id));
@@ -210,7 +254,12 @@ fn event_loop(config: Config, modules: Modules, tx: Sender<Msg>, rx: Receiver<Ms
                         });
                     }
                 }
-                Msg::Job { key, job, timeout, done } => {
+                Msg::Job {
+                    key,
+                    job,
+                    timeout,
+                    done,
+                } => {
                     next_call += 1;
                     let call = next_call;
                     let started = start_job(
@@ -229,7 +278,15 @@ fn event_loop(config: Config, modules: Modules, tx: Sender<Msg>, rx: Receiver<Ms
                     );
                     match started {
                         Ok(()) => {
-                            calls.insert(call, Pending { key, timeout, deadline: Instant::now() + timeout, done });
+                            calls.insert(
+                                call,
+                                Pending {
+                                    key,
+                                    timeout,
+                                    deadline: Instant::now() + timeout,
+                                    done,
+                                },
+                            );
                         }
                         Err(e) => done(Err(e)),
                     }
@@ -262,17 +319,24 @@ fn event_loop(config: Config, modules: Modules, tx: Sender<Msg>, rx: Receiver<Ms
             match runtime.execute_pending_job() {
                 Ok(true) => {}
                 Ok(false) => break,
-                Err(_) => {
-                }
+                Err(_) => {}
             }
         }
         slice_deadline.store(u64::MAX, Ordering::Relaxed);
 
         let now = Instant::now();
-        let expired: Vec<u32> = calls.iter().filter(|(_, c)| c.deadline <= now).map(|(id, _)| *id).collect();
+        let expired: Vec<u32> = calls
+            .iter()
+            .filter(|(_, c)| c.deadline <= now)
+            .map(|(id, _)| *id)
+            .collect();
         for id in expired {
             if let Some(pending) = calls.remove(&id) {
-                (pending.done)(Err(format!("{} did not answer within {} s", pending.key, pending.timeout.as_secs_f32().ceil())));
+                (pending.done)(Err(format!(
+                    "{} did not answer within {} s",
+                    pending.key,
+                    pending.timeout.as_secs_f32().ceil()
+                )));
             }
         }
     }
@@ -307,7 +371,9 @@ fn start_job(
         sources.insert(key.to_string(), Source { context, id });
         by_id.insert(id, key.to_string());
     }
-    let source = sources.get(key).ok_or_else(|| format!("{key} is not loaded"))?;
+    let source = sources
+        .get(key)
+        .ok_or_else(|| format!("{key} is not loaded"))?;
     let (func, a, b) = match job {
         Job::Load { entry, settings } => ("__init", entry, settings),
         Job::Search { method, query } => ("__call", method, query),
@@ -317,11 +383,16 @@ fn start_job(
     arm(slice_deadline);
     let outcome = source.context.with(|c| {
         let run: Function = c.globals().get("__run").map_err(|e| describe(&c, e))?;
-        run.call::<_, ()>((call, func, a, b)).map_err(|e| describe(&c, e))
+        run.call::<_, ()>((call, func, a, b))
+            .map_err(|e| describe(&c, e))
     });
     slice_deadline.store(u64::MAX, Ordering::Relaxed);
     outcome.map_err(|e| {
-        if e.contains("interrupted") { "it ran for too long and was stopped".to_string() } else { e }
+        if e.contains("interrupted") {
+            "it ran for too long and was stopped".to_string()
+        } else {
+            e
+        }
     })
 }
 
@@ -330,7 +401,10 @@ struct Permits {
     wake: Condvar,
 }
 
-static PERMITS: Permits = Permits { free: Mutex::new(8), wake: Condvar::new() };
+static PERMITS: Permits = Permits {
+    free: Mutex::new(8),
+    wake: Condvar::new(),
+};
 
 fn acquire() {
     let mut free = PERMITS.free.lock().unwrap();
@@ -345,7 +419,14 @@ fn release() {
     PERMITS.wake.notify_one();
 }
 
-fn install<'js>(c: &Ctx<'js>, id: u64, key: &str, tx: &Sender<Msg>, http: &Http, _config: &Config) -> rquickjs::Result<()> {
+fn install<'js>(
+    c: &Ctx<'js>,
+    id: u64,
+    key: &str,
+    tx: &Sender<Msg>,
+    http: &Http,
+    _config: &Config,
+) -> rquickjs::Result<()> {
     let host = Object::new(c.clone())?;
 
     let name = key.to_string();
@@ -366,17 +447,33 @@ fn install<'js>(c: &Ctx<'js>, id: u64, key: &str, tx: &Sender<Msg>, http: &Http,
             "fetch",
             Function::new(
                 c.clone(),
-                move |request_id: u32, url: String, method: String, headers: String, body: Option<ArrayBuffer<'_>>| {
-                    let headers: Vec<(String, String)> = serde_json::from_str(&headers).unwrap_or_default();
-                    let body = body.and_then(|b| unsafe { b.as_bytes() }.map(<[u8]>::to_vec)).unwrap_or_default();
+                move |request_id: u32,
+                      url: String,
+                      method: String,
+                      headers: String,
+                      body: Option<ArrayBuffer<'_>>| {
+                    let headers: Vec<(String, String)> =
+                        serde_json::from_str(&headers).unwrap_or_default();
+                    let body = body
+                        .and_then(|b| unsafe { b.as_bytes() }.map(<[u8]>::to_vec))
+                        .unwrap_or_default();
                     let (tx, http) = (tx.clone(), http.clone());
                     thread::spawn(move || {
                         acquire();
                         let result = http
-                            .send(http::Request { method, url, headers, body })
+                            .send(http::Request {
+                                method,
+                                url,
+                                headers,
+                                body,
+                            })
                             .map_err(|e| e.to_string());
                         release();
-                        let _ = tx.send(Msg::FetchDone { ctx: id, id: request_id, result });
+                        let _ = tx.send(Msg::FetchDone {
+                            ctx: id,
+                            id: request_id,
+                            result,
+                        });
                     });
                 },
             )?,
@@ -387,7 +484,11 @@ fn install<'js>(c: &Ctx<'js>, id: u64, key: &str, tx: &Sender<Msg>, http: &Http,
         host.set(
             "setTimer",
             Function::new(c.clone(), move |timer: u32, ms: f64| {
-                let _ = tx.send(Msg::SetTimer { ctx: id, id: timer, ms });
+                let _ = tx.send(Msg::SetTimer {
+                    ctx: id,
+                    id: timer,
+                    ms,
+                });
             })?,
         )?;
     }
@@ -411,32 +512,54 @@ fn install<'js>(c: &Ctx<'js>, id: u64, key: &str, tx: &Sender<Msg>, http: &Http,
     }
     host.set(
         "utf8Encode",
-        Function::new(c.clone(), |c: Ctx<'js>, text: String| ArrayBuffer::new(c, text.into_bytes()))?,
+        Function::new(c.clone(), |c: Ctx<'js>, text: String| {
+            ArrayBuffer::new(c, text.into_bytes())
+        })?,
     )?;
     host.set(
         "utf8Decode",
-        Function::new(c.clone(), |c: Ctx<'js>, buffer: ArrayBuffer<'js>, fatal: Option<bool>| -> rquickjs::Result<String> {
-            let bytes = unsafe { buffer.as_bytes() }.unwrap_or(&[]);
-            if fatal == Some(true) {
-                return std::str::from_utf8(bytes)
-                    .map(|s| s.trim_start_matches('\u{feff}').to_string())
-                    .map_err(|_| Exception::throw_type(&c, "The encoded data was not valid UTF-8"));
-            }
-            Ok(String::from_utf8_lossy(bytes).trim_start_matches('\u{feff}').to_string())
-        })?,
+        Function::new(
+            c.clone(),
+            |c: Ctx<'js>,
+             buffer: ArrayBuffer<'js>,
+             fatal: Option<bool>|
+             -> rquickjs::Result<String> {
+                let bytes = unsafe { buffer.as_bytes() }.unwrap_or(&[]);
+                if fatal == Some(true) {
+                    return std::str::from_utf8(bytes)
+                        .map(|s| s.trim_start_matches('\u{feff}').to_string())
+                        .map_err(|_| {
+                            Exception::throw_type(&c, "The encoded data was not valid UTF-8")
+                        });
+                }
+                Ok(String::from_utf8_lossy(bytes)
+                    .trim_start_matches('\u{feff}')
+                    .to_string())
+            },
+        )?,
     )?;
     host.set(
         "urlParse",
-        Function::new(c.clone(), |href: String, base: Option<String>| -> Option<String> { parse_url(&href, base.as_deref()) })?,
+        Function::new(
+            c.clone(),
+            |href: String, base: Option<String>| -> Option<String> {
+                parse_url(&href, base.as_deref())
+            },
+        )?,
     )?;
     host.set(
         "anitomy",
-        Function::new(c.clone(), |c: Ctx<'js>, names: String| -> rquickjs::Result<String> {
-            let names: Vec<String> =
-                serde_json::from_str(&names).map_err(|_| Exception::throw_type(&c, "anitomyscript wants a string or an array of strings"))?;
-            let parsed: Vec<serde_json::Value> = names.iter().map(|n| crate::anitomy::parse(n)).collect();
-            Ok(serde_json::Value::Array(parsed).to_string())
-        })?,
+        Function::new(
+            c.clone(),
+            |c: Ctx<'js>, names: String| -> rquickjs::Result<String> {
+                let names: Vec<String> = serde_json::from_str(&names).map_err(|_| {
+                    Exception::throw_type(&c, "anitomyscript wants a string or an array of strings")
+                })?;
+                let parsed: Vec<serde_json::Value> =
+                    names.iter().map(|n| crate::anitomy::parse(n)).collect();
+                Ok(serde_json::Value::Array(parsed).to_string())
+            },
+        )?,
     )?;
 
     c.globals().set("__host", host)?;
@@ -474,8 +597,15 @@ fn parse_url(href: &str, base: Option<&str>) -> Option<String> {
 struct Resolve;
 
 impl Resolver for Resolve {
-    fn resolve<'js>(&mut self, ctx: &Ctx<'js>, base: &str, name: &str, _attributes: Option<rquickjs::loader::ImportAttributes<'js>>) -> rquickjs::Result<String> {
-        let resolved = resolve_specifier(base, name).ok_or_else(|| Error::new_resolving_message(base, name, "cannot resolve the import"))?;
+    fn resolve<'js>(
+        &mut self,
+        ctx: &Ctx<'js>,
+        base: &str,
+        name: &str,
+        _attributes: Option<rquickjs::loader::ImportAttributes<'js>>,
+    ) -> rquickjs::Result<String> {
+        let resolved = resolve_specifier(base, name)
+            .ok_or_else(|| Error::new_resolving_message(base, name, "cannot resolve the import"))?;
         let _ = ctx;
         Ok(resolved)
     }
@@ -499,9 +629,18 @@ struct Load {
 }
 
 impl Loader for Load {
-    fn load<'js>(&mut self, ctx: &Ctx<'js>, name: &str, _attributes: Option<rquickjs::loader::ImportAttributes<'js>>) -> rquickjs::Result<Module<'js, Declared>> {
+    fn load<'js>(
+        &mut self,
+        ctx: &Ctx<'js>,
+        name: &str,
+        _attributes: Option<rquickjs::loader::ImportAttributes<'js>>,
+    ) -> rquickjs::Result<Module<'js, Declared>> {
         if name == ANITOMY_MODULE {
-            return Module::declare(ctx.clone(), name, "export default globalThis.__anitomyscript;");
+            return Module::declare(
+                ctx.clone(),
+                name,
+                "export default globalThis.__anitomyscript;",
+            );
         }
         let code = {
             let store = self.modules.lock().unwrap();
@@ -510,7 +649,10 @@ impl Loader for Load {
         };
         match code {
             Some(code) => Module::declare(ctx.clone(), name, code),
-            None => Err(Error::new_loading_message(name, "the module was not fetched")),
+            None => Err(Error::new_loading_message(
+                name,
+                "the module was not fetched",
+            )),
         }
     }
 }

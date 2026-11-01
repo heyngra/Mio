@@ -7,14 +7,29 @@ use std::sync::Arc;
 use anyhow::{Context, Result, bail};
 use librqbit::limits::LimitsConfig;
 use librqbit::spawn_utils::BlockingSpawner;
-use librqbit::{AddTorrent, AddTorrentOptions, CreateTorrentOptions, ListenerOptions, Session, SessionOptions, create_torrent};
+use librqbit::{
+    AddTorrent, AddTorrentOptions, CreateTorrentOptions, ListenerOptions, Session, SessionOptions,
+    create_torrent,
+};
 
 const INDEX: &str = include_str!("../../extensions/tests/fixtures/repo/index.json");
 const SOURCES: [(&str, &str); 4] = [
-    ("abstract.js", include_str!("../../extensions/tests/fixtures/repo/sources/abstract.js")),
-    ("nyaalike.js", include_str!("../../extensions/tests/fixtures/repo/sources/nyaalike.js")),
-    ("hayase.js", include_str!("../../extensions/tests/fixtures/repo/sources/hayase.js")),
-    ("broken.js", include_str!("../../extensions/tests/fixtures/repo/sources/broken.js")),
+    (
+        "abstract.js",
+        include_str!("../../extensions/tests/fixtures/repo/sources/abstract.js"),
+    ),
+    (
+        "nyaalike.js",
+        include_str!("../../extensions/tests/fixtures/repo/sources/nyaalike.js"),
+    ),
+    (
+        "hayase.js",
+        include_str!("../../extensions/tests/fixtures/repo/sources/hayase.js"),
+    ),
+    (
+        "broken.js",
+        include_str!("../../extensions/tests/fixtures/repo/sources/broken.js"),
+    ),
 ];
 
 struct Release {
@@ -33,7 +48,13 @@ struct Args {
 
 fn args() -> Result<Args> {
     let mut args = std::env::args().skip(1);
-    let mut parsed = Args { dir: PathBuf::new(), port: 8790, seed_port: 8791, peer_host: "127.0.0.1".into(), rate_kbps: None };
+    let mut parsed = Args {
+        dir: PathBuf::new(),
+        port: 8790,
+        seed_port: 8791,
+        peer_host: "127.0.0.1".into(),
+        rate_kbps: None,
+    };
     while let Some(arg) = args.next() {
         let mut value = || args.next().context("a value is missing");
         match arg.as_str() {
@@ -46,7 +67,9 @@ fn args() -> Result<Args> {
         }
     }
     if parsed.dir.as_os_str().is_empty() {
-        bail!("usage: swarm DIR [--port 8790] [--seed-port 8791] [--peer-host 127.0.0.1] [--rate-kbps N]");
+        bail!(
+            "usage: swarm DIR [--port 8790] [--seed-port 8791] [--peer-host 127.0.0.1] [--rate-kbps N]"
+        );
     }
     Ok(parsed)
 }
@@ -58,7 +81,11 @@ fn size_of(dir: &Path) -> u64 {
         .flatten()
         .map(|e| {
             let path = e.path();
-            if path.is_dir() { size_of(&path) } else { e.metadata().map_or(0, |m| m.len()) }
+            if path.is_dir() {
+                size_of(&path)
+            } else {
+                e.metadata().map_or(0, |m| m.len())
+            }
         })
         .sum()
 }
@@ -66,13 +93,22 @@ fn size_of(dir: &Path) -> u64 {
 fn release_name(dir: &Path) -> Option<String> {
     std::fs::read_dir(dir).ok()?.flatten().find_map(|e| {
         let name = e.file_name().to_string_lossy().into_owned();
-        name.strip_suffix(".mkv").or_else(|| name.strip_suffix(".mp4")).map(str::to_owned)
+        name.strip_suffix(".mkv")
+            .or_else(|| name.strip_suffix(".mp4"))
+            .map(str::to_owned)
     })
 }
 
 async fn seed(session: &Arc<Session>, dir: &Path) -> Result<String> {
-    let torrent = create_torrent(dir, CreateTorrentOptions { piece_length: Some(1 << 20), ..Default::default() }, &BlockingSpawner::new(1))
-        .await?;
+    let torrent = create_torrent(
+        dir,
+        CreateTorrentOptions {
+            piece_length: Some(1 << 20),
+            ..Default::default()
+        },
+        &BlockingSpawner::new(1),
+    )
+    .await?;
     let bytes = torrent.as_bytes()?.to_vec();
     let handle = session
         .add_torrent(
@@ -119,13 +155,20 @@ fn answer(mut sock: TcpStream, base: &str, search: &str) -> Result<()> {
     let (status, body) = match path {
         "/repo/index.json" => ("200 OK", INDEX.replace("{{BASE}}", base)),
         "/api/search" => ("200 OK", search.to_owned()),
-        _ => match path.strip_prefix("/repo/sources/").and_then(|f| SOURCES.iter().find(|(n, _)| *n == f)) {
+        _ => match path
+            .strip_prefix("/repo/sources/")
+            .and_then(|f| SOURCES.iter().find(|(n, _)| *n == f))
+        {
             Some((_, code)) => ("200 OK", (*code).to_owned()),
             None => ("404 Not Found", String::new()),
         },
     };
     println!("{status}  {path}");
-    write!(sock, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())?;
+    write!(
+        sock,
+        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )?;
     Ok(())
 }
 
@@ -143,25 +186,47 @@ async fn main() -> Result<()> {
                 listen_addr: SocketAddr::from((Ipv4Addr::UNSPECIFIED, args.seed_port)),
                 ..Default::default()
             }),
-            ratelimits: LimitsConfig { upload_bps: args.rate_kbps.and_then(|k| NonZeroU32::new(k * 1000)), download_bps: None },
+            ratelimits: LimitsConfig {
+                upload_bps: args.rate_kbps.and_then(|k| NonZeroU32::new(k * 1000)),
+                download_bps: None,
+            },
             ..Default::default()
         },
     )
     .await?;
-    let mut episodes: Vec<PathBuf> = std::fs::read_dir(&args.dir)?.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    let mut episodes: Vec<PathBuf> = std::fs::read_dir(&args.dir)?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .collect();
     episodes.sort();
     let mut releases = Vec::new();
     for dir in &episodes {
-        let Some(name) = release_name(dir) else { continue };
+        let Some(name) = release_name(dir) else {
+            continue;
+        };
         let hash = seed(&session, dir).await?;
         println!("seeding {name}  {hash}");
-        releases.push(Release { name, hash, size: size_of(dir) });
+        releases.push(Release {
+            name,
+            hash,
+            size: size_of(dir),
+        });
     }
     if let Some(first) = releases.first() {
-        let name = format!("{} Batch", first.name.replacen(" - 01 ", &format!(" (01-{:02}) ", releases.len()), 1));
+        let name = format!(
+            "{} Batch",
+            first
+                .name
+                .replacen(" - 01 ", &format!(" (01-{:02}) ", releases.len()), 1)
+        );
         let hash = seed(&session, &args.dir).await?;
         println!("seeding {name}  {hash}");
-        releases.push(Release { name, hash, size: size_of(&args.dir) });
+        releases.push(Release {
+            name,
+            hash,
+            size: size_of(&args.dir),
+        });
     }
     let peer = format!("{}:{}", args.peer_host, args.seed_port);
     let base = format!("http://{}:{}", args.peer_host, args.port);

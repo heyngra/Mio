@@ -173,23 +173,33 @@ async fn handle(mut sock: TcpStream, src: Arc<Source>) -> Result<()> {
     Ok(())
 }
 
-async fn handle_ram(sock: &mut TcpStream, src: &Source, method: &str, range: Option<&str>) -> Result<()> {
+async fn handle_ram(
+    sock: &mut TcpStream,
+    src: &Source,
+    method: &str,
+    range: Option<&str>,
+) -> Result<()> {
     let refuse = |status: &str| {
-        format!("HTTP/1.1 {status}\r\nContent-Range: bytes */{}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", src.file_len)
+        format!(
+            "HTTP/1.1 {status}\r\nContent-Range: bytes */{}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            src.file_len
+        )
     };
     let open_ended = range.is_some_and(|r| r.trim().ends_with('-'));
     let (status, start, mut end) = match parse_range(range, src.file_len) {
         Ok(Some((s, e))) => ("206 Partial Content", s, e),
         Ok(None) => ("200 OK", 0, src.file_len.saturating_sub(1)),
         Err(()) => {
-            sock.write_all(refuse("416 Range Not Satisfiable").as_bytes()).await?;
+            sock.write_all(refuse("416 Range Not Satisfiable").as_bytes())
+                .await?;
             return Ok(());
         }
     };
     let wanted = end - start + 1;
     let held = src.store.cached_run(src.file_abs_offset + start, wanted);
     if held == 0 || (held < wanted && !open_ended && status.starts_with("206")) {
-        sock.write_all(refuse("416 Range Not Satisfiable").as_bytes()).await?;
+        sock.write_all(refuse("416 Range Not Satisfiable").as_bytes())
+            .await?;
         return Ok(());
     }
     end = start + held - 1;
@@ -200,7 +210,10 @@ async fn handle_ram(sock: &mut TcpStream, src: &Source, method: &str, range: Opt
     );
     if status.starts_with("206") || held < src.file_len {
         response = response.replacen("200 OK", "206 Partial Content", 1);
-        response.push_str(&format!("Content-Range: bytes {start}-{end}/{}\r\n", src.file_len));
+        response.push_str(&format!(
+            "Content-Range: bytes {start}-{end}/{}\r\n",
+            src.file_len
+        ));
     }
     response.push_str("\r\n");
     sock.write_all(response.as_bytes()).await?;
@@ -211,7 +224,10 @@ async fn handle_ram(sock: &mut TcpStream, src: &Source, method: &str, range: Opt
     let mut pos = start;
     while pos <= end {
         let n = chunk.len().min((end - pos + 1) as usize);
-        if !src.store.copy_cached(src.file_abs_offset + pos, &mut chunk[..n]) {
+        if !src
+            .store
+            .copy_cached(src.file_abs_offset + pos, &mut chunk[..n])
+        {
             break;
         }
         sock.write_all(&chunk[..n]).await?;

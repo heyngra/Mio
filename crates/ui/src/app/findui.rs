@@ -2,7 +2,10 @@ use std::time::Duration;
 
 use mio_anilist::ArtKind;
 use mio_core::batch::Wanted;
-use mio_extensions::{Prefs, Release, SEED_FLOOR, SearchOutcome, SearchRequest, Status, build_query, is_batch, pick_release};
+use mio_extensions::{
+    Prefs, Release, SEED_FLOOR, SearchOutcome, SearchRequest, Status, build_query, is_batch,
+    pick_release,
+};
 use mio_torrent::Link;
 use slint::{ComponentHandle, ModelRc, SharedString, TimerMode, VecModel};
 
@@ -81,7 +84,9 @@ pub(super) struct Find {
 }
 
 fn age_label(date: &str, now: i64) -> String {
-    let Some(then) = parse_date(date) else { return String::new() };
+    let Some(then) = parse_date(date) else {
+        return String::new();
+    };
     let secs = (now - then).max(0);
     match secs {
         0..=3599 => format!("{} min", (secs / 60).max(1)),
@@ -96,9 +101,23 @@ fn age_label(date: &str, now: i64) -> String {
 fn parse_date(date: &str) -> Option<i64> {
     let (day, time) = date.split_once(['T', ' ']).unwrap_or((date, ""));
     let mut parts = day.split('-');
-    let (y, m, d) = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
-    let mut clock = time.trim_end_matches('Z').split(['.', '+']).next().unwrap_or("").split(':');
-    let mut next = || clock.next().and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
+    let (y, m, d) = (
+        parts.next()?.parse().ok()?,
+        parts.next()?.parse().ok()?,
+        parts.next()?.parse().ok()?,
+    );
+    let mut clock = time
+        .trim_end_matches('Z')
+        .split(['.', '+'])
+        .next()
+        .unwrap_or("")
+        .split(':');
+    let mut next = || {
+        clock
+            .next()
+            .and_then(|v| v.parse::<i64>().ok())
+            .unwrap_or(0)
+    };
     let (h, min, s) = (next(), next(), next());
     Some(days_from_civil(y, m, d) * 86_400 + h * 3600 + min * 60 + s)
 }
@@ -144,11 +163,24 @@ fn chip_fits(res: u8, release: &Release) -> bool {
 fn settle(releases: &[Release], batch: bool, res: u8) -> (bool, u8) {
     let batch = batch || (!releases.is_empty() && releases.iter().all(is_batch));
     let scope: Vec<&Release> = releases.iter().filter(|r| is_batch(r) == batch).collect();
-    let res = if res == 1 && !scope.is_empty() && !scope.iter().any(|r| r.resolution == Some(1080)) { 0 } else { res };
+    let res = if res == 1 && !scope.is_empty() && !scope.iter().any(|r| r.resolution == Some(1080))
+    {
+        0
+    } else {
+        res
+    };
     (batch, res)
 }
 
-fn layout_rows(releases: &[Release], warns: &[bool], batch: bool, res: u8, dual: bool, floor: bool, sort: Sort) -> Vec<usize> {
+fn layout_rows(
+    releases: &[Release],
+    warns: &[bool],
+    batch: bool,
+    res: u8,
+    dual: bool,
+    floor: bool,
+    sort: Sort,
+) -> Vec<usize> {
     let mut rows: Vec<usize> = (0..releases.len())
         .filter(|&i| {
             let r = &releases[i];
@@ -166,7 +198,10 @@ fn layout_rows(releases: &[Release], warns: &[bool], batch: bool, res: u8, dual:
             Sort::Size => y.size.cmp(&x.size),
         })
     });
-    if let Some(at) = rows.iter().position(|&i| !warns[i] && releases[i].seeders >= SEED_FLOOR) {
+    if let Some(at) = rows
+        .iter()
+        .position(|&i| !warns[i] && releases[i].seeders >= SEED_FLOOR)
+    {
         let best = rows.remove(at);
         rows.insert(0, best);
     }
@@ -175,18 +210,30 @@ fn layout_rows(releases: &[Release], warns: &[bool], batch: bool, res: u8, dual:
 
 const DECODED: &str = "hw.";
 
-pub(super) fn load_decoded(store: &dyn mio_store::Store) -> std::collections::HashMap<String, bool> {
+pub(super) fn load_decoded(
+    store: &dyn mio_store::Store,
+) -> std::collections::HashMap<String, bool> {
     store
         .settings_with_prefix(DECODED)
         .unwrap_or_default()
         .into_iter()
-        .map(|(name, value)| (name.strip_prefix(DECODED).unwrap_or(&name).to_owned(), value == "1"))
+        .map(|(name, value)| {
+            (
+                name.strip_prefix(DECODED).unwrap_or(&name).to_owned(),
+                value == "1",
+            )
+        })
         .collect()
 }
 
 pub(super) fn choice_of(release: &Release) -> Option<String> {
     let group = release.group.as_ref()?;
-    Some(format!("{group}|{}", release.resolution.map_or_else(String::new, |r| r.to_string())))
+    Some(format!(
+        "{group}|{}",
+        release
+            .resolution
+            .map_or_else(String::new, |r| r.to_string())
+    ))
 }
 
 pub(super) struct UpNextPick {
@@ -201,13 +248,19 @@ pub(super) fn choose_up_next(
     warn: impl Fn(&Release) -> bool,
 ) -> Option<UpNextPick> {
     if auto {
-        return pick_release(releases, last, warn).map(|release| UpNextPick { release, change: false });
+        return pick_release(releases, last, warn).map(|release| UpNextPick {
+            release,
+            change: false,
+        });
     }
     let warns: Vec<bool> = releases.iter().map(&warn).collect();
     let (batch, res) = settle(releases, false, 1);
     let rows = layout_rows(releases, &warns, batch, res, false, false, Sort::Seeders);
     let top = releases.get(*rows.first()?)?;
-    (top.seeders > 0).then(|| UpNextPick { release: top.clone(), change: true })
+    (top.seeders > 0).then(|| UpNextPick {
+        release: top.clone(),
+        change: true,
+    })
 }
 
 impl Find {
@@ -231,7 +284,15 @@ impl Find {
     }
 
     fn lay_out(&mut self, warns: &[bool]) {
-        let rows = layout_rows(&self.outcome.releases, warns, self.batch, self.res, self.dual, self.floor, self.sort);
+        let rows = layout_rows(
+            &self.outcome.releases,
+            warns,
+            self.batch,
+            self.res,
+            self.dual,
+            self.floor,
+            self.sort,
+        );
         self.shown = rows;
         self.selected = self.selected.min(self.shown.len().saturating_sub(1));
     }
@@ -239,12 +300,21 @@ impl Find {
 
 impl App {
     pub(super) fn has_sources(&self) -> bool {
-        self.ext.sources.iter().any(|s| s.enabled && s.status == Status::Ready)
+        self.ext
+            .sources
+            .iter()
+            .any(|s| s.enabled && s.status == Status::Ready)
     }
 
     pub(super) fn source_name(&self, release: &Release) -> String {
-        let Some(id) = release.sources.first() else { return String::new() };
-        self.ext.sources.iter().find(|s| &s.id == id).map_or_else(String::new, |s| s.name.clone())
+        let Some(id) = release.sources.first() else {
+            return String::new();
+        };
+        self.ext
+            .sources
+            .iter()
+            .find(|s| &s.id == id)
+            .map_or_else(String::new, |s| s.name.clone())
     }
 
     pub(super) fn enabled_source_names(&self) -> Vec<String> {
@@ -258,12 +328,19 @@ impl App {
 
     pub(super) fn find_next_missing(&self, index: usize) -> Option<(i64, u32)> {
         let state = self.series.as_ref().filter(|s| s.index == index)?;
-        let after = state.states.iter().rposition(|s| *s == mio_core::resume::ResumeState::Watched).map_or(0, |last| last + 1);
+        let after = state
+            .states
+            .iter()
+            .rposition(|s| *s == mio_core::resume::ResumeState::Watched)
+            .map_or(0, |last| last + 1);
         let missing = |row: &Row| match row {
             Row::Remote { show, episode } => Some((*show, *episode)),
             Row::Local(_) => None,
         };
-        state.rows[after..].iter().find_map(missing).or_else(|| state.rows.iter().find_map(missing))
+        state.rows[after..]
+            .iter()
+            .find_map(missing)
+            .or_else(|| state.rows.iter().find_map(missing))
     }
 
     fn decode_known(&self, key: &str) -> Option<bool> {
@@ -271,17 +348,23 @@ impl App {
     }
 
     pub(super) fn learn_decoding(&mut self) {
-        let Some((key, hardware)) = self.player.decode_report() else { return };
+        let Some((key, hardware)) = self.player.decode_report() else {
+            return;
+        };
         if self.decode_known(&key) == Some(hardware) {
             return;
         }
-        let _ = self.store.set_setting(&format!("{DECODED}{key}"), if hardware { "1" } else { "0" });
+        let _ = self
+            .store
+            .set_setting(&format!("{DECODED}{key}"), if hardware { "1" } else { "0" });
         self.decoded.insert(key, hardware);
     }
 
     pub(super) fn release_warn(&self, release: &Release) -> bool {
         release.hard_to_decode
-            && decode_key(release).is_none_or(|key| may_stutter(mio_player::hwdec::answer(key), self.decode_known(key)))
+            && decode_key(release).is_none_or(|key| {
+                may_stutter(mio_player::hwdec::answer(key), self.decode_known(key))
+            })
     }
 
     fn auto_key(show: i64) -> String {
@@ -293,7 +376,11 @@ impl App {
     }
 
     pub(super) fn auto_on(&self, show: i64) -> bool {
-        self.store.setting(&Self::auto_key(show)).ok().flatten().is_some_and(|v| v == "1")
+        self.store
+            .setting(&Self::auto_key(show))
+            .ok()
+            .flatten()
+            .is_some_and(|v| v == "1")
     }
 
     pub(super) fn last_choice(&self, show: i64) -> Option<(String, Option<u32>)> {
@@ -315,7 +402,8 @@ impl App {
             None => (String::new(), String::new(), true),
         };
         let auto = auto && self.auto_on(show);
-        let offline = cfg!(target_os = "linux") && matches!(self.status_info().link, crate::status::Link::Offline);
+        let offline = cfg!(target_os = "linux")
+            && matches!(self.status_info().link, crate::status::Link::Offline);
         self.find_cancel();
         let token = self.find_token();
         self.find = Some(Find {
@@ -323,7 +411,10 @@ impl App {
             title,
             cover,
             episode,
-            wanted: Wanted { episode, ..Wanted::default() },
+            wanted: Wanted {
+                episode,
+                ..Wanted::default()
+            },
             auto,
             batch: false,
             res: 1,
@@ -344,7 +435,9 @@ impl App {
             ui.global::<Overlay>().set_open(FIND);
         }
         if auto {
-            self.push_toast(Toast::new(Kind::Info, "magnet", "Opening torrent").key("torrent-open"));
+            self.push_toast(
+                Toast::new(Kind::Info, "magnet", "Opening torrent").key("torrent-open"),
+            );
         }
         if !offline {
             if waiting {
@@ -358,7 +451,9 @@ impl App {
 
     pub(super) fn find_show_arrived(&mut self, id: i64) {
         let Some(find) = &mut self.find else { return };
-        let Some(show) = self.meta.by_id(id).filter(|s| s.full) else { return };
+        let Some(show) = self.meta.by_id(id).filter(|s| s.full) else {
+            return;
+        };
         if find.show != id || !find.waiting {
             return;
         }
@@ -375,9 +470,10 @@ impl App {
     }
 
     fn find_wait_for_details(&mut self, token: u64) {
-        self.find_wait.start(TimerMode::SingleShot, DETAILS_WAIT, move || {
-            with_app(|app| app.find_deadline(token));
-        });
+        self.find_wait
+            .start(TimerMode::SingleShot, DETAILS_WAIT, move || {
+                with_app(|app| app.find_deadline(token));
+            });
     }
 
     fn find_deadline(&mut self, token: u64) {
@@ -402,7 +498,11 @@ impl App {
         self.find_token();
     }
 
-    pub(super) fn search_request(&self, show: i64, episode: u32) -> Option<(SearchRequest, Wanted)> {
+    pub(super) fn search_request(
+        &self,
+        show: i64,
+        episode: u32,
+    ) -> Option<(SearchRequest, Wanted)> {
         let info = self.meta.by_id(show)?;
         let query = build_query(info, Some(episode), RESOLUTION);
         let wanted = Wanted {
@@ -416,7 +516,10 @@ impl App {
             movie: info.is_movie(),
             batch: true,
             query: Some(query),
-            prefs: Prefs { resolution: RESOLUTION.into(), seed_floor: SEED_FLOOR },
+            prefs: Prefs {
+                resolution: RESOLUTION.into(),
+                seed_floor: SEED_FLOOR,
+            },
         };
         Some((request, wanted))
     }
@@ -424,7 +527,9 @@ impl App {
     fn find_search(&mut self) {
         let Some(find) = &self.find else { return };
         let (show, episode) = (find.show, find.episode);
-        let Some((request, wanted)) = self.search_request(show, episode) else { return };
+        let Some((request, wanted)) = self.search_request(show, episode) else {
+            return;
+        };
         let asked: Vec<(String, String)> = self
             .ext
             .sources
@@ -448,7 +553,11 @@ impl App {
     }
 
     fn find_update(&mut self, token: u64, outcome: SearchOutcome, done: bool) {
-        let warns: Vec<bool> = outcome.releases.iter().map(|r| self.release_warn(r)).collect();
+        let warns: Vec<bool> = outcome
+            .releases
+            .iter()
+            .map(|r| self.release_warn(r))
+            .collect();
         let Some(find) = &mut self.find else { return };
         if find.token != token {
             return;
@@ -515,13 +624,23 @@ impl App {
             return;
         }
         let Some(link) = Link::from_release(&release.link, &release.hash) else {
-            self.push_toast(Toast::new(Kind::Warn, "magnet", "Could not open this torrent"));
+            self.push_toast(Toast::new(
+                Kind::Warn,
+                "magnet",
+                "Could not open this torrent",
+            ));
             return;
         };
         let choice = choice_of(release);
         let source = self.source_name(release);
         let Some(find) = &self.find else { return };
-        let target = Target { show: find.show, title: find.title.clone(), wanted: find.wanted, choice, source };
+        let target = Target {
+            show: find.show,
+            title: find.title.clone(),
+            wanted: find.wanted,
+            choice,
+            source,
+        };
         if let Some(ui) = self.ui() {
             ui.global::<Overlay>().set_open(0);
         }
@@ -583,9 +702,14 @@ impl App {
     }
 
     pub(super) fn find_toggle_auto(&mut self) {
-        let Some(show) = self.find.as_ref().map(|f| f.show) else { return };
+        let Some(show) = self.find.as_ref().map(|f| f.show) else {
+            return;
+        };
         let on = !self.auto_on(show);
-        if let Err(e) = self.store.set_setting(&Self::auto_key(show), if on { "1" } else { "0" }) {
+        if let Err(e) = self
+            .store
+            .set_setting(&Self::auto_key(show), if on { "1" } else { "0" })
+        {
             eprintln!("mio: cannot save the auto-pick choice: {e:#}");
         }
         self.sync_find();
@@ -594,7 +718,9 @@ impl App {
     pub(super) fn find_retry(&mut self) {
         let Some(find) = &mut self.find else { return };
         let show = find.show;
-        let Some(asked_again) = find.retry() else { return };
+        let Some(asked_again) = find.retry() else {
+            return;
+        };
         if asked_again {
             self.meta.ask_full_again(show);
         }
@@ -607,7 +733,13 @@ impl App {
         let warns: Vec<bool> = self
             .find
             .as_ref()
-            .map(|f| f.outcome.releases.iter().map(|r| self.release_warn(r)).collect())
+            .map(|f| {
+                f.outcome
+                    .releases
+                    .iter()
+                    .map(|r| self.release_warn(r))
+                    .collect()
+            })
             .unwrap_or_default();
         if let Some(find) = &mut self.find {
             find.lay_out(&warns);
@@ -656,7 +788,9 @@ impl App {
             (None, Key::Up) => find.selected -= 1,
             (None, Key::Down) => find.selected = (find.selected + 1).min(rows.saturating_sub(1)),
             (None, Key::PageUp) => find.selected = find.selected.saturating_sub(ROW),
-            (None, Key::PageDown) => find.selected = (find.selected + ROW).min(rows.saturating_sub(1)),
+            (None, Key::PageDown) => {
+                find.selected = (find.selected + ROW).min(rows.saturating_sub(1))
+            }
             (None, Key::Home) => find.selected = 0,
             (None, Key::End) => find.selected = rows.saturating_sub(1),
             (None, Key::Enter | Key::Space) => match state {
@@ -679,7 +813,10 @@ impl App {
     fn find_state(&self) -> i32 {
         let Some(find) = &self.find else { return 0 };
         let failed = find.outcome.failures.len();
-        let all_failed = !find.searching && !find.asked.is_empty() && failed >= find.asked.len() && find.outcome.releases.is_empty();
+        let all_failed = !find.searching
+            && !find.asked.is_empty()
+            && failed >= find.asked.len()
+            && find.outcome.releases.is_empty();
         if find.offline || all_failed {
             2
         } else if !find.searching && !find.waiting && find.shown.is_empty() {
@@ -697,7 +834,12 @@ impl App {
         let names = |r: &Release| {
             r.sources
                 .first()
-                .map(|id| find.asked.iter().find(|(i, _)| i == id).map_or(id.clone(), |(_, n)| n.clone()))
+                .map(|id| {
+                    find.asked
+                        .iter()
+                        .find(|(i, _)| i == id)
+                        .map_or(id.clone(), |(_, n)| n.clone())
+                })
                 .unwrap_or_default()
         };
         let rows: Vec<ReleaseData> = find
@@ -728,29 +870,49 @@ impl App {
                 })
             })
             .collect();
-        let in_scope = find.outcome.releases.iter().filter(|r| find.scope_matches(r)).count();
+        let in_scope = find
+            .outcome
+            .releases
+            .iter()
+            .filter(|r| find.scope_matches(r))
+            .count();
         let n = if find.searching || find.waiting {
             find.outcome.answered.len() + find.outcome.failures.len()
         } else {
             find.asked.len()
         };
-        let extensions = if n == 1 { "1 extension".to_owned() } else { format!("{n} extensions") };
+        let extensions = if n == 1 {
+            "1 extension".to_owned()
+        } else {
+            format!("{n} extensions")
+        };
         let summary = if state == 2 {
             "No internet connection".to_owned()
         } else {
             match in_scope {
-                0 if !(find.searching || find.waiting) => format!("{extensions} searched · no releases"),
+                0 if !(find.searching || find.waiting) => {
+                    format!("{extensions} searched · no releases")
+                }
                 1 => format!("{extensions} searched · 1 release"),
                 m => format!("{extensions} searched · {m} releases"),
             }
         };
         let (empty_title, empty_hint) = if state == 2 {
-            ("You're offline".to_owned(), "Connect to Wi-Fi to search for torrents".to_owned())
+            (
+                "You're offline".to_owned(),
+                "Connect to Wi-Fi to search for torrents".to_owned(),
+            )
         } else {
-            let what = if find.batch { "batches".to_owned() } else { format!("episode {}", find.episode) };
+            let what = if find.batch {
+                "batches".to_owned()
+            } else {
+                format!("episode {}", find.episode)
+            };
             (
                 format!("No releases for {what}"),
-                format!("Try Batch, another resolution, or turn off Hide fewer than {SEED_FLOOR} seeds"),
+                format!(
+                    "Try Batch, another resolution, or turn off Hide fewer than {SEED_FLOOR} seeds"
+                ),
             )
         };
         let sources: Vec<PickerSourceData> = find
@@ -760,7 +922,12 @@ impl App {
                 let failed = find.outcome.failures.iter().any(|f| &f.source == id);
                 PickerSourceData {
                     name: name.as_str().into(),
-                    note: if failed { "· couldn't be reached" } else { "· no results" }.into(),
+                    note: if failed {
+                        "· couldn't be reached"
+                    } else {
+                        "· no results"
+                    }
+                    .into(),
                     failed,
                 }
             })
@@ -774,7 +941,10 @@ impl App {
                 |r| {
                     let group = r.group.clone().unwrap_or_else(|| names(r));
                     let quality = quality_label(r.resolution);
-                    [group, quality].iter().filter(|s| !s.is_empty()).fold("Play".to_owned(), |a, s| format!("{a} {s}"))
+                    [group, quality]
+                        .iter()
+                        .filter(|s| !s.is_empty())
+                        .fold("Play".to_owned(), |a, s| format!("{a} {s}"))
                 },
             );
         let cover = self.meta.image(&find.cover, ArtKind::Cover);
@@ -884,7 +1054,8 @@ mod tests {
     #[test]
     fn up_next_with_auto_pick_on_takes_the_pick_and_offers_no_change() {
         let list = vec![release("A", 1080, 900), release("B", 1080, 300)];
-        let pick = choose_up_next(&list, true, Some(("B", Some(1080))), |_| false).expect("a release");
+        let pick =
+            choose_up_next(&list, true, Some(("B", Some(1080))), |_| false).expect("a release");
         assert_eq!(pick.release.group.as_deref(), Some("B"));
         assert!(!pick.change);
     }
@@ -892,20 +1063,36 @@ mod tests {
     #[test]
     fn up_next_with_auto_pick_off_takes_the_top_result_and_offers_change() {
         let list = vec![release("A", 1080, 900), release("B", 1080, 300)];
-        let pick = choose_up_next(&list, false, Some(("B", Some(1080))), |_| false).expect("a release");
+        let pick =
+            choose_up_next(&list, false, Some(("B", Some(1080))), |_| false).expect("a release");
         assert_eq!(pick.release.group.as_deref(), Some("A"));
         assert!(pick.change);
         let stutter = |r: &Release| r.group.as_deref() == Some("A");
-        assert_eq!(choose_up_next(&list, false, None, stutter).unwrap().release.group.as_deref(), Some("B"));
+        assert_eq!(
+            choose_up_next(&list, false, None, stutter)
+                .unwrap()
+                .release
+                .group
+                .as_deref(),
+            Some("B")
+        );
         assert!(choose_up_next(&[release("A", 1080, 0)], false, None, |_| false).is_none());
         assert!(choose_up_next(&[], false, None, |_| false).is_none());
         let batches = vec![batch("C", 1080, 50)];
-        assert!(is_batch(&choose_up_next(&batches, false, None, |_| false).unwrap().release));
+        assert!(is_batch(
+            &choose_up_next(&batches, false, None, |_| false)
+                .unwrap()
+                .release
+        ));
     }
 
     #[test]
     fn auto_pick_prefers_last_group_and_resolution() {
-        let mut list = vec![release("A", 1080, 900), release("B", 1080, 300), release("B", 720, 700)];
+        let mut list = vec![
+            release("A", 1080, 900),
+            release("B", 1080, 300),
+            release("B", 720, 700),
+        ];
         list[0].best = true;
         assert_eq!(choose(&list, Some(("b", Some(1080))), |_| false), Some(1));
         assert_eq!(choose(&list, Some(("b", Some(480))), |_| false), Some(0));
@@ -914,7 +1101,11 @@ mod tests {
 
     #[test]
     fn auto_pick_skips_what_may_stutter_while_something_else_fits() {
-        let mut list = vec![release("A", 1080, 900), release("B", 1080, 2), release("C", 1080, 50)];
+        let mut list = vec![
+            release("A", 1080, 900),
+            release("B", 1080, 2),
+            release("C", 1080, 50),
+        ];
         list[0].best = true;
         let warn = |r: &Release| r.group.as_deref() == Some("A");
         assert_eq!(choose(&list, None, warn), Some(2));
@@ -968,11 +1159,20 @@ mod tests {
     #[test]
     fn auto_pick_takes_a_batch_only_when_no_episode_release_fits() {
         let batches = vec![batch("A", 1080, 900)];
-        assert_eq!(pick_release(&batches, None, |_| false).and_then(|r| r.group), Some("A".to_string()));
+        assert_eq!(
+            pick_release(&batches, None, |_| false).and_then(|r| r.group),
+            Some("A".to_string())
+        );
         let mixed = vec![batch("A", 1080, 900), release("B", 1080, 40)];
-        assert_eq!(pick_release(&mixed, None, |_| false).and_then(|r| r.group), Some("B".to_string()));
+        assert_eq!(
+            pick_release(&mixed, None, |_| false).and_then(|r| r.group),
+            Some("B".to_string())
+        );
         let stutter = |r: &Release| r.group.as_deref() == Some("B");
-        assert_eq!(pick_release(&mixed, None, stutter).and_then(|r| r.group), Some("A".to_string()));
+        assert_eq!(
+            pick_release(&mixed, None, stutter).and_then(|r| r.group),
+            Some("A".to_string())
+        );
         assert!(pick_release(&[], None, |_| false).is_none());
     }
 
@@ -980,13 +1180,25 @@ mod tests {
     fn auto_pick_takes_a_healthy_batch_over_a_dying_episode_release() {
         let name = |r: Option<Release>| r.and_then(|r| r.group);
         let dying = vec![release("E", 1080, 1), batch("B", 1080, 900)];
-        assert_eq!(name(pick_release(&dying, None, |_| false)), Some("B".to_string()));
+        assert_eq!(
+            name(pick_release(&dying, None, |_| false)),
+            Some("B".to_string())
+        );
         let healthy = vec![release("E", 1080, 40), batch("B", 1080, 900)];
-        assert_eq!(name(pick_release(&healthy, None, |_| false)), Some("E".to_string()));
+        assert_eq!(
+            name(pick_release(&healthy, None, |_| false)),
+            Some("E".to_string())
+        );
         let thin = vec![batch("B", 1080, 2), release("E", 1080, 1)];
-        assert_eq!(name(pick_release(&thin, None, |_| false)), Some("E".to_string()));
+        assert_eq!(
+            name(pick_release(&thin, None, |_| false)),
+            Some("E".to_string())
+        );
         let stutter = |r: &Release| r.group.as_deref() == Some("E");
-        assert_eq!(name(pick_release(&healthy, None, stutter)), Some("B".to_string()));
+        assert_eq!(
+            name(pick_release(&healthy, None, stutter)),
+            Some("B".to_string())
+        );
         let dead = vec![release("E", 1080, 0), batch("B", 1080, 0)];
         assert!(pick_release(&dead, None, |_| false).is_none());
         assert!(pick_release(&dead, None, |_| true).is_none());
@@ -1033,7 +1245,10 @@ mod tests {
     #[test]
     fn dates_and_counts_read_short() {
         assert_eq!(parse_date("2024-01-02T03:04:05.000Z"), Some(1_704_164_645));
-        assert_eq!(age_label("2024-01-02T03:04:05.000Z", 1_704_164_645 + 2 * 3600 + 5), "2 h");
+        assert_eq!(
+            age_label("2024-01-02T03:04:05.000Z", 1_704_164_645 + 2 * 3600 + 5),
+            "2 h"
+        );
         assert_eq!(age_label("", 5), "");
         assert_eq!(count_label(2100), "2.1k");
         assert_eq!(count_label(2000), "2k");

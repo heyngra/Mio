@@ -30,7 +30,9 @@ fn engine(peers: Vec<SocketAddr>) -> Engine {
 
 fn open(engine: &Engine, fixture: &Fixture) -> Meta {
     let (tx, rx) = mpsc::channel();
-    engine.open(Link::File(fixture.torrent_bytes.clone()), move |m| tx.send(m).unwrap());
+    engine.open(Link::File(fixture.torrent_bytes.clone()), move |m| {
+        tx.send(m).unwrap()
+    });
     wait(&rx).expect("metadata")
 }
 
@@ -42,7 +44,11 @@ fn stream(engine: &Engine, file: usize) -> String {
 
 fn prebuffer(engine: &Engine, fixture: &Fixture, file: usize) -> Prebuffered {
     let (tx, rx) = mpsc::channel();
-    engine.prebuffer(Link::File(fixture.torrent_bytes.clone()), move |_| Some(file), move |r| tx.send(r).unwrap());
+    engine.prebuffer(
+        Link::File(fixture.torrent_bytes.clone()),
+        move |_| Some(file),
+        move |r| tx.send(r).unwrap(),
+    );
     wait(&rx).expect("prebuffer")
 }
 
@@ -58,8 +64,13 @@ fn request(url: &str, range: &str) -> (TcpStream, String) {
     let rest = url.trim_start_matches("http://");
     let (addr, path) = rest.split_once('/').unwrap();
     let mut sock = TcpStream::connect(addr).unwrap();
-    sock.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
-    write!(sock, "GET /{path} HTTP/1.1\r\nHost: x\r\nRange: bytes={range}\r\nConnection: close\r\n\r\n").unwrap();
+    sock.set_read_timeout(Some(Duration::from_secs(60)))
+        .unwrap();
+    write!(
+        sock,
+        "GET /{path} HTTP/1.1\r\nHost: x\r\nRange: bytes={range}\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
     let mut head = Vec::new();
     let mut byte = [0u8; 1];
     while !head.ends_with(b"\r\n\r\n") {
@@ -73,7 +84,12 @@ fn expect_bytes(sock: &mut TcpStream, start: u64, len: u64) {
     let mut buf = vec![0u8; len as usize];
     sock.read_exact(&mut buf).unwrap();
     for (i, b) in buf.iter().enumerate() {
-        assert_eq!(*b, byte_at(start + i as u64), "wrong byte at {}", start + i as u64);
+        assert_eq!(
+            *b,
+            byte_at(start + i as u64),
+            "wrong byte at {}",
+            start + i as u64
+        );
     }
 }
 
@@ -104,21 +120,36 @@ fn the_ram_route_serves_only_what_is_held_and_asks_the_swarm_for_nothing() {
     });
     let held_before = engine.held_pieces();
     let fetched_before = engine.stats().session_down;
-    let ram_url = engine.thumbnail_url().expect("a thumbnail address while a file streams");
-    assert!(ram_url.starts_with(&url) && ram_url.ends_with("/ram"), "{ram_url}");
+    let ram_url = engine
+        .thumbnail_url()
+        .expect("a thumbnail address while a file streams");
+    assert!(
+        ram_url.starts_with(&url) && ram_url.ends_with("/ram"),
+        "{ram_url}"
+    );
 
-    assert!((0..12).all(|p| held_before.contains(&p)), "the first 3 MiB are not held: {held_before:?}");
+    assert!(
+        (0..12).all(|p| held_before.contains(&p)),
+        "the first 3 MiB are not held: {held_before:?}"
+    );
     let (mut sock, head) = request(&ram_url, "1000-70999");
     assert!(head.starts_with("HTTP/1.1 206"), "{head}");
     expect_bytes(&mut sock, 1000, 70_000);
     drop(sock);
 
-    for range in ["30000000-30100000", "30000000-", &format!("0-{}", FILE_LEN - 1)] {
+    for range in [
+        "30000000-30100000",
+        "30000000-",
+        &format!("0-{}", FILE_LEN - 1),
+    ] {
         let (_, head) = request(&ram_url, range);
         assert!(head.starts_with("HTTP/1.1 416"), "{range}: {head}");
     }
     let (mut sock, head) = request(&ram_url, "0-");
-    assert!(head.starts_with("HTTP/1.1 206") && head.contains("Content-Range: bytes 0-"), "{head}");
+    assert!(
+        head.starts_with("HTTP/1.1 206") && head.contains("Content-Range: bytes 0-"),
+        "{head}"
+    );
     expect_bytes(&mut sock, 0, 64 * 1024);
     drop(sock);
 
@@ -148,20 +179,33 @@ fn two_streams_of_a_batch_each_stay_within_their_own_lookahead() {
     let held = prebuffer(&engine, &fixture, 1);
     assert_eq!(held.file, 1);
     let target = SHARE - 2 * PIECE;
-    until("the pre-buffer fills", || engine.prebuffer_stats().is_some_and(|s| s.held >= target));
+    until("the pre-buffer fills", || {
+        engine.prebuffer_stats().is_some_and(|s| s.held >= target)
+    });
     until("the playing window fills", || {
         let first = 10 * MIB / PIECE;
-        engine.held_pieces().iter().filter(|p| (u64::from(**p)) >= first).count() >= 20
+        engine
+            .held_pieces()
+            .iter()
+            .filter(|p| (u64::from(**p)) >= first)
+            .count()
+            >= 20
     });
     std::thread::sleep(Duration::from_secs(2));
 
     let next_start = episode / PIECE;
     let pieces = engine.held_pieces();
-    let (playing, next): (Vec<u64>, Vec<u64>) =
-        pieces.iter().map(|p| u64::from(*p)).partition(|p| *p < next_start);
+    let (playing, next): (Vec<u64>, Vec<u64>) = pieces
+        .iter()
+        .map(|p| u64::from(*p))
+        .partition(|p| *p < next_start);
     let next_last = next.iter().max().copied().unwrap() - next_start;
     assert!(next.iter().min().copied().unwrap() >= next_start);
-    assert!((next_last + 1) * PIECE <= SHARE, "the pre-buffer reaches {} bytes", (next_last + 1) * PIECE);
+    assert!(
+        (next_last + 1) * PIECE <= SHARE,
+        "the pre-buffer reaches {} bytes",
+        (next_last + 1) * PIECE
+    );
     let window = BUDGET - SHARE;
     let ahead = (window - (KEEP_BEHIND + 2 * PIECE)).max(2 * PIECE);
     let head = 10 * MIB / PIECE;
@@ -171,8 +215,15 @@ fn two_streams_of_a_batch_each_stay_within_their_own_lookahead() {
         "the playing stream reaches {} bytes ahead of its reader, its window is {ahead}",
         (last - head + 1) * PIECE
     );
-    assert!((last - head + 1) * PIECE > SHARE, "the playing stream's lookahead is larger than the pre-buffer's");
-    assert!(engine.ram_total() <= BUDGET + 4 * PIECE, "{} bytes in RAM", engine.ram_total());
+    assert!(
+        (last - head + 1) * PIECE > SHARE,
+        "the playing stream's lookahead is larger than the pre-buffer's"
+    );
+    assert!(
+        engine.ram_total() <= BUDGET + 4 * PIECE,
+        "{} bytes in RAM",
+        engine.ram_total()
+    );
     engine.stop();
 }
 
@@ -219,10 +270,19 @@ fn the_prebuffer_stays_in_its_share_and_the_total_in_the_budget() {
     }
     reader.join().unwrap();
     assert!(filled, "the pre-buffer never filled");
-    assert!(peak_next <= SHARE, "the pre-buffer held {peak_next} bytes, its share is {SHARE}");
-    assert!(peak_total <= BUDGET + 4 * PIECE, "{peak_total} bytes in RAM, the budget is {BUDGET}");
+    assert!(
+        peak_next <= SHARE,
+        "the pre-buffer held {peak_next} bytes, its share is {SHARE}"
+    );
+    assert!(
+        peak_total <= BUDGET + 4 * PIECE,
+        "{peak_total} bytes in RAM, the budget is {BUDGET}"
+    );
     engine.stop();
-    assert!(engine.prebuffer_stats().is_none(), "stopping drops the pre-buffer");
+    assert!(
+        engine.prebuffer_stats().is_none(),
+        "stopping drops the pre-buffer"
+    );
 }
 
 #[test]
@@ -234,24 +294,45 @@ fn a_prebuffered_torrent_that_plays_starts_from_ram_and_replaces_the_open_one() 
     open(&engine, &first);
     let _url = stream(&engine, 0);
     prebuffer(&engine, &second, 0);
-    until("the pre-buffer fills", || engine.prebuffer_stats().is_some_and(|s| s.held >= SHARE - 2 * PIECE));
+    until("the pre-buffer fills", || {
+        engine
+            .prebuffer_stats()
+            .is_some_and(|s| s.held >= SHARE - 2 * PIECE)
+    });
 
     let started = Instant::now();
     let meta = open(&engine, &second);
-    assert!(started.elapsed() < Duration::from_secs(2), "opening took {:?}", started.elapsed());
-    let hash = librqbit::torrent_from_bytes(&second.torrent_bytes).unwrap().info_hash.as_string();
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "opening took {:?}",
+        started.elapsed()
+    );
+    let hash = librqbit::torrent_from_bytes(&second.torrent_bytes)
+        .unwrap()
+        .info_hash
+        .as_string();
     assert_eq!(meta.info_hash, hash);
     let url = stream(&engine, 0);
-    assert!(engine.prebuffer_stats().is_none(), "it is the open torrent now");
+    assert!(
+        engine.prebuffer_stats().is_none(),
+        "it is the open torrent now"
+    );
     assert!(engine.is_open());
 
     let pieces = engine.held_pieces();
-    assert!((0..12).all(|p| pieces.contains(&p)), "the first pieces are not in RAM: {pieces:?}");
+    assert!(
+        (0..12).all(|p| pieces.contains(&p)),
+        "the first pieces are not in RAM: {pieces:?}"
+    );
     let started = Instant::now();
     let (mut sock, head) = request(&url, "0-1048575");
     assert!(head.starts_with("HTTP/1.1 206"), "{head}");
     expect_bytes(&mut sock, 0, MIB);
-    assert!(started.elapsed() < Duration::from_secs(1), "the first megabyte took {:?}", started.elapsed());
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "the first megabyte took {:?}",
+        started.elapsed()
+    );
     engine.stop();
 }
 
@@ -261,13 +342,26 @@ fn a_small_file_of_the_open_torrent_is_read_whole_into_memory() {
     let fixture = rt
         .block_on(Fixture::with_files(
             "subtitle",
-            &[("Show/Show - 01.mkv", 8 * MIB), ("Show/Subs/Show - 01.eng.ass", 300_000)],
+            &[
+                ("Show/Show - 01.mkv", 8 * MIB),
+                ("Show/Subs/Show - 01.eng.ass", 300_000),
+            ],
         ))
         .unwrap();
     let engine = engine(vec![fixture.seeder_addr]);
     let meta = open(&engine, &fixture);
-    let sub = meta.files.iter().find(|f| f.path.ends_with(".ass")).expect("the subtitle is listed").clone();
-    let video = meta.files.iter().find(|f| f.path.ends_with(".mkv")).unwrap().index;
+    let sub = meta
+        .files
+        .iter()
+        .find(|f| f.path.ends_with(".ass"))
+        .expect("the subtitle is listed")
+        .clone();
+    let video = meta
+        .files
+        .iter()
+        .find(|f| f.path.ends_with(".mkv"))
+        .unwrap()
+        .index;
     let read = |hash: &str, file: usize, max: u64| {
         let (tx, rx) = mpsc::channel();
         engine.read_file(hash, file, max, move |r| tx.send(r).unwrap());
@@ -278,8 +372,18 @@ fn a_small_file_of_the_open_torrent_is_read_whole_into_memory() {
 
     let bytes = read(&meta.info_hash, sub.index, MIB).expect("the subtitle comes whole");
     assert_eq!(bytes.len() as u64, sub.size);
-    assert!(bytes.iter().enumerate().all(|(i, b)| *b == byte_at(i as u64)), "wrong bytes");
-    assert!(read(&meta.info_hash, sub.index, 1000).unwrap_err().contains("more than"));
+    assert!(
+        bytes
+            .iter()
+            .enumerate()
+            .all(|(i, b)| *b == byte_at(i as u64)),
+        "wrong bytes"
+    );
+    assert!(
+        read(&meta.info_hash, sub.index, 1000)
+            .unwrap_err()
+            .contains("more than")
+    );
     assert!(read(&"0".repeat(40), sub.index, MIB).is_err());
     assert!(read(&meta.info_hash, 99, MIB).is_err());
     engine.stop();

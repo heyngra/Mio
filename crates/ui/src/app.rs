@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use anyhow::Result;
 use mio_core::chapters::skip_target;
 use mio_core::library::{Library, build_library};
 use mio_core::media::MediaKey;
@@ -16,18 +17,16 @@ use mio_store::{Store, WatchRecord};
 use mio_system::Backlight;
 use mio_system::stick::Stick;
 use mio_system::wifi::{Network, Wifi};
-use anyhow::Result;
 use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use crate::browser::BrowserState;
 use crate::display;
-use crate::theme;
 use crate::fmt;
 use crate::gesture::{Gesture, Taps};
 use crate::home::HomeState;
-use crate::library::LibraryState;
 use crate::input::{self, Input, Key};
+use crate::library::LibraryState;
 use crate::metrics::Counters;
 use crate::nav::ListNav;
 use crate::onboarding;
@@ -35,6 +34,7 @@ use crate::rows::{Marker, Row, model_index};
 use crate::screen::{Action, BrowseMode, Screen};
 use crate::series::SeriesState;
 use crate::settings::{DataState, FoldersState, Outcome, Prefs, SettingsState};
+use crate::theme;
 use crate::tracks::{Menu, next_in_cycle};
 use crate::video::Video;
 use crate::wifi_screen::{self, NetAction, WifiState};
@@ -42,20 +42,20 @@ use crate::{AppWindow, RowData};
 
 mod browse;
 mod cardmenu;
+mod choiceui;
 mod extensionsui;
-mod findui;
 mod field;
+mod findui;
 mod metaui;
+mod onboardingui;
 mod picker;
+mod playerui;
 mod preview;
 mod schedule;
-mod shows;
-mod choiceui;
-mod onboardingui;
-mod sheets;
-mod playerui;
 mod settingsui;
+mod sheets;
 mod shell;
+mod shows;
 mod system;
 mod torrents;
 mod torrentset;
@@ -120,7 +120,8 @@ impl ScaleState {
     }
 
     fn set_pick(&self, pick: Option<f32>) {
-        self.pick.store(pick.map_or(0, f32::to_bits), Ordering::Release);
+        self.pick
+            .store(pick.map_or(0, f32::to_bits), Ordering::Release);
     }
 
     fn set_auto(&self, auto: f32) {
@@ -279,10 +280,13 @@ struct Facets {
 
 impl Facets {
     fn is_empty(&self) -> bool {
-        self.genre.is_none() && self.year.is_none() && self.season.is_none() && self.format.is_none() && self.status.is_none()
+        self.genre.is_none()
+            && self.year.is_none()
+            && self.season.is_none()
+            && self.format.is_none()
+            && self.status.is_none()
     }
 }
-
 
 struct PlayerView {
     back_to: Screen,
@@ -974,7 +978,9 @@ fn wire_callbacks(ui: &AppWindow) {
     });
     b.on_shelf_more(|row| {
         with_app(|a| {
-            let Some(shelf) = a.home.shelves.get(row as usize) else { return };
+            let Some(shelf) = a.home.shelves.get(row as usize) else {
+                return;
+            };
             let (title, schedule) = (shelf.title.clone(), shelf.more == "Schedule");
             if schedule {
                 a.navigate(3);
@@ -1146,7 +1152,11 @@ impl App {
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_else(|| folder.display().to_string());
-            places.push(Place { name, path: folder, locked: false });
+            places.push(Place {
+                name,
+                path: folder,
+                locked: false,
+            });
         }
         if let Some(b) = &mut self.browser {
             b.mounting = false;
@@ -1199,15 +1209,26 @@ impl App {
             }
         }
         let loaded = match &stream {
-            Some(s) => self.player.load_stream(&s.url, start, self.torrents.mpv_cache()),
+            Some(s) => self
+                .player
+                .load_stream(&s.url, start, self.torrents.mpv_cache()),
             None => self.player.load(&path, start),
         };
         if let Err(e) = loaded {
             eprintln!("mio: cannot load {}: {e:#}", path.display());
         }
-        let series = if stream.is_some() { None } else { series.or_else(|| self.find_series(&path)) };
+        let series = if stream.is_some() {
+            None
+        } else {
+            series.or_else(|| self.find_series(&path))
+        };
         let next = series
-            .and_then(|i| self.library.series.get(i).map(|s| (s, self.series_remote(s))))
+            .and_then(|i| {
+                self.library
+                    .series
+                    .get(i)
+                    .map(|s| (s, self.series_remote(s)))
+            })
             .and_then(|(s, remote)| {
                 Some(match crate::series::next_row(s, &remote, &path)? {
                     crate::series::Row::Local(i) => Next::File(s.episodes[i].file.path.clone()),
@@ -1215,7 +1236,10 @@ impl App {
                 })
             });
         let next = match &stream {
-            Some(s) => s.next.map(Next::Stream).or_else(|| self.stream_next_find(&s.key)),
+            Some(s) => s
+                .next
+                .map(Next::Stream)
+                .or_else(|| self.stream_next_find(&s.key)),
             None => next,
         };
         self.upnext_reset(stream.is_none());
@@ -1472,7 +1496,6 @@ impl App {
         self.retime();
     }
 
-
     fn tick(&mut self) {
         if self.screen != Screen::Player {
             return;
@@ -1509,14 +1532,12 @@ impl App {
         )
     }
 
-
     fn pointer_moved(&mut self) {
         if self.ignore_input || self.screen != Screen::Player {
             return;
         }
         self.poke_overlay(false);
     }
-
 
     fn set_volume_fraction(&mut self, fraction: f32) {
         self.prefs.volume = (fraction * 100.0).round().clamp(0.0, 100.0) as u8;
@@ -1560,7 +1581,6 @@ impl App {
             self.save_failed = true;
         }
     }
-
 
     fn input_player(&mut self, input: Input) -> Option<Action> {
         if self.view.menu.is_some() {
@@ -1615,7 +1635,6 @@ impl App {
         None
     }
 
-
     fn cycle_audio(&self) {
         let s = &self.pstate;
         if !s.audio_tracks.is_empty() {
@@ -1657,7 +1676,9 @@ impl App {
             }
         }
         if self.home_history {
-            let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs() as i64);
             let local = now + mio_system::timezone::offset_minutes() * 60;
             let today = now - local.rem_euclid(86_400);
             self.home = HomeState::history(&history, &self.library, today);
@@ -1694,7 +1715,9 @@ impl App {
             .enumerate()
             .filter_map(|(i, series)| {
                 let show = self.meta.series(series)?;
-                let at = show.next_airing.filter(|at| *at > now && *at < now + 7 * 86_400)?;
+                let at = show
+                    .next_airing
+                    .filter(|at| *at > now && *at < now + 7 * 86_400)?;
                 Some((at, i, show.next_episode?))
             })
             .collect();
@@ -1705,7 +1728,10 @@ impl App {
         let cards = airing
             .iter()
             .map(|&(at, i, episode)| crate::home::Card {
-                meta: format!("E{episode} {}", crate::calendar::airs_label(at, now, offset)),
+                meta: format!(
+                    "E{episode} {}",
+                    crate::calendar::airs_label(at, now, offset)
+                ),
                 ..crate::home::series_card(&self.library.series[i], "")
             })
             .collect();
@@ -1716,7 +1742,10 @@ impl App {
             tag_icon: "hard-drive",
             tag_accent: true,
             more: "Schedule",
-            cells: airing.iter().map(|&(_, i, _)| crate::home::Cell::Series(i)).collect(),
+            cells: airing
+                .iter()
+                .map(|&(_, i, _)| crate::home::Cell::Series(i))
+                .collect(),
             cards,
         })
     }
@@ -1731,7 +1760,10 @@ impl App {
     }
 
     fn show_screen(&mut self) {
-        if !matches!(self.screen, Screen::Search | Screen::Shows | Screen::Schedule) {
+        if !matches!(
+            self.screen,
+            Screen::Search | Screen::Shows | Screen::Schedule
+        ) {
             self.cancel_page_retries();
         }
         let Some(ui) = self.ui() else { return };
@@ -1739,30 +1771,19 @@ impl App {
             return;
         }
         let (title, rows, selected, toolbar, note) = match self.screen {
-            Screen::Home | Screen::Library | Screen::Search | Screen::Schedule | Screen::Torrents | Screen::Preview | Screen::Shows => (
-                String::new(),
-                Vec::new(),
-                0,
-                Vec::new(),
-                String::new(),
-            ),
-            Screen::Series => (
-                String::new(),
-                Vec::new(),
-                0,
-                Vec::new(),
-                String::new(),
-            ),
-            Screen::Browser => (
-                String::new(),
-                Vec::new(),
-                0,
-                Vec::new(),
-                String::new(),
-            ),
-            Screen::Settings | Screen::Timezone | Screen::ExtensionSource | Screen::ExtensionChoice => {
-                (String::new(), Vec::new(), 0, Vec::new(), String::new())
-            }
+            Screen::Home
+            | Screen::Library
+            | Screen::Search
+            | Screen::Schedule
+            | Screen::Torrents
+            | Screen::Preview
+            | Screen::Shows => (String::new(), Vec::new(), 0, Vec::new(), String::new()),
+            Screen::Series => (String::new(), Vec::new(), 0, Vec::new(), String::new()),
+            Screen::Browser => (String::new(), Vec::new(), 0, Vec::new(), String::new()),
+            Screen::Settings
+            | Screen::Timezone
+            | Screen::ExtensionSource
+            | Screen::ExtensionChoice => (String::new(), Vec::new(), 0, Vec::new(), String::new()),
             Screen::Wifi => {
                 let rows = self.wifi.rows();
                 let selected = model_index(&rows, self.wifi.nav.index());
@@ -1798,11 +1819,7 @@ impl App {
                         "",
                     )
                 } else {
-                    (
-                        "Keyboard layout",
-                        vec![("Back", Action::Back)],
-                        "",
-                    )
+                    ("Keyboard layout", vec![("Back", Action::Back)], "")
                 };
                 (title.to_string(), rows, selected, toolbar, note.to_string())
             }
@@ -1816,7 +1833,11 @@ impl App {
             Screen::Folders => {
                 let rows = self.folders.rows();
                 let selected = model_index(&rows, self.folders.nav.index());
-                let note = if rows.is_empty() { "No folders yet." } else { "" };
+                let note = if rows.is_empty() {
+                    "No folders yet."
+                } else {
+                    ""
+                };
                 (
                     "Library folders".to_string(),
                     rows,
@@ -1919,7 +1940,9 @@ impl App {
         }
         let typing_screen = password || self.screen == Screen::Search;
 
-        ui.set_osk_visible(typing_screen && self.search.typing && self.search.osk || self.layout_osk());
+        ui.set_osk_visible(
+            typing_screen && self.search.typing && self.search.osk || self.layout_osk(),
+        );
         ui.set_osk_layout(mio_system::current_layout().into());
         self.retime_torrents();
         if std::env::var_os("MIO_LOG_UI").is_some() {
@@ -1959,7 +1982,13 @@ impl App {
 
     fn select(&mut self, item: usize) {
         match self.screen {
-            Screen::Home | Screen::Library | Screen::Search | Screen::Schedule | Screen::Torrents | Screen::Preview | Screen::Shows => {}
+            Screen::Home
+            | Screen::Library
+            | Screen::Search
+            | Screen::Schedule
+            | Screen::Torrents
+            | Screen::Preview
+            | Screen::Shows => {}
             Screen::Series => {
                 if let Some(s) = &mut self.series {
                     s.nav.select(item);
@@ -1987,7 +2016,13 @@ impl App {
 
     fn activate(&mut self, item: usize) -> Option<Action> {
         match self.screen {
-            Screen::Home | Screen::Library | Screen::Search | Screen::Schedule | Screen::Torrents | Screen::Preview | Screen::Shows => None,
+            Screen::Home
+            | Screen::Library
+            | Screen::Search
+            | Screen::Schedule
+            | Screen::Torrents
+            | Screen::Preview
+            | Screen::Shows => None,
             Screen::Series => {
                 let s = self.series.as_ref()?;
                 s.activate(item, self.library.series.get(s.index)?)
@@ -2050,7 +2085,13 @@ impl App {
 
     fn nav_mut(&mut self) -> Option<&mut ListNav> {
         match self.screen {
-            Screen::Home | Screen::Library | Screen::Search | Screen::Schedule | Screen::Torrents | Screen::Preview | Screen::Shows => None,
+            Screen::Home
+            | Screen::Library
+            | Screen::Search
+            | Screen::Schedule
+            | Screen::Torrents
+            | Screen::Preview
+            | Screen::Shows => None,
             Screen::Series => self.series.as_mut().map(|s| &mut s.nav),
             Screen::Browser => self.browser.as_mut().map(|b| &mut b.nav),
             Screen::Settings => Some(&mut self.settings.nav),
@@ -2139,13 +2180,14 @@ impl App {
         let index = self.nav_mut().map_or(0, |n| n.index());
         match (self.screen, input.key) {
             (Screen::Series, Key::Enter) | (Screen::Folders, Key::Enter) => self.activate(index),
-            (Screen::ExtensionSource | Screen::ExtensionChoice, Key::Enter | Key::Space) => self.activate(index),
-            (Screen::ExtensionSource | Screen::ExtensionChoice, Key::Escape | Key::Backspace | Key::Left) => {
-                Some(Action::Back)
+            (Screen::ExtensionSource | Screen::ExtensionChoice, Key::Enter | Key::Space) => {
+                self.activate(index)
             }
-            (Screen::Series | Screen::Folders, Key::Escape | Key::Backspace) => {
-                Some(Action::Back)
-            }
+            (
+                Screen::ExtensionSource | Screen::ExtensionChoice,
+                Key::Escape | Key::Backspace | Key::Left,
+            ) => Some(Action::Back),
+            (Screen::Series | Screen::Folders, Key::Escape | Key::Backspace) => Some(Action::Back),
             (Screen::Wifi | Screen::Keyboard, Key::Enter) => self.activate(index),
             (Screen::Wifi, Key::Char(c)) if c.eq_ignore_ascii_case(&'r') => {
                 Some(Action::RescanWifi)
@@ -2162,11 +2204,18 @@ impl App {
                 let went_up = self.browser.as_mut().is_some_and(|b| b.go_up());
                 if went_up { None } else { Some(Action::Back) }
             }
-            (Screen::Browser, Key::Char(c)) if c.eq_ignore_ascii_case(&'a') && self.browser.as_ref().is_some_and(|b| b.mode != BrowseMode::PickTorrent) => self
-                .browser
-                .as_ref()
-                .and_then(|b| b.current_dir())
-                .map(|d| Action::AddFolder(d.to_path_buf())),
+            (Screen::Browser, Key::Char(c))
+                if c.eq_ignore_ascii_case(&'a')
+                    && self
+                        .browser
+                        .as_ref()
+                        .is_some_and(|b| b.mode != BrowseMode::PickTorrent) =>
+            {
+                self.browser
+                    .as_ref()
+                    .and_then(|b| b.current_dir())
+                    .map(|d| Action::AddFolder(d.to_path_buf()))
+            }
             _ => None,
         }
     }
@@ -2282,7 +2331,12 @@ impl App {
         if !ui.get_osk_visible() || self.osk_kept {
             return;
         }
-        let top = ui.window().size().to_logical(ui.window().scale_factor()).height - ui.global::<crate::Theme>().get_osk_h();
+        let top = ui
+            .window()
+            .size()
+            .to_logical(ui.window().scale_factor())
+            .height
+            - ui.global::<crate::Theme>().get_osk_h();
         if y < top {
             self.close_osk();
         }
@@ -2315,14 +2369,23 @@ impl App {
             Action::Play { path, series } => self.start(path, series),
             Action::MarkSeriesWatched(index) => self.mark_series_watched(index),
             Action::OpenShow(id) => self.open_show(id),
-            Action::Find { show, episode, auto } => self.open_find(show, episode, auto),
+            Action::Find {
+                show,
+                episode,
+                auto,
+            } => self.open_find(show, episode, auto),
             Action::OpenSeries(i) => {
                 if let Some(series) = self.library.series.get(i) {
                     let remote = self.series_remote(series);
                     self.series = Some(SeriesState::open(i, series, &*self.store, remote));
                     if matches!(
                         self.screen,
-                        Screen::Home | Screen::Library | Screen::Search | Screen::Schedule | Screen::Preview | Screen::Shows
+                        Screen::Home
+                            | Screen::Library
+                            | Screen::Search
+                            | Screen::Schedule
+                            | Screen::Preview
+                            | Screen::Shows
                     ) {
                         self.view.series_back = self.screen;
                     }
@@ -2389,7 +2452,12 @@ impl App {
             }
             Action::Back => match self.screen {
                 Screen::Player => self.stop(),
-                Screen::Browser if self.browser.as_ref().is_some_and(|b| b.mode == BrowseMode::PickTorrent) => {
+                Screen::Browser
+                    if self
+                        .browser
+                        .as_ref()
+                        .is_some_and(|b| b.mode == BrowseMode::PickTorrent) =>
+                {
                     self.torrent_pick_cancelled();
                 }
                 Screen::ExtensionSource => self.close_extension_source(),
@@ -2526,7 +2594,9 @@ fn watch_pointer(ui: &AppWindow) {
                 window.with_winit_window(|w| w.set_cursor_visible(true));
                 cursor.set((position.x, position.y));
             }
-            WindowEvent::MouseInput { state, .. } => press = Some((*state == ElementState::Pressed, cursor.get().1)),
+            WindowEvent::MouseInput { state, .. } => {
+                press = Some((*state == ElementState::Pressed, cursor.get().1))
+            }
             _ => {}
         }
         match press {

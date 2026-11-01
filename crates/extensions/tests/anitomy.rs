@@ -18,7 +18,10 @@ fn same(expected: &Value, got: Option<&Value>) -> bool {
     let Some(got) = got else { return false };
     let norm = |v: &Value| -> Vec<String> {
         match v {
-            Value::Array(items) => items.iter().filter_map(|i| i.as_str().map(str::to_lowercase)).collect(),
+            Value::Array(items) => items
+                .iter()
+                .filter_map(|i| i.as_str().map(str::to_lowercase))
+                .collect(),
             Value::String(s) => vec![s.to_lowercase()],
             _ => vec![],
         }
@@ -28,7 +31,8 @@ fn same(expected: &Value, got: Option<&Value>) -> bool {
 
 #[test]
 fn anitomy_cases() {
-    let cases: Vec<Value> = serde_json::from_slice(include_bytes!("fixtures/anitomy-cases.json")).unwrap();
+    let cases: Vec<Value> =
+        serde_json::from_slice(include_bytes!("fixtures/anitomy-cases.json")).unwrap();
     let verbose = std::env::var_os("ANITOMY_VERBOSE").is_some();
     let (mut whole, mut title_ok, mut episode_ok, mut episode_total) = (0, 0, 0, 0);
     let mut per_field: std::collections::BTreeMap<String, (u32, u32)> = Default::default();
@@ -46,7 +50,10 @@ fn anitomy_cases() {
             } else {
                 all = false;
                 if verbose {
-                    eprintln!("MISS {name}: want {expected} got {} <- {input}", got.get(name).unwrap_or(&Value::Null));
+                    eprintln!(
+                        "MISS {name}: want {expected} got {} <- {input}",
+                        got.get(name).unwrap_or(&Value::Null)
+                    );
                 }
             }
         }
@@ -60,7 +67,14 @@ fn anitomy_cases() {
     for (field, (ok, total)) in &per_field {
         eprintln!("{field:<20} {ok}/{total}");
     }
-    eprintln!("whole cases {whole}/{}; anime_title {title_ok}/{}; episode_number {episode_ok}/{episode_total}", cases.len(), cases.len());
+    eprintln!(
+        "whole cases {whole}/{}; anime_title {title_ok}/{}; episode_number {episode_ok}/{episode_total}",
+        cases.len(),
+        cases.len()
+    );
     assert!(title_ok >= 155, "anime_title {title_ok}/251");
-    assert!(episode_ok >= 140, "episode_number {episode_ok}/{episode_total}");
+    assert!(
+        episode_ok >= 140,
+        "episode_number {episode_ok}/{episode_total}"
+    );
 }

@@ -20,15 +20,25 @@ fn update<T: Clone + PartialEq + 'static>(model: &ModelRc<T>, items: &[T]) -> Op
     Some(())
 }
 
-pub fn sync<T: Clone + PartialEq + 'static>(current: ModelRc<T>, items: Vec<T>, set: impl FnOnce(ModelRc<T>)) {
+pub fn sync<T: Clone + PartialEq + 'static>(
+    current: ModelRc<T>,
+    items: Vec<T>,
+    set: impl FnOnce(ModelRc<T>),
+) {
     if update(&current, &items).is_none() {
         set(ModelRc::new(VecModel::from(items)));
     }
 }
 
-pub fn sync_shelves(current: ModelRc<ShelfData>, mut shelves: Vec<ShelfData>, set: impl FnOnce(ModelRc<ShelfData>)) {
+pub fn sync_shelves(
+    current: ModelRc<ShelfData>,
+    mut shelves: Vec<ShelfData>,
+    set: impl FnOnce(ModelRc<ShelfData>),
+) {
     for (i, shelf) in shelves.iter_mut().enumerate() {
-        let Some(old) = current.row_data(i) else { break };
+        let Some(old) = current.row_data(i) else {
+            break;
+        };
         if old.title != shelf.title || old.wide != shelf.wide {
             continue;
         }

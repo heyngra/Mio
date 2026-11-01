@@ -38,7 +38,11 @@ pub struct Remote {
 
 pub fn remote_of(season: u32, show: &Show) -> Option<Remote> {
     let count = show.aired()?;
-    (count > 0).then_some(Remote { season, show: show.id, count })
+    (count > 0).then_some(Remote {
+        season,
+        show: show.id,
+        count,
+    })
 }
 
 pub struct SeriesState {
@@ -62,12 +66,17 @@ fn rows_of(series: &Series, remotes: &[Remote]) -> Vec<Row> {
     }
     let season_of = |i: usize| series.episodes[i].parsed.season.unwrap_or(1).max(1);
     let number = |i: usize| series.episodes[i].parsed.episode.as_ref().map(|n| n.number);
-    let mut seasons: Vec<u32> = (0..series.episodes.len()).map(season_of).chain(remotes.iter().map(|r| r.season)).collect();
+    let mut seasons: Vec<u32> = (0..series.episodes.len())
+        .map(season_of)
+        .chain(remotes.iter().map(|r| r.season))
+        .collect();
     seasons.sort_unstable();
     seasons.dedup();
     let mut rows = Vec::new();
     for season in seasons {
-        let locals: Vec<usize> = (0..series.episodes.len()).filter(|&i| season_of(i) == season).collect();
+        let locals: Vec<usize> = (0..series.episodes.len())
+            .filter(|&i| season_of(i) == season)
+            .collect();
         let Some(remote) = remotes.iter().find(|r| r.season == season) else {
             rows.extend(locals.into_iter().map(Row::Local));
             continue;
@@ -83,7 +92,10 @@ fn rows_of(series: &Series, remotes: &[Remote]) -> Vec<Row> {
                 }
             }
             if !found {
-                rows.push(Row::Remote { show: remote.show, episode: n });
+                rows.push(Row::Remote {
+                    show: remote.show,
+                    episode: n,
+                });
             }
         }
         rows.extend(locals.into_iter().filter(|&i| !placed[i]).map(Row::Local));
@@ -398,7 +410,11 @@ mod tests {
                 updated_at: 1,
             })
             .unwrap();
-        let remote = vec![Remote { season: 1, show: 7, count: 6 }];
+        let remote = vec![Remote {
+            season: 1,
+            show: 7,
+            count: 6,
+        }];
         let state = SeriesState::open(0, &show, &store, remote);
         assert_eq!(
             state.rows,
@@ -406,19 +422,35 @@ mod tests {
                 Row::Local(0),
                 Row::Local(1),
                 Row::Local(2),
-                Row::Remote { show: 7, episode: 4 },
-                Row::Remote { show: 7, episode: 5 },
-                Row::Remote { show: 7, episode: 6 },
+                Row::Remote {
+                    show: 7,
+                    episode: 4
+                },
+                Row::Remote {
+                    show: 7,
+                    episode: 5
+                },
+                Row::Remote {
+                    show: 7,
+                    episode: 6
+                },
             ]
         );
         assert_eq!(state.current(), 3);
         assert_eq!(
             state.activate(4, &show),
-            Some(Action::Find { show: 7, episode: 5, auto: true })
+            Some(Action::Find {
+                show: 7,
+                episode: 5,
+                auto: true
+            })
         );
         assert_eq!(
             state.activate(0, &show),
-            Some(Action::Play { path: PathBuf::from("D:/anime/[G] Show - 01.mkv"), series: Some(0) })
+            Some(Action::Play {
+                path: PathBuf::from("D:/anime/[G] Show - 01.mkv"),
+                series: Some(0)
+            })
         );
     }
 
@@ -428,13 +460,25 @@ mod tests {
         let store = MemoryStore::new();
         let mut state = SeriesState::open(0, &show, &store, Vec::new());
         state.nav.select(2);
-        state.reopen(&show, &store, vec![Remote { season: 1, show: 7, count: 6 }]);
+        state.reopen(
+            &show,
+            &store,
+            vec![Remote {
+                season: 1,
+                show: 7,
+                count: 6,
+            }],
+        );
         assert_eq!(state.rows.len(), 6);
         assert_eq!(state.rows[state.nav.index()], Row::Local(2));
     }
 
     fn two_seasons() -> Series {
-        let paths = ["[G] Show S01E01.mkv", "[G] Show S01E02.mkv", "[G] Show S02E01.mkv"];
+        let paths = [
+            "[G] Show S01E01.mkv",
+            "[G] Show S01E02.mkv",
+            "[G] Show S02E01.mkv",
+        ];
         let library = build_library(paths.iter().map(|p| FileEntry {
             path: PathBuf::from(format!("D:/anime/{p}")),
             size: 1,
@@ -446,8 +490,16 @@ mod tests {
     fn every_known_season_gets_its_missing_rows_in_order() {
         let show = two_seasons();
         let remote = vec![
-            Remote { season: 1, show: 1, count: 12 },
-            Remote { season: 2, show: 2, count: 12 },
+            Remote {
+                season: 1,
+                show: 1,
+                count: 12,
+            },
+            Remote {
+                season: 2,
+                show: 2,
+                count: 12,
+            },
         ];
         let state = SeriesState::open(0, &show, &MemoryStore::new(), remote);
         let mut expected = vec![Row::Local(0), Row::Local(1)];
@@ -456,34 +508,90 @@ mod tests {
         expected.extend((2..=12).map(|episode| Row::Remote { show: 2, episode }));
         assert_eq!(state.rows, expected);
         assert_eq!(state.rows.len(), 24);
-        assert_eq!(state.activate(3, &show), Some(Action::Find { show: 1, episode: 4, auto: true }));
+        assert_eq!(
+            state.activate(3, &show),
+            Some(Action::Find {
+                show: 1,
+                episode: 4,
+                auto: true
+            })
+        );
     }
 
     #[test]
     fn a_season_that_is_not_known_yet_has_no_missing_rows() {
         let show = two_seasons();
-        let state = SeriesState::open(0, &show, &MemoryStore::new(), vec![Remote { season: 1, show: 1, count: 3 }]);
-        assert_eq!(state.rows, vec![Row::Local(0), Row::Local(1), Row::Remote { show: 1, episode: 3 }, Row::Local(2)]);
+        let state = SeriesState::open(
+            0,
+            &show,
+            &MemoryStore::new(),
+            vec![Remote {
+                season: 1,
+                show: 1,
+                count: 3,
+            }],
+        );
+        assert_eq!(
+            state.rows,
+            vec![
+                Row::Local(0),
+                Row::Local(1),
+                Row::Remote {
+                    show: 1,
+                    episode: 3
+                },
+                Row::Local(2)
+            ]
+        );
     }
 
     #[test]
     fn the_row_after_the_last_file_before_a_missing_episode_is_that_episode() {
         let show = series(2);
-        let remote = vec![Remote { season: 1, show: 7, count: 3 }];
+        let remote = vec![Remote {
+            season: 1,
+            show: 7,
+            count: 3,
+        }];
         let path = PathBuf::from("D:/anime/[G] Show - 02.mkv");
-        assert_eq!(next_row(&show, &remote, &path), Some(Row::Remote { show: 7, episode: 3 }));
-        assert_eq!(next_row(&show, &remote, &PathBuf::from("D:/anime/[G] Show - 01.mkv")), Some(Row::Local(1)));
+        assert_eq!(
+            next_row(&show, &remote, &path),
+            Some(Row::Remote {
+                show: 7,
+                episode: 3
+            })
+        );
+        assert_eq!(
+            next_row(&show, &remote, &PathBuf::from("D:/anime/[G] Show - 01.mkv")),
+            Some(Row::Local(1))
+        );
         assert_eq!(next_row(&show, &[], &path), None);
-        assert_eq!(next_row(&show, &[], &PathBuf::from("D:/anime/[G] Show - 01.mkv")), Some(Row::Local(1)));
+        assert_eq!(
+            next_row(&show, &[], &PathBuf::from("D:/anime/[G] Show - 01.mkv")),
+            Some(Row::Local(1))
+        );
     }
 
     #[test]
     fn an_airing_show_has_rows_for_the_episodes_that_aired() {
-        let airing = Show { id: 9, status: "RELEASING".into(), episodes: Some(12), next_episode: Some(9), ..Show::default() };
+        let airing = Show {
+            id: 9,
+            status: "RELEASING".into(),
+            episodes: Some(12),
+            next_episode: Some(9),
+            ..Show::default()
+        };
         let remote = remote_of(1, &airing).unwrap();
         assert_eq!(remote.count, 8);
         let state = SeriesState::open(0, &series(1), &MemoryStore::new(), vec![remote]);
         assert_eq!(state.rows.len(), 8);
-        assert_eq!(state.rows.iter().filter(|r| matches!(r, Row::Remote { .. })).count(), 7);
+        assert_eq!(
+            state
+                .rows
+                .iter()
+                .filter(|r| matches!(r, Row::Remote { .. }))
+                .count(),
+            7
+        );
     }
 }

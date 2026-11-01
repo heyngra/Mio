@@ -13,7 +13,12 @@ const RETRY: Duration = Duration::from_secs(90);
 impl App {
     pub(super) fn meta_event(&mut self, event: Event) {
         let event = match event {
-            Event::Browsed { token, page, shows, more } => {
+            Event::Browsed {
+                token,
+                page,
+                shows,
+                more,
+            } => {
                 self.meta_offline = false;
                 if token == self.search_token() {
                     self.search_browsed(page, shows, more);
@@ -24,12 +29,21 @@ impl App {
                 }
                 return;
             }
-            Event::Schedule { token, airings, done, stale } => {
+            Event::Schedule {
+                token,
+                airings,
+                done,
+                stale,
+            } => {
                 self.meta_offline = stale;
                 self.schedule_loaded(token, airings, done, stale);
                 return;
             }
-            Event::Shelves { token, lists, fresh } => {
+            Event::Shelves {
+                token,
+                lists,
+                fresh,
+            } => {
                 if token == self.home_lists_token {
                     self.home_lists_loaded(lists, fresh);
                 }
@@ -56,7 +70,9 @@ impl App {
         let offline = matches!(event, Event::Offline);
         if offline {
             self.meta_offline = true;
-        } else if matches!(&event, Event::Updated(show) if show.full) || matches!(&event, Event::Browsed { .. } | Event::Shelves { .. }) {
+        } else if matches!(&event, Event::Updated(show) if show.full)
+            || matches!(&event, Event::Browsed { .. } | Event::Shelves { .. })
+        {
             self.meta_offline = false;
         }
         let matched = matches!(event, Event::Matched(_));
@@ -79,9 +95,10 @@ impl App {
             });
         }
         if offline && !self.meta_retry_timer.running() {
-            self.meta_retry_timer.start(TimerMode::SingleShot, RETRY, || {
-                with_app(|app| app.meta.retry(&app.library));
-            });
+            self.meta_retry_timer
+                .start(TimerMode::SingleShot, RETRY, || {
+                    with_app(|app| app.meta.retry(&app.library));
+                });
         }
     }
 

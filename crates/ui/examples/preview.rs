@@ -21,7 +21,9 @@ fn main() {
         }),
         None => (SIZE.0, SIZE.1, SCALE),
     };
-    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("ui/previews").join(format!("{name}.slint"));
+    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("ui/previews")
+        .join(format!("{name}.slint"));
 
     let mut compiler = Compiler::default();
     compiler.set_style("fluent-dark".into());
@@ -62,12 +64,18 @@ fn main() {
 fn parse_spec(spec: &str) -> Option<(u32, u32, f32)> {
     let (size, scale) = spec.split_once('@')?;
     let (width, height) = size.split_once('x')?;
-    Some((width.parse().ok()?, height.parse().ok()?, scale.parse().ok()?))
+    Some((
+        width.parse().ok()?,
+        height.parse().ok()?,
+        scale.parse().ok()?,
+    ))
 }
 
 fn fit(ui: &ComponentInstance, width: u32, height: u32, scale: f32) {
     let window = ui.window();
-    window.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: scale });
+    window.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged {
+        scale_factor: scale,
+    });
     window.set_size(PhysicalSize::new(width, height));
 }
 

@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
-use mio_core::media::MediaKey;
 use anyhow::Result;
+use mio_core::media::MediaKey;
 
 use crate::{Store, WatchRecord, folder_string};
 

@@ -3,7 +3,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use mio_anilist::matching::{self, Candidate};
-use mio_anilist::{Ask, ArtKind, EpisodeInfo, Event, Picture, Query, Service, Show, match_key, queries};
+use mio_anilist::{
+    ArtKind, Ask, EpisodeInfo, Event, Picture, Query, Service, Show, match_key, queries,
+};
 use mio_core::library::{Episode, Library, Series, series_key};
 use mio_core::parse::{Kind, parse_filename};
 use mio_store::WatchRecord;
@@ -53,11 +55,12 @@ impl Meta {
                 series.key.clone(),
                 list.iter().map(|q| (q.season, q.key.clone())).collect(),
             );
-            self.queries.extend(list.iter().map(|q| (q.key.clone(), q.clone())));
-            wanted.extend(
-                list.into_iter()
-                    .filter(|q| !self.matches.contains_key(&q.key) && !self.asked.contains(&q.key)),
-            );
+            self.queries
+                .extend(list.iter().map(|q| (q.key.clone(), q.clone())));
+            wanted
+                .extend(list.into_iter().filter(|q| {
+                    !self.matches.contains_key(&q.key) && !self.asked.contains(&q.key)
+                }));
         }
         self.asked.extend(wanted.iter().map(|q| q.key.clone()));
         if let Some(service) = &self.service {
@@ -71,8 +74,10 @@ impl Meta {
             series.key.clone(),
             list.iter().map(|q| (q.season, q.key.clone())).collect(),
         );
-        self.extra_queries.extend(list.iter().map(|q| (q.key.clone(), q.clone())));
-        self.queries.extend(list.iter().map(|q| (q.key.clone(), q.clone())));
+        self.extra_queries
+            .extend(list.iter().map(|q| (q.key.clone(), q.clone())));
+        self.queries
+            .extend(list.iter().map(|q| (q.key.clone(), q.clone())));
         let wanted: Vec<_> = list
             .into_iter()
             .filter(|q| !self.matches.contains_key(&q.key) && !self.asked.contains(&q.key))
@@ -120,13 +125,18 @@ impl Meta {
                 self.keep(show);
                 true
             }
-            Event::Art { url, kind, picture } => self.art.borrow_mut().arrived((url, kind), picture),
+            Event::Art { url, kind, picture } => {
+                self.art.borrow_mut().arrived((url, kind), picture)
+            }
             Event::Offline => {
                 self.asked.clear();
                 self.full_asked.borrow_mut().clear();
                 false
             }
-            Event::Browsed { .. } | Event::Schedule { .. } | Event::Shelves { .. } | Event::Failed { .. } => false,
+            Event::Browsed { .. }
+            | Event::Schedule { .. }
+            | Event::Shelves { .. }
+            | Event::Failed { .. } => false,
         }
     }
 
@@ -146,7 +156,9 @@ impl Meta {
 
     pub fn full(&self, id: i64) -> Option<&Show> {
         let show = self.by_id(id);
-        if show.is_none_or(|s| !s.full || s.episodes_at == 0) && self.full_asked.borrow_mut().insert(id) {
+        if show.is_none_or(|s| !s.full || s.episodes_at == 0)
+            && self.full_asked.borrow_mut().insert(id)
+        {
             self.ask(Ask::Show(id));
         }
         show
@@ -159,13 +171,18 @@ impl Meta {
 
     pub fn local_series(&self, library: &Library, id: i64) -> Option<usize> {
         library.series.iter().position(|series| {
-            self.seasons
-                .get(&series.key)
-                .is_some_and(|keys| keys.iter().any(|(_, key)| self.matches.get(key) == Some(&Some(id))))
+            self.seasons.get(&series.key).is_some_and(|keys| {
+                keys.iter()
+                    .any(|(_, key)| self.matches.get(key) == Some(&Some(id)))
+            })
         })
     }
 
-    pub fn episode_key(&self, series: &Series, episode: &Episode) -> Option<mio_core::media::MediaKey> {
+    pub fn episode_key(
+        &self,
+        series: &Series,
+        episode: &Episode,
+    ) -> Option<mio_core::media::MediaKey> {
         let (show, _) = self.episode(series, episode)?;
         let number = match (&episode.parsed.kind, &episode.parsed.episode) {
             (Kind::Episode, Some(n)) => n.number,
@@ -239,7 +256,9 @@ impl Meta {
     }
 
     fn first_season_show(&self, key: &str, entries: &[(u32, String)]) -> Option<&Show> {
-        let earliest = entries.iter().find_map(|(_, match_key)| self.show(match_key))?;
+        let earliest = entries
+            .iter()
+            .find_map(|(_, match_key)| self.show(match_key))?;
         let Chain::Root(root) = self.prequel_root(earliest) else {
             return None;
         };
@@ -254,7 +273,11 @@ impl Meta {
             return Chain::Pending;
         };
         for _ in 0..PREQUEL_STEPS {
-            let Some(prequel) = show.related.iter().find(|r| r.relation == "PREQUEL" && r.show.id > 0) else {
+            let Some(prequel) = show
+                .related
+                .iter()
+                .find(|r| r.relation == "PREQUEL" && r.show.id > 0)
+            else {
                 return Chain::Root(show);
             };
             match self.known_in_full(prequel.show.id) {
@@ -277,21 +300,33 @@ impl Meta {
 
     pub fn file_show(&self, file_name: &str) -> Option<&Show> {
         let parsed = parse_filename(file_name);
-        self.season_show(&series_key(&parsed.title), parsed.season.unwrap_or(1).max(1))
+        self.season_show(
+            &series_key(&parsed.title),
+            parsed.season.unwrap_or(1).max(1),
+        )
     }
 
     pub fn torrent_file_key(&self, file_name: &str) -> Option<(mio_core::media::MediaKey, i64)> {
         let show = self.file_show(file_name)?;
         let number = parse_filename(file_name).episode?;
-        Some((mio_core::media::MediaKey::al(show.id, number.number), show.id))
+        Some((
+            mio_core::media::MediaKey::al(show.id, number.number),
+            show.id,
+        ))
     }
 
-    pub fn episode(&self, series: &Series, episode: &Episode) -> Option<(&Show, Option<&EpisodeInfo>)> {
+    pub fn episode(
+        &self,
+        series: &Series,
+        episode: &Episode,
+    ) -> Option<(&Show, Option<&EpisodeInfo>)> {
         let season = episode.parsed.season.unwrap_or(1).max(1);
         let show = self.season_show(&series.key, season)?;
         let info = match (&episode.parsed.kind, &episode.parsed.episode) {
             (Kind::Episode, Some(number)) => show.episode(number.number),
-            (Kind::Episode, None) if show.is_movie() || series.episodes.len() == 1 => show.episode(1),
+            (Kind::Episode, None) if show.is_movie() || series.episodes.len() == 1 => {
+                show.episode(1)
+            }
             _ => None,
         };
         Some((show, info))
@@ -346,9 +381,16 @@ impl ArtCache {
             return false;
         };
         let size = picture.rgb.len();
-        let buffer = SharedPixelBuffer::<Rgb8Pixel>::clone_from_slice(&picture.rgb, picture.width, picture.height);
+        let buffer = SharedPixelBuffer::<Rgb8Pixel>::clone_from_slice(
+            &picture.rgb,
+            picture.width,
+            picture.height,
+        );
         self.clock += 1;
-        if let Some((_, old, _)) = self.images.insert(key, (Image::from_rgb8(buffer), size, self.clock)) {
+        if let Some((_, old, _)) = self
+            .images
+            .insert(key, (Image::from_rgb8(buffer), size, self.clock))
+        {
             self.bytes -= old;
         }
         self.bytes += size;
@@ -380,12 +422,16 @@ mod tests {
 
     fn library() -> Library {
         build_library(
-            ["[G] Show S01E01.mkv", "[G] Show S01E02.mkv", "[G] Show S02E01.mkv"]
-                .into_iter()
-                .map(|n| FileEntry {
-                    path: PathBuf::from(format!("D:/anime/{n}")),
-                    size: 1,
-                }),
+            [
+                "[G] Show S01E01.mkv",
+                "[G] Show S01E02.mkv",
+                "[G] Show S02E01.mkv",
+            ]
+            .into_iter()
+            .map(|n| FileEntry {
+                path: PathBuf::from(format!("D:/anime/{n}")),
+                size: 1,
+            }),
         )
     }
 
@@ -421,7 +467,11 @@ mod tests {
         assert_eq!(meta.series(series).unwrap().id, 1);
         assert_eq!(meta.titled("[G] show").map(|s| s.id), None);
         assert_eq!(meta.titled("Show").map(|s| s.id), Some(1));
-        let second = series.episodes.iter().find(|e| e.parsed.season == Some(2)).unwrap();
+        let second = series
+            .episodes
+            .iter()
+            .find(|e| e.parsed.season == Some(2))
+            .unwrap();
         let (found, info) = meta.episode(series, second).unwrap();
         assert_eq!(found.id, 2);
         assert_eq!(info.unwrap().title, "Show II one");
@@ -434,41 +484,81 @@ mod tests {
         let library = library();
         let mut meta = Meta::default();
         meta.lookup(&library);
-        meta.apply(Event::Matched(vec![("show#1".into(), Some(show(1, "Show")))]));
+        meta.apply(Event::Matched(vec![(
+            "show#1".into(),
+            Some(show(1, "Show")),
+        )]));
         let series = &library.series[0];
-        let first = series.episodes.iter().find(|e| e.parsed.season == Some(1) && e.parsed.episode.is_some()).unwrap();
-        let second = series.episodes.iter().find(|e| e.parsed.season == Some(2)).unwrap();
-        assert_eq!(meta.episode_key(series, first), Some(mio_core::media::MediaKey::al(1, 1)));
+        let first = series
+            .episodes
+            .iter()
+            .find(|e| e.parsed.season == Some(1) && e.parsed.episode.is_some())
+            .unwrap();
+        let second = series
+            .episodes
+            .iter()
+            .find(|e| e.parsed.season == Some(2))
+            .unwrap();
+        assert_eq!(
+            meta.episode_key(series, first),
+            Some(mio_core::media::MediaKey::al(1, 1))
+        );
         assert_eq!(meta.episode(series, second).map(|(s, _)| s.id), None);
         assert_eq!(meta.episode_key(series, second), None);
         meta.apply(Event::Matched(vec![("show#2".into(), None)]));
         assert_eq!(meta.episode_key(series, second), None);
-        meta.apply(Event::Matched(vec![("show#2".into(), Some(show(2, "Show II")))]));
-        assert_eq!(meta.episode_key(series, second), Some(mio_core::media::MediaKey::al(2, 1)));
+        meta.apply(Event::Matched(vec![(
+            "show#2".into(),
+            Some(show(2, "Show II")),
+        )]));
+        assert_eq!(
+            meta.episode_key(series, second),
+            Some(mio_core::media::MediaKey::al(2, 1))
+        );
     }
 
     #[test]
     fn a_hand_added_file_takes_the_show_of_its_own_season() {
         let torrent = build_library(
-            ["[G] Show S01E03.mkv", "[G] Show S02E03.mkv"].into_iter().map(|n| FileEntry {
-                path: PathBuf::from(format!("bt/{n}")),
-                size: 1,
-            }),
+            ["[G] Show S01E03.mkv", "[G] Show S02E03.mkv"]
+                .into_iter()
+                .map(|n| FileEntry {
+                    path: PathBuf::from(format!("bt/{n}")),
+                    size: 1,
+                }),
         );
         let mut meta = Meta::default();
         meta.lookup_extra(&torrent.series[0]);
-        meta.apply(Event::Matched(vec![("show#1".into(), Some(show(1, "Show")))]));
+        meta.apply(Event::Matched(vec![(
+            "show#1".into(),
+            Some(show(1, "Show")),
+        )]));
         assert_eq!(meta.torrent_file_key("[G] Show S02E03.mkv"), None);
-        assert_eq!(meta.torrent_file_key("[G] Show S01E03.mkv"), Some((mio_core::media::MediaKey::al(1, 3), 1)));
-        meta.apply(Event::Matched(vec![("show#2".into(), Some(show(2, "Show II")))]));
-        assert_eq!(meta.torrent_file_key("[G] Show S02E03.mkv"), Some((mio_core::media::MediaKey::al(2, 3), 2)));
+        assert_eq!(
+            meta.torrent_file_key("[G] Show S01E03.mkv"),
+            Some((mio_core::media::MediaKey::al(1, 3), 1))
+        );
+        meta.apply(Event::Matched(vec![(
+            "show#2".into(),
+            Some(show(2, "Show II")),
+        )]));
+        assert_eq!(
+            meta.torrent_file_key("[G] Show S02E03.mkv"),
+            Some((mio_core::media::MediaKey::al(2, 3), 2))
+        );
     }
 
     fn full_with_prequel(id: i64, title: &str, prequel: Option<i64>) -> Arc<Show> {
         let mut found = Show::clone(&show(id, title));
         found.full = true;
         found.related = prequel
-            .map(|id| mio_anilist::Related { relation: "PREQUEL".into(), show: Show { id, ..Show::default() } })
+            .map(|id| mio_anilist::Related {
+                relation: "PREQUEL".into(),
+                show: Show {
+                    id,
+                    ..Show::default()
+                },
+            })
             .into_iter()
             .collect();
         Arc::new(found)
@@ -479,14 +569,24 @@ mod tests {
         let library = library();
         let mut meta = Meta::default();
         meta.lookup(&library);
-        meta.apply(Event::Matched(vec![("show#1".into(), None), ("show#2".into(), Some(show(2, "Show II")))]));
+        meta.apply(Event::Matched(vec![
+            ("show#1".into(), None),
+            ("show#2".into(), Some(show(2, "Show II"))),
+        ]));
         let series = &library.series[0];
-        let first = series.episodes.iter().find(|e| e.parsed.season == Some(1) && e.parsed.episode.is_some()).unwrap();
+        let first = series
+            .episodes
+            .iter()
+            .find(|e| e.parsed.season == Some(1) && e.parsed.episode.is_some())
+            .unwrap();
         assert_eq!(meta.episode_key(series, first), None);
         meta.apply(Event::Updated(full_with_prequel(2, "Show II", Some(1))));
         assert_eq!(meta.episode_key(series, first), None);
         meta.apply(Event::Updated(full_with_prequel(1, "Show", None)));
-        assert_eq!(meta.episode_key(series, first), Some(mio_core::media::MediaKey::al(1, 1)));
+        assert_eq!(
+            meta.episode_key(series, first),
+            Some(mio_core::media::MediaKey::al(1, 1))
+        );
     }
 
     #[test]
@@ -494,15 +594,29 @@ mod tests {
         let library = library();
         let mut meta = Meta::default();
         meta.lookup(&library);
-        meta.apply(Event::Matched(vec![("show#1".into(), None), ("show#2".into(), Some(show(2, "Show II")))]));
+        meta.apply(Event::Matched(vec![
+            ("show#1".into(), None),
+            ("show#2".into(), Some(show(2, "Show II"))),
+        ]));
         meta.apply(Event::Updated(full_with_prequel(2, "Show II", Some(1))));
         meta.apply(Event::Updated(full_with_prequel(1, "Something Else", None)));
         let series = &library.series[0];
-        let first = series.episodes.iter().find(|e| e.parsed.season == Some(1) && e.parsed.episode.is_some()).unwrap();
+        let first = series
+            .episodes
+            .iter()
+            .find(|e| e.parsed.season == Some(1) && e.parsed.episode.is_some())
+            .unwrap();
         assert_eq!(meta.episode_key(series, first), None);
         assert!(meta.season_entry(series, 1).is_none());
-        let second = series.episodes.iter().find(|e| e.parsed.season == Some(2)).unwrap();
-        assert_eq!(meta.episode_key(series, second), Some(mio_core::media::MediaKey::al(2, 1)));
+        let second = series
+            .episodes
+            .iter()
+            .find(|e| e.parsed.season == Some(2))
+            .unwrap();
+        assert_eq!(
+            meta.episode_key(series, second),
+            Some(mio_core::media::MediaKey::al(2, 1))
+        );
     }
 
     #[test]
@@ -513,7 +627,10 @@ mod tests {
             let mut keys: Vec<_> = series
                 .episodes
                 .iter()
-                .filter_map(|episode| meta.episode_key(series, episode).map(|key| (key, episode.parsed.season)))
+                .filter_map(|episode| {
+                    meta.episode_key(series, episode)
+                        .map(|key| (key, episode.parsed.season))
+                })
                 .collect();
             keys.sort_by_key(|(key, _)| key.0.clone());
             keys
@@ -524,12 +641,18 @@ mod tests {
         let mut meta = Meta::default();
         meta.lookup(&library);
         assert!(distinct(&keys(&meta)));
-        meta.apply(Event::Matched(vec![("show#2".into(), Some(show(2, "Show II")))]));
+        meta.apply(Event::Matched(vec![(
+            "show#2".into(),
+            Some(show(2, "Show II")),
+        )]));
         assert!(distinct(&keys(&meta)));
         meta.apply(Event::Updated(full_with_prequel(2, "Show II", Some(1))));
         meta.apply(Event::Updated(full_with_prequel(1, "Something Else", None)));
         assert!(distinct(&keys(&meta)));
-        meta.apply(Event::Matched(vec![("show#1".into(), Some(show(1, "Show")))]));
+        meta.apply(Event::Matched(vec![(
+            "show#1".into(),
+            Some(show(1, "Show")),
+        )]));
         let all = keys(&meta);
         assert_eq!(all.len(), 3);
         assert!(distinct(&all));
@@ -545,7 +668,12 @@ mod tests {
             updated_at: 1,
         };
         let mut meta = Meta::default();
-        meta.keep(Arc::new(Show { id: 7, full: true, episodes_at: 5, ..Show::default() }));
+        meta.keep(Arc::new(Show {
+            id: 7,
+            full: true,
+            episodes_at: 5,
+            ..Show::default()
+        }));
         meta.ask_streamed(&[streamed(7), streamed(42)]);
         assert!(meta.full_asked.borrow().contains(&42));
         assert!(!meta.full_asked.borrow().contains(&7));
@@ -553,14 +681,20 @@ mod tests {
 
     #[test]
     fn retry_asks_again_for_a_hand_added_lookup_that_failed() {
-        let torrent = build_library(std::iter::once(FileEntry { path: PathBuf::from("bt/[G] Other - 03.mkv"), size: 1 }));
+        let torrent = build_library(std::iter::once(FileEntry {
+            path: PathBuf::from("bt/[G] Other - 03.mkv"),
+            size: 1,
+        }));
         let mut meta = Meta::default();
         meta.lookup_extra(&torrent.series[0]);
         assert_eq!(meta.asked.len(), 1);
         meta.apply(Event::Failed { token: 1 });
         meta.retry(&library());
         assert!(meta.asked.contains("other#1"));
-        meta.apply(Event::Matched(vec![("other#1".into(), Some(show(1, "Other")))]));
+        meta.apply(Event::Matched(vec![(
+            "other#1".into(),
+            Some(show(1, "Other")),
+        )]));
         meta.retry(&library());
         assert!(!meta.asked.contains("other#1"));
     }
@@ -588,8 +722,14 @@ mod tests {
             assert!(art.arrived((format!("u{n}"), ArtKind::Banner), Some(big(n))));
         }
         assert!(art.bytes <= ART_BUDGET);
-        assert!(!art.images.contains_key(&("u0".to_string(), ArtKind::Banner)));
-        assert!(art.images.contains_key(&("u5".to_string(), ArtKind::Banner)));
+        assert!(
+            !art.images
+                .contains_key(&("u0".to_string(), ArtKind::Banner))
+        );
+        assert!(
+            art.images
+                .contains_key(&("u5".to_string(), ArtKind::Banner))
+        );
         let gone = ("gone".to_string(), ArtKind::Cover);
         assert!(!art.arrived(gone.clone(), None));
         assert!(art.failed.contains(&gone));

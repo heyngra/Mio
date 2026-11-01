@@ -43,7 +43,14 @@ fn unfinished(record: &WatchRecord) -> bool {
 }
 
 impl App {
-    fn open_card_menu(&mut self, path: PathBuf, title: String, meta: String, record: Option<WatchRecord>, series: Option<usize>) {
+    fn open_card_menu(
+        &mut self,
+        path: PathBuf,
+        title: String,
+        meta: String,
+        record: Option<WatchRecord>,
+        series: Option<usize>,
+    ) {
         let mut items = vec![Item::Play];
         let going = record.as_ref().is_some_and(unfinished);
         if going && record.as_ref().is_some_and(|r| r.position > 5.0) {
@@ -85,17 +92,38 @@ impl App {
             return;
         };
         self.home.nav.select(row, col);
-        let card = self.home.shelf_of(row).and_then(|s| s.cards.get(col)).cloned().unwrap_or_default();
-        let meta = if card.on_art.is_empty() { card.meta } else { card.on_art };
-        self.open_card_menu(PathBuf::from(&record.key.0), card.title, meta, Some(record), series);
+        let card = self
+            .home
+            .shelf_of(row)
+            .and_then(|s| s.cards.get(col))
+            .cloned()
+            .unwrap_or_default();
+        let meta = if card.on_art.is_empty() {
+            card.meta
+        } else {
+            card.on_art
+        };
+        self.open_card_menu(
+            PathBuf::from(&record.key.0),
+            card.title,
+            meta,
+            Some(record),
+            series,
+        );
     }
 
     pub(super) fn hero_more(&mut self) {
         if self.ignore_input || self.screen != Screen::Home {
             return;
         }
-        let Some(hero) = self.home.hero.clone().filter(|h| h.show.is_none()) else { return };
-        let meta = if hero.record.is_some() { hero.play } else { hero.facts.join(" \u{b7} ") };
+        let Some(hero) = self.home.hero.clone().filter(|h| h.show.is_none()) else {
+            return;
+        };
+        let meta = if hero.record.is_some() {
+            hero.play
+        } else {
+            hero.facts.join(" \u{b7} ")
+        };
         self.open_card_menu(hero.path, hero.title, meta, hero.record, hero.series);
     }
 
@@ -129,9 +157,12 @@ impl App {
         let (c1, c2) = art::colors(&menu.title);
         g.set_title(menu.title.as_str().into());
         g.set_meta(menu.meta.as_str().into());
-        g.set_progress(menu.record.as_ref().filter(|r| r.duration > 0.0).map_or(-1.0, |r| {
-            (r.position / r.duration).clamp(0.0, 1.0) as f32
-        }));
+        g.set_progress(
+            menu.record
+                .as_ref()
+                .filter(|r| r.duration > 0.0)
+                .map_or(-1.0, |r| (r.position / r.duration).clamp(0.0, 1.0) as f32),
+        );
         g.set_c1(art::color(c1));
         g.set_c2(art::color(c2));
         g.set_initials(art::initials(&menu.title).into());
@@ -168,15 +199,23 @@ impl App {
 
     fn card_menu_pick(&mut self, index: usize) {
         let Some(menu) = &self.card_menu else { return };
-        let Some(item) = menu.items.get(index).copied() else { return };
+        let Some(item) = menu.items.get(index).copied() else {
+            return;
+        };
         let (path, series, record) = (menu.path.clone(), menu.series, menu.record.clone());
         self.close_card_menu();
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64);
         let action = match item {
             Item::Play => Some(Action::Play { path, series }),
             Item::StartOver => {
                 if let Some(r) = record {
-                    let fresh = WatchRecord { position: 0.0, updated_at: now, ..r };
+                    let fresh = WatchRecord {
+                        position: 0.0,
+                        updated_at: now,
+                        ..r
+                    };
                     if let Err(e) = self.store.save_watch(&fresh) {
                         eprintln!("mio: cannot save progress: {e:#}");
                     }
@@ -187,7 +226,11 @@ impl App {
             Item::Watched | Item::Remove => {
                 if let Some(r) = record {
                     let result = if item == Item::Watched {
-                        self.store.save_watch(&WatchRecord { position: r.duration, updated_at: now, ..r })
+                        self.store.save_watch(&WatchRecord {
+                            position: r.duration,
+                            updated_at: now,
+                            ..r
+                        })
                     } else {
                         self.store.forget_watch(&r.key)
                     };
@@ -205,7 +248,9 @@ impl App {
     }
 
     pub(super) fn input_card_menu(&mut self, input: Input) -> bool {
-        let Some(menu) = &mut self.card_menu else { return false };
+        let Some(menu) = &mut self.card_menu else {
+            return false;
+        };
         let last = menu.items.len().saturating_sub(1);
         match input.key {
             Key::Up => menu.focus = menu.focus.saturating_sub(1),

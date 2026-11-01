@@ -12,12 +12,16 @@ const MAP_TOP: f32 = 84.0;
 const MAP_BOTTOM: f32 = -58.0;
 
 fn on_map((lat, lon): (f32, f32)) -> (f32, f32) {
-    ((lon + 180.0) / 360.0, ((MAP_TOP - lat) / (MAP_TOP - MAP_BOTTOM)).clamp(0.0, 1.0))
+    (
+        (lon + 180.0) / 360.0,
+        ((MAP_TOP - lat) / (MAP_TOP - MAP_BOTTOM)).clamp(0.0, 1.0),
+    )
 }
 
 impl App {
     pub(super) fn choice_view(&self) -> bool {
-        (self.screen == Screen::Keyboard && self.onboarding.is_none()) || self.screen == Screen::ExtensionChoice
+        (self.screen == Screen::Keyboard && self.onboarding.is_none())
+            || self.screen == Screen::ExtensionChoice
     }
 
     fn choice_picked(&mut self, index: usize) {
@@ -41,7 +45,9 @@ impl App {
     }
 
     pub(super) fn select_timezone(&mut self, index: usize, save: bool) {
-        let Some(zone) = self.zones.get(index) else { return };
+        let Some(zone) = self.zones.get(index) else {
+            return;
+        };
         let name = zone.name.clone();
         if save && let Err(e) = self.store.set_setting("timezone", &name) {
             eprintln!("mio: cannot save the time zone: {e:#}");
@@ -74,8 +80,12 @@ impl App {
             Key::Down => (-1, 0),
             _ => return None,
         };
-        let to = timezone::step(&self.zones, from, dlat, dlon)
-            .or_else(|| self.zones.get(from).is_some_and(|z| z.at.is_none()).then_some(from + 1));
+        let to = timezone::step(&self.zones, from, dlat, dlon).or_else(|| {
+            self.zones
+                .get(from)
+                .is_some_and(|z| z.at.is_none())
+                .then_some(from + 1)
+        });
         if let Some(to) = to {
             self.select_timezone(to, true);
         }

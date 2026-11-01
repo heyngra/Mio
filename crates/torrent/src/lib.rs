@@ -42,7 +42,10 @@ impl Link {
     }
 
     pub fn url(url: impl Into<String>) -> Link {
-        Link::Url { url: url.into(), hash: None }
+        Link::Url {
+            url: url.into(),
+            hash: None,
+        }
     }
 
     pub fn from_release(link: &str, hash: &str) -> Option<Link> {
@@ -51,7 +54,10 @@ impl Link {
             return Link::parse(link);
         }
         if link.starts_with("http://") || link.starts_with("https://") {
-            return Some(Link::Url { url: link.to_owned(), hash: normal_hash(hash) });
+            return Some(Link::Url {
+                url: link.to_owned(),
+                hash: normal_hash(hash),
+            });
         }
         Link::parse(hash).or_else(|| Link::parse(link))
     }
@@ -351,7 +357,11 @@ impl Engine {
 
     pub fn applied(&self) -> Applied {
         let (_, setting) = *self.shared.upload.lock().unwrap();
-        let (upload_on, upload_bps) = self.shared.core.get().map_or((false, setting), |core| core.upload());
+        let (upload_on, upload_bps) = self
+            .shared
+            .core
+            .get()
+            .map_or((false, setting), |core| core.upload());
         Applied {
             budget_bytes: self.shared.budget(),
             keep_behind_bytes: self.shared.limits.keep_behind_bytes.load(Ordering::Relaxed),
@@ -440,7 +450,9 @@ impl Engine {
             current.opened.clone()
         };
         self.shared.rt.spawn(async move {
-            let Ok(core) = shared.core().await else { return };
+            let Ok(core) = shared.core().await else {
+                return;
+            };
             let _ = if paused {
                 core.pause(&opened).await
             } else {
@@ -489,7 +501,10 @@ impl Engine {
 
     pub fn ram_total(&self) -> u64 {
         let inner = self.shared.inner.lock().unwrap();
-        let playing = inner.current.as_ref().map_or(0, |c| c.opened.store.used_bytes());
+        let playing = inner
+            .current
+            .as_ref()
+            .map_or(0, |c| c.opened.store.used_bytes());
         let next = inner
             .next
             .as_ref()
@@ -500,7 +515,11 @@ impl Engine {
 
     pub fn held_pieces(&self) -> Vec<u32> {
         let inner = self.shared.inner.lock().unwrap();
-        inner.current.as_ref().map(|c| c.opened.store.stored_pieces()).unwrap_or_default()
+        inner
+            .current
+            .as_ref()
+            .map(|c| c.opened.store.stored_pieces())
+            .unwrap_or_default()
     }
 
     pub fn read_file(
@@ -520,7 +539,12 @@ impl Engine {
 
     pub fn thumbnail_url(&self) -> Option<String> {
         let inner = self.shared.inner.lock().unwrap();
-        inner.current.as_ref()?.stream.as_ref().map(|s| s.ram_url.clone())
+        inner
+            .current
+            .as_ref()?
+            .stream
+            .as_ref()
+            .map(|s| s.ram_url.clone())
     }
 
     pub fn is_open(&self) -> bool {
@@ -568,7 +592,8 @@ impl Engine {
             let store = &stream.store;
             let piece_len = stream.piece_len;
             let first = (stream.file_abs_offset / piece_len) as u32;
-            let last = ((stream.file_abs_offset + stream.file_len.saturating_sub(1)) / piece_len) as u32;
+            let last =
+                ((stream.file_abs_offset + stream.file_len.saturating_sub(1)) / piece_len) as u32;
             let head_offset = stream
                 .playhead
                 .playback_offset()
@@ -623,7 +648,9 @@ async fn resolve(shared: &Arc<Shared>, link: &Link, id: u64, limit: Duration) ->
         inner
             .next
             .as_ref()
-            .filter(|n| n.link == *link || link.info_hash().is_some_and(|h| h == n.opened.info_hash))
+            .filter(|n| {
+                n.link == *link || link.info_hash().is_some_and(|h| h == n.opened.info_hash)
+            })
             .map(|n| n.opened.clone())
     };
     if let Some(opened) = held {
@@ -680,7 +707,9 @@ async fn start_stream(shared: &Arc<Shared>, file_index: usize) -> Result<String>
         None
     };
     drop(old);
-    let stream = core.stream_with(&opened, file_index, shared.limits.clone()).await?;
+    let stream = core
+        .stream_with(&opened, file_index, shared.limits.clone())
+        .await?;
     let url = stream.url.clone();
     shared.inner.lock().unwrap().current = Some(Active {
         opened,
@@ -693,7 +722,12 @@ async fn start_stream(shared: &Arc<Shared>, file_index: usize) -> Result<String>
 
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
 
-async fn read_whole(shared: &Arc<Shared>, info_hash: &str, file: usize, max_bytes: u64) -> Result<Vec<u8>> {
+async fn read_whole(
+    shared: &Arc<Shared>,
+    info_hash: &str,
+    file: usize,
+    max_bytes: u64,
+) -> Result<Vec<u8>> {
     use tokio::io::AsyncReadExt;
     let (torrent, size) = {
         let inner = shared.inner.lock().unwrap();
@@ -702,18 +736,28 @@ async fn read_whole(shared: &Arc<Shared>, info_hash: &str, file: usize, max_byte
             .as_ref()
             .filter(|c| c.opened.info_hash == info_hash)
             .ok_or_else(|| anyhow!("that torrent is not open"))?;
-        let size = current.opened.files.get(file).ok_or_else(|| anyhow!("no such file in the torrent"))?.size;
+        let size = current
+            .opened
+            .files
+            .get(file)
+            .ok_or_else(|| anyhow!("no such file in the torrent"))?
+            .size;
         (current.opened.torrent.clone(), size)
     };
     if size > max_bytes {
-        return Err(anyhow!("the file is {size} bytes, more than the {max_bytes} allowed"));
+        return Err(anyhow!(
+            "the file is {size} bytes, more than the {max_bytes} allowed"
+        ));
     }
     let lookahead: librqbit::Lookahead = Arc::new(std::sync::atomic::AtomicU64::new(size.max(1)));
     let mut stream = torrent.stream_with_lookahead(file, lookahead).await?;
     let mut bytes = Vec::with_capacity(size as usize);
-    tokio::time::timeout(READ_TIMEOUT, (&mut stream).take(size).read_to_end(&mut bytes))
-        .await
-        .map_err(|_| anyhow!("the file did not arrive within {READ_TIMEOUT:?}"))??;
+    tokio::time::timeout(
+        READ_TIMEOUT,
+        (&mut stream).take(size).read_to_end(&mut bytes),
+    )
+    .await
+    .map_err(|_| anyhow!("the file did not arrive within {READ_TIMEOUT:?}"))??;
     Ok(bytes)
 }
 
@@ -742,7 +786,13 @@ async fn start_prebuffer(
             .as_ref()
             .map(|c| &c.opened)
             .filter(|o| same_hash(o))
-            .or_else(|| inner.next.as_ref().filter(|n| n.link == link || same_hash(&n.opened)).map(|n| &n.opened))
+            .or_else(|| {
+                inner
+                    .next
+                    .as_ref()
+                    .filter(|n| n.link == link || same_hash(&n.opened))
+                    .map(|n| &n.opened)
+            })
             .cloned()
     };
     let opened = match known {
@@ -751,7 +801,13 @@ async fn start_prebuffer(
             .await
             .map_err(|_| anyhow!("no metadata within {METADATA_TIMEOUT:?}"))??,
     };
-    let same = shared.inner.lock().unwrap().current.as_ref().is_some_and(|c| Arc::ptr_eq(&c.opened, &opened));
+    let same = shared
+        .inner
+        .lock()
+        .unwrap()
+        .current
+        .as_ref()
+        .is_some_and(|c| Arc::ptr_eq(&c.opened, &opened));
     let meta = meta_of(&opened);
     let Some(file) = pick(&meta) else {
         return Err(anyhow!("that episode is not in this torrent"));
@@ -791,13 +847,26 @@ mod tests {
         let hash = "dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c";
         let magnet = format!("magnet:?xt=urn:btih:{hash}&dn=Big+Buck+Bunny");
         assert_eq!(Link::parse(&magnet), Some(Link::Magnet(magnet.clone())));
-        assert_eq!(Link::parse(&format!("  {hash}\n")), Some(Link::Hash(hash.into())));
+        assert_eq!(
+            Link::parse(&format!("  {hash}\n")),
+            Some(Link::Hash(hash.into()))
+        );
         assert_eq!(Link::Magnet(magnet).info_hash().as_deref(), Some(hash));
         assert_eq!(Link::parse("https://example.com/a.torrent"), None);
-        let url = Link::from_release("https://example.com/a.torrent", &hash.to_ascii_uppercase()).unwrap();
-        assert_eq!(url, Link::Url { url: "https://example.com/a.torrent".into(), hash: Some(hash.into()) });
+        let url = Link::from_release("https://example.com/a.torrent", &hash.to_ascii_uppercase())
+            .unwrap();
+        assert_eq!(
+            url,
+            Link::Url {
+                url: "https://example.com/a.torrent".into(),
+                hash: Some(hash.into())
+            }
+        );
         assert_eq!(url.info_hash().as_deref(), Some(hash));
-        assert_eq!(Link::from_release("https://example.com/a.torrent", "").and_then(|l| l.info_hash()), None);
+        assert_eq!(
+            Link::from_release("https://example.com/a.torrent", "").and_then(|l| l.info_hash()),
+            None
+        );
         assert_eq!(Link::from_release("", hash), Some(Link::Hash(hash.into())));
         assert_eq!(Link::from_release("not a link", ""), None);
         assert_eq!(Link::parse("magnet:?dn=nothing"), None);
@@ -811,14 +880,19 @@ mod tests {
             ..Config::default()
         });
         let hash = "dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c";
-        let link = Link::parse(&format!("magnet:?xt=urn:btih:{hash}&tr=http%3A%2F%2F127.0.0.1%3A9%2Fannounce")).unwrap();
+        let link = Link::parse(&format!(
+            "magnet:?xt=urn:btih:{hash}&tr=http%3A%2F%2F127.0.0.1%3A9%2Fannounce"
+        ))
+        .unwrap();
         let limit = Duration::from_millis(400);
         let started = std::time::Instant::now();
         let (tx, rx) = std::sync::mpsc::channel();
         let _open = engine.open_within(link, limit, move |result| {
             let _ = tx.send(result);
         });
-        let result = rx.recv_timeout(Duration::from_secs(30)).expect("the open gives up");
+        let result = rx
+            .recv_timeout(Duration::from_secs(30))
+            .expect("the open gives up");
         assert!(result.is_err_and(|e| e.contains("no metadata")));
         assert!(started.elapsed() >= limit);
     }
