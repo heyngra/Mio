@@ -1,0 +1,100 @@
+From 93a1fd4cb0901e56652211b7e38204881da178e0 Mon Sep 17 00:00:00 2001
+From: heyngra <heyngra.wspolpraca@gmail.com>
+Date: Sun, 1 Nov 2026 18:26:46 +0100
+Subject: [PATCH] flickable: lock the drag to one axis
+
+A Flickable compared each move of a press with the press position and took the gesture over as soon
+as the finger had moved more than 8 px along an axis it pans, for the first 500 ms. It did this
+even after a descendant Flickable or SwipeGestureHandler had claimed the drag, so a sideways swipe on
+a carousel inside a vertical page was cancelled as soon as the finger drifted 8 px up or down.
+
+The first time a press moves past the threshold, the Flickable now looks at which axis it moved
+along more. If it pans along that axis it takes the gesture, as before; otherwise it leaves the
+press to its children until the release. A Flickable that pans both ways still takes any direction.
+---
+ items/flickable.rs | 48 +++++++++++++++++++++++++++++++++++++---------
+ 1 file changed, 39 insertions(+), 9 deletions(-)
+
+diff --git a/items/flickable.rs b/items/flickable.rs
+index 6787b27..6172189 100644
+--- a/items/flickable.rs
++++ b/items/flickable.rs
+@@ -414,6 +414,9 @@ struct FlickableDataInner {
+     last_mouse_position: LogicalPoint,
+     /// Set to true if the flickable is flicking and capturing all mouse event, not forwarding back to the children
+     capture_events: Option<CaptureEvents>,
++    /// Set once a press has moved past the threshold mostly along an axis this Flickable can't
++    /// pan, so a descendant that pans along that axis keeps the gesture until the release.
++    declined: bool,
+     /// Heuristics for filtering scroll events from children after we have scrolled ourselves.
+     /// We want to filter those to prevent the case where the user scrolls with the mouse wheel,
+     /// but the mouse now moves over a child item, and that item captures the scroll event.
+@@ -715,6 +718,7 @@ impl FlickableData {
+                 }
+ 
+                 inner.velocity_rb = VelocityRingBuffer::default();
++                inner.declined = false;
+                 inner.pressed_mouse_state = Some((crate::animations::current_tick(), *position));
+                 inner.last_mouse_position = *position;
+                 let content_x = (Flickable::FIELD_OFFSETS.content_x()).apply_pin(flick);
+@@ -737,15 +741,24 @@ impl FlickableData {
+                 }
+             }
+             MouseEvent::Moved { position, .. } => {
+-                let do_intercept = inner.capture_events.is_some()
+-                    || inner.pressed_mouse_state.is_some_and(
+-                        |(pressed_time, pressed_mouse_position)| {
+-                            let mouse_delta = *position - pressed_mouse_position;
+-
+-                            crate::animations::current_tick() - pressed_time <= DURATION_THRESHOLD
+-                                && self.should_capture_mouse_direction(mouse_delta, flick, flick_rc)
+-                        },
+-                    );
++                let mut do_intercept = inner.capture_events.is_some();
++                if !do_intercept
++                    && !inner.declined
++                    && let Some((pressed_time, pressed_mouse_position)) = inner.pressed_mouse_state
++                {
++                    let mouse_delta = *position - pressed_mouse_position;
++                    if abs(mouse_delta.x_length()) > DISTANCE_THRESHOLD
++                        || abs(mouse_delta.y_length()) > DISTANCE_THRESHOLD
++                    {
++                        if crate::animations::current_tick() - pressed_time <= DURATION_THRESHOLD
++                            && Self::pans_along_dominant_axis(mouse_delta, flick, flick_rc)
++                        {
++                            do_intercept = true;
++                        } else {
++                            inner.declined = true;
++                        }
++                    }
++                }
+                 if do_intercept {
+                     InputEventFilterResult::Intercept
+                 } else if inner.pressed_mouse_state.is_some() {
+@@ -815,6 +828,23 @@ impl FlickableData {
+                 && abs(mouse_delta.y_length()) > DISTANCE_THRESHOLD)
+     }
+ 
++    /// Whether the flickable pans along the axis the press has mostly moved in. A Flickable that
++    /// pans both ways takes any direction.
++    fn pans_along_dominant_axis(
++        mouse_delta: LogicalVector,
++        flick: Pin<&Flickable>,
++        flick_rc: &ItemRc,
++    ) -> bool {
++        let geometry = Flickable::geometry_without_virtual_keyboard(flick_rc);
++        let zero = LogicalLength::zero();
++        let pans_x = flick.content_width() > geometry.width_length() || flick.content_x() != zero;
++        let pans_y =
++            flick.content_height() > geometry.height_length() || flick.content_y() != zero;
++        let dx = abs(mouse_delta.x_length());
++        let dy = abs(mouse_delta.y_length());
++        (pans_x && pans_y) || (pans_x && dx >= dy) || (pans_y && dy >= dx)
++    }
++
+     /// Whether the flickable has any content to pan in either direction, regardless of mouse movement.
+     /// Used to decide whether a press that no descendant claimed is worth grabbing,
+     /// mirroring the direction check wheel events already get in `handle_mouse_filter`.
+-- 
+2.55.0.windows.3
+

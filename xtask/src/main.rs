@@ -8,6 +8,7 @@ mod flash;
 mod gpt;
 mod setup;
 mod shrink;
+mod slint_fork;
 mod usb;
 
 const VERSION: &str = "0.0.0-spike";
@@ -50,6 +51,11 @@ const TASKS: &[Task] = &[
         name: "cage",
         help: "Build and unit-test the cage fork (in Debian)",
         run: cage,
+    },
+    Task {
+        name: "slint",
+        help: "Rebuild vendor/i-slint-core from the pinned crate and slint-fork/patches",
+        run: slint_fork::run_task,
     },
     Task {
         name: "app",

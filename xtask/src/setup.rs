@@ -203,7 +203,7 @@ pub fn ensure_test_clip() -> Result<PathBuf, String> {
     Ok(clip)
 }
 
-fn sha256(path: &Path) -> Result<String, String> {
+pub(crate) fn sha256(path: &Path) -> Result<String, String> {
     let mut file = File::open(path).map_err(|e| format!("cannot open {}: {e}", path.display()))?;
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 1 << 16];
@@ -293,14 +293,14 @@ pub fn setup(_: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn download(url: &str, dest: &Path) -> Result<(), String> {
+pub(crate) fn download(url: &str, dest: &Path) -> Result<(), String> {
     run(Command::new("curl")
         .args(["-sSLf", "-o"])
         .arg(dest)
         .arg(url))
 }
 
-fn system_tar() -> PathBuf {
+pub(crate) fn system_tar() -> PathBuf {
     if cfg!(windows) {
         Path::new(&env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into()))
             .join("System32")
@@ -322,7 +322,7 @@ fn extract_zip(zip: &Path, dest: &Path) -> Result<(), String> {
     }
 }
 
-fn fresh_dir(path: &Path) -> Result<(), String> {
+pub(crate) fn fresh_dir(path: &Path) -> Result<(), String> {
     let _ = fs::remove_dir_all(path);
     fs::create_dir_all(path).map_err(|e| e.to_string())
 }
