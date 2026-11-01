@@ -1,0 +1,51 @@
+name: Builder image
+
+on:
+  workflow_call:
+    outputs:
+      image:
+        description: Debian trixie build environment with the cargo x setup packages and Rust
+        value: ${{ jobs.builder.outputs.image }}
+
+jobs:
+  builder:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.tag.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            .github/builder
+            xtask/src/setup.rs
+          sparse-checkout-cone-mode: false
+
+      - id: tag
+        run: |
+          sh .github/builder/packages.sh > .github/builder/packages.txt
+          tag=$(cat .github/builder/Dockerfile .github/builder/packages.txt | sha256sum | cut -c1-16)
+          owner=$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          echo "image=ghcr.io/$owner/mio-builder:$tag" >> "$GITHUB_OUTPUT"
+
+      - if: ${{ !env.ACT }}
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - env:
+          IMAGE: ${{ steps.tag.outputs.image }}
+          PUSH: ${{ !env.ACT }}
+        run: |
+          if docker manifest inspect "$IMAGE" > /dev/null 2>&1; then
+            echo "reusing $IMAGE"
+            exit 0
+          fi
+          docker build -t "$IMAGE" .github/builder
+          if [ "$PUSH" = true ]; then
+            docker push "$IMAGE"
+          fi
