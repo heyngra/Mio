@@ -95,7 +95,11 @@ pub fn current_layout() -> String {
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|v| !v.is_empty())
-        .or_else(|| std::env::var("XKB_DEFAULT_LAYOUT").ok().filter(|v| !v.is_empty()))
+        .or_else(|| {
+            std::env::var("XKB_DEFAULT_LAYOUT")
+                .ok()
+                .filter(|v| !v.is_empty())
+        })
         .unwrap_or_else(|| "us".into())
 }
 
@@ -105,7 +109,10 @@ pub fn request_layout(code: &str) -> Result<()> {
     if std::env::var_os("WAYLAND_DISPLAY").is_some() {
         let parent = unsafe { libc::getppid() };
         if parent > 1 && unsafe { libc::kill(parent, libc::SIGUSR1) } != 0 {
-            anyhow::bail!("could not reach the compositor: {}", std::io::Error::last_os_error());
+            anyhow::bail!(
+                "could not reach the compositor: {}",
+                std::io::Error::last_os_error()
+            );
         }
     }
     Ok(())

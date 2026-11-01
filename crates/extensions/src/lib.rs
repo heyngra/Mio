@@ -18,7 +18,10 @@ use serde_json::Value;
 
 pub use manifest::{Setting, SettingKind, SettingOption, SourceConfig};
 pub use query::{TorrentQuery, build as build_query};
-pub use rank::{Accuracy, Codec, Prefs, Release, SEED_FLOOR, choose, choose_alive, choose_fitting, is_batch, pick_release};
+pub use rank::{
+    Accuracy, Codec, Prefs, Release, SEED_FLOOR, choose, choose_alive, choose_fitting, is_batch,
+    pick_release,
+};
 
 use loader::{Hosts, Loader};
 use runtime::{Handle, Job, ModuleStore, Modules};
@@ -135,9 +138,20 @@ impl Extensions {
         let modules: Modules = Arc::new(Mutex::new(ModuleStore::default()));
         let runtime = Handle::spawn(options.runtime.clone(), modules.clone());
         let http = http::Http::new(options.runtime.request_timeout);
-        let loader = Loader { http, hosts: options.hosts.clone(), store: store.clone() };
+        let loader = Loader {
+            http,
+            hosts: options.hosts.clone(),
+            store: store.clone(),
+        };
         Extensions {
-            shared: Arc::new(Shared { store, runtime, modules, loader, options, state: Mutex::new(State::default()) }),
+            shared: Arc::new(Shared {
+                store,
+                runtime,
+                modules,
+                loader,
+                options,
+                state: Mutex::new(State::default()),
+            }),
         }
     }
 
@@ -158,7 +172,11 @@ impl Extensions {
             .map(|link| {
                 let spec = loader::normalize_spec(&link);
                 RepositoryInfo {
-                    sources: state.entries.iter().filter(|e| e.repository == spec).count(),
+                    sources: state
+                        .entries
+                        .iter()
+                        .filter(|e| e.repository == spec)
+                        .count(),
                     name: repository::name(&link),
                     address: repository::address(&link),
                     link,
@@ -168,18 +186,28 @@ impl Extensions {
     }
 
     fn save_repositories(&self, list: &[String]) {
-        if let Err(e) = self.shared.store.set_setting(REPOSITORIES_SETTING, &serde_json::to_string(list).unwrap_or_default()) {
+        if let Err(e) = self.shared.store.set_setting(
+            REPOSITORIES_SETTING,
+            &serde_json::to_string(list).unwrap_or_default(),
+        ) {
             eprintln!("extensions: cannot save the repository list: {e}");
         }
     }
 
     fn enabled(&self, id: &str) -> bool {
-        self.shared.store.setting(&format!("ext.enabled.{id}")).ok().flatten().is_none_or(|v| v != "0")
+        self.shared
+            .store
+            .setting(&format!("ext.enabled.{id}"))
+            .ok()
+            .flatten()
+            .is_none_or(|v| v != "0")
     }
 
     fn values(&self, config: &SourceConfig) -> BTreeMap<String, Value> {
         let stored = Loader::stored_settings(&*self.shared.store, &config.id);
-        manifest::effective_settings(config, &stored).into_iter().collect()
+        manifest::effective_settings(config, &stored)
+            .into_iter()
+            .collect()
     }
 
     fn info(&self, entry: &Entry) -> SourceInfo {
@@ -212,27 +240,53 @@ impl Extensions {
     }
 
     pub fn set_enabled(&self, id: &str, enabled: bool) {
-        if let Err(e) = self.shared.store.set_setting(&format!("ext.enabled.{id}"), if enabled { "1" } else { "0" }) {
+        if let Err(e) = self.shared.store.set_setting(
+            &format!("ext.enabled.{id}"),
+            if enabled { "1" } else { "0" },
+        ) {
             eprintln!("extensions: cannot save the switch of {id}: {e}");
         }
     }
 
     pub fn set_settings(&self, id: &str, values: BTreeMap<String, Value>) {
-        if let Err(e) = self.shared.store.set_setting(&format!("ext.settings.{id}"), &json_map(&values)) {
+        if let Err(e) = self
+            .shared
+            .store
+            .set_setting(&format!("ext.settings.{id}"), &json_map(&values))
+        {
             eprintln!("extensions: cannot save the settings of {id}: {e}");
         }
         let config = {
             let mut state = self.shared.state.lock().unwrap();
-            state.cache.retain(|key, _| !key.starts_with(&format!("{id}\n")));
-            state.entries.iter().find(|e| e.config.id == id).map(|e| e.config.clone())
+            state
+                .cache
+                .retain(|key, _| !key.starts_with(&format!("{id}\n")));
+            state
+                .entries
+                .iter()
+                .find(|e| e.config.id == id)
+                .map(|e| e.config.clone())
         };
         if let Some(config) = config {
-            let effective = serde_json::Value::Object(manifest::effective_settings(&config, &values)).to_string();
-            self.shared.runtime.run(id, Job::SetSettings { settings: effective }, Duration::from_secs(5), Box::new(|_| {}));
+            let effective =
+                serde_json::Value::Object(manifest::effective_settings(&config, &values))
+                    .to_string();
+            self.shared.runtime.run(
+                id,
+                Job::SetSettings {
+                    settings: effective,
+                },
+                Duration::from_secs(5),
+                Box::new(|_| {}),
+            );
         }
     }
 
-    pub fn add_repository(&self, link: &str, done: impl FnOnce(Result<Vec<SourceInfo>, String>) + Send + 'static) {
+    pub fn add_repository(
+        &self,
+        link: &str,
+        done: impl FnOnce(Result<Vec<SourceInfo>, String>) + Send + 'static,
+    ) {
         let this = self.clone();
         let link = link.trim().to_string();
         thread::spawn(move || {
@@ -253,11 +307,16 @@ impl Extensions {
                 .into_iter()
                 .map(|link| {
                     let spec = loader::normalize_spec(&link);
-                    let r = this.shared.loader.sources_cached(&spec).map_err(|e| format!("{e:#}")).map(|configs| {
-                        let count = configs.len();
-                        this.reload(&spec, configs);
-                        count
-                    });
+                    let r = this
+                        .shared
+                        .loader
+                        .sources_cached(&spec)
+                        .map_err(|e| format!("{e:#}"))
+                        .map(|configs| {
+                            let count = configs.len();
+                            this.reload(&spec, configs);
+                            count
+                        });
                     (link, r)
                 })
                 .collect();
@@ -306,7 +365,11 @@ impl Extensions {
 
     fn check_repository(&self, link: &str) -> Result<(usize, usize, usize), String> {
         let spec = loader::normalize_spec(link);
-        let fresh = self.shared.loader.sources_fresh(&spec).map_err(|e| format!("{e:#}"))?;
+        let fresh = self
+            .shared
+            .loader
+            .sources_fresh(&spec)
+            .map_err(|e| format!("{e:#}"))?;
         let removed = {
             let mut state = self.shared.state.lock().unwrap();
             let before = state.entries.len();
@@ -338,7 +401,11 @@ impl Extensions {
 
     fn load_repository(&self, link: &str, remember: bool) -> Result<Vec<SourceInfo>, String> {
         let spec = loader::normalize_spec(link);
-        let configs = self.shared.loader.sources(&spec).map_err(|e| format!("{e:#}"))?;
+        let configs = self
+            .shared
+            .loader
+            .sources(&spec)
+            .map_err(|e| format!("{e:#}"))?;
         if remember {
             let mut list = self.repositories();
             if !list.iter().any(|l| loader::normalize_spec(l) == spec) {
@@ -348,7 +415,12 @@ impl Extensions {
         }
         self.reload(&spec, configs);
         let state = self.shared.state.lock().unwrap();
-        Ok(state.entries.iter().filter(|e| e.repository == spec).map(|e| self.info(e)).collect())
+        Ok(state
+            .entries
+            .iter()
+            .filter(|e| e.repository == spec)
+            .map(|e| self.info(e))
+            .collect())
     }
 
     fn reload(&self, spec: &str, configs: Vec<SourceConfig>) -> usize {
@@ -356,8 +428,16 @@ impl Extensions {
             let mut state = self.shared.state.lock().unwrap();
             for config in &configs {
                 state.entries.retain(|e| e.config.id != config.id);
-                let status = if config.supported() { Status::Loading } else { Status::Unsupported };
-                state.entries.push(Entry { config: config.clone(), repository: spec.to_string(), status });
+                let status = if config.supported() {
+                    Status::Loading
+                } else {
+                    Status::Unsupported
+                };
+                state.entries.push(Entry {
+                    config: config.clone(),
+                    repository: spec.to_string(),
+                    status,
+                });
             }
         }
         let workers: Vec<_> = configs
@@ -375,18 +455,27 @@ impl Extensions {
                     };
                     let ready = status == Status::Ready;
                     let mut state = this.shared.state.lock().unwrap();
-                    if let Some(entry) = state.entries.iter_mut().find(|e| e.config.id == config.id) {
+                    if let Some(entry) = state.entries.iter_mut().find(|e| e.config.id == config.id)
+                    {
                         entry.status = status;
                     }
                     ready
                 })
             })
             .collect();
-        workers.into_iter().filter_map(|worker| worker.join().ok()).filter(|ready| *ready).count()
+        workers
+            .into_iter()
+            .filter_map(|worker| worker.join().ok())
+            .filter(|ready| *ready)
+            .count()
     }
 
     fn load_source(&self, config: &SourceConfig) -> Result<(), String> {
-        let bundle = self.shared.loader.bundle(config).map_err(|e| format!("{e:#}"))?;
+        let bundle = self
+            .shared
+            .loader
+            .bundle(config)
+            .map_err(|e| format!("{e:#}"))?;
         {
             let mut store = self.shared.modules.lock().unwrap();
             store.code.extend(bundle.modules);
@@ -400,11 +489,16 @@ impl Extensions {
         let (tx, rx) = channel();
         self.shared.runtime.run(
             &config.id,
-            Job::Load { entry: bundle.entry, settings },
+            Job::Load {
+                entry: bundle.entry,
+                settings,
+            },
             self.shared.options.runtime.check_timeout,
             Box::new(move |r| drop(tx.send(r))),
         );
-        rx.recv().map_err(|_| "the extension thread stopped".to_string())?.map(|_| ())
+        rx.recv()
+            .map_err(|_| "the extension thread stopped".to_string())?
+            .map(|_| ())
     }
 
     pub fn validate(&self, id: &str, done: impl FnOnce(Result<bool, String>) + Send + 'static) {
@@ -416,7 +510,11 @@ impl Extensions {
         );
     }
 
-    pub fn search(&self, request: SearchRequest, done: impl FnOnce(SearchOutcome) + Send + 'static) {
+    pub fn search(
+        &self,
+        request: SearchRequest,
+        done: impl FnOnce(SearchOutcome) + Send + 'static,
+    ) {
         self.search_live(request, |_| {}, done);
     }
 
@@ -468,7 +566,9 @@ impl Extensions {
                 let mut outcome = SearchOutcome::default();
                 let mut answers = Vec::new();
                 for id in order {
-                    let Some(t) = self.tallies.get(id).filter(|t| t.remaining == 0) else { continue };
+                    let Some(t) = self.tallies.get(id).filter(|t| t.remaining == 0) else {
+                        continue;
+                    };
                     if t.answers.is_empty() {
                         outcome.failures.push(Failure {
                             source: id.clone(),
@@ -480,7 +580,9 @@ impl Extensions {
                     outcome.answered.push(id.clone());
                     let mut raws = Vec::new();
                     for (method, text) in &t.answers {
-                        let Ok(Value::Array(items)) = serde_json::from_str::<Value>(text) else { continue };
+                        let Ok(Value::Array(items)) = serde_json::from_str::<Value>(text) else {
+                            continue;
+                        };
                         for item in &items {
                             if let Some(mut raw) = rank::parse_raw(item) {
                                 if method == "batch" && raw.kind.is_none() {
@@ -502,7 +604,15 @@ impl Extensions {
             tallies: targets
                 .iter()
                 .map(|(id, name)| {
-                    (id.clone(), Tally { name: name.clone(), remaining: methods.len(), answers: vec![], errors: vec![] })
+                    (
+                        id.clone(),
+                        Tally {
+                            name: name.clone(),
+                            remaining: methods.len(),
+                            answers: vec![],
+                            errors: vec![],
+                        },
+                    )
                 })
                 .collect(),
             done: Some(Box::new(done)),
@@ -545,7 +655,11 @@ impl Extensions {
                 let key = format!("{id}\n{method}\n{query_json}");
                 let cached = {
                     let state = self.shared.state.lock().unwrap();
-                    state.cache.get(&key).filter(|(at, _)| at.elapsed() <= CACHE_TTL).map(|(_, text)| text.clone())
+                    state
+                        .cache
+                        .get(&key)
+                        .filter(|(at, _)| at.elapsed() <= CACHE_TTL)
+                        .map(|(_, text)| text.clone())
                 };
                 if let Some(text) = cached {
                     let finish = finish.clone();
@@ -558,11 +672,19 @@ impl Extensions {
                 let (source, method_name) = (id.clone(), method.to_string());
                 self.shared.runtime.run(
                     id,
-                    Job::Search { method: method.to_string(), query: query_json.clone() },
+                    Job::Search {
+                        method: method.to_string(),
+                        query: query_json.clone(),
+                    },
                     self.shared.options.runtime.query_timeout,
                     Box::new(move |result| {
                         if let Ok(text) = &result {
-                            this.shared.state.lock().unwrap().cache.insert(key, (Instant::now(), text.clone()));
+                            this.shared
+                                .state
+                                .lock()
+                                .unwrap()
+                                .cache
+                                .insert(key, (Instant::now(), text.clone()));
                         }
                         finish(source, method_name, result);
                     }),

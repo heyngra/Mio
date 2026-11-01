@@ -4,12 +4,15 @@ use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use mio_extensions::runtime::{Config, Handle, Job, ModuleStore, Modules};
 use common::{Reply, Server};
+use mio_extensions::runtime::{Config, Handle, Job, ModuleStore, Modules};
 
 fn modules(code: &[(&str, &str)]) -> Modules {
     let store = ModuleStore {
-        code: code.iter().map(|(u, c)| (u.to_string(), c.to_string())).collect(),
+        code: code
+            .iter()
+            .map(|(u, c)| (u.to_string(), c.to_string()))
+            .collect(),
         alias: Default::default(),
     };
     Arc::new(Mutex::new(store))
@@ -18,19 +21,39 @@ fn modules(code: &[(&str, &str)]) -> Modules {
 fn run(h: &Handle, key: &str, job: Job, timeout: Duration) -> Result<String, String> {
     let (tx, rx) = channel();
     h.run(key, job, timeout, Box::new(move |r| drop(tx.send(r))));
-    rx.recv_timeout(Duration::from_secs(30)).expect("the callback runs")
+    rx.recv_timeout(Duration::from_secs(30))
+        .expect("the callback runs")
 }
 
 fn load(h: &Handle, key: &str, url: &str) -> Result<String, String> {
-    run(h, key, Job::Load { entry: url.into(), settings: "{}".into() }, Duration::from_secs(10))
+    run(
+        h,
+        key,
+        Job::Load {
+            entry: url.into(),
+            settings: "{}".into(),
+        },
+        Duration::from_secs(10),
+    )
 }
 
 fn search(h: &Handle, key: &str, method: &str, query: &str) -> Result<String, String> {
-    run(h, key, Job::Search { method: method.into(), query: query.into() }, Duration::from_secs(5))
+    run(
+        h,
+        key,
+        Job::Search {
+            method: method.into(),
+            query: query.into(),
+        },
+        Duration::from_secs(5),
+    )
 }
 
 fn fast() -> Config {
-    Config { slice_limit: Duration::from_millis(400), ..Config::default() }
+    Config {
+        slice_limit: Duration::from_millis(400),
+        ..Config::default()
+    }
 }
 
 const GOOD: &str = "export default { async single(q) { return [{ title: 'T ' + q.episode, hash: 'ab' }] }, batch: async () => [], async validate() { return true } }";
@@ -41,33 +64,57 @@ fn a_module_answers_a_query() {
     load(&h, "good", "https://m.test/good.js").unwrap();
     let out = search(&h, "good", "single", r#"{"episode":7}"#).unwrap();
     assert_eq!(out, r#"[{"title":"T 7","hash":"ab"}]"#);
-    assert_eq!(run(&h, "good", Job::Validate, Duration::from_secs(5)).unwrap(), "true");
+    assert_eq!(
+        run(&h, "good", Job::Validate, Duration::from_secs(5)).unwrap(),
+        "true"
+    );
 }
 
 #[test]
 fn a_loop_that_never_ends_is_interrupted_and_the_next_call_works() {
     let bad = "export default { async single() { while (true) {} }, async batch() { return [] } }";
-    let h = Handle::spawn(fast(), modules(&[("https://m.test/bad.js", bad), ("https://m.test/good.js", GOOD)]));
+    let h = Handle::spawn(
+        fast(),
+        modules(&[
+            ("https://m.test/bad.js", bad),
+            ("https://m.test/good.js", GOOD),
+        ]),
+    );
     load(&h, "bad", "https://m.test/bad.js").unwrap();
     load(&h, "good", "https://m.test/good.js").unwrap();
     let started = std::time::Instant::now();
     let err = search(&h, "bad", "single", "{}").unwrap_err();
     assert!(err.contains("too long"), "{err}");
     assert!(started.elapsed() < Duration::from_secs(5));
-    assert_eq!(search(&h, "good", "single", r#"{"episode":1}"#).unwrap(), r#"[{"title":"T 1","hash":"ab"}]"#);
+    assert_eq!(
+        search(&h, "good", "single", r#"{"episode":1}"#).unwrap(),
+        r#"[{"title":"T 1","hash":"ab"}]"#
+    );
     assert_eq!(search(&h, "bad", "batch", "{}").unwrap(), "[]");
 }
 
 #[test]
 fn a_module_that_allocates_too_much_fails_cleanly() {
     let hog = "export default { async single() { const a = []; for (;;) a.push(new Array(1e6).fill(1)) }, async batch() { return [{ title: 'ok' }] } }";
-    let h = Handle::spawn(fast(), modules(&[("https://m.test/hog.js", hog), ("https://m.test/good.js", GOOD)]));
+    let h = Handle::spawn(
+        fast(),
+        modules(&[
+            ("https://m.test/hog.js", hog),
+            ("https://m.test/good.js", GOOD),
+        ]),
+    );
     load(&h, "hog", "https://m.test/hog.js").unwrap();
     load(&h, "good", "https://m.test/good.js").unwrap();
     let err = search(&h, "hog", "single", "{}").unwrap_err();
     assert!(err.to_lowercase().contains("memory"), "{err}");
-    assert_eq!(search(&h, "hog", "batch", "{}").unwrap(), r#"[{"title":"ok"}]"#);
-    assert_eq!(search(&h, "good", "single", r#"{"episode":2}"#).unwrap(), r#"[{"title":"T 2","hash":"ab"}]"#);
+    assert_eq!(
+        search(&h, "hog", "batch", "{}").unwrap(),
+        r#"[{"title":"ok"}]"#
+    );
+    assert_eq!(
+        search(&h, "good", "single", r#"{"episode":2}"#).unwrap(),
+        r#"[{"title":"T 2","hash":"ab"}]"#
+    );
 }
 
 #[test]
@@ -75,16 +122,35 @@ fn a_call_that_never_settles_times_out() {
     let hang = "export default { single: () => new Promise(() => {}) }";
     let h = Handle::spawn(fast(), modules(&[("https://m.test/hang.js", hang)]));
     load(&h, "hang", "https://m.test/hang.js").unwrap();
-    let err = run(&h, "hang", Job::Search { method: "single".into(), query: "{}".into() }, Duration::from_millis(300)).unwrap_err();
+    let err = run(
+        &h,
+        "hang",
+        Job::Search {
+            method: "single".into(),
+            query: "{}".into(),
+        },
+        Duration::from_millis(300),
+    )
+    .unwrap_err();
     assert!(err.contains("did not answer"), "{err}");
 }
 
 #[test]
 fn errors_thrown_by_a_source_are_reported() {
-    let h = Handle::spawn(fast(), modules(&[("https://m.test/e.js", "export default { async single() { throw new Error('site is down') } }")]));
+    let h = Handle::spawn(
+        fast(),
+        modules(&[(
+            "https://m.test/e.js",
+            "export default { async single() { throw new Error('site is down') } }",
+        )]),
+    );
     load(&h, "e", "https://m.test/e.js").unwrap();
     assert_eq!(search(&h, "e", "single", "{}").unwrap_err(), "site is down");
-    assert!(search(&h, "e", "movie", "{}").unwrap_err().contains("no 'movie'"));
+    assert!(
+        search(&h, "e", "movie", "{}")
+            .unwrap_err()
+            .contains("no 'movie'")
+    );
 }
 
 #[test]
@@ -92,17 +158,44 @@ fn the_sandbox_has_no_host_access() {
     let probe = "export default { async single() { return [typeof require, typeof process, typeof Deno, typeof std, typeof os, typeof XMLHttpRequest].join() } }";
     let h = Handle::spawn(fast(), modules(&[("https://m.test/p.js", probe)]));
     load(&h, "p", "https://m.test/p.js").unwrap();
-    assert_eq!(search(&h, "p", "single", "{}").unwrap(), r#""undefined,undefined,undefined,undefined,undefined,undefined""#);
+    assert_eq!(
+        search(&h, "p", "single", "{}").unwrap(),
+        r#""undefined,undefined,undefined,undefined,undefined,undefined""#
+    );
 }
 
 #[test]
 fn classes_are_instantiated_and_settings_arrive_as_this_settings() {
-    let class = "export default class { async single() { return [{ title: this.settings.name }] } }";
+    let class =
+        "export default class { async single() { return [{ title: this.settings.name }] } }";
     let h = Handle::spawn(fast(), modules(&[("https://m.test/c.js", class)]));
-    run(&h, "c", Job::Load { entry: "https://m.test/c.js".into(), settings: r#"{"name":"hello"}"#.into() }, Duration::from_secs(5)).unwrap();
-    assert_eq!(search(&h, "c", "single", "{}").unwrap(), r#"[{"title":"hello"}]"#);
-    run(&h, "c", Job::SetSettings { settings: r#"{"name":"changed"}"#.into() }, Duration::from_secs(5)).unwrap();
-    assert_eq!(search(&h, "c", "single", "{}").unwrap(), r#"[{"title":"changed"}]"#);
+    run(
+        &h,
+        "c",
+        Job::Load {
+            entry: "https://m.test/c.js".into(),
+            settings: r#"{"name":"hello"}"#.into(),
+        },
+        Duration::from_secs(5),
+    )
+    .unwrap();
+    assert_eq!(
+        search(&h, "c", "single", "{}").unwrap(),
+        r#"[{"title":"hello"}]"#
+    );
+    run(
+        &h,
+        "c",
+        Job::SetSettings {
+            settings: r#"{"name":"changed"}"#.into(),
+        },
+        Duration::from_secs(5),
+    )
+    .unwrap();
+    assert_eq!(
+        search(&h, "c", "single", "{}").unwrap(),
+        r#"[{"title":"changed"}]"#
+    );
 }
 
 #[test]
@@ -110,7 +203,10 @@ fn relative_imports_and_top_level_await() {
     let main = "import { n } from './dep.js'; const x = await Promise.resolve(n); export default { async single() { return [x] } }";
     let h = Handle::spawn(
         fast(),
-        modules(&[("https://m.test/dir/main.js", main), ("https://m.test/dir/dep.js", "export const n = 41 + 1")]),
+        modules(&[
+            ("https://m.test/dir/main.js", main),
+            ("https://m.test/dir/dep.js", "export const n = 41 + 1"),
+        ]),
     );
     load(&h, "m", "https://m.test/dir/main.js").unwrap();
     assert_eq!(search(&h, "m", "single", "{}").unwrap(), "[42]");
@@ -118,7 +214,13 @@ fn relative_imports_and_top_level_await() {
 
 #[test]
 fn a_module_that_was_not_fetched_fails_to_load() {
-    let h = Handle::spawn(fast(), modules(&[("https://m.test/a.js", "import './nope.js'; export default {}")]));
+    let h = Handle::spawn(
+        fast(),
+        modules(&[(
+            "https://m.test/a.js",
+            "import './nope.js'; export default {}",
+        )]),
+    );
     let err = load(&h, "a", "https://m.test/a.js").unwrap_err();
     assert!(err.contains("nope.js"), "{err}");
 }
@@ -137,8 +239,13 @@ fn fetch_gets_text_json_and_sends_a_body() {
     server.text("/hello", "hello \u{3042}");
     server.text("/data.json", r#"{"a":[1,2,3]}"#);
     server.route("/echo", |r| {
-        Reply::ok(format!("{} {} {}", r.method, r.headers.get("x-test").cloned().unwrap_or_default(), String::from_utf8_lossy(&r.body)))
-            .header("X-Reply", "yes")
+        Reply::ok(format!(
+            "{} {} {}",
+            r.method,
+            r.headers.get("x-test").cloned().unwrap_or_default(),
+            String::from_utf8_lossy(&r.body)
+        ))
+        .header("X-Reply", "yes")
     });
     server.route("/teapot", |_| Reply::status(418));
     let base = server.url("");
@@ -157,7 +264,8 @@ fn fetch_gets_text_json_and_sends_a_body() {
     );
     let h = Handle::spawn(fast(), modules(&[("https://m.test/f.js", &code)]));
     load(&h, "f", "https://m.test/f.js").unwrap();
-    let out: serde_json::Value = serde_json::from_str(&search(&h, "f", "single", "{}").unwrap()).unwrap();
+    let out: serde_json::Value =
+        serde_json::from_str(&search(&h, "f", "single", "{}").unwrap()).unwrap();
     assert_eq!(out["text"], "hello \u{3042}");
     assert_eq!(out["ok"], true);
     assert_eq!(out["status"], 200);
@@ -176,7 +284,9 @@ fn fetch_can_be_aborted_and_a_big_body_is_refused() {
         std::thread::sleep(Duration::from_millis(1500));
         Reply::ok("late")
     });
-    server.route("/big", |_| Reply::ok(vec![b'x'; (mio_extensions::http::MAX_BODY + 10) as usize]));
+    server.route("/big", |_| {
+        Reply::ok(vec![b'x'; (mio_extensions::http::MAX_BODY + 10) as usize])
+    });
     let base = server.url("");
     let code = format!(
         "const base = '{base}'; export default {{ async single() {{
@@ -188,7 +298,8 @@ fn fetch_can_be_aborted_and_a_big_body_is_refused() {
     );
     let h = Handle::spawn(fast(), modules(&[("https://m.test/ab.js", &code)]));
     load(&h, "ab", "https://m.test/ab.js").unwrap();
-    let out: serde_json::Value = serde_json::from_str(&search(&h, "ab", "single", "{}").unwrap()).unwrap();
+    let out: serde_json::Value =
+        serde_json::from_str(&search(&h, "ab", "single", "{}").unwrap()).unwrap();
     assert_eq!(out["aborted"], "AbortError");
     assert_eq!(out["big"], "TypeError");
 }
@@ -207,8 +318,12 @@ fn web_globals() {
     } }";
     let h = Handle::spawn(fast(), modules(&[("https://m.test/w.js", code)]));
     load(&h, "w", "https://m.test/w.js").unwrap();
-    let out: serde_json::Value = serde_json::from_str(&search(&h, "w", "single", "{}").unwrap()).unwrap();
-    assert_eq!(out["href"], "https://example.com:8080/p/x/y?a=1&b=two+words&c=a+b%26c#h");
+    let out: serde_json::Value =
+        serde_json::from_str(&search(&h, "w", "single", "{}").unwrap()).unwrap();
+    assert_eq!(
+        out["href"],
+        "https://example.com:8080/p/x/y?a=1&b=two+words&c=a+b%26c#h"
+    );
     assert_eq!(out["host"], "example.com:8080");
     assert_eq!(out["origin"], "https://example.com:8080");
     assert_eq!(out["path"], "/p/x/y");
@@ -234,7 +349,8 @@ fn anitomyscript_is_imported_and_attached() {
     } }";
     let h = Handle::spawn(fast(), modules(&[("https://m.test/an.js", code)]));
     load(&h, "an", "https://m.test/an.js").unwrap();
-    let out: serde_json::Value = serde_json::from_str(&search(&h, "an", "single", "{}").unwrap()).unwrap();
+    let out: serde_json::Value =
+        serde_json::from_str(&search(&h, "an", "single", "{}").unwrap()).unwrap();
     assert_eq!(out["title"], "Sousou no Frieren");
     assert_eq!(out["ep"], "05");
     assert_eq!(out["group"], "SubsPlease");

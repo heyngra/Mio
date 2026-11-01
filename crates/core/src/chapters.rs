@@ -89,7 +89,9 @@ fn runs<'a>(chapters: impl Iterator<Item = &'a Chapter>) -> Vec<(f64, f64)> {
     let mut out: Vec<(f64, f64)> = Vec::new();
     for chapter in chapters {
         match out.last_mut() {
-            Some(last) if chapter.start - last.1 <= ADJACENT_GAP => last.1 = last.1.max(chapter.end),
+            Some(last) if chapter.start - last.1 <= ADJACENT_GAP => {
+                last.1 = last.1.max(chapter.end)
+            }
             _ => out.push((chapter.start, chapter.end)),
         }
     }
@@ -97,7 +99,9 @@ fn runs<'a>(chapters: impl Iterator<Item = &'a Chapter>) -> Vec<(f64, f64)> {
 }
 
 pub fn skip(chapters: &[Chapter], position: f64) -> Option<(f64, Skip)> {
-    let inside = |(start, end): &(f64, f64)| position >= start - SKIP_LEAD_IN && position <= end - SKIP_LEAD_IN;
+    let inside = |(start, end): &(f64, f64)| {
+        position >= start - SKIP_LEAD_IN && position <= end - SKIP_LEAD_IN
+    };
     if let Some((_, end)) = runs(openings(chapters)).into_iter().find(inside) {
         return Some((end, Skip::Opening));
     }
@@ -230,14 +234,38 @@ mod tests {
 
     #[test]
     fn matches_common_ending_titles() {
-        for title in ["ED", "ed", " Ending ", "ENDING", "ED2", "ed 3", "NCED", "Ending Credits", "片尾曲", "エンディング"] {
-            assert_eq!(ending(&[ch(title, 1300.0, 1400.0)]).map(|c| c.start), Some(1300.0), "{title}");
+        for title in [
+            "ED",
+            "ed",
+            " Ending ",
+            "ENDING",
+            "ED2",
+            "ed 3",
+            "NCED",
+            "Ending Credits",
+            "片尾曲",
+            "エンディング",
+        ] {
+            assert_eq!(
+                ending(&[ch(title, 1300.0, 1400.0)]).map(|c| c.start),
+                Some(1300.0),
+                "{title}"
+            );
         }
     }
 
     #[test]
     fn rejects_other_titles_as_endings() {
-        for title in ["", "Episode", "Preview", "Next Episode", "Recap", "OP and ED", "End card", "Editor"] {
+        for title in [
+            "",
+            "Episode",
+            "Preview",
+            "Next Episode",
+            "Recap",
+            "OP and ED",
+            "End card",
+            "Editor",
+        ] {
             assert!(ending(&[ch(title, 1300.0, 1400.0)]).is_none(), "{title}");
         }
     }

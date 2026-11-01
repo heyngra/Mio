@@ -87,7 +87,12 @@ fn record_card(record: &WatchRecord, library: &Library) -> (Cell, Card) {
         .map(|i| library.series[i].title.clone())
         .unwrap_or_else(|| record_title(record));
     let episode = series
-        .and_then(|i| library.series[i].episodes.iter().find(|e| e.file.key() == record.key))
+        .and_then(|i| {
+            library.series[i]
+                .episodes
+                .iter()
+                .find(|e| e.file.key() == record.key)
+        })
         .and_then(|e| fmt::episode_label(&e.parsed))
         .or_else(|| stream_label(record));
     let state = if watching(record) {
@@ -103,7 +108,8 @@ fn record_card(record: &WatchRecord, library: &Library) -> (Cell, Card) {
         title: title.clone(),
         meta: state,
         on_art,
-        progress: (record.duration > 0.0).then(|| (record.position / record.duration).clamp(0.0, 1.0) as f32),
+        progress: (record.duration > 0.0)
+            .then(|| (record.position / record.duration).clamp(0.0, 1.0) as f32),
         art: title,
         ..Card::default()
     };
@@ -132,7 +138,11 @@ fn day_group(updated_at: i64, today: i64) -> &'static str {
 pub fn series_card(series: &Series, source: &'static str) -> Card {
     Card {
         title: series.title.clone(),
-        meta: format!("{} · {} eps", format_of(series.episodes.len()), series.episodes.len()),
+        meta: format!(
+            "{} · {} eps",
+            format_of(series.episodes.len()),
+            series.episodes.len()
+        ),
         count: series.episodes.len(),
         progress: None,
         source,
@@ -257,7 +267,9 @@ impl HomeState {
                 .collect();
             for record in &resumable {
                 let hero = hero_for(record, library);
-                if slides.len() < HERO_SLIDES && (hero.series.is_none() || slides.iter().all(|h| h.series != hero.series)) {
+                if slides.len() < HERO_SLIDES
+                    && (hero.series.is_none() || slides.iter().all(|h| h.series != hero.series))
+                {
                     slides.push(hero);
                 }
             }
@@ -278,7 +290,12 @@ impl HomeState {
                             .map(|i| library.series[i].title.clone())
                             .unwrap_or_else(|| record_title(r));
                         let episode = series
-                            .and_then(|i| library.series[i].episodes.iter().find(|e| e.file.key() == r.key))
+                            .and_then(|i| {
+                                library.series[i]
+                                    .episodes
+                                    .iter()
+                                    .find(|e| e.file.key() == r.key)
+                            })
                             .and_then(|e| fmt::episode_label(&e.parsed))
                             .or_else(|| stream_label(r));
                         let on_art = match &episode {
@@ -290,8 +307,7 @@ impl HomeState {
                             meta: fmt::left(left),
                             sub: String::new(),
                             on_art,
-                            progress: (r.duration > 0.0)
-                                .then(|| (r.position / r.duration) as f32),
+                            progress: (r.duration > 0.0).then(|| (r.position / r.duration) as f32),
                             art: title,
                             ..Card::default()
                         };
@@ -328,9 +344,7 @@ impl HomeState {
                     let unwatched: Vec<usize> = (0..series.episodes.len())
                         .filter(|&e| {
                             let key = series.episodes[e].file.key();
-                            !history
-                                .iter()
-                                .any(|r| r.key == key && !watching(r))
+                            !history.iter().any(|r| r.key == key && !watching(r))
                         })
                         .collect();
                     if unwatched.len() < series.episodes.len() {
@@ -393,12 +407,17 @@ impl HomeState {
     }
 
     pub fn goto_slide(&mut self, i: usize) {
-        let Some(hero) = self.slides.get(i) else { return };
+        let Some(hero) = self.slides.get(i) else {
+            return;
+        };
         self.slide = i;
         self.hero = Some(hero.clone());
         let (row, col) = (self.nav.row(), self.nav.col());
         self.nav = self.grid();
-        self.nav.select(row, col.min(self.hero.as_ref().map_or(0, |h| h.buttons() - 1)));
+        self.nav.select(
+            row,
+            col.min(self.hero.as_ref().map_or(0, |h| h.buttons() - 1)),
+        );
     }
 
     pub fn slide_dir(&self, key: crate::input::Key) -> Option<i32> {
@@ -492,7 +511,9 @@ impl HomeState {
             Some(shelf) => shelf.cells.get(col).cloned(),
             None if self.hero.is_some() && row == 0 => match col {
                 0 => Some(Cell::HeroPlay),
-                1 if self.hero.as_ref().is_some_and(|h| h.show.is_none()) => Some(Cell::HeroEpisodes),
+                1 if self.hero.as_ref().is_some_and(|h| h.show.is_none()) => {
+                    Some(Cell::HeroEpisodes)
+                }
                 _ => None,
             },
             None => None,
@@ -508,7 +529,11 @@ impl HomeState {
                     series: h.series,
                 },
             }),
-            Cell::HeroEpisodes => self.hero.as_ref().and_then(|h| h.series).map(Action::OpenSeries),
+            Cell::HeroEpisodes => self
+                .hero
+                .as_ref()
+                .and_then(|h| h.series)
+                .map(Action::OpenSeries),
             Cell::Continue { record, series } => Some(Action::Play {
                 path: PathBuf::from(&record.key.0),
                 series,
@@ -528,27 +553,37 @@ fn hero_for(record: &WatchRecord, library: &Library) -> Hero {
     let title = series
         .map(|i| library.series[i].title.clone())
         .unwrap_or_else(|| record_title(record));
-    let episode = series.and_then(|i| {
-        library.series[i]
-            .episodes
-            .iter()
-            .find(|e| e.file.key() == record.key)
-            .and_then(|e| fmt::episode_label(&e.parsed))
-    })
-    .or_else(|| stream_label(record));
-    let streamed = series.is_none().then(|| record.key.parse_al()).flatten().map(|(id, _)| id);
+    let episode = series
+        .and_then(|i| {
+            library.series[i]
+                .episodes
+                .iter()
+                .find(|e| e.file.key() == record.key)
+                .and_then(|e| fmt::episode_label(&e.parsed))
+        })
+        .or_else(|| stream_label(record));
+    let streamed = series
+        .is_none()
+        .then(|| record.key.parse_al())
+        .flatten()
+        .map(|(id, _)| id);
     let episodes = series.map_or(1, |i| library.series[i].episodes.len());
     let left = fmt::left((record.duration - record.position).max(0.0));
     let play = match &episode {
         Some(label) => format!("{label} · {left}"),
         None => format!("Continue · {left}"),
     };
-    let stream = series.is_none() && (record.key.parse_al().is_some() || record.key.parse_torrent().is_some());
+    let stream = series.is_none()
+        && (record.key.parse_al().is_some() || record.key.parse_torrent().is_some());
     Hero {
         kicker: "CONTINUE WATCHING",
         title: title.clone(),
         score: String::new(),
-        facts: if stream { Vec::new() } else { facts_for(episodes) },
+        facts: if stream {
+            Vec::new()
+        } else {
+            facts_for(episodes)
+        },
         genres: Vec::new(),
         desc: String::new(),
         play,
@@ -671,7 +706,14 @@ mod tests {
         let hero = hero_for(&streamed, &library());
         assert!(hero.facts.is_empty());
         assert_eq!(hero.show, Some(42));
-        assert_eq!(hero_for(&record("D:/gone/[G] Gone - 01.mkv", 100.0, 1400.0), &library()).facts, facts_for(1));
+        assert_eq!(
+            hero_for(
+                &record("D:/gone/[G] Gone - 01.mkv", 100.0, 1400.0),
+                &library()
+            )
+            .facts,
+            facts_for(1)
+        );
     }
 
     #[test]

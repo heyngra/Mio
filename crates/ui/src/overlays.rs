@@ -176,10 +176,11 @@ impl Overlays {
 
     pub fn expire(&mut self, now: Instant) -> bool {
         let before = self.toasts.len();
-        self.toasts.retain(|s| match (s.visible_since, s.timeout()) {
-            (Some(since), Some(timeout)) => now.duration_since(since) < timeout,
-            _ => true,
-        });
+        self.toasts
+            .retain(|s| match (s.visible_since, s.timeout()) {
+                (Some(since), Some(timeout)) => now.duration_since(since) < timeout,
+                _ => true,
+            });
         self.stamp(now);
         self.toasts.len() != before
     }
@@ -229,7 +230,9 @@ impl Overlays {
     }
 
     pub fn move_focus(&mut self, delta: i32) {
-        let buttons = self.modal().map_or(0, |m| 1 + m.secondary.is_some() as usize);
+        let buttons = self
+            .modal()
+            .map_or(0, |m| 1 + m.secondary.is_some() as usize);
         if buttons > 1 {
             self.modal_focus = if delta < 0 { 1 } else { 0 };
         }
@@ -323,9 +326,15 @@ mod tests {
     fn modals_stack_and_run_the_chosen_action() {
         let mut o = Overlays::default();
         o.push_modal(
-            Modal::new(Kind::Warn, "battery-low", "Battery low", "Sleep now", Some(Action::Quit))
-                .secondary("Keep watching", None)
-                .key("battery"),
+            Modal::new(
+                Kind::Warn,
+                "battery-low",
+                "Battery low",
+                "Sleep now",
+                Some(Action::Quit),
+            )
+            .secondary("Keep watching", None)
+            .key("battery"),
         );
         o.push_modal(Modal::new(Kind::Warn, "x", "again", "Ok", None).key("battery"));
         assert_eq!(o.modal().unwrap().title, "Battery low");

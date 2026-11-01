@@ -46,7 +46,9 @@ fn dir_of(path: &str) -> &str {
 }
 
 fn extension_of(path: &str) -> Option<String> {
-    name_of(path).rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase())
+    name_of(path)
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
 }
 
 fn stem_of(path: &str) -> &str {
@@ -55,7 +57,10 @@ fn stem_of(path: &str) -> &str {
 }
 
 fn squash(text: &str) -> String {
-    text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+    text.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
 }
 
 fn without_language(stem: &str) -> &str {
@@ -106,7 +111,10 @@ fn language_in(path: &str) -> Option<(&'static str, &'static str)> {
     let segments: Vec<&str> = bare.split('.').collect();
     let last = segments.len().saturating_sub(1);
     for (i, segment) in segments.iter().enumerate() {
-        tags.push(((*segment).to_owned(), i > 0 && (i == last || segments.len() > 2)));
+        tags.push((
+            (*segment).to_owned(),
+            i > 0 && (i == last || segments.len() > 2),
+        ));
     }
     for (tag, code_ok) in &tags {
         if let Some(found) = language_of(tag, *code_ok) {
@@ -118,7 +126,10 @@ fn language_in(path: &str) -> Option<(&'static str, &'static str)> {
             }
         }
     }
-    path.split('/').rev().skip(1).find_map(|folder| language_of(folder, false))
+    path.split('/')
+        .rev()
+        .skip(1)
+        .find_map(|folder| language_of(folder, false))
 }
 
 fn title_of(path: &str, language: Option<(&str, &str)>) -> String {
@@ -131,17 +142,32 @@ fn in_reach(dir: &str, video_dir: &str) -> bool {
     }
     let parent = dir_of(video_dir);
     [video_dir, parent].iter().any(|root| {
-        let under = if root.is_empty() { Some(dir) } else { dir.strip_prefix(root).and_then(|r| r.strip_prefix('/')) };
-        under.is_some_and(|under| under.split('/').next().is_some_and(|first| SUB_FOLDERS.contains(&first.to_ascii_lowercase().as_str())))
+        let under = if root.is_empty() {
+            Some(dir)
+        } else {
+            dir.strip_prefix(root).and_then(|r| r.strip_prefix('/'))
+        };
+        under.is_some_and(|under| {
+            under
+                .split('/')
+                .next()
+                .is_some_and(|first| SUB_FOLDERS.contains(&first.to_ascii_lowercase().as_str()))
+        })
     })
 }
 
 fn numbered(path: &str) -> Option<(u32, Option<u32>)> {
     let parsed = parse_filename(name_of(path));
-    let from = |p: crate::parse::ParsedName| p.episode.filter(|_| p.kind == Kind::Episode).map(|e| (e.number, p.season));
+    let from = |p: crate::parse::ParsedName| {
+        p.episode
+            .filter(|_| p.kind == Kind::Episode)
+            .map(|e| (e.number, p.season))
+    };
     from(parsed).or_else(|| {
         let folder = dir_of(path).rsplit('/').next().unwrap_or("");
-        (!folder.is_empty() && !SUB_FOLDERS.contains(&folder.to_ascii_lowercase().as_str())).then(|| from(parse_filename(folder))).flatten()
+        (!folder.is_empty() && !SUB_FOLDERS.contains(&folder.to_ascii_lowercase().as_str()))
+            .then(|| from(parse_filename(folder)))
+            .flatten()
     })
 }
 
@@ -159,7 +185,8 @@ pub fn subtitles_for(files: &[BatchFile], video: &BatchFile, video_count: usize)
             }
             match (numbered(&f.path), wanted) {
                 (Some((episode, season)), Some((want, want_season))) => {
-                    episode == want && !matches!((season, want_season), (Some(a), Some(b)) if a != b)
+                    episode == want
+                        && !matches!((season, want_season), (Some(a), Some(b)) if a != b)
                 }
                 (None, _) => video_count == 1,
                 (Some(_), None) => false,
@@ -204,13 +231,30 @@ mod tests {
     use super::*;
 
     fn files(paths: &[&str]) -> Vec<BatchFile> {
-        paths.iter().enumerate().map(|(index, p)| BatchFile { index, path: (*p).to_owned(), size: 1000 }).collect()
+        paths
+            .iter()
+            .enumerate()
+            .map(|(index, p)| BatchFile {
+                index,
+                path: (*p).to_owned(),
+                size: 1000,
+            })
+            .collect()
     }
 
     fn matched(all: &[BatchFile], video: &str) -> Vec<(String, Option<String>, String)> {
-        let videos = all.iter().filter(|f| extension_of(&f.path).is_some_and(|e| e == "mkv")).count();
-        let video = all.iter().find(|f| f.path == video).expect("the video is in the torrent");
-        subtitles_for(all, video, videos).into_iter().map(|m| (m.path, m.lang, m.title)).collect()
+        let videos = all
+            .iter()
+            .filter(|f| extension_of(&f.path).is_some_and(|e| e == "mkv"))
+            .count();
+        let video = all
+            .iter()
+            .find(|f| f.path == video)
+            .expect("the video is in the torrent");
+        subtitles_for(all, video, videos)
+            .into_iter()
+            .map(|m| (m.path, m.lang, m.title))
+            .collect()
     }
 
     #[test]
@@ -229,12 +273,22 @@ mod tests {
         ]);
         let got = matched(&all, "Show/Show - 03.mkv");
         let paths: Vec<&str> = got.iter().map(|(p, _, _)| p.as_str()).collect();
-        assert_eq!(paths, ["Show/Show - 03.srt", "Show/Subs/Show - 03.eng.ass", "Show/Subs/Show - 03.jpn.ass"]);
+        assert_eq!(
+            paths,
+            [
+                "Show/Show - 03.srt",
+                "Show/Subs/Show - 03.eng.ass",
+                "Show/Subs/Show - 03.jpn.ass"
+            ]
+        );
         assert_eq!(got[1].1.as_deref(), Some("eng"));
         assert_eq!(got[1].2, "English");
         assert_eq!(got[2].1.as_deref(), Some("jpn"));
         let four = matched(&all, "Show/Show - 04.mkv");
-        assert_eq!(four.iter().map(|(p, _, _)| p.as_str()).collect::<Vec<_>>(), ["Show/Subs/Show - 04.eng.ass"]);
+        assert_eq!(
+            four.iter().map(|(p, _, _)| p.as_str()).collect::<Vec<_>>(),
+            ["Show/Subs/Show - 04.eng.ass"]
+        );
     }
 
     #[test]
@@ -251,27 +305,49 @@ mod tests {
         assert!(paths.contains(&"Subs/Show - 03.en.srt"), "{paths:?}");
         assert!(paths.contains(&"Subs/03_English.ass"), "{paths:?}");
         assert!(!paths.contains(&"Subs/Show - 05.srt"), "{paths:?}");
-        assert_eq!(got.iter().find(|(p, _, _)| p == "Subs/Show - 03.en.srt").unwrap().1.as_deref(), Some("eng"));
+        assert_eq!(
+            got.iter()
+                .find(|(p, _, _)| p == "Subs/Show - 03.en.srt")
+                .unwrap()
+                .1
+                .as_deref(),
+            Some("eng")
+        );
     }
 
     #[test]
     fn a_season_in_the_name_must_agree() {
         let all = files(&["Show S02E03.mkv", "Show S01E03.srt", "Show S02E03.eng.srt"]);
         let got = matched(&all, "Show S02E03.mkv");
-        assert_eq!(got.iter().map(|(p, _, _)| p.as_str()).collect::<Vec<_>>(), ["Show S02E03.eng.srt"]);
+        assert_eq!(
+            got.iter().map(|(p, _, _)| p.as_str()).collect::<Vec<_>>(),
+            ["Show S02E03.eng.srt"]
+        );
     }
 
     #[test]
     fn a_folder_per_episode_under_subs_matches() {
-        let all = files(&["Show - 03.mkv", "Show - 04.mkv", "Subs/Show - 03/2_English.srt", "Subs/Show - 04/2_English.srt"]);
+        let all = files(&[
+            "Show - 03.mkv",
+            "Show - 04.mkv",
+            "Subs/Show - 03/2_English.srt",
+            "Subs/Show - 04/2_English.srt",
+        ]);
         let got = matched(&all, "Show - 03.mkv");
-        assert_eq!(got.iter().map(|(p, _, _)| p.as_str()).collect::<Vec<_>>(), ["Subs/Show - 03/2_English.srt"]);
+        assert_eq!(
+            got.iter().map(|(p, _, _)| p.as_str()).collect::<Vec<_>>(),
+            ["Subs/Show - 03/2_English.srt"]
+        );
         assert_eq!(got[0].1.as_deref(), Some("eng"));
     }
 
     #[test]
     fn the_one_video_of_a_torrent_owns_the_subtitles_that_name_no_episode() {
-        let one = files(&["Movie/Movie.mkv", "Movie/Subs/English.srt", "Movie/Subs/Spanish.srt"]);
+        let one = files(&[
+            "Movie/Movie.mkv",
+            "Movie/Subs/English.srt",
+            "Movie/Subs/Spanish.srt",
+        ]);
         let got = matched(&one, "Movie/Movie.mkv");
         assert_eq!(got.len(), 2);
         assert_eq!(got[0].1.as_deref(), Some("eng"));
@@ -297,7 +373,10 @@ mod tests {
 
     #[test]
     fn text_comes_out_of_utf8_utf16_and_old_encodings() {
-        assert_eq!(decode_text("\u{FEFF}1\nHello ひらがな\n".as_bytes()), "1\nHello ひらがな\n");
+        assert_eq!(
+            decode_text("\u{FEFF}1\nHello ひらがな\n".as_bytes()),
+            "1\nHello ひらがな\n"
+        );
         let mut le = vec![0xFF, 0xFE];
         le.extend("Hi ひ".encode_utf16().flat_map(u16::to_le_bytes));
         assert_eq!(decode_text(&le), "Hi ひ");

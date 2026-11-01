@@ -8,8 +8,8 @@ pub mod torrent_history;
 
 use std::path::{Path, PathBuf};
 
-use mio_core::media::MediaKey;
 use anyhow::Result;
+use mio_core::media::MediaKey;
 
 pub use crypt::{DeviceKeys, Salt, derive, load_or_create_salt};
 pub use keys::AliasStore;
@@ -55,7 +55,9 @@ pub trait Store: Send + Sync {
 fn check_blob_name(name: &str) -> Result<()> {
     if name.is_empty()
         || name.len() > 96
-        || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
     {
         anyhow::bail!("bad blob name {name:?}");
     }
@@ -192,7 +194,10 @@ pub(crate) mod tests {
         store.set_blob("art-1", b"one").unwrap();
         store.set_blob("art-1", &[0, 255, 7]).unwrap();
         store.set_blob("show_2", b"").unwrap();
-        assert_eq!(store.blob("art-1").unwrap().as_deref(), Some(&[0u8, 255, 7][..]));
+        assert_eq!(
+            store.blob("art-1").unwrap().as_deref(),
+            Some(&[0u8, 255, 7][..])
+        );
         assert_eq!(store.blob("show_2").unwrap().as_deref(), Some(&b""[..]));
         assert!(store.set_blob("../escape", b"x").is_err());
         assert!(store.blob("a/b").is_err());

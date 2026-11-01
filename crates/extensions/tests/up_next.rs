@@ -8,14 +8,16 @@ use std::sync::Arc;
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
+use common::{Reply, Server};
 use mio_anilist::Show;
 use mio_core::batch::{BatchFile, Wanted, pick_episode};
 use mio_core::upnext::{Step, next_step};
 use mio_extensions::runtime::Config;
-use mio_extensions::{Extensions, Options, Prefs, SearchOutcome, SearchRequest, build_query, pick_release};
+use mio_extensions::{
+    Extensions, Options, Prefs, SearchOutcome, SearchRequest, build_query, pick_release,
+};
 use mio_store::{SqliteStore, Store};
 use mio_torrent::{Config as TorrentConfig, Engine, Link, Meta, PREBUFFER_BYTES};
-use common::{Reply, Server};
 use seeder::{Fixture, MIB, PIECE_LEN};
 use serde_json::{Value, json};
 
@@ -78,7 +80,8 @@ fn show() -> Show {
 fn wait<T: Send + 'static>(start: impl FnOnce(Box<dyn FnOnce(T) + Send>)) -> T {
     let (tx, rx) = channel();
     start(Box::new(move |v| drop(tx.send(v))));
-    rx.recv_timeout(Duration::from_secs(60)).expect("the callback runs")
+    rx.recv_timeout(Duration::from_secs(60))
+        .expect("the callback runs")
 }
 
 fn search(ext: &Extensions, episode: u32) -> (SearchOutcome, Wanted) {
@@ -94,13 +97,23 @@ fn search(ext: &Extensions, episode: u32) -> (SearchOutcome, Wanted) {
         query: Some(query),
         movie: false,
         batch: true,
-        prefs: Prefs { resolution: "1080".into(), seed_floor: 5 },
+        prefs: Prefs {
+            resolution: "1080".into(),
+            seed_floor: 5,
+        },
     };
     (wait(|done| ext.search(request, move |o| done(o))), wanted)
 }
 
 fn files_of(meta: &Meta) -> Vec<BatchFile> {
-    meta.files.iter().map(|f| BatchFile { index: f.index, path: f.path.clone(), size: f.size }).collect()
+    meta.files
+        .iter()
+        .map(|f| BatchFile {
+            index: f.index,
+            path: f.path.clone(),
+            size: f.size,
+        })
+        .collect()
 }
 
 fn until(what: &str, mut check: impl FnMut() -> bool) {
@@ -115,8 +128,13 @@ fn get(url: &str, range: &str) -> (TcpStream, String) {
     let rest = url.trim_start_matches("http://");
     let (addr, path) = rest.split_once('/').unwrap();
     let mut sock = TcpStream::connect(addr).unwrap();
-    sock.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
-    write!(sock, "GET /{path} HTTP/1.1\r\nHost: x\r\nRange: bytes={range}\r\nConnection: close\r\n\r\n").unwrap();
+    sock.set_read_timeout(Some(Duration::from_secs(60)))
+        .unwrap();
+    write!(
+        sock,
+        "GET /{path} HTTP/1.1\r\nHost: x\r\nRange: bytes={range}\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
     let mut head = Vec::new();
     let mut byte = [0u8; 1];
     while !head.ends_with(b"\r\n\r\n") {
@@ -137,16 +155,32 @@ fn expect_bytes(sock: &mut TcpStream, len: u64) {
 #[test]
 fn three_episodes_from_three_torrents_play_in_a_row_with_the_next_one_already_in_ram() {
     let rt = tokio::runtime::Runtime::new().unwrap();
-    let fixtures: Vec<Fixture> = (1..=3).map(|n| rt.block_on(Fixture::new(&format!("up-next-{n}"))).unwrap()).collect();
+    let fixtures: Vec<Fixture> = (1..=3)
+        .map(|n| rt.block_on(Fixture::new(&format!("up-next-{n}"))).unwrap())
+        .collect();
     let torrents: Vec<(String, SocketAddr)> = fixtures
         .iter()
-        .map(|f| (librqbit::torrent_from_bytes(&f.torrent_bytes).unwrap().info_hash.as_string(), f.seeder_addr))
+        .map(|f| {
+            (
+                librqbit::torrent_from_bytes(&f.torrent_bytes)
+                    .unwrap()
+                    .info_hash
+                    .as_string(),
+                f.seeder_addr,
+            )
+        })
         .collect();
     let server = serve(&torrents);
     let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
     let ext = Extensions::start(
         store,
-        Options { runtime: Config { slice_limit: Duration::from_secs(5), ..Config::default() }, ..Options::default() },
+        Options {
+            runtime: Config {
+                slice_limit: Duration::from_secs(5),
+                ..Config::default()
+            },
+            ..Options::default()
+        },
     );
     let link = server.url("/repo/index.json");
     wait(|done| ext.add_repository(&link, move |r| done(r))).expect("the repository loads");
@@ -167,18 +201,28 @@ fn three_episodes_from_three_torrents_play_in_a_row_with_the_next_one_already_in
     let warn = |r: &mio_extensions::Release| r.hard_to_decode;
     let release_for = |episode: u32| {
         let (outcome, wanted) = search(&ext, episode);
-        let picked = pick_release(&outcome.releases, Some(("Fixture", Some(1080))), warn).expect("a release");
+        let picked = pick_release(&outcome.releases, Some(("Fixture", Some(1080))), warn)
+            .expect("a release");
         assert_eq!(picked.resolution, Some(1080), "{}", picked.title);
-        (Link::from_release(&picked.link, &picked.hash).expect("a link"), wanted)
+        (
+            Link::from_release(&picked.link, &picked.hash).expect("a link"),
+            wanted,
+        )
     };
     let (mut link, mut wanted) = release_for(1);
     let (tx, rx) = channel();
     engine.open(link.clone(), move |m| drop(tx.send(m)));
-    let meta = rx.recv_timeout(Duration::from_secs(60)).unwrap().expect("metadata");
+    let meta = rx
+        .recv_timeout(Duration::from_secs(60))
+        .unwrap()
+        .expect("metadata");
     let file = pick_episode(&files_of(&meta), wanted).expect("episode 1's file");
     let (tx, rx) = channel();
     engine.stream(file, move |u| drop(tx.send(u)));
-    let mut url = rx.recv_timeout(Duration::from_secs(60)).unwrap().expect("a stream URL");
+    let mut url = rx
+        .recv_timeout(Duration::from_secs(60))
+        .unwrap()
+        .expect("a stream URL");
     assert_eq!(meta.info_hash, torrents[0].0);
 
     for episode in 1..=3u32 {
@@ -190,12 +234,27 @@ fn three_episodes_from_three_torrents_play_in_a_row_with_the_next_one_already_in
             break;
         }
 
-        assert_eq!(next_step(true, false, false, 0.8 * DURATION - 1.0, DURATION, &[]), Step::Wait(1.0));
-        assert_eq!(next_step(true, false, false, 0.8 * DURATION, DURATION, &[]), Step::Search);
+        assert_eq!(
+            next_step(true, false, false, 0.8 * DURATION - 1.0, DURATION, &[]),
+            Step::Wait(1.0)
+        );
+        assert_eq!(
+            next_step(true, false, false, 0.8 * DURATION, DURATION, &[]),
+            Step::Search
+        );
         let (next_link, next_wanted) = release_for(episode + 1);
-        assert_eq!(next_link.info_hash().as_deref(), Some(torrents[episode as usize].0.as_str()));
-        assert_eq!(next_step(true, true, false, DURATION - 91.0, DURATION, &[]), Step::Wait(1.0));
-        assert_eq!(next_step(true, true, false, DURATION - 90.0, DURATION, &[]), Step::Prebuffer);
+        assert_eq!(
+            next_link.info_hash().as_deref(),
+            Some(torrents[episode as usize].0.as_str())
+        );
+        assert_eq!(
+            next_step(true, true, false, DURATION - 91.0, DURATION, &[]),
+            Step::Wait(1.0)
+        );
+        assert_eq!(
+            next_step(true, true, false, DURATION - 90.0, DURATION, &[]),
+            Step::Prebuffer
+        );
         engine.set_playback_time(DURATION - 90.0, DURATION);
         let (tx, rx) = channel();
         engine.prebuffer(
@@ -203,41 +262,78 @@ fn three_episodes_from_three_torrents_play_in_a_row_with_the_next_one_already_in
             move |meta| pick_episode(&files_of(meta), next_wanted),
             move |r| drop(tx.send(r)),
         );
-        let held = rx.recv_timeout(Duration::from_secs(60)).unwrap().expect("the pre-buffer starts");
+        let held = rx
+            .recv_timeout(Duration::from_secs(60))
+            .unwrap()
+            .expect("the pre-buffer starts");
         assert_eq!(held.meta.info_hash, torrents[episode as usize].0);
         until("the first 20 MB of the next episode are in RAM", || {
-            engine.prebuffer_stats().is_some_and(|s| s.file == held.file && s.held >= share - 2 * PIECE)
+            engine
+                .prebuffer_stats()
+                .is_some_and(|s| s.file == held.file && s.held >= share - 2 * PIECE)
         });
         let stats = engine.prebuffer_stats().unwrap();
         assert_eq!(stats.target, share);
         assert!(!stats.same_torrent);
-        assert!(engine.ram_total() <= BUDGET, "{} of {BUDGET}", engine.ram_total());
-        assert_eq!(next_step(true, true, true, DURATION - 80.0, DURATION, &[]), Step::Done);
+        assert!(
+            engine.ram_total() <= BUDGET,
+            "{} of {BUDGET}",
+            engine.ram_total()
+        );
+        assert_eq!(
+            next_step(true, true, true, DURATION - 80.0, DURATION, &[]),
+            Step::Done
+        );
 
         let switched = Instant::now();
         let (tx, rx) = channel();
         engine.open(next_link.clone(), move |m| drop(tx.send(m)));
-        let meta = rx.recv_timeout(Duration::from_secs(60)).unwrap().expect("metadata");
-        assert!(switched.elapsed() < Duration::from_secs(2), "opening took {:?}", switched.elapsed());
+        let meta = rx
+            .recv_timeout(Duration::from_secs(60))
+            .unwrap()
+            .expect("metadata");
+        assert!(
+            switched.elapsed() < Duration::from_secs(2),
+            "opening took {:?}",
+            switched.elapsed()
+        );
         let file = pick_episode(&files_of(&meta), next_wanted).expect("the next episode's file");
         assert_eq!(file, held.file);
         let (tx, rx) = channel();
         engine.stream(file, move |u| drop(tx.send(u)));
-        url = rx.recv_timeout(Duration::from_secs(60)).unwrap().expect("a stream URL");
-        assert!(engine.prebuffer_stats().is_none(), "the pre-buffer is the open torrent now");
+        url = rx
+            .recv_timeout(Duration::from_secs(60))
+            .unwrap()
+            .expect("a stream URL");
+        assert!(
+            engine.prebuffer_stats().is_none(),
+            "the pre-buffer is the open torrent now"
+        );
 
         let ram = engine.thumbnail_url().expect("the RAM route");
         let held_bytes = share - 2 * PIECE;
         let (mut sock, head) = get(&ram, &format!("0-{}", held_bytes - 1));
-        assert!(head.starts_with("HTTP/1.1 206"), "episode {}: {head}", episode + 1);
+        assert!(
+            head.starts_with("HTTP/1.1 206"),
+            "episode {}: {head}",
+            episode + 1
+        );
         expect_bytes(&mut sock, held_bytes);
         drop(sock);
         let frame = Instant::now();
         let (mut sock, head) = get(&url, &format!("0-{}", MIB - 1));
         assert!(head.starts_with("HTTP/1.1 206"), "{head}");
         expect_bytes(&mut sock, MIB);
-        assert!(frame.elapsed() < Duration::from_secs(1), "the first frame took {:?}", frame.elapsed());
-        assert!(switched.elapsed() < Duration::from_secs(5), "the switch took {:?}", switched.elapsed());
+        assert!(
+            frame.elapsed() < Duration::from_secs(1),
+            "the first frame took {:?}",
+            frame.elapsed()
+        );
+        assert!(
+            switched.elapsed() < Duration::from_secs(5),
+            "the switch took {:?}",
+            switched.elapsed()
+        );
         (link, wanted) = (next_link, next_wanted);
     }
     let _ = (link, wanted);

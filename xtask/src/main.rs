@@ -174,7 +174,11 @@ fn vm(args: &[String]) -> Result<(), String> {
         .iter()
         .map(|a| format!("'{}'", a.replace('\'', r"'\''")))
         .collect();
-    linux_root(&format!("{} python3 image/vm-shell.py {}", app_env(), quoted.join(" ")))
+    linux_root(&format!(
+        "{} python3 image/vm-shell.py {}",
+        app_env(),
+        quoted.join(" ")
+    ))
 }
 
 fn load_kvm() -> Result<(), String> {
@@ -220,7 +224,15 @@ fn test_video(args: &[String]) -> Result<(), String> {
 }
 
 fn torrent(args: &[String]) -> Result<(), String> {
-    let mut cmd = cargo(&["run", "--release", "-p", "mio-torrent", "--example", "stream", "--"]);
+    let mut cmd = cargo(&[
+        "run",
+        "--release",
+        "-p",
+        "mio-torrent",
+        "--example",
+        "stream",
+        "--",
+    ]);
     if args.is_empty() {
         cmd.args(["--budget-mb", "96", "--keep-behind-mb", "16", BBB_MAGNET]);
     } else {
@@ -267,7 +279,10 @@ fn app_env() -> String {
     if cfg!(windows) {
         String::new()
     } else {
-        format!("MIO_APP_BIN={}", root().join("target/release/mio").display())
+        format!(
+            "MIO_APP_BIN={}",
+            root().join("target/release/mio").display()
+        )
     }
 }
 

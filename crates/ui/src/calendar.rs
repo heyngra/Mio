@@ -99,7 +99,11 @@ pub fn airs_label(at: i64, now: i64, offset: i64) -> String {
     match days {
         0 => format!("today {}", time_label(at, offset)),
         1 => format!("tomorrow {}", time_label(at, offset)),
-        d if d < 7 => format!("{} {}", WEEKDAYS[weekday(day_of(at, offset))], time_label(at, offset)),
+        d if d < 7 => format!(
+            "{} {}",
+            WEEKDAYS[weekday(day_of(at, offset))],
+            time_label(at, offset)
+        ),
         d => format!("in {d} days"),
     }
 }

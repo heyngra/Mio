@@ -16,7 +16,8 @@ struct Args {
 }
 
 fn parse_args() -> Result<Args, String> {
-    let usage = "usage: ext-test <repo URL> <anilist id> <episode> [--resolution 1080] [--movie] [--batch]";
+    let usage =
+        "usage: ext-test <repo URL> <anilist id> <episode> [--resolution 1080] [--movie] [--batch]";
     let mut positional = Vec::new();
     let (mut resolution, mut movie, mut batch) = ("1080".to_string(), false, false);
     let mut args = std::env::args().skip(1);
@@ -29,7 +30,8 @@ fn parse_args() -> Result<Args, String> {
             _ => positional.push(arg),
         }
     }
-    let [repository, anilist, episode] = <[String; 3]>::try_from(positional).map_err(|_| usage.to_string())?;
+    let [repository, anilist, episode] =
+        <[String; 3]>::try_from(positional).map_err(|_| usage.to_string())?;
     Ok(Args {
         repository,
         anilist: anilist.parse().map_err(|_| usage.to_string())?,
@@ -87,7 +89,8 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().expect("an in-memory store"));
+    let store: Arc<dyn Store> =
+        Arc::new(SqliteStore::open_in_memory().expect("an in-memory store"));
     let ext = Extensions::start(store.clone(), Options::default());
 
     println!("loading {} ...", args.repository);
@@ -108,13 +111,22 @@ fn main() {
             Status::Loading => "loading".to_string(),
             Status::Failed(e) => format!("failed: {e}"),
         };
-        println!("  {:<28} {:<16} v{:<8} {status}", s.id, clip(&s.name, 16), s.version);
+        println!(
+            "  {:<28} {:<16} v{:<8} {status}",
+            s.id,
+            clip(&s.name, 16),
+            s.version
+        );
     }
     for s in sources.iter().filter(|s| s.status == Status::Ready) {
         let (tx, rx) = channel();
         ext.validate(&s.id, move |r| drop(tx.send(r)));
         match rx.recv() {
-            Ok(Ok(ok)) => println!("  validate {:<24} {}", s.id, if ok { "ok" } else { "returned false" }),
+            Ok(Ok(ok)) => println!(
+                "  validate {:<24} {}",
+                s.id,
+                if ok { "ok" } else { "returned false" }
+            ),
             Ok(Err(e)) => println!("  validate {:<24} failed: {e}", s.id),
             Err(_) => {}
         }
@@ -148,12 +160,20 @@ fn main() {
             query: Some(query),
             movie: args.movie,
             batch: args.batch,
-            prefs: Prefs { resolution: args.resolution.clone(), ..Prefs::default() },
+            prefs: Prefs {
+                resolution: args.resolution.clone(),
+                ..Prefs::default()
+            },
         },
         move |outcome| drop(tx.send(outcome)),
     );
     let outcome = rx.recv().expect("the search answers");
-    println!("{} releases from {} sources in {:.1} s\n", outcome.releases.len(), outcome.answered.len(), started.elapsed().as_secs_f32());
+    println!(
+        "{} releases from {} sources in {:.1} s\n",
+        outcome.releases.len(),
+        outcome.answered.len(),
+        started.elapsed().as_secs_f32()
+    );
 
     for (i, r) in outcome.releases.iter().enumerate() {
         println!(
@@ -166,12 +186,17 @@ fn main() {
             r.seeders,
             clip(&r.title, 70),
             r.tags.join(", "),
-            r.group.as_deref().map(|g| format!(" group={g}")).unwrap_or_default(),
+            r.group
+                .as_deref()
+                .map(|g| format!(" group={g}"))
+                .unwrap_or_default(),
         );
         println!(
             "      {:?} {}p {} {}",
             r.accuracy,
-            r.resolution.map(|p| p.to_string()).unwrap_or_else(|| "?".into()),
+            r.resolution
+                .map(|p| p.to_string())
+                .unwrap_or_else(|| "?".into()),
             r.kind.as_deref().unwrap_or(""),
             clip(&r.link, 60)
         );

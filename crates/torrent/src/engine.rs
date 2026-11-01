@@ -55,7 +55,9 @@ fn available_bytes() -> u64 {
         .lines()
         .find_map(|l| l.strip_prefix("MemAvailable:"))
         .and_then(|v| v.split_whitespace().next()?.parse::<u64>().ok())
-        .map_or(FALLBACK, |kib| (kib * 1024).saturating_sub(RESERVE + PLAYBACK))
+        .map_or(FALLBACK, |kib| {
+            (kib * 1024).saturating_sub(RESERVE + PLAYBACK)
+        })
 }
 
 pub fn default_budget_bytes() -> u64 {
@@ -160,7 +162,10 @@ struct Registry {
 
 impl Registry {
     fn begin(&self, id: TorrentId) {
-        self.slots.lock().unwrap().insert(id, watch::Sender::new(Slot::Opening));
+        self.slots
+            .lock()
+            .unwrap()
+            .insert(id, watch::Sender::new(Slot::Opening));
     }
 
     fn set(&self, id: TorrentId, slot: Slot) {
@@ -171,7 +176,11 @@ impl Registry {
 
     async fn wait_open(&self, id: TorrentId) -> Option<Arc<Opened>> {
         let mut rx = self.slots.lock().unwrap().get(&id)?.subscribe();
-        let slot = rx.wait_for(|s| !matches!(s, Slot::Opening)).await.ok()?.clone();
+        let slot = rx
+            .wait_for(|s| !matches!(s, Slot::Opening))
+            .await
+            .ok()?
+            .clone();
         match slot {
             Slot::Open(weak) => weak.upgrade(),
             _ => None,
@@ -321,8 +330,12 @@ impl Drop for Stream {
 }
 
 fn magnet_peers(add: &AddTorrent<'_>) -> Vec<SocketAddr> {
-    let AddTorrent::Url(url) = add else { return Vec::new() };
-    let Some(query) = url.strip_prefix("magnet:?") else { return Vec::new() };
+    let AddTorrent::Url(url) = add else {
+        return Vec::new();
+    };
+    let Some(query) = url.strip_prefix("magnet:?") else {
+        return Vec::new();
+    };
     query
         .split('&')
         .filter_map(|pair| pair.strip_prefix("x.pe="))
@@ -360,7 +373,11 @@ impl Core {
             rt: tokio::runtime::Handle::current(),
             slots: Mutex::new(HashMap::new()),
         });
-        Ok(Self { session, cfg, registry })
+        Ok(Self {
+            session,
+            cfg,
+            registry,
+        })
     }
 
     pub fn config(&self) -> &Config {
@@ -375,7 +392,10 @@ impl Core {
 
     pub fn upload(&self) -> (bool, Option<u32>) {
         let limits = &self.session.ratelimits;
-        (limits.upload_enabled(), limits.get_upload_bps().map(NonZeroU32::get))
+        (
+            limits.upload_enabled(),
+            limits.get_upload_bps().map(NonZeroU32::get),
+        )
     }
 
     pub async fn open(&self, add: impl Fn() -> AddTorrent<'static>) -> Result<Arc<Opened>> {
@@ -387,10 +407,21 @@ impl Core {
                 ..Default::default()
             };
             let add = add();
-            let peers: Vec<SocketAddr> = self.cfg.initial_peers.iter().copied().chain(magnet_peers(&add)).collect();
-            let options = AddTorrentOptions { initial_peers: (!peers.is_empty()).then_some(peers), ..options };
+            let peers: Vec<SocketAddr> = self
+                .cfg
+                .initial_peers
+                .iter()
+                .copied()
+                .chain(magnet_peers(&add))
+                .collect();
+            let options = AddTorrentOptions {
+                initial_peers: (!peers.is_empty()).then_some(peers),
+                ..options
+            };
             match self.session.add_torrent(add, Some(options)).await? {
-                AddTorrentResponse::Added(id, torrent) => return self.adopt(id, torrent, &factory).await,
+                AddTorrentResponse::Added(id, torrent) => {
+                    return self.adopt(id, torrent, &factory).await;
+                }
                 AddTorrentResponse::AlreadyManaged(id, _) => {
                     if let Some(opened) = self.registry.wait_open(id).await {
                         return Ok(opened);
@@ -404,9 +435,18 @@ impl Core {
         bail!("the torrent is still leaving the session")
     }
 
-    async fn adopt(&self, id: TorrentId, torrent: Arc<ManagedTorrent>, factory: &RamStorageFactory) -> Result<Arc<Opened>> {
+    async fn adopt(
+        &self,
+        id: TorrentId,
+        torrent: Arc<ManagedTorrent>,
+        factory: &RamStorageFactory,
+    ) -> Result<Arc<Opened>> {
         self.registry.begin(id);
-        let mut adding = Adding { registry: &self.registry, id, done: false };
+        let mut adding = Adding {
+            registry: &self.registry,
+            id,
+            done: false,
+        };
         torrent.wait_until_initialized().await?;
 
         let (_, files, offsets, total_size, piece_len) = torrent.with_metadata(|m| {
@@ -466,11 +506,20 @@ impl Core {
     }
 
     pub async fn stream(&self, opened: &Arc<Opened>, file_index: usize) -> Result<Stream> {
-        self.stream_with(opened, file_index, Limits::with_keep_behind(self.cfg.budget_bytes, self.cfg.keep_behind_bytes))
-            .await
+        self.stream_with(
+            opened,
+            file_index,
+            Limits::with_keep_behind(self.cfg.budget_bytes, self.cfg.keep_behind_bytes),
+        )
+        .await
     }
 
-    pub async fn stream_with(&self, opened: &Arc<Opened>, file_index: usize, limits: Arc<Limits>) -> Result<Stream> {
+    pub async fn stream_with(
+        &self,
+        opened: &Arc<Opened>,
+        file_index: usize,
+        limits: Arc<Limits>,
+    ) -> Result<Stream> {
         let file = opened
             .files
             .get(file_index)
@@ -528,13 +577,24 @@ impl Core {
         })
     }
 
-    pub async fn warm(&self, opened: &Opened, file_index: usize, target: u64, same_torrent: bool) -> Result<Warm> {
+    pub async fn warm(
+        &self,
+        opened: &Opened,
+        file_index: usize,
+        target: u64,
+        same_torrent: bool,
+    ) -> Result<Warm> {
         let file = opened
             .files
             .get(file_index)
             .context("no such file in the torrent")?;
-        let (file_len, file_abs_offset, piece_len) = (file.size, opened.offsets[file_index], opened.piece_len);
-        let window = WindowConfig { budget_bytes: target, keep_behind_bytes: 0, piece_len };
+        let (file_len, file_abs_offset, piece_len) =
+            (file.size, opened.offsets[file_index], opened.piece_len);
+        let window = WindowConfig {
+            budget_bytes: target,
+            keep_behind_bytes: 0,
+            piece_len,
+        };
         let lookahead: Lookahead = Arc::new(AtomicU64::new(window.lookahead_bytes(1)));
         let stream = opened
             .torrent
@@ -572,7 +632,6 @@ impl Core {
     pub async fn resume(&self, opened: &Opened) -> Result<()> {
         self.session.unpause(&opened.torrent).await
     }
-
 }
 
 struct Manage {
@@ -587,7 +646,16 @@ struct Manage {
 }
 
 async fn manage(m: Manage) {
-    let Manage { store, torrent, playhead, piece_len, limits, lookahead, allocated, stats } = m;
+    let Manage {
+        store,
+        torrent,
+        playhead,
+        piece_len,
+        limits,
+        lookahead,
+        allocated,
+        stats,
+    } = m;
     let mut first = true;
     loop {
         if !first {
@@ -622,7 +690,10 @@ async fn manage(m: Manage) {
             .collect();
         heads.sort_unstable();
         heads.dedup();
-        let warm_ahead = limits.warm_ahead_bytes.load(Ordering::Relaxed).div_ceil(piece_len) as u32;
+        let warm_ahead = limits
+            .warm_ahead_bytes
+            .load(Ordering::Relaxed)
+            .div_ceil(piece_len) as u32;
         let order = eviction_order(
             &store.stored_pieces(),
             &heads,

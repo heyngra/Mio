@@ -108,7 +108,9 @@ impl App {
                 continue;
             };
             let kind = if passphrase.is_empty() { "open" } else { "psk" };
-            if !Path::new(IWD_DIR).join(wifi::profile_file_name(&ssid, kind)).exists()
+            if !Path::new(IWD_DIR)
+                .join(wifi::profile_file_name(&ssid, kind))
+                .exists()
                 && let Err(e) = wifi::write_profile(Path::new(IWD_DIR), &ssid, &passphrase)
             {
                 eprintln!("mio: cannot restore the Wi-Fi profile for {ssid}: {e}");
@@ -264,7 +266,9 @@ impl App {
         self.wifi.busy = None;
         match result {
             Ok(()) => {
-                let saved = passphrase.clone().or_else(|| (!network.secured).then(String::new));
+                let saved = passphrase
+                    .clone()
+                    .or_else(|| (!network.secured).then(String::new));
                 if let Some(p) = saved
                     && let Err(e) = self
                         .store

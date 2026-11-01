@@ -59,12 +59,18 @@ mod tests {
         let key = MediaKey::torrent("abc123", 4);
         assert_eq!(key.0, "bt:abc123:4");
         assert_eq!(key.parse_torrent(), Some(("abc123".into(), 4)));
-        assert_eq!(MediaKey::from_path(Path::new("D:\\a\\b.mkv")).parse_torrent(), None);
+        assert_eq!(
+            MediaKey::from_path(Path::new("D:\\a\\b.mkv")).parse_torrent(),
+            None
+        );
         assert_eq!(MediaKey::al(1, 2).parse_torrent(), None);
     }
 
     #[test]
     fn path_keys_use_forward_slashes() {
-        assert_eq!(MediaKey::from_path(Path::new("D:\\anime\\a.mkv")).0, "D:/anime/a.mkv");
+        assert_eq!(
+            MediaKey::from_path(Path::new("D:\\anime\\a.mkv")).0,
+            "D:/anime/a.mkv"
+        );
     }
 }

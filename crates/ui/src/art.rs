@@ -1,6 +1,9 @@
 pub fn colors(key: &str) -> (u32, u32) {
     let hue = hash(key) % 360;
-    (hsl(hue as f32, 0.45, 0.34), hsl(((hue + 38) % 360) as f32, 0.55, 0.18))
+    (
+        hsl(hue as f32, 0.45, 0.34),
+        hsl(((hue + 38) % 360) as f32, 0.55, 0.18),
+    )
 }
 
 pub fn color(rgb: u32) -> slint::Color {

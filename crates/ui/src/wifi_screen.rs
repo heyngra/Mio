@@ -95,9 +95,7 @@ impl WifiState {
         match &self.adapter {
             Adapter::Looking => "Looking for Wi-Fi...".into(),
             Adapter::Missing(why) => why.clone(),
-            Adapter::Ready if self.networks.is_empty() => {
-                "Scanning\u{2026}".into()
-            }
+            Adapter::Ready if self.networks.is_empty() => "Scanning\u{2026}".into(),
             Adapter::Ready => String::new(),
         }
     }

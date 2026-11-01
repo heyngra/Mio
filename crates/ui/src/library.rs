@@ -243,7 +243,9 @@ impl LibraryState {
     }
 
     fn focused(&self) -> Option<Ident> {
-        self.visible.get(self.nav.flat()).map(|&item| ident(self.entry(item)))
+        self.visible
+            .get(self.nav.flat())
+            .map(|&item| ident(self.entry(item)))
     }
 
     pub fn activate(&self, index: usize) -> Option<Action> {
@@ -278,7 +280,11 @@ impl LibraryState {
     }
 
     pub fn genres(&self) -> Vec<String> {
-        let mut genres: Vec<String> = self.entries.iter().flat_map(|e| e.genres.iter().cloned()).collect();
+        let mut genres: Vec<String> = self
+            .entries
+            .iter()
+            .flat_map(|e| e.genres.iter().cloned())
+            .collect();
         genres.sort();
         genres.dedup();
         genres
@@ -316,11 +322,13 @@ impl LibraryState {
         let sort = self.sort;
         let rank = |item: Item| -> Option<usize> {
             let entry = self.entry(item);
-            self.streamed.iter().position(|s| match (s.local, entry.show) {
-                (Some(series), None) => series == entry.series,
-                (None, Some(id)) => id == s.show,
-                _ => false,
-            })
+            self.streamed
+                .iter()
+                .position(|s| match (s.local, entry.show) {
+                    (Some(series), None) => series == entry.series,
+                    (None, Some(id)) => id == s.show,
+                    _ => false,
+                })
         };
         let pool: Vec<Item> = (0..self.entries.len())
             .map(Item::Local)
@@ -328,12 +336,20 @@ impl LibraryState {
             .collect();
         let mut visible: Vec<Item> = pool
             .into_iter()
-            .filter(|&item| if self.torrents { rank(item).is_some() } else { matches!(item, Item::Local(_)) })
+            .filter(|&item| {
+                if self.torrents {
+                    rank(item).is_some()
+                } else {
+                    matches!(item, Item::Local(_))
+                }
+            })
             .filter(|&item| {
                 let e = self.entry(item);
                 e.matches(status)
                     && (!filters.0 || e.unwatched())
-                    && (!filters.1 || e.movie.unwrap_or(e.show.is_none() && format_of(e.episodes) == "Movie"))
+                    && (!filters.1
+                        || e.movie
+                            .unwrap_or(e.show.is_none() && format_of(e.episodes) == "Movie"))
                     && self.genre.as_ref().is_none_or(|g| e.genres.contains(g))
             })
             .collect();
@@ -350,11 +366,17 @@ impl LibraryState {
                 a.title.to_lowercase().cmp(&b.title.to_lowercase())
             }),
         }
-        self.cards = visible.iter().map(|&item| self.entry(item).card.clone()).collect();
+        self.cards = visible
+            .iter()
+            .map(|&item| self.entry(item).card.clone())
+            .collect();
         self.visible = visible;
         let mut nav = GridNav::wrapped(self.visible.len(), self.cols);
         if let Some(keep) = keep
-            && let Some(pos) = self.visible.iter().position(|&item| ident(self.entry(item)) == keep)
+            && let Some(pos) = self
+                .visible
+                .iter()
+                .position(|&item| ident(self.entry(item)) == keep)
         {
             nav.select(pos / self.cols, pos % self.cols);
         }
@@ -531,7 +553,11 @@ mod tests {
     fn the_filter_keeps_the_focused_show_when_it_is_still_listed() {
         let store = store();
         let mut state = LibraryState::new(&library(), &store, 4);
-        let gamma = state.entries.iter().position(|e| e.title == "Gamma").unwrap();
+        let gamma = state
+            .entries
+            .iter()
+            .position(|e| e.title == "Gamma")
+            .unwrap();
         state.nav.select(0, 2);
         assert_eq!(state.focused_series(), Some(gamma));
         state.pick_chip(CHIP_SORT);
@@ -586,7 +612,10 @@ mod tests {
         let lib = library();
         let gamma = lib.series.iter().position(|s| s.title == "Gamma").unwrap();
         let mut state = LibraryState::new(&lib, &store, 4);
-        state.set_streamed(vec![streamed(7, "Zeta", None), streamed(3, "Gamma", Some(gamma))]);
+        state.set_streamed(vec![
+            streamed(7, "Zeta", None),
+            streamed(3, "Gamma", Some(gamma)),
+        ]);
         state
     }
 
@@ -629,8 +658,16 @@ mod tests {
         let mut state = with_history();
         let lib = library();
         let gamma = lib.series.iter().position(|s| s.title == "Gamma").unwrap();
-        let finished = Streamed { episodes: 12, watched: 12, ..streamed(7, "Zeta", None) };
-        let halfway = Streamed { episodes: 12, watched: 5, ..streamed(8, "Eta", None) };
+        let finished = Streamed {
+            episodes: 12,
+            watched: 12,
+            ..streamed(7, "Zeta", None)
+        };
+        let halfway = Streamed {
+            episodes: 12,
+            watched: 5,
+            ..streamed(8, "Eta", None)
+        };
         state.set_streamed(vec![finished, halfway, streamed(3, "Gamma", Some(gamma))]);
         state.pick_chip(CHIP_TORRENTS);
         state.pick_chip(CHIP_UNWATCHED);

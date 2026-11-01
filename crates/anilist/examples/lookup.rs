@@ -20,7 +20,10 @@ fn main() {
     let library = build_library(files);
     let queries: Vec<_> = library.series.iter().flat_map(queries).collect();
     for q in &queries {
-        println!("query {:?} season {} ({} files)", q.title, q.season, q.files);
+        println!(
+            "query {:?} season {} ({} files)",
+            q.title, q.season, q.files
+        );
     }
     let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
     let (tx, rx) = channel();
@@ -89,8 +92,15 @@ fn ask(flag: &str, value: String) {
             token: 1,
             key: "lookup".into(),
             filters: vec![
-                Filter { sort: Some("TRENDING_DESC".into()), ..Filter::default() },
-                Filter { genre: Some(value), sort: Some("SCORE_DESC".into()), ..Filter::default() },
+                Filter {
+                    sort: Some("TRENDING_DESC".into()),
+                    ..Filter::default()
+                },
+                Filter {
+                    genre: Some(value),
+                    sort: Some("SCORE_DESC".into()),
+                    ..Filter::default()
+                },
             ],
         },
         _ => Ask::Show(value.parse().unwrap_or(154587)),
@@ -99,14 +109,24 @@ fn ask(flag: &str, value: String) {
         match event {
             Event::Browsed { shows, more, .. } => {
                 for s in shows {
-                    println!("{} ({}, {} {})", s.title(), s.id, s.format_label(), s.season_label());
+                    println!(
+                        "{} ({}, {} {})",
+                        s.title(),
+                        s.id,
+                        s.format_label(),
+                        s.season_label()
+                    );
                 }
                 println!("more: {more}");
                 return;
             }
             Event::Shelves { lists, .. } => {
                 for (i, list) in lists.iter().enumerate() {
-                    let titles: Vec<String> = list.iter().take(5).map(|s| format!("{} ({:?} members)", s.title(), s.popularity)).collect();
+                    let titles: Vec<String> = list
+                        .iter()
+                        .take(5)
+                        .map(|s| format!("{} ({:?} members)", s.title(), s.popularity))
+                        .collect();
                     println!("shelf {i}: {} shows: {}", list.len(), titles.join(", "));
                 }
                 return;
@@ -120,7 +140,12 @@ fn ask(flag: &str, value: String) {
                 }
             }
             Event::Updated(s) => {
-                println!("{}: next {:?} at {:?}", s.title(), s.next_episode, s.next_airing);
+                println!(
+                    "{}: next {:?} at {:?}",
+                    s.title(),
+                    s.next_episode,
+                    s.next_airing
+                );
                 for r in &s.related {
                     println!("  {} {} ({})", r.relation, r.show.title(), r.show.id);
                 }

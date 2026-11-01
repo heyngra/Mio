@@ -37,7 +37,12 @@ impl Fixture {
 
     pub async fn batch(name: &str, count: u64) -> Result<Self> {
         let files: Vec<(String, u64)> = (1..=count)
-            .map(|n| (format!("Test Show/[Fixture] Test Show - {n:02} (1080p).mkv"), (2 + n) * MIB))
+            .map(|n| {
+                (
+                    format!("Test Show/[Fixture] Test Show - {n:02} (1080p).mkv"),
+                    (2 + n) * MIB,
+                )
+            })
             .collect();
         let files: Vec<(&str, u64)> = files.iter().map(|(p, l)| (p.as_str(), *l)).collect();
         Self::with_files(name, &files).await

@@ -3,12 +3,14 @@ use std::time::{Duration, Instant};
 
 use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
 
-use mio_anilist::{Airing, Ask, ArtKind, Filter, Show};
+use mio_anilist::{Airing, ArtKind, Ask, Filter, Show};
 
 use super::App;
 use super::preview::grid_step;
 use crate::art;
-use crate::calendar::{self, day_label, day_of, monday_of, season_label, season_of, shift_season, start_of};
+use crate::calendar::{
+    self, day_label, day_of, monday_of, season_label, season_of, shift_season, start_of,
+};
 use crate::input::{Input, Key};
 use crate::screen::Action;
 use crate::{Browse, CardData, ScheduleDay, ScheduleShow};
@@ -50,7 +52,9 @@ pub(super) struct ScheduleState {
 }
 
 fn failed_lately<T: PartialEq>(failed: &Option<(T, Instant)>, what: &T) -> bool {
-    failed.as_ref().is_some_and(|(f, at)| f == what && at.elapsed() < RETRY)
+    failed
+        .as_ref()
+        .is_some_and(|(f, at)| f == what && at.elapsed() < RETRY)
 }
 
 impl ScheduleState {
@@ -59,7 +63,10 @@ impl ScheduleState {
     }
 
     pub(super) fn take_asks(&mut self) -> [u64; 2] {
-        [std::mem::take(&mut self.week_token), std::mem::take(&mut self.season_token)]
+        [
+            std::mem::take(&mut self.week_token),
+            std::mem::take(&mut self.season_token),
+        ]
     }
 }
 
@@ -114,7 +121,9 @@ impl App {
         if state.mode != 1 || state.my_list || state.season_token != 0 {
             return;
         }
-        let Some((season, list, true)) = &state.shows else { return };
+        let Some((season, list, true)) = &state.shows else {
+            return;
+        };
         let (season, len) = (*season, list.len());
         if seen + self.page_cols(POSTER_STEP) * 2 >= len {
             let page = self.schedule.season_page + 1;
@@ -137,7 +146,13 @@ impl App {
         });
     }
 
-    pub(super) fn schedule_loaded(&mut self, token: u64, airings: Vec<Airing>, done: bool, stale: bool) {
+    pub(super) fn schedule_loaded(
+        &mut self,
+        token: u64,
+        airings: Vec<Airing>,
+        done: bool,
+        stale: bool,
+    ) {
         if token != self.schedule.week_token {
             return;
         }
@@ -181,10 +196,16 @@ impl App {
         let offset = calendar::local_offset();
         if token == self.schedule.week_token {
             self.schedule.week_token = 0;
-            self.schedule.week_failed = Some((week_start(self.schedule.week, now, offset).1, Instant::now()));
+            self.schedule.week_failed = Some((
+                week_start(self.schedule.week, now, offset).1,
+                Instant::now(),
+            ));
         } else if token == self.schedule.season_token {
             self.schedule.season_token = 0;
-            self.schedule.season_failed = Some((current_season(self.schedule.season, now, offset), Instant::now()));
+            self.schedule.season_failed = Some((
+                current_season(self.schedule.season, now, offset),
+                Instant::now(),
+            ));
         } else {
             return;
         }
@@ -211,7 +232,12 @@ impl App {
             if self.schedule.hide_aired && airing.at <= now {
                 continue;
             }
-            if self.schedule.my_list && self.meta.local_series(&self.library, airing.show.id).is_none() {
+            if self.schedule.my_list
+                && self
+                    .meta
+                    .local_series(&self.library, airing.show.id)
+                    .is_none()
+            {
                 continue;
             }
             days[day as usize].push(airing);
@@ -221,7 +247,11 @@ impl App {
 
     fn season_shows(&self) -> Vec<&Show> {
         if self.schedule.my_list {
-            let (season, year) = current_season(self.schedule.season, mio_anilist::now(), calendar::local_offset());
+            let (season, year) = current_season(
+                self.schedule.season,
+                mio_anilist::now(),
+                calendar::local_offset(),
+            );
             let mut shows: Vec<&Show> = self
                 .library
                 .series
@@ -290,7 +320,9 @@ impl App {
                 let title = s.title().to_string();
                 let (c1, c2) = art::colors(&title);
                 let airs = match (s.next_episode, s.next_airing) {
-                    (Some(n), Some(at)) => format!("E{n} {}", calendar::airs_label(at, now, offset)),
+                    (Some(n), Some(at)) => {
+                        format!("E{n} {}", calendar::airs_label(at, now, offset))
+                    }
                     _ => [s.format_label().to_string(), s.studio.clone()]
                         .into_iter()
                         .filter(|f| !f.is_empty())
@@ -327,7 +359,11 @@ impl App {
             .collect();
         let heading = if state.mode == 0 {
             let (season, year) = season_of(monday + 3);
-            let mut text = format!("{} · week {}", season_label(season, year), calendar::iso_week(monday));
+            let mut text = format!(
+                "{} · week {}",
+                season_label(season, year),
+                calendar::iso_week(monday)
+            );
             if state.stale {
                 text.push_str(" · offline, saved earlier");
             }
@@ -349,7 +385,12 @@ impl App {
                         ""
                     }
                 }
-                _ if state.week_failed.is_some_and(|(f, _)| f == start_of(monday, offset)) => "No connection. The schedule appears once Mio is online.",
+                _ if state
+                    .week_failed
+                    .is_some_and(|(f, _)| f == start_of(monday, offset)) =>
+                {
+                    "No connection. The schedule appears once Mio is online."
+                }
                 _ => "Loading...",
             }
         } else if state.shows.is_none() && !state.my_list {
@@ -371,19 +412,31 @@ impl App {
         b.set_schedule_sort(SORTS[state.sort].0.into());
         b.set_schedule_note(note.into());
         let (sel_day, sel_show) = match (state.mode, state.day) {
-            (0, Some(day)) if !days[day].is_empty() => (day as i32, state.show.min(days[day].len() - 1) as i32),
+            (0, Some(day)) if !days[day].is_empty() => {
+                (day as i32, state.show.min(days[day].len() - 1) as i32)
+            }
             (0, _) => (-1, -1),
-            _ => (-1, state.poster.min(season_cards.len().saturating_sub(1)) as i32),
+            _ => (
+                -1,
+                state.poster.min(season_cards.len().saturating_sub(1)) as i32,
+            ),
         };
         b.set_schedule_sel_day(sel_day);
         b.set_schedule_sel_show(sel_show);
         crate::models::sync(b.get_schedule_days(), ui_days, |m| b.set_schedule_days(m));
-        crate::models::sync(b.get_schedule_season(), season_cards, |m| b.set_schedule_season(m));
+        crate::models::sync(b.get_schedule_season(), season_cards, |m| {
+            b.set_schedule_season(m)
+        });
     }
 
     pub(super) fn schedule_sort_clicked(&mut self) {
         let items = SORTS.iter().map(|(label, _)| label.to_string()).collect();
-        self.open_picker(super::picker::Pick::ScheduleSort, "Sort by", items, self.schedule.sort);
+        self.open_picker(
+            super::picker::Pick::ScheduleSort,
+            "Sort by",
+            items,
+            self.schedule.sort,
+        );
     }
 
     pub(super) fn schedule_sort_picked(&mut self, index: usize) {

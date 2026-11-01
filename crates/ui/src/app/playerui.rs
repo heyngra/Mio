@@ -87,7 +87,13 @@ impl App {
         p.set_position(fraction);
         let mpv_until = self.player.buffered_until();
         let buffered = match self.stream_buffer() {
-            Some(held) => crate::stream::buffered_fraction(position, duration, held.file_size, held.ahead, mpv_until),
+            Some(held) => crate::stream::buffered_fraction(
+                position,
+                duration,
+                held.file_size,
+                held.ahead,
+                mpv_until,
+            ),
             None => match mpv_until {
                 Some(t) if duration > 0.0 => (t / duration).clamp(0.0, 1.0) as f32,
                 _ => fraction,
@@ -116,8 +122,14 @@ impl App {
         p.set_skip_visible(skip(&self.pstate.chapters, position).is_some());
         p.set_skip_label(skip_label(&self.pstate.chapters, position).into());
         p.set_buffering(self.pstate.loaded && (self.pstate.buffering || self.view.seek_slow));
-        p.set_buffer_percent(if self.pstate.buffering { self.pstate.buffer_percent as i32 } else { 0 });
-        let (speed, peers) = self.stream_buffer().map_or_else(Default::default, |s| buffer_pill(s.down_bps, s.peers));
+        p.set_buffer_percent(if self.pstate.buffering {
+            self.pstate.buffer_percent as i32
+        } else {
+            0
+        });
+        let (speed, peers) = self
+            .stream_buffer()
+            .map_or_else(Default::default, |s| buffer_pill(s.down_bps, s.peers));
         p.set_buffer_speed(speed.into());
         p.set_buffer_peers(peers.into());
         let stats = if self.show_stats {
@@ -205,7 +217,12 @@ impl App {
                         "This file is not part of a series".into(),
                     );
                 };
-                let state = SeriesState::open(series.0, series.1, &*self.store, self.series_remote(series.1));
+                let state = SeriesState::open(
+                    series.0,
+                    series.1,
+                    &*self.store,
+                    self.series_remote(series.1),
+                );
                 let current = self.playing.as_ref().map(|p| &p.key);
                 let watched = state
                     .states
@@ -221,7 +238,9 @@ impl App {
                         let label = fmt::episode_label(&e.parsed).unwrap_or_else(|| "File".into());
                         let row = Row::new(i, label).subtitle(fmt::file_name(&e.file.path));
                         if Some(&e.file.key()) == current {
-                            row.marker(Marker::Accent).icon("audio-lines").trailing("Playing")
+                            row.marker(Marker::Accent)
+                                .icon("audio-lines")
+                                .trailing("Playing")
                         } else if matches!(state.states.get(i), Some(ResumeState::Watched)) {
                             row.marker(Marker::Done).icon("circle-check")
                         } else {
@@ -241,7 +260,11 @@ impl App {
                     Menu::Audio => "No audio tracks",
                     _ => "",
                 };
-                let heading = if menu == Menu::Chapters { "Chapters" } else { "" };
+                let heading = if menu == Menu::Chapters {
+                    "Chapters"
+                } else {
+                    ""
+                };
                 (menu.rows(&self.pstate), heading.into(), note.into())
             }
             Menu::Video => (
@@ -382,8 +405,10 @@ impl App {
         match (menu, index) {
             (Menu::Subs, 0) => {
                 self.tune.step_sub_delay(direction);
-                self.player
-                    .set_property("sub-delay", (self.tune.sub_delay as f64 / 1000.0).to_string());
+                self.player.set_property(
+                    "sub-delay",
+                    (self.tune.sub_delay as f64 / 1000.0).to_string(),
+                );
             }
             (Menu::Subs, _) => {
                 self.tune.step_sub_size(direction);
@@ -582,11 +607,8 @@ impl App {
 
     fn toggle_controls(&mut self) {
         let just_now = self.view.last_poke.elapsed() < POKE_THROTTLE;
-        match gesture::toggle_controls(
-            self.view.overlay_shown,
-            just_now,
-            self.view.menu.is_some(),
-        ) {
+        match gesture::toggle_controls(self.view.overlay_shown, just_now, self.view.menu.is_some())
+        {
             ToggleEffect::CloseSheet => self.close_menu(),
             ToggleEffect::Hide => {
                 self.view.overlay_shown = false;
@@ -670,12 +692,14 @@ impl App {
             self.view.seek_timer.stop();
             self.view.seek_slow = false;
         } else if started {
-            self.view.seek_timer.start(TimerMode::SingleShot, SLOW_SEEK, || {
-                with_app(|app| {
-                    app.view.seek_slow = app.pstate.seeking;
-                    app.sync_player();
+            self.view
+                .seek_timer
+                .start(TimerMode::SingleShot, SLOW_SEEK, || {
+                    with_app(|app| {
+                        app.view.seek_slow = app.pstate.seeking;
+                        app.sync_player();
+                    });
                 });
-            });
         }
     }
 
@@ -716,7 +740,11 @@ impl App {
     }
 
     pub(super) fn thumb_ready(&mut self, frame: mio_player::Frame) {
-        let buffer = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::clone_from_slice(&frame.rgb, frame.width, frame.height);
+        let buffer = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::clone_from_slice(
+            &frame.rgb,
+            frame.width,
+            frame.height,
+        );
         let image = slint::Image::from_rgb8(buffer);
         if self.card_menu_frame(&image) {
             return;
@@ -774,12 +802,7 @@ impl App {
         };
         let left = (self.pstate.duration - position).max(0.0);
         let lead = self.next_lead();
-        (left <= lead).then(|| {
-            (
-                left as f32,
-                (1.0 - (left / lead) as f32).clamp(0.0, 1.0),
-            )
-        })
+        (left <= lead).then(|| (left as f32, (1.0 - (left / lead) as f32).clamp(0.0, 1.0)))
     }
 
     fn next_wait(&self) -> Option<Duration> {
@@ -858,7 +881,10 @@ impl App {
             super::Next::File(path) => self.header_for(path, series),
             super::Next::Stream(file) => self.torrent_next_header(*file),
             super::Next::Find { show, episode } => {
-                let title = self.meta.by_id(*show).map_or_else(String::new, |s| s.title().to_string());
+                let title = self
+                    .meta
+                    .by_id(*show)
+                    .map_or_else(String::new, |s| s.title().to_string());
                 (title, format!("E{episode}"))
             }
         };

@@ -56,7 +56,11 @@ impl Pacer {
                 return;
             }
             let look_again = wait.clamp(Duration::from_millis(1), LOOK_AGAIN);
-            state = self.turn.wait_timeout(state, look_again).unwrap_or_else(PoisonError::into_inner).0;
+            state = self
+                .turn
+                .wait_timeout(state, look_again)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
         }
     }
 
@@ -75,8 +79,12 @@ impl Pacer {
     }
 
     fn wait_from(&self, state: &State, now: Instant) -> Duration {
-        let blocked = state.blocked.map_or(Duration::ZERO, |until| until.saturating_duration_since(now));
-        let ahead = state.next.map_or(Duration::ZERO, |next| next.saturating_duration_since(now));
+        let blocked = state
+            .blocked
+            .map_or(Duration::ZERO, |until| until.saturating_duration_since(now));
+        let ahead = state
+            .next
+            .map_or(Duration::ZERO, |next| next.saturating_duration_since(now));
         blocked.max(ahead.saturating_sub(self.spacing * self.burst.saturating_sub(1)))
     }
 }
@@ -105,7 +113,10 @@ mod tests {
         for thread in waiting {
             thread.join().unwrap();
         }
-        assert_eq!(*order.lock().unwrap(), vec![Priority::Page, Priority::Background]);
+        assert_eq!(
+            *order.lock().unwrap(),
+            vec![Priority::Page, Priority::Background]
+        );
     }
 
     #[test]

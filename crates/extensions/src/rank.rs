@@ -58,8 +58,15 @@ pub struct Raw {
 
 fn int(value: Option<&Value>) -> u64 {
     match value {
-        Some(Value::Number(n)) => n.as_u64().or_else(|| n.as_f64().map(|f| f.max(0.0) as u64)).unwrap_or(0),
-        Some(Value::String(s)) => s.trim().parse::<f64>().map(|f| f.max(0.0) as u64).unwrap_or(0),
+        Some(Value::Number(n)) => n
+            .as_u64()
+            .or_else(|| n.as_f64().map(|f| f.max(0.0) as u64))
+            .unwrap_or(0),
+        Some(Value::String(s)) => s
+            .trim()
+            .parse::<f64>()
+            .map(|f| f.max(0.0) as u64)
+            .unwrap_or(0),
         _ => 0,
     }
 }
@@ -134,7 +141,9 @@ pub fn info_hash(hash: &str, link: &str) -> String {
         return h;
     }
     if let Some(rest) = link.strip_prefix("magnet:")
-        && let Some(btih) = rest.split(['?', '&']).find_map(|p| p.strip_prefix("xt=urn:btih:"))
+        && let Some(btih) = rest
+            .split(['?', '&'])
+            .find_map(|p| p.strip_prefix("xt=urn:btih:"))
         && let Some(h) = normalize_hash(btih)
     {
         return h;
@@ -149,27 +158,42 @@ fn re(pattern: &str) -> Regex {
 static HEVC: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(?:hevc|x\.?265|h\.?265)\b"));
 static AVC: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(?:avc|x\.?264|h\.?264)\b"));
 static AV1: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\bav1\b"));
-static TEN_BIT: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(?:10[ ._-]?bits?|hi10p?|main[ ._-]?10)\b"));
-static DUAL_AUDIO: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\bdual[ ._-]?(?:audio|dub)\b|\bmulti[ ._-]?audio\b"));
+static TEN_BIT: LazyLock<Regex> =
+    LazyLock::new(|| re(r"(?i)\b(?:10[ ._-]?bits?|hi10p?|main[ ._-]?10)\b"));
+static DUAL_AUDIO: LazyLock<Regex> =
+    LazyLock::new(|| re(r"(?i)\bdual[ ._-]?(?:audio|dub)\b|\bmulti[ ._-]?audio\b"));
 static MULTI_SUB: LazyLock<Regex> =
     LazyLock::new(|| re(r"(?i)\bmulti(?:ple)?[ ._-]?(?:subs?|subtitles?)\b|\bmsubs?\b"));
 static WEB_DL: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\bweb[ ._-]?dl\b"));
 static WEB_RIP: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\bweb[ ._-]?rip\b"));
-static BLURAY: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(?:blu[ ._-]?ray|bdrip|bd[ ._-]?rip|bdmv|bd)\b"));
+static BLURAY: LazyLock<Regex> =
+    LazyLock::new(|| re(r"(?i)\b(?:blu[ ._-]?ray|bdrip|bd[ ._-]?rip|bdmv|bd)\b"));
 
 pub const SEED_FLOOR: u32 = 5;
 
-pub fn choose(releases: &[Release], last: Option<(&str, Option<u32>)>, warn: impl Fn(&Release) -> bool) -> Option<usize> {
+pub fn choose(
+    releases: &[Release],
+    last: Option<(&str, Option<u32>)>,
+    warn: impl Fn(&Release) -> bool,
+) -> Option<usize> {
     choose_fitting(releases, last, &warn)
         .or_else(|| choose_alive(releases, &warn))
         .or_else(|| releases.iter().position(|r| r.seeders > 0))
 }
 
-pub fn choose_fitting(releases: &[Release], last: Option<(&str, Option<u32>)>, warn: impl Fn(&Release) -> bool) -> Option<usize> {
+pub fn choose_fitting(
+    releases: &[Release],
+    last: Option<(&str, Option<u32>)>,
+    warn: impl Fn(&Release) -> bool,
+) -> Option<usize> {
     let fits = |r: &Release| !warn(r) && r.seeders >= SEED_FLOOR;
     if let Some((group, resolution)) = last
         && let Some(i) = releases.iter().position(|r| {
-            fits(r) && r.group.as_deref().is_some_and(|g| g.eq_ignore_ascii_case(group)) && r.resolution == resolution
+            fits(r)
+                && r.group
+                    .as_deref()
+                    .is_some_and(|g| g.eq_ignore_ascii_case(group))
+                && r.resolution == resolution
         })
     {
         return Some(i);
@@ -188,10 +212,18 @@ pub fn is_batch(release: &Release) -> bool {
     release.kind.as_deref() == Some("batch")
 }
 
-pub fn pick_release(releases: &[Release], last: Option<(&str, Option<u32>)>, warn: impl Fn(&Release) -> bool) -> Option<Release> {
+pub fn pick_release(
+    releases: &[Release],
+    last: Option<(&str, Option<u32>)>,
+    warn: impl Fn(&Release) -> bool,
+) -> Option<Release> {
     for stutter in [false, true] {
         let scopes = [false, true].map(|batch| -> Vec<Release> {
-            releases.iter().filter(|r| is_batch(r) == batch && warn(r) == stutter).cloned().collect()
+            releases
+                .iter()
+                .filter(|r| is_batch(r) == batch && warn(r) == stutter)
+                .cloned()
+                .collect()
         });
         for fitting in [true, false] {
             for scope in &scopes {
@@ -233,7 +265,10 @@ pub struct Release {
 
 impl Release {
     pub fn magnet(&self) -> String {
-        if self.link.starts_with("magnet:") || self.link.starts_with("http://") || self.link.starts_with("https://") {
+        if self.link.starts_with("magnet:")
+            || self.link.starts_with("http://")
+            || self.link.starts_with("https://")
+        {
             return self.link.clone();
         }
         if self.hash.is_empty() {
@@ -278,7 +313,11 @@ fn analyse(raw: &Raw) -> Release {
         tags.push("BD".to_string());
     }
     let resolution = parsed.resolution.as_deref().and_then(|r| {
-        if r.eq_ignore_ascii_case("4k") { Some(2160) } else { r.trim_end_matches(['p', 'i']).parse().ok() }
+        if r.eq_ignore_ascii_case("4k") {
+            Some(2160)
+        } else {
+            r.trim_end_matches(['p', 'i']).parse().ok()
+        }
     });
     Release {
         title: raw.title.clone(),
@@ -310,7 +349,10 @@ pub struct Prefs {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { resolution: String::new(), seed_floor: 5 }
+        Self {
+            resolution: String::new(),
+            seed_floor: 5,
+        }
     }
 }
 
@@ -320,7 +362,13 @@ pub fn merge(answers: Vec<(String, Vec<Raw>)>, prefs: &Prefs) -> Vec<Release> {
         for raw in results {
             let mut release = analyse(&raw);
             release.sources = vec![source.clone()];
-            let key = |r: &Release| if r.hash.is_empty() { r.link.clone() } else { r.hash.clone() };
+            let key = |r: &Release| {
+                if r.hash.is_empty() {
+                    r.link.clone()
+                } else {
+                    r.hash.clone()
+                }
+            };
             match releases.iter_mut().find(|r| key(r) == key(&release)) {
                 None => releases.push(release),
                 Some(existing) => {
@@ -330,7 +378,8 @@ pub fn merge(answers: Vec<(String, Vec<Raw>)>, prefs: &Prefs) -> Vec<Release> {
                     existing.seeders = existing.seeders.max(release.seeders);
                     existing.leechers = existing.leechers.max(release.leechers);
                     existing.downloads = existing.downloads.max(release.downloads);
-                    let opens = |link: &str| link.starts_with("magnet:") || link.starts_with("http");
+                    let opens =
+                        |link: &str| link.starts_with("magnet:") || link.starts_with("http");
                     if !opens(&existing.link) && opens(&release.link) {
                         existing.link = release.link.clone();
                     }
@@ -385,10 +434,16 @@ mod tests {
     #[test]
     fn hashes_come_from_the_field_the_magnet_or_a_bare_link() {
         assert_eq!(info_hash(&H1.to_uppercase(), ""), H1);
-        assert_eq!(info_hash("", &format!("magnet:?dn=x&xt=urn:btih:{H1}&tr=y")), H1);
+        assert_eq!(
+            info_hash("", &format!("magnet:?dn=x&xt=urn:btih:{H1}&tr=y")),
+            H1
+        );
         assert_eq!(info_hash("", H1), H1);
         assert_eq!(info_hash("", "https://nyaa.si/download/1.torrent"), "");
-        assert_eq!(info_hash("", "magnet:?xt=urn:btih:3WBFL3G4PSSV7MF37AJSHWDQMLNR63I4"), H1);
+        assert_eq!(
+            info_hash("", "magnet:?xt=urn:btih:3WBFL3G4PSSV7MF37AJSHWDQMLNR63I4"),
+            H1
+        );
     }
 
     #[test]
@@ -406,13 +461,23 @@ mod tests {
 
     #[test]
     fn tags_and_decode_flags() {
-        let r = analyse(&raw("[Sokudo] Mashle - 05 [1080p BD HEVC 10-bit][Dual Audio][Multi-Sub]", H1, 10, "high"));
+        let r = analyse(&raw(
+            "[Sokudo] Mashle - 05 [1080p BD HEVC 10-bit][Dual Audio][Multi-Sub]",
+            H1,
+            10,
+            "high",
+        ));
         assert_eq!(r.group.as_deref(), Some("Sokudo"));
         assert_eq!(r.resolution, Some(1080));
         assert_eq!(r.codec, Some(Codec::Hevc));
         assert!(r.ten_bit && r.hard_to_decode);
         assert_eq!(r.tags, ["Dual audio", "10-bit", "HEVC", "Multi-sub", "BD"]);
-        let web = analyse(&raw("Show.S01E05.1080p.WEB-DL.AAC2.0.H.264-GRP", H1, 10, "low"));
+        let web = analyse(&raw(
+            "Show.S01E05.1080p.WEB-DL.AAC2.0.H.264-GRP",
+            H1,
+            10,
+            "low",
+        ));
         assert_eq!(web.codec, Some(Codec::Avc));
         assert_eq!(web.tags, ["AVC", "WEB-DL"]);
         assert!(!web.hard_to_decode);
@@ -425,9 +490,21 @@ mod tests {
     fn duplicates_merge_and_the_order_is_accuracy_then_seeders() {
         let h2 = "ee8255ecdc7ca55fb0bbf81323d87062db1f6d1c";
         let h3 = "ff8255ecdc7ca55fb0bbf81323d87062db1f6d1c";
-        let a = vec![raw("[G] Show - 01 (720p)", H1, 100, "low"), raw("[G] Show - 01 (1080p)", h2, 8, "medium")];
-        let b = vec![raw("[G] Show - 01 (720p) copy", H1, 20, "high"), raw("[G] Show - 01 (1080p AV1)", h3, 8, "medium")];
-        let merged = merge(vec![("a".into(), a), ("b".into(), b)], &Prefs { resolution: "1080".into(), seed_floor: 5 });
+        let a = vec![
+            raw("[G] Show - 01 (720p)", H1, 100, "low"),
+            raw("[G] Show - 01 (1080p)", h2, 8, "medium"),
+        ];
+        let b = vec![
+            raw("[G] Show - 01 (720p) copy", H1, 20, "high"),
+            raw("[G] Show - 01 (1080p AV1)", h3, 8, "medium"),
+        ];
+        let merged = merge(
+            vec![("a".into(), a), ("b".into(), b)],
+            &Prefs {
+                resolution: "1080".into(),
+                seed_floor: 5,
+            },
+        );
         assert_eq!(merged.len(), 3);
         assert_eq!(merged[0].hash, H1);
         assert_eq!(merged[0].title, "[G] Show - 01 (720p) copy");
@@ -442,9 +519,18 @@ mod tests {
     #[test]
     fn best_needs_the_seed_floor_and_the_resolution() {
         let one = vec![raw("[G] Show - 01 (1080p)", H1, 4, "high")];
-        let merged = merge(vec![("a".into(), one)], &Prefs { resolution: "1080".into(), seed_floor: 5 });
+        let merged = merge(
+            vec![("a".into(), one)],
+            &Prefs {
+                resolution: "1080".into(),
+                seed_floor: 5,
+            },
+        );
         assert!(!merged[0].best);
-        let any = merge(vec![("a".into(), vec![raw("[G] Show - 01 (480p)", H1, 50, "low")])], &Prefs::default());
+        let any = merge(
+            vec![("a".into(), vec![raw("[G] Show - 01 (480p)", H1, 50, "low")])],
+            &Prefs::default(),
+        );
         assert!(any[0].best);
         assert_eq!(any[0].magnet(), format!("magnet:?xt=urn:btih:{H1}"));
     }

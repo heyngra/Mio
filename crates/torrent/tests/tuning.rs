@@ -35,7 +35,9 @@ fn start(fixture: &Fixture) -> Engine {
 
 fn play(engine: &Engine, fixture: &Fixture) -> String {
     let (tx, rx) = mpsc::channel();
-    engine.open(Link::File(fixture.torrent_bytes.clone()), move |m| tx.send(m).unwrap());
+    engine.open(Link::File(fixture.torrent_bytes.clone()), move |m| {
+        tx.send(m).unwrap()
+    });
     wait(&rx).expect("metadata");
     let (tx, rx) = mpsc::channel();
     engine.stream(0, move |u| tx.send(u).unwrap());
@@ -46,8 +48,14 @@ fn read_start(url: &str, len: u64) {
     let rest = url.trim_start_matches("http://");
     let (addr, path) = rest.split_once('/').unwrap();
     let mut sock = TcpStream::connect(addr).unwrap();
-    sock.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
-    write!(sock, "GET /{path} HTTP/1.1\r\nHost: x\r\nRange: bytes=0-{}\r\nConnection: close\r\n\r\n", len - 1).unwrap();
+    sock.set_read_timeout(Some(Duration::from_secs(60)))
+        .unwrap();
+    write!(
+        sock,
+        "GET /{path} HTTP/1.1\r\nHost: x\r\nRange: bytes=0-{}\r\nConnection: close\r\n\r\n",
+        len - 1
+    )
+    .unwrap();
     let mut all = Vec::new();
     sock.read_to_end(&mut all).unwrap();
     assert!(all.len() as u64 >= len);
@@ -60,20 +68,33 @@ fn every_setting_reaches_the_running_engine() {
     let engine = start(&fixture);
 
     let at_start = engine.applied();
-    assert_eq!((at_start.budget_bytes, at_start.keep_behind_bytes), (BUDGET, KEEP_BEHIND));
+    assert_eq!(
+        (at_start.budget_bytes, at_start.keep_behind_bytes),
+        (BUDGET, KEEP_BEHIND)
+    );
     assert_eq!((at_start.upload_on, at_start.upload_bps), (false, None));
 
     engine.set_budget(32 * MIB);
     engine.set_keep_behind(8 * MIB);
     engine.set_upload(true, Some(300_000));
     let set = engine.applied();
-    assert_eq!((set.budget_bytes, set.keep_behind_bytes), (32 * MIB, 8 * MIB));
-    until("the limit reaches the session", || engine.applied().upload_bps == Some(300_000));
-    assert!(!engine.applied().upload_on, "no torrent is open, so nothing is uploaded");
+    assert_eq!(
+        (set.budget_bytes, set.keep_behind_bytes),
+        (32 * MIB, 8 * MIB)
+    );
+    until("the limit reaches the session", || {
+        engine.applied().upload_bps == Some(300_000)
+    });
+    assert!(
+        !engine.applied().upload_on,
+        "no torrent is open, so nothing is uploaded"
+    );
     assert_eq!(engine.stats().ram_budget, 32 * MIB);
 
     play(&engine, &fixture);
-    until("uploading starts with the torrent", || engine.applied().upload_on);
+    until("uploading starts with the torrent", || {
+        engine.applied().upload_on
+    });
     assert_eq!(engine.applied().upload_bps, Some(300_000));
 
     engine.set_upload(false, Some(300_000));
@@ -85,7 +106,9 @@ fn every_setting_reaches_the_running_engine() {
     });
 
     engine.stop();
-    until("uploading stops with the torrent", || !engine.applied().upload_on);
+    until("uploading stops with the torrent", || {
+        !engine.applied().upload_on
+    });
 }
 
 #[test]
@@ -97,5 +120,7 @@ fn a_smaller_window_is_in_force_for_the_stream_that_is_playing() {
     read_start(&url, 12 * MIB);
     until("the window fills", || engine.ram_total() > 8 * MIB);
     engine.set_budget(8 * MIB);
-    until("the window shrinks to the new budget", || engine.ram_total() <= 8 * MIB + 2 * PIECE_LEN as u64);
+    until("the window shrinks to the new budget", || {
+        engine.ram_total() <= 8 * MIB + 2 * PIECE_LEN as u64
+    });
 }

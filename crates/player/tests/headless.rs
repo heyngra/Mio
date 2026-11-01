@@ -201,7 +201,13 @@ fn seek_previews_arrive_as_frames() {
             Err(_) if Player::new_headless(config(), || {}).is_err() => return,
             Err(e) => panic!("no preview for {t}: {e}"),
         };
-        eprintln!("preview at {}: {}x{} in {:?}", frame.time, frame.width, frame.height, started.elapsed());
+        eprintln!(
+            "preview at {}: {}x{} in {:?}",
+            frame.time,
+            frame.width,
+            frame.height,
+            started.elapsed()
+        );
         assert_eq!(frame.time, t);
         assert_eq!(frame.width, 320);
         assert_eq!(frame.rgb.len(), (frame.width * frame.height * 3) as usize);

@@ -137,12 +137,13 @@ impl Video {
         };
         let loader: &Loader = get_proc_address;
         let gl = Gl::load(loader).ok_or("a required OpenGL function is missing")?;
-        let ptr: *const Loader<'static> =
-            unsafe { std::mem::transmute::<*const Loader<'_>, *const Loader<'static>>(loader as *const Loader) };
+        let ptr: *const Loader<'static> = unsafe {
+            std::mem::transmute::<*const Loader<'_>, *const Loader<'static>>(
+                loader as *const Loader,
+            )
+        };
         let resolve = Arc::new(Resolve(ptr));
-        let resolver: GlResolver = Arc::new(move |name: &CStr| {
-            unsafe { (*resolve.0)(name) }
-        });
+        let resolver: GlResolver = Arc::new(move |name: &CStr| unsafe { (*resolve.0)(name) });
         player
             .create_render_context(resolver, display())
             .map_err(|e| format!("{e:#}"))?;

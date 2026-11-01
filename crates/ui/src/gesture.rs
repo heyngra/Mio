@@ -267,11 +267,7 @@ impl Taps {
     }
 }
 
-pub fn toggle_controls(
-    controls_up: bool,
-    shown_just_now: bool,
-    sheet_open: bool,
-) -> ToggleEffect {
+pub fn toggle_controls(controls_up: bool, shown_just_now: bool, sheet_open: bool) -> ToggleEffect {
     if sheet_open {
         ToggleEffect::CloseSheet
     } else if controls_up && !shown_just_now {

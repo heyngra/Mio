@@ -53,11 +53,18 @@ pub fn queries(series: &Series) -> Vec<Query> {
                 files: episodes.len(),
                 max_episode: episodes
                     .iter()
-                    .filter_map(|e| e.parsed.episode.as_ref().map(|n| n.last.unwrap_or(n.number)))
+                    .filter_map(|e| {
+                        e.parsed
+                            .episode
+                            .as_ref()
+                            .map(|n| n.last.unwrap_or(n.number))
+                    })
                     .max(),
-                signals: episodes
-                    .iter()
-                    .any(|e| e.parsed.group.is_some() || e.parsed.episode.is_some() || e.parsed.season.is_some()),
+                signals: episodes.iter().any(|e| {
+                    e.parsed.group.is_some()
+                        || e.parsed.episode.is_some()
+                        || e.parsed.season.is_some()
+                }),
             }
         })
         .collect()
@@ -74,7 +81,9 @@ pub fn split_season(normalized: &str) -> (String, Option<u32>) {
     let ordinal = |w: &str| {
         let digits = w.trim_end_matches(|c: char| c.is_ascii_alphabetic());
         let suffix = &w[digits.len()..];
-        matches!(suffix, "st" | "nd" | "rd" | "th").then(|| number(digits)).flatten()
+        matches!(suffix, "st" | "nd" | "rd" | "th")
+            .then(|| number(digits))
+            .flatten()
     };
     let roman = |w: &str| match w {
         "ii" => Some(2),
@@ -93,10 +102,17 @@ pub fn split_season(normalized: &str) -> (String, Option<u32>) {
     }
     if n >= 2 {
         let last = words[n - 1];
-        if let Some(s) = last.strip_prefix('s').and_then(number).filter(|s| (1..=30).contains(s)) {
+        if let Some(s) = last
+            .strip_prefix('s')
+            .and_then(number)
+            .filter(|s| (1..=30).contains(s))
+        {
             return (join(n - 1), Some(s));
         }
-        if let Some(s) = number(last).filter(|s| (2..=9).contains(s)).or_else(|| roman(last)) {
+        if let Some(s) = number(last)
+            .filter(|s| (2..=9).contains(s))
+            .or_else(|| roman(last))
+        {
             return (join(n - 1), Some(s));
         }
     }
@@ -129,8 +145,13 @@ pub fn similarity(a: &str, b: &str) -> f32 {
 
 fn title_fit(wanted: &str, title: &str, prefix: bool) -> f32 {
     let mut fit = similarity(wanted, title);
-    let (short, long) = if wanted.len() <= title.len() { (wanted, title) } else { (title, wanted) };
-    if prefix && short.len() >= 4 && long.starts_with(short) && long[short.len()..].starts_with(' ') {
+    let (short, long) = if wanted.len() <= title.len() {
+        (wanted, title)
+    } else {
+        (title, wanted)
+    };
+    if prefix && short.len() >= 4 && long.starts_with(short) && long[short.len()..].starts_with(' ')
+    {
         fit = fit.max(0.8 + 0.15 * short.len() as f32 / long.len() as f32);
     }
     fit
@@ -152,8 +173,11 @@ pub fn score(query: &Query, candidate: &Candidate, rank: usize) -> Score {
             continue;
         }
         let (base, season) = split_season(&normalized);
-        let fit = title_fit(&wanted, &base, query.signals)
-            .max(title_fit(&normalize(&query.title), &normalized, query.signals));
+        let fit = title_fit(&wanted, &base, query.signals).max(title_fit(
+            &normalize(&query.title),
+            &normalized,
+            query.signals,
+        ));
         let adjust = match season {
             Some(s) if s == query.season && s > 1 => 0.15,
             Some(s) if s != query.season && !(s == 1 && query.season == 1) => -0.25,
@@ -166,7 +190,10 @@ pub fn score(query: &Query, candidate: &Candidate, rank: usize) -> Score {
         best = best.max(fit + adjust);
     }
     if best == f32::MIN {
-        return Score { value: 0.0, season_named: false };
+        return Score {
+            value: 0.0,
+            season_named: false,
+        };
     }
     let episodic = matches!(candidate.format.as_str(), "TV" | "TV_SHORT" | "ONA");
     if query.files > 1 && episodic {
@@ -184,10 +211,19 @@ pub fn score(query: &Query, candidate: &Candidate, rank: usize) -> Score {
         best -= 0.1;
     }
     if let (Some(a), Some(b)) = (query.year, candidate.year) {
-        best += if a == b { 0.1 } else if a.abs_diff(b) > 1 { -0.1 } else { 0.0 };
+        best += if a == b {
+            0.1
+        } else if a.abs_diff(b) > 1 {
+            -0.1
+        } else {
+            0.0
+        };
     }
     best += 0.03 * (1.0 - (rank.min(8) as f32 / 8.0));
-    Score { value: best, season_named }
+    Score {
+        value: best,
+        season_named,
+    }
 }
 
 pub fn threshold(query: &Query) -> f32 {
@@ -244,13 +280,31 @@ mod tests {
 
     #[test]
     fn season_markers_come_off_the_title() {
-        assert_eq!(split_season("kaguya sama season 2"), ("kaguya sama".into(), Some(2)));
-        assert_eq!(split_season("kaguya sama wa kokurasetai 3rd season"), ("kaguya sama wa kokurasetai".into(), Some(3)));
-        assert_eq!(split_season("oshi no ko s2"), ("oshi no ko".into(), Some(2)));
+        assert_eq!(
+            split_season("kaguya sama season 2"),
+            ("kaguya sama".into(), Some(2))
+        );
+        assert_eq!(
+            split_season("kaguya sama wa kokurasetai 3rd season"),
+            ("kaguya sama wa kokurasetai".into(), Some(3))
+        );
+        assert_eq!(
+            split_season("oshi no ko s2"),
+            ("oshi no ko".into(), Some(2))
+        );
         assert_eq!(split_season("overlord iii"), ("overlord".into(), Some(3)));
-        assert_eq!(split_season("tensai tachi no renai zunousen 3"), ("tensai tachi no renai zunousen".into(), Some(3)));
-        assert_eq!(split_season("mob psycho 100"), ("mob psycho 100".into(), None));
-        assert_eq!(split_season("steins gate 0"), ("steins gate 0".into(), None));
+        assert_eq!(
+            split_season("tensai tachi no renai zunousen 3"),
+            ("tensai tachi no renai zunousen".into(), Some(3))
+        );
+        assert_eq!(
+            split_season("mob psycho 100"),
+            ("mob psycho 100".into(), None)
+        );
+        assert_eq!(
+            split_season("steins gate 0"),
+            ("steins gate 0".into(), None)
+        );
         assert_eq!(split_season("frieren"), ("frieren".into(), None));
     }
 
@@ -266,20 +320,64 @@ mod tests {
     fn the_right_show_wins_over_its_movie_and_sequel() {
         let q = query("Sousou no Frieren", 1, 28, Some(28));
         let candidates = [
-            candidate(1, &["Sousou no Frieren 2nd Season", "Frieren: Beyond Journey's End Season 2"], "TV", Some(10)),
-            candidate(2, &["Sousou no Frieren", "Frieren: Beyond Journey's End", "葬送のフリーレン"], "TV", Some(28)),
+            candidate(
+                1,
+                &[
+                    "Sousou no Frieren 2nd Season",
+                    "Frieren: Beyond Journey's End Season 2",
+                ],
+                "TV",
+                Some(10),
+            ),
+            candidate(
+                2,
+                &[
+                    "Sousou no Frieren",
+                    "Frieren: Beyond Journey's End",
+                    "葬送のフリーレン",
+                ],
+                "TV",
+                Some(28),
+            ),
             candidate(3, &["Sousou no Frieren: Mini Anime"], "ONA", Some(10)),
         ];
-        assert_eq!(best(&q, &candidates).map(|(i, _)| candidates[i].id), Some(2));
+        assert_eq!(
+            best(&q, &candidates).map(|(i, _)| candidates[i].id),
+            Some(2)
+        );
     }
 
     #[test]
     fn a_later_season_picks_the_entry_that_names_it() {
         let q = query("Kaguya-sama wa Kokurasetai", 3, 12, Some(12));
         let candidates = [
-            candidate(1, &["Kaguya-sama wa Kokurasetai: Tensai-tachi no Renai Zunousen", "Kaguya-sama: Love is War"], "TV", Some(12)),
-            candidate(2, &["Kaguya-sama wa Kokurasetai? Tensai-tachi no Renai Zunousen", "Kaguya-sama wa Kokurasetai Season 2"], "TV", Some(12)),
-            candidate(3, &["Kaguya-sama wa Kokurasetai: Ultra Romantic", "Kaguya-sama wa Kokurasetai 3rd Season"], "TV", Some(13)),
+            candidate(
+                1,
+                &[
+                    "Kaguya-sama wa Kokurasetai: Tensai-tachi no Renai Zunousen",
+                    "Kaguya-sama: Love is War",
+                ],
+                "TV",
+                Some(12),
+            ),
+            candidate(
+                2,
+                &[
+                    "Kaguya-sama wa Kokurasetai? Tensai-tachi no Renai Zunousen",
+                    "Kaguya-sama wa Kokurasetai Season 2",
+                ],
+                "TV",
+                Some(12),
+            ),
+            candidate(
+                3,
+                &[
+                    "Kaguya-sama wa Kokurasetai: Ultra Romantic",
+                    "Kaguya-sama wa Kokurasetai 3rd Season",
+                ],
+                "TV",
+                Some(13),
+            ),
         ];
         let (i, s) = best(&q, &candidates).unwrap();
         assert_eq!(candidates[i].id, 3);
@@ -302,7 +400,10 @@ mod tests {
             candidate(1, &["Kimi no Na wa. Special"], "SPECIAL", Some(1)),
             candidate(2, &["Kimi no Na wa.", "Your Name."], "MOVIE", Some(1)),
         ];
-        assert_eq!(best(&q, &candidates).map(|(i, _)| candidates[i].id), Some(2));
+        assert_eq!(
+            best(&q, &candidates).map(|(i, _)| candidates[i].id),
+            Some(2)
+        );
     }
 
     #[test]
@@ -325,7 +426,10 @@ mod tests {
         let qs = queries(&series[0]);
         assert_eq!(qs.len(), 2);
         assert_eq!(qs[0].key, "show#1");
-        assert_eq!((qs[0].files, qs[0].max_episode, qs[0].signals), (2, Some(2), true));
+        assert_eq!(
+            (qs[0].files, qs[0].max_episode, qs[0].signals),
+            (2, Some(2), true)
+        );
         assert_eq!(qs[1].key, "show#2");
         assert_eq!(qs[1].season, 2);
     }

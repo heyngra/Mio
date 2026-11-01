@@ -3,9 +3,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
-use mio_torrent::engine::{Config, Core as Engine, Stream};
 use anyhow::{Context, Result, bail, ensure};
 use librqbit::AddTorrent;
+use mio_torrent::engine::{Config, Core as Engine, Stream};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::time::{sleep, timeout};
@@ -38,7 +38,6 @@ impl Fixture {
         assert_eq!(stream.file_len, FILE_LEN);
         Ok((engine, stream))
     }
-
 }
 
 fn http_addr(stream: &Stream) -> String {

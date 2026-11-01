@@ -10,13 +10,19 @@ pub fn script(clip: Option<PathBuf>) -> Vec<(Step, Option<&'static str>)> {
     use Step::*;
     let mut steps = vec![
         (Wait, Some("home")),
-        (Keys(&["\u{f701}", "\u{f702}", "\u{f702}"]), Some("home-selected")),
+        (
+            Keys(&["\u{f701}", "\u{f702}", "\u{f702}"]),
+            Some("home-selected"),
+        ),
         (Rail(2), Some("library")),
         (Keys(&["\u{f703}", "\u{f701}"]), Some("library-selected")),
         (Keys(&["\n"]), Some("series")),
         (Keys(&["\u{1b}"]), None),
         (Rail(1), None),
-        (Keys(&["f", "r", "i", "e", "r", "e", "n"]), Some("search-typing")),
+        (
+            Keys(&["f", "r", "i", "e", "r", "e", "n"]),
+            Some("search-typing"),
+        ),
         (OpenKeyboard, Some("search-osk")),
         (Keys(&["\u{1b}"]), None),
         (Rail(6), Some("settings")),
@@ -75,7 +81,10 @@ pub fn torrent_script(repo: String) -> Vec<(Step, Option<&'static str>)> {
     steps.push((Keys(&["\n"]), None));
     steps.extend(waits(5));
     steps.push((Rail(6), None));
-    steps.push((Keys(&[DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, RIGHT]), Some("27-settings-extensions")));
+    steps.push((
+        Keys(&[DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, RIGHT]),
+        Some("27-settings-extensions"),
+    ));
     steps.push((Act(crate::screen::Action::OpenShow(FRIEREN)), None));
     steps.extend(waits(3));
     steps.push((Wait, Some("03-preview-sources")));
@@ -109,17 +118,32 @@ pub fn torrent_script(repo: String) -> Vec<(Step, Option<&'static str>)> {
     steps.push((Rail(5), None));
     steps.push((Wait, Some("08-torrents")));
     steps.push((Rail(6), None));
-    steps.push((Keys(&[DOWN, DOWN, DOWN, DOWN, DOWN, RIGHT]), Some("69-settings-torrents")));
+    steps.push((
+        Keys(&[DOWN, DOWN, DOWN, DOWN, DOWN, RIGHT]),
+        Some("69-settings-torrents"),
+    ));
     steps.push((Act(crate::screen::Action::OpenTorrentHistory), None));
     steps.push((Wait, Some("02-library-torrents")));
-    steps.push((Act(crate::screen::Action::ClearTorrentHistory), Some("clear-history-confirm")));
-    steps.push((Keys(&["
-"]), None));
+    steps.push((
+        Act(crate::screen::Action::ClearTorrentHistory),
+        Some("clear-history-confirm"),
+    ));
+    steps.push((
+        Keys(&["
+"]),
+        None,
+    ));
     steps.push((Wait, Some("library-torrents-cleared")));
     steps.push((Rail(5), None));
     steps.push((Wait, Some("torrents-cleared")));
     steps.push((Keys(&["\n"]), None));
-    steps.push((Type("magnet:?xt=urn:btih:a696049ef51b79a880a2d555e967ca6d1d84bc89&x.pe=127.0.0.1:8791".into()), None));
+    steps.push((
+        Type(
+            "magnet:?xt=urn:btih:a696049ef51b79a880a2d555e967ca6d1d84bc89&x.pe=127.0.0.1:8791"
+                .into(),
+        ),
+        None,
+    ));
     steps.extend(waits(3));
     steps.push((Wait, Some("09-torrent-add")));
     steps.push((Keys(&[ESC, ESC]), None));

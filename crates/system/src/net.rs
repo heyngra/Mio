@@ -27,7 +27,9 @@ fn any_wired(root: &Path, need_link: bool) -> bool {
             && !name.starts_with("lo")
             && !name.starts_with("veth")
             && !name.starts_with("docker");
-        wired && (!need_link || fs::read_to_string(dir.join("operstate")).is_ok_and(|s| s.trim() == "up"))
+        wired
+            && (!need_link
+                || fs::read_to_string(dir.join("operstate")).is_ok_and(|s| s.trim() == "up"))
     })
 }
 
@@ -53,10 +55,16 @@ mod tests {
         nic(&root, "lo", "772\n", "unknown\n", false);
         nic(&root, "wlan0", "1\n", "up\n", true);
         assert!(!wired_up_in(&root));
-        assert!(!any_wired(&root, false), "wifi and the loopback are no port");
+        assert!(
+            !any_wired(&root, false),
+            "wifi and the loopback are no port"
+        );
         nic(&root, "enp0s31f6", "1\n", "down\n", false);
         assert!(!wired_up_in(&root));
-        assert!(any_wired(&root, false), "a port with no cable is still a port");
+        assert!(
+            any_wired(&root, false),
+            "a port with no cable is still a port"
+        );
         nic(&root, "enp0s31f6", "1\n", "up\n", false);
         assert!(wired_up_in(&root));
         assert!(!wired_up_in(&root.join("missing")));

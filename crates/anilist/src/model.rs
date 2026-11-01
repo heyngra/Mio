@@ -174,7 +174,11 @@ pub fn plain_description(html: &str) -> String {
     let decoded = decode_entities(&out);
     let without_source = strip_notes(&decoded);
     let mut text = String::with_capacity(without_source.len());
-    for paragraph in without_source.split('\n').map(str::trim).filter(|p| !p.is_empty()) {
+    for paragraph in without_source
+        .split('\n')
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+    {
         if !text.is_empty() {
             text.push(' ');
         }
@@ -185,9 +189,15 @@ pub fn plain_description(html: &str) -> String {
 
 fn strip_notes(text: &str) -> String {
     let mut out = text.to_string();
-    for (open, close) in [("(Source:", ')'), ("[Source:", ']'), ("[Written by MAL Rewrite", ']')] {
+    for (open, close) in [
+        ("(Source:", ')'),
+        ("[Source:", ']'),
+        ("[Written by MAL Rewrite", ']'),
+    ] {
         while let Some(start) = out.find(open) {
-            let end = out[start..].find(close).map_or(out.len(), |e| start + e + 1);
+            let end = out[start..]
+                .find(close)
+                .map_or(out.len(), |e| start + e + 1);
             out.replace_range(start..end, "");
         }
     }
@@ -233,7 +243,10 @@ mod tests {
     #[test]
     fn descriptions_lose_tags_entities_and_the_source() {
         let html = "The adventure is over.<br><br>\n<i>Frieren</i> &amp; friends &mdash; &quot;elf&quot;.<br>\n(Source: Crunchyroll)";
-        assert_eq!(plain_description(html), "The adventure is over. Frieren & friends — \"elf\".");
+        assert_eq!(
+            plain_description(html),
+            "The adventure is over. Frieren & friends — \"elf\"."
+        );
         assert_eq!(plain_description("a < b and c > d"), "a < b and c > d");
         assert_eq!(plain_description(""), "");
     }

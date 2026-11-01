@@ -6,8 +6,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::matching::Candidate;
-use crate::pace::{Pacer, Priority};
 use crate::model::{Character, EpisodeInfo, Related, Show, fix_quotes, plain_description};
+use crate::pace::{Pacer, Priority};
 
 const ANILIST: &str = "https://graphql.anilist.co";
 const ANIZIP: &str = "https://api.ani.zip/mappings";
@@ -100,7 +100,11 @@ impl Http {
     }
 
     pub fn get(&mut self, url: &str, limit: u64) -> Result<Option<Vec<u8>>> {
-        let mut response = self.agent.get(url).call().map_err(|e| anyhow!(e).context(Offline))?;
+        let mut response = self
+            .agent
+            .get(url)
+            .call()
+            .map_err(|e| anyhow!(e).context(Offline))?;
         match response.status().as_u16() {
             200 => Self::read(&mut response, limit).map(Some),
             404 | 410 => Ok(None),
@@ -144,7 +148,8 @@ impl Http {
                 return Err(anyhow::Error::new(Limited { until }));
             }
             let bytes = Self::read(&mut response, MAX_JSON)?;
-            let value: Value = serde_json::from_slice(&bytes).context("AniList answered with something else than JSON")?;
+            let value: Value = serde_json::from_slice(&bytes)
+                .context("AniList answered with something else than JSON")?;
             if status != 200 {
                 bail!("AniList: HTTP {status}: {}", value["errors"]);
             }
@@ -153,7 +158,8 @@ impl Http {
     }
 }
 
-const SEARCH_FIELDS: &str = "id format episodes seasonYear title { romaji english native } synonyms";
+const SEARCH_FIELDS: &str =
+    "id format episodes seasonYear title { romaji english native } synonyms";
 const CARD_FIELDS: &str = "id idMal format status episodes duration season seasonYear averageScore popularity favourites genres isAdult
     title { romaji english native } description(asHtml: false) coverImage { large } bannerImage
     studios(isMain: true) { nodes { name } } nextAiringEpisode { episode airingAt }";
@@ -170,7 +176,9 @@ pub fn search(http: &mut Http, titles: &[String]) -> Result<Vec<Vec<Candidate>>>
     if titles.is_empty() {
         return Ok(Vec::new());
     }
-    let params: Vec<String> = (0..titles.len()).map(|i| format!("$s{i}: String")).collect();
+    let params: Vec<String> = (0..titles.len())
+        .map(|i| format!("$s{i}: String"))
+        .collect();
     let pages: Vec<String> = (0..titles.len())
         .map(|i| {
             format!("q{i}: Page(perPage: 8) {{ media(search: $s{i}, type: ANIME, sort: SEARCH_MATCH) {{ {SEARCH_FIELDS} }} }}")
@@ -199,7 +207,11 @@ fn candidate(media: &Value) -> Candidate {
         .filter_map(|k| media["title"][k].as_str().map(str::to_string))
         .collect();
     if let Some(synonyms) = media["synonyms"].as_array() {
-        titles.extend(synonyms.iter().filter_map(|s| s.as_str().map(str::to_string)));
+        titles.extend(
+            synonyms
+                .iter()
+                .filter_map(|s| s.as_str().map(str::to_string)),
+        );
     }
     Candidate {
         id: media["id"].as_i64().unwrap_or_default(),
@@ -219,12 +231,22 @@ pub fn sequels(http: &mut Http, ids: &[i64]) -> Result<BTreeMap<i64, i64>> {
     let data = http.anilist(query, json!({ "ids": ids }))?;
     let mut out = BTreeMap::new();
     for media in data["Page"]["media"].as_array().into_iter().flatten() {
-        let sequel = media["relations"]["edges"].as_array().into_iter().flatten().find(|e| {
-            e["relationType"] == "SEQUEL"
-                && e["node"]["type"] == "ANIME"
-                && matches!(e["node"]["format"].as_str(), Some("TV" | "TV_SHORT" | "ONA"))
-        });
-        if let (Some(id), Some(next)) = (media["id"].as_i64(), sequel.and_then(|e| e["node"]["id"].as_i64())) {
+        let sequel = media["relations"]["edges"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|e| {
+                e["relationType"] == "SEQUEL"
+                    && e["node"]["type"] == "ANIME"
+                    && matches!(
+                        e["node"]["format"].as_str(),
+                        Some("TV" | "TV_SHORT" | "ONA")
+                    )
+            });
+        if let (Some(id), Some(next)) = (
+            media["id"].as_i64(),
+            sequel.and_then(|e| e["node"]["id"].as_i64()),
+        ) {
             out.insert(id, next);
         }
     }
@@ -275,7 +297,12 @@ pub struct Filter {
     pub sort: Option<String>,
 }
 
-fn media_args(filter: &Filter, prefix: &str, params: &mut Vec<String>, variables: &mut serde_json::Map<String, Value>) -> String {
+fn media_args(
+    filter: &Filter,
+    prefix: &str,
+    params: &mut Vec<String>,
+    variables: &mut serde_json::Map<String, Value>,
+) -> String {
     let mut args = vec!["type: ANIME".to_string(), "isAdult: false".to_string()];
     let mut arg = |name: &str, kind: &str, value: Value| {
         params.push(format!("${prefix}{name}: {kind}"));
@@ -306,7 +333,10 @@ fn media_args(filter: &Filter, prefix: &str, params: &mut Vec<String>, variables
         arg("status", "MediaStatus", json!(status));
     }
     let sort = if search.is_empty() {
-        filter.sort.clone().unwrap_or_else(|| "POPULARITY_DESC".into())
+        filter
+            .sort
+            .clone()
+            .unwrap_or_else(|| "POPULARITY_DESC".into())
     } else {
         "SEARCH_MATCH".into()
     };
@@ -330,10 +360,20 @@ pub fn browse(http: &mut Http, filter: &Filter, page: u32, now: i64) -> Result<(
         .flatten()
         .map(|m| show(m, now))
         .collect();
-    Ok((shows, data["Page"]["pageInfo"]["hasNextPage"].as_bool().unwrap_or(false)))
+    Ok((
+        shows,
+        data["Page"]["pageInfo"]["hasNextPage"]
+            .as_bool()
+            .unwrap_or(false),
+    ))
 }
 
-pub fn browse_many(http: &mut Http, filters: &[Filter], per_page: u32, now: i64) -> Result<Vec<Vec<Show>>> {
+pub fn browse_many(
+    http: &mut Http,
+    filters: &[Filter],
+    per_page: u32,
+    now: i64,
+) -> Result<Vec<Vec<Show>>> {
     if filters.is_empty() {
         return Ok(Vec::new());
     }
@@ -344,7 +384,9 @@ pub fn browse_many(http: &mut Http, filters: &[Filter], per_page: u32, now: i64)
         .enumerate()
         .map(|(i, filter)| {
             let args = media_args(filter, &format!("l{i}_"), &mut params, &mut variables);
-            format!("l{i}: Page(page: 1, perPage: {per_page}) {{ media({args}) {{ {CARD_FIELDS} }} }}")
+            format!(
+                "l{i}: Page(page: 1, perPage: {per_page}) {{ media({args}) {{ {CARD_FIELDS} }} }}"
+            )
         })
         .collect();
     let query = format!("query ({}) {{ {} }}", params.join(", "), pages.join(" "));
@@ -368,7 +410,13 @@ pub struct Airing {
     pub show: Show,
 }
 
-pub fn schedule_page(http: &mut Http, from: i64, to: i64, page: u32, now: i64) -> Result<(Vec<Airing>, bool)> {
+pub fn schedule_page(
+    http: &mut Http,
+    from: i64,
+    to: i64,
+    page: u32,
+    now: i64,
+) -> Result<(Vec<Airing>, bool)> {
     let query = format!(
         "query ($page: Int, $from: Int, $to: Int) {{ Page(page: $page, perPage: 50) {{ pageInfo {{ hasNextPage }}
         airingSchedules(airingAt_greater: $from, airingAt_lesser: $to, sort: TIME) {{ episode airingAt
@@ -386,7 +434,12 @@ pub fn schedule_page(http: &mut Http, from: i64, to: i64, page: u32, now: i64) -
             show: show(&entry["media"], now),
         })
         .collect();
-    Ok((airings, data["Page"]["pageInfo"]["hasNextPage"].as_bool().unwrap_or(false)))
+    Ok((
+        airings,
+        data["Page"]["pageInfo"]["hasNextPage"]
+            .as_bool()
+            .unwrap_or(false),
+    ))
 }
 
 fn text(value: &Value) -> String {
@@ -402,7 +455,11 @@ fn show(media: &Value, now: i64) -> Show {
         native: text(&media["title"]["native"]),
         synonyms: media["synonyms"]
             .as_array()
-            .map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_string)).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|s| s.as_str().map(str::to_string))
+                    .collect()
+            })
             .unwrap_or_default(),
         format: text(&media["format"]),
         status: text(&media["status"]),
@@ -424,7 +481,9 @@ fn show(media: &Value, now: i64) -> Show {
         cover: text(&media["coverImage"]["large"]),
         banner: text(&media["bannerImage"]),
         fetched_at: now,
-        next_episode: media["nextAiringEpisode"]["episode"].as_u64().map(|n| n as u32),
+        next_episode: media["nextAiringEpisode"]["episode"]
+            .as_u64()
+            .map(|n| n as u32),
         next_airing: media["nextAiringEpisode"]["airingAt"].as_i64(),
         ..Show::default()
     };
@@ -438,7 +497,11 @@ fn show(media: &Value, now: i64) -> Show {
             show: crate::api::show(node, now),
         });
     }
-    for edge in media["characters"]["edges"].as_array().into_iter().flatten() {
+    for edge in media["characters"]["edges"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
         show.characters.push(Character {
             name: text(&edge["node"]["name"]["full"]),
             role: text(&edge["role"]),
@@ -448,21 +511,29 @@ fn show(media: &Value, now: i64) -> Show {
     }
     for episode in media["streamingEpisodes"].as_array().into_iter().flatten() {
         let title = episode["title"].as_str().unwrap_or_default();
-        let Some((number, name)) = streaming_title(title) else { continue };
-        show.episode_info.entry(number).or_insert_with(|| EpisodeInfo {
-            title: name.to_string(),
-            image: text(&episode["thumbnail"]),
-            ..EpisodeInfo::default()
-        });
+        let Some((number, name)) = streaming_title(title) else {
+            continue;
+        };
+        show.episode_info
+            .entry(number)
+            .or_insert_with(|| EpisodeInfo {
+                title: name.to_string(),
+                image: text(&episode["thumbnail"]),
+                ..EpisodeInfo::default()
+            });
     }
     show
 }
 
 fn streaming_title(title: &str) -> Option<(u32, &str)> {
     let rest = title.strip_prefix("Episode ")?;
-    let digits = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
+    let digits = rest
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(rest.len());
     let number = rest[..digits].parse().ok()?;
-    let name = rest[digits..].trim_start_matches([' ', '-', ':', '–']).trim();
+    let name = rest[digits..]
+        .trim_start_matches([' ', '-', ':', '–'])
+        .trim();
     Some((number, name))
 }
 
@@ -495,10 +566,17 @@ struct AniZipEpisode {
 
 fn anizip_url(id: i64) -> String {
     let base = std::env::var("MIO_ANIZIP_URL").unwrap_or_else(|_| ANIZIP.into());
-    if id < 0 { format!("{base}?mal_id={}", -id) } else { format!("{base}?anilist_id={id}") }
+    if id < 0 {
+        format!("{base}?mal_id={}", -id)
+    } else {
+        format!("{base}?anilist_id={id}")
+    }
 }
 
-pub fn episodes(http: &mut Http, id: i64) -> Result<(BTreeMap<u32, EpisodeInfo>, serde_json::Map<String, Value>)> {
+pub fn episodes(
+    http: &mut Http,
+    id: i64,
+) -> Result<(BTreeMap<u32, EpisodeInfo>, serde_json::Map<String, Value>)> {
     let Some(bytes) = http.get(&anizip_url(id), MAX_JSON)? else {
         return Ok(Default::default());
     };
@@ -509,15 +587,25 @@ pub fn mal_id(http: &mut Http, anilist_id: i64) -> Result<Option<i64>> {
     let Some(bytes) = http.get(&anizip_url(anilist_id), MAX_JSON)? else {
         return Ok(None);
     };
-    let value: Value = serde_json::from_slice(&bytes).context("ani.zip answered with something else than JSON")?;
+    let value: Value =
+        serde_json::from_slice(&bytes).context("ani.zip answered with something else than JSON")?;
     Ok(value["mappings"]["mal_id"].as_i64())
 }
 
-fn parse_anizip(bytes: &[u8]) -> Result<(BTreeMap<u32, EpisodeInfo>, serde_json::Map<String, Value>)> {
-    let data: AniZip = serde_json::from_slice(bytes).context("ani.zip answered with something unexpected")?;
+fn parse_anizip(
+    bytes: &[u8],
+) -> Result<(BTreeMap<u32, EpisodeInfo>, serde_json::Map<String, Value>)> {
+    let data: AniZip =
+        serde_json::from_slice(bytes).context("ani.zip answered with something unexpected")?;
     let pick = |e: &AniZipEpisode, keys: &[&str]| {
         keys.iter()
-            .find_map(|k| e.title.get(*k).cloned().flatten().filter(|t| !t.trim().is_empty()))
+            .find_map(|k| {
+                e.title
+                    .get(*k)
+                    .cloned()
+                    .flatten()
+                    .filter(|t| !t.trim().is_empty())
+            })
             .unwrap_or_default()
     };
     let episodes = data
@@ -556,7 +644,10 @@ mod tests {
 
     #[test]
     fn streaming_titles_split_into_number_and_name() {
-        assert_eq!(streaming_title("Episode 3 - Killing Magic"), Some((3, "Killing Magic")));
+        assert_eq!(
+            streaming_title("Episode 3 - Killing Magic"),
+            Some((3, "Killing Magic"))
+        );
         assert_eq!(streaming_title("Episode 12"), Some((12, "")));
         assert_eq!(streaming_title("Special"), None);
     }
@@ -575,7 +666,15 @@ mod tests {
         assert_eq!(first.synopsis, "The world celebrates.");
         assert_eq!(first.minutes, Some(26));
         assert_eq!(first.aired, "2023-09-29");
-        assert_eq!((first.anidb_eid, first.tvdb_eid, first.season_number, first.absolute_number), (Some(271), Some(9001), Some(1), Some(1)));
+        assert_eq!(
+            (
+                first.anidb_eid,
+                first.tvdb_eid,
+                first.season_number,
+                first.absolute_number
+            ),
+            (Some(271), Some(9001), Some(1), Some(1))
+        );
         assert_eq!(mappings["anidb_id"], 17617);
         assert_eq!(mappings["imdb_id"], "tt22248376");
         assert_eq!(episodes[&2].anidb_eid, None);
@@ -597,7 +696,10 @@ mod tests {
         assert_eq!(show.studio, "Madhouse");
         assert_eq!(show.description, "An elf.");
         assert_eq!(show.banner, "");
-        assert_eq!(show.episode(2).unwrap().title, "It Didn't Have to Be Magic...");
+        assert_eq!(
+            show.episode(2).unwrap().title,
+            "It Didn't Have to Be Magic..."
+        );
         assert_eq!(show.episode(2).unwrap().image, "https://t2");
         assert_eq!(show.fetched_at, 5);
     }
@@ -605,7 +707,10 @@ mod tests {
     #[test]
     fn a_refusal_for_now_says_when_to_ask_again() {
         let until = Instant::now() + Duration::from_secs(9);
-        assert_eq!(limited_until(&anyhow::Error::new(Limited { until })), Some(until));
+        assert_eq!(
+            limited_until(&anyhow::Error::new(Limited { until })),
+            Some(until)
+        );
         assert_eq!(limited_until(&anyhow!("HTTP 500")), None);
     }
 }

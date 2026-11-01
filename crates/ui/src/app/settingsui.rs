@@ -92,7 +92,12 @@ impl App {
         }
         let index = self.settings.nav.index();
         match input.key {
-            Key::Space if matches!(self.settings.item_at(index), Some(crate::settings::Item::Extension(_))) => {
+            Key::Space
+                if matches!(
+                    self.settings.item_at(index),
+                    Some(crate::settings::Item::Extension(_))
+                ) =>
+            {
                 self.toggle_extension_row(index);
                 None
             }
@@ -158,11 +163,13 @@ impl App {
             return None;
         }
         match input.key {
-            Key::Enter | Key::Space | Key::Escape | Key::Backspace => Some(if self.onboarding.is_some() {
-                Action::OnboardingNext
-            } else {
-                Action::Back
-            }),
+            Key::Enter | Key::Space | Key::Escape | Key::Backspace => {
+                Some(if self.onboarding.is_some() {
+                    Action::OnboardingNext
+                } else {
+                    Action::Back
+                })
+            }
             _ => None,
         }
     }
@@ -242,7 +249,10 @@ impl App {
         if self.ignore_input || !matches!(self.screen, Screen::Settings | Screen::ExtensionSource) {
             return;
         }
-        if matches!(self.settings.item_at(id), Some(crate::settings::Item::Repository(_))) {
+        if matches!(
+            self.settings.item_at(id),
+            Some(crate::settings::Item::Repository(_))
+        ) {
             return;
         }
         self.select(id);
@@ -322,7 +332,10 @@ fn tracker(logo: (u8, u8, u8), text: &str, name: &str) -> AccountData {
 
 fn update_groups(old: &ModelRc<SettingsGroupData>, new: &[SettingsGroupData]) -> bool {
     let same_shape = old.row_count() == new.len()
-        && old.iter().zip(new).all(|(o, n)| o.title == n.title && o.rows.row_count() == n.rows.row_count());
+        && old
+            .iter()
+            .zip(new)
+            .all(|(o, n)| o.title == n.title && o.rows.row_count() == n.rows.row_count());
     if !same_shape {
         return false;
     }

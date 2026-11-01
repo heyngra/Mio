@@ -129,7 +129,10 @@ fn run(shared: &Shared, dir: &Path, ready: &dyn Fn(Frame)) -> Result<()> {
     loop {
         let (file, time) = {
             let mut want = shared.want.lock().unwrap();
-            while !shared.quit.load(Ordering::SeqCst) && want.generation == generation && want.time.is_none() {
+            while !shared.quit.load(Ordering::SeqCst)
+                && want.generation == generation
+                && want.time.is_none()
+            {
                 want = shared.changed.wait(want).unwrap();
             }
             if shared.quit.load(Ordering::SeqCst) {
@@ -147,15 +150,20 @@ fn run(shared: &Shared, dir: &Path, ready: &dyn Fn(Frame)) -> Result<()> {
             tried = Instant::now();
             reopen_after = REOPEN_AFTER;
             clear(dir);
-        } else if !loaded && time.is_some() && current.is_some() && tried.elapsed() >= reopen_after {
+        } else if !loaded && time.is_some() && current.is_some() && tried.elapsed() >= reopen_after
+        {
             loaded = load(&mpv, current.as_deref(), dir);
             tried = Instant::now();
             reopen_after = (reopen_after * 2).min(REOPEN_MAX);
             clear(dir);
         }
-        let Some(time) = time.filter(|_| loaded) else { continue };
+        let Some(time) = time.filter(|_| loaded) else {
+            continue;
+        };
         clear(dir);
-        if mpv.command(&["seek", &format!("{time:.3}"), "absolute+keyframes"]).is_err()
+        if mpv
+            .command(&["seek", &format!("{time:.3}"), "absolute+keyframes"])
+            .is_err()
             || !wait_for(&mpv, |e| matches!(e, Event::PlaybackRestart))
         {
             continue;
@@ -163,8 +171,15 @@ fn run(shared: &Shared, dir: &Path, ready: &dyn Fn(Frame)) -> Result<()> {
         let deadline = Instant::now() + Duration::from_millis(500);
         while Instant::now() < deadline {
             if let Some(file) = newest(dir) {
-                if let Some((width, height, rgb)) = std::fs::read(&file).ok().and_then(|b| decode(&b)) {
-                    ready(Frame { time, width, height, rgb });
+                if let Some((width, height, rgb)) =
+                    std::fs::read(&file).ok().and_then(|b| decode(&b))
+                {
+                    ready(Frame {
+                        time,
+                        width,
+                        height,
+                        rgb,
+                    });
                     break;
                 }
             }
@@ -176,7 +191,9 @@ fn run(shared: &Shared, dir: &Path, ready: &dyn Fn(Frame)) -> Result<()> {
 fn load(mpv: &Mpv, source: Option<&str>, dir: &Path) -> bool {
     match source {
         Some(path) => {
-            if mpv.command(&["loadfile", path]).is_err() || !wait_for(mpv, |e| matches!(e, Event::FileLoaded)) {
+            if mpv.command(&["loadfile", path]).is_err()
+                || !wait_for(mpv, |e| matches!(e, Event::FileLoaded))
+            {
                 return false;
             }
             if wait_for(mpv, |e| matches!(e, Event::PlaybackRestart)) {
@@ -227,7 +244,10 @@ fn decode(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     use zune_core::colorspace::ColorSpace;
     use zune_core::options::DecoderOptions;
     let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGB);
-    let mut decoder = zune_jpeg::JpegDecoder::new_with_options(zune_core::bytestream::ZCursor::new(bytes), options);
+    let mut decoder = zune_jpeg::JpegDecoder::new_with_options(
+        zune_core::bytestream::ZCursor::new(bytes),
+        options,
+    );
     let rgb = decoder.decode().ok()?;
     let (w, h) = decoder.dimensions()?;
     (rgb.len() == w * h * 3).then_some((w as u32, h as u32, rgb))

@@ -101,7 +101,10 @@ impl GridNav {
     }
 
     pub fn flat(&self) -> usize {
-        self.rows[..self.row.min(self.rows.len())].iter().sum::<usize>() + self.col
+        self.rows[..self.row.min(self.rows.len())]
+            .iter()
+            .sum::<usize>()
+            + self.col
     }
 }
 

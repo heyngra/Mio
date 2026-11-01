@@ -7,11 +7,13 @@ use std::sync::Arc;
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
+use common::{Reply, Server};
 use mio_anilist::Show;
 use mio_extensions::runtime::Config;
-use mio_extensions::{Extensions, Options, Prefs, SearchOutcome, SearchRequest, SourceInfo, Status, build_query};
+use mio_extensions::{
+    Extensions, Options, Prefs, SearchOutcome, SearchRequest, SourceInfo, Status, build_query,
+};
 use mio_store::{SqliteStore, Store};
-use common::{Reply, Server};
 use serde_json::{Value, json};
 
 const INDEX: &str = include_str!("fixtures/repo/index.json");
@@ -63,7 +65,8 @@ fn show() -> Show {
 fn wait<T: Send + 'static>(start: impl FnOnce(Box<dyn FnOnce(T) + Send>)) -> T {
     let (tx, rx) = channel();
     start(Box::new(move |v| drop(tx.send(v))));
-    rx.recv_timeout(Duration::from_secs(60)).expect("the callback runs")
+    rx.recv_timeout(Duration::from_secs(60))
+        .expect("the callback runs")
 }
 
 fn load(ext: &Extensions, link: &str) -> Vec<SourceInfo> {
@@ -80,25 +83,42 @@ fn request(episode: u32, batch: bool) -> SearchRequest {
         query: Some(build_query(&show(), Some(episode), "1080")),
         movie: false,
         batch,
-        prefs: Prefs { resolution: "1080".into(), seed_floor: 5 },
+        prefs: Prefs {
+            resolution: "1080".into(),
+            seed_floor: 5,
+        },
     }
 }
 
 fn options() -> Options {
-    Options { runtime: Config { slice_limit: Duration::from_secs(5), ..Config::default() }, ..Options::default() }
+    Options {
+        runtime: Config {
+            slice_limit: Duration::from_secs(5),
+            ..Config::default()
+        },
+        ..Options::default()
+    }
 }
 
 #[test]
 fn a_repository_loads_and_a_query_gives_a_ranked_answer() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let fixture = rt.block_on(seeder::Fixture::new("ext-fixture")).unwrap();
-    let hash = librqbit::torrent_from_bytes(&fixture.torrent_bytes).unwrap().info_hash.as_string();
+    let hash = librqbit::torrent_from_bytes(&fixture.torrent_bytes)
+        .unwrap()
+        .info_hash
+        .as_string();
     let server = serve(&hash, fixture.seeder_addr);
     let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
     let ext = Extensions::start(store.clone(), options());
 
     let sources = load(&ext, &server.url("/repo/index.json"));
-    let by_id = |id: &str| sources.iter().find(|s| s.id == id).unwrap_or_else(|| panic!("no source {id}"));
+    let by_id = |id: &str| {
+        sources
+            .iter()
+            .find(|s| s.id == id)
+            .unwrap_or_else(|| panic!("no source {id}"))
+    };
     assert_eq!(sources.len(), 4);
     assert_eq!(by_id("fixture-nyaa").status, Status::Ready);
     assert_eq!(by_id("fixture-hayase").status, Status::Ready);
@@ -106,7 +126,12 @@ fn a_repository_loads_and_a_query_gives_a_ranked_answer() {
     assert_eq!(by_id("fixture-nzb").status, Status::Unsupported);
     assert_eq!(by_id("fixture-nyaa").values["api"], server.url("/api"));
     assert_eq!(by_id("fixture-nyaa").values["trusted"], false);
-    assert!(by_id("fixture-nyaa").settings.iter().any(|s| s.key == "token" && s.secret));
+    assert!(
+        by_id("fixture-nyaa")
+            .settings
+            .iter()
+            .any(|s| s.key == "token" && s.secret)
+    );
     assert_eq!(by_id("fixture-hayase").values["api"], server.url("/api"));
     assert_eq!(ext.repositories(), [server.url("/repo/index.json")]);
 
@@ -117,7 +142,11 @@ fn a_repository_loads_and_a_query_gives_a_ranked_answer() {
     let outcome = ask(&ext, request(5, false));
     assert_eq!(outcome.failures.len(), 1, "{:?}", outcome.failures);
     assert_eq!(outcome.failures[0].name, "Fixture Broken");
-    assert!(outcome.failures[0].message.contains("the site is down"), "{:?}", outcome.failures);
+    assert!(
+        outcome.failures[0].message.contains("the site is down"),
+        "{:?}",
+        outcome.failures
+    );
     assert_eq!(outcome.answered, ["fixture-nyaa", "fixture-hayase"]);
 
     let titles: Vec<&str> = outcome.releases.iter().map(|r| r.title.as_str()).collect();
@@ -135,7 +164,11 @@ fn a_repository_loads_and_a_query_gives_a_ranked_answer() {
     assert_eq!(outcome.releases[1].tags, ["10-bit", "HEVC"]);
     assert_eq!(outcome.releases[2].resolution, Some(720));
     assert_eq!(outcome.releases.iter().filter(|r| r.best).count(), 1);
-    assert!(top.link.starts_with("magnet:?xt=urn:btih:") && top.link.contains("x.pe=127.0.0.1"), "{}", top.link);
+    assert!(
+        top.link.starts_with("magnet:?xt=urn:btih:") && top.link.contains("x.pe=127.0.0.1"),
+        "{}",
+        top.link
+    );
 
     let before = server.hit_count("/api/search");
     let again = ask(&ext, request(5, false));
@@ -143,7 +176,11 @@ fn a_repository_loads_and_a_query_gives_a_ranked_answer() {
     assert_eq!(again.releases.len(), 3);
 
     let with_batch = ask(&ext, request(5, true));
-    let batch = with_batch.releases.iter().find(|r| r.title.contains("Batch")).expect("the batch result");
+    let batch = with_batch
+        .releases
+        .iter()
+        .find(|r| r.title.contains("Batch"))
+        .expect("the batch result");
     assert_eq!(batch.kind.as_deref(), Some("batch"));
 
     ext.set_enabled("fixture-hayase", false);
@@ -153,33 +190,70 @@ fn a_repository_loads_and_a_query_gives_a_ranked_answer() {
     ext.set_enabled("fixture-hayase", true);
 
     let hits = server.hit_count("/api/search");
-    ext.set_settings("fixture-nyaa", BTreeMap::from([("token".to_string(), json!("s3cret")), ("trusted".to_string(), json!(true))]));
+    ext.set_settings(
+        "fixture-nyaa",
+        BTreeMap::from([
+            ("token".to_string(), json!("s3cret")),
+            ("trusted".to_string(), json!(true)),
+        ]),
+    );
     let trusted = ask(&ext, request(5, false));
     assert!(server.hit_count("/api/search") > hits);
-    let nyaa_only: Vec<_> = trusted.releases.iter().filter(|r| r.sources == ["fixture-nyaa"]).collect();
-    assert_eq!(nyaa_only.len(), 1, "the untrusted 720p row is filtered out by this.settings.trusted");
-    assert_eq!(Extensions::start(store.clone(), options()).repositories().len(), 1);
+    let nyaa_only: Vec<_> = trusted
+        .releases
+        .iter()
+        .filter(|r| r.sources == ["fixture-nyaa"])
+        .collect();
+    assert_eq!(
+        nyaa_only.len(),
+        1,
+        "the untrusted 720p row is filtered out by this.settings.trusted"
+    );
+    assert_eq!(
+        Extensions::start(store.clone(), options())
+            .repositories()
+            .len(),
+        1
+    );
 
     let again = Extensions::start(store, options());
     let restored = wait(|done| again.restore(move |r| done(r), |_| {}));
     assert_eq!(restored.len(), 1);
     assert_eq!(restored[0].1, Ok(4));
-    assert_eq!(again.sources().iter().filter(|s| s.status == Status::Ready).count(), 3);
-    assert_eq!(again.sources().iter().find(|s| s.id == "fixture-nyaa").unwrap().values["token"], "s3cret");
+    assert_eq!(
+        again
+            .sources()
+            .iter()
+            .filter(|s| s.status == Status::Ready)
+            .count(),
+        3
+    );
+    assert_eq!(
+        again
+            .sources()
+            .iter()
+            .find(|s| s.id == "fixture-nyaa")
+            .unwrap()
+            .values["token"],
+        "s3cret"
+    );
 }
 
 #[test]
 fn a_pick_opens_finds_its_file_and_plays_under_the_episode_key() {
     use mio_core::batch::{BatchFile, Wanted, pick_episode};
     use mio_core::media::MediaKey;
-    use mio_store::WatchRecord;
     use mio_extensions::choose;
     use mio_store::AliasStore;
+    use mio_store::WatchRecord;
     use mio_torrent::{Config as TorrentConfig, Engine, Link};
 
     let rt = tokio::runtime::Runtime::new().unwrap();
     let fixture = rt.block_on(seeder::Fixture::new("m4-play")).unwrap();
-    let hash = librqbit::torrent_from_bytes(&fixture.torrent_bytes).unwrap().info_hash.as_string();
+    let hash = librqbit::torrent_from_bytes(&fixture.torrent_bytes)
+        .unwrap()
+        .info_hash
+        .as_string();
     let server = serve(&hash, fixture.seeder_addr);
     let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
     let ext = Extensions::start(store.clone(), options());
@@ -193,7 +267,12 @@ fn a_pick_opens_finds_its_file_and_plays_under_the_episode_key() {
 
     let group = first[picked].group.clone().unwrap();
     let again = ask(&ext, request(6, false)).releases;
-    let next = choose(&again, Some((group.as_str(), first[picked].resolution)), warn).expect("a release");
+    let next = choose(
+        &again,
+        Some((group.as_str(), first[picked].resolution)),
+        warn,
+    )
+    .expect("a release");
     assert!(again[next].title.contains("06"), "{}", again[next].title);
     assert!(!again[next].hard_to_decode);
     let stutter = ask(&ext, request(5, false)).releases;
@@ -213,20 +292,54 @@ fn a_pick_opens_finds_its_file_and_plays_under_the_episode_key() {
     let link = Link::from_release(&first[picked].link, &first[picked].hash).expect("a link");
     let (tx, rx) = channel();
     engine.open(link, move |m| drop(tx.send(m)));
-    let meta = rx.recv_timeout(Duration::from_secs(60)).unwrap().expect("metadata");
-    let files: Vec<BatchFile> = meta.files.iter().map(|f| BatchFile { index: f.index, path: f.path.clone(), size: f.size }).collect();
-    let wanted = Wanted { episode: 5, absolute: Some(5), season: Some(1), episode_count: Some(12), movie: false };
+    let meta = rx
+        .recv_timeout(Duration::from_secs(60))
+        .unwrap()
+        .expect("metadata");
+    let files: Vec<BatchFile> = meta
+        .files
+        .iter()
+        .map(|f| BatchFile {
+            index: f.index,
+            path: f.path.clone(),
+            size: f.size,
+        })
+        .collect();
+    let wanted = Wanted {
+        episode: 5,
+        absolute: Some(5),
+        season: Some(1),
+        episode_count: Some(12),
+        movie: false,
+    };
     let file = pick_episode(&files, wanted).expect("the episode's file");
     assert_eq!(files[file].path, "episode.mkv");
     let batch: Vec<BatchFile> = (1..=12)
-        .map(|n| BatchFile { index: n - 1, path: format!("Test Show/[Fixture] Test Show - {n:02} (1080p).mkv"), size: 1 })
+        .map(|n| BatchFile {
+            index: n - 1,
+            path: format!("Test Show/[Fixture] Test Show - {n:02} (1080p).mkv"),
+            size: 1,
+        })
         .collect();
     assert_eq!(pick_episode(&batch, wanted), Some(4));
-    assert_eq!(pick_episode(&batch, Wanted { episode: 13, absolute: None, ..wanted }), None);
+    assert_eq!(
+        pick_episode(
+            &batch,
+            Wanted {
+                episode: 13,
+                absolute: None,
+                ..wanted
+            }
+        ),
+        None
+    );
 
     let (tx, rx) = channel();
     engine.stream(file, move |u| drop(tx.send(u)));
-    let url = rx.recv_timeout(Duration::from_secs(60)).unwrap().expect("a stream URL");
+    let url = rx
+        .recv_timeout(Duration::from_secs(60))
+        .unwrap()
+        .expect("a stream URL");
     assert!(url.starts_with("http://127.0.0.1:"), "{url}");
     engine.stop();
 
@@ -234,10 +347,26 @@ fn a_pick_opens_finds_its_file_and_plays_under_the_episode_key() {
     let file_key = MediaKey::torrent(&meta.info_hash, file);
     let aliased = AliasStore::new(store.clone());
     assert!(aliased.set_aliases([(file_key.clone(), episode.clone())]));
-    let record = |key: &MediaKey| WatchRecord { key: key.clone(), title: "Test Show".into(), position: 600.0, duration: 1400.0, updated_at: 1 };
+    let record = |key: &MediaKey| WatchRecord {
+        key: key.clone(),
+        title: "Test Show".into(),
+        position: 600.0,
+        duration: 1400.0,
+        updated_at: 1,
+    };
     aliased.save_watch(&record(&file_key)).unwrap();
-    assert_eq!(store.watch(&episode).unwrap().expect("saved under al:").position, 600.0);
-    assert!(store.watch(&file_key).unwrap().is_none(), "nothing is kept under bt:");
+    assert_eq!(
+        store
+            .watch(&episode)
+            .unwrap()
+            .expect("saved under al:")
+            .position,
+        600.0
+    );
+    assert!(
+        store.watch(&file_key).unwrap().is_none(),
+        "nothing is kept under bt:"
+    );
     assert_eq!(aliased.watch(&file_key).unwrap().unwrap().position, 600.0);
     assert_eq!(aliased.watch(&episode).unwrap().unwrap().position, 600.0);
 }
@@ -250,7 +379,10 @@ fn a_batch_streams_the_file_of_the_episode() {
 
     let rt = tokio::runtime::Runtime::new().unwrap();
     let fixture = rt.block_on(seeder::Fixture::batch("m4-batch", 5)).unwrap();
-    let hash = librqbit::torrent_from_bytes(&fixture.torrent_bytes).unwrap().info_hash.as_string();
+    let hash = librqbit::torrent_from_bytes(&fixture.torrent_bytes)
+        .unwrap()
+        .info_hash
+        .as_string();
     let engine = Engine::start(TorrentConfig {
         budget_bytes: seeder::BUDGET,
         keep_behind_bytes: seeder::KEEP_BEHIND,
@@ -261,28 +393,64 @@ fn a_batch_streams_the_file_of_the_episode() {
         ..TorrentConfig::default()
     });
     let (tx, rx) = channel();
-    engine.open(Link::Magnet(format!("magnet:?xt=urn:btih:{hash}&x.pe={}", fixture.seeder_addr)), move |m| drop(tx.send(m)));
-    let meta = rx.recv_timeout(Duration::from_secs(60)).unwrap().expect("metadata");
+    engine.open(
+        Link::Magnet(format!(
+            "magnet:?xt=urn:btih:{hash}&x.pe={}",
+            fixture.seeder_addr
+        )),
+        move |m| drop(tx.send(m)),
+    );
+    let meta = rx
+        .recv_timeout(Duration::from_secs(60))
+        .unwrap()
+        .expect("metadata");
     assert_eq!(meta.videos().count(), 5);
-    let files: Vec<BatchFile> = meta.files.iter().map(|f| BatchFile { index: f.index, path: f.path.clone(), size: f.size }).collect();
-    let wanted = Wanted { episode: 3, absolute: None, season: Some(1), episode_count: Some(5), movie: false };
+    let files: Vec<BatchFile> = meta
+        .files
+        .iter()
+        .map(|f| BatchFile {
+            index: f.index,
+            path: f.path.clone(),
+            size: f.size,
+        })
+        .collect();
+    let wanted = Wanted {
+        episode: 3,
+        absolute: None,
+        season: Some(1),
+        episode_count: Some(5),
+        movie: false,
+    };
     let file = pick_episode(&files, wanted).expect("episode 3 is in the batch");
     let picked = files.iter().find(|f| f.index == file).unwrap();
     assert!(picked.path.contains("Test Show - 03"), "{}", picked.path);
 
     let (tx, rx) = channel();
     engine.stream(file, move |u| drop(tx.send(u)));
-    let url = rx.recv_timeout(Duration::from_secs(60)).unwrap().expect("a stream URL");
+    let url = rx
+        .recv_timeout(Duration::from_secs(60))
+        .unwrap()
+        .expect("a stream URL");
     let rest = url.strip_prefix("http://").unwrap();
     let (host, path) = rest.split_once('/').unwrap();
     let mut socket = std::net::TcpStream::connect(host).unwrap();
-    socket.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
-    write!(socket, "GET /{path} HTTP/1.1\r\nHost: {host}\r\nRange: bytes=0-15\r\nConnection: close\r\n\r\n").unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(60)))
+        .unwrap();
+    write!(
+        socket,
+        "GET /{path} HTTP/1.1\r\nHost: {host}\r\nRange: bytes=0-15\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
     let mut reply = Vec::new();
     let split = loop {
         let mut chunk = [0u8; 4096];
         let n = socket.read(&mut chunk).unwrap();
-        assert!(n > 0, "the stream closed early: {}", String::from_utf8_lossy(&reply));
+        assert!(
+            n > 0,
+            "the stream closed early: {}",
+            String::from_utf8_lossy(&reply)
+        );
         reply.extend_from_slice(&chunk[..n]);
         if let Some(split) = reply.windows(4).position(|w| w == b"\r\n\r\n")
             && reply.len() >= split + 4 + 16

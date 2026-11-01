@@ -77,7 +77,10 @@ fn strings(value: Option<&Value>) -> Vec<String> {
 }
 
 fn text(value: Option<&Value>) -> String {
-    value.and_then(Value::as_str).unwrap_or_default().to_string()
+    value
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
 }
 
 fn flag(value: Option<&Value>) -> bool {
@@ -90,10 +93,21 @@ fn options(value: Option<&Value>) -> Vec<SettingOption> {
         .into_iter()
         .flatten()
         .filter_map(|o| match o {
-            Value::String(s) => Some(SettingOption { label: s.clone(), value: s.clone() }),
+            Value::String(s) => Some(SettingOption {
+                label: s.clone(),
+                value: s.clone(),
+            }),
             Value::Object(m) => {
-                let value = m.get("value").map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string()))?;
-                let label = m.get("label").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| value.clone());
+                let value = m.get("value").map(|v| {
+                    v.as_str()
+                        .map(str::to_string)
+                        .unwrap_or_else(|| v.to_string())
+                })?;
+                let label = m
+                    .get("label")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                    .unwrap_or_else(|| value.clone());
                 Some(SettingOption { label, value })
             }
             _ => None,
@@ -115,7 +129,11 @@ fn shiru_settings(list: &[Value]) -> Vec<Setting> {
                 _ => return None,
             };
             Some(Setting {
-                label: m.get("label").and_then(Value::as_str).unwrap_or(&key).to_string(),
+                label: m
+                    .get("label")
+                    .and_then(Value::as_str)
+                    .unwrap_or(&key)
+                    .to_string(),
                 description: text(m.get("description")),
                 default: m.get("default").cloned(),
                 secret: flag(m.get("secret")),
@@ -174,10 +192,21 @@ fn parse_source(m: &Map<String, Value>) -> Option<SourceConfig> {
         version,
         main,
         update: strings(m.get("update")),
-        kind: m.get("type").and_then(Value::as_str).unwrap_or("torrent").to_string(),
-        accuracy: m.get("accuracy").and_then(Value::as_str).map(str::to_string),
+        kind: m
+            .get("type")
+            .and_then(Value::as_str)
+            .unwrap_or("torrent")
+            .to_string(),
+        accuracy: m
+            .get("accuracy")
+            .and_then(Value::as_str)
+            .map(str::to_string),
         speed: m.get("speed").and_then(Value::as_str).map(str::to_string),
-        media: m.get("media").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string),
+        media: m
+            .get("media")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string),
         languages: strings(m.get("languages")),
         nsfw: flag(m.get("nsfw")),
         unregulated: flag(m.get("unregulated")),
@@ -189,7 +218,8 @@ fn parse_source(m: &Map<String, Value>) -> Option<SourceConfig> {
 }
 
 pub fn parse_index(bytes: &str) -> anyhow::Result<Index> {
-    let value: Value = serde_json::from_str(bytes).map_err(|e| anyhow::anyhow!("index.json is not JSON: {e}"))?;
+    let value: Value =
+        serde_json::from_str(bytes).map_err(|e| anyhow::anyhow!("index.json is not JSON: {e}"))?;
     let entries = match value {
         Value::Array(list) => list,
         Value::Object(_) => vec![value],
@@ -219,14 +249,21 @@ pub fn parse_index(bytes: &str) -> anyhow::Result<Index> {
     })
 }
 
-pub fn effective_settings(config: &SourceConfig, stored: &BTreeMap<String, Value>) -> Map<String, Value> {
+pub fn effective_settings(
+    config: &SourceConfig,
+    stored: &BTreeMap<String, Value>,
+) -> Map<String, Value> {
     let mut out = Map::new();
     for setting in &config.settings {
-        let value = stored.get(&setting.key).cloned().or_else(|| match (&setting.default, &setting.kind) {
-            (Some(d), _) => Some(d.clone()),
-            (None, SettingKind::Toggle) => Some(Value::Bool(false)),
-            _ => None,
-        });
+        let value =
+            stored
+                .get(&setting.key)
+                .cloned()
+                .or_else(|| match (&setting.default, &setting.kind) {
+                    (Some(d), _) => Some(d.clone()),
+                    (None, SettingKind::Toggle) => Some(Value::Bool(false)),
+                    _ => None,
+                });
         if let Some(value) = value {
             out.insert(setting.key.clone(), value);
         }
@@ -246,7 +283,9 @@ mod tests {
               {"type":"toggle","key":"strict","label":"Strict"},
               {"type":"dropdown","key":"d","label":"D","options":[{"label":"A","value":"a"}],"default":"a"},
               {"type":"multiselect","key":"m","label":"M","options":[{"label":"X","value":"x"}],"default":["x"]}]}]"#;
-        let Index::Sources(list) = parse_index(json).unwrap() else { panic!("sources") };
+        let Index::Sources(list) = parse_index(json).unwrap() else {
+            panic!("sources")
+        };
         let s = &list[0];
         assert_eq!(s.main, ["sources/nyaa"]);
         assert_eq!(s.update, ["gh:u/r/nyaasearch"]);
@@ -264,7 +303,9 @@ mod tests {
     fn hayase_source_uses_code_and_options() {
         let json = r#"[{"id":"h","name":"H","version":"1","type":"torrent","code":["https://a/x.js","https://b/x.js"],
             "update":"https://a/index.json","media":"sub","languages":["US"],"options":{"quality":{"type":"string","description":"q","default":"1080"},"strict":{"type":"boolean","description":"s","default":true}}}]"#;
-        let Index::Sources(list) = parse_index(json).unwrap() else { panic!("sources") };
+        let Index::Sources(list) = parse_index(json).unwrap() else {
+            panic!("sources")
+        };
         assert_eq!(list[0].main, ["https://a/x.js", "https://b/x.js"]);
         assert_eq!(list[0].media.as_deref(), Some("sub"));
         assert_eq!(list[0].languages, ["US"]);
@@ -279,10 +320,15 @@ mod tests {
         let json = r#"[{"main":"gh:u/r/one"},{"main":["https://x/two","https://y/two"]}]"#;
         assert_eq!(
             parse_index(json).unwrap(),
-            Index::Repositories(vec![vec!["gh:u/r/one".into()], vec!["https://x/two".into(), "https://y/two".into()]])
+            Index::Repositories(vec![
+                vec!["gh:u/r/one".into()],
+                vec!["https://x/two".into(), "https://y/two".into()]
+            ])
         );
         let nzb = r#"[{"id":"n","name":"N","version":"1","type":"nzb","code":"x"}]"#;
-        let Index::Sources(list) = parse_index(nzb).unwrap() else { panic!("sources") };
+        let Index::Sources(list) = parse_index(nzb).unwrap() else {
+            panic!("sources")
+        };
         assert!(!list[0].supported());
         assert!(parse_index("[]").is_err());
         assert!(parse_index("nope").is_err());

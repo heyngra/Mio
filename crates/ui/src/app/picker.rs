@@ -32,7 +32,13 @@ pub(super) fn wire(ui: &crate::AppWindow) {
 }
 
 impl App {
-    pub(super) fn open_picker(&mut self, pick: Pick, title: &str, items: Vec<String>, start: usize) {
+    pub(super) fn open_picker(
+        &mut self,
+        pick: Pick,
+        title: &str,
+        items: Vec<String>,
+        start: usize,
+    ) {
         let mut nav = ListNav::new(items.len());
         nav.select(start);
         self.picker = Some(PickerState { pick, items, nav });
@@ -44,7 +50,13 @@ impl App {
         self.sync_picker();
     }
 
-    pub(super) fn open_picker_at(&mut self, pick: Pick, title: &str, items: Vec<String>, current: usize) {
+    pub(super) fn open_picker_at(
+        &mut self,
+        pick: Pick,
+        title: &str,
+        items: Vec<String>,
+        current: usize,
+    ) {
         self.open_picker(pick, title, items, current);
         if let Some(ui) = self.ui() {
             ui.global::<Picker>().set_current(current as i32);
@@ -59,7 +71,11 @@ impl App {
             return;
         };
         g.set_items(ModelRc::new(VecModel::from(
-            picker.items.iter().map(|i| SharedString::from(i.as_str())).collect::<Vec<_>>(),
+            picker
+                .items
+                .iter()
+                .map(|i| SharedString::from(i.as_str()))
+                .collect::<Vec<_>>(),
         )));
         g.set_focused(picker.nav.index() as i32);
         g.set_open(true);
@@ -71,9 +87,13 @@ impl App {
     }
 
     fn picker_picked(&mut self, index: usize) {
-        let Some(picker) = self.picker.take() else { return };
+        let Some(picker) = self.picker.take() else {
+            return;
+        };
         self.sync_picker();
-        let Some(value) = picker.items.get(index) else { return };
+        let Some(value) = picker.items.get(index) else {
+            return;
+        };
         match picker.pick {
             Pick::Search(chip) => self.search_facet_picked(chip, value),
             Pick::LibraryGenre => self.library_genre_picked(value),
@@ -85,7 +105,9 @@ impl App {
     }
 
     pub(super) fn input_picker(&mut self, input: Input) -> bool {
-        let Some(picker) = &mut self.picker else { return false };
+        let Some(picker) = &mut self.picker else {
+            return false;
+        };
         match input.key {
             Key::Enter | Key::Space => {
                 let index = picker.nav.index();

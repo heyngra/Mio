@@ -49,14 +49,17 @@ impl Http {
     pub fn send(&self, request: Request) -> Result<Response> {
         let method = ureq::http::Method::from_bytes(request.method.to_ascii_uppercase().as_bytes())
             .map_err(|_| anyhow!("bad method {:?}", request.method))?;
-        let mut builder = ureq::http::Request::builder().method(method).uri(&request.url);
+        let mut builder = ureq::http::Request::builder()
+            .method(method)
+            .uri(&request.url);
         for (name, value) in &request.headers {
             builder = builder.header(name, value);
         }
         let mut response = if request.body.is_empty() {
             self.agent.run(builder.body(()).context("bad request")?)
         } else {
-            self.agent.run(builder.body(request.body).context("bad request")?)
+            self.agent
+                .run(builder.body(request.body).context("bad request")?)
         }
         .map_err(|e| anyhow!("network error: {e}"))?;
 
@@ -88,7 +91,9 @@ impl Http {
             ..Request::default()
         })?;
         match response.status {
-            200 => Ok(Some(String::from_utf8(response.body).context("the answer is not UTF-8 text")?)),
+            200 => Ok(Some(
+                String::from_utf8(response.body).context("the answer is not UTF-8 text")?,
+            )),
             404 | 410 => Ok(None),
             status => bail!("{url} answered {status}"),
         }

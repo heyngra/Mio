@@ -24,14 +24,16 @@ pub fn icons(_: &[String]) -> Result<(), String> {
     let out = ui.join("ui/icons");
     let _ = fs::remove_dir_all(&out);
     fs::create_dir_all(&out).map_err(|e| e.to_string())?;
-    let mut slint = String::from(
-        "export global Icons {\n",
-    );
+    let mut slint = String::from("export global Icons {\n");
     for name in &names {
         let from = source.join(format!("{name}.svg"));
-        let svg = fs::read_to_string(&from).map_err(|_| format!("no Lucide icon named '{name}'"))?;
-        fs::write(out.join(format!("{name}.svg")), svg.replace("currentColor", "#ffffff"))
-            .map_err(|e| e.to_string())?;
+        let svg =
+            fs::read_to_string(&from).map_err(|_| format!("no Lucide icon named '{name}'"))?;
+        fs::write(
+            out.join(format!("{name}.svg")),
+            svg.replace("currentColor", "#ffffff"),
+        )
+        .map_err(|e| e.to_string())?;
         slint.push_str(&format!(
             "    out property <image> {name}: @image-url(\"icons/{name}.svg\");\n"
         ));
@@ -58,8 +60,12 @@ pub fn icons(_: &[String]) -> Result<(), String> {
 fn fetch_lucide(cache: &Path) -> Result<(), String> {
     fs::create_dir_all(cache).map_err(|e| e.to_string())?;
     let tgz = cache.join("lucide.tgz");
-    let url = format!("https://registry.npmjs.org/lucide-static/-/lucide-static-{LUCIDE_VERSION}.tgz");
-    run(Command::new("curl").args(["-sSLf", "-o"]).arg(&tgz).arg(url))?;
+    let url =
+        format!("https://registry.npmjs.org/lucide-static/-/lucide-static-{LUCIDE_VERSION}.tgz");
+    run(Command::new("curl")
+        .args(["-sSLf", "-o"])
+        .arg(&tgz)
+        .arg(url))?;
     run(Command::new("tar")
         .arg("xzf")
         .arg(&tgz)

@@ -11,8 +11,9 @@ use mio_sources::local::EntryKind;
 use super::picker::Pick;
 use super::{App, SearchStatus, ShelfKind};
 use crate::art;
-use crate::calendar;
+use crate::browser::Location;
 use crate::browser::human_size;
+use crate::calendar;
 use crate::home::{Card, Cell, format_of};
 use crate::icons::icon;
 use crate::input::{Input, Key};
@@ -21,8 +22,10 @@ use crate::nav::ListNav;
 use crate::overlays::{Kind, Modal};
 use crate::screen::{Action, Screen};
 use crate::series::{Focus as SeriesFocus, PER_PAGE, Remote, Row, SeriesState, remote_of};
-use crate::browser::Location;
-use crate::{Browse, CardData, DriveData, EpisodeData, FileData, FilesData, FilterItem, HeroData, SeriesData, ShelfData, SourceData};
+use crate::{
+    Browse, CardData, DriveData, EpisodeData, FileData, FilesData, FilterItem, HeroData,
+    SeriesData, ShelfData, SourceData,
+};
 
 fn episode_number(episode: &Episode, index: usize) -> String {
     use mio_core::parse::Kind;
@@ -58,8 +61,25 @@ fn card_data(card: &Card, show: Option<&Show>, art: Image) -> CardData {
 }
 
 const GENRES: [&str; 19] = [
-    "Action", "Adventure", "Comedy", "Drama", "Ecchi", "Fantasy", "Horror", "Mahou Shoujo", "Mecha", "Music",
-    "Mystery", "Psychological", "Romance", "Sci-Fi", "Slice of Life", "Sports", "Supernatural", "Thriller", "Hentai",
+    "Action",
+    "Adventure",
+    "Comedy",
+    "Drama",
+    "Ecchi",
+    "Fantasy",
+    "Horror",
+    "Mahou Shoujo",
+    "Mecha",
+    "Music",
+    "Mystery",
+    "Psychological",
+    "Romance",
+    "Sci-Fi",
+    "Slice of Life",
+    "Sports",
+    "Supernatural",
+    "Thriller",
+    "Hentai",
 ];
 const FORMATS: [&str; 6] = ["TV", "Movie", "OVA", "ONA", "Special", "TV Short"];
 const SEASONS: [&str; 4] = ["WINTER", "SPRING", "SUMMER", "FALL"];
@@ -71,11 +91,15 @@ pub(super) fn series_facts(show: &Show, files: usize) -> Vec<String> {
         .filter(|f| !f.is_empty())
         .collect::<Vec<_>>()
         .join(" · ");
-    let length = [episode_count(show, files), show.duration.map_or_else(String::new, |m| format!("{m} min"))]
-        .into_iter()
-        .filter(|f| !f.is_empty())
-        .collect::<Vec<_>>()
-        .join(" · ");
+    let length = [
+        episode_count(show, files),
+        show.duration
+            .map_or_else(String::new, |m| format!("{m} min")),
+    ]
+    .into_iter()
+    .filter(|f| !f.is_empty())
+    .collect::<Vec<_>>()
+    .join(" · ");
     [head, length, show.studio.clone()]
         .into_iter()
         .filter(|f| !f.is_empty())
@@ -85,10 +109,15 @@ pub(super) fn series_facts(show: &Show, files: usize) -> Vec<String> {
 const HERO_TURN: std::time::Duration = std::time::Duration::from_secs(8);
 
 fn show_facts(show: &Show, episodes: usize) -> Vec<String> {
-    [show.format_label().to_string(), show.season_label(), episode_count(show, episodes), show.studio.clone()]
-        .into_iter()
-        .filter(|f| !f.is_empty())
-        .collect()
+    [
+        show.format_label().to_string(),
+        show.season_label(),
+        episode_count(show, episodes),
+        show.studio.clone(),
+    ]
+    .into_iter()
+    .filter(|f| !f.is_empty())
+    .collect()
 }
 
 fn episode_count(show: &Show, files: usize) -> String {
@@ -100,7 +129,9 @@ fn episode_count(show: &Show, files: usize) -> String {
 }
 
 pub(super) fn strings(list: impl IntoIterator<Item = String>) -> ModelRc<SharedString> {
-    ModelRc::new(VecModel::from(list.into_iter().map(SharedString::from).collect::<Vec<_>>()))
+    ModelRc::new(VecModel::from(
+        list.into_iter().map(SharedString::from).collect::<Vec<_>>(),
+    ))
 }
 
 impl App {
@@ -125,9 +156,13 @@ impl App {
         .and_then(|i| self.library.series.get(i));
         let by_id = match cell {
             Some(Cell::Show(id)) => self.meta.by_id(*id),
-            Some(Cell::Continue { record, series: None }) => {
-                record.key.parse_al().and_then(|(id, _)| self.meta.by_id(id))
-            }
+            Some(Cell::Continue {
+                record,
+                series: None,
+            }) => record
+                .key
+                .parse_al()
+                .and_then(|(id, _)| self.meta.by_id(id)),
             _ => None,
         };
         let show = by_id
@@ -169,21 +204,31 @@ impl App {
         HeroData {
             kicker: h.kicker.into(),
             title: show.map_or(h.title.as_str(), Show::title).into(),
-            score: show.map_or_else(|| h.score.clone(), Show::score_label).into(),
+            score: show
+                .map_or_else(|| h.score.clone(), Show::score_label)
+                .into(),
             facts: strings(show.map_or_else(|| h.facts.clone(), |s| show_facts(s, episodes))),
             genres: strings(match show {
                 Some(s) => s.genres.iter().take(4).cloned().collect::<Vec<_>>(),
                 None => h.genres.iter().map(|g| g.to_string()).collect(),
             }),
-            desc: show.map_or(h.desc.as_str(), |s| s.description.as_str()).into(),
+            desc: show
+                .map_or(h.desc.as_str(), |s| s.description.as_str())
+                .into(),
             play: h.play.clone().into(),
-            banner: show.map_or_else(Image::default, |s| self.meta.image(&s.banner, ArtKind::Banner)),
+            banner: show.map_or_else(Image::default, |s| {
+                self.meta.image(&s.banner, ArtKind::Banner)
+            }),
             c1: art::color(c1),
             c2: art::color(c2),
             initials: art::initials(&h.title).into(),
             series: h.series.is_some(),
             more: h.show.is_none(),
-            dots: if self.home.slides.len() > 1 { self.home.slides.len() as i32 } else { 0 },
+            dots: if self.home.slides.len() > 1 {
+                self.home.slides.len() as i32
+            } else {
+                0
+            },
             dot: self.home.slide as i32,
         }
     }
@@ -195,7 +240,8 @@ impl App {
             Some(h) => {
                 b.set_has_hero(true);
                 b.set_hero(self.hero_data(h));
-                let slides: Vec<HeroData> = self.home.slides.iter().map(|h| self.hero_data(h)).collect();
+                let slides: Vec<HeroData> =
+                    self.home.slides.iter().map(|h| self.hero_data(h)).collect();
                 b.set_hero_slides(ModelRc::new(VecModel::from(slides)));
             }
             None => b.set_has_hero(false),
@@ -261,7 +307,11 @@ impl App {
         let chips: Vec<FilterItem> = vec![
             FilterItem {
                 label: "Unwatched".into(),
-                icon: if view.unwatched { icon("check") } else { Default::default() },
+                icon: if view.unwatched {
+                    icon("check")
+                } else {
+                    Default::default()
+                },
                 count: SharedString::new(),
                 on: view.unwatched,
                 disabled: false,
@@ -310,7 +360,9 @@ impl App {
 
     pub(super) fn sync_series(&self) {
         let Some(ui) = self.ui() else { return };
-        let Some(data) = self.series_data() else { return };
+        let Some(data) = self.series_data() else {
+            return;
+        };
         let state = self.series.as_ref();
         let ui_data = ui.global::<Browse>();
         ui_data.set_series(data);
@@ -330,7 +382,11 @@ impl App {
         if !self.has_sources() {
             return Vec::new();
         }
-        let mut seasons: Vec<u32> = series.episodes.iter().map(|e| e.parsed.season.unwrap_or(1).max(1)).collect();
+        let mut seasons: Vec<u32> = series
+            .episodes
+            .iter()
+            .map(|e| e.parsed.season.unwrap_or(1).max(1))
+            .collect();
         seasons.sort_unstable();
         seasons.dedup();
         seasons
@@ -344,8 +400,12 @@ impl App {
     }
 
     pub(super) fn series_rows_changed(&mut self) {
-        let Some(index) = self.series.as_ref().map(|s| s.index) else { return };
-        let Some(series) = self.library.series.get(index) else { return };
+        let Some(index) = self.series.as_ref().map(|s| s.index) else {
+            return;
+        };
+        let Some(series) = self.library.series.get(index) else {
+            return;
+        };
         let remote = self.series_remote(series);
         if let Some(state) = &mut self.series {
             state.reopen(series, &*self.store, remote);
@@ -361,8 +421,12 @@ impl App {
         let current = state.current();
         let (first, last) = state.page();
         let show = self.meta.series(series);
-        let banner = show.map_or_else(Image::default, |s| self.meta.image(&s.banner, ArtKind::Banner));
-        let cover = show.map_or_else(Image::default, |s| self.meta.image(&s.cover, ArtKind::Cover));
+        let banner = show.map_or_else(Image::default, |s| {
+            self.meta.image(&s.banner, ArtKind::Banner)
+        });
+        let cover = show.map_or_else(Image::default, |s| {
+            self.meta.image(&s.cover, ArtKind::Cover)
+        });
 
         let facts: Vec<String> = match show {
             Some(show) => series_facts(show, total),
@@ -400,9 +464,16 @@ impl App {
                             .map_or((None, None), |(s, info)| (Some(s), info));
                         (episode_number(episode, at), season_show, info)
                     }
-                    Row::Remote { show: id, episode: n } => {
+                    Row::Remote {
+                        show: id,
+                        episode: n,
+                    } => {
                         let season_show = self.meta.by_id(id);
-                        (n.to_string(), season_show, season_show.and_then(|s| s.episode(n)))
+                        (
+                            n.to_string(),
+                            season_show,
+                            season_show.and_then(|s| s.episode(n)),
+                        )
                     }
                 };
                 let minutes = info
@@ -411,7 +482,9 @@ impl App {
                     .map_or_else(SharedString::new, |m| format!("{m} min").into());
                 EpisodeData {
                     number: number.into(),
-                    thumb: info.map_or_else(Image::default, |e| self.meta.image(&e.image, ArtKind::Still)),
+                    thumb: info.map_or_else(Image::default, |e| {
+                        self.meta.image(&e.image, ArtKind::Still)
+                    }),
                     warn: SharedString::new(),
                     label: info.map_or_else(SharedString::new, |e| e.title.as_str().into()),
                     synopsis: info.map_or_else(SharedString::new, |e| e.synopsis.as_str().into()),
@@ -421,7 +494,11 @@ impl App {
                     left: state.left(i).into(),
                     watched: matches!(state.states.get(i), Some(ResumeState::Watched)),
                     current: i == current,
-                    progress: if i == current { state.progress(i) } else { -1.0 },
+                    progress: if i == current {
+                        state.progress(i)
+                    } else {
+                        -1.0
+                    },
                 }
             })
             .collect();
@@ -433,11 +510,18 @@ impl App {
             native: show.map_or_else(String::new, Show::alt_titles).into(),
             score: show.map_or_else(String::new, Show::score_label).into(),
             facts: strings(facts),
-            genres: strings(show.into_iter().flat_map(|s| s.genres.iter().take(3).cloned())),
+            genres: strings(
+                show.into_iter()
+                    .flat_map(|s| s.genres.iter().take(3).cloned()),
+            ),
             synopsis: show.map_or("", |s| s.description.as_str()).into(),
             primary: match state.rows.get(current) {
                 None => SharedString::from("Continue"),
-                Some(Row::Local(at)) => format!("Continue episode {}", episode_number(&series.episodes[*at], *at)).into(),
+                Some(Row::Local(at)) => format!(
+                    "Continue episode {}",
+                    episode_number(&series.episodes[*at], *at)
+                )
+                .into(),
                 Some(Row::Remote { episode, .. }) => format!("Continue episode {episode}").into(),
             },
             progress: format!("Watching · {watched} / {}", state.rows.len()).into(),
@@ -453,8 +537,12 @@ impl App {
             local: true,
             play: false,
             tab: state.tab as i32,
-            related: ModelRc::new(VecModel::from(show.map_or_else(Vec::new, |s| self.related_cards(s)))),
-            characters: ModelRc::new(VecModel::from(show.map_or_else(Vec::new, |s| self.character_data(s)))),
+            related: ModelRc::new(VecModel::from(
+                show.map_or_else(Vec::new, |s| self.related_cards(s)),
+            )),
+            characters: ModelRc::new(VecModel::from(
+                show.map_or_else(Vec::new, |s| self.character_data(s)),
+            )),
             note: match state.tab {
                 1 => self.tab_note(1, show, show.map_or(0, |s| s.related.len())),
                 2 => self.tab_note(2, show, show.map_or(0, |s| s.characters.len())),
@@ -469,7 +557,9 @@ impl App {
             return;
         }
         let len = self.series_tab_len(tab);
-        let Some(state) = self.series.as_mut() else { return };
+        let Some(state) = self.series.as_mut() else {
+            return;
+        };
         state.tab = tab.min(2);
         state.focus = SeriesFocus::Tabs;
         state.other = ListNav::new(len);
@@ -556,7 +646,11 @@ impl App {
                     "{} · {} {}",
                     series.title,
                     series.episodes.len(),
-                    if series.episodes.len() == 1 { "file" } else { "files" }
+                    if series.episodes.len() == 1 {
+                        "file"
+                    } else {
+                        "files"
+                    }
                 )
                 .into(),
             });
@@ -567,7 +661,9 @@ impl App {
                 .and_then(|s| self.find_answered.get(&s.id))
                 .cloned()
                 .unwrap_or_else(|| self.enabled_source_names());
-            let episodes = show.and_then(|s| s.episodes).unwrap_or(series.episodes.len() as u32);
+            let episodes = show
+                .and_then(|s| s.episodes)
+                .unwrap_or(series.episodes.len() as u32);
             out.push(SourceData {
                 title: "Torrent sources".into(),
                 subtitle: format!("{} · {episodes} episodes", names.join(", ")).into(),
@@ -602,10 +698,20 @@ impl App {
             .iter()
             .filter(|e| e.show != 0)
             .map(|e| {
-                let show = if ask { self.meta.full(e.show) } else { self.meta.by_id(e.show) };
+                let show = if ask {
+                    self.meta.full(e.show)
+                } else {
+                    self.meta.by_id(e.show)
+                };
                 let local = self.meta.local_series(&self.library, e.show);
-                let episodes = if local.is_none() { show.and_then(|s| s.aired()).unwrap_or(0) } else { 0 };
-                let watched = (1..=episodes).take_while(|&n| self.episode_watched(e.show, n)).count();
+                let episodes = if local.is_none() {
+                    show.and_then(|s| s.aired()).unwrap_or(0)
+                } else {
+                    0
+                };
+                let watched = (1..=episodes)
+                    .take_while(|&n| self.episode_watched(e.show, n))
+                    .count();
                 Streamed {
                     show: e.show,
                     title: show.map_or_else(|| e.title.clone(), |s| s.title().to_string()),
@@ -622,8 +728,15 @@ impl App {
     }
 
     fn episode_watched(&self, show: i64, episode: u32) -> bool {
-        let record = self.store.watch(&mio_core::media::MediaKey::al(show, episode)).ok().flatten();
-        let progress = record.map(|r| mio_core::resume::Progress { position: r.position, duration: r.duration });
+        let record = self
+            .store
+            .watch(&mio_core::media::MediaKey::al(show, episode))
+            .ok()
+            .flatten();
+        let progress = record.map(|r| mio_core::resume::Progress {
+            position: r.position,
+            duration: r.duration,
+        });
         mio_core::resume::classify(progress) == mio_core::resume::ResumeState::Watched
     }
 
@@ -634,7 +747,9 @@ impl App {
                 .series
                 .get(i)
                 .and_then(|s| meta.series(s))
-                .map_or((Vec::new(), None), |s| (s.genres.clone(), Some(s.is_movie())))
+                .map_or((Vec::new(), None), |s| {
+                    (s.genres.clone(), Some(s.is_movie()))
+                })
         });
         self.refresh_streamed();
     }
@@ -844,7 +959,11 @@ impl App {
             .iter()
             .enumerate()
             .filter(|(_, e)| {
-                let show = self.library.series.get(e.series).and_then(|s| self.meta.series(s));
+                let show = self
+                    .library
+                    .series
+                    .get(e.series)
+                    .and_then(|s| self.meta.series(s));
                 let text = needle.is_empty()
                     || e.title.to_lowercase().contains(&needle)
                     || show.is_some_and(|s| {
@@ -856,12 +975,16 @@ impl App {
                     Some(s) => s.format_label() == f,
                     None => format_of(e.episodes) == f,
                 });
-                let genre = facets.genre.as_ref().is_none_or(|g| show.is_some_and(|s| s.genres.contains(g)));
-                let year = facets.year.is_none_or(|y| show.is_some_and(|s| s.year == Some(y)));
-                let season = facets
-                    .season
+                let genre = facets
+                    .genre
                     .as_ref()
-                    .is_none_or(|(name, y)| show.is_some_and(|s| s.season == *name && s.year == Some(*y)));
+                    .is_none_or(|g| show.is_some_and(|s| s.genres.contains(g)));
+                let year = facets
+                    .year
+                    .is_none_or(|y| show.is_some_and(|s| s.year == Some(y)));
+                let season = facets.season.as_ref().is_none_or(|(name, y)| {
+                    show.is_some_and(|s| s.season == *name && s.year == Some(*y))
+                });
                 let status = match facets.status {
                     None => true,
                     Some(SearchStatus::Watching) => e.watching,
@@ -883,7 +1006,10 @@ impl App {
 
     fn anilist_filter(&self) -> Option<Filter> {
         let facets = &self.search.facets;
-        if matches!(facets.status, Some(SearchStatus::Watching | SearchStatus::Completed)) {
+        if matches!(
+            facets.status,
+            Some(SearchStatus::Watching | SearchStatus::Completed)
+        ) {
             return None;
         }
         Some(Filter {
@@ -900,7 +1026,10 @@ impl App {
                 }
                 .to_string()
             }),
-            status: facets.status.and_then(SearchStatus::anilist).map(str::to_string),
+            status: facets
+                .status
+                .and_then(SearchStatus::anilist)
+                .map(str::to_string),
             sort: Some("TRENDING_DESC".into()),
         })
     }
@@ -910,7 +1039,10 @@ impl App {
         if self.search.scope != 2 && !self.search_entries().is_empty() {
             kinds.push(ShelfKind::Local);
         }
-        if self.search.scope != 1 && !self.search.anilist.shows.is_empty() && self.anilist_filter().is_some() {
+        if self.search.scope != 1
+            && !self.search.anilist.shows.is_empty()
+            && self.anilist_filter().is_some()
+        {
             kinds.push(ShelfKind::AniList);
         }
         kinds
@@ -924,7 +1056,11 @@ impl App {
     }
 
     fn search_anilist_later(&mut self) {
-        let wanted = if self.search.scope == 1 { None } else { self.anilist_filter() };
+        let wanted = if self.search.scope == 1 {
+            None
+        } else {
+            self.anilist_filter()
+        };
         if wanted == self.search.anilist.filter {
             return;
         }
@@ -937,7 +1073,11 @@ impl App {
             return;
         }
         self.search.anilist.loading = true;
-        let delay = if self.search.query.is_empty() { 0 } else { SEARCH_DELAY_MS };
+        let delay = if self.search.query.is_empty() {
+            0
+        } else {
+            SEARCH_DELAY_MS
+        };
         self.search_timer.start(
             slint::TimerMode::SingleShot,
             std::time::Duration::from_millis(delay),
@@ -948,11 +1088,17 @@ impl App {
     }
 
     fn search_anilist_page(&mut self, page: u32) {
-        let Some(filter) = self.search.anilist.filter.clone() else { return };
+        let Some(filter) = self.search.anilist.filter.clone() else {
+            return;
+        };
         let token = self.meta.token();
         self.search.anilist.token = token;
         self.search.anilist.loading = true;
-        self.meta.ask(mio_anilist::Ask::Browse { token, filter, page });
+        self.meta.ask(mio_anilist::Ask::Browse {
+            token,
+            filter,
+            page,
+        });
         if self.screen == Screen::Search {
             self.sync_search();
         }
@@ -990,7 +1136,12 @@ impl App {
     }
 
     fn anilist_cards(&self) -> Vec<CardData> {
-        self.search.anilist.shows.iter().map(|s| self.show_card(s, self.show_line(s))).collect()
+        self.search
+            .anilist
+            .shows
+            .iter()
+            .map(|s| self.show_card(s, self.show_line(s)))
+            .collect()
     }
 
     pub(super) fn show_line(&self, s: &Show) -> String {
@@ -999,7 +1150,11 @@ impl App {
         if self.meta.local_series(&self.library, s.id).is_some() {
             facts.push("On this PC".into());
         }
-        facts.into_iter().filter(|f| !f.is_empty()).collect::<Vec<_>>().join(" · ")
+        facts
+            .into_iter()
+            .filter(|f| !f.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ")
     }
 
     pub(super) fn show_card(&self, s: &Show, meta: String) -> CardData {
@@ -1014,7 +1169,11 @@ impl App {
             count: 0,
             fresh: false,
             progress: -1.0,
-            source: if local { icon("hard-drive") } else { Image::default() },
+            source: if local {
+                icon("hard-drive")
+            } else {
+                Image::default()
+            },
             folder: false,
             art: self.meta.image(&s.cover, ArtKind::Cover),
             c1: art::color(c1),
@@ -1032,7 +1191,11 @@ impl App {
         b.set_search_caret(self.search.typing);
         let scope = |label: &str, glyph: &str, i: usize, disabled: bool| FilterItem {
             label: label.into(),
-            icon: if glyph.is_empty() { Image::default() } else { icon(glyph) },
+            icon: if glyph.is_empty() {
+                Image::default()
+            } else {
+                icon(glyph)
+            },
             count: SharedString::new(),
             on: self.search.scope == i,
             disabled,
@@ -1067,11 +1230,19 @@ impl App {
                     }
                 }
                 ShelfKind::AniList => ShelfData {
-                    title: if browsing { "Trending on AniList".into() } else { "AniList".into() },
+                    title: if browsing {
+                        "Trending on AniList".into()
+                    } else {
+                        "AniList".into()
+                    },
                     tag: SharedString::new(),
                     tag_icon: Default::default(),
                     tag_accent: false,
-                    more: if self.search.anilist.more { "More results".into() } else { SharedString::new() },
+                    more: if self.search.anilist.more {
+                        "More results".into()
+                    } else {
+                        SharedString::new()
+                    },
                     wide: false,
                     cards: ModelRc::new(VecModel::from(self.anilist_cards())),
                 },
@@ -1084,7 +1255,8 @@ impl App {
             "Searching AniList..."
         } else if self.search.anilist.failed && self.search.anilist.shows.is_empty() {
             "No connection to AniList. Results from this PC still show."
-        } else if self.search.anilist.shows.is_empty() && !browsing && !self.search.anilist.loading {
+        } else if self.search.anilist.shows.is_empty() && !browsing && !self.search.anilist.loading
+        {
             "Nothing on AniList matches that."
         } else {
             ""
@@ -1108,22 +1280,40 @@ impl App {
             disabled: false,
         };
         vec![
-            chip(facets.genre.clone().unwrap_or_else(|| "Genre".into()), facets.genre.is_some()),
-            chip(facets.year.map_or_else(|| "Year".into(), |y| y.to_string()), facets.year.is_some()),
             chip(
-                facets
-                    .season
-                    .as_ref()
-                    .map_or_else(|| "Season".into(), |(s, y)| calendar::season_label(s, i64::from(*y))),
+                facets.genre.clone().unwrap_or_else(|| "Genre".into()),
+                facets.genre.is_some(),
+            ),
+            chip(
+                facets.year.map_or_else(|| "Year".into(), |y| y.to_string()),
+                facets.year.is_some(),
+            ),
+            chip(
+                facets.season.as_ref().map_or_else(
+                    || "Season".into(),
+                    |(s, y)| calendar::season_label(s, i64::from(*y)),
+                ),
                 facets.season.is_some(),
             ),
-            chip(facets.format.unwrap_or("Format").to_string(), facets.format.is_some()),
-            chip(facets.status.map_or("Status", SearchStatus::label).to_string(), facets.status.is_some()),
+            chip(
+                facets.format.unwrap_or("Format").to_string(),
+                facets.format.is_some(),
+            ),
+            chip(
+                facets
+                    .status
+                    .map_or("Status", SearchStatus::label)
+                    .to_string(),
+                facets.status.is_some(),
+            ),
         ]
     }
 
     pub(super) fn refresh_search(&mut self) {
-        let len = self.search_kinds().first().map_or(0, |k| self.shelf_len(*k));
+        let len = self
+            .search_kinds()
+            .first()
+            .map_or(0, |k| self.shelf_len(*k));
         self.search.nav = ListNav::new(len);
         self.search.shelf = 0;
     }
@@ -1161,7 +1351,13 @@ impl App {
         let (season, year) = calendar::season_of(today);
         let (title, items): (&str, Vec<String>) = match index {
             0 => ("Genre", GENRES.iter().map(|g| g.to_string()).collect()),
-            1 => ("Year", (1970..=this_year + 1).rev().map(|y| y.to_string()).collect()),
+            1 => (
+                "Year",
+                (1970..=this_year + 1)
+                    .rev()
+                    .map(|y| y.to_string())
+                    .collect(),
+            ),
             2 => (
                 "Season",
                 (-4..=24)
@@ -1172,7 +1368,13 @@ impl App {
                     .collect(),
             ),
             3 => ("Format", FORMATS.iter().map(|f| f.to_string()).collect()),
-            _ => ("Status", SearchStatus::ALL.iter().map(|s| s.label().to_string()).collect()),
+            _ => (
+                "Status",
+                SearchStatus::ALL
+                    .iter()
+                    .map(|s| s.label().to_string())
+                    .collect(),
+            ),
         };
         let start = if index == 2 { 1 } else { 0 };
         self.open_picker(Pick::Search(index), title, items, start);
@@ -1185,11 +1387,22 @@ impl App {
             1 => facets.year = value.parse().ok(),
             2 => {
                 facets.season = value.split_once(' ').and_then(|(name, year)| {
-                    Some((SEASONS.iter().find(|s| s.eq_ignore_ascii_case(name))?.to_owned(), year.parse().ok()?))
+                    Some((
+                        SEASONS
+                            .iter()
+                            .find(|s| s.eq_ignore_ascii_case(name))?
+                            .to_owned(),
+                        year.parse().ok()?,
+                    ))
                 });
             }
             3 => facets.format = FORMATS.iter().copied().find(|f| *f == value),
-            _ => facets.status = SearchStatus::ALL.iter().copied().find(|s| s.label() == value),
+            _ => {
+                facets.status = SearchStatus::ALL
+                    .iter()
+                    .copied()
+                    .find(|s| s.label() == value)
+            }
         }
         self.refresh_search();
         self.show_screen();
@@ -1226,7 +1439,9 @@ impl App {
         if self.ignore_input || self.screen != Screen::Search {
             return;
         }
-        let Some(kind) = self.search_kinds().get(shelf).copied() else { return };
+        let Some(kind) = self.search_kinds().get(shelf).copied() else {
+            return;
+        };
         self.search.shelf = shelf;
         self.search.nav = ListNav::new(self.shelf_len(kind));
         self.search.nav.select(index);
@@ -1251,9 +1466,19 @@ impl App {
             return;
         }
         let query = self.search.query.trim().to_string();
-        let title = if query.is_empty() { "Trending on AniList".to_string() } else { format!("\u{201c}{query}\u{201d}") };
-        let subtitle = if query.is_empty() { "With the search filters" } else { "Results on AniList" };
-        let Some(filter) = self.anilist_filter() else { return };
+        let title = if query.is_empty() {
+            "Trending on AniList".to_string()
+        } else {
+            format!("\u{201c}{query}\u{201d}")
+        };
+        let subtitle = if query.is_empty() {
+            "With the search filters"
+        } else {
+            "Results on AniList"
+        };
+        let Some(filter) = self.anilist_filter() else {
+            return;
+        };
         self.search.typing = false;
         self.search.osk = false;
         self.open_shows(&title, subtitle, filter);
@@ -1324,7 +1549,11 @@ impl App {
         match input.key {
             Key::Up if shelf == 0 => self.search.bar = Some(self.search.scope),
             Key::Up | Key::Down => {
-                let next = if input.key == Key::Up { shelf - 1 } else { (shelf + 1).min(kinds.len() - 1) };
+                let next = if input.key == Key::Up {
+                    shelf - 1
+                } else {
+                    (shelf + 1).min(kinds.len() - 1)
+                };
                 if next != shelf {
                     let at = self.search.nav.index();
                     self.search.shelf = next;
@@ -1350,10 +1579,20 @@ impl App {
     }
 
     fn input_search_bar(&mut self, stop: usize, input: Input, results: bool) {
-        let last = if self.search.filters { 4 + self.search_chips().len() - 1 } else { 2 };
+        let last = if self.search.filters {
+            4 + self.search_chips().len() - 1
+        } else {
+            2
+        };
         match input.key {
             Key::Left => self.search.bar = Some(if stop == 4 { 2 } else { stop.saturating_sub(1) }),
-            Key::Right => self.search.bar = Some(if stop == 2 { 4.min(last) } else { (stop + 1).min(last) }),
+            Key::Right => {
+                self.search.bar = Some(if stop == 2 {
+                    4.min(last)
+                } else {
+                    (stop + 1).min(last)
+                })
+            }
             Key::Up => {
                 self.search.bar = None;
                 self.search.typing = true;
@@ -1478,12 +1717,17 @@ impl App {
                 return None;
             }
         }
-        let index = self
-            .browser
-            .as_ref()
-            .map_or(0, |b| b.nav.index());
+        let index = self.browser.as_ref().map_or(0, |b| b.nav.index());
         match input.key {
-            Key::Enter | Key::Space if places && self.browser.as_ref()?.places.get(index).is_some_and(|p| p.locked) => {
+            Key::Enter | Key::Space
+                if places
+                    && self
+                        .browser
+                        .as_ref()?
+                        .places
+                        .get(index)
+                        .is_some_and(|p| p.locked) =>
+            {
                 self.locked_drive_toast();
                 None
             }
@@ -1505,8 +1749,12 @@ impl App {
         if self.ignore_input {
             return;
         }
-        let Some(browser) = &mut self.browser else { return };
-        let Some(place) = browser.places.get(index) else { return };
+        let Some(browser) = &mut self.browser else {
+            return;
+        };
+        let Some(place) = browser.places.get(index) else {
+            return;
+        };
         if place.locked {
             self.locked_drive_toast();
             return;
@@ -1527,7 +1775,9 @@ impl App {
         if self.ignore_input {
             return;
         }
-        let Some(browser) = &mut self.browser else { return };
+        let Some(browser) = &mut self.browser else {
+            return;
+        };
         browser.nav.select(index);
         let action = browser.activate(index);
         self.after_action(action);
@@ -1537,7 +1787,9 @@ impl App {
         if self.ignore_input {
             return;
         }
-        let Some(browser) = &mut self.browser else { return };
+        let Some(browser) = &mut self.browser else {
+            return;
+        };
         let Some((_, path)) = browser.crumbs().into_iter().nth(index) else {
             return;
         };
@@ -1572,19 +1824,27 @@ impl App {
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_else(|| folder.display().to_string());
-            places.push(Place { name, path: folder, locked: false });
+            places.push(Place {
+                name,
+                path: folder,
+                locked: false,
+            });
         }
         places
     }
 
     pub(super) fn arm_hero_timer(&self, restart: bool) {
-        let turning = self.screen == Screen::Home && !self.home.searching && !self.home.history && self.home.slides.len() > 1;
+        let turning = self.screen == Screen::Home
+            && !self.home.searching
+            && !self.home.history
+            && self.home.slides.len() > 1;
         if !turning {
             self.hero_timer.stop();
         } else if restart || !self.hero_timer.running() {
-            self.hero_timer.start(slint::TimerMode::Repeated, HERO_TURN, || {
-                super::with_app(App::turn_hero);
-            });
+            self.hero_timer
+                .start(slint::TimerMode::Repeated, HERO_TURN, || {
+                    super::with_app(App::turn_hero);
+                });
         }
     }
 
@@ -1699,7 +1959,9 @@ impl App {
         if self.ignore_input || self.screen != Screen::Series {
             return;
         }
-        let Some(state) = self.series.as_mut() else { return };
+        let Some(state) = self.series.as_mut() else {
+            return;
+        };
         state.pick_range(page);
         self.sync_series();
     }
@@ -1708,7 +1970,9 @@ impl App {
         if self.ignore_input || self.screen != Screen::Series {
             return;
         }
-        let Some(state) = self.series.as_mut() else { return };
+        let Some(state) = self.series.as_mut() else {
+            return;
+        };
         state.synopsis_open = !state.synopsis_open;
         state.focus = SeriesFocus::Synopsis;
         self.sync_series();
@@ -1723,7 +1987,9 @@ impl App {
         if self.ignore_input || self.screen != Screen::Series {
             return;
         }
-        let Some(state) = self.series.as_mut() else { return };
+        let Some(state) = self.series.as_mut() else {
+            return;
+        };
         let Some(series) = self.library.series.get(state.index) else {
             return;
         };
@@ -1758,13 +2024,20 @@ impl App {
     }
 
     pub(super) fn mark_series_watched(&mut self, index: usize) {
-        let Some(series) = self.library.series.get(index) else { return };
+        let Some(series) = self.library.series.get(index) else {
+            return;
+        };
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs() as i64);
         for episode in &series.episodes {
             let key = episode.file.key();
-            let known = self.store.watch(&key).ok().flatten().map_or(0.0, |r| r.duration);
+            let known = self
+                .store
+                .watch(&key)
+                .ok()
+                .flatten()
+                .map_or(0.0, |r| r.duration);
             let duration = known.max(1.0);
             let record = mio_store::WatchRecord {
                 key,
@@ -1777,7 +2050,12 @@ impl App {
                 self.save_failed = true;
             }
         }
-        let remote = self.library.series.get(index).map(|s| self.series_remote(s)).unwrap_or_default();
+        let remote = self
+            .library
+            .series
+            .get(index)
+            .map(|s| self.series_remote(s))
+            .unwrap_or_default();
         if let (Some(state), Some(series)) = (&mut self.series, self.library.series.get(index)) {
             let nav = state.nav.index();
             *state = SeriesState::open(index, series, &*self.store, remote);
@@ -1787,7 +2065,6 @@ impl App {
         self.rebuild_home();
         self.sync_series();
     }
-
 }
 
 enum SeriesKey {
@@ -1846,7 +2123,11 @@ fn series_key(state: &mut SeriesState, input: Input, long: bool) -> SeriesKey {
         },
         SeriesFocus::Tabs => match input.key {
             Key::Left | Key::Right => {
-                state.tab = if input.key == Key::Left { state.tab.saturating_sub(1) } else { (state.tab + 1).min(2) };
+                state.tab = if input.key == Key::Left {
+                    state.tab.saturating_sub(1)
+                } else {
+                    (state.tab + 1).min(2)
+                };
                 state.other = ListNav::new(0);
                 SeriesKey::Sync
             }

@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
-use mio_core::media::MediaKey;
 use anyhow::{Context, Result};
+use mio_core::media::MediaKey;
 use serde::{Deserialize, Serialize};
 
 use crate::crypt::{self, DeviceKeys};

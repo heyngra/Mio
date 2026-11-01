@@ -3,15 +3,16 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
-use mio_core::media::MediaKey;
 use anyhow::{Context, Result, bail};
+use mio_core::media::MediaKey;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::{Store, WatchRecord, check_blob_name, folder_string};
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
-const MIGRATIONS: &[&str] = &["
+const MIGRATIONS: &[&str] = &[
+    "
     CREATE TABLE watch (
         key TEXT PRIMARY KEY NOT NULL,
         title TEXT NOT NULL,
@@ -28,12 +29,14 @@ const MIGRATIONS: &[&str] = &["
         name TEXT PRIMARY KEY NOT NULL,
         value TEXT NOT NULL
     );
-", "
+",
+    "
     CREATE TABLE blob (
         name TEXT PRIMARY KEY NOT NULL,
         bytes BLOB NOT NULL
     );
-"];
+",
+];
 
 pub struct SqliteStore {
     conn: Mutex<Connection>,
@@ -209,7 +212,11 @@ impl Store for SqliteStore {
         check_blob_name(name)?;
         Ok(self
             .conn()
-            .query_row("SELECT bytes FROM blob WHERE name = ?1", params![name], |row| row.get(0))
+            .query_row(
+                "SELECT bytes FROM blob WHERE name = ?1",
+                params![name],
+                |row| row.get(0),
+            )
             .optional()?)
     }
 

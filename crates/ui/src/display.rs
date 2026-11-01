@@ -33,7 +33,11 @@ pub fn watch_wayland(
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn watch_wayland(_on_rate: impl Fn(f64) + Send + 'static, _on_panel: impl Fn(Panel) + Send + 'static) {}
+pub fn watch_wayland(
+    _on_rate: impl Fn(f64) + Send + 'static,
+    _on_panel: impl Fn(Panel) + Send + 'static,
+) {
+}
 
 #[cfg(target_os = "linux")]
 mod linux {
@@ -81,7 +85,9 @@ mod linux {
         }
     }
 
-    impl<F: Fn(f64), P: Fn(Panel)> Dispatch<wl_registry::WlRegistry, GlobalListContents> for Outputs<F, P> {
+    impl<F: Fn(f64), P: Fn(Panel)> Dispatch<wl_registry::WlRegistry, GlobalListContents>
+        for Outputs<F, P>
+    {
         fn event(
             _: &mut Self,
             _: &wl_registry::WlRegistry,

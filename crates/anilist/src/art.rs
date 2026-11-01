@@ -75,7 +75,9 @@ mod tests {
     fn png(width: u32, height: u32) -> Vec<u8> {
         let image = RgbImage::from_pixel(width, height, Rgb([200, 30, 90]));
         let mut out = Vec::new();
-        image.write_to(&mut Cursor::new(&mut out), ImageFormat::Png).unwrap();
+        image
+            .write_to(&mut Cursor::new(&mut out), ImageFormat::Png)
+            .unwrap();
         out
     }
 

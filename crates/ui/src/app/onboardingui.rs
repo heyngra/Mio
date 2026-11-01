@@ -7,7 +7,14 @@ use crate::onboarding::{self, Step};
 use crate::screen::Screen;
 use crate::{Onboarding, SettingsRowData};
 
-pub(super) fn choice(index: usize, icon: &str, title: &str, sub: &str, chosen: bool, lock: bool) -> SettingsRowData {
+pub(super) fn choice(
+    index: usize,
+    icon: &str,
+    title: &str,
+    sub: &str,
+    chosen: bool,
+    lock: bool,
+) -> SettingsRowData {
     SettingsRowData {
         id: index as i32,
         icon: icons::icon(icon),
@@ -17,7 +24,11 @@ pub(super) fn choice(index: usize, icon: &str, title: &str, sub: &str, chosen: b
         tag: SharedString::new(),
         tag_kind: SharedString::new(),
         value: SharedString::new(),
-        trailing_icon: if lock { icons::icon("lock") } else { Image::default() },
+        trailing_icon: if lock {
+            icons::icon("lock")
+        } else {
+            Image::default()
+        },
         chevron: false,
         checked: chosen,
         action_icon: Image::default(),
@@ -61,7 +72,11 @@ impl App {
         } else {
             Vec::new()
         };
-        if let Some(network) = self.password_for.clone().filter(|_| self.screen == Screen::Wifi) {
+        if let Some(network) = self
+            .password_for
+            .clone()
+            .filter(|_| self.screen == Screen::Wifi)
+        {
             let signal = match network.bars {
                 0..=1 => "weak signal",
                 2 => "fair signal",
@@ -75,10 +90,20 @@ impl App {
                 }
             };
             let caret = self.pw_caret.min(self.search.query.chars().count());
-            let split = self.search.query.char_indices().nth(caret).map_or(self.search.query.len(), |(i, _)| i);
-            let (value, after) = (shown(&self.search.query[..split]), shown(&self.search.query[split..]));
+            let split = self
+                .search
+                .query
+                .char_indices()
+                .nth(caret)
+                .map_or(self.search.query.len(), |(i, _)| i);
+            let (value, after) = (
+                shown(&self.search.query[..split]),
+                shown(&self.search.query[split..]),
+            );
             let error = self.wifi.error.as_deref().map_or(String::new(), |e| {
-                e.strip_prefix(&format!("{}: ", network.ssid)).unwrap_or(e).to_string()
+                e.strip_prefix(&format!("{}: ", network.ssid))
+                    .unwrap_or(e)
+                    .to_string()
             });
             let g = ui.global::<Onboarding>();
             g.set_kind(3);
@@ -90,7 +115,14 @@ impl App {
             g.set_after(after.into());
             g.set_revealed(self.show_password);
             g.set_error(error.into());
-            g.set_join(if self.wifi.busy.is_some() { "Joining..." } else { "Join" }.into());
+            g.set_join(
+                if self.wifi.busy.is_some() {
+                    "Joining..."
+                } else {
+                    "Join"
+                }
+                .into(),
+            );
             return;
         }
         let mut rows = Vec::new();
@@ -116,7 +148,14 @@ impl App {
             }
             Step::Wifi => {
                 if self.wifi.networks.is_empty() {
-                    rows = close(vec![choice(0, "wifi-low", &self.wifi.note(), "", false, false)]);
+                    rows = close(vec![choice(
+                        0,
+                        "wifi-low",
+                        &self.wifi.note(),
+                        "",
+                        false,
+                        false,
+                    )]);
                 } else {
                     rows = close(
                         self.wifi
@@ -138,7 +177,11 @@ impl App {
                             })
                             .collect(),
                     );
-                    selected = if self.wifi_picked { self.wifi.nav.index() as i32 } else { -1 };
+                    selected = if self.wifi_picked {
+                        self.wifi.nav.index() as i32
+                    } else {
+                        -1
+                    };
                     note = self
                         .wifi
                         .busy
@@ -167,7 +210,9 @@ impl App {
             return;
         }
         let steps = onboarding::steps(self.wifi_needed());
-        let Some(step) = steps.get(index).copied() else { return };
+        let Some(step) = steps.get(index).copied() else {
+            return;
+        };
         if self.onboarding == Some(Step::Wifi) {
             self.leave_wifi();
         }
@@ -201,7 +246,11 @@ impl App {
             return None;
         }
         let i = self.wifi.nav.index();
-        self.wifi.networks.get(i).filter(|n| !n.connected).map(|_| i)
+        self.wifi
+            .networks
+            .get(i)
+            .filter(|n| !n.connected)
+            .map(|_| i)
     }
 
     pub(super) fn onboarding_back(&mut self) {

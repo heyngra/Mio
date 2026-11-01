@@ -249,8 +249,7 @@ impl Player {
             unsafe { (self.api.mpv_initialize)(self.handle) },
             "mpv_initialize",
         )?;
-        let level =
-            CString::new(std::env::var("MIO_MPV_LOG").unwrap_or_else(|_| "warn".into()))?;
+        let level = CString::new(std::env::var("MIO_MPV_LOG").unwrap_or_else(|_| "warn".into()))?;
         unsafe { (self.api.mpv_request_log_messages)(self.handle, level.as_ptr()) };
         Ok(())
     }

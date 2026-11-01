@@ -9,9 +9,16 @@ pub fn address(link: &str) -> String {
     } else if let Some(rest) = spec.strip_prefix("npm:") {
         format!("npmjs.com/package/{rest}")
     } else {
-        spec.strip_prefix("https://").or_else(|| spec.strip_prefix("http://")).unwrap_or(&spec).to_string()
+        spec.strip_prefix("https://")
+            .or_else(|| spec.strip_prefix("http://"))
+            .unwrap_or(&spec)
+            .to_string()
     };
-    let text = text.split(['?', '#']).next().unwrap_or_default().trim_end_matches('/');
+    let text = text
+        .split(['?', '#'])
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches('/');
     let text = text.strip_suffix("/index.json").unwrap_or(text);
     text.to_string()
 }
@@ -34,13 +41,20 @@ mod tests {
 
     #[test]
     fn names_and_addresses_of_the_common_links() {
-        let hayase = "https://example.org/u/Hayase-Extensions/raw/branch/main/index.json";
+        let hayase =
+            "https://example.org/u/Hayase-Extensions/raw/branch/main/index.json";
         assert_eq!(name(hayase), "Hayase-Extensions");
-        assert_eq!(address(hayase), "example.org/u/Hayase-Extensions/raw/branch/main");
+        assert_eq!(
+            address(hayase),
+            "example.org/u/Hayase-Extensions/raw/branch/main"
+        );
 
         let raw = "https://raw.githubusercontent.com/u/shiru-extensions/HEAD/index.json";
         assert_eq!(name(raw), "shiru-extensions");
-        assert_eq!(address(raw), "raw.githubusercontent.com/u/shiru-extensions/HEAD");
+        assert_eq!(
+            address(raw),
+            "raw.githubusercontent.com/u/shiru-extensions/HEAD"
+        );
 
         assert_eq!(name("gh:u/r"), "r");
         assert_eq!(address("gh:u/r"), "github.com/u/r");
@@ -53,6 +67,9 @@ mod tests {
     fn a_link_without_a_path_is_named_after_its_host() {
         assert_eq!(name("https://host.example/index.json"), "host.example");
         assert_eq!(address("https://host.example/index.json"), "host.example");
-        assert_eq!(address("http://127.0.0.1:8080/repo/index.json/"), "127.0.0.1:8080/repo");
+        assert_eq!(
+            address("http://127.0.0.1:8080/repo/index.json/"),
+            "127.0.0.1:8080/repo"
+        );
     }
 }

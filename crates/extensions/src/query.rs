@@ -44,15 +44,21 @@ fn number(value: Option<&Value>) -> Option<i64> {
 
 fn titles(show: &Show) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
-    for name in [&show.romaji, &show.english, &show.native, &show.title().to_string()]
-        .into_iter()
-        .chain(show.synonyms.iter())
+    for name in [
+        &show.romaji,
+        &show.english,
+        &show.native,
+        &show.title().to_string(),
+    ]
+    .into_iter()
+    .chain(show.synonyms.iter())
     {
         if name.chars().count() > 3 && !names.contains(name) {
             names.push(name.clone());
         }
     }
-    let season_a = regex::Regex::new(r"(?i)(\d)(?:nd|rd|th) Season").expect("static regex is valid");
+    let season_a =
+        regex::Regex::new(r"(?i)(\d)(?:nd|rd|th) Season").expect("static regex is valid");
     let season_b = regex::Regex::new(r"(?i)Season (\d)").expect("static regex is valid");
     let mut out: Vec<String> = Vec::new();
     let mut push = |title: String| out.push(title);
@@ -72,9 +78,17 @@ fn titles(show: &Show) -> Vec<String> {
         for variant in variants {
             push(variant.clone());
             if let Some(c) = season_b.captures(&variant) {
-                push(season_b.replace(&variant, format!("S{}", &c[1])).into_owned());
+                push(
+                    season_b
+                        .replace(&variant, format!("S{}", &c[1]))
+                        .into_owned(),
+                );
             } else if let Some(c) = season_a.captures(&variant) {
-                push(season_a.replace(&variant, format!("S{}", &c[1])).into_owned());
+                push(
+                    season_a
+                        .replace(&variant, format!("S{}", &c[1]))
+                        .into_owned(),
+                );
             }
         }
     }
@@ -107,7 +121,11 @@ fn media(show: &Show) -> Value {
 }
 
 fn episode_count(show: &Show) -> Option<u32> {
-    show.episodes.or_else(|| show.next_episode.map(|n| n.saturating_sub(1)).filter(|n| *n > 0))
+    show.episodes.or_else(|| {
+        show.next_episode
+            .map(|n| n.saturating_sub(1))
+            .filter(|n| *n > 0)
+    })
 }
 
 pub fn build(show: &Show, episode: Option<u32>, resolution: &str) -> TorrentQuery {
@@ -143,12 +161,17 @@ pub fn build(show: &Show, episode: Option<u32>, resolution: &str) -> TorrentQuer
         mappings_a: Value::Object(mappings.clone()),
         season: info.and_then(|i| i.season_number),
         episode,
-        absolute_episode: info.and_then(|i| i.absolute_number).or(episode.filter(|_| info.is_some())),
+        absolute_episode: info
+            .and_then(|i| i.absolute_number)
+            .or(episode.filter(|_| info.is_some())),
         anidb_aid,
         anidb_eid: anidb_aid.and(info.and_then(|i| i.anidb_eid)).map(i64::from),
         tvdb_aid,
         tvdb_eid: tvdb_aid.and(info.and_then(|i| i.tvdb_eid)).map(i64::from),
-        imdb_aid: mappings.get("imdb_id").and_then(Value::as_str).map(str::to_string),
+        imdb_aid: mappings
+            .get("imdb_id")
+            .and_then(Value::as_str)
+            .map(str::to_string),
         mvdb_aid: number(mappings.get("themoviedb_id")),
         mappings_e: Value::Object(mappings_e),
         titles: titles(show),
@@ -178,8 +201,23 @@ mod tests {
         let query = serde_json::to_value(build(&fixture(), Some(5), "1080")).unwrap();
         let m = query.as_object().unwrap();
         for key in [
-            "anilistId", "episodeCount", "media", "mappingsA", "mappingsE", "season", "episode", "absoluteEpisode", "anidbAid",
-            "anidbEid", "tvdbAid", "tvdbEid", "imdbAid", "mvdbAid", "titles", "resolution", "exclusions",
+            "anilistId",
+            "episodeCount",
+            "media",
+            "mappingsA",
+            "mappingsE",
+            "season",
+            "episode",
+            "absoluteEpisode",
+            "anidbAid",
+            "anidbEid",
+            "tvdbAid",
+            "tvdbEid",
+            "imdbAid",
+            "mvdbAid",
+            "titles",
+            "resolution",
+            "exclusions",
         ] {
             assert!(m.contains_key(key), "missing {key}: {query}");
         }
@@ -202,7 +240,10 @@ mod tests {
         assert_eq!(query["media"]["id"], 154587);
         assert_eq!(query["media"]["idMal"], 52991);
         assert_eq!(query["media"]["title"]["romaji"], "Sousou no Frieren");
-        assert_eq!(query["media"]["title"]["userPreferred"], "Frieren: Beyond Journey's End");
+        assert_eq!(
+            query["media"]["title"]["userPreferred"],
+            "Frieren: Beyond Journey's End"
+        );
         assert_eq!(query["media"]["seasonYear"], 2023);
         assert_eq!(query["media"]["synonyms"][0], "Frieren at the Funeral");
     }
@@ -213,14 +254,29 @@ mod tests {
         assert!(titles.contains(&"Sousou no Frieren".to_string()));
         assert!(titles.contains(&"葬送のフリーレン".to_string()));
         assert!(titles.contains(&"Frieren at the Funeral".to_string()));
-        assert!(titles.contains(&"Frieren: Beyond Journeys End".to_string()), "quotes removed: {titles:?}");
-        assert!(titles.contains(&"Sousou no Frieren S2".to_string()), "2nd Season written S2: {titles:?}");
-        assert_eq!(titles.iter().filter(|t| *t == "Sousou no Frieren").count(), 1);
+        assert!(
+            titles.contains(&"Frieren: Beyond Journeys End".to_string()),
+            "quotes removed: {titles:?}"
+        );
+        assert!(
+            titles.contains(&"Sousou no Frieren S2".to_string()),
+            "2nd Season written S2: {titles:?}"
+        );
+        assert_eq!(
+            titles.iter().filter(|t| *t == "Sousou no Frieren").count(),
+            1
+        );
     }
 
     #[test]
     fn a_movie_or_a_show_without_mappings_leaves_ids_out() {
-        let show = Show { id: 1, romaji: "Kimi no Na wa".into(), format: "MOVIE".into(), episodes: Some(1), ..Show::default() };
+        let show = Show {
+            id: 1,
+            romaji: "Kimi no Na wa".into(),
+            format: "MOVIE".into(),
+            episodes: Some(1),
+            ..Show::default()
+        };
         let query = serde_json::to_value(build(&show, None, "")).unwrap();
         assert!(query.get("anidbAid").is_none());
         assert!(query.get("episode").is_none());

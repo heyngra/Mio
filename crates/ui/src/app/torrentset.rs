@@ -1,8 +1,8 @@
 use mio_store::torrent_history;
 use mio_torrent::Budget;
 
-use super::picker::Pick;
 use super::App;
+use super::picker::Pick;
 use crate::overlays::{Kind, Modal};
 use crate::screen::{Action, Screen};
 use crate::settings::TorrentsView;
@@ -28,11 +28,17 @@ impl App {
             Action::TorrentMemory => {
                 let choices = memory_choices(automatic);
                 let at = choices.iter().position(|c| *c == prefs.memory).unwrap_or(0);
-                let labels = choices.iter().map(|c| memory_choice_text(*c, automatic)).collect();
+                let labels = choices
+                    .iter()
+                    .map(|c| memory_choice_text(*c, automatic))
+                    .collect();
                 self.open_picker_at(Pick::TorrentMemory, "Memory for torrents", labels, at);
             }
             Action::TorrentKeepBack => {
-                let at = KEEP_BACK_CHOICES.iter().position(|c| *c == prefs.keep_back).unwrap_or(0);
+                let at = KEEP_BACK_CHOICES
+                    .iter()
+                    .position(|c| *c == prefs.keep_back)
+                    .unwrap_or(0);
                 let labels = KEEP_BACK_CHOICES.iter().map(|c| format!("{c}%")).collect();
                 self.open_picker_at(Pick::TorrentKeepBack, "Keep for seeking back", labels, at);
             }
@@ -42,10 +48,19 @@ impl App {
             }
             Action::TorrentUploadLimit => {
                 let choices = upload_limit_choices();
-                let at = choices.iter().position(|c| *c == prefs.upload_limit).unwrap_or(0);
+                let at = choices
+                    .iter()
+                    .position(|c| *c == prefs.upload_limit)
+                    .unwrap_or(0);
                 let labels = choices
                     .iter()
-                    .map(|c| TorrentPrefs { upload_limit: *c, ..prefs }.upload_limit_text())
+                    .map(|c| {
+                        TorrentPrefs {
+                            upload_limit: *c,
+                            ..prefs
+                        }
+                        .upload_limit_text()
+                    })
                     .collect();
                 self.open_picker_at(Pick::TorrentUploadLimit, "Upload limit", labels, at);
             }
@@ -120,15 +135,21 @@ impl App {
     pub(super) fn clear_torrent_history(&mut self) {
         if let Err(e) = torrent_history::clear(&*self.store) {
             eprintln!("mio: cannot clear the torrent history: {e:#}");
-            self.push_toast(
-                crate::overlays::Toast::new(Kind::Warn, "trash-2", "Could not clear the torrent history"),
-            );
+            self.push_toast(crate::overlays::Toast::new(
+                Kind::Warn,
+                "trash-2",
+                "Could not clear the torrent history",
+            ));
             return;
         }
         self.torrents.history.clear();
         self.torrents.history_loaded = true;
         self.refresh_streamed();
-        self.push_toast(crate::overlays::Toast::new(Kind::Info, "trash-2", "Torrent history cleared"));
+        self.push_toast(crate::overlays::Toast::new(
+            Kind::Info,
+            "trash-2",
+            "Torrent history cleared",
+        ));
         match self.screen {
             Screen::Settings => self.sync_settings(),
             Screen::Library => self.sync_library(),
@@ -152,14 +173,26 @@ mod tests {
     use mio_torrent::{Config, Engine};
 
     fn quiet() -> Config {
-        Config { dht: false, disable_trackers: true, ..Config::default() }
+        Config {
+            dht: false,
+            disable_trackers: true,
+            ..Config::default()
+        }
     }
 
     #[test]
     fn the_settings_reach_a_running_engine() {
         let engine = Engine::start(quiet());
-        let automatic = Budget { torrent_bytes: 4 << 30, mpv_bytes: 150 << 20 };
-        let prefs = TorrentPrefs { memory: Some(1 << 30), keep_back: 20, upload: true, upload_limit: Some(500_000) };
+        let automatic = Budget {
+            torrent_bytes: 4 << 30,
+            mpv_bytes: 150 << 20,
+        };
+        let prefs = TorrentPrefs {
+            memory: Some(1 << 30),
+            keep_back: 20,
+            upload: true,
+            upload_limit: Some(500_000),
+        };
         apply_to(&engine, &prefs, prefs.budget(automatic));
         let applied = engine.applied();
         assert_eq!(applied.budget_bytes, 1 << 30);
