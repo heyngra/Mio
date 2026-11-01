@@ -12,6 +12,7 @@ export component SettingsPage inherits Rectangle {
     in property <string> updates-badge;
     callback nav-picked(int);
     callback row-picked(int);
+    callback row-action(int);
 
     SettingsNav {
         x: 40px;
@@ -53,6 +54,9 @@ export component SettingsPage inherits Rectangle {
                 }
                 switched(id, v) => {
                     root.row-picked(id);
+                }
+                action-picked(id) => {
+                    root.row-action(id);
                 }
                 at-focus(y, h) => {
                     root.reveal(y, h);

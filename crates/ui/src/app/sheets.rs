@@ -14,6 +14,7 @@ const QUICK: i32 = 1;
 const SOUND: i32 = 2;
 
 const WIFI_TILE: i32 = 0;
+const BT_TILE: i32 = 1;
 const BRIGHTNESS: i32 = 100;
 const VOLUME: i32 = 101;
 const EJECT: i32 = 102;
@@ -76,6 +77,9 @@ impl App {
         let mut stops = Vec::new();
         if self.has_wifi_tile() {
             stops.push(WIFI_TILE);
+        }
+        if self.bt_tile().is_some() {
+            stops.push(BT_TILE);
         }
         if self.backlight.is_some() {
             stops.push(BRIGHTNESS);
@@ -144,6 +148,20 @@ impl App {
         } else {
             Vec::new()
         };
+        let mut tiles = tiles;
+        if let Some((on, sub)) = self.bt_tile() {
+            tiles.push(TileData {
+                id: BT_TILE,
+                icon: icon(if on {
+                    "bluetooth-connected"
+                } else {
+                    "bluetooth"
+                }),
+                title: "Bluetooth".into(),
+                sub: sub.into(),
+                on,
+            });
+        }
         g.set_clock(status.time_text().into());
         g.set_battery_icon(match self.battery {
             Some(_) => icon(status.battery_icon()),
@@ -270,6 +288,7 @@ impl App {
 
     fn activate_stop(&mut self, stop: i32) {
         match stop {
+            BT_TILE => self.bt_pick(crate::settings::BtPick::Radio),
             WIFI_TILE => {
                 self.close_sheet();
                 self.handle(Action::OpenSettings);

@@ -219,6 +219,9 @@ pub enum Item {
     Volume,
     Output(usize),
     PauseOnDisconnect,
+    BtRadio,
+    BtPaired(usize),
+    BtFound(usize),
     Network(usize),
     Wired,
     Keyboard,
@@ -246,6 +249,38 @@ pub enum Outcome {
     Action(Action),
     Network(usize),
     Output(usize),
+    Bluetooth(BtPick),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BtPick {
+    Radio,
+    Paired(usize),
+    Found(usize),
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct OutputExtra {
+    pub icon: &'static str,
+    pub value: String,
+    pub forget: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct BtRow {
+    pub icon: &'static str,
+    pub name: String,
+    pub sub: String,
+    pub busy: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct BtView {
+    pub present: bool,
+    pub powered: bool,
+    pub searching: bool,
+    pub paired: Vec<BtRow>,
+    pub found: Vec<BtRow>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -274,7 +309,8 @@ pub struct SettingsView<'a> {
     pub checking: bool,
     pub torrents: TorrentsView,
     pub outputs: &'a [Output],
-    pub output_icons: &'a [&'static str],
+    pub output_extra: &'a [OutputExtra],
+    pub bluetooth: &'a BtView,
     pub pause_on_disconnect: bool,
 }
 
@@ -333,6 +369,7 @@ pub struct SettingsState {
     extensions: usize,
     repositories: usize,
     outputs: usize,
+    bt: Option<(usize, usize)>,
 }
 
 fn groups_of(
@@ -342,7 +379,7 @@ fn groups_of(
     networks: usize,
     has_ethernet: bool,
     extensions: (usize, usize),
-    outputs: usize,
+    (outputs, bt): (usize, Option<(usize, usize)>),
 ) -> Vec<(&'static str, Vec<Item>)> {
     match category {
         Category::Appearance => {
@@ -361,6 +398,18 @@ fn groups_of(
         Category::Sound => vec![
             ("", vec![Item::Volume]),
             ("OUTPUT", (0..outputs).map(Item::Output).collect()),
+            (
+                "BLUETOOTH",
+                bt.map_or_else(Vec::new, |_| vec![Item::BtRadio]),
+            ),
+            (
+                "PAIRED",
+                bt.map_or_else(Vec::new, |(p, _)| (0..p).map(Item::BtPaired).collect()),
+            ),
+            (
+                "AVAILABLE",
+                bt.map_or_else(Vec::new, |(_, f)| (0..f).map(Item::BtFound).collect()),
+            ),
             ("PLAYBACK", vec![Item::PauseOnDisconnect]),
         ],
         Category::Network => vec![
@@ -422,6 +471,7 @@ impl SettingsState {
             extensions: 0,
             repositories: 0,
             outputs: 0,
+            bt: None,
         };
         state.lay_out();
         state.nav = ListNav::new(state.items.len());
@@ -447,7 +497,7 @@ impl SettingsState {
             self.networks,
             self.has_ethernet,
             (self.extensions, self.repositories),
-            self.outputs,
+            (self.outputs, self.bt),
         )
         .into_iter()
         .filter(|(_, items)| !items.is_empty())
@@ -467,6 +517,10 @@ impl SettingsState {
         self.extensions = view.extensions.len();
         self.repositories = view.repositories.len();
         self.outputs = view.outputs.len();
+        self.bt = view
+            .bluetooth
+            .present
+            .then_some((view.bluetooth.paired.len(), view.bluetooth.found.len()));
         self.lay_out();
         self.nav.resize(self.items.len());
         let mut page = Page {
@@ -567,11 +621,53 @@ impl SettingsState {
                     return row;
                 };
                 PageRow {
-                    icon: view.output_icons.get(i).copied().unwrap_or("speaker"),
+                    icon: view.output_extra.get(i).map_or("speaker", |e| e.icon),
                     accent: o.selected,
                     title: o.title.clone(),
                     sub: o.sub.clone(),
+                    value: view
+                        .output_extra
+                        .get(i)
+                        .map_or_else(String::new, |e| e.value.clone()),
+                    action_icon: if view.output_extra.get(i).is_some_and(|e| e.forget) {
+                        "trash-2"
+                    } else {
+                        ""
+                    },
                     trailing_icon: if o.selected { "circle-check" } else { "" },
+                    ..row
+                }
+            }
+            Item::BtRadio => PageRow {
+                icon: "bluetooth",
+                title: "Bluetooth".into(),
+                switch: Some(view.bluetooth.powered),
+                ..row
+            },
+            Item::BtPaired(i) => {
+                let Some(d) = view.bluetooth.paired.get(i) else {
+                    return row;
+                };
+                PageRow {
+                    icon: d.icon,
+                    title: d.name.clone(),
+                    sub: d.sub.clone(),
+                    trailing_icon: if d.busy { "loader-circle" } else { "" },
+                    action_icon: "trash-2",
+                    ..row
+                }
+            }
+            Item::BtFound(i) => {
+                let Some(d) = view.bluetooth.found.get(i) else {
+                    return row;
+                };
+                PageRow {
+                    icon: d.icon,
+                    accent: d.busy,
+                    title: d.name.clone(),
+                    sub: d.sub.clone(),
+                    trailing_icon: if d.busy { "loader-circle" } else { "" },
+                    chevron: !d.busy,
                     ..row
                 }
             }
@@ -755,6 +851,9 @@ impl SettingsState {
             Item::Network(i) => Some(Outcome::Network(i)),
             Item::Output(i) => Some(Outcome::Output(i)),
             Item::PauseOnDisconnect => Some(Outcome::Action(Action::PauseOnDisconnect)),
+            Item::BtRadio => Some(Outcome::Bluetooth(BtPick::Radio)),
+            Item::BtPaired(i) => Some(Outcome::Bluetooth(BtPick::Paired(i))),
+            Item::BtFound(i) => Some(Outcome::Bluetooth(BtPick::Found(i))),
             Item::Keyboard => Some(Outcome::Action(Action::OpenKeyboard)),
             Item::Subtitles => {
                 prefs.subtitles = !prefs.subtitles;
@@ -854,6 +953,14 @@ mod tests {
         }
     }
 
+    static NO_BT: BtView = BtView {
+        present: false,
+        powered: false,
+        searching: false,
+        paired: Vec::new(),
+        found: Vec::new(),
+    };
+
     fn view<'a>(prefs: &'a Prefs, networks: &'a [Network]) -> SettingsView<'a> {
         SettingsView {
             prefs,
@@ -874,7 +981,8 @@ mod tests {
             checking: false,
             torrents: TorrentsView::default(),
             outputs: &[],
-            output_icons: &[],
+            output_extra: &[],
+            bluetooth: &NO_BT,
             pause_on_disconnect: true,
         }
     }

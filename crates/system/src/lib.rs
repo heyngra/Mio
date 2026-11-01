@@ -1,6 +1,7 @@
 pub mod audio;
 mod backlight;
 mod battery;
+pub mod bluetooth;
 mod clock;
 mod keyboard;
 pub mod keys;
