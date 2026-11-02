@@ -6,6 +6,7 @@ mod assets;
 mod elevate;
 mod flash;
 mod gpt;
+mod push;
 mod setup;
 mod shrink;
 mod slint_fork;
@@ -29,8 +30,13 @@ const TASKS: &[Task] = &[
     },
     Task {
         name: "image-test",
-        help: "Build the image (fast compression, about 11% larger) and boot it in QEMU with KVM: USB stick pulled, corrupt-image checks (no Secure Boot), in parallel",
+        help: "Build the image (fast compression, about 11% larger) and boot it in QEMU with KVM: USB stick pulled, corrupt-image checks, A/B trial boot and fallback (Secure Boot up to the kernel), in parallel",
         run: image_test,
+    },
+    Task {
+        name: "push",
+        help: "Update a stick over the network from dist/update (built by `cargo x image`): the stick needs developer mode on and asks to confirm a code. Args: [host or IP[:port], default mio.local] [--bundle DIR] [--advertise HOST the stick reaches this machine at]",
+        run: push::run,
     },
     Task {
         name: "flash",
@@ -167,7 +173,8 @@ fn image_test(_: &[String]) -> Result<(), String> {
     linux_root(&format!(
         "python3 image/test-data.py {BUILD_DIR}/mio-{VERSION}-test.img > /tmp/mio-test-data.log 2>&1 & data_pid=$!; \
          rc=0; python3 image/test-boot.py {BUILD_DIR}/mio-{VERSION}-test.img --suite || rc=$?; \
-         wait $data_pid || rc=$?; cat /tmp/mio-test-data.log; exit $rc"
+         wait $data_pid || rc=$?; cat /tmp/mio-test-data.log; \
+         python3 image/test-update.py {BUILD_DIR}/mio-{VERSION}-test.img || rc=$?; exit $rc"
     ))?;
     publish_image()
 }
@@ -292,7 +299,7 @@ fn app_env() -> String {
     }
 }
 
-fn root() -> PathBuf {
+pub(crate) fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("xtask lives in the repo")
@@ -370,7 +377,7 @@ fn run_linux(script: &str, as_root: bool) -> Result<(), String> {
 
 fn publish_image() -> Result<(), String> {
     linux(&format!(
-        "mkdir -p dist && cp {BUILD_DIR}/mio-{VERSION}.img dist/"
+        "mkdir -p dist && cp {BUILD_DIR}/mio-{VERSION}.img dist/ && rm -rf dist/update && cp -r {BUILD_DIR}/update dist/"
     ))?;
     print_published();
     Ok(())
