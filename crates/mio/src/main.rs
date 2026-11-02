@@ -1,5 +1,6 @@
 mod args;
 mod selftest;
+mod update;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -66,7 +67,11 @@ fn open_store(args: &args::Args) -> (Arc<dyn Store>, DataState, Option<Stick>) {
 }
 
 fn main() -> anyhow::Result<ExitCode> {
-    let args = args::parse(std::env::args().skip(1));
+    let raw: Vec<String> = std::env::args().skip(1).collect();
+    if raw.first().map(String::as_str) == Some("update") {
+        return Ok(update::run(&raw[1..]));
+    }
+    let args = args::parse(raw);
     let (store, data, stick) = open_store(&args);
     for folder in &args.add_folders {
         if let Err(e) = store.add_folder(folder.clone()) {
