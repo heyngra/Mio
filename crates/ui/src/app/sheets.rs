@@ -22,6 +22,8 @@ const SLEEP: i32 = 103;
 const RESTART: i32 = 104;
 const POWER_OFF: i32 = 105;
 
+const BT_DEVICES: i32 = 3;
+
 const SLIDER_STEP: i32 = 5;
 
 impl App {
@@ -95,6 +97,9 @@ impl App {
     fn sound_stops(&self) -> Vec<i32> {
         let mut stops = vec![0];
         stops.extend((0..self.sound.visible().len() as i32).map(|i| 10 + i));
+        if self.bt_tile().is_some() {
+            stops.push(BT_DEVICES);
+        }
         if self.screen == Screen::Player {
             stops.extend([1, 2]);
         }
@@ -182,11 +187,18 @@ impl App {
             .map(|o| OutputData {
                 icon: icon(super::sound::output_icon(o)),
                 title: o.title.clone().into(),
-                sub: o.sub.clone().into(),
+                sub: match super::bluetooth::address_of_output(&o.id)
+                    .and_then(|a| self.bt_battery(&a))
+                {
+                    Some(b) => format!("{} · {b}%", o.sub),
+                    None => o.sub.clone(),
+                }
+                .into(),
                 selected: o.selected,
             })
             .collect();
         g.set_outputs(ModelRc::new(VecModel::from(outputs)));
+        g.set_bt_devices(self.bt_tile().is_some());
         g.set_player_options(self.screen == Screen::Player);
         g.set_boost_on(self.tune.boost_on());
         g.set_boost_level(self.tune.boost_fraction());
@@ -267,6 +279,8 @@ impl App {
                         crate::tune::BOOST_ON
                     };
                     self.boost_changed();
+                } else if stop == BT_DEVICES {
+                    self.open_settings_at(Category::Sound);
                 } else if stop == 2 {
                     self.tune.night = !self.tune.night;
                     self.boost_changed();
@@ -289,14 +303,7 @@ impl App {
     fn activate_stop(&mut self, stop: i32) {
         match stop {
             BT_TILE => self.bt_pick(crate::settings::BtPick::Radio),
-            WIFI_TILE => {
-                self.close_sheet();
-                self.handle(Action::OpenSettings);
-                if let Some(at) = Category::ALL.iter().position(|c| *c == Category::Network) {
-                    self.settings.select_category(at);
-                }
-                self.show_screen();
-            }
+            WIFI_TILE => self.open_settings_at(Category::Network),
             EJECT => {
                 self.close_sheet();
                 self.eject_stick();
@@ -306,6 +313,16 @@ impl App {
             POWER_OFF => self.power(Power::Off),
             _ => {}
         }
+    }
+
+    fn open_settings_at(&mut self, category: Category) {
+        self.close_sheet();
+        self.handle(Action::OpenSettings);
+        if let Some(at) = Category::ALL.iter().position(|c| *c == category) {
+            self.settings.select_category(at);
+            self.settings.in_page = true;
+        }
+        self.show_screen();
     }
 
     fn power(&mut self, power: Power) {
@@ -395,6 +412,9 @@ pub(super) fn wire(ui: &crate::AppWindow) {
     });
     g.on_output_picked(|i| {
         with_app(|a| a.pick_output_at(i.max(0) as usize));
+    });
+    g.on_bt_devices_tapped(|| {
+        with_app(|a| a.open_settings_at(Category::Sound));
     });
     g.on_eject(|| {
         with_app(|a| a.activate_stop(EJECT));

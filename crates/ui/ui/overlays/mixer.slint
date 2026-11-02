@@ -10,6 +10,7 @@ export component Mixer inherits Rectangle {
     in property <float> volume;
     in property <string> volume-text;
     in property <[OutputData]> outputs;
+    in property <bool> bt-devices;
     in property <bool> boost-on;
     in property <float> boost-level;
     in property <string> boost-text;
@@ -18,12 +19,15 @@ export component Mixer inherits Rectangle {
     in property <int> focused: -1;
     callback volume-changed(float);
     callback output-picked(int);
+    callback bt-devices-tapped();
     callback boost-toggled(bool);
     callback boost-changed(float);
     callback night-toggled(bool);
 
     private property <length> outputs-h: root.outputs.length > 0 ? 37.5px + root.outputs.length * 64px : 0px;
-    private property <length> player-y: 123.8px + root.outputs-h;
+    private property <length> bt-y: root.outputs.length > 0 ? 147.3px + root.outputs.length * 64px : 123.8px;
+    private property <length> bt-h: root.bt-devices ? 56px : 0px;
+    private property <length> player-y: 123.8px + root.outputs-h + root.bt-h;
     private property <length> boost-h: root.boost-on ? 48px : 0px;
     width: 440px;
     height: root.player-options ? root.player-y + 172.4px + root.boost-h : root.player-y + (root.outputs.length > 0 ? 6.8px : 0.8px);
@@ -147,6 +151,46 @@ export component Mixer inherits Rectangle {
         TouchArea {
             clicked => {
                 root.output-picked(i);
+            }
+        }
+    }
+
+    if root.bt-devices: Rectangle {
+        x: 20.8px;
+        y: root.bt-y;
+        width: 398.4px;
+        height: 56px;
+        border-radius: 16px;
+        Icon {
+            x: 14px;
+            y: 18px;
+            source: Icons.bluetooth;
+            tint: Theme.dim;
+            size: 20px;
+        }
+        Text {
+            x: 46px;
+            width: 306.4px;
+            text: "Bluetooth devices";
+            color: Theme.text;
+            font-size: 15px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        Icon {
+            x: 364.4px;
+            y: 18px;
+            source: Icons.chevron-right;
+            tint: Theme.dim;
+            size: 20px;
+        }
+        FocusRing {
+            active: root.focused == 3;
+            radius: 16px;
+        }
+        TouchArea {
+            clicked => {
+                root.bt-devices-tapped();
             }
         }
     }
