@@ -326,12 +326,16 @@ impl App {
     }
 
     fn power(&mut self, power: Power) {
+        self.save_before_power();
+        self.handle(Action::Power(power));
+    }
+
+    pub(super) fn save_before_power(&mut self) {
         self.close_sheet();
         if self.screen == Screen::Player {
             self.save_progress(false);
         }
         self.save_prefs();
-        self.handle(Action::Power(power));
     }
 
     pub(super) fn set_brightness_fraction(&mut self, fraction: f32) {
