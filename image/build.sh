@@ -131,14 +131,16 @@ SFS_BYTES=$(stat -c %s "$WORK/root.sfs")
 SFS_USED=$(od -An -v -tu8 -j 40 -N 8 "$WORK/root.sfs" | tr -d ' ')
 SFS_COPY_MIB=$(( (SFS_USED + MIB - 1) / MIB ))
 SFS_SHA=$(head -c "$SFS_USED" "$WORK/root.sfs" | sha256sum | cut -d' ' -f1)
+KERNEL_ID=$(cat "$KERNEL" "$INITRD" | sha256sum | cut -c1-16)
 echo "root image: $((SFS_BYTES / MIB)) MiB (zstd $SFS_LEVEL), kernel: ${KERNEL##*/}, initramfs: $(( $(stat -c %s "$INITRD") / MIB )) MiB"
 
 make_disk() {
     local name="$1" cmdline="$2" player_cmdline="$3" timeout="$4" hidden="${5:-0}" quiet="${6:-}" prod_entry="" menu_start="set timeout=$4"
+    local boot_args='boot=mio ro mio.slot=${slot} ${root_arg} ${slot_args}'
     if [ "$player_cmdline" = "mio.mode=player" ]; then
         prod_entry="menuentry \"Mio\" {
-    linux /vmlinuz boot=mio ro $cmdline $quiet mio.mode=player mio.player=prod
-    initrd /initrd.img
+    linux /k/\${k}/vmlinuz $boot_args $cmdline $quiet mio.mode=player mio.player=prod
+    initrd /k/\${k}/initrd.img
 }"
     fi
     if [ "$hidden" = 1 ]; then
@@ -156,19 +158,53 @@ fi"
     cp /usr/lib/shim/shimx64.efi.signed "$esp_tree/EFI/BOOT/BOOTX64.EFI"
     cp /usr/lib/shim/mmx64.efi.signed "$esp_tree/EFI/BOOT/mmx64.efi"
     cp /usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed "$esp_tree/EFI/BOOT/grubx64.efi"
-    cp "$KERNEL" "$esp_tree/vmlinuz"
-    cp "$INITRD" "$esp_tree/initrd.img"
+    mkdir -p "$esp_tree/k/$KERNEL_ID"
+    cp "$KERNEL" "$esp_tree/k/$KERNEL_ID/vmlinuz"
+    cp "$INITRD" "$esp_tree/k/$KERNEL_ID/initrd.img"
+    grub-editenv "$esp_tree/EFI/debian/grubenv" set "a_k=$KERNEL_ID" a_root= b_k= b_root= trial= tries=0
     cat >"$esp_tree/EFI/debian/grub.cfg" <<GRUBCFG
+load_env -f \$prefix/grubenv a_k a_root b_k b_root trial tries
+set slot=a
+set k=\$a_k
+set slot_args=
+set root_arg=
+if [ -n "\$a_root" ]; then
+    set root_arg=mio.root=PARTUUID=\$a_root
+fi
+if [ "\$trial" = b ]; then
+    if [ -n "\$b_k" ]; then
+        if [ "\$tries" = 3 ]; then
+            set tries=2
+            set slot=b
+        elif [ "\$tries" = 2 ]; then
+            set tries=1
+            set slot=b
+        elif [ "\$tries" = 1 ]; then
+            set tries=0
+            set slot=b
+        fi
+        save_env -f \$prefix/grubenv tries
+    fi
+fi
+if [ "\$slot" = b ]; then
+    set k=\$b_k
+    set slot_args=panic=5
+    set root_arg=
+    if [ -n "\$b_root" ]; then
+        set root_arg=mio.root=PARTUUID=\$b_root
+    fi
+fi
+export slot k slot_args root_arg
 $menu_start
 set default=0
 $prod_entry
 menuentry "Mio: player test (cage + video, self-test first, Esc exits)" {
-    linux /vmlinuz boot=mio ro $cmdline $player_cmdline
-    initrd /initrd.img
+    linux /k/\${k}/vmlinuz $boot_args $cmdline $player_cmdline
+    initrd /k/\${k}/initrd.img
 }
 menuentry "Mio: console only" {
-    linux /vmlinuz boot=mio ro $cmdline
-    initrd /initrd.img
+    linux /k/\${k}/vmlinuz $boot_args $cmdline
+    initrd /k/\${k}/initrd.img
 }
 GRUBCFG
     local esp_content esp_mib slot_mib total_mib disk="$OUT/$name.img"
@@ -201,9 +237,25 @@ SFDISK
     echo "built $disk"
 }
 
+make_update() {
+    local dir="$OUT/update" file
+    rm -rf "$dir"
+    mkdir -p "$dir"
+    cp "$WORK/root.sfs" "$dir/root.img"
+    truncate -s "${SFS_COPY_MIB}M" "$dir/root.img"
+    echo "mio-root-sha256 $SFS_SHA $SFS_USED" >>"$dir/root.img"
+    cp "$KERNEL" "$dir/vmlinuz"
+    cp "$INITRD" "$dir/initrd.img"
+    info() { echo "{\"size\":$(stat -c %s "$dir/$1"),\"sha256\":\"$(sha256sum "$dir/$1" | cut -d' ' -f1)\"}"; }
+    echo "{\"version\":\"$VERSION\",\"kernel\":\"$KERNEL_ID\",\"root\":$(info root.img),\"vmlinuz\":$(info vmlinuz),\"initrd\":$(info initrd.img)}" \
+        >"$dir/manifest.json"
+    echo "built the update bundle $dir"
+}
+
 echo "== 5/6 flashable image (ESP + disk)"
 make_disk "mio-$VERSION" "console=tty0 audit=0" "mio.mode=player" 10 1 \
     "quiet splash loglevel=3 rd.udev.log_level=3 vt.global_cursor_default=0 systemd.show_status=false"
+make_update
 if [ "$WITH_TEST" = 1 ]; then
     echo "== 6/6 test image (serial console, software-rendered headless player test, powers off after the self-check)"
     make_disk "mio-$VERSION-test" "console=tty0 console=ttyS0,115200 audit=0 usb-storage.delay_use=0 mio.test=poweroff" \

@@ -22,6 +22,7 @@ pub const BUILD_PACKAGES: &[&str] = &[
     "file",
     "fonts-dejavu-core",
     "git",
+    "grub-common",
     "grub-efi-amd64-signed",
     "kmod",
     "libegl-mesa0",
