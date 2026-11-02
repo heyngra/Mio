@@ -35,6 +35,8 @@ export global Overlay {
     in property <bool> night-on;
     callback volume-changed(float);
     callback output-picked(int);
+    in property <bool> bt-devices;
+    callback bt-devices-tapped();
     callback boost-toggled(bool);
     callback boost-changed(float);
     callback night-toggled(bool);

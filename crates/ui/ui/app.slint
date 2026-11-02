@@ -626,6 +626,7 @@ export component AppWindow inherits Window {
             volume: Overlay.volume;
             volume-text: Overlay.volume-text;
             outputs: Overlay.outputs;
+            bt-devices: Overlay.bt-devices;
             player-options: Overlay.player-options;
             boost-on: Overlay.boost-on;
             boost-level: Overlay.boost-level;
@@ -637,6 +638,9 @@ export component AppWindow inherits Window {
             }
             output-picked(i) => {
                 Overlay.output-picked(i);
+            }
+            bt-devices-tapped => {
+                Overlay.bt-devices-tapped();
             }
             boost-toggled(v) => {
                 Overlay.boost-toggled(v);
