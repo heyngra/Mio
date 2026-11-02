@@ -34,9 +34,10 @@ def esp_file(image, name, dest):
 
 def kernel_cmdline(grub_cfg, entry):
     text = open(grub_cfg).read()
-    for m in re.finditer(r'menuentry "([^"]*)" \{(.*?)\}', text, re.S):
+    for m in re.finditer(r'menuentry "([^"]*)" \{(.*?)\n\}', text, re.S):
         if ENTRIES[entry].lower() in m.group(1).lower():
             line = re.search(r"^\s*linux\s+\S+\s+(.*)$", m.group(2), re.M).group(1)
+            line = line.replace("${slot_args}", "").replace("${root_arg}", "").replace("${slot}", "a")
             return " ".join(a for a in line.split() if a != "mio.test=poweroff")
     raise SystemExit(f"no '{ENTRIES[entry]}' entry in the image's grub.cfg")
 
@@ -182,6 +183,16 @@ def run_script(script, qmp_sock, serial, tmp):
             for keys in type_keys(rest):
                 qmp(qmp_sock, ("send-key", {"keys": keys}))
                 time.sleep(0.15)
+        elif verb == "click":
+            x, y = (int(v) for v in rest.split())
+            move = [{"type": "abs", "data": {"axis": "x", "value": x * 32767 // 1919}},
+                    {"type": "abs", "data": {"axis": "y", "value": y * 32767 // 1079}}]
+            qmp(qmp_sock, ("input-send-event", {"events": move}))
+            time.sleep(0.1)
+            for down in (True, False):
+                qmp(qmp_sock, ("input-send-event", {"events": [{"type": "btn", "data": {"button": "left", "down": down}}]}))
+                time.sleep(0.08)
+            time.sleep(0.4)
         elif verb == "unplug":
             print("[vm] unplug:", qmp(qmp_sock, ("device_del", {"id": "stickdev"}))[0])
         elif verb == "plug":
@@ -234,7 +245,7 @@ def main():
     ap.add_argument("--wait-for", metavar="REGEX", help="before the commands, wait until this appears on the serial console")
     ap.add_argument("--disk-mib", type=int, help="make the stick this big (MiB), so the first boot has room to create the data partition")
     ap.add_argument("--keep", metavar="FILE", help="keep the stick's changes in this qcow2 file between runs (made with --disk-mib on first use)")
-    ap.add_argument("--script", metavar="STEPS", help="after boot, run steps separated by semicolons: sleep N; keys ret down shift-a; type TEXT; shot FILE.png; sh COMMAND; plug; unplug; audio-plug; audio-unplug")
+    ap.add_argument("--script", metavar="STEPS", help="after boot, run steps separated by semicolons: sleep N; keys ret down shift-a; click X Y; type TEXT; shot FILE.png; sh COMMAND; plug; unplug; audio-plug; audio-unplug")
     ap.add_argument("--pull", action="store_true", help="unplug the USB stick before the commands (implies --copy)")
     ap.add_argument("--copy", action="store_true", help="copy the root image to RAM as on a real boot (about 5 s); without it the root runs from the stick (mio.nocopy)")
     ap.add_argument("--screenshot", metavar="PNG", help="save the screen after the commands")
@@ -242,6 +253,7 @@ def main():
     ap.add_argument("--timeout", type=int, default=120, help="seconds for the boot, --wait-for and each command")
     ap.add_argument("--memory", default="3G")
     ap.add_argument("--net", action="store_true", help="a wired network (QEMU user networking): the guest reaches this machine at 10.0.2.2")
+    ap.add_argument("--forward", action="append", default=[], metavar="HOST:GUEST", help="with --net: forward this machine's TCP port HOST to the guest's port GUEST")
     ap.add_argument("--cpus", type=int, help="VM CPUs (default: half of this machine's threads)")
     ap.add_argument("-q", "--quiet", action="store_true", help="do not print the MIO boot lines")
     args = ap.parse_args()
@@ -252,9 +264,11 @@ def main():
     tmp = tempfile.mkdtemp(prefix="vm-shell-", dir="/tmp")
     serial_log = os.path.join(tmp, "serial.log")
 
-    kernel, initrd, grub_cfg = (os.path.join(tmp, n) for n in ("vmlinuz", "initrd.img", "grub.cfg"))
-    esp_file(args.image, "vmlinuz", kernel)
-    esp_file(args.image, "initrd.img", initrd)
+    kernel, initrd, grub_cfg, grubenv = (os.path.join(tmp, n) for n in ("vmlinuz", "initrd.img", "grub.cfg", "grubenv"))
+    esp_file(args.image, "EFI/debian/grubenv", grubenv)
+    kernel_id = re.search(r"^a_k=(\S+)$", open(grubenv).read(), re.M).group(1)
+    esp_file(args.image, f"k/{kernel_id}/vmlinuz", kernel)
+    esp_file(args.image, f"k/{kernel_id}/initrd.img", initrd)
     esp_file(args.image, "EFI/debian/grub.cfg", grub_cfg)
     cmdline = kernel_cmdline(grub_cfg, args.entry)
     if "console=ttyS0" not in cmdline:
@@ -299,7 +313,7 @@ def main():
         "-device", "usb-storage,bus=xhci.0,drive=stick,id=stickdev",
         "-vga", "none", "-device", "virtio-gpu-pci,xres=1920,yres=1080", "-device", "usb-tablet",
         "-audiodev", "none,id=snd0", "-device", "intel-hda", "-device", "hda-duplex,audiodev=snd0",
-        "-nic", "user,model=virtio-net-pci" if args.net else "none", "-display", "none",
+        "-nic", "user,model=virtio-net-pci" + "".join(f",hostfwd=tcp:127.0.0.1:{f.replace(':', '-:')}" for f in args.forward) if args.net else "none", "-display", "none",
         "-serial", f"unix:{serial_sock},server=on,wait=off", "-qmp", f"unix:{qmp_sock},server=on,wait=off",
     ]
     print(f"[vm] {accel}, entry '{args.entry}': {cmdline}")
@@ -371,7 +385,7 @@ def main():
     finally:
         qemu.kill()
         qemu.wait()
-        for n in ("vmlinuz", "initrd.img"):
+        for n in ("vmlinuz", "initrd.img", "grubenv"):
             os.remove(os.path.join(tmp, n))
     print(f"[vm] done in {time.time() - t0:.1f} s; serial log: {serial_log}")
     return rc

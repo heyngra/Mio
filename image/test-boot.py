@@ -55,6 +55,107 @@ def make_corrupt_copy(image, tmp, wipe_trailer):
     subprocess.run(["qemu-io", "-f", "qcow2", *writes, out], check=True)
     return out
 
+def esp_env(image, tmp, *assignments):
+    env = os.path.join(tmp, "grubenv")
+    subprocess.run(["mcopy", "-n", "-o", "-i", f"{image}@@1M", "::EFI/debian/grubenv", env], check=True)
+    if assignments:
+        subprocess.run(["grub-editenv", env, "set", *assignments], check=True)
+        subprocess.run(["mcopy", "-o", "-i", f"{image}@@1M", env, "::EFI/debian/grubenv"], check=True)
+    return dict(l.split("=", 1) for l in open(env).read().splitlines() if "=" in l and not l.startswith("#"))
+
+def make_trial_copy(image, tmp, good):
+    out = os.path.join(tmp, "trial.img")
+    shutil.copyfile(image, out)
+    dump = subprocess.run(["sfdisk", "-d", out], capture_output=True, text=True, check=True).stdout
+    line = next(l for l in dump.splitlines() if "root-a" in l)
+    start, size = (int(re.search(rf"{k}=\s*(\d+)", line).group(1)) for k in ("start", "size"))
+    end = max(int(re.search(r"start=\s*(\d+)", l).group(1)) + int(re.search(r"size=\s*(\d+)", l).group(1))
+              for l in dump.splitlines() if "start=" in l)
+    with open(out, "r+b") as f:
+        f.truncate((end + size + 2048) * 512)
+    subprocess.run(["sfdisk", "--quiet", "--relocate", "gpt-bak-std", out], check=True)
+    subprocess.run(["sfdisk", "--quiet", "--append", out], input=f'start={end}, size={size}, type=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709, name="root-b"\n',
+                   text=True, check=True)
+    if good:
+        subprocess.run(["dd", f"if={out}", f"of={out}", "bs=512", f"skip={start}", f"seek={end}", f"count={size}",
+                        "conv=notrunc", "status=none"], check=True)
+    a_k = esp_env(out, tmp)["a_k"]
+    esp_env(out, tmp, f"b_k={a_k}", "trial=b", "tries=3")
+    return out
+
+def run_trial(image, kind, secure, cpus, timeout):
+    tmp = tempfile.mkdtemp(prefix="mio-trial-")
+    serial_log = os.path.join(tmp, "serial.log")
+    disk = make_trial_copy(image, tmp, good=(kind == "good"))
+    vars_copy = os.path.join(tmp, "vars.fd")
+    if secure:
+        code, machine = f"{OVMF_DIR}/OVMF_CODE_4M.secboot.fd", "q35,smm=on"
+        shutil.copy(f"{OVMF_DIR}/OVMF_VARS_4M.ms.fd", vars_copy)
+    else:
+        code, machine = f"{OVMF_DIR}/OVMF_CODE_4M.fd", "q35"
+        shutil.copy(f"{OVMF_DIR}/OVMF_VARS_4M.fd", vars_copy)
+    accel = pick_accel()
+    cmd = [
+        "qemu-system-x86_64", "-machine", f"{machine},accel={accel}",
+        "-cpu", "host" if accel == "kvm" else "max", "-smp", str(cpus), "-m", "3G",
+        "-drive", f"if=pflash,format=raw,unit=0,file={code},readonly=on",
+        "-drive", f"if=pflash,format=raw,unit=1,file={vars_copy}",
+        "-device", "qemu-xhci,id=xhci",
+        "-drive", f"if=none,id=stick,format=raw,file={disk}",
+        "-device", "usb-storage,bus=xhci.0,drive=stick,id=stickdev,bootindex=0",
+        "-nic", "none", "-display", "none", "-serial", f"file:{serial_log}",
+    ]
+    if secure:
+        cmd[1:1] = ["-global", "driver=cfi.pflash01,property=secure,value=on"]
+    print(f"[trial] {kind}, secure boot {'on' if secure else 'off'}, {accel} accel; log: {serial_log}")
+    qemu = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    text, started = "", time.time()
+    try:
+        while time.time() - started < timeout and qemu.poll() is None:
+            time.sleep(0.25)
+            try:
+                with open(serial_log, "r", errors="replace") as f:
+                    text = f.read()
+            except FileNotFoundError:
+                continue
+            if re.search(r"Kernel command line: .*\n" if secure else r"MIO: SECUREBOOT .*\n", text):
+                break
+    finally:
+        if qemu.poll() is None:
+            qemu.kill()
+        out = qemu.communicate()[0]
+    env = esp_env(disk, tmp)
+    tried_b = text.count("waiting for /dev/disk/by-partlabel/root-b")
+    tried_a = text.count("waiting for /dev/disk/by-partlabel/root-a")
+    sb = (re.search(r"MIO: SECUREBOOT (.*)", text) or [None, ""])[1].strip()
+    failures = []
+
+    def check(name, ok, detail=""):
+        print(f"[trial] {'PASS' if ok else 'FAIL'}  {name} {detail}")
+        if not ok:
+            failures.append(name)
+
+    if secure:
+        cmdline = (re.search(r"Kernel command line: (.*)", text) or [None, ""])[1].strip()
+        check("firmware booted shim and GRUB with Secure Boot on", "UEFI Secure Boot is enabled" in text)
+        check("GRUB booted slot b's kernel", f"/k/{env.get('b_k')}/vmlinuz" in cmdline and "mio.slot=b" in cmdline.split(), cmdline)
+        check("GRUB counted the try down (save_env)", env.get("tries") == "2", f"tries={env.get('tries')}")
+        print("[trial] info  stops at the kernel: SMM under nested KVM in WSL crashes the guest kernel")
+    else:
+        check("booted to userspace", "MIO: BOOT_OK" in text)
+        check("secure boot off", "enabled" not in sb.lower(), sb)
+    if kind == "good" and not secure:
+        check("booted the trial slot b", tried_b == 1 and tried_a == 0, f"(b tried {tried_b}, a tried {tried_a})")
+        check("GRUB counted the try down (save_env)", env.get("tries") == "2", f"tries={env.get('tries')}")
+    elif kind == "fail":
+        check("tried slot b three times, then fell back to a", tried_b == 3 and tried_a == 1, f"(b tried {tried_b}, a tried {tried_a})")
+        check("tries used up", env.get("tries") == "0", f"tries={env.get('tries')}")
+    if failures and out.strip():
+        print(out.strip())
+    shutil.rmtree(tmp, ignore_errors=True) if not failures else print(f"[trial] kept: {tmp}")
+    print("[trial] RESULT:", "PASS" if not failures else "FAIL (" + ", ".join(failures) + ")")
+    return 1 if failures else 0
+
 def cpu_budget():
     return max(2, int(os.environ.get("MIO_VM_CPUS") or 0) or (os.cpu_count() or 4) // 2)
 
@@ -64,7 +165,10 @@ def run_suite(image):
     main_cpus, corrupt_cpus = str(max(2, budget - 2)), "1"
     print(f"[suite] {budget} CPUs for the VMs: {main_cpus} for the full boot, {corrupt_cpus} for each damaged-image boot")
     runs = [("boot, stick pulled", ["--cpus", main_cpus]), ("damaged root image", ["--corrupt", "end", "--cpus", corrupt_cpus]),
-            ("damaged root image, no trailer", ["--corrupt", "end-no-trailer", "--cpus", corrupt_cpus])]
+            ("damaged root image, no trailer", ["--corrupt", "end-no-trailer", "--cpus", corrupt_cpus]),
+            ("trial slot", ["--trial", "good", "--cpus", corrupt_cpus]),
+            ("trial slot, secure boot", ["--trial", "good", "--secure-boot", "--cpus", corrupt_cpus]),
+            ("trial slot that fails, fallback", ["--trial", "fail", "--cpus", corrupt_cpus])]
     procs = [(name, subprocess.Popen([sys.executable, me, image, *extra], stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, text=True)) for name, extra in runs]
     failed = []
@@ -100,10 +204,16 @@ def main():
     ap.add_argument("--corrupt", choices=["end", "end-no-trailer"],
                     help="damage the end of the root image (squashfs tables) on a temporary copy and expect the "
                          "initramfs to explain what is wrong instead of a cryptic mount error")
-    ap.add_argument("--suite", action="store_true", help="run the normal boot and both --corrupt checks in parallel")
+    ap.add_argument("--trial", choices=["good", "fail"],
+                    help="on a copy with root-b and a pending trial of slot b in grubenv: 'good' boots b and counts a try down, "
+                         "'fail' leaves root-b empty and expects three tries of b, then slot a")
+    ap.add_argument("--secure-boot", action="store_true", help="with --trial: Secure Boot firmware with the Microsoft keys")
+    ap.add_argument("--suite", action="store_true", help="run the normal boot, both --corrupt checks and both --trial checks in parallel")
     args = ap.parse_args()
     if args.suite:
         return run_suite(args.image)
+    if args.trial:
+        return run_trial(args.image, args.trial, args.secure_boot, args.cpus or 2, args.timeout)
 
     tmp = tempfile.mkdtemp(prefix="mio-qemu-")
     serial_log = os.path.join(tmp, "serial.log")
