@@ -39,6 +39,7 @@ impl App {
             self.save_failed = true;
         }
         developer_services(self.developer);
+        self.update_listener(self.developer);
         if self.screen == Screen::Settings {
             self.sync_settings();
         }
@@ -53,6 +54,7 @@ impl App {
         let saved = self.restore_wifi_profiles();
         self.auto_join(saved);
         watch_routes();
+        self.check_boot();
         self.init_sound();
         self.init_bluetooth();
         self.developer = self
@@ -63,6 +65,7 @@ impl App {
             .is_some_and(|v| v == "on");
         if self.developer {
             developer_services(true);
+            self.update_listener(true);
         }
         if let Err(e) = mio_system::keys::watch(|key| post(move |app| app.media_key(key))) {
             eprintln!("mio: media keys unavailable: {e:#}");
@@ -688,6 +691,9 @@ impl App {
             Action::SelectOutput(id) => self.choose_output(&id),
             Action::PauseOnDisconnect => self.toggle_pause_on_disconnect(),
             Action::DeveloperMode => self.toggle_developer_mode(),
+            Action::InstallUpdate => self.install_update(),
+            Action::DeclineUpdate => self.decline_update(),
+            Action::HideUpdateProgress => self.hide_update_progress(),
             Action::ForgetDevice => self.forget_device(),
             Action::RescanWifi => {
                 self.wifi_refreshing = false;
