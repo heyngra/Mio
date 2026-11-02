@@ -93,12 +93,14 @@ mountroot()
 	. /scripts/functions
 
 	slot=a
+	rootdev=
 	nocopy=0
 	mio_splash=0
 	for x in $(cat /proc/cmdline); do
 		case "$x" in
 		splash) [ -x /bin/plymouth ] || [ -x /usr/bin/plymouth ] || [ -x /sbin/plymouth ] && mio_splash=1 ;;
 		mio.slot=*) slot="${x#mio.slot=}" ;;
+		mio.root=PARTUUID=*) rootdev="/dev/disk/by-partuuid/${x#mio.root=PARTUUID=}" ;;
 		mio.nocopy) nocopy=1 ;;
 		esac
 	done
@@ -107,7 +109,7 @@ mountroot()
 		modprobe "$m" 2>/dev/null
 	done
 
-	dev="/dev/disk/by-partlabel/root-$slot"
+	dev="${rootdev:-/dev/disk/by-partlabel/root-$slot}"
 	mio_say "waiting for $dev"
 	mio_message find
 	i=0

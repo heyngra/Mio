@@ -1,0 +1,14 @@
+[Unit]
+Description=Mio: restart a trial boot of an update that was not kept
+ConditionKernelCommandLine=mio.slot=b
+ConditionKernelCommandLine=mio.mode=player
+After=local-fs.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/mio update --watchdog
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

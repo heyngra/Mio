@@ -8,6 +8,7 @@ update-initramfs -c -k all
 rm -f /etc/systemd/system/*.wants/mio-logs.service /etc/systemd/system/*.wants/mio-logs-http.service
 systemctl enable mio-boot-check.service
 systemctl enable mio-player.service
+systemctl enable mio-trial-watchdog.service
 systemctl enable seatd.service 2>/dev/null || true
 systemctl enable bluetooth.service 2>/dev/null || true
 systemctl enable iwd.service systemd-networkd.service systemd-resolved.service systemd-timesyncd.service 2>/dev/null || true
