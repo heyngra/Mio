@@ -1285,7 +1285,10 @@ impl App {
         if let Some(ui) = self.ui() {
             ui.set_player_screen(true);
         }
-        self.tune = crate::tune::Tune::default();
+        self.tune = crate::tune::Tune {
+            audio_delay: self.sound.delay_now(),
+            ..crate::tune::Tune::default()
+        };
         self.apply_tune();
         self.sync_menu();
         self.sync_player();

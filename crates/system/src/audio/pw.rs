@@ -60,6 +60,7 @@ struct Sink {
     codec: Option<String>,
     volumes: Vec<f32>,
     mute: bool,
+    latency_ns: Option<i64>,
     proxy: Node,
     _listener: Option<NodeListener>,
 }
@@ -191,6 +192,18 @@ fn session(
                             }
                         })
                         .param(move |_seq, kind, _index, _next, pod| {
+                            if kind == ParamType::Latency {
+                                let Some(Value::Object(o)) = pod.and_then(parse) else {
+                                    return;
+                                };
+                                if let Some(ns) = latency_of(&o)
+                                    && let Some(sink) = s2.borrow_mut().sinks.get_mut(&id)
+                                {
+                                    sink.latency_ns = Some(ns);
+                                }
+                                e2();
+                                return;
+                            }
                             if kind != ParamType::Props {
                                 return;
                             }
@@ -212,7 +225,7 @@ fn session(
                             e2();
                         })
                         .register();
-                    node.subscribe_params(&[ParamType::Props]);
+                    node.subscribe_params(&[ParamType::Props, ParamType::Latency]);
                     let name = props.and_then(|p| p.get("node.name")).unwrap_or_default();
                     st.borrow_mut().sinks.insert(
                         id,
@@ -224,6 +237,7 @@ fn session(
                             codec: None,
                             volumes: Vec::new(),
                             mute: false,
+                            latency_ns: None,
                             proxy: node,
                             _listener: Some(listener),
                         },
@@ -483,6 +497,7 @@ fn outputs(s: &State) -> Vec<Output> {
                 selected: is_default,
                 volume,
                 mute: sink.mute,
+                latency_ms: sink.latency_ns.map(latency_ms),
             });
             continue;
         }
@@ -506,6 +521,7 @@ fn outputs(s: &State) -> Vec<Output> {
                 selected: is_default,
                 volume,
                 mute: sink.mute,
+                latency_ms: None,
             });
             continue;
         }
@@ -531,10 +547,31 @@ fn outputs(s: &State) -> Vec<Output> {
                 selected: is_default && on,
                 volume: if on { volume } else { 0.0 },
                 mute: on && sink.mute,
+                latency_ms: None,
             });
         }
     }
     list
+}
+
+fn latency_of(o: &Object) -> Option<i64> {
+    let mut input = false;
+    let mut ns = None;
+    for p in &o.properties {
+        match (p.key, &p.value) {
+            (ss::SPA_PARAM_LATENCY_direction, Value::Id(d)) => {
+                input = d.0 == ss::SPA_DIRECTION_INPUT;
+            }
+            (ss::SPA_PARAM_LATENCY_maxNs, Value::Long(v)) => ns = Some(*v),
+            _ => {}
+        }
+    }
+    if input { ns } else { None }
+}
+
+fn latency_ms(ns: i64) -> u32 {
+    let ms = (ns.max(0) as f64 / 1_000_000.0 / 10.0).round() * 10.0;
+    ms as u32
 }
 
 fn pod_bytes(value: &Value) -> Option<Vec<u8>> {
@@ -637,6 +674,13 @@ fn command(s: &State, cmd: Cmd) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rounds_latency_to_ten_milliseconds() {
+        assert_eq!(latency_ms(183_400_000), 180);
+        assert_eq!(latency_ms(186_000_000), 190);
+        assert_eq!(latency_ms(-5), 0);
+    }
 
     #[test]
     fn reads_the_default_sink_name() {
