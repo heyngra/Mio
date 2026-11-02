@@ -1,0 +1,569 @@
+pub mod gpt;
+pub mod grubenv;
+pub mod remote;
+#[cfg(target_os = "linux")]
+mod stick;
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail};
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+
+pub use grubenv::Env;
+#[cfg(target_os = "linux")]
+pub use stick::{Stick, booted_slot};
+
+const MIB: usize = 1 << 20;
+pub const TRIES: &str = "3";
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct FileInfo {
+    pub size: u64,
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct Manifest {
+    pub version: String,
+    pub kernel: String,
+    pub root: FileInfo,
+    pub vmlinuz: FileInfo,
+    pub initrd: FileInfo,
+}
+
+impl Manifest {
+    fn check(&self) -> Result<()> {
+        let hex = |s: &str, len| s.len() == len && s.bytes().all(|b| b.is_ascii_hexdigit());
+        if !hex(&self.kernel, 16) {
+            bail!(
+                "the manifest's kernel id {:?} is not 16 hex digits",
+                self.kernel
+            );
+        }
+        for f in [&self.root, &self.vmlinuz, &self.initrd] {
+            if !hex(&f.sha256, 64) {
+                bail!("the manifest has a malformed sha256 {:?}", f.sha256);
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    Kernel,
+    Root,
+    Verify,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Progress {
+    pub step: Step,
+    pub done: u64,
+    pub total: u64,
+}
+
+pub struct Target {
+    pub root_b: PathBuf,
+    pub root_b_uuid: Option<String>,
+    pub esp: PathBuf,
+}
+
+impl Target {
+    fn env_path(&self) -> PathBuf {
+        self.esp.join("EFI/debian/grubenv")
+    }
+}
+
+fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_resolve(Some(Duration::from_secs(10)))
+        .timeout_connect(Some(Duration::from_secs(10)))
+        .timeout_recv_response(Some(Duration::from_secs(30)))
+        .timeout_recv_body(Some(Duration::from_secs(30 * 60)))
+        .user_agent(concat!("Mio/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .into()
+}
+
+fn url(base: &str, name: &str) -> String {
+    format!("{}/{name}", base.trim_end_matches('/'))
+}
+
+pub fn fetch_manifest(base: &str) -> Result<Manifest> {
+    let body = agent()
+        .get(url(base, "manifest.json"))
+        .call()
+        .with_context(|| format!("cannot reach {base}"))?
+        .into_body()
+        .with_config()
+        .limit(64 * 1024)
+        .read_to_vec()?;
+    let manifest: Manifest = serde_json::from_slice(&body).context("the manifest is not valid")?;
+    manifest.check()?;
+    Ok(manifest)
+}
+
+fn hex(digest: &[u8]) -> String {
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn download(
+    agent: &ureq::Agent,
+    url: &str,
+    want: &FileInfo,
+    step: Step,
+    progress: &mut dyn FnMut(Progress),
+    sink: &mut dyn FnMut(&[u8]) -> Result<()>,
+) -> Result<()> {
+    let mut reader = agent
+        .get(url)
+        .call()
+        .with_context(|| format!("cannot download {url}"))?
+        .into_body()
+        .into_with_config()
+        .limit(want.size + 1)
+        .reader();
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; MIB];
+    let mut done = 0u64;
+    let mut reported = 0u64;
+    loop {
+        let n = reader
+            .read(&mut buf)
+            .with_context(|| format!("the download of {url} broke off"))?;
+        if n == 0 {
+            break;
+        }
+        done += n as u64;
+        if done > want.size {
+            bail!(
+                "{url} is bigger than the manifest says ({} bytes)",
+                want.size
+            );
+        }
+        hasher.update(&buf[..n]);
+        sink(&buf[..n])?;
+        if done - reported >= 8 * MIB as u64 || done == want.size {
+            reported = done;
+            progress(Progress {
+                step,
+                done,
+                total: want.size,
+            });
+        }
+    }
+    if done != want.size {
+        bail!("{url} ended after {done} of {} bytes", want.size);
+    }
+    if hex(&hasher.finalize()) != want.sha256 {
+        bail!("{url} does not match its checksum");
+    }
+    Ok(())
+}
+
+fn file_matches(path: &Path, want: &FileInfo) -> bool {
+    let Ok(mut f) = File::open(path) else {
+        return false;
+    };
+    if f.metadata().map(|m| m.len()).ok() != Some(want.size) {
+        return false;
+    }
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; MIB];
+    loop {
+        match f.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => hasher.update(&buf[..n]),
+            Err(_) => return false,
+        }
+    }
+    hex(&hasher.finalize()) == want.sha256
+}
+
+fn sync_dir(path: &Path) {
+    if let Ok(dir) = File::open(path) {
+        let _ = dir.sync_all();
+    }
+}
+
+fn install_kernel(
+    agent: &ureq::Agent,
+    base: &str,
+    m: &Manifest,
+    esp: &Path,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<()> {
+    let kdir = esp.join("k");
+    let dir = kdir.join(&m.kernel);
+    let files = [("vmlinuz", &m.vmlinuz), ("initrd.img", &m.initrd)];
+    if files
+        .iter()
+        .all(|(name, want)| file_matches(&dir.join(name), want))
+    {
+        return Ok(());
+    }
+    let tmp = kdir.join(format!("{}.tmp", m.kernel));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).with_context(|| format!("cannot create {}", tmp.display()))?;
+    for (name, want) in files {
+        let path = tmp.join(name);
+        let mut out =
+            File::create(&path).with_context(|| format!("cannot create {}", path.display()))?;
+        download(
+            agent,
+            &url(base, name),
+            want,
+            Step::Kernel,
+            progress,
+            &mut |chunk| out.write_all(chunk).context("cannot write to the ESP"),
+        )?;
+        out.sync_all()?;
+    }
+    sync_dir(&tmp);
+    let _ = fs::remove_dir_all(&dir);
+    fs::rename(&tmp, &dir).context("cannot move the new kernel into place")?;
+    sync_dir(&kdir);
+    if !files
+        .iter()
+        .all(|(name, want)| file_matches(&dir.join(name), want))
+    {
+        bail!("the kernel on the ESP does not match its checksum after writing");
+    }
+    Ok(())
+}
+
+fn remove_unused_kernels(esp: &Path, keep: &[&str]) {
+    let Ok(entries) = fs::read_dir(esp.join("k")) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if !keep.iter().any(|k| name.to_str() == Some(k)) {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+fn device_size(f: &mut File) -> Result<u64> {
+    let size = f.seek(SeekFrom::End(0))?;
+    f.seek(SeekFrom::Start(0))?;
+    Ok(size)
+}
+
+#[cfg(target_os = "linux")]
+fn drop_cache(f: &File) {
+    use std::os::fd::AsRawFd;
+    unsafe {
+        libc::posix_fadvise(f.as_raw_fd(), 0, 0, libc::POSIX_FADV_DONTNEED);
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn drop_cache(_f: &File) {}
+
+fn install_root(
+    agent: &ureq::Agent,
+    base: &str,
+    want: &FileInfo,
+    root_b: &Path,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<()> {
+    let mut dev = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(root_b)
+        .with_context(|| format!("cannot open {}", root_b.display()))?;
+    let room = device_size(&mut dev)?;
+    if want.size > room {
+        bail!(
+            "the new system ({} MiB) does not fit in root-b ({} MiB)",
+            want.size / MIB as u64,
+            room / MIB as u64
+        );
+    }
+    dev.write_all(&vec![0u8; MIB.min(room as usize)])?;
+    dev.sync_all()?;
+    let mut head = Vec::with_capacity(MIB);
+    let mut at = 0u64;
+    download(
+        agent,
+        &url(base, "root.img"),
+        want,
+        Step::Root,
+        progress,
+        &mut |mut chunk| {
+            if head.len() < MIB {
+                let n = (MIB - head.len()).min(chunk.len());
+                head.extend_from_slice(&chunk[..n]);
+                at += n as u64;
+                chunk = &chunk[n..];
+                if chunk.is_empty() {
+                    return Ok(());
+                }
+                dev.seek(SeekFrom::Start(at))?;
+            }
+            dev.write_all(chunk).context("cannot write to root-b")?;
+            at += chunk.len() as u64;
+            Ok(())
+        },
+    )?;
+    dev.sync_all()?;
+    dev.seek(SeekFrom::Start(0))?;
+    dev.write_all(&head).context("cannot write to root-b")?;
+    dev.sync_all()?;
+    drop_cache(&dev);
+    dev.seek(SeekFrom::Start(0))?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; MIB];
+    let mut left = want.size;
+    while left > 0 {
+        let n = (left as usize).min(MIB);
+        dev.read_exact(&mut buf[..n])
+            .context("cannot read root-b back")?;
+        hasher.update(&buf[..n]);
+        left -= n as u64;
+        if left.is_multiple_of(64 * MIB as u64) {
+            progress(Progress {
+                step: Step::Verify,
+                done: want.size - left,
+                total: want.size,
+            });
+        }
+    }
+    if hex(&hasher.finalize()) != want.sha256 {
+        bail!("root-b does not read back what was written: the stick may be failing");
+    }
+    Ok(())
+}
+
+pub fn install(
+    base: &str,
+    target: &Target,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<Manifest> {
+    install_with(base, target, &mut |_| Ok(()), progress)
+}
+
+pub fn install_with(
+    base: &str,
+    target: &Target,
+    make_room: &mut dyn FnMut(u64) -> Result<()>,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<Manifest> {
+    let manifest = fetch_manifest(base)?;
+    let env_path = target.env_path();
+    let mut env = Env::read(&env_path)?;
+    let a_k = env.get("a_k").unwrap_or_default().to_owned();
+    if a_k.is_empty() {
+        bail!("grubenv names no kernel for slot a");
+    }
+    if let Some(uuid) = &target.root_b_uuid
+        && env.get("a_root") == Some(uuid.as_str())
+    {
+        bail!("root-b is the running system; restart once and try again");
+    }
+    drop_trial(&mut env);
+    env.write(&env_path)?;
+    remove_unused_kernels(&target.esp, &[&a_k, &manifest.kernel]);
+    make_room(manifest.root.size)?;
+    let agent = agent();
+    install_kernel(&agent, base, &manifest, &target.esp, progress)?;
+    install_root(&agent, base, &manifest.root, &target.root_b, progress)?;
+    env.set("b_k", &manifest.kernel);
+    env.set("b_root", target.root_b_uuid.as_deref().unwrap_or_default());
+    env.set("trial", "b");
+    env.set("tries", TRIES);
+    env.write(&env_path)?;
+    Ok(manifest)
+}
+
+#[cfg(target_os = "linux")]
+pub fn install_on_stick(base: &str, progress: &mut dyn FnMut(Progress)) -> Result<Manifest> {
+    let stick = Stick::open()?;
+    install_with(
+        base,
+        &stick.target,
+        &mut |need| stick.make_room(need),
+        progress,
+    )
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn install_on_stick(_base: &str, _progress: &mut dyn FnMut(Progress)) -> Result<Manifest> {
+    bail!("updates run only on the Mio stick")
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Trial {
+    None,
+    Running,
+    Rejected,
+    FellBack,
+}
+
+pub const REJECTED: &str = "failed";
+
+pub fn trial_of(env: &Env, booted: &str) -> Trial {
+    match (booted, env.get("trial"), env.get("tries")) {
+        ("b", Some("b"), _) => Trial::Running,
+        ("b", Some(REJECTED), _) => Trial::Rejected,
+        ("a", Some("b"), Some("0")) | ("a", Some(REJECTED), _) => Trial::FellBack,
+        _ => Trial::None,
+    }
+}
+
+pub fn drop_trial(env: &mut Env) {
+    env.set("trial", "");
+    env.set("b_k", "");
+    env.set("b_root", "");
+    env.set("tries", "0");
+}
+
+pub fn promote(env: &mut Env, new_root: &str) -> Result<()> {
+    let new_k = env.get("b_k").unwrap_or_default().to_owned();
+    if new_k.is_empty() || new_root.is_empty() {
+        bail!("grubenv has no trial slot to keep");
+    }
+    env.set("a_k", &new_k);
+    env.set("a_root", new_root);
+    drop_trial(env);
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+pub fn check_boot() -> Result<Trial> {
+    Stick::find()?.check_boot()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn check_boot() -> Result<Trial> {
+    Ok(Trial::None)
+}
+
+#[cfg(target_os = "linux")]
+pub fn mark_good() -> Result<()> {
+    Stick::find()?.mark_good()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn mark_good() -> Result<()> {
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+pub fn trial_now() -> Result<Trial> {
+    Stick::find()?.trial()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn trial_now() -> Result<Trial> {
+    Ok(Trial::None)
+}
+
+#[cfg(target_os = "linux")]
+pub fn reject_trial() -> Result<()> {
+    Stick::find()?.reject_trial()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn reject_trial() -> Result<()> {
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+pub fn forget_failed_trial() -> Result<()> {
+    Stick::find()?.forget_failed_trial()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn forget_failed_trial() -> Result<()> {
+    Ok(())
+}
+
+pub const BACKUP: &str = "mio-before-update";
+
+fn unchanged(src: &fs::Metadata, dst: &Path) -> bool {
+    fs::metadata(dst).is_ok_and(|d| {
+        d.is_file()
+            && d.len() == src.len()
+            && d.modified().ok().is_some()
+            && d.modified().ok() == src.modified().ok()
+    })
+}
+
+fn remove_any(path: &Path) -> std::io::Result<()> {
+    if fs::symlink_metadata(path)?.is_dir() {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
+    }
+}
+
+fn sync_tree(from: &Path, to: &Path) -> Result<()> {
+    if fs::symlink_metadata(to).is_ok_and(|m| !m.is_dir()) {
+        fs::remove_file(to)?;
+    }
+    fs::create_dir_all(to)?;
+    let mut seen = std::collections::HashSet::new();
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let dst = to.join(&name);
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            seen.insert(name);
+            sync_tree(&entry.path(), &dst)?;
+        } else if kind.is_file() {
+            seen.insert(name.clone());
+            let meta = entry.metadata()?;
+            if unchanged(&meta, &dst) {
+                continue;
+            }
+            let mut part_name = std::ffi::OsString::from(".");
+            part_name.push(&name);
+            part_name.push(".part");
+            let part = to.join(part_name);
+            fs::copy(entry.path(), &part)
+                .with_context(|| format!("cannot copy {}", entry.path().display()))?;
+            let f = OpenOptions::new().write(true).open(&part)?;
+            if let Ok(t) = meta.modified() {
+                f.set_modified(t)?;
+            }
+            f.sync_all()?;
+            drop(f);
+            if fs::symlink_metadata(&dst).is_ok_and(|m| m.is_dir()) {
+                fs::remove_dir_all(&dst)?;
+            }
+            fs::rename(&part, &dst)?;
+        }
+    }
+    for entry in fs::read_dir(to)? {
+        let entry = entry?;
+        if !seen.contains(&entry.file_name()) {
+            remove_any(&entry.path())?;
+        }
+    }
+    sync_dir(to);
+    Ok(())
+}
+
+pub fn backup_data(mount: &Path) -> Result<()> {
+    let from = mount.join("mio");
+    if !from.is_dir() {
+        return Ok(());
+    }
+    let to = mount.join(BACKUP);
+    let done = mount.join(format!("{BACKUP}.done"));
+    let _ = fs::remove_dir_all(mount.join(format!("{BACKUP}.tmp")));
+    let _ = fs::remove_file(&done);
+    sync_dir(mount);
+    sync_tree(&from, &to).context("cannot back up the saved data")?;
+    File::create(&done)?.sync_all()?;
+    sync_dir(mount);
+    Ok(())
+}

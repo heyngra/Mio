@@ -3828,6 +3828,7 @@ dependencies = [
  "mio-store",
  "mio-system",
  "mio-ui",
+ "mio-update",
 ]
 
 [[package]]
@@ -3900,6 +3901,7 @@ dependencies = [
  "mio-store",
  "mio-system",
  "mio-torrent",
+ "mio-update",
  "raw-window-handle",
  "serde",
  "serde_json",
@@ -3907,6 +3909,19 @@ dependencies = [
  "slint-build",
  "slint-interpreter",
  "wayland-client",
+]
+
+[[package]]
+name = "mio-update"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "libc",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "ureq",
 ]
 
 [[package]]

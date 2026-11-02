@@ -12,6 +12,7 @@ members = [
     "spikes/slint-mpv",
     "crates/torrent",
     "crates/extensions",
+    "crates/update",
     "xtask",
 ]
 
@@ -33,6 +34,7 @@ mio-ui = { path = "crates/ui" }
 mio-system = { path = "crates/system" }
 mio-torrent = { path = "crates/torrent" }
 mio-extensions = { path = "crates/extensions" }
+mio-update = { path = "crates/update" }
 
 [patch.crates-io]
 librqbit = { path = "vendor/librqbit" }
