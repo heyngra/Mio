@@ -7,3 +7,4 @@ DHCP=yes
 
 [DHCPv4]
 RouteMetric=100
+MulticastDNS=yes

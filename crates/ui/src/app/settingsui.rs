@@ -236,6 +236,7 @@ impl App {
             output_extra: &output_extra,
             bluetooth: &bluetooth,
             pause_on_disconnect: self.sound.pause_on_disconnect(),
+            developer: self.developer,
         };
         let page = self.settings.page(&view);
         let key_stop = if self.settings.in_page {

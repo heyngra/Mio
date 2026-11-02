@@ -65,6 +65,7 @@ pub enum Action {
     EjectStick,
     SelectOutput(String),
     PauseOnDisconnect,
+    DeveloperMode,
     ForgetDevice,
     RescanWifi,
     ForgetNetwork,

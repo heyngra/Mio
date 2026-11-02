@@ -29,6 +29,21 @@ impl Hardware {
 }
 
 impl App {
+    pub(super) fn toggle_developer_mode(&mut self) {
+        self.developer = !self.developer;
+        if self
+            .store
+            .set_setting(DEVELOPER, if self.developer { "on" } else { "off" })
+            .is_err()
+        {
+            self.save_failed = true;
+        }
+        developer_services(self.developer);
+        if self.screen == Screen::Settings {
+            self.sync_settings();
+        }
+    }
+
     pub(super) fn init_system(&mut self) {
         if let (Some(light), Some(percent)) = (&self.backlight, self.prefs.brightness)
             && let Err(e) = light.set_percent(percent)
@@ -40,6 +55,15 @@ impl App {
         watch_routes();
         self.init_sound();
         self.init_bluetooth();
+        self.developer = self
+            .store
+            .setting(DEVELOPER)
+            .ok()
+            .flatten()
+            .is_some_and(|v| v == "on");
+        if self.developer {
+            developer_services(true);
+        }
         if let Err(e) = mio_system::keys::watch(|key| post(move |app| app.media_key(key))) {
             eprintln!("mio: media keys unavailable: {e:#}");
         }
@@ -663,6 +687,7 @@ impl App {
             Action::EjectStick => self.eject_stick(),
             Action::SelectOutput(id) => self.choose_output(&id),
             Action::PauseOnDisconnect => self.toggle_pause_on_disconnect(),
+            Action::DeveloperMode => self.toggle_developer_mode(),
             Action::ForgetDevice => self.forget_device(),
             Action::RescanWifi => {
                 self.wifi_refreshing = false;
@@ -719,4 +744,18 @@ fn connect_blocking(
         }
     }
     client.connect(&target).map_err(|e| format!("{e:#}"))
+}
+
+const DEVELOPER: &str = "developer_mode";
+
+fn developer_services(on: bool) {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    std::thread::spawn(move || {
+        let _ = std::process::Command::new("systemctl")
+            .arg(if on { "start" } else { "stop" })
+            .args(["mio-logs.service", "mio-logs-http.service"])
+            .status();
+    });
 }

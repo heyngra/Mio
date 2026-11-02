@@ -1,0 +1,33 @@
+#!/bin/sh
+report() {
+	echo "== $(date -u) $(uname -r)"
+	echo "== app"
+	tail -n 4000 /run/mio/player.log 2>/dev/null
+	echo "== boot"
+	journalctl -b --no-pager -o short-monotonic 2>/dev/null | grep -E 'MIO:|bluetoothd|Bluetooth:|btusb|wireplumber' | tail -n 400
+	echo "== bluetoothctl"
+	timeout 3 bluetoothctl show 2>&1 | head -n 20
+	for d in $(timeout 3 bluetoothctl devices 2>/dev/null | cut -d' ' -f2); do timeout 3 bluetoothctl info "$d" 2>&1 | head -n 25; done
+	echo "== wpctl"
+	XDG_RUNTIME_DIR=/run/user/0 timeout 3 wpctl status 2>&1 | head -n 40
+	echo "== wireplumber"
+	grep -iE 'bluez|bluetooth|a2dp|error' /run/mio/wireplumber.log 2>/dev/null | tail -n 200
+	echo "== dmesg"
+	dmesg 2>/dev/null | grep -iE 'bluetooth|btusb|firmware' | tail -n 60
+}
+
+if [ "$1" = "-" ]; then
+	report 2>&1
+	exit 0
+fi
+
+esp=$(readlink -f /dev/disk/by-partlabel/ESP 2>/dev/null)
+[ -b "$esp" ] || exit 0
+mnt=/run/mio/esp
+mkdir -p "$mnt"
+mount -t vfat -o rw,noatime,flush "$esp" "$mnt" 2>/dev/null || exit 0
+out="$mnt/mio-logs.txt"
+report >"$out.tmp" 2>&1
+mv -f "$out.tmp" "$out"
+sync
+umount "$mnt"
