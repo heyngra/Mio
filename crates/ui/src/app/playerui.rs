@@ -286,6 +286,8 @@ impl App {
         let step = |label: &str, value: String| StepData {
             label: label.into(),
             value: value.into(),
+            sub: Default::default(),
+            reset: false,
         };
         let switch = |label: &str, on: bool| SwitchData {
             label: label.into(),
@@ -312,7 +314,11 @@ impl App {
             ),
             Menu::Audio => (
                 vec![
-                    step("Delay", delay_text(t.audio_delay)),
+                    StepData {
+                        sub: self.output_delay_label().into(),
+                        reset: t.audio_delay != 0,
+                        ..step("Delay", delay_text(t.audio_delay))
+                    },
                     step("Volume boost", t.boost_text()),
                 ],
                 Vec::new(),
@@ -424,11 +430,16 @@ impl App {
                 self.sync_sheet();
             }
             (Menu::Audio, _) => {
-                self.tune.step_audio_delay(direction);
+                if direction == 0 {
+                    self.tune.audio_delay = 0;
+                } else {
+                    self.tune.step_audio_delay(direction);
+                }
                 self.player.set_property(
                     "audio-delay",
                     (self.tune.audio_delay as f64 / 1000.0).to_string(),
                 );
+                self.output_delay_changed();
             }
             (Menu::Video, _) => {
                 self.tune.step_zoom(direction);

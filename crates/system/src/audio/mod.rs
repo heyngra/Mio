@@ -29,6 +29,7 @@ pub struct Output {
     pub selected: bool,
     pub volume: f32,
     pub mute: bool,
+    pub latency_ms: Option<u32>,
 }
 
 pub type OnChange = Box<dyn Fn(Vec<Output>) + Send + 'static>;
@@ -163,6 +164,7 @@ mod tests {
             selected,
             volume: 0.5,
             mute: false,
+            latency_ms: None,
         }
     }
 

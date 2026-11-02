@@ -383,15 +383,30 @@ export component Sheet inherits Rectangle {
                 height: 14px;
             }
             for step[i] in root.steps: HorizontalLayout {
-                height: 60px;
+                height: step.sub != "" ? 68px : 60px;
                 spacing: 12px;
-                Text {
-                    text: step.label;
-                    color: #ffffff;
-                    font-size: 16px;
-                    font-weight: 600;
-                    vertical-alignment: center;
+                VerticalLayout {
                     horizontal-stretch: 1;
+                    alignment: center;
+                    Text {
+                        text: step.label;
+                        color: #ffffff;
+                        font-size: 16px;
+                        font-weight: 600;
+                    }
+                    if step.sub != "": Text {
+                        text: step.sub;
+                        color: #ffffff90;
+                        font-size: 13px;
+                        overflow: elide;
+                    }
+                }
+                if step.reset: RoundButton {
+                    icon: Icons.rotate-ccw;
+                    y: (parent.height - self.height) / 2;
+                    clicked => {
+                        root.step(i, 0);
+                    }
                 }
                 RoundButton {
                     icon: Icons.minus;

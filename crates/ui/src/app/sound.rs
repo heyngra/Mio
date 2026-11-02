@@ -12,6 +12,7 @@ const ORDER: &str = "sound_order";
 const KNOWN: &str = "sound_known";
 const VOLUMES: &str = "sound_volumes";
 const PAUSE: &str = "pause_on_disconnect";
+const DELAYS: &str = "sound_delays";
 const SETTLE: Duration = Duration::from_secs(3);
 
 #[derive(Default)]
@@ -21,6 +22,8 @@ pub(super) struct Sound {
     order: Vec<String>,
     known: Vec<String>,
     volumes: HashMap<String, u8>,
+    delays: HashMap<String, i32>,
+    delay_for: Option<String>,
     pause_off: bool,
     since: Option<Instant>,
 }
@@ -40,6 +43,13 @@ impl Sound {
 
     pub(super) fn current(&self) -> Option<&Output> {
         self.outputs().iter().find(|o| o.selected)
+    }
+
+    pub(super) fn delay_now(&self) -> i32 {
+        self.current()
+            .and_then(|o| self.delays.get(&o.id))
+            .copied()
+            .unwrap_or(0)
     }
 
     pub(super) fn pause_on_disconnect(&self) -> bool {
@@ -63,6 +73,13 @@ impl Sound {
                 Some((id.to_owned(), v.parse::<u8>().ok()?.min(100)))
             })
             .collect();
+        self.delays = get(DELAYS)
+            .lines()
+            .filter_map(|l| {
+                let (id, v) = l.rsplit_once('\t')?;
+                Some((id.to_owned(), v.parse::<i32>().ok()?.clamp(-10_000, 10_000)))
+            })
+            .collect();
         self.pause_off = get(PAUSE) == "off";
     }
 
@@ -73,7 +90,15 @@ impl Sound {
             .map(|(id, v)| format!("{id}\t{v}"))
             .collect();
         volumes.sort();
+        let mut delays: Vec<String> = self
+            .delays
+            .iter()
+            .filter(|(_, v)| **v != 0)
+            .map(|(id, v)| format!("{id}\t{v}"))
+            .collect();
+        delays.sort();
         let mut ok = true;
+        ok &= store.set_setting(DELAYS, &delays.join("\n")).is_ok();
         ok &= store.set_setting(ORDER, &self.order.join("\n")).is_ok();
         ok &= store.set_setting(KNOWN, &self.known.join("\n")).is_ok();
         ok &= store.set_setting(VOLUMES, &volumes.join("\n")).is_ok();
@@ -105,8 +130,9 @@ impl App {
             .iter()
             .map(|o| {
                 format!(
-                    "{}{}{}",
+                    "{}{}{}{}",
                     o.id,
+                    o.latency_ms.map_or_else(String::new, |ms| format!(" {ms}ms")),
                     if o.selected { " *" } else { "" },
                     if o.available { "" } else { " (unplugged)" }
                 )
@@ -188,6 +214,45 @@ impl App {
             }
         }
         self.read_sink_volume();
+        self.follow_output_delay();
+        if self.screen == Screen::Player && self.view.menu.is_some() {
+            self.sync_menu();
+        }
+    }
+
+    fn follow_output_delay(&mut self) {
+        let current = self.sound.current().map(|o| o.id.clone());
+        if current == self.sound.delay_for {
+            return;
+        }
+        self.sound.delay_for = current;
+        self.tune.audio_delay = self.sound.delay_now();
+        if self.screen == Screen::Player {
+            self.player.set_property(
+                "audio-delay",
+                (self.tune.audio_delay as f64 / 1000.0).to_string(),
+            );
+            if self.view.menu.is_some() {
+                self.sync_menu();
+            }
+        }
+    }
+
+    pub(super) fn output_delay_changed(&mut self) {
+        if let Some(id) = self.sound.current().map(|o| o.id.clone()) {
+            self.sound.delays.insert(id, self.tune.audio_delay);
+            self.save_sound();
+        }
+    }
+
+    pub(super) fn output_delay_label(&self) -> String {
+        let Some(o) = self.sound.current() else {
+            return String::new();
+        };
+        match o.latency_ms {
+            Some(ms) if ms > 0 => format!("{} · {ms} ms latency", o.title),
+            _ => o.title.clone(),
+        }
     }
 
     fn output_title(&self, id: &str) -> String {
@@ -220,6 +285,7 @@ impl App {
             }
         }
         self.restore_output_volume();
+        self.follow_output_delay();
     }
 
     fn restore_output_volume(&mut self) {
@@ -305,5 +371,24 @@ impl App {
             Screen::Player => self.poke_overlay(false),
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mio_store::MemoryStore;
+
+    #[test]
+    fn delays_are_kept_per_output() {
+        let store = MemoryStore::new();
+        let mut sound = Sound::default();
+        sound.delays.insert("bluez_output.AA".into(), 300);
+        sound.delays.insert("alsa_output.pci".into(), 0);
+        assert!(sound.save(&store));
+        let mut back = Sound::default();
+        back.load(&store);
+        assert_eq!(back.delays.get("bluez_output.AA"), Some(&300));
+        assert_eq!(back.delays.get("alsa_output.pci"), None);
     }
 }
