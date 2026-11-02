@@ -1,0 +1,9 @@
+#!/bin/sh
+busybox httpd -f -p 7878 -h /usr/local/lib/mio-logs-www &
+while :; do
+	for link in /sys/class/net/*; do
+		[ -d "$link/wireless" ] || [ -d "$link/device" ] || continue
+		resolvectl mdns "${link##*/}" yes 2>/dev/null
+	done
+	sleep 15
+done

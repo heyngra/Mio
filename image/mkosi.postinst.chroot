@@ -1,10 +1,11 @@
 #!/bin/sh
 set -eu
 
-chmod 755 /usr/local/bin/mio-boot-check /usr/local/bin/mio-player /usr/local/bin/mio-report /usr/local/bin/mio-data
+chmod 755 /usr/local/bin/mio-boot-check /usr/local/bin/mio-player /usr/local/bin/mio-report /usr/local/bin/mio-data /usr/local/bin/mio-logs /usr/local/bin/mio-logs-http /usr/local/lib/mio-logs-www/cgi-bin/logs
 
 update-initramfs -c -k all
 
+rm -f /etc/systemd/system/*.wants/mio-logs.service /etc/systemd/system/*.wants/mio-logs-http.service
 systemctl enable mio-boot-check.service
 systemctl enable mio-player.service
 systemctl enable seatd.service 2>/dev/null || true

@@ -1,58 +1,25 @@
 const ICONS: &[(&str, &[u8])] = &[
-    (
-        "arrow-big-up",
-        include_bytes!("../ui/icons/arrow-big-up.svg"),
-    ),
+    ("arrow-big-up", include_bytes!("../ui/icons/arrow-big-up.svg")),
     ("arrow-down", include_bytes!("../ui/icons/arrow-down.svg")),
     ("arrow-up", include_bytes!("../ui/icons/arrow-up.svg")),
-    (
-        "arrow-up-down",
-        include_bytes!("../ui/icons/arrow-up-down.svg"),
-    ),
+    ("arrow-up-down", include_bytes!("../ui/icons/arrow-up-down.svg")),
     ("audio-lines", include_bytes!("../ui/icons/audio-lines.svg")),
     ("badge", include_bytes!("../ui/icons/badge.svg")),
-    (
-        "battery-charging",
-        include_bytes!("../ui/icons/battery-charging.svg"),
-    ),
-    (
-        "battery-full",
-        include_bytes!("../ui/icons/battery-full.svg"),
-    ),
+    ("battery-charging", include_bytes!("../ui/icons/battery-charging.svg")),
+    ("battery-full", include_bytes!("../ui/icons/battery-full.svg")),
     ("battery-low", include_bytes!("../ui/icons/battery-low.svg")),
-    (
-        "battery-medium",
-        include_bytes!("../ui/icons/battery-medium.svg"),
-    ),
-    (
-        "battery-warning",
-        include_bytes!("../ui/icons/battery-warning.svg"),
-    ),
+    ("battery-medium", include_bytes!("../ui/icons/battery-medium.svg")),
+    ("battery-warning", include_bytes!("../ui/icons/battery-warning.svg")),
     ("bell", include_bytes!("../ui/icons/bell.svg")),
     ("bell-off", include_bytes!("../ui/icons/bell-off.svg")),
     ("cable", include_bytes!("../ui/icons/cable.svg")),
-    (
-        "calendar-days",
-        include_bytes!("../ui/icons/calendar-days.svg"),
-    ),
+    ("calendar-days", include_bytes!("../ui/icons/calendar-days.svg")),
     ("captions", include_bytes!("../ui/icons/captions.svg")),
     ("check", include_bytes!("../ui/icons/check.svg")),
-    (
-        "chevron-left",
-        include_bytes!("../ui/icons/chevron-left.svg"),
-    ),
-    (
-        "chevron-right",
-        include_bytes!("../ui/icons/chevron-right.svg"),
-    ),
-    (
-        "chevrons-right",
-        include_bytes!("../ui/icons/chevrons-right.svg"),
-    ),
-    (
-        "circle-check",
-        include_bytes!("../ui/icons/circle-check.svg"),
-    ),
+    ("chevron-left", include_bytes!("../ui/icons/chevron-left.svg")),
+    ("chevron-right", include_bytes!("../ui/icons/chevron-right.svg")),
+    ("chevrons-right", include_bytes!("../ui/icons/chevrons-right.svg")),
+    ("circle-check", include_bytes!("../ui/icons/circle-check.svg")),
     ("coffee", include_bytes!("../ui/icons/coffee.svg")),
     ("delete", include_bytes!("../ui/icons/delete.svg")),
     ("dot", include_bytes!("../ui/icons/dot.svg")),
@@ -88,24 +55,12 @@ const ICONS: &[(&str, &[u8])] = &[
     ("log-in", include_bytes!("../ui/icons/log-in.svg")),
     ("log-out", include_bytes!("../ui/icons/log-out.svg")),
     ("magnet", include_bytes!("../ui/icons/magnet.svg")),
-    (
-        "memory-stick",
-        include_bytes!("../ui/icons/memory-stick.svg"),
-    ),
+    ("memory-stick", include_bytes!("../ui/icons/memory-stick.svg")),
     ("minus", include_bytes!("../ui/icons/minus.svg")),
-    (
-        "monitor-speaker",
-        include_bytes!("../ui/icons/monitor-speaker.svg"),
-    ),
+    ("monitor-speaker", include_bytes!("../ui/icons/monitor-speaker.svg")),
     ("moon", include_bytes!("../ui/icons/moon.svg")),
-    (
-        "move-vertical",
-        include_bytes!("../ui/icons/move-vertical.svg"),
-    ),
-    (
-        "octagon-pause",
-        include_bytes!("../ui/icons/octagon-pause.svg"),
-    ),
+    ("move-vertical", include_bytes!("../ui/icons/move-vertical.svg")),
+    ("octagon-pause", include_bytes!("../ui/icons/octagon-pause.svg")),
     ("palette", include_bytes!("../ui/icons/palette.svg")),
     ("pause", include_bytes!("../ui/icons/pause.svg")),
     ("pill", include_bytes!("../ui/icons/pill.svg")),
@@ -124,28 +79,16 @@ const ICONS: &[(&str, &[u8])] = &[
     ("settings", include_bytes!("../ui/icons/settings.svg")),
     ("sheet", include_bytes!("../ui/icons/sheet.svg")),
     ("shell", include_bytes!("../ui/icons/shell.svg")),
-    (
-        "shield-check",
-        include_bytes!("../ui/icons/shield-check.svg"),
-    ),
-    (
-        "skip-forward",
-        include_bytes!("../ui/icons/skip-forward.svg"),
-    ),
-    (
-        "sliders-horizontal",
-        include_bytes!("../ui/icons/sliders-horizontal.svg"),
-    ),
+    ("shield-check", include_bytes!("../ui/icons/shield-check.svg")),
+    ("skip-forward", include_bytes!("../ui/icons/skip-forward.svg")),
+    ("sliders-horizontal", include_bytes!("../ui/icons/sliders-horizontal.svg")),
     ("sparkles", include_bytes!("../ui/icons/sparkles.svg")),
     ("speaker", include_bytes!("../ui/icons/speaker.svg")),
     ("star", include_bytes!("../ui/icons/star.svg")),
     ("sun", include_bytes!("../ui/icons/sun.svg")),
     ("tag", include_bytes!("../ui/icons/tag.svg")),
     ("timer", include_bytes!("../ui/icons/timer.svg")),
-    (
-        "toggle-right",
-        include_bytes!("../ui/icons/toggle-right.svg"),
-    ),
+    ("toggle-right", include_bytes!("../ui/icons/toggle-right.svg")),
     ("trash-2", include_bytes!("../ui/icons/trash-2.svg")),
     ("tv", include_bytes!("../ui/icons/tv.svg")),
     ("usb", include_bytes!("../ui/icons/usb.svg")),
@@ -161,56 +104,30 @@ const ICONS: &[(&str, &[u8])] = &[
     ("skip-back", include_bytes!("../ui/icons/skip-back.svg")),
     ("wifi-off", include_bytes!("../ui/icons/wifi-off.svg")),
     ("battery", include_bytes!("../ui/icons/battery.svg")),
-    (
-        "chevron-down",
-        include_bytes!("../ui/icons/chevron-down.svg"),
-    ),
+    ("chevron-down", include_bytes!("../ui/icons/chevron-down.svg")),
     ("chevron-up", include_bytes!("../ui/icons/chevron-up.svg")),
-    (
-        "sliders-vertical",
-        include_bytes!("../ui/icons/sliders-vertical.svg"),
-    ),
+    ("sliders-vertical", include_bytes!("../ui/icons/sliders-vertical.svg")),
     ("maximize", include_bytes!("../ui/icons/maximize.svg")),
     ("undo-2", include_bytes!("../ui/icons/undo-2.svg")),
     ("eye", include_bytes!("../ui/icons/eye.svg")),
     ("key-round", include_bytes!("../ui/icons/key-round.svg")),
     ("list-filter", include_bytes!("../ui/icons/list-filter.svg")),
     ("pencil", include_bytes!("../ui/icons/pencil.svg")),
-    (
-        "triangle-alert",
-        include_bytes!("../ui/icons/triangle-alert.svg"),
-    ),
-    (
-        "circle-minus",
-        include_bytes!("../ui/icons/circle-minus.svg"),
-    ),
+    ("triangle-alert", include_bytes!("../ui/icons/triangle-alert.svg")),
+    ("circle-minus", include_bytes!("../ui/icons/circle-minus.svg")),
     ("search-x", include_bytes!("../ui/icons/search-x.svg")),
     ("rewind", include_bytes!("../ui/icons/rewind.svg")),
     ("upload", include_bytes!("../ui/icons/upload.svg")),
     ("gauge", include_bytes!("../ui/icons/gauge.svg")),
     ("headset", include_bytes!("../ui/icons/headset.svg")),
     ("bluetooth", include_bytes!("../ui/icons/bluetooth.svg")),
-    (
-        "bluetooth-connected",
-        include_bytes!("../ui/icons/bluetooth-connected.svg"),
-    ),
-    (
-        "bluetooth-off",
-        include_bytes!("../ui/icons/bluetooth-off.svg"),
-    ),
-    (
-        "loader-circle",
-        include_bytes!("../ui/icons/loader-circle.svg"),
-    ),
-    (
-        "circle-pause",
-        include_bytes!("../ui/icons/circle-pause.svg"),
-    ),
+    ("bluetooth-connected", include_bytes!("../ui/icons/bluetooth-connected.svg")),
+    ("bluetooth-off", include_bytes!("../ui/icons/bluetooth-off.svg")),
+    ("loader-circle", include_bytes!("../ui/icons/loader-circle.svg")),
+    ("circle-pause", include_bytes!("../ui/icons/circle-pause.svg")),
+    ("code", include_bytes!("../ui/icons/code.svg")),
 ];
 
 pub(crate) fn svg(name: &str) -> Option<&'static [u8]> {
-    ICONS
-        .iter()
-        .find(|(n, _)| *n == name)
-        .map(|(_, data)| *data)
+    ICONS.iter().find(|(n, _)| *n == name).map(|(_, data)| *data)
 }

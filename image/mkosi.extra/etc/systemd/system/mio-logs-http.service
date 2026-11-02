@@ -1,0 +1,7 @@
+[Unit]
+Description=Serve Mio logs on the local network
+After=network.target systemd-resolved.service
+
+[Service]
+ExecStart=/usr/local/bin/mio-logs-http
+Restart=on-failure

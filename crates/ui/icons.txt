@@ -124,3 +124,4 @@ bluetooth-connected
 bluetooth-off
 loader-circle
 circle-pause
+code

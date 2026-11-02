@@ -1,0 +1,13 @@
+[Unit]
+Description=Save Mio logs to the boot partition at shutdown
+DefaultDependencies=no
+After=local-fs.target
+Before=shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+ExecStop=/bin/sh -c '[ "$$(systemctl is-system-running)" = stopping ] && exec /usr/local/bin/mio-logs; true'
+TimeoutStopSec=20

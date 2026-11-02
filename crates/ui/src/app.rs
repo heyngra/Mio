@@ -367,6 +367,7 @@ pub struct App {
     playing: Option<Playing>,
     pstate: State,
     save_failed: bool,
+    developer: bool,
     show_stats: bool,
     esc_quits: bool,
     ignore_input: bool,
@@ -516,6 +517,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         playing: None,
         pstate: State::default(),
         save_failed: false,
+        developer: false,
         show_stats: deps.show_stats,
         esc_quits: deps.esc_quits,
         ignore_input: deps.ignore_input,
@@ -2543,6 +2545,7 @@ impl App {
             | Action::EjectStick
             | Action::SelectOutput(_)
             | Action::PauseOnDisconnect
+            | Action::DeveloperMode
             | Action::ForgetDevice
             | Action::RescanWifi
             | Action::ForgetNetwork

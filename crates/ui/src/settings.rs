@@ -219,6 +219,7 @@ pub enum Item {
     Volume,
     Output(usize),
     PauseOnDisconnect,
+    Developer,
     BtRadio,
     BtPaired(usize),
     BtFound(usize),
@@ -312,6 +313,7 @@ pub struct SettingsView<'a> {
     pub output_extra: &'a [OutputExtra],
     pub bluetooth: &'a BtView,
     pub pause_on_disconnect: bool,
+    pub developer: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -432,7 +434,10 @@ fn groups_of(
             vec![("", rows)]
         }
         Category::Input => vec![("", vec![Item::Keyboard])],
-        Category::About => vec![("", vec![Item::Version, Item::Screen])],
+        Category::About => vec![
+            ("", vec![Item::Version, Item::Screen]),
+            ("", vec![Item::Developer]),
+        ],
         Category::Extensions => vec![
             ("", vec![Item::CheckUpdates, Item::AddRepository]),
             (
@@ -677,6 +682,17 @@ impl SettingsState {
                 switch: Some(view.pause_on_disconnect),
                 ..row
             },
+            Item::Developer => PageRow {
+                icon: "code",
+                title: "Developer mode".into(),
+                sub: if view.developer {
+                    "Logs at mio.local:7878".into()
+                } else {
+                    String::new()
+                },
+                switch: Some(view.developer),
+                ..row
+            },
             Item::Network(i) => {
                 let Some(network) = view.networks.get(i) else {
                     return row;
@@ -851,6 +867,7 @@ impl SettingsState {
             Item::Network(i) => Some(Outcome::Network(i)),
             Item::Output(i) => Some(Outcome::Output(i)),
             Item::PauseOnDisconnect => Some(Outcome::Action(Action::PauseOnDisconnect)),
+            Item::Developer => Some(Outcome::Action(Action::DeveloperMode)),
             Item::BtRadio => Some(Outcome::Bluetooth(BtPick::Radio)),
             Item::BtPaired(i) => Some(Outcome::Bluetooth(BtPick::Paired(i))),
             Item::BtFound(i) => Some(Outcome::Bluetooth(BtPick::Found(i))),
@@ -984,6 +1001,7 @@ mod tests {
             output_extra: &[],
             bluetooth: &NO_BT,
             pause_on_disconnect: true,
+            developer: false,
         }
     }
 
