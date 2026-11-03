@@ -1300,6 +1300,7 @@ impl Worker {
         } else {
             match anilist(self) {
                 Ok(value) => Ok(value),
+                Err(a) if is_offline(&a) => Err(Stop::Offline),
                 Err(a) => {
                     eprintln!("mio: AniList refused ({a:#}), asking Jikan");
                     jikan::anilist_refused(api::limited_until(&a));
@@ -1862,6 +1863,13 @@ mod tests {
         let offline = |_: &mut Worker| -> anyhow::Result<i32> {
             Err(anyhow::anyhow!("no route").context(api::Offline))
         };
+        assert!(matches!(
+            worker.either(offline, |_| -> anyhow::Result<i32> {
+                panic!("offline is not a refusal")
+            }),
+            Err(Stop::Offline)
+        ));
+        assert!(!jikan::anilist_resting());
         assert!(matches!(worker.either(refused, |_| Ok(2)), Ok(2)));
         assert!(jikan::anilist_resting());
         assert!(matches!(worker.either(|_| Ok(1), |_| Ok(2)), Ok(2)));

@@ -21,6 +21,26 @@ const FIRST_REST: Duration = Duration::from_secs(30);
 const LONGEST_REST: Duration = Duration::from_secs(10 * 60);
 static ANILIST_RESTS_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
 static ANILIST_REFUSALS: AtomicU32 = AtomicU32::new(0);
+const JIKAN_WAIT: Duration = if cfg!(test) {
+    Duration::from_millis(300)
+} else {
+    Duration::from_secs(8)
+};
+const JIKAN_REST: Duration = Duration::from_secs(5 * 60);
+static JIKAN_RESTS_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
+
+fn jikan_resting() -> bool {
+    JIKAN_RESTS_UNTIL
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .is_some_and(|until| until > Instant::now())
+}
+
+fn jikan_silent() -> anyhow::Error {
+    *JIKAN_RESTS_UNTIL.lock().unwrap_or_else(|p| p.into_inner()) =
+        Some(Instant::now() + JIKAN_REST);
+    anyhow!("Jikan did not answer within {} ms", JIKAN_WAIT.as_millis())
+}
 
 fn rest_after(refusals: u32) -> Duration {
     FIRST_REST
@@ -85,18 +105,27 @@ impl Jikan {
         let Some((runtime, client)) = &self.inner else {
             unreachable!()
         };
+        if jikan_resting() {
+            return Err(anyhow!("Jikan did not answer lately"));
+        }
         for _ in 0..3 {
             JIKAN_PACE.take(self.priority);
-            match runtime.block_on(call(client)) {
-                Ok(value) => return Ok(Some(value)),
-                Err(JikanError::NotFound) => return Ok(None),
-                Err(JikanError::RateLimitExceeded) => std::thread::sleep(Duration::from_secs(2)),
-                Err(JikanError::RequestFailed(e))
-                    if e.is_connect() || e.is_timeout() || e.is_request() =>
-                {
+            let answer =
+                runtime.block_on(async { tokio::time::timeout(JIKAN_WAIT, call(client)).await });
+            match answer {
+                Err(_) => return Err(jikan_silent()),
+                Ok(Ok(value)) => return Ok(Some(value)),
+                Ok(Err(JikanError::NotFound)) => return Ok(None),
+                Ok(Err(JikanError::RateLimitExceeded)) => {
+                    std::thread::sleep(Duration::from_secs(2))
+                }
+                Ok(Err(JikanError::RequestFailed(e))) if e.is_timeout() => {
+                    return Err(jikan_silent());
+                }
+                Ok(Err(JikanError::RequestFailed(e))) if e.is_connect() || e.is_request() => {
                     return Err(anyhow!(e).context(Offline));
                 }
-                Err(e) => return Err(anyhow!("Jikan: {e}")),
+                Ok(Err(e)) => return Err(anyhow!("Jikan: {e}")),
             }
         }
         Err(anyhow!("Jikan kept rate-limiting"))
@@ -699,5 +728,32 @@ mod tests {
     fn cast_names_read_first_name_first() {
         assert_eq!(person("Yamada, Ryou"), "Ryou Yamada");
         assert_eq!(person("Frieren"), "Frieren");
+    }
+
+    #[test]
+    fn a_silent_jikan_is_given_up_quickly_and_left_alone_for_a_while() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v4", listener.local_addr().unwrap());
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let client = {
+            let _guard = runtime.enter();
+            JikanClient::new().set_api_base_url(url)
+        };
+        let mut jikan = Jikan {
+            inner: Some((runtime, client)),
+            priority: Priority::Page,
+        };
+        let started = Instant::now();
+        let first = jikan.search(&["frieren".into()]).unwrap_err();
+        assert!(started.elapsed() < JIKAN_WAIT * 4, "{first:#}");
+        assert!(!crate::api::is_offline(&first));
+        let again = Instant::now();
+        assert!(jikan.search(&["frieren".into()]).is_err());
+        assert!(again.elapsed() < JIKAN_WAIT / 2);
+        *JIKAN_RESTS_UNTIL.lock().unwrap() = None;
+        drop(listener);
     }
 }
