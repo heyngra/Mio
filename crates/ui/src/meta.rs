@@ -247,6 +247,12 @@ impl Meta {
         }
     }
 
+    pub fn browse_cached(&self, filter: &mio_anilist::Filter, page: u32) -> bool {
+        self.service
+            .as_ref()
+            .is_some_and(|service| service.browse_cached(filter, page))
+    }
+
     pub fn cancel_retries(&self, token: u64) {
         if let Some(service) = &self.service {
             service.cancel_retries(token);
