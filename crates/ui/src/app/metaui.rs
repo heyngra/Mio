@@ -19,8 +19,9 @@ impl App {
                 page,
                 shows,
                 more,
+                stale,
             } => {
-                self.meta_offline = false;
+                self.meta_offline = stale;
                 if token == self.search_token() {
                     self.search_browsed(page, shows, more);
                 } else if token == self.shows_token() {

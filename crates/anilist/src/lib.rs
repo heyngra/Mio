@@ -4,6 +4,7 @@ pub mod jikan;
 pub mod matching;
 pub mod model;
 pub mod pace;
+pub mod pages;
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -22,6 +23,7 @@ pub use model::{Character, EpisodeInfo, Related, Show, relation_label};
 use api::{Http, is_offline};
 use jikan::Jikan;
 use pace::Priority;
+use pages::Pages;
 
 const WEEK_TTL: i64 = 6 * 3600;
 const OFFLINE_FIRST: Duration = Duration::from_secs(3);
@@ -45,11 +47,13 @@ const COALESCE: Duration = Duration::from_millis(30);
 const DETAILS_CHUNK: usize = 50;
 const EPISODE_THREADS: usize = 4;
 const TRIM_EVERY: u32 = 256;
-const CACHE_LIMITS: [(&str, u64); 4] = [
+const TRIM_DELAY: Duration = Duration::from_secs(90);
+const CACHE_LIMITS: [(&str, u64); 5] = [
     ("al-a", 48 << 20),
     ("al-s", 16 << 20),
     ("al-w", 4 << 20),
     ("al-q", 2 << 20),
+    ("al-b", 4 << 20),
 ];
 
 #[derive(Debug)]
@@ -68,6 +72,7 @@ pub enum Event {
         page: u32,
         shows: Vec<Arc<Show>>,
         more: bool,
+        stale: bool,
     },
     Schedule {
         token: u64,
@@ -171,6 +176,8 @@ pub struct Service {
     art: Arc<ArtQueue>,
     cancelled: Arc<Mutex<HashSet<u64>>>,
     gate: Arc<Gate>,
+    browsed: Arc<Pages>,
+    deliver: Deliver,
 }
 
 impl Drop for Service {
@@ -183,12 +190,18 @@ impl Service {
     pub fn start(store: Arc<dyn Store>, deliver: impl Fn(Event) + Send + Sync + 'static) -> Self {
         let deliver: Deliver = Arc::new(deliver);
         let gate = Arc::new(Gate::default());
+        let browsed = Arc::new(Pages::default());
         let (lookups, lookup_rx) = channel::<Vec<Query>>();
         let (pages, page_rx) = channel::<Option<i64>>();
         {
-            let (store, deliver, gate) = (store.clone(), deliver.clone(), gate.clone());
+            let (store, deliver, gate, browsed) = (
+                store.clone(),
+                deliver.clone(),
+                gate.clone(),
+                browsed.clone(),
+            );
             spawn("anilist-page", move || {
-                let mut worker = Worker::new(store, deliver, gate.clone());
+                let mut worker = Worker::new(store, deliver, gate.clone(), browsed);
                 let mut owed: Vec<(Instant, i64)> = Vec::new();
                 let mut generation = gate.generation();
                 loop {
@@ -230,9 +243,14 @@ impl Service {
         }
         let cancelled = Arc::new(Mutex::new(HashSet::new()));
         {
-            let (store, deliver, gate) = (store.clone(), deliver.clone(), gate.clone());
+            let (store, deliver, gate, browsed) = (
+                store.clone(),
+                deliver.clone(),
+                gate.clone(),
+                browsed.clone(),
+            );
             spawn("anilist", move || {
-                let mut worker = Worker::new(store, deliver, gate.clone());
+                let mut worker = Worker::new(store, deliver, gate.clone(), browsed);
                 let mut owed: Vec<(Instant, Vec<Query>)> = Vec::new();
                 let mut generation = gate.generation();
                 loop {
@@ -274,14 +292,15 @@ impl Service {
         }
         let (asks, ask_rx) = channel::<Option<Ask>>();
         {
-            let (store, deliver, gate, cancelled) = (
+            let (store, deliver, gate, cancelled, browsed) = (
                 store.clone(),
                 deliver.clone(),
                 gate.clone(),
                 cancelled.clone(),
+                browsed.clone(),
             );
             spawn("anilist-ask", move || {
-                let mut worker = Worker::new(store, deliver, gate.clone());
+                let mut worker = Worker::new(store, deliver, gate.clone(), browsed);
                 let mut owed: Vec<(Instant, Ask)> = Vec::new();
                 let mut browse_tries = 0;
                 let mut generation = gate.generation();
@@ -365,7 +384,10 @@ impl Service {
                 art_worker(&*store, &deliver, &gate, &art, &saved)
             });
         }
-        spawn("anilist-trim", move || trim_cache(&*store));
+        spawn("anilist-trim", move || {
+            std::thread::sleep(TRIM_DELAY);
+            trim_cache(&*store)
+        });
         Self {
             lookups,
             asks,
@@ -373,6 +395,8 @@ impl Service {
             art,
             cancelled,
             gate,
+            browsed,
+            deliver,
         }
     }
 
@@ -381,6 +405,22 @@ impl Service {
             Ask::Show(id) => {
                 let _ = self.pages.send(Some(id));
             }
+            Ask::Browse {
+                token,
+                ref filter,
+                page,
+            } => match self.browsed.peek(filter, page, now()) {
+                Some(hit) => (self.deliver)(Event::Browsed {
+                    token,
+                    page,
+                    shows: hit.shows,
+                    more: hit.more,
+                    stale: false,
+                }),
+                None => {
+                    let _ = self.asks.send(Some(ask));
+                }
+            },
             ask => {
                 let _ = self.asks.send(Some(ask));
             }
@@ -408,6 +448,10 @@ impl Service {
         if !queries.is_empty() {
             let _ = self.lookups.send(queries);
         }
+    }
+
+    pub fn browse_cached(&self, filter: &Filter, page: u32) -> bool {
+        self.browsed.peek(filter, page, now()).is_some()
     }
 
     pub fn art(&self, url: String, kind: ArtKind) {
@@ -640,6 +684,7 @@ struct Worker {
     gate: Arc<Gate>,
     http: Http,
     jikan: Jikan,
+    browsed: Arc<Pages>,
     fallback: bool,
     later: Option<Instant>,
     failed: bool,
@@ -663,13 +708,14 @@ impl From<anyhow::Error> for Stop {
 }
 
 impl Worker {
-    fn new(store: Arc<dyn Store>, deliver: Deliver, gate: Arc<Gate>) -> Self {
+    fn new(store: Arc<dyn Store>, deliver: Deliver, gate: Arc<Gate>, browsed: Arc<Pages>) -> Self {
         Self {
             store,
             deliver,
             gate,
             http: Http::new(),
             jikan: Jikan::default(),
+            browsed,
             fallback: false,
             later: None,
             failed: false,
@@ -947,6 +993,25 @@ impl Worker {
             }
             have_shelves = true;
         }
+        let cached_page = match &ask {
+            Ask::Browse { filter, page, .. } => self
+                .browsed
+                .get(&*self.store, filter, *page)
+                .map(|hit| (*page, hit)),
+            _ => None,
+        };
+        if let (Some(token), Some((page, hit))) = (token, &cached_page)
+            && (hit.fresh(now) || (jikan::anilist_resting() && hit.recent(now)))
+        {
+            (self.deliver)(Event::Browsed {
+                token,
+                page: *page,
+                shows: hit.shows.clone(),
+                more: hit.more,
+                stale: false,
+            });
+            return;
+        }
         let cached_week = match &ask {
             Ask::Schedule { from, .. } => load::<Week>(&*self.store, &week_blob(*from)),
             _ => None,
@@ -972,18 +1037,25 @@ impl Worker {
         }
         if let Err(stop) = result {
             self.stopped(stop, "AniList");
-            match (token, cached_week) {
-                (Some(token), Some(week)) => (self.deliver)(Event::Schedule {
+            match (token, cached_week, cached_page) {
+                (Some(token), Some(week), _) => (self.deliver)(Event::Schedule {
                     token,
                     airings: week.airings,
                     done: true,
                     stale: true,
                 }),
-                (Some(token), None) => {
+                (Some(token), None, Some((page, hit))) => (self.deliver)(Event::Browsed {
+                    token,
+                    page,
+                    shows: hit.shows,
+                    more: hit.more,
+                    stale: true,
+                }),
+                (Some(token), None, None) => {
                     self.failed = !have_shelves;
                     (self.deliver)(Event::Failed { token });
                 }
-                (None, _) => {}
+                (None, ..) => {}
             }
         }
     }
@@ -1114,11 +1186,22 @@ impl Worker {
                     |w| api::browse(&mut w.http, &filter, page, now),
                     |w| w.jikan.browse(&filter, page, 24, now),
                 )?;
+                let shows: Vec<Arc<Show>> = shows.into_iter().map(Arc::new).collect();
+                self.browsed.put(
+                    &*self.store,
+                    &filter,
+                    page,
+                    &shows,
+                    more,
+                    now,
+                    self.fallback,
+                );
                 (self.deliver)(Event::Browsed {
                     token,
                     page,
-                    shows: shows.into_iter().map(Arc::new).collect(),
+                    shows,
                     more,
+                    stale: false,
                 });
             }
             Ask::Schedule { token, from, to } => {
@@ -1589,7 +1672,7 @@ mod tests {
         let deliver: Deliver = Arc::new(move |e| {
             let _ = tx.lock().unwrap().send(e);
         });
-        (Worker::new(store, deliver, gate), rx)
+        (Worker::new(store, deliver, gate, Arc::default()), rx)
     }
 
     #[test]
@@ -2087,6 +2170,83 @@ mod tests {
         let _ = service.pages.send(Some(9));
         let got = rx.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(matches!(got, Event::Updated(show) if show.id == 9));
+    }
+
+    #[test]
+    fn a_cached_page_needs_no_network_and_an_expired_one_stands_in_while_offline() {
+        let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
+        let (mut worker, events) = worker(store.clone());
+        let filter = Filter {
+            search: "frieren".into(),
+            ..Filter::default()
+        };
+        let found = vec![Arc::new(Show {
+            id: 7,
+            ..Show::default()
+        })];
+        let browse = |token| Ask::Browse {
+            token,
+            filter: filter.clone(),
+            page: 1,
+        };
+        worker
+            .browsed
+            .put(&*store, &filter, 1, &found, true, now(), false);
+        worker.ask(browse(1));
+        match events.try_recv().unwrap() {
+            Event::Browsed {
+                token: 1,
+                stale: false,
+                shows,
+                more: true,
+                ..
+            } => assert_eq!(shows[0].id, 7),
+            other => panic!("{other:?}"),
+        }
+        assert!(events.try_recv().is_err());
+        worker
+            .browsed
+            .put(&*store, &filter, 1, &found, true, now() - 3 * 86_400, false);
+        worker.ask(browse(2));
+        assert!(matches!(events.try_recv().unwrap(), Event::Offline));
+        assert!(matches!(
+            events.try_recv().unwrap(),
+            Event::Browsed {
+                token: 2,
+                stale: true,
+                ..
+            }
+        ));
+        assert!(events.try_recv().is_err());
+        assert!(!worker.failed);
+    }
+
+    #[test]
+    fn a_page_still_in_memory_is_answered_without_waiting_in_the_queue() {
+        let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
+        let (tx, rx) = mpsc::channel();
+        let tx = Mutex::new(tx);
+        let service = Service::start(store.clone(), move |e| {
+            let _ = tx.lock().unwrap().send(e);
+        });
+        let filter = Filter {
+            search: "frieren".into(),
+            ..Filter::default()
+        };
+        assert!(!service.browse_cached(&filter, 1));
+        service
+            .browsed
+            .put(&*store, &filter, 1, &[], false, now(), false);
+        assert!(service.browse_cached(&filter, 1));
+        service.ask(Ask::Browse {
+            token: 5,
+            filter,
+            page: 1,
+        });
+        assert!(matches!(
+            rx.try_recv().unwrap(),
+            Event::Browsed { token: 5, .. }
+        ));
     }
 
     #[test]

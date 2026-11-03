@@ -1073,7 +1073,13 @@ impl App {
             return;
         }
         self.search.anilist.loading = true;
-        let delay = if self.search.query.is_empty() {
+        let cached = self
+            .search
+            .anilist
+            .filter
+            .as_ref()
+            .is_some_and(|filter| self.meta.browse_cached(filter, 1));
+        let delay = if self.search.query.is_empty() || cached {
             0
         } else {
             SEARCH_DELAY_MS
