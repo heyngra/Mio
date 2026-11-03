@@ -8,7 +8,7 @@ pub mod pages;
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -172,6 +172,7 @@ impl Gate {
 pub struct Service {
     lookups: Sender<Vec<Query>>,
     asks: Sender<Option<Ask>>,
+    searches: Sender<Option<Ask>>,
     pages: Sender<Option<i64>>,
     art: Arc<ArtQueue>,
     cancelled: Arc<Mutex<HashSet<u64>>>,
@@ -291,7 +292,8 @@ impl Service {
             });
         }
         let (asks, ask_rx) = channel::<Option<Ask>>();
-        {
+        let (searches, search_rx) = channel::<Option<Ask>>();
+        for (name, rx) in [("anilist-ask", ask_rx), ("anilist-search", search_rx)] {
             let (store, deliver, gate, cancelled, browsed) = (
                 store.clone(),
                 deliver.clone(),
@@ -299,75 +301,9 @@ impl Service {
                 cancelled.clone(),
                 browsed.clone(),
             );
-            spawn("anilist-ask", move || {
-                let mut worker = Worker::new(store, deliver, gate.clone(), browsed);
-                let mut owed: Vec<(Instant, Ask)> = Vec::new();
-                let mut browse_tries = 0;
-                let mut generation = gate.generation();
-                loop {
-                    let next = owed.iter().map(|(at, _)| *at).min();
-                    let first = match next {
-                        Some(at) => match ask_rx
-                            .recv_timeout(at.saturating_duration_since(Instant::now()))
-                        {
-                            Ok(ask) => ask,
-                            Err(RecvTimeoutError::Timeout) => None,
-                            Err(RecvTimeoutError::Disconnected) => break,
-                        },
-                        None => match ask_rx.recv() {
-                            Ok(ask) => ask,
-                            Err(_) => break,
-                        },
-                    };
-                    if matches!(first, Some(Ask::Details(_))) {
-                        std::thread::sleep(COALESCE);
-                    }
-                    let mut fresh: Vec<Ask> = first.into_iter().collect();
-                    fresh.extend(ask_rx.try_iter().flatten());
-                    let time = Instant::now();
-                    wake_owed(&mut owed, &gate, &mut generation, time);
-                    if fresh.iter().any(|a| matches!(a, Ask::Browse { .. })) {
-                        browse_tries = 0;
-                        owed.retain(|(_, ask)| !matches!(ask, Ask::Browse { .. }));
-                    }
-                    drop_cancelled(
-                        &mut owed,
-                        &cancelled.lock().unwrap_or_else(PoisonError::into_inner),
-                    );
-                    let (due, waiting): (Vec<_>, Vec<_>) =
-                        owed.into_iter().partition(|(at, _)| *at <= time);
-                    owed = waiting;
-                    let mut asks: Vec<Ask> = due.into_iter().map(|(_, ask)| ask).collect();
-                    asks.extend(fresh);
-                    let (shows, asks): (Vec<Ask>, Vec<Ask>) = latest(asks)
-                        .into_iter()
-                        .partition(|a| matches!(a, Ask::Show(_) | Ask::Details(_)));
-                    let opened = shows.iter().any(|a| matches!(a, Ask::Show(_)));
-                    if opened {
-                        worker.shows(&show_ids(&shows), Priority::Page);
-                        owe(&mut owed, &mut worker, &shows, time + RETRY_FLOOR);
-                    }
-                    for ask in asks {
-                        worker.ask(ask.clone());
-                        let at = worker.later.take();
-                        if kept(&ask) {
-                            if let Some(at) = at {
-                                owed.push((at.max(time + RETRY_FLOOR), ask));
-                            }
-                        } else if worker.failed && browse_tries < BROWSE_TRIES {
-                            browse_tries += 1;
-                            let at =
-                                at.map_or(time + BROWSE_RETRY, |at| at.min(time + BROWSE_RETRY));
-                            owed.push((at.max(time + RETRY_FLOOR), ask));
-                        } else if !worker.failed {
-                            browse_tries = 0;
-                        }
-                    }
-                    if !opened && !shows.is_empty() {
-                        worker.shows(&show_ids(&shows), Priority::Visible);
-                        owe(&mut owed, &mut worker, &shows, time + RETRY_FLOOR);
-                    }
-                }
+            spawn(name, move || {
+                let worker = Worker::new(store, deliver, gate.clone(), browsed);
+                ask_loop(rx, worker, &gate, &cancelled)
             });
         }
         let art = Arc::new(ArtQueue::default());
@@ -391,6 +327,7 @@ impl Service {
         Self {
             lookups,
             asks,
+            searches,
             pages,
             art,
             cancelled,
@@ -418,7 +355,7 @@ impl Service {
                     stale: false,
                 }),
                 None => {
-                    let _ = self.asks.send(Some(ask));
+                    let _ = self.searches.send(Some(ask));
                 }
             },
             ask => {
@@ -431,6 +368,7 @@ impl Service {
         self.gate.clear();
         let _ = self.lookups.send(Vec::new());
         let _ = self.asks.send(None);
+        let _ = self.searches.send(None);
         let _ = self.pages.send(None);
     }
 
@@ -456,6 +394,77 @@ impl Service {
 
     pub fn art(&self, url: String, kind: ArtKind) {
         self.art.ask(url, kind);
+    }
+}
+
+fn ask_loop(
+    rx: Receiver<Option<Ask>>,
+    mut worker: Worker,
+    gate: &Gate,
+    cancelled: &Mutex<HashSet<u64>>,
+) {
+    let mut owed: Vec<(Instant, Ask)> = Vec::new();
+    let mut browse_tries = 0;
+    let mut generation = gate.generation();
+    loop {
+        let next = owed.iter().map(|(at, _)| *at).min();
+        let first = match next {
+            Some(at) => match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
+                Ok(ask) => ask,
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => break,
+            },
+            None => match rx.recv() {
+                Ok(ask) => ask,
+                Err(_) => break,
+            },
+        };
+        if matches!(first, Some(Ask::Details(_))) {
+            std::thread::sleep(COALESCE);
+        }
+        let mut fresh: Vec<Ask> = first.into_iter().collect();
+        fresh.extend(rx.try_iter().flatten());
+        let time = Instant::now();
+        wake_owed(&mut owed, gate, &mut generation, time);
+        if fresh.iter().any(|a| matches!(a, Ask::Browse { .. })) {
+            browse_tries = 0;
+            owed.retain(|(_, ask)| !matches!(ask, Ask::Browse { .. }));
+        }
+        drop_cancelled(
+            &mut owed,
+            &cancelled.lock().unwrap_or_else(PoisonError::into_inner),
+        );
+        let (due, waiting): (Vec<_>, Vec<_>) = owed.into_iter().partition(|(at, _)| *at <= time);
+        owed = waiting;
+        let mut asks: Vec<Ask> = due.into_iter().map(|(_, ask)| ask).collect();
+        asks.extend(fresh);
+        let (shows, asks): (Vec<Ask>, Vec<Ask>) = latest(asks)
+            .into_iter()
+            .partition(|a| matches!(a, Ask::Show(_) | Ask::Details(_)));
+        let opened = shows.iter().any(|a| matches!(a, Ask::Show(_)));
+        if opened {
+            worker.shows(&show_ids(&shows), Priority::Page);
+            owe(&mut owed, &mut worker, &shows, time + RETRY_FLOOR);
+        }
+        for ask in asks {
+            worker.ask(ask.clone());
+            let at = worker.later.take();
+            if kept(&ask) {
+                if let Some(at) = at {
+                    owed.push((at.max(time + RETRY_FLOOR), ask));
+                }
+            } else if worker.failed && browse_tries < BROWSE_TRIES {
+                browse_tries += 1;
+                let at = at.map_or(time + BROWSE_RETRY, |at| at.min(time + BROWSE_RETRY));
+                owed.push((at.max(time + RETRY_FLOOR), ask));
+            } else if !worker.failed {
+                browse_tries = 0;
+            }
+        }
+        if !opened && !shows.is_empty() {
+            worker.shows(&show_ids(&shows), Priority::Visible);
+            owe(&mut owed, &mut worker, &shows, time + RETRY_FLOOR);
+        }
     }
 }
 
