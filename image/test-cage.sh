@@ -17,5 +17,5 @@ export WLR_BACKENDS=headless WLR_RENDERER=pixman LIBGL_ALWAYS_SOFTWARE=1 LIBSEAT
 if [ "$#" -eq 0 ]; then
     set -- --selftest --mute --data /tmp/mio-test-data "$CLIP"
 fi
-timeout ${CAGE_TIMEOUT:-300} "$CAGE" -s -- "$APP" "$@" 2>&1 | grep -vE 'libcuda|Xwayland|XWayland'
+timeout ${CAGE_TIMEOUT:-300} "$CAGE" -d -s -- "$APP" "$@" 2>&1 | grep -vE 'libcuda|Xwayland|XWayland'
 exit "${PIPESTATUS[0]}"
