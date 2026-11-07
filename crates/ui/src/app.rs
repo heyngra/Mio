@@ -311,6 +311,8 @@ struct PlayerView {
     next_at: Option<Instant>,
     next_timer: Timer,
     stats_window: (Instant, u64, f64),
+    watch_timer: Timer,
+    watch: (u64, f64, Option<Instant>),
 }
 
 impl PlayerView {
@@ -335,6 +337,8 @@ impl PlayerView {
             next_at: None,
             next_timer: Timer::default(),
             stats_window: (Instant::now(), 0, 0.0),
+            watch_timer: Timer::default(),
+            watch: (0, 0.0, None),
         }
     }
 }
@@ -460,7 +464,11 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
                 let queued = queued.clone();
                 let _ = slint::invoke_from_event_loop(move || {
                     queued.store(false, Ordering::Release);
-                    with_app(App::on_wake);
+                    if with_app(App::on_wake).is_none() {
+                        slint::Timer::single_shot(Duration::from_millis(5), || {
+                            with_app(App::on_wake);
+                        });
+                    }
                 });
             }
         }
@@ -1337,6 +1345,7 @@ impl App {
         self.playing = None;
         self.overlay_timer.stop();
         self.tick_timer.stop();
+        self.view.watch_timer.stop();
         self.view.next_timer.stop();
         self.view.next_at = None;
         self.screen = self.view.back_to;
