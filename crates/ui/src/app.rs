@@ -2417,7 +2417,8 @@ impl App {
             return;
         }
         if self.password_for.is_some() {
-            self.cancel_password();
+            self.search.osk = false;
+            self.show_screen();
             return;
         }
         self.search.typing = false;
