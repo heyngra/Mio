@@ -189,6 +189,10 @@ impl App {
                 self.save_pairings();
                 self.refresh_settings();
             }
+            ToApp::Query { id, what } => {
+                let data = self.dev_query(&what);
+                self.dev_send(&ToDevd::Reply { id, data });
+            }
         }
     }
 
