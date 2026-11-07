@@ -50,8 +50,18 @@ fn start(follow: Vec<(String, Vec<String>)>) -> (Daemon, PathBuf, tempfile::Temp
         dump: vec!["echo".into(), "the dump".into()],
         follow,
         ask_for: Duration::from_secs(3),
+        query_for: Duration::from_secs(2),
+        shot: vec![
+            "sh".into(),
+            "-c".into(),
+            "printf fake-$WAYLAND_DISPLAY-$1".into(),
+        ],
+        runtime_dir: dir.path().to_path_buf(),
+        proc_dir: "/proc".into(),
     })
     .unwrap();
+    std::fs::write(dir.path().join("wayland-1"), "").unwrap();
+    std::fs::write(dir.path().join("wayland-1.lock"), "").unwrap();
     (daemon, socket, dir)
 }
 
@@ -233,4 +243,73 @@ fn reuses_the_saved_certificate_and_follows_logs() {
         got.push_str(std::str::from_utf8(&buf[..n]).unwrap());
     }
     assert_eq!(got, "t: one\nt: two\n");
+}
+
+fn paired_app(socket: &PathBuf) -> (FakeApp, String, &'static str) {
+    let c = rcgen::generate_simple_self_signed(vec!["mio.local".into()]).unwrap();
+    let token = "secret";
+    let app = FakeApp::connect(
+        socket,
+        ToDevd::Hello {
+            cert: Some(mio_dev::to_hex(c.cert.der())),
+            key: Some(mio_dev::to_hex(&c.signing_key.serialize_der())),
+            paired: vec![mio_dev::wire::Pairing {
+                id: "1".into(),
+                name: "pc".into(),
+                hash: mio_dev::token_hash(token),
+                added: 0,
+            }],
+        },
+    );
+    std::thread::sleep(Duration::from_millis(200));
+    (app, fingerprint(c.cert.der()), token)
+}
+
+#[test]
+fn asks_the_app_and_takes_screenshots() {
+    let (d, socket, _dir) = start(vec![]);
+    let (mut app, fp, token) = paired_app(&socket);
+    let answers = std::thread::spawn(move || {
+        let mut passes = 100u64;
+        loop {
+            let ToApp::Query { id, what } = app.next() else {
+                continue;
+            };
+            let data = match what.as_str() {
+                "state" => serde_json::json!({ "screen": "Home" }),
+                "perf" => {
+                    passes += 30;
+                    serde_json::json!({ "ui_passes": passes, "video_draws": 0, "display_hz": 60.0 })
+                }
+                _ => continue,
+            };
+            app.send(&ToDevd::Reply { id, data });
+            if what == "perf" && passes >= 160 {
+                return app;
+            }
+        }
+    });
+    let get = |path: &str| {
+        client(&d, Pin::only(vec![fp.clone()]), Some(token))
+            .send("GET", path, b"")
+            .unwrap()
+    };
+    let state = get("/state");
+    assert_eq!(state.response.status, 200);
+    assert_eq!(state.json().unwrap()["screen"], "Home");
+
+    let shot = get("/shot?scale=0.5");
+    assert_eq!(shot.response.status, 200);
+    assert_eq!(shot.response.header("content-type"), Some("image/png"));
+    assert_eq!(shot.bytes().unwrap(), b"fake-wayland-1-png");
+
+    let perf = get("/perf?window=0.5").json().unwrap();
+    assert_eq!(perf["app"]["ui_passes_per_s"], 60.0);
+    assert_eq!(perf["app"]["display_hz"], 60.0);
+    assert!(perf["mem_total_mib"].as_u64().unwrap() > 0);
+    let _app = answers.join().unwrap();
+
+    let silent = get("/tree");
+    assert_eq!(silent.response.status, 503);
+    assert_eq!(silent.json().unwrap()["error"], "the app is not answering");
 }
