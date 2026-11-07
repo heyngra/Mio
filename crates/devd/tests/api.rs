@@ -58,6 +58,16 @@ fn start(follow: Vec<(String, Vec<String>)>) -> (Daemon, PathBuf, tempfile::Temp
         ],
         runtime_dir: dir.path().to_path_buf(),
         proc_dir: "/proc".into(),
+        drm_dir: dir.path().join("drm"),
+        restart: vec![
+            "touch".into(),
+            dir.path().join("restarted").display().to_string(),
+        ],
+        power: vec!["true".into()],
+        app_bin: dir.path().join("mio"),
+        app_log: dir.path().join("player.log"),
+        dev_dir: dir.path().join("dev"),
+        swap_wait: Duration::from_secs(2),
     })
     .unwrap();
     std::fs::write(dir.path().join("wayland-1"), "").unwrap();
@@ -90,6 +100,7 @@ fn pairs_after_confirming_and_then_needs_the_token() {
             cert: None,
             key: None,
             paired: vec![],
+            control: false,
         },
     );
     let ToApp::SaveCert { cert, key: _ } = app.next() else {
@@ -157,6 +168,7 @@ fn a_decline_starts_a_cooldown() {
             cert: None,
             key: None,
             paired: vec![],
+            control: false,
         },
     );
     let ToApp::SaveCert { .. } = app.next() else {
@@ -185,6 +197,7 @@ fn an_unanswered_request_expires_and_is_withdrawn() {
             cert: None,
             key: None,
             paired: vec![],
+            control: false,
         },
     );
     let ToApp::SaveCert { .. } = app.next() else {
@@ -228,6 +241,7 @@ fn reuses_the_saved_certificate_and_follows_logs() {
                 hash: mio_dev::token_hash(token),
                 added: 0,
             }],
+            control: false,
         },
     );
     std::thread::sleep(Duration::from_millis(200));
@@ -246,23 +260,27 @@ fn reuses_the_saved_certificate_and_follows_logs() {
 }
 
 fn paired_app(socket: &PathBuf) -> (FakeApp, String, &'static str) {
+    let (app, fp, token, _) = paired_app_with(socket, false);
+    (app, fp, token)
+}
+
+fn paired_app_with(socket: &PathBuf, control: bool) -> (FakeApp, String, &'static str, ToDevd) {
     let c = rcgen::generate_simple_self_signed(vec!["mio.local".into()]).unwrap();
     let token = "secret";
-    let app = FakeApp::connect(
-        socket,
-        ToDevd::Hello {
-            cert: Some(mio_dev::to_hex(c.cert.der())),
-            key: Some(mio_dev::to_hex(&c.signing_key.serialize_der())),
-            paired: vec![mio_dev::wire::Pairing {
-                id: "1".into(),
-                name: "pc".into(),
-                hash: mio_dev::token_hash(token),
-                added: 0,
-            }],
-        },
-    );
+    let hello = ToDevd::Hello {
+        cert: Some(mio_dev::to_hex(c.cert.der())),
+        key: Some(mio_dev::to_hex(&c.signing_key.serialize_der())),
+        paired: vec![mio_dev::wire::Pairing {
+            id: "1".into(),
+            name: "pc".into(),
+            hash: mio_dev::token_hash(token),
+            added: 0,
+        }],
+        control,
+    };
+    let app = FakeApp::connect(socket, hello.clone());
     std::thread::sleep(Duration::from_millis(200));
-    (app, fingerprint(c.cert.der()), token)
+    (app, fingerprint(c.cert.der()), token, hello)
 }
 
 #[test]
@@ -272,7 +290,7 @@ fn asks_the_app_and_takes_screenshots() {
     let answers = std::thread::spawn(move || {
         let mut passes = 100u64;
         loop {
-            let ToApp::Query { id, what } = app.next() else {
+            let ToApp::Query { id, what, .. } = app.next() else {
                 continue;
             };
             let data = match what.as_str() {
@@ -312,4 +330,123 @@ fn asks_the_app_and_takes_screenshots() {
     let silent = get("/tree");
     assert_eq!(silent.response.status, 503);
     assert_eq!(silent.json().unwrap()["error"], "the app is not answering");
+}
+
+fn send(
+    d: &Daemon,
+    fp: &str,
+    token: &str,
+    method: &str,
+    path: &str,
+    body: &[u8],
+) -> (u16, serde_json::Value) {
+    let reply = client(d, Pin::only(vec![fp.to_owned()]), Some(token))
+        .send(method, path, body)
+        .unwrap();
+    let status = reply.response.status;
+    (status, reply.json().unwrap())
+}
+
+#[test]
+fn remote_control_gates_changes_and_can_be_asked_for() {
+    let (d, socket, dir) = start(vec![]);
+    let (mut app, fp, token, _) = paired_app_with(&socket, false);
+    let exec = br#"{"cmd":"echo hi; echo oops >&2; exit 3"}"#;
+    let (status, v) = send(&d, &fp, token, "POST", "/exec", exec);
+    assert_eq!(status, 403);
+    assert_eq!(v["error"], "remote control is off on the device");
+
+    let (d2, fp2) = (d.clone(), fp.clone());
+    let nonce = "ab".repeat(16);
+    let body = format!(r#"{{"on":true,"nonce":"{nonce}"}}"#);
+    let asking =
+        std::thread::spawn(move || send(&d2, &fp2, token, "POST", "/control", body.as_bytes()));
+    let ToApp::AskControl { id, name, code } = app.next() else {
+        panic!("expected the remote control question");
+    };
+    assert_eq!(name, "pc");
+    assert_eq!(code, mio_dev::pair_code(&fp, &nonce));
+    app.send(&ToDevd::Answer { id, ok: true });
+    assert_eq!(
+        asking.join().unwrap(),
+        (200, serde_json::json!({ "control": true }))
+    );
+    assert_eq!(app.next(), ToApp::SetControl { on: true });
+
+    let (status, v) = send(&d, &fp, token, "POST", "/exec", exec);
+    assert_eq!(status, 200);
+    assert_eq!(v["stdout"], "hi\n");
+    assert_eq!(v["stderr"], "oops\n");
+    assert_eq!(v["code"], 3);
+
+    let target = dir.path().join("a").join("b.txt");
+    let path = format!("/file?path={}&mode=600", target.display());
+    let (status, _) = send(&d, &fp, token, "PUT", &path, b"hello");
+    assert_eq!(status, 200);
+    assert_eq!(std::fs::read(&target).unwrap(), b"hello");
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(
+        std::fs::metadata(&target).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+
+    let (status, _) = send(&d, &fp, token, "POST", "/control", br#"{"on":false}"#);
+    assert_eq!(status, 200);
+    assert_eq!(app.next(), ToApp::SetControl { on: false });
+    assert_eq!(send(&d, &fp, token, "POST", "/exec", exec).0, 403);
+}
+
+#[test]
+fn a_new_app_that_does_not_come_back_is_reverted() {
+    let (d, socket, dir) = start(vec![]);
+    let (_app, fp, token, _) = paired_app_with(&socket, true);
+    let bin = dir.path().join("mio");
+    std::fs::write(&bin, b"old app").unwrap();
+    std::fs::write(dir.path().join("player.log"), "line 1\npanicked at main\n").unwrap();
+    let (status, v) = send(&d, &fp, token, "PUT", "/app", b"new app");
+    assert_eq!(status, 500);
+    assert!(v["log"].as_str().unwrap().contains("panicked at main"));
+    assert_eq!(std::fs::read(&bin).unwrap(), b"old app");
+    assert!(dir.path().join("restarted").exists());
+}
+
+#[test]
+fn a_new_app_that_answers_is_kept_and_can_be_reverted() {
+    let (d, socket, dir) = start(vec![]);
+    let (_app, fp, token, hello) = paired_app_with(&socket, true);
+    let bin = dir.path().join("mio");
+    std::fs::write(&bin, b"old app").unwrap();
+    let flag = dir.path().join("restarted");
+    let restarted = {
+        let (socket, flag) = (socket.clone(), flag.clone());
+        std::thread::spawn(move || {
+            while !flag.exists() {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            std::fs::remove_file(&flag).unwrap();
+            let mut app = FakeApp::connect(&socket, hello);
+            loop {
+                let ToApp::Query { id, .. } = app.next() else {
+                    continue;
+                };
+                app.send(&ToDevd::Reply {
+                    id,
+                    data: serde_json::json!({ "ok": true }),
+                });
+                return app;
+            }
+        })
+    };
+    let (status, v) = send(&d, &fp, token, "PUT", "/app", b"new app");
+    assert_eq!((status, &v), (200, &serde_json::json!({ "ok": true })));
+    assert_eq!(std::fs::read(&bin).unwrap(), b"new app");
+    assert_eq!(
+        std::fs::read(dir.path().join("dev").join("app.original")).unwrap(),
+        b"old app"
+    );
+    let _app = restarted.join().unwrap();
+    let (status, v) = send(&d, &fp, token, "DELETE", "/app", b"");
+    assert_eq!(status, 200);
+    assert_eq!(v["reverted"], true);
+    assert_eq!(std::fs::read(&bin).unwrap(), b"old app");
 }

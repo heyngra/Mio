@@ -23,6 +23,8 @@ pub const COOLDOWN_MIN: Duration = Duration::from_secs(60);
 pub const COOLDOWN_MAX: Duration = Duration::from_secs(3600);
 
 mod perf;
+mod remote;
+mod uinput;
 
 type Tls = StreamOwned<ServerConnection, TcpStream>;
 
@@ -36,6 +38,13 @@ pub struct Config {
     pub shot: Vec<String>,
     pub runtime_dir: PathBuf,
     pub proc_dir: PathBuf,
+    pub drm_dir: PathBuf,
+    pub restart: Vec<String>,
+    pub power: Vec<String>,
+    pub app_bin: PathBuf,
+    pub app_log: PathBuf,
+    pub dev_dir: PathBuf,
+    pub swap_wait: Duration,
 }
 
 fn strings(parts: &[&str]) -> Vec<String> {
@@ -71,6 +80,13 @@ impl Default for Config {
             shot: strings(&["grim"]),
             runtime_dir: PathBuf::from("/run/user/0"),
             proc_dir: PathBuf::from("/proc"),
+            drm_dir: PathBuf::from("/sys/class/drm"),
+            restart: strings(&["pkill", "-TERM", "-x", "mio"]),
+            power: strings(&["systemctl"]),
+            app_bin: PathBuf::from("/usr/bin/mio"),
+            app_log: PathBuf::from("/run/mio/player.log"),
+            dev_dir: PathBuf::from("/run/mio/dev"),
+            swap_wait: Duration::from_secs(25),
         }
     }
 }
@@ -112,11 +128,18 @@ struct State {
     queries: HashMap<u64, mpsc::Sender<serde_json::Value>>,
     next: u64,
     cooldown: Cooldown,
+    control: bool,
+}
+
+enum Ask {
+    Pair,
+    Control,
 }
 
 #[derive(Clone)]
 pub struct Daemon {
     state: Arc<Mutex<State>>,
+    input: Arc<Mutex<Option<uinput::Devices>>>,
     config: Arc<Config>,
     pub addr: SocketAddr,
 }
@@ -166,6 +189,7 @@ impl Daemon {
             .with_context(|| format!("cannot listen on {}", config.addr))?;
         let daemon = Self {
             state: Arc::default(),
+            input: Arc::default(),
             addr: tcp.local_addr()?,
             config: Arc::new(config),
         };
@@ -223,7 +247,12 @@ impl Daemon {
 
     fn on_app(&self, message: ToDevd) -> Result<()> {
         match message {
-            ToDevd::Hello { cert, key, paired } => {
+            ToDevd::Hello {
+                cert,
+                key,
+                paired,
+                control,
+            } => {
                 let loaded = match cert.zip(key) {
                     Some((c, k)) => load_tls(&c, &k)
                         .map_err(|e| eprintln!("devd: the saved certificate is unusable: {e:#}"))
@@ -243,7 +272,9 @@ impl Daemon {
                 st.tls = Some(tls);
                 st.fingerprint = fp;
                 st.paired = paired;
+                st.control = control;
             }
+            ToDevd::Control { on } => self.state.lock().unwrap().control = on,
             ToDevd::Paired { paired } => self.state.lock().unwrap().paired = paired,
             ToDevd::Answer { id, ok } => {
                 let mut st = self.state.lock().unwrap();
@@ -319,7 +350,15 @@ impl Daemon {
                 Err(e) => respond_error(w, 503, e),
             },
             ("GET", "/perf") => self.perf(req, w),
-            _ => respond_error(w, 404, "unknown request"),
+            ("GET", "/control") => {
+                let on = self.state.lock().unwrap().control;
+                respond_json(w, 200, &serde_json::json!({ "control": on }))
+            }
+            ("POST", "/control") => self.control(req, r, &pairing),
+            _ if !self.state.lock().unwrap().control => {
+                respond_error(w, 403, "remote control is off on the device")
+            }
+            _ => self.remote(req, r),
         }
     }
 
@@ -341,33 +380,64 @@ impl Daemon {
             return respond_error(w, 400, "the nonce must be 32 to 128 hex digits");
         }
         let name = clean_name(&body.name);
+        if let Err((code, message)) =
+            self.confirm(&body.nonce, format!("{name} ({peer})"), Ask::Pair)
+        {
+            return respond_error(w, code, &message);
+        }
+        let (Ok(token), Ok(pid)) = (random_hex(32), random_hex(4)) else {
+            return respond_error(w, 503, "no randomness");
+        };
+        let pairing = Pairing {
+            id: pid.clone(),
+            name,
+            hash: token_hash(&token),
+            added: now_secs(),
+        };
+        let fp = {
+            let mut st = self.state.lock().unwrap();
+            st.paired.push(pairing.clone());
+            st.fingerprint.clone()
+        };
+        self.send_app(&ToApp::AddPairing { pairing });
+        respond_json(
+            w,
+            200,
+            &serde_json::json!({ "token": token, "id": pid, "fingerprint": fp }),
+        )
+    }
+
+    fn confirm(&self, nonce: &str, label: String, ask: Ask) -> Result<(), (u16, String)> {
         let (id, code, rx) = {
             let mut st = self.state.lock().unwrap();
             if st.app.is_none() {
-                drop(st);
-                return respond_error(w, 503, "the app is not running");
+                return Err((503, "the app is not running".into()));
             }
             if let Some(wait) = st.cooldown.wait(Instant::now()) {
-                drop(st);
-                return respond_error(
-                    w,
+                return Err((
                     429,
-                    &format!("declined recently, try again in {} s", wait.as_secs() + 1),
-                );
+                    format!("declined recently, try again in {} s", wait.as_secs() + 1),
+                ));
             }
             if st.pending.is_some() {
-                drop(st);
-                return respond_error(w, 409, "another request is waiting on the device");
+                return Err((409, "another request is waiting on the device".into()));
             }
             st.next += 1;
             let (tx, rx) = mpsc::channel();
             st.pending = Some((st.next, tx));
-            (st.next, pair_code(&st.fingerprint, &body.nonce), rx)
+            (st.next, pair_code(&st.fingerprint, nonce), rx)
         };
-        self.send_app(&ToApp::AskPair {
-            id,
-            name: format!("{name} ({peer})"),
-            code,
+        self.send_app(&match ask {
+            Ask::Pair => ToApp::AskPair {
+                id,
+                name: label,
+                code,
+            },
+            Ask::Control => ToApp::AskControl {
+                id,
+                name: label,
+                code,
+            },
         });
         let answer = rx.recv_timeout(self.config.ask_for);
         let mut st = self.state.lock().unwrap();
@@ -376,39 +446,50 @@ impl Daemon {
         }
         match answer {
             Ok(true) => {
-                let (Ok(token), Ok(pid)) = (random_hex(32), random_hex(4)) else {
-                    drop(st);
-                    return respond_error(w, 503, "no randomness");
-                };
-                let pairing = Pairing {
-                    id: pid.clone(),
-                    name,
-                    hash: token_hash(&token),
-                    added: now_secs(),
-                };
-                st.paired.push(pairing.clone());
                 st.cooldown.reset();
-                let fp = st.fingerprint.clone();
-                drop(st);
-                self.send_app(&ToApp::AddPairing { pairing });
-                respond_json(
-                    w,
-                    200,
-                    &serde_json::json!({ "token": token, "id": pid, "fingerprint": fp }),
-                )
+                Ok(())
             }
             Ok(false) => {
                 st.cooldown.failed(Instant::now());
-                drop(st);
-                respond_error(w, 403, "declined on the device")
+                Err((403, "declined on the device".into()))
             }
             Err(_) => {
                 st.cooldown.failed(Instant::now());
                 drop(st);
                 self.send_app(&ToApp::Cancel { id });
-                respond_error(w, 408, "not confirmed on the device in time")
+                Err((408, "not confirmed on the device in time".into()))
             }
         }
+    }
+
+    fn control(&self, req: &Request, r: &mut BufReader<Tls>, pairing: &Pairing) -> io::Result<()> {
+        #[derive(Deserialize)]
+        struct Body {
+            on: bool,
+            #[serde(default)]
+            nonce: String,
+        }
+        let body = match req.body(r, 4096) {
+            Ok(b) => b,
+            Err(_) => return respond_error(r.get_mut(), 413, "request too large"),
+        };
+        let w = r.get_mut();
+        let Ok(body) = serde_json::from_slice::<Body>(&body) else {
+            return respond_error(w, 400, "expected {on, nonce}");
+        };
+        if body.on && !self.state.lock().unwrap().control {
+            if !(32..=128).contains(&body.nonce.len()) || from_hex(&body.nonce).is_none() {
+                return respond_error(w, 400, "the nonce must be 32 to 128 hex digits");
+            }
+            if let Err((code, message)) =
+                self.confirm(&body.nonce, pairing.name.clone(), Ask::Control)
+            {
+                return respond_error(w, code, &message);
+            }
+        }
+        self.state.lock().unwrap().control = body.on;
+        self.send_app(&ToApp::SetControl { on: body.on });
+        respond_json(w, 200, &serde_json::json!({ "control": body.on }))
     }
 
     fn dump(&self, w: &mut Tls) -> io::Result<()> {
@@ -513,6 +594,14 @@ fn peer_closed(sock: &TcpStream) -> bool {
 
 impl Daemon {
     pub fn ask_app(&self, what: &str) -> Result<serde_json::Value, &'static str> {
+        self.ask_app_with(what, serde_json::Value::Null)
+    }
+
+    pub fn ask_app_with(
+        &self,
+        what: &str,
+        arg: serde_json::Value,
+    ) -> Result<serde_json::Value, &'static str> {
         let (id, rx) = {
             let mut st = self.state.lock().unwrap();
             if st.app.is_none() {
@@ -527,6 +616,7 @@ impl Daemon {
         self.send_app(&ToApp::Query {
             id,
             what: what.to_owned(),
+            arg,
         });
         let answer = rx.recv_timeout(self.config.query_for);
         self.state.lock().unwrap().queries.remove(&id);

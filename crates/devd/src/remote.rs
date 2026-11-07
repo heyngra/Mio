@@ -1,0 +1,462 @@
+use std::fs;
+use std::io::{self, BufReader, Read, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+use mio_dev::http::{Request, respond_error, respond_json};
+use serde_json::{Value, json};
+
+use crate::uinput::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Devices, key_code, output_size};
+use crate::{Daemon, Tls};
+
+const MAX_UPLOAD: usize = 512 << 20;
+const MAX_OUTPUT: u64 = 1 << 20;
+
+fn point(v: &Value) -> Option<(f64, f64)> {
+    Some((v.get(0)?.as_f64()?, v.get(1)?.as_f64()?))
+}
+
+fn ms(step: &Value, default: u64) -> Duration {
+    Duration::from_millis(step["ms"].as_u64().unwrap_or(default).min(10_000))
+}
+
+fn read_to(r: &mut BufReader<Tls>, len: usize, path: &Path) -> io::Result<()> {
+    let mut file = fs::File::create(path)?;
+    let copied = io::copy(&mut r.take(len as u64), &mut file)?;
+    if copied as usize != len {
+        return Err(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            "upload cut short",
+        ));
+    }
+    file.sync_all()
+}
+
+fn replace(from: &Path, to: &Path, mode: u32) -> io::Result<()> {
+    fs::set_permissions(from, fs::Permissions::from_mode(mode))?;
+    fs::rename(from, to)
+}
+
+fn sibling(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(suffix);
+    path.with_file_name(name)
+}
+
+fn tail(path: &Path, lines: usize) -> String {
+    let text = fs::read_to_string(path).unwrap_or_default();
+    let all: Vec<&str> = text.lines().filter(|l| !l.contains("[INFO]")).collect();
+    all[all.len().saturating_sub(lines)..].join("\n")
+}
+
+fn run(cmd: &[String]) -> io::Result<()> {
+    let Some((program, args)) = cmd.split_first() else {
+        return Ok(());
+    };
+    Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|_| ())
+}
+
+impl Daemon {
+    pub(crate) fn remote(&self, req: &Request, r: &mut BufReader<Tls>) -> io::Result<()> {
+        match (req.method.as_str(), req.path.as_str()) {
+            ("PUT", "/app") => return self.swap_app(req, r),
+            ("PUT", "/file") => return self.put_file(req, r),
+            _ => {}
+        }
+        let body = match req.body(r, 1 << 20) {
+            Ok(b) => b,
+            Err(_) => return respond_error(r.get_mut(), 413, "request too large"),
+        };
+        let body: Value = if body.is_empty() {
+            Value::Null
+        } else {
+            match serde_json::from_slice(&body) {
+                Ok(v) => v,
+                Err(_) => return respond_error(r.get_mut(), 400, "the body must be JSON"),
+            }
+        };
+        let w = r.get_mut();
+        match (req.method.as_str(), req.path.as_str()) {
+            ("POST", "/input") => match self.input(&body) {
+                Ok(done) => respond_json(w, 200, &json!({ "steps": done })),
+                Err(e) => respond_error(w, 400, &e),
+            },
+            ("POST", "/exec") => self.exec(&body, w),
+            ("POST", "/restart") => {
+                run(&self.config.restart)?;
+                respond_json(w, 200, &json!({ "restarting": true }))
+            }
+            ("POST", "/power") => {
+                let action = body["action"].as_str().unwrap_or("");
+                if !matches!(action, "reboot" | "poweroff") {
+                    return respond_error(w, 400, "action must be reboot or poweroff");
+                }
+                let mut cmd = self.config.power.clone();
+                cmd.push(action.to_owned());
+                respond_json(w, 200, &json!({ "action": action }))?;
+                std::thread::spawn(move || {
+                    sleep(Duration::from_millis(500));
+                    let _ = run(&cmd);
+                });
+                Ok(())
+            }
+            ("POST", "/update") => match self.ask_app_with("update", body) {
+                Ok(v) if v.get("error").is_none() => respond_json(w, 200, &v),
+                Ok(v) => respond_json(w, 409, &v),
+                Err(e) => respond_error(w, 503, e),
+            },
+            ("GET", "/update") => match self.ask_app("update_status") {
+                Ok(v) => respond_json(w, 200, &v),
+                Err(e) => respond_error(w, 503, e),
+            },
+            ("DELETE", "/app") => self.revert_app(w),
+            _ => respond_error(w, 404, "unknown request"),
+        }
+    }
+
+    fn devices<R>(&self, f: impl FnOnce(&mut Devices) -> io::Result<R>) -> io::Result<R> {
+        let mut slot = self.input.lock().unwrap();
+        if slot.is_none() {
+            let (w, h) = output_size(&self.config.drm_dir)
+                .or_else(|| {
+                    let t = self.ask_app("tree").ok()?;
+                    Some((t["width"].as_i64()? as i32, t["height"].as_i64()? as i32))
+                })
+                .unwrap_or((1920, 1080));
+            *slot = Some(Devices::create(w, h)?);
+        }
+        f(slot.as_mut().unwrap())
+    }
+
+    fn input(&self, body: &Value) -> Result<usize, String> {
+        let steps = body["steps"].as_array().ok_or("expected {steps: [...]}")?;
+        for (i, step) in steps.iter().enumerate() {
+            self.step(step)
+                .map_err(|e| format!("step {}: {e}", i + 1))?;
+        }
+        Ok(steps.len())
+    }
+
+    fn step(&self, step: &Value) -> Result<(), String> {
+        let io = |e: io::Error| e.to_string();
+        if let Some(text) = step["type"].as_str() {
+            return match self.ask_app_with("type", json!(text)) {
+                Ok(_) => Ok(()),
+                Err(e) => Err(e.into()),
+            };
+        }
+        if let Some(wait) = step["wait"].as_u64() {
+            sleep(Duration::from_millis(wait.min(60_000)));
+            return Ok(());
+        }
+        if let Some(chord) = step["key"].as_str() {
+            let codes = chord
+                .split('+')
+                .map(|k| key_code(k).ok_or(format!("unknown key {k}")))
+                .collect::<Result<Vec<u16>, String>>()?;
+            let repeat = step["repeat"].as_u64().unwrap_or(1).clamp(1, 100);
+            return self
+                .devices(|d| {
+                    for _ in 0..repeat {
+                        for c in &codes {
+                            d.key(*c, true)?;
+                            sleep(Duration::from_millis(15));
+                        }
+                        for c in codes.iter().rev() {
+                            d.key(*c, false)?;
+                            sleep(Duration::from_millis(15));
+                        }
+                        sleep(Duration::from_millis(40));
+                    }
+                    Ok(())
+                })
+                .map_err(io);
+        }
+        if let Some((x, y)) = point(&step["move"]) {
+            return self.devices(|d| d.move_to(x, y)).map_err(io);
+        }
+        if let Some((x, y)) = point(&step["click"]) {
+            let button = match step["button"].as_str().unwrap_or("left") {
+                "left" => BTN_LEFT,
+                "right" => BTN_RIGHT,
+                "middle" => BTN_MIDDLE,
+                other => return Err(format!("unknown button {other}")),
+            };
+            let count = step["count"].as_u64().unwrap_or(1).clamp(1, 3);
+            return self
+                .devices(|d| {
+                    d.move_to(x, y)?;
+                    sleep(Duration::from_millis(30));
+                    for _ in 0..count {
+                        d.button(button, true)?;
+                        sleep(Duration::from_millis(40));
+                        d.button(button, false)?;
+                        sleep(Duration::from_millis(60));
+                    }
+                    Ok(())
+                })
+                .map_err(io);
+        }
+        if let Some(path) = step["drag"].as_array().or(step["swipe"].as_array()) {
+            let touch = step.get("swipe").is_some();
+            let (Some(a), Some(b)) = (path.first().and_then(point), path.last().and_then(point))
+            else {
+                return Err("a drag needs [[x, y], [x, y]]".into());
+            };
+            let dur = ms(step, 300);
+            return self
+                .devices(|d| {
+                    if touch {
+                        d.touch_down(a.0, a.1)?;
+                    } else {
+                        d.move_to(a.0, a.1)?;
+                        sleep(Duration::from_millis(30));
+                        d.button(BTN_LEFT, true)?;
+                    }
+                    let steps = (dur.as_millis() / 16).max(2) as u32;
+                    for i in 1..=steps {
+                        let t = f64::from(i) / f64::from(steps);
+                        let (x, y) = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+                        if touch {
+                            d.touch_move(x, y)?;
+                        } else {
+                            d.move_to(x, y)?;
+                        }
+                        sleep(dur / steps);
+                    }
+                    if touch {
+                        d.touch_up()
+                    } else {
+                        d.button(BTN_LEFT, false)
+                    }
+                })
+                .map_err(io);
+        }
+        if let Some((x, y)) = point(&step["tap"]).or(point(&step["hold"])) {
+            let hold = if step.get("hold").is_some() {
+                ms(step, 800)
+            } else {
+                Duration::from_millis(60)
+            };
+            return self
+                .devices(|d| {
+                    d.touch_down(x, y)?;
+                    sleep(hold);
+                    d.touch_up()
+                })
+                .map_err(io);
+        }
+        if let Some((dx, dy)) = point(&step["scroll"]) {
+            let at = point(&step["at"]);
+            return self
+                .devices(|d| {
+                    if let Some((x, y)) = at {
+                        d.move_to(x, y)?;
+                        sleep(Duration::from_millis(30));
+                    }
+                    d.wheel(dx as i32, dy as i32)
+                })
+                .map_err(io);
+        }
+        Err(format!("unknown step {step}"))
+    }
+
+    fn exec(&self, body: &Value, w: &mut Tls) -> io::Result<()> {
+        let Some(cmd) = body["cmd"].as_str() else {
+            return respond_error(w, 400, "expected {cmd}");
+        };
+        let timeout = Duration::from_secs(body["timeout"].as_u64().unwrap_or(60).clamp(1, 3600));
+        let mut child = match Command::new("sh")
+            .args(["-c", cmd])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+        {
+            Ok(c) => c,
+            Err(e) => return respond_error(w, 503, &format!("cannot run sh: {e}")),
+        };
+        let collect = |pipe: Option<Box<dyn Read + Send>>| {
+            std::thread::spawn(move || {
+                let mut out = Vec::new();
+                if let Some(p) = pipe {
+                    let _ = p.take(MAX_OUTPUT).read_to_end(&mut out);
+                }
+                String::from_utf8_lossy(&out).into_owned()
+            })
+        };
+        let stdout = collect(
+            child
+                .stdout
+                .take()
+                .map(|p| Box::new(p) as Box<dyn Read + Send>),
+        );
+        let stderr = collect(
+            child
+                .stderr
+                .take()
+                .map(|p| Box::new(p) as Box<dyn Read + Send>),
+        );
+        let started = Instant::now();
+        let (code, timed_out) = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break (status.code(), false),
+                Ok(None) if started.elapsed() >= timeout => {
+                    let _ = child.kill();
+                    break (child.wait().ok().and_then(|s| s.code()), true);
+                }
+                Ok(None) => sleep(Duration::from_millis(20)),
+                Err(e) => return respond_error(w, 503, &e.to_string()),
+            }
+        };
+        respond_json(
+            w,
+            200,
+            &json!({
+                "code": code,
+                "timed_out": timed_out,
+                "stdout": stdout.join().unwrap_or_default(),
+                "stderr": stderr.join().unwrap_or_default(),
+            }),
+        )
+    }
+
+    fn app_generation(&self) -> u64 {
+        self.state
+            .lock()
+            .unwrap()
+            .app
+            .as_ref()
+            .map_or(0, |(id, _)| *id)
+    }
+
+    fn wait_for_new_app(&self, before: u64) -> bool {
+        let started = Instant::now();
+        while started.elapsed() < self.config.swap_wait {
+            let now = self.app_generation();
+            if now != 0 && now != before && self.ask_app("ping").is_ok() {
+                return true;
+            }
+            sleep(Duration::from_millis(250));
+        }
+        false
+    }
+
+    fn install_app(&self, from: &Path) -> io::Result<()> {
+        let bin = &self.config.app_bin;
+        let staged = sibling(bin, ".devnew");
+        fs::copy(from, &staged)?;
+        replace(&staged, bin, 0o755)
+    }
+
+    fn swap_app(&self, req: &Request, r: &mut BufReader<Tls>) -> io::Result<()> {
+        let len = req.length();
+        if len == 0 || len > MAX_UPLOAD {
+            return respond_error(r.get_mut(), 413, "the binary must be 1 byte to 512 MiB");
+        }
+        let dir = &self.config.dev_dir;
+        let bin = &self.config.app_bin;
+        fs::create_dir_all(dir)?;
+        let original = dir.join("app.original");
+        let previous = dir.join("app.previous");
+        let upload = dir.join("app.upload");
+        if let Err(e) = read_to(r, len, &upload) {
+            return respond_error(r.get_mut(), 400, &format!("upload failed: {e}"));
+        }
+        let w = r.get_mut();
+        if !original.exists() {
+            fs::copy(bin, &original)?;
+        }
+        fs::copy(bin, &previous)?;
+        let before = self.app_generation();
+        self.install_app(&upload)?;
+        let _ = fs::remove_file(&upload);
+        run(&self.config.restart)?;
+        if self.wait_for_new_app(before) {
+            return respond_json(w, 200, &json!({ "ok": true }));
+        }
+        let log = tail(&self.config.app_log, 40);
+        self.install_app(&previous)?;
+        let before = self.app_generation();
+        run(&self.config.restart)?;
+        let back = self.wait_for_new_app(before);
+        respond_json(
+            w,
+            500,
+            &json!({
+                "error": "the new app did not start, so the previous one is back",
+                "previous_running": back,
+                "log": log,
+            }),
+        )
+    }
+
+    fn revert_app(&self, w: &mut Tls) -> io::Result<()> {
+        let original = self.config.dev_dir.join("app.original");
+        if !original.exists() {
+            return respond_json(w, 200, &json!({ "reverted": false }));
+        }
+        let before = self.app_generation();
+        self.install_app(&original)?;
+        let _ = fs::remove_file(&original);
+        run(&self.config.restart)?;
+        let back = self.wait_for_new_app(before);
+        respond_json(w, 200, &json!({ "reverted": true, "running": back }))
+    }
+
+    fn put_file(&self, req: &Request, r: &mut BufReader<Tls>) -> io::Result<()> {
+        let len = req.length();
+        let Some(target) = req
+            .param("path")
+            .map(|p| PathBuf::from(p.replace("%2F", "/")))
+            .filter(|p| p.is_absolute() && !p.components().any(|c| c.as_os_str() == ".."))
+        else {
+            return respond_error(r.get_mut(), 400, "path must be absolute");
+        };
+        if len > MAX_UPLOAD {
+            return respond_error(r.get_mut(), 413, "the file must be at most 512 MiB");
+        }
+        let mode = req
+            .param("mode")
+            .and_then(|m| u32::from_str_radix(m, 8).ok())
+            .or_else(|| {
+                fs::metadata(&target)
+                    .ok()
+                    .map(|m| m.permissions().mode() & 0o7777)
+            })
+            .unwrap_or(0o644);
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let staged = sibling(&target, ".devnew");
+        if let Err(e) = read_to(r, len, &staged) {
+            return respond_error(r.get_mut(), 400, &format!("upload failed: {e}"));
+        }
+        let keep = self.config.dev_dir.join("files").join(
+            target
+                .to_string_lossy()
+                .trim_start_matches('/')
+                .replace('/', "%"),
+        );
+        if target.exists() && !keep.exists() {
+            fs::create_dir_all(keep.parent().unwrap_or(Path::new("/")))?;
+            fs::copy(&target, &keep)?;
+        }
+        replace(&staged, &target, mode)?;
+        r.get_mut().flush()?;
+        respond_json(
+            r.get_mut(),
+            200,
+            &json!({ "path": target, "bytes": len, "mode": format!("{mode:o}") }),
+        )
+    }
+}
