@@ -126,7 +126,8 @@ impl App {
                 format!(
                     "{}{}{}{}",
                     o.id,
-                    o.latency_ms.map_or_else(String::new, |ms| format!(" {ms}ms")),
+                    o.latency_ms
+                        .map_or_else(String::new, |ms| format!(" {ms}ms")),
                     if o.selected { " *" } else { "" },
                     if o.available { "" } else { " (unplugged)" }
                 )

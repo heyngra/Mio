@@ -467,9 +467,14 @@ Key=ABCDEF
 Type=4
 ";
         assert_eq!(link_key(info), "ABCDEF");
-        assert_eq!(link_key("[General]
+        assert_eq!(
+            link_key(
+                "[General]
 Name=Buds
-"), "");
+"
+            ),
+            ""
+        );
     }
 
     #[test]
