@@ -58,6 +58,9 @@ fn save(machines: &[Machine]) -> Result<(), String> {
 
 fn remember(fingerprint: &str, token: Option<String>, host: &str) -> Result<(), String> {
     let mut machines = load();
+    if token.is_some() {
+        machines.retain(|m| m.host != host || m.fingerprint == fingerprint);
+    }
     let old = machines
         .iter()
         .position(|m| m.fingerprint == fingerprint)
