@@ -1,0 +1,61 @@
+From b464673b19d3e387f45a9e9fba5f19581c47d733 Mon Sep 17 00:00:00 2001
+From: heyngra <heyngra.wspolpraca@gmail.com>
+Date: Sat, 7 Nov 2026 16:31:32 +0100
+Subject: [PATCH] window: leave the cursor alone during touch input
+
+Touch is turned into mouse events, and each of them could change the cursor. When the last finger
+lifted, the Exit that clears the hover reset the cursor to the default arrow, and the winit backend
+then made the hidden cursor visible again, so a touchscreen kept showing the pointer after every
+tap. Touch input now updates the hover state without changing the cursor; the next real mouse event
+sets it.
+---
+ window.rs | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/window.rs b/window.rs
+index f7f5622..591cae2 100644
+--- a/window.rs
++++ b/window.rs
+@@ -648,6 +648,7 @@ pub struct WindowInner {
+     strong_component_ref: RefCell<Option<ItemTreeRc>>,
+     mouse_input_state: Cell<MouseInputState>,
+     touch_state: RefCell<TouchState>,
++    in_touch: Cell<bool>,
+ 
+     /// ItemRC that currently have the focus (possibly an instance of TextInput)
+     pub focus_item: RefCell<crate::item_tree::ItemWeak>,
+@@ -715,6 +716,7 @@ impl WindowInner {
+             strong_component_ref: Default::default(),
+             mouse_input_state: Default::default(),
+             touch_state: Default::default(),
++            in_touch: Cell::new(false),
+             pinned_fields: Box::pin(WindowPinnedFields {
+                 redraw_tracker,
+                 window_properties_tracker,
+@@ -1093,6 +1095,7 @@ impl WindowInner {
+             // A delay was just set up, preserve the old cursor
+             mouse_input_state.cursor = old_cursor;
+         } else if old_cursor != mouse_input_state.cursor
++            && !self.in_touch.get()
+             && let Some(window_adapter) = window_adapter.internal(crate::InternalToken)
+         {
+             window_adapter.set_mouse_cursor(mouse_input_state.cursor.clone());
+@@ -1220,6 +1223,7 @@ impl WindowInner {
+         phase: TouchPhase,
+     ) -> Option<MouseDispatchResult> {
+         let events = self.touch_state.borrow_mut().process(id, position, phase);
++        self.in_touch.set(true);
+         let mut aggregate: Option<MouseDispatchResult> = None;
+         for event in events.into_iter() {
+             if let Some(r) = self.process_mouse_input(event) {
+@@ -1229,6 +1233,7 @@ impl WindowInner {
+                 agg.drag_action = r.drag_action;
+             }
+         }
++        self.in_touch.set(false);
+         aggregate
+     }
+ 
+-- 
+2.55.0.windows.3
+
