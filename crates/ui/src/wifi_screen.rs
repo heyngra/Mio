@@ -35,7 +35,21 @@ impl WifiState {
 
     pub fn set_networks(&mut self, networks: Vec<Network>) {
         let selected = self.selected().map(|n| n.ssid.clone());
-        self.networks = networks;
+        let mut next: Vec<Network> = self
+            .networks
+            .iter()
+            .filter_map(|old| networks.iter().find(|n| n.ssid == old.ssid).cloned())
+            .collect();
+        next.extend(
+            networks
+                .into_iter()
+                .filter(|n| !self.networks.iter().any(|old| old.ssid == n.ssid)),
+        );
+        if let Some(at) = next.iter().position(|n| n.connected) {
+            let connected = next.remove(at);
+            next.insert(0, connected);
+        }
+        self.networks = next;
         self.nav = ListNav::new(self.networks.len());
         if let Some(ssid) = selected
             && let Some(i) = self.networks.iter().position(|n| n.ssid == ssid)
@@ -166,6 +180,29 @@ mod tests {
         assert_eq!(s.nav.index(), 0);
         s.set_networks(Vec::new());
         assert!(s.selected().is_none());
+    }
+
+    #[test]
+    fn refreshing_keeps_the_order() {
+        let mut s = state();
+        let mut weaker = net("Cafe", false, false, false);
+        weaker.bars = 1;
+        s.set_networks(vec![
+            net("Saved", true, true, false),
+            net("New", false, false, false),
+            net("Neighbour", true, false, false),
+            weaker,
+            net("Home", true, true, false),
+        ]);
+        let order: Vec<&str> = s.networks.iter().map(|n| n.ssid.as_str()).collect();
+        assert_eq!(order, ["Home", "Cafe", "Neighbour", "Saved", "New"]);
+        assert_eq!(s.networks[1].bars, 1);
+        s.set_networks(vec![
+            net("Cafe", false, false, false),
+            net("Saved", true, true, true),
+        ]);
+        let order: Vec<&str> = s.networks.iter().map(|n| n.ssid.as_str()).collect();
+        assert_eq!(order, ["Saved", "Cafe"]);
     }
 
     #[test]
