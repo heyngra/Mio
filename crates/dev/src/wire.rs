@@ -23,6 +23,10 @@ pub enum ToDevd {
         id: u64,
         ok: bool,
     },
+    Reply {
+        id: u64,
+        data: serde_json::Value,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -32,6 +36,7 @@ pub enum ToApp {
     AskPair { id: u64, name: String, code: String },
     Cancel { id: u64 },
     AddPairing { pairing: Pairing },
+    Query { id: u64, what: String },
 }
 
 pub fn line<T: Serialize>(message: &T) -> String {
