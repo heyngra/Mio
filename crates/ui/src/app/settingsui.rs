@@ -214,6 +214,7 @@ impl App {
             })
             .collect();
         let bluetooth = self.bt_view();
+        let dev_paired: Vec<String> = self.devlink.paired.iter().map(|p| p.name.clone()).collect();
         let view = SettingsView {
             prefs: &self.prefs,
             folders,
@@ -237,6 +238,7 @@ impl App {
             bluetooth: &bluetooth,
             pause_on_disconnect: self.sound.pause_on_disconnect(),
             developer: self.developer,
+            dev_paired: &dev_paired,
         };
         let page = self.settings.page(&view);
         let key_stop = if self.settings.in_page {

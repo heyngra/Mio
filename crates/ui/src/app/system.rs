@@ -42,6 +42,7 @@ impl App {
         self.player
             .set_log_level(if self.developer { "v" } else { "warn" });
         self.update_listener(self.developer);
+        self.dev_link(self.developer);
         if self.screen == Screen::Settings {
             self.sync_settings();
         }
@@ -59,6 +60,7 @@ impl App {
         self.check_boot();
         self.init_sound();
         self.init_bluetooth();
+        self.load_pairings();
         self.developer = self
             .store
             .setting(DEVELOPER)
@@ -69,6 +71,7 @@ impl App {
             developer_services(true);
             self.player.set_log_level("v");
             self.update_listener(true);
+            self.dev_link(true);
         }
         if let Err(e) = mio_system::keys::watch(|key| post(move |app| app.media_key(key))) {
             eprintln!("mio: media keys unavailable: {e:#}");
@@ -697,6 +700,9 @@ impl App {
             Action::InstallUpdate => self.install_update(),
             Action::DeclineUpdate => self.decline_update(),
             Action::HideUpdateProgress => self.hide_update_progress(),
+            Action::AcceptPair => self.answer_pair(true),
+            Action::DeclinePair => self.answer_pair(false),
+            Action::ForgetPairing(i) => self.forget_pairing(i),
             Action::ForgetDevice => self.forget_device(),
             Action::RescanWifi => {
                 self.wifi_refreshing = false;
@@ -764,7 +770,7 @@ fn developer_services(on: bool) {
     std::thread::spawn(move || {
         let _ = std::process::Command::new("systemctl")
             .arg(if on { "start" } else { "stop" })
-            .args(["mio-logs.service", "mio-logs-http.service"])
+            .args(["mio-logs.service", "mio-devd.service"])
             .status();
     });
 }

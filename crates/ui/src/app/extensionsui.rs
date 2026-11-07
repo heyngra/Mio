@@ -231,6 +231,7 @@ impl App {
         match self.settings.item_at(id) {
             Some(Item::Repository(index)) => self.remove_repository_at(index),
             Some(Item::BtPaired(index)) => self.bt_forget_paired(index),
+            Some(Item::DevPaired(index)) => self.forget_pairing(index),
             Some(Item::Output(index)) => {
                 let address = self
                     .sound

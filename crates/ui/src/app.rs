@@ -44,6 +44,8 @@ mod bluetooth;
 mod browse;
 mod cardmenu;
 mod choiceui;
+#[cfg_attr(not(unix), allow(dead_code))]
+mod devlink;
 mod extensionsui;
 mod field;
 mod findui;
@@ -374,6 +376,7 @@ pub struct App {
     save_failed: bool,
     developer: bool,
     updates: updateui::Updates,
+    devlink: devlink::DevLink,
     show_stats: bool,
     esc_quits: bool,
     ignore_input: bool,
@@ -529,6 +532,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         save_failed: false,
         developer: false,
         updates: Default::default(),
+        devlink: Default::default(),
         show_stats: deps.show_stats,
         esc_quits: deps.esc_quits,
         ignore_input: deps.ignore_input,
@@ -2594,6 +2598,9 @@ impl App {
             | Action::InstallUpdate
             | Action::DeclineUpdate
             | Action::HideUpdateProgress
+            | Action::AcceptPair
+            | Action::DeclinePair
+            | Action::ForgetPairing(_)
             | Action::ForgetDevice
             | Action::RescanWifi
             | Action::ForgetNetwork

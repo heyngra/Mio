@@ -16,6 +16,7 @@ mio-anilist.workspace = true
 mio-system.workspace = true
 mio-torrent.workspace = true
 mio-update.workspace = true
+mio-dev.workspace = true
 anyhow.workspace = true
 slint = { version = "1.18", default-features = false, features = ["std", "compat-1-2", "renderer-femtovg", "backend-winit", "backend-winit-wayland", "backend-winit-x11", "raw-window-handle-06", "unstable-winit-030"] }
 raw-window-handle = "0.6"
