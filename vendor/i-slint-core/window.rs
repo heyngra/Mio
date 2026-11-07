@@ -648,6 +648,7 @@ pub struct WindowInner {
     strong_component_ref: RefCell<Option<ItemTreeRc>>,
     mouse_input_state: Cell<MouseInputState>,
     touch_state: RefCell<TouchState>,
+    in_touch: Cell<bool>,
 
     /// ItemRC that currently have the focus (possibly an instance of TextInput)
     pub focus_item: RefCell<crate::item_tree::ItemWeak>,
@@ -715,6 +716,7 @@ impl WindowInner {
             strong_component_ref: Default::default(),
             mouse_input_state: Default::default(),
             touch_state: Default::default(),
+            in_touch: Cell::new(false),
             pinned_fields: Box::pin(WindowPinnedFields {
                 redraw_tracker,
                 window_properties_tracker,
@@ -1093,6 +1095,7 @@ impl WindowInner {
             // A delay was just set up, preserve the old cursor
             mouse_input_state.cursor = old_cursor;
         } else if old_cursor != mouse_input_state.cursor
+            && !self.in_touch.get()
             && let Some(window_adapter) = window_adapter.internal(crate::InternalToken)
         {
             window_adapter.set_mouse_cursor(mouse_input_state.cursor.clone());
@@ -1220,6 +1223,7 @@ impl WindowInner {
         phase: TouchPhase,
     ) -> Option<MouseDispatchResult> {
         let events = self.touch_state.borrow_mut().process(id, position, phase);
+        self.in_touch.set(true);
         let mut aggregate: Option<MouseDispatchResult> = None;
         for event in events.into_iter() {
             if let Some(r) = self.process_mouse_input(event) {
@@ -1229,6 +1233,7 @@ impl WindowInner {
                 agg.drag_action = r.drag_action;
             }
         }
+        self.in_touch.set(false);
         aggregate
     }
 
