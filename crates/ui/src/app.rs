@@ -1725,6 +1725,25 @@ impl App {
             "",
             self.airing_heroes(),
         );
+        let next = crate::home::next_up(&history, |id| {
+            let show = self.meta.by_id(id)?;
+            show.next_episode.map(|n| n.saturating_sub(1)).or(show.episodes)
+        })
+        .into_iter()
+        .filter_map(|(id, episode)| {
+            let show = self.meta.by_id(id)?;
+            Some(crate::home::NextUp {
+                show: id,
+                episode,
+                title: show.title().to_owned(),
+                name: show
+                    .episode(episode)
+                    .map(|e| e.title.clone())
+                    .unwrap_or_default(),
+            })
+        })
+        .collect();
+        self.home.add_next_up(next);
         if let Some(shelf) = self.airing_shelf() {
             self.home.add_shelf(shelf);
         }

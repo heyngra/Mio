@@ -155,7 +155,7 @@ impl App {
         }
         .and_then(|i| self.library.series.get(i));
         let by_id = match cell {
-            Some(Cell::Show(id)) => self.meta.by_id(*id),
+            Some(Cell::Show(id) | Cell::NextUp { show: id, .. }) => self.meta.by_id(*id),
             Some(Cell::Continue {
                 record,
                 series: None,
@@ -181,6 +181,10 @@ impl App {
                 .find(|e| e.file.key() == record.key)
                 .and_then(|e| self.meta.episode(series, e))
                 .and_then(|(_, info)| info)
+                .map(|info| info.image.as_str())
+                .filter(|url| !url.is_empty()),
+            (Some(Cell::NextUp { episode, .. }), _) => show
+                .episode(*episode)
                 .map(|info| info.image.as_str())
                 .filter(|url| !url.is_empty()),
             _ => None,
