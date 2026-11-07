@@ -1735,7 +1735,9 @@ impl App {
         );
         let next = crate::home::next_up(&history, |id| {
             let show = self.meta.by_id(id)?;
-            show.next_episode.map(|n| n.saturating_sub(1)).or(show.episodes)
+            show.next_episode
+                .map(|n| n.saturating_sub(1))
+                .or(show.episodes)
         })
         .into_iter()
         .filter_map(|(id, episode)| {

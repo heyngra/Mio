@@ -90,11 +90,7 @@ pub fn best<'a>(outputs: &'a [Output], order: &[String]) -> Option<&'a Output> {
         .min_by_key(|o| (rank(order, &o.id), !o.selected))
 }
 
-pub fn react(
-    before: Option<&[Output]>,
-    now: &[Output],
-    order: &[String],
-) -> Reaction {
+pub fn react(before: Option<&[Output]>, now: &[Output], order: &[String]) -> Reaction {
     let Some(before) = before else {
         return match best(now, order) {
             Some(b) if !b.selected && rank(order, &b.id) != usize::MAX => Reaction::Switch {
@@ -194,7 +190,10 @@ mod tests {
         };
         assert_eq!(react(Some(&before), &now, &ids(&["spk"])), switch);
         assert_eq!(react(Some(&before), &now, &ids(&["spk", "bt"])), switch);
-        assert_eq!(react(Some(&now), &now, &ids(&["spk", "bt"])), Reaction::Nothing);
+        assert_eq!(
+            react(Some(&now), &now, &ids(&["spk", "bt"])),
+            Reaction::Nothing
+        );
     }
 
     #[test]
