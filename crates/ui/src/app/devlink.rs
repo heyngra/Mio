@@ -245,8 +245,14 @@ Code {code}"
             }
             ToApp::Query { id, what, arg } => {
                 let data = match what.as_str() {
-                    "update" => self.dev_update(arg["url"].as_str().unwrap_or_default()),
+                    "update" => self.dev_update(&arg),
                     "update_status" => self.dev_update_status(),
+                    "player" => self.dev_player(&arg),
+                    "profile" => self.dev_profile(),
+                    "flush" => {
+                        self.save_before_power();
+                        serde_json::json!({ "ok": !self.save_failed })
+                    }
                     _ => self.dev_query(&what),
                 };
                 self.dev_send(&ToDevd::Reply { id, data });

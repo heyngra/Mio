@@ -68,6 +68,12 @@ fn start(follow: Vec<(String, Vec<String>)>) -> (Daemon, PathBuf, tempfile::Temp
         app_log: dir.path().join("player.log"),
         dev_dir: dir.path().join("dev"),
         swap_wait: Duration::from_secs(2),
+        stop_app: vec!["true".into()],
+        start_app: vec![
+            "touch".into(),
+            dir.path().join("restarted").display().to_string(),
+        ],
+        start_wait: Duration::from_secs(3),
     })
     .unwrap();
     std::fs::write(dir.path().join("wayland-1"), "").unwrap();
@@ -390,6 +396,19 @@ fn remote_control_gates_changes_and_can_be_asked_for() {
         0o600
     );
 
+    let existing = dir.path().join("existing.conf");
+    std::fs::write(&existing, b"original").unwrap();
+    let path = format!("/file?path={}", existing.display());
+    assert_eq!(send(&d, &fp, token, "PUT", &path, b"patched").0, 200);
+    assert_eq!(send(&d, &fp, token, "PUT", &path, b"patched twice").0, 200);
+    let (_, files) = send(&d, &fp, token, "GET", "/files", b"");
+    assert_eq!(files["files"].as_array().unwrap().len(), 2);
+    let (status, v) = send(&d, &fp, token, "DELETE", "/files", b"");
+    assert_eq!(status, 200);
+    assert_eq!(v["reverted"].as_array().unwrap().len(), 2);
+    assert_eq!(std::fs::read(&existing).unwrap(), b"original");
+    assert!(!target.exists());
+
     let (status, _) = send(&d, &fp, token, "POST", "/control", br#"{"on":false}"#);
     assert_eq!(status, 200);
     assert_eq!(app.next(), ToApp::SetControl { on: false });
@@ -449,4 +468,87 @@ fn a_new_app_that_answers_is_kept_and_can_be_reverted() {
     assert_eq!(status, 200);
     assert_eq!(v["reverted"], true);
     assert_eq!(std::fs::read(&bin).unwrap(), b"old app");
+}
+
+fn keep_app(socket: PathBuf, hello: ToDevd, flag: PathBuf, profile: serde_json::Value) {
+    std::thread::spawn(move || {
+        loop {
+            let mut app = FakeApp::connect(&socket, hello.clone());
+            let profile = profile.clone();
+            std::thread::spawn(move || {
+                loop {
+                    let mut l = String::new();
+                    if app.reader.read_line(&mut l).unwrap_or(0) == 0 {
+                        return;
+                    }
+                    let Ok(ToApp::Query { id, what, .. }) = serde_json::from_str(l.trim()) else {
+                        continue;
+                    };
+                    let data = match what.as_str() {
+                        "profile" => profile.clone(),
+                        _ => serde_json::json!({ "ok": true }),
+                    };
+                    app.send(&ToDevd::Reply { id, data });
+                }
+            });
+            while !flag.exists() {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let _ = std::fs::remove_file(&flag);
+        }
+    });
+}
+
+#[test]
+fn saves_and_restores_profile_snapshots() {
+    let (d, socket, dir) = start(vec![]);
+    let (app, fp, token, hello) = paired_app_with(&socket, true);
+    drop(app);
+    let profile = dir.path().join("machines").join("abc");
+    let snaps = dir.path().join("dev-snapshots");
+    std::fs::create_dir_all(profile.join("blobs")).unwrap();
+    std::fs::write(profile.join("db"), b"fresh").unwrap();
+    std::fs::write(profile.join("blobs").join("x"), b"1").unwrap();
+    keep_app(
+        socket.clone(),
+        hello,
+        dir.path().join("restarted"),
+        serde_json::json!({ "dir": profile, "snapshots": snaps, "data": "Stick" }),
+    );
+    std::thread::sleep(Duration::from_millis(300));
+    let post = |body: &str| send(&d, &fp, token, "POST", "/snapshot", body.as_bytes());
+
+    assert_eq!(post(r#"{"action":"save","name":"fresh"}"#).0, 200);
+    assert_eq!(
+        std::fs::read(snaps.join("fresh").join("db")).unwrap(),
+        b"fresh"
+    );
+    assert_eq!(post(r#"{"action":"save","name":"fresh"}"#).0, 409);
+    assert_eq!(post(r#"{"action":"save","name":"../x"}"#).0, 400);
+
+    std::fs::write(profile.join("db"), b"watched things").unwrap();
+    let (status, v) = post(r#"{"action":"restore","name":"fresh"}"#);
+    assert_eq!((status, &v["name"]), (200, &serde_json::json!("fresh")));
+    assert_eq!(std::fs::read(profile.join("db")).unwrap(), b"fresh");
+    assert_eq!(
+        std::fs::read(profile.join("blobs").join("x")).unwrap(),
+        b"1"
+    );
+    assert_eq!(
+        std::fs::read(snaps.join(".before-restore").join("db")).unwrap(),
+        b"watched things"
+    );
+
+    let (_, list) = send(&d, &fp, token, "GET", "/snapshots", b"");
+    let names: Vec<&str> = list["snapshots"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, [".before-restore", "fresh"]);
+    assert_eq!(list["snapshots"][1]["bytes"], 6);
+
+    assert_eq!(post(r#"{"action":"delete","name":"fresh"}"#).0, 200);
+    assert_eq!(post(r#"{"action":"restore","name":"fresh"}"#).0, 404);
 }

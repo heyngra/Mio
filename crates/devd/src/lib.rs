@@ -24,6 +24,7 @@ pub const COOLDOWN_MAX: Duration = Duration::from_secs(3600);
 
 mod perf;
 mod remote;
+mod snapshot;
 mod uinput;
 
 type Tls = StreamOwned<ServerConnection, TcpStream>;
@@ -45,6 +46,9 @@ pub struct Config {
     pub app_log: PathBuf,
     pub dev_dir: PathBuf,
     pub swap_wait: Duration,
+    pub stop_app: Vec<String>,
+    pub start_app: Vec<String>,
+    pub start_wait: Duration,
 }
 
 fn strings(parts: &[&str]) -> Vec<String> {
@@ -87,6 +91,9 @@ impl Default for Config {
             app_log: PathBuf::from("/run/mio/player.log"),
             dev_dir: PathBuf::from("/run/mio/dev"),
             swap_wait: Duration::from_secs(25),
+            stop_app: strings(&["systemctl", "stop", "mio-player"]),
+            start_app: strings(&["systemctl", "start", "mio-player"]),
+            start_wait: Duration::from_secs(60),
         }
     }
 }
@@ -350,6 +357,11 @@ impl Daemon {
                 Err(e) => respond_error(w, 503, e),
             },
             ("GET", "/perf") => self.perf(req, w),
+            ("POST", "/update") => self.update(req, r, &pairing),
+            ("GET", "/update") => match self.ask_app("update_status") {
+                Ok(v) => respond_json(w, 200, &v),
+                Err(e) => respond_error(w, 503, e),
+            },
             ("GET", "/control") => {
                 let on = self.state.lock().unwrap().control;
                 respond_json(w, 200, &serde_json::json!({ "control": on }))
@@ -705,5 +717,28 @@ impl Daemon {
             });
         }
         respond_json(w, 200, &report)
+    }
+}
+
+impl Daemon {
+    fn update(&self, req: &Request, r: &mut BufReader<Tls>, pairing: &Pairing) -> io::Result<()> {
+        let body = match req.body(r, 4096) {
+            Ok(b) => b,
+            Err(_) => return respond_error(r.get_mut(), 413, "request too large"),
+        };
+        let w = r.get_mut();
+        let Ok(mut body) = serde_json::from_slice::<serde_json::Value>(&body) else {
+            return respond_error(w, 400, "expected {url, code}");
+        };
+        let code = body["code"].as_str().unwrap_or("");
+        if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
+            return respond_error(w, 400, "the code must be 6 digits");
+        }
+        body["from"] = pairing.name.clone().into();
+        match self.ask_app_with("update", body) {
+            Ok(v) if v.get("error").is_none() => respond_json(w, 200, &v),
+            Ok(v) => respond_json(w, 409, &v),
+            Err(e) => respond_error(w, 503, e),
+        }
     }
 }
