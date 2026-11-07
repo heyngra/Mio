@@ -31,12 +31,12 @@ const TASKS: &[Task] = &[
     },
     Task {
         name: "image-test",
-        help: "Build the image (fast compression, about 11% larger) and boot it in QEMU with KVM: USB stick pulled, corrupt-image checks, A/B trial boot and fallback (Secure Boot up to the kernel), in parallel",
+        help: "Build the image (fast compression, about 11% larger) and boot it in QEMU with KVM: USB stick pulled, corrupt-image checks, A/B trial boot and fallback (Secure Boot up to the kernel), in parallel, and developer mode driven through cargo x dev",
         run: image_test,
     },
     Task {
         name: "push",
-        help: "Update a stick over the network from dist/update (built by `cargo x image`): the stick needs developer mode on and asks to confirm a code. Args: [host or IP[:port], default mio.local] [--bundle DIR] [--advertise HOST the stick reaches this machine at]",
+        help: "Update a paired machine from dist/update (built by `cargo x image`) over developer mode; it asks to confirm a code unless Remote control is on. Args: [host or IP[:port]] [--bundle DIR] [--advertise HOST the machine reaches this PC at]",
         run: push::run,
     },
     Task {
@@ -180,7 +180,8 @@ fn image_test(_: &[String]) -> Result<(), String> {
         "python3 image/test-data.py {BUILD_DIR}/mio-{VERSION}-test.img > /tmp/mio-test-data.log 2>&1 & data_pid=$!; \
          rc=0; python3 image/test-boot.py {BUILD_DIR}/mio-{VERSION}-test.img --suite || rc=$?; \
          wait $data_pid || rc=$?; cat /tmp/mio-test-data.log; \
-         python3 image/test-update.py {BUILD_DIR}/mio-{VERSION}-test.img || rc=$?; exit $rc"
+         python3 image/test-update.py {BUILD_DIR}/mio-{VERSION}-test.img || rc=$?; \
+         python3 image/test-dev.py {BUILD_DIR}/mio-{VERSION}-test.img || rc=$?; exit $rc"
     ))?;
     publish_image()
 }

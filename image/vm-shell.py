@@ -83,6 +83,36 @@ def changed_extra_files(since, everything):
     return files, skipped
 
 
+DEV_PORT = int(os.environ.get("MIO_DEV_PORT", "17878"))
+DEV_RUN = """#!/bin/sh
+export XDG_RUNTIME_DIR=/run/user/0 LIBSEAT_BACKEND=builtin WLR_DRM_NO_ATOMIC=1 MIO_SKIP_ONBOARDING=1
+mkdir -p /run/user/0 /run/mio && chmod 700 /run/user/0
+(while :; do /usr/bin/cage -d -s -- /usr/bin/mio --data /root/d >> /run/mio/player.log 2>&1; [ "$?" = 0 ] && break; sleep 1; done) &
+"""
+DEV_SCHEMA = """
+CREATE TABLE watch (key TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, position REAL NOT NULL, duration REAL NOT NULL, updated_at INTEGER NOT NULL);
+CREATE INDEX watch_updated_at ON watch (updated_at DESC);
+CREATE TABLE folder (path TEXT PRIMARY KEY NOT NULL, position INTEGER NOT NULL);
+CREATE TABLE setting (name TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
+CREATE TABLE blob (name TEXT PRIMARY KEY NOT NULL, bytes BLOB NOT NULL);
+INSERT INTO setting VALUES ('developer_mode', 'on');
+PRAGMA user_version = 2;
+"""
+
+
+def dev_files(tmp):
+    import sqlite3
+
+    db = os.path.join(tmp, "dev.db")
+    with sqlite3.connect(db) as c:
+        c.executescript(DEV_SCHEMA)
+    c.close()
+    return {
+        "root/run-app.sh": (DEV_RUN.encode(), 0o755),
+        "root/d/mio.db": (open(db, "rb").read(), 0o644),
+    }
+
+
 def build_app():
     prebuilt = os.environ.get("MIO_APP_BIN")
     if prebuilt:
@@ -261,6 +291,7 @@ def main():
     ap.add_argument("--boot-shot", action="append", default=[], metavar="SECONDS:PNG", help="save the screen this long after QEMU starts, during the boot (the splash); repeatable")
     ap.add_argument("--timeout", type=int, default=120, help="seconds for the boot, --wait-for and each command")
     ap.add_argument("--memory", default="3G")
+    ap.add_argument("--dev", action="store_true", help=f"developer mode: start the app with developer mode on, a wired network and this machine's port {DEV_PORT} forwarded to devd (MIO_DEV_PORT changes it); drive it with `cargo x dev --host 127.0.0.1:{DEV_PORT}` from --script host steps")
     ap.add_argument("--net", action="store_true", help="a wired network (QEMU user networking): the guest reaches this machine at 10.0.2.2")
     ap.add_argument("--forward", action="append", default=[], metavar="HOST:GUEST", help="with --net: forward this machine's TCP port HOST to the guest's port GUEST")
     ap.add_argument("--cpus", type=int, help="VM CPUs (default: half of this machine's threads)")
@@ -294,6 +325,10 @@ def main():
     if args.app:
         for name, data in build_app().items():
             files[f"usr/bin/{name}"] = (data, 0o755)
+    if args.dev:
+        args.net = True
+        args.forward.append(f"{DEV_PORT}:7878")
+        files.update(dev_files(tmp))
     for spec in args.file:
         local, remote = spec.rsplit(":", 1)
         files[remote] = (open(local, "rb").read(), 0o755 if os.access(local, os.X_OK) or "/bin/" in remote else 0o644)
@@ -370,6 +405,11 @@ def main():
         if args.pull:
             print("[vm] unplugging the USB stick:", qmp(qmp_sock, ("device_del", {"id": "stickdev"}))[0])
             time.sleep(1)
+
+        if args.dev:
+            code, _ = serial.run("sh /root/run-app.sh; for i in $(seq 120); do [ -S /run/mio/devd.sock ] && break; sleep 0.5; done; [ -S /run/mio/devd.sock ]", args.timeout)
+            print("[vm] the app and devd are up" if code == 0 else "[vm] devd did not start")
+            time.sleep(2)
 
         if args.script:
             run_script(args.script, qmp_sock, serial, tmp)
