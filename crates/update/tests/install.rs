@@ -226,32 +226,12 @@ fn a_pending_trial_is_disarmed_before_writing() {
 }
 
 #[test]
-fn a_remote_request_fetches_the_manifest_and_waits() {
-    use mio_update::remote::{Remote, State};
-    use std::io::Read;
-    use std::sync::mpsc;
-
+fn fetches_the_manifest_of_a_served_bundle() {
     let b = bundle(1 << 20, false, false);
     let base = serve(b.files.clone(), HashMap::new());
-    let (tx, rx) = mpsc::channel();
-    let remote = Remote::start(0, move |r| tx.send(r).unwrap()).unwrap();
-    let body = format!(r#"{{"url":"{base}","code":"482913","from":"devbox"}}"#);
-    let mut s = std::net::TcpStream::connect(("127.0.0.1", remote.port())).unwrap();
-    write!(
-        s,
-        "POST /update HTTP/1.1\r\nContent-Length: {}\r\n\r\n{body}",
-        body.len()
-    )
-    .unwrap();
-    let mut out = String::new();
-    s.read_to_string(&mut out).unwrap();
-    assert!(out.starts_with("HTTP/1.1 202"), "{out}");
-    let req = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
-    assert_eq!(req.code, "482913");
-    assert_eq!(req.from, "devbox (127.0.0.1)");
-    assert_eq!(req.manifest.version, "9.9.9");
-    assert_eq!(req.manifest.root.size, 1 << 20);
-    assert_eq!(remote.status().get(), State::Waiting);
+    let manifest = mio_update::fetch_manifest(&base).unwrap();
+    assert_eq!(manifest.version, "9.9.9");
+    assert_eq!(manifest.root.size, 1 << 20);
 }
 
 #[test]

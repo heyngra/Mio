@@ -111,3 +111,58 @@ impl App {
         })
     }
 }
+
+impl App {
+    pub(super) fn dev_player(&mut self, arg: &Value) -> Value {
+        let cmd = arg["cmd"].as_str().unwrap_or("");
+        match cmd {
+            "play" => {
+                let Some(path) = arg["path"].as_str().filter(|p| !p.is_empty()) else {
+                    return json!({ "error": "play needs a path or URL" });
+                };
+                self.start(std::path::PathBuf::from(path), None);
+            }
+            "pause" | "resume" | "toggle" if self.playing.is_none() => {
+                return json!({ "error": "nothing is playing" });
+            }
+            "pause" => self.player.set_pause(true),
+            "resume" => self.player.set_pause(false),
+            "toggle" => {
+                let paused = self.shared.lock().unwrap().paused;
+                self.player.set_pause(!paused);
+            }
+            "seek" => {
+                if let Some(to) = arg["to"].as_f64() {
+                    self.player.seek_absolute(to);
+                } else if let Some(by) = arg["by"].as_f64() {
+                    self.player.seek_relative(by);
+                } else {
+                    return json!({ "error": "seek needs to or by (seconds)" });
+                }
+            }
+            "audio" => self.player.set_audio_track(arg["id"].as_i64()),
+            "sub" => self.player.set_sub_track(arg["id"].as_i64()),
+            _ => {
+                return json!({
+                    "error": "cmd must be play, pause, resume, toggle, seek, audio or sub"
+                });
+            }
+        }
+        json!({ "ok": true })
+    }
+
+    pub(super) fn dev_profile(&self) -> Value {
+        let snapshots = match (&self.stick, &self.profile) {
+            (Some(stick), _) if self.data == crate::settings::DataState::Stick => {
+                Some(stick.mount.join("mio").join("dev-snapshots"))
+            }
+            (_, Some(dir)) => dir.parent().map(|p| p.join("dev-snapshots")),
+            _ => None,
+        };
+        json!({
+            "dir": self.profile,
+            "snapshots": snapshots,
+            "data": format!("{:?}", self.data),
+        })
+    }
+}

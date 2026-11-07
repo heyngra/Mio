@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use mio_system::Power;
-use mio_update::remote::{PORT, Remote, Request, State as RemoteState, Status};
+use mio_update::remote::{Request, State as RemoteState, Status};
 use mio_update::{Progress, Step, Trial};
 use slint::{Timer, TimerMode};
 
@@ -18,7 +18,6 @@ const GOOD_AFTER: Duration = Duration::from_secs(30);
 
 #[derive(Default)]
 pub(super) struct Updates {
-    remote: Option<Remote>,
     status: Status,
     request: Option<Request>,
     timer: Timer,
@@ -102,31 +101,11 @@ impl App {
         self.sync_overlays();
     }
 
-    pub(super) fn update_listener(&mut self, on: bool) {
-        if !on {
-            if self.updates.request.take().is_some() {
-                self.overlays.close_modal(ASK);
-                self.sync_overlays();
-            }
-            self.updates.remote = None;
-            return;
-        }
-        if self.updates.remote.is_some() {
-            return;
-        }
-        let ip = if cfg!(target_os = "linux") {
-            [0, 0, 0, 0]
-        } else {
-            [127, 0, 0, 1]
-        };
-        match Remote::start_on(ip.into(), PORT, |request| {
-            post(move |app| app.update_requested(request))
-        }) {
-            Ok(remote) => {
-                self.updates.status = remote.status();
-                self.updates.remote = Some(remote);
-            }
-            Err(e) => eprintln!("mio: cannot listen for updates on port {PORT}: {e:#}"),
+    pub(super) fn drop_update_request(&mut self) {
+        if self.updates.request.take().is_some() {
+            self.overlays.close_modal(ASK);
+            self.update_status(RemoteState::Declined);
+            self.sync_overlays();
         }
     }
 
@@ -279,7 +258,11 @@ impl App {
 }
 
 impl App {
-    pub(super) fn dev_update(&mut self, url: &str) -> serde_json::Value {
+    pub(super) fn dev_update(&mut self, arg: &serde_json::Value) -> serde_json::Value {
+        let url = arg["url"].as_str().unwrap_or_default();
+        let code = arg["code"].as_str().unwrap_or_default().to_owned();
+        let from = arg["from"].as_str().unwrap_or("developer mode").to_owned();
+        let ask = !self.devlink.control;
         if !url.starts_with("http://") && !url.starts_with("https://") {
             return serde_json::json!({ "error": "the url must be http or https" });
         }
@@ -290,13 +273,18 @@ impl App {
         let url = url.to_owned();
         std::thread::spawn(move || match mio_update::fetch_manifest(&url) {
             Ok(manifest) => post(move |app| {
-                app.updates.request = Some(Request {
+                let request = Request {
                     url,
-                    code: String::new(),
-                    from: "developer mode".into(),
+                    code,
+                    from,
                     manifest,
-                });
-                app.install_update();
+                };
+                if ask {
+                    app.update_requested(request);
+                } else {
+                    app.updates.request = Some(request);
+                    app.install_update();
+                }
             }),
             Err(e) => {
                 let e = format!("{e:#}");

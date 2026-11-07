@@ -52,7 +52,7 @@ fn tail(path: &Path, lines: usize) -> String {
     all[all.len().saturating_sub(lines)..].join("\n")
 }
 
-fn run(cmd: &[String]) -> io::Result<()> {
+pub(crate) fn run(cmd: &[String]) -> io::Result<()> {
     let Some((program, args)) = cmd.split_first() else {
         return Ok(());
     };
@@ -109,16 +109,15 @@ impl Daemon {
                 });
                 Ok(())
             }
-            ("POST", "/update") => match self.ask_app_with("update", body) {
-                Ok(v) if v.get("error").is_none() => respond_json(w, 200, &v),
-                Ok(v) => respond_json(w, 409, &v),
-                Err(e) => respond_error(w, 503, e),
-            },
-            ("GET", "/update") => match self.ask_app("update_status") {
-                Ok(v) => respond_json(w, 200, &v),
-                Err(e) => respond_error(w, 503, e),
-            },
             ("DELETE", "/app") => self.revert_app(w),
+            ("GET" | "DELETE", "/files") => self.files(req, w),
+            ("GET", "/snapshots") => self.snapshots(w),
+            ("POST", "/snapshot") => self.snapshot(&body, w),
+            ("POST", "/player") => match self.ask_app_with("player", body) {
+                Ok(v) if v.get("error").is_none() => respond_json(w, 200, &v),
+                Ok(v) => respond_json(w, 400, &v),
+                Err(e) => respond_error(w, 503, e),
+            },
             _ => respond_error(w, 404, "unknown request"),
         }
     }
@@ -330,7 +329,7 @@ impl Daemon {
         )
     }
 
-    fn app_generation(&self) -> u64 {
+    pub(crate) fn app_generation(&self) -> u64 {
         self.state
             .lock()
             .unwrap()
@@ -340,8 +339,12 @@ impl Daemon {
     }
 
     fn wait_for_new_app(&self, before: u64) -> bool {
+        self.wait_for_new_app_for(before, self.config.swap_wait)
+    }
+
+    pub(crate) fn wait_for_new_app_for(&self, before: u64, wait: Duration) -> bool {
         let started = Instant::now();
-        while started.elapsed() < self.config.swap_wait {
+        while started.elapsed() < wait {
             let now = self.app_generation();
             if now != 0 && now != before && self.ask_app("ping").is_ok() {
                 return true;
@@ -441,15 +444,18 @@ impl Daemon {
         if let Err(e) = read_to(r, len, &staged) {
             return respond_error(r.get_mut(), 400, &format!("upload failed: {e}"));
         }
-        let keep = self.config.dev_dir.join("files").join(
-            target
-                .to_string_lossy()
-                .trim_start_matches('/')
-                .replace('/', "%"),
-        );
-        if target.exists() && !keep.exists() {
-            fs::create_dir_all(keep.parent().unwrap_or(Path::new("/")))?;
-            fs::copy(&target, &keep)?;
+        let keep = self.kept(&target);
+        let mut files = self.overlay();
+        if let std::collections::btree_map::Entry::Vacant(slot) =
+            files.entry(target.to_string_lossy().to_string())
+        {
+            let had = target.exists();
+            if had {
+                fs::create_dir_all(keep.parent().unwrap_or(Path::new("/")))?;
+                fs::copy(&target, &keep)?;
+            }
+            slot.insert(had);
+            self.save_overlay(&files)?;
         }
         replace(&staged, &target, mode)?;
         r.get_mut().flush()?;
@@ -458,5 +464,75 @@ impl Daemon {
             200,
             &json!({ "path": target, "bytes": len, "mode": format!("{mode:o}") }),
         )
+    }
+
+    fn kept(&self, target: &Path) -> PathBuf {
+        self.config.dev_dir.join("files").join(
+            target
+                .to_string_lossy()
+                .trim_start_matches('/')
+                .replace('/', "%"),
+        )
+    }
+
+    fn overlay(&self) -> std::collections::BTreeMap<String, bool> {
+        fs::read(self.config.dev_dir.join("files.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    fn save_overlay(&self, files: &std::collections::BTreeMap<String, bool>) -> io::Result<()> {
+        fs::create_dir_all(&self.config.dev_dir)?;
+        fs::write(
+            self.config.dev_dir.join("files.json"),
+            serde_json::to_vec(files).unwrap_or_default(),
+        )
+    }
+
+    fn revert_file(&self, path: &str) -> io::Result<bool> {
+        let mut files = self.overlay();
+        let Some(had) = files.remove(path) else {
+            return Ok(false);
+        };
+        let target = PathBuf::from(path);
+        let keep = self.kept(&target);
+        if had {
+            let staged = sibling(&target, ".devnew");
+            fs::copy(&keep, &staged)?;
+            let mode = fs::metadata(&keep).map_or(0o644, |m| m.permissions().mode() & 0o7777);
+            replace(&staged, &target, mode)?;
+            let _ = fs::remove_file(&keep);
+        } else {
+            let _ = fs::remove_file(&target);
+        }
+        self.save_overlay(&files)?;
+        Ok(true)
+    }
+
+    fn files(&self, req: &Request, w: &mut Tls) -> io::Result<()> {
+        match req.method.as_str() {
+            "GET" => {
+                let list: Vec<Value> = self
+                    .overlay()
+                    .into_iter()
+                    .map(|(path, had)| json!({ "path": path, "replaced": had }))
+                    .collect();
+                respond_json(w, 200, &json!({ "files": list }))
+            }
+            _ => {
+                let paths: Vec<String> = match req.param("path") {
+                    Some(p) => vec![p.replace("%2F", "/")],
+                    None => self.overlay().into_keys().collect(),
+                };
+                let mut reverted = Vec::new();
+                for p in paths {
+                    if self.revert_file(&p)? {
+                        reverted.push(p);
+                    }
+                }
+                respond_json(w, 200, &json!({ "reverted": reverted }))
+            }
+        }
     }
 }

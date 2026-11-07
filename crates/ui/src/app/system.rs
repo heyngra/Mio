@@ -44,7 +44,9 @@ impl App {
         developer_services(self.developer);
         self.player
             .set_log_level(if self.developer { "v" } else { "warn" });
-        self.update_listener(self.developer);
+        if !self.developer {
+            self.drop_update_request();
+        }
         self.dev_link(self.developer);
         if self.screen == Screen::Settings {
             self.sync_settings();
@@ -73,7 +75,6 @@ impl App {
         if self.developer {
             developer_services(true);
             self.player.set_log_level("v");
-            self.update_listener(true);
             self.dev_link(true);
         }
         if let Err(e) = mio_system::keys::watch(|key| post(move |app| app.media_key(key))) {
