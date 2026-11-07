@@ -22,14 +22,14 @@ pub enum State {
 }
 
 impl State {
-    fn busy(&self) -> bool {
+    pub fn busy(&self) -> bool {
         matches!(
             self,
             State::Waiting | State::Installing(_) | State::Restarting
         )
     }
 
-    fn json(&self) -> String {
+    pub fn json(&self) -> String {
         let (name, percent, error) = match self {
             State::Idle => ("idle", 0, ""),
             State::Waiting => ("waiting", 0, ""),
@@ -61,6 +61,12 @@ struct Body {
 
 #[derive(Clone)]
 pub struct Status(Arc<Mutex<State>>);
+
+impl Default for Status {
+    fn default() -> Self {
+        Self(Arc::new(Mutex::new(State::Idle)))
+    }
+}
 
 impl Status {
     pub fn set(&self, state: State) {
