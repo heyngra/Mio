@@ -194,8 +194,13 @@ fn vm(args: &[String]) -> Result<(), String> {
         .iter()
         .map(|a| format!("'{}'", a.replace('\'', r"'\''")))
         .collect();
+    let seed = if args.iter().any(|a| a == "--dev") {
+        format!("MIO_DEV_SEED={}", dev::vm_seed()?)
+    } else {
+        String::new()
+    };
     linux_root(&format!(
-        "{} python3 image/vm-shell.py {}",
+        "{} {seed} python3 image/vm-shell.py {}",
         app_env(),
         quoted.join(" ")
     ))

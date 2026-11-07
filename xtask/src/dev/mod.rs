@@ -1,5 +1,5 @@
 use std::fs;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -8,51 +8,20 @@ use mio_dev::http::{Client, Reply};
 use mio_dev::pin::Pin;
 use serde::{Deserialize, Serialize};
 
-const HELP: &str = "Usage: cargo x dev [--host HOST[:PORT]] <command>
+mod flow;
+mod help;
+mod vm;
+mod watch;
 
-Commands:
-  pair            pair this PC with the machine (confirm the code on its screen)
-  ping            check the connection and the pairing
-  logs [-f] [--source app,journal]
-                  print the log report; -f follows the logs live
-  shot [-o FILE] [--jpeg] [--scale S]
-                  save a screenshot (default .local/shots/) and print its path
-  tree [--find TEXT] [--json]
-                  list the visible UI elements with labels and screen bounds
-  state           print the app state: screen, popup, playback
-  perf [--window S] [--watch]
-                  CPU, memory and repaints over a window (default 1 s)
-  machines        list the machines this PC is paired with
-  wait [--timeout S]
-                  wait until the machine answers (after a restart)
+pub(crate) use vm::{VM_HOST, seed as vm_seed};
 
-With Remote control on (Settings, About; or `control on` and confirm):
-  control on|off|status
-  key CHORD [--repeat N]      e.g. down, ret, ctrl+a, playpause
-  type TEXT                   typed through the app, any layout
-  click X Y|LABEL [--right] [--double]
-  tap X Y|LABEL               touch; LABEL is matched against `tree`
-  hold X Y|LABEL [--ms N]
-  drag X1 Y1 X2 Y2 [--ms N]   mouse;  swipe: the same with touch
-  scroll DY [--dx DX] [--at X Y]
-  input JSON                  raw steps, see crates/devd/src/remote.rs
-  exec CMD...                 run as root, print the output, fail on non-zero
-  restart                     restart the app
-  reboot | poweroff
-  push [--bundle DIR] [--advertise HOST]
-                              install dist/update without the popup, then wait
-  push-app [--bin FILE]       build mio and swap it in RAM; reverts if it fails
-  revert-app                  go back to the image's mio
-  push-devd [--bin FILE]      build mio-devd and restart it
-  put LOCAL REMOTE [--mode 755]
-  files                       list files written with put
-  revert-files [PATH]         put back what put replaced (all, or one path)
-  player play PATH|URL | pause | resume | toggle | seek S|+S|-S | audio ID|off | sub ID|off
-  snapshot list | save NAME [--replace] | restore NAME | delete NAME
-                              the profile of this machine; restore keeps .before-restore
-
-The host defaults to the one last used, then mio.local. Pairings are kept in
-.local/dev/pairings.json (MIO_DEV_PAIRINGS changes it).";
+#[derive(Clone, Default)]
+pub struct Ctx {
+    pub host: Option<String>,
+    pub shot: bool,
+    pub quiet: bool,
+    pub settle: bool,
+}
 
 #[derive(Serialize, Deserialize, Clone)]
 struct Machine {
@@ -110,7 +79,59 @@ fn remember(fingerprint: &str, token: Option<String>, host: &str) -> Result<(), 
     save(&machines)
 }
 
+fn alias(host: &str) -> String {
+    match host {
+        "vm" => VM_HOST.to_owned(),
+        other => other.to_owned(),
+    }
+}
+
+fn command_id() -> String {
+    static ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    ID.get_or_init(|| random_hex(8).unwrap_or_default()).clone()
+}
+
+fn msys_root() -> Option<String> {
+    if !cfg!(windows) || std::env::var_os("MSYSTEM").is_none() {
+        return None;
+    }
+    let exe = std::env::var("EXEPATH").unwrap_or_else(|_| r"C:\Program Files\Git\bin".into());
+    let exe = exe.replace('\\', "/");
+    let root = exe
+        .strip_suffix("/bin")
+        .unwrap_or(&exe)
+        .trim_end_matches('/');
+    Some(root.to_owned())
+}
+
+pub fn unmangle(arg: &str, root: &str) -> String {
+    let lower = arg.to_lowercase();
+    let want = root.to_lowercase();
+    let mut out = String::new();
+    let mut at = 0;
+    while let Some(i) = lower[at..].find(&want) {
+        let start = at + i;
+        let end = start + want.len();
+        let boundary = start == 0 || matches!(arg.as_bytes()[start - 1], b'=' | b':' | b' ');
+        let next = arg.as_bytes().get(end).copied();
+        if !boundary || !matches!(next, None | Some(b'/') | Some(b' ') | Some(b':')) {
+            out.push_str(&arg[at..end]);
+            at = end;
+            continue;
+        }
+        out.push_str(&arg[at..start]);
+        if next != Some(b'/') {
+            out.push('/');
+        }
+        at = end;
+    }
+    out.push_str(&arg[at..]);
+    out
+}
+
 fn resolve(host: &str) -> Result<SocketAddr, String> {
+    let host = alias(host);
+    let host = host.as_str();
     let (name, port) = match host.rsplit_once(':') {
         Some((name, port)) => (
             name,
@@ -163,7 +184,7 @@ impl Session {
         if machines.is_empty() {
             return Err("this PC is not paired yet: run `cargo x dev pair [--host HOST]`".into());
         }
-        let host = host.unwrap_or_else(|| default_host(&machines));
+        let host = alias(&host.unwrap_or_else(|| default_host(&machines)));
         let client = Client {
             addr: resolve(&host)?,
             pin: Pin::only(machines.iter().map(|m| m.fingerprint.clone()).collect()),
@@ -172,6 +193,7 @@ impl Session {
                 .map(|m| (m.fingerprint.clone(), m.token.clone()))
                 .collect(),
             timeout,
+            command: command_id(),
         };
         Ok(Self { client, host })
     }
@@ -192,37 +214,119 @@ impl Session {
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {
-    let mut host = None;
+    let root = msys_root();
+    let args: Vec<String> = args
+        .iter()
+        .map(|a| {
+            root.as_deref()
+                .map_or_else(|| a.clone(), |r| unmangle(a, r))
+        })
+        .collect();
+    let mut ctx = Ctx {
+        settle: true,
+        ..Ctx::default()
+    };
     let mut rest = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--host" => host = Some(it.next().ok_or("--host needs a host")?.clone()),
+            "--host" => ctx.host = Some(it.next().ok_or("--host needs a host")?.clone()),
+            "--shot" if rest.is_empty() => ctx.shot = true,
+            "-q" | "--quiet" if rest.is_empty() => ctx.quiet = true,
+            "--no-settle" if rest.is_empty() => ctx.settle = false,
             _ => rest.push(a.as_str()),
         }
     }
-    match rest.as_slice() {
+    dispatch(&ctx, &rest)
+}
+
+fn steered(ctx: &Ctx, result: Result<(), String>) -> Result<(), String> {
+    result?;
+    after(ctx)
+}
+
+fn after(ctx: &Ctx) -> Result<(), String> {
+    if !ctx.settle && !ctx.shot && ctx.quiet {
+        return Ok(());
+    }
+    let s = session(ctx.host.clone(), 20)?;
+    let state = if ctx.settle {
+        flow::settle(&s)?
+    } else {
+        json_of(&s, "/state")?
+    };
+    if !ctx.quiet {
+        println!("{}", flow::summary(&state));
+    }
+    if ctx.shot {
+        let out = default_shot_path(false);
+        save_shot(&s, &out, false, None)?;
+        println!("{}", out.display());
+    }
+    Ok(())
+}
+
+fn with_flags<'a>(ctx: &Ctx, words: &[&'a str]) -> (Ctx, Vec<&'a str>) {
+    let mut ctx = ctx.clone();
+    if matches!(words.first(), Some(&("type" | "exec" | "run"))) {
+        return (ctx, words.to_vec());
+    }
+    let mut rest = Vec::new();
+    for w in words {
+        match *w {
+            "--shot" => ctx.shot = true,
+            "-q" | "--quiet" => ctx.quiet = true,
+            "--no-settle" => ctx.settle = false,
+            other => rest.push(other),
+        }
+    }
+    (ctx, rest)
+}
+
+pub(crate) fn dispatch(ctx: &Ctx, words: &[&str]) -> Result<(), String> {
+    let (ctx, rest) = with_flags(ctx, words);
+    let ctx = &ctx;
+    let rest = rest.as_slice();
+    let host = ctx.host.clone();
+    match rest {
         ["pair"] => pair(host),
         ["ping"] => ping(host),
-        ["logs", opts @ ..] => logs(host, opts),
+        ["logs", opts @ ..] => logs(ctx, opts),
         ["shot", opts @ ..] => shot(host, opts),
         ["tree", opts @ ..] => tree(host, opts),
         ["state"] => state(host),
         ["perf", opts @ ..] => perf(host, opts),
         ["wait", opts @ ..] => wait(host, opts),
+        ["until", conds @ ..] => flow::until(ctx, conds, Some(10.0)),
+        ["expect", conds @ ..] => flow::until(ctx, conds, None),
+        ["run", args @ ..] => flow::run(ctx, args),
+        ["events", opts @ ..] => watch::events(ctx, opts),
+        ["crashes"] => watch::crashes(ctx, None),
+        ["crashes", id] => watch::crashes(ctx, Some(id)),
+        ["idle", opts @ ..] => watch::idle(ctx, opts),
+        ["fault", args @ ..] => watch::fault(ctx, args),
+        ["faults", args @ ..] => watch::faults(ctx, args),
         ["control", what] => control(host, what),
-        ["key", opts @ ..] => key(host, opts),
-        ["type", text @ ..] => steps(host, vec![serde_json::json!({ "type": text.join(" ") })]),
-        [verb @ ("click" | "tap" | "hold"), opts @ ..] => point_verb(host, verb, opts),
-        [verb @ ("drag" | "swipe"), opts @ ..] => drag(host, verb, opts),
-        ["scroll", opts @ ..] => scroll(host, opts),
-        ["input", json] => steps(
-            host,
-            serde_json::from_str::<Vec<serde_json::Value>>(json)
-                .map_err(|e| format!("input needs a JSON list of steps: {e}"))?,
+        ["key", opts @ ..] => steered(ctx, key(host, opts)),
+        ["type", text @ ..] => steered(
+            ctx,
+            steps(host, vec![serde_json::json!({ "type": text.join(" ") })]),
+        ),
+        [verb @ ("click" | "tap" | "hold"), opts @ ..] => {
+            steered(ctx, point_verb(host, verb, opts))
+        }
+        [verb @ ("drag" | "swipe"), opts @ ..] => steered(ctx, drag(host, verb, opts)),
+        ["scroll", opts @ ..] => steered(ctx, scroll(host, opts)),
+        ["input", json] => steered(
+            ctx,
+            steps(
+                host,
+                serde_json::from_str::<Vec<serde_json::Value>>(json)
+                    .map_err(|e| format!("input needs a JSON list of steps: {e}"))?,
+            ),
         ),
         ["exec", cmd @ ..] => exec(host, &cmd.join(" ")),
-        ["restart"] => post_simple(host, "/restart", "{}"),
+        ["restart"] => steered(ctx, restart(host)),
         [action @ ("reboot" | "poweroff")] => {
             post_simple(host, "/power", &format!(r#"{{"action":"{action}"}}"#))
         }
@@ -230,8 +334,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
         ["push-app", opts @ ..] => push_app(host, opts),
         ["revert-app"] => send_json(host, "DELETE", "/app", "", 90),
         ["push-devd", opts @ ..] => push_devd(host, opts),
+        ["revert-devd"] => revert_devd(host),
         ["put", local, remote, opts @ ..] => put(host, local, remote, opts),
-        ["player", args @ ..] => player(host, args),
+        ["player", args @ ..] => steered(ctx, player(host, args)),
         ["files"] => send_json(host, "GET", "/files", "", 30),
         ["revert-files"] => send_json(host, "DELETE", "/files", "", 60),
         ["revert-files", path] => send_json(host, "DELETE", &format!("/files?path={path}"), "", 60),
@@ -242,11 +347,21 @@ pub fn run(args: &[String]) -> Result<(), String> {
             }
             Ok(())
         }
-        [] | ["help" | "--help" | "-h"] => {
-            println!("{HELP}");
+        ["help", "--json"] => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&help::json()).map_err(|e| e.to_string())?
+            );
             Ok(())
         }
-        other => Err(format!("unknown dev command {}\n\n{HELP}", other.join(" "))),
+        [] | ["help" | "--help" | "-h"] => {
+            println!("{}", help::text());
+            Ok(())
+        }
+        other => Err(format!(
+            "unknown dev command {}; see `cargo x dev help`",
+            other.join(" ")
+        )),
     }
 }
 
@@ -259,6 +374,7 @@ fn pair(host: Option<String>) -> Result<(), String> {
         pin: Pin::any(),
         tokens: Vec::new(),
         timeout: Some(Duration::from_secs(90)),
+        command: String::new(),
     };
     let (tls, fp) = client.connect().map_err(|e| io_error(&host, e))?;
     let nonce = random_hex(16)?;
@@ -298,16 +414,26 @@ fn ping(host: Option<String>) -> Result<(), String> {
     Ok(())
 }
 
-fn logs(host: Option<String>, opts: &[&str]) -> Result<(), String> {
-    let mut follow = false;
-    let mut source = None;
+fn logs(ctx: &Ctx, opts: &[&str]) -> Result<(), String> {
+    let host = ctx.host.clone();
+    let (mut follow, mut errors) = (false, false);
+    let (mut source, mut since, mut grep) = (None, None, None);
     let mut it = opts.iter();
     while let Some(o) = it.next() {
         match *o {
             "-f" | "--follow" => follow = true,
             "--source" => source = Some(*it.next().ok_or("--source needs a list")?),
+            "--since" => since = Some(*it.next().ok_or("--since needs seconds or last")?),
+            "--errors" => errors = true,
+            "--grep" => grep = Some(*it.next().ok_or("--grep needs text")?),
             other => return Err(format!("unknown logs option {other}")),
         }
+    }
+    if let Some(since) = since.filter(|_| !follow) {
+        return watch::logs_since(ctx, since, source, errors, grep);
+    }
+    if !follow && (errors || grep.is_some()) {
+        return watch::logs_since(ctx, "100000", source, errors, grep);
     }
     if !follow {
         let s = Session::open(host, Some(Duration::from_secs(30)))?;
@@ -321,20 +447,20 @@ fn logs(host: Option<String>, opts: &[&str]) -> Result<(), String> {
         Some(list) => format!("/logs/follow?source={list}"),
         None => "/logs/follow".into(),
     };
-    let mut reply = s.get(&path)?;
+    let reply = s.get(&path)?;
     let mut out = std::io::stdout();
-    let mut buf = [0u8; 8192];
-    loop {
-        match reply.body.read(&mut buf) {
-            Ok(0) => return Ok(()),
-            Ok(n) => {
-                out.write_all(&buf[..n]).map_err(|e| e.to_string())?;
-                out.flush().map_err(|e| e.to_string())?;
-            }
+    for line in std::io::BufRead::lines(std::io::BufReader::new(reply.body)) {
+        let line = match line {
+            Ok(l) => l,
             Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(()),
             Err(e) => return Err(io_error(&s.host, e)),
+        };
+        if watch::filter_follow(&line, errors, grep) {
+            writeln!(out, "{line}").map_err(|e| e.to_string())?;
+            out.flush().map_err(|e| e.to_string())?;
         }
     }
+    Ok(())
 }
 
 fn json_of(s: &Session, path: &str) -> Result<serde_json::Value, String> {
@@ -353,6 +479,28 @@ fn shot(host: Option<String>, opts: &[&str]) -> Result<(), String> {
         }
     }
     let s = Session::open(host, Some(Duration::from_secs(30)))?;
+    let out = out.unwrap_or_else(|| default_shot_path(jpeg));
+    save_shot(&s, &out, jpeg, scale)?;
+    println!("{}", out.display());
+    Ok(())
+}
+
+fn default_shot_path(jpeg: bool) -> PathBuf {
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    crate::root()
+        .join(".local")
+        .join("shots")
+        .join(format!("shot-{ms}.{}", if jpeg { "jpg" } else { "png" }))
+}
+
+fn save_shot(
+    s: &Session,
+    out: &std::path::Path,
+    jpeg: bool,
+    scale: Option<&str>,
+) -> Result<(), String> {
     let mut path = String::from("/shot?format=");
     path.push_str(if jpeg { "jpeg" } else { "png" });
     if let Some(scale) = scale {
@@ -360,42 +508,63 @@ fn shot(host: Option<String>, opts: &[&str]) -> Result<(), String> {
         path.push_str(scale);
     }
     let bytes = s.get(&path)?.bytes().map_err(|e| io_error(&s.host, e))?;
-    let out = match out {
-        Some(p) => p,
-        None => {
-            let secs = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_millis());
-            crate::root()
-                .join(".local")
-                .join("shots")
-                .join(format!("shot-{secs}.{}", if jpeg { "jpg" } else { "png" }))
-        }
-    };
     if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
         fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     }
-    fs::write(&out, &bytes).map_err(|e| format!("cannot write {}: {e}", out.display()))?;
-    println!("{}", out.display());
-    Ok(())
+    fs::write(out, &bytes).map_err(|e| format!("cannot write {}: {e}", out.display()))
 }
 
 fn tree(host: Option<String>, opts: &[&str]) -> Result<(), String> {
-    let (mut find, mut raw) = (None, false);
+    let (mut find, mut raw, mut only_targets) = (None, false, false);
     let mut it = opts.iter();
     while let Some(o) = it.next() {
         match *o {
             "--find" => find = Some(it.next().ok_or("--find needs text")?.to_lowercase()),
             "--json" => raw = true,
+            "--targets" => only_targets = true,
             other => return Err(format!("unknown tree option {other}")),
         }
     }
     let s = Session::open(host, Some(Duration::from_secs(10)))?;
     let v = json_of(&s, "/tree")?;
     let empty = Vec::new();
-    let elements: Vec<&serde_json::Value> = v["elements"]
-        .as_array()
-        .unwrap_or(&empty)
+    let all = v["elements"].as_array().unwrap_or(&empty);
+    if only_targets {
+        let list: Vec<serde_json::Value> = targets(all)
+            .into_iter()
+            .filter(|t| {
+                find.as_ref().is_none_or(|f| {
+                    t["label"]
+                        .as_str()
+                        .is_some_and(|l| l.to_lowercase().contains(f))
+                })
+            })
+            .collect();
+        if raw {
+            println!(
+                "{}",
+                serde_json::to_string(&list).map_err(|e| e.to_string())?
+            );
+        } else {
+            for t in list {
+                println!(
+                    "{:>5},{:<5} {:>5}x{:<5} {}{}",
+                    px(&t["x"]),
+                    px(&t["y"]),
+                    px(&t["w"]),
+                    px(&t["h"]),
+                    t["label"].as_str().unwrap_or("?"),
+                    if t["input"] == true {
+                        "  (text input)"
+                    } else {
+                        ""
+                    }
+                );
+            }
+        }
+        return Ok(());
+    }
+    let elements: Vec<&serde_json::Value> = all
         .iter()
         .filter(|e| {
             find.as_ref().is_none_or(|f| {
@@ -476,6 +645,58 @@ fn perf(host: Option<String>, opts: &[&str]) -> Result<(), String> {
             return Ok(());
         }
     }
+}
+
+fn targets(all: &[serde_json::Value]) -> Vec<serde_json::Value> {
+    let f = |e: &serde_json::Value, k: &str| e[k].as_f64().unwrap_or(0.0);
+    let (sw, sh) = all.iter().fold((1.0f64, 1.0f64), |(w, h), e| {
+        (w.max(f(e, "x") + f(e, "w")), h.max(f(e, "y") + f(e, "h")))
+    });
+    let mut out = Vec::new();
+    for t in all
+        .iter()
+        .filter(|e| e["tap"] == true || e["input"] == true)
+    {
+        let (x, y, w, h) = (f(t, "x"), f(t, "y"), f(t, "w"), f(t, "h"));
+        let own = t["label"].as_str().map(str::trim).filter(|l| !l.is_empty());
+        let mut inside: Vec<&str> = Vec::new();
+        if own.is_none() {
+            for e in all.iter().filter(|e| e["tap"] != true) {
+                let (cx, cy) = (f(e, "x") + f(e, "w") / 2.0, f(e, "y") + f(e, "h") / 2.0);
+                if cx >= x
+                    && cx <= x + w
+                    && cy >= y
+                    && cy <= y + h
+                    && let Some(l) = e["label"].as_str().map(str::trim).filter(|l| !l.is_empty())
+                    && !inside.contains(&l)
+                {
+                    inside.push(l);
+                }
+            }
+        }
+        let big = w * h > 0.4 * sw * sh;
+        if big && own.is_none() {
+            continue;
+        }
+        inside.truncate(3);
+        let label = own
+            .map(str::to_owned)
+            .or_else(|| (!inside.is_empty()).then(|| inside.join(" / ")));
+        let label = label.or_else(|| {
+            t["id"]
+                .as_str()
+                .map(|id| format!("#{}", id.rsplit("::").next().unwrap_or(id)))
+        });
+        out.push(serde_json::json!({
+            "label": label,
+            "x": (x + w / 2.0).round(),
+            "y": (y + h / 2.0).round(),
+            "w": w.round(),
+            "h": h.round(),
+            "input": t["input"] == true,
+        }));
+    }
+    out
 }
 
 fn px(v: &serde_json::Value) -> i64 {
@@ -805,15 +1026,39 @@ fn put(host: Option<String>, local: &str, remote: &str, opts: &[&str]) -> Result
 fn push_devd(host: Option<String>, opts: &[&str]) -> Result<(), String> {
     let bytes = binary(opts, "mio-devd", "mio-devd")?;
     let s = session(host.clone(), 120)?;
-    s.send("PUT", &put_path("/usr/bin/mio-devd", Some("755")), &bytes)?;
-    let body = serde_json::json!({
-        "cmd": "(sleep 1; systemctl restart mio-devd) >/dev/null 2>&1 &",
-        "timeout": 10
-    })
-    .to_string();
-    s.send_json("POST", "/exec", &body)?;
-    std::thread::sleep(Duration::from_secs(3));
+    s.send("PUT", "/devd", &bytes)?;
+    std::thread::sleep(Duration::from_secs(2));
     wait(host, &["--timeout", "60"])
+}
+
+fn revert_devd(host: Option<String>) -> Result<(), String> {
+    let v = session(host.clone(), 30)?.send_json("DELETE", "/devd", "")?;
+    if v["reverted"] != true {
+        println!("dev: mio-devd is already the image's");
+        return Ok(());
+    }
+    std::thread::sleep(Duration::from_secs(2));
+    wait(host, &["--timeout", "60"])
+}
+
+fn restart(host: Option<String>) -> Result<(), String> {
+    let s = session(host, 30)?;
+    let before = json_of(&s, "/state").ok().map(|v| v["pid"].clone());
+    s.send_json("POST", "/restart", "{}")?;
+    let started = std::time::Instant::now();
+    while started.elapsed() < Duration::from_secs(90) {
+        std::thread::sleep(Duration::from_millis(300));
+        if let Ok(v) = json_of(&s, "/state")
+            && before.as_ref() != Some(&v["pid"])
+        {
+            println!(
+                "dev: the app is back after {:.1} s",
+                started.elapsed().as_secs_f64()
+            );
+            return Ok(());
+        }
+    }
+    Err("the app did not come back within 90 s (cargo x dev crashes)".into())
 }
 
 pub(crate) fn push(host: Option<String>, opts: &[&str]) -> Result<(), String> {
@@ -912,7 +1157,38 @@ pub(crate) fn push(host: Option<String>, opts: &[&str]) -> Result<(), String> {
     }
     println!("dev: installed, waiting for the machine to restart");
     std::thread::sleep(Duration::from_secs(15));
-    wait(host, &["--timeout", "300"])
+    wait(host.clone(), &["--timeout", "300"])?;
+    let s = session(host, 30)?;
+    let started = std::time::Instant::now();
+    let mut said = String::new();
+    while started.elapsed() < Duration::from_secs(180) {
+        let v = s.send_json("GET", "/update", "").unwrap_or_default();
+        let slot = v["slot"].as_str().unwrap_or("?").to_owned();
+        match v["state"].as_str().unwrap_or("") {
+            "kept" => {
+                println!("dev: slot {slot} is kept");
+                return Ok(());
+            }
+            "failed" => {
+                return Err(format!(
+                    "the update is not kept: {}",
+                    v["error"].as_str().unwrap_or("")
+                ));
+            }
+            "trial" if said != "trial" => {
+                println!("dev: trial boot on slot {slot}, kept after 30 s if the app is well");
+                said = "trial".into();
+            }
+            "idle" if started.elapsed() > Duration::from_secs(60) => {
+                return Err(format!(
+                    "the machine runs slot {slot} but is not on a trial boot: did it fall back?"
+                ));
+            }
+            _ => {}
+        }
+        std::thread::sleep(Duration::from_secs(2));
+    }
+    Err("the trial boot was not kept within 3 minutes".into())
 }
 
 fn default_host(machines: &[Machine]) -> String {
@@ -983,4 +1259,50 @@ fn snapshot(host: Option<String>, args: &[&str]) -> Result<(), String> {
     s.send_json("POST", "/snapshot", &body.to_string())?;
     println!("dev: {} {}", args[0], args[1]);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn undoes_git_bash_path_conversion() {
+        let root = "C:/Program Files/Git";
+        assert_eq!(
+            unmangle("C:/Program Files/Git/usr/share/mio/a.mkv", root),
+            "/usr/share/mio/a.mkv"
+        );
+        assert_eq!(unmangle("c:/program files/git/etc", root), "/etc");
+        assert_eq!(unmangle("C:/Program Files/Git/", root), "/");
+        assert_eq!(
+            unmangle("--path=C:/Program Files/Git/tmp/x", root),
+            "--path=/tmp/x"
+        );
+        assert_eq!(unmangle("ls C:/Program Files/Git/etc", root), "ls /etc");
+        assert_eq!(
+            unmangle("C:/Program Files/Gitlab/x", root),
+            "C:/Program Files/Gitlab/x"
+        );
+        assert_eq!(unmangle("screen=Settings", root), "screen=Settings");
+    }
+
+    #[test]
+    fn names_tap_targets_by_the_text_inside() {
+        let all = vec![
+            serde_json::json!({ "x": 0, "y": 0, "w": 1920, "h": 1080, "tap": true }),
+            serde_json::json!({ "x": 100, "y": 100, "w": 200, "h": 50, "tap": true }),
+            serde_json::json!({ "x": 120, "y": 110, "w": 80, "h": 30, "label": "Settings" }),
+            serde_json::json!({ "x": 400, "y": 100, "w": 40, "h": 40, "tap": true, "id": "App::close-button" }),
+            serde_json::json!({ "x": 500, "y": 100, "w": 300, "h": 40, "input": true }),
+        ];
+        let t = targets(&all);
+        assert_eq!(t.len(), 3);
+        assert_eq!(t[0]["label"], "Settings");
+        assert_eq!(
+            (t[0]["x"].as_f64(), t[0]["y"].as_f64()),
+            (Some(200.0), Some(125.0))
+        );
+        assert_eq!(t[1]["label"], "#close-button");
+        assert_eq!(t[2]["input"], true);
+    }
 }

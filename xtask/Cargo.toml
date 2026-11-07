@@ -8,6 +8,7 @@ description = "Project tasks: run with `cargo x <task>`"
 
 [dependencies]
 getrandom = "0.4"
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
 sha2 = "0.11"
 mio-dev.workspace = true
 serde = { version = "1", features = ["derive"] }
