@@ -154,7 +154,7 @@ impl Session {
         if machines.is_empty() {
             return Err("this PC is not paired yet: run `cargo x dev pair [--host HOST]`".into());
         }
-        let host = host.unwrap_or_else(|| machines[0].host.clone());
+        let host = host.unwrap_or_else(|| default_host(&machines));
         let client = Client {
             addr: resolve(&host)?,
             pin: Pin::only(machines.iter().map(|m| m.fingerprint.clone()).collect()),
@@ -238,7 +238,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
 
 fn pair(host: Option<String>) -> Result<(), String> {
     let host = host
-        .or_else(|| load().first().map(|m| m.host.clone()))
+        .or_else(|| Some(default_host(&load())).filter(|h| !h.is_empty()))
         .unwrap_or_else(|| "mio.local".into());
     let client = Client {
         addr: resolve(&host)?,
@@ -884,4 +884,14 @@ fn push(host: Option<String>, opts: &[&str]) -> Result<(), String> {
     println!("dev: installed, waiting for the machine to restart");
     std::thread::sleep(Duration::from_secs(15));
     wait(host, &["--timeout", "300"])
+}
+
+fn default_host(machines: &[Machine]) -> String {
+    let local = |m: &&Machine| m.host.starts_with("127.") || m.host.starts_with("localhost");
+    machines
+        .iter()
+        .find(|m| !local(m))
+        .or(machines.first())
+        .map(|m| m.host.clone())
+        .unwrap_or_default()
 }
