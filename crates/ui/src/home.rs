@@ -22,6 +22,43 @@ pub enum Cell {
     },
     Series(usize),
     Show(i64),
+    NextUp {
+        show: i64,
+        episode: u32,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct NextUp {
+    pub show: i64,
+    pub episode: u32,
+    pub title: String,
+    pub name: String,
+}
+
+pub fn next_up(history: &[WatchRecord], aired: impl Fn(i64) -> Option<u32>) -> Vec<(i64, u32)> {
+    let mut seen = Vec::new();
+    let mut out = Vec::new();
+    for record in history {
+        let Some((show, episode)) = record.key.parse_al() else {
+            continue;
+        };
+        if seen.contains(&show) {
+            continue;
+        }
+        seen.push(show);
+        if watching(record) {
+            continue;
+        }
+        let next = episode + 1;
+        if aired(show).is_some_and(|n| next <= n) {
+            out.push((show, next));
+        }
+        if out.len() >= CONTINUE_LIMIT {
+            break;
+        }
+    }
+    out
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -483,6 +520,61 @@ impl HomeState {
         self.insert_shelf(self.shelves.len(), shelf);
     }
 
+    pub fn add_next_up(&mut self, list: Vec<NextUp>) {
+        if list.is_empty() || self.searching || self.history {
+            return;
+        }
+        let (cells, cards): (Vec<Cell>, Vec<Card>) = list
+            .into_iter()
+            .map(|n| {
+                let label = format!("E{} · Next up", n.episode);
+                let card = Card {
+                    title: n.title.clone(),
+                    meta: label.clone(),
+                    sub: n.name,
+                    on_art: label,
+                    art: n.title,
+                    ..Card::default()
+                };
+                (
+                    Cell::NextUp {
+                        show: n.show,
+                        episode: n.episode,
+                    },
+                    card,
+                )
+            })
+            .unzip();
+        match self
+            .shelves
+            .iter()
+            .position(|s| s.title == "Continue watching")
+        {
+            Some(at) => {
+                let (row, col) = (self.nav.row(), self.nav.col());
+                let shelf = &mut self.shelves[at];
+                let room = CONTINUE_LIMIT.saturating_sub(shelf.cells.len());
+                shelf.cells.extend(cells.into_iter().take(room));
+                shelf.cards.extend(cards.into_iter().take(room));
+                self.nav = self.grid();
+                self.nav.select(row, col);
+            }
+            None => self.insert_shelf(
+                0,
+                Shelf {
+                    title: "Continue watching".into(),
+                    wide: true,
+                    tag: "",
+                    tag_icon: "",
+                    tag_accent: false,
+                    more: "History",
+                    cells,
+                    cards,
+                },
+            ),
+        }
+    }
+
     fn insert_shelf(&mut self, at: usize, shelf: Shelf) {
         let offset = usize::from(self.hero.is_some());
         let (row, col) = (self.nav.row(), self.nav.col());
@@ -540,6 +632,11 @@ impl HomeState {
             }),
             Cell::Series(i) => Some(Action::OpenSeries(i)),
             Cell::Show(id) => Some(Action::OpenShow(id)),
+            Cell::NextUp { show, episode } => Some(Action::Find {
+                show,
+                episode,
+                auto: true,
+            }),
         }
     }
 
@@ -818,5 +915,68 @@ mod tests {
         assert_eq!(state.shelves[0].cells, vec![Cell::Series(1)]);
         assert_eq!(state.activate(0, 0), Some(Action::OpenSeries(1)));
         assert!(build(&[], &lib, "zzz").is_empty());
+    }
+
+    fn streamed(show: i64, episode: u32, position: f64) -> WatchRecord {
+        WatchRecord {
+            key: MediaKey::al(show, episode),
+            title: String::new(),
+            position,
+            duration: 1400.0,
+            updated_at: 1,
+        }
+    }
+
+    #[test]
+    fn a_finished_stream_offers_the_next_aired_episode() {
+        let history = [
+            streamed(1, 2, 1400.0),
+            streamed(1, 1, 1400.0),
+            streamed(2, 5, 1400.0),
+            streamed(3, 3, 600.0),
+            streamed(4, 1, 1400.0),
+        ];
+        let aired = |id: i64| match id {
+            1 => Some(5),
+            2 => Some(5),
+            3 => Some(12),
+            _ => None,
+        };
+        assert_eq!(next_up(&history, aired), vec![(1, 3)]);
+    }
+
+    #[test]
+    fn next_up_cards_join_or_create_the_continue_shelf() {
+        let up = |show| NextUp {
+            show,
+            episode: 2,
+            title: "Show".into(),
+            name: String::new(),
+        };
+        let mut state = HomeState::build(
+            &[streamed(9, 4, 600.0)],
+            &Library::default(),
+            &[],
+            None,
+            "",
+            Vec::new(),
+        );
+        state.add_next_up(vec![up(7)]);
+        assert_eq!(state.shelves[0].title, "Continue watching");
+        assert_eq!(state.shelves[0].cells.len(), 2);
+        assert_eq!(state.shelves[0].cards[1].on_art, "E2 · Next up");
+
+        let mut empty = build(&[], &Library::default(), "");
+        empty.add_next_up(vec![up(7)]);
+        assert_eq!(empty.shelves[0].title, "Continue watching");
+        let row = usize::from(empty.hero.is_some());
+        assert_eq!(
+            empty.activate(row, 0),
+            Some(Action::Find {
+                show: 7,
+                episode: 2,
+                auto: true
+            })
+        );
     }
 }
