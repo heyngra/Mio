@@ -15,6 +15,8 @@ pub enum ToDevd {
         cert: Option<String>,
         key: Option<String>,
         paired: Vec<Pairing>,
+        #[serde(default)]
+        control: bool,
     },
     Paired {
         paired: Vec<Pairing>,
@@ -27,16 +29,43 @@ pub enum ToDevd {
         id: u64,
         data: serde_json::Value,
     },
+    Control {
+        on: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum ToApp {
-    SaveCert { cert: String, key: String },
-    AskPair { id: u64, name: String, code: String },
-    Cancel { id: u64 },
-    AddPairing { pairing: Pairing },
-    Query { id: u64, what: String },
+    SaveCert {
+        cert: String,
+        key: String,
+    },
+    AskPair {
+        id: u64,
+        name: String,
+        code: String,
+    },
+    Cancel {
+        id: u64,
+    },
+    AddPairing {
+        pairing: Pairing,
+    },
+    AskControl {
+        id: u64,
+        name: String,
+        code: String,
+    },
+    SetControl {
+        on: bool,
+    },
+    Query {
+        id: u64,
+        what: String,
+        #[serde(default)]
+        arg: serde_json::Value,
+    },
 }
 
 pub fn line<T: Serialize>(message: &T) -> String {
@@ -67,7 +96,8 @@ mod tests {
             ToDevd::Hello {
                 cert: None,
                 key: None,
-                paired: vec![]
+                paired: vec![],
+                control: false,
             }
         );
     }
