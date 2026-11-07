@@ -1,0 +1,489 @@
+#![cfg(unix)]
+
+use std::fs;
+use std::io::{self, BufRead, BufReader, ErrorKind, Write};
+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use anyhow::{Context, Result};
+use mio_dev::http::{Request, respond, respond_error, respond_json, stream_head};
+use mio_dev::pin::{fingerprint, server_config};
+use mio_dev::wire::{Pairing, ToApp, ToDevd, line};
+use mio_dev::{from_hex, pair_code, to_hex, token_hash};
+use rustls::{ServerConfig, ServerConnection, StreamOwned};
+use serde::Deserialize;
+
+pub const COOLDOWN_MIN: Duration = Duration::from_secs(60);
+pub const COOLDOWN_MAX: Duration = Duration::from_secs(3600);
+
+type Tls = StreamOwned<ServerConnection, TcpStream>;
+
+pub struct Config {
+    pub addr: SocketAddr,
+    pub socket: PathBuf,
+    pub dump: Vec<String>,
+    pub follow: Vec<(String, Vec<String>)>,
+    pub ask_for: Duration,
+}
+
+fn strings(parts: &[&str]) -> Vec<String> {
+    parts.iter().map(|s| (*s).to_owned()).collect()
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            addr: SocketAddr::from(([0, 0, 0, 0], mio_dev::PORT)),
+            socket: PathBuf::from(mio_dev::SOCKET),
+            dump: strings(&["/usr/local/bin/mio-logs", "-"]),
+            follow: vec![
+                (
+                    "app".into(),
+                    strings(&["tail", "-n", "200", "-F", "/run/mio/player.log"]),
+                ),
+                (
+                    "journal".into(),
+                    strings(&[
+                        "journalctl",
+                        "-f",
+                        "-n",
+                        "50",
+                        "-o",
+                        "short-monotonic",
+                        "--no-pager",
+                    ]),
+                ),
+            ],
+            ask_for: Duration::from_secs(60),
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Cooldown {
+    until: Option<Instant>,
+    step: Duration,
+}
+
+impl Cooldown {
+    pub fn wait(&self, now: Instant) -> Option<Duration> {
+        self.until
+            .and_then(|u| u.checked_duration_since(now))
+            .filter(|d| !d.is_zero())
+    }
+
+    pub fn failed(&mut self, now: Instant) {
+        self.step = if self.step.is_zero() {
+            COOLDOWN_MIN
+        } else {
+            (self.step * 2).min(COOLDOWN_MAX)
+        };
+        self.until = Some(now + self.step);
+    }
+
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+}
+
+#[derive(Default)]
+struct State {
+    tls: Option<Arc<ServerConfig>>,
+    fingerprint: String,
+    paired: Vec<Pairing>,
+    app: Option<(u64, UnixStream)>,
+    pending: Option<(u64, mpsc::Sender<bool>)>,
+    next: u64,
+    cooldown: Cooldown,
+}
+
+#[derive(Clone)]
+pub struct Daemon {
+    state: Arc<Mutex<State>>,
+    config: Arc<Config>,
+    pub addr: SocketAddr,
+}
+
+fn random_hex(n: usize) -> Result<String> {
+    let mut b = vec![0u8; n];
+    getrandom::fill(&mut b).map_err(|e| anyhow::anyhow!("no randomness: {e}"))?;
+    Ok(to_hex(&b))
+}
+
+fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+fn load_tls(cert: &str, key: &str) -> Result<(Arc<ServerConfig>, String)> {
+    let cert = from_hex(cert).context("bad cert")?;
+    let key = from_hex(key).context("bad key")?;
+    let fp = fingerprint(&cert);
+    Ok((server_config(cert, key)?, fp))
+}
+
+fn generate_cert() -> Result<(String, String)> {
+    let c = rcgen::generate_simple_self_signed(vec!["mio.local".into()])?;
+    Ok((to_hex(c.cert.der()), to_hex(&c.signing_key.serialize_der())))
+}
+
+fn clean_name(name: &str) -> String {
+    let name: String = name.chars().filter(|c| !c.is_control()).take(40).collect();
+    match name.trim() {
+        "" => "PC".into(),
+        n => n.to_owned(),
+    }
+}
+
+impl Daemon {
+    pub fn start(config: Config) -> Result<Self> {
+        if let Some(dir) = config.socket.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        let _ = fs::remove_file(&config.socket);
+        let unix = UnixListener::bind(&config.socket)
+            .with_context(|| format!("cannot listen on {}", config.socket.display()))?;
+        fs::set_permissions(&config.socket, fs::Permissions::from_mode(0o600))?;
+        let tcp = TcpListener::bind(config.addr)
+            .with_context(|| format!("cannot listen on {}", config.addr))?;
+        let daemon = Self {
+            state: Arc::default(),
+            addr: tcp.local_addr()?,
+            config: Arc::new(config),
+        };
+        let d = daemon.clone();
+        std::thread::spawn(move || {
+            for stream in unix.incoming().flatten() {
+                let d = d.clone();
+                std::thread::spawn(move || d.serve_app(stream));
+            }
+        });
+        let d = daemon.clone();
+        std::thread::spawn(move || {
+            for stream in tcp.incoming().flatten() {
+                let d = d.clone();
+                std::thread::spawn(move || d.serve_tcp(stream));
+            }
+        });
+        Ok(daemon)
+    }
+
+    fn send_app(&self, message: &ToApp) -> bool {
+        let mut st = self.state.lock().unwrap();
+        let Some((_, writer)) = &mut st.app else {
+            return false;
+        };
+        writer.write_all(line(message).as_bytes()).is_ok()
+    }
+
+    fn serve_app(&self, stream: UnixStream) {
+        let Ok(writer) = stream.try_clone() else {
+            return;
+        };
+        let id = {
+            let mut st = self.state.lock().unwrap();
+            st.next += 1;
+            st.app = Some((st.next, writer));
+            st.next
+        };
+        for text in BufReader::new(stream).lines() {
+            let Ok(text) = text else { break };
+            match serde_json::from_str::<ToDevd>(&text) {
+                Ok(message) => {
+                    if let Err(e) = self.on_app(message) {
+                        eprintln!("devd: {e:#}");
+                    }
+                }
+                Err(e) => eprintln!("devd: bad message from the app: {e}"),
+            }
+        }
+        let mut st = self.state.lock().unwrap();
+        if st.app.as_ref().is_some_and(|(i, _)| *i == id) {
+            st.app = None;
+        }
+    }
+
+    fn on_app(&self, message: ToDevd) -> Result<()> {
+        match message {
+            ToDevd::Hello { cert, key, paired } => {
+                let loaded = match cert.zip(key) {
+                    Some((c, k)) => load_tls(&c, &k)
+                        .map_err(|e| eprintln!("devd: the saved certificate is unusable: {e:#}"))
+                        .ok(),
+                    None => None,
+                };
+                let (tls, fp) = match loaded {
+                    Some(t) => t,
+                    None => {
+                        let (cert, key) = generate_cert()?;
+                        let t = load_tls(&cert, &key)?;
+                        self.send_app(&ToApp::SaveCert { cert, key });
+                        t
+                    }
+                };
+                let mut st = self.state.lock().unwrap();
+                st.tls = Some(tls);
+                st.fingerprint = fp;
+                st.paired = paired;
+            }
+            ToDevd::Paired { paired } => self.state.lock().unwrap().paired = paired,
+            ToDevd::Answer { id, ok } => {
+                let mut st = self.state.lock().unwrap();
+                if st.pending.as_ref().is_some_and(|(p, _)| *p == id)
+                    && let Some((_, tx)) = st.pending.take()
+                {
+                    let _ = tx.send(ok);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn serve_tcp(&self, tcp: TcpStream) {
+        let Some(config) = self.state.lock().unwrap().tls.clone() else {
+            return;
+        };
+        let peer = tcp
+            .peer_addr()
+            .map_or(IpAddr::from([0, 0, 0, 0]), |a| a.ip());
+        let _ = tcp.set_read_timeout(Some(Duration::from_secs(30)));
+        let _ = tcp.set_write_timeout(Some(Duration::from_secs(30)));
+        let Ok(conn) = ServerConnection::new(config) else {
+            return;
+        };
+        let mut r = BufReader::new(StreamOwned::new(conn, tcp));
+        let Ok(req) = Request::read(&mut r) else {
+            return;
+        };
+        if let Err(e) = self.route(&req, &mut r, peer)
+            && e.kind() != ErrorKind::BrokenPipe
+        {
+            eprintln!("devd: {} {}: {e}", req.method, req.path);
+        }
+        let tls = r.get_mut();
+        tls.conn.send_close_notify();
+        let _ = tls.flush();
+    }
+
+    fn authorized(&self, req: &Request) -> Option<Pairing> {
+        let hash = token_hash(req.bearer()?);
+        let st = self.state.lock().unwrap();
+        st.paired.iter().find(|p| p.hash == hash).cloned()
+    }
+
+    fn route(&self, req: &Request, r: &mut BufReader<Tls>, peer: IpAddr) -> io::Result<()> {
+        if (req.method.as_str(), req.path.as_str()) == ("POST", "/pair") {
+            return self.pair(req, r, peer);
+        }
+        let Some(pairing) = self.authorized(req) else {
+            return respond_error(r.get_mut(), 401, "this PC is not paired with this machine");
+        };
+        let w = r.get_mut();
+        match (req.method.as_str(), req.path.as_str()) {
+            ("GET", "/ping") => {
+                let fp = self.state.lock().unwrap().fingerprint.clone();
+                respond_json(
+                    w,
+                    200,
+                    &serde_json::json!({ "name": pairing.name, "fingerprint": fp }),
+                )
+            }
+            ("GET", "/logs") => self.dump(w),
+            ("GET", "/logs/follow") => self.follow(req, r),
+            _ => respond_error(w, 404, "unknown request"),
+        }
+    }
+
+    fn pair(&self, req: &Request, r: &mut BufReader<Tls>, peer: IpAddr) -> io::Result<()> {
+        #[derive(Deserialize)]
+        struct Body {
+            name: String,
+            nonce: String,
+        }
+        let body = match req.body(r, 4096) {
+            Ok(b) => b,
+            Err(_) => return respond_error(r.get_mut(), 413, "request too large"),
+        };
+        let w = r.get_mut();
+        let Ok(body) = serde_json::from_slice::<Body>(&body) else {
+            return respond_error(w, 400, "expected {name, nonce}");
+        };
+        if !(32..=128).contains(&body.nonce.len()) || from_hex(&body.nonce).is_none() {
+            return respond_error(w, 400, "the nonce must be 32 to 128 hex digits");
+        }
+        let name = clean_name(&body.name);
+        let (id, code, rx) = {
+            let mut st = self.state.lock().unwrap();
+            if st.app.is_none() {
+                drop(st);
+                return respond_error(w, 503, "the app is not running");
+            }
+            if let Some(wait) = st.cooldown.wait(Instant::now()) {
+                drop(st);
+                return respond_error(
+                    w,
+                    429,
+                    &format!("declined recently, try again in {} s", wait.as_secs() + 1),
+                );
+            }
+            if st.pending.is_some() {
+                drop(st);
+                return respond_error(w, 409, "another request is waiting on the device");
+            }
+            st.next += 1;
+            let (tx, rx) = mpsc::channel();
+            st.pending = Some((st.next, tx));
+            (st.next, pair_code(&st.fingerprint, &body.nonce), rx)
+        };
+        self.send_app(&ToApp::AskPair {
+            id,
+            name: format!("{name} ({peer})"),
+            code,
+        });
+        let answer = rx.recv_timeout(self.config.ask_for);
+        let mut st = self.state.lock().unwrap();
+        if st.pending.as_ref().is_some_and(|(p, _)| *p == id) {
+            st.pending = None;
+        }
+        match answer {
+            Ok(true) => {
+                let (Ok(token), Ok(pid)) = (random_hex(32), random_hex(4)) else {
+                    drop(st);
+                    return respond_error(w, 503, "no randomness");
+                };
+                let pairing = Pairing {
+                    id: pid.clone(),
+                    name,
+                    hash: token_hash(&token),
+                    added: now_secs(),
+                };
+                st.paired.push(pairing.clone());
+                st.cooldown.reset();
+                let fp = st.fingerprint.clone();
+                drop(st);
+                self.send_app(&ToApp::AddPairing { pairing });
+                respond_json(
+                    w,
+                    200,
+                    &serde_json::json!({ "token": token, "id": pid, "fingerprint": fp }),
+                )
+            }
+            Ok(false) => {
+                st.cooldown.failed(Instant::now());
+                drop(st);
+                respond_error(w, 403, "declined on the device")
+            }
+            Err(_) => {
+                st.cooldown.failed(Instant::now());
+                drop(st);
+                self.send_app(&ToApp::Cancel { id });
+                respond_error(w, 408, "not confirmed on the device in time")
+            }
+        }
+    }
+
+    fn dump(&self, w: &mut Tls) -> io::Result<()> {
+        let Some((cmd, args)) = self.config.dump.split_first() else {
+            return respond_error(w, 404, "no log report");
+        };
+        match Command::new(cmd).args(args).stdin(Stdio::null()).output() {
+            Ok(out) => {
+                let mut text = out.stdout;
+                text.extend_from_slice(&out.stderr);
+                respond(w, 200, "text/plain; charset=utf-8", &text)
+            }
+            Err(e) => respond_error(w, 503, &format!("cannot run {cmd}: {e}")),
+        }
+    }
+
+    fn follow(&self, req: &Request, r: &mut BufReader<Tls>) -> io::Result<()> {
+        let wanted: Vec<&str> = req
+            .param("source")
+            .filter(|s| !s.is_empty())
+            .map(|s| s.split(',').collect())
+            .unwrap_or_default();
+        let sources: Vec<_> = self
+            .config
+            .follow
+            .iter()
+            .filter(|(name, _)| wanted.is_empty() || wanted.contains(&name.as_str()))
+            .collect();
+        let w = r.get_mut();
+        if sources.is_empty() {
+            return respond_error(w, 404, "no such log source");
+        }
+        stream_head(w, "text/plain; charset=utf-8")?;
+        let (tx, rx) = mpsc::channel::<String>();
+        let mut children = Vec::new();
+        for (name, cmd) in sources {
+            let Some((program, args)) = cmd.split_first() else {
+                continue;
+            };
+            let child = Command::new(program)
+                .args(args)
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn();
+            match child {
+                Ok(mut child) => {
+                    if let Some(out) = child.stdout.take() {
+                        let (tx, name) = (tx.clone(), name.clone());
+                        std::thread::spawn(move || {
+                            for l in BufReader::new(out).lines().map_while(Result::ok) {
+                                if tx.send(format!("{name}: {l}\n")).is_err() {
+                                    break;
+                                }
+                            }
+                        });
+                    }
+                    children.push(child);
+                }
+                Err(e) => w.write_all(format!("devd: cannot follow {name}: {e}\n").as_bytes())?,
+            }
+        }
+        drop(tx);
+        w.flush()?;
+        let result = loop {
+            match rx.recv_timeout(Duration::from_secs(2)) {
+                Ok(text) => {
+                    if let Err(e) = w.write_all(text.as_bytes()).and_then(|()| w.flush()) {
+                        break Err(e);
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    if peer_closed(&w.sock) {
+                        break Ok(());
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => break Ok(()),
+            }
+        };
+        for mut child in children {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        match result {
+            Err(e) if matches!(e.kind(), ErrorKind::BrokenPipe | ErrorKind::ConnectionReset) => {
+                Ok(())
+            }
+            other => other,
+        }
+    }
+}
+
+fn peer_closed(sock: &TcpStream) -> bool {
+    if sock.set_nonblocking(true).is_err() {
+        return true;
+    }
+    let mut b = [0u8; 1];
+    let closed = !matches!(sock.peek(&mut b), Err(e) if e.kind() == ErrorKind::WouldBlock);
+    let _ = sock.set_nonblocking(false);
+    closed
+}
