@@ -73,7 +73,12 @@ export component Osk inherits Rectangle {
     private property <[string]> letters-low: root.azerty ? root.azerty-low : root.qwertz ? root.qwertz-low : root.qwerty-low;
     private property <[string]> letters-up: root.azerty ? root.azerty-up : root.qwertz ? root.qwertz-up : root.qwerty-up;
     private property <[string]> syms: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "@", "#", "&", "(", ")", ":", ";", "/", "!", "?", "+", "=", "%", "*", "\"", ",", "~", "[", "]", "$"];
-    private property <[string]> keys: root.symbols ? root.syms : root.shift ? root.letters-up : root.letters-low;
+    private property <[string]> polish-low: ["q", "w", "ę", "r", "t", "y", "u", "i", "ó", "p", "ą", "ś", "d", "f", "g", "h", "j", "k", "ł", "'", "ż", "ź", "ć", "v", "b", "ń", "m", ".", "-", "_"];
+    private property <[string]> polish-up: ["Q", "W", "Ę", "R", "T", "Y", "U", "I", "Ó", "P", "Ą", "Ś", "D", "F", "G", "H", "J", "K", "Ł", "'", "Ż", "Ź", "Ć", "V", "B", "Ń", "M", ".", "-", "_"];
+    private property <bool> has-extra: root.layout == "pl";
+    in-out property <bool> extra: false;
+    private property <bool> extra-on: root.extra && root.has-extra && !root.symbols;
+    private property <[string]> keys: root.symbols ? root.syms : root.extra-on ? (root.shift ? root.polish-up : root.polish-low) : root.shift ? root.letters-up : root.letters-low;
     private property <[string]> digits: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
     height: 412.8px;
     background: Theme.surface;
@@ -86,6 +91,7 @@ export component Osk inherits Rectangle {
     }
     function letter(text: string) {
         root.typed(text);
+        root.extra = false;
         if (root.shift && !root.caps-lock) {
             root.shift = false;
         }
@@ -240,7 +246,10 @@ export component Osk inherits Rectangle {
                 width: 94px;
                 mod: true;
                 icon: Icons.globe;
-                pressed => {}
+                on: root.extra-on;
+                pressed => {
+                    root.extra = !root.extra && root.has-extra;
+                }
             }
         }
         HorizontalLayout {
