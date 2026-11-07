@@ -13,6 +13,8 @@ members = [
     "crates/torrent",
     "crates/extensions",
     "crates/update",
+    "crates/dev",
+    "crates/devd",
     "xtask",
 ]
 
@@ -35,6 +37,7 @@ mio-system = { path = "crates/system" }
 mio-torrent = { path = "crates/torrent" }
 mio-extensions = { path = "crates/extensions" }
 mio-update = { path = "crates/update" }
+mio-dev = { path = "crates/dev" }
 
 [patch.crates-io]
 librqbit = { path = "vendor/librqbit" }
