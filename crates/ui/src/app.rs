@@ -46,6 +46,8 @@ mod cardmenu;
 mod choiceui;
 #[cfg_attr(not(unix), allow(dead_code))]
 mod devlink;
+#[cfg_attr(not(unix), allow(dead_code))]
+mod devquery;
 mod extensionsui;
 mod field;
 mod findui;
