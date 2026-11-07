@@ -239,6 +239,7 @@ impl App {
             pause_on_disconnect: self.sound.pause_on_disconnect(),
             developer: self.developer,
             dev_paired: &dev_paired,
+            remote_control: self.devlink.control,
         };
         let page = self.settings.page(&view);
         let key_stop = if self.settings.in_page {

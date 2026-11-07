@@ -220,6 +220,7 @@ pub enum Item {
     Output(usize),
     PauseOnDisconnect,
     Developer,
+    DevControl,
     DevPaired(usize),
     BtRadio,
     BtPaired(usize),
@@ -316,6 +317,7 @@ pub struct SettingsView<'a> {
     pub pause_on_disconnect: bool,
     pub developer: bool,
     pub dev_paired: &'a [String],
+    pub remote_control: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -374,7 +376,7 @@ pub struct SettingsState {
     repositories: usize,
     outputs: usize,
     bt: Option<(usize, usize)>,
-    dev_paired: usize,
+    dev: Option<usize>,
 }
 
 fn groups_of(
@@ -384,7 +386,7 @@ fn groups_of(
     networks: usize,
     has_ethernet: bool,
     extensions: (usize, usize),
-    (outputs, bt, dev_paired): (usize, Option<(usize, usize)>, usize),
+    (outputs, bt, dev): (usize, Option<(usize, usize)>, Option<usize>),
 ) -> Vec<(&'static str, Vec<Item>)> {
     match category {
         Category::Appearance => {
@@ -439,8 +441,18 @@ fn groups_of(
         Category::Input => vec![("", vec![Item::Keyboard])],
         Category::About => vec![
             ("", vec![Item::Version, Item::Screen]),
-            ("", vec![Item::Developer]),
-            ("PAIRED", (0..dev_paired).map(Item::DevPaired).collect()),
+            (
+                "",
+                if dev.is_some() {
+                    vec![Item::Developer, Item::DevControl]
+                } else {
+                    vec![Item::Developer]
+                },
+            ),
+            (
+                "PAIRED",
+                (0..dev.unwrap_or(0)).map(Item::DevPaired).collect(),
+            ),
         ],
         Category::Extensions => vec![
             ("", vec![Item::CheckUpdates, Item::AddRepository]),
@@ -481,7 +493,7 @@ impl SettingsState {
             repositories: 0,
             outputs: 0,
             bt: None,
-            dev_paired: 0,
+            dev: None,
         };
         state.lay_out();
         state.nav = ListNav::new(state.items.len());
@@ -507,7 +519,7 @@ impl SettingsState {
             self.networks,
             self.has_ethernet,
             (self.extensions, self.repositories),
-            (self.outputs, self.bt, self.dev_paired),
+            (self.outputs, self.bt, self.dev),
         )
         .into_iter()
         .filter(|(_, items)| !items.is_empty())
@@ -531,11 +543,7 @@ impl SettingsState {
             .bluetooth
             .present
             .then_some((view.bluetooth.paired.len(), view.bluetooth.found.len()));
-        self.dev_paired = if view.developer {
-            view.dev_paired.len()
-        } else {
-            0
-        };
+        self.dev = view.developer.then_some(view.dev_paired.len());
         self.lay_out();
         self.nav.resize(self.items.len());
         let mut page = Page {
@@ -701,6 +709,12 @@ impl SettingsState {
                     String::new()
                 },
                 switch: Some(view.developer),
+                ..row
+            },
+            Item::DevControl => PageRow {
+                icon: "code",
+                title: "Remote control".into(),
+                switch: Some(view.remote_control),
                 ..row
             },
             Item::DevPaired(i) => PageRow {
@@ -884,6 +898,7 @@ impl SettingsState {
             Item::Output(i) => Some(Outcome::Output(i)),
             Item::PauseOnDisconnect => Some(Outcome::Action(Action::PauseOnDisconnect)),
             Item::Developer => Some(Outcome::Action(Action::DeveloperMode)),
+            Item::DevControl => Some(Outcome::Action(Action::RemoteControl)),
             Item::DevPaired(i) => Some(Outcome::Action(Action::ForgetPairing(i))),
             Item::BtRadio => Some(Outcome::Bluetooth(BtPick::Radio)),
             Item::BtPaired(i) => Some(Outcome::Bluetooth(BtPick::Paired(i))),
@@ -1020,6 +1035,7 @@ mod tests {
             pause_on_disconnect: true,
             developer: false,
             dev_paired: &[],
+            remote_control: false,
         }
     }
 

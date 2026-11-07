@@ -2603,6 +2603,8 @@ impl App {
             | Action::AcceptPair
             | Action::DeclinePair
             | Action::ForgetPairing(_)
+            | Action::RemoteControl
+            | Action::ConfirmRemoteControl
             | Action::ForgetDevice
             | Action::RescanWifi
             | Action::ForgetNetwork
