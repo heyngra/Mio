@@ -56,13 +56,11 @@ impl Sound {
 
     fn load(&mut self, store: &dyn Store) {
         let get = |k: &str| store.setting(k).ok().flatten().unwrap_or_default();
-        let lines = |v: String| -> Vec<String> {
-            v.lines()
-                .filter(|l| !l.is_empty())
-                .map(str::to_owned)
-                .collect()
-        };
-        self.order = lines(get(ORDER));
+        self.order = get(ORDER)
+            .lines()
+            .filter(|l| !l.is_empty())
+            .map(str::to_owned)
+            .collect();
         self.volumes = get(VOLUMES)
             .lines()
             .filter_map(|l| {
