@@ -48,6 +48,9 @@ pub fn icons(_: &[String]) -> Result<(), String> {
     rs.push_str("];\n\npub(crate) fn svg(name: &str) -> Option<&'static [u8]> {\n");
     rs.push_str("    ICONS.iter().find(|(n, _)| *n == name).map(|(_, data)| *data)\n}\n");
     fs::write(ui.join("src/icons_data.rs"), rs).map_err(|e| e.to_string())?;
+    run(Command::new("rustfmt")
+        .args(["--edition", "2024"])
+        .arg(ui.join("src/icons_data.rs")))?;
     fs::write(ui.join("ui/icons.slint"), slint).map_err(|e| e.to_string())?;
     let license = cache.join("package/LICENSE");
     if license.is_file() {
