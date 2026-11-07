@@ -66,6 +66,8 @@ component RecentRow inherits Rectangle {
             size: 20px;
         }
         TouchArea {
+            accessible-role: button;
+            accessible-label: "Resume";
             clicked => {
                 root.resume();
             }

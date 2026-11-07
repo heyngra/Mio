@@ -55,6 +55,7 @@ export component NetworkScreen inherits Rectangle {
                     Toggle {
                         y: (parent.height - self.height) / 2;
                         on: root.wifi-switch == 2;
+                        label: "Wi-Fi";
                         toggled(v) => {
                             root.wifi-toggled(v);
                         }

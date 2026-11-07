@@ -215,6 +215,7 @@ export component QuickSettings inherits Rectangle {
         }
         if root.show-brightness: Slider {
             x: 36px;
+            label: "Brightness";
             y: 4px;
             width: 226.4px;
             value: root.brightness;
@@ -243,6 +244,7 @@ export component QuickSettings inherits Rectangle {
         Slider {
             x: 36px;
             y: root.show-brightness ? 60px : 4px;
+            label: "Volume";
             width: 226.4px;
             value: root.volume;
             scrub(v) => {

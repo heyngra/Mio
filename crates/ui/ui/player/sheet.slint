@@ -490,6 +490,7 @@ export component Sheet inherits Rectangle {
                 Toggle {
                     y: (parent.height - self.height) / 2;
                     on: sw.on;
+                    label: sw.label;
                     toggled(v) => {
                         root.switched(i, v);
                     }

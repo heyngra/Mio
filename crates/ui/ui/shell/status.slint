@@ -6,11 +6,17 @@ import { Icons } from "../icons.slint";
 component Part inherits Rectangle {
     in property <image> icon;
     in property <string> text;
+    in property <string> label;
     in property <string> kind: "normal";
     callback clicked();
     height: 36px;
     min-width: 36px;
     border-radius: 18px;
+    accessible-role: button;
+    accessible-label: root.label != "" ? root.label : root.text;
+    accessible-action-default => {
+        root.clicked();
+    }
     background: kind == "hl" ? Theme.accent-soft : area.has-hover ? Theme.surface-2 : transparent;
     HorizontalLayout {
         padding-left: 9px;
@@ -87,12 +93,14 @@ export component Status inherits Rectangle {
         }
         Part {
             icon: root.data.volume-icon;
+            label: @tr("Sound");
             clicked => {
                 root.open-mixer();
             }
         }
         Part {
             icon: root.data.wifi-icon;
+            label: @tr("Network");
             clicked => {
                 root.open-quick();
             }

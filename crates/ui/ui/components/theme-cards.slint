@@ -16,6 +16,9 @@ component Swatch inherits Rectangle {
     height: root.w * 0.62;
     border-radius: 16px;
     background: root.data.bg;
+    accessible-role: button;
+    accessible-label: root.data.name;
+    accessible-checked: root.selected;
     border-width: root.selected ? 2.4px : 0.8px;
     border-color: root.selected ? Theme.accent : Theme.line;
     drop-shadow-color: Theme.shadow;
