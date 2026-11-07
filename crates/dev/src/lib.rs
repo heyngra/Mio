@@ -35,9 +35,36 @@ pub fn pair_code(fingerprint: &str, nonce: &str) -> String {
     format!("{n:06}")
 }
 
+pub fn log_level(line: &str) -> Option<&'static str> {
+    let l = line.to_ascii_lowercase();
+    if ["panicked at", "error", "fatal", "segfault", "out of memory"]
+        .iter()
+        .any(|w| l.contains(w))
+    {
+        return Some("error");
+    }
+    if ["warn", "cannot ", "can't ", "failed", "unable to", "timed out"]
+        .iter()
+        .any(|w| l.contains(w))
+    {
+        return Some("warn");
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spots_problem_lines() {
+        assert_eq!(
+            log_level("thread 'main' panicked at src/x.rs:1"),
+            Some("error")
+        );
+        assert_eq!(log_level("mio: cannot cache shows: gone"), Some("warn"));
+        assert_eq!(log_level("mio: press at 1,2 on Home"), None);
+    }
 
     #[test]
     fn hex_round_trips() {

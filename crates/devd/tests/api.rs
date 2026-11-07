@@ -74,6 +74,23 @@ fn start(follow: Vec<(String, Vec<String>)>) -> (Daemon, PathBuf, tempfile::Temp
             dir.path().join("restarted").display().to_string(),
         ],
         start_wait: Duration::from_secs(3),
+        journal: vec!["true".into()],
+        crash_settle: Duration::from_millis(200),
+        events_every: Duration::from_millis(50),
+        fault_shell: vec![
+            "sh".into(),
+            "-c".into(),
+            format!(
+                "printf '%s\\n---\\n' \"$0\" >> {}",
+                dir.path().join("faults.log").display()
+            ),
+        ],
+        stick_dir: dir.path().join("stick"),
+        devd_bin: dir.path().join("mio-devd"),
+        restart_devd: vec![
+            "touch".into(),
+            dir.path().join("devd-restarted").display().to_string(),
+        ],
     })
     .unwrap();
     std::fs::write(dir.path().join("wayland-1"), "").unwrap();
@@ -90,6 +107,7 @@ fn client(d: &Daemon, pin: std::sync::Arc<Pin>, token: Option<&str>) -> Client {
             .into_iter()
             .collect(),
         timeout: Some(Duration::from_secs(10)),
+        command: String::new(),
     }
 }
 
@@ -551,4 +569,182 @@ fn saves_and_restores_profile_snapshots() {
 
     assert_eq!(post(r#"{"action":"delete","name":"fresh"}"#).0, 200);
     assert_eq!(post(r#"{"action":"restore","name":"fresh"}"#).0, 404);
+}
+
+fn answer_state(mut app: FakeApp, states: Vec<serde_json::Value>) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        let mut i = 0;
+        loop {
+            let mut l = String::new();
+            if app.reader.read_line(&mut l).unwrap_or(0) == 0 {
+                return;
+            }
+            let Ok(ToApp::Query { id, what, .. }) = serde_json::from_str(l.trim()) else {
+                continue;
+            };
+            if what != "state" {
+                continue;
+            }
+            let data = states[i.min(states.len() - 1)].clone();
+            i += 1;
+            app.send(&ToDevd::Reply { id, data });
+            if i > states.len() + 2 {
+                return;
+            }
+        }
+    })
+}
+
+#[test]
+fn streams_changes_problems_and_crashes_as_events() {
+    let (d, socket, dir) = start(vec![]);
+    let (app, fp, token, _) = paired_app_with(&socket, false);
+    let log = dir.path().join("player.log");
+    std::fs::write(&log, "mio: earlier error that is old news\n").unwrap();
+    let home = serde_json::json!({ "screen": "Home", "modal": null, "playing": null });
+    let settings = serde_json::json!({ "screen": "Settings", "modal": null, "playing": null });
+    let answering = answer_state(app, vec![home.clone(), home, settings]);
+    let mut reply = client(&d, Pin::only(vec![fp]), Some(token))
+        .send("GET", "/events", b"")
+        .unwrap();
+    assert_eq!(reply.response.status, 200);
+    let mut lines = Vec::new();
+    let mut next = || {
+        let mut l = String::new();
+        reply.body.read_line(&mut l).unwrap();
+        serde_json::from_str::<serde_json::Value>(&l).unwrap()
+    };
+    lines.push(next());
+    assert_eq!(lines[0]["event"], "hello");
+    let screen = next();
+    assert_eq!(screen["event"], "screen");
+    assert_eq!(screen["to"], "Settings");
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(&log)
+        .unwrap()
+        .write_all(b"mio: fine\nthread 'main' panicked at src/app.rs:1:1:\nboom\n")
+        .unwrap();
+    let mut events = Vec::new();
+    while !events.iter().any(|e: &serde_json::Value| e["event"] == "crash") {
+        events.push(next());
+    }
+    answering.join().unwrap();
+    let problems: Vec<&serde_json::Value> = events.iter().filter(|e| e["event"] == "log").collect();
+    assert_eq!(problems.len(), 1, "{events:?}");
+    assert_eq!(problems[0]["level"], "error");
+    assert!(events.iter().any(|e| e["event"] == "app" && e["up"] == false));
+    let crash = events.iter().find(|e| e["event"] == "crash").unwrap();
+    assert_eq!(crash["reason"], "panic");
+    assert!(crash["summary"].as_str().unwrap().contains("boom"));
+}
+
+#[test]
+fn keeps_crashes_but_not_restarts_it_asked_for() {
+    let (d, socket, dir) = start(vec![]);
+    let (app, fp, token, hello) = paired_app_with(&socket, true);
+    std::fs::write(dir.path().join("player.log"), "a\n").unwrap();
+    assert_eq!(send(&d, &fp, token, "POST", "/restart", b"{}").0, 200);
+    drop(app);
+    std::thread::sleep(Duration::from_millis(500));
+    let (_, v) = send(&d, &fp, token, "GET", "/crashes", b"");
+    assert_eq!(v["crashes"].as_array().unwrap().len(), 0);
+
+    let app = FakeApp::connect(&socket, hello);
+    std::thread::sleep(Duration::from_millis(100));
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(dir.path().join("player.log"))
+        .unwrap()
+        .write_all(b"MIO: PLAYER_EXIT rc=139\n")
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    drop(app);
+    std::thread::sleep(Duration::from_millis(600));
+    let (_, v) = send(&d, &fp, token, "GET", "/crashes", b"");
+    let list = v["crashes"].as_array().unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0]["summary"], "killed by SIGSEGV (rc=139)");
+    let id = list[0]["id"].as_str().unwrap();
+    let (status, crash) = send(&d, &fp, token, "GET", &format!("/crashes/{id}"), b"");
+    assert_eq!(status, 200);
+    assert!(crash["log"].as_array().unwrap().iter().any(|l| l == "MIO: PLAYER_EXIT rc=139"));
+}
+
+#[test]
+fn logs_since_a_time_or_the_last_command() {
+    let (d, socket, dir) = start(vec![]);
+    let (_app, fp, token, _) = paired_app_with(&socket, false);
+    let log = dir.path().join("player.log");
+    std::fs::write(&log, "before\n").unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    let mut c = client(&d, Pin::only(vec![fp.clone()]), Some(token));
+    c.command = "one".into();
+    assert_eq!(c.send("GET", "/ping", b"").unwrap().response.status, 200);
+    std::thread::sleep(Duration::from_millis(100));
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(&log)
+        .unwrap()
+        .write_all(b"during one\n")
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    c.command = "two".into();
+    let text = String::from_utf8(
+        c.send("GET", "/logs?since=last&source=app", b"")
+            .unwrap()
+            .bytes()
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(text.contains("] app: during one"), "{text}");
+    assert!(!text.contains("before"), "{text}");
+    let all = String::from_utf8(
+        c.send("GET", "/logs?since=60&source=app", b"")
+            .unwrap()
+            .bytes()
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(all.contains("during one"), "{all}");
+    let bad = c.send("GET", "/logs?since=soon", b"").unwrap();
+    assert_eq!(bad.response.status, 400);
+}
+
+#[test]
+fn faults_run_their_undo_when_cleared_or_due() {
+    let (d, socket, dir) = start(vec![]);
+    let (_app, fp, token, _) = paired_app_with(&socket, true);
+    let log = dir.path().join("faults.log");
+    let (status, v) = send(&d, &fp, token, "POST", "/fault", br#"{"kind":"net-off","for":1}"#);
+    assert_eq!((status, &v["for_s"]), (200, &serde_json::json!(1)));
+    assert!(std::fs::read_to_string(&log).unwrap().contains("table inet mio_fault"));
+    let (_, list) = send(&d, &fp, token, "GET", "/faults", b"");
+    assert_eq!(list["faults"][0]["kind"], "net-off");
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(std::fs::read_to_string(&log).unwrap().contains("nft delete table inet mio_fault"));
+    let (_, list) = send(&d, &fp, token, "GET", "/faults", b"");
+    assert_eq!(list["faults"].as_array().unwrap().len(), 0);
+
+    assert_eq!(send(&d, &fp, token, "POST", "/fault", br#"{"kind":"disk-full","arg":5,"for":0}"#).0, 200);
+    assert_eq!(send(&d, &fp, token, "DELETE", "/faults", b"").0, 200);
+    assert!(std::fs::read_to_string(&log).unwrap().contains("rm -f"));
+    assert_eq!(send(&d, &fp, token, "POST", "/fault", br#"{"kind":"melt"}"#).0, 400);
+}
+
+#[test]
+fn swaps_devd_apart_from_the_overlay_files() {
+    let (d, socket, dir) = start(vec![]);
+    let (_app, fp, token, _) = paired_app_with(&socket, true);
+    let bin = dir.path().join("mio-devd");
+    std::fs::write(&bin, b"devd v1").unwrap();
+    assert_eq!(send(&d, &fp, token, "PUT", "/devd", b"devd v2").0, 200);
+    assert_eq!(std::fs::read(&bin).unwrap(), b"devd v2");
+    std::thread::sleep(Duration::from_millis(800));
+    assert!(dir.path().join("devd-restarted").exists());
+    let (_, files) = send(&d, &fp, token, "GET", "/files", b"");
+    assert_eq!(files["files"].as_array().unwrap().len(), 0);
+    let (status, v) = send(&d, &fp, token, "DELETE", "/devd", b"");
+    assert_eq!((status, &v["reverted"]), (200, &serde_json::json!(true)));
+    assert_eq!(std::fs::read(&bin).unwrap(), b"devd v1");
 }

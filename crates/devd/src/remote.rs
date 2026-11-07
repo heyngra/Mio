@@ -70,6 +70,7 @@ impl Daemon {
         match (req.method.as_str(), req.path.as_str()) {
             ("PUT", "/app") => return self.swap_app(req, r),
             ("PUT", "/file") => return self.put_file(req, r),
+            ("PUT", "/devd") => return self.swap_devd(req, r),
             _ => {}
         }
         let body = match req.body(r, 1 << 20) {
@@ -92,6 +93,7 @@ impl Daemon {
             },
             ("POST", "/exec") => self.exec(&body, w),
             ("POST", "/restart") => {
+                self.expect_exit();
                 run(&self.config.restart)?;
                 respond_json(w, 200, &json!({ "restarting": true }))
             }
@@ -102,6 +104,7 @@ impl Daemon {
                 }
                 let mut cmd = self.config.power.clone();
                 cmd.push(action.to_owned());
+                self.expect_exit();
                 respond_json(w, 200, &json!({ "action": action }))?;
                 std::thread::spawn(move || {
                     sleep(Duration::from_millis(500));
@@ -110,6 +113,8 @@ impl Daemon {
                 Ok(())
             }
             ("DELETE", "/app") => self.revert_app(w),
+            ("DELETE", "/devd") => self.revert_devd(w),
+            ("POST", "/fault") | ("GET" | "DELETE", "/faults") => self.faults(req, &body, w),
             ("GET" | "DELETE", "/files") => self.files(req, w),
             ("GET", "/snapshots") => self.snapshots(w),
             ("POST", "/snapshot") => self.snapshot(&body, w),
@@ -383,6 +388,7 @@ impl Daemon {
         let before = self.app_generation();
         self.install_app(&upload)?;
         let _ = fs::remove_file(&upload);
+        self.expect_exit();
         run(&self.config.restart)?;
         if self.wait_for_new_app(before) {
             return respond_json(w, 200, &json!({ "ok": true }));
@@ -390,6 +396,7 @@ impl Daemon {
         let log = tail(&self.config.app_log, 40);
         self.install_app(&previous)?;
         let before = self.app_generation();
+        self.expect_exit();
         run(&self.config.restart)?;
         let back = self.wait_for_new_app(before);
         respond_json(
@@ -411,9 +418,57 @@ impl Daemon {
         let before = self.app_generation();
         self.install_app(&original)?;
         let _ = fs::remove_file(&original);
+        self.expect_exit();
         run(&self.config.restart)?;
         let back = self.wait_for_new_app(before);
         respond_json(w, 200, &json!({ "reverted": true, "running": back }))
+    }
+
+    fn restart_devd_soon(&self) {
+        let cmd = self.config.restart_devd.clone();
+        std::thread::spawn(move || {
+            sleep(Duration::from_millis(500));
+            let _ = run(&cmd);
+        });
+    }
+
+    fn swap_devd(&self, req: &Request, r: &mut BufReader<Tls>) -> io::Result<()> {
+        let len = req.length();
+        if len == 0 || len > MAX_UPLOAD {
+            return respond_error(r.get_mut(), 413, "the binary must be 1 byte to 512 MiB");
+        }
+        let dir = &self.config.dev_dir;
+        let bin = &self.config.devd_bin;
+        fs::create_dir_all(dir)?;
+        let upload = dir.join("devd.upload");
+        if let Err(e) = read_to(r, len, &upload) {
+            return respond_error(r.get_mut(), 400, &format!("upload failed: {e}"));
+        }
+        let original = dir.join("devd.original");
+        if !original.exists() && bin.exists() {
+            fs::copy(bin, &original)?;
+        }
+        let staged = sibling(bin, ".devnew");
+        fs::copy(&upload, &staged)?;
+        let _ = fs::remove_file(&upload);
+        replace(&staged, bin, 0o755)?;
+        respond_json(r.get_mut(), 200, &json!({ "restarting": true }))?;
+        self.restart_devd_soon();
+        Ok(())
+    }
+
+    fn revert_devd(&self, w: &mut Tls) -> io::Result<()> {
+        let original = self.config.dev_dir.join("devd.original");
+        if !original.exists() {
+            return respond_json(w, 200, &json!({ "reverted": false }));
+        }
+        let staged = sibling(&self.config.devd_bin, ".devnew");
+        fs::copy(&original, &staged)?;
+        replace(&staged, &self.config.devd_bin, 0o755)?;
+        let _ = fs::remove_file(&original);
+        respond_json(w, 200, &json!({ "reverted": true, "restarting": true }))?;
+        self.restart_devd_soon();
+        Ok(())
     }
 
     fn put_file(&self, req: &Request, r: &mut BufReader<Tls>) -> io::Result<()> {

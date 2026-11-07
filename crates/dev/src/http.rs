@@ -217,6 +217,7 @@ pub struct Client {
     pub pin: Arc<Pin>,
     pub tokens: Vec<(String, String)>,
     pub timeout: Option<Duration>,
+    pub command: String,
 }
 
 impl Client {
@@ -257,9 +258,14 @@ impl Client {
             .map_or_else(String::new, |(_, t)| {
                 format!("Authorization: Bearer {t}\r\n")
             });
+        let command = if self.command.is_empty() {
+            String::new()
+        } else {
+            format!("X-Mio-Command: {}\r\n", self.command)
+        };
         write!(
             tls,
-            "{method} {path} HTTP/1.1\r\nHost: mio.local\r\n{auth}Content-Length: {}\r\nConnection: close\r\n\r\n",
+            "{method} {path} HTTP/1.1\r\nHost: mio.local\r\n{auth}{command}Content-Length: {}\r\nConnection: close\r\n\r\n",
             body.len()
         )?;
         tls.write_all(body)?;

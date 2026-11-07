@@ -22,6 +22,10 @@ use serde::Deserialize;
 pub const COOLDOWN_MIN: Duration = Duration::from_secs(60);
 pub const COOLDOWN_MAX: Duration = Duration::from_secs(3600);
 
+mod crash;
+mod events;
+mod fault;
+pub mod logindex;
 mod perf;
 mod remote;
 mod snapshot;
@@ -49,6 +53,13 @@ pub struct Config {
     pub stop_app: Vec<String>,
     pub start_app: Vec<String>,
     pub start_wait: Duration,
+    pub journal: Vec<String>,
+    pub crash_settle: Duration,
+    pub events_every: Duration,
+    pub fault_shell: Vec<String>,
+    pub stick_dir: PathBuf,
+    pub devd_bin: PathBuf,
+    pub restart_devd: Vec<String>,
 }
 
 fn strings(parts: &[&str]) -> Vec<String> {
@@ -94,6 +105,13 @@ impl Default for Config {
             stop_app: strings(&["systemctl", "stop", "mio-player"]),
             start_app: strings(&["systemctl", "start", "mio-player"]),
             start_wait: Duration::from_secs(60),
+            journal: strings(&["journalctl", "--no-pager", "-q", "-o", "short-monotonic"]),
+            crash_settle: Duration::from_secs(3),
+            events_every: events::EVERY,
+            fault_shell: strings(&["sh", "-c"]),
+            stick_dir: PathBuf::from("/run/mio/stick"),
+            devd_bin: PathBuf::from("/usr/bin/mio-devd"),
+            restart_devd: strings(&["systemctl", "restart", "mio-devd"]),
         }
     }
 }
@@ -136,6 +154,10 @@ struct State {
     next: u64,
     cooldown: Cooldown,
     control: bool,
+    faults: Vec<fault::Fault>,
+    expect_exit: Option<Instant>,
+    last_state: Option<serde_json::Value>,
+    command: (String, f64, f64),
 }
 
 enum Ask {
@@ -147,6 +169,7 @@ enum Ask {
 pub struct Daemon {
     state: Arc<Mutex<State>>,
     input: Arc<Mutex<Option<uinput::Devices>>>,
+    log: Arc<logindex::LogIndex>,
     config: Arc<Config>,
     pub addr: SocketAddr,
 }
@@ -157,7 +180,7 @@ fn random_hex(n: usize) -> Result<String> {
     Ok(to_hex(&b))
 }
 
-fn now_secs() -> u64 {
+pub(crate) fn now_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
@@ -197,9 +220,11 @@ impl Daemon {
         let daemon = Self {
             state: Arc::default(),
             input: Arc::default(),
+            log: logindex::LogIndex::new(config.app_log.clone()),
             addr: tcp.local_addr()?,
             config: Arc::new(config),
         };
+        daemon.clear_leftover_faults();
         let d = daemon.clone();
         std::thread::spawn(move || {
             for stream in unix.incoming().flatten() {
@@ -246,9 +271,16 @@ impl Daemon {
                 Err(e) => eprintln!("devd: bad message from the app: {e}"),
             }
         }
-        let mut st = self.state.lock().unwrap();
-        if st.app.as_ref().is_some_and(|(i, _)| *i == id) {
-            st.app = None;
+        let current = {
+            let mut st = self.state.lock().unwrap();
+            let current = st.app.as_ref().is_some_and(|(i, _)| *i == id);
+            if current {
+                st.app = None;
+            }
+            current
+        };
+        if current {
+            self.app_gone();
         }
     }
 
@@ -280,6 +312,7 @@ impl Daemon {
                 st.fingerprint = fp;
                 st.paired = paired;
                 st.control = control;
+                st.expect_exit = None;
             }
             ToDevd::Control { on } => self.state.lock().unwrap().control = on,
             ToDevd::Paired { paired } => self.state.lock().unwrap().paired = paired,
@@ -339,6 +372,7 @@ impl Daemon {
         let Some(pairing) = self.authorized(req) else {
             return respond_error(r.get_mut(), 401, "this PC is not paired with this machine");
         };
+        let since_last = self.track_command(req.header("x-mio-command").unwrap_or(""));
         let w = r.get_mut();
         match (req.method.as_str(), req.path.as_str()) {
             ("GET", "/ping") => {
@@ -349,11 +383,21 @@ impl Daemon {
                     &serde_json::json!({ "name": pairing.name, "fingerprint": fp }),
                 )
             }
+            ("GET", "/logs") if req.param("since").is_some() => {
+                self.logs_since(req, since_last, w)
+            }
             ("GET", "/logs") => self.dump(w),
             ("GET", "/logs/follow") => self.follow(req, r),
+            ("GET", "/events") => self.events(req, r),
+            ("GET", p) if p == "/crashes" || p.starts_with("/crashes/") => self.crashes(p, w),
             ("GET", "/shot") => self.shot(req, w),
             ("GET", "/tree" | "/state") => match self.ask_app(&req.path[1..]) {
-                Ok(data) => respond_json(w, 200, &data),
+                Ok(data) => {
+                    if req.path == "/state" {
+                        self.state.lock().unwrap().last_state = Some(data.clone());
+                    }
+                    respond_json(w, 200, &data)
+                }
                 Err(e) => respond_error(w, 503, e),
             },
             ("GET", "/perf") => self.perf(req, w),
@@ -502,6 +546,61 @@ impl Daemon {
         self.state.lock().unwrap().control = body.on;
         self.send_app(&ToApp::SetControl { on: body.on });
         respond_json(w, 200, &serde_json::json!({ "control": body.on }))
+    }
+
+    fn track_command(&self, id: &str) -> f64 {
+        let now = logindex::monotonic();
+        let mut st = self.state.lock().unwrap();
+        let (last, start, prev) = &mut st.command;
+        if id.is_empty() {
+            return *start;
+        }
+        if last != id {
+            *prev = *start;
+            *start = now;
+            id.clone_into(last);
+        }
+        *prev
+    }
+
+    fn logs_since(&self, req: &Request, since_last: f64, w: &mut Tls) -> io::Result<()> {
+        let now = logindex::monotonic();
+        let since = match req.param("since").unwrap_or("") {
+            "last" => since_last,
+            s => match s.trim_end_matches('s').parse::<f64>() {
+                Ok(secs) if secs >= 0.0 => now - secs,
+                _ => return respond_error(w, 400, "since is seconds or last"),
+            },
+        };
+        let source = req.param("source").unwrap_or("app,journal");
+        let mut lines: Vec<(f64, String)> = Vec::new();
+        if source.split(',').any(|s| s == "app") {
+            lines.extend(
+                self.log
+                    .lines_since(since, 5000)
+                    .into_iter()
+                    .map(|(t, l)| (t, format!("[{t:>10.3}] app: {l}"))),
+            );
+        }
+        if source.split(',').any(|s| s == "journal") {
+            for l in self.journal_since(since).lines() {
+                let t = l
+                    .strip_prefix('[')
+                    .and_then(|r| r.split_once(']'))
+                    .and_then(|(n, _)| n.trim().parse::<f64>().ok());
+                if let Some(t) = t.filter(|t| *t >= since) {
+                    let rest = l.split_once("] ").map_or(l, |(_, r)| r);
+                    lines.push((t, format!("[{t:>10.3}] sys: {rest}")));
+                }
+            }
+        }
+        lines.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut text = String::new();
+        for (_, l) in &lines {
+            text.push_str(l);
+            text.push('\n');
+        }
+        respond(w, 200, "text/plain; charset=utf-8", text.as_bytes())
     }
 
     fn dump(&self, w: &mut Tls) -> io::Result<()> {
