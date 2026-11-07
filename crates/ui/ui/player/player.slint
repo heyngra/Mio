@@ -372,7 +372,7 @@ export component PlayerScreen inherits Rectangle {
         image-fit: cover;
     }
     video-touch := TouchArea {
-        mouse-cursor: root.controls || root.sheet-open || root.next-open ? MouseCursor.default : MouseCursor.none;
+        mouse-cursor: !Player.touch && (root.controls || root.sheet-open || root.next-open) ? MouseCursor.default : MouseCursor.none;
         pointer-event(e) => {
             if e.kind == PointerEventKind.down {
                 Player.video-down(video-touch.mouse-x, video-touch.mouse-y);

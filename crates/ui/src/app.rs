@@ -2618,10 +2618,17 @@ fn watch_pointer(ui: &AppWindow) {
     use slint::winit_030::winit::event::{ElementState, TouchPhase, WindowEvent};
     use slint::winit_030::{EventResult, WinitWindowAccessor};
     let cursor = std::cell::Cell::new((0.0f64, 0.0f64));
+    let weak = ui.as_weak();
+    let set_touch = move |touch: bool| {
+        if let Some(ui) = weak.upgrade() {
+            ui.global::<crate::Player>().set_touch(touch);
+        }
+    };
     ui.window().on_winit_window_event(move |window, event| {
         let mut press = None;
         match event {
             WindowEvent::Touch(touch) => {
+                set_touch(true);
                 window.with_winit_window(|w| w.set_cursor_visible(false));
                 match touch.phase {
                     TouchPhase::Started => press = Some((true, touch.location.y)),
@@ -2630,6 +2637,7 @@ fn watch_pointer(ui: &AppWindow) {
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
+                set_touch(false);
                 window.with_winit_window(|w| w.set_cursor_visible(true));
                 cursor.set((position.x, position.y));
             }
