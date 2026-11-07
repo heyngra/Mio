@@ -15,6 +15,13 @@ Commands:
   ping            check the connection and the pairing
   logs [-f] [--source app,journal]
                   print the log report; -f follows the logs live
+  shot [-o FILE] [--jpeg] [--scale S]
+                  save a screenshot (default .local/shots/) and print its path
+  tree [--find TEXT] [--json]
+                  list the visible UI elements with labels and screen bounds
+  state           print the app state: screen, popup, playback
+  perf [--window S] [--watch]
+                  CPU, memory and repaints over a window (default 1 s)
   machines        list the machines this PC is paired with
 
 The host defaults to the one last used, then mio.local.";
@@ -164,6 +171,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
         ["pair"] => pair(host),
         ["ping"] => ping(host),
         ["logs", opts @ ..] => logs(host, opts),
+        ["shot", opts @ ..] => shot(host, opts),
+        ["tree", opts @ ..] => tree(host, opts),
+        ["state"] => state(host),
+        ["perf", opts @ ..] => perf(host, opts),
         ["machines"] => {
             for m in load() {
                 println!("{}  {}", &m.fingerprint[..16], m.host);
@@ -263,4 +274,149 @@ fn logs(host: Option<String>, opts: &[&str]) -> Result<(), String> {
             Err(e) => return Err(io_error(&s.host, e)),
         }
     }
+}
+
+fn json_of(s: &Session, path: &str) -> Result<serde_json::Value, String> {
+    s.get(path)?.json().map_err(|e| io_error(&s.host, e))
+}
+
+fn shot(host: Option<String>, opts: &[&str]) -> Result<(), String> {
+    let (mut out, mut jpeg, mut scale) = (None, false, None);
+    let mut it = opts.iter();
+    while let Some(o) = it.next() {
+        match *o {
+            "-o" => out = Some(PathBuf::from(*it.next().ok_or("-o needs a file")?)),
+            "--jpeg" => jpeg = true,
+            "--scale" => scale = Some(*it.next().ok_or("--scale needs a number")?),
+            other => return Err(format!("unknown shot option {other}")),
+        }
+    }
+    let s = Session::open(host, Some(Duration::from_secs(30)))?;
+    let mut path = String::from("/shot?format=");
+    path.push_str(if jpeg { "jpeg" } else { "png" });
+    if let Some(scale) = scale {
+        path.push_str("&scale=");
+        path.push_str(scale);
+    }
+    let bytes = s.get(&path)?.bytes().map_err(|e| io_error(&s.host, e))?;
+    let out = match out {
+        Some(p) => p,
+        None => {
+            let secs = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis());
+            crate::root()
+                .join(".local")
+                .join("shots")
+                .join(format!("shot-{secs}.{}", if jpeg { "jpg" } else { "png" }))
+        }
+    };
+    if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
+        fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    }
+    fs::write(&out, &bytes).map_err(|e| format!("cannot write {}: {e}", out.display()))?;
+    println!("{}", out.display());
+    Ok(())
+}
+
+fn tree(host: Option<String>, opts: &[&str]) -> Result<(), String> {
+    let (mut find, mut raw) = (None, false);
+    let mut it = opts.iter();
+    while let Some(o) = it.next() {
+        match *o {
+            "--find" => find = Some(it.next().ok_or("--find needs text")?.to_lowercase()),
+            "--json" => raw = true,
+            other => return Err(format!("unknown tree option {other}")),
+        }
+    }
+    let s = Session::open(host, Some(Duration::from_secs(10)))?;
+    let v = json_of(&s, "/tree")?;
+    let empty = Vec::new();
+    let elements: Vec<&serde_json::Value> = v["elements"]
+        .as_array()
+        .unwrap_or(&empty)
+        .iter()
+        .filter(|e| {
+            find.as_ref().is_none_or(|f| {
+                e["label"]
+                    .as_str()
+                    .is_some_and(|l| l.to_lowercase().contains(f))
+            })
+        })
+        .collect();
+    if raw {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&elements).map_err(|e| e.to_string())?
+        );
+        return Ok(());
+    }
+    println!("screen {}x{} scale {}", v["width"], v["height"], v["scale"]);
+    for e in elements {
+        println!(
+            "{:>5},{:<5} {:>5}x{:<5} {:<10} {}",
+            px(&e["x"]),
+            px(&e["y"]),
+            px(&e["w"]),
+            px(&e["h"]),
+            e["role"].as_str().unwrap_or("-"),
+            e["label"].as_str().unwrap_or("")
+        );
+    }
+    Ok(())
+}
+
+fn state(host: Option<String>) -> Result<(), String> {
+    let s = Session::open(host, Some(Duration::from_secs(10)))?;
+    let v = json_of(&s, "/state")?;
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?
+    );
+    Ok(())
+}
+
+fn perf(host: Option<String>, opts: &[&str]) -> Result<(), String> {
+    let (mut window, mut watch) = ("1".to_owned(), false);
+    let mut it = opts.iter();
+    while let Some(o) = it.next() {
+        match *o {
+            "--window" => window = it.next().ok_or("--window needs seconds")?.to_string(),
+            "--watch" => watch = true,
+            other => return Err(format!("unknown perf option {other}")),
+        }
+    }
+    let s = Session::open(host, Some(Duration::from_secs(30)))?;
+    loop {
+        let v = json_of(&s, &format!("/perf?window={window}"))?;
+        let app = &v["app"];
+        println!(
+            "cpu {}% | mem {} of {} MiB free | load {} | ui {}/s video {}/s display {} Hz",
+            v["cpu_percent"],
+            v["mem_available_mib"],
+            v["mem_total_mib"],
+            v["load"][0],
+            app["ui_passes_per_s"],
+            app["video_draws_per_s"],
+            app["display_hz"]
+                .as_f64()
+                .map_or("?".into(), |hz| format!("{hz:.2}")),
+        );
+        if !watch {
+            for p in v["processes"].as_array().into_iter().flatten() {
+                println!(
+                    "  {:<14} {:>6}%  {:>7} MiB  pid {}",
+                    p["name"].as_str().unwrap_or("?"),
+                    p["cpu_percent"],
+                    p["rss_mib"],
+                    p["pid"]
+                );
+            }
+            return Ok(());
+        }
+    }
+}
+
+fn px(v: &serde_json::Value) -> i64 {
+    v.as_f64().map_or(0, |f| f.round() as i64)
 }
