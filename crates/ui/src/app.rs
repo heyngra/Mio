@@ -2402,6 +2402,9 @@ impl App {
         if self.ignore_input {
             return;
         }
+        if self.developer {
+            eprintln!("mio: action {action:?} on {:?}", self.screen);
+        }
         self.notice.clear();
         if self.handle_system(action.clone()) {
             return;
@@ -2640,8 +2643,8 @@ fn watch_pointer(ui: &AppWindow) {
                 set_touch(true);
                 window.with_winit_window(|w| w.set_cursor_visible(false));
                 match touch.phase {
-                    TouchPhase::Started => press = Some((true, touch.location.y)),
-                    TouchPhase::Ended => press = Some((false, touch.location.y)),
+                    TouchPhase::Started => press = Some((true, touch.location.x, touch.location.y)),
+                    TouchPhase::Ended => press = Some((false, touch.location.x, touch.location.y)),
                     _ => {}
                 }
             }
@@ -2651,15 +2654,30 @@ fn watch_pointer(ui: &AppWindow) {
                 cursor.set((position.x, position.y));
             }
             WindowEvent::MouseInput { state, .. } => {
-                press = Some((*state == ElementState::Pressed, cursor.get().1))
+                press = Some((
+                    *state == ElementState::Pressed,
+                    cursor.get().0,
+                    cursor.get().1,
+                ))
             }
             _ => {}
         }
         match press {
-            Some((true, _)) => {
-                with_app(|a| a.osk_kept = false);
+            Some((true, x, y)) => {
+                let scale = f64::from(window.scale_factor());
+                with_app(|a| {
+                    a.osk_kept = false;
+                    if a.developer {
+                        eprintln!(
+                            "mio: press at {:.0},{:.0} on {:?}",
+                            x / scale,
+                            y / scale,
+                            a.screen
+                        );
+                    }
+                });
             }
-            Some((false, y)) => {
+            Some((false, _, y)) => {
                 let y = y as f32 / window.scale_factor();
                 slint::Timer::single_shot(std::time::Duration::ZERO, move || {
                     with_app(|a| a.tap_released(y));

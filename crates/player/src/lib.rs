@@ -142,6 +142,7 @@ enum Command {
     Mute(bool),
     SubVisibility(bool),
     Property(&'static str, String),
+    LogLevel(&'static str),
 }
 
 fn parse_track_id(s: &str) -> Option<i64> {
@@ -421,6 +422,7 @@ impl Core {
                 .mpv
                 .set_property("sub-visibility", if v { "yes" } else { "no" }),
             Command::Property(name, value) => self.mpv.set_property(name, &value),
+            Command::LogLevel(level) => self.mpv.log_level(level),
         };
         if let Err(e) = result {
             eprintln!("mio: mpv command failed: {e:#}");
@@ -671,6 +673,10 @@ impl Player {
     pub fn buffered_until(&self) -> Option<f64> {
         let value = f64::from_bits(self.inner.core.cached.load(Ordering::Acquire));
         (!value.is_nan()).then_some(value)
+    }
+
+    pub fn set_log_level(&self, level: &'static str) {
+        self.send(Command::LogLevel(level));
     }
 
     pub fn set_property(&self, name: &'static str, value: impl Into<String>) {
