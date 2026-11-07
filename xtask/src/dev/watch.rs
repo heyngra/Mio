@@ -208,7 +208,7 @@ pub fn idle(ctx: &Ctx, opts: &[&str]) -> Result<(), String> {
         }
     }
     let s = session(ctx.host.clone(), 30)?;
-    let state = json_of(&s, "/state")?;
+    let state = super::flow::settle(&s)?;
     let playing = !state["playing"].is_null();
     let rounds = (secs / 10.0).ceil() as u32;
     let window = secs / f64::from(rounds);
