@@ -3,10 +3,16 @@ import { Theme } from "../theme.slint";
 export component Toggle inherits Rectangle {
     in-out property <bool> on;
     in property <bool> enabled: true;
+    in property <string> label;
     callback toggled(bool);
     width: 52px;
     height: 32px;
     border-radius: 16px;
+    accessible-role: switch;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-enabled: root.enabled;
     opacity: root.enabled ? 1.0 : 0.4;
     background: on ? Theme.accent : Theme.surface-3;
     animate background { duration: Theme.press; }

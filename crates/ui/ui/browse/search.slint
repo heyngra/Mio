@@ -77,6 +77,8 @@ export component SearchScreen inherits Rectangle {
                 size: 20px;
             }
             TouchArea {
+                accessible-role: button;
+                accessible-label: "Clear";
                 clicked => {
                     root.clear();
                 }
@@ -105,6 +107,8 @@ export component SearchScreen inherits Rectangle {
             size: 24px;
         }
         area := TouchArea {
+            accessible-role: button;
+            accessible-label: "Filters";
             clicked => {
                 root.filters-toggled();
             }

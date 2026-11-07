@@ -7,6 +7,7 @@ export component FilterSeg inherits Rectangle {
     in property <[FilterItem]> items;
     in property <int> current: -1;
     in property <int> focused: -1;
+    in property <[string]> names;
     callback picked(int);
     height: 49.6px;
     width: row.preferred-width;
@@ -56,6 +57,8 @@ export component FilterSeg inherits Rectangle {
                 }
             }
             area := TouchArea {
+                accessible-role: button;
+                accessible-label: item.label != "" ? item.label : i < root.names.length ? root.names[i] : "";
                 enabled: !item.disabled;
                 clicked => {
                     root.picked(i);

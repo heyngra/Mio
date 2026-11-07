@@ -99,6 +99,7 @@ export component LibraryScreen inherits Rectangle {
             { label: "", icon: Icons.layout-grid, count: "", on: root.view == 0, disabled: false },
             { label: "", icon: Icons.list, count: "", on: root.view == 1, disabled: false },
         ];
+        names: ["Grid", "List"];
         current: root.view;
         picked(i) => {
             root.view-picked(i);

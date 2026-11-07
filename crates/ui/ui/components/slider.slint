@@ -5,10 +5,14 @@ export component Slider inherits Rectangle {
     in property <color> fill: Theme.accent;
     in property <color> track: Theme.surface-3;
     in property <bool> thumb: true;
+    in property <string> label;
     callback scrub(float);
     callback commit(float);
     private property <float> shown: touch.pressed ? clamp(touch.mouse-x / touch.width, 0.0, 1.0) : clamp(root.value, 0.0, 1.0);
     height: Theme.touch;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: round(clamp(root.value, 0.0, 1.0) * 100) + "%";
     Rectangle {
         y: (parent.height - self.height) / 2;
         height: 8px;

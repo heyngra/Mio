@@ -68,6 +68,7 @@ export component Mixer inherits Rectangle {
     }
     Slider {
         x: 56.8px;
+        label: "Volume";
         y: 57.8px;
         width: 298.4px;
         value: root.volume;
@@ -236,6 +237,7 @@ export component Mixer inherits Rectangle {
     }
     if root.player-options && root.boost-on: Slider {
         x: 60.8px;
+        label: "Boost level";
         y: root.player-y + 87.6px;
         width: 290.4px;
         value: root.boost-level;
@@ -265,6 +267,7 @@ export component Mixer inherits Rectangle {
     if root.player-options: Toggle {
         x: 363.2px;
         y: root.player-y + 23.6px + 16px;
+        label: "Volume boost";
         on: root.boost-on;
         toggled(v) => {
             root.boost-toggled(v);
@@ -284,6 +287,7 @@ export component Mixer inherits Rectangle {
     if root.player-options: Toggle {
         x: 363.2px;
         y: root.player-y + 87.6px + root.boost-h + 16px;
+        label: "Night mode";
         on: root.night-on;
         toggled(v) => {
             root.night-toggled(v);

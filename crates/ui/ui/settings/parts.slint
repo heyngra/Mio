@@ -132,6 +132,7 @@ export component SettingsRow inherits Rectangle {
                 y: (parent.height - self.height) / 2;
                 width: parent.width;
                 value: root.slider;
+                label: root.title;
                 scrub(v) => {
                     root.slider-moved(v);
                 }
@@ -203,6 +204,7 @@ export component SettingsRow inherits Rectangle {
             Toggle {
                 y: 16px;
                 on: root.switch-state == 2;
+                label: root.title;
                 enabled: root.switch-state != 3;
                 toggled(v) => {
                     root.switched(v);

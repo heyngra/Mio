@@ -4,6 +4,7 @@ import { FocusRing } from "focus-ring.slint";
 
 export component Button inherits Rectangle {
     in property <string> text;
+    in property <string> label;
     in property <image> icon;
     in property <bool> icon-end: false;
     in property <string> kind: "normal";
@@ -63,6 +64,8 @@ export component Button inherits Rectangle {
         }
     }
     area := TouchArea {
+        accessible-role: button;
+        accessible-label: root.label != "" ? root.label : root.text;
         enabled: root.enabled;
         y: (root.h - max(root.h, Theme.touch)) / 2;
         height: max(root.h, Theme.touch);
