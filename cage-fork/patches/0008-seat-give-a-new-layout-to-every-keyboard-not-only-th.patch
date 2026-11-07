@@ -1,0 +1,94 @@
+From c83b88cef2a9bf5f891ca9adb62bc634a8be7192 Mon Sep 17 00:00:00 2001
+From: heyngra <heyngra.wspolpraca@gmail.com>
+Date: Sat, 7 Nov 2026 15:43:53 +0100
+Subject: [PATCH] seat: give a new layout to every keyboard, not only the
+ groups
+
+On SIGUSR1 only the keyboard groups got the new keymap. The keyboards in a group kept the old one,
+and wlroots copies their modifier state into the group by bit, so on a layout with AltGr (Polish,
+German) the right Alt still came through as Alt and AltGr letters typed the plain letter. Physical
+keyboards are now tracked and get the new keymap too.
+---
+ seat.c | 27 +++++++++++++++++++++++++++
+ seat.h |  6 ++++++
+ 2 files changed, 33 insertions(+)
+
+diff --git a/seat.c b/seat.c
+index 95f3636..a1d8c39 100644
+--- a/seat.c
++++ b/seat.c
+@@ -438,6 +438,15 @@ cleanup:
+ 	free(cg_group);
+ }
+ 
++static void
++handle_keyboard_destroy(struct wl_listener *listener, void *data)
++{
++	struct cg_keyboard *cg_keyboard = wl_container_of(listener, cg_keyboard, destroy);
++	wl_list_remove(&cg_keyboard->destroy.link);
++	wl_list_remove(&cg_keyboard->link);
++	free(cg_keyboard);
++}
++
+ static void
+ handle_new_keyboard(struct cg_seat *seat, struct wlr_keyboard *keyboard, bool virtual)
+ {
+@@ -460,6 +469,16 @@ handle_new_keyboard(struct cg_seat *seat, struct wlr_keyboard *keyboard, bool vi
+ 	xkb_context_unref(context);
+ 	wlr_keyboard_set_repeat_info(keyboard, 25, 600);
+ 
++	if (!virtual) {
++		struct cg_keyboard *cg_keyboard = calloc(1, sizeof(struct cg_keyboard));
++		if (cg_keyboard) {
++			cg_keyboard->keyboard = keyboard;
++			cg_keyboard->destroy.notify = handle_keyboard_destroy;
++			wl_signal_add(&keyboard->base.events.destroy, &cg_keyboard->destroy);
++			wl_list_insert(&seat->keyboards, &cg_keyboard->link);
++		}
++	}
++
+ 	cg_keyboard_group_add(keyboard, seat, virtual);
+ 
+ 	wlr_seat_set_keyboard(seat->seat, keyboard);
+@@ -496,6 +515,10 @@ seat_reload_keymap(struct cg_seat *seat)
+ 		xkb_context_unref(context);
+ 		return;
+ 	}
++	struct cg_keyboard *cg_keyboard;
++	wl_list_for_each (cg_keyboard, &seat->keyboards, link) {
++		wlr_keyboard_set_keymap(cg_keyboard->keyboard, keymap);
++	}
+ 	struct cg_keyboard_group *group;
+ 	wl_list_for_each (group, &seat->keyboard_groups, link) {
+ 		wlr_keyboard_set_keymap(&group->wlr_group->keyboard, keymap);
+@@ -873,6 +896,10 @@ handle_destroy(struct wl_listener *listener, void *data)
+ 	wl_list_remove(&seat->request_set_selection.link);
+ 	wl_list_remove(&seat->request_set_primary_selection.link);
+ 
++	struct cg_keyboard *keyboard, *keyboard_tmp;
++	wl_list_for_each_safe (keyboard, keyboard_tmp, &seat->keyboards, link) {
++		handle_keyboard_destroy(&keyboard->destroy, NULL);
++	}
+ 	struct cg_keyboard_group *group, *group_tmp;
+ 	wl_list_for_each_safe (group, group_tmp, &seat->keyboard_groups, link) {
+ 		wlr_keyboard_group_destroy(group->wlr_group);
+diff --git a/seat.h b/seat.h
+index b03c5e2..d86abaa 100644
+--- a/seat.h
++++ b/seat.h
+@@ -50,6 +50,12 @@ struct cg_seat {
+ 	struct wl_listener request_set_primary_selection;
+ };
+ 
++struct cg_keyboard {
++	struct wl_list link;
++	struct wlr_keyboard *keyboard;
++	struct wl_listener destroy;
++};
++
+ struct cg_keyboard_group {
+ 	struct wlr_keyboard_group *wlr_group;
+ 	struct cg_seat *seat;
+-- 
+2.47.3
+
