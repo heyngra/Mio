@@ -220,6 +220,7 @@ pub enum Item {
     Output(usize),
     PauseOnDisconnect,
     Developer,
+    DevPaired(usize),
     BtRadio,
     BtPaired(usize),
     BtFound(usize),
@@ -314,6 +315,7 @@ pub struct SettingsView<'a> {
     pub bluetooth: &'a BtView,
     pub pause_on_disconnect: bool,
     pub developer: bool,
+    pub dev_paired: &'a [String],
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -372,6 +374,7 @@ pub struct SettingsState {
     repositories: usize,
     outputs: usize,
     bt: Option<(usize, usize)>,
+    dev_paired: usize,
 }
 
 fn groups_of(
@@ -381,7 +384,7 @@ fn groups_of(
     networks: usize,
     has_ethernet: bool,
     extensions: (usize, usize),
-    (outputs, bt): (usize, Option<(usize, usize)>),
+    (outputs, bt, dev_paired): (usize, Option<(usize, usize)>, usize),
 ) -> Vec<(&'static str, Vec<Item>)> {
     match category {
         Category::Appearance => {
@@ -437,6 +440,7 @@ fn groups_of(
         Category::About => vec![
             ("", vec![Item::Version, Item::Screen]),
             ("", vec![Item::Developer]),
+            ("PAIRED", (0..dev_paired).map(Item::DevPaired).collect()),
         ],
         Category::Extensions => vec![
             ("", vec![Item::CheckUpdates, Item::AddRepository]),
@@ -477,6 +481,7 @@ impl SettingsState {
             repositories: 0,
             outputs: 0,
             bt: None,
+            dev_paired: 0,
         };
         state.lay_out();
         state.nav = ListNav::new(state.items.len());
@@ -502,7 +507,7 @@ impl SettingsState {
             self.networks,
             self.has_ethernet,
             (self.extensions, self.repositories),
-            (self.outputs, self.bt),
+            (self.outputs, self.bt, self.dev_paired),
         )
         .into_iter()
         .filter(|(_, items)| !items.is_empty())
@@ -526,6 +531,11 @@ impl SettingsState {
             .bluetooth
             .present
             .then_some((view.bluetooth.paired.len(), view.bluetooth.found.len()));
+        self.dev_paired = if view.developer {
+            view.dev_paired.len()
+        } else {
+            0
+        };
         self.lay_out();
         self.nav.resize(self.items.len());
         let mut page = Page {
@@ -686,11 +696,17 @@ impl SettingsState {
                 icon: "code",
                 title: "Developer mode".into(),
                 sub: if view.developer {
-                    "Logs at mio.local:7878".into()
+                    "mio.local:7878".into()
                 } else {
                     String::new()
                 },
                 switch: Some(view.developer),
+                ..row
+            },
+            Item::DevPaired(i) => PageRow {
+                icon: "link",
+                title: view.dev_paired.get(i).cloned().unwrap_or_default(),
+                action_icon: "trash-2",
                 ..row
             },
             Item::Network(i) => {
@@ -868,6 +884,7 @@ impl SettingsState {
             Item::Output(i) => Some(Outcome::Output(i)),
             Item::PauseOnDisconnect => Some(Outcome::Action(Action::PauseOnDisconnect)),
             Item::Developer => Some(Outcome::Action(Action::DeveloperMode)),
+            Item::DevPaired(i) => Some(Outcome::Action(Action::ForgetPairing(i))),
             Item::BtRadio => Some(Outcome::Bluetooth(BtPick::Radio)),
             Item::BtPaired(i) => Some(Outcome::Bluetooth(BtPick::Paired(i))),
             Item::BtFound(i) => Some(Outcome::Bluetooth(BtPick::Found(i))),
@@ -1002,6 +1019,7 @@ mod tests {
             bluetooth: &NO_BT,
             pause_on_disconnect: true,
             developer: false,
+            dev_paired: &[],
         }
     }
 
@@ -1410,5 +1428,36 @@ mod tests {
             Some(Action::RemoveFolder(PathBuf::from("/mnt/a")))
         );
         assert_eq!(state.activate(1), None);
+    }
+
+    #[test]
+    fn about_lists_the_paired_pcs_only_while_developer_mode_is_on() {
+        let mut prefs = Prefs::default();
+        let mut state = SettingsState::new(false, false);
+        let about = Category::ALL
+            .iter()
+            .position(|c| *c == Category::About)
+            .unwrap();
+        state.select_category(about);
+        let names = ["desk".to_owned(), "laptop".to_owned()];
+        let mut v = view(&prefs, &[]);
+        v.dev_paired = &names;
+        state.page(&v);
+        assert!(!state.items.contains(&Item::DevPaired(0)));
+        v.developer = true;
+        let page = state.page(&v);
+        let group = page.groups.iter().find(|g| g.title == "PAIRED").unwrap();
+        let titles: Vec<&str> = group.rows.iter().map(|r| r.title.as_str()).collect();
+        assert_eq!(titles, ["desk", "laptop"]);
+        assert_eq!(group.rows[1].action_icon, "trash-2");
+        let second = state
+            .items
+            .iter()
+            .position(|i| *i == Item::DevPaired(1))
+            .unwrap();
+        assert_eq!(
+            state.activate(second, &mut prefs),
+            Some(Outcome::Action(Action::ForgetPairing(1)))
+        );
     }
 }

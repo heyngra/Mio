@@ -69,6 +69,11 @@ pub enum Action {
     InstallUpdate,
     DeclineUpdate,
     HideUpdateProgress,
+    #[cfg_attr(not(unix), allow(dead_code))]
+    AcceptPair,
+    #[cfg_attr(not(unix), allow(dead_code))]
+    DeclinePair,
+    ForgetPairing(usize),
     ForgetDevice,
     RescanWifi,
     ForgetNetwork,
