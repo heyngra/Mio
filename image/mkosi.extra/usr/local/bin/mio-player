@@ -32,7 +32,7 @@ run_app() {
 	end_splash
 	layout=$(cat "$RUN/xkb-layout" 2>/dev/null)
 	[ -n "$layout" ] && export XKB_DEFAULT_LAYOUT="$layout"
-	/usr/bin/cage -s -- /usr/bin/mio "$@"
+	/usr/bin/cage -d -s -- /usr/bin/mio "$@"
 }
 
 message sound
@@ -79,7 +79,7 @@ fi
 
 say "PLAYER_START test_mode=$test_mode clip=$clip"
 end_splash
-/usr/bin/cage -s -- /usr/bin/mio $selftest_args "$clip" >"$RUN/selftest.log" 2>&1
+/usr/bin/cage -d -s -- /usr/bin/mio $selftest_args "$clip" >"$RUN/selftest.log" 2>&1
 rc=$?
 say "PLAYER_RESULT rc=$rc"
 grep -m1 'native display' "$RUN/selftest.log" | sed 's/^/MIO: PLAYER_DISPLAY /'
@@ -94,5 +94,5 @@ if [ "$test_mode" = 1 ]; then
 	exit 0
 fi
 
-/usr/bin/cage -s -- /usr/bin/mio --stats --esc-quits >"$RUN/player.log" 2>&1
+/usr/bin/cage -d -s -- /usr/bin/mio --stats --esc-quits >"$RUN/player.log" 2>&1
 say "PLAYER_EXIT rc=$?"
