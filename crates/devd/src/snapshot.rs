@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use crate::{Daemon, Tls};
 
-const MARGIN: u64 = 256 << 20;
+const MARGIN: u64 = 16 << 20;
 const BEFORE_RESTORE: &str = ".before-restore";
 
 pub fn valid_name(name: &str) -> bool {
