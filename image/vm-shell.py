@@ -87,7 +87,7 @@ DEV_PORT = int(os.environ.get("MIO_DEV_PORT", "17878"))
 DEV_RUN = """#!/bin/sh
 export XDG_RUNTIME_DIR=/run/user/0 LIBSEAT_BACKEND=builtin WLR_DRM_NO_ATOMIC=1 MIO_SKIP_ONBOARDING=1
 mkdir -p /run/user/0 /run/mio && chmod 700 /run/user/0
-(while :; do /usr/bin/cage -d -s -- /usr/bin/mio --data /root/d >> /run/mio/player.log 2>&1; [ "$?" = 0 ] && break; sleep 1; done) &
+(while :; do /usr/bin/cage -d -s -- /usr/bin/mio --data /root/d >> /run/mio/player.log 2>&1; rc=$?; echo "MIO: PLAYER_EXIT rc=$rc" >> /run/mio/player.log; [ "$rc" = 0 ] && break; sleep 1; done) &
 """
 DEV_SCHEMA = """
 CREATE TABLE watch (key TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, position REAL NOT NULL, duration REAL NOT NULL, updated_at INTEGER NOT NULL);
@@ -106,6 +106,10 @@ def dev_files(tmp):
     db = os.path.join(tmp, "dev.db")
     with sqlite3.connect(db) as c:
         c.executescript(DEV_SCHEMA)
+        seed = os.environ.get("MIO_DEV_SEED")
+        if seed:
+            with open(seed) as f:
+                c.executemany("INSERT OR REPLACE INTO setting VALUES (?, ?)", json.load(f).items())
     c.close()
     return {
         "root/run-app.sh": (DEV_RUN.encode(), 0o755),
@@ -296,6 +300,7 @@ def main():
     ap.add_argument("--forward", action="append", default=[], metavar="HOST:GUEST", help="with --net: forward this machine's TCP port HOST to the guest's port GUEST")
     ap.add_argument("--cpus", type=int, help="VM CPUs (default: half of this machine's threads)")
     ap.add_argument("-q", "--quiet", action="store_true", help="do not print the MIO boot lines")
+    ap.add_argument("--stay", action="store_true", help="keep the VM running after the commands until Ctrl+C (with --dev: drive it from this PC with `cargo x dev --host vm`)")
     args = ap.parse_args()
 
     t0 = time.time()
@@ -432,6 +437,13 @@ def main():
             qmp(qmp_sock, ("screendump", {"filename": ppm}))
             subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", ppm, args.screenshot], check=True)
             print(f"[vm] screen saved to {args.screenshot}")
+
+        if args.stay:
+            hint = "cargo x dev --host vm state" if args.dev else "the serial log"
+            print(f"[vm] running until stopped (Ctrl+C); try: {hint}", flush=True)
+            while qemu.poll() is None:
+                serial.pump()
+                time.sleep(0.5)
     finally:
         qemu.kill()
         qemu.wait()

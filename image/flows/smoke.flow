@@ -1,0 +1,14 @@
+# The dev smoke test: cargo x dev run image/flows/smoke.flow --var OUT=DIR
+expect up screen=Home !modal
+tree --targets --find settings
+tap Settings
+until screen=Settings
+shot -o ${OUT}/shot.png
+key esc
+until screen=Home
+restart
+expect screen=Home
+logs --since last --errors
+tap Settings
+until screen=Settings
+idle --secs 5
