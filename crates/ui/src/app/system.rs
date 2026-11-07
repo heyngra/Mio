@@ -38,6 +38,9 @@ impl App {
         {
             self.save_failed = true;
         }
+        if !self.developer {
+            self.set_control(false, false);
+        }
         developer_services(self.developer);
         self.player
             .set_log_level(if self.developer { "v" } else { "warn" });
@@ -703,6 +706,8 @@ impl App {
             Action::AcceptPair => self.answer_pair(true),
             Action::DeclinePair => self.answer_pair(false),
             Action::ForgetPairing(i) => self.forget_pairing(i),
+            Action::RemoteControl => self.toggle_remote_control(),
+            Action::ConfirmRemoteControl => self.set_control(true, true),
             Action::ForgetDevice => self.forget_device(),
             Action::RescanWifi => {
                 self.wifi_refreshing = false;

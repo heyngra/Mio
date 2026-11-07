@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use mio_system::Power;
-use mio_update::remote::{PORT, Remote, Request, State as RemoteState};
+use mio_update::remote::{PORT, Remote, Request, State as RemoteState, Status};
 use mio_update::{Progress, Step, Trial};
 use slint::{Timer, TimerMode};
 
@@ -19,6 +19,7 @@ const GOOD_AFTER: Duration = Duration::from_secs(30);
 #[derive(Default)]
 pub(super) struct Updates {
     remote: Option<Remote>,
+    status: Status,
     request: Option<Request>,
     timer: Timer,
     trial_timer: Timer,
@@ -121,15 +122,16 @@ impl App {
         match Remote::start_on(ip.into(), PORT, |request| {
             post(move |app| app.update_requested(request))
         }) {
-            Ok(remote) => self.updates.remote = Some(remote),
+            Ok(remote) => {
+                self.updates.status = remote.status();
+                self.updates.remote = Some(remote);
+            }
             Err(e) => eprintln!("mio: cannot listen for updates on port {PORT}: {e:#}"),
         }
     }
 
     fn update_status(&self, state: RemoteState) {
-        if let Some(remote) = &self.updates.remote {
-            remote.status().set(state);
-        }
+        self.updates.status.set(state);
     }
 
     fn update_requested(&mut self, request: Request) {
@@ -183,9 +185,7 @@ impl App {
         let Some(request) = self.updates.request.take() else {
             return;
         };
-        let Some(status) = self.updates.remote.as_ref().map(Remote::status) else {
-            return;
-        };
+        let status = self.updates.status.clone();
         status.set(RemoteState::Installing(0));
         self.save_before_power();
         let mount = (self.data == DataState::Stick)
@@ -275,5 +275,38 @@ impl App {
                 );
             }
         }
+    }
+}
+
+impl App {
+    pub(super) fn dev_update(&mut self, url: &str) -> serde_json::Value {
+        if !url.starts_with("http://") && !url.starts_with("https://") {
+            return serde_json::json!({ "error": "the url must be http or https" });
+        }
+        if self.updates.status.get().busy() || self.updates.request.is_some() {
+            return serde_json::json!({ "error": "another update is waiting or running" });
+        }
+        self.updates.status.set(RemoteState::Waiting);
+        let url = url.to_owned();
+        std::thread::spawn(move || match mio_update::fetch_manifest(&url) {
+            Ok(manifest) => post(move |app| {
+                app.updates.request = Some(Request {
+                    url,
+                    code: String::new(),
+                    from: "developer mode".into(),
+                    manifest,
+                });
+                app.install_update();
+            }),
+            Err(e) => {
+                let e = format!("{e:#}");
+                post(move |app| app.update_status(RemoteState::Failed(e)));
+            }
+        });
+        serde_json::json!({ "ok": true })
+    }
+
+    pub(super) fn dev_update_status(&self) -> serde_json::Value {
+        serde_json::from_str(&self.updates.status.get().json()).unwrap_or_default()
     }
 }

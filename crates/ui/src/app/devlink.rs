@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use mio_dev::wire::{Pairing, ToApp, ToDevd};
-use slint::{Timer, TimerMode};
+use slint::{ComponentHandle, Timer, TimerMode};
 
 use super::{App, with_app};
 use crate::overlays::{Kind, Modal};
@@ -10,12 +10,15 @@ use crate::screen::Action;
 const CERT: &str = "dev_cert";
 const KEY: &str = "dev_key";
 const PAIRED: &str = "dev_paired";
+const CONTROL: &str = "dev_control";
+const CONFIRM_CONTROL: &str = "dev-control";
 const ASK: &str = "dev-pair";
 const RETRY: Duration = Duration::from_secs(3);
 
 #[derive(Default)]
 pub(super) struct DevLink {
     pub(super) paired: Vec<Pairing>,
+    pub(super) control: bool,
     ask: Option<u64>,
     retry: Timer,
     #[cfg(unix)]
@@ -31,6 +34,12 @@ impl App {
             .flatten()
             .and_then(|v| serde_json::from_str(&v).ok())
             .unwrap_or_default();
+        self.devlink.control = self
+            .store
+            .setting(CONTROL)
+            .ok()
+            .flatten()
+            .is_some_and(|v| v == "on");
     }
 
     fn save_pairings(&mut self) {
@@ -79,6 +88,7 @@ impl App {
             cert: setting(CERT),
             key: setting(KEY),
             paired: self.devlink.paired.clone(),
+            control: self.devlink.control,
         });
         std::thread::spawn(move || {
             let mut stream = None;
@@ -189,8 +199,56 @@ impl App {
                 self.save_pairings();
                 self.refresh_settings();
             }
-            ToApp::Query { id, what } => {
-                let data = self.dev_query(&what);
+            ToApp::AskControl { id, name, code } => {
+                self.overlays.close_modal(ASK);
+                self.overlays.push_modal(
+                    Modal::new(
+                        Kind::Warn,
+                        "code",
+                        "Turn on remote control?",
+                        "Cancel",
+                        Some(Action::DeclinePair),
+                    )
+                    .secondary("Turn on", Some(Action::AcceptPair))
+                    .secondary_icon("code")
+                    .body(format!(
+                        "{name}
+Code {code}"
+                    ))
+                    .key(ASK),
+                );
+                self.devlink.ask = Some(id);
+                self.sync_overlays();
+            }
+            ToApp::SetControl { on } => self.set_control(on, false),
+            ToApp::Query { id, what, arg } if what == "type" => {
+                let text = arg.as_str().unwrap_or_default().to_owned();
+                let ui = self.ui.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = ui.upgrade() {
+                        use slint::platform::WindowEvent;
+                        for ch in text.chars() {
+                            let text: slint::SharedString = ch.to_string().into();
+                            ui.window()
+                                .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+                            ui.window()
+                                .dispatch_event(WindowEvent::KeyReleased { text });
+                        }
+                    }
+                    with_app(|app| {
+                        app.dev_send(&ToDevd::Reply {
+                            id,
+                            data: serde_json::json!({ "typed": true }),
+                        })
+                    });
+                });
+            }
+            ToApp::Query { id, what, arg } => {
+                let data = match what.as_str() {
+                    "update" => self.dev_update(arg["url"].as_str().unwrap_or_default()),
+                    "update_status" => self.dev_update_status(),
+                    _ => self.dev_query(&what),
+                };
                 self.dev_send(&ToDevd::Reply { id, data });
             }
         }
@@ -217,5 +275,46 @@ impl App {
         if self.screen == crate::screen::Screen::Settings {
             self.sync_settings();
         }
+    }
+}
+
+impl App {
+    pub(super) fn toggle_remote_control(&mut self) {
+        if self.devlink.control {
+            self.set_control(false, true);
+            return;
+        }
+        self.overlays.close_modal(CONFIRM_CONTROL);
+        self.overlays.push_modal(
+            Modal::new(
+                Kind::Warn,
+                "code",
+                "Turn on remote control?",
+                "Cancel",
+                None,
+            )
+            .secondary("Turn on", Some(Action::ConfirmRemoteControl))
+            .secondary_icon("code")
+            .key(CONFIRM_CONTROL),
+        );
+        self.sync_overlays();
+    }
+
+    pub(super) fn set_control(&mut self, on: bool, tell_devd: bool) {
+        if self.devlink.control == on {
+            return;
+        }
+        self.devlink.control = on;
+        if self
+            .store
+            .set_setting(CONTROL, if on { "on" } else { "off" })
+            .is_err()
+        {
+            self.save_failed = true;
+        }
+        if tell_devd {
+            self.dev_send(&ToDevd::Control { on });
+        }
+        self.refresh_settings();
     }
 }

@@ -74,6 +74,8 @@ pub enum Action {
     #[cfg_attr(not(unix), allow(dead_code))]
     DeclinePair,
     ForgetPairing(usize),
+    RemoteControl,
+    ConfirmRemoteControl,
     ForgetDevice,
     RescanWifi,
     ForgetNetwork,
