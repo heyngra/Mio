@@ -145,6 +145,7 @@ impl Daemon {
     ) -> Result<(), (u16, String)> {
         let _ = self.ask_app("flush");
         let before = self.app_generation();
+        self.expect_exit();
         crate::remote::run(&self.config.stop_app).map_err(|e| (500, e.to_string()))?;
         let result = work();
         crate::remote::run(&self.config.start_app).map_err(|e| (500, e.to_string()))?;

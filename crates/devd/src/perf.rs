@@ -13,6 +13,7 @@ struct Process {
     name: String,
     ticks: u64,
     rss_pages: u64,
+    switches: u64,
 }
 
 #[derive(Debug, Default)]
@@ -35,6 +36,7 @@ fn parse_stat(text: &str) -> Option<Process> {
         name,
         ticks: num(11)? + num(12)?,
         rss_pages: num(21)?,
+        switches: 0,
     })
 }
 
@@ -80,16 +82,36 @@ impl Sample {
                 else {
                     continue;
                 };
-                if let Some(p) = fs::read_to_string(entry.path().join("stat"))
+                if let Some(mut p) = fs::read_to_string(entry.path().join("stat"))
                     .ok()
                     .and_then(|t| parse_stat(&t))
                 {
+                    if WATCH.contains(&p.name.as_str()) {
+                        p.switches = switches(&entry.path());
+                    }
                     s.processes.insert(pid, p);
                 }
             }
         }
         s
     }
+}
+
+fn switches(pid_dir: &Path) -> u64 {
+    let Ok(tasks) = fs::read_dir(pid_dir.join("task")) else {
+        return 0;
+    };
+    tasks
+        .flatten()
+        .filter_map(|t| fs::read_to_string(t.path().join("status")).ok())
+        .map(|status| {
+            status
+                .lines()
+                .filter(|l| l.contains("ctxt_switches:"))
+                .filter_map(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok())
+                .sum::<u64>()
+        })
+        .sum()
 }
 
 fn round1(v: f64) -> f64 {
@@ -104,19 +126,17 @@ pub fn report(before: &Sample, after: &Sample, window: f64) -> Value {
     } else {
         busy as f64 * 100.0 / total as f64
     };
-    let mut rows: Vec<(f64, u32, &Process)> = after
+    let mut rows: Vec<(f64, u32, &Process, f64)> = after
         .processes
         .iter()
         .map(|(pid, p)| {
-            let was = before
-                .processes
-                .get(pid)
-                .filter(|b| b.name == p.name)
-                .map_or(p.ticks, |b| b.ticks);
+            let prev = before.processes.get(pid).filter(|b| b.name == p.name);
+            let was = prev.map_or(p.ticks, |b| b.ticks);
             let pct = p.ticks.saturating_sub(was) as f64 * 100.0 / (TICKS_PER_S * window);
-            (pct, *pid, p)
+            let woke = prev.map_or(0, |b| p.switches.saturating_sub(b.switches)) as f64 / window;
+            (pct, *pid, p, woke)
         })
-        .filter(|(pct, _, p)| WATCH.contains(&p.name.as_str()) || *pct >= 0.5)
+        .filter(|(pct, _, p, _)| WATCH.contains(&p.name.as_str()) || *pct >= 0.5)
         .collect();
     rows.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
     rows.truncate(12);
@@ -126,8 +146,9 @@ pub fn report(before: &Sample, after: &Sample, window: f64) -> Value {
         "load": after.load,
         "mem_total_mib": after.mem_total_kib / 1024,
         "mem_available_mib": after.mem_available_kib / 1024,
-        "processes": rows.iter().map(|(pct, pid, p)| json!({
+        "processes": rows.iter().map(|(pct, pid, p, woke)| json!({
             "pid": pid,
+            "wakeups_per_s": round1(*woke),
             "name": p.name,
             "cpu_percent": round1(*pct),
             "rss_mib": round1((p.rss_pages * PAGE) as f64 / 1048576.0),
