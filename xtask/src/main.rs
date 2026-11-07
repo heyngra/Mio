@@ -349,7 +349,7 @@ fn with_libmpv(cmd: &mut Command) -> Result<(), String> {
     Ok(())
 }
 
-fn linux(script: &str) -> Result<(), String> {
+pub(crate) fn linux(script: &str) -> Result<(), String> {
     run_linux(script, false)
 }
 

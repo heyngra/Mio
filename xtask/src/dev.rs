@@ -23,6 +23,28 @@ Commands:
   perf [--window S] [--watch]
                   CPU, memory and repaints over a window (default 1 s)
   machines        list the machines this PC is paired with
+  wait [--timeout S]
+                  wait until the machine answers (after a restart)
+
+With Remote control on (Settings, About; or `control on` and confirm):
+  control on|off|status
+  key CHORD [--repeat N]      e.g. down, ret, ctrl+a, playpause
+  type TEXT                   typed through the app, any layout
+  click X Y|LABEL [--right] [--double]
+  tap X Y|LABEL               touch; LABEL is matched against `tree`
+  hold X Y|LABEL [--ms N]
+  drag X1 Y1 X2 Y2 [--ms N]   mouse;  swipe: the same with touch
+  scroll DY [--dx DX] [--at X Y]
+  input JSON                  raw steps, see crates/devd/src/remote.rs
+  exec CMD...                 run as root, print the output, fail on non-zero
+  restart                     restart the app
+  reboot | poweroff
+  push [--bundle DIR] [--advertise HOST]
+                              install dist/update without the popup, then wait
+  push-app [--bin FILE]       build mio and swap it in RAM; reverts if it fails
+  revert-app                  go back to the image's mio
+  push-devd [--bin FILE]      build mio-devd and restart it
+  put LOCAL REMOTE [--mode 755]
 
 The host defaults to the one last used, then mio.local.";
 
@@ -178,6 +200,28 @@ pub fn run(args: &[String]) -> Result<(), String> {
         ["tree", opts @ ..] => tree(host, opts),
         ["state"] => state(host),
         ["perf", opts @ ..] => perf(host, opts),
+        ["wait", opts @ ..] => wait(host, opts),
+        ["control", what] => control(host, what),
+        ["key", opts @ ..] => key(host, opts),
+        ["type", text @ ..] => steps(host, vec![serde_json::json!({ "type": text.join(" ") })]),
+        [verb @ ("click" | "tap" | "hold"), opts @ ..] => point_verb(host, verb, opts),
+        [verb @ ("drag" | "swipe"), opts @ ..] => drag(host, verb, opts),
+        ["scroll", opts @ ..] => scroll(host, opts),
+        ["input", json] => steps(
+            host,
+            serde_json::from_str::<Vec<serde_json::Value>>(json)
+                .map_err(|e| format!("input needs a JSON list of steps: {e}"))?,
+        ),
+        ["exec", cmd @ ..] => exec(host, &cmd.join(" ")),
+        ["restart"] => post_simple(host, "/restart", "{}"),
+        [action @ ("reboot" | "poweroff")] => {
+            post_simple(host, "/power", &format!(r#"{{"action":"{action}"}}"#))
+        }
+        ["push", opts @ ..] => push(host, opts),
+        ["push-app", opts @ ..] => push_app(host, opts),
+        ["revert-app"] => send_json(host, "DELETE", "/app", "", 90),
+        ["push-devd", opts @ ..] => push_devd(host, opts),
+        ["put", local, remote, opts @ ..] => put(host, local, remote, opts),
         ["machines"] => {
             for m in load() {
                 println!("{}  {}", &m.fingerprint[..16], m.host);
@@ -422,4 +466,422 @@ fn perf(host: Option<String>, opts: &[&str]) -> Result<(), String> {
 
 fn px(v: &serde_json::Value) -> i64 {
     v.as_f64().map_or(0, |f| f.round() as i64)
+}
+
+impl Session {
+    fn send(&self, method: &str, path: &str, body: &[u8]) -> Result<Reply, String> {
+        let reply = self
+            .client
+            .send(method, path, body)
+            .map_err(|e| io_error(&self.host, e))?;
+        if reply.response.status != 200 {
+            return Err(error_of(reply));
+        }
+        Ok(reply)
+    }
+
+    fn send_json(&self, method: &str, path: &str, body: &str) -> Result<serde_json::Value, String> {
+        self.send(method, path, body.as_bytes())?
+            .json()
+            .map_err(|e| io_error(&self.host, e))
+    }
+}
+
+fn session(host: Option<String>, secs: u64) -> Result<Session, String> {
+    Session::open(host, Some(Duration::from_secs(secs)))
+}
+
+fn send_json(
+    host: Option<String>,
+    method: &str,
+    path: &str,
+    body: &str,
+    secs: u64,
+) -> Result<(), String> {
+    let v = session(host, secs)?.send_json(method, path, body)?;
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?
+    );
+    Ok(())
+}
+
+fn post_simple(host: Option<String>, path: &str, body: &str) -> Result<(), String> {
+    send_json(host, "POST", path, body, 30)
+}
+
+fn wait(host: Option<String>, opts: &[&str]) -> Result<(), String> {
+    let secs: u64 = match opts {
+        ["--timeout", s] => s.parse().map_err(|_| "bad --timeout")?,
+        [] => 300,
+        _ => return Err("usage: wait [--timeout S]".into()),
+    };
+    let started = std::time::Instant::now();
+    let mut last = String::new();
+    while started.elapsed() < Duration::from_secs(secs) {
+        match session(host.clone(), 5).and_then(|s| s.get("/ping").map(|_| ())) {
+            Ok(()) => {
+                println!("dev: up after {} s", started.elapsed().as_secs());
+                return Ok(());
+            }
+            Err(e) => last = e,
+        }
+        std::thread::sleep(Duration::from_secs(2));
+    }
+    Err(format!("no answer after {secs} s: {last}"))
+}
+
+fn control(host: Option<String>, what: &str) -> Result<(), String> {
+    let s = session(host, 90)?;
+    match what {
+        "status" => {
+            let v = s.send_json("GET", "/control", "")?;
+            let on = v["control"] == true;
+            println!("dev: remote control is {}", if on { "on" } else { "off" });
+            Ok(())
+        }
+        "off" => {
+            s.send_json("POST", "/control", r#"{"on":false}"#)?;
+            println!("dev: remote control is off");
+            Ok(())
+        }
+        "on" => {
+            let (tls, fp) = s.client.connect().map_err(|e| io_error(&s.host, e))?;
+            let nonce = random_hex(16)?;
+            println!(
+                "dev: confirm on the machine if it asks, the code is {}",
+                mio_dev::pair_code(&fp, &nonce)
+            );
+            let body = serde_json::json!({ "on": true, "nonce": nonce }).to_string();
+            let reply = s
+                .client
+                .request(tls, &fp, "POST", "/control", body.as_bytes())
+                .map_err(|e| io_error(&s.host, e))?;
+            if reply.response.status != 200 {
+                return Err(error_of(reply));
+            }
+            println!("dev: remote control is on");
+            Ok(())
+        }
+        other => Err(format!("control takes on, off or status, not {other}")),
+    }
+}
+
+fn steps(host: Option<String>, steps: Vec<serde_json::Value>) -> Result<(), String> {
+    let body = serde_json::json!({ "steps": steps }).to_string();
+    session(host, 120)?.send_json("POST", "/input", &body)?;
+    Ok(())
+}
+
+fn key(host: Option<String>, opts: &[&str]) -> Result<(), String> {
+    let mut repeat = None;
+    let mut chords = Vec::new();
+    let mut it = opts.iter();
+    while let Some(o) = it.next() {
+        match *o {
+            "--repeat" => {
+                let n: u64 = it
+                    .next()
+                    .and_then(|n| n.parse().ok())
+                    .ok_or("--repeat needs a number")?;
+                repeat = Some(n);
+            }
+            chord => chords.push(chord),
+        }
+    }
+    if chords.is_empty() {
+        return Err("key needs a key, e.g. down or ctrl+a".into());
+    }
+    let list = chords
+        .iter()
+        .map(|c| {
+            let mut s = serde_json::json!({ "key": c });
+            if let Some(n) = repeat {
+                s["repeat"] = n.into();
+            }
+            s
+        })
+        .collect();
+    steps(host, list)
+}
+
+fn number(s: &str) -> Option<f64> {
+    s.parse().ok()
+}
+
+fn locate(s: &Session, label: &str) -> Result<(f64, f64), String> {
+    let v = json_of(s, "/tree")?;
+    let want = label.to_lowercase();
+    let empty = Vec::new();
+    let all = v["elements"].as_array().unwrap_or(&empty);
+    let text = |e: &serde_json::Value| e["label"].as_str().unwrap_or("").trim().to_lowercase();
+    let hit = all
+        .iter()
+        .find(|e| text(e) == want)
+        .or_else(|| all.iter().find(|e| text(e).contains(&want)))
+        .ok_or_else(|| {
+            format!("nothing on screen is labelled {label:?} (see `cargo x dev tree`)")
+        })?;
+    let center = |k: &str, size: &str| {
+        hit[k].as_f64().unwrap_or(0.0) + hit[size].as_f64().unwrap_or(0.0) / 2.0
+    };
+    let at = (center("x", "w"), center("y", "h"));
+    println!(
+        "dev: {:?} at {:.0},{:.0}",
+        hit["label"].as_str().unwrap_or(""),
+        at.0,
+        at.1
+    );
+    Ok(at)
+}
+
+fn target(s: &Session, args: &[&str]) -> Result<((f64, f64), usize), String> {
+    if let [x, y, ..] = args
+        && let (Some(x), Some(y)) = (number(x), number(y))
+    {
+        return Ok(((x, y), 2));
+    }
+    let label = args.first().ok_or("give X Y or a label")?;
+    Ok((locate(s, label)?, 1))
+}
+
+fn point_verb(host: Option<String>, verb: &str, opts: &[&str]) -> Result<(), String> {
+    let s = session(host, 120)?;
+    let ((x, y), used) = target(&s, opts)?;
+    let mut step = serde_json::json!({ verb: [x, y] });
+    let mut it = opts[used..].iter();
+    while let Some(o) = it.next() {
+        match *o {
+            "--right" => step["button"] = "right".into(),
+            "--double" => step["count"] = 2.into(),
+            "--ms" => {
+                step["ms"] = it
+                    .next()
+                    .and_then(|n| n.parse::<u64>().ok())
+                    .ok_or("--ms needs a number")?
+                    .into()
+            }
+            other => return Err(format!("unknown {verb} option {other}")),
+        }
+    }
+    let body = serde_json::json!({ "steps": [step] }).to_string();
+    s.send_json("POST", "/input", &body)?;
+    Ok(())
+}
+
+fn drag(host: Option<String>, verb: &str, opts: &[&str]) -> Result<(), String> {
+    let n: Vec<f64> = opts.iter().take(4).filter_map(|s| number(s)).collect();
+    let [x1, y1, x2, y2] = n[..] else {
+        return Err(format!("{verb} needs X1 Y1 X2 Y2"));
+    };
+    let mut step = serde_json::json!({ verb: [[x1, y1], [x2, y2]] });
+    if let ["--ms", ms] = opts.get(4..).unwrap_or_default() {
+        step["ms"] = ms.parse::<u64>().map_err(|_| "--ms needs a number")?.into();
+    }
+    steps(host, vec![step])
+}
+
+fn scroll(host: Option<String>, opts: &[&str]) -> Result<(), String> {
+    let mut it = opts.iter();
+    let dy = it
+        .next()
+        .and_then(|s| number(s))
+        .ok_or("scroll needs DY (positive is down)")?;
+    let mut step = serde_json::json!({ "scroll": [0, dy] });
+    while let Some(o) = it.next() {
+        match *o {
+            "--dx" => {
+                step["scroll"][0] = it
+                    .next()
+                    .and_then(|s| number(s))
+                    .ok_or("--dx needs a number")?
+                    .into()
+            }
+            "--at" => {
+                let x = it.next().and_then(|s| number(s)).ok_or("--at needs X Y")?;
+                let y = it.next().and_then(|s| number(s)).ok_or("--at needs X Y")?;
+                step["at"] = serde_json::json!([x, y]);
+            }
+            other => return Err(format!("unknown scroll option {other}")),
+        }
+    }
+    steps(host, vec![step])
+}
+
+fn exec(host: Option<String>, cmd: &str) -> Result<(), String> {
+    if cmd.trim().is_empty() {
+        return Err("exec needs a command".into());
+    }
+    let body = serde_json::json!({ "cmd": cmd, "timeout": 600 }).to_string();
+    let v = session(host, 660)?.send_json("POST", "/exec", &body)?;
+    print!("{}", v["stdout"].as_str().unwrap_or(""));
+    eprint!("{}", v["stderr"].as_str().unwrap_or(""));
+    if v["timed_out"] == true {
+        return Err("timed out".into());
+    }
+    match v["code"].as_i64() {
+        Some(0) => Ok(()),
+        code => Err(format!(
+            "exit code {}",
+            code.map_or("none".into(), |c| c.to_string())
+        )),
+    }
+}
+
+fn build_linux(package: &str, bin: &str) -> Result<PathBuf, String> {
+    crate::linux(&format!(
+        "export PATH=$HOME/.cargo/bin:$PATH CARGO_TARGET_DIR=/var/tmp/mio-build/target; \
+         cargo build --release -p {package}; mkdir -p .local/dev; \
+         cp /var/tmp/mio-build/target/release/{bin} .local/dev/{bin}"
+    ))?;
+    Ok(crate::root().join(".local").join("dev").join(bin))
+}
+
+fn binary(opts: &[&str], package: &str, bin: &str) -> Result<Vec<u8>, String> {
+    let path = match opts {
+        ["--bin", file] => PathBuf::from(file),
+        [] => build_linux(package, bin)?,
+        _ => return Err("usage: [--bin FILE]".into()),
+    };
+    fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))
+}
+
+fn push_app(host: Option<String>, opts: &[&str]) -> Result<(), String> {
+    let bytes = binary(opts, "mio-os", "mio")?;
+    let s = session(host, 120)?;
+    println!("dev: sending {} MiB", bytes.len() >> 20);
+    let reply = s
+        .client
+        .send("PUT", "/app", &bytes)
+        .map_err(|e| io_error(&s.host, e))?;
+    let status = reply.response.status;
+    let v = reply.json().map_err(|e| io_error(&s.host, e))?;
+    if status == 200 {
+        println!("dev: the new app is running");
+        return Ok(());
+    }
+    if let Some(log) = v["log"].as_str() {
+        eprintln!("{log}");
+    }
+    Err(v["error"].as_str().unwrap_or("the swap failed").to_owned())
+}
+
+fn put_path(remote: &str, mode: Option<&str>) -> String {
+    let mut path = format!("/file?path={remote}");
+    if let Some(mode) = mode {
+        path.push_str("&mode=");
+        path.push_str(mode);
+    }
+    path
+}
+
+fn put(host: Option<String>, local: &str, remote: &str, opts: &[&str]) -> Result<(), String> {
+    let mode = match opts {
+        ["--mode", m] => Some(*m),
+        [] => None,
+        _ => return Err("usage: put LOCAL REMOTE [--mode 755]".into()),
+    };
+    let bytes = fs::read(local).map_err(|e| format!("cannot read {local}: {e}"))?;
+    let s = session(host, 120)?;
+    s.send("PUT", &put_path(remote, mode), &bytes)?;
+    println!("dev: wrote {remote}");
+    Ok(())
+}
+
+fn push_devd(host: Option<String>, opts: &[&str]) -> Result<(), String> {
+    let bytes = binary(opts, "mio-devd", "mio-devd")?;
+    let s = session(host.clone(), 120)?;
+    s.send("PUT", &put_path("/usr/bin/mio-devd", Some("755")), &bytes)?;
+    let body = serde_json::json!({
+        "cmd": "(sleep 1; systemctl restart mio-devd) >/dev/null 2>&1 &",
+        "timeout": 10
+    })
+    .to_string();
+    s.send_json("POST", "/exec", &body)?;
+    std::thread::sleep(Duration::from_secs(3));
+    wait(host, &["--timeout", "60"])
+}
+
+fn push(host: Option<String>, opts: &[&str]) -> Result<(), String> {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    let mut bundle = crate::root().join("dist").join("update");
+    let mut advertise = None;
+    let mut it = opts.iter();
+    while let Some(o) = it.next() {
+        match *o {
+            "--bundle" => bundle = PathBuf::from(*it.next().ok_or("--bundle needs a folder")?),
+            "--advertise" => {
+                advertise = Some(it.next().ok_or("--advertise needs a host")?.to_string())
+            }
+            _ => return Err("usage: push [--bundle DIR] [--advertise HOST]".into()),
+        }
+    }
+    for name in crate::push::FILES {
+        if !bundle.join(name).is_file() {
+            return Err(format!(
+                "{} has no {name}: run `cargo x image` first",
+                bundle.display()
+            ));
+        }
+    }
+    let s = session(host.clone(), 30)?;
+    let local = std::net::UdpSocket::bind("0.0.0.0:0")
+        .and_then(|u| u.connect(s.client.addr).and_then(|()| u.local_addr()))
+        .map_err(|e| format!("no route to {}: {e}", s.host))?
+        .ip();
+    let served = Arc::new(AtomicU64::new(0));
+    let port = crate::push::serve(&bundle, served.clone())?;
+    let local = advertise.unwrap_or_else(|| local.to_string());
+    let url = format!("http://{local}:{port}/");
+    println!("dev: serving {} at {url}", bundle.display());
+    s.send_json(
+        "POST",
+        "/update",
+        &serde_json::json!({ "url": url }).to_string(),
+    )?;
+    let mut shown = String::new();
+    let mut misses = 0;
+    loop {
+        std::thread::sleep(Duration::from_secs(1));
+        let v = match s.send_json("GET", "/update", "") {
+            Ok(v) => {
+                misses = 0;
+                v
+            }
+            Err(e) => {
+                misses += 1;
+                if misses >= 10 {
+                    return Err(format!("lost the machine during the update: {e}"));
+                }
+                continue;
+            }
+        };
+        let line = match v["state"].as_str().unwrap_or("") {
+            "installing" => format!(
+                "installing {}% ({} MiB sent)",
+                v["percent"].as_u64().unwrap_or(0) / 10 * 10,
+                served.load(Ordering::Relaxed) >> 26 << 6
+            ),
+            "restarting" => break,
+            "failed" => {
+                let e = v["error"].as_str().unwrap_or("");
+                let hint = if cfg!(windows) && e.contains(&url) {
+                    "\nthe machine cannot connect back to this PC: allow xtask through the Windows firewall (see `cargo x push`)"
+                } else {
+                    ""
+                };
+                return Err(format!("the update failed: {e}{hint}"));
+            }
+            other => format!("state {other}"),
+        };
+        if line != shown {
+            println!("dev: {line}");
+            shown = line;
+        }
+    }
+    println!("dev: installed, waiting for the machine to restart");
+    std::thread::sleep(Duration::from_secs(15));
+    wait(host, &["--timeout", "300"])
 }

@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 const PORT: u16 = 7879;
-const FILES: [&str; 4] = ["manifest.json", "root.img", "vmlinuz", "initrd.img"];
+pub(crate) const FILES: [&str; 4] = ["manifest.json", "root.img", "vmlinuz", "initrd.img"];
 
 pub fn run(args: &[String]) -> Result<(), String> {
     let mut host = "mio.local".to_owned();
@@ -92,7 +92,7 @@ fn code() -> Result<String, String> {
     Ok(format!("{:06}", u32::from_le_bytes(b) % 1_000_000))
 }
 
-fn serve(bundle: &Path, served: Arc<AtomicU64>) -> Result<u16, String> {
+pub(crate) fn serve(bundle: &Path, served: Arc<AtomicU64>) -> Result<u16, String> {
     let listener =
         TcpListener::bind("0.0.0.0:0").map_err(|e| format!("cannot serve the bundle: {e}"))?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
