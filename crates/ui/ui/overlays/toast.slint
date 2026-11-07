@@ -10,7 +10,6 @@ export component Toast inherits Rectangle {
     callback dismiss();
     in property <float> timer: -1;
     private property <color> tone: data.kind == "warn" ? Theme.warn : data.kind == "ok" ? Theme.ok : data.kind == "danger" ? Theme.danger : Theme.accent;
-    height: box.preferred-height;
     border-radius: 18px;
     background: Theme.surface;
     border-width: 0.8px;
@@ -45,7 +44,8 @@ export component Toast inherits Rectangle {
                 font-size: 15px;
                 font-weight: 700;
                 wrap: word-wrap;
-                min-height: 20.3px;
+                min-width: 0px;
+                min-height: max(20.3px, self.preferred-height);
                 vertical-alignment: center;
             }
             if root.data.body != "": Text {
@@ -53,7 +53,8 @@ export component Toast inherits Rectangle {
                 color: Theme.dim;
                 font-size: Theme.font-small;
                 wrap: word-wrap;
-                min-height: 19.6px;
+                min-width: 0px;
+                min-height: max(19.6px, self.preferred-height);
                 vertical-alignment: center;
             }
             if root.timer >= 0: Rectangle {
