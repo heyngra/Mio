@@ -11,6 +11,8 @@ pub enum State {
     Installing(u8),
     Failed(String),
     Restarting,
+    Trial,
+    Kept,
 }
 
 impl State {
@@ -30,6 +32,8 @@ impl State {
             State::Installing(p) => ("installing", *p, ""),
             State::Failed(e) => ("failed", 0, e.as_str()),
             State::Restarting => ("restarting", 100, ""),
+            State::Trial => ("trial", 0, ""),
+            State::Kept => ("kept", 0, ""),
         };
         serde_json::json!({ "state": name, "percent": percent, "error": error }).to_string()
     }

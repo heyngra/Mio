@@ -62,6 +62,7 @@ impl App {
     }
 
     fn trial_started(&mut self) {
+        self.update_status(RemoteState::Trial);
         self.updates
             .trial_timer
             .start(TimerMode::SingleShot, GOOD_AFTER, || {
@@ -72,14 +73,21 @@ impl App {
     fn trial_passed(&mut self) {
         if self.data == DataState::Failed {
             eprintln!("mio: the saved data did not open, so this update is not kept");
+            self.update_status(RemoteState::Failed(
+                "the saved data did not open, so this update is not kept".into(),
+            ));
             std::thread::spawn(|| match mio_update::reject_trial() {
                 Ok(()) => post(App::trial_rejected),
                 Err(e) => eprintln!("mio: cannot give up this update: {e:#}"),
             });
             return;
         }
-        std::thread::spawn(|| match mio_update::mark_good() {
-            Ok(()) => eprintln!("mio: this update is kept"),
+        let status = self.updates.status.clone();
+        std::thread::spawn(move || match mio_update::mark_good() {
+            Ok(()) => {
+                status.set(RemoteState::Kept);
+                eprintln!("mio: this update is kept");
+            }
             Err(e) => eprintln!("mio: cannot keep this update: {e:#}"),
         });
     }
@@ -295,6 +303,15 @@ impl App {
     }
 
     pub(super) fn dev_update_status(&self) -> serde_json::Value {
-        serde_json::from_str(&self.updates.status.get().json()).unwrap_or_default()
+        let mut v: serde_json::Value =
+            serde_json::from_str(&self.updates.status.get().json()).unwrap_or_default();
+        v["slot"] = std::fs::read_to_string("/proc/cmdline")
+            .ok()
+            .and_then(|c| {
+                c.split_whitespace()
+                    .find_map(|w| w.strip_prefix("mio.slot=").map(str::to_owned))
+            })
+            .into();
+        v
     }
 }

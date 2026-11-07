@@ -45,7 +45,16 @@ impl App {
                 .map(|s| s.to_string())
                 .filter(|s| !s.trim().is_empty());
             let role = e.accessible_role().filter(|r| *r != AccessibleRole::None);
-            if label.is_none() && role.is_none() || e.computed_opacity() <= 0.01 {
+            let kind = e.type_name().map(|t| t.to_string());
+            let is = |base: &str| {
+                kind.as_deref() == Some(base)
+                    || e.bases().is_some_and(|mut b| b.any(|t| t.as_str() == base))
+            };
+            let tap = is("TouchArea");
+            let input = is("TextInput");
+            if label.is_none() && role.is_none() && !tap && !input
+                || e.computed_opacity() <= 0.01
+            {
                 return ControlFlow::<()>::Continue(());
             }
             let (p, s) = (e.absolute_position(), e.size());
@@ -53,16 +62,23 @@ impl App {
             if w < 1.0 || h < 1.0 || x + w <= 0.0 || y + h <= 0.0 || x >= sw || y >= sh {
                 return ControlFlow::Continue(());
             }
-            elements.push(json!({
+            let mut element = json!({
                 "label": label,
                 "role": role.map(|r| format!("{r:?}").to_lowercase()),
-                "type": e.type_name().map(|t| t.to_string()),
+                "type": kind,
                 "id": e.id().map(|t| t.to_string()),
                 "x": round(x),
                 "y": round(y),
                 "w": round(w),
                 "h": round(h),
-            }));
+            });
+            if tap {
+                element["tap"] = true.into();
+            }
+            if input {
+                element["input"] = true.into();
+            }
+            elements.push(element);
             ControlFlow::Continue(())
         });
         json!({
@@ -108,6 +124,7 @@ impl App {
             "scale": self.scale.effective(),
             "display_hz": self.display_hz_now(),
             "save_failed": self.save_failed,
+            "ui_passes": self.counters.ui_passes.load(Ordering::Relaxed),
         })
     }
 }
