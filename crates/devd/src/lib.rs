@@ -1,5 +1,6 @@
 #![cfg(unix)]
 
+use std::collections::HashMap;
 use std::fs;
 use std::io::{self, BufRead, BufReader, ErrorKind, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
@@ -21,6 +22,8 @@ use serde::Deserialize;
 pub const COOLDOWN_MIN: Duration = Duration::from_secs(60);
 pub const COOLDOWN_MAX: Duration = Duration::from_secs(3600);
 
+mod perf;
+
 type Tls = StreamOwned<ServerConnection, TcpStream>;
 
 pub struct Config {
@@ -29,6 +32,10 @@ pub struct Config {
     pub dump: Vec<String>,
     pub follow: Vec<(String, Vec<String>)>,
     pub ask_for: Duration,
+    pub query_for: Duration,
+    pub shot: Vec<String>,
+    pub runtime_dir: PathBuf,
+    pub proc_dir: PathBuf,
 }
 
 fn strings(parts: &[&str]) -> Vec<String> {
@@ -60,6 +67,10 @@ impl Default for Config {
                 ),
             ],
             ask_for: Duration::from_secs(60),
+            query_for: Duration::from_secs(3),
+            shot: strings(&["grim"]),
+            runtime_dir: PathBuf::from("/run/user/0"),
+            proc_dir: PathBuf::from("/proc"),
         }
     }
 }
@@ -98,6 +109,7 @@ struct State {
     paired: Vec<Pairing>,
     app: Option<(u64, UnixStream)>,
     pending: Option<(u64, mpsc::Sender<bool>)>,
+    queries: HashMap<u64, mpsc::Sender<serde_json::Value>>,
     next: u64,
     cooldown: Cooldown,
 }
@@ -241,6 +253,11 @@ impl Daemon {
                     let _ = tx.send(ok);
                 }
             }
+            ToDevd::Reply { id, data } => {
+                if let Some(tx) = self.state.lock().unwrap().queries.remove(&id) {
+                    let _ = tx.send(data);
+                }
+            }
         }
         Ok(())
     }
@@ -296,6 +313,12 @@ impl Daemon {
             }
             ("GET", "/logs") => self.dump(w),
             ("GET", "/logs/follow") => self.follow(req, r),
+            ("GET", "/shot") => self.shot(req, w),
+            ("GET", "/tree" | "/state") => match self.ask_app(&req.path[1..]) {
+                Ok(data) => respond_json(w, 200, &data),
+                Err(e) => respond_error(w, 503, e),
+            },
+            ("GET", "/perf") => self.perf(req, w),
             _ => respond_error(w, 404, "unknown request"),
         }
     }
@@ -486,4 +509,111 @@ fn peer_closed(sock: &TcpStream) -> bool {
     let closed = !matches!(sock.peek(&mut b), Err(e) if e.kind() == ErrorKind::WouldBlock);
     let _ = sock.set_nonblocking(false);
     closed
+}
+
+impl Daemon {
+    pub fn ask_app(&self, what: &str) -> Result<serde_json::Value, &'static str> {
+        let (id, rx) = {
+            let mut st = self.state.lock().unwrap();
+            if st.app.is_none() {
+                return Err("the app is not running");
+            }
+            st.next += 1;
+            let (tx, rx) = mpsc::channel();
+            let id = st.next;
+            st.queries.insert(id, tx);
+            (id, rx)
+        };
+        self.send_app(&ToApp::Query {
+            id,
+            what: what.to_owned(),
+        });
+        let answer = rx.recv_timeout(self.config.query_for);
+        self.state.lock().unwrap().queries.remove(&id);
+        answer.map_err(|_| "the app is not answering")
+    }
+
+    fn wayland_display(&self) -> Option<String> {
+        let mut names: Vec<String> = fs::read_dir(&self.config.runtime_dir)
+            .ok()?
+            .flatten()
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|n| n.starts_with("wayland-") && !n.ends_with(".lock"))
+            .collect();
+        names.sort();
+        names.into_iter().next()
+    }
+
+    fn shot(&self, req: &Request, w: &mut Tls) -> io::Result<()> {
+        let Some((program, base)) = self.config.shot.split_first() else {
+            return respond_error(w, 404, "no screenshot tool");
+        };
+        let Some(display) = self.wayland_display() else {
+            return respond_error(w, 503, "no Wayland display is running");
+        };
+        let jpeg = req.param("format") == Some("jpeg");
+        let mut cmd = Command::new(program);
+        cmd.args(base)
+            .env("XDG_RUNTIME_DIR", &self.config.runtime_dir)
+            .env("WAYLAND_DISPLAY", display)
+            .args(["-t", if jpeg { "jpeg" } else { "png" }]);
+        if jpeg {
+            cmd.args(["-q", "85"]);
+        }
+        if let Some(scale) = req.param("scale").and_then(|s| s.parse::<f32>().ok())
+            && scale > 0.0
+            && scale <= 4.0
+        {
+            cmd.args(["-s", &scale.to_string()]);
+        }
+        match cmd.arg("-").stdin(Stdio::null()).output() {
+            Ok(out) if out.status.success() && !out.stdout.is_empty() => respond(
+                w,
+                200,
+                if jpeg { "image/jpeg" } else { "image/png" },
+                &out.stdout,
+            ),
+            Ok(out) => respond_error(
+                w,
+                503,
+                &format!(
+                    "{program} failed: {}",
+                    String::from_utf8_lossy(&out.stderr).trim()
+                ),
+            ),
+            Err(e) => respond_error(w, 503, &format!("cannot run {program}: {e}")),
+        }
+    }
+
+    fn perf(&self, req: &Request, w: &mut Tls) -> io::Result<()> {
+        let window = req
+            .param("window")
+            .and_then(|s| s.parse::<f64>().ok())
+            .filter(|s| (0.1..=10.0).contains(s))
+            .unwrap_or(1.0);
+        let proc = &self.config.proc_dir;
+        let before = perf::Sample::take(proc);
+        let app_before = self.ask_app("perf").ok();
+        std::thread::sleep(Duration::from_secs_f64(window));
+        let after = perf::Sample::take(proc);
+        let app_after = self.ask_app("perf").ok();
+        let mut report = perf::report(&before, &after, window);
+        if let (Some(a), Some(b)) = (app_before, app_after) {
+            let rate = |key: &str| {
+                let d = b[key]
+                    .as_u64()
+                    .unwrap_or(0)
+                    .saturating_sub(a[key].as_u64().unwrap_or(0));
+                ((d as f64 / window) * 10.0).round() / 10.0
+            };
+            report["app"] = serde_json::json!({
+                "ui_passes_per_s": rate("ui_passes"),
+                "video_draws_per_s": rate("video_draws"),
+                "ui_passes": b["ui_passes"],
+                "video_draws": b["video_draws"],
+                "display_hz": b["display_hz"],
+            });
+        }
+        respond_json(w, 200, &report)
+    }
 }
