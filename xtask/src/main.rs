@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 
 mod assets;
+mod dev;
 mod elevate;
 mod flash;
 mod gpt;
@@ -37,6 +38,11 @@ const TASKS: &[Task] = &[
         name: "push",
         help: "Update a stick over the network from dist/update (built by `cargo x image`): the stick needs developer mode on and asks to confirm a code. Args: [host or IP[:port], default mio.local] [--bundle DIR] [--advertise HOST the stick reaches this machine at]",
         run: push::run,
+    },
+    Task {
+        name: "dev",
+        help: "Developer mode on a paired machine over the network: pair, ping, logs [-f]. Args: [--host HOST] <command>, see `cargo x dev help`",
+        run: dev::run,
     },
     Task {
         name: "flash",
@@ -285,7 +291,14 @@ fn host_app() -> Result<(), String> {
     if cfg!(windows) {
         return Ok(());
     }
-    run(&mut cargo(&["build", "--release", "-p", "mio-os"]))
+    run(&mut cargo(&[
+        "build",
+        "--release",
+        "-p",
+        "mio-os",
+        "-p",
+        "mio-devd",
+    ]))
 }
 
 fn app_env() -> String {
