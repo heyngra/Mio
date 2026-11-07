@@ -1337,6 +1337,14 @@ impl App {
 
     fn stop(&mut self) {
         self.save_progress(false);
+        if let Some(p) = &self.playing {
+            eprintln!(
+                "mio: stopped {} at {:.0} of {:.0} s",
+                p.key.0,
+                self.player.position().unwrap_or(0.0),
+                self.pstate.duration
+            );
+        }
         self.player.stop();
         if let Some(thumbs) = &self.thumbs {
             thumbs.open(None);
