@@ -94,9 +94,7 @@ pub fn react(
     before: Option<&[Output]>,
     now: &[Output],
     order: &[String],
-    known: &[String],
 ) -> Reaction {
-    let current = now.iter().find(|o| o.selected && o.available);
     let Some(before) = before else {
         return match best(now, order) {
             Some(b) if !b.selected && rank(order, &b.id) != usize::MAX => Reaction::Switch {
@@ -115,14 +113,9 @@ pub fn react(
             fallback: best(now, order).map(|o| o.id.clone()),
         };
     }
-    let current_rank = current.map_or(usize::MAX, |c| rank(order, &c.id));
     let arrived = now
         .iter()
         .filter(|o| o.available && !present(before, &o.id))
-        .filter(|o| {
-            rank(order, &o.id) < current_rank
-                || (o.kind.is_personal() && !known.iter().any(|k| k == &o.id))
-        })
         .min_by_key(|o| rank(order, &o.id));
     match arrived {
         Some(o) => Reaction::Switch {
@@ -179,34 +172,29 @@ mod tests {
             out("hdmi", Kind::Hdmi, true, false),
         ];
         assert_eq!(
-            react(None, &now, &ids(&["hdmi", "spk"]), &[]),
+            react(None, &now, &ids(&["hdmi", "spk"])),
             Reaction::Switch {
                 id: "hdmi".into(),
                 announce: false
             }
         );
-        assert_eq!(react(None, &now, &[], &[]), Reaction::Nothing);
+        assert_eq!(react(None, &now, &[]), Reaction::Nothing);
     }
 
     #[test]
-    fn new_headphones_take_over_once() {
+    fn a_connected_output_always_takes_over() {
         let before = [out("spk", Kind::Speakers, true, true)];
         let now = [
             out("spk", Kind::Speakers, true, true),
             out("bt", Kind::Headphones, true, false),
         ];
-        let order = ids(&["spk"]);
-        assert_eq!(
-            react(Some(&before), &now, &order, &ids(&["spk"])),
-            Reaction::Switch {
-                id: "bt".into(),
-                announce: true
-            }
-        );
-        assert_eq!(
-            react(Some(&before), &now, &order, &ids(&["spk", "bt"])),
-            Reaction::Nothing
-        );
+        let switch = Reaction::Switch {
+            id: "bt".into(),
+            announce: true,
+        };
+        assert_eq!(react(Some(&before), &now, &ids(&["spk"])), switch);
+        assert_eq!(react(Some(&before), &now, &ids(&["spk", "bt"])), switch);
+        assert_eq!(react(Some(&now), &now, &ids(&["spk", "bt"])), Reaction::Nothing);
     }
 
     #[test]
@@ -218,7 +206,7 @@ mod tests {
         ];
         let order = ids(&["hdmi", "spk"]);
         assert_eq!(
-            react(Some(&before), &now, &order, &order),
+            react(Some(&before), &now, &order),
             Reaction::Switch {
                 id: "hdmi".into(),
                 announce: true
@@ -237,7 +225,7 @@ mod tests {
             out("jack", Kind::Headphones, false, false),
         ];
         assert_eq!(
-            react(Some(&before), &now, &ids(&["jack", "spk"]), &[]),
+            react(Some(&before), &now, &ids(&["jack", "spk"])),
             Reaction::Lost {
                 title: "JACK".into(),
                 fallback: Some("spk".into())
