@@ -45,8 +45,14 @@ With Remote control on (Settings, About; or `control on` and confirm):
   revert-app                  go back to the image's mio
   push-devd [--bin FILE]      build mio-devd and restart it
   put LOCAL REMOTE [--mode 755]
+  files                       list files written with put
+  revert-files [PATH]         put back what put replaced (all, or one path)
+  player play PATH|URL | pause | resume | toggle | seek S|+S|-S | audio ID|off | sub ID|off
+  snapshot list | save NAME [--replace] | restore NAME | delete NAME
+                              the profile of this machine; restore keeps .before-restore
 
-The host defaults to the one last used, then mio.local.";
+The host defaults to the one last used, then mio.local. Pairings are kept in
+.local/dev/pairings.json (MIO_DEV_PAIRINGS changes it).";
 
 #[derive(Serialize, Deserialize, Clone)]
 struct Machine {
@@ -56,6 +62,9 @@ struct Machine {
 }
 
 fn store_path() -> PathBuf {
+    if let Some(path) = std::env::var_os("MIO_DEV_PAIRINGS") {
+        return PathBuf::from(path);
+    }
     crate::root()
         .join(".local")
         .join("dev")
@@ -222,6 +231,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
         ["revert-app"] => send_json(host, "DELETE", "/app", "", 90),
         ["push-devd", opts @ ..] => push_devd(host, opts),
         ["put", local, remote, opts @ ..] => put(host, local, remote, opts),
+        ["player", args @ ..] => player(host, args),
+        ["files"] => send_json(host, "GET", "/files", "", 30),
+        ["revert-files"] => send_json(host, "DELETE", "/files", "", 60),
+        ["revert-files", path] => send_json(host, "DELETE", &format!("/files?path={path}"), "", 60),
+        ["snapshot", args @ ..] => snapshot(host, args),
         ["machines"] => {
             for m in load() {
                 println!("{}  {}", &m.fingerprint[..16], m.host);
@@ -802,7 +816,7 @@ fn push_devd(host: Option<String>, opts: &[&str]) -> Result<(), String> {
     wait(host, &["--timeout", "60"])
 }
 
-fn push(host: Option<String>, opts: &[&str]) -> Result<(), String> {
+pub(crate) fn push(host: Option<String>, opts: &[&str]) -> Result<(), String> {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -836,11 +850,18 @@ fn push(host: Option<String>, opts: &[&str]) -> Result<(), String> {
     let local = advertise.unwrap_or_else(|| local.to_string());
     let url = format!("http://{local}:{port}/");
     println!("dev: serving {} at {url}", bundle.display());
+    let control = s
+        .send_json("GET", "/control", "")
+        .is_ok_and(|v| v["control"] == true);
+    let code = crate::push::code()?;
     s.send_json(
         "POST",
         "/update",
-        &serde_json::json!({ "url": url }).to_string(),
+        &serde_json::json!({ "url": url, "code": code }).to_string(),
     )?;
+    if !control {
+        println!("dev: confirm on the machine, the code is {code}");
+    }
     let mut shown = String::new();
     let mut misses = 0;
     loop {
@@ -865,12 +886,20 @@ fn push(host: Option<String>, opts: &[&str]) -> Result<(), String> {
                 served.load(Ordering::Relaxed) >> 26 << 6
             ),
             "restarting" => break,
+            "waiting" => "waiting for confirmation on the machine".into(),
+            "declined" => return Err("cancelled on the machine".into()),
+            "expired" => return Err("not confirmed on the machine within a minute".into()),
             "failed" => {
                 let e = v["error"].as_str().unwrap_or("");
                 let hint = if cfg!(windows) && e.contains(&url) {
-                    "\nthe machine cannot connect back to this PC: allow xtask through the Windows firewall (see `cargo x push`)"
+                    format!(
+                        "\nthe machine cannot connect back to this PC. Allow it once, in an administrator PowerShell:\n  New-NetFirewallRule -DisplayName \"Mio push (xtask)\" -Direction Inbound -Action Allow -Profile Private -Program \"{}\"",
+                        std::env::current_exe()
+                            .map(|p| p.display().to_string())
+                            .unwrap_or_default()
+                    )
                 } else {
-                    ""
+                    String::new()
                 };
                 return Err(format!("the update failed: {e}{hint}"));
             }
@@ -894,4 +923,64 @@ fn default_host(machines: &[Machine]) -> String {
         .or(machines.first())
         .map(|m| m.host.clone())
         .unwrap_or_default()
+}
+
+fn player(host: Option<String>, args: &[&str]) -> Result<(), String> {
+    let body = match args {
+        ["play", target @ ..] if !target.is_empty() => {
+            serde_json::json!({ "cmd": "play", "path": target.join(" ") })
+        }
+        [cmd @ ("pause" | "resume" | "toggle")] => serde_json::json!({ "cmd": cmd }),
+        ["seek", at] => {
+            let n: f64 = at.parse().map_err(|_| "seek needs seconds, e.g. 90, +10 or -5")?;
+            if at.starts_with('+') || at.starts_with('-') {
+                serde_json::json!({ "cmd": "seek", "by": n })
+            } else {
+                serde_json::json!({ "cmd": "seek", "to": n })
+            }
+        }
+        [kind @ ("audio" | "sub"), id] => {
+            let id: Option<i64> = match *id {
+                "off" => None,
+                n => Some(n.parse().map_err(|_| "track ids are numbers, or off")?),
+            };
+            serde_json::json!({ "cmd": kind, "id": id })
+        }
+        _ => return Err("usage: player play PATH|URL | pause | resume | toggle | seek S|+S|-S | audio ID|off | sub ID|off".into()),
+    };
+    session(host, 30)?.send_json("POST", "/player", &body.to_string())?;
+    Ok(())
+}
+
+fn snapshot(host: Option<String>, args: &[&str]) -> Result<(), String> {
+    let s = session(host, 180)?;
+    let body = match args {
+        ["list"] | [] => {
+            let v = s.send_json("GET", "/snapshots", "")?;
+            println!("{}", v["dir"].as_str().unwrap_or(""));
+            for snap in v["snapshots"].as_array().into_iter().flatten() {
+                println!(
+                    "  {:<24} {:>8.1} MiB",
+                    snap["name"].as_str().unwrap_or(""),
+                    snap["bytes"].as_f64().unwrap_or(0.0) / 1048576.0
+                );
+            }
+            return Ok(());
+        }
+        ["save", name] => serde_json::json!({ "action": "save", "name": name }),
+        ["save", name, "--replace"] => {
+            serde_json::json!({ "action": "save", "name": name, "replace": true })
+        }
+        [action @ ("restore" | "delete"), name] => {
+            serde_json::json!({ "action": action, "name": name })
+        }
+        _ => {
+            return Err(
+                "usage: snapshot list | save NAME [--replace] | restore NAME | delete NAME".into(),
+            );
+        }
+    };
+    s.send_json("POST", "/snapshot", &body.to_string())?;
+    println!("dev: {} {}", args[0], args[1]);
+    Ok(())
 }
