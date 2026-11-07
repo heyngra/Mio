@@ -254,6 +254,12 @@ impl Player {
         Ok(())
     }
 
+    pub fn log_level(&self, level: &str) -> Result<()> {
+        let level = CString::new(level)?;
+        let rc = unsafe { (self.api.mpv_request_log_messages)(self.handle, level.as_ptr()) };
+        self.check(rc, "mpv_request_log_messages")
+    }
+
     pub fn command(&self, args: &[&str]) -> Result<()> {
         let owned: Vec<CString> = args
             .iter()
