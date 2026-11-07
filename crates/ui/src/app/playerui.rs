@@ -1,3 +1,4 @@
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use mio_core::chapters::{Chapter, Skip, ending, opening, skip};
@@ -22,6 +23,8 @@ use crate::{OptionData, Player, Seg, StepData, SwitchData};
 
 const SLOW_SEEK: Duration = Duration::from_millis(400);
 const HUD_TIME: Duration = Duration::from_millis(800);
+const WATCH_EVERY: Duration = Duration::from_secs(1);
+const STALL_AFTER: f64 = 2.0;
 
 pub fn chapter_at(chapters: &[Chapter], position: f64) -> Option<&Chapter> {
     chapters
@@ -854,9 +857,62 @@ impl App {
         } else if !needed {
             self.tick_timer.stop();
         }
+        let watch = self.screen == crate::screen::Screen::Player && playing;
+        if watch && !self.view.watch_timer.running() {
+            self.view.watch = (
+                self.counters.video_draws.load(Ordering::Relaxed),
+                self.player.position().unwrap_or(0.0),
+                None,
+            );
+            self.view
+                .watch_timer
+                .start(TimerMode::Repeated, WATCH_EVERY, || {
+                    with_app(App::check_video);
+                });
+        } else if !watch {
+            self.view.watch_timer.stop();
+        }
         self.wake_for_next(card);
         self.upnext_arm();
         self.retime_torrents();
+    }
+
+    fn check_video(&mut self) {
+        let draws = self.counters.video_draws.load(Ordering::Relaxed);
+        let position = self.player.position().unwrap_or(0.0);
+        let moving = self.pstate.loaded
+            && !self.pstate.paused
+            && !self.pstate.ended
+            && !self.pstate.buffering
+            && !self.pstate.seeking;
+        let (seen, from, since) = self.view.watch;
+        if draws != seen || !moving {
+            if let Some(since) = since {
+                eprintln!(
+                    "mio: video drawing again after {:.1} s",
+                    since.elapsed().as_secs_f64()
+                );
+            }
+            self.view.watch = (draws, position, None);
+            return;
+        }
+        if self.player.frame_pending()
+            && let Some(ui) = self.ui()
+        {
+            ui.window().request_redraw();
+        }
+        if since.is_none() && position - from >= STALL_AFTER {
+            self.view.watch.2 = Some(Instant::now());
+            eprintln!(
+                "mio: no video frames while playback moved {:.1} s (frame pending {}, ui passes {}, controls {}, hwdec {}, output {})",
+                position - from,
+                self.player.frame_pending(),
+                self.counters.ui_passes.load(Ordering::Relaxed),
+                self.overlay_visible(),
+                self.player.hwdec_current().unwrap_or_default(),
+                self.output_delay_label(),
+            );
+        }
     }
 
     fn wake_for_next(&mut self, card: bool) {
