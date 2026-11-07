@@ -9,7 +9,6 @@ use crate::overlays::{Kind as ToastKind, Toast};
 use crate::screen::{Action, Screen};
 
 const ORDER: &str = "sound_order";
-const KNOWN: &str = "sound_known";
 const VOLUMES: &str = "sound_volumes";
 const PAUSE: &str = "pause_on_disconnect";
 const DELAYS: &str = "sound_delays";
@@ -20,7 +19,6 @@ pub(super) struct Sound {
     audio: Option<Audio>,
     outputs: Option<Vec<Output>>,
     order: Vec<String>,
-    known: Vec<String>,
     volumes: HashMap<String, u8>,
     delays: HashMap<String, i32>,
     delay_for: Option<String>,
@@ -65,7 +63,6 @@ impl Sound {
                 .collect()
         };
         self.order = lines(get(ORDER));
-        self.known = lines(get(KNOWN));
         self.volumes = get(VOLUMES)
             .lines()
             .filter_map(|l| {
@@ -100,7 +97,6 @@ impl Sound {
         let mut ok = true;
         ok &= store.set_setting(DELAYS, &delays.join("\n")).is_ok();
         ok &= store.set_setting(ORDER, &self.order.join("\n")).is_ok();
-        ok &= store.set_setting(KNOWN, &self.known.join("\n")).is_ok();
         ok &= store.set_setting(VOLUMES, &volumes.join("\n")).is_ok();
         ok &= store
             .set_setting(PAUSE, if self.pause_off { "off" } else { "on" })
@@ -147,14 +143,7 @@ impl App {
         } else {
             self.sound.outputs.as_deref()
         };
-        let reaction = audio::react(before, &list, &self.sound.order, &self.sound.known);
-        let mut learned = false;
-        for o in list.iter().filter(|o| o.available) {
-            if !self.sound.known.contains(&o.id) {
-                self.sound.known.push(o.id.clone());
-                learned = true;
-            }
-        }
+        let reaction = audio::react(before, &list, &self.sound.order);
         self.sound.outputs = Some(list);
         if first {
             self.player.set_volume(100.0);
@@ -208,8 +197,6 @@ impl App {
             Reaction::Nothing => {
                 if first {
                     self.restore_output_volume();
-                } else if learned {
-                    self.save_sound();
                 }
             }
         }
