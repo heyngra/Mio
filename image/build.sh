@@ -52,10 +52,11 @@ build_app() {
     if [ -z "$bin" ]; then
         local target="${MIO_TARGET_DIR:-$WORK/target}"
         PATH="$HOME/.cargo/bin:$PATH" CARGO_TARGET_DIR="$target" \
-            cargo build --release --manifest-path "$REPO/Cargo.toml" -p mio-os
+            cargo build --release --manifest-path "$REPO/Cargo.toml" -p mio-os -p mio-devd
         bin="$target/release/mio"
     fi
     install -m 755 "$bin" "$WORK/app-root/usr/bin/mio"
+    install -m 755 "$(dirname "$bin")/mio-devd" "$WORK/app-root/usr/bin/mio-devd"
     make_clips
     cp -a "$WORK/clips/." "$share/"
     rm -f "$share/.sha"

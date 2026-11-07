@@ -5,7 +5,7 @@ Fast because it skips what a debug run does not need: the kernel is booted direc
 from the stick instead of being copied to RAM first (unless --copy), and files changed since the last build are put on
 top of the root at boot instead of rebuilding the image. They go in a cpio appended to the initramfs, which the
 initramfs copies over the root (see scripts/mio). That covers everything under image/mkosi.extra except the
-initramfs itself, and with --app the freshly built player binary.
+initramfs itself, and with --app the freshly built player and mio-devd binaries.
 
     python3 image/vm-shell.py 'systemctl is-active getty@tty1' 'journalctl -b -u getty@tty1 | tail -3'
     python3 image/vm-shell.py --entry player --wait-for PLAYER_RESULT --screenshot /tmp/shot.png 'cat /run/mio/selftest.log'
@@ -86,10 +86,11 @@ def changed_extra_files(since, everything):
 def build_app():
     prebuilt = os.environ.get("MIO_APP_BIN")
     if prebuilt:
-        return open(prebuilt, "rb").read()
+        folder = os.path.dirname(prebuilt)
+        return {"mio": open(prebuilt, "rb").read(), "mio-devd": open(os.path.join(folder, "mio-devd"), "rb").read()}
     env = dict(os.environ, CARGO_TARGET_DIR=f"{WORK}/target", PATH=os.path.expanduser("~/.cargo/bin") + ":" + os.environ["PATH"])
-    subprocess.run(["cargo", "build", "--release", "--manifest-path", f"{REPO}/Cargo.toml", "-p", "mio-os"], env=env, check=True)
-    return open(f"{WORK}/target/release/mio", "rb").read()
+    subprocess.run(["cargo", "build", "--release", "--manifest-path", f"{REPO}/Cargo.toml", "-p", "mio-os", "-p", "mio-devd"], env=env, check=True)
+    return {name: open(f"{WORK}/target/release/{name}", "rb").read() for name in ("mio", "mio-devd")}
 
 
 class Serial:
@@ -169,11 +170,19 @@ def type_keys(text):
 
 
 def run_script(script, qmp_sock, serial, tmp):
+    hosts = []
     for step in (s.strip() for s in script.split(";")):
         if not step:
             continue
         verb, _, rest = step.partition(" ")
-        if verb == "sleep":
+        if verb == "host":
+            print(f"[vm] host: {rest}")
+            hosts.append(subprocess.Popen(rest, shell=True, cwd=REPO))
+        elif verb == "wait-host":
+            for h in hosts:
+                h.wait()
+            hosts.clear()
+        elif verb == "sleep":
             time.sleep(float(rest))
         elif verb == "keys":
             for chord in rest.split():
@@ -240,12 +249,12 @@ def main():
     ap.add_argument("--append", default="", help="extra kernel command line arguments")
     ap.add_argument("--all-extra", action="store_true", help="put all of image/mkosi.extra on top, not only files changed since the build")
     ap.add_argument("--no-extra", action="store_true", help="boot the image as built")
-    ap.add_argument("--app", action="store_true", help="build the player (cargo, release) and use it as /usr/bin/mio")
+    ap.add_argument("--app", action="store_true", help="build the player and mio-devd (cargo, release) and use them as /usr/bin/mio and /usr/bin/mio-devd")
     ap.add_argument("--file", action="append", default=[], metavar="LOCAL:REMOTE", help="also put this file on the root")
     ap.add_argument("--wait-for", metavar="REGEX", help="before the commands, wait until this appears on the serial console")
     ap.add_argument("--disk-mib", type=int, help="make the stick this big (MiB), so the first boot has room to create the data partition")
     ap.add_argument("--keep", metavar="FILE", help="keep the stick's changes in this qcow2 file between runs (made with --disk-mib on first use)")
-    ap.add_argument("--script", metavar="STEPS", help="after boot, run steps separated by semicolons: sleep N; keys ret down shift-a; click X Y; type TEXT; shot FILE.png; sh COMMAND; plug; unplug; audio-plug; audio-unplug")
+    ap.add_argument("--script", metavar="STEPS", help="after boot, run steps separated by semicolons: sleep N; keys ret down shift-a; click X Y; type TEXT; shot FILE.png; sh COMMAND; host COMMAND (on this machine, in the background); wait-host; plug; unplug; audio-plug; audio-unplug")
     ap.add_argument("--pull", action="store_true", help="unplug the USB stick before the commands (implies --copy)")
     ap.add_argument("--copy", action="store_true", help="copy the root image to RAM as on a real boot (about 5 s); without it the root runs from the stick (mio.nocopy)")
     ap.add_argument("--screenshot", metavar="PNG", help="save the screen after the commands")
@@ -283,7 +292,8 @@ def main():
         for rel in skipped:
             print(f"[vm] NOT applied (needs an image rebuild): {rel}")
     if args.app:
-        files["usr/bin/mio"] = (build_app(), 0o755)
+        for name, data in build_app().items():
+            files[f"usr/bin/{name}"] = (data, 0o755)
     for spec in args.file:
         local, remote = spec.rsplit(":", 1)
         files[remote] = (open(local, "rb").read(), 0o755 if os.access(local, os.X_OK) or "/bin/" in remote else 0o644)

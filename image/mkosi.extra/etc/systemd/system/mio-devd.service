@@ -1,0 +1,8 @@
+[Unit]
+Description=Mio developer mode
+After=network.target systemd-resolved.service
+
+[Service]
+ExecStart=/usr/bin/mio-devd
+Restart=on-failure
+RestartSec=2
