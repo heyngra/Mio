@@ -316,6 +316,7 @@ pub(super) fn wire(ui: &crate::AppWindow) {
     g.on_next(|| {
         with_app(|a| {
             if a.password_card() {
+                a.osk_kept = true;
                 a.submit_password();
             } else if let Some(i) = a.picked_network() {
                 let action = a.activate(i);
@@ -328,6 +329,7 @@ pub(super) fn wire(ui: &crate::AppWindow) {
     g.on_reveal(|| {
         with_app(|a| {
             a.show_password = !a.show_password;
+            a.osk_kept = true;
             a.show_screen();
         });
     });
