@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Priority {
+    Account,
     Page,
     #[default]
     Visible,

@@ -12,6 +12,20 @@ use crate::pace::{Pacer, Priority};
 const ANILIST: &str = "https://graphql.anilist.co";
 const ANIZIP: &str = "https://api.ani.zip/mappings";
 static ANILIST_PACE: Pacer = Pacer::new(Duration::from_millis(2300), 4);
+
+pub fn pace_anilist(priority: Priority) -> bool {
+    if let Some(until) = ANILIST_PACE.blocked_until()
+        && until.saturating_duration_since(Instant::now()) > SHORT_WAIT
+    {
+        return false;
+    }
+    ANILIST_PACE.take(priority);
+    true
+}
+
+pub fn anilist_limited(wait: Duration) {
+    ANILIST_PACE.block_until(Instant::now() + wait.min(LONGEST_WAIT));
+}
 const SHORT_WAIT: Duration = Duration::from_secs(3);
 const LIMIT_WINDOW: Duration = Duration::from_secs(60);
 const LONGEST_WAIT: Duration = Duration::from_secs(65);
@@ -233,6 +247,7 @@ impl Http {
     }
 }
 
+const WEEK: i64 = 7 * 86_400;
 const SEARCH_FIELDS: &str =
     "id format episodes seasonYear title { romaji english native } synonyms";
 const CARD_FIELDS: &str = "id idMal format status episodes duration season seasonYear averageScore popularity favourites genres isAdult
@@ -348,7 +363,7 @@ fn details_by(http: &mut Http, field: &str, ids: &[i64], now: i64) -> Result<Vec
         "query ($ids: [Int]) {{ Page(perPage: 50) {{ media({field}: $ids, type: ANIME) {{ {DETAIL_FIELDS} }} }} }}"
     );
     let data = http.anilist(&query, json!({ "ids": ids }))?;
-    Ok(data["Page"]["media"]
+    let mut shows: Vec<Show> = data["Page"]["media"]
         .as_array()
         .into_iter()
         .flatten()
@@ -357,7 +372,43 @@ fn details_by(http: &mut Http, field: &str, ids: &[i64], now: i64) -> Result<Vec
             show.full = true;
             show
         })
-        .collect())
+        .collect();
+    fill_last_aired(http, &mut shows, now);
+    Ok(shows)
+}
+
+fn fill_last_aired(http: &mut Http, shows: &mut [Show], now: i64) {
+    let delayed: Vec<usize> = shows
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.next_airing.is_some_and(|at| at - now > WEEK))
+        .map(|(i, _)| i)
+        .collect();
+    if delayed.is_empty() {
+        return;
+    }
+    let params: Vec<String> = (0..delayed.len()).map(|i| format!("$m{i}: Int")).collect();
+    let pages: Vec<String> = (0..delayed.len())
+        .map(|i| {
+            format!("a{i}: Page(perPage: 1) {{ airingSchedules(mediaId: $m{i}, notYetAired: false, sort: TIME_DESC) {{ episode airingAt }} }}")
+        })
+        .collect();
+    let query = format!("query ({}) {{ {} }}", params.join(", "), pages.join(" "));
+    let variables: serde_json::Map<String, Value> = delayed
+        .iter()
+        .enumerate()
+        .map(|(i, at)| (format!("m{i}"), json!(shows[*at].id)))
+        .collect();
+    let Ok(data) = http.anilist(&query, Value::Object(variables)) else {
+        return;
+    };
+    for (i, at) in delayed.into_iter().enumerate() {
+        let aired = &data[format!("a{i}")]["airingSchedules"][0];
+        shows[at].last_aired = aired["episode"]
+            .as_u64()
+            .zip(aired["airingAt"].as_i64())
+            .map(|(episode, time)| (episode as u32, time));
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, serde::Serialize, Deserialize)]

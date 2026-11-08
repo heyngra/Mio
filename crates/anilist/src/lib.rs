@@ -15,7 +15,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use mio_store::Store;
 use serde::{Deserialize, Serialize};
 
-pub use api::{Airing, Filter};
+pub use api::{Airing, Filter, anilist_limited, pace_anilist};
 pub use art::{ArtKind, Picture};
 pub use matching::{Query, match_key, queries};
 pub use model::{Character, EpisodeInfo, Related, Show, relation_label};
@@ -1355,6 +1355,20 @@ impl Worker {
             )?;
             for show in &mut found {
                 show.fallback = self.fallback;
+            }
+            let missing: Vec<i64> = mal_ids
+                .iter()
+                .copied()
+                .filter(|mal| found.iter().all(|s| s.id != -mal))
+                .collect();
+            if !self.fallback && !missing.is_empty() {
+                match self.jikan.details(&missing, now) {
+                    Ok(extra) => found.extend(extra.into_iter().map(|mut show| {
+                        show.fallback = true;
+                        show
+                    })),
+                    Err(e) => eprintln!("metadata: Jikan details failed: {e:#}"),
+                }
             }
             shows.extend(found);
         }
