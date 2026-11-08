@@ -81,7 +81,13 @@ const ICONS: &[(&str, &[u8])] = &[
     ("library-big", include_bytes!("../ui/icons/library-big.svg")),
     ("link", include_bytes!("../ui/icons/link.svg")),
     ("list", include_bytes!("../ui/icons/list.svg")),
+    ("heart", include_bytes!("../ui/icons/heart.svg")),
+    ("frown", include_bytes!("../ui/icons/frown.svg")),
+    ("meh", include_bytes!("../ui/icons/meh.svg")),
+    ("smile", include_bytes!("../ui/icons/smile.svg")),
+    ("calendar", include_bytes!("../ui/icons/calendar.svg")),
     ("list-checks", include_bytes!("../ui/icons/list-checks.svg")),
+    ("list-plus", include_bytes!("../ui/icons/list-plus.svg")),
     ("list-video", include_bytes!("../ui/icons/list-video.svg")),
     ("loader", include_bytes!("../ui/icons/loader.svg")),
     ("lock", include_bytes!("../ui/icons/lock.svg")),
@@ -207,6 +213,8 @@ const ICONS: &[(&str, &[u8])] = &[
         include_bytes!("../ui/icons/circle-pause.svg"),
     ),
     ("code", include_bytes!("../ui/icons/code.svg")),
+    ("cloud-off", include_bytes!("../ui/icons/cloud-off.svg")),
+    ("smartphone", include_bytes!("../ui/icons/smartphone.svg")),
 ];
 
 pub(crate) fn svg(name: &str) -> Option<&'static [u8]> {

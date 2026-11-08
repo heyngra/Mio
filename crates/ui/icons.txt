@@ -47,7 +47,13 @@ library
 library-big
 link
 list
+heart
+frown
+meh
+smile
+calendar
 list-checks
+list-plus
 list-video
 loader
 lock
@@ -125,3 +131,5 @@ bluetooth-off
 loader-circle
 circle-pause
 code
+cloud-off
+smartphone
