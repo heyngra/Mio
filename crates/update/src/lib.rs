@@ -504,7 +504,9 @@ fn remove_any(path: &Path) -> std::io::Result<()> {
     }
 }
 
-fn sync_tree(from: &Path, to: &Path) -> Result<()> {
+const NOT_BACKED_UP: &[&str] = &["dev-snapshots"];
+
+fn sync_tree(from: &Path, to: &Path, skip: &[&str]) -> Result<()> {
     if fs::symlink_metadata(to).is_ok_and(|m| !m.is_dir()) {
         fs::remove_file(to)?;
     }
@@ -513,11 +515,14 @@ fn sync_tree(from: &Path, to: &Path) -> Result<()> {
     for entry in fs::read_dir(from)? {
         let entry = entry?;
         let name = entry.file_name();
+        if skip.iter().any(|s| name == *s) {
+            continue;
+        }
         let dst = to.join(&name);
         let kind = entry.file_type()?;
         if kind.is_dir() {
             seen.insert(name);
-            sync_tree(&entry.path(), &dst)?;
+            sync_tree(&entry.path(), &dst, &[])?;
         } else if kind.is_file() {
             seen.insert(name.clone());
             let meta = entry.metadata()?;
@@ -552,6 +557,21 @@ fn sync_tree(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
+pub fn drop_backup(mount: &Path) {
+    let _ = fs::remove_dir_all(mount.join(BACKUP));
+    let _ = fs::remove_dir_all(mount.join(format!("{BACKUP}.tmp")));
+    let _ = fs::remove_file(mount.join(format!("{BACKUP}.done")));
+    sync_dir(mount);
+}
+
+pub fn is_out_of_space(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| {
+        cause.downcast_ref::<std::io::Error>().is_some_and(|io| {
+            io.kind() == std::io::ErrorKind::StorageFull || io.raw_os_error() == Some(28)
+        })
+    })
+}
+
 pub fn backup_data(mount: &Path) -> Result<()> {
     let from = mount.join("mio");
     if !from.is_dir() {
@@ -562,7 +582,7 @@ pub fn backup_data(mount: &Path) -> Result<()> {
     let _ = fs::remove_dir_all(mount.join(format!("{BACKUP}.tmp")));
     let _ = fs::remove_file(&done);
     sync_dir(mount);
-    sync_tree(&from, &to).context("cannot back up the saved data")?;
+    sync_tree(&from, &to, NOT_BACKED_UP).context("cannot back up the saved data")?;
     File::create(&done)?.sync_all()?;
     sync_dir(mount);
     Ok(())
