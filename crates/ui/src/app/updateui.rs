@@ -182,7 +182,14 @@ impl App {
         self.update_progress(0);
         std::thread::spawn(move || {
             let result = mount
-                .map_or(Ok(()), |m| mio_update::backup_data(&m))
+                .map_or(Ok(()), |m| match mio_update::backup_data(&m) {
+                    Err(e) if mio_update::is_out_of_space(&e) => {
+                        eprintln!("mio: no room for a backup of the saved data, updating without one: {e:#}");
+                        mio_update::drop_backup(&m);
+                        Ok(())
+                    }
+                    other => other,
+                })
                 .and_then(|()| {
                     let mut last = 0;
                     mio_update::install_on_stick(&request.url, &mut |p| {

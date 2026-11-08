@@ -151,6 +151,7 @@ impl App {
         let s = self.status_info();
         ui.set_status(StatusData {
             speed: s.speed_text().into(),
+            private: self.prefs.private_mode,
             not_saving: s.not_saving,
             volume_icon: icon(match self.sound.current() {
                 Some(o) if o.kind.is_personal() && !s.muted && s.volume > 0 => "headphones",
@@ -188,6 +189,7 @@ impl App {
                     .action
                     .as_ref()
                     .map_or_else(SharedString::new, |(label, _)| label.clone().into()),
+                dismiss: s.toast.dismiss.clone().into(),
             })
             .collect();
         ui.set_toasts(ModelRc::new(VecModel::from(toasts)));
@@ -282,6 +284,22 @@ impl App {
         self.sync_status();
     }
 
+    pub(super) fn announce_stick_full(&mut self) {
+        self.overlays.push_modal(
+            Modal::new(Kind::Warn, "usb", "The USB stick is full", "Keep watching", None)
+                .body("Nothing new is saved until there is room on it.")
+                .key("stick-full"),
+        );
+        self.sync_overlays();
+        self.sync_status();
+    }
+
+    pub(super) fn announce_stick_has_room(&mut self) {
+        self.overlays.close_modal("stick-full");
+        self.push_toast(Toast::new(Kind::Ok, "usb", "Saving again").key("stick-full"));
+        self.sync_status();
+    }
+
     pub(super) fn announce_stick_back(&mut self) {
         self.overlays.close_modal("stick");
         self.push_toast(Toast::new(Kind::Ok, "usb", "USB stick is back").key("stick"));
@@ -311,6 +329,7 @@ impl App {
             | Screen::Wifi
             | Screen::Keyboard
             | Screen::Theme
+            | Screen::SignInStep
             | Screen::Timezone
             | Screen::ExtensionSource
             | Screen::ExtensionChoice => 6,

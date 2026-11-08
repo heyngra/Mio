@@ -3,6 +3,7 @@ pub enum Step {
     Layout,
     Wifi,
     Theme,
+    Accounts,
 }
 
 pub const ONBOARDED: &str = "onboarded";
@@ -15,6 +16,7 @@ pub fn start_step(onboarded: bool, saved: Option<&str>) -> Option<Step> {
     Some(match saved {
         Some("wifi") => Step::Wifi,
         Some("theme") => Step::Theme,
+        Some("accounts") => Step::Accounts,
         _ => Step::Layout,
     })
 }
@@ -25,6 +27,7 @@ pub fn steps(wifi_needed: bool) -> Vec<Step> {
         steps.push(Step::Wifi);
     }
     steps.push(Step::Theme);
+    steps.push(Step::Accounts);
     steps
 }
 
@@ -32,7 +35,8 @@ pub fn next(step: Step, wifi_needed: bool) -> Option<Step> {
     match step {
         Step::Layout if wifi_needed => Some(Step::Wifi),
         Step::Layout | Step::Wifi => Some(Step::Theme),
-        Step::Theme => None,
+        Step::Theme => Some(Step::Accounts),
+        Step::Accounts => None,
     }
 }
 
@@ -42,6 +46,7 @@ pub fn previous(step: Step, wifi_needed: bool) -> Option<Step> {
         Step::Wifi => Some(Step::Layout),
         Step::Theme if wifi_needed => Some(Step::Wifi),
         Step::Theme => Some(Step::Layout),
+        Step::Accounts => Some(Step::Theme),
     }
 }
 
@@ -50,6 +55,7 @@ pub fn label(step: Step) -> &'static str {
         Step::Layout => "Keyboard",
         Step::Wifi => "Wi-Fi",
         Step::Theme => "Theme",
+        Step::Accounts => "Accounts",
     }
 }
 
@@ -58,6 +64,7 @@ pub fn saved_name(step: Step) -> &'static str {
         Step::Layout => "layout",
         Step::Wifi => "wifi",
         Step::Theme => "theme",
+        Step::Accounts => "accounts",
     }
 }
 
@@ -87,10 +94,11 @@ mod tests {
         assert_eq!(next(Step::Layout, true), Some(Step::Wifi));
         assert_eq!(next(Step::Layout, false), Some(Step::Theme));
         assert_eq!(next(Step::Wifi, true), Some(Step::Theme));
-        assert_eq!(next(Step::Theme, true), None);
+        assert_eq!(next(Step::Theme, true), Some(Step::Accounts));
+        assert_eq!(next(Step::Accounts, true), None);
         assert_eq!(saved_name(Step::Wifi), "wifi");
-        assert_eq!(steps(true), [Step::Layout, Step::Wifi, Step::Theme]);
-        assert_eq!(steps(false), [Step::Layout, Step::Theme]);
+        assert_eq!(steps(true), [Step::Layout, Step::Wifi, Step::Theme, Step::Accounts]);
+        assert_eq!(steps(false), [Step::Layout, Step::Theme, Step::Accounts]);
     }
 
     #[test]
@@ -99,6 +107,7 @@ mod tests {
         assert_eq!(previous(Step::Wifi, true), Some(Step::Layout));
         assert_eq!(previous(Step::Theme, true), Some(Step::Wifi));
         assert_eq!(previous(Step::Theme, false), Some(Step::Layout));
+        assert_eq!(previous(Step::Accounts, false), Some(Step::Theme));
         assert_eq!(label(Step::Wifi), "Wi-Fi");
     }
 

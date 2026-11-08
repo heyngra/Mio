@@ -232,12 +232,7 @@ impl App {
             if self.schedule.hide_aired && airing.at <= now {
                 continue;
             }
-            if self.schedule.my_list
-                && self
-                    .meta
-                    .local_series(&self.library, airing.show.id)
-                    .is_none()
-            {
+            if self.schedule.my_list && !self.schedule_mine(airing.show.id) {
                 continue;
             }
             days[day as usize].push(airing);
@@ -252,11 +247,17 @@ impl App {
                 mio_anilist::now(),
                 calendar::local_offset(),
             );
-            let mut shows: Vec<&Show> = self
-                .library
-                .series
-                .iter()
-                .filter_map(|s| self.meta.series(s))
+            let mine: Vec<&Show> = match self.primary_list() {
+                Some(list) => list
+                    .entries
+                    .iter()
+                    .filter(|e| matches!(e.status, mio_accounts::ListStatus::Watching | mio_accounts::ListStatus::Rewatching))
+                    .filter_map(|e| self.meta.by_id(e.media))
+                    .collect(),
+                None => self.library.series.iter().filter_map(|s| self.meta.series(s)).collect(),
+            };
+            let mut shows: Vec<&Show> = mine
+                .into_iter()
                 .filter(|s| s.season == season && s.year == Some(year as u32))
                 .collect();
             shows.dedup_by_key(|s| s.id);
@@ -306,7 +307,7 @@ impl App {
                             },
                             aired: a.at <= now,
                             episode: format!("E{}", a.episode).into(),
-                            mine: self.meta.local_series(&self.library, a.show.id).is_some(),
+                            mine: self.schedule_mine(a.show.id),
                         })
                         .collect::<Vec<_>>(),
                 )),
@@ -336,6 +337,7 @@ impl App {
                     _ => s.popularity.map(|n| format!("{} members", short_count(n))),
                 };
                 let meta = by.map_or(airs.clone(), |by| format!("{by} · {airs}"));
+                let badge = self.list_badge(Some(s.id));
                 CardData {
                     title: title.as_str().into(),
                     meta: meta.into(),
@@ -354,6 +356,8 @@ impl App {
                     c1: art::color(c1),
                     c2: art::color(c2),
                     initials: art::initials(&title).into(),
+                    list_status: badge.0,
+                    list_progress: badge.1,
                 }
             })
             .collect();
@@ -372,12 +376,13 @@ impl App {
             let (season, year) = current_season(state.season, now, offset);
             season_label(season, year)
         };
+        let listed = self.primary_list().is_some();
         let note = if state.mode == 0 {
             match &state.airings {
                 Some((from, _)) if *from == start_of(monday, offset) => {
                     if days.iter().all(Vec::is_empty) {
                         if state.my_list {
-                            "None of the shows on this PC air this week."
+                            if listed { "None of your shows air this week." } else { "None of the shows on this PC air this week." }
                         } else {
                             "Nothing airs this week."
                         }
@@ -400,7 +405,7 @@ impl App {
                 "Loading..."
             }
         } else if season_cards.is_empty() {
-            "None of the shows on this PC air this season."
+            if listed { "None of your shows air this season." } else { "None of the shows on this PC air this season." }
         } else {
             ""
         };
@@ -408,6 +413,7 @@ impl App {
         b.set_schedule_week(heading.into());
         b.set_schedule_mode(state.mode as i32);
         b.set_schedule_my_list(state.my_list);
+        b.set_schedule_listed(listed);
         b.set_schedule_hide_aired(state.hide_aired);
         b.set_schedule_sort(SORTS[state.sort].0.into());
         b.set_schedule_note(note.into());
@@ -611,6 +617,17 @@ impl App {
         }
         self.sync_schedule();
         None
+    }
+}
+
+impl App {
+    fn schedule_mine(&self, show: i64) -> bool {
+        match self.primary_list() {
+            Some(list) => list.get(show).is_some_and(|e| {
+                matches!(e.status, mio_accounts::ListStatus::Watching | mio_accounts::ListStatus::Rewatching)
+            }),
+            None => self.meta.local_series(&self.library, show).is_some(),
+        }
     }
 }
 

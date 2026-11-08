@@ -7,7 +7,7 @@ use super::{App, with_app};
 use crate::icons::icon;
 use crate::input::{Input, Key};
 use crate::screen::{Action, Screen};
-use crate::settings::{Category, DataState};
+use crate::settings::Category;
 use crate::{OutputData, Overlay, TileData};
 
 const QUICK: i32 = 1;
@@ -53,6 +53,9 @@ impl App {
         if self.sheet() == super::findui::FIND {
             self.find_closed();
         }
+        if self.sheet() == super::accountsui::SIGN_IN {
+            self.sign_in_closed();
+        }
         if let Some(ui) = self.ui() {
             ui.global::<Overlay>().set_open(0);
         }
@@ -87,7 +90,7 @@ impl App {
             stops.push(BRIGHTNESS);
         }
         stops.push(VOLUME);
-        if self.data == DataState::Stick {
+        if self.data.on_stick() {
             stops.push(EJECT);
         }
         stops.extend([SLEEP, RESTART, POWER_OFF]);
@@ -210,7 +213,7 @@ impl App {
                 .map_or_else(String::new, |o| o.title.clone())
                 .into(),
         );
-        g.set_show_stick(self.data == DataState::Stick);
+        g.set_show_stick(self.data.on_stick());
         g.set_stick_state(
             if self.data.saving() {
                 "Saving"

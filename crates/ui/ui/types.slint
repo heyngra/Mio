@@ -5,6 +5,7 @@ export struct ToastData {
     title: string,
     body: string,
     action: string,
+    dismiss: string,
 }
 
 export struct ModalData {
@@ -27,6 +28,7 @@ export struct OutputData {
 
 export struct StatusData {
     speed: string,
+    private: bool,
     not-saving: bool,
     volume-icon: image,
     wifi-icon: image,
@@ -42,6 +44,7 @@ export struct FilterItem {
     count: string,
     on: bool,
     disabled: bool,
+    dot: int,
 }
 
 export struct Seg {
@@ -88,6 +91,8 @@ export struct CardData {
     c1: color,
     c2: color,
     initials: string,
+    list-status: int,
+    list-progress: string,
 }
 
 export struct ShelfData {
@@ -234,6 +239,11 @@ export struct SeriesData {
     related: [CardData],
     characters: [CharacterData],
     note: string,
+    list-status: int,
+    list-line: string,
+    my-score: string,
+    account: bool,
+    favourite: int,
 }
 
 export struct HistoryData {

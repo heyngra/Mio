@@ -1,0 +1,85 @@
+import { Theme, Focus } from "../theme.slint";
+import { Icon } from "../components/icon.slint";
+import { MenuItem } from "card-menu.slint";
+
+export global LibraryMenu {
+    in property <bool> open;
+    in property <[MenuItem]> items;
+    in property <int> focused: 0;
+    in-out property <length> card-x;
+    in-out property <length> card-y;
+    in-out property <length> card-w;
+    callback picked(int);
+    callback close();
+}
+
+export component LibraryMenuSheet inherits Rectangle {
+    private property <length> menu-w: 280px;
+    private property <length> gap: 12px;
+    private property <length> edge: 16px;
+    private property <length> after: LibraryMenu.card-x + LibraryMenu.card-w + root.gap;
+    private property <length> before: LibraryMenu.card-x - root.gap - root.menu-w;
+    TouchArea {
+        clicked => {
+            LibraryMenu.close();
+        }
+    }
+    Rectangle {
+        x: root.after + root.menu-w + root.edge <= parent.width ? root.after : max(root.edge, root.before);
+        y: clamp(LibraryMenu.card-y, root.edge, max(root.edge, parent.height - self.height - root.edge));
+        width: root.menu-w;
+        height: box.preferred-height;
+        border-radius: 20px;
+        background: Theme.surface;
+        border-width: 0.8px;
+        border-color: Theme.line;
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-blur: 60px;
+        drop-shadow-offset-y: 24px;
+        TouchArea { }
+        box := VerticalLayout {
+            padding: 8px;
+            for item[i] in LibraryMenu.items: Rectangle {
+                height: item.danger ? 61px : 48px;
+                if item.danger: Rectangle {
+                    x: 8px;
+                    y: 6px;
+                    width: parent.width - 16px;
+                    height: 1px;
+                    background: Theme.line;
+                }
+                Rectangle {
+                    y: item.danger ? 13px : 0px;
+                    height: 48px;
+                    border-radius: 14px;
+                    background: i == LibraryMenu.focused && Focus.visible
+                        ? (item.danger ? Theme.danger.with-alpha(0.14) : Theme.accent-soft)
+                        : (area.pressed || area.has-hover ? Theme.surface-2 : transparent);
+                    Icon {
+                        x: 14px;
+                        y: (parent.height - self.height) / 2;
+                        source: item.icon;
+                        tint: item.danger ? Theme.danger : Theme.dim;
+                        size: 20px;
+                    }
+                    Text {
+                        x: 46px;
+                        width: parent.width - 60px;
+                        text: item.label;
+                        color: item.danger ? Theme.danger : Theme.text;
+                        font-size: 16px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                    area := TouchArea {
+                        accessible-role: button;
+                        accessible-label: item.label;
+                        clicked => {
+                            LibraryMenu.picked(i);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

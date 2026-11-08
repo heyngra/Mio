@@ -43,6 +43,7 @@ pub(super) struct Preview {
     pub part: Part,
     pub nav: ListNav,
     pub synopsis_open: bool,
+    placed: bool,
 }
 
 impl Preview {
@@ -55,6 +56,7 @@ impl Preview {
             part: Part::List,
             nav: ListNav::new(0),
             synopsis_open: false,
+            placed: false,
         }
     }
 }
@@ -97,7 +99,24 @@ impl App {
             _ => self.preview = Some(Preview::new(id, self.screen)),
         }
         self.screen = Screen::Preview;
+        self.ask_favourite(id);
+        self.refetch_entry(id);
         self.show_screen();
+    }
+
+    pub(super) fn preview_action(&mut self, index: usize) {
+        if self.ignore_input || self.screen != Screen::Preview {
+            return;
+        }
+        let Some(id) = self.preview.as_ref().map(|p| p.id) else { return };
+        let show = self.meta.by_id(id);
+        let target = super::listui::ListTarget { show: id, mal: show.and_then(|s| s.id_mal), episodes: show.and_then(|s| s.episodes) };
+        match index {
+            1 => self.open_list_menu(target),
+            4 => self.open_edit(target),
+            5 => self.toggle_favourite(id),
+            _ => {}
+        }
     }
 
     pub(super) fn preview_back(&mut self) {
@@ -143,6 +162,7 @@ impl App {
                 .chain(r.show.year.map(|y| y.to_string()))
                 .filter(|f| !f.is_empty())
                 .collect();
+                let badge = self.list_badge(Some(r.show.id));
                 CardData {
                     title: title.as_str().into(),
                     meta: facts.join(" · ").into(),
@@ -161,6 +181,8 @@ impl App {
                     c1: art::color(c1),
                     c2: art::color(c2),
                     initials: art::initials(&title).into(),
+                    list_status: badge.0,
+                    list_progress: badge.1,
                 }
             })
             .collect()
@@ -201,6 +223,7 @@ impl App {
                         .map_or_else(SharedString::new, |n| n.to_string().into()),
                     on: i == tab,
                     disabled: false,
+                    dot: 0,
                 })
                 .collect::<Vec<_>>(),
         ))
@@ -226,7 +249,30 @@ impl App {
         }
     }
 
+    fn place_preview(&mut self) {
+        let Some(preview) = self.preview.as_ref().filter(|p| !p.placed && p.tab == 0) else {
+            return;
+        };
+        let id = preview.id;
+        let moved = preview.nav.index() != 0;
+        let count = self.meta.full(id).map_or(0, episode_count);
+        if count == 0 && !moved {
+            return;
+        }
+        let first = (1..=count as u32)
+            .find(|n| !self.episode_watched(id, *n))
+            .map_or(0, |n| n as usize - 1);
+        if let Some(preview) = self.preview.as_mut() {
+            preview.placed = true;
+            if !moved {
+                preview.nav.resize(count);
+                preview.nav.select(first);
+            }
+        }
+    }
+
     pub(super) fn sync_preview(&mut self) {
+        self.place_preview();
         let Some(ui) = self.ui() else { return };
         let Some(preview) = &self.preview else { return };
         let show = self.meta.full(preview.id);
@@ -277,7 +323,7 @@ impl App {
                         quality: SharedString::new(),
                         audio: SharedString::new(),
                         left: SharedString::new(),
-                        watched: false,
+                        watched: self.episode_watched(show.id, number),
                         current: false,
                         progress: -1.0,
                     }
@@ -316,6 +362,7 @@ impl App {
                 count: SharedString::new(),
                 on: page == range,
                 disabled: false,
+                dot: 0,
             })
             .collect();
         let listed = if preview.tab == 0 {
@@ -324,7 +371,14 @@ impl App {
             len
         };
         let note = self.tab_note(preview.tab, show, listed);
+        let (list_status, list_line, my_score) = self.list_summary(show.map(|s| s.id), show.and_then(|s| s.episodes));
+        let account = show.is_some() && !self.list_accounts().is_empty();
         let data = SeriesData {
+            list_status,
+            list_line: if account && list_status == 0 { "Add to list".into() } else { list_line },
+            my_score,
+            account,
+            favourite: show.map_or(0, |s| self.favourite_state(s.id)),
             title: title.as_str().into(),
             banner,
             cover,

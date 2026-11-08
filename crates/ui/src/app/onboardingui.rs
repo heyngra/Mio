@@ -53,7 +53,7 @@ impl App {
     pub(super) fn first_run_view(&self) -> bool {
         match self.screen {
             Screen::Wifi if self.password_for.is_some() => true,
-            Screen::Keyboard | Screen::Theme | Screen::Wifi => self.onboarding.is_some(),
+            Screen::Keyboard | Screen::Theme | Screen::Wifi | Screen::SignInStep => self.onboarding.is_some(),
             _ => false,
         }
     }
@@ -192,6 +192,10 @@ impl App {
                 1
             }
             Step::Theme => 2,
+            Step::Accounts => {
+                selected = self.accounts.nav.index() as i32;
+                4
+            }
         };
         let g = ui.global::<Onboarding>();
         g.set_kind(kind);
@@ -203,6 +207,9 @@ impl App {
         g.set_osk(self.layout_osk());
         g.set_note(note.into());
         g.set_can_back(at > 0);
+        let (lines, done) = self.sign_in_lines();
+        g.set_account_lines(ModelRc::new(VecModel::from(lines)));
+        g.set_account_done(ModelRc::new(VecModel::from(done)));
     }
 
     pub(super) fn onboarding_goto(&mut self, index: usize) {
@@ -302,6 +309,12 @@ pub(super) fn wire(ui: &crate::AppWindow) {
             a.theme_nav.select(i as usize);
             a.pick_theme(i as usize);
             a.show_screen();
+        });
+    });
+    g.on_account_tapped(|i| {
+        with_app(|a| {
+            a.accounts.nav.select(i as usize);
+            a.account_action(i as usize);
         });
     });
     g.on_step_picked(|i| {

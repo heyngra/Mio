@@ -131,9 +131,11 @@ impl App {
 
     pub(super) fn network_up(&mut self) {
         self.meta.retry(&self.library);
+        self.network_back();
         self.meta_rebuild = true;
         self.meta_redraw();
         self.find_online();
+        self.accounts_online();
         self.refresh_net_status();
         self.sync_status();
     }

@@ -4,6 +4,7 @@ import { KeyboardStep } from "keyboard.slint";
 import { WifiStep } from "wifi.slint";
 import { LookStep } from "look.slint";
 import { WifiPasswordStep } from "password.slint";
+import { AccountsStep } from "accounts.slint";
 
 export component OnboardingScreen inherits Rectangle {
     if Onboarding.kind == 0: KeyboardStep {
@@ -75,6 +76,28 @@ export component OnboardingScreen inherits Rectangle {
         can-back: Onboarding.can-back;
         theme-picked(i) => {
             Onboarding.theme-picked(i);
+        }
+        back-clicked => {
+            Onboarding.back();
+        }
+        next-clicked => {
+            Onboarding.next();
+        }
+    }
+    if Onboarding.kind == 4: AccountsStep {
+        width: parent.width;
+        height: parent.height;
+        labels: Onboarding.labels;
+        step: Onboarding.step-index;
+        step-picked(i) => {
+            Onboarding.step-picked(i);
+        }
+        lines: Onboarding.account-lines;
+        done: Onboarding.account-done;
+        selected: Onboarding.selected;
+        can-back: Onboarding.can-back;
+        sign-in-clicked(i) => {
+            Onboarding.account-tapped(i);
         }
         back-clicked => {
             Onboarding.back();

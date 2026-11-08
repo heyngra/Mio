@@ -20,6 +20,9 @@ pub struct Prefs {
     pub theme: Theme,
     pub scale: Option<f32>,
     pub reduce_motion: bool,
+    pub mark_watched: u8,
+    pub private_mode: bool,
+    pub episode_alerts: bool,
 }
 
 impl Default for Prefs {
@@ -32,9 +35,14 @@ impl Default for Prefs {
             theme: Theme::default(),
             scale: None,
             reduce_motion: false,
+            mark_watched: 80,
+            private_mode: false,
+            episode_alerts: true,
         }
     }
 }
+
+pub const MARK_WATCHED: [u8; 6] = [70, 75, 80, 85, 90, 95];
 
 pub const SCALES: [Option<f32>; 5] = [None, Some(1.0), Some(1.25), Some(1.5), Some(2.0)];
 
@@ -66,6 +74,12 @@ impl Prefs {
             theme: Theme::load(store),
             scale: theme::load_scale_override(store),
             reduce_motion: get("reduce_motion").is_some_and(|v| v == "on"),
+            mark_watched: get("mark_watched")
+                .and_then(|v| v.parse::<u8>().ok())
+                .filter(|v| MARK_WATCHED.contains(v))
+                .unwrap_or(defaults.mark_watched),
+            private_mode: get("private_mode").is_some_and(|v| v == "on"),
+            episode_alerts: get("episode_alerts").map_or(defaults.episode_alerts, |v| v != "off"),
         }
     }
 
@@ -90,7 +104,24 @@ impl Prefs {
             "reduce_motion",
             if self.reduce_motion { "on" } else { "off" }.to_owned(),
         );
+        put("mark_watched", self.mark_watched.to_string());
+        put(
+            "private_mode",
+            if self.private_mode { "on" } else { "off" }.to_owned(),
+        );
+        put(
+            "episode_alerts",
+            if self.episode_alerts { "on" } else { "off" }.to_owned(),
+        );
         ok
+    }
+
+    pub fn step_mark_watched(&mut self, delta: i32) {
+        let at = MARK_WATCHED
+            .iter()
+            .position(|v| *v == self.mark_watched)
+            .unwrap_or(2);
+        self.mark_watched = cycle(&MARK_WATCHED, at, delta);
     }
 
     pub fn step_theme(&mut self, delta: i32) {
@@ -126,12 +157,17 @@ pub enum DataState {
     Desktop,
     Stick,
     NoRoom,
+    Full,
     Removed,
     Ejected,
     Failed,
 }
 
 impl DataState {
+    pub fn on_stick(self) -> bool {
+        matches!(self, DataState::Stick | DataState::Full)
+    }
+
     pub fn saving(self) -> bool {
         matches!(self, DataState::Desktop | DataState::Stick)
     }
@@ -140,6 +176,7 @@ impl DataState {
         match self {
             DataState::Desktop | DataState::Stick => "",
             DataState::NoRoom => "No room on the stick. Nothing is saved.",
+            DataState::Full => "The stick is full. Nothing new is saved.",
             DataState::Removed => "Stick removed. Nothing is saved.",
             DataState::Ejected => "Stick ejected. Nothing is saved.",
             DataState::Failed => "Could not open the saved data. Nothing is saved.",
@@ -151,6 +188,7 @@ impl DataState {
             DataState::Desktop => "Saved on this computer",
             DataState::Stick => "Saved on the stick",
             DataState::NoRoom => "Not saved (no room on the stick)",
+            DataState::Full => "Not saved (the stick is full)",
             DataState::Removed => "Not saved (stick removed)",
             DataState::Ejected => "Not saved (stick ejected)",
             DataState::Failed => "Not saved (could not open the data)",
@@ -244,6 +282,11 @@ pub enum Item {
     TorrentUploadLimit,
     TorrentHistory,
     TorrentClear,
+    Account(usize),
+    SyncPrimary,
+    MarkWatched,
+    PrivateMode,
+    EpisodeAlerts,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -318,6 +361,7 @@ pub struct SettingsView<'a> {
     pub developer: bool,
     pub dev_paired: &'a [String],
     pub remote_control: bool,
+    pub primary: &'a str,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -473,7 +517,19 @@ fn groups_of(
             ),
             ("HISTORY", vec![Item::TorrentHistory, Item::TorrentClear]),
         ],
-        Category::Player | Category::Accounts | Category::Updates => Vec::new(),
+        Category::Accounts => vec![
+            ("", vec![Item::Account(0), Item::Account(1)]),
+            (
+            "SYNC",
+            vec![
+                Item::SyncPrimary,
+                Item::MarkWatched,
+                Item::PrivateMode,
+                Item::EpisodeAlerts,
+            ],
+            ),
+        ],
+        Category::Player | Category::Updates => Vec::new(),
     }
 }
 
@@ -557,7 +613,7 @@ impl SettingsState {
             for item in items {
                 match item {
                     Item::Theme => page.cards = true,
-                    Item::CheckUpdates | Item::AddRepository => {}
+                    Item::CheckUpdates | Item::AddRepository | Item::Account(_) => {}
                     _ => rows.push(self.row(id, item, view)),
                 }
                 id += 1;
@@ -586,7 +642,7 @@ impl SettingsState {
             ..PageRow::default()
         };
         match item {
-            Item::Theme => row,
+            Item::Theme | Item::Account(_) => row,
             Item::Scale => PageRow {
                 icon: "scaling",
                 title: "Interface size".into(),
@@ -694,6 +750,32 @@ impl SettingsState {
                     ..row
                 }
             }
+            Item::SyncPrimary => PageRow {
+                icon: "list",
+                title: "Lists and scores from".into(),
+                value: view.primary.to_owned(),
+                chevron: true,
+                ..row
+            },
+            Item::MarkWatched => PageRow {
+                icon: "list-checks",
+                title: "Mark watched at".into(),
+                value: format!("{}%", view.prefs.mark_watched),
+                chevron: true,
+                ..row
+            },
+            Item::PrivateMode => PageRow {
+                icon: "eye-off",
+                title: "Private mode".into(),
+                switch: Some(view.prefs.private_mode),
+                ..row
+            },
+            Item::EpisodeAlerts => PageRow {
+                icon: "bell",
+                title: "New episode notifications".into(),
+                switch: Some(view.prefs.episode_alerts),
+                ..row
+            },
             Item::PauseOnDisconnect => PageRow {
                 icon: "circle-pause",
                 title: "Pause when output disconnects".into(),
@@ -904,6 +986,20 @@ impl SettingsState {
             Item::BtPaired(i) => Some(Outcome::Bluetooth(BtPick::Paired(i))),
             Item::BtFound(i) => Some(Outcome::Bluetooth(BtPick::Found(i))),
             Item::Keyboard => Some(Outcome::Action(Action::OpenKeyboard)),
+            Item::Account(i) => Some(Outcome::Action(Action::AccountButton(i))),
+            Item::SyncPrimary => Some(Outcome::Action(Action::SwitchPrimary)),
+            Item::MarkWatched => {
+                prefs.step_mark_watched(1);
+                Some(Outcome::PrefsChanged)
+            }
+            Item::PrivateMode => {
+                prefs.private_mode = !prefs.private_mode;
+                Some(Outcome::PrefsChanged)
+            }
+            Item::EpisodeAlerts => {
+                prefs.episode_alerts = !prefs.episode_alerts;
+                Some(Outcome::PrefsChanged)
+            }
             Item::Subtitles => {
                 prefs.subtitles = !prefs.subtitles;
                 Some(Outcome::PrefsChanged)
@@ -955,6 +1051,18 @@ impl SettingsState {
                 Adjusted::Prefs
             }
             Some(Item::Brightness) => Adjusted::Brightness(delta * 10),
+            Some(Item::MarkWatched) => {
+                prefs.step_mark_watched(delta);
+                Adjusted::Prefs
+            }
+            Some(Item::PrivateMode) => {
+                prefs.private_mode = delta > 0;
+                Adjusted::Prefs
+            }
+            Some(Item::EpisodeAlerts) => {
+                prefs.episode_alerts = delta > 0;
+                Adjusted::Prefs
+            }
             _ => Adjusted::Nothing,
         }
     }
@@ -1036,6 +1144,7 @@ mod tests {
             developer: false,
             dev_paired: &[],
             remote_control: false,
+            primary: "AniList",
         }
     }
 
@@ -1128,6 +1237,9 @@ mod tests {
             theme: Theme::Sakura,
             scale: Some(1.5),
             reduce_motion: true,
+            mark_watched: 95,
+            private_mode: true,
+            episode_alerts: false,
         };
         assert!(prefs.save(&store));
         assert_eq!(Prefs::load(&store), prefs);
@@ -1226,7 +1338,7 @@ mod tests {
     fn a_page_without_rows_shows_no_groups() {
         let prefs = Prefs::default();
         let mut state = SettingsState::new(false, false);
-        for category in [Category::Extensions, Category::Accounts, Category::Updates] {
+        for category in [Category::Extensions, Category::Updates] {
             let at = Category::ALL.iter().position(|c| *c == category).unwrap();
             state.select_category(at);
             let page = state.page(&view(&prefs, &[]));
@@ -1234,6 +1346,63 @@ mod tests {
             assert!(!page.cards);
             assert_eq!(state.nav.index(), 0);
         }
+    }
+
+    #[test]
+    fn accounts_has_the_sync_rows_and_they_change_prefs() {
+        let mut prefs = Prefs::default();
+        let mut state = SettingsState::new(false, false);
+        let at = Category::ALL.iter().position(|c| *c == Category::Accounts).unwrap();
+        state.select_category(at);
+        let page = state.page(&view(&prefs, &[]));
+        assert_eq!(page.groups.len(), 1);
+        assert_eq!(page.groups[0].title, "SYNC");
+        let titles: Vec<&str> = page.groups[0].rows.iter().map(|r| r.title.as_str()).collect();
+        assert_eq!(
+            titles,
+            ["Lists and scores from", "Mark watched at", "Private mode", "New episode notifications"]
+        );
+        assert_eq!(page.groups[0].rows[0].value, "AniList");
+        assert_eq!(page.groups[0].rows[1].value, "80%");
+        let ids: Vec<usize> = page.groups[0].rows.iter().map(|r| r.id).collect();
+        assert_eq!(ids, [2, 3, 4, 5]);
+        assert_eq!(
+            state.activate(0, &mut prefs),
+            Some(Outcome::Action(Action::AccountButton(0)))
+        );
+        assert_eq!(
+            state.activate(1, &mut prefs),
+            Some(Outcome::Action(Action::AccountButton(1)))
+        );
+        assert_eq!(
+            state.activate(2, &mut prefs),
+            Some(Outcome::Action(Action::SwitchPrimary))
+        );
+        assert_eq!(state.activate(3, &mut prefs), Some(Outcome::PrefsChanged));
+        assert_eq!(prefs.mark_watched, 85);
+        state.adjust(3, -1, &mut prefs);
+        state.adjust(3, -1, &mut prefs);
+        assert_eq!(prefs.mark_watched, 75);
+        state.activate(4, &mut prefs);
+        assert!(prefs.private_mode);
+        state.activate(5, &mut prefs);
+        assert!(!prefs.episode_alerts);
+    }
+
+    #[test]
+    fn sync_prefs_survive_the_store() {
+        let store = MemoryStore::new();
+        let prefs = Prefs {
+            mark_watched: 90,
+            private_mode: true,
+            episode_alerts: false,
+            ..Prefs::default()
+        };
+        assert!(prefs.save(&store));
+        let back = Prefs::load(&store);
+        assert_eq!((back.mark_watched, back.private_mode, back.episode_alerts), (90, true, false));
+        store.set_setting("mark_watched", "42").unwrap();
+        assert_eq!(Prefs::load(&store).mark_watched, 80);
     }
 
     #[test]

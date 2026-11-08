@@ -17,6 +17,9 @@ export global Onboarding {
     in property <bool> revealed;
     in property <string> error;
     in property <string> join;
+    in property <[string]> account-lines;
+    in property <[bool]> account-done;
+    callback account-tapped(int);
     callback row-picked(int);
     callback theme-picked(int);
     callback back();

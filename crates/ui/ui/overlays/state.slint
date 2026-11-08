@@ -108,6 +108,12 @@ export global Overlay {
     in property <string> sign-in-logo;
     in property <string> sign-in-title;
     in property <[bool]> sign-in-qr;
+    in property <int> sign-in-size: 25;
+    in property <int> sign-in-phase;
+    in property <string> sign-in-code;
+    in property <string> sign-in-message;
+    callback sign-in-cancel();
+    callback sign-in-retry();
 
     callback close();
 }

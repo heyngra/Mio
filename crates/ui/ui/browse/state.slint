@@ -11,9 +11,8 @@ export global Browse {
     in property <int> col;
     in property <[CardData]> grid;
     in property <int> grid-selected;
-    in property <[FilterItem]> lib-status;
-    in property <int> lib-status-index;
     in property <[FilterItem]> lib-chips;
+    in property <[FilterItem]> lib-chips2;
     in property <FilterItem> lib-sort;
     in property <int> lib-focus;
     in property <int> lib-focus-index;
@@ -45,7 +44,7 @@ export global Browse {
     callback hero-episodes();
     callback shelf-more(int);
     callback grid-cols-changed(int);
-    callback lib-status-picked(int);
+    callback lib-held(int);
     callback lib-chip-picked(int);
     callback series-back();
     callback series-action-picked(int);
@@ -71,6 +70,7 @@ export global Browse {
     in property <string> schedule-week;
     in property <int> schedule-mode;
     in property <bool> schedule-my-list;
+    in property <bool> schedule-listed;
     in property <bool> schedule-hide-aired;
     in property <int> schedule-sel-day: -1;
     in property <int> schedule-sel-show: -1;
