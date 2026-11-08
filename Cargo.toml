@@ -7,6 +7,7 @@ members = [
     "crates/system",
     "crates/sources",
     "crates/anilist",
+    "crates/accounts",
     "crates/ui",
     "crates/mio",
     "spikes/slint-mpv",
@@ -32,6 +33,7 @@ mio-store = { path = "crates/store" }
 mio-player = { path = "crates/player" }
 mio-sources = { path = "crates/sources" }
 mio-anilist = { path = "crates/anilist" }
+mio-accounts = { path = "crates/accounts" }
 mio-ui = { path = "crates/ui" }
 mio-system = { path = "crates/system" }
 mio-torrent = { path = "crates/torrent" }

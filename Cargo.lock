@@ -3845,6 +3845,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mio-accounts"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "mio-store",
+ "serde",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
 name = "mio-anilist"
 version = "0.0.0"
 dependencies = [
@@ -3987,6 +3998,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "i-slint-backend-testing",
+ "mio-accounts",
  "mio-anilist",
  "mio-core",
  "mio-dev",
@@ -3997,6 +4009,7 @@ dependencies = [
  "mio-system",
  "mio-torrent",
  "mio-update",
+ "qrcodegen",
  "raw-window-handle",
  "serde",
  "serde_json",
@@ -5009,6 +5022,12 @@ name = "pxfm"
 version = "0.1.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
+
+[[package]]
+name = "qrcodegen"
+version = "1.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4339fc7a1021c9c1621d87f5e3505f2805c8c105420ba2f2a4df86814590c142"
 
 [[package]]
 name = "quanta"
