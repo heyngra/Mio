@@ -1,6 +1,8 @@
 import { Theme, Focus } from "../theme.slint";
 import { SeriesData, SourceData } from "../types.slint";
+import { FileData } from "../types.slint";
 import { Poster, ListDot } from "card.slint";
+import { ListMenu } from "../overlays/list-menu.slint";
 import { Button } from "../components/button.slint";
 import { Tag } from "../components/tag.slint";
 import { Chip } from "../components/chip.slint";
@@ -120,6 +122,8 @@ export component SeriesScreen inherits Rectangle {
         ? ceil(root.data.related.length / root.poster-cols) * (root.poster-h + root.grid-gap)
         : root.data.tab == 2
         ? ceil(root.data.characters.length / root.person-cols) * (root.person-h + root.grid-gap)
+        : root.data.tab == 3
+        ? root.data.files.length * 64px + 2px
         : root.data.episodes.length * root.row-step;
     private property <length> synopsis-w: min(850px, root.width - 2 * root.side - 354px);
     private property <length> synopsis-clamp: 74.4px;
@@ -423,6 +427,8 @@ export component SeriesScreen inherits Rectangle {
                 icon: Icons.list-checks;
                 focused: root.focus-part == 0 && root.action == 1;
                 clicked => {
+                    ListMenu.anchor-x = self.absolute-position.x;
+                    ListMenu.anchor-y = self.absolute-position.y;
                     root.action-picked(1);
                 }
             }
@@ -431,6 +437,8 @@ export component SeriesScreen inherits Rectangle {
                 text: root.data.list-line;
                 focused: root.focus-part == 0 && root.action == 1;
                 clicked => {
+                    ListMenu.anchor-x = self.absolute-position.x;
+                    ListMenu.anchor-y = self.absolute-position.y;
                     root.action-picked(1);
                 }
             }
@@ -487,6 +495,8 @@ export component SeriesScreen inherits Rectangle {
                 text: root.data.list-line;
                 focused: root.focus-part == 0 && root.action == 1;
                 clicked => {
+                    ListMenu.anchor-x = self.absolute-position.x;
+                    ListMenu.anchor-y = self.absolute-position.y;
                     root.action-picked(1);
                 }
             }
@@ -633,6 +643,83 @@ export component SeriesScreen inherits Rectangle {
                 focused: root.focus-part == 2 && i == root.episode;
                 clicked => {
                     root.related-picked(i);
+                }
+            }
+        }
+        if root.data.tab == 3: Rectangle {
+            x: root.side;
+            y: root.body-top;
+            width: parent.width - 2 * root.side;
+            height: root.data.files.length * 64px + 2px;
+            border-radius: 18px;
+            background: Theme.surface;
+            border-width: 0.8px;
+            border-color: Theme.line;
+            clip: true;
+            for row[i] in root.data.files: Rectangle {
+                x: 0px;
+                y: 1px + i * 64px;
+                width: parent.width;
+                height: 64px;
+                background: file-area.has-hover ? Theme.surface-2 : transparent;
+                HorizontalLayout {
+                    padding-left: 18px;
+                    padding-right: 18px;
+                    spacing: 16px;
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 40px;
+                            height: 40px;
+                            border-radius: Theme.r-small;
+                            background: row.accent ? Theme.accent-soft : Theme.surface-2;
+                            Icon {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                source: Icons.film;
+                                tint: row.accent ? Theme.accent : Theme.dim;
+                                size: 20px;
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+                        horizontal-stretch: 1;
+                        Text {
+                            text: row.title;
+                            color: Theme.text;
+                            font-size: 16px;
+                            font-weight: 600;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: row.meta;
+                            color: Theme.dim;
+                            font-size: 14px;
+                            overflow: elide;
+                        }
+                    }
+                    if row.tag != "": VerticalLayout {
+                        alignment: center;
+                        Tag {
+                            text: row.tag;
+                            icon: row.tag-icon;
+                            kind: row.tag_kind;
+                        }
+                    }
+                }
+                if i < root.data.files.length - 1: Rectangle {
+                    x: 1px;
+                    y: parent.height - 1px;
+                    width: parent.width - 2px;
+                    height: 1px;
+                    background: Theme.line;
+                }
+                file-area := TouchArea {
+                    clicked => {
+                        root.related-picked(i);
+                    }
                 }
             }
         }
@@ -857,8 +944,10 @@ export component SeriesScreen inherits Rectangle {
         ? root.body-top + floor(root.episode / root.poster-cols) * (root.poster-h + root.grid-gap)
         : root.data.tab == 2
         ? root.body-top + floor(root.episode / root.person-cols) * (root.person-h + root.grid-gap)
+        : root.data.tab == 3
+        ? root.body-top + 1px + root.episode * 64px
         : root.body-top + root.episode * root.row-step;
-    private property <length> ring-h: root.data.tab == 1 ? root.poster-h : root.data.tab == 2 ? root.person-h : root.row-h;
+    private property <length> ring-h: root.data.tab == 3 ? 64px : root.data.tab == 1 ? root.poster-h : root.data.tab == 2 ? root.person-h : root.row-h;
     changed focus-part => {
         if root.focus-part == 4 {
             page.content-y = 0px;

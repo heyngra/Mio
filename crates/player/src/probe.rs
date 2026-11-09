@@ -13,6 +13,7 @@ use crate::thumbs::wait_for;
 pub struct MediaInfo {
     pub duration: Option<f64>,
     pub video: Option<String>,
+    pub height: Option<u32>,
     pub audio: Vec<String>,
     pub subs: Vec<String>,
 }
@@ -144,6 +145,7 @@ fn read(mpv: &Mpv) -> MediaInfo {
             Some("video") if get("albumart").as_deref() != Some("yes") => {
                 if info.video.is_none() {
                     info.video = get("codec").filter(|c| !c.is_empty());
+                    info.height = get("demux-h").and_then(|h| h.trim().parse().ok());
                 }
             }
             Some("audio") => info.audio.extend(lang),
