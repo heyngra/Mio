@@ -55,6 +55,16 @@ pub fn episode_label(parsed: &ParsedName) -> Option<String> {
     }
 }
 
+pub fn spelled_label(label: &str) -> String {
+    match label
+        .strip_prefix('E')
+        .filter(|n| n.starts_with(|c: char| c.is_ascii_digit()))
+    {
+        Some(number) => format!("Episode {number}"),
+        None => label.to_string(),
+    }
+}
+
 pub fn display_title(path: &Path) -> String {
     let name = file_name(path);
     let parsed = parse_filename(&name);

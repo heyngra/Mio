@@ -1,5 +1,6 @@
 pub mod hwdec;
 mod mpv;
+mod probe;
 mod thumbs;
 
 use std::collections::VecDeque;
@@ -14,6 +15,7 @@ use mio_core::chapters::Chapter;
 use mpv::{Event, ObserveKind, Value};
 
 pub use mpv::{GlResolver, NativeDisplay};
+pub use probe::{MediaInfo, Prober};
 pub use thumbs::{Frame, Thumbnailer};
 
 use mpv::Player as Mpv;
@@ -52,6 +54,7 @@ pub struct Track {
     pub codec: Option<String>,
     pub default: bool,
     pub external: bool,
+    pub channels: Option<u32>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -132,6 +135,7 @@ enum Command {
     },
     Stop,
     AddSub(SubSource),
+    AddSubFile(String),
     Pause(bool),
     SeekRelative(f64),
     SeekAbsolute(f64),
@@ -232,6 +236,10 @@ impl Core {
                 codec: non_empty(self.mpv.get_string(&key("codec"))),
                 default: parse_flag(self.mpv.get_string(&key("default")).as_deref()),
                 external: parse_flag(self.mpv.get_string(&key("external")).as_deref()),
+                channels: self
+                    .mpv
+                    .get_string(&key("demux-channel-count"))
+                    .and_then(|s| s.trim().parse().ok()),
             };
             match kind {
                 TrackKind::Audio => state.audio_tracks.push(track),
@@ -396,6 +404,7 @@ impl Core {
                 self.pending_subs.lock().unwrap().clear();
                 self.mpv.command(&["stop"])
             }
+            Command::AddSubFile(path) => self.mpv.command(&["sub-add", &path, "select"]),
             Command::AddSub(sub) => {
                 if self.state.lock().unwrap().loaded {
                     self.add_sub(&sub);
@@ -653,6 +662,10 @@ impl Player {
         self.send(Command::AddSub(SubSource { text, title, lang }));
     }
 
+    pub fn add_subtitle_file(&self, path: &Path) {
+        self.send(Command::AddSubFile(path.to_string_lossy().into_owned()));
+    }
+
     pub fn set_pause(&self, paused: bool) {
         self.send(Command::Pause(paused));
     }
@@ -821,6 +834,7 @@ mod tests {
             codec: None,
             default: true,
             external: false,
+            channels: None,
         });
         state.reset_for_load();
         assert!(state.paused);

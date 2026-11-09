@@ -28,6 +28,9 @@ pub struct WatchRecord {
 
 pub trait Store: Send + Sync {
     fn is_persistent(&self) -> bool;
+    fn data_dir(&self) -> Option<PathBuf> {
+        None
+    }
     fn watch(&self, key: &MediaKey) -> Result<Option<WatchRecord>>;
     fn save_watch(&self, record: &WatchRecord) -> Result<()>;
     fn history(&self, limit: usize) -> Result<Vec<WatchRecord>>;

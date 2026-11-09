@@ -15,7 +15,10 @@ use crate::icons::icon;
 use crate::input::{Input, Key};
 use crate::nav::ListNav;
 use crate::rows::{Marker, Row};
-use crate::screen::Action;
+use mio_sources::local::EntryKind;
+
+use crate::browser::{BrowserState, Location};
+use crate::screen::{Action, BrowseMode};
 use crate::series::SeriesState;
 use crate::status::volume_icon;
 use crate::tracks::Menu;
@@ -335,7 +338,111 @@ impl App {
         ))
     }
 
+    fn subtitle_file_rows(browser: &BrowserState) -> (Vec<Row>, String, String) {
+        let mut rows = vec![Row::new(0, "Back").icon("chevron-left")];
+        let mut heading = "Load from a drive".to_string();
+        let mut note = String::new();
+        match browser.location {
+            Location::Places => {
+                rows.extend(browser.places.iter().enumerate().map(|(i, place)| {
+                    Row::new(i + 1, place.name.clone())
+                        .subtitle(place.detail.clone())
+                        .icon("hard-drive")
+                }));
+            }
+            Location::Dir(_) => {
+                rows.extend(browser.entries.iter().enumerate().map(|(i, entry)| {
+                    let kind = if entry.kind == EntryKind::Dir {
+                        "folder"
+                    } else {
+                        "captions"
+                    };
+                    Row::new(i + 1, entry.name.clone()).icon(kind)
+                }));
+                if let Some((name, _)) = browser.crumbs().pop() {
+                    heading = name;
+                }
+                if browser.entries.is_empty() {
+                    note = "No subtitles here".to_string();
+                }
+            }
+        }
+        (rows, heading, note)
+    }
+
+    fn open_subtitle_files(&mut self) {
+        let places: Vec<_> = self.places().into_iter().filter(|p| !p.locked).collect();
+        let mut browser = BrowserState::new(BrowseMode::PickSubtitle, places);
+        let folder = self
+            .playing
+            .as_ref()
+            .filter(|p| !p.stream)
+            .and_then(|_| self.view.file_dir.clone())
+            .filter(|dir| dir.is_dir());
+        if let Some(dir) = folder {
+            browser.enter_dir(dir);
+        }
+        self.view.sub_files = Some(browser);
+        self.subtitle_files_moved();
+    }
+
+    fn subtitle_files_moved(&mut self) {
+        let count = self
+            .view
+            .sub_files
+            .as_ref()
+            .map_or(0, |b| b.row_count() + 1);
+        if let Some((_, nav)) = &mut self.view.menu {
+            *nav = ListNav::new(count);
+        }
+        self.sync_menu();
+    }
+
+    fn close_subtitle_files(&mut self) {
+        self.view.sub_files = None;
+        let nav = Menu::Subs.nav(&self.pstate);
+        if let Some((_, current)) = &mut self.view.menu {
+            *current = nav;
+        }
+        self.sync_menu();
+    }
+
+    fn subtitle_files_back(&mut self) {
+        if self
+            .view
+            .sub_files
+            .as_mut()
+            .is_some_and(BrowserState::go_up)
+        {
+            self.subtitle_files_moved();
+        } else {
+            self.close_subtitle_files();
+        }
+    }
+
+    fn subtitle_file_picked(&mut self, index: usize) {
+        if index == 0 {
+            self.subtitle_files_back();
+            return;
+        }
+        let picked = self
+            .view
+            .sub_files
+            .as_mut()
+            .and_then(|b| b.activate(index - 1));
+        match picked {
+            Some(action @ Action::LoadSubtitle(_)) => {
+                self.handle(action);
+                self.close_subtitle_files();
+            }
+            _ => self.subtitle_files_moved(),
+        }
+    }
+
     fn sheet_rows(&self, menu: Menu) -> (Vec<Row>, String, String) {
+        if let Some(browser) = self.view.sub_files.as_ref().filter(|_| menu == Menu::Subs) {
+            return Self::subtitle_file_rows(browser);
+        }
         match menu {
             Menu::Episodes => {
                 if let Some(stream) = self.stream_episode_rows() {
@@ -432,6 +539,9 @@ impl App {
     }
 
     fn sheet_controls(&self, menu: Menu) -> (Vec<StepData>, Vec<OptionData>, Vec<SwitchData>) {
+        if self.view.sub_files.is_some() {
+            return (Vec::new(), Vec::new(), Vec::new());
+        }
         let t = &self.tune;
         let step = |label: &str, value: String| StepData {
             label: label.into(),
@@ -488,6 +598,7 @@ impl App {
 
     pub(super) fn open_sheet(&mut self, menu: Menu) {
         let menu = self.available_menu(menu);
+        self.view.sub_files = None;
         if menu == Menu::Episodes
             && let Some((id, ..)) = self.stream_show()
         {
@@ -516,8 +627,23 @@ impl App {
         }
     }
 
+    pub(super) fn tracks_changed(&mut self) {
+        if self.view.sub_files.is_some() {
+            return;
+        }
+        let nav = match &self.view.menu {
+            Some((menu @ (Menu::Subs | Menu::Audio), _)) => menu.nav(&self.pstate),
+            _ => return,
+        };
+        if let Some((_, current)) = &mut self.view.menu {
+            *current = nav;
+        }
+        self.sync_menu();
+    }
+
     pub(super) fn close_menu(&mut self) {
         self.view.menu = None;
+        self.view.sub_files = None;
         self.sync_menu();
         self.poke_overlay(true);
     }
@@ -526,6 +652,14 @@ impl App {
         let Some((menu, _)) = self.view.menu else {
             return;
         };
+        if self.view.sub_files.is_some() {
+            self.subtitle_file_picked(index);
+            return;
+        }
+        if menu == Menu::Subs && index == self.pstate.sub_tracks.len() + 1 {
+            self.open_subtitle_files();
+            return;
+        }
         let state = &self.pstate;
         match menu {
             Menu::Audio => self
@@ -641,7 +775,11 @@ impl App {
 
     pub(super) fn input_menu(&mut self, input: Input) -> Option<Action> {
         if input.is_back() {
-            self.close_menu();
+            if self.view.sub_files.is_some() {
+                self.subtitle_files_back();
+            } else {
+                self.close_menu();
+            }
             return None;
         }
         let Some((menu, nav)) = &mut self.view.menu else {
@@ -653,7 +791,7 @@ impl App {
                 let index = nav.index();
                 self.pick(index);
             }
-            Key::Left | Key::Right if menu != Menu::Chapters => {
+            Key::Left | Key::Right if menu != Menu::Chapters && self.view.sub_files.is_none() => {
                 let delta = if input.key == Key::Right { 1 } else { 3 };
                 let tab = (menu.tab() + delta) % 4;
                 self.open_sheet(Menu::from_tab(tab));

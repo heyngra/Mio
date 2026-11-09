@@ -78,6 +78,10 @@ impl Store for AliasStore {
         self.inner.is_persistent()
     }
 
+    fn data_dir(&self) -> Option<std::path::PathBuf> {
+        self.inner.data_dir()
+    }
+
     fn watch(&self, key: &MediaKey) -> Result<Option<WatchRecord>> {
         let episode = self.inner.watch(&self.episode_key(key))?;
         let own = self.inner.watch(key)?;

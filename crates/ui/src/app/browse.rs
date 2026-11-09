@@ -1,18 +1,19 @@
 use std::sync::Arc;
 
-use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
+use std::path::{Path, PathBuf};
+
+use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 
 use mio_anilist::{ArtKind, Filter, Show};
 use mio_core::library::{Episode, Series};
 use mio_core::resume::ResumeState;
 use mio_sources::drives::{self, Place};
-use mio_sources::local::EntryKind;
+use mio_sources::local::{DirEntry, EntryKind};
 
 use super::picker::Pick;
 use super::{App, ListFacet, ShelfKind};
 use crate::art;
-use crate::browser::Location;
-use crate::browser::human_size;
+use crate::browser::{BrowserState, Location, folder_meta, human_size, video_meta};
 use crate::calendar;
 use crate::home::{Card, Cell, format_of};
 use crate::icons::icon;
@@ -1667,9 +1668,7 @@ impl App {
                 let readonly = place.path.starts_with("/run/mio/mnt");
                 DriveData {
                     name: place.name.clone().into(),
-                    subtitle: if place.locked {
-                        SharedString::from("BitLocker")
-                    } else if place.detail.is_empty() {
+                    subtitle: if place.detail.is_empty() {
                         place.path.display().to_string().into()
                     } else {
                         place.detail.as_str().into()
@@ -1682,16 +1681,25 @@ impl App {
                     } else {
                         SharedString::new()
                     },
-                    tag_kind: SharedString::new(),
-                    tag_icon: Default::default(),
+                    tag_kind: if place.locked {
+                        SharedString::from("warn")
+                    } else {
+                        SharedString::new()
+                    },
+                    tag_icon: if place.locked {
+                        icon("lock")
+                    } else {
+                        Default::default()
+                    },
                     on: if browser.location == Location::Places {
                         i == browser.nav.index()
                     } else {
-                        here.is_some_and(|dir| dir == place.path)
+                        here.is_some_and(|dir| dir.starts_with(&place.path))
                     },
-                    icon: icon(if place.locked { "lock" } else { "hard-drive" }),
+                    icon: icon("hard-drive"),
                 }
             })
+            .chain(self.stick_card())
             .collect();
         let crumbs = browser
             .crumbs()
@@ -1702,34 +1710,9 @@ impl App {
             .entries
             .iter()
             .enumerate()
-            .map(|(i, entry)| {
-                let (tag, tag_kind) = browser.watch_state(i, &*self.store);
-                let size = human_size(entry.size);
-                let (kind, meta) = match entry.kind {
-                    EntryKind::Dir => (0, SharedString::from("Folder")),
-                    EntryKind::Video => {
-                        let label = crate::fmt::episode_label(&mio_core::parse::parse_filename(
-                            &entry.name,
-                        ));
-                        let meta = match label {
-                            Some(label) => format!("{label} · {size}"),
-                            None => size,
-                        };
-                        (1, meta.into())
-                    }
-                    EntryKind::Other => (2, size.into()),
-                };
-                FileData {
-                    title: entry.name.clone().into(),
-                    meta,
-                    kind,
-                    accent: false,
-                    tag: tag.into(),
-                    tag_kind: tag_kind.into(),
-                    tag_icon: Default::default(),
-                }
-            })
+            .map(|(i, entry)| self.file_row(browser, i, entry))
             .collect();
+        self.ask_file_details(browser);
         b.set_files(FilesData {
             drives: ModelRc::new(VecModel::from(drives)),
             crumbs: ModelRc::new(VecModel::from(crumbs)),
@@ -1738,6 +1721,86 @@ impl App {
             places: browser.location == Location::Places,
             picking: browser.mode == crate::screen::BrowseMode::PickTorrent,
         });
+    }
+
+    fn stick_card(&self) -> Option<DriveData> {
+        if !self.data.on_stick() {
+            return None;
+        }
+        let (used, share) = self.stick_usage.unwrap_or((0, None));
+        let saving = self.data.saving();
+        Some(DriveData {
+            name: "Mio stick".into(),
+            subtitle: if used > 0 {
+                format!("Settings and history · {} used", human_size(used)).into()
+            } else {
+                "Settings and history".into()
+            },
+            progress: share.unwrap_or(-1.0),
+            tag: if saving { "Saving" } else { "Not saving" }.into(),
+            tag_kind: if saving { "ok" } else { "warn" }.into(),
+            tag_icon: Default::default(),
+            on: false,
+            icon: icon("usb"),
+        })
+    }
+
+    fn file_row(&self, browser: &BrowserState, i: usize, entry: &DirEntry) -> FileData {
+        let (tag, tag_kind) = browser.watch_state(i, &*self.store);
+        let watched = tag_kind == "ok";
+        let (kind, meta, accent) = match entry.kind {
+            EntryKind::Dir => (0, folder_meta(entry), true),
+            EntryKind::Video => (
+                1,
+                video_meta(entry, self.file_info.get(&entry.path)),
+                !watched,
+            ),
+            EntryKind::Other => (2, human_size(entry.size), false),
+        };
+        FileData {
+            title: entry.name.clone().into(),
+            meta: meta.into(),
+            kind,
+            accent,
+            tag: tag.into(),
+            tag_kind: tag_kind.into(),
+            tag_icon: if watched {
+                icon("check")
+            } else {
+                Default::default()
+            },
+        }
+    }
+
+    fn ask_file_details(&self, browser: &BrowserState) {
+        let Some(prober) = &self.prober else { return };
+        let dir = browser.current_dir().map(Path::to_path_buf);
+        if *self.probed_dir.borrow() == dir {
+            return;
+        }
+        self.probed_dir.replace(dir);
+        prober.want(
+            browser
+                .entries
+                .iter()
+                .filter(|e| e.kind == EntryKind::Video && !self.file_info.contains_key(&e.path))
+                .map(|e| e.path.clone())
+                .collect(),
+        );
+    }
+
+    pub(super) fn file_details_ready(&mut self, path: PathBuf, info: mio_player::MediaInfo) {
+        self.file_info.insert(path.clone(), info);
+        if self.screen != Screen::Browser {
+            return;
+        }
+        let Some(ui) = self.ui() else { return };
+        let Some(browser) = &self.browser else { return };
+        let Some(i) = browser.entries.iter().position(|e| e.path == path) else {
+            return;
+        };
+        let row = self.file_row(browser, i, &browser.entries[i]);
+        ui.global::<Browse>().get_files().rows.set_row_data(i, row);
     }
 
     pub(super) fn input_files(&mut self, input: Input) -> Option<Action> {
@@ -1791,6 +1854,10 @@ impl App {
         let Some(browser) = &mut self.browser else {
             return;
         };
+        if index == browser.places.len() {
+            self.open_storage_settings();
+            return;
+        }
         let Some(place) = browser.places.get(index) else {
             return;
         };
@@ -1800,6 +1867,17 @@ impl App {
         }
         browser.enter_dir(place.path.clone());
         self.sync_files();
+    }
+
+    fn open_storage_settings(&mut self) {
+        self.handle(Action::OpenSettings);
+        if let Some(storage) = crate::settings::Category::ALL
+            .iter()
+            .position(|c| *c == crate::settings::Category::Storage)
+        {
+            self.settings.select_category(storage);
+            self.show_screen();
+        }
     }
 
     fn locked_drive_toast(&mut self) {
