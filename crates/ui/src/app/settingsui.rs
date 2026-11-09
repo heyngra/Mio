@@ -1,7 +1,7 @@
 use std::sync::atomic::Ordering;
 
 use mio_system::{timezone, wired_up};
-use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, TimerMode, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, TimerMode, VecModel};
 
 use super::{App, with_app};
 use crate::icons;
@@ -10,7 +10,7 @@ use crate::screen::{Action, Screen};
 use crate::settings::{Adjusted, PageGroup, PageRow, SettingsView};
 use crate::theme::Theme;
 use crate::wifi_screen::{Adapter, NetAction};
-use crate::{AccountData, Settings, SettingsGroupData, SettingsRowData};
+use crate::{Settings, SettingsGroupData, SettingsRowData};
 
 impl App {
     pub(super) fn settings_slider(&mut self, id: usize, fraction: f32) {
@@ -240,6 +240,7 @@ impl App {
             developer: self.developer,
             dev_paired: &dev_paired,
             remote_control: self.devlink.control,
+            primary: &self.accounts_primary_name(),
         };
         let page = self.settings.page(&view);
         let key_stop = if self.settings.in_page {
@@ -259,8 +260,8 @@ impl App {
         settings.set_key_stop(key_stop);
         settings.set_nav_focused(!self.settings.in_page);
         settings.set_checking(page.checking);
-        settings.set_anilist(tracker((2, 169, 255), "AL", "AniList"));
-        settings.set_mal(tracker((46, 81, 162), "MAL", "MyAnimeList"));
+        settings.set_anilist(self.account_data(mio_accounts::Provider::Anilist));
+        settings.set_mal(self.account_data(mio_accounts::Provider::Mal));
         if self.wifi_live() && !self.wifi_timer.running() {
             self.wifi_refresh();
             self.wifi_timer
@@ -339,19 +340,6 @@ fn to_row(row: &PageRow) -> SettingsRowData {
         },
         divider: row.divider,
         danger: row.danger,
-    }
-}
-
-fn tracker(logo: (u8, u8, u8), text: &str, name: &str) -> AccountData {
-    AccountData {
-        logo: Color::from_rgb_u8(logo.0, logo.1, logo.2),
-        logo_text: text.into(),
-        name: name.into(),
-        primary: false,
-        signed_in: false,
-        line: SharedString::new(),
-        episodes: SharedString::new(),
-        days: SharedString::new(),
     }
 }
 

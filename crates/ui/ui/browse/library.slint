@@ -5,18 +5,18 @@ import { Icon } from "../components/icon.slint";
 import { Poster } from "card.slint";
 import { FilterSeg } from "../components/seg.slint";
 import { Chip } from "../components/chip.slint";
+import { LibraryMenu } from "../overlays/library-menu.slint";
 
 export component LibraryScreen inherits Rectangle {
-    in property <[FilterItem]> status;
-    in property <int> status-index: 0;
     in property <[FilterItem]> chips;
+    in property <[FilterItem]> chips2;
     in property <FilterItem> sort;
     in property <[CardData]> grid;
     in property <int> focus-row: 0;
     in property <int> focus-index: 0;
     in property <int> selected: 0;
     in property <int> view: 0;
-    callback status-picked(int);
+    callback card-held(int);
     callback chip-picked(int);
     callback card-clicked(int);
     callback cols-changed(int);
@@ -29,10 +29,30 @@ export component LibraryScreen inherits Rectangle {
     private property <length> col-w: (root.width - 2 * root.side - (root.cols - 1) * root.gap) / root.cols;
     private property <length> card-w: 178px;
     private property <length> cell-h: root.card-w * 1.5 + 50.8px + root.row-gap;
-    private property <length> seg-h: 49.6px;
     private property <length> chip-h: 40px;
-    private property <length> grid-y: 236.2px;
+    private property <length> grid-y: 102px + 2 * root.chip-h + 12px + 24px;
 
+    private property <bool> menu-open: LibraryMenu.open;
+    private property <length> selected-left: root.absolute-position.x + grid-view.x + mod(root.selected, root.cols) * (root.col-w + root.gap) + 5px;
+    private property <length> selected-top: root.absolute-position.y + grid-view.y + floor(root.selected / root.cols) * root.cell-h + 5px + grid-view.content-y;
+
+    function place-menu() {
+        if (root.menu-open) {
+            LibraryMenu.card-x = root.selected-left;
+            LibraryMenu.card-y = root.selected-top;
+            LibraryMenu.card-w = root.card-w;
+        }
+    }
+
+    changed menu-open => {
+        root.place-menu();
+    }
+    changed selected-left => {
+        root.place-menu();
+    }
+    changed selected-top => {
+        root.place-menu();
+    }
     changed cols => {
         root.cols-changed(root.cols);
     }
@@ -52,25 +72,16 @@ export component LibraryScreen inherits Rectangle {
         letter-spacing: -0.6px;
         vertical-alignment: center;
     }
-    FilterSeg {
-        x: root.side;
-        y: 102px;
-        items: root.status;
-        current: root.status-index;
-        focused: root.focus-row == 2 ? root.focus-index : -1;
-        picked(i) => {
-            root.status-picked(i);
-        }
-    }
     HorizontalLayout {
         x: root.side;
-        y: 172.4px;
-        width: parent.width - 2 * root.side - 135.6px;
+        y: 102px;
+        width: parent.width - 2 * root.side;
         height: root.chip-h;
-        spacing: 12px;
+        spacing: 10px;
         for chip[i] in root.chips: Chip {
-            text: chip.label;
+            text: chip.count != "" ? chip.label + "  " + chip.count : chip.label;
             icon: chip.icon;
+            dot: chip.dot;
             icon-size: 16px;
             on: chip.on;
             focused: root.focus-row == 1 && root.focus-index == i;
@@ -81,28 +92,46 @@ export component LibraryScreen inherits Rectangle {
         Rectangle {
             horizontal-stretch: 1;
         }
+    }
+    HorizontalLayout {
+        x: root.side;
+        y: 102px + root.chip-h + 12px;
+        width: parent.width - 2 * root.side;
+        height: root.chip-h;
+        spacing: 10px;
+        for chip[j] in root.chips2: Chip {
+            text: chip.label;
+            icon: chip.icon;
+            icon-size: 16px;
+            on: chip.on;
+            focused: root.focus-row == 1 && root.focus-index == root.chips.length + j;
+            clicked => {
+                root.chip-picked(root.chips.length + j);
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+        }
         Chip {
             text: root.sort.label;
             icon: root.sort.icon;
             icon-size: 16px;
             on: root.sort.on;
-            focused: root.focus-row == 1 && root.focus-index == root.chips.length;
+            focused: root.focus-row == 1 && root.focus-index == root.chips.length + root.chips2.length;
             clicked => {
-                root.chip-picked(root.chips.length);
+                root.chip-picked(root.chips.length + root.chips2.length);
             }
         }
-    }
-    FilterSeg {
-        x: parent.width - root.side - 123.6px;
-        y: 167.6px;
-        items: [
-            { label: "", icon: Icons.layout-grid, count: "", on: root.view == 0, disabled: false },
-            { label: "", icon: Icons.list, count: "", on: root.view == 1, disabled: false },
-        ];
-        names: ["Grid", "List"];
-        current: root.view;
-        picked(i) => {
-            root.view-picked(i);
+        FilterSeg {
+            items: [
+                { label: "", icon: Icons.layout-grid, count: "", on: root.view == 0, disabled: false },
+                { label: "", icon: Icons.list, count: "", on: root.view == 1, disabled: false },
+            ];
+            names: ["Grid", "List"];
+            current: root.view;
+            picked(i) => {
+                root.view-picked(i);
+            }
         }
     }
 
@@ -119,8 +148,12 @@ export component LibraryScreen inherits Rectangle {
             card-width: root.card-w;
             data: card;
             focused: i == root.selected && root.focus-row == 0;
+            holdable: true;
             clicked => {
                 root.card-clicked(i);
+            }
+            held => {
+                root.card-held(i);
             }
         }
     }

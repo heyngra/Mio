@@ -229,13 +229,18 @@ impl App {
                         self.store.save_watch(&WatchRecord {
                             position: r.duration,
                             updated_at: now,
-                            ..r
+                            ..r.clone()
                         })
                     } else {
                         self.store.forget_watch(&r.key)
                     };
                     if let Err(e) = result {
                         eprintln!("mio: cannot change the history: {e:#}");
+                    }
+                    if item == Item::Watched
+                        && let Some((show, episode)) = self.key_for_write(&r.key, series)
+                    {
+                        self.mark_watched_on_list(show, episode);
                     }
                 }
                 self.rebuild_home();

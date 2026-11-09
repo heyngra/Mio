@@ -1,16 +1,19 @@
 import { Theme } from "../theme.slint";
 import { Icon } from "icon.slint";
 import { FocusRing } from "focus-ring.slint";
+import { ListDot } from "../browse/card.slint";
 
 export component Chip inherits Rectangle {
     in property <string> text;
     in property <image> icon;
     in property <length> icon-size: 20px;
     in property <bool> icon-right: false;
+    in property <int> dot: 0;
     in property <bool> on: false;
     in property <bool> focused: false;
     callback clicked();
-    private property <length> icon-w: root.icon.width > 0 ? root.icon-size + 8px : 0px;
+    private property <length> dot-w: root.dot > 0 ? 18px : 0px;
+    private property <length> icon-w: root.dot-w + (root.icon.width > 0 ? root.icon-size + 8px : 0px);
     height: 40px;
     width: root.icon-w + label.preferred-width + 33.6px;
     border-radius: 20px;
@@ -18,7 +21,7 @@ export component Chip inherits Rectangle {
     border-width: 1px;
     border-color: on ? Theme.accent.with-alpha(0.45) : Theme.line;
     if root.icon.width > 0: Rectangle {
-        x: root.icon-right ? parent.width - root.icon-size - 16px : 16px;
+        x: root.icon-right ? parent.width - root.icon-size - 16px : 16px + root.dot-w;
         y: (parent.height - root.icon-size) / 2;
         width: root.icon-size;
         height: root.icon-size;
@@ -31,6 +34,11 @@ export component Chip inherits Rectangle {
             tint: root.on ? Theme.accent : Theme.dim;
             size: root.icon-size;
         }
+    }
+    if root.dot > 0: ListDot {
+        x: 16px;
+        y: (parent.height - self.height) / 2;
+        status: root.dot;
     }
     label := Text {
         x: root.icon-right ? 16px : 16px + root.icon-w;

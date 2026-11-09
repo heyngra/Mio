@@ -1,0 +1,71 @@
+# List sync against .local/mocks/lists.py. Start it, run .local/mocks/accounts-vm.sh, then this; accounts-check.sh does both and checks the recorded writes.
+expect up screen=Home
+tap Settings
+until screen=Settings
+tap Accounts
+tap "Sign in"
+until text:mockanilist --timeout 15
+tap "Sign in"
+until text:mockmal --timeout 15
+tap Home
+until screen=Home
+until "text:New episodes" --timeout 20
+expect "!text:E8 · Next up" "!text:E6 · Next up"
+shot -o ${OUT}/home.png
+until "!text:Signed in to" --timeout 15
+idle --secs 5
+tap Library
+until screen=Library
+tap "Mock Alpha"
+until screen=Series --timeout 8
+key ret
+until playing --timeout 15
+player seek 75
+until "playing.position>73" --timeout 8
+key esc
+until screen=Series --timeout 10
+tap Home
+until "text:E9 · Next up" --timeout 10
+tap Schedule
+until screen=Schedule
+until "text:Mock Beta" --timeout 15
+shot -o ${OUT}/schedule.png
+tap Library
+until screen=Library
+tap "On this PC"
+tap "Mock Epsilon"
+until screen=Series --timeout 8
+key ret
+until playing --timeout 15
+player seek 75
+until "playing.position>73" --timeout 8
+key esc
+until "text:Move to Watching?" --timeout 10
+expect "text:Yes" "text:No"
+tap Yes
+until "!text:Move to Watching?" --timeout 8
+key esc
+until screen=Library --timeout 8
+tap "Mock Theta"
+until screen=Series --timeout 8
+key ret
+until playing --timeout 15
+player seek 75
+until "playing.position>73" --timeout 8
+key esc
+until "text:Move to Watching?" --timeout 10
+tap No
+until "!text:Move to Watching?" --timeout 8
+key esc
+until screen=Library --timeout 8
+tap "Mock Zeta"
+until screen=Series --timeout 8
+key ret
+until playing --timeout 15
+player seek 75
+until "playing.position>73" --timeout 8
+key esc
+until screen=Series --timeout 10
+key esc
+until screen=Library --timeout 8
+logs --since last --errors

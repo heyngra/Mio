@@ -77,13 +77,26 @@ export component Toast inherits Rectangle {
             }
             if root.data.action != "": Rectangle {
                 height: 44px + 10px;
-                Button {
+                HorizontalLayout {
                     y: 10px;
                     x: 0px;
-                    small: true;
-                    text: root.data.action;
-                    clicked => {
-                        root.action();
+                    height: 44px;
+                    spacing: 8px;
+                    alignment: start;
+                    Button {
+                        small: true;
+                        text: root.data.action;
+                        kind: root.data.dismiss != "" ? "primary" : "normal";
+                        clicked => {
+                            root.action();
+                        }
+                    }
+                    if root.data.dismiss != "": Button {
+                        small: true;
+                        text: root.data.dismiss;
+                        clicked => {
+                            root.dismiss();
+                        }
                     }
                 }
             }

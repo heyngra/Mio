@@ -30,6 +30,7 @@ pub struct Show {
     pub episodes_at: i64,
     pub next_episode: Option<u32>,
     pub next_airing: Option<i64>,
+    pub last_aired: Option<(u32, i64)>,
     pub related: Vec<Related>,
     pub characters: Vec<Character>,
     pub full: bool,

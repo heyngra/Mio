@@ -146,6 +146,10 @@ impl Store for AliasStore {
         self.inner.settings_with_prefix(prefix)
     }
 
+    fn is_full(&self) -> bool {
+        self.inner.is_full()
+    }
+
     fn detach(&self) {
         self.inner.detach();
     }

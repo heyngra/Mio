@@ -51,31 +51,61 @@ SCREENS.home = (o = {}) => shell("home", `
   </div>
 `, { status: o.status || {} });
 
-SCREENS.library = () => {
-  const items = [
-    [FRIEREN, { count: 23, progress: 18 }], [APOTHECARY, { isNew: true, count: 1, progress: 92 }], [DANDADAN, { isNew: true, count: 2, progress: 20 }],
-    [SPY, { count: 5, progress: 55 }], [MOB, { count: 10, progress: 15 }], [BAKE, { src: "hard-drive", count: 12 }], [BEBOP, { src: "hard-drive" }],
-    [STEINS, { src: "hard-drive", count: 9, progress: 60 }], [VIOLET, { src: "hard-drive" }], [ABYSS, { src: "hard-drive", count: 13 }],
-    [EUPH, { src: "hard-drive" }], [VINLAND, { src: "magnet", count: 24 }], [JJK, {}], [CSM, {}],
-  ];
+const libFilters = (on = []) => {
+  const chip = (t, icon, n) => `<div class="chip ${on.includes(t) ? "on" : ""}">${icon ? ic(on.includes(t) ? "check" : icon, "i16") : ""}${t}${n != null ? ` <span class="faint">${n}</span>` : ""}</div>`;
+  const dot = (st, t, n) => `<div class="chip ${on.includes(t) ? "on" : ""}">${listDot(st)}${t} <span class="faint">${n}</span></div>`;
+  return `<div class="row gap8" style="flex-wrap:wrap">
+    ${chip("On this PC", "hard-drive", 38)}${chip("Streamed", "magnet", 4)}
+    <div style="width:1px;height:24px;background:var(--line);margin:0 4px"></div>
+    ${dot("watching", "Watching", 6)}${dot("planning", "Planning", 14)}${dot("completed", "Completed", 52)}${dot("rewatching", "Rewatching", 1)}${dot("paused", "Paused", 3)}${dot("dropped", "Dropped", 2)}
+    <div style="width:1px;height:24px;background:var(--line);margin:0 4px"></div>
+    ${chip("Movies")}<div class="chip">${ic("sliders-horizontal", "i16")}Genre</div>
+    <div class="grow"></div>
+    <div class="chip">${ic("arrow-up-down", "i16")}Last watched</div>
+    <div class="seg"><div class="on">${ic("layout-grid", "i20")}</div><div>${ic("list", "i20")}</div></div>
+  </div>`;
+};
+
+const libraryItems = () => [
+  [FRIEREN, { count: 23, progress: 18, src: "hard-drive", list: ["watching", "4/28"] }], [APOTHECARY, { isNew: true, count: 1, progress: 92, src: "hard-drive", list: ["watching", "9/24"] }],
+  [DANDADAN, { isNew: true, count: 2, progress: 20, list: ["watching", "5/12"] }], [SPY, { count: 5, progress: 55, src: "hard-drive", list: ["watching", "7/25"] }],
+  [VINLAND, { src: "magnet", count: 24, list: ["completed", "24/24"] }], [MOB, { count: 10, progress: 15, src: "hard-drive" }], [BAKE, { src: "hard-drive", count: 12 }],
+  [BEBOP, { src: "hard-drive", list: ["completed", "26/26"] }], [STEINS, { src: "hard-drive", count: 9, progress: 60, list: ["rewatching", "9/24"] }], [VIOLET, { src: "hard-drive" }],
+  [ABYSS, { src: "hard-drive", count: 13 }], [EUPH, { src: "magnet" }], [JJK, { list: ["planning", ""] }], [CSM, { list: ["dropped", "3/12"] }],
+];
+
+SCREENS.library = (o = {}) => {
   return shell("library", `
     <div class="row gap16" style="height:56px"><h1>Library</h1></div>
-    <div class="row gap12" style="margin-top:18px">
-      <div class="seg"><div class="on">${ic("hard-drive", "i20")}On this PC <span class="faint">38</span></div>
-        <div>Watching <span class="faint">6</span></div><div>Planning <span class="faint">14</span></div>
-        <div>Completed <span class="faint">52</span></div><div>Paused <span class="faint">3</span></div><div>Dropped <span class="faint">2</span></div></div>
-    </div>
-    <div class="row gap12" style="margin-top:16px">
-      <div class="chip on">${ic("check", "i16")}Unwatched</div><div class="chip">Airing</div><div class="chip">Movies</div>
-      <div class="chip">Downloaded from torrents</div><div class="chip">${ic("sliders-horizontal", "i16")}Genre</div>
-      <div class="grow"></div>
-      <div class="chip">${ic("arrow-up-down", "i16")}Last watched</div>
-      <div class="seg"><div class="on">${ic("layout-grid", "i20")}</div><div>${ic("list", "i20")}</div></div>
-    </div>
+    <div style="margin-top:18px">${libFilters(o.on || [])}</div>
     <div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:28px 20px;margin-top:24px">
-      ${items.map(([s, o]) => poster(s, { ...o, width: 0 })).join("")}
+      ${libraryItems().map(([s, x], i) => poster(s, { ...x, width: 0, focus: o.focus === i })).join("")}
     </div>`, { status: {} });
 };
+
+SCREENS["library-filtered"] = () => {
+  const items = libraryItems().filter(([, x]) => x.src === "hard-drive" && x.list && x.list[0] === "watching");
+  return shell("library", `
+    <div class="row gap16" style="height:56px"><h1>Library</h1></div>
+    <div style="margin-top:18px">${libFilters(["On this PC", "Watching"])}</div>
+    <div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:28px 20px;margin-top:24px">
+      ${items.map(([s, x]) => poster(s, { ...x, width: 0 })).join("")}
+    </div>`, { status: {} });
+};
+
+SCREENS["library-card-menu"] = () => over(SCREENS.library({ focus: 4 }), `<div class="menu" style="left:940px;top:300px">
+  <div class="mi on">${ic("play", "i20")}<span class="grow">Open</span></div>
+  <div class="mi">${ic("list", "i20")}<span class="grow">Episodes</span></div>
+  <div class="mi">${ic("list-plus", "i20")}<span class="grow">Add to list</span></div>
+  <div class="sepl"></div>
+  <div class="mi" style="color:var(--danger)">${ic("trash-2", "i20")}Delete</div></div>`);
+
+SCREENS["library-card-menu-drive"] = () => over(SCREENS.library({ focus: 0 }), `<div class="menu" style="left:150px;top:300px">
+  <div class="mi on">${ic("play", "i20")}<span class="grow">Open</span></div>
+  <div class="mi">${ic("list", "i20")}<span class="grow">Episodes</span></div>
+  <div class="mi">${ic("list-plus", "i20")}<span class="grow">Add to list</span></div></div>`);
+
+SCREENS["library-deleted"] = () => over(SCREENS.library({}), `<div class="toasts">${toast("trash-2", "info", "Deleted " + title(VINLAND), "", { action: "Undo", timer: 60 })}</div>`);
 
 SCREENS.series = (o = {}) => {
   const s = FRIEREN;
@@ -111,7 +141,7 @@ SCREENS.series = (o = {}) => {
         <div class="faint" style="font-weight:600">${s.title.native} · ${s.title.romaji}</div>
         <div class="title" style="font-size:42px;font-weight:800;letter-spacing:-1px;margin-top:4px">${title(s)}</div>
         <div class="row gap12" style="margin-top:12px;color:var(--dim);font-weight:500">
-          <span class="score">${ic("star")}${(s.averageScore / 10).toFixed(1)}</span><div class="sep"></div><span>TV · ${season(s)}</span>
+          <span class="score">${ic("star")}${(s.averageScore / 10).toFixed(1)}</span>${o.list ? `<span class="tag accent">${ic("star", "i16")}Your score 4 / 5</span>` : ""}<div class="sep"></div><span>TV · ${season(s)}</span>
           <div class="sep"></div><span>${s.episodes} episodes · 24 min</span><div class="sep"></div><span>${studio(s)}</span>
           ${s.genres.slice(0, 3).map((g) => `<span class="tag">${g}</span>`).join("")}
         </div>
@@ -122,7 +152,9 @@ SCREENS.series = (o = {}) => {
         <div class="dim clamp3" style="line-height:1.55;max-width:860px">${plain(s.description)}</div>
         <div class="row gap12" style="margin-top:22px">
           <div class="btn primary">${ic("play", "i20")}Continue episode 5</div>
-          <div class="btn">${ic("list-checks", "i20")}Watching · 4 / 28</div>
+          ${o.list ? `<div class="btn">${listDot("watching")}Watching · 4 / 28${ic("chevron-down", "i20")}</div>
+          <div class="btn">${ic("pencil", "i20")}Edit</div>
+          <div class="btn icon" style="color:#ff5c8a">${ic("heart", "i20 fill")}</div>` : `<div class="btn">${ic("list-checks", "i20")}Watching · 4 / 28</div>`}
           <div class="btn">${ic("magnet", "i20")}Find torrents</div>
           <div class="btn icon">${ic("ellipsis", "i20")}</div>
         </div>

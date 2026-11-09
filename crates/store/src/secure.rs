@@ -39,6 +39,7 @@ pub struct SecureStore {
     key: [u8; 32],
     mem: MemoryStore,
     attached: AtomicBool,
+    full: AtomicBool,
     on_detach: Mutex<Option<DetachHook>>,
     pub recovered: bool,
 }
@@ -71,6 +72,7 @@ impl SecureStore {
             key: keys.key,
             mem,
             attached: AtomicBool::new(true),
+            full: AtomicBool::new(false),
             on_detach: Mutex::new(None),
             recovered,
         })
@@ -112,11 +114,38 @@ impl SecureStore {
             .map_err(anyhow::Error::from)
             .and_then(|plain| crypt::seal(&self.key, &plain))
             .and_then(|sealed| crypt::write_atomic(&self.file(), &sealed));
-        if let Err(e) = result {
-            eprintln!("mio: cannot save to the stick: {e:#}");
-            self.detach();
+        match result {
+            Ok(()) => {
+                if self.full.swap(false, Ordering::AcqRel) {
+                    self.notify();
+                }
+            }
+            Err(e) if out_of_space(&e) => {
+                eprintln!("mio: cannot save to the stick, it is full: {e:#}");
+                if !self.full.swap(true, Ordering::AcqRel) {
+                    self.notify();
+                }
+            }
+            Err(e) => {
+                eprintln!("mio: cannot save to the stick: {e:#}");
+                self.detach();
+            }
         }
     }
+
+    fn notify(&self) {
+        if let Some(hook) = self.hook().as_ref() {
+            hook();
+        }
+    }
+}
+
+pub fn out_of_space(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| {
+        cause.downcast_ref::<std::io::Error>().is_some_and(|io| {
+            io.kind() == std::io::ErrorKind::StorageFull || io.raw_os_error() == Some(28)
+        })
+    })
 }
 
 fn snapshot(mem: &MemoryStore) -> Snapshot {
@@ -166,6 +195,10 @@ fn restore(mem: &MemoryStore, snapshot: Snapshot) {
 impl Store for SecureStore {
     fn is_persistent(&self) -> bool {
         self.attached.load(Ordering::Acquire)
+    }
+
+    fn is_full(&self) -> bool {
+        self.full.load(Ordering::Acquire)
     }
 
     fn watch(&self, key: &MediaKey) -> Result<Option<WatchRecord>> {
@@ -495,6 +528,15 @@ mod tests {
         assert_eq!(store.setting("later").unwrap().as_deref(), Some("3"));
         fs::remove_file(&dir.0).unwrap();
         fs::create_dir_all(&dir.0).unwrap();
+    }
+
+    #[test]
+    fn a_full_stick_is_told_apart_from_a_missing_one() {
+        let full =
+            anyhow::Error::from(std::io::Error::from_raw_os_error(28)).context("writing the store");
+        assert!(out_of_space(&full));
+        let gone = anyhow::Error::from(std::io::Error::from(std::io::ErrorKind::NotFound));
+        assert!(!out_of_space(&gone));
     }
 
     #[test]

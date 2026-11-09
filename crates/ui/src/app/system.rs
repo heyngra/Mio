@@ -426,7 +426,7 @@ impl App {
     }
 
     pub(super) fn stick_removed(&mut self) {
-        if self.data != DataState::Stick {
+        if !self.data.on_stick() {
             return;
         }
         self.data = DataState::Removed;
@@ -477,8 +477,26 @@ impl App {
     }
 
     pub(super) fn store_detached(&mut self) {
-        if self.data == DataState::Stick && !self.ejecting && !self.store.is_persistent() {
-            self.stick_removed();
+        if self.ejecting {
+            return;
+        }
+        match self.data {
+            DataState::Stick | DataState::Full if !self.store.is_persistent() => {
+                self.stick_removed()
+            }
+            DataState::Stick if self.store.is_full() => {
+                self.data = DataState::Full;
+                self.rebuild_settings();
+                self.show_screen();
+                self.announce_stick_full();
+            }
+            DataState::Full if !self.store.is_full() => {
+                self.data = DataState::Stick;
+                self.rebuild_settings();
+                self.show_screen();
+                self.announce_stick_has_room();
+            }
+            _ => {}
         }
     }
 
@@ -486,7 +504,7 @@ impl App {
         let Some(stick) = self.stick.clone() else {
             return;
         };
-        if self.data != DataState::Stick {
+        if !self.data.on_stick() {
             return;
         }
         self.ejecting = true;
@@ -521,10 +539,8 @@ impl App {
 
     pub(super) fn rebuild_settings(&mut self) {
         let selected = self.settings.nav.index();
-        self.settings = crate::settings::SettingsState::new(
-            self.backlight.is_some(),
-            self.data == DataState::Stick,
-        );
+        self.settings =
+            crate::settings::SettingsState::new(self.backlight.is_some(), self.data.on_stick());
         self.settings.nav.select(selected);
     }
 
@@ -537,6 +553,7 @@ impl App {
         }
         match self.store.forget_device() {
             Ok(()) => {
+                self.accounts_forgotten();
                 self.prefs = crate::settings::Prefs::default();
                 self.apply_prefs_to_player();
                 self.rebuild_home();
@@ -662,6 +679,11 @@ impl App {
                 self.screen = Screen::Theme;
                 self.show_screen();
             }
+            Step::Accounts => {
+                self.accounts.nav = crate::nav::ListNav::new(2);
+                self.screen = Screen::SignInStep;
+                self.show_screen();
+            }
         }
     }
 
@@ -708,6 +730,14 @@ impl App {
             Action::DeclinePair => self.answer_pair(false),
             Action::ForgetPairing(i) => self.forget_pairing(i),
             Action::RemoteControl => self.toggle_remote_control(),
+            Action::SwitchPrimary => self.switch_primary(),
+            Action::AccountButton(i) => self.account_action(i),
+            Action::ListMove => self.list_move(),
+            Action::SignIn(i) => {
+                if let Some(provider) = mio_accounts::Provider::from_index(i) {
+                    self.start_sign_in(provider);
+                }
+            }
             Action::ConfirmRemoteControl => self.set_control(true, true),
             Action::ForgetDevice => self.forget_device(),
             Action::RescanWifi => {

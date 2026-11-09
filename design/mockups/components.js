@@ -39,11 +39,12 @@ function rail(active, { torrents = 1 } = {}) {
   </div>`;
 }
 
-function status({ torrent = "8.4 MB/s", stick = "ok", battery = 78, charging = false, video = false, time = "21:42", audio = "volume-2" } = {}) {
+function status({ torrent = "8.4 MB/s", stick = "ok", battery = 78, charging = false, video = false, time = "21:42", audio = "volume-2", priv = false } = {}) {
   const bat = charging ? "battery-charging" : battery <= 15 ? "battery-low" : battery <= 60 ? "battery-medium" : "battery-full";
   return `<div class="status ${video ? "on-video" : ""}">
     ${torrent ? `<div class="s hl">${ic("arrow-down")}${torrent}</div>` : ""}
     ${stick === "gone" ? `<div class="s warn">${ic("usb")}Not saving</div>` : ""}
+    ${priv ? `<div class="s hl">${ic("eye-off")}Private</div>` : ""}
     <div class="s">${ic(audio)}</div>
     <div class="s">${ic("wifi")}</div>
     <div class="s ${battery <= 15 && !charging ? "warn" : ""}">${ic(bat)}${battery}%</div>
@@ -60,11 +61,17 @@ function shell(active, content, opts = {}) {
     </div></div>${opts.outer || ""}`;
 }
 
-function poster(s, { meta, count, isNew, progress, src, width, focus } = {}) {
+const LIST = { watching: ["Watching", "#5fd39a"], rewatching: ["Rewatching", "#5fd39a"], planning: ["Planning", "#6ea8ff"],
+  completed: ["Completed", "#b48cff"], paused: ["Paused", "#f3b950"], dropped: ["Dropped", "#ff6b6b"] };
+const listDot = (st) => `<span class="ldot ${st === "rewatching" ? "ring" : ""}" style="--c:${LIST[st][1]}"></span>`;
+const listBadge = ([st, prog]) => `<div class="lstat">${listDot(st)}${prog || ""}</div>`;
+
+function poster(s, { meta, count, isNew, progress, src, width, focus, list } = {}) {
   return `<div class="poster ${focus ? "" : ""}" ${width ? `style="width:${width}px"` : ""}>
     <div class="art ${focus ? "focus-ring" : ""}"><img src="${A(s.cover)}">
       <div class="lcorner">${src ? `<div class="srcdot">${ic(src)}</div>` : ""}</div>
       <div class="corner">${isNew ? `<div class="newdot">NEW</div>` : ""}${count ? `<div class="count">${count}</div>` : ""}</div>
+      ${list ? listBadge(list) : ""}
       ${progress != null ? `<div class="prog"><div style="width:${progress}%"></div></div>` : ""}
     </div>
     <div class="t ell">${title(s)}</div>

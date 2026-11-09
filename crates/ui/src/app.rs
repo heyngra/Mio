@@ -40,6 +40,7 @@ use crate::video::Video;
 use crate::wifi_screen::{self, NetAction, WifiState};
 use crate::{AppWindow, RowData};
 
+mod accountsui;
 mod bluetooth;
 mod browse;
 mod cardmenu;
@@ -48,9 +49,14 @@ mod choiceui;
 mod devlink;
 #[cfg_attr(not(unix), allow(dead_code))]
 mod devquery;
+mod editui;
 mod extensionsui;
 mod field;
 mod findui;
+mod libmenu;
+mod listhome;
+mod listui;
+mod listwrite;
 mod metaui;
 mod onboardingui;
 mod picker;
@@ -62,6 +68,7 @@ mod sheets;
 mod shell;
 mod shows;
 mod sound;
+mod statusfacet;
 mod system;
 mod torrents;
 mod torrentset;
@@ -197,6 +204,8 @@ struct Playing {
     last_save: Instant,
     ended_handled: bool,
     was_paused: bool,
+    listed: bool,
+    chain_asked: bool,
 }
 
 #[derive(Default)]
@@ -218,6 +227,7 @@ struct AniSearch {
     filter: Option<mio_anilist::Filter>,
     token: u64,
     page: u32,
+    raw: Vec<Arc<mio_anilist::Show>>,
     shows: Vec<Arc<mio_anilist::Show>>,
     more: bool,
     loading: bool,
@@ -232,38 +242,46 @@ enum ShelfKind {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SearchStatus {
-    Watching,
-    Completed,
     Airing,
     Finished,
     Upcoming,
 }
 
 impl SearchStatus {
-    const ALL: [SearchStatus; 5] = [
+    const ALL: [SearchStatus; 3] = [
         SearchStatus::Airing,
         SearchStatus::Finished,
         SearchStatus::Upcoming,
-        SearchStatus::Watching,
-        SearchStatus::Completed,
     ];
 
     fn label(self) -> &'static str {
         match self {
-            SearchStatus::Watching => "Watching",
-            SearchStatus::Completed => "Completed",
             SearchStatus::Airing => "Airing",
             SearchStatus::Finished => "Finished",
             SearchStatus::Upcoming => "Not yet aired",
         }
     }
 
-    fn anilist(self) -> Option<&'static str> {
+    fn anilist(self) -> &'static str {
         match self {
-            SearchStatus::Airing => Some("RELEASING"),
-            SearchStatus::Finished => Some("FINISHED"),
-            SearchStatus::Upcoming => Some("NOT_YET_RELEASED"),
-            _ => None,
+            SearchStatus::Airing => "RELEASING",
+            SearchStatus::Finished => "FINISHED",
+            SearchStatus::Upcoming => "NOT_YET_RELEASED",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ListFacet {
+    Status(mio_accounts::ListStatus),
+    NotOnList,
+}
+
+impl ListFacet {
+    fn label(self) -> &'static str {
+        match self {
+            ListFacet::Status(s) => s.label(),
+            ListFacet::NotOnList => "Not on my list",
         }
     }
 }
@@ -284,6 +302,7 @@ struct Facets {
     season: Option<(&'static str, u32)>,
     format: Option<&'static str>,
     status: Option<SearchStatus>,
+    list: Option<ListFacet>,
 }
 
 impl Facets {
@@ -293,6 +312,7 @@ impl Facets {
             && self.season.is_none()
             && self.format.is_none()
             && self.status.is_none()
+            && self.list.is_none()
     }
 }
 
@@ -412,6 +432,8 @@ pub struct App {
     show_password: bool,
     sheet_focus: usize,
     card_menu: Option<cardmenu::MenuState>,
+    library_menu: Option<libmenu::MenuState>,
+    deleted: Option<mio_store::torrent_history::Removed>,
     home_history: bool,
     theme_nav: ListNav,
     overlays: crate::overlays::Overlays,
@@ -435,6 +457,7 @@ pub struct App {
     home_lists_failed: Option<std::time::Instant>,
     schedule: schedule::ScheduleState,
     picker: Option<picker::PickerState>,
+    status_facet: Option<usize>,
     ext: extensionsui::ExtState,
     aliases: Arc<mio_store::AliasStore>,
     find: Option<findui::Find>,
@@ -442,6 +465,7 @@ pub struct App {
     find_wait: Timer,
     find_answered: std::collections::HashMap<i64, Vec<String>>,
     decoded: std::collections::HashMap<String, bool>,
+    accounts: accountsui::AccountsState,
 }
 
 pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
@@ -575,6 +599,8 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         show_password: false,
         sheet_focus: 0,
         card_menu: None,
+        library_menu: None,
+        deleted: None,
         home_history: false,
         theme_nav: ListNav::default(),
         overlays: crate::overlays::Overlays::default(),
@@ -598,16 +624,19 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         home_lists_failed: None,
         schedule: schedule::ScheduleState::default(),
         picker: None,
+        status_facet: None,
         ext,
         find: None,
         find_tokens: 0,
         find_wait: Timer::default(),
         find_answered: std::collections::HashMap::new(),
         decoded,
+        accounts: Default::default(),
     };
     app.apply_prefs_to_player();
     app.init_system();
     app.init_shell();
+    app.load_accounts();
     app.apply_look();
     app.rebuild_home();
     app.start_scan();
@@ -764,11 +793,16 @@ fn set_scale(ui: &slint::Weak<AppWindow>, scale: f32) {
 
 fn wire_callbacks(ui: &AppWindow) {
     onboardingui::wire(ui);
+    accountsui::wire(ui);
     choiceui::wire(ui);
     extensionsui::wire(ui);
     sheets::wire(ui);
     picker::wire(ui);
+    statusfacet::wire(ui);
+    listui::wire(ui);
+    editui::wire(ui);
     cardmenu::wire(ui);
+    libmenu::wire(ui);
     ui.on_key(|text, shift| with_app(|a| a.key(text.as_str(), shift)).unwrap_or(false));
     torrents::wire(ui);
     findui::wire(ui);
@@ -870,8 +904,8 @@ fn wire_callbacks(ui: &AppWindow) {
     b.on_grid_clicked(|i| {
         with_app(|a| a.grid_clicked(i as usize));
     });
-    b.on_lib_status_picked(|i| {
-        with_app(|a| a.library_status_picked(i as usize));
+    b.on_lib_held(|i| {
+        with_app(|a| a.library_held(i as usize));
     });
     b.on_lib_chip_picked(|i| {
         with_app(|a| a.library_chip_picked(i as usize));
@@ -883,7 +917,13 @@ fn wire_callbacks(ui: &AppWindow) {
         with_app(|a| a.series_source_picked(i as usize));
     });
     b.on_series_action_picked(|i| {
-        with_app(|a| a.series_action(i as usize));
+        with_app(|a| {
+            if a.screen == Screen::Preview {
+                a.preview_action(i as usize);
+            } else {
+                a.series_action(i as usize);
+            }
+        });
     });
     b.on_series_range_picked(|i| {
         with_app(|a| {
@@ -1013,9 +1053,15 @@ fn wire_callbacks(ui: &AppWindow) {
             let Some(shelf) = a.home.shelves.get(row as usize) else {
                 return;
             };
-            let (title, schedule) = (shelf.title.clone(), shelf.more == "Schedule");
+            let (title, schedule, planning) = (
+                shelf.title.clone(),
+                shelf.more == "Schedule",
+                shelf.more == "Library",
+            );
             if schedule {
                 a.navigate(3);
+            } else if planning {
+                a.open_library_planning();
             } else if a.open_home_list(&title) {
             } else {
                 a.toggle_history(!a.home_history);
@@ -1301,6 +1347,8 @@ impl App {
             last_save: Instant::now(),
             ended_handled: false,
             was_paused: false,
+            listed: false,
+            chain_asked: false,
         });
         self.pstate = State::default();
         self.screen = Screen::Player;
@@ -1366,6 +1414,7 @@ impl App {
         self.view.next_timer.stop();
         self.view.next_at = None;
         self.screen = self.view.back_to;
+        self.show_ask();
         if let Some(ui) = self.ui() {
             ui.set_player_screen(false);
             let p = ui.global::<crate::Player>();
@@ -1394,6 +1443,7 @@ impl App {
                 s.nav.select(nav);
             }
         }
+        self.apply_series_list();
     }
 
     fn save_progress(&mut self, ended: bool) {
@@ -1424,6 +1474,7 @@ impl App {
             eprintln!("mio: cannot save progress: {e:#}");
             self.save_failed = true;
         }
+        self.watched_point(position, duration);
     }
 
     fn after_state(&mut self) {
@@ -1629,6 +1680,7 @@ impl App {
         if !self.prefs.save(&*self.store) {
             self.save_failed = true;
         }
+        self.sync_status();
     }
 
     fn input_player(&mut self, input: Input) -> Option<Action> {
@@ -1733,6 +1785,11 @@ impl App {
             self.home = HomeState::history(&history, &self.library, today);
             return;
         }
+        let listed = self.primary_list().is_some();
+        if listed {
+            self.ask_list_shows();
+            self.mark_list_watched(&mut history);
+        }
         let folders = self.store.folders().unwrap_or_default();
         self.home = HomeState::build(
             &history,
@@ -1759,15 +1816,48 @@ impl App {
                     .episode(episode)
                     .map(|e| e.title.clone())
                     .unwrap_or_default(),
+                file: None,
+                at: history
+                    .iter()
+                    .find(|r| r.key.parse_al().is_some_and(|(s, _)| s == id))
+                    .map_or(0, |r| r.updated_at),
             })
         })
         .collect();
-        self.home.add_next_up(next);
-        if let Some(shelf) = self.airing_shelf() {
-            self.home.add_shelf(shelf);
-        }
-        if let Some(shelf) = self.sequels_shelf() {
-            self.home.push_shelf(shelf);
+        if listed {
+            let merged = self.merge_list_next(next, &history);
+            let stamps: Vec<(i64, u32, i64)> =
+                merged.iter().map(|n| (n.show, n.episode, n.at)).collect();
+            self.home.add_next_up(merged);
+            self.home.sort_continue(|cell| match cell {
+                crate::home::Cell::Continue { record, .. } => record.updated_at,
+                crate::home::Cell::NextUp { show, episode, .. } => stamps
+                    .iter()
+                    .find(|(s, e, _)| s == show && e == episode)
+                    .map_or(0, |(_, _, at)| *at),
+                _ => 0,
+            });
+            self.home.drop_shelf("New episodes");
+            if let Some(shelf) = self.new_episodes_shelf() {
+                self.home.add_shelf(shelf);
+            }
+            if let Some(shelf) = self.list_sequels_shelf() {
+                self.home.add_shelf(shelf);
+            }
+            if let Some(shelf) = self.planning_shelf() {
+                self.home.add_shelf(shelf);
+            }
+            if let Some(shelf) = self.airing_shelf() {
+                self.home.add_shelf(shelf);
+            }
+        } else {
+            self.home.add_next_up(next);
+            if let Some(shelf) = self.airing_shelf() {
+                self.home.add_shelf(shelf);
+            }
+            if let Some(shelf) = self.sequels_shelf() {
+                self.home.push_shelf(shelf);
+            }
         }
         for shelf in self.anilist_shelves() {
             self.home.push_shelf(shelf);
@@ -1894,6 +1984,13 @@ impl App {
                 };
                 (title.to_string(), rows, selected, toolbar, note.to_string())
             }
+            Screen::SignInStep => (
+                "Sign in".to_string(),
+                self.sign_in_rows(),
+                self.accounts.nav.index(),
+                vec![("Done", Action::OnboardingNext)],
+                String::new(),
+            ),
             Screen::Theme => (
                 "Choose a look".to_string(),
                 self.theme_rows(),
@@ -1999,7 +2096,7 @@ impl App {
             _ => None,
         };
         ui.set_warn(error.unwrap_or_else(|| self.notice.clone()).into());
-        ui.set_cannot_save(!self.store.is_persistent() || self.save_failed);
+        ui.set_cannot_save(!self.store.is_persistent() || self.store.is_full() || self.save_failed);
         let password = self.screen == Screen::Wifi && self.password_for.is_some();
         ui.set_search_visible(password);
         if let (true, Some(network)) = (password, &self.password_for) {
@@ -2080,6 +2177,7 @@ impl App {
             Screen::Wifi => self.wifi.nav.select(item),
             Screen::Keyboard => self.layouts.select(item),
             Screen::Theme => self.theme_nav.select(item),
+            Screen::SignInStep => self.accounts.nav.select(item),
             Screen::Timezone => self.tz_nav.select(item),
             Screen::Player => {}
         }
@@ -2150,6 +2248,7 @@ impl App {
                 self.pick_theme(item);
                 None
             }
+            Screen::SignInStep => Some(Action::AccountButton(item)),
             Screen::Timezone => None,
             Screen::Player => None,
         }
@@ -2180,6 +2279,7 @@ impl App {
             Screen::Wifi => Some(&mut self.wifi.nav),
             Screen::Keyboard => Some(&mut self.layouts),
             Screen::Theme => Some(&mut self.theme_nav),
+            Screen::SignInStep => Some(&mut self.accounts.nav),
             Screen::Timezone => Some(&mut self.tz_nav),
             Screen::Player => None,
         }
@@ -2205,7 +2305,19 @@ impl App {
         if self.input_picker(input) {
             return true;
         }
+        if self.input_status_facet(input) {
+            return true;
+        }
+        if self.input_list_menu(input) {
+            return true;
+        }
+        if self.input_edit(input) {
+            return true;
+        }
         if self.input_card_menu(input) {
+            return true;
+        }
+        if self.input_library_menu(input) {
             return true;
         }
         if self.input_sheet(input) {
@@ -2236,6 +2348,7 @@ impl App {
         match self.screen {
             Screen::Settings => return self.input_settings(input),
             Screen::Theme => return self.input_theme(input),
+            Screen::SignInStep => return self.input_sign_in_step(input),
             Screen::Home => return self.input_home(input),
             Screen::Search => return self.input_search_screen(input),
             Screen::Library => return self.input_library(input),
@@ -2441,6 +2554,7 @@ impl App {
         if self.ignore_input {
             return;
         }
+        self.accounts_tick();
         if self.developer {
             eprintln!("mio: action {action:?} on {:?}", self.screen);
         }
@@ -2462,6 +2576,16 @@ impl App {
                     let remote = self.series_remote(series);
                     self.meta.open_series(series);
                     self.series = Some(SeriesState::open(i, series, &*self.store, remote));
+                    self.apply_series_list();
+                    if let Some(show) = self
+                        .library
+                        .series
+                        .get(i)
+                        .and_then(|s| self.meta.series(s))
+                        .map(|s| s.id)
+                    {
+                        self.refetch_entry(show);
+                    }
                     if matches!(
                         self.screen,
                         Screen::Home
@@ -2484,8 +2608,7 @@ impl App {
                 self.refresh_drives();
             }
             Action::OpenSettings => {
-                self.settings =
-                    SettingsState::new(self.backlight.is_some(), self.data == DataState::Stick);
+                self.settings = SettingsState::new(self.backlight.is_some(), self.data.on_stick());
                 self.screen = Screen::Settings;
                 self.refresh_net_status();
                 self.show_screen();
@@ -2546,6 +2669,7 @@ impl App {
                 }
                 Screen::ExtensionSource => self.close_extension_source(),
                 Screen::ExtensionChoice => self.close_extension_choice(),
+                Screen::SignInStep => self.onboarding_back(),
                 Screen::Folders | Screen::Keyboard | Screen::Theme | Screen::Timezone => {
                     self.screen = Screen::Settings;
                     self.show_screen();
@@ -2593,6 +2717,7 @@ impl App {
             | Action::OpenTorrentHistory
             | Action::ClearTorrentHistory
             | Action::ConfirmClearTorrentHistory => self.handle_torrent_settings(action),
+            Action::UndoDeleteShow => self.undo_delete_streamed(),
             Action::OpenKeyboard
             | Action::OpenTimezone
             | Action::SelectLayout(_)
@@ -2607,6 +2732,10 @@ impl App {
             | Action::DeclinePair
             | Action::ForgetPairing(_)
             | Action::RemoteControl
+            | Action::SwitchPrimary
+            | Action::SignIn(_)
+            | Action::AccountButton(_)
+            | Action::ListMove
             | Action::ConfirmRemoteControl
             | Action::ForgetDevice
             | Action::RescanWifi

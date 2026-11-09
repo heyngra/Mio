@@ -1,3 +1,6 @@
+use std::collections::HashSet;
+
+use mio_accounts::ListStatus;
 use mio_core::library::Library;
 use mio_core::resume::{Progress, ResumeState, classify};
 use mio_store::{MemoryStore, Store};
@@ -6,32 +9,36 @@ use crate::grid::GridNav;
 use crate::home::{Card, Cell, format_of, series_card};
 use crate::screen::Action;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Status {
-    #[default]
-    OnThisPc,
-    Watching,
-    Completed,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Filter {
+    OnPc,
+    Streamed,
+    List(ListStatus),
+    Movies,
+    Genre,
 }
 
-impl Status {
-    pub const ALL: [Self; 3] = [Self::OnThisPc, Self::Watching, Self::Completed];
-
-    pub fn index(self) -> usize {
-        Self::ALL.iter().position(|s| *s == self).unwrap_or(0)
-    }
-
-    pub fn from_index(index: usize) -> Self {
-        Self::ALL.get(index).copied().unwrap_or_default()
-    }
-
+impl Filter {
     pub fn label(self) -> &'static str {
         match self {
-            Self::OnThisPc => "On this PC",
-            Self::Watching => "Watching",
-            Self::Completed => "Completed",
+            Self::OnPc => "On this PC",
+            Self::Streamed => "Streamed",
+            Self::List(status) => status.label(),
+            Self::Movies => "Movies",
+            Self::Genre => "Genre",
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Listed {
+    pub show: i64,
+    pub status: ListStatus,
+    pub title: String,
+    pub meta: String,
+    pub episodes: usize,
+    pub progress: usize,
+    pub updated_at: i64,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -62,7 +69,6 @@ pub enum Focus {
     #[default]
     Grid,
     Chips,
-    Status,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -81,6 +87,7 @@ pub struct Streamed {
 pub enum Item {
     Local(usize),
     Remote(usize),
+    Listed(usize),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -95,50 +102,29 @@ pub struct Entry {
     pub last: i64,
     pub genres: Vec<String>,
     pub movie: Option<bool>,
-}
-
-impl Entry {
-    pub fn completed(&self) -> bool {
-        self.episodes > 0 && self.watched == self.episodes
-    }
-
-    pub fn unwatched(&self) -> bool {
-        self.watched < self.episodes || (self.show.is_some() && self.episodes == 0)
-    }
-
-    fn matches(&self, status: Status) -> bool {
-        match status {
-            Status::OnThisPc => true,
-            Status::Watching => self.watching,
-            Status::Completed => self.completed(),
-        }
-    }
+    pub list: Option<ListStatus>,
 }
 
 #[derive(Debug, Clone)]
 pub struct LibraryState {
     pub entries: Vec<Entry>,
     pub remote: Vec<Entry>,
+    pub listed: Vec<Entry>,
+    pub account: bool,
     pub streamed: Vec<Streamed>,
     pub visible: Vec<Item>,
     pub cards: Vec<Card>,
     pub nav: GridNav,
     pub cols: usize,
-    pub status: Status,
-    pub unwatched: bool,
+    pub pc: bool,
+    pub stream: bool,
+    pub statuses: Vec<ListStatus>,
     pub movies: bool,
-    pub torrents: bool,
     pub genre: Option<String>,
     pub sort: Sort,
     pub focus: Focus,
     pub chip: usize,
 }
-
-pub const CHIP_UNWATCHED: usize = 0;
-pub const CHIP_MOVIES: usize = 1;
-pub const CHIP_TORRENTS: usize = 2;
-pub const CHIP_GENRE: usize = 3;
-pub const CHIP_SORT: usize = 4;
 
 impl Default for LibraryState {
     fn default() -> Self {
@@ -151,15 +137,17 @@ impl LibraryState {
         let mut state = Self {
             entries: collect(library, store),
             remote: Vec::new(),
+            listed: Vec::new(),
+            account: false,
             streamed: Vec::new(),
             visible: Vec::new(),
             cards: Vec::new(),
             nav: GridNav::default(),
             cols: cols.max(1),
-            status: Status::default(),
-            unwatched: false,
+            pc: false,
+            stream: false,
+            statuses: Vec::new(),
             movies: false,
-            torrents: false,
             genre: None,
             sort: Sort::default(),
             focus: Focus::default(),
@@ -198,6 +186,7 @@ impl LibraryState {
                     last: 0,
                     genres: s.genres.clone(),
                     movie: s.movie,
+                    list: None,
                 }
             })
             .collect();
@@ -205,10 +194,133 @@ impl LibraryState {
         self.refilter(keep);
     }
 
+    pub fn set_list(
+        &mut self,
+        account: bool,
+        local: impl Fn(usize) -> Option<ListStatus>,
+        listed: Vec<Listed>,
+    ) {
+        let keep = self.focused();
+        self.account = account;
+        for entry in &mut self.entries {
+            entry.list = if account { local(entry.series) } else { None };
+        }
+        self.listed = listed
+            .into_iter()
+            .map(|l| Entry {
+                series: usize::MAX,
+                show: Some(l.show),
+                title: l.title.clone(),
+                card: Card {
+                    title: l.title.clone(),
+                    meta: l.meta,
+                    art: l.title.clone(),
+                    ..Card::default()
+                },
+                episodes: l.episodes,
+                watched: l.progress,
+                watching: false,
+                last: l.updated_at,
+                genres: Vec::new(),
+                movie: None,
+                list: Some(l.status),
+            })
+            .collect();
+        if !account {
+            self.statuses.clear();
+        }
+        self.refilter(keep);
+    }
+
+    pub fn filters(&self) -> Vec<Filter> {
+        let mut filters = vec![Filter::OnPc, Filter::Streamed];
+        if self.account {
+            filters.extend(ListStatus::ALL.into_iter().map(Filter::List));
+        }
+        filters.extend([Filter::Movies, Filter::Genre]);
+        filters
+    }
+
+    pub fn sort_index(&self) -> usize {
+        self.filters().len()
+    }
+
+    pub fn is_on(&self, filter: Filter) -> bool {
+        match filter {
+            Filter::OnPc => self.pc,
+            Filter::Streamed => self.stream,
+            Filter::List(status) => self.statuses.contains(&status),
+            Filter::Movies => self.movies,
+            Filter::Genre => self.genre.is_some(),
+        }
+    }
+
+    pub fn is_genre(&self, index: usize) -> bool {
+        self.filters().get(index) == Some(&Filter::Genre)
+    }
+
+    fn streamed_local(&self) -> HashSet<usize> {
+        self.streamed.iter().filter_map(|s| s.local).collect()
+    }
+
+    fn remote_shows(&self) -> HashSet<i64> {
+        self.remote.iter().filter_map(|e| e.show).collect()
+    }
+
+    fn status_of(&self, item: Item) -> Option<ListStatus> {
+        match item {
+            Item::Remote(i) => {
+                let show = self.remote[i].show?;
+                self.listed
+                    .iter()
+                    .find(|l| l.show == Some(show))
+                    .and_then(|l| l.list)
+            }
+            _ => self.entry(item).list,
+        }
+    }
+
+    fn pool(&self) -> Vec<Item> {
+        let remote = self.remote_shows();
+        (0..self.entries.len())
+            .map(Item::Local)
+            .chain((0..self.remote.len()).map(Item::Remote))
+            .chain(
+                (0..self.listed.len())
+                    .filter(|&i| {
+                        self.account && self.listed[i].show.is_none_or(|s| !remote.contains(&s))
+                    })
+                    .map(Item::Listed),
+            )
+            .collect()
+    }
+
+    fn sources(&self, item: Item, local_streamed: &HashSet<usize>) -> (bool, bool) {
+        match item {
+            Item::Local(i) => (true, local_streamed.contains(&self.entries[i].series)),
+            Item::Remote(_) => (false, true),
+            Item::Listed(_) => (false, false),
+        }
+    }
+
+    pub fn count(&self, filter: Filter) -> usize {
+        let local_streamed = self.streamed_local();
+        self.pool()
+            .into_iter()
+            .filter(|&item| match filter {
+                Filter::OnPc => self.sources(item, &local_streamed).0,
+                Filter::Streamed => self.sources(item, &local_streamed).1,
+                Filter::List(status) => self.status_of(item) == Some(status),
+                Filter::Movies | Filter::Genre => false,
+            })
+            .count()
+    }
+
     pub fn entry(&self, item: Item) -> &Entry {
         match item {
             Item::Local(i) => &self.entries[i],
             Item::Remote(i) => &self.remote[i],
+            Item::Listed(i) => &self.listed[i],
         }
     }
 
@@ -258,17 +370,23 @@ impl LibraryState {
         })
     }
 
-    pub fn count(&self, status: Status) -> usize {
-        self.entries.iter().filter(|e| e.matches(status)).count()
+    pub fn completed_entry(entry: &Entry) -> bool {
+        entry.episodes > 0 && entry.watched == entry.episodes
     }
 
-    pub fn pick_status(&mut self, index: usize) {
-        let status = Status::from_index(index);
-        if status != self.status {
-            let keep = self.focused();
-            self.status = status;
-            self.refilter(keep);
+    pub fn removable(&self, index: usize) -> Option<i64> {
+        match self.visible.get(index)? {
+            Item::Remote(i) => self.remote[*i].show,
+            _ => None,
         }
+    }
+
+    pub fn status_at(&self, index: usize) -> Option<ListStatus> {
+        self.status_of(*self.visible.get(index)?)
+    }
+
+    pub fn show_at(&self, index: usize) -> Option<i64> {
+        self.entry(*self.visible.get(index)?).show
     }
 
     pub fn annotate(&mut self, info: impl Fn(usize) -> (Vec<String>, Option<bool>)) {
@@ -283,6 +401,7 @@ impl LibraryState {
         let mut genres: Vec<String> = self
             .entries
             .iter()
+            .chain(&self.remote)
             .flat_map(|e| e.genres.iter().cloned())
             .collect();
         genres.sort();
@@ -298,14 +417,42 @@ impl LibraryState {
 
     pub fn pick_chip(&mut self, index: usize) {
         let keep = self.focused();
-        match index {
-            CHIP_UNWATCHED => self.unwatched = !self.unwatched,
-            CHIP_MOVIES => self.movies = !self.movies,
-            CHIP_TORRENTS => self.torrents = !self.torrents,
-            CHIP_SORT => self.sort = self.sort.next(),
-            _ => return,
+        let filters = self.filters();
+        match filters.get(index) {
+            Some(Filter::OnPc) => self.pc = !self.pc,
+            Some(Filter::Streamed) => self.stream = !self.stream,
+            Some(Filter::List(status)) => match self.statuses.iter().position(|s| s == status) {
+                Some(at) => {
+                    self.statuses.remove(at);
+                }
+                None => self.statuses.push(*status),
+            },
+            Some(Filter::Movies) => self.movies = !self.movies,
+            Some(Filter::Genre) => return,
+            None if index == filters.len() => self.sort = self.sort.next(),
+            None => return,
         }
         self.refilter(keep);
+    }
+
+    fn clear_filters(&mut self) {
+        self.pc = false;
+        self.stream = false;
+        self.movies = false;
+        self.genre = None;
+        self.statuses.clear();
+    }
+
+    pub fn show_only(&mut self, status: ListStatus) {
+        self.clear_filters();
+        self.statuses = vec![status];
+        self.refilter(None);
+    }
+
+    pub fn show_streamed(&mut self) {
+        self.clear_filters();
+        self.stream = true;
+        self.refilter(None);
     }
 
     pub fn genre_label(&self) -> &str {
@@ -317,9 +464,8 @@ impl LibraryState {
     }
 
     fn refilter(&mut self, keep: Option<Ident>) {
-        let status = self.status;
-        let filters = (self.unwatched, self.movies);
         let sort = self.sort;
+        let local_streamed = self.streamed_local();
         let rank = |item: Item| -> Option<usize> {
             let entry = self.entry(item);
             self.streamed
@@ -330,35 +476,37 @@ impl LibraryState {
                     _ => false,
                 })
         };
-        let pool: Vec<Item> = (0..self.entries.len())
-            .map(Item::Local)
-            .chain((0..self.remote.len()).map(Item::Remote))
-            .collect();
-        let mut visible: Vec<Item> = pool
+        let by_source = self.pc || self.stream;
+        let mut visible: Vec<Item> = self
+            .pool()
             .into_iter()
             .filter(|&item| {
-                if self.torrents {
-                    rank(item).is_some()
-                } else {
-                    matches!(item, Item::Local(_))
-                }
+                let (on_pc, streamed) = self.sources(item, &local_streamed);
+                !by_source || (self.pc && on_pc) || (self.stream && streamed)
+            })
+            .filter(|&item| {
+                self.statuses.is_empty()
+                    || self
+                        .status_of(item)
+                        .is_some_and(|s| self.statuses.contains(&s))
             })
             .filter(|&item| {
                 let e = self.entry(item);
-                e.matches(status)
-                    && (!filters.0 || e.unwatched())
-                    && (!filters.1
-                        || e.movie
-                            .unwrap_or(e.show.is_none() && format_of(e.episodes) == "Movie"))
+                (!self.movies
+                    || e.movie
+                        .unwrap_or(e.show.is_none() && format_of(e.episodes) == "Movie"))
                     && self.genre.as_ref().is_none_or(|g| e.genres.contains(g))
             })
             .collect();
         match sort {
-            Sort::LastWatched if self.torrents => visible.sort_by_key(|&item| rank(item)),
-            Sort::LastWatched => visible.sort_by(|&a, &b| {
-                let (a, b) = (self.entry(a), self.entry(b));
+            Sort::LastWatched => visible.sort_by(|&ia, &ib| {
+                let (a, b) = (self.entry(ia), self.entry(ib));
                 b.last
                     .cmp(&a.last)
+                    .then_with(|| match (rank(ia), rank(ib)) {
+                        (Some(x), Some(y)) => x.cmp(&y),
+                        _ => std::cmp::Ordering::Equal,
+                    })
                     .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
             }),
             Sort::Title => visible.sort_by(|&a, &b| {
@@ -368,7 +516,15 @@ impl LibraryState {
         }
         self.cards = visible
             .iter()
-            .map(|&item| self.entry(item).card.clone())
+            .map(|&item| {
+                let mut card = self.entry(item).card.clone();
+                card.source = match item {
+                    Item::Local(_) => "hard-drive",
+                    Item::Remote(_) => "magnet",
+                    Item::Listed(_) => "",
+                };
+                card
+            })
             .collect();
         self.visible = visible;
         let mut nav = GridNav::wrapped(self.visible.len(), self.cols);
@@ -431,6 +587,7 @@ fn collect(library: &Library, store: &dyn Store) -> Vec<Entry> {
                 last,
                 genres: Vec::new(),
                 movie: None,
+                list: None,
             }
         })
         .collect()
@@ -491,45 +648,19 @@ mod tests {
     }
 
     #[test]
-    fn the_status_count_is_the_whole_library() {
+    fn nothing_selected_shows_everything() {
         let store = store();
         let state = LibraryState::new(&library(), &store, 4);
-        assert_eq!(state.count(Status::OnThisPc), 3);
-        assert_eq!(state.count(Status::Watching), 1);
-        assert_eq!(state.count(Status::Completed), 1);
-    }
-
-    #[test]
-    fn status_filters_use_the_watch_history() {
-        let store = store();
-        let mut state = LibraryState::new(&library(), &store, 4);
-        state.pick_status(1);
-        assert_eq!(titles(&state), ["Alpha"]);
-        state.pick_status(2);
-        assert_eq!(titles(&state), ["Beta"]);
-        state.pick_status(0);
-        assert_eq!(titles(&state).len(), 3);
-    }
-
-    #[test]
-    fn the_unwatched_chip_drops_fully_watched_shows() {
-        let store = store();
-        let mut state = LibraryState::new(&library(), &store, 4);
-        state.pick_chip(0);
-        assert!(state.unwatched);
-        let shown = titles(&state);
-        assert!(shown.contains(&"Alpha"));
-        assert!(!shown.contains(&"Beta"));
-        assert!(shown.contains(&"Gamma"));
-        state.pick_chip(0);
-        assert_eq!(titles(&state).len(), 3);
+        assert_eq!(titles(&state), ["Alpha", "Beta", "Gamma"]);
+        assert_eq!(state.count(Filter::OnPc), 3);
     }
 
     #[test]
     fn the_movies_chip_keeps_single_file_shows() {
         let store = store();
         let mut state = LibraryState::new(&library(), &store, 4);
-        state.pick_chip(1);
+        state.pick_chip(2);
+        assert_eq!(state.filters()[2], Filter::Movies);
         assert_eq!(titles(&state), ["Gamma"]);
         assert!(state.movies);
     }
@@ -538,13 +669,14 @@ mod tests {
     fn the_sort_chip_orders_by_last_watched_then_by_title() {
         let store = store();
         let mut state = LibraryState::new(&library(), &store, 4);
+        let sort = state.sort_index();
         assert_eq!(titles(&state), ["Alpha", "Beta", "Gamma"]);
-        state.pick_chip(CHIP_SORT);
+        state.pick_chip(sort);
         assert_eq!(state.sort_label(), "Title");
         assert_eq!(titles(&state), ["Alpha", "Beta", "Gamma"]);
         watch(&store, "D:/anime/[G] Gamma - 01.mkv", 600.0, 1400.0, 300);
         state.rebuild(&library(), &store);
-        state.pick_chip(CHIP_SORT);
+        state.pick_chip(sort);
         assert_eq!(state.sort_label(), "Last watched");
         assert_eq!(titles(&state), ["Gamma", "Alpha", "Beta"]);
     }
@@ -560,9 +692,9 @@ mod tests {
             .unwrap();
         state.nav.select(0, 2);
         assert_eq!(state.focused_series(), Some(gamma));
-        state.pick_chip(CHIP_SORT);
+        state.pick_chip(state.sort_index());
         assert_eq!(state.focused_series(), Some(gamma));
-        state.pick_chip(1);
+        state.pick_chip(2);
         assert!(state.focused_series().is_some());
     }
 
@@ -620,78 +752,157 @@ mod tests {
     }
 
     #[test]
-    fn the_torrents_chip_lists_the_history_newest_first_and_nothing_else() {
-        let mut state = with_history();
-        assert_eq!(titles(&state), ["Alpha", "Beta", "Gamma"]);
-        state.pick_chip(CHIP_TORRENTS);
-        assert!(state.torrents);
-        assert_eq!(titles(&state), ["Zeta", "Gamma"]);
-        assert_eq!(state.cells()[0], Cell::Show(7));
-        assert!(matches!(state.cells()[1], Cell::Series(_)));
-        state.pick_chip(CHIP_TORRENTS);
-        assert_eq!(titles(&state), ["Alpha", "Beta", "Gamma"]);
+    fn streamed_shows_sit_in_the_library_among_the_local_ones() {
+        let state = with_history();
+        assert_eq!(titles(&state), ["Alpha", "Beta", "Zeta", "Gamma"]);
+        assert_eq!(state.count(Filter::OnPc), 3);
+        assert_eq!(state.count(Filter::Streamed), 2);
+        assert_eq!(state.cells()[2], Cell::Show(7));
+        assert!(matches!(state.cells()[0], Cell::Series(_)));
+        assert_eq!(state.cards[2].source, "magnet");
+        assert_eq!(state.cards[0].source, "hard-drive");
     }
 
     #[test]
     fn a_streamed_only_show_opens_its_page_on_anilist_and_a_local_one_its_series() {
-        let mut state = with_history();
-        state.pick_chip(CHIP_TORRENTS);
-        assert_eq!(state.activate(0), Some(Action::OpenShow(7)));
-        assert!(matches!(state.activate(1), Some(Action::OpenSeries(_))));
+        let state = with_history();
+        assert_eq!(state.activate(2), Some(Action::OpenShow(7)));
+        assert!(matches!(state.activate(0), Some(Action::OpenSeries(_))));
     }
 
     #[test]
-    fn the_torrents_chip_combines_with_the_other_chips() {
+    fn the_source_filters_narrow_to_what_is_selected() {
         let mut state = with_history();
-        state.pick_chip(CHIP_TORRENTS);
-        state.pick_chip(CHIP_UNWATCHED);
+        state.pick_chip(1);
         assert_eq!(titles(&state), ["Zeta", "Gamma"]);
-        state.pick_chip(CHIP_MOVIES);
-        assert_eq!(titles(&state), ["Gamma"]);
-        state.pick_chip(CHIP_MOVIES);
-        state.pick_chip(CHIP_SORT);
-        assert_eq!(titles(&state), ["Gamma", "Zeta"]);
+        state.pick_chip(0);
+        assert_eq!(titles(&state), ["Alpha", "Beta", "Zeta", "Gamma"]);
+        state.pick_chip(1);
+        assert_eq!(titles(&state), ["Alpha", "Beta", "Gamma"]);
     }
 
     #[test]
-    fn a_streamed_only_show_watched_to_its_last_aired_episode_is_not_unwatched() {
+    fn showing_the_streamed_shows_replaces_other_filters() {
         let mut state = with_history();
-        let lib = library();
-        let gamma = lib.series.iter().position(|s| s.title == "Gamma").unwrap();
-        let finished = Streamed {
-            episodes: 12,
-            watched: 12,
-            ..streamed(7, "Zeta", None)
-        };
-        let halfway = Streamed {
-            episodes: 12,
-            watched: 5,
-            ..streamed(8, "Eta", None)
-        };
-        state.set_streamed(vec![finished, halfway, streamed(3, "Gamma", Some(gamma))]);
-        state.pick_chip(CHIP_TORRENTS);
-        state.pick_chip(CHIP_UNWATCHED);
-        assert_eq!(titles(&state), ["Eta", "Gamma"]);
+        state.movies = true;
+        state.show_streamed();
+        assert!(state.stream && !state.pc && !state.movies);
+        assert_eq!(titles(&state), ["Zeta", "Gamma"]);
     }
 
     #[test]
-    fn clearing_the_history_empties_the_chip() {
+    fn only_a_streamed_show_without_files_can_be_deleted() {
+        let state = with_history();
+        assert_eq!(state.removable(2), Some(7));
+        assert_eq!(state.removable(0), None);
+        assert_eq!(state.removable(3), None);
+        assert_eq!(state.removable(9), None);
+    }
+
+    #[test]
+    fn clearing_the_history_removes_the_streamed_shows() {
         let mut state = with_history();
-        state.pick_chip(CHIP_TORRENTS);
         state.set_streamed(Vec::new());
-        assert!(state.visible.is_empty());
-        assert_eq!(state.activate(0), None);
-        state.pick_chip(CHIP_TORRENTS);
-        assert_eq!(titles(&state).len(), 3);
+        assert_eq!(titles(&state), ["Alpha", "Beta", "Gamma"]);
     }
 
     #[test]
     fn the_focus_stays_on_a_streamed_only_show_across_a_refilter() {
         let mut state = with_history();
-        state.pick_chip(CHIP_TORRENTS);
-        state.nav.select(0, 0);
+        state.nav.select(0, 2);
         state.set_genre(None);
         assert_eq!(state.activate(state.selected()), Some(Action::OpenShow(7)));
+    }
+
+    fn listed(show: i64, status: ListStatus, title: &str) -> Listed {
+        Listed {
+            show,
+            status,
+            title: title.into(),
+            meta: "TV · 12 eps".into(),
+            episodes: 12,
+            progress: 3,
+            updated_at: 0,
+        }
+    }
+
+    fn status_at(state: &LibraryState, status: ListStatus) -> usize {
+        state
+            .filters()
+            .iter()
+            .position(|f| *f == Filter::List(status))
+            .unwrap()
+    }
+
+    #[test]
+    fn an_account_adds_the_list_filters_with_shows_from_the_whole_list() {
+        let store = store();
+        let mut state = LibraryState::new(&library(), &store, 4);
+        let gamma = state
+            .entries
+            .iter()
+            .find(|e| e.title == "Gamma")
+            .unwrap()
+            .series;
+        let beta = state
+            .entries
+            .iter()
+            .find(|e| e.title == "Beta")
+            .unwrap()
+            .series;
+        assert_eq!(state.filters().len(), 4);
+        state.set_list(
+            true,
+            |i| match i {
+                _ if i == gamma => Some(ListStatus::Planning),
+                _ if i == beta => Some(ListStatus::Dropped),
+                _ => None,
+            },
+            vec![
+                listed(9, ListStatus::Planning, "Zeta"),
+                listed(10, ListStatus::Completed, "Eta"),
+            ],
+        );
+        assert_eq!(state.filters().len(), 10);
+        assert_eq!(titles(&state).len(), 5);
+        assert_eq!(state.count(Filter::OnPc), 3);
+        assert_eq!(state.count(Filter::List(ListStatus::Planning)), 2);
+        assert_eq!(state.count(Filter::List(ListStatus::Completed)), 1);
+        assert_eq!(state.count(Filter::List(ListStatus::Dropped)), 1);
+        state.pick_chip(status_at(&state, ListStatus::Planning));
+        state.sort = Sort::Title;
+        state.refilter(None);
+        assert_eq!(titles(&state), ["Gamma", "Zeta"]);
+        assert_eq!(state.cards[0].source, "hard-drive");
+        assert_eq!(state.cards[1].source, "");
+        assert_eq!(state.activate(1), Some(Action::OpenShow(9)));
+        state.pick_chip(status_at(&state, ListStatus::Completed));
+        assert_eq!(titles(&state), ["Eta", "Gamma", "Zeta"]);
+        state.pick_chip(0);
+        assert_eq!(titles(&state), ["Gamma"]);
+
+        state.set_list(false, |_| None, Vec::new());
+        assert!(state.statuses.is_empty());
+        assert_eq!(state.filters().len(), 4);
+    }
+
+    #[test]
+    fn a_streamed_show_on_the_list_is_one_card_with_its_status() {
+        let mut state = with_history();
+        state.set_list(
+            true,
+            |_| None,
+            vec![
+                listed(7, ListStatus::Watching, "Zeta"),
+                listed(11, ListStatus::Paused, "Theta"),
+            ],
+        );
+        assert_eq!(titles(&state).iter().filter(|t| **t == "Zeta").count(), 1);
+        assert_eq!(state.count(Filter::List(ListStatus::Watching)), 1);
+        state.pick_chip(status_at(&state, ListStatus::Watching));
+        assert_eq!(titles(&state), ["Zeta"]);
+        assert_eq!(state.removable(0), Some(7));
+        assert_eq!(state.status_at(0), Some(ListStatus::Watching));
     }
 
     #[test]

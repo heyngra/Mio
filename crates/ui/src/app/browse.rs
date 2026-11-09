@@ -9,7 +9,7 @@ use mio_sources::drives::{self, Place};
 use mio_sources::local::EntryKind;
 
 use super::picker::Pick;
-use super::{App, SearchStatus, ShelfKind};
+use super::{App, ListFacet, ShelfKind};
 use crate::art;
 use crate::browser::Location;
 use crate::browser::human_size;
@@ -17,7 +17,7 @@ use crate::calendar;
 use crate::home::{Card, Cell, format_of};
 use crate::icons::icon;
 use crate::input::{Input, Key};
-use crate::library::{CHIP_GENRE, CHIP_SORT, CHIP_TORRENTS, Focus, Sort, Status, Streamed};
+use crate::library::{Filter as LibFilter, Focus, Sort, Streamed};
 use crate::nav::ListNav;
 use crate::overlays::{Kind, Modal};
 use crate::screen::{Action, Screen};
@@ -37,7 +37,7 @@ fn episode_number(episode: &Episode, index: usize) -> String {
     }
 }
 
-fn card_data(card: &Card, show: Option<&Show>, art: Image) -> CardData {
+fn card_data(card: &Card, show: Option<&Show>, art: Image, badge: (i32, SharedString)) -> CardData {
     let (c1, c2) = art::colors(&card.art);
     let title = match show {
         Some(show) if card.title == card.art => show.title().to_string(),
@@ -57,6 +57,8 @@ fn card_data(card: &Card, show: Option<&Show>, art: Image) -> CardData {
         c1: art::color(c1),
         c2: art::color(c2),
         initials: art::initials(&card.art).into(),
+        list_status: badge.0,
+        list_progress: badge.1,
     }
 }
 
@@ -141,7 +143,16 @@ impl App {
             .enumerate()
             .map(|(i, card)| {
                 let (show, art) = self.card_art(card, cells.get(i), wide);
-                card_data(card, show, art)
+                let id = show.map(|s| s.id).or(match cells.get(i) {
+                    Some(Cell::Show(id)) => Some(*id),
+                    _ => None,
+                });
+                let badge = if wide {
+                    (0, SharedString::new())
+                } else {
+                    self.list_badge(id)
+                };
+                card_data(card, show, art, badge)
             })
             .collect();
         ModelRc::new(VecModel::from(data))
@@ -169,7 +180,17 @@ impl App {
             .or_else(|| series.and_then(|s| self.meta.series(s)))
             .or_else(|| self.meta.titled(&card.art));
         let Some(show) = show else {
-            return (None, Image::default());
+            let cover = match cell {
+                Some(Cell::Show(id)) => self
+                    .list_entry(*id)
+                    .map(|e| e.cover.as_str())
+                    .filter(|c| !c.is_empty()),
+                _ => None,
+            };
+            return (
+                None,
+                cover.map_or_else(Image::default, |url| self.meta.image(url, ArtKind::Cover)),
+            );
         };
         if !wide {
             return (Some(show), self.meta.image(&show.cover, ArtKind::Cover));
@@ -292,74 +313,62 @@ impl App {
         let grid = slint::Model::iter(&self.cards_model(&view.cards, &cells, false)).collect();
         crate::models::sync(b.get_grid(), grid, |m| b.set_grid(m));
         b.set_grid_selected(view.selected() as i32);
-        let status: Vec<FilterItem> = Status::ALL
-            .iter()
-            .map(|s| FilterItem {
-                label: s.label().into(),
-                icon: if *s == Status::OnThisPc {
-                    icon("hard-drive")
+        let chips: Vec<FilterItem> = view
+            .filters()
+            .into_iter()
+            .map(|f| {
+                let on = view.is_on(f);
+                let (glyph, count) = match f {
+                    LibFilter::OnPc => ("hard-drive", Some(view.count(f))),
+                    LibFilter::Streamed => ("magnet", Some(view.count(f))),
+                    LibFilter::List(_) => ("", Some(view.count(f))),
+                    LibFilter::Movies => ("", None),
+                    LibFilter::Genre => ("sliders-horizontal", None),
+                };
+                let glyph = if on && !matches!(f, LibFilter::Genre | LibFilter::List(_)) {
+                    "check"
                 } else {
-                    Default::default()
-                },
-                count: view.count(*s).to_string().into(),
-                on: *s == view.status,
-                disabled: false,
+                    glyph
+                };
+                FilterItem {
+                    label: if f == LibFilter::Genre {
+                        view.genre_label()
+                    } else {
+                        f.label()
+                    }
+                    .into(),
+                    icon: if glyph.is_empty() {
+                        Default::default()
+                    } else {
+                        icon(glyph)
+                    },
+                    count: count.map_or_else(SharedString::new, |n| n.to_string().into()),
+                    on,
+                    disabled: false,
+                    dot: if let LibFilter::List(status) = f {
+                        super::accountsui::badge_status(status)
+                    } else {
+                        0
+                    },
+                }
             })
             .collect();
-        b.set_lib_status(ModelRc::new(VecModel::from(status)));
-        b.set_lib_status_index(view.status.index() as i32);
-        let chips: Vec<FilterItem> = vec![
-            FilterItem {
-                label: "Unwatched".into(),
-                icon: if view.unwatched {
-                    icon("check")
-                } else {
-                    Default::default()
-                },
-                count: SharedString::new(),
-                on: view.unwatched,
-                disabled: false,
-            },
-            FilterItem {
-                label: "Movies".into(),
-                icon: Default::default(),
-                count: SharedString::new(),
-                on: view.movies,
-                disabled: false,
-            },
-            FilterItem {
-                label: "Downloaded from torrents".into(),
-                icon: Default::default(),
-                count: SharedString::new(),
-                on: view.torrents,
-                disabled: false,
-            },
-            FilterItem {
-                label: view.genre_label().into(),
-                icon: icon("sliders-horizontal"),
-                count: SharedString::new(),
-                on: view.genre.is_some(),
-                disabled: false,
-            },
-        ];
-        b.set_lib_chips(ModelRc::new(VecModel::from(chips)));
+        let split = chips.len().saturating_sub(2);
+        b.set_lib_chips(ModelRc::new(VecModel::from(chips[..split].to_vec())));
+        b.set_lib_chips2(ModelRc::new(VecModel::from(chips[split..].to_vec())));
         b.set_lib_sort(FilterItem {
             label: view.sort_label().into(),
             icon: icon("arrow-up-down"),
             count: SharedString::new(),
             on: view.sort != Sort::default(),
             disabled: false,
+            dot: 0,
         });
         b.set_lib_focus(match view.focus {
             Focus::Grid => 0,
             Focus::Chips => 1,
-            Focus::Status => 2,
         });
-        b.set_lib_focus_index(if view.focus == Focus::Status {
-            view.status.index() as i32
-        } else {
-            view.chip as i32
-        });
+        b.set_lib_focus_index(view.chip as i32);
     }
 
     pub(super) fn sync_series(&self) {
@@ -414,6 +423,7 @@ impl App {
         if let Some(state) = &mut self.series {
             state.reopen(series, &*self.store, remote);
         }
+        self.apply_series_list();
     }
 
     fn series_data(&self) -> Option<SeriesData> {
@@ -454,6 +464,7 @@ impl App {
                     count: SharedString::new(),
                     on: page == state.range,
                     disabled: false,
+                    dot: 0,
                 }
             })
             .collect();
@@ -507,7 +518,19 @@ impl App {
             })
             .collect();
 
+        let (list_status, list_line, my_score) =
+            self.list_summary(show.map(|s| s.id), show.and_then(|s| s.episodes));
+        let account = show.is_some() && !self.list_accounts().is_empty();
         Some(SeriesData {
+            list_status,
+            list_line: if account && list_status == 0 {
+                "Add to list".into()
+            } else {
+                list_line
+            },
+            my_score,
+            account,
+            favourite: show.map_or(0, |s| self.favourite_state(s.id)),
             title: show.map_or(series.title.as_str(), Show::title).into(),
             banner,
             cover,
@@ -695,18 +718,13 @@ impl App {
 
     pub(super) fn refresh_streamed(&mut self) {
         self.torrent_history_load();
-        let ask = self.library_view.torrents;
         let shows: Vec<Streamed> = self
             .torrents
             .history
             .iter()
             .filter(|e| e.show != 0)
             .map(|e| {
-                let show = if ask {
-                    self.meta.full(e.show)
-                } else {
-                    self.meta.by_id(e.show)
-                };
+                let show = self.meta.full(e.show);
                 let local = self.meta.local_series(&self.library, e.show);
                 let episodes = if local.is_none() {
                     show.and_then(|s| s.aired()).unwrap_or(0)
@@ -731,7 +749,10 @@ impl App {
         self.library_view.set_streamed(shows);
     }
 
-    fn episode_watched(&self, show: i64, episode: u32) -> bool {
+    pub(super) fn episode_watched(&self, show: i64, episode: u32) -> bool {
+        if self.list_watched(show, episode) {
+            return true;
+        }
         let record = self
             .store
             .watch(&mio_core::media::MediaKey::al(show, episode))
@@ -755,6 +776,7 @@ impl App {
                     (s.genres.clone(), Some(s.is_movie()))
                 })
         });
+        self.refresh_library_list();
         self.refresh_streamed();
     }
 
@@ -782,10 +804,8 @@ impl App {
     }
 
     pub(super) fn library_show_torrents(&mut self) {
-        if !self.library_view.torrents {
-            self.library_view.pick_chip(CHIP_TORRENTS);
-        }
         self.refresh_streamed();
+        self.library_view.show_streamed();
         self.library_view.focus = Focus::Grid;
     }
 
@@ -845,7 +865,6 @@ impl App {
         }
         if input.key == Key::Up && self.library_view.nav.row() == 0 {
             self.library_view.focus = Focus::Chips;
-            self.library_view.chip = 0;
             self.sync_library();
             return None;
         }
@@ -855,47 +874,29 @@ impl App {
         }
         match input.key {
             Key::Enter | Key::Space => self.library_view.activate(self.library_view.selected()),
+            Key::Menu | Key::Char('m' | 'M') => {
+                self.library_held(self.library_view.selected());
+                None
+            }
             Key::Escape | Key::Backspace => Some(Action::Back),
             _ => None,
         }
     }
 
     fn input_library_header(&mut self, input: Input) {
-        let count = Status::ALL.len();
-        let chip_count = 5;
         let view = &mut self.library_view;
-        match view.focus {
-            Focus::Status => match input.key {
-                Key::Left | Key::Right => {
-                    let at = view.status.index();
-                    let next = if input.key == Key::Left {
-                        (at + count - 1) % count
-                    } else {
-                        (at + 1) % count
-                    };
-                    view.pick_status(next);
-                }
-                Key::Down => view.focus = Focus::Chips,
-                Key::Escape | Key::Backspace => view.focus = Focus::Grid,
-                _ => {}
-            },
-            Focus::Chips => match input.key {
-                Key::Left => view.chip = (view.chip + chip_count - 1) % chip_count,
-                Key::Right => view.chip = (view.chip + 1) % chip_count,
-                Key::Up => view.focus = Focus::Status,
-                Key::Down => view.focus = Focus::Grid,
-                Key::Enter | Key::Space if view.chip == CHIP_GENRE => self.library_genre_chip(),
-                Key::Enter | Key::Space => {
-                    let chip = view.chip;
-                    view.pick_chip(chip);
-                    if chip == CHIP_TORRENTS {
-                        self.refresh_streamed();
-                    }
-                }
-                Key::Escape | Key::Backspace => view.focus = Focus::Grid,
-                _ => {}
-            },
-            Focus::Grid => {}
+        let count = view.filters().len() + 1;
+        match input.key {
+            Key::Left => view.chip = (view.chip + count - 1) % count,
+            Key::Right => view.chip = (view.chip + 1) % count,
+            Key::Down => view.focus = Focus::Grid,
+            Key::Enter | Key::Space if view.is_genre(view.chip) => self.library_genre_chip(),
+            Key::Enter | Key::Space => {
+                let chip = view.chip;
+                view.pick_chip(chip);
+            }
+            Key::Escape | Key::Backspace => view.focus = Focus::Grid,
+            _ => {}
         }
     }
 
@@ -929,29 +930,17 @@ impl App {
         self.after_action(action);
     }
 
-    pub(super) fn library_status_picked(&mut self, index: usize) {
-        if self.ignore_input || self.screen != Screen::Library {
-            return;
-        }
-        self.library_view.pick_status(index);
-        self.library_view.focus = Focus::Status;
-        self.sync_library();
-    }
-
     pub(super) fn library_chip_picked(&mut self, index: usize) {
         if self.ignore_input || self.screen != Screen::Library {
             return;
         }
         self.library_view.focus = Focus::Chips;
-        self.library_view.chip = index.min(CHIP_SORT);
-        if index == CHIP_GENRE {
+        self.library_view.chip = index.min(self.library_view.sort_index());
+        if self.library_view.is_genre(index) {
             self.library_genre_chip();
             return;
         }
         self.library_view.pick_chip(index);
-        if index == CHIP_TORRENTS {
-            self.refresh_streamed();
-        }
         self.sync_library();
     }
 
@@ -989,13 +978,19 @@ impl App {
                 let season = facets.season.as_ref().is_none_or(|(name, y)| {
                     show.is_some_and(|s| s.season == *name && s.year == Some(*y))
                 });
-                let status = match facets.status {
-                    None => true,
-                    Some(SearchStatus::Watching) => e.watching,
-                    Some(SearchStatus::Completed) => e.completed(),
-                    Some(other) => show.is_some_and(|s| Some(s.status.as_str()) == other.anilist()),
-                };
-                text && format && genre && year && season && status
+                let status = facets
+                    .status
+                    .is_none_or(|st| show.is_some_and(|s| s.status == st.anilist()));
+                let list = facets.list.is_none_or(|l| match (l, e.list) {
+                    (ListFacet::NotOnList, list) => list.is_none(),
+                    (ListFacet::Status(want), Some(have)) => want == have,
+                    (ListFacet::Status(mio_accounts::ListStatus::Watching), None) => e.watching,
+                    (ListFacet::Status(mio_accounts::ListStatus::Completed), None) => {
+                        crate::library::LibraryState::completed_entry(e)
+                    }
+                    _ => false,
+                });
+                text && format && genre && year && season && status && list
             })
             .map(|(i, _)| i)
             .collect()
@@ -1010,10 +1005,7 @@ impl App {
 
     fn anilist_filter(&self) -> Option<Filter> {
         let facets = &self.search.facets;
-        if matches!(
-            facets.status,
-            Some(SearchStatus::Watching | SearchStatus::Completed)
-        ) {
+        if facets.list.is_some() && self.primary_list().is_none() {
             return None;
         }
         Some(Filter {
@@ -1030,10 +1022,7 @@ impl App {
                 }
                 .to_string()
             }),
-            status: facets
-                .status
-                .and_then(SearchStatus::anilist)
-                .map(str::to_string),
+            status: facets.status.map(|s| s.anilist().to_string()),
             sort: Some("TRENDING_DESC".into()),
         })
     }
@@ -1069,6 +1058,7 @@ impl App {
             return;
         }
         self.search.anilist.filter = wanted;
+        self.search.anilist.raw.clear();
         self.search.anilist.shows.clear();
         self.search.anilist.more = false;
         self.search.anilist.failed = false;
@@ -1126,15 +1116,49 @@ impl App {
         a.more = more;
         a.page = page;
         if page <= 1 {
-            a.shows.clear();
+            a.raw.clear();
         }
-        a.shows.extend(shows.iter().cloned());
+        a.raw.extend(shows.iter().cloned());
         for show in shows {
             self.meta.keep(show);
+        }
+        self.filter_anilist_results();
+        let a = &self.search.anilist;
+        if a.more && a.shows.len() < 14 && page < 6 && self.search.facets.list.is_some() {
+            self.search_anilist_page(page + 1);
+            return;
         }
         if self.screen == Screen::Search {
             self.sync_search();
         }
+    }
+
+    pub(super) fn filter_anilist_results(&mut self) {
+        let want = self.search.facets.list;
+        let shows: Vec<Arc<Show>> = self
+            .search
+            .anilist
+            .raw
+            .iter()
+            .filter(|s| match want {
+                None => true,
+                Some(ListFacet::NotOnList) => self.list_entry(s.id).is_none(),
+                Some(ListFacet::Status(st)) => {
+                    self.list_entry(s.id).is_some_and(|e| e.status == st)
+                }
+            })
+            .cloned()
+            .collect();
+        self.search.anilist.shows = shows;
+    }
+
+    pub(super) fn search_result_count(&self) -> Option<usize> {
+        let kinds = self.search_kinds();
+        if self.search.anilist.loading && self.search.scope != 1 && self.anilist_filter().is_some()
+        {
+            return None;
+        }
+        Some(kinds.iter().map(|k| self.shelf_len(*k)).sum())
     }
 
     pub(super) fn search_failed(&mut self) {
@@ -1171,6 +1195,7 @@ impl App {
         let title = s.title().to_string();
         let (c1, c2) = art::colors(&title);
         let local = self.meta.local_series(&self.library, s.id).is_some();
+        let badge = self.list_badge(Some(s.id));
         CardData {
             title: title.as_str().into(),
             meta: meta.into(),
@@ -1189,11 +1214,16 @@ impl App {
             c1: art::color(c1),
             c2: art::color(c2),
             initials: art::initials(&title).into(),
+            list_status: badge.0,
+            list_progress: badge.1,
         }
     }
 
     pub(super) fn sync_search(&mut self) {
         self.search_anilist_later();
+        if self.status_facet.is_some() {
+            self.sync_status_facet();
+        }
         let Some(ui) = self.ui() else { return };
         let b = ui.global::<Browse>();
         let kinds = self.search_kinds();
@@ -1209,6 +1239,7 @@ impl App {
             count: SharedString::new(),
             on: self.search.scope == i,
             disabled,
+            dot: 0,
         };
         b.set_search_scope(ModelRc::new(VecModel::from(vec![
             scope("All", "", 0, false),
@@ -1288,6 +1319,7 @@ impl App {
             count: SharedString::new(),
             on,
             disabled: false,
+            dot: 0,
         };
         vec![
             chip(
@@ -1310,16 +1342,19 @@ impl App {
                 facets.format.is_some(),
             ),
             chip(
-                facets
-                    .status
-                    .map_or("Status", SearchStatus::label)
-                    .to_string(),
-                facets.status.is_some(),
+                match (facets.status, facets.list) {
+                    (None, None) => "Status".to_string(),
+                    (Some(s), None) => s.label().to_string(),
+                    (None, Some(l)) => l.label().to_string(),
+                    (Some(s), Some(l)) => format!("{} · {}", s.label(), l.label()),
+                },
+                facets.status.is_some() || facets.list.is_some(),
             ),
         ]
     }
 
     pub(super) fn refresh_search(&mut self) {
+        self.filter_anilist_results();
         let len = self
             .search_kinds()
             .first()
@@ -1347,12 +1382,16 @@ impl App {
             1 => facets.year.take().is_some(),
             2 => facets.season.take().is_some(),
             3 => facets.format.take().is_some(),
-            4 => facets.status.take().is_some(),
+            4 => facets.status.take().is_some() | facets.list.take().is_some(),
             _ => return,
         };
         if cleared {
             self.refresh_search();
             self.show_screen();
+            return;
+        }
+        if index == 4 {
+            self.open_status_facet();
             return;
         }
         let now = mio_anilist::now();
@@ -1377,14 +1416,7 @@ impl App {
                     })
                     .collect(),
             ),
-            3 => ("Format", FORMATS.iter().map(|f| f.to_string()).collect()),
-            _ => (
-                "Status",
-                SearchStatus::ALL
-                    .iter()
-                    .map(|s| s.label().to_string())
-                    .collect(),
-            ),
+            _ => ("Format", FORMATS.iter().map(|f| f.to_string()).collect()),
         };
         let start = if index == 2 { 1 } else { 0 };
         self.open_picker(Pick::Search(index), title, items, start);
@@ -1407,12 +1439,7 @@ impl App {
                 });
             }
             3 => facets.format = FORMATS.iter().copied().find(|f| *f == value),
-            _ => {
-                facets.status = SearchStatus::ALL
-                    .iter()
-                    .copied()
-                    .find(|s| s.label() == value)
-            }
+            _ => {}
         }
         self.refresh_search();
         self.show_screen();
@@ -1894,6 +1921,21 @@ impl App {
             return self.input_series_grid(input);
         }
         let long = self.synopsis_long();
+        let show = self
+            .series
+            .as_ref()
+            .and_then(|s| self.library.series.get(s.index))
+            .and_then(|s| self.meta.series(s))
+            .map(|s| s.id);
+        let mut order = vec![0, 1];
+        if show.is_some_and(|id| !self.list_accounts().is_empty() && self.list_entry(id).is_some())
+        {
+            order.push(4);
+        }
+        if show.is_some_and(|id| self.favourite_state(id) > 0) {
+            order.push(5);
+        }
+        order.push(3);
         let key = {
             let Some(state) = self.series.as_mut() else {
                 return Some(Action::Back);
@@ -1901,7 +1943,7 @@ impl App {
             if self.library.series.get(state.index).is_none() {
                 return Some(Action::Back);
             }
-            series_key(state, input, long)
+            series_key(state, input, long, &order)
         };
         match key {
             SeriesKey::None => None,
@@ -1939,8 +1981,36 @@ impl App {
                 None
             }
             1 => {
-                state.jump_to_current();
-                self.sync_series();
+                let show = self.meta.series(series).map(|s| super::listui::ListTarget {
+                    show: s.id,
+                    mal: s.id_mal,
+                    episodes: s.episodes,
+                });
+                match show {
+                    Some(target) if !self.list_accounts().is_empty() => self.open_list_menu(target),
+                    _ => {
+                        if let Some(state) = self.series.as_mut() {
+                            state.jump_to_current();
+                        }
+                        self.sync_series();
+                    }
+                }
+                None
+            }
+            4 => {
+                if let Some(target) = self.meta.series(series).map(|s| super::listui::ListTarget {
+                    show: s.id,
+                    mal: s.id_mal,
+                    episodes: s.episodes,
+                }) {
+                    self.open_edit(target);
+                }
+                None
+            }
+            5 => {
+                if let Some(id) = self.meta.series(series).map(|s| s.id) {
+                    self.toggle_favourite(id);
+                }
                 None
             }
             2 => {
@@ -2071,6 +2141,7 @@ impl App {
             *state = SeriesState::open(index, series, &*self.store, remote);
             state.nav.select(nav);
         }
+        self.apply_series_list();
         self.rebuild_library();
         self.rebuild_home();
         self.sync_series();
@@ -2085,26 +2156,25 @@ enum SeriesKey {
     Episode,
 }
 
-fn next_action(from: usize, forward: bool) -> usize {
-    let mut at = from;
-    for _ in 0..4 {
-        at = if forward { (at + 1) % 4 } else { (at + 3) % 4 };
-        if at != 2 {
-            break;
-        }
-    }
-    at
+fn next_action(from: usize, forward: bool, order: &[usize]) -> usize {
+    let at = order.iter().position(|a| *a == from).unwrap_or(0);
+    let len = order.len();
+    order[if forward {
+        (at + 1) % len
+    } else {
+        (at + len - 1) % len
+    }]
 }
 
-fn series_key(state: &mut SeriesState, input: Input, long: bool) -> SeriesKey {
+fn series_key(state: &mut SeriesState, input: Input, long: bool, order: &[usize]) -> SeriesKey {
     match state.focus {
         SeriesFocus::Actions => match input.key {
             Key::Left => {
-                state.action = next_action(state.action, false);
+                state.action = next_action(state.action, false, order);
                 SeriesKey::Sync
             }
             Key::Right => {
-                state.action = next_action(state.action, true);
+                state.action = next_action(state.action, true, order);
                 SeriesKey::Sync
             }
             Key::Up if long => {
@@ -2222,10 +2292,30 @@ mod tests {
         let show = series();
         let mut state = SeriesState::open(0, &show, &MemoryStore::new(), Vec::new());
         state.focus = SeriesFocus::Actions;
-        series_key(&mut state, Input::plain(Key::Up), false);
+        series_key(&mut state, Input::plain(Key::Up), false, &[0, 1, 3]);
         assert_eq!(state.focus, SeriesFocus::Actions);
-        series_key(&mut state, Input::plain(Key::Up), true);
+        series_key(&mut state, Input::plain(Key::Up), true, &[0, 1, 3]);
         assert_eq!(state.focus, SeriesFocus::Synopsis);
+    }
+
+    #[test]
+    fn list_progress_ticks_local_and_remote_episodes_and_moves_continue() {
+        let show = series();
+        let remote = vec![crate::series::Remote {
+            season: 1,
+            show: 42,
+            count: 5,
+        }];
+        let store = MemoryStore::new();
+        let mut state = SeriesState::open(0, &show, &store, remote);
+        assert_eq!(state.rows.len(), 5);
+        assert_eq!(state.current(), 0);
+        state.apply_list(&show, |_| None, |id, n| id == 42 && n <= 4, |_| false);
+        assert_eq!(state.watched(), 4);
+        assert_eq!(state.current(), 4);
+        assert_eq!(state.nav.index(), 4);
+        state.apply_list(&show, |_| None, |_, _| false, |_| false);
+        assert_eq!(state.watched(), 4);
     }
 
     #[test]
@@ -2233,11 +2323,11 @@ mod tests {
         let show = series();
         let mut state = SeriesState::open(0, &show, &MemoryStore::new(), Vec::new());
         state.focus = SeriesFocus::Synopsis;
-        series_key(&mut state, Input::plain(Key::Enter), true);
+        series_key(&mut state, Input::plain(Key::Enter), true, &[0, 1, 3]);
         assert!(state.synopsis_open);
-        series_key(&mut state, Input::plain(Key::Space), true);
+        series_key(&mut state, Input::plain(Key::Space), true, &[0, 1, 3]);
         assert!(!state.synopsis_open);
-        series_key(&mut state, Input::plain(Key::Down), true);
+        series_key(&mut state, Input::plain(Key::Down), true, &[0, 1, 3]);
         assert_eq!(state.focus, SeriesFocus::Actions);
     }
 }

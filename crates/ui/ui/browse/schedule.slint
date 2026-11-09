@@ -12,6 +12,7 @@ export component ScheduleScreen inherits Rectangle {
     in property <string> week;
     in property <int> mode;
     in property <bool> my-list;
+    in property <bool> listed;
     in property <bool> hide-aired;
     in property <string> sort;
     in property <int> sel-day: -1;
@@ -87,7 +88,7 @@ export component ScheduleScreen inherits Rectangle {
         VerticalLayout {
             alignment: center;
             Chip {
-                text: @tr("My library only");
+                text: root.listed ? @tr("My list only") : @tr("My library only");
                 icon: Icons.list-checks;
                 icon-size: 16px;
                 on: root.my-list;

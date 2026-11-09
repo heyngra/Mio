@@ -89,6 +89,7 @@ export component SettingsScreen inherits Rectangle {
         height: parent.height;
         anilist: Settings.anilist;
         mal: Settings.mal;
+        actions: true;
         groups: Settings.groups;
         key-stop: Settings.key-stop;
         nav-focused: Settings.nav-focused;
@@ -98,6 +99,9 @@ export component SettingsScreen inherits Rectangle {
         }
         row-picked(i) => {
             Settings.row-picked(i);
+        }
+        account-action(i) => {
+            Settings.account-action(i);
         }
     }
     if Settings.page == 10: UpdatesScreen {

@@ -3,6 +3,7 @@ import { Theme } from "../theme.slint";
 import { TrackerGlyph } from "../components/tracker-glyph.slint";
 import { Icons } from "../icons.slint";
 import { Tag } from "../components/tag.slint";
+import { Icon } from "../components/icon.slint";
 import { Button } from "../components/button.slint";
 import { SettingsGroup, SettingsGroupData } from "parts.slint";
 import { SettingsNav } from "nav.slint";
@@ -13,6 +14,7 @@ export struct AccountData {
     name: string,
     primary: bool,
     signed-in: bool,
+    signed-out: bool,
     line: string,
     episodes: string,
     days: string,
@@ -21,6 +23,7 @@ export struct AccountData {
 component AccountPanel inherits Rectangle {
     in property <AccountData> data;
     in property <bool> actions;
+    in property <bool> focused;
     callback action();
     height: 101.6px;
     background: Theme.surface;
@@ -66,16 +69,30 @@ component AccountPanel inherits Rectangle {
                     kind: "accent";
                 }
             }
-            Text {
-                text: root.data.line;
-                color: Theme.dim;
-                font-size: Theme.font;
+            HorizontalLayout {
                 height: 21.6px;
-                overflow: elide;
-                vertical-alignment: center;
+                spacing: 8px;
+                if root.data.signed-out: Rectangle {
+                    width: 16px;
+                    height: parent.height;
+                    Icon {
+                        y: (parent.height - self.height) / 2;
+                        source: Icons.triangle-alert;
+                        tint: Theme.warn;
+                        size: 16px;
+                    }
+                }
+                Text {
+                    text: root.data.line;
+                    color: root.data.signed-out ? Theme.warn : Theme.dim;
+                    font-size: Theme.font;
+                    font-weight: root.data.signed-out ? 600 : 400;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
             }
         }
-        if root.data.signed-in: VerticalLayout {
+        if root.data.signed-in && !root.data.signed-out: VerticalLayout {
             padding-right: 8px;
             alignment: center;
             Text {
@@ -96,27 +113,29 @@ component AccountPanel inherits Rectangle {
                 vertical-alignment: center;
             }
         }
-        if root.actions && root.data.signed-in: Rectangle {
+        if root.actions && root.data.signed-in && !root.data.signed-out: Rectangle {
             width: sign-out.width;
             height: parent.height;
             sign-out := Button {
                 y: (parent.height - self.height) / 2;
                 text: "Sign out";
                 small: true;
+                focused: root.focused;
                 clicked => {
                     root.action();
                 }
             }
         }
-        if root.actions && !root.data.signed-in: Rectangle {
+        if root.actions && (!root.data.signed-in || root.data.signed-out): Rectangle {
             width: sign-in.width;
             height: parent.height;
             sign-in := Button {
                 y: (parent.height - self.height) / 2;
-                text: "Sign in";
+                text: root.data.signed-out ? "Sign in again" : "Sign in";
                 icon: Icons.log-in;
                 kind: "primary";
                 small: true;
+                focused: root.focused;
                 clicked => {
                     root.action();
                 }
@@ -175,6 +194,7 @@ export component AccountsScreen inherits Rectangle {
                 AccountPanel {
                     data: root.anilist;
                     actions: root.actions;
+                    focused: root.key-stop == 0;
                     action => {
                         root.account-action(0);
                     }
@@ -182,6 +202,7 @@ export component AccountsScreen inherits Rectangle {
                 AccountPanel {
                     data: root.mal;
                     actions: root.actions;
+                    focused: root.key-stop == 1;
                     action => {
                         root.account-action(1);
                     }

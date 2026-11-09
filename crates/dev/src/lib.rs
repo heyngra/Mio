@@ -43,9 +43,16 @@ pub fn log_level(line: &str) -> Option<&'static str> {
     {
         return Some("error");
     }
-    if ["warn", "cannot ", "can't ", "failed", "unable to", "timed out"]
-        .iter()
-        .any(|w| l.contains(w))
+    if [
+        "warn",
+        "cannot ",
+        "can't ",
+        "failed",
+        "unable to",
+        "timed out",
+    ]
+    .iter()
+    .any(|w| l.contains(w))
     {
         return Some("warn");
     }

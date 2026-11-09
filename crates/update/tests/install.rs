@@ -286,6 +286,36 @@ fn backup_copies_only_what_changed_and_drops_what_is_gone() {
 }
 
 #[test]
+fn the_backup_leaves_the_developer_snapshots_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("mio");
+    fs::create_dir_all(data.join("dev-snapshots/one")).unwrap();
+    fs::write(data.join("dev-snapshots/one/store"), b"big").unwrap();
+    fs::write(data.join("install-salt"), b"salt").unwrap();
+    let backup = dir.path().join(mio_update::BACKUP);
+    fs::create_dir_all(backup.join("dev-snapshots")).unwrap();
+    mio_update::backup_data(dir.path()).unwrap();
+    assert!(backup.join("install-salt").exists());
+    assert!(!backup.join("dev-snapshots").exists());
+}
+
+#[test]
+fn a_full_stick_is_recognised_and_its_backup_can_be_dropped() {
+    let full = anyhow::Error::from(std::io::Error::from_raw_os_error(28)).context("cannot back up");
+    assert!(mio_update::is_out_of_space(&full));
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join(mio_update::BACKUP)).unwrap();
+    fs::write(dir.path().join(format!("{}.done", mio_update::BACKUP)), b"").unwrap();
+    mio_update::drop_backup(dir.path());
+    assert!(!dir.path().join(mio_update::BACKUP).exists());
+    assert!(
+        !dir.path()
+            .join(format!("{}.done", mio_update::BACKUP))
+            .exists()
+    );
+}
+
+#[test]
 fn makes_room_for_the_new_system_before_writing_it() {
     let dir = tempfile::tempdir().unwrap();
     let t = stick(dir.path(), 8 << 20);
