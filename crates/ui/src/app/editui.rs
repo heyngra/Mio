@@ -305,13 +305,12 @@ impl App {
             .filter(|c| !c.is_empty())
             .or_else(|| entry.map(|e| e.cover.clone()))
             .unwrap_or_default();
-        let meta =
-            entry
-                .map(super::accountsui::list_meta)
-                .unwrap_or_else(|| match edit.target.episodes {
-                    Some(n) => format!("{n} eps"),
-                    None => String::new(),
-                });
+        let meta = entry
+            .map(|e| super::accountsui::list_meta(e).replace(" eps", " episodes"))
+            .unwrap_or_else(|| match edit.target.episodes {
+                Some(n) => format!("{n} episodes"),
+                None => String::new(),
+            });
         let tabs: Vec<EditTab> = edit
             .tabs
             .iter()
