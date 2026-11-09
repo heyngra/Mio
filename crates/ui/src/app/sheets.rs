@@ -149,7 +149,7 @@ impl App {
             } else {
                 self.net_status.clone()
             };
-            let on = !matches!(sub.as_str(), "Not connected" | "No Wi-Fi");
+            let on = !matches!(sub.as_str(), "Not connected" | "No Wi-Fi" | "Wi-Fi off");
             vec![TileData {
                 id: WIFI_TILE,
                 icon: icon(status.link_icon()),
