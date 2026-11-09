@@ -699,7 +699,49 @@ fn anizip_url(id: i64) -> String {
     }
 }
 
-pub type Episodes = (BTreeMap<u32, EpisodeInfo>, serde_json::Map<String, Value>);
+#[derive(Default)]
+pub struct Episodes {
+    pub list: BTreeMap<u32, EpisodeInfo>,
+    pub mappings: serde_json::Map<String, Value>,
+    opens_with_compilation: bool,
+}
+
+impl Episodes {
+    pub fn drop_compilation(&mut self, count: Option<u32>) -> bool {
+        let extra = self.opens_with_compilation && count == Some(self.list.len() as u32 - 1);
+        if extra {
+            self.list = std::mem::take(&mut self.list)
+                .into_iter()
+                .filter(|(number, _)| *number > 1)
+                .map(|(number, info)| (number - 1, info))
+                .collect();
+        }
+        extra
+    }
+}
+
+fn opens_with_compilation(episodes: &BTreeMap<String, AniZipEpisode>) -> bool {
+    let length = |n: u32| {
+        episodes
+            .get(&n.to_string())
+            .and_then(|e| e.length)
+            .map(u64::from)
+    };
+    let numbered = episodes.keys().filter(|k| k.parse::<u32>().is_ok()).count() as u32;
+    let rest = (2..=numbered).map(length).sum::<Option<u64>>();
+    match (numbered >= 3, length(1), rest) {
+        (true, Some(whole), Some(rest)) => whole * 5 >= rest * 4 && whole * 5 <= rest * 6,
+        _ => false,
+    }
+}
+
+fn numbered_part(title: &str) -> bool {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    title
+        .strip_prefix("Part ")
+        .and_then(|rest| rest.split_once(" of "))
+        .is_some_and(|(part, total)| digits(part) && digits(total))
+}
 
 pub fn episodes(http: &mut Http, id: i64) -> Result<Episodes> {
     let Some(bytes) = http.get(&anizip_url(id), MAX_JSON)? else {
@@ -717,11 +759,10 @@ pub fn mal_id(http: &mut Http, anilist_id: i64) -> Result<Option<i64>> {
     Ok(value["mappings"]["mal_id"].as_i64())
 }
 
-fn parse_anizip(
-    bytes: &[u8],
-) -> Result<(BTreeMap<u32, EpisodeInfo>, serde_json::Map<String, Value>)> {
+fn parse_anizip(bytes: &[u8]) -> Result<Episodes> {
     let data: AniZip =
         serde_json::from_slice(bytes).context("ani.zip answered with something unexpected")?;
+    let opens_with_compilation = opens_with_compilation(&data.episodes);
     let pick = |e: &AniZipEpisode, keys: &[&str]| {
         keys.iter()
             .find_map(|k| {
@@ -733,7 +774,7 @@ fn parse_anizip(
             })
             .unwrap_or_default()
     };
-    let episodes = data
+    let list = data
         .episodes
         .into_iter()
         .filter_map(|(key, e)| {
@@ -744,10 +785,15 @@ fn parse_anizip(
                 .or(e.summary.clone())
                 .map(|s| plain_description(&fix_quotes(&s)))
                 .unwrap_or_default();
+            let order: &[&str] = if numbered_part(&pick(&e, &["en"])) {
+                &["x-jat", "en", "ja"]
+            } else {
+                &["en", "x-jat", "ja"]
+            };
             Some((
                 number,
                 EpisodeInfo {
-                    title: fix_quotes(&pick(&e, &["en", "x-jat", "ja"])),
+                    title: fix_quotes(&pick(&e, order)),
                     synopsis,
                     image: e.image.clone().unwrap_or_default(),
                     minutes: e.runtime.or(e.length).filter(|m| *m > 0),
@@ -760,7 +806,11 @@ fn parse_anizip(
             ))
         })
         .collect();
-    Ok((episodes, data.mappings))
+    Ok(Episodes {
+        list,
+        mappings: data.mappings,
+        opens_with_compilation,
+    })
 }
 
 #[cfg(test)]
@@ -784,7 +834,11 @@ mod tests {
             "2":{"title":{"x-jat":"Betsu ni"},"summary":"Magic.\nSource: Crunchyroll","length":24},
             "S1":{"title":{"en":"Special"}}
         },"mappings":{"anidb_id":17617,"thetvdb_id":424536,"imdb_id":"tt22248376"}}"#;
-        let (episodes, mappings) = parse_anizip(json.as_bytes()).unwrap();
+        let Episodes {
+            list: episodes,
+            mappings,
+            ..
+        } = parse_anizip(json.as_bytes()).unwrap();
         assert_eq!(episodes.len(), 2);
         let first = &episodes[&1];
         assert_eq!(first.title, "The Journey's End");
@@ -805,6 +859,69 @@ mod tests {
         assert_eq!(episodes[&2].anidb_eid, None);
         assert_eq!(episodes[&2].title, "Betsu ni");
         assert_eq!(episodes[&2].minutes, Some(24));
+    }
+
+    fn anizip_with_lengths(lengths: &[u32]) -> Episodes {
+        let entries: Vec<String> = lengths
+            .iter()
+            .enumerate()
+            .map(|(i, length)| {
+                format!(
+                    r#""{}":{{"title":{{"en":"E{i}"}},"length":{length}}}"#,
+                    i + 1
+                )
+            })
+            .collect();
+        let json = format!(r#"{{"episodes":{{{}}}}}"#, entries.join(","));
+        parse_anizip(json.as_bytes()).unwrap()
+    }
+
+    #[test]
+    fn a_leading_compilation_of_the_parts_is_dropped() {
+        let json = r#"{"episodes":{
+            "1":{"title":{"en":"TV Special"},"runtime":25,"length":100,"tvdbId":5020935},
+            "2":{"title":{"ja":"其ノ壹","en":"Part 1 of 4","x-jat":"Yotsugi Doll Sono Ichi"},"runtime":25,"length":25,"tvdbId":5087117},
+            "3":{"title":{"ja":"其ノ貳","en":"Part 2 of 4","x-jat":"Yotsugi Doll Sono Ni"},"runtime":25,"length":25},
+            "4":{"title":{"ja":"其ノ參","en":"Part 3 of 4","x-jat":"Yotsugi Doll Sono San"},"runtime":25,"length":25},
+            "5":{"title":{"ja":"其ノ肆","en":"Part 4 of 4","x-jat":"Yotsugi Doll Sono Yon"},"length":35}
+        }}"#;
+        let mut found = parse_anizip(json.as_bytes()).unwrap();
+        assert!(found.drop_compilation(Some(4)));
+        assert_eq!(found.list.len(), 4);
+        assert_eq!(found.list[&1].title, "Yotsugi Doll Sono Ichi");
+        assert_eq!(found.list[&1].tvdb_eid, Some(5087117));
+        assert_eq!(found.list[&4].title, "Yotsugi Doll Sono Yon");
+        assert_eq!(found.list[&4].minutes, Some(35));
+    }
+
+    #[test]
+    fn a_long_premiere_is_kept() {
+        let mut same_count = anizip_with_lengths(&[75, 25, 25, 25]);
+        assert!(!same_count.drop_compilation(Some(4)));
+        assert_eq!(same_count.list.len(), 4);
+
+        let mut extra_entry =
+            anizip_with_lengths(&[85, 25, 25, 25, 25, 25, 25, 25, 25, 25, 25, 25]);
+        assert!(!extra_entry.drop_compilation(Some(11)));
+        assert_eq!(extra_entry.list[&1].title, "E0");
+    }
+
+    #[test]
+    fn an_unknown_count_or_length_keeps_every_entry() {
+        assert!(!anizip_with_lengths(&[100, 25, 25, 25, 25]).drop_compilation(None));
+        let json = r#"{"episodes":{"1":{"length":100},"2":{"length":50},"3":{}}}"#;
+        assert!(
+            !parse_anizip(json.as_bytes())
+                .unwrap()
+                .drop_compilation(Some(2))
+        );
+    }
+
+    #[test]
+    fn only_numbered_parts_give_way_to_romaji() {
+        assert!(numbered_part("Part 1 of 4"));
+        assert!(!numbered_part("Part of Your World"));
+        assert!(!numbered_part("Part Two of Three"));
     }
 
     #[test]

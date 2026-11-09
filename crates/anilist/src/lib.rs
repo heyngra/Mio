@@ -935,11 +935,14 @@ impl Worker {
         now: i64,
     ) -> Result<Show, Stop> {
         match answer {
-            Ok((episodes, mappings)) => {
-                if !mappings.is_empty() {
-                    show.mappings = mappings;
+            Ok(mut found) => {
+                if found.drop_compilation(show.episodes) {
+                    show.episode_info.remove(&(found.list.len() as u32 + 1));
                 }
-                for (number, info) in episodes {
+                if !found.mappings.is_empty() {
+                    show.mappings = found.mappings;
+                }
+                for (number, info) in found.list {
                     let old = show.episode_info.remove(&number).unwrap_or_default();
                     show.episode_info.insert(
                         number,
