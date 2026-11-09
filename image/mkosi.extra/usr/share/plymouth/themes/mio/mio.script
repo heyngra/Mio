@@ -95,9 +95,91 @@ fun place_line(number) {
     pct.sprite.SetPosition(x + digits * digit.w, line.y, 4);
 }
 
+small.size = 144 * k;
+small.image = logo.image.Scale(small.size, small.size);
+big.image = logo.image.Scale(logo.size, logo.size);
+mid = Window.GetHeight() / 2;
+title.sprite = Sprite();
+keys.image = Image("keys.png");
+keys.w = keys.image.GetWidth() / 2 * k;
+keys.h = keys.image.GetHeight() / 2 * k;
+keys.sprite = Sprite(keys.image.Scale(keys.w, keys.h));
+keys.sprite.SetOpacity(0);
+screen.mode = 0;
+
+fun hide_line() {
+    msg.sprite.SetOpacity(0);
+    pct.sprite.SetOpacity(0);
+    for (i = 0; i < 3; i++) num.sprite[i].SetOpacity(0);
+}
+
+fun move_bar(y) {
+    bar.y = y;
+    track.sprite.SetPosition(bar.x, bar.y, 2);
+    left.sprite.SetPosition(bar.x, bar.y, 3);
+    bar.drawn = -1;
+    set_progress(shown.progress);
+}
+
+fun show_title(image, y) {
+    w = image.GetWidth() / 2 * k;
+    h = image.GetHeight() / 2 * k;
+    title.sprite.SetImage(image.Scale(w, h));
+    title.sprite.SetPosition(cx - w / 2, y, 4);
+    title.sprite.SetOpacity(1);
+}
+
+fun show_small_logo(y) {
+    logo.sprite.SetImage(small.image);
+    logo.sprite.SetPosition(cx - small.size / 2, y - small.size / 4, 1);
+    word.sprite.SetOpacity(0);
+    hide_line();
+}
+
+fun show_normal() {
+    if (screen.mode == 0) return;
+    screen.mode = 0;
+    logo.sprite.SetImage(big.image);
+    logo.sprite.SetPosition(cx - logo.size / 2, cy - logo.size / 2, 1);
+    word.sprite.SetOpacity(1);
+    title.sprite.SetOpacity(0);
+    pct.sprite.SetOpacity(1);
+    move_bar(cy + 172 * k);
+    place_line(Math.Max(0, shown.number));
+}
+
+fun show_plug() {
+    screen.mode = 1;
+    show_small_logo(mid - 120 * k);
+    show_title(Image("plug.png"), mid);
+    move_bar(mid + 96 * k);
+}
+
+fun show_fatal(image) {
+    screen.mode = 2;
+    show_small_logo(mid - 170 * k);
+    show_title(image, mid - 50 * k);
+    track.sprite.SetOpacity(0);
+    left.sprite.SetOpacity(0);
+    right.sprite.SetOpacity(0);
+    middle.sprite.SetOpacity(0);
+    keys.sprite.SetPosition(cx - keys.w / 2, mid + 86 * k, 4);
+    keys.sprite.SetOpacity(1);
+}
+
 fun message_callback(text) {
+    if (text == "plug") {
+        show_plug();
+        return;
+    }
+    fatal = Image("fatal-" + text + ".png");
+    if (fatal) {
+        show_fatal(fatal);
+        return;
+    }
     image = Image("msg-" + text + ".png");
     if (!image) return;
+    show_normal();
     msg.w = image.GetWidth() / 2 * k;
     msg.sprite.SetImage(image.Scale(msg.w, line.h));
     msg.sprite.SetOpacity(1);
@@ -109,12 +191,14 @@ state.target = 0;
 state.creep = 0;
 shown.progress = 0;
 fun system_update_callback(progress) {
+    if (progress / 100 < state.target) state.creep = progress / 100;
     state.target = progress / 100;
     if (state.creep < state.target) state.creep = state.target;
 }
 Plymouth.SetSystemUpdateFunction(system_update_callback);
 
 fun refresh_callback() {
+    if (screen.mode > 0) return;
     if (state.creep < Math.Min(state.target + 0.04, 0.99)) state.creep = state.creep + 0.0004;
     goal = Math.Max(state.target, state.creep);
     shown.progress = shown.progress + (goal - shown.progress) * 0.12;
