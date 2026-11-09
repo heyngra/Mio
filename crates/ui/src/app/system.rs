@@ -131,6 +131,7 @@ impl App {
             post(move |app| {
                 if app.net_status != status {
                     app.net_status = status;
+                    app.sync_status();
                     if app.screen == Screen::Settings {
                         app.show_screen();
                     }
@@ -263,6 +264,7 @@ impl App {
                 }
             }
         });
+        self.sync_status();
         self.show_screen();
     }
 
@@ -305,6 +307,7 @@ impl App {
                 self.wifi_client = Some(client);
                 self.wifi.adapter = Adapter::Ready;
                 self.wifi.set_networks(networks);
+                self.sync_status();
             }
             Err(why) => {
                 let why = if why.contains("no Wi-Fi adapter") || why.contains("did not come up") {
