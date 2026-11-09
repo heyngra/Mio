@@ -61,7 +61,7 @@ pub fn places() -> Vec<Place> {
     #[cfg(target_os = "linux")]
     if let Ok(text) = std::fs::read_to_string("/proc/self/mountinfo") {
         out.extend(places_from_mountinfo(&text));
-        linux::describe(&mut out);
+        linux::describe(&mut out, &text);
     }
     #[cfg(target_os = "linux")]
     out.extend(linux::locked());
@@ -668,6 +668,24 @@ fn is_virtual_dev(dev: &BlockDev) -> bool {
 
 const EFI_PARTITION_TYPE: &str = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
 
+const WINDOWS_RECOVERY_TYPE: &str = "de94bba4-06d1-4d40-a16a-bfd50179d6ac";
+
+fn is_recovery_partition(dev: &BlockDev) -> bool {
+    dev.parttype
+        .as_deref()
+        .is_some_and(|t| t.eq_ignore_ascii_case(WINDOWS_RECOVERY_TYPE))
+}
+
+fn holds_windows(dev: &BlockDev, devs: &[BlockDev]) -> bool {
+    !dev.removable
+        && devs
+            .iter()
+            .any(|d| d.disk == dev.disk && is_host_efi_partition(d))
+        && !select_locked(devs)
+            .iter()
+            .any(|d| d.disk == dev.disk && d.size > dev.size)
+}
+
 fn is_host_efi_partition(dev: &BlockDev) -> bool {
     dev.partlabel
         .as_deref()
@@ -682,7 +700,7 @@ fn select_mountable(devs: &[BlockDev]) -> Vec<(&BlockDev, MountSpec)> {
     devs.iter()
         .filter(|d| !is_app_partition(d))
         .filter(|d| !is_virtual_dev(d) && !d.has_children && d.mountpoints.is_empty())
-        .filter(|d| !is_host_efi_partition(d))
+        .filter(|d| !is_host_efi_partition(d) && !is_recovery_partition(d))
         .filter_map(|d| {
             let spec = mount_spec(d.fstype.as_deref()?)?;
             Some((d, spec))
@@ -716,8 +734,9 @@ fn select_locked(devs: &[BlockDev]) -> Vec<&BlockDev> {
         .collect()
 }
 
-fn locked_place(dev: &BlockDev) -> Place {
+fn locked_place(dev: &BlockDev, windows: bool) -> Place {
     let name = match (dev.label.as_deref().filter(|l| !l.is_empty()), &dev.model) {
+        _ if windows => "Windows (C:)".to_string(),
         (Some(label), _) => label.to_string(),
         (None, Some(model)) => model.clone(),
         (None, None) => format!("{} GB drive", (dev.size + 500_000_000) / 1_000_000_000),
@@ -779,8 +798,9 @@ mod linux {
     use anyhow::{Context, Result, bail};
 
     use super::{
-        BlockDev, BootSector, MOUNT_ROOT, MountSpec, Place, boot_sector, locked_place, parse_lsblk,
-        parse_mountinfo, select_locked, select_mountable, unique_dir_name,
+        BlockDev, BootSector, MOUNT_ROOT, MountSpec, Place, boot_sector, holds_windows,
+        is_host_efi_partition, is_recovery_partition, locked_place, parse_lsblk, parse_mountinfo,
+        select_locked, select_mountable, unique_dir_name,
     };
 
     const BITLOCKER_ROOT: &str = "/run/mio/bitlocker";
@@ -932,8 +952,8 @@ mod linux {
 
     fn mounted_place(dev: &BlockDev, dir_name: String, dir: std::path::PathBuf) -> Place {
         let name = match dev.label.clone().filter(|l| !l.is_empty()) {
+            _ if dir.join("Windows/System32").is_dir() => "Windows (C:)".to_string(),
             Some(label) => label,
-            None if dir.join("Windows").is_dir() => "Windows".to_string(),
             None if dev.model.is_some() => dev.model.clone().unwrap_or_default(),
             None if dev.size > 0 => format!("{} drive", super::human_size(dev.size)),
             None => dir_name,
@@ -997,19 +1017,29 @@ mod linux {
         parse_lsblk(&String::from_utf8_lossy(&output.stdout)).ok()
     }
 
-    pub fn describe(places: &mut [Place]) {
+    pub fn describe(places: &mut Vec<Place>, mountinfo: &str) {
         let Some(devs) = block_devs() else {
             return;
         };
-        for place in places
-            .iter_mut()
-            .filter(|p| p.path.parent() == Some(Path::new(MOUNT_ROOT)))
-        {
+        let mounts = parse_mountinfo(mountinfo);
+        places.retain_mut(|place| {
+            if place.path.parent() != Some(Path::new(MOUNT_ROOT)) {
+                return true;
+            }
             let mount = place.path.to_string_lossy().into_owned();
             if let Some(dev) = devs.iter().find(|d| d.mountpoints.contains(&mount)) {
+                if is_host_efi_partition(dev) || is_recovery_partition(dev) {
+                    return false;
+                }
                 *place = mounted_place(dev, place.name.clone(), place.path.clone());
+                return true;
             }
-        }
+            !mounts.iter().any(|m| {
+                m.mount_point == mount
+                    && m.source.starts_with("/dev/")
+                    && !devs.iter().any(|d| d.path == m.source)
+            })
+        });
     }
 
     pub fn locked() -> Vec<Place> {
@@ -1021,7 +1051,7 @@ mod linux {
             .filter(|d| {
                 !opened_bitlocker(d).exists() && read_boot_sector(&d.path) != BootSector::Ntfs
             })
-            .map(locked_place)
+            .map(|d| locked_place(d, holds_windows(d, &devs)))
             .collect()
     }
 }
@@ -1221,7 +1251,7 @@ bogus line
     #[test]
     fn bitlocker_drives_are_listed_as_locked() {
         let devs = parse_lsblk(LSBLK).unwrap();
-        let locked: Vec<_> = select_locked(&devs).into_iter().map(locked_place).collect();
+        let locked: Vec<_> = select_locked(&devs).into_iter().map(|d| locked_place(d, false)).collect();
         assert_eq!(locked.len(), 1);
         assert_eq!(locked[0].path, PathBuf::from("/dev/sda3"));
         assert!(locked[0].locked);

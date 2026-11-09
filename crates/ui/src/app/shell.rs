@@ -427,7 +427,8 @@ pub fn data_toast(state: DataState) -> Option<Toast> {
         )),
         DataState::NoRoom => Some(
             Toast::new(Kind::Warn, "usb", "Not saving")
-                .body("This stick has no room for your data."),
+                .body("This stick has no room for your data.")
+                .logged(),
         ),
         _ => None,
     }

@@ -1,4 +1,4 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use mio_system::Power;
 use slint::{ComponentHandle, Image, ModelRc, TimerMode, VecModel};
@@ -8,13 +8,16 @@ use crate::icons::icon;
 use crate::input::{Input, Key};
 use crate::screen::{Action, Screen};
 use crate::settings::Category;
-use crate::{OutputData, Overlay, TileData};
+use crate::{OutputData, Overlay, TileData, ToastData};
 
 const QUICK: i32 = 1;
 const SOUND: i32 = 2;
 
 const WIFI_TILE: i32 = 0;
 const BT_TILE: i32 = 1;
+const KEEP_AWAKE: i32 = 110;
+const DIM_AFTER: Duration = Duration::from_secs(120);
+const DIMMED_SHARE: u16 = 35;
 const BRIGHTNESS: i32 = 100;
 const VOLUME: i32 = 101;
 const EJECT: i32 = 102;
@@ -86,6 +89,7 @@ impl App {
         if self.bt_tile().is_some() {
             stops.push(BT_TILE);
         }
+        stops.push(KEEP_AWAKE);
         if self.backlight.is_some() {
             stops.push(BRIGHTNESS);
         }
@@ -170,6 +174,39 @@ impl App {
                 on,
             });
         }
+        tiles.push(TileData {
+            id: KEEP_AWAKE,
+            icon: icon("coffee"),
+            title: "Keep awake".into(),
+            sub: if self.keep_awake.is_some() {
+                "On"
+            } else {
+                "Off"
+            }
+            .into(),
+            on: self.keep_awake.is_some(),
+        });
+        let now = Instant::now();
+        let notes: Vec<ToastData> = self
+            .overlays
+            .notes()
+            .iter()
+            .take(3)
+            .map(|n| ToastData {
+                id: n.id as i32,
+                kind: n.toast.kind.name().into(),
+                icon: icon(n.toast.icon),
+                title: n.toast.title.clone().into(),
+                body: if n.toast.body.is_empty() {
+                    crate::overlays::note_age(now.duration_since(n.at).as_secs()).into()
+                } else {
+                    n.toast.body.clone().into()
+                },
+                action: Default::default(),
+                dismiss: Default::default(),
+            })
+            .collect();
+        ui.set_notes(ModelRc::new(VecModel::from(notes)));
         g.set_clock(status.time_text().into());
         g.set_battery_icon(match self.battery {
             Some(_) => icon(status.battery_icon()),
@@ -321,6 +358,7 @@ impl App {
     fn activate_stop(&mut self, stop: i32) {
         match stop {
             BT_TILE => self.bt_pick(crate::settings::BtPick::Radio),
+            KEEP_AWAKE => self.toggle_keep_awake(),
             WIFI_TILE => self.open_settings_at(Category::Network),
             EJECT => {
                 self.close_sheet();
@@ -384,12 +422,86 @@ impl App {
     }
 
     fn clear_toasts(&mut self) {
-        let now = Instant::now();
-        let ids: Vec<u32> = self.overlays.visible().map(|s| s.id).collect();
-        for id in ids {
-            self.overlays.dismiss(id, now);
+        self.overlays.forget_notes();
+        self.sync_sheet();
+    }
+
+    fn note_dismiss(&mut self, id: i32) {
+        self.overlays.forget_note(id as u32);
+        self.sync_sheet();
+    }
+
+    fn toggle_keep_awake(&mut self) {
+        if let Some(mut child) = self.keep_awake.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        } else {
+            self.keep_awake = std::process::Command::new("systemd-inhibit")
+                .args([
+                    "--who=Mio",
+                    "--why=Keep awake",
+                    "--mode=block",
+                    "--what=idle:handle-lid-switch",
+                    "tail",
+                    &format!("--pid={}", std::process::id()),
+                    "-f",
+                    "/dev/null",
+                ])
+                .spawn()
+                .map_err(|e| eprintln!("mio: cannot keep the machine awake: {e}"))
+                .ok();
         }
-        self.sync_overlays();
+        self.user_active();
+        self.sync_sheet();
+    }
+
+    pub(super) fn user_active(&mut self) {
+        if let Some(percent) = self.dimmed_from.take()
+            && let Some(backlight) = &self.backlight
+        {
+            let _ = backlight.set_percent(percent);
+        }
+        if !self.prefs.dim_idle || self.backlight.is_none() {
+            self.dim_timer.stop();
+            return;
+        }
+        let now = Instant::now();
+        if self.dim_timer.running()
+            && self
+                .last_active
+                .is_some_and(|at| now.duration_since(at) < Duration::from_secs(1))
+        {
+            return;
+        }
+        self.last_active = Some(now);
+        self.arm_dim();
+    }
+
+    fn arm_dim(&self) {
+        self.dim_timer
+            .start(slint::TimerMode::SingleShot, DIM_AFTER, || {
+                with_app(App::idle_reached);
+            });
+    }
+
+    fn idle_reached(&mut self) {
+        if !self.prefs.dim_idle || self.keep_awake.is_some() {
+            return;
+        }
+        if self.playing.is_some() && !self.pstate.paused {
+            self.arm_dim();
+            return;
+        }
+        let Some(backlight) = &self.backlight else {
+            return;
+        };
+        let Some(percent) = backlight.percent() else {
+            return;
+        };
+        let dimmed = (u16::from(percent) * DIMMED_SHARE / 100).max(5) as u8;
+        if dimmed < percent && backlight.set_percent(dimmed).is_ok() {
+            self.dimmed_from = Some(percent);
+        }
     }
 }
 
@@ -452,5 +564,8 @@ pub(super) fn wire(ui: &crate::AppWindow) {
     });
     g.on_clear_all(|| {
         with_app(App::clear_toasts);
+    });
+    ui.on_note_dismiss(|id| {
+        with_app(|a| a.note_dismiss(id));
     });
 }

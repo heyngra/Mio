@@ -66,6 +66,7 @@ export component AppWindow inherits Window {
     in property <int> torrent-count: 0;
     in property <StatusData> status;
     in property <[ToastData]> toasts;
+    in property <[ToastData]> notes;
     in property <bool> modal-open: false;
     in property <ModalData> modal;
     in property <int> modal-focused: 0;
@@ -75,6 +76,7 @@ export component AppWindow inherits Window {
     callback open-mixer();
     callback toast-action(int);
     callback toast-dismiss(int);
+    callback note-dismiss(int);
     callback modal-choice(int);
 
     in property <string> list-title;
@@ -597,7 +599,7 @@ export component AppWindow inherits Window {
             volume-icon: Overlay.volume-icon;
             output-name: Overlay.output-name;
             stick-state: Overlay.stick-state;
-            toasts: root.toasts;
+            toasts: root.notes;
             tile-tapped(id) => {
                 Overlay.tile-tapped(id);
             }
@@ -626,7 +628,7 @@ export component AppWindow inherits Window {
                 Overlay.clear-all();
             }
             dismiss-toast(id) => {
-                root.toast-dismiss(id);
+                root.note-dismiss(id);
             }
         }
         if Overlay.open == 2: Mixer {

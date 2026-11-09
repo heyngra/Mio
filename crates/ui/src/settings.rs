@@ -26,6 +26,8 @@ pub struct Prefs {
     pub default_speed: usize,
     pub auto_skip: bool,
     pub autoplay_next: bool,
+    pub romaji_titles: bool,
+    pub dim_idle: bool,
 }
 
 impl Default for Prefs {
@@ -44,6 +46,8 @@ impl Default for Prefs {
             default_speed: 0,
             auto_skip: false,
             autoplay_next: true,
+            romaji_titles: false,
+            dim_idle: true,
         }
     }
 }
@@ -91,6 +95,8 @@ impl Prefs {
                 .filter(|v| *v < crate::tune::SPEEDS.len())
                 .unwrap_or(defaults.default_speed),
             auto_skip: get("auto_skip").is_some_and(|v| v == "on"),
+            romaji_titles: get("romaji_titles").is_some_and(|v| v == "on"),
+            dim_idle: get("dim_idle").map_or(defaults.dim_idle, |v| v != "off"),
             autoplay_next: get("autoplay_next").map_or(defaults.autoplay_next, |v| v != "off"),
         }
     }
@@ -126,6 +132,14 @@ impl Prefs {
             if self.episode_alerts { "on" } else { "off" }.to_owned(),
         );
         put("default_speed", self.default_speed.to_string());
+        put(
+            "romaji_titles",
+            if self.romaji_titles { "on" } else { "off" }.to_owned(),
+        );
+        put(
+            "dim_idle",
+            if self.dim_idle { "on" } else { "off" }.to_owned(),
+        );
         put(
             "auto_skip",
             if self.auto_skip { "on" } else { "off" }.to_owned(),
@@ -274,6 +288,8 @@ pub enum Item {
     Brightness,
     Timezone,
     ReduceMotion,
+    TitleLanguage,
+    DimIdle,
     Subtitles,
     Volume,
     Output(usize),
@@ -463,6 +479,10 @@ fn groups_of(
                 display.push(Item::Brightness);
             }
             display.push(Item::ReduceMotion);
+            display.push(Item::TitleLanguage);
+            if has_backlight {
+                display.push(Item::DimIdle);
+            }
             vec![
                 ("", vec![Item::Theme]),
                 ("DISPLAY", display),
@@ -691,6 +711,24 @@ impl SettingsState {
                 title: "Time zone".into(),
                 value: view.timezone.into(),
                 chevron: true,
+                ..row
+            },
+            Item::TitleLanguage => PageRow {
+                icon: "languages",
+                title: "Show titles in".into(),
+                value: if view.prefs.romaji_titles {
+                    "Romaji"
+                } else {
+                    "English"
+                }
+                .into(),
+                chevron: true,
+                ..row
+            },
+            Item::DimIdle => PageRow {
+                icon: "moon",
+                title: "Dim when idle".into(),
+                switch: Some(view.prefs.dim_idle),
                 ..row
             },
             Item::ReduceMotion => PageRow {
@@ -1018,6 +1056,14 @@ impl SettingsState {
                 prefs.reduce_motion = !prefs.reduce_motion;
                 Some(Outcome::PrefsChanged)
             }
+            Item::TitleLanguage => {
+                prefs.romaji_titles = !prefs.romaji_titles;
+                Some(Outcome::PrefsChanged)
+            }
+            Item::DimIdle => {
+                prefs.dim_idle = !prefs.dim_idle;
+                Some(Outcome::PrefsChanged)
+            }
             Item::Version | Item::Screen | Item::Wired | Item::Brightness | Item::Data => None,
             Item::DefaultSpeed => {
                 prefs.default_speed = (prefs.default_speed + 1) % crate::tune::SPEEDS.len();
@@ -1302,6 +1348,8 @@ mod tests {
             default_speed: 0,
             auto_skip: false,
             autoplay_next: true,
+            romaji_titles: false,
+            dim_idle: true,
         };
         assert!(prefs.save(&store));
         assert_eq!(Prefs::load(&store), prefs);
