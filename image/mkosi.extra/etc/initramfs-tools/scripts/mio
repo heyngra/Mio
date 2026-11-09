@@ -34,6 +34,41 @@ mio_message()
 	return 0
 }
 
+mio_fatal()
+{
+	mio_say "$2"
+	if [ "$mio_splash" = 1 ] && plymouth --ping 2>/dev/null; then
+		plymouth display-message --text="$1" 2>/dev/null
+		if key=$(plymouth watch-keystroke 2>/dev/null); then
+			case "$key" in
+			d | D) plymouth quit 2>/dev/null ;;
+			*)
+				reboot -f
+				echo b >/proc/sysrq-trigger
+				;;
+			esac
+		fi
+	fi
+	panic "$2"
+}
+
+mio_wait_stick()
+{
+	w_at=0
+	w_told=0
+	while [ ! -b "$1" ]; do
+		[ "$w_at" -ge 90 ] && return 1
+		if [ "$w_at" -ge "$2" ] && [ "$w_told" = 0 ]; then
+			mio_message plug
+			w_told=1
+		fi
+		udevadm settle --timeout=1 2>/dev/null
+		sleep 1
+		w_at=$((w_at + 1))
+	done
+	return 0
+}
+
 mio_copy()
 {
 	c_total=$(($3 / 1048576))
@@ -112,17 +147,10 @@ mountroot()
 	dev="${rootdev:-/dev/disk/by-partlabel/root-$slot}"
 	mio_say "waiting for $dev"
 	mio_message find
-	i=0
-	while [ ! -b "$dev" ]; do
-		if [ $i -ge 90 ]; then
-			panic "mio: root partition $dev did not appear. Is the USB stick plugged in?"
-		fi
-		udevadm settle --timeout=1 2>/dev/null
-		sleep 1
-		i=$((i + 1))
-	done
+	mio_wait_stick "$dev" 8 || mio_fatal missing "mio: root partition $dev did not appear. Is the USB stick plugged in?"
+	mio_message find
 
-	bytes=$(mio_squashfs_size "$dev") || panic "mio: $dev does not start with a squashfs image"
+	bytes=$(mio_squashfs_size "$dev") || mio_fatal damaged "mio: $dev does not start with a squashfs image"
 	mio_say "root image is $((bytes / 1048576)) MiB"
 
 	work=/run/mio
@@ -140,7 +168,7 @@ mountroot()
 	fi
 
 	if [ "$mode" = ram ]; then
-		mount -t tmpfs -o "size=$((bytes / 1024 + 4096))k,mode=0700" tmpfs "$work/img" || panic "mio: cannot create the RAM disk"
+		mount -t tmpfs -o "size=$((bytes / 1024 + 4096))k,mode=0700" tmpfs "$work/img" || mio_fatal memory "mio: cannot create the RAM disk"
 		mio_say "copying the root image to RAM"
 		mio_message copy
 		src="$work/img/root.sfs"
@@ -155,8 +183,14 @@ mountroot()
 				break
 			fi
 			mio_say "copy attempt $try failed: got $copied of $want bytes"
-			mio_message retry
 			rm -f "$src"
+			if [ ! -b "$dev" ]; then
+				mio_say "the stick is gone, waiting for it"
+				mio_wait_stick "$dev" 0 || mio_fatal missing "mio: the USB stick was removed during the copy"
+				mio_message copy
+				continue
+			fi
+			mio_message retry
 			try=$((try + 1))
 		done
 		if [ "$copied" -eq "$want" ] && [ "$magic" = hsqs ] && mount -t squashfs -o ro,loop "$src" "$work/ro"; then
@@ -173,15 +207,15 @@ mountroot()
 		mio_message stick
 		if ! mount -t squashfs -o ro "$dev" "$work/ro"; then
 			mio_diagnose "$dev" "$bytes" "$((((bytes + 1048575) / 1048576) * 1048576))"
-			panic "mio: cannot mount the root image from $dev"
+			mio_fatal damaged "mio: cannot mount the root image from $dev"
 		fi
 	fi
 	echo "$mode" >"$work/boot-mode"
 
-	mount -t tmpfs -o mode=0755 tmpfs "$work/rw" || panic "mio: cannot create the overlay tmpfs"
+	mount -t tmpfs -o mode=0755 tmpfs "$work/rw" || mio_fatal memory "mio: cannot create the overlay tmpfs"
 	mkdir -p "$work/rw/upper" "$work/rw/work"
 	mount -t overlay overlay -o "lowerdir=$work/ro,upperdir=$work/rw/upper,workdir=$work/rw/work" "${rootmnt}" \
-		|| panic "mio: cannot mount the root overlay"
+		|| mio_fatal damaged "mio: cannot mount the root overlay"
 
 	if [ -d /mio-dev ]; then
 		cp -a /mio-dev/. "${rootmnt}/" && mio_say "development files applied over the root"
