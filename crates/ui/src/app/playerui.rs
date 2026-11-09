@@ -1,13 +1,14 @@
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use mio_core::chapters::{Chapter, Skip, ending, opening, skip, skip_target};
+use mio_core::chapters::{Chapter, Skip, opening, skip, skip_target};
 use mio_core::media::MediaKey;
 use mio_core::resume::{Progress, ResumeState, classify};
+use mio_core::upnext::{card_at, card_change};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, TimerMode, VecModel};
 
 use super::torrents::buffer_pill;
-use super::{App, NEXT_LEAD, OVERLAY_TIMEOUT, POKE_THROTTLE, TICK, to_model, with_app};
+use super::{App, OVERLAY_TIMEOUT, POKE_THROTTLE, TICK, to_model, with_app};
 use crate::art;
 use crate::fmt;
 use crate::gesture::{self, Context, Level, Outcome, Preview, TapEffect, ToggleEffect, Update};
@@ -1099,18 +1100,9 @@ impl App {
         self.poke_overlay(true);
     }
 
-    fn next_lead(&self) -> f64 {
-        let duration = self.pstate.duration;
-        let mut lead = NEXT_LEAD.as_secs_f64().min(duration / 2.0);
-        if let Some(ending) = ending(&self.pstate.chapters) {
-            lead = lead.max(duration - ending.start);
-        }
-        lead.max(1.0)
-    }
-
     pub(super) fn next_card(&self) -> Option<(f32, f32)> {
         self.playing.as_ref()?.next.as_ref()?;
-        if self.view.next_cancelled || !self.pstate.loaded || self.pstate.duration <= 0.0 {
+        if self.view.next_cancelled || !self.pstate.loaded {
             return None;
         }
         let position = if self.pstate.ended {
@@ -1118,9 +1110,8 @@ impl App {
         } else {
             self.player.position().unwrap_or(0.0)
         };
-        let left = (self.pstate.duration - position).max(0.0);
-        let lead = self.next_lead();
-        (left <= lead).then(|| (left as f32, (1.0 - (left / lead) as f32).clamp(0.0, 1.0)))
+        card_at(position, self.pstate.duration, &self.pstate.chapters)
+            .map(|card| (card.left as f32, card.fraction as f32))
     }
 
     fn next_wait(&self) -> Option<Duration> {
@@ -1129,13 +1120,12 @@ impl App {
             || !self.pstate.loaded
             || self.pstate.paused
             || self.pstate.ended
-            || self.pstate.duration <= 0.0
         {
             return None;
         }
-        let left = self.pstate.duration - self.player.position().unwrap_or(0.0);
-        let wait = left - self.next_lead();
-        (wait > 0.0).then(|| Duration::from_secs_f64(wait))
+        let position = self.player.position().unwrap_or(0.0);
+        card_change(position, self.pstate.duration, &self.pstate.chapters)
+            .map(Duration::from_secs_f64)
     }
 
     pub(super) fn retime(&mut self) {
@@ -1169,7 +1159,7 @@ impl App {
         } else if !watch {
             self.view.watch_timer.stop();
         }
-        self.wake_for_next(card);
+        self.wake_for_next();
         self.upnext_arm();
         self.retime_torrents();
     }
@@ -1212,9 +1202,8 @@ impl App {
         }
     }
 
-    fn wake_for_next(&mut self, card: bool) {
-        let wait = if card { None } else { self.next_wait() };
-        let Some(wait) = wait else {
+    fn wake_for_next(&mut self) {
+        let Some(wait) = self.next_wait() else {
             self.view.next_at = None;
             self.view.next_timer.stop();
             return;
