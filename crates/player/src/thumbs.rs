@@ -210,7 +210,7 @@ fn load(mpv: &Mpv, source: Option<&str>, dir: &Path) -> bool {
     }
 }
 
-fn wait_for(mpv: &Mpv, done: impl Fn(&Event) -> bool) -> bool {
+pub(crate) fn wait_for(mpv: &Mpv, done: impl Fn(&Event) -> bool) -> bool {
     let deadline = Instant::now() + FRAME_TIMEOUT;
     let mut hit = None;
     while hit.is_none() {

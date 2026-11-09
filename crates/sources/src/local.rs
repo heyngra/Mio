@@ -19,12 +19,33 @@ pub struct DirEntry {
     pub path: PathBuf,
     pub kind: EntryKind,
     pub size: u64,
+    pub files: usize,
+    pub folders: usize,
 }
 
 const SYSTEM_ENTRIES: [&str; 2] = ["System Volume Information", "$RECYCLE.BIN"];
 
 fn is_hidden(name: &str) -> bool {
     name.starts_with('.') || SYSTEM_ENTRIES.iter().any(|s| name.eq_ignore_ascii_case(s))
+}
+
+fn count_children(dir: &Path) -> (usize, usize) {
+    let Ok(read) = fs::read_dir(dir) else {
+        return (0, 0);
+    };
+    let mut files = 0;
+    let mut folders = 0;
+    for entry in read.flatten() {
+        if is_hidden(&entry.file_name().to_string_lossy()) {
+            continue;
+        }
+        match entry.file_type() {
+            Ok(kind) if kind.is_dir() => folders += 1,
+            Ok(_) => files += 1,
+            Err(_) => {}
+        }
+    }
+    (files, folders)
 }
 
 pub fn list_dir(dir: &Path) -> Result<Vec<DirEntry>> {
@@ -47,11 +68,18 @@ pub fn list_dir(dir: &Path) -> Result<Vec<DirEntry>> {
         } else {
             (EntryKind::Other, meta.len())
         };
+        let (files, folders) = if kind == EntryKind::Dir {
+            count_children(&path)
+        } else {
+            (0, 0)
+        };
         entries.push(DirEntry {
             name,
             path,
             kind,
             size,
+            files,
+            folders,
         });
     }
     entries.sort_by(|a, b| {

@@ -322,6 +322,8 @@ struct PlayerView {
     overlay_shown: bool,
     last_poke: Instant,
     menu: Option<(Menu, ListNav)>,
+    sub_files: Option<BrowserState>,
+    file_dir: Option<PathBuf>,
     gesture: Gesture,
     taps: Taps,
     hold_timer: Timer,
@@ -349,6 +351,8 @@ impl PlayerView {
             overlay_shown: false,
             last_poke: Instant::now(),
             menu: None,
+            sub_files: None,
+            file_dir: None,
             gesture: Gesture::default(),
             taps: Taps::default(),
             hold_timer: Timer::default(),
@@ -427,6 +431,10 @@ pub struct App {
     kb_osk: bool,
     osk_kept: bool,
     thumbs: Option<mio_player::Thumbnailer>,
+    prober: Option<mio_player::Prober>,
+    file_info: std::collections::HashMap<PathBuf, mio_player::MediaInfo>,
+    probed_dir: std::cell::RefCell<Option<PathBuf>>,
+    stick_usage: Option<(u64, Option<f32>)>,
     zones: Vec<mio_system::timezone::Zone>,
     tz_nav: ListNav,
     wifi_picked: bool,
@@ -594,6 +602,14 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         })
         .map_err(|e| eprintln!("mio: no seek previews: {e:#}"))
         .ok(),
+        prober: mio_player::Prober::new(|path, info| {
+            post(move |a| a.file_details_ready(path, info));
+        })
+        .map_err(|e| eprintln!("mio: no file details: {e:#}"))
+        .ok(),
+        file_info: Default::default(),
+        probed_dir: Default::default(),
+        stick_usage: None,
         zones: Vec::new(),
         tz_nav: ListNav::new(0),
         wifi_picked: false,
@@ -1164,6 +1180,10 @@ impl App {
 
     fn apply_state(&mut self, state: State) {
         let seek_started = state.seeking && !self.pstate.seeking;
+        let tracks_changed = state.sub_tracks != self.pstate.sub_tracks
+            || state.audio_tracks != self.pstate.audio_tracks
+            || state.sub_id != self.pstate.sub_id
+            || state.audio_id != self.pstate.audio_id;
         self.pstate = state;
         self.follow_seek(seek_started);
         if let Ok(mut shared) = self.shared.lock() {
@@ -1172,6 +1192,9 @@ impl App {
         self.after_state();
         self.torrent_subtitles_next();
         if self.screen == Screen::Player {
+            if tracks_changed {
+                self.tracks_changed();
+            }
             self.sync_player();
             self.retime();
         }
@@ -1214,12 +1237,17 @@ impl App {
         if let Some(b) = &mut self.browser {
             b.mounting = true;
         }
-        std::thread::spawn(|| {
+        let data_dir = self.store.data_dir().filter(|_| self.data.on_stick());
+        std::thread::spawn(move || {
             if let Err(e) = drives::mount_host_drives_readonly() {
                 eprintln!("mio: mounting drives failed: {e:#}");
             }
             let places = drives::places();
-            post(move |app| app.finish_mount(places));
+            let usage = data_dir.as_deref().map(drives::saved_data_usage);
+            post(move |app| {
+                app.stick_usage = usage;
+                app.finish_mount(places);
+            });
         });
         self.show_screen();
     }
@@ -1244,6 +1272,9 @@ impl App {
         if let Some(b) = &mut self.browser {
             b.mounting = false;
             b.set_places(places);
+            if b.untouched {
+                b.open_first_place();
+            }
         }
         self.show_screen();
     }
@@ -1257,6 +1288,10 @@ impl App {
     }
 
     fn start(&mut self, path: PathBuf, series: Option<usize>) {
+        if let Some(prober) = &self.prober {
+            prober.want(Vec::new());
+        }
+        self.probed_dir.replace(None);
         let key = MediaKey(path.to_string_lossy().into_owned());
         if key.parse_torrent().is_some() || key.parse_al().is_some() {
             self.torrent_resume_key(&key);
@@ -1335,6 +1370,7 @@ impl App {
             back_to,
             series_back: self.view.series_back,
             overlay_shown: true,
+            file_dir: path.parent().map(Path::to_path_buf),
             ..PlayerView::new()
         };
         let header = match &stream {
@@ -1381,6 +1417,7 @@ impl App {
                     match self.meta.episode(s, e) {
                         Some((show, info)) => {
                             let name = info.map(|i| i.title.as_str()).filter(|t| !t.is_empty());
+                            let label = label.map(|l| fmt::spelled_label(&l));
                             let label = match (label, name) {
                                 (Some(label), Some(name)) => Some(format!("{label} · {name}")),
                                 (label, name) => label.or(name.map(str::to_string)),
@@ -2609,10 +2646,7 @@ impl App {
             }
             Action::OpenBrowser(mode) => {
                 let mut browser = BrowserState::new(mode, self.places());
-                if let Some(place) = browser.places.iter().find(|p| !p.locked) {
-                    let dir = place.path.clone();
-                    browser.enter_dir(dir);
-                }
+                browser.open_first_place();
                 self.browser = Some(browser);
                 self.screen = Screen::Browser;
                 self.show_screen();
@@ -2650,6 +2684,7 @@ impl App {
                 self.show_screen();
             }
             Action::PickTorrent(path) => self.torrent_file_picked(path),
+            Action::LoadSubtitle(path) => self.player.add_subtitle_file(&path),
             Action::RefreshDrives => self.refresh_drives(),
             Action::Search => {
                 if self.screen != Screen::Search {

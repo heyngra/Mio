@@ -61,6 +61,7 @@ pub fn places() -> Vec<Place> {
     #[cfg(target_os = "linux")]
     if let Ok(text) = std::fs::read_to_string("/proc/self/mountinfo") {
         out.extend(places_from_mountinfo(&text));
+        linux::describe(&mut out);
     }
     #[cfg(target_os = "linux")]
     out.extend(linux::locked());
@@ -77,7 +78,7 @@ pub fn places() -> Vec<Place> {
             });
         }
     }
-    if let Some(home) = home_dir() {
+    if let Some(home) = home_dir().filter(|_| std::env::var_os("MIO_STICK").is_none()) {
         #[cfg(windows)]
         {
             let videos = home.join("Videos");
@@ -124,6 +125,30 @@ pub fn filesystem_name(fstype: &str) -> String {
         "vfat" | "fat32" => "FAT32".into(),
         other => other.to_string(),
     }
+}
+
+fn folder_bytes(dir: &Path) -> u64 {
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    read.flatten()
+        .map(|entry| match entry.metadata() {
+            Ok(meta) if meta.is_dir() => folder_bytes(&entry.path()),
+            Ok(meta) => meta.len(),
+            Err(_) => 0,
+        })
+        .sum()
+}
+
+pub fn saved_data_usage(dir: &Path) -> (u64, Option<f32>) {
+    let used = folder_bytes(dir);
+    #[cfg(target_os = "linux")]
+    let share = linux::free_space(dir)
+        .filter(|(size, _)| *size > 0)
+        .map(|(size, _)| (used as f32 / size as f32).clamp(0.0, 1.0));
+    #[cfg(not(target_os = "linux"))]
+    let share = None;
+    (used, share)
 }
 
 pub fn mount_host_drives_readonly() -> Result<Vec<Place>> {
@@ -483,6 +508,7 @@ struct BlockDev {
     parent: Option<String>,
     partlabel: Option<String>,
     parttype: Option<String>,
+    model: Option<String>,
     disk: String,
     has_children: bool,
 }
@@ -516,6 +542,10 @@ fn collect_devs(node: &Json, tree_parent: Option<&str>, out: &mut Vec<BlockDev>)
             .or_else(|| node.string("pkname")),
         partlabel: node.string("partlabel"),
         parttype: node.string("parttype"),
+        model: node
+            .string("model")
+            .map(|m| m.trim().to_string())
+            .filter(|m| !m.is_empty()),
         name: name.clone(),
         disk: String::new(),
         has_children: false,
@@ -540,6 +570,10 @@ fn parse_lsblk(text: &str) -> Result<Vec<BlockDev>, String> {
         .iter()
         .map(|d| (d.name.clone(), d.parent.clone()))
         .collect();
+    let models: HashMap<String, Option<String>> = devs
+        .iter()
+        .map(|d| (d.name.clone(), d.model.clone()))
+        .collect();
     let with_children: HashSet<String> = devs.iter().filter_map(|d| d.parent.clone()).collect();
     for dev in &mut devs {
         let mut disk = dev.name.clone();
@@ -548,6 +582,9 @@ fn parse_lsblk(text: &str) -> Result<Vec<BlockDev>, String> {
                 Some(Some(parent)) => disk = parent.clone(),
                 _ => break,
             }
+        }
+        if dev.model.is_none() {
+            dev.model = models.get(&disk).cloned().flatten();
         }
         dev.disk = disk;
         dev.has_children = with_children.contains(&dev.name);
@@ -680,15 +717,21 @@ fn select_locked(devs: &[BlockDev]) -> Vec<&BlockDev> {
 }
 
 fn locked_place(dev: &BlockDev) -> Place {
-    let name = match dev.label.as_deref().filter(|l| !l.is_empty()) {
-        Some(label) => label.to_string(),
-        None => format!("{} GB drive", (dev.size + 500_000_000) / 1_000_000_000),
+    let name = match (dev.label.as_deref().filter(|l| !l.is_empty()), &dev.model) {
+        (Some(label), _) => label.to_string(),
+        (None, Some(model)) => model.clone(),
+        (None, None) => format!("{} GB drive", (dev.size + 500_000_000) / 1_000_000_000),
+    };
+    let detail = if dev.size > 0 {
+        format!("{} · BitLocker", human_size(dev.size))
+    } else {
+        "BitLocker".to_string()
     };
     Place {
         name,
         path: PathBuf::from(&dev.path),
         locked: true,
-        detail: String::new(),
+        detail,
         used: None,
     }
 }
@@ -789,7 +832,7 @@ mod linux {
                 "-J",
                 "-b",
                 "-o",
-                "NAME,PATH,FSTYPE,LABEL,SIZE,MOUNTPOINTS,RM,TYPE,PKNAME,PARTLABEL,PARTTYPE",
+                "NAME,PATH,FSTYPE,LABEL,SIZE,MOUNTPOINTS,RM,TYPE,PKNAME,PARTLABEL,PARTTYPE,MODEL",
             ])
             .output()
             .context("cannot run lsblk")?;
@@ -876,7 +919,7 @@ mod linux {
         Ok(places)
     }
 
-    fn free_space(dir: &Path) -> Option<(u64, u64)> {
+    pub fn free_space(dir: &Path) -> Option<(u64, u64)> {
         let output = Command::new("df")
             .args(["-B1", "--output=size,avail"])
             .arg(dir)
@@ -891,6 +934,7 @@ mod linux {
         let name = match dev.label.clone().filter(|l| !l.is_empty()) {
             Some(label) => label,
             None if dir.join("Windows").is_dir() => "Windows".to_string(),
+            None if dev.model.is_some() => dev.model.clone().unwrap_or_default(),
             None if dev.size > 0 => format!("{} drive", super::human_size(dev.size)),
             None => dir_name,
         };
@@ -940,19 +984,36 @@ mod linux {
         bail!("{}", errors.join("; "))
     }
 
-    pub fn locked() -> Vec<Place> {
-        let Ok(output) = Command::new("lsblk")
+    fn block_devs() -> Option<Vec<BlockDev>> {
+        let output = Command::new("lsblk")
             .args([
                 "-J",
                 "-b",
                 "-o",
-                "NAME,PATH,FSTYPE,LABEL,SIZE,MOUNTPOINTS,RM,TYPE,PKNAME,PARTLABEL,PARTTYPE",
+                "NAME,PATH,FSTYPE,LABEL,SIZE,MOUNTPOINTS,RM,TYPE,PKNAME,PARTLABEL,PARTTYPE,MODEL",
             ])
             .output()
-        else {
-            return Vec::new();
+            .ok()?;
+        parse_lsblk(&String::from_utf8_lossy(&output.stdout)).ok()
+    }
+
+    pub fn describe(places: &mut [Place]) {
+        let Some(devs) = block_devs() else {
+            return;
         };
-        let Ok(devs) = parse_lsblk(&String::from_utf8_lossy(&output.stdout)) else {
+        for place in places
+            .iter_mut()
+            .filter(|p| p.path.parent() == Some(Path::new(MOUNT_ROOT)))
+        {
+            let mount = place.path.to_string_lossy().into_owned();
+            if let Some(dev) = devs.iter().find(|d| d.mountpoints.contains(&mount)) {
+                *place = mounted_place(dev, place.name.clone(), place.path.clone());
+            }
+        }
+    }
+
+    pub fn locked() -> Vec<Place> {
+        let Some(devs) = block_devs() else {
             return Vec::new();
         };
         select_locked(&devs)

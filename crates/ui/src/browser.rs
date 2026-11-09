@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use mio_core::media::MediaKey;
 use mio_core::resume::{Progress, ResumeState, classify};
+use mio_player::MediaInfo;
 use mio_sources::drives::Place;
 use mio_sources::local::{self, DirEntry, EntryKind};
 use mio_store::Store;
@@ -23,6 +24,7 @@ pub struct BrowserState {
     pub nav: ListNav,
     pub error: Option<String>,
     pub mounting: bool,
+    pub untouched: bool,
 }
 
 impl BrowserState {
@@ -35,6 +37,7 @@ impl BrowserState {
             nav: ListNav::default(),
             error: None,
             mounting: false,
+            untouched: false,
         };
         state.refresh_nav();
         state
@@ -60,9 +63,28 @@ impl BrowserState {
         self.nav.select(keep);
     }
 
+    pub fn open_first_place(&mut self) {
+        let Some(dir) = self
+            .places
+            .iter()
+            .find(|p| !p.locked)
+            .map(|p| p.path.clone())
+        else {
+            return;
+        };
+        if self.current_dir() != Some(dir.as_path()) {
+            self.enter_dir(dir);
+        }
+        self.untouched = true;
+    }
+
     pub fn enter_dir(&mut self, dir: PathBuf) {
+        self.untouched = false;
         match local::list_dir(&dir) {
-            Ok(entries) => {
+            Ok(mut entries) => {
+                if self.mode == BrowseMode::PickSubtitle {
+                    entries.retain(|e| e.kind == EntryKind::Dir || is_subtitle_file(&e.path));
+                }
                 self.entries = entries;
                 self.error = None;
             }
@@ -76,6 +98,7 @@ impl BrowserState {
     }
 
     pub fn go_up(&mut self) -> bool {
+        self.untouched = false;
         let parent = match &self.location {
             Location::Places => return false,
             Location::Dir(dir) => parent_of(dir, &self.places),
@@ -137,7 +160,7 @@ impl BrowserState {
             duration: r.duration,
         });
         match classify(progress) {
-            ResumeState::Watched => (String::new(), "ok".to_string()),
+            ResumeState::Watched => ("Watched".to_string(), "ok".to_string()),
             ResumeState::InProgress { .. } => {
                 let left = progress.map_or(0.0, |p| (p.duration - p.position).max(0.0));
                 (crate::fmt::left(left), "accent".to_string())
@@ -170,6 +193,9 @@ impl BrowserState {
                     {
                         Some(Action::PickTorrent(entry.path))
                     }
+                    EntryKind::Other if self.mode == BrowseMode::PickSubtitle => {
+                        Some(Action::LoadSubtitle(entry.path))
+                    }
                     _ => None,
                 }
             }
@@ -182,6 +208,13 @@ fn is_torrent_file(path: &Path) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("torrent"))
 }
 
+fn is_subtitle_file(path: &Path) -> bool {
+    const KINDS: [&str; 6] = ["ass", "ssa", "srt", "vtt", "sub", "sup"];
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| KINDS.iter().any(|k| e.eq_ignore_ascii_case(k)))
+}
+
 fn parent_of(dir: &Path, places: &[Place]) -> Option<PathBuf> {
     if places.iter().any(|p| p.path == dir) {
         return None;
@@ -189,6 +222,57 @@ fn parent_of(dir: &Path, places: &[Place]) -> Option<PathBuf> {
     dir.parent()
         .filter(|p| !p.as_os_str().is_empty())
         .map(Path::to_path_buf)
+}
+
+fn short_languages(codes: &[String]) -> String {
+    let mut seen: Vec<String> = Vec::new();
+    for short in codes
+        .iter()
+        .filter_map(|c| crate::tracks::language_short(c))
+    {
+        if !seen.contains(&short) {
+            seen.push(short);
+        }
+    }
+    let extra = seen.len().saturating_sub(3);
+    seen.truncate(3);
+    let list = seen.join(", ");
+    if extra > 0 {
+        format!("{list} +{extra}")
+    } else {
+        list
+    }
+}
+
+pub fn folder_meta(entry: &DirEntry) -> String {
+    let count =
+        |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    match (entry.files, entry.folders) {
+        (0, 0) => "Empty".to_string(),
+        (0, folders) => count(folders, "folder", "folders"),
+        (files, _) => count(files, "file", "files"),
+    }
+}
+
+pub fn video_meta(entry: &DirEntry, info: Option<&MediaInfo>) -> String {
+    let mut parts = Vec::new();
+    parts.extend(crate::fmt::episode_label(&mio_core::parse::parse_filename(
+        &entry.name,
+    )));
+    parts.extend(info.and_then(|i| i.duration).map(crate::fmt::time));
+    parts.push(human_size(entry.size));
+    if let Some(info) = info {
+        parts.extend(info.video.as_deref().map(crate::tracks::video_codec_name));
+        let audio = short_languages(&info.audio);
+        if !audio.is_empty() {
+            parts.push(audio);
+        }
+        let subs = short_languages(&info.subs);
+        if !subs.is_empty() {
+            parts.push(format!("{subs} subs"));
+        }
+    }
+    parts.join(" · ")
 }
 
 pub fn human_size(bytes: u64) -> String {
@@ -295,6 +379,58 @@ mod tests {
         );
         assert!(state.activate(0).is_none());
         assert_eq!(state.activate(0), None);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_subtitle_picker_lists_only_folders_and_subtitles() {
+        let dir = std::env::temp_dir().join(format!("mio-ui-subs-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("Extras")).unwrap();
+        std::fs::write(dir.join("episode.mkv"), b"x").unwrap();
+        std::fs::write(dir.join("episode.ASS"), b"x").unwrap();
+        std::fs::write(dir.join("notes.txt"), b"x").unwrap();
+        let mut state = BrowserState::new(BrowseMode::PickSubtitle, Vec::new());
+        state.enter_dir(dir.clone());
+        let names: Vec<&str> = state.entries.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, ["Extras", "episode.ASS"]);
+        assert_eq!(
+            state.activate(1),
+            Some(Action::LoadSubtitle(dir.join("episode.ASS")))
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_probed_episode_reads_like_the_mockup() {
+        let entry = DirEntry {
+            name: "[SubsPlease] Sousou no Frieren - 03 (1080p).mkv".into(),
+            path: PathBuf::from("/x.mkv"),
+            kind: EntryKind::Video,
+            size: 1_503_238_554,
+            files: 0,
+            folders: 0,
+        };
+        assert_eq!(video_meta(&entry, None), "E3 · 1.4 GB");
+        let info = MediaInfo {
+            duration: Some(1450.0),
+            video: Some("hevc".into()),
+            audio: vec!["jpn".into()],
+            subs: vec!["eng".into(), "eng".into()],
+        };
+        assert_eq!(
+            video_meta(&entry, Some(&info)),
+            "E3 · 24:10 · 1.4 GB · HEVC · JA · EN subs"
+        );
+    }
+
+    #[test]
+    fn a_folder_counts_what_is_inside() {
+        let dir = std::env::temp_dir().join(format!("mio-ui-count-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("Extras/inner")).unwrap();
+        std::fs::write(dir.join("Extras/a.mkv"), b"x").unwrap();
+        std::fs::write(dir.join("Extras/.hidden"), b"x").unwrap();
+        let entries = local::list_dir(&dir).unwrap();
+        assert_eq!((entries[0].files, entries[0].folders), (1, 1));
         std::fs::remove_dir_all(&dir).ok();
     }
 
