@@ -294,9 +294,9 @@ export component LibraryScreen inherits Rectangle {
         }
     }
     if grid.length == 0: Text {
-        x: root.side;
-        y: root.grid-y;
-        width: parent.width - 2 * root.side;
+        x: root.side + root.rail-w + root.rail-gap;
+        y: root.grid-y + 5px;
+        width: root.main-w;
         height: 24px;
         text: @tr("Nothing matches these filters.");
         color: Theme.dim;
