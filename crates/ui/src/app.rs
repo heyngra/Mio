@@ -78,7 +78,6 @@ mod upnext;
 const SCAN_DEPTH: usize = 8;
 const HISTORY_LIMIT: usize = 50;
 const OVERLAY_TIMEOUT: Duration = Duration::from_secs(3);
-const NEXT_LEAD: Duration = Duration::from_secs(30);
 const TICK: Duration = Duration::from_millis(250);
 const POKE_THROTTLE: Duration = Duration::from_millis(200);
 const PREFS_SAVE_DELAY: Duration = Duration::from_secs(1);
