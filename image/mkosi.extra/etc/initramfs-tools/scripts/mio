@@ -37,7 +37,7 @@ mio_message()
 mio_fatal()
 {
 	mio_say "$2"
-	if [ "$mio_splash" = 1 ] && plymouth --ping 2>/dev/null; then
+	if [ "$slot" != b ] && [ "$mio_splash" = 1 ] && plymouth --ping 2>/dev/null; then
 		plymouth display-message --text="$1" 2>/dev/null
 		if key=$(plymouth watch-keystroke 2>/dev/null); then
 			case "$key" in
