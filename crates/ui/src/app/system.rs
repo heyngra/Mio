@@ -117,6 +117,9 @@ impl App {
         if !cfg!(target_os = "linux") {
             return;
         }
+        if self.wifi_off {
+            return;
+        }
         std::thread::spawn(|| {
             let status = match Wifi::open() {
                 Ok(w) => match w.connected_ssid() {
@@ -162,7 +165,7 @@ impl App {
     }
 
     fn auto_join(&self, saved: Vec<String>) {
-        if !cfg!(target_os = "linux") || saved.is_empty() {
+        if !cfg!(target_os = "linux") || saved.is_empty() || self.wifi_off {
             return;
         }
         std::thread::spawn(move || {
@@ -228,9 +231,39 @@ impl App {
     }
 
     pub(super) fn wifi_live(&self) -> bool {
-        self.screen == Screen::Wifi
-            || (self.screen == Screen::Settings
-                && self.settings.category() == crate::settings::Category::Network)
+        !self.wifi_off
+            && (self.screen == Screen::Wifi
+                || (self.screen == Screen::Settings
+                    && self.settings.category() == crate::settings::Category::Network))
+    }
+
+    pub(super) fn toggle_wifi(&mut self) {
+        self.wifi_off = !self.wifi_off;
+        let on = !self.wifi_off;
+        if on {
+            self.net_status = "Not connected".to_string();
+        } else {
+            self.wifi.set_networks(Vec::new());
+            self.wifi_client = None;
+            self.net_status = "Wi-Fi off".to_string();
+        }
+        std::thread::spawn(move || {
+            if let Err(e) = Wifi::set_powered(on) {
+                eprintln!("mio: cannot switch Wi-Fi: {e:#}");
+            }
+            post(App::wifi_refresh);
+            if !on {
+                return;
+            }
+            for _ in 0..20 {
+                std::thread::sleep(Duration::from_secs(1));
+                if Wifi::open().is_ok_and(|w| matches!(w.connected_ssid(), Ok(Some(_)))) {
+                    post(App::refresh_net_status);
+                    return;
+                }
+            }
+        });
+        self.show_screen();
     }
 
     pub(super) fn wifi_refresh(&mut self) {
@@ -259,6 +292,9 @@ impl App {
 
     fn wifi_refreshed(&mut self, result: Result<(Wifi, Vec<Network>), String>) {
         self.wifi_refreshing = false;
+        if self.wifi_off {
+            return;
+        }
         let before = (self.wifi.networks.clone(), self.wifi.adapter.clone());
         match result {
             Ok((client, networks)) => {

@@ -433,6 +433,7 @@ pub struct App {
     thumbs: Option<mio_player::Thumbnailer>,
     prober: Option<mio_player::Prober>,
     keep_awake: Option<std::process::Child>,
+    wifi_off: bool,
     dim_timer: slint::Timer,
     details_timer: slint::Timer,
     dimmed_from: Option<u8>,
@@ -611,6 +612,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         .map_err(|e| eprintln!("mio: no seek previews: {e:#}"))
         .ok(),
         keep_awake: None,
+        wifi_off: false,
         dim_timer: slint::Timer::default(),
         details_timer: slint::Timer::default(),
         dimmed_from: None,
@@ -2266,6 +2268,10 @@ impl App {
                         self.rebuild_home();
                     }
                     self.user_active();
+                    None
+                }
+                Outcome::WifiRadio => {
+                    self.toggle_wifi();
                     None
                 }
                 Outcome::Network(index) => {

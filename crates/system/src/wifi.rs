@@ -128,6 +128,18 @@ mod iwd {
     }
 
     impl Wifi {
+        pub fn set_powered(on: bool) -> Result<()> {
+            let conn = Connection::system().context("the system bus is not available")?;
+            let managed = managed(&conn)?;
+            let (path, _) = managed
+                .iter()
+                .find(|(_, ifaces)| ifaces.contains_key(DEVICE))
+                .ok_or_else(|| anyhow!("no Wi-Fi adapter"))?;
+            Proxy::new(&conn, SERVICE, path.clone(), DEVICE)?
+                .set_property("Powered", on)
+                .map_err(|e| anyhow!("cannot switch Wi-Fi: {e}"))
+        }
+
         pub fn open() -> Result<Self> {
             let conn = Connection::system().context("the system bus is not available")?;
             let deadline = Instant::now() + Duration::from_secs(5);
@@ -290,6 +302,10 @@ mod other {
     pub struct Wifi;
 
     impl Wifi {
+        pub fn set_powered(_on: bool) -> Result<()> {
+            Ok(())
+        }
+
         pub fn open() -> Result<Self> {
             bail!("Wi-Fi is only available on the Mio image")
         }

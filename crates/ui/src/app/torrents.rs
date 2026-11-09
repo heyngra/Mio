@@ -1153,7 +1153,10 @@ impl App {
     fn torrent_link_text(&self) -> String {
         if mio_system::wired_up() {
             "Wired".into()
-        } else if matches!(self.net_status.as_str(), "" | "Not connected" | "No Wi-Fi") {
+        } else if matches!(
+            self.net_status.as_str(),
+            "" | "Not connected" | "No Wi-Fi" | "Wi-Fi off"
+        ) {
             String::new()
         } else {
             format!("Wi-Fi · {}", self.net_status)

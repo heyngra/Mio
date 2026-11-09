@@ -34,6 +34,10 @@ export global SettingsSliders {
 
 export struct SettingsGroupData {
     title: string,
+    big: bool,
+    detail: string,
+    switch-state: int,
+    switch-id: int,
     rows: [SettingsRowData],
 }
 
@@ -237,7 +241,44 @@ export component SettingsGroup inherits Rectangle {
     callback action-picked(int);
     callback at-focus(length, length);
     height: (root.data.title != "" ? 54.9px : 0px) + root.data.rows.length * 64px + 1.6px;
-    if root.data.title != "": Rectangle {
+    if root.data.title != "" && root.data.big: Rectangle {
+        y: 16px;
+        width: parent.width;
+        height: 32px;
+        heading := Text {
+            x: 0px;
+            width: self.preferred-width;
+            height: parent.height;
+            text: root.data.title;
+            color: Theme.text;
+            font-size: Theme.font-xl;
+            font-weight: 700;
+            letter-spacing: -0.2px;
+            vertical-alignment: center;
+        }
+        if root.data.detail != "": Text {
+            x: heading.width + 12px;
+            width: parent.width - self.x - 80px;
+            height: parent.height;
+            text: root.data.detail;
+            color: Theme.dim;
+            font-size: Theme.font-small;
+            font-weight: 600;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        if root.data.switch-state > 0: Toggle {
+            x: parent.width - self.width;
+            y: (parent.height - self.height) / 2;
+            on: root.data.switch-state == 2;
+            label: root.data.title;
+            focused: root.data.switch-id == root.key-stop;
+            toggled(v) => {
+                root.picked(root.data.switch-id);
+            }
+        }
+    }
+    if root.data.title != "" && !root.data.big: Rectangle {
         y: 26px;
         width: parent.width;
         height: 18.9px;
@@ -253,7 +294,7 @@ export component SettingsGroup inherits Rectangle {
             vertical-alignment: center;
         }
     }
-    Rectangle {
+    if root.data.rows.length > 0: Rectangle {
         y: root.data.title != "" ? 54.9px : 0px;
         width: parent.width;
         height: root.data.rows.length * 64px + 1.6px;

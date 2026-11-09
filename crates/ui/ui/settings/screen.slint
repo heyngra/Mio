@@ -31,6 +31,11 @@ export component SettingsScreen inherits Rectangle {
     if Settings.page == 4: NetworkScreen {
         width: parent.width;
         height: parent.height;
+        wifi-switch: Settings.wifi-switch;
+        wifi-focused: Settings.wifi-id == Settings.key-stop && Settings.wifi-id >= 0;
+        wifi-toggled(v) => {
+            Settings.row-picked(Settings.wifi-id);
+        }
         note: Settings.note;
         groups: Settings.groups;
         key-stop: Settings.key-stop;

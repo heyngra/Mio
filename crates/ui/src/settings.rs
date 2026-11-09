@@ -298,6 +298,7 @@ pub enum Item {
     DevControl,
     DevPaired(usize),
     BtRadio,
+    WifiRadio,
     BtPaired(usize),
     BtFound(usize),
     Network(usize),
@@ -336,6 +337,7 @@ pub enum Outcome {
     Network(usize),
     Output(usize),
     Bluetooth(BtPick),
+    WifiRadio,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -397,6 +399,7 @@ pub struct SettingsView<'a> {
     pub outputs: &'a [Output],
     pub output_extra: &'a [OutputExtra],
     pub bluetooth: &'a BtView,
+    pub wifi_radio: Option<bool>,
     pub pause_on_disconnect: bool,
     pub developer: bool,
     pub dev_paired: &'a [String],
@@ -435,6 +438,8 @@ pub struct PageRow {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PageGroup {
     pub title: String,
+    pub detail: String,
+    pub switch: Option<(usize, bool)>,
     pub rows: Vec<PageRow>,
 }
 
@@ -455,6 +460,7 @@ pub struct SettingsState {
     has_backlight: bool,
     stick_attached: bool,
     networks: usize,
+    wifi_adapter: bool,
     has_ethernet: bool,
     extensions: usize,
     repositories: usize,
@@ -467,7 +473,7 @@ fn groups_of(
     category: Category,
     has_backlight: bool,
     stick_attached: bool,
-    networks: usize,
+    (networks, wifi): (usize, bool),
     has_ethernet: bool,
     extensions: (usize, usize),
     (outputs, bt, dev): (usize, Option<(usize, usize)>, Option<usize>),
@@ -492,9 +498,9 @@ fn groups_of(
         Category::Subtitles => vec![("", vec![Item::Subtitles])],
         Category::Sound => vec![
             ("", vec![Item::Volume]),
-            ("OUTPUT", (0..outputs).map(Item::Output).collect()),
+            ("Output", (0..outputs).map(Item::Output).collect()),
             (
-                "BLUETOOTH",
+                "Bluetooth",
                 bt.map_or_else(Vec::new, |_| vec![Item::BtRadio]),
             ),
             (
@@ -508,7 +514,13 @@ fn groups_of(
             ("PLAYBACK", vec![Item::PauseOnDisconnect]),
         ],
         Category::Network => vec![
-            ("", (0..networks).map(Item::Network).collect()),
+            (
+                "",
+                wifi.then_some(Item::WifiRadio)
+                    .into_iter()
+                    .chain((0..networks).map(Item::Network))
+                    .collect(),
+            ),
             (
                 "ETHERNET",
                 if has_ethernet {
@@ -592,6 +604,7 @@ impl SettingsState {
             has_backlight,
             stick_attached,
             networks: 0,
+            wifi_adapter: false,
             has_ethernet: mio_system::wired_present(),
             extensions: 0,
             repositories: 0,
@@ -620,7 +633,7 @@ impl SettingsState {
             self.category(),
             self.has_backlight,
             self.stick_attached,
-            self.networks,
+            (self.networks, self.wifi_adapter),
             self.has_ethernet,
             (self.extensions, self.repositories),
             (self.outputs, self.bt, self.dev),
@@ -640,6 +653,7 @@ impl SettingsState {
 
     pub fn page(&mut self, view: &SettingsView) -> Page {
         self.networks = view.networks.len();
+        self.wifi_adapter = view.wifi_radio.is_some();
         self.extensions = view.extensions.len();
         self.repositories = view.repositories.len();
         self.outputs = view.outputs.len();
@@ -658,10 +672,12 @@ impl SettingsState {
         let mut id = 0;
         for (title, items) in self.groups() {
             let mut rows = Vec::new();
+            let mut header = None;
             for item in items {
                 match item {
                     Item::Theme => page.cards = true,
                     Item::CheckUpdates | Item::AddRepository | Item::Account(_) => {}
+                    Item::BtRadio | Item::WifiRadio => header = Some(self.row(id, item, view)),
                     _ => rows.push(self.row(id, item, view)),
                 }
                 id += 1;
@@ -670,9 +686,11 @@ impl SettingsState {
             for (i, row) in rows.iter_mut().enumerate() {
                 row.divider = i < last;
             }
-            if !rows.is_empty() {
+            if !rows.is_empty() || header.is_some() {
                 page.groups.push(PageGroup {
                     title: title.to_owned(),
+                    detail: header.as_ref().map_or_else(String::new, |r| r.sub.clone()),
+                    switch: header.and_then(|r| Some((r.id, r.switch?))),
                     rows,
                 });
             }
@@ -787,6 +805,12 @@ impl SettingsState {
                 icon: "bluetooth",
                 title: "Bluetooth".into(),
                 switch: Some(view.bluetooth.powered),
+                ..row
+            },
+            Item::WifiRadio => PageRow {
+                icon: "wifi",
+                title: "Wi-Fi".into(),
+                switch: view.wifi_radio,
                 ..row
             },
             Item::BtPaired(i) => {
@@ -1082,6 +1106,7 @@ impl SettingsState {
             Item::Extension(i) => Some(Outcome::Action(Action::OpenExtension(i))),
             Item::Repository(i) => Some(Outcome::Action(Action::RemoveRepository(i))),
             Item::Network(i) => Some(Outcome::Network(i)),
+            Item::WifiRadio => Some(Outcome::WifiRadio),
             Item::Output(i) => Some(Outcome::Output(i)),
             Item::PauseOnDisconnect => Some(Outcome::Action(Action::PauseOnDisconnect)),
             Item::Developer => Some(Outcome::Action(Action::DeveloperMode)),
@@ -1245,6 +1270,7 @@ mod tests {
             outputs: &[],
             output_extra: &[],
             bluetooth: &NO_BT,
+            wifi_radio: None,
             pause_on_disconnect: true,
             developer: false,
             dev_paired: &[],
