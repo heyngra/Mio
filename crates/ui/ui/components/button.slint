@@ -7,6 +7,7 @@ export component Button inherits Rectangle {
     in property <string> label;
     in property <image> icon;
     in property <bool> icon-end: false;
+    in property <length> lead: 0px;
     in property <string> kind: "normal";
     in property <bool> small: false;
     in property <bool> enabled: true;
@@ -32,6 +33,7 @@ export component Button inherits Rectangle {
     animate background { duration: Theme.press; }
     content := HorizontalLayout {
         alignment: center;
+        padding-left: root.lead;
         spacing: 10px;
         if root.icon.width > 0 && !root.icon-end: Rectangle {
             width: 20px;

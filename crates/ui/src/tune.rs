@@ -46,6 +46,14 @@ impl Default for Tune {
     }
 }
 
+pub fn speed_text(speed: f64) -> String {
+    if speed.fract() == 0.0 {
+        format!("{speed:.0}×")
+    } else {
+        format!("{speed}×")
+    }
+}
+
 pub fn delay_text(ms: i32) -> String {
     format!("{:+.2} s", ms as f64 / 1000.0)
 }
@@ -56,12 +64,7 @@ impl Tune {
     }
 
     pub fn speed_label(&self) -> String {
-        let s = self.speed_value();
-        if s.fract() == 0.0 {
-            format!("{s:.0}×")
-        } else {
-            format!("{s}×")
-        }
+        speed_text(self.speed_value())
     }
 
     pub fn cycle_speed(&mut self) {

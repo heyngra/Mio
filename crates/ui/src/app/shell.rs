@@ -109,7 +109,6 @@ impl App {
                         .secondary("Sleep now", Some(Action::Power(Power::Suspend)))
                         .secondary_icon("moon")
                         .body("Sleeps at 3%.")
-                        .danger()
                         .key("battery"),
                     );
                     self.sync_overlays();

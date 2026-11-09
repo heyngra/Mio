@@ -19,7 +19,9 @@ component ListButton inherits Rectangle {
     height: 52px;
     button := Button {
         text: root.text;
-        icon: root.status > 0 ? Icons.list-checks : Icons.list-plus;
+        icon: root.status > 0 ? Icons.chevron-down : Icons.list-plus;
+        icon-end: root.status > 0;
+        lead: root.status > 0 ? 32px : 0px;
         focused: root.focused;
         clicked => {
             root.clicked();
@@ -73,29 +75,15 @@ component HeartButton inherits Rectangle {
 component EditButton inherits Rectangle {
     in property <bool> focused;
     callback clicked();
-    width: 52px;
-    height: 52px;
-    border-radius: 26px;
-    background: Theme.surface-2;
-    border-width: 1px;
-    border-color: Theme.line;
-    Icon {
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        source: Icons.pencil;
-        tint: Theme.text;
-        size: 20px;
-    }
-    TouchArea {
-        accessible-role: button;
-        accessible-label: "Edit list entry";
+    width: edit.width;
+    height: edit.height;
+    edit := Button {
+        text: @tr("Edit");
+        icon: Icons.pencil;
+        focused: root.focused;
         clicked => {
             root.clicked();
         }
-    }
-    FocusRing {
-        active: root.focused;
-        radius: 26px;
     }
 }
 
@@ -138,7 +126,7 @@ export component SeriesScreen inherits Rectangle {
     private property <length> synopsis-full: desc.preferred-height;
     private property <bool> synopsis-long: root.synopsis-full > root.synopsis-clamp;
     private property <length> synopsis-grow: root.synopsis-open ? max(0px, root.synopsis-full - root.synopsis-clamp) : 0px;
-    private property <length> below-shift: root.synopsis-grow + (root.synopsis-long && (root.data.local || root.data.account) ? 48px : 0px);
+    private property <length> below-shift: root.synopsis-grow + (root.synopsis-open && root.synopsis-long ? 26px : 0px);
 
     page := Flickable {
         x: 0px;
@@ -187,7 +175,7 @@ export component SeriesScreen inherits Rectangle {
                 y: 0px;
                 width: parent.width;
                 height: parent.height;
-                background: @linear-gradient(0deg, Theme.hero-fade 0%, #00000000 45%);
+                background: @linear-gradient(0deg, Theme.hero-fade 0%, Theme.hero-fade.with-alpha(0) 45%);
             }
         }
         HorizontalLayout {
@@ -383,17 +371,36 @@ export component SeriesScreen inherits Rectangle {
             overflow: elide;
             vertical-alignment: top;
         }
-        if root.synopsis-long: Button {
-            x: root.side;
-            y: 469px + (root.synopsis-open ? root.synopsis-full : root.synopsis-clamp) + 4px;
-            text: root.synopsis-open ? @tr("See less") : @tr("See more");
-            icon: root.synopsis-open ? Icons.chevron-up : Icons.chevron-down;
-            icon-end: true;
-            kind: "ghost";
-            small: true;
-            focused: root.focus-part == 4;
-            clicked => {
-                root.synopsis-picked();
+        if root.synopsis-long: Rectangle {
+            x: root.side + root.synopsis-w - self.width;
+            y: root.synopsis-open ? 469px + root.synopsis-full + 2px : 469px + root.synopsis-clamp - self.height;
+            width: see-more.preferred-width + 44px;
+            height: 24.8px;
+            background: root.synopsis-open ? transparent : @linear-gradient(90deg, Theme.bg.with-alpha(0) 0%, Theme.bg 34%);
+            see-more := Text {
+                x: parent.width - self.width;
+                width: self.preferred-width;
+                height: parent.height;
+                text: root.synopsis-open ? @tr("See less") : @tr("See more");
+                color: Theme.accent;
+                font-size: 16px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            TouchArea {
+                x: -8px;
+                y: -10px;
+                width: parent.width + 16px;
+                height: parent.height + 20px;
+                accessible-role: button;
+                accessible-label: see-more.text;
+                clicked => {
+                    root.synopsis-picked();
+                }
+            }
+            FocusRing {
+                active: root.focus-part == 4;
+                radius: 8px;
             }
         }
         if root.data.local: HorizontalLayout {

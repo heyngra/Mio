@@ -7,6 +7,7 @@ import { HeroData, ShelfData } from "../types.slint";
 import { Poster, Wide } from "card.slint";
 
 component HeroLayer inherits Rectangle {
+    private property <length> title-slack: max(0px, 92.4px - hero-title.preferred-height);
     in property <HeroData> data;
     callback play();
     callback episodes();
@@ -51,7 +52,7 @@ component HeroLayer inherits Rectangle {
         y: 0px;
         width: parent.width;
         height: parent.height;
-        background: @linear-gradient(0deg, Theme.hero-fade 0%, #00000000 45%);
+        background: @linear-gradient(0deg, Theme.hero-fade 0%, Theme.hero-fade.with-alpha(0) 45%);
     }
 
     body := Rectangle {
@@ -71,7 +72,7 @@ component HeroLayer inherits Rectangle {
             letter-spacing: 1.2px;
             vertical-alignment: center;
         }
-        Text {
+        hero-title := Text {
             x: 0px;
             y: 28.9px;
             width: parent.width;
@@ -88,7 +89,7 @@ component HeroLayer inherits Rectangle {
         }
         HorizontalLayout {
             x: 0px;
-            y: 135.3px;
+            y: 135.3px - root.title-slack;
             height: 21.6px;
             spacing: 10px;
             alignment: start;
@@ -140,7 +141,7 @@ component HeroLayer inherits Rectangle {
         }
         if root.data.genres.length > 0: HorizontalLayout {
             x: 0px;
-            y: 170.9px;
+            y: 170.9px - root.title-slack;
             height: 24px;
             spacing: 10px;
             alignment: start;
@@ -166,7 +167,7 @@ component HeroLayer inherits Rectangle {
         }
         if root.data.desc != "": Text {
             x: 0px;
-            y: 208.9px;
+            y: 208.9px - root.title-slack;
             width: 610px;
             height: 73px;
             text: root.data.desc;
@@ -180,13 +181,13 @@ component HeroLayer inherits Rectangle {
         }
         HorizontalLayout {
             x: 0px;
-            y: 304.9px;
+            y: 304.9px - root.title-slack;
             height: 52px;
             spacing: 12px;
             alignment: start;
             Button {
                 text: root.data.play;
-                icon: Icons.play;
+                icon: root.data.play == "Details" ? Icons.info : Icons.play;
                 kind: "primary";
                 clicked => {
                     root.play();
@@ -330,7 +331,7 @@ component Hero inherits Rectangle {
     }
 
     if root.data.dots > 0: HorizontalLayout {
-        x: parent.width - 122px;
+        x: parent.width - 40px - (root.data.dots - 1) * 18px - 28px;
         y: parent.height - 60px;
         height: 10px;
         spacing: 8px;

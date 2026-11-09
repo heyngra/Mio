@@ -10,6 +10,8 @@ pub struct Place {
     pub name: String,
     pub path: PathBuf,
     pub locked: bool,
+    pub detail: String,
+    pub used: Option<f32>,
 }
 
 const MOUNT_ROOT: &str = "/run/mio/mnt";
@@ -70,6 +72,8 @@ pub fn places() -> Vec<Place> {
                 name: "Demo clips".into(),
                 path: demo,
                 locked: false,
+                detail: String::new(),
+                used: None,
             });
         }
     }
@@ -82,6 +86,8 @@ pub fn places() -> Vec<Place> {
                     name: "Videos".into(),
                     path: videos,
                     locked: false,
+                    detail: String::new(),
+                    used: None,
                 });
             }
         }
@@ -89,9 +95,35 @@ pub fn places() -> Vec<Place> {
             name: "Home".into(),
             path: home,
             locked: false,
+            detail: String::new(),
+            used: None,
         });
     }
     out
+}
+
+pub fn human_size(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1000.0 && unit + 1 < UNITS.len() {
+        value /= 1000.0;
+        unit += 1;
+    }
+    if value >= 10.0 || unit == 0 {
+        format!("{value:.0} {}", UNITS[unit])
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
+pub fn filesystem_name(fstype: &str) -> String {
+    match fstype {
+        "ntfs" | "ntfs3" => "NTFS".into(),
+        "exfat" => "exFAT".into(),
+        "vfat" | "fat32" => "FAT32".into(),
+        other => other.to_string(),
+    }
 }
 
 pub fn mount_host_drives_readonly() -> Result<Vec<Place>> {
@@ -125,6 +157,8 @@ fn windows_drives() -> Vec<Place> {
                 name: format!("{letter}:"),
                 path: PathBuf::from(format!("{letter}:\\")),
                 locked: false,
+                detail: String::new(),
+                used: None,
             }
         })
         .collect()
@@ -194,6 +228,8 @@ fn places_from_mountinfo(text: &str) -> Vec<Place> {
             name,
             path: path.to_path_buf(),
             locked: false,
+            detail: String::new(),
+            used: None,
         };
         if path.parent() == Some(Path::new(MOUNT_ROOT)) {
             ours.push(place);
@@ -446,6 +482,7 @@ struct BlockDev {
     kind: String,
     parent: Option<String>,
     partlabel: Option<String>,
+    parttype: Option<String>,
     disk: String,
     has_children: bool,
 }
@@ -478,6 +515,7 @@ fn collect_devs(node: &Json, tree_parent: Option<&str>, out: &mut Vec<BlockDev>)
             .map(str::to_string)
             .or_else(|| node.string("pkname")),
         partlabel: node.string("partlabel"),
+        parttype: node.string("parttype"),
         name: name.clone(),
         disk: String::new(),
         has_children: false,
@@ -591,10 +629,16 @@ fn is_virtual_dev(dev: &BlockDev) -> bool {
             .any(|p| dev.name.starts_with(p))
 }
 
+const EFI_PARTITION_TYPE: &str = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
+
 fn is_host_efi_partition(dev: &BlockDev) -> bool {
     dev.partlabel
         .as_deref()
         .is_some_and(|l| l.eq_ignore_ascii_case("EFI system partition"))
+        || dev
+            .parttype
+            .as_deref()
+            .is_some_and(|t| t.eq_ignore_ascii_case(EFI_PARTITION_TYPE))
 }
 
 fn select_mountable(devs: &[BlockDev]) -> Vec<(&BlockDev, MountSpec)> {
@@ -644,6 +688,8 @@ fn locked_place(dev: &BlockDev) -> Place {
         name,
         path: PathBuf::from(&dev.path),
         locked: true,
+        detail: String::new(),
+        used: None,
     }
 }
 
@@ -743,7 +789,7 @@ mod linux {
                 "-J",
                 "-b",
                 "-o",
-                "NAME,PATH,FSTYPE,LABEL,SIZE,MOUNTPOINTS,RM,TYPE,PKNAME,PARTLABEL",
+                "NAME,PATH,FSTYPE,LABEL,SIZE,MOUNTPOINTS,RM,TYPE,PKNAME,PARTLABEL,PARTTYPE",
             ])
             .output()
             .context("cannot run lsblk")?;
@@ -798,11 +844,7 @@ mod linux {
             match mount_readonly(&image.to_string_lossy(), &dir, &spec) {
                 Ok(()) => {
                     used.insert(dir_name.to_lowercase());
-                    places.push(Place {
-                        name: dev.label.clone().unwrap_or(dir_name),
-                        path: dir,
-                        locked: false,
-                    });
+                    places.push(mounted_place(dev, dir_name, dir));
                 }
                 Err(e) => {
                     eprintln!(
@@ -823,11 +865,7 @@ mod linux {
             match mount_readonly(&dev.path, &dir, &spec) {
                 Ok(()) => {
                     used.insert(dir_name.to_lowercase());
-                    places.push(Place {
-                        name: dev.label.clone().unwrap_or(dir_name),
-                        path: dir,
-                        locked: false,
-                    });
+                    places.push(mounted_place(dev, dir_name, dir));
                 }
                 Err(e) => {
                     eprintln!("mio-sources: cannot mount {} read-only: {e}", dev.path);
@@ -836,6 +874,42 @@ mod linux {
             }
         }
         Ok(places)
+    }
+
+    fn free_space(dir: &Path) -> Option<(u64, u64)> {
+        let output = Command::new("df")
+            .args(["-B1", "--output=size,avail"])
+            .arg(dir)
+            .output()
+            .ok()?;
+        let text = String::from_utf8_lossy(&output.stdout).into_owned();
+        let mut numbers = text.lines().nth(1)?.split_whitespace();
+        Some((numbers.next()?.parse().ok()?, numbers.next()?.parse().ok()?))
+    }
+
+    fn mounted_place(dev: &BlockDev, dir_name: String, dir: std::path::PathBuf) -> Place {
+        let name = match dev.label.clone().filter(|l| !l.is_empty()) {
+            Some(label) => label,
+            None if dir.join("Windows").is_dir() => "Windows".to_string(),
+            None if dev.size > 0 => format!("{} drive", super::human_size(dev.size)),
+            None => dir_name,
+        };
+        let filesystem = dev.fstype.as_deref().map(super::filesystem_name);
+        let mut parts: Vec<String> = filesystem.into_iter().collect();
+        let usage = free_space(&dir).filter(|(size, _)| *size > 0);
+        if dev.size > 0 {
+            parts.push(super::human_size(dev.size));
+        }
+        if let Some((_, free)) = usage {
+            parts.push(format!("{} free", super::human_size(free)));
+        }
+        Place {
+            name,
+            path: dir,
+            locked: false,
+            detail: parts.join(" · "),
+            used: usage.map(|(size, free)| (1.0 - free as f32 / size as f32).clamp(0.0, 1.0)),
+        }
     }
 
     fn mount_readonly(device: &str, dir: &Path, spec: &MountSpec) -> Result<()> {
@@ -872,7 +946,7 @@ mod linux {
                 "-J",
                 "-b",
                 "-o",
-                "NAME,PATH,FSTYPE,LABEL,SIZE,MOUNTPOINTS,RM,TYPE,PKNAME,PARTLABEL",
+                "NAME,PATH,FSTYPE,LABEL,SIZE,MOUNTPOINTS,RM,TYPE,PKNAME,PARTLABEL,PARTTYPE",
             ])
             .output()
         else {
