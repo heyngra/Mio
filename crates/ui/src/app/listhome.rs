@@ -12,6 +12,7 @@ use super::accountsui::Paced;
 use super::listwrite::list_key;
 use super::{App, with_app};
 use crate::home::{Card, Cell, NextUp, Shelf, find_series};
+use crate::overlays::{Kind as ToastKind, Toast};
 
 const ASK_ACTIVE: usize = 40;
 static SESSION_ORDER: LazyLock<RandomState> = LazyLock::new(RandomState::new);
@@ -186,6 +187,64 @@ impl App {
         let mut shown = HashSet::new();
         merged.retain(|n| shown.insert(n.show));
         merged
+    }
+
+    pub(super) fn announce_new_episodes(&mut self) {
+        let mut known: std::collections::BTreeMap<i64, u32> = self
+            .store
+            .setting("announced_episodes")
+            .ok()
+            .flatten()
+            .unwrap_or_default()
+            .split(',')
+            .filter_map(|pair| {
+                let (show, episode) = pair.split_once(':')?;
+                Some((show.parse().ok()?, episode.parse().ok()?))
+            })
+            .collect();
+        let mut toasts = Vec::new();
+        let mut changed = false;
+        for entry in self
+            .entries_by_update()
+            .into_iter()
+            .filter(|e| active(e.status))
+        {
+            let Some((show, last)) = self
+                .meta
+                .by_id(entry.media)
+                .filter(|s| s.status == "RELEASING")
+                .and_then(|s| Some((s, s.next_episode?.saturating_sub(1))))
+            else {
+                continue;
+            };
+            let before = known.get(&entry.media).copied();
+            if last == 0 || before.is_some_and(|b| b >= last) {
+                continue;
+            }
+            known.insert(entry.media, last);
+            changed = true;
+            if before.is_some() && last > entry.progress && self.prefs.episode_alerts {
+                toasts.push(
+                    Toast::new(
+                        ToastKind::Info,
+                        "tv",
+                        format!("{} episode {last} is out", show.title()),
+                    )
+                    .logged(),
+                );
+            }
+        }
+        if changed {
+            let text = known
+                .iter()
+                .map(|(show, episode)| format!("{show}:{episode}"))
+                .collect::<Vec<_>>()
+                .join(",");
+            let _ = self.store.set_setting("announced_episodes", &text);
+        }
+        for toast in toasts {
+            self.push_toast(toast);
+        }
     }
 
     pub(super) fn new_episodes_shelf(&self) -> Option<Shelf> {

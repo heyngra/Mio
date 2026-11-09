@@ -232,6 +232,7 @@ pub fn track_detail(t: &Track) -> String {
     if let Some(codec) = &t.codec {
         parts.push(match t.channels {
             Some(channels) => format!("{} {}", codec_name(codec), channel_layout(channels)),
+            None if t.styled => format!("{}, styled", codec_name(codec)),
             None => codec_name(codec),
         });
     }
@@ -268,6 +269,7 @@ mod tests {
             default: false,
             external: false,
             channels: None,
+            styled: false,
         }
     }
 

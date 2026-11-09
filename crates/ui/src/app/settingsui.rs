@@ -24,6 +24,7 @@ impl App {
     }
 
     pub(super) fn apply_look(&mut self) {
+        mio_anilist::set_romaji_titles(self.prefs.romaji_titles);
         let Some(ui) = self.ui() else { return };
         let theme = ui.global::<crate::Theme>();
         theme.set_palette(self.prefs.theme.palette());

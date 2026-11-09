@@ -432,6 +432,10 @@ pub struct App {
     osk_kept: bool,
     thumbs: Option<mio_player::Thumbnailer>,
     prober: Option<mio_player::Prober>,
+    keep_awake: Option<std::process::Child>,
+    dim_timer: slint::Timer,
+    dimmed_from: Option<u8>,
+    last_active: Option<Instant>,
     file_info: std::collections::HashMap<PathBuf, mio_player::MediaInfo>,
     probed_dir: std::cell::RefCell<Option<PathBuf>>,
     stick_usage: Option<(u64, Option<f32>)>,
@@ -487,6 +491,9 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     }
     let ui = AppWindow::new()?;
     watch_pointer(&ui);
+    slint::Timer::single_shot(Duration::ZERO, || {
+        with_app(App::user_active);
+    });
     let snapshots = deps.snapshots.clone();
     let clip = deps.snapshot_clip.clone();
     let snapshot_repo = deps.snapshot_repo.clone();
@@ -602,6 +609,10 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         })
         .map_err(|e| eprintln!("mio: no seek previews: {e:#}"))
         .ok(),
+        keep_awake: None,
+        dim_timer: slint::Timer::default(),
+        dimmed_from: None,
+        last_active: None,
         prober: mio_player::Prober::new(|path, info| {
             post(move |a| a.file_details_ready(path, info));
         })
@@ -1880,6 +1891,7 @@ impl App {
                     .map_or(0, |(_, _, at)| *at),
                 _ => 0,
             });
+            self.announce_new_episodes();
             self.home.drop_shelf("New episodes");
             if let Some(shelf) = self.new_episodes_shelf() {
                 self.home.add_shelf(shelf);
@@ -2243,9 +2255,15 @@ impl App {
             Screen::Settings => match self.settings.activate(item, &mut self.prefs)? {
                 Outcome::Action(action) => Some(action),
                 Outcome::PrefsChanged => {
+                    let titles_changed = mio_anilist::romaji_titles() != self.prefs.romaji_titles;
                     self.apply_prefs_to_player();
                     self.apply_look();
                     self.save_prefs();
+                    if titles_changed {
+                        self.rebuild_library();
+                        self.rebuild_home();
+                    }
+                    self.user_active();
                     None
                 }
                 Outcome::Network(index) => {
@@ -2329,6 +2347,7 @@ impl App {
     }
 
     fn key(&mut self, text: &str, shift: bool) -> bool {
+        self.user_active();
         let Some(input) = input::parse(text, shift) else {
             return false;
         };
@@ -2871,6 +2890,7 @@ fn watch_pointer(ui: &AppWindow) {
                 set_touch(false);
                 window.with_winit_window(|w| w.set_cursor_visible(true));
                 cursor.set((position.x, position.y));
+                with_app(App::user_active);
             }
             WindowEvent::MouseInput { state, .. } => {
                 press = Some((
@@ -2885,6 +2905,7 @@ fn watch_pointer(ui: &AppWindow) {
             Some((true, x, y)) => {
                 let scale = f64::from(window.scale_factor());
                 with_app(|a| {
+                    a.user_active();
                     a.osk_kept = false;
                     if let Some(ui) = a.ui() {
                         ui.global::<crate::Focus>().set_visible(false);

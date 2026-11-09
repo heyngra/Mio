@@ -34,6 +34,7 @@ pub struct Toast {
     pub dismiss: String,
     pub key: Option<&'static str>,
     pub timed: bool,
+    pub logged: bool,
 }
 
 impl Toast {
@@ -47,11 +48,17 @@ impl Toast {
             dismiss: String::new(),
             key: None,
             timed: false,
+            logged: false,
         }
     }
 
     pub fn body(mut self, body: impl Into<String>) -> Self {
         self.body = body.into();
+        self
+    }
+
+    pub fn logged(mut self) -> Self {
+        self.logged = true;
         self
     }
 
@@ -146,8 +153,27 @@ impl Modal {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct Note {
+    pub id: u32,
+    pub toast: Toast,
+    pub at: Instant,
+}
+
+pub fn note_age(seconds: u64) -> String {
+    match seconds {
+        0..=59 => "Just now".to_string(),
+        60..=3599 => format!("{} min ago", seconds / 60),
+        3600..=7199 => "1 hour ago".to_string(),
+        _ => format!("{} hours ago", seconds / 3600),
+    }
+}
+
+const MAX_NOTES: usize = 20;
+
 #[derive(Debug, Default)]
 pub struct Overlays {
+    notes: Vec<Note>,
     toasts: Vec<Shown>,
     modals: Vec<Modal>,
     next_id: u32,
@@ -155,7 +181,35 @@ pub struct Overlays {
 }
 
 impl Overlays {
+    pub fn notes(&self) -> &[Note] {
+        &self.notes
+    }
+
+    pub fn forget_note(&mut self, id: u32) {
+        self.notes.retain(|n| n.id != id);
+    }
+
+    pub fn forget_notes(&mut self) {
+        self.notes.clear();
+    }
+
+    fn remember(&mut self, toast: &Toast, now: Instant) {
+        self.next_id += 1;
+        self.notes.insert(
+            0,
+            Note {
+                id: self.next_id,
+                toast: toast.clone(),
+                at: now,
+            },
+        );
+        self.notes.truncate(MAX_NOTES);
+    }
+
     pub fn toast(&mut self, toast: Toast, now: Instant, playing: bool) -> Option<u32> {
+        if toast.logged {
+            self.remember(&toast, now);
+        }
         if playing && matches!(toast.kind, Kind::Info | Kind::Ok) {
             return None;
         }
@@ -262,6 +316,33 @@ impl Overlays {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn logged_toasts_stay_as_notes_even_during_playback() {
+        let mut o = Overlays::default();
+        let now = Instant::now();
+        assert!(
+            o.toast(
+                Toast::new(Kind::Info, "tv", "Episode is out").logged(),
+                now,
+                true
+            )
+            .is_none()
+        );
+        o.toast(Toast::new(Kind::Info, "tag", "Passing"), now, false);
+        assert_eq!(o.notes().len(), 1);
+        let id = o.notes()[0].id;
+        o.forget_note(id);
+        assert!(o.notes().is_empty());
+    }
+
+    #[test]
+    fn note_ages_read_naturally() {
+        assert_eq!(note_age(5), "Just now");
+        assert_eq!(note_age(180), "3 min ago");
+        assert_eq!(note_age(3700), "1 hour ago");
+        assert_eq!(note_age(7300), "2 hours ago");
+    }
 
     fn info(title: &str) -> Toast {
         Toast::new(Kind::Info, "info", title)
