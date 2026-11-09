@@ -434,6 +434,7 @@ pub struct App {
     prober: Option<mio_player::Prober>,
     keep_awake: Option<std::process::Child>,
     dim_timer: slint::Timer,
+    details_timer: slint::Timer,
     dimmed_from: Option<u8>,
     last_active: Option<Instant>,
     file_info: std::collections::HashMap<PathBuf, mio_player::MediaInfo>,
@@ -611,6 +612,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         .ok(),
         keep_awake: None,
         dim_timer: slint::Timer::default(),
+        details_timer: slint::Timer::default(),
         dimmed_from: None,
         last_active: None,
         prober: mio_player::Prober::new(|path, info| {

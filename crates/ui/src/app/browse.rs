@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 
@@ -13,7 +14,9 @@ use mio_sources::local::{DirEntry, EntryKind};
 use super::picker::Pick;
 use super::{App, ListFacet, ShelfKind};
 use crate::art;
-use crate::browser::{BrowserState, Location, folder_meta, human_size, video_meta};
+use crate::browser::{
+    BrowserState, Location, folder_meta, human_size, languages_tag, quality_tag, video_meta,
+};
 use crate::calendar;
 use crate::home::{Card, Cell, format_of};
 use crate::icons::icon;
@@ -323,6 +326,7 @@ impl App {
                     LibFilter::OnPc => ("hard-drive", Some(view.count(f))),
                     LibFilter::Streamed => ("magnet", Some(view.count(f))),
                     LibFilter::List(_) => ("", Some(view.count(f))),
+                    LibFilter::Airing => ("calendar", Some(view.count(f))),
                     LibFilter::Movies => ("", None),
                     LibFilter::Genre => ("sliders-horizontal", None),
                 };
@@ -469,8 +473,18 @@ impl App {
                 }
             })
             .collect();
+        self.ask_series_details(series);
         let episodes: Vec<EpisodeData> = (first..last)
             .map(|i| {
+                let (quality, audio) = match state.rows[i] {
+                    Row::Local(at) => self
+                        .file_info
+                        .get(&series.episodes[at].file.path)
+                        .map_or_else(Default::default, |info| {
+                            (quality_tag(info), languages_tag(info))
+                        }),
+                    _ => Default::default(),
+                };
                 let (number, season_show, info) = match state.rows[i] {
                     Row::Local(at) => {
                         let episode = &series.episodes[at];
@@ -505,8 +519,8 @@ impl App {
                     label: info.map_or_else(SharedString::new, |e| e.title.as_str().into()),
                     synopsis: info.map_or_else(SharedString::new, |e| e.synopsis.as_str().into()),
                     minutes,
-                    quality: SharedString::new(),
-                    audio: SharedString::new(),
+                    quality: quality.into(),
+                    audio: audio.into(),
                     left: state.left(i).into(),
                     watched: matches!(state.states.get(i), Some(ResumeState::Watched)),
                     current: i == current,
@@ -557,7 +571,14 @@ impl App {
             c2: art::color(c2),
             initials: art::initials(&series.title).into(),
             sources: ModelRc::new(VecModel::from(sources)),
-            tabs: self.tab_items(state.tab, show),
+            tabs: self.tab_items(state.tab, show, Some(series.episodes.len())),
+            files: ModelRc::new(VecModel::from(
+                series
+                    .episodes
+                    .iter()
+                    .map(|e| self.series_file(e))
+                    .collect::<Vec<FileData>>(),
+            )),
             ranges: ModelRc::new(VecModel::from(ranges)),
             range: state.range as i32,
             range_shown: state.range_shown(),
@@ -588,7 +609,7 @@ impl App {
         let Some(state) = self.series.as_mut() else {
             return;
         };
-        state.tab = tab.min(2);
+        state.tab = tab.min(3);
         state.focus = SeriesFocus::Tabs;
         state.other = ListNav::new(len);
         self.sync_series();
@@ -603,8 +624,58 @@ impl App {
         match tab {
             1 => show.map_or(0, |s| s.related.len()),
             2 => show.map_or(0, |s| s.characters.len()),
+            3 => self
+                .series
+                .as_ref()
+                .and_then(|s| self.library.series.get(s.index))
+                .map_or(0, |s| s.episodes.len()),
             _ => 0,
         }
+    }
+
+    fn series_file(&self, episode: &Episode) -> FileData {
+        let path = &episode.file.path;
+        let name = crate::fmt::file_name(path);
+        let entry = DirEntry {
+            name: name.clone(),
+            path: path.clone(),
+            kind: EntryKind::Video,
+            size: episode.file.size,
+            files: 0,
+            folders: 0,
+        };
+        let (tag, tag_kind) = crate::browser::watch_tag(path, &*self.store);
+        let watched = tag_kind == "ok";
+        FileData {
+            title: name.into(),
+            meta: video_meta(&entry, self.file_info.get(path)).into(),
+            kind: 1,
+            accent: !watched,
+            tag: tag.into(),
+            tag_kind: tag_kind.into(),
+            tag_icon: if watched {
+                icon("check")
+            } else {
+                Default::default()
+            },
+        }
+    }
+
+    fn ask_series_details(&self, series: &Series) {
+        let Some(prober) = &self.prober else { return };
+        let key = series.episodes.first().map(|e| e.file.path.clone());
+        if *self.probed_dir.borrow() == key {
+            return;
+        }
+        self.probed_dir.replace(key);
+        prober.want(
+            series
+                .episodes
+                .iter()
+                .map(|e| e.file.path.clone())
+                .filter(|p| !self.file_info.contains_key(p))
+                .collect(),
+        );
     }
 
     pub(super) fn series_related_picked(&mut self, index: usize) {
@@ -622,6 +693,17 @@ impl App {
             state.focus = SeriesFocus::Episodes;
             state.other.select(index);
         }
+        let file = self.series.as_ref().filter(|s| s.tab == 3).and_then(|s| {
+            let path = self.library.series.get(s.index)?.episodes.get(index)?;
+            Some((path.file.path.clone(), s.index))
+        });
+        if let Some((path, series)) = file {
+            self.handle(Action::Play {
+                path,
+                series: Some(series),
+            });
+            return;
+        }
         if let Some(id) = id {
             self.open_show(id);
         }
@@ -632,11 +714,15 @@ impl App {
             let state = self.series.as_ref()?;
             (state.tab, self.series_tab_len(state.tab))
         };
-        let cols = self.page_cols(if tab == 1 { 198.0 } else { 320.0 });
+        let cols = if tab == 3 {
+            1
+        } else {
+            self.page_cols(if tab == 1 { 198.0 } else { 320.0 })
+        };
         let state = self.series.as_mut()?;
         state.other.resize(len);
         match input.key {
-            Key::Enter | Key::Space if tab == 1 => {
+            Key::Enter | Key::Space if tab == 1 || tab == 3 => {
                 let index = state.other.index();
                 self.series_related_picked(index);
                 return None;
@@ -742,6 +828,7 @@ impl App {
                     local,
                     genres: show.map(|s| s.genres.clone()).unwrap_or_default(),
                     movie: show.map(|s| s.is_movie()),
+                    airing: show.is_some_and(|s| s.status == "RELEASING"),
                     episodes: episodes as usize,
                     watched,
                 }
@@ -1791,6 +1878,19 @@ impl App {
 
     pub(super) fn file_details_ready(&mut self, path: PathBuf, info: mio_player::MediaInfo) {
         self.file_info.insert(path.clone(), info);
+        if self.screen == Screen::Series && !self.details_timer.running() {
+            self.details_timer.start(
+                slint::TimerMode::SingleShot,
+                Duration::from_millis(300),
+                || {
+                    super::with_app(|a| {
+                        if a.screen == Screen::Series {
+                            a.sync_series();
+                        }
+                    });
+                },
+            );
+        }
         if self.screen != Screen::Browser {
             return;
         }

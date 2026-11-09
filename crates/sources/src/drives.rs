@@ -1251,7 +1251,10 @@ bogus line
     #[test]
     fn bitlocker_drives_are_listed_as_locked() {
         let devs = parse_lsblk(LSBLK).unwrap();
-        let locked: Vec<_> = select_locked(&devs).into_iter().map(|d| locked_place(d, false)).collect();
+        let locked: Vec<_> = select_locked(&devs)
+            .into_iter()
+            .map(|d| locked_place(d, false))
+            .collect();
         assert_eq!(locked.len(), 1);
         assert_eq!(locked[0].path, PathBuf::from("/dev/sda3"));
         assert!(locked[0].locked);

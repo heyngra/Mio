@@ -14,6 +14,7 @@ pub enum Filter {
     OnPc,
     Streamed,
     List(ListStatus),
+    Airing,
     Movies,
     Genre,
 }
@@ -24,6 +25,7 @@ impl Filter {
             Self::OnPc => "On this PC",
             Self::Streamed => "Streamed",
             Self::List(status) => status.label(),
+            Self::Airing => "Airing",
             Self::Movies => "Movies",
             Self::Genre => "Genre",
         }
@@ -79,6 +81,7 @@ pub struct Streamed {
     pub local: Option<usize>,
     pub genres: Vec<String>,
     pub movie: Option<bool>,
+    pub airing: bool,
     pub episodes: usize,
     pub watched: usize,
 }
@@ -102,6 +105,7 @@ pub struct Entry {
     pub last: i64,
     pub genres: Vec<String>,
     pub movie: Option<bool>,
+    pub airing: bool,
     pub list: Option<ListStatus>,
 }
 
@@ -120,6 +124,7 @@ pub struct LibraryState {
     pub stream: bool,
     pub statuses: Vec<ListStatus>,
     pub movies: bool,
+    pub airing: bool,
     pub genre: Option<String>,
     pub sort: Sort,
     pub focus: Focus,
@@ -148,6 +153,7 @@ impl LibraryState {
             stream: false,
             statuses: Vec::new(),
             movies: false,
+            airing: false,
             genre: None,
             sort: Sort::default(),
             focus: Focus::default(),
@@ -186,6 +192,7 @@ impl LibraryState {
                     last: 0,
                     genres: s.genres.clone(),
                     movie: s.movie,
+                    airing: s.airing,
                     list: None,
                 }
             })
@@ -223,6 +230,7 @@ impl LibraryState {
                 last: l.updated_at,
                 genres: Vec::new(),
                 movie: None,
+                airing: false,
                 list: Some(l.status),
             })
             .collect();
@@ -237,7 +245,7 @@ impl LibraryState {
         if self.account {
             filters.extend(ListStatus::ALL.into_iter().map(Filter::List));
         }
-        filters.extend([Filter::Movies, Filter::Genre]);
+        filters.extend([Filter::Airing, Filter::Movies, Filter::Genre]);
         filters
     }
 
@@ -250,6 +258,7 @@ impl LibraryState {
             Filter::OnPc => self.pc,
             Filter::Streamed => self.stream,
             Filter::List(status) => self.statuses.contains(&status),
+            Filter::Airing => self.airing,
             Filter::Movies => self.movies,
             Filter::Genre => self.genre.is_some(),
         }
@@ -311,6 +320,7 @@ impl LibraryState {
                 Filter::OnPc => self.sources(item, &local_streamed).0,
                 Filter::Streamed => self.sources(item, &local_streamed).1,
                 Filter::List(status) => self.status_of(item) == Some(status),
+                Filter::Airing => self.entry(item).airing,
                 Filter::Movies | Filter::Genre => false,
             })
             .count()
@@ -427,6 +437,7 @@ impl LibraryState {
                 }
                 None => self.statuses.push(*status),
             },
+            Some(Filter::Airing) => self.airing = !self.airing,
             Some(Filter::Movies) => self.movies = !self.movies,
             Some(Filter::Genre) => return,
             None if index == filters.len() => self.sort = self.sort.next(),
@@ -439,6 +450,7 @@ impl LibraryState {
         self.pc = false;
         self.stream = false;
         self.movies = false;
+        self.airing = false;
         self.genre = None;
         self.statuses.clear();
     }
@@ -492,9 +504,10 @@ impl LibraryState {
             })
             .filter(|&item| {
                 let e = self.entry(item);
-                (!self.movies
-                    || e.movie
-                        .unwrap_or(e.show.is_none() && format_of(e.episodes) == "Movie"))
+                (!self.airing || e.airing)
+                    && (!self.movies
+                        || e.movie
+                            .unwrap_or(e.show.is_none() && format_of(e.episodes) == "Movie"))
                     && self.genre.as_ref().is_none_or(|g| e.genres.contains(g))
             })
             .collect();
@@ -587,6 +600,7 @@ fn collect(library: &Library, store: &dyn Store) -> Vec<Entry> {
                 last,
                 genres: Vec::new(),
                 movie: None,
+                airing: false,
                 list: None,
             }
         })
@@ -659,8 +673,8 @@ mod tests {
     fn the_movies_chip_keeps_single_file_shows() {
         let store = store();
         let mut state = LibraryState::new(&library(), &store, 4);
-        state.pick_chip(2);
-        assert_eq!(state.filters()[2], Filter::Movies);
+        state.pick_chip(3);
+        assert_eq!(state.filters()[3], Filter::Movies);
         assert_eq!(titles(&state), ["Gamma"]);
         assert!(state.movies);
     }
@@ -694,7 +708,7 @@ mod tests {
         assert_eq!(state.focused_series(), Some(gamma));
         state.pick_chip(state.sort_index());
         assert_eq!(state.focused_series(), Some(gamma));
-        state.pick_chip(2);
+        state.pick_chip(3);
         assert!(state.focused_series().is_some());
     }
 
@@ -734,6 +748,7 @@ mod tests {
             local,
             genres: Vec::new(),
             movie: None,
+            airing: false,
             episodes: 0,
             watched: 0,
         }
@@ -850,7 +865,7 @@ mod tests {
             .find(|e| e.title == "Beta")
             .unwrap()
             .series;
-        assert_eq!(state.filters().len(), 4);
+        assert_eq!(state.filters().len(), 5);
         state.set_list(
             true,
             |i| match i {
@@ -863,7 +878,7 @@ mod tests {
                 listed(10, ListStatus::Completed, "Eta"),
             ],
         );
-        assert_eq!(state.filters().len(), 10);
+        assert_eq!(state.filters().len(), 11);
         assert_eq!(titles(&state).len(), 5);
         assert_eq!(state.count(Filter::OnPc), 3);
         assert_eq!(state.count(Filter::List(ListStatus::Planning)), 2);
@@ -883,7 +898,7 @@ mod tests {
 
         state.set_list(false, |_| None, Vec::new());
         assert!(state.statuses.is_empty());
-        assert_eq!(state.filters().len(), 4);
+        assert_eq!(state.filters().len(), 5);
     }
 
     #[test]

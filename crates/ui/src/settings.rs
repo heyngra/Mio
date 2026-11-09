@@ -1539,17 +1539,17 @@ mod tests {
         assert_eq!(page.groups.len(), 2);
         assert_eq!(page.groups[0].title, "DISPLAY");
         let ids: Vec<usize> = page.groups[0].rows.iter().map(|r| r.id).collect();
-        assert_eq!(ids, vec![1, 2]);
+        assert_eq!(ids, vec![1, 2, 3]);
         assert_eq!(
             page.groups[0]
                 .rows
                 .iter()
                 .map(|r| r.divider)
                 .collect::<Vec<_>>(),
-            vec![true, false]
+            vec![true, true, false]
         );
         assert_eq!(page.groups[1].title, "DATE AND TIME");
-        assert_eq!(page.groups[1].rows[0].id, 3);
+        assert_eq!(page.groups[1].rows[0].id, 4);
         assert_eq!(state.nav.index(), 0);
     }
 
