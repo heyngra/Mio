@@ -304,6 +304,7 @@ def main():
     ap.add_argument("--dev", action="store_true", help=f"developer mode: start the app with developer mode on, a wired network and this machine's port {DEV_PORT} forwarded to devd (MIO_DEV_PORT changes it); drive it with `cargo x dev --host 127.0.0.1:{DEV_PORT}` from --script host steps")
     ap.add_argument("--net", action="store_true", help="a wired network (QEMU user networking): the guest reaches this machine at 10.0.2.2")
     ap.add_argument("--forward", action="append", default=[], metavar="HOST:GUEST", help="with --net: forward this machine's TCP port HOST to the guest's port GUEST")
+    ap.add_argument("--plug-disk", action="append", default=[], metavar="FILE", help="attach this raw image as a second USB disk, as the host's own drive")
     ap.add_argument("--cpus", type=int, help="VM CPUs (default: half of this machine's threads)")
     ap.add_argument("-q", "--quiet", action="store_true", help="do not print the MIO boot lines")
     ap.add_argument("--stay", action="store_true", help="keep the VM running after the commands until Ctrl+C (with --dev: drive it from this PC with `cargo x dev --host vm`)")
@@ -362,6 +363,9 @@ def main():
         drive = f"driver=qcow2,node-name=stick,file.driver=file,file.filename={overlay}"
         blockdev = True
     accel = pick_accel()
+    extra_disks = []
+    for i, disk in enumerate(args.plug_disk):
+        extra_disks += ["-drive", f"if=none,id=extra{i},format=raw,file={disk},snapshot=on", "-device", f"usb-storage,bus=xhci.0,drive=extra{i},id=extradev{i}"]
     cmd = [
         "qemu-system-x86_64", "-machine", f"q35,accel={accel}", "-cpu", "host" if accel == "kvm" else "max",
         "-smp", str(args.cpus or cpu_budget()), "-m", args.memory,
@@ -369,6 +373,7 @@ def main():
         "-device", "qemu-xhci,id=xhci",
         "-blockdev" if blockdev else "-drive", drive,
         "-device", "usb-storage,bus=xhci.0,drive=stick,id=stickdev",
+        *extra_disks,
         "-vga", "none", "-device", f"virtio-gpu-pci,xres={SCREEN[0]},yres={SCREEN[1]}", "-device", "usb-tablet",
         "-audiodev", "none,id=snd0", "-device", "intel-hda", "-device", "hda-duplex,audiodev=snd0",
         "-nic", "user,model=virtio-net-pci" + "".join(f",hostfwd=tcp:127.0.0.1:{f.replace(':', '-:')}" for f in args.forward) if args.net else "none", "-display", "none",
