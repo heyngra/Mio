@@ -216,16 +216,34 @@ pub fn record(store: &dyn Store, mut entry: Entry) -> Result<Recorded> {
     Ok(Recorded { entries, dropped })
 }
 
-fn forget_files(store: &dyn Store, kept: &[Entry], dropped: &[Played]) {
+fn unused_files<'a>(kept: &[Entry], dropped: &'a [Played]) -> Vec<&'a Played> {
     let used: std::collections::HashSet<&str> = kept
         .iter()
         .flat_map(|e| e.episodes.iter().map(|p| p.hash.as_str()))
         .collect();
-    for gone in dropped.iter().filter(|p| {
-        !p.link.starts_with("magnet:")
-            && !p.link.starts_with("http")
-            && !used.contains(p.hash.as_str())
-    }) {
+    dropped
+        .iter()
+        .filter(|p| {
+            !p.link.starts_with("magnet:")
+                && !p.link.starts_with("http")
+                && !used.contains(p.hash.as_str())
+        })
+        .collect()
+}
+
+fn held_files(store: &dyn Store, kept: &[Entry], dropped: &[Played]) -> Vec<(String, Vec<u8>)> {
+    unused_files(kept, dropped)
+        .into_iter()
+        .filter_map(|p| {
+            let name = blob_name(&p.hash);
+            let bytes = store.blob(&name).ok().flatten().filter(|b| !b.is_empty())?;
+            Some((name, bytes))
+        })
+        .collect()
+}
+
+fn forget_files(store: &dyn Store, kept: &[Entry], dropped: &[Played]) {
+    for gone in unused_files(kept, dropped) {
         let _ = store.set_blob(&blob_name(&gone.hash), &[]);
     }
 }
@@ -291,6 +309,45 @@ fn merge_shows(entries: Vec<Entry>) -> (Vec<Entry>, Vec<Played>) {
         }
     }
     (kept, dropped)
+}
+
+#[derive(Debug, Clone)]
+pub struct Removed {
+    at: usize,
+    entry: Entry,
+    files: Vec<(String, Vec<u8>)>,
+}
+
+impl Removed {
+    pub fn entry(&self) -> &Entry {
+        &self.entry
+    }
+}
+
+pub fn remove_show(store: &dyn Store, show: i64) -> Result<Option<Removed>> {
+    let mut entries = load(store);
+    let Some(at) = entries.iter().position(|e| e.show == show) else {
+        return Ok(None);
+    };
+    let entry = entries.remove(at);
+    save(store, &entries)?;
+    let files = held_files(store, &entries, &entry.episodes);
+    forget_files(store, &entries, &entry.episodes);
+    Ok(Some(Removed { at, entry, files }))
+}
+
+pub fn restore_show(store: &dyn Store, removed: Removed) -> Result<()> {
+    let Removed { at, entry, files } = removed;
+    let mut entries = load(store);
+    if entries.iter().any(|e| e.same(&entry)) {
+        return Ok(());
+    }
+    for (name, bytes) in files {
+        store.set_blob(&name, &bytes)?;
+    }
+    entries.insert(at.min(entries.len()), entry);
+    entries.truncate(MAX_SHOWS);
+    save(store, &entries)
 }
 
 pub fn clear(store: &dyn Store) -> Result<()> {
@@ -611,5 +668,33 @@ mod tests {
         );
         record(&store, entry(1, "bb", 20)).unwrap();
         assert_eq!(load(&store).len(), 2);
+    }
+
+    #[test]
+    fn removing_a_show_forgets_it_and_restoring_puts_it_back_in_place() {
+        let store = MemoryStore::new();
+        record(&store, entry(1, "aa", 1)).unwrap();
+        record(
+            &store,
+            Entry {
+                link: "bb".into(),
+                ..entry(2, "bb", 2)
+            },
+        )
+        .unwrap();
+        record(&store, entry(3, "cc", 3)).unwrap();
+        store.set_blob(&blob_name("bb"), b"file").unwrap();
+        let removed = remove_show(&store, 2).unwrap().unwrap();
+        assert_eq!(removed.entry().show, 2);
+        let shows: Vec<i64> = load(&store).iter().map(|e| e.show).collect();
+        assert_eq!(shows, [3, 1]);
+        assert!(remove_show(&store, 2).unwrap().is_none());
+        restore_show(&store, removed).unwrap();
+        assert_eq!(
+            store.blob(&blob_name("bb")).unwrap().as_deref(),
+            Some(&b"file"[..])
+        );
+        let shows: Vec<i64> = load(&store).iter().map(|e| e.show).collect();
+        assert_eq!(shows, [3, 2, 1]);
     }
 }

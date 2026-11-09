@@ -383,9 +383,7 @@ impl Daemon {
                     &serde_json::json!({ "name": pairing.name, "fingerprint": fp }),
                 )
             }
-            ("GET", "/logs") if req.param("since").is_some() => {
-                self.logs_since(req, since_last, w)
-            }
+            ("GET", "/logs") if req.param("since").is_some() => self.logs_since(req, since_last, w),
             ("GET", "/logs") => self.dump(w),
             ("GET", "/logs/follow") => self.follow(req, r),
             ("GET", "/events") => self.events(req, r),

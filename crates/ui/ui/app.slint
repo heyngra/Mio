@@ -38,9 +38,13 @@ import { TorrentFilesModal } from "overlays/torrent-files.slint";
 import { SignInDialog } from "overlays/sign-in.slint";
 import { CardMenu, CardMenuSheet, MenuItem } from "overlays/card-menu.slint";
 import { Picker, PickerSheet } from "overlays/picker.slint";
+import { LibraryMenu, LibraryMenuSheet } from "overlays/library-menu.slint";
+import { StatusFacet, StatusFacetSheet, FacetChip } from "overlays/status-facet.slint";
+import { ListMenu, ListMenuSheet } from "overlays/list-menu.slint";
+import { EditSheet, EditSheetView, EditTab } from "overlays/edit-sheet.slint";
 import { Icons } from "icons.slint";
 
-export { RowData, Palette, Theme, Icons, ToastData, ModalData, StatusData, Focus, Player, Browse, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData, FilterItem, Settings, Onboarding, Choice, TimezoneMap, MapDot, CardMenu, MenuItem, Picker, Overlay, TileData, SettingsRowData, SettingsGroupData, SettingsSliders, AccountData, HistoryData, TorrentFileData }
+export { RowData, Palette, Theme, Icons, ToastData, ModalData, StatusData, Focus, Player, Browse, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData, FilterItem, Settings, Onboarding, Choice, TimezoneMap, MapDot, CardMenu, MenuItem, LibraryMenu, Picker, StatusFacet, FacetChip, ListMenu, EditSheet, EditTab, Overlay, TileData, SettingsRowData, SettingsGroupData, SettingsSliders, AccountData, HistoryData, TorrentFileData }
 
 export component AppWindow inherits Window {
     title: "Mio";
@@ -166,16 +170,15 @@ export component AppWindow inherits Window {
                 if root.view == 2: LibraryScreen {
                     width: parent.width;
                     height: parent.height;
-                    status: Browse.lib-status;
-                    status-index: Browse.lib-status-index;
                     chips: Browse.lib-chips;
+                    chips2: Browse.lib-chips2;
                     sort: Browse.lib-sort;
                     grid: Browse.grid;
                     focus-row: Browse.lib-focus;
                     focus-index: Browse.lib-focus-index;
                     selected: Browse.grid-selected;
-                    status-picked(i) => {
-                        Browse.lib-status-picked(i);
+                    card-held(i) => {
+                        Browse.lib-held(i);
                     }
                     chip-picked(i) => {
                         Browse.lib-chip-picked(i);
@@ -321,6 +324,7 @@ export component AppWindow inherits Window {
                     week: Browse.schedule-week;
                     mode: Browse.schedule-mode;
                     my-list: Browse.schedule-my-list;
+                    listed: Browse.schedule-listed;
                     hide-aired: Browse.schedule-hide-aired;
                     sel-day: Browse.schedule-sel-day;
                     sel-show: Browse.schedule-sel-show;
@@ -792,8 +796,15 @@ export component AppWindow inherits Window {
             logo-text: Overlay.sign-in-logo;
             title: Overlay.sign-in-title;
             qr: Overlay.sign-in-qr;
+            size: Overlay.sign-in-size;
+            phase: Overlay.sign-in-phase;
+            code: Overlay.sign-in-code;
+            message: Overlay.sign-in-message;
             cancelled => {
-                Overlay.close();
+                Overlay.sign-in-cancel();
+            }
+            retry => {
+                Overlay.sign-in-retry();
             }
         }
         if CardMenu.open: CardMenuSheet {
@@ -801,6 +812,34 @@ export component AppWindow inherits Window {
             height: parent.height;
         }
         if Picker.open: PickerSheet {
+            width: parent.width;
+            height: parent.height;
+        }
+        if LibraryMenu.open: LibraryMenuSheet {
+            width: parent.width;
+            height: parent.height;
+        }
+        if StatusFacet.open: StatusFacetSheet {
+            width: parent.width;
+            height: parent.height;
+        }
+        if EditSheet.open: EditSheetView {
+            width: parent.width;
+            height: parent.height;
+        }
+        if EditSheet.open && EditSheet.osk: Osk {
+            go-label: @tr("Done");
+            layout: root.osk-layout;
+            y: parent.height - self.height;
+            width: parent.width;
+            typed(text) => {
+                EditSheet.osk-typed(text);
+            }
+            close => {
+                EditSheet.osk-close();
+            }
+        }
+        if ListMenu.open: ListMenuSheet {
             width: parent.width;
             height: parent.height;
         }

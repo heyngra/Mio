@@ -14,7 +14,7 @@ use mio_core::media::MediaKey;
 pub use crypt::{DeviceKeys, Salt, derive, load_or_create_salt};
 pub use keys::AliasStore;
 pub use memory::MemoryStore;
-pub use secure::SecureStore;
+pub use secure::{SecureStore, out_of_space};
 pub use sqlite::SqliteStore;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -39,6 +39,9 @@ pub trait Store: Send + Sync {
     fn set_setting(&self, name: &str, value: &str) -> Result<()>;
     fn remove_setting(&self, name: &str) -> Result<()>;
     fn settings_with_prefix(&self, prefix: &str) -> Result<Vec<(String, String)>>;
+    fn is_full(&self) -> bool {
+        false
+    }
     fn detach(&self) {}
     fn reattach(&self) {}
     fn blob(&self, _name: &str) -> Result<Option<Vec<u8>>> {
@@ -217,6 +220,7 @@ pub(crate) mod tests {
         let store = MemoryStore::new();
         assert!(!store.is_persistent());
         run_all(&store);
+        blobs_contract(&store);
     }
 
     #[test]

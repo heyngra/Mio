@@ -5,13 +5,14 @@ use std::sync::{Mutex, MutexGuard};
 use anyhow::Result;
 use mio_core::media::MediaKey;
 
-use crate::{Store, WatchRecord, folder_string};
+use crate::{Store, WatchRecord, check_blob_name, folder_string};
 
 #[derive(Default)]
 pub(crate) struct Data {
     pub watch: HashMap<MediaKey, WatchRecord>,
     pub folders: Vec<String>,
     pub settings: HashMap<String, String>,
+    pub blobs: HashMap<String, Vec<u8>>,
 }
 
 #[derive(Default)]
@@ -106,5 +107,16 @@ impl Store for MemoryStore {
             .collect();
         found.sort();
         Ok(found)
+    }
+
+    fn blob(&self, name: &str) -> Result<Option<Vec<u8>>> {
+        check_blob_name(name)?;
+        Ok(self.data().blobs.get(name).cloned())
+    }
+
+    fn set_blob(&self, name: &str, bytes: &[u8]) -> Result<()> {
+        check_blob_name(name)?;
+        self.data().blobs.insert(name.to_string(), bytes.to_vec());
+        Ok(())
     }
 }

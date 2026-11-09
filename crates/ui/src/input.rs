@@ -15,6 +15,7 @@ pub enum Key {
     Backspace,
     Space,
     F11,
+    Menu,
     Char(char),
 }
 
@@ -54,6 +55,7 @@ pub fn parse(text: &str, shift: bool) -> Option<Input> {
         (SlintKey::Escape, Key::Escape),
         (SlintKey::Backspace, Key::Backspace),
         (SlintKey::F11, Key::F11),
+        (SlintKey::Menu, Key::Menu),
     ];
     if let Some((_, key)) = special.iter().find(|(k, _)| char::from(*k) == c) {
         return Some(Input { key: *key, shift });

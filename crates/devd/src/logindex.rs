@@ -192,6 +192,9 @@ mod tests {
         fs::write(&path, "fresh\n").unwrap();
         std::thread::sleep(Duration::from_millis(200));
         let lines = index.lines_since(cut, 100);
-        assert_eq!(lines.iter().map(|l| l.1.as_str()).collect::<Vec<_>>(), ["fresh"]);
+        assert_eq!(
+            lines.iter().map(|l| l.1.as_str()).collect::<Vec<_>>(),
+            ["fresh"]
+        );
     }
 }

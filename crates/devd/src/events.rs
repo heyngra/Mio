@@ -132,7 +132,10 @@ mod tests {
         assert_eq!(kinds, [json!("screen"), json!("playing")]);
         let c = json!({ "screen": "Settings", "modal": null, "playing": { "title": "x", "paused": true } });
         assert_eq!(diff(&b, &c)[0]["event"], "paused");
-        assert_eq!(diff(&c, &Value::Null)[0], json!({ "event": "app", "up": false }));
+        assert_eq!(
+            diff(&c, &Value::Null)[0],
+            json!({ "event": "app", "up": false })
+        );
         assert!(diff(&c, &c).is_empty());
     }
 }

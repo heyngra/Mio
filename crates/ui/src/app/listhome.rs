@@ -1,0 +1,509 @@
+use std::collections::HashSet;
+use std::hash::{BuildHasher, RandomState};
+use std::sync::{Arc, LazyLock};
+use std::time::{Duration, Instant};
+
+use mio_accounts::{Entry, ListStatus, Provider, Target, Writer};
+use mio_anilist::Show;
+use mio_anilist::pace::Priority;
+use mio_store::WatchRecord;
+
+use super::accountsui::Paced;
+use super::listwrite::list_key;
+use super::{App, with_app};
+use crate::home::{Card, Cell, NextUp, Shelf, find_series};
+
+const ASK_ACTIVE: usize = 40;
+static SESSION_ORDER: LazyLock<RandomState> = LazyLock::new(RandomState::new);
+
+const WEEK: i64 = 7 * 86_400;
+const RECENT: i64 = 14 * 86_400;
+const ASK_MAL_ONLY: usize = 20;
+const SHELF_LIMIT: usize = 20;
+const REFETCH_GAP: Duration = Duration::from_secs(60);
+
+fn active(status: ListStatus) -> bool {
+    matches!(status, ListStatus::Watching | ListStatus::Rewatching)
+}
+
+fn aired_at(show: &Show, episode: u32, now: i64) -> Option<i64> {
+    show.last_aired
+        .filter(|(aired, _)| *aired == episode)
+        .map(|(_, at)| at)
+        .or_else(|| show.next_airing.map(|at| at - WEEK).filter(|at| *at <= now))
+}
+
+fn is_out(show: &Show) -> bool {
+    matches!(show.status.as_str(), "FINISHED" | "RELEASING")
+        && !matches!(show.format.as_str(), "MANGA" | "NOVEL" | "ONE_SHOT" | "")
+}
+
+impl App {
+    fn entries_by_update(&self) -> Vec<&Entry> {
+        let mut entries: Vec<&Entry> = self
+            .primary_list()
+            .map_or_else(Vec::new, |list| list.visible(self.show_adult()).collect());
+        entries.sort_by_key(|e| std::cmp::Reverse(e.updated_at));
+        entries
+    }
+
+    fn list_show_of(&self, record: &WatchRecord) -> Option<(i64, u32)> {
+        self.key_on_list(&record.key, find_series(&self.library, record))
+    }
+
+    pub(super) fn ask_list_shows(&self) {
+        let entries = self.entries_by_update();
+        let by = |wanted: fn(ListStatus) -> bool, limit: usize| {
+            entries
+                .iter()
+                .filter(move |e| wanted(e.status))
+                .take(limit)
+                .map(|e| e.media)
+        };
+        let ids = by(active, ASK_ACTIVE)
+            .chain(
+                entries
+                    .iter()
+                    .filter(|e| e.status == ListStatus::Completed)
+                    .map(|e| e.media),
+            )
+            .chain(
+                entries
+                    .iter()
+                    .filter(|e| {
+                        matches!(e.status, ListStatus::Paused | ListStatus::Dropped)
+                            && e.progress > 0
+                            && e.media > 0
+                    })
+                    .map(|e| e.media),
+            )
+            .chain(
+                entries
+                    .iter()
+                    .filter(|e| e.media < 0)
+                    .take(ASK_MAL_ONLY)
+                    .map(|e| e.media),
+            );
+        for id in ids {
+            self.meta.full(id);
+        }
+    }
+
+    pub(super) fn mark_list_watched(&self, history: &mut [WatchRecord]) {
+        for record in history {
+            let Some((show, episode)) = self.list_show_of(record) else {
+                continue;
+            };
+            if self
+                .list_entry(show)
+                .is_some_and(|e| active(e.status) && episode <= e.progress)
+            {
+                record.duration = record.duration.max(1.0);
+                record.position = record.duration;
+            }
+        }
+    }
+
+    fn local_next(&self, history: &[WatchRecord]) -> Vec<NextUp> {
+        let mut seen = HashSet::new();
+        let mut out = Vec::new();
+        for record in history.iter().filter(|r| r.key.parse_al().is_none()) {
+            let Some(at) = find_series(&self.library, record) else {
+                continue;
+            };
+            let Some((show, episode)) = self.list_show_of(record) else {
+                continue;
+            };
+            if !seen.insert(show) || crate::home::watching(record) {
+                continue;
+            }
+            let next = episode + 1;
+            let series = &self.library.series[at];
+            let file = series
+                .episodes
+                .iter()
+                .find(|e| list_key(&self.meta, series, e) == Some((show, next)))
+                .map(|e| (e.file.path.clone(), at));
+            let meta = self.meta.by_id(show);
+            let aired =
+                meta.and_then(|s| s.next_episode.map(|n| n.saturating_sub(1)).or(s.episodes));
+            if file.is_none() && aired.is_none_or(|n| next > n) {
+                continue;
+            }
+            out.push(NextUp {
+                show,
+                episode: next,
+                title: meta.map_or_else(|| series.title.clone(), |s| s.title().to_owned()),
+                name: meta
+                    .and_then(|s| s.episode(next))
+                    .map(|e| e.title.clone())
+                    .unwrap_or_default(),
+                file,
+                at: record.updated_at,
+            });
+        }
+        out
+    }
+
+    pub(super) fn merge_list_next(
+        &self,
+        streamed: Vec<NextUp>,
+        history: &[WatchRecord],
+    ) -> Vec<NextUp> {
+        let mut merged: Vec<NextUp> = streamed
+            .into_iter()
+            .chain(self.local_next(history))
+            .filter(|n| !self.list_watched(n.show, n.episode))
+            .collect();
+        merged.sort_by_key(|n| std::cmp::Reverse(n.at));
+        let mut shown = HashSet::new();
+        merged.retain(|n| shown.insert(n.show));
+        merged
+    }
+
+    pub(super) fn new_episodes_shelf(&self) -> Option<Shelf> {
+        let now = mio_anilist::now();
+        let offset = crate::calendar::local_offset();
+        let mut rows: Vec<(i64, i64, Card)> = Vec::new();
+        for entry in self
+            .entries_by_update()
+            .into_iter()
+            .filter(|e| active(e.status))
+        {
+            let Some(show) = self
+                .meta
+                .by_id(entry.media)
+                .filter(|s| s.status == "RELEASING")
+            else {
+                continue;
+            };
+            let Some(next) = show.next_episode else {
+                continue;
+            };
+            let last = next.saturating_sub(1);
+            let count = last.saturating_sub(entry.progress);
+            let Some(aired) = aired_at(show, last, now).filter(|at| now - at <= RECENT) else {
+                continue;
+            };
+            if count == 0 {
+                continue;
+            }
+            let meta = format!(
+                "E{last} {}",
+                crate::calendar::airs_label(aired, now, offset)
+            );
+            rows.push((
+                -aired,
+                entry.media,
+                Card {
+                    title: show.title().to_owned(),
+                    art: show.title().to_owned(),
+                    meta,
+                    count: count as usize,
+                    fresh: true,
+                    ..Card::default()
+                },
+            ));
+        }
+        if rows.is_empty() {
+            return None;
+        }
+        rows.sort_by_key(|(at, ..)| *at);
+        rows.truncate(SHELF_LIMIT);
+        let (cells, cards) = rows
+            .into_iter()
+            .map(|(_, id, card)| (Cell::Show(id), card))
+            .unzip();
+        Some(Shelf {
+            title: "New episodes".into(),
+            wide: false,
+            tag: "From your list",
+            tag_icon: "",
+            tag_accent: true,
+            more: "Schedule",
+            cells,
+            cards,
+        })
+    }
+
+    pub(super) fn planning_shelf(&self) -> Option<Shelf> {
+        let mut planning: Vec<&Entry> = self
+            .entries_by_update()
+            .into_iter()
+            .filter(|e| e.status == ListStatus::Planning && !e.hidden)
+            .collect();
+        planning.sort_by_key(|e| std::cmp::Reverse(e.created_at.unwrap_or(e.updated_at)));
+        planning.truncate(SHELF_LIMIT);
+        if planning.is_empty() {
+            return None;
+        }
+        let cards = planning
+            .iter()
+            .map(|e| {
+                let title = self
+                    .meta
+                    .by_id(e.media)
+                    .map_or_else(|| e.title.clone(), |s| s.title().to_owned());
+                Card {
+                    art: title.clone(),
+                    title,
+                    meta: e.format.clone().unwrap_or_default(),
+                    source: if self.meta.local_series(&self.library, e.media).is_some() {
+                        "hard-drive"
+                    } else {
+                        ""
+                    },
+                    ..Card::default()
+                }
+            })
+            .collect();
+        Some(Shelf {
+            title: "Planning".into(),
+            wide: false,
+            tag: "",
+            tag_icon: "",
+            tag_accent: false,
+            more: "Library",
+            cells: planning.iter().map(|e| Cell::Show(e.media)).collect(),
+            cards,
+        })
+    }
+
+    fn watched_franchise(&self) -> HashSet<i64> {
+        let mut pending: Vec<i64> = self
+            .entries_by_update()
+            .into_iter()
+            .filter(|e| match e.status {
+                ListStatus::Completed => true,
+                ListStatus::Planning => false,
+                _ => e.progress > 0,
+            })
+            .map(|e| e.media)
+            .collect();
+        let mut covered = HashSet::new();
+        while let Some(id) = pending.pop() {
+            if !covered.insert(id) {
+                continue;
+            }
+            let Some(show) = self.meta.by_id(id) else {
+                continue;
+            };
+            pending.extend(
+                show.related
+                    .iter()
+                    .filter(|r| {
+                        matches!(r.relation.as_str(), "PREQUEL" | "ALTERNATIVE") && r.show.id > 0
+                    })
+                    .map(|r| r.show.id),
+            );
+        }
+        covered
+    }
+
+    pub(super) fn list_sequels_shelf(&mut self) -> Option<Shelf> {
+        let covered = self.watched_franchise();
+        let list = self.primary_list()?;
+        let mut sequels: Vec<Show> = Vec::new();
+        let completed = self
+            .entries_by_update()
+            .into_iter()
+            .filter(|e| e.status == ListStatus::Completed);
+        for entry in completed {
+            let Some(show) = self.meta.by_id(entry.media) else {
+                continue;
+            };
+            for related in show.related.iter().filter(|r| r.relation == "SEQUEL") {
+                let sequel = &related.show;
+                if is_out(sequel)
+                    && list.get(sequel.id).is_none()
+                    && !covered.contains(&sequel.id)
+                    && sequels.iter().all(|s| s.id != sequel.id)
+                {
+                    sequels.push(sequel.clone());
+                }
+            }
+        }
+        sequels.sort_by_cached_key(|s| SESSION_ORDER.hash_one(s.id));
+        sequels.truncate(SHELF_LIMIT);
+        if sequels.is_empty() {
+            return None;
+        }
+        let cards = sequels
+            .iter()
+            .map(|s| Card {
+                title: s.title().to_owned(),
+                art: s.title().to_owned(),
+                meta: format!("Sequel · {}", s.format_label()),
+                source: if self.meta.local_series(&self.library, s.id).is_some() {
+                    "hard-drive"
+                } else {
+                    ""
+                },
+                ..Card::default()
+            })
+            .collect();
+        let cells = sequels.iter().map(|s| Cell::Show(s.id)).collect();
+        for sequel in sequels {
+            self.meta.keep(Arc::new(sequel));
+        }
+        Some(Shelf {
+            title: "Sequels you missed".into(),
+            wide: false,
+            tag: "",
+            tag_icon: "",
+            tag_accent: false,
+            more: "",
+            cells,
+            cards,
+        })
+    }
+
+    pub(super) fn accounts_forgotten(&mut self) {
+        self.accounts.list = mio_accounts::Accounts::default();
+        self.accounts.lists.clear();
+        self.accounts.queue = mio_accounts::Queue::default();
+        self.accounts.favourites.clear();
+        self.accounts.refetched.clear();
+        self.accounts.queue_timer.stop();
+    }
+
+    pub(super) fn open_library_planning(&mut self) {
+        self.navigate(2);
+        self.library_view.show_only(ListStatus::Planning);
+        self.sync_library();
+    }
+
+    pub(super) fn refetch_entry(&mut self, show: i64) {
+        let Some(provider) = self
+            .accounts
+            .list
+            .primary
+            .filter(|p| !self.accounts.list.is_signed_out(*p))
+        else {
+            return;
+        };
+        let Some(account) = self.accounts.list.get(provider).cloned() else {
+            return;
+        };
+        let pending = self
+            .accounts
+            .queue
+            .jobs
+            .iter()
+            .any(|j| j.media == show && j.provider == provider);
+        if pending || (provider == Provider::Anilist && show < 0) {
+            return;
+        }
+        let at = Instant::now();
+        if self
+            .accounts
+            .refetched
+            .get(&show)
+            .is_some_and(|t| at.duration_since(*t) < REFETCH_GAP)
+        {
+            return;
+        }
+        self.accounts.refetched.insert(show, at);
+        let mal = self
+            .list_entry(show)
+            .and_then(|e| e.mal)
+            .or_else(|| self.meta.by_id(show).and_then(|s| s.id_mal));
+        std::thread::Builder::new()
+            .name("list-entry".into())
+            .spawn(move || {
+                let gate = Paced(Priority::Account);
+                if let Ok(remote) = Writer::new(&account, &gate).fetch(Target { media: show, mal })
+                {
+                    let _ = slint::invoke_from_event_loop(move || {
+                        with_app(|app| app.entry_refetched(provider, show, remote.entry));
+                    });
+                }
+            })
+            .ok();
+    }
+
+    fn entry_refetched(&mut self, provider: Provider, show: i64, fresh: Option<Entry>) {
+        if self
+            .accounts
+            .queue
+            .jobs
+            .iter()
+            .any(|j| j.media == show && j.provider == provider)
+        {
+            return;
+        }
+        let Some(list) = self.accounts.lists.get_mut(&provider) else {
+            return;
+        };
+        let at = list.entries.iter().position(|e| e.media == show);
+        let changed = match (at, fresh) {
+            (None, None) => false,
+            (Some(at), None) => {
+                list.entries.remove(at);
+                true
+            }
+            (None, Some(entry)) => {
+                list.entries.push(entry);
+                true
+            }
+            (Some(at), Some(mut entry)) => {
+                let slot = &mut list.entries[at];
+                if entry.title.is_empty() {
+                    entry.title.clone_from(&slot.title);
+                    entry.cover.clone_from(&slot.cover);
+                }
+                if entry.format.is_none() {
+                    entry.format.clone_from(&slot.format);
+                }
+                entry.created_at = entry.created_at.or(slot.created_at);
+                let changed = *slot != entry;
+                *slot = entry;
+                changed
+            }
+        };
+        if changed {
+            if let Err(e) = list.save(&*self.store) {
+                eprintln!("accounts: saving the list failed: {e:#}");
+            }
+            self.lists_touched();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOW: i64 = 100 * 86_400;
+
+    fn airing(next: i64, last: Option<(u32, i64)>) -> Show {
+        Show {
+            next_airing: Some(NOW + next),
+            last_aired: last,
+            ..Show::default()
+        }
+    }
+
+    #[test]
+    fn a_weekly_show_aired_a_week_before_the_next_one() {
+        assert_eq!(
+            aired_at(&airing(86_400, None), 7, NOW),
+            Some(NOW + 86_400 - WEEK)
+        );
+    }
+
+    #[test]
+    fn a_delayed_show_uses_the_real_airing_time() {
+        let show = airing(30 * 86_400, Some((7, NOW - 2 * 86_400)));
+        assert_eq!(aired_at(&show, 7, NOW), Some(NOW - 2 * 86_400));
+    }
+
+    #[test]
+    fn a_delayed_show_without_the_real_time_has_no_date() {
+        assert_eq!(aired_at(&airing(30 * 86_400, None), 7, NOW), None);
+        assert_eq!(
+            aired_at(&airing(30 * 86_400, Some((6, NOW - 86_400))), 7, NOW),
+            None
+        );
+    }
+}

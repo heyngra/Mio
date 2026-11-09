@@ -45,12 +45,54 @@ component ProgressBar inherits Rectangle {
     }
 }
 
+export global ListColors {
+    out property <[color]> by-status: [#00000000, #5fd39a, #6ea8ff, #b48cff, #5fd39a, #f3b950, #ff6b6b];
+}
+
+export component ListDot inherits Rectangle {
+    in property <int> status;
+    property <color> tone: ListColors.by-status[root.status];
+    width: 10px;
+    height: 10px;
+    border-radius: 5px;
+    background: root.status == 4 ? transparent : root.tone;
+    border-width: root.status == 4 ? 2.5px : 0px;
+    border-color: root.tone;
+}
+
+export component ListBadge inherits Rectangle {
+    in property <int> status;
+    in property <string> progress;
+    height: 26px;
+    width: root.progress == "" ? 26px : label.preferred-width + 31px;
+    border-radius: 13px;
+    background: #000000b8;
+    ListDot {
+        x: root.progress == "" ? 8px : 8px;
+        y: (parent.height - self.height) / 2;
+        status: root.status;
+    }
+    label := Text {
+        x: 24px;
+        y: 0px;
+        height: parent.height;
+        text: root.progress;
+        color: #ffffff;
+        font-size: 12px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+}
+
 export component Poster inherits Rectangle {
     in property <CardData> data;
     in property <bool> focused;
     in property <bool> outline;
     in property <length> card-width: 178px;
+    in property <bool> holdable: false;
     callback clicked();
+    callback held();
+    private property <bool> was-held;
     width: root.card-width;
     height: art.height + 50.8px;
     art := Rectangle {
@@ -154,6 +196,12 @@ export component Poster inherits Rectangle {
                     }
                 }
             }
+            if root.data.list-status > 0: ListBadge {
+                x: 8px;
+                y: parent.height - self.height - 12px;
+                status: root.data.list-status;
+                progress: root.data.list-progress;
+            }
             if root.data.progress >= 0: ProgressBar {
                 y: parent.height - self.height;
                 value: root.data.progress;
@@ -189,11 +237,30 @@ export component Poster inherits Rectangle {
         overflow: elide;
         vertical-alignment: center;
     }
-    TouchArea {
+    area := TouchArea {
         accessible-role: button;
         accessible-label: root.data.title;
+        pointer-event(e) => {
+            if root.holdable && e.kind == PointerEventKind.down {
+                root.was-held = false;
+                if e.button == PointerEventButton.right {
+                    root.was-held = true;
+                    root.held();
+                }
+            }
+        }
         clicked => {
-            root.clicked();
+            if !root.was-held {
+                root.clicked();
+            }
+        }
+    }
+    Timer {
+        interval: 500ms;
+        running: root.holdable && area.pressed && !root.was-held && abs(area.mouse-x - area.pressed-x) + abs(area.mouse-y - area.pressed-y) < 12px;
+        triggered => {
+            root.was-held = true;
+            root.held();
         }
     }
 }

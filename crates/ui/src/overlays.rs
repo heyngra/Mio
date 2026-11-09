@@ -31,6 +31,7 @@ pub struct Toast {
     pub title: String,
     pub body: String,
     pub action: Option<(String, Action)>,
+    pub dismiss: String,
     pub key: Option<&'static str>,
     pub timed: bool,
 }
@@ -43,6 +44,7 @@ impl Toast {
             title: title.into(),
             body: String::new(),
             action: None,
+            dismiss: String::new(),
             key: None,
             timed: false,
         }
@@ -50,6 +52,12 @@ impl Toast {
 
     pub fn body(mut self, body: impl Into<String>) -> Self {
         self.body = body.into();
+        self
+    }
+
+    pub fn dismiss_label(mut self, label: impl Into<String>) -> Self {
+        self.dismiss = label.into();
+        self.timed = false;
         self
     }
 
@@ -257,6 +265,27 @@ mod tests {
 
     fn info(title: &str) -> Toast {
         Toast::new(Kind::Info, "info", title)
+    }
+
+    #[test]
+    fn a_question_waits_for_an_answer() {
+        let t0 = Instant::now();
+        let mut o = Overlays::default();
+        o.toast(
+            info("Move?")
+                .action("Yes", Action::Back)
+                .dismiss_label("No"),
+            t0,
+            false,
+        );
+        o.toast(info("Done").action("Undo", Action::Back), t0, false);
+        o.expire(t0 + TIMEOUT * 4);
+        assert_eq!(
+            o.visible()
+                .map(|s| s.toast.title.as_str())
+                .collect::<Vec<_>>(),
+            ["Move?"]
+        );
     }
 
     #[test]

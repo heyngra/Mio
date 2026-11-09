@@ -25,6 +25,7 @@ pub enum Cell {
     NextUp {
         show: i64,
         episode: u32,
+        file: Option<(PathBuf, usize)>,
     },
 }
 
@@ -34,6 +35,8 @@ pub struct NextUp {
     pub episode: u32,
     pub title: String,
     pub name: String,
+    pub file: Option<(PathBuf, usize)>,
+    pub at: i64,
 }
 
 pub fn next_up(history: &[WatchRecord], aired: impl Fn(i64) -> Option<u32>) -> Vec<(i64, u32)> {
@@ -192,7 +195,7 @@ pub fn format_of(episodes: usize) -> &'static str {
     if episodes > 1 { "TV" } else { "Movie" }
 }
 
-fn watching(record: &WatchRecord) -> bool {
+pub(crate) fn watching(record: &WatchRecord) -> bool {
     !matches!(
         classify(Some(Progress {
             position: record.position,
@@ -215,7 +218,7 @@ fn record_title(record: &WatchRecord) -> String {
     }
 }
 
-fn find_series(library: &Library, record: &WatchRecord) -> Option<usize> {
+pub(crate) fn find_series(library: &Library, record: &WatchRecord) -> Option<usize> {
     library
         .series
         .iter()
@@ -516,6 +519,35 @@ impl HomeState {
         self.insert_shelf(at, shelf);
     }
 
+    pub fn drop_shelf(&mut self, title: &str) {
+        let Some(at) = self.shelves.iter().position(|s| s.title == title) else {
+            return;
+        };
+        let offset = usize::from(self.hero.is_some());
+        let (row, col) = (self.nav.row(), self.nav.col());
+        self.shelves.remove(at);
+        self.nav = self.grid();
+        let row = if row > at + offset { row - 1 } else { row };
+        self.nav.select(row, col);
+    }
+
+    pub fn sort_continue(&mut self, stamp: impl Fn(&Cell) -> i64) {
+        let Some(shelf) = self
+            .shelves
+            .iter_mut()
+            .find(|s| s.title == "Continue watching")
+        else {
+            return;
+        };
+        let mut pairs: Vec<(Cell, Card)> = std::mem::take(&mut shelf.cells)
+            .into_iter()
+            .zip(std::mem::take(&mut shelf.cards))
+            .collect();
+        pairs.sort_by_key(|(cell, _)| std::cmp::Reverse(stamp(cell)));
+        pairs.truncate(CONTINUE_LIMIT);
+        (shelf.cells, shelf.cards) = pairs.into_iter().unzip();
+    }
+
     pub fn push_shelf(&mut self, shelf: Shelf) {
         self.insert_shelf(self.shelves.len(), shelf);
     }
@@ -540,6 +572,7 @@ impl HomeState {
                     Cell::NextUp {
                         show: n.show,
                         episode: n.episode,
+                        file: n.file,
                     },
                     card,
                 )
@@ -632,7 +665,14 @@ impl HomeState {
             }),
             Cell::Series(i) => Some(Action::OpenSeries(i)),
             Cell::Show(id) => Some(Action::OpenShow(id)),
-            Cell::NextUp { show, episode } => Some(Action::Find {
+            Cell::NextUp {
+                file: Some((path, series)),
+                ..
+            } => Some(Action::Play {
+                path,
+                series: Some(series),
+            }),
+            Cell::NextUp { show, episode, .. } => Some(Action::Find {
                 show,
                 episode,
                 auto: true,
@@ -948,6 +988,8 @@ mod tests {
     #[test]
     fn next_up_cards_join_or_create_the_continue_shelf() {
         let up = |show| NextUp {
+            file: None,
+            at: 0,
             show,
             episode: 2,
             title: "Show".into(),

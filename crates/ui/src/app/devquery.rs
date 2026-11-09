@@ -52,9 +52,7 @@ impl App {
             };
             let tap = is("TouchArea");
             let input = is("TextInput");
-            if label.is_none() && role.is_none() && !tap && !input
-                || e.computed_opacity() <= 0.01
-            {
+            if label.is_none() && role.is_none() && !tap && !input || e.computed_opacity() <= 0.01 {
                 return ControlFlow::<()>::Continue(());
             }
             let (p, s) = (e.absolute_position(), e.size());

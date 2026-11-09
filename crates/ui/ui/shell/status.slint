@@ -83,6 +83,14 @@ export component Status inherits Rectangle {
                 root.open-quick();
             }
         }
+        if root.data.private: Part {
+            icon: Icons.eye-off;
+            text: @tr("Private");
+            kind: "hl";
+            clicked => {
+                root.open-quick();
+            }
+        }
         if root.data.not-saving: Part {
             icon: Icons.usb;
             text: @tr("Not saving");
@@ -114,7 +122,7 @@ export component Status inherits Rectangle {
             }
         }
         Rectangle {
-            width: root.on-video ? 69.7px : 63.9px;
+            width: max(root.on-video ? 69.7px : 63.9px, clock.preferred-width + 21px);
             height: 36px;
             clock := Text {
                 x: root.on-video ? 12px : 9px;
