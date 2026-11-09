@@ -11,6 +11,8 @@ component Tab inherits Rectangle {
     in property <bool> on;
     callback clicked();
     horizontal-stretch: 1;
+    min-width: 0px;
+    preferred-width: 0px;
     height: 40px;
     border-radius: 20px;
     background: root.on ? #ffffff26 : transparent;
@@ -35,6 +37,7 @@ component TrackRow inherits Rectangle {
     callback clicked();
     height: 64px;
     private property <bool> current: root.data.marker == 1;
+    private property <bool> has-lead: !root.current && root.data.icon.width > 0;
     Rectangle {
         x: 0px;
         y: 2px;
@@ -43,13 +46,20 @@ component TrackRow inherits Rectangle {
         border-radius: 12px;
         background: root.current ? Theme.accent.with-alpha(0.25) : area.has-hover ? #ffffff12 : transparent;
     }
-    VerticalLayout {
+    if root.has-lead: Icon {
         x: 14px;
-        width: parent.width - 58px;
+        y: (parent.height - self.height) / 2;
+        source: root.data.icon;
+        tint: #ffffffc8;
+        size: 20px;
+    }
+    VerticalLayout {
+        x: root.has-lead ? 44px : 14px;
+        width: parent.width - self.x - 44px;
         alignment: center;
         Text {
             text: root.data.title;
-            color: #ffffff;
+            color: root.has-lead ? #ffffffc8 : #ffffff;
             font-size: 16px;
             font-weight: 600;
             overflow: elide;
@@ -391,9 +401,18 @@ export component Sheet inherits Rectangle {
             }
         }
         if root.rows.length > 0 && root.compact-rows: Flickable {
-            height: min(root.rows.length * 64px, root.height * 0.46);
-            content-height: root.rows.length * 64px;
+            property <int> at: root.selected;
+            changed at => {
+                if (self.at * 64px < -self.content-y) {
+                    self.content-y = -self.at * 64px;
+                } else if ((self.at + 1) * 64px > -self.content-y + self.height) {
+                    self.content-y = -((self.at + 1) * 64px - self.height);
+                }
+            }
+            height: min(root.rows.length * 64px + 6px, root.has-settings ? root.height * 0.46 : root.height - 150px);
+            content-height: root.rows.length * 64px + 6px;
             VerticalLayout {
+                padding-top: 6px;
                 for row[i] in root.rows: TrackRow {
                     data: row;
                     selected: Focus.visible && i == root.selected;

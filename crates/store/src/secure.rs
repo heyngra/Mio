@@ -197,6 +197,10 @@ impl Store for SecureStore {
         self.attached.load(Ordering::Acquire)
     }
 
+    fn data_dir(&self) -> Option<PathBuf> {
+        Some(self.dir.clone())
+    }
+
     fn is_full(&self) -> bool {
         self.full.load(Ordering::Acquire)
     }

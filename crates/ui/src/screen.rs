@@ -30,6 +30,7 @@ pub enum BrowseMode {
     Play,
     PickFolder,
     PickTorrent,
+    PickSubtitle,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -47,6 +48,7 @@ pub enum Action {
     OpenShow(i64),
     MarkSeriesWatched(usize),
     OpenBrowser(BrowseMode),
+    LoadSubtitle(std::path::PathBuf),
     OpenSettings,
     OpenFolders,
     OpenKeyboard,
