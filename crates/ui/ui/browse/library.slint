@@ -105,12 +105,15 @@ export component LibraryScreen inherits Rectangle {
     private property <length> side: 40px;
     private property <length> gap: 20px;
     private property <length> row-gap: 28px;
-    private property <int> cols: root.view == 1 ? 1 : max(1, floor((root.width - 2 * root.side + root.gap) / (174px + root.gap)));
-    private property <length> col-w: (root.width - 2 * root.side - (root.cols - 1) * root.gap) / root.cols;
+    private property <length> rail-w: 220px;
+    private property <length> rail-gap: 28px;
+    private property <length> main-w: root.width - 2 * root.side - root.rail-w - root.rail-gap;
+    private property <int> cols: root.view == 1 ? 1 : max(1, floor((root.main-w + root.gap) / (174px + root.gap)));
+    private property <length> col-w: (root.main-w - (root.cols - 1) * root.gap) / root.cols;
     private property <length> card-w: 178px;
     private property <length> cell-h: root.view == 1 ? 96px : root.card-w * 1.5 + 50.8px + root.row-gap;
     private property <length> chip-h: 40px;
-    private property <length> grid-y: 102px + 2 * root.chip-h + 12px + 24px;
+    private property <length> grid-y: 102px + root.chip-h + 22px;
 
     private property <bool> menu-open: LibraryMenu.open;
     private property <length> selected-left: root.absolute-position.x + grid-view.x + mod(root.selected, root.cols) * (root.col-w + root.gap) + 5px;
@@ -152,31 +155,67 @@ export component LibraryScreen inherits Rectangle {
         letter-spacing: -0.6px;
         vertical-alignment: center;
     }
-    HorizontalLayout {
+    VerticalLayout {
         x: root.side;
         y: 102px;
-        width: parent.width - 2 * root.side;
-        height: root.chip-h;
-        spacing: 10px;
-        for chip[i] in root.chips: Chip {
-            text: chip.count != "" ? chip.label + "  " + chip.count : chip.label;
-            icon: chip.icon;
-            dot: chip.dot;
-            icon-size: 16px;
-            on: chip.on;
-            focused: root.focus-row == 1 && root.focus-index == i;
-            clicked => {
-                root.chip-picked(i);
+        width: root.rail-w;
+        height: self.preferred-height;
+        spacing: 2px;
+        alignment: start;
+        for chip[i] in root.chips: Rectangle {
+            height: 48px;
+            border-radius: 12px;
+            background: chip.on ? Theme.accent-soft : filter-area.has-hover ? Theme.surface-2 : transparent;
+            if chip.dot > 0: ListDot {
+                x: 14px;
+                y: (parent.height - self.height) / 2;
+                status: chip.dot;
             }
-        }
-        Rectangle {
-            horizontal-stretch: 1;
+            if chip.dot == 0 && chip.icon.width > 0: Icon {
+                x: 11px;
+                y: (parent.height - self.height) / 2;
+                source: chip.icon;
+                tint: chip.on ? Theme.accent : Theme.dim;
+                size: 18px;
+            }
+            Text {
+                x: 38px;
+                width: parent.width - 80px;
+                height: parent.height;
+                text: chip.label;
+                color: chip.on ? Theme.text : Theme.dim;
+                font-size: 16px;
+                font-weight: 600;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            Text {
+                x: parent.width - self.width - 14px;
+                width: self.preferred-width;
+                height: parent.height;
+                text: chip.count;
+                color: Theme.faint;
+                font-size: 15px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            filter-area := TouchArea {
+                accessible-role: button;
+                accessible-label: chip.label;
+                clicked => {
+                    root.chip-picked(i);
+                }
+            }
+            FocusRing {
+                active: root.focus-row == 1 && root.focus-index == i;
+                radius: 12px;
+            }
         }
     }
     HorizontalLayout {
-        x: root.side;
-        y: 102px + root.chip-h + 12px;
-        width: parent.width - 2 * root.side;
+        x: root.side + root.rail-w + root.rail-gap;
+        y: 102px;
+        width: parent.width - 2 * root.side - root.rail-w - root.rail-gap;
         height: root.chip-h;
         spacing: 10px;
         for chip[j] in root.chips2: Chip {
@@ -216,9 +255,9 @@ export component LibraryScreen inherits Rectangle {
     }
 
     grid-view := Flickable {
-        x: root.side - 5px;
+        x: root.side + root.rail-w + root.rail-gap - 5px;
         y: root.grid-y;
-        width: parent.width - root.side + 5px;
+        width: parent.width - root.side - root.rail-w - root.rail-gap + 5px;
         height: parent.height - root.grid-y;
         content-width: parent.width;
         content-height: ceil(grid.length / root.cols) * root.cell-h + 38px;
@@ -242,7 +281,7 @@ export component LibraryScreen inherits Rectangle {
             for card[i] in grid: LibraryRow {
                 x: 5px;
                 y: i * root.cell-h + 5px;
-                width: root.width - 2 * root.side;
+                width: root.main-w;
                 data: card;
                 focused: i == root.selected && root.focus-row == 0;
                 clicked => {
