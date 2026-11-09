@@ -197,6 +197,8 @@ fn group(title: &str, mut rows: Vec<PageRow>) -> PageGroup {
     }
     PageGroup {
         title: title.to_owned(),
+        detail: String::new(),
+        switch: None,
         rows,
     }
 }

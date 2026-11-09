@@ -189,9 +189,10 @@ impl App {
         let layout = self.layout_name();
         let screen_info = self.screen_info();
         let panel_info = self.panel_info();
-        let wifi_note = if self.wifi.adapter == Adapter::Ready
-            && self.wifi.busy.is_none()
-            && !self.wifi.networks.is_empty()
+        let wifi_note = if self.wifi_off
+            || (self.wifi.adapter == Adapter::Ready
+                && self.wifi.busy.is_none()
+                && !self.wifi.networks.is_empty())
         {
             String::new()
         } else {
@@ -237,6 +238,8 @@ impl App {
             outputs: &outputs,
             output_extra: &output_extra,
             bluetooth: &bluetooth,
+            wifi_radio: (cfg!(target_os = "linux") && self.net_status != "No Wi-Fi")
+                .then_some(!self.wifi_off),
             pause_on_disconnect: self.sound.pause_on_disconnect(),
             developer: self.developer,
             dev_paired: &dev_paired,
@@ -254,6 +257,12 @@ impl App {
         settings.set_heading(self.settings.category().title().into());
         settings.set_cards(page.cards);
         settings.set_note(page.note.as_str().into());
+        let wifi = page
+            .groups
+            .iter()
+            .find_map(|g| g.switch.filter(|_| g.title.is_empty()));
+        settings.set_wifi_switch(wifi.map_or(0, |(_, on)| if on { 2 } else { 1 }));
+        settings.set_wifi_id(wifi.map_or(-1, |(id, _)| id as i32));
         let groups: Vec<SettingsGroupData> = page.groups.iter().map(to_group).collect();
         if !update_groups(&settings.get_groups(), &groups) {
             settings.set_groups(ModelRc::new(VecModel::from(groups)));
@@ -311,6 +320,14 @@ pub(super) fn to_group(group: &PageGroup) -> SettingsGroupData {
     let rows: Vec<SettingsRowData> = group.rows.iter().map(to_row).collect();
     SettingsGroupData {
         title: group.title.as_str().into(),
+        big: group.title.chars().any(char::is_lowercase),
+        detail: group.detail.as_str().into(),
+        switch_state: match group.switch {
+            None => 0,
+            Some((_, false)) => 1,
+            Some((_, true)) => 2,
+        },
+        switch_id: group.switch.map_or(-1, |(id, _)| id as i32),
         rows: ModelRc::new(VecModel::from(rows)),
     }
 }
@@ -346,10 +363,12 @@ fn to_row(row: &PageRow) -> SettingsRowData {
 
 fn update_groups(old: &ModelRc<SettingsGroupData>, new: &[SettingsGroupData]) -> bool {
     let same_shape = old.row_count() == new.len()
-        && old
-            .iter()
-            .zip(new)
-            .all(|(o, n)| o.title == n.title && o.rows.row_count() == n.rows.row_count());
+        && old.iter().zip(new).all(|(o, n)| {
+            o.title == n.title
+                && o.detail == n.detail
+                && o.switch_state == n.switch_state
+                && o.rows.row_count() == n.rows.row_count()
+        });
     if !same_shape {
         return false;
     }

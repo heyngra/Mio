@@ -127,7 +127,10 @@ impl App {
     }
 
     pub(super) fn status_info(&self) -> Status {
-        let offline = matches!(self.net_status.as_str(), "" | "Not connected" | "No Wi-Fi");
+        let offline = matches!(
+            self.net_status.as_str(),
+            "" | "Not connected" | "No Wi-Fi" | "Wi-Fi off"
+        );
         Status {
             volume: self.prefs.volume,
             muted: self.prefs.muted,

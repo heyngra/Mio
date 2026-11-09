@@ -2,6 +2,8 @@ import { SettingsGroupData } from "parts.slint";
 import { AccountData } from "accounts.slint";
 
 export global Settings {
+    in property <int> wifi-switch: 0;
+    in property <int> wifi-id: -1;
     in property <int> page;
     in property <int> key-stop: -1;
     in property <bool> nav-focused: true;
