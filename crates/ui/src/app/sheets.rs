@@ -181,8 +181,23 @@ impl App {
         g.set_show_brightness(brightness.is_some());
         g.set_brightness(brightness.map_or(0.0, |p| f32::from(p) / 100.0));
         g.set_brightness_text(brightness.map_or(String::new(), |p| format!("{p}%")).into());
-        g.set_volume(f32::from(self.prefs.volume) / 100.0);
-        g.set_volume_text(format!("{}%", self.prefs.volume).into());
+        g.set_volume(if self.prefs.muted {
+            0.0
+        } else {
+            f32::from(self.prefs.volume) / 100.0
+        });
+        g.set_volume_text(
+            if self.prefs.muted {
+                "Muted".to_string()
+            } else {
+                format!("{}%", self.prefs.volume)
+            }
+            .into(),
+        );
+        g.set_volume_icon(icon(crate::status::volume_icon(
+            self.prefs.muted,
+            self.prefs.volume,
+        )));
         let outputs: Vec<OutputData> = self
             .sound
             .visible()

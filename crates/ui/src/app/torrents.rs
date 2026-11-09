@@ -1456,6 +1456,32 @@ impl App {
         }
     }
 
+    pub(super) fn torrent_play_episode(&mut self, episode: u32) -> bool {
+        let Some(mut current) = self.torrents.current.clone() else {
+            return false;
+        };
+        let Some(target) = current.target.clone() else {
+            return false;
+        };
+        let wanted = Wanted {
+            episode,
+            absolute: target
+                .wanted
+                .absolute
+                .and_then(|a| (a + episode).checked_sub(target.wanted.episode)),
+            ..target.wanted
+        };
+        let Some(file) =
+            pick_episode(&current.files, wanted).filter(|file| *file != current.file_index)
+        else {
+            return false;
+        };
+        current.key = MediaKey::al(target.show, episode);
+        current.target = Some(Target { wanted, ..target });
+        self.torrent_switch_file(current, file);
+        true
+    }
+
     pub(super) fn torrent_play_next(&mut self, file: usize) {
         let Some(mut current) = self.torrents.current.clone() else {
             return;
@@ -1474,6 +1500,13 @@ impl App {
                     self.stream_key(&current.info_hash, &entry.path, file, None);
             }
         }
+        self.torrent_switch_file(current, file);
+    }
+
+    fn torrent_switch_file(&mut self, mut current: Current, file: usize) {
+        let Some(entry) = current.files.iter().find(|f| f.index == file).cloned() else {
+            return;
+        };
         current.file_index = file;
         current.file_name = file_name(&entry.path).to_owned();
         current.file_size = entry.size;

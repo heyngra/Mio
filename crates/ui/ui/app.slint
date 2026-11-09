@@ -177,6 +177,10 @@ export component AppWindow inherits Window {
                     focus-row: Browse.lib-focus;
                     focus-index: Browse.lib-focus-index;
                     selected: Browse.grid-selected;
+                    view: Browse.lib-view;
+                    view-picked(i) => {
+                        Browse.lib-view = i;
+                    }
                     card-held(i) => {
                         Browse.lib-held(i);
                     }
@@ -590,6 +594,7 @@ export component AppWindow inherits Window {
             brightness: Overlay.brightness;
             brightness-text: Overlay.brightness-text;
             volume: Overlay.volume;
+            volume-icon: Overlay.volume-icon;
             output-name: Overlay.output-name;
             stick-state: Overlay.stick-state;
             toasts: root.toasts;
@@ -628,6 +633,7 @@ export component AppWindow inherits Window {
             x: parent.width - self.width - 20px;
             y: 72px;
             volume: Overlay.volume;
+            volume-icon: Overlay.volume-icon;
             volume-text: Overlay.volume-text;
             outputs: Overlay.outputs;
             bt-devices: Overlay.bt-devices;

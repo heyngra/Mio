@@ -944,7 +944,7 @@ export component PlayerScreen inherits Rectangle {
                 height: 56px;
                 padding-left: 12px;
                 padding-right: 12px;
-                spacing: 6px;
+                spacing: 0px;
                 Text {
                     text: root.time-now;
                     color: #ffffff;
@@ -953,7 +953,7 @@ export component PlayerScreen inherits Rectangle {
                     vertical-alignment: center;
                 }
                 Text {
-                    text: "/ " + root.time-total;
+                    text: " / " + root.time-total;
                     color: #ffffff99;
                     font-size: 16px;
                     font-weight: 600;

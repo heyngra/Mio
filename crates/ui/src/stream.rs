@@ -57,6 +57,10 @@ pub fn prebuffer_status(held: Option<(u64, u64)>) -> (String, f32) {
     }
 }
 
+pub fn stream_episode_count(aired: Option<u32>, total: Option<u32>, current: u32) -> u32 {
+    aired.or(total).unwrap_or(0).max(current)
+}
+
 pub fn has_next_episode(aired: Option<u32>, episode: u32) -> bool {
     aired.is_some_and(|aired| episode < aired)
 }
@@ -110,6 +114,14 @@ mod tests {
         assert_eq!(prebuffer_status(Some((20, 20))), ("Ready".to_owned(), 1.0));
         assert_eq!(prebuffer_status(Some((5, 20))), ("25%".to_owned(), 0.25));
         assert_eq!(prebuffer_status(None), (String::new(), 0.0));
+    }
+
+    #[test]
+    fn the_episode_list_covers_what_aired_and_what_is_playing() {
+        assert_eq!(stream_episode_count(Some(6), Some(12), 2), 6);
+        assert_eq!(stream_episode_count(None, Some(12), 2), 12);
+        assert_eq!(stream_episode_count(Some(0), None, 3), 3);
+        assert_eq!(stream_episode_count(None, None, 1), 1);
     }
 
     #[test]

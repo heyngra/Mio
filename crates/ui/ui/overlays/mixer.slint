@@ -9,6 +9,7 @@ import { FocusRing } from "../components/focus-ring.slint";
 export component Mixer inherits Rectangle {
     in property <float> volume;
     in property <string> volume-text;
+    in property <image> volume-icon: Icons.volume-2;
     in property <[OutputData]> outputs;
     in property <bool> bt-devices;
     in property <bool> boost-on;
@@ -62,7 +63,7 @@ export component Mixer inherits Rectangle {
     Icon {
         x: 20.8px;
         y: 71.8px;
-        source: Icons.volume-2;
+        source: root.volume-icon;
         tint: Theme.text;
         size: 20px;
     }
