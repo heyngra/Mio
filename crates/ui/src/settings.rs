@@ -311,7 +311,6 @@ pub enum Item {
     DefaultSpeed,
     AutoSkip,
     AutoplayNext,
-    Slot,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -558,7 +557,7 @@ fn groups_of(
             "",
             vec![Item::DefaultSpeed, Item::AutoSkip, Item::AutoplayNext],
         )],
-        Category::Updates => vec![("THIS STICK", vec![Item::Version, Item::Slot])],
+        Category::Updates => vec![("THIS STICK", vec![Item::Version])],
     }
 }
 
@@ -937,12 +936,6 @@ impl SettingsState {
                 switch: Some(view.prefs.autoplay_next),
                 ..row
             },
-            Item::Slot => PageRow {
-                icon: "layers",
-                title: "Running from".into(),
-                value: format!("Slot {}", mio_update::booted_slot().to_uppercase()),
-                ..row
-            },
             Item::Screen => PageRow {
                 icon: "tv",
                 title: "Screen".into(),
@@ -1025,12 +1018,7 @@ impl SettingsState {
                 prefs.reduce_motion = !prefs.reduce_motion;
                 Some(Outcome::PrefsChanged)
             }
-            Item::Version
-            | Item::Screen
-            | Item::Wired
-            | Item::Brightness
-            | Item::Data
-            | Item::Slot => None,
+            Item::Version | Item::Screen | Item::Wired | Item::Brightness | Item::Data => None,
             Item::DefaultSpeed => {
                 prefs.default_speed = (prefs.default_speed + 1) % crate::tune::SPEEDS.len();
                 Some(Outcome::PrefsChanged)
