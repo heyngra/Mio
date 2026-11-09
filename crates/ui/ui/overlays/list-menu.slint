@@ -9,23 +9,26 @@ export global ListMenu {
     in property <[FacetChip]> items;
     in property <bool> removable;
     in property <int> focused: 0;
+    in-out property <length> anchor-x: -1px;
+    in-out property <length> anchor-y: -1px;
     callback picked(int);
     callback close();
 }
 
 export component ListMenuSheet inherits Rectangle {
-    private property <length> row-h: 60px;
+    private property <length> row-h: 48px;
+    private property <bool> anchored: ListMenu.anchor-x >= 0px;
     private property <int> count: ListMenu.items.length + (ListMenu.removable ? 1 : 0);
-    background: Theme.scrim;
+    background: root.anchored ? transparent : Theme.scrim;
     TouchArea {
         clicked => {
             ListMenu.close();
         }
     }
     Rectangle {
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        width: 340px;
+        x: root.anchored ? min(ListMenu.anchor-x, parent.width - self.width - 16px) : (parent.width - self.width) / 2;
+        y: root.anchored ? max(16px, ListMenu.anchor-y - self.height - 14px) : (parent.height - self.height) / 2;
+        width: 280px;
         height: 16px + ListMenu.items.length * root.row-h + (ListMenu.removable ? 13px + root.row-h : 0px);
         border-radius: 20px;
         background: Theme.surface;
@@ -43,15 +46,15 @@ export component ListMenuSheet inherits Rectangle {
             border-radius: 14px;
             background: item.on || (i == ListMenu.focused && Focus.visible) ? Theme.accent-soft : transparent;
             ListDot {
-                x: 22px;
+                x: 18px;
                 y: (parent.height - self.height) / 2;
                 status: item.dot;
             }
             Text {
-                x: 48px;
+                x: 44px;
                 text: item.label;
                 color: Theme.text;
-                font-size: 18px;
+                font-size: 16px;
                 font-weight: 600;
                 vertical-alignment: center;
             }
@@ -83,17 +86,17 @@ export component ListMenuSheet inherits Rectangle {
             border-radius: 14px;
             background: ListMenu.focused == ListMenu.items.length && Focus.visible ? Theme.danger.with-alpha(0.14) : transparent;
             Icon {
-                x: 20px;
+                x: 14px;
                 y: (parent.height - self.height) / 2;
                 source: Icons.trash-2;
                 tint: Theme.danger;
                 size: 20px;
             }
             Text {
-                x: 52px;
+                x: 44px;
                 text: "Remove from list";
                 color: Theme.danger;
-                font-size: 18px;
+                font-size: 16px;
                 font-weight: 600;
                 vertical-alignment: center;
             }

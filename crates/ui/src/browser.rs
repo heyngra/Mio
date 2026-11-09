@@ -147,25 +147,9 @@ impl BrowserState {
     }
 
     pub fn watch_state(&self, index: usize, store: &dyn Store) -> (String, String) {
-        let Some(entry) = self.entries.get(index) else {
-            return (String::new(), String::new());
-        };
-        if entry.kind != EntryKind::Video {
-            return (String::new(), String::new());
-        }
-        let key = MediaKey::from_path(&entry.path);
-        let record = store.watch(&key).ok().flatten();
-        let progress = record.map(|r| Progress {
-            position: r.position,
-            duration: r.duration,
-        });
-        match classify(progress) {
-            ResumeState::Watched => ("Watched".to_string(), "ok".to_string()),
-            ResumeState::InProgress { .. } => {
-                let left = progress.map_or(0.0, |p| (p.duration - p.position).max(0.0));
-                (crate::fmt::left(left), "accent".to_string())
-            }
-            ResumeState::Unwatched => (String::new(), String::new()),
+        match self.entries.get(index) {
+            Some(entry) if entry.kind == EntryKind::Video => watch_tag(&entry.path, store),
+            _ => (String::new(), String::new()),
         }
     }
 
@@ -222,6 +206,44 @@ fn parent_of(dir: &Path, places: &[Place]) -> Option<PathBuf> {
     dir.parent()
         .filter(|p| !p.as_os_str().is_empty())
         .map(Path::to_path_buf)
+}
+
+pub fn watch_tag(path: &Path, store: &dyn Store) -> (String, String) {
+    let key = MediaKey::from_path(path);
+    let record = store.watch(&key).ok().flatten();
+    let progress = record.map(|r| Progress {
+        position: r.position,
+        duration: r.duration,
+    });
+    match classify(progress) {
+        ResumeState::Watched => ("Watched".to_string(), "ok".to_string()),
+        ResumeState::InProgress { .. } => {
+            let left = progress.map_or(0.0, |p| (p.duration - p.position).max(0.0));
+            (crate::fmt::left(left), "accent".to_string())
+        }
+        ResumeState::Unwatched => (String::new(), String::new()),
+    }
+}
+
+pub fn quality_tag(info: &MediaInfo) -> String {
+    let codec = info.video.as_deref().map(crate::tracks::video_codec_name);
+    match (info.height, codec) {
+        (Some(height), Some(codec)) => format!("{height}p · {codec}"),
+        (Some(height), None) => format!("{height}p"),
+        (None, Some(codec)) => codec,
+        (None, None) => String::new(),
+    }
+}
+
+pub fn languages_tag(info: &MediaInfo) -> String {
+    let audio = short_languages(&info.audio);
+    let subs = short_languages(&info.subs);
+    match (audio.is_empty(), subs.is_empty()) {
+        (false, false) => format!("{audio} · {subs} subs"),
+        (false, true) => audio,
+        (true, false) => format!("{subs} subs"),
+        (true, true) => String::new(),
+    }
 }
 
 fn short_languages(codes: &[String]) -> String {
@@ -414,6 +436,7 @@ mod tests {
         let info = MediaInfo {
             duration: Some(1450.0),
             video: Some("hevc".into()),
+            height: Some(1080),
             audio: vec!["jpn".into()],
             subs: vec!["eng".into(), "eng".into()],
         };
@@ -421,6 +444,8 @@ mod tests {
             video_meta(&entry, Some(&info)),
             "E3 · 24:10 · 1.4 GB · HEVC · JA · EN subs"
         );
+        assert_eq!(quality_tag(&info), "1080p · HEVC");
+        assert_eq!(languages_tag(&info), "JA · EN subs");
     }
 
     #[test]

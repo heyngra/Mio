@@ -211,7 +211,12 @@ impl App {
             .collect()
     }
 
-    pub(super) fn tab_items(&self, tab: usize, show: Option<&Show>) -> ModelRc<FilterItem> {
+    pub(super) fn tab_items(
+        &self,
+        tab: usize,
+        show: Option<&Show>,
+        files: Option<usize>,
+    ) -> ModelRc<FilterItem> {
         let counts = [
             None,
             show.map(|s| s.related.len()),
@@ -220,6 +225,7 @@ impl App {
         ModelRc::new(VecModel::from(
             TABS.iter()
                 .zip(counts)
+                .chain(files.filter(|n| *n > 0).map(|n| (&"Files", Some(n))))
                 .enumerate()
                 .map(|(i, (label, count))| FilterItem {
                     label: (*label).into(),
@@ -407,7 +413,8 @@ impl App {
             c2: art::color(c2),
             initials: art::initials(&title).into(),
             sources: ModelRc::new(VecModel::from(Vec::new())),
-            tabs: self.tab_items(preview.tab, show),
+            tabs: self.tab_items(preview.tab, show, None),
+            files: Default::default(),
             ranges: ModelRc::new(VecModel::from(ranges)),
             range: range as i32,
             range_shown: preview.tab == 0 && count > PER_PAGE,

@@ -112,6 +112,11 @@ impl App {
 
     pub(super) fn close_list_menu(&mut self) {
         self.accounts.menu = None;
+        if let Some(ui) = self.ui() {
+            let g = ui.global::<ListMenu>();
+            g.set_anchor_x(-1.0);
+            g.set_anchor_y(-1.0);
+        }
         self.sync_list_menu();
     }
 
