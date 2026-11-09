@@ -80,6 +80,57 @@ img = Image.new("RGBA", (box[2] + S, line_h), (0, 0, 0, 0))
 ImageDraw.Draw(img).text((0, line_h / 2), "%", font=font, fill=TEXT + (255,), anchor="lm")
 img.save(f"{out}/percent.png")
 
+title_font = ImageFont.truetype(f"{fonts}/Inter-Bold.ttf", 28 * S)
+body_font = ImageFont.truetype(f"{fonts}/Inter-Regular.ttf", 18 * S)
+key_font = ImageFont.truetype(f"{fonts}/Inter-SemiBold.ttf", 15 * S)
+key_bold = ImageFont.truetype(f"{fonts}/Inter-ExtraBold.ttf", 15 * S)
+title_h = 40 * S
+
+
+def title_image(path, title, body=None):
+    width = title_font.getbbox(title)[2]
+    height = title_h
+    if body:
+        width = max(width, body_font.getbbox(body)[2])
+        height += (12 + 28) * S
+    width += 4 * S
+    img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    draw.text((width / 2, title_h / 2), title, font=title_font, fill=TEXT + (255,), anchor="mm")
+    if body:
+        draw.text((width / 2, title_h + (12 + 14) * S), body, font=body_font, fill=DIM + (255,), anchor="mm")
+    img.save(path)
+
+
+title_image(f"{out}/plug.png", "Plug the USB stick back in")
+FATAL = {
+    "damaged": "The USB stick is damaged. Flash it again.",
+    "missing": "The USB stick wasn't found. Plug it in and restart.",
+    "memory": "This computer doesn't have enough memory.",
+}
+for key, body in FATAL.items():
+    title_image(f"{out}/fatal-{key}.png", "Mio can't start", body)
+
+pill_h = 32 * S
+pad = 10 * S
+gap = 8 * S
+spread = 24 * S
+parts = [("Any key", "Restart"), ("D", "Details")]
+sizes = [
+    (max(key_bold.getbbox(k)[2] + 2 * pad, pill_h), key_font.getbbox(label)[2]) for k, label in parts
+]
+total = sum(p + gap + t for p, t in sizes) + spread * (len(parts) - 1)
+img = Image.new("RGBA", (total, pill_h), (0, 0, 0, 0))
+draw = ImageDraw.Draw(img)
+x = 0
+for (k, label), (pill, text_w) in zip(parts, sizes):
+    draw.rounded_rectangle((x, 0, x + pill - 1, pill_h - 1), 8 * S, fill=(255, 255, 255, 36))
+    draw.text((x + pill / 2, pill_h / 2), k, font=key_bold, fill=TEXT + (255,), anchor="mm")
+    x += pill + gap
+    draw.text((x, pill_h / 2), label, font=key_font, fill=DIM + (255,), anchor="lm")
+    x += text_w + spread
+img.save(f"{out}/keys.png")
+
 if not preview:
     sys.exit(0)
 prev = Image.new("RGBA", (1920, 1080), BG + (255,))
