@@ -93,7 +93,10 @@ impl SignIn {
     }
 
     pub fn start(&self, provider: Provider) -> Result<Started, Error> {
-        self.http.post_json(&self.url(provider, "login"), &json!({}), None)?.ok()?.json()
+        self.http
+            .post_json(&self.url(provider, "login"), &json!({}), None)?
+            .ok()?
+            .json()
     }
 
     pub fn poll(&self, provider: Provider, session: &str, scanned: bool) -> Result<Poll, Error> {
@@ -130,7 +133,11 @@ impl SignIn {
     }
 
     pub fn cancel(&self, provider: Provider, session: &str) {
-        let _ = self.http.post_json(&self.url(provider, "cancel"), &json!({ "session": session }), None);
+        let _ = self.http.post_json(
+            &self.url(provider, "cancel"),
+            &json!({ "session": session }),
+            None,
+        );
     }
 
     pub fn refresh(&self, account: &Account) -> Result<Account, Error> {
@@ -139,7 +146,11 @@ impl SignIn {
         };
         let reply = self
             .http
-            .post_json(&self.url(Provider::Mal, "refresh"), &json!({ "refresh_token": token }), None)?
+            .post_json(
+                &self.url(Provider::Mal, "refresh"),
+                &json!({ "refresh_token": token }),
+                None,
+            )?
             .ok()?;
         let fresh: Refreshed = reply.json()?;
         Ok(Account {
@@ -152,7 +163,10 @@ impl SignIn {
 }
 
 pub fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -164,18 +178,36 @@ mod tests {
     #[test]
     fn start_poll_and_sign_in() {
         let mock = Mock::start(vec![
-            ("POST /anilist/login", 200, r#"{"session":"s1","login_url":"https://x/mio/anilist/go/AB","user_code":"AB-CD","expires_in":600,"interval":5}"#),
-            ("POST /anilist/poll", 200, r#"{"status":"pending","scanned":true,"interval":5}"#),
-            ("POST /anilist/poll", 200, r#"{"status":"signed_in","access_token":"t","token_type":"Bearer","expires_at":99,"user":{"id":3,"name":"yuki","avatar":null,"site_url":"https://anilist.co/user/3"}}"#),
+            (
+                "POST /anilist/login",
+                200,
+                r#"{"session":"s1","login_url":"https://x/mio/anilist/go/AB","user_code":"AB-CD","expires_in":600,"interval":5}"#,
+            ),
+            (
+                "POST /anilist/poll",
+                200,
+                r#"{"status":"pending","scanned":true,"interval":5}"#,
+            ),
+            (
+                "POST /anilist/poll",
+                200,
+                r#"{"status":"signed_in","access_token":"t","token_type":"Bearer","expires_at":99,"user":{"id":3,"name":"yuki","avatar":null,"site_url":"https://anilist.co/user/3"}}"#,
+            ),
         ]);
         let client = SignIn::with_base(mock.base());
         let started = client.start(Provider::Anilist).unwrap();
         assert_eq!(started.user_code, "AB-CD");
-        assert_eq!(client.poll(Provider::Anilist, "s1", false).unwrap(), Poll::Pending { scanned: true });
+        assert_eq!(
+            client.poll(Provider::Anilist, "s1", false).unwrap(),
+            Poll::Pending { scanned: true }
+        );
         let Poll::SignedIn(account) = client.poll(Provider::Anilist, "s1", true).unwrap() else {
             panic!("not signed in");
         };
-        assert_eq!((account.name.as_str(), account.user_id, account.expires_at), ("yuki", 3, 99));
+        assert_eq!(
+            (account.name.as_str(), account.user_id, account.expires_at),
+            ("yuki", 3, 99)
+        );
         assert_eq!(account.refresh_token, None);
         let sent = mock.requests();
         assert_eq!(sent[2].body["session"], "s1");
@@ -190,7 +222,10 @@ mod tests {
             200,
             r#"{"status":"signed_in","access_token":"t","token_type":"Bearer","expires_at":99,"refresh_token":"r","user":{"id":4,"name":"m","site_url":""}}"#,
         )]);
-        let Poll::SignedIn(account) = SignIn::with_base(mock.base()).poll(Provider::Mal, "s", false).unwrap() else {
+        let Poll::SignedIn(account) = SignIn::with_base(mock.base())
+            .poll(Provider::Mal, "s", false)
+            .unwrap()
+        else {
             panic!("not signed in");
         };
         assert_eq!(account.provider, Provider::Mal);
@@ -200,26 +235,59 @@ mod tests {
     #[test]
     fn denied_failed_and_expired() {
         let mock = Mock::start(vec![
-            ("POST /mal/poll", 200, r#"{"status":"denied","message":"Sign-in was cancelled on MyAnimeList."}"#),
-            ("POST /mal/poll", 200, r#"{"status":"failed","message":"no"}"#),
-            ("POST /mal/poll", 404, r#"{"error":{"code":"session_expired"}}"#),
+            (
+                "POST /mal/poll",
+                200,
+                r#"{"status":"denied","message":"Sign-in was cancelled on MyAnimeList."}"#,
+            ),
+            (
+                "POST /mal/poll",
+                200,
+                r#"{"status":"failed","message":"no"}"#,
+            ),
+            (
+                "POST /mal/poll",
+                404,
+                r#"{"error":{"code":"session_expired"}}"#,
+            ),
         ]);
         let client = SignIn::with_base(mock.base());
-        assert_eq!(client.poll(Provider::Mal, "s", false).unwrap(), Poll::Denied("Sign-in was cancelled on MyAnimeList.".into()));
-        assert_eq!(client.poll(Provider::Mal, "s", false).unwrap(), Poll::Failed("no".into()));
+        assert_eq!(
+            client.poll(Provider::Mal, "s", false).unwrap(),
+            Poll::Denied("Sign-in was cancelled on MyAnimeList.".into())
+        );
+        assert_eq!(
+            client.poll(Provider::Mal, "s", false).unwrap(),
+            Poll::Failed("no".into())
+        );
         assert_eq!(client.poll(Provider::Mal, "s", false), Err(Error::Expired));
     }
 
     #[test]
     fn refresh_replaces_both_tokens_and_a_rejection_says_so() {
         let mock = Mock::start(vec![
-            ("POST /mal/refresh", 200, r#"{"access_token":"a2","token_type":"Bearer","expires_at":500,"refresh_token":"r2"}"#),
-            ("POST /mal/refresh", 401, r#"{"error":{"code":"mal_rejected"}}"#),
+            (
+                "POST /mal/refresh",
+                200,
+                r#"{"access_token":"a2","token_type":"Bearer","expires_at":500,"refresh_token":"r2"}"#,
+            ),
+            (
+                "POST /mal/refresh",
+                401,
+                r#"{"error":{"code":"mal_rejected"}}"#,
+            ),
         ]);
         let client = SignIn::with_base(mock.base());
         let account = sample(Provider::Mal, "m");
         let fresh = client.refresh(&account).unwrap();
-        assert_eq!((fresh.access_token.as_str(), fresh.refresh_token.as_deref(), fresh.expires_at), ("a2", Some("r2"), 500));
+        assert_eq!(
+            (
+                fresh.access_token.as_str(),
+                fresh.refresh_token.as_deref(),
+                fresh.expires_at
+            ),
+            ("a2", Some("r2"), 500)
+        );
         assert_eq!(fresh.name, "m");
         assert_eq!(mock.requests()[0].body["refresh_token"], "secret-refresh");
         assert_eq!(client.refresh(&fresh), Err(Error::Rejected));

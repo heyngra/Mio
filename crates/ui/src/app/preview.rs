@@ -108,9 +108,15 @@ impl App {
         if self.ignore_input || self.screen != Screen::Preview {
             return;
         }
-        let Some(id) = self.preview.as_ref().map(|p| p.id) else { return };
+        let Some(id) = self.preview.as_ref().map(|p| p.id) else {
+            return;
+        };
         let show = self.meta.by_id(id);
-        let target = super::listui::ListTarget { show: id, mal: show.and_then(|s| s.id_mal), episodes: show.and_then(|s| s.episodes) };
+        let target = super::listui::ListTarget {
+            show: id,
+            mal: show.and_then(|s| s.id_mal),
+            episodes: show.and_then(|s| s.episodes),
+        };
         match index {
             1 => self.open_list_menu(target),
             4 => self.open_edit(target),
@@ -371,11 +377,16 @@ impl App {
             len
         };
         let note = self.tab_note(preview.tab, show, listed);
-        let (list_status, list_line, my_score) = self.list_summary(show.map(|s| s.id), show.and_then(|s| s.episodes));
+        let (list_status, list_line, my_score) =
+            self.list_summary(show.map(|s| s.id), show.and_then(|s| s.episodes));
         let account = show.is_some() && !self.list_accounts().is_empty();
         let data = SeriesData {
             list_status,
-            list_line: if account && list_status == 0 { "Add to list".into() } else { list_line },
+            list_line: if account && list_status == 0 {
+                "Add to list".into()
+            } else {
+                list_line
+            },
             my_score,
             account,
             favourite: show.map_or(0, |s| self.favourite_state(s.id)),

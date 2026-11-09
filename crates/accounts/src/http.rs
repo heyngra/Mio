@@ -30,7 +30,9 @@ fn encode(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for b in text.bytes() {
         match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
             _ => out.push_str(&format!("%{b:02X}")),
         }
     }
@@ -45,7 +47,8 @@ pub(crate) struct Reply {
 
 impl Reply {
     pub fn json<T: DeserializeOwned>(&self) -> Result<T, Error> {
-        serde_json::from_slice(&self.body).map_err(|e| Error::Unexpected(format!("status {}: {e}", self.status)))
+        serde_json::from_slice(&self.body)
+            .map_err(|e| Error::Unexpected(format!("status {}: {e}", self.status)))
     }
 
     pub fn ok(self) -> Result<Self, Error> {
@@ -76,7 +79,12 @@ impl Http {
         Self { agent }
     }
 
-    pub fn post_json(&self, url: &str, body: &serde_json::Value, bearer: Option<&str>) -> Result<Reply, Error> {
+    pub fn post_json(
+        &self,
+        url: &str,
+        body: &serde_json::Value,
+        bearer: Option<&str>,
+    ) -> Result<Reply, Error> {
         let mut request = self
             .agent
             .post(url)
@@ -88,7 +96,12 @@ impl Http {
         Self::finish(request.send(&serde_json::to_vec(body).unwrap_or_default()))
     }
 
-    pub fn patch_form(&self, url: &str, form: &[(&str, String)], bearer: &str) -> Result<Reply, Error> {
+    pub fn patch_form(
+        &self,
+        url: &str,
+        form: &[(&str, String)],
+        bearer: &str,
+    ) -> Result<Reply, Error> {
         let body = form
             .iter()
             .map(|(k, v)| format!("{}={}", encode(k), encode(v)))
@@ -120,11 +133,14 @@ impl Http {
         Self::finish(request.call())
     }
 
-    fn finish(result: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Reply, Error> {
+    fn finish(
+        result: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+    ) -> Result<Reply, Error> {
         let mut response = result.map_err(|e| match e {
-            ureq::Error::HostNotFound | ureq::Error::ConnectionFailed | ureq::Error::Timeout(_) | ureq::Error::Io(_) => {
-                Error::Unreachable
-            }
+            ureq::Error::HostNotFound
+            | ureq::Error::ConnectionFailed
+            | ureq::Error::Timeout(_)
+            | ureq::Error::Io(_) => Error::Unreachable,
             other => Error::Unexpected(other.to_string()),
         })?;
         let status = response.status().as_u16();
@@ -139,6 +155,10 @@ impl Http {
             .limit(16 << 20)
             .read_to_vec()
             .map_err(|_| Error::Unreachable)?;
-        Ok(Reply { status, retry_after, body })
+        Ok(Reply {
+            status,
+            retry_after,
+            body,
+        })
     }
 }

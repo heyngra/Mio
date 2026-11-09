@@ -194,7 +194,12 @@ impl LibraryState {
         self.refilter(keep);
     }
 
-    pub fn set_list(&mut self, account: bool, local: impl Fn(usize) -> Option<ListStatus>, listed: Vec<Listed>) {
+    pub fn set_list(
+        &mut self,
+        account: bool,
+        local: impl Fn(usize) -> Option<ListStatus>,
+        listed: Vec<Listed>,
+    ) {
         let keep = self.focused();
         self.account = account;
         for entry in &mut self.entries {
@@ -266,7 +271,10 @@ impl LibraryState {
         match item {
             Item::Remote(i) => {
                 let show = self.remote[i].show?;
-                self.listed.iter().find(|l| l.show == Some(show)).and_then(|l| l.list)
+                self.listed
+                    .iter()
+                    .find(|l| l.show == Some(show))
+                    .and_then(|l| l.list)
             }
             _ => self.entry(item).list,
         }
@@ -279,7 +287,9 @@ impl LibraryState {
             .chain((0..self.remote.len()).map(Item::Remote))
             .chain(
                 (0..self.listed.len())
-                    .filter(|&i| self.account && self.listed[i].show.is_none_or(|s| !remote.contains(&s)))
+                    .filter(|&i| {
+                        self.account && self.listed[i].show.is_none_or(|s| !remote.contains(&s))
+                    })
                     .map(Item::Listed),
             )
             .collect()
@@ -474,7 +484,12 @@ impl LibraryState {
                 let (on_pc, streamed) = self.sources(item, &local_streamed);
                 !by_source || (self.pc && on_pc) || (self.stream && streamed)
             })
-            .filter(|&item| self.statuses.is_empty() || self.status_of(item).is_some_and(|s| self.statuses.contains(&s)))
+            .filter(|&item| {
+                self.statuses.is_empty()
+                    || self
+                        .status_of(item)
+                        .is_some_and(|s| self.statuses.contains(&s))
+            })
             .filter(|&item| {
                 let e = self.entry(item);
                 (!self.movies
@@ -812,15 +827,29 @@ mod tests {
     }
 
     fn status_at(state: &LibraryState, status: ListStatus) -> usize {
-        state.filters().iter().position(|f| *f == Filter::List(status)).unwrap()
+        state
+            .filters()
+            .iter()
+            .position(|f| *f == Filter::List(status))
+            .unwrap()
     }
 
     #[test]
     fn an_account_adds_the_list_filters_with_shows_from_the_whole_list() {
         let store = store();
         let mut state = LibraryState::new(&library(), &store, 4);
-        let gamma = state.entries.iter().find(|e| e.title == "Gamma").unwrap().series;
-        let beta = state.entries.iter().find(|e| e.title == "Beta").unwrap().series;
+        let gamma = state
+            .entries
+            .iter()
+            .find(|e| e.title == "Gamma")
+            .unwrap()
+            .series;
+        let beta = state
+            .entries
+            .iter()
+            .find(|e| e.title == "Beta")
+            .unwrap()
+            .series;
         assert_eq!(state.filters().len(), 4);
         state.set_list(
             true,
@@ -829,7 +858,10 @@ mod tests {
                 _ if i == beta => Some(ListStatus::Dropped),
                 _ => None,
             },
-            vec![listed(9, ListStatus::Planning, "Zeta"), listed(10, ListStatus::Completed, "Eta")],
+            vec![
+                listed(9, ListStatus::Planning, "Zeta"),
+                listed(10, ListStatus::Completed, "Eta"),
+            ],
         );
         assert_eq!(state.filters().len(), 10);
         assert_eq!(titles(&state).len(), 5);
@@ -857,7 +889,14 @@ mod tests {
     #[test]
     fn a_streamed_show_on_the_list_is_one_card_with_its_status() {
         let mut state = with_history();
-        state.set_list(true, |_| None, vec![listed(7, ListStatus::Watching, "Zeta"), listed(11, ListStatus::Paused, "Theta")]);
+        state.set_list(
+            true,
+            |_| None,
+            vec![
+                listed(7, ListStatus::Watching, "Zeta"),
+                listed(11, ListStatus::Paused, "Theta"),
+            ],
+        );
         assert_eq!(titles(&state).iter().filter(|t| **t == "Zeta").count(), 1);
         assert_eq!(state.count(Filter::List(ListStatus::Watching)), 1);
         state.pick_chip(status_at(&state, ListStatus::Watching));

@@ -6,8 +6,8 @@ use serde_json::{Map, Value, json};
 use crate::account::{Account, Provider};
 use crate::http::{Error, Http};
 use crate::list::{
-    AlEntry, ENTRY_FIELDS, Entry, Gate, Gql, ListStatus, MAL_FIELDS, MalItem, MalNode, MalStatus, anilist_entry,
-    anilist_post, mal_entry,
+    AlEntry, ENTRY_FIELDS, Entry, Gate, Gql, ListStatus, MAL_FIELDS, MalItem, MalNode, MalStatus,
+    anilist_entry, anilist_post, mal_entry,
 };
 use crate::profile::{anilist_url, mal_url};
 use crate::rules::Change;
@@ -123,7 +123,13 @@ impl<'a> Writer<'a> {
     }
 
     fn with_urls(account: &'a Account, gate: &'a dyn Gate, anilist: String, mal: String) -> Self {
-        Self { account, gate, http: Http::new(Duration::from_secs(20)), anilist, mal }
+        Self {
+            account,
+            gate,
+            http: Http::new(Duration::from_secs(20)),
+            anilist,
+            mal,
+        }
     }
 
     fn token(&self) -> &str {
@@ -131,35 +137,62 @@ impl<'a> Writer<'a> {
     }
 
     fn mal_id(&self, target: Target) -> Result<i64, Error> {
-        target.mal.or((target.media < 0).then_some(-target.media)).ok_or_else(|| Error::Unexpected("no MAL id".into()))
+        target
+            .mal
+            .or((target.media < 0).then_some(-target.media))
+            .ok_or_else(|| Error::Unexpected("no MAL id".into()))
     }
 
     pub fn fetch(&self, target: Target) -> Result<Remote, Error> {
         match self.account.provider {
             Provider::Anilist => {
-                let query = format!("query($user:Int,$media:Int){{MediaList(userId:$user,mediaId:$media,type:ANIME){{{ENTRY_FIELDS}}}}}");
+                let query = format!(
+                    "query($user:Int,$media:Int){{MediaList(userId:$user,mediaId:$media,type:ANIME){{{ENTRY_FIELDS}}}}}"
+                );
                 let body = json!({ "query": query, "variables": { "user": self.account.user_id, "media": target.media } });
                 if !self.gate.take() {
                     return Err(Error::Limited(0));
                 }
-                let reply = self.http.post_json(&self.anilist, &body, Some(self.token()))?;
+                let reply = self
+                    .http
+                    .post_json(&self.anilist, &body, Some(self.token()))?;
                 if reply.status == 404 {
-                    return Ok(Remote { entry: None, list_id: None });
+                    return Ok(Remote {
+                        entry: None,
+                        list_id: None,
+                    });
                 }
                 let reply: Gql<OneData> = reply.ok().inspect_err(|e| self.limited(e))?.json()?;
                 let raw = reply.data.and_then(|d| d.media_list);
                 let list_id = raw.as_ref().and_then(|r| r.id);
-                Ok(Remote { entry: raw.and_then(anilist_entry), list_id })
+                Ok(Remote {
+                    entry: raw.and_then(anilist_entry),
+                    list_id,
+                })
             }
             Provider::Mal => {
                 let id = self.mal_id(target)?;
                 let fields = MAL_FIELDS.replace("list_status", "my_list_status");
-                let anime: MalAnime = self.http.get(&format!("{}/anime/{id}?fields={fields}", self.mal), Some(self.token()))?.ok()?.json()?;
-                let entry = mal_entry(MalItem { node: anime.node, list_status: anime.my_list_status }).map(|mut e| {
+                let anime: MalAnime = self
+                    .http
+                    .get(
+                        &format!("{}/anime/{id}?fields={fields}", self.mal),
+                        Some(self.token()),
+                    )?
+                    .ok()?
+                    .json()?;
+                let entry = mal_entry(MalItem {
+                    node: anime.node,
+                    list_status: anime.my_list_status,
+                })
+                .map(|mut e| {
                     e.media = target.media;
                     e
                 });
-                Ok(Remote { entry, list_id: None })
+                Ok(Remote {
+                    entry,
+                    list_id: None,
+                })
             }
         }
     }
@@ -206,7 +239,13 @@ impl<'a> Writer<'a> {
                     vars.insert("hidden".into(), json!(h));
                 }
                 let query = "mutation($mediaId:Int,$status:MediaListStatus,$progress:Int,$repeat:Int,$score:Float,$startedAt:FuzzyDateInput,$completedAt:FuzzyDateInput,$notes:String,$private:Boolean,$hidden:Boolean){SaveMediaListEntry(mediaId:$mediaId,status:$status,progress:$progress,repeat:$repeat,score:$score,startedAt:$startedAt,completedAt:$completedAt,notes:$notes,private:$private,hiddenFromStatusLists:$hidden){id}}";
-                anilist_post(&self.http, &self.anilist, &json!({ "query": query, "variables": vars }), Some(self.token()), self.gate)?;
+                anilist_post(
+                    &self.http,
+                    &self.anilist,
+                    &json!({ "query": query, "variables": vars }),
+                    Some(self.token()),
+                    self.gate,
+                )?;
                 Ok(())
             }
             Provider::Mal => {
@@ -234,7 +273,13 @@ impl<'a> Writer<'a> {
                 if let Some(n) = &change.notes {
                     form.push(("comments", n.clone()));
                 }
-                self.http.patch_form(&format!("{}/anime/{id}/my_list_status", self.mal), &form, self.token())?.ok()?;
+                self.http
+                    .patch_form(
+                        &format!("{}/anime/{id}/my_list_status", self.mal),
+                        &form,
+                        self.token(),
+                    )?
+                    .ok()?;
                 Ok(())
             }
         }
@@ -243,14 +288,25 @@ impl<'a> Writer<'a> {
     pub fn remove(&self, target: Target) -> Result<(), Error> {
         match self.account.provider {
             Provider::Anilist => {
-                let Some(id) = self.fetch(target)?.list_id else { return Ok(()) };
+                let Some(id) = self.fetch(target)?.list_id else {
+                    return Ok(());
+                };
                 let query = "mutation($id:Int){DeleteMediaListEntry(id:$id){deleted}}";
-                anilist_post(&self.http, &self.anilist, &json!({ "query": query, "variables": { "id": id } }), Some(self.token()), self.gate)?;
+                anilist_post(
+                    &self.http,
+                    &self.anilist,
+                    &json!({ "query": query, "variables": { "id": id } }),
+                    Some(self.token()),
+                    self.gate,
+                )?;
                 Ok(())
             }
             Provider::Mal => {
                 let id = self.mal_id(target)?;
-                let reply = self.http.delete(&format!("{}/anime/{id}/my_list_status", self.mal), self.token())?;
+                let reply = self.http.delete(
+                    &format!("{}/anime/{id}/my_list_status", self.mal),
+                    self.token(),
+                )?;
                 if reply.status == 404 {
                     return Ok(());
                 }
@@ -266,9 +322,22 @@ impl<'a> Writer<'a> {
         }
         let query = "query($page:Int){Viewer{favourites{anime(page:$page,perPage:50){pageInfo{hasNextPage} nodes{id}}}}}";
         for page in 1..=20 {
-            let reply: Gql<ViewerData> =
-                anilist_post(&self.http, &self.anilist, &json!({ "query": query, "variables": { "page": page } }), Some(self.token()), self.gate)?.json()?;
-            let Some(anime) = reply.data.and_then(|d| d.viewer).and_then(|v| v.favourites).and_then(|f| f.anime) else { return Ok(false) };
+            let reply: Gql<ViewerData> = anilist_post(
+                &self.http,
+                &self.anilist,
+                &json!({ "query": query, "variables": { "page": page } }),
+                Some(self.token()),
+                self.gate,
+            )?
+            .json()?;
+            let Some(anime) = reply
+                .data
+                .and_then(|d| d.viewer)
+                .and_then(|v| v.favourites)
+                .and_then(|f| f.anime)
+            else {
+                return Ok(false);
+            };
             if anime.nodes.iter().any(|n| n.id == media) {
                 return Ok(true);
             }
@@ -284,9 +353,21 @@ impl<'a> Writer<'a> {
             return Err(Error::Unexpected("favourites are AniList only".into()));
         }
         let query = "mutation($id:Int){ToggleFavourite(animeId:$id){anime(perPage:50){pageInfo{hasNextPage} nodes{id}}}}";
-        let reply: Gql<ToggledData> =
-            anilist_post(&self.http, &self.anilist, &json!({ "query": query, "variables": { "id": media } }), Some(self.token()), self.gate)?.json()?;
-        let Some(anime) = reply.data.and_then(|d| d.toggle_favourite).and_then(|t| t.anime) else { return Ok(None) };
+        let reply: Gql<ToggledData> = anilist_post(
+            &self.http,
+            &self.anilist,
+            &json!({ "query": query, "variables": { "id": media } }),
+            Some(self.token()),
+            self.gate,
+        )?
+        .json()?;
+        let Some(anime) = reply
+            .data
+            .and_then(|d| d.toggle_favourite)
+            .and_then(|t| t.anime)
+        else {
+            return Ok(None);
+        };
         if anime.nodes.iter().any(|n| n.id == media) {
             return Ok(Some(true));
         }
@@ -320,22 +401,48 @@ mod tests {
     fn anilist_fetches_one_entry_and_a_missing_one_is_none() {
         let mock = Mock::start(vec![
             ("POST /", 200, ONE),
-            ("POST /", 404, r#"{"errors":[{"message":"Not Found.","status":404}],"data":{"MediaList":null}}"#),
+            (
+                "POST /",
+                404,
+                r#"{"errors":[{"message":"Not Found.","status":404}],"data":{"MediaList":null}}"#,
+            ),
         ]);
         let account = sample(Provider::Anilist, "a");
         let w = writer(&account, &mock);
-        let found = w.fetch(Target { media: 1, mal: Some(11) }).unwrap();
+        let found = w
+            .fetch(Target {
+                media: 1,
+                mal: Some(11),
+            })
+            .unwrap();
         assert_eq!(found.list_id, Some(77));
         let entry = found.entry.unwrap();
-        assert_eq!((entry.status, entry.progress, entry.score_raw), (ListStatus::Watching, 5, 80.0));
+        assert_eq!(
+            (entry.status, entry.progress, entry.score_raw),
+            (ListStatus::Watching, 5, 80.0)
+        );
         assert_eq!(entry.started.as_deref(), Some("2026-01-02"));
-        assert_eq!(w.fetch(Target { media: 2, mal: None }).unwrap(), Remote { entry: None, list_id: None });
+        assert_eq!(
+            w.fetch(Target {
+                media: 2,
+                mal: None
+            })
+            .unwrap(),
+            Remote {
+                entry: None,
+                list_id: None
+            }
+        );
         assert_eq!(mock.requests()[0].body["variables"]["media"], 1);
     }
 
     #[test]
     fn anilist_saves_only_the_fields_that_change() {
-        let mock = Mock::start(vec![("POST /", 200, r#"{"data":{"SaveMediaListEntry":{"id":77}}}"#)]);
+        let mock = Mock::start(vec![(
+            "POST /",
+            200,
+            r#"{"data":{"SaveMediaListEntry":{"id":77}}}"#,
+        )]);
         let account = sample(Provider::Anilist, "a");
         let change = Change {
             status: Some(ListStatus::Completed),
@@ -344,27 +451,54 @@ mod tests {
             score: Some(85.0),
             ..Change::default()
         };
-        writer(&account, &mock).send(Target { media: 1, mal: None }, &change).unwrap();
+        writer(&account, &mock)
+            .send(
+                Target {
+                    media: 1,
+                    mal: None,
+                },
+                &change,
+            )
+            .unwrap();
         let vars = &mock.requests()[0].body["variables"];
         assert_eq!(vars["mediaId"], 1);
         assert_eq!(vars["status"], "COMPLETED");
         assert_eq!(vars["progress"], 12);
         assert_eq!(vars["score"], 85.0);
-        assert_eq!(vars["completedAt"], json!({"year": 2026, "month": 11, "day": 8}));
-        assert!(vars.get("repeat").is_none() && vars.get("startedAt").is_none() && vars.get("notes").is_none());
+        assert_eq!(
+            vars["completedAt"],
+            json!({"year": 2026, "month": 11, "day": 8})
+        );
+        assert!(
+            vars.get("repeat").is_none()
+                && vars.get("startedAt").is_none()
+                && vars.get("notes").is_none()
+        );
     }
 
     #[test]
     fn an_empty_change_sends_nothing() {
         let mock = Mock::start(vec![]);
         let account = sample(Provider::Anilist, "a");
-        writer(&account, &mock).send(Target { media: 1, mal: None }, &Change::default()).unwrap();
+        writer(&account, &mock)
+            .send(
+                Target {
+                    media: 1,
+                    mal: None,
+                },
+                &Change::default(),
+            )
+            .unwrap();
         assert!(mock.requests().is_empty());
     }
 
     #[test]
     fn mal_patches_a_form_and_maps_rewatching() {
-        let mock = Mock::start(vec![("PATCH /anime/11/my_list_status", 200, r#"{"status":"completed"}"#)]);
+        let mock = Mock::start(vec![(
+            "PATCH /anime/11/my_list_status",
+            200,
+            r#"{"status":"completed"}"#,
+        )]);
         let account = sample(Provider::Mal, "m");
         let change = Change {
             status: Some(ListStatus::Rewatching),
@@ -373,7 +507,15 @@ mod tests {
             notes: Some("good & fun".into()),
             ..Change::default()
         };
-        writer(&account, &mock).send(Target { media: 1, mal: Some(11) }, &change).unwrap();
+        writer(&account, &mock)
+            .send(
+                Target {
+                    media: 1,
+                    mal: Some(11),
+                },
+                &change,
+            )
+            .unwrap();
         let sent = &mock.requests()[0];
         assert_eq!(sent.authorization.as_deref(), Some("Bearer secret-access"));
         assert_eq!(
@@ -390,9 +532,17 @@ mod tests {
             r#"{"id":11,"title":"A","num_episodes":12,"nsfw":"white","media_type":"tv","my_list_status":{"status":"on_hold","score":7,"num_episodes_watched":4,"is_rewatching":false,"updated_at":"2024-01-01T00:00:00+00:00"}}"#,
         )]);
         let account = sample(Provider::Mal, "m");
-        let found = writer(&account, &mock).fetch(Target { media: 1, mal: Some(11) }).unwrap();
+        let found = writer(&account, &mock)
+            .fetch(Target {
+                media: 1,
+                mal: Some(11),
+            })
+            .unwrap();
         let entry = found.entry.unwrap();
-        assert_eq!((entry.media, entry.status, entry.progress), (1, ListStatus::Paused, 4));
+        assert_eq!(
+            (entry.media, entry.status, entry.progress),
+            (1, ListStatus::Paused, 4)
+        );
     }
 
     #[test]
@@ -403,7 +553,12 @@ mod tests {
             r#"{"id":22,"title":"B","num_episodes":12}"#,
         )]);
         let account = sample(Provider::Mal, "m");
-        let found = writer(&account, &mock).fetch(Target { media: -22, mal: None }).unwrap();
+        let found = writer(&account, &mock)
+            .fetch(Target {
+                media: -22,
+                mal: None,
+            })
+            .unwrap();
         assert_eq!(found.entry, None);
     }
 
@@ -411,13 +566,27 @@ mod tests {
     fn removing_uses_the_list_id_on_anilist_and_delete_on_mal() {
         let mock = Mock::start(vec![
             ("POST /", 200, ONE),
-            ("POST /", 200, r#"{"data":{"DeleteMediaListEntry":{"deleted":true}}}"#),
+            (
+                "POST /",
+                200,
+                r#"{"data":{"DeleteMediaListEntry":{"deleted":true}}}"#,
+            ),
             ("DELETE /anime/11/my_list_status", 200, "{}"),
         ]);
         let anilist = sample(Provider::Anilist, "a");
-        writer(&anilist, &mock).remove(Target { media: 1, mal: Some(11) }).unwrap();
+        writer(&anilist, &mock)
+            .remove(Target {
+                media: 1,
+                mal: Some(11),
+            })
+            .unwrap();
         let mal = sample(Provider::Mal, "m");
-        writer(&mal, &mock).remove(Target { media: 1, mal: Some(11) }).unwrap();
+        writer(&mal, &mock)
+            .remove(Target {
+                media: 1,
+                mal: Some(11),
+            })
+            .unwrap();
         assert_eq!(mock.requests()[1].body["variables"]["id"], 77);
         assert_eq!(mock.requests().len(), 3);
     }
@@ -425,8 +594,16 @@ mod tests {
     #[test]
     fn setting_a_favourite_toggles_back_when_it_lands_on_the_wrong_side() {
         let mock = Mock::start(vec![
-            ("POST /", 200, r#"{"data":{"ToggleFavourite":{"anime":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":1}]}}}}"#),
-            ("POST /", 200, r#"{"data":{"ToggleFavourite":{"anime":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}"#),
+            (
+                "POST /",
+                200,
+                r#"{"data":{"ToggleFavourite":{"anime":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":1}]}}}}"#,
+            ),
+            (
+                "POST /",
+                200,
+                r#"{"data":{"ToggleFavourite":{"anime":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}"#,
+            ),
         ]);
         let anilist = sample(Provider::Anilist, "a");
         writer(&anilist, &mock).set_favourite(1, false).unwrap();
@@ -443,8 +620,16 @@ mod tests {
     #[test]
     fn favourites_read_and_toggle_on_anilist_only() {
         let mock = Mock::start(vec![
-            ("POST /", 200, r#"{"data":{"Viewer":{"favourites":{"anime":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":1}]}}}}}"#),
-            ("POST /", 200, r#"{"data":{"ToggleFavourite":{"anime":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}"#),
+            (
+                "POST /",
+                200,
+                r#"{"data":{"Viewer":{"favourites":{"anime":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":1}]}}}}}"#,
+            ),
+            (
+                "POST /",
+                200,
+                r#"{"data":{"ToggleFavourite":{"anime":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}"#,
+            ),
         ]);
         let anilist = sample(Provider::Anilist, "a");
         let w = writer(&anilist, &mock);
@@ -458,13 +643,38 @@ mod tests {
     #[test]
     fn a_dead_token_and_a_rate_limit_come_back_as_errors() {
         let mock = Mock::start(vec![
-            ("PATCH /anime/11/my_list_status", 401, r#"{"error":"invalid_token"}"#),
+            (
+                "PATCH /anime/11/my_list_status",
+                401,
+                r#"{"error":"invalid_token"}"#,
+            ),
             ("POST /", 429, r#"{"errors":[{"status":429}]}"#),
         ]);
-        let change = Change { progress: Some(2), ..Change::default() };
+        let change = Change {
+            progress: Some(2),
+            ..Change::default()
+        };
         let mal = sample(Provider::Mal, "m");
-        assert_eq!(writer(&mal, &mock).send(Target { media: 1, mal: Some(11) }, &change), Err(Error::Rejected));
+        assert_eq!(
+            writer(&mal, &mock).send(
+                Target {
+                    media: 1,
+                    mal: Some(11)
+                },
+                &change
+            ),
+            Err(Error::Rejected)
+        );
         let anilist = sample(Provider::Anilist, "a");
-        assert_eq!(writer(&anilist, &mock).send(Target { media: 1, mal: None }, &change), Err(Error::Limited(60)));
+        assert_eq!(
+            writer(&anilist, &mock).send(
+                Target {
+                    media: 1,
+                    mal: None
+                },
+                &change
+            ),
+            Err(Error::Limited(60))
+        );
     }
 }

@@ -226,9 +226,20 @@ impl App {
                     &*self.store,
                     self.series_remote(series.1),
                 );
-                state.apply_list(series.1, |e| super::listwrite::list_key(&self.meta, series.1, e), |show, n| self.list_watched(show, n), |show| {
-                    self.list_entry(show).is_some_and(|e| matches!(e.status, mio_accounts::ListStatus::Watching | mio_accounts::ListStatus::Rewatching))
-                });
+                state.apply_list(
+                    series.1,
+                    |e| super::listwrite::list_key(&self.meta, series.1, e),
+                    |show, n| self.list_watched(show, n),
+                    |show| {
+                        self.list_entry(show).is_some_and(|e| {
+                            matches!(
+                                e.status,
+                                mio_accounts::ListStatus::Watching
+                                    | mio_accounts::ListStatus::Rewatching
+                            )
+                        })
+                    },
+                );
                 let current = self.playing.as_ref().map(|p| &p.key);
                 let watched = state
                     .states

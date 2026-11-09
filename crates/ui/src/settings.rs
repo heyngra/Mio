@@ -520,13 +520,13 @@ fn groups_of(
         Category::Accounts => vec![
             ("", vec![Item::Account(0), Item::Account(1)]),
             (
-            "SYNC",
-            vec![
-                Item::SyncPrimary,
-                Item::MarkWatched,
-                Item::PrivateMode,
-                Item::EpisodeAlerts,
-            ],
+                "SYNC",
+                vec![
+                    Item::SyncPrimary,
+                    Item::MarkWatched,
+                    Item::PrivateMode,
+                    Item::EpisodeAlerts,
+                ],
             ),
         ],
         Category::Player | Category::Updates => Vec::new(),
@@ -1352,15 +1352,27 @@ mod tests {
     fn accounts_has_the_sync_rows_and_they_change_prefs() {
         let mut prefs = Prefs::default();
         let mut state = SettingsState::new(false, false);
-        let at = Category::ALL.iter().position(|c| *c == Category::Accounts).unwrap();
+        let at = Category::ALL
+            .iter()
+            .position(|c| *c == Category::Accounts)
+            .unwrap();
         state.select_category(at);
         let page = state.page(&view(&prefs, &[]));
         assert_eq!(page.groups.len(), 1);
         assert_eq!(page.groups[0].title, "SYNC");
-        let titles: Vec<&str> = page.groups[0].rows.iter().map(|r| r.title.as_str()).collect();
+        let titles: Vec<&str> = page.groups[0]
+            .rows
+            .iter()
+            .map(|r| r.title.as_str())
+            .collect();
         assert_eq!(
             titles,
-            ["Lists and scores from", "Mark watched at", "Private mode", "New episode notifications"]
+            [
+                "Lists and scores from",
+                "Mark watched at",
+                "Private mode",
+                "New episode notifications"
+            ]
         );
         assert_eq!(page.groups[0].rows[0].value, "AniList");
         assert_eq!(page.groups[0].rows[1].value, "80%");
@@ -1400,7 +1412,10 @@ mod tests {
         };
         assert!(prefs.save(&store));
         let back = Prefs::load(&store);
-        assert_eq!((back.mark_watched, back.private_mode, back.episode_alerts), (90, true, false));
+        assert_eq!(
+            (back.mark_watched, back.private_mode, back.episode_alerts),
+            (90, true, false)
+        );
         store.set_setting("mark_watched", "42").unwrap();
         assert_eq!(Prefs::load(&store).mark_watched, 80);
     }

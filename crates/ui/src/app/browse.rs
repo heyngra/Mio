@@ -147,7 +147,11 @@ impl App {
                     Some(Cell::Show(id)) => Some(*id),
                     _ => None,
                 });
-                let badge = if wide { (0, SharedString::new()) } else { self.list_badge(id) };
+                let badge = if wide {
+                    (0, SharedString::new())
+                } else {
+                    self.list_badge(id)
+                };
                 card_data(card, show, art, badge)
             })
             .collect();
@@ -177,10 +181,16 @@ impl App {
             .or_else(|| self.meta.titled(&card.art));
         let Some(show) = show else {
             let cover = match cell {
-                Some(Cell::Show(id)) => self.list_entry(*id).map(|e| e.cover.as_str()).filter(|c| !c.is_empty()),
+                Some(Cell::Show(id)) => self
+                    .list_entry(*id)
+                    .map(|e| e.cover.as_str())
+                    .filter(|c| !c.is_empty()),
                 _ => None,
             };
-            return (None, cover.map_or_else(Image::default, |url| self.meta.image(url, ArtKind::Cover)));
+            return (
+                None,
+                cover.map_or_else(Image::default, |url| self.meta.image(url, ArtKind::Cover)),
+            );
         };
         if !wide {
             return (Some(show), self.meta.image(&show.cover, ArtKind::Cover));
@@ -315,14 +325,31 @@ impl App {
                     LibFilter::Movies => ("", None),
                     LibFilter::Genre => ("sliders-horizontal", None),
                 };
-                let glyph = if on && !matches!(f, LibFilter::Genre | LibFilter::List(_)) { "check" } else { glyph };
+                let glyph = if on && !matches!(f, LibFilter::Genre | LibFilter::List(_)) {
+                    "check"
+                } else {
+                    glyph
+                };
                 FilterItem {
-                    label: if f == LibFilter::Genre { view.genre_label() } else { f.label() }.into(),
-                    icon: if glyph.is_empty() { Default::default() } else { icon(glyph) },
+                    label: if f == LibFilter::Genre {
+                        view.genre_label()
+                    } else {
+                        f.label()
+                    }
+                    .into(),
+                    icon: if glyph.is_empty() {
+                        Default::default()
+                    } else {
+                        icon(glyph)
+                    },
                     count: count.map_or_else(SharedString::new, |n| n.to_string().into()),
                     on,
                     disabled: false,
-                    dot: if let LibFilter::List(status) = f { super::accountsui::badge_status(status) } else { 0 },
+                    dot: if let LibFilter::List(status) = f {
+                        super::accountsui::badge_status(status)
+                    } else {
+                        0
+                    },
                 }
             })
             .collect();
@@ -491,11 +518,16 @@ impl App {
             })
             .collect();
 
-        let (list_status, list_line, my_score) = self.list_summary(show.map(|s| s.id), show.and_then(|s| s.episodes));
+        let (list_status, list_line, my_score) =
+            self.list_summary(show.map(|s| s.id), show.and_then(|s| s.episodes));
         let account = show.is_some() && !self.list_accounts().is_empty();
         Some(SeriesData {
             list_status,
-            list_line: if account && list_status == 0 { "Add to list".into() } else { list_line },
+            list_line: if account && list_status == 0 {
+                "Add to list".into()
+            } else {
+                list_line
+            },
             my_score,
             account,
             favourite: show.map_or(0, |s| self.favourite_state(s.id)),
@@ -946,12 +978,16 @@ impl App {
                 let season = facets.season.as_ref().is_none_or(|(name, y)| {
                     show.is_some_and(|s| s.season == *name && s.year == Some(*y))
                 });
-                let status = facets.status.is_none_or(|st| show.is_some_and(|s| s.status == st.anilist()));
+                let status = facets
+                    .status
+                    .is_none_or(|st| show.is_some_and(|s| s.status == st.anilist()));
                 let list = facets.list.is_none_or(|l| match (l, e.list) {
                     (ListFacet::NotOnList, list) => list.is_none(),
                     (ListFacet::Status(want), Some(have)) => want == have,
                     (ListFacet::Status(mio_accounts::ListStatus::Watching), None) => e.watching,
-                    (ListFacet::Status(mio_accounts::ListStatus::Completed), None) => crate::library::LibraryState::completed_entry(e),
+                    (ListFacet::Status(mio_accounts::ListStatus::Completed), None) => {
+                        crate::library::LibraryState::completed_entry(e)
+                    }
                     _ => false,
                 });
                 text && format && genre && year && season && status && list
@@ -1107,7 +1143,9 @@ impl App {
             .filter(|s| match want {
                 None => true,
                 Some(ListFacet::NotOnList) => self.list_entry(s.id).is_none(),
-                Some(ListFacet::Status(st)) => self.list_entry(s.id).is_some_and(|e| e.status == st),
+                Some(ListFacet::Status(st)) => {
+                    self.list_entry(s.id).is_some_and(|e| e.status == st)
+                }
             })
             .cloned()
             .collect();
@@ -1116,7 +1154,8 @@ impl App {
 
     pub(super) fn search_result_count(&self) -> Option<usize> {
         let kinds = self.search_kinds();
-        if self.search.anilist.loading && self.search.scope != 1 && self.anilist_filter().is_some() {
+        if self.search.anilist.loading && self.search.scope != 1 && self.anilist_filter().is_some()
+        {
             return None;
         }
         Some(kinds.iter().map(|k| self.shelf_len(*k)).sum())
@@ -1889,7 +1928,8 @@ impl App {
             .and_then(|s| self.meta.series(s))
             .map(|s| s.id);
         let mut order = vec![0, 1];
-        if show.is_some_and(|id| !self.list_accounts().is_empty() && self.list_entry(id).is_some()) {
+        if show.is_some_and(|id| !self.list_accounts().is_empty() && self.list_entry(id).is_some())
+        {
             order.push(4);
         }
         if show.is_some_and(|id| self.favourite_state(id) > 0) {
@@ -2119,7 +2159,11 @@ enum SeriesKey {
 fn next_action(from: usize, forward: bool, order: &[usize]) -> usize {
     let at = order.iter().position(|a| *a == from).unwrap_or(0);
     let len = order.len();
-    order[if forward { (at + 1) % len } else { (at + len - 1) % len }]
+    order[if forward {
+        (at + 1) % len
+    } else {
+        (at + len - 1) % len
+    }]
 }
 
 fn series_key(state: &mut SeriesState, input: Input, long: bool, order: &[usize]) -> SeriesKey {
@@ -2257,7 +2301,11 @@ mod tests {
     #[test]
     fn list_progress_ticks_local_and_remote_episodes_and_moves_continue() {
         let show = series();
-        let remote = vec![crate::series::Remote { season: 1, show: 42, count: 5 }];
+        let remote = vec![crate::series::Remote {
+            season: 1,
+            show: 42,
+            count: 5,
+        }];
         let store = MemoryStore::new();
         let mut state = SeriesState::open(0, &show, &store, remote);
         assert_eq!(state.rows.len(), 5);

@@ -53,7 +53,9 @@ impl App {
     pub(super) fn first_run_view(&self) -> bool {
         match self.screen {
             Screen::Wifi if self.password_for.is_some() => true,
-            Screen::Keyboard | Screen::Theme | Screen::Wifi | Screen::SignInStep => self.onboarding.is_some(),
+            Screen::Keyboard | Screen::Theme | Screen::Wifi | Screen::SignInStep => {
+                self.onboarding.is_some()
+            }
             _ => false,
         }
     }

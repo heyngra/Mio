@@ -5,7 +5,12 @@ use super::{App, ListFacet, SearchStatus, with_app};
 use crate::input::{Input, Key};
 use crate::{FacetChip, StatusFacet};
 
-const TOP: [ListStatus; 4] = [ListStatus::Watching, ListStatus::Planning, ListStatus::Completed, ListStatus::Rewatching];
+const TOP: [ListStatus; 4] = [
+    ListStatus::Watching,
+    ListStatus::Planning,
+    ListStatus::Completed,
+    ListStatus::Rewatching,
+];
 
 pub(super) fn wire(ui: &crate::AppWindow) {
     let g = ui.global::<StatusFacet>();
@@ -27,10 +32,20 @@ fn list_rows(account: bool) -> (Vec<ListFacet>, Vec<ListFacet>) {
     if account {
         (
             TOP.into_iter().map(ListFacet::Status).collect(),
-            vec![ListFacet::Status(ListStatus::Paused), ListFacet::Status(ListStatus::Dropped), ListFacet::NotOnList],
+            vec![
+                ListFacet::Status(ListStatus::Paused),
+                ListFacet::Status(ListStatus::Dropped),
+                ListFacet::NotOnList,
+            ],
         )
     } else {
-        (vec![ListFacet::Status(ListStatus::Watching), ListFacet::Status(ListStatus::Completed)], Vec::new())
+        (
+            vec![
+                ListFacet::Status(ListStatus::Watching),
+                ListFacet::Status(ListStatus::Completed),
+            ],
+            Vec::new(),
+        )
     }
 }
 
@@ -93,15 +108,25 @@ impl App {
             *focus = index;
         }
         let rows = self.facet_targets();
-        let Some(target) = rows.iter().flatten().nth(index) else { return };
+        let Some(target) = rows.iter().flatten().nth(index) else {
+            return;
+        };
         match target {
             Target::Airing(s) => {
                 let facets = &mut self.search.facets;
-                facets.status = if facets.status == Some(*s) { None } else { Some(*s) };
+                facets.status = if facets.status == Some(*s) {
+                    None
+                } else {
+                    Some(*s)
+                };
             }
             Target::List(l) => {
                 let facets = &mut self.search.facets;
-                facets.list = if facets.list == Some(*l) { None } else { Some(*l) };
+                facets.list = if facets.list == Some(*l) {
+                    None
+                } else {
+                    Some(*l)
+                };
             }
             Target::Clear => return self.status_facet_clear(),
             Target::Done => return self.close_status_facet(),
@@ -122,7 +147,11 @@ impl App {
         let account = self.facet_account();
         let airing: Vec<FacetChip> = SearchStatus::ALL
             .into_iter()
-            .map(|s| FacetChip { label: s.label().into(), dot: 0, on: facets.status == Some(s) })
+            .map(|s| FacetChip {
+                label: s.label().into(),
+                dot: 0,
+                on: facets.status == Some(s),
+            })
             .collect();
         let chip = |l: ListFacet| FacetChip {
             label: l.label().into(),
@@ -134,8 +163,12 @@ impl App {
         };
         let (top, bottom) = list_rows(account);
         g.set_airing(ModelRc::new(VecModel::from(airing)));
-        g.set_list_top(ModelRc::new(VecModel::from(top.into_iter().map(chip).collect::<Vec<_>>())));
-        g.set_list_bottom(ModelRc::new(VecModel::from(bottom.into_iter().map(chip).collect::<Vec<_>>())));
+        g.set_list_top(ModelRc::new(VecModel::from(
+            top.into_iter().map(chip).collect::<Vec<_>>(),
+        )));
+        g.set_list_bottom(ModelRc::new(VecModel::from(
+            bottom.into_iter().map(chip).collect::<Vec<_>>(),
+        )));
         g.set_list_title(if account { "MY LIST" } else { "HISTORY" }.into());
         g.set_show_label(match self.search_result_count() {
             Some(1) => "Show 1 result".into(),
@@ -147,7 +180,9 @@ impl App {
     }
 
     pub(super) fn input_status_facet(&mut self, input: Input) -> bool {
-        let Some(focus) = self.status_facet else { return false };
+        let Some(focus) = self.status_facet else {
+            return false;
+        };
         let rows = self.facet_targets();
         let mut at = (0, 0);
         let mut seen = 0;
@@ -158,7 +193,9 @@ impl App {
             }
             seen += row.len();
         }
-        let flat = |r: usize, c: usize| rows[..r].iter().map(Vec::len).sum::<usize>() + c.min(rows[r].len() - 1);
+        let flat = |r: usize, c: usize| {
+            rows[..r].iter().map(Vec::len).sum::<usize>() + c.min(rows[r].len() - 1)
+        };
         let next = match input.key {
             Key::Left => flat(at.0, at.1.saturating_sub(1)),
             Key::Right => flat(at.0, at.1 + 1),

@@ -93,7 +93,9 @@ impl Account {
     }
 
     pub fn wants_refresh(&self, now: u64) -> bool {
-        self.provider == Provider::Mal && self.refresh_token.is_some() && self.expires_at <= now + REFRESH_AHEAD
+        self.provider == Provider::Mal
+            && self.refresh_token.is_some()
+            && self.expires_at <= now + REFRESH_AHEAD
     }
 }
 

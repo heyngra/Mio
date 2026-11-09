@@ -29,11 +29,21 @@ pub(super) fn wire(ui: &crate::AppWindow) {
     });
 }
 
-pub(super) fn status_change(status: ListStatus, cached: Option<&Entry>, episodes: Option<u32>, day: &str) -> Change {
-    let mut change = Change { status: Some(status), ..Change::default() };
+pub(super) fn status_change(
+    status: ListStatus,
+    cached: Option<&Entry>,
+    episodes: Option<u32>,
+    day: &str,
+) -> Change {
+    let mut change = Change {
+        status: Some(status),
+        ..Change::default()
+    };
     match status {
         ListStatus::Completed => {
-            change.progress = episodes.or(cached.and_then(|e| e.episodes)).filter(|n| *n > 0);
+            change.progress = episodes
+                .or(cached.and_then(|e| e.episodes))
+                .filter(|n| *n > 0);
             if cached.is_none_or(|e| e.finished.is_none()) {
                 change.finished = Some(day.to_string());
             }
@@ -58,12 +68,17 @@ impl App {
     pub(super) fn list_accounts(&self) -> Vec<Provider> {
         Provider::ALL
             .into_iter()
-            .filter(|p| self.accounts.list.get(*p).is_some() && !self.accounts.list.is_signed_out(*p))
+            .filter(|p| {
+                self.accounts.list.get(*p).is_some() && !self.accounts.list.is_signed_out(*p)
+            })
             .collect()
     }
 
     pub(super) fn accounts_for(&self, show: i64) -> Vec<Provider> {
-        self.list_accounts().into_iter().filter(|p| *p != Provider::Anilist || show > 0).collect()
+        self.list_accounts()
+            .into_iter()
+            .filter(|p| *p != Provider::Anilist || show > 0)
+            .collect()
     }
 
     pub(super) fn open_list_menu(&mut self, target: ListTarget) {
@@ -71,15 +86,27 @@ impl App {
             return;
         }
         let current = self.list_entry(target.show).map(|e| e.status);
-        let focus = current.and_then(|s| ListStatus::ALL.iter().position(|x| *x == s)).unwrap_or(0);
-        self.accounts.menu = Some(MenuState { target, focus, edit: false });
+        let focus = current
+            .and_then(|s| ListStatus::ALL.iter().position(|x| *x == s))
+            .unwrap_or(0);
+        self.accounts.menu = Some(MenuState {
+            target,
+            focus,
+            edit: false,
+        });
         self.sync_list_menu();
     }
 
     pub(super) fn open_status_picker(&mut self, target: ListTarget) {
         let current = self.edit_status();
-        let focus = current.and_then(|s| ListStatus::ALL.iter().position(|x| *x == s)).unwrap_or(0);
-        self.accounts.menu = Some(MenuState { target, focus, edit: true });
+        let focus = current
+            .and_then(|s| ListStatus::ALL.iter().position(|x| *x == s))
+            .unwrap_or(0);
+        self.accounts.menu = Some(MenuState {
+            target,
+            focus,
+            edit: true,
+        });
         self.sync_list_menu();
     }
 
@@ -89,7 +116,8 @@ impl App {
     }
 
     fn menu_len(&self, menu: &MenuState) -> usize {
-        ListStatus::ALL.len() + usize::from(!menu.edit && self.list_entry(menu.target.show).is_some())
+        ListStatus::ALL.len()
+            + usize::from(!menu.edit && self.list_entry(menu.target.show).is_some())
     }
 
     pub(super) fn sync_list_menu(&self) {
@@ -99,10 +127,18 @@ impl App {
             g.set_open(false);
             return;
         };
-        let current = if menu.edit { self.edit_status() } else { self.list_entry(menu.target.show).map(|e| e.status) };
+        let current = if menu.edit {
+            self.edit_status()
+        } else {
+            self.list_entry(menu.target.show).map(|e| e.status)
+        };
         let items: Vec<FacetChip> = ListStatus::ALL
             .into_iter()
-            .map(|s| FacetChip { label: s.label().into(), dot: super::accountsui::badge_status(s), on: current == Some(s) })
+            .map(|s| FacetChip {
+                label: s.label().into(),
+                dot: super::accountsui::badge_status(s),
+                on: current == Some(s),
+            })
             .collect();
         g.set_items(ModelRc::new(VecModel::from(items)));
         g.set_removable(!menu.edit && current.is_some());
@@ -111,7 +147,9 @@ impl App {
     }
 
     fn list_menu_picked(&mut self, index: usize) {
-        let Some(menu) = self.accounts.menu.take() else { return };
+        let Some(menu) = self.accounts.menu.take() else {
+            return;
+        };
         self.sync_list_menu();
         let target = menu.target;
         if menu.edit {
@@ -124,7 +162,12 @@ impl App {
         match ListStatus::ALL.get(index) {
             Some(status) => {
                 for provider in self.accounts_for(target.show) {
-                    let cached = self.accounts.lists.get(&provider).and_then(|l| l.get(target.show)).cloned();
+                    let cached = self
+                        .accounts
+                        .lists
+                        .get(&provider)
+                        .and_then(|l| l.get(target.show))
+                        .cloned();
                     if cached.as_ref().is_some_and(|e| e.status == *status) {
                         continue;
                     }
@@ -141,7 +184,9 @@ impl App {
     }
 
     pub(super) fn input_list_menu(&mut self, input: Input) -> bool {
-        let Some(menu) = &self.accounts.menu else { return false };
+        let Some(menu) = &self.accounts.menu else {
+            return false;
+        };
         let len = self.menu_len(menu);
         let focus = menu.focus;
         match input.key {
@@ -184,7 +229,9 @@ impl App {
         if self.favourite_state(show) == 0 || self.accounts.favourites.contains_key(&show) {
             return;
         }
-        let Some(account) = self.accounts.list.get(Provider::Anilist).cloned() else { return };
+        let Some(account) = self.accounts.list.get(Provider::Anilist).cloned() else {
+            return;
+        };
         self.accounts.favourites.insert(show, false);
         std::thread::Builder::new()
             .name("favourite".into())
@@ -214,7 +261,13 @@ mod tests {
         assert_eq!(change.finished.as_deref(), Some("2026-11-08"));
         assert_eq!(change.started.as_deref(), Some("2026-11-08"));
         let change = status_change(ListStatus::Dropped, None, Some(12), "2026-11-08");
-        assert_eq!(change, Change { status: Some(ListStatus::Dropped), ..Change::default() });
+        assert_eq!(
+            change,
+            Change {
+                status: Some(ListStatus::Dropped),
+                ..Change::default()
+            }
+        );
         let done = Entry {
             media: 1,
             mal: None,
@@ -236,6 +289,13 @@ mod tests {
             format: None,
         };
         let change = status_change(ListStatus::Rewatching, Some(&done), Some(12), "2026-11-08");
-        assert_eq!(change, Change { status: Some(ListStatus::Rewatching), progress: Some(0), ..Change::default() });
+        assert_eq!(
+            change,
+            Change {
+                status: Some(ListStatus::Rewatching),
+                progress: Some(0),
+                ..Change::default()
+            }
+        );
     }
 }

@@ -1,6 +1,9 @@
 use std::time::Duration;
 
-use mio_accounts::{Change, Decision, Entry, Job, Kind, ListStatus, Outcome, Provider, Queue, Writer, decide, now, run};
+use mio_accounts::{
+    Change, Decision, Entry, Job, Kind, ListStatus, Outcome, Provider, Queue, Writer, decide, now,
+    run,
+};
 use mio_anilist::Show;
 use mio_anilist::pace::Priority;
 
@@ -61,29 +64,43 @@ fn blank(show: i64, mal: Option<i64>, title: &str, episodes: Option<u32>) -> Ent
 }
 
 fn known_total(show: &Show) -> Option<u32> {
-    show.episodes.filter(|n| *n > 0).or_else(|| show.next_episode.map(|n| n.saturating_sub(1)))
+    show.episodes
+        .filter(|n| *n > 0)
+        .or_else(|| show.next_episode.map(|n| n.saturating_sub(1)))
 }
 
 fn season_neighbour<'a>(show: &'a Show, relation: &str) -> Option<&'a Show> {
     show.related
         .iter()
-        .find(|r| r.relation == relation && matches!(r.show.format.as_str(), "TV" | "TV_SHORT" | "ONA"))
+        .find(|r| {
+            r.relation == relation && matches!(r.show.format.as_str(), "TV" | "TV_SHORT" | "ONA")
+        })
         .map(|r| &r.show)
 }
 
-pub(super) fn map_episode<'a>(lookup: impl Fn(i64) -> Option<&'a Show>, show: i64, number: u32) -> Option<(i64, u32)> {
+pub(super) fn map_episode<'a>(
+    lookup: impl Fn(i64) -> Option<&'a Show>,
+    show: i64,
+    number: u32,
+) -> Option<(i64, u32)> {
     let first = lookup(show)?;
     let total = known_total(first)?;
     if number <= total {
         return Some((show, number));
     }
-    if let Some((episode, _)) = first.episode_info.iter().find(|(e, i)| i.absolute_number == Some(number) && **e <= total) {
+    if let Some((episode, _)) = first
+        .episode_info
+        .iter()
+        .find(|(e, i)| i.absolute_number == Some(number) && **e <= total)
+    {
         return Some((show, *episode));
     }
     let mut base = 0;
     let mut cursor = first;
     for _ in 0..16 {
-        let Some(prequel) = season_neighbour(cursor, "PREQUEL") else { break };
+        let Some(prequel) = season_neighbour(cursor, "PREQUEL") else {
+            break;
+        };
         cursor = lookup(prequel.id)?;
         base += known_total(cursor)?;
     }
@@ -101,7 +118,11 @@ pub(super) fn map_episode<'a>(lookup: impl Fn(i64) -> Option<&'a Show>, show: i6
     None
 }
 
-pub(super) fn list_key(meta: &crate::meta::Meta, series: &mio_core::library::Series, episode: &mio_core::library::Episode) -> Option<(i64, u32)> {
+pub(super) fn list_key(
+    meta: &crate::meta::Meta,
+    series: &mio_core::library::Series,
+    episode: &mio_core::library::Episode,
+) -> Option<(i64, u32)> {
     let (show, number) = meta.episode_key(series, episode)?.parse_al()?;
     map_episode(|id| meta.full(id), show, number)
 }
@@ -110,11 +131,17 @@ impl App {
     fn signed_in(&self) -> Vec<Provider> {
         Provider::ALL
             .into_iter()
-            .filter(|p| self.accounts.list.get(*p).is_some() && !self.accounts.list.is_signed_out(*p))
+            .filter(|p| {
+                self.accounts.list.get(*p).is_some() && !self.accounts.list.is_signed_out(*p)
+            })
             .collect()
     }
 
-    pub(super) fn key_on_list(&self, key: &mio_core::media::MediaKey, series: Option<usize>) -> Option<(i64, u32)> {
+    pub(super) fn key_on_list(
+        &self,
+        key: &mio_core::media::MediaKey,
+        series: Option<usize>,
+    ) -> Option<(i64, u32)> {
         if let Some(found) = key.parse_al() {
             return Some(found);
         }
@@ -123,10 +150,17 @@ impl App {
         list_key(&self.meta, series, episode)
     }
 
-    pub(super) fn key_for_write(&self, key: &mio_core::media::MediaKey, series: Option<usize>) -> Option<(i64, u32)> {
+    pub(super) fn key_for_write(
+        &self,
+        key: &mio_core::media::MediaKey,
+        series: Option<usize>,
+    ) -> Option<(i64, u32)> {
         let found = self.key_on_list(key, series);
         if found.is_none() {
-            eprintln!("accounts: not sure which list entry {} is, writing nothing", key.0);
+            eprintln!(
+                "accounts: not sure which list entry {} is, writing nothing",
+                key.0
+            );
         }
         found
     }
@@ -145,18 +179,24 @@ impl App {
     }
 
     pub(super) fn watched_point(&mut self, position: f64, duration: f64) {
-        let Some(playing) = self.playing.as_mut() else { return };
+        let Some(playing) = self.playing.as_mut() else {
+            return;
+        };
         if !playing.chain_asked {
             playing.chain_asked = true;
             let (key, series) = (playing.key.clone(), playing.series);
             let _ = self.key_on_list(&key, series);
         }
-        let Some(playing) = self.playing.as_mut() else { return };
+        let Some(playing) = self.playing.as_mut() else {
+            return;
+        };
         if playing.listed || duration <= 0.0 {
             return;
         }
         let share = f64::from(self.prefs.mark_watched) / 100.0;
-        let ending = mio_core::chapters::ending(&self.pstate.chapters).map(|c| c.start).filter(|s| *s > duration * 0.5);
+        let ending = mio_core::chapters::ending(&self.pstate.chapters)
+            .map(|c| c.start)
+            .filter(|s| *s > duration * 0.5);
         if position < duration * share && ending.is_none_or(|start| position < start) {
             return;
         }
@@ -185,20 +225,42 @@ impl App {
     pub(super) fn list_played(&mut self, played: Played) {
         let mut asks = Vec::new();
         let day = today();
-        for provider in self.signed_in().into_iter().filter(|p| *p != Provider::Anilist || played.show > 0) {
-            let cached = self.accounts.lists.get(&provider).and_then(|l| l.get(played.show)).cloned();
+        for provider in self
+            .signed_in()
+            .into_iter()
+            .filter(|p| *p != Provider::Anilist || played.show > 0)
+        {
+            let cached = self
+                .accounts
+                .lists
+                .get(&provider)
+                .and_then(|l| l.get(played.show))
+                .cloned();
             let decision = decide(cached.as_ref(), played.episode, played.total, &day);
             let label = match &decision {
                 Decision::Nothing => "nothing",
                 Decision::Write(_) => "write",
                 Decision::Ask(_) => "ask",
             };
-            eprintln!("accounts: {} episode {} of {}: {label}", provider.slug(), played.episode, played.show);
+            eprintln!(
+                "accounts: {} episode {} of {}: {label}",
+                provider.slug(),
+                played.episode,
+                played.show
+            );
             match decision {
                 Decision::Nothing => {}
                 Decision::Write(change) => {
                     self.cache_change(provider, &played, cached, &change);
-                    self.queue_job(provider, played.show, played.mal, Kind::Watched { episode: played.episode, total: played.total });
+                    self.queue_job(
+                        provider,
+                        played.show,
+                        played.mal,
+                        Kind::Watched {
+                            episode: played.episode,
+                            total: played.total,
+                        },
+                    );
                 }
                 Decision::Ask(change) => asks.push((provider, change, cached.map(|e| e.status))),
             }
@@ -223,7 +285,9 @@ impl App {
         if self.screen == Screen::Player {
             return;
         }
-        let Some(ask) = self.accounts.ask.as_mut().filter(|a| !a.shown) else { return };
+        let Some(ask) = self.accounts.ask.as_mut().filter(|a| !a.shown) else {
+            return;
+        };
         ask.shown = true;
         let was = ask.changes[0].2.map_or("", ListStatus::label);
         let body = format!("{} · {was}", ask.title);
@@ -237,21 +301,56 @@ impl App {
     }
 
     pub(super) fn list_move(&mut self) {
-        let Some(ask) = self.accounts.ask.take() else { return };
-        let played = Played { show: ask.show, episode: 0, total: ask.episodes, mal: ask.mal, title: ask.title };
+        let Some(ask) = self.accounts.ask.take() else {
+            return;
+        };
+        let played = Played {
+            show: ask.show,
+            episode: 0,
+            total: ask.episodes,
+            mal: ask.mal,
+            title: ask.title,
+        };
         for (provider, change, seen) in ask.changes {
-            let cached = self.accounts.lists.get(&provider).and_then(|l| l.get(played.show)).cloned();
+            let cached = self
+                .accounts
+                .lists
+                .get(&provider)
+                .and_then(|l| l.get(played.show))
+                .cloned();
             self.cache_change(provider, &played, cached, &change);
-            self.queue_job(provider, played.show, played.mal, Kind::Edit { change, seen });
+            self.queue_job(
+                provider,
+                played.show,
+                played.mal,
+                Kind::Edit { change, seen },
+            );
         }
         self.lists_touched();
     }
 
-    pub(super) fn list_edit(&mut self, provider: Provider, show: i64, mal: Option<i64>, change: Change) {
-        let cached = self.accounts.lists.get(&provider).and_then(|l| l.get(show)).cloned();
+    pub(super) fn list_edit(
+        &mut self,
+        provider: Provider,
+        show: i64,
+        mal: Option<i64>,
+        change: Change,
+    ) {
+        let cached = self
+            .accounts
+            .lists
+            .get(&provider)
+            .and_then(|l| l.get(show))
+            .cloned();
         let seen = cached.as_ref().map(|e| e.status);
         let title = cached.as_ref().map(|e| e.title.clone()).unwrap_or_default();
-        let played = Played { show, episode: 0, total: cached.as_ref().and_then(|e| e.episodes), mal, title };
+        let played = Played {
+            show,
+            episode: 0,
+            total: cached.as_ref().and_then(|e| e.episodes),
+            mal,
+            title,
+        };
         self.cache_change(provider, &played, cached, &change);
         self.queue_job(provider, show, mal, Kind::Edit { change, seen });
         self.lists_touched();
@@ -273,9 +372,18 @@ impl App {
         }
     }
 
-    fn cache_change(&mut self, provider: Provider, played: &Played, cached: Option<Entry>, change: &Change) {
-        let Some(list) = self.accounts.lists.get_mut(&provider) else { return };
-        let mut entry = cached.unwrap_or_else(|| blank(played.show, played.mal, &played.title, played.total));
+    fn cache_change(
+        &mut self,
+        provider: Provider,
+        played: &Played,
+        cached: Option<Entry>,
+        change: &Change,
+    ) {
+        let Some(list) = self.accounts.lists.get_mut(&provider) else {
+            return;
+        };
+        let mut entry =
+            cached.unwrap_or_else(|| blank(played.show, played.mal, &played.title, played.total));
         change.apply(&mut entry);
         entry.updated_at = now();
         match list.entries.iter_mut().find(|e| e.media == entry.media) {
@@ -297,9 +405,20 @@ impl App {
 
     fn queue_job(&mut self, provider: Provider, media: i64, mal: Option<i64>, kind: Kind) {
         let mal = mal.or_else(|| {
-            self.accounts.lists.values().find_map(|l| l.get(media).and_then(|e| e.mal))
+            self.accounts
+                .lists
+                .values()
+                .find_map(|l| l.get(media).and_then(|e| e.mal))
         });
-        self.accounts.queue.push(Job { provider, media, mal, kind, created_at: now(), attempts: 0, next_at: 0 });
+        self.accounts.queue.push(Job {
+            provider,
+            media,
+            mal,
+            kind,
+            created_at: now(),
+            attempts: 0,
+            next_at: 0,
+        });
         self.save_queue();
         self.drain_queue();
     }
@@ -376,15 +495,24 @@ impl App {
             .map(|j| j.next_at.saturating_sub(at).max(RETRY_FLOOR))
             .min();
         match next {
-            Some(wait) => self.accounts.queue_timer.start(slint::TimerMode::SingleShot, Duration::from_secs(wait), || {
-                with_app(App::drain_queue);
-            }),
+            Some(wait) => self.accounts.queue_timer.start(
+                slint::TimerMode::SingleShot,
+                Duration::from_secs(wait),
+                || {
+                    with_app(App::drain_queue);
+                },
+            ),
             None => self.accounts.queue_timer.stop(),
         }
     }
 
     fn queue_settled(&mut self, job: Job, outcome: Outcome) {
-        eprintln!("accounts: {} write for {} {:?}", job.provider.slug(), job.media, outcome_name(&outcome));
+        eprintln!(
+            "accounts: {} write for {} {:?}",
+            job.provider.slug(),
+            job.media,
+            outcome_name(&outcome)
+        );
         self.accounts.queue.settle(&job, &outcome, now());
         self.save_queue();
         match outcome {
@@ -451,7 +579,11 @@ mod tests {
                 .iter()
                 .map(|(relation, other)| Related {
                     relation: (*relation).into(),
-                    show: Show { id: *other, format: "TV".into(), ..Show::default() },
+                    show: Show {
+                        id: *other,
+                        format: "TV".into(),
+                        ..Show::default()
+                    },
                 })
                 .collect(),
             ..Show::default()
@@ -469,21 +601,34 @@ mod tests {
 
     #[test]
     fn an_absolute_number_walks_to_the_sequel() {
-        let shows = [show(1, 12, &[("SEQUEL", 2)]), show(2, 13, &[("PREQUEL", 1), ("SEQUEL", 3)]), show(3, 10, &[("PREQUEL", 2)])];
+        let shows = [
+            show(1, 12, &[("SEQUEL", 2)]),
+            show(2, 13, &[("PREQUEL", 1), ("SEQUEL", 3)]),
+            show(3, 10, &[("PREQUEL", 2)]),
+        ];
         assert_eq!(map(&shows, 1, 14), Some((2, 2)));
         assert_eq!(map(&shows, 1, 30), Some((3, 5)));
     }
 
     #[test]
     fn a_later_season_subtracts_what_came_before() {
-        let shows = [show(1, 12, &[("SEQUEL", 2)]), show(2, 13, &[("PREQUEL", 1)])];
+        let shows = [
+            show(1, 12, &[("SEQUEL", 2)]),
+            show(2, 13, &[("PREQUEL", 1)]),
+        ];
         assert_eq!(map(&shows, 2, 14), Some((2, 2)));
     }
 
     #[test]
     fn the_episode_table_gives_the_season_number() {
         let mut season = show(2, 13, &[]);
-        season.episode_info.insert(2, EpisodeInfo { absolute_number: Some(14), ..EpisodeInfo::default() });
+        season.episode_info.insert(
+            2,
+            EpisodeInfo {
+                absolute_number: Some(14),
+                ..EpisodeInfo::default()
+            },
+        );
         assert_eq!(map(&[season], 2, 14), Some((2, 2)));
     }
 

@@ -4,7 +4,10 @@ use std::time::{Duration, Instant};
 
 use std::collections::HashMap;
 
-use mio_accounts::{Account, Accounts, Error, Gate, List, ListStatus, Poll, Provider, SignIn, Started, fetch_profile, now, pull};
+use mio_accounts::{
+    Account, Accounts, Error, Gate, List, ListStatus, Poll, Provider, SignIn, Started,
+    fetch_profile, now, pull,
+};
 use mio_anilist::pace::Priority;
 use slint::{Color, ComponentHandle, ModelRc, SharedString, VecModel};
 
@@ -90,7 +93,10 @@ fn qr(url: &str) -> (Vec<bool>, i32) {
     match qrcodegen::QrCode::encode_text(url, qrcodegen::QrCodeEcc::Low) {
         Ok(code) => {
             let size = code.size();
-            let cells = (0..size).flat_map(|y| (0..size).map(move |x| (x, y))).map(|(x, y)| code.get_module(x, y)).collect();
+            let cells = (0..size)
+                .flat_map(|y| (0..size).map(move |x| (x, y)))
+                .map(|(x, y)| code.get_module(x, y))
+                .collect();
             (cells, size)
         }
         Err(_) => (Vec::new(), 25),
@@ -102,7 +108,12 @@ fn work(provider: Provider, generation: u64, stop: Arc<AtomicBool>) {
     let started = match client.start(provider) {
         Ok(started) => started,
         Err(Error::Unreachable) => return post(generation, Step::Unreachable),
-        Err(_) => return post(generation, Step::Refused(format!("{} sign-in isn't available", provider.name()))),
+        Err(_) => {
+            return post(
+                generation,
+                Step::Refused(format!("{} sign-in isn't available", provider.name())),
+            );
+        }
     };
     let session = started.session.clone();
     let deadline = Instant::now() + Duration::from_secs(started.expires_in);
@@ -114,7 +125,9 @@ fn work(provider: Provider, generation: u64, stop: Arc<AtomicBool>) {
             return post(generation, Step::Refused("Sign-in expired".into()));
         }
         match client.poll(provider, &session, scanned) {
-            Ok(Poll::Pending { scanned: now_scanned }) => {
+            Ok(Poll::Pending {
+                scanned: now_scanned,
+            }) => {
                 failures = 0;
                 if now_scanned && !scanned {
                     scanned = true;
@@ -128,8 +141,12 @@ fn work(provider: Provider, generation: u64, stop: Arc<AtomicBool>) {
                 }
                 return post(generation, Step::Done(account));
             }
-            Ok(Poll::Denied(message) | Poll::Failed(message)) => return post(generation, Step::Refused(message)),
-            Err(Error::Expired) => return post(generation, Step::Refused("Sign-in expired".into())),
+            Ok(Poll::Denied(message) | Poll::Failed(message)) => {
+                return post(generation, Step::Refused(message));
+            }
+            Err(Error::Expired) => {
+                return post(generation, Step::Refused("Sign-in expired".into()));
+            }
             Err(_) => {
                 failures += 1;
                 if failures >= POLL_FAILURES {
@@ -163,7 +180,12 @@ fn check(jobs: Vec<(Account, Option<List>)>, full: bool) {
             }
             Err(_) => {}
         }
-        let list = match pull(&account, previous.as_ref(), now(), &Paced(Priority::Background)) {
+        let list = match pull(
+            &account,
+            previous.as_ref(),
+            now(),
+            &Paced(Priority::Background),
+        ) {
             Ok(list) => {
                 let counts: Vec<String> = mio_accounts::ListStatus::ALL
                     .into_iter()
@@ -184,7 +206,10 @@ fn check(jobs: Vec<(Account, Option<List>)>, full: bool) {
                 continue;
             }
             Err(e) => {
-                eprintln!("accounts: {} list pull failed: {e}", account.provider.slug());
+                eprintln!(
+                    "accounts: {} list pull failed: {e}",
+                    account.provider.slug()
+                );
                 None
             }
         };
@@ -234,7 +259,10 @@ pub(super) fn list_meta(entry: &mio_accounts::Entry) -> String {
 }
 
 pub(super) fn badge_status(status: ListStatus) -> i32 {
-    ListStatus::ALL.iter().position(|s| *s == status).map_or(0, |i| i as i32 + 1)
+    ListStatus::ALL
+        .iter()
+        .position(|s| *s == status)
+        .map_or(0, |i| i as i32 + 1)
 }
 
 pub(super) fn badge_progress(entry: &mio_accounts::Entry) -> String {
@@ -269,7 +297,12 @@ impl App {
         self.accounts.list = Accounts::load(&*self.store);
         self.load_queue();
         for provider in Provider::ALL {
-            if let Some(list) = self.accounts.list.get(provider).and_then(|a| List::load(&*self.store, a)) {
+            if let Some(list) = self
+                .accounts
+                .list
+                .get(provider)
+                .and_then(|a| List::load(&*self.store, a))
+            {
                 self.accounts.lists.insert(provider, list);
             }
         }
@@ -301,7 +334,12 @@ impl App {
         providers
             .iter()
             .filter(|p| !self.accounts.list.is_signed_out(**p))
-            .filter_map(|p| self.accounts.list.get(*p).map(|a| (a.clone(), self.accounts.lists.get(p).cloned())))
+            .filter_map(|p| {
+                self.accounts
+                    .list
+                    .get(*p)
+                    .map(|a| (a.clone(), self.accounts.lists.get(p).cloned()))
+            })
             .collect()
     }
 
@@ -314,7 +352,11 @@ impl App {
     }
 
     pub(super) fn accounts_tick(&mut self) {
-        if self.accounts.checked_at.is_some_and(|at| at.elapsed() >= PULL_EVERY) {
+        if self
+            .accounts
+            .checked_at
+            .is_some_and(|at| at.elapsed() >= PULL_EVERY)
+        {
             self.check_accounts();
         }
     }
@@ -328,7 +370,12 @@ impl App {
     fn account_checked(&mut self, checked: Checked) {
         match checked {
             Checked::Fresh(account, list) => {
-                if self.accounts.list.get(account.provider).is_some_and(|a| a.user_id == account.user_id) {
+                if self
+                    .accounts
+                    .list
+                    .get(account.provider)
+                    .is_some_and(|a| a.user_id == account.user_id)
+                {
                     let provider = account.provider;
                     self.accounts.list.put(*account);
                     self.save_accounts();
@@ -348,12 +395,17 @@ impl App {
     }
 
     pub(super) fn account_rejected(&mut self, provider: Provider) {
-        if self.accounts.list.get(provider).is_some() && !self.accounts.list.is_signed_out(provider) {
+        if self.accounts.list.get(provider).is_some() && !self.accounts.list.is_signed_out(provider)
+        {
             self.accounts.list.mark_signed_out(provider);
             self.save_accounts();
             self.push_toast(
-                Toast::new(Kind::Warn, "log-out", format!("{} signed out", provider.name()))
-                    .action("Sign in", Action::SignIn(provider.index())),
+                Toast::new(
+                    Kind::Warn,
+                    "log-out",
+                    format!("{} signed out", provider.name()),
+                )
+                .action("Sign in", Action::SignIn(provider.index())),
             );
             self.refresh_account_views();
         }
@@ -366,7 +418,10 @@ impl App {
     }
 
     pub(super) fn accounts_primary_name(&self) -> String {
-        self.accounts.list.primary.map_or_else(|| "No account".into(), |p| p.name().into())
+        self.accounts
+            .list
+            .primary
+            .map_or_else(|| "No account".into(), |p| p.name().into())
     }
 
     pub(super) fn primary_list(&self) -> Option<&List> {
@@ -381,7 +436,11 @@ impl App {
         self.primary_list()?.get(show)
     }
 
-    pub(super) fn list_summary(&self, show: Option<i64>, episodes: Option<u32>) -> (i32, SharedString, SharedString) {
+    pub(super) fn list_summary(
+        &self,
+        show: Option<i64>,
+        episodes: Option<u32>,
+    ) -> (i32, SharedString, SharedString) {
         let Some(entry) = show.and_then(|id| self.list_entry(id)) else {
             return (0, SharedString::new(), SharedString::new());
         };
@@ -407,11 +466,21 @@ impl App {
     }
 
     pub(super) fn apply_series_list(&mut self) {
-        if let Some(show) = self.series.as_ref().and_then(|s| self.library.series.get(s.index)).and_then(|s| self.meta.series(s)).map(|s| s.id) {
+        if let Some(show) = self
+            .series
+            .as_ref()
+            .and_then(|s| self.library.series.get(s.index))
+            .and_then(|s| self.meta.series(s))
+            .map(|s| s.id)
+        {
             self.ask_favourite(show);
         }
-        let Some(state) = self.series.as_mut() else { return };
-        let Some(series) = self.library.series.get(state.index) else { return };
+        let Some(state) = self.series.as_mut() else {
+            return;
+        };
+        let Some(series) = self.library.series.get(state.index) else {
+            return;
+        };
         let list = self
             .accounts
             .list
@@ -424,7 +493,11 @@ impl App {
                 series,
                 |e| super::listwrite::list_key(meta, series, e),
                 |show, n| list.get(show).is_some_and(|e| n <= e.progress),
-                |show| list.get(show).is_some_and(|e| matches!(e.status, ListStatus::Watching | ListStatus::Rewatching)),
+                |show| {
+                    list.get(show).is_some_and(|e| {
+                        matches!(e.status, ListStatus::Watching | ListStatus::Rewatching)
+                    })
+                },
             );
         }
     }
@@ -466,8 +539,10 @@ impl App {
             .collect();
         let on_pc: std::collections::HashSet<i64> = local.values().copied().collect();
         let by_media = list.by_media();
-        let statuses: HashMap<usize, ListStatus> =
-            local.iter().filter_map(|(i, id)| by_media.get(id).map(|e| (*i, e.status))).collect();
+        let statuses: HashMap<usize, ListStatus> = local
+            .iter()
+            .filter_map(|(i, id)| by_media.get(id).map(|e| (*i, e.status)))
+            .collect();
         let listed: Vec<crate::library::Listed> = list
             .visible(adult)
             .filter(|e| !on_pc.contains(&e.media))
@@ -481,7 +556,8 @@ impl App {
                 updated_at: e.updated_at as i64,
             })
             .collect();
-        self.library_view.set_list(true, |i| statuses.get(&i).copied(), listed);
+        self.library_view
+            .set_list(true, |i| statuses.get(&i).copied(), listed);
     }
 
     pub(super) fn switch_primary(&mut self) {
@@ -498,14 +574,21 @@ impl App {
     }
 
     pub(super) fn account_action(&mut self, index: usize) {
-        let Some(provider) = Provider::from_index(index) else { return };
-        if self.accounts.list.get(provider).is_some() && !self.accounts.list.is_signed_out(provider) {
+        let Some(provider) = Provider::from_index(index) else {
+            return;
+        };
+        if self.accounts.list.get(provider).is_some() && !self.accounts.list.is_signed_out(provider)
+        {
             self.accounts.list.remove(provider);
             self.save_accounts();
             self.accounts.lists.remove(&provider);
             let _ = List::forget(&*self.store, provider);
             self.lists_changed();
-            self.push_toast(Toast::new(Kind::Info, "log-out", format!("Signed out of {}", provider.name())));
+            self.push_toast(Toast::new(
+                Kind::Info,
+                "log-out",
+                format!("Signed out of {}", provider.name()),
+            ));
             self.refresh_account_views();
         } else {
             self.start_sign_in(provider);
@@ -541,7 +624,12 @@ impl App {
     }
 
     fn sign_in_step(&mut self, generation: u64, step: Step) {
-        let Some(run) = self.accounts.run.as_mut().filter(|r| r.generation == generation) else {
+        let Some(run) = self
+            .accounts
+            .run
+            .as_mut()
+            .filter(|r| r.generation == generation)
+        else {
             return;
         };
         match step {
@@ -724,11 +812,20 @@ mod tests {
     #[test]
     fn scores_read_in_the_account_format() {
         assert_eq!(score_label(0.0, Some("POINT_100")), None);
-        assert_eq!(score_label(85.0, Some("POINT_100")).as_deref(), Some("85 / 100"));
-        assert_eq!(score_label(8.5, Some("POINT_10_DECIMAL")).as_deref(), Some("8.5 / 10"));
+        assert_eq!(
+            score_label(85.0, Some("POINT_100")).as_deref(),
+            Some("85 / 100")
+        );
+        assert_eq!(
+            score_label(8.5, Some("POINT_10_DECIMAL")).as_deref(),
+            Some("8.5 / 10")
+        );
         assert_eq!(score_label(4.0, Some("POINT_5")).as_deref(), Some("4 / 5"));
         assert_eq!(score_label(2.0, Some("POINT_3")).as_deref(), Some("2 / 3"));
-        assert_eq!(score_label(8.0, Some("POINT_10")).as_deref(), Some("8 / 10"));
+        assert_eq!(
+            score_label(8.0, Some("POINT_10")).as_deref(),
+            Some("8 / 10")
+        );
         assert_eq!(score_label(7.0, None).as_deref(), Some("7 / 10"));
     }
 

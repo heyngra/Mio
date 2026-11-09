@@ -49,18 +49,17 @@ mod choiceui;
 mod devlink;
 #[cfg_attr(not(unix), allow(dead_code))]
 mod devquery;
+mod editui;
 mod extensionsui;
 mod field;
 mod findui;
-mod metaui;
-mod onboardingui;
-mod editui;
 mod libmenu;
 mod listhome;
 mod listui;
 mod listwrite;
+mod metaui;
+mod onboardingui;
 mod picker;
-mod statusfacet;
 mod playerui;
 mod preview;
 mod schedule;
@@ -69,6 +68,7 @@ mod sheets;
 mod shell;
 mod shows;
 mod sound;
+mod statusfacet;
 mod system;
 mod torrents;
 mod torrentset;
@@ -248,7 +248,11 @@ enum SearchStatus {
 }
 
 impl SearchStatus {
-    const ALL: [SearchStatus; 3] = [SearchStatus::Airing, SearchStatus::Finished, SearchStatus::Upcoming];
+    const ALL: [SearchStatus; 3] = [
+        SearchStatus::Airing,
+        SearchStatus::Finished,
+        SearchStatus::Upcoming,
+    ];
 
     fn label(self) -> &'static str {
         match self {
@@ -1822,7 +1826,8 @@ impl App {
         .collect();
         if listed {
             let merged = self.merge_list_next(next, &history);
-            let stamps: Vec<(i64, u32, i64)> = merged.iter().map(|n| (n.show, n.episode, n.at)).collect();
+            let stamps: Vec<(i64, u32, i64)> =
+                merged.iter().map(|n| (n.show, n.episode, n.at)).collect();
             self.home.add_next_up(merged);
             self.home.sort_continue(|cell| match cell {
                 crate::home::Cell::Continue { record, .. } => record.updated_at,
@@ -2572,7 +2577,13 @@ impl App {
                     self.meta.open_series(series);
                     self.series = Some(SeriesState::open(i, series, &*self.store, remote));
                     self.apply_series_list();
-                    if let Some(show) = self.library.series.get(i).and_then(|s| self.meta.series(s)).map(|s| s.id) {
+                    if let Some(show) = self
+                        .library
+                        .series
+                        .get(i)
+                        .and_then(|s| self.meta.series(s))
+                        .map(|s| s.id)
+                    {
                         self.refetch_entry(show);
                     }
                     if matches!(
@@ -2597,8 +2608,7 @@ impl App {
                 self.refresh_drives();
             }
             Action::OpenSettings => {
-                self.settings =
-                    SettingsState::new(self.backlight.is_some(), self.data.on_stick());
+                self.settings = SettingsState::new(self.backlight.is_some(), self.data.on_stick());
                 self.screen = Screen::Settings;
                 self.refresh_net_status();
                 self.show_screen();

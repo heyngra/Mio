@@ -36,7 +36,11 @@ impl App {
                     ADD => "list-plus",
                     _ => "trash-2",
                 };
-                MenuItem { label: (*label).into(), icon: icon(glyph), danger: *label == DELETE }
+                MenuItem {
+                    label: (*label).into(),
+                    icon: icon(glyph),
+                    danger: *label == DELETE,
+                }
             })
             .collect();
         g.set_items(ModelRc::new(VecModel::from(items)));
@@ -50,7 +54,9 @@ impl App {
     }
 
     fn library_menu_pick(&mut self, index: usize) {
-        let Some(menu) = self.library_menu.take() else { return };
+        let Some(menu) = self.library_menu.take() else {
+            return;
+        };
         self.sync_library_menu();
         if let Some(choice) = menu.items.get(index) {
             self.library_card_picked(menu.card, choice);
@@ -81,15 +87,26 @@ impl App {
     }
 
     pub(super) fn library_held(&mut self, index: usize) {
-        if self.ignore_input || self.screen != Screen::Library || self.picker.is_some() || self.library_menu.is_some() {
+        if self.ignore_input
+            || self.screen != Screen::Library
+            || self.picker.is_some()
+            || self.library_menu.is_some()
+        {
             return;
         }
         if index >= self.library_view.visible.len() {
             return;
         }
         let show = self.library_view.show_at(index).or_else(|| {
-            let series = self.library_view.entry(self.library_view.visible[index]).series;
-            self.library.series.get(series).and_then(|s| self.meta.series(s)).map(|s| s.id)
+            let series = self
+                .library_view
+                .entry(self.library_view.visible[index])
+                .series;
+            self.library
+                .series
+                .get(series)
+                .and_then(|s| self.meta.series(s))
+                .map(|s| s.id)
         });
         let accounts = !self.list_accounts().is_empty();
         let view = &mut self.library_view;
@@ -103,7 +120,11 @@ impl App {
             items.push(DELETE);
         }
         self.sync_library();
-        self.library_menu = Some(MenuState { card: index, items, focus: 0 });
+        self.library_menu = Some(MenuState {
+            card: index,
+            items,
+            focus: 0,
+        });
         self.sync_library_menu();
     }
 
@@ -114,13 +135,24 @@ impl App {
                 self.after_action(action);
             }
             ADD => {
-                let series = self.library_view.entry(self.library_view.visible[index]).series;
+                let series = self
+                    .library_view
+                    .entry(self.library_view.visible[index])
+                    .series;
                 let show = self.library_view.show_at(index).or_else(|| {
-                    self.library.series.get(series).and_then(|s| self.meta.series(s)).map(|s| s.id)
+                    self.library
+                        .series
+                        .get(series)
+                        .and_then(|s| self.meta.series(s))
+                        .map(|s| s.id)
                 });
                 let Some(show) = show else { return };
                 let episodes = self.meta.by_id(show).and_then(|s| s.episodes);
-                self.open_list_menu(ListTarget { show, mal: None, episodes });
+                self.open_list_menu(ListTarget {
+                    show,
+                    mal: None,
+                    episodes,
+                });
             }
             DELETE => {
                 if let Some(show) = self.library_view.removable(index) {
@@ -143,7 +175,10 @@ impl App {
             Ok(Some(removed)) => {
                 self.deleted = Some(removed);
                 self.reload_streamed();
-                self.push_toast(Toast::new(Kind::Info, "trash-2", format!("Deleted {title}")).action("Undo", Action::UndoDeleteShow));
+                self.push_toast(
+                    Toast::new(Kind::Info, "trash-2", format!("Deleted {title}"))
+                        .action("Undo", Action::UndoDeleteShow),
+                );
             }
             Ok(None) => self.reload_streamed(),
             Err(e) => {
@@ -154,7 +189,9 @@ impl App {
     }
 
     pub(super) fn undo_delete_streamed(&mut self) {
-        let Some(removed) = self.deleted.take() else { return };
+        let Some(removed) = self.deleted.take() else {
+            return;
+        };
         if let Err(e) = torrent_history::restore_show(&*self.store, removed) {
             eprintln!("mio: cannot restore the streamed show: {e:#}");
             return;

@@ -481,7 +481,9 @@ impl App {
             return;
         }
         match self.data {
-            DataState::Stick | DataState::Full if !self.store.is_persistent() => self.stick_removed(),
+            DataState::Stick | DataState::Full if !self.store.is_persistent() => {
+                self.stick_removed()
+            }
             DataState::Stick if self.store.is_full() => {
                 self.data = DataState::Full;
                 self.rebuild_settings();
@@ -537,10 +539,8 @@ impl App {
 
     pub(super) fn rebuild_settings(&mut self) {
         let selected = self.settings.nav.index();
-        self.settings = crate::settings::SettingsState::new(
-            self.backlight.is_some(),
-            self.data.on_stick(),
-        );
+        self.settings =
+            crate::settings::SettingsState::new(self.backlight.is_some(), self.data.on_stick());
         self.settings.nav.select(selected);
     }
 

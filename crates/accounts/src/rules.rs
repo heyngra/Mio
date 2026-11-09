@@ -81,7 +81,10 @@ pub fn decide(remote: Option<&Entry>, episode: u32, total: Option<u32>, today: &
         ListStatus::Completed => Decision::Nothing,
         ListStatus::Watching | ListStatus::Rewatching if !ahead => Decision::Nothing,
         ListStatus::Watching => {
-            let mut change = Change { progress: Some(episode), ..Change::default() };
+            let mut change = Change {
+                progress: Some(episode),
+                ..Change::default()
+            };
             if last {
                 finish(&mut change);
             }
@@ -91,7 +94,10 @@ pub fn decide(remote: Option<&Entry>, episode: u32, total: Option<u32>, today: &
             Decision::Write(change)
         }
         ListStatus::Rewatching => {
-            let mut change = Change { progress: Some(episode), ..Change::default() };
+            let mut change = Change {
+                progress: Some(episode),
+                ..Change::default()
+            };
             if last {
                 change.status = Some(ListStatus::Completed);
                 change.repeat = Some(entry.repeat + 1);
@@ -147,11 +153,20 @@ mod tests {
     #[test]
     fn progress_never_goes_down() {
         let at_five = entry(ListStatus::Watching, 5);
-        assert_eq!(decide(Some(&at_five), 3, Some(12), TODAY), Decision::Nothing);
-        assert_eq!(decide(Some(&at_five), 5, Some(12), TODAY), Decision::Nothing);
+        assert_eq!(
+            decide(Some(&at_five), 3, Some(12), TODAY),
+            Decision::Nothing
+        );
+        assert_eq!(
+            decide(Some(&at_five), 5, Some(12), TODAY),
+            Decision::Nothing
+        );
         assert_eq!(
             decide(Some(&at_five), 7, Some(12), TODAY),
-            Decision::Write(Change { progress: Some(7), ..Change::default() })
+            Decision::Write(Change {
+                progress: Some(7),
+                ..Change::default()
+            })
         );
     }
 
@@ -170,14 +185,18 @@ mod tests {
 
     #[test]
     fn a_one_episode_movie_off_the_list_is_completed_at_once() {
-        let Decision::Write(change) = decide(None, 1, Some(1), TODAY) else { panic!() };
+        let Decision::Write(change) = decide(None, 1, Some(1), TODAY) else {
+            panic!()
+        };
         assert_eq!(change.status, Some(ListStatus::Completed));
         assert_eq!(change.finished.as_deref(), Some(TODAY));
     }
 
     #[test]
     fn the_last_episode_completes_with_a_finish_date() {
-        let Decision::Write(change) = decide(Some(&entry(ListStatus::Watching, 11)), 12, Some(12), TODAY) else {
+        let Decision::Write(change) =
+            decide(Some(&entry(ListStatus::Watching, 11)), 12, Some(12), TODAY)
+        else {
             panic!()
         };
         assert_eq!(change.status, Some(ListStatus::Completed));
@@ -187,37 +206,57 @@ mod tests {
 
     #[test]
     fn completed_is_never_touched() {
-        assert_eq!(decide(Some(&entry(ListStatus::Completed, 12)), 3, Some(12), TODAY), Decision::Nothing);
+        assert_eq!(
+            decide(Some(&entry(ListStatus::Completed, 12)), 3, Some(12), TODAY),
+            Decision::Nothing
+        );
     }
 
     #[test]
     fn planning_paused_and_dropped_ask_first() {
-        for status in [ListStatus::Planning, ListStatus::Paused, ListStatus::Dropped] {
-            let Decision::Ask(change) = decide(Some(&entry(status, 5)), 7, Some(12), TODAY) else { panic!() };
+        for status in [
+            ListStatus::Planning,
+            ListStatus::Paused,
+            ListStatus::Dropped,
+        ] {
+            let Decision::Ask(change) = decide(Some(&entry(status, 5)), 7, Some(12), TODAY) else {
+                panic!()
+            };
             assert_eq!(change.status, Some(ListStatus::Watching));
             assert_eq!(change.progress, Some(7));
-            let Decision::Ask(change) = decide(Some(&entry(status, 5)), 3, Some(12), TODAY) else { panic!() };
+            let Decision::Ask(change) = decide(Some(&entry(status, 5)), 3, Some(12), TODAY) else {
+                panic!()
+            };
             assert_eq!(change.progress, None);
         }
         let mut planned = entry(ListStatus::Planning, 0);
         planned.started = None;
-        let Decision::Ask(change) = decide(Some(&planned), 1, Some(12), TODAY) else { panic!() };
+        let Decision::Ask(change) = decide(Some(&planned), 1, Some(12), TODAY) else {
+            panic!()
+        };
         assert_eq!(change.started.as_deref(), Some(TODAY));
     }
 
     #[test]
     fn a_rewatch_finishing_completes_and_counts_the_rewatch() {
         let rewatch = entry(ListStatus::Rewatching, 11);
-        let Decision::Write(change) = decide(Some(&rewatch), 12, Some(12), TODAY) else { panic!() };
+        let Decision::Write(change) = decide(Some(&rewatch), 12, Some(12), TODAY) else {
+            panic!()
+        };
         assert_eq!(change.status, Some(ListStatus::Completed));
         assert_eq!(change.repeat, Some(1));
         assert_eq!(change.finished, None);
-        assert_eq!(decide(Some(&rewatch), 4, Some(12), TODAY), Decision::Nothing);
+        assert_eq!(
+            decide(Some(&rewatch), 4, Some(12), TODAY),
+            Decision::Nothing
+        );
     }
 
     #[test]
     fn an_unknown_length_never_completes() {
-        let Decision::Write(change) = decide(Some(&entry(ListStatus::Watching, 100)), 101, None, TODAY) else {
+        let Decision::Write(change) =
+            decide(Some(&entry(ListStatus::Watching, 100)), 101, None, TODAY)
+        else {
             panic!()
         };
         assert_eq!(change.status, None);
@@ -226,8 +265,16 @@ mod tests {
     #[test]
     fn a_change_applies_to_the_cached_entry() {
         let mut cached = entry(ListStatus::Watching, 5);
-        Change { status: Some(ListStatus::Completed), progress: Some(12), ..Change::default() }.apply(&mut cached);
-        assert_eq!((cached.status, cached.progress), (ListStatus::Completed, 12));
+        Change {
+            status: Some(ListStatus::Completed),
+            progress: Some(12),
+            ..Change::default()
+        }
+        .apply(&mut cached);
+        assert_eq!(
+            (cached.status, cached.progress),
+            (ListStatus::Completed, 12)
+        );
         assert!(Change::default().is_empty());
     }
 }

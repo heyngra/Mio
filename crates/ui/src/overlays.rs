@@ -271,10 +271,21 @@ mod tests {
     fn a_question_waits_for_an_answer() {
         let t0 = Instant::now();
         let mut o = Overlays::default();
-        o.toast(info("Move?").action("Yes", Action::Back).dismiss_label("No"), t0, false);
+        o.toast(
+            info("Move?")
+                .action("Yes", Action::Back)
+                .dismiss_label("No"),
+            t0,
+            false,
+        );
         o.toast(info("Done").action("Undo", Action::Back), t0, false);
         o.expire(t0 + TIMEOUT * 4);
-        assert_eq!(o.visible().map(|s| s.toast.title.as_str()).collect::<Vec<_>>(), ["Move?"]);
+        assert_eq!(
+            o.visible()
+                .map(|s| s.toast.title.as_str())
+                .collect::<Vec<_>>(),
+            ["Move?"]
+        );
     }
 
     #[test]

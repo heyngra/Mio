@@ -532,7 +532,8 @@ mod tests {
 
     #[test]
     fn a_full_stick_is_told_apart_from_a_missing_one() {
-        let full = anyhow::Error::from(std::io::Error::from_raw_os_error(28)).context("writing the store");
+        let full =
+            anyhow::Error::from(std::io::Error::from_raw_os_error(28)).context("writing the store");
         assert!(out_of_space(&full));
         let gone = anyhow::Error::from(std::io::Error::from(std::io::ErrorKind::NotFound));
         assert!(!out_of_space(&gone));

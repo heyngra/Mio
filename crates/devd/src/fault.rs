@@ -49,14 +49,21 @@ fn dns_off() -> (String, String) {
 
 const LINKS: &str = "for i in $(ls /sys/class/net); do [ \"$i\" = lo ] && continue";
 
-pub fn script(kind: &str, arg: Option<u64>, port: u16, stick: &str) -> Result<(String, String), String> {
+pub fn script(
+    kind: &str,
+    arg: Option<u64>,
+    port: u16,
+    stick: &str,
+) -> Result<(String, String), String> {
     Ok(match kind {
         "net-off" => net_off(port),
         "dns-off" => dns_off(),
         "slow-net" => {
             let ms = arg.unwrap_or(500).clamp(1, 10_000);
             (
-                format!("{LINKS}; tc qdisc replace dev \"$i\" root netem delay {ms}ms || exit 1; done"),
+                format!(
+                    "{LINKS}; tc qdisc replace dev \"$i\" root netem delay {ms}ms || exit 1; done"
+                ),
                 format!("{LINKS}; tc qdisc del dev \"$i\" root 2>/dev/null; done; true"),
             )
         }
@@ -79,7 +86,12 @@ pub fn script(kind: &str, arg: Option<u64>, port: u16, stick: &str) -> Result<(S
                 format!("rm -f {stick}/mio/.dev-fill"),
             )
         }
-        other => return Err(format!("unknown fault {other}; one of {}", KINDS.join(", "))),
+        other => {
+            return Err(format!(
+                "unknown fault {other}; one of {}",
+                KINDS.join(", ")
+            ));
+        }
     })
 }
 
@@ -243,9 +255,24 @@ mod tests {
             let (apply, undo) = script(kind, None, 7878, "/run/mio/stick").unwrap();
             assert!(!apply.is_empty() && !undo.is_empty(), "{kind}");
         }
-        assert!(script("net-off", None, 7878, "/s").unwrap().0.contains("tcp dport 7878 accept"));
-        assert!(script("slow-net", Some(200), 1, "/s").unwrap().0.contains("delay 200ms"));
-        assert!(script("disk-full", Some(5), 1, "/s").unwrap().0.contains("- 5))"));
+        assert!(
+            script("net-off", None, 7878, "/s")
+                .unwrap()
+                .0
+                .contains("tcp dport 7878 accept")
+        );
+        assert!(
+            script("slow-net", Some(200), 1, "/s")
+                .unwrap()
+                .0
+                .contains("delay 200ms")
+        );
+        assert!(
+            script("disk-full", Some(5), 1, "/s")
+                .unwrap()
+                .0
+                .contains("- 5))")
+        );
         assert!(script("melt", None, 1, "/s").is_err());
     }
 }

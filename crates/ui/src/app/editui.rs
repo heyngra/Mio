@@ -44,7 +44,9 @@ impl Draft {
 }
 
 pub(super) fn diff(base: Option<&Entry>, draft: &Draft) -> Change {
-    let Some(status) = draft.status else { return Change::default() };
+    let Some(status) = draft.status else {
+        return Change::default();
+    };
     let old = Draft::from(base);
     let fresh = base.is_none();
     let mut change = Change::default();
@@ -110,10 +112,18 @@ fn score_text(kind: i32, score: f64) -> String {
 }
 
 pub(super) fn date_text(date: Option<&str>) -> String {
-    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    let Some(date) = date.filter(|d| !d.is_empty()) else { return String::new() };
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let Some(date) = date.filter(|d| !d.is_empty()) else {
+        return String::new();
+    };
     let mut parts = date.split('-').map(|p| p.parse::<usize>().ok());
-    let (year, month, day) = (parts.next().flatten(), parts.next().flatten(), parts.next().flatten());
+    let (year, month, day) = (
+        parts.next().flatten(),
+        parts.next().flatten(),
+        parts.next().flatten(),
+    );
     let month = month.and_then(|m| MONTHS.get(m.wrapping_sub(1)));
     match (year, month, day) {
         (Some(y), Some(m), Some(d)) => format!("{m} {d}, {y}"),
@@ -209,7 +219,13 @@ impl App {
         let tab = tabs.iter().position(|p| Some(*p) == primary).unwrap_or(0);
         let base: Vec<Option<Entry>> = tabs
             .iter()
-            .map(|p| self.accounts.lists.get(p).and_then(|l| l.get(target.show)).cloned())
+            .map(|p| {
+                self.accounts
+                    .lists
+                    .get(p)
+                    .and_then(|l| l.get(target.show))
+                    .cloned()
+            })
             .collect();
         let drafts = base.iter().map(|e| Draft::from(e.as_ref())).collect();
         let same = tabs.len() > 1 && {
@@ -223,7 +239,16 @@ impl App {
                 .collect();
             shared.windows(2).all(|w| w[0] == w[1])
         };
-        self.accounts.edit = Some(EditState { target, tabs, tab, base, drafts, same, focus: None, osk: false });
+        self.accounts.edit = Some(EditState {
+            target,
+            tabs,
+            tab,
+            base,
+            drafts,
+            same,
+            focus: None,
+            osk: false,
+        });
         self.sync_edit();
     }
 
@@ -233,12 +258,18 @@ impl App {
     }
 
     fn edit_score_kind(&self, provider: Provider) -> i32 {
-        let format = self.accounts.list.get(provider).and_then(|a| a.profile.score_format.clone());
+        let format = self
+            .accounts
+            .list
+            .get(provider)
+            .and_then(|a| a.profile.score_format.clone());
         score_kind(provider, format.as_deref())
     }
 
     fn edit_focusable(&self) -> Vec<usize> {
-        let Some(edit) = &self.accounts.edit else { return Vec::new() };
+        let Some(edit) = &self.accounts.edit else {
+            return Vec::new();
+        };
         let provider = edit.tabs[edit.tab];
         let mut order = vec![STATUS, PROGRESS, SCORE, REPEAT, STARTED, FINISHED, NOTES];
         if provider == Provider::Anilist {
@@ -274,32 +305,45 @@ impl App {
             .filter(|c| !c.is_empty())
             .or_else(|| entry.map(|e| e.cover.clone()))
             .unwrap_or_default();
-        let meta = entry.map(super::accountsui::list_meta).unwrap_or_else(|| match edit.target.episodes {
-            Some(n) => format!("{n} eps"),
-            None => String::new(),
-        });
+        let meta =
+            entry
+                .map(super::accountsui::list_meta)
+                .unwrap_or_else(|| match edit.target.episodes {
+                    Some(n) => format!("{n} eps"),
+                    None => String::new(),
+                });
         let tabs: Vec<EditTab> = edit
             .tabs
             .iter()
             .map(|p| {
                 let (logo, mark) = super::accountsui::tracker(*p);
-                EditTab { name: p.name().into(), logo, mark: mark.into() }
+                EditTab {
+                    name: p.name().into(),
+                    logo,
+                    mark: mark.into(),
+                }
             })
             .collect();
         let kind = self.edit_score_kind(provider);
         g.set_title(title.into());
         g.set_meta(meta.into());
-        g.set_cover(if cover.is_empty() { slint::Image::default() } else { self.meta.image(&cover, ArtKind::Cover) });
+        g.set_cover(if cover.is_empty() {
+            slint::Image::default()
+        } else {
+            self.meta.image(&cover, ArtKind::Cover)
+        });
         g.set_tabs(ModelRc::new(VecModel::from(tabs)));
         g.set_tab(edit.tab as i32);
         g.set_status(draft.status.map_or(0, super::accountsui::badge_status));
         g.set_status_label(draft.status.map_or("", ListStatus::label).into());
         let total = edit.target.episodes.or(entry.and_then(|e| e.episodes));
-        g.set_progress(match total {
-            Some(n) => format!("{} / {n}", draft.progress),
-            None => draft.progress.to_string(),
-        }
-        .into());
+        g.set_progress(
+            match total {
+                Some(n) => format!("{} / {n}", draft.progress),
+                None => draft.progress.to_string(),
+            }
+            .into(),
+        );
         g.set_score_kind(kind);
         g.set_score(draft.score as f32);
         g.set_score_label(score_text(kind, draft.score).into());
@@ -326,8 +370,13 @@ impl App {
     }
 
     fn edit_draft(&mut self, f: impl FnOnce(&mut Draft, Option<u32>)) {
-        let Some(edit) = self.accounts.edit.as_mut() else { return };
-        let total = edit.target.episodes.or(edit.base.iter().flatten().find_map(|e| e.episodes));
+        let Some(edit) = self.accounts.edit.as_mut() else {
+            return;
+        };
+        let total = edit
+            .target
+            .episodes
+            .or(edit.base.iter().flatten().find_map(|e| e.episodes));
         f(&mut edit.drafts[edit.tab], total);
         if edit.same {
             let current = edit.drafts[edit.tab].clone();
@@ -351,7 +400,9 @@ impl App {
     }
 
     fn edit_type(&mut self, key: Key) {
-        let Some(edit) = self.accounts.edit.as_mut() else { return };
+        let Some(edit) = self.accounts.edit.as_mut() else {
+            return;
+        };
         edit.focus = Some(NOTES);
         super::field::typed(&mut edit.drafts[edit.tab].notes, key);
         self.sync_edit();
@@ -361,7 +412,9 @@ impl App {
         if self.ignore_input || self.accounts.edit.is_none() {
             return;
         }
-        let Some(input) = crate::input::parse(text, false) else { return };
+        let Some(input) = crate::input::parse(text, false) else {
+            return;
+        };
         match input.key {
             Key::Enter => self.edit_osk(false),
             Key::Escape => {}
@@ -370,7 +423,9 @@ impl App {
     }
 
     fn edit_step(&mut self, field: usize, delta: i32) {
-        let Some(edit) = &self.accounts.edit else { return };
+        let Some(edit) = &self.accounts.edit else {
+            return;
+        };
         let kind = self.edit_score_kind(edit.tabs[edit.tab]);
         self.edit_draft(|d, total| match field {
             PROGRESS => {
@@ -387,14 +442,20 @@ impl App {
     }
 
     fn edit_activate(&mut self, field: usize) {
-        let Some(edit) = &self.accounts.edit else { return };
+        let Some(edit) = &self.accounts.edit else {
+            return;
+        };
         let target = edit.target;
         match field {
             STATUS => self.open_status_picker(target),
             STARTED | FINISHED => {
                 let day = today();
                 self.edit_draft(|d, _| {
-                    let slot = if field == STARTED { &mut d.started } else { &mut d.finished };
+                    let slot = if field == STARTED {
+                        &mut d.started
+                    } else {
+                        &mut d.finished
+                    };
                     *slot = if slot.is_some() { None } else { Some(day) };
                 });
             }
@@ -406,7 +467,9 @@ impl App {
                 self.edit_draft(|_, _| {});
             }
             REMOVE => {
-                let Some(edit) = self.accounts.edit.take() else { return };
+                let Some(edit) = self.accounts.edit.take() else {
+                    return;
+                };
                 for (i, provider) in edit.tabs.iter().enumerate() {
                     if (edit.same || i == edit.tab) && edit.base[i].is_some() {
                         self.list_remove(*provider, target.show, target.mal);
@@ -421,7 +484,10 @@ impl App {
     }
 
     pub(super) fn edit_status(&self) -> Option<ListStatus> {
-        self.accounts.edit.as_ref().and_then(|e| e.drafts[e.tab].status)
+        self.accounts
+            .edit
+            .as_ref()
+            .and_then(|e| e.drafts[e.tab].status)
     }
 
     pub(super) fn edit_status_picked(&mut self, status: ListStatus) {
@@ -448,7 +514,9 @@ impl App {
     }
 
     fn edit_save(&mut self) {
-        let Some(edit) = self.accounts.edit.take() else { return };
+        let Some(edit) = self.accounts.edit.take() else {
+            return;
+        };
         self.sync_edit();
         for (i, provider) in edit.tabs.iter().enumerate() {
             let change = diff(edit.base[i].as_ref(), &edit.drafts[i]);
@@ -459,7 +527,9 @@ impl App {
     }
 
     pub(super) fn input_edit(&mut self, input: Input) -> bool {
-        let Some(edit) = &self.accounts.edit else { return false };
+        let Some(edit) = &self.accounts.edit else {
+            return false;
+        };
         let order = self.edit_focusable();
         let at = edit.focus.and_then(|f| order.iter().position(|x| *x == f));
         let field = at.map(|i| order[i]);
@@ -468,20 +538,30 @@ impl App {
         let osk = edit.osk;
         match input.key {
             Key::Escape | Key::Enter if osk => self.edit_osk(false),
-            key @ (Key::Char(_) | Key::Space | Key::Backspace) if field == Some(NOTES) => self.edit_type(key),
+            key @ (Key::Char(_) | Key::Space | Key::Backspace) if field == Some(NOTES) => {
+                self.edit_type(key)
+            }
             Key::Escape | Key::Backspace => self.close_edit(),
             Key::Down => self.edit_focus(order[at.map_or(0, |i| (i + 1) % order.len())]),
-            Key::Up => self.edit_focus(order[at.map_or(order.len() - 1, |i| (i + order.len() - 1) % order.len())]),
+            Key::Up => self.edit_focus(
+                order[at.map_or(order.len() - 1, |i| (i + order.len() - 1) % order.len())],
+            ),
             Key::Left | Key::Right => {
                 let delta = if input.key == Key::Left { -1 } else { 1 };
                 match field {
                     Some(f @ (PROGRESS | SCORE | REPEAT)) => self.edit_step(f, delta),
-                    _ if tabs > 1 => self.edit_tab(if delta < 0 { (tab + tabs - 1) % tabs } else { (tab + 1) % tabs }),
+                    _ if tabs > 1 => self.edit_tab(if delta < 0 {
+                        (tab + tabs - 1) % tabs
+                    } else {
+                        (tab + 1) % tabs
+                    }),
                     _ => {}
                 }
             }
             Key::Enter | Key::Space => match field {
-                Some(f @ (STATUS | STARTED | FINISHED | PRIVATE | SAME | REMOVE | CANCEL | SAVE)) => self.edit_activate(f),
+                Some(
+                    f @ (STATUS | STARTED | FINISHED | PRIVATE | SAME | REMOVE | CANCEL | SAVE),
+                ) => self.edit_activate(f),
                 None => self.edit_focus(STATUS),
                 _ => {}
             },
@@ -533,8 +613,18 @@ mod tests {
         draft.progress = 5;
         draft.started = None;
         let change = diff(Some(&base), &draft);
-        assert_eq!(change, Change { progress: Some(5), started: Some(String::new()), ..Change::default() });
-        let mut fresh = Draft { status: Some(ListStatus::Planning), ..Draft::default() };
+        assert_eq!(
+            change,
+            Change {
+                progress: Some(5),
+                started: Some(String::new()),
+                ..Change::default()
+            }
+        );
+        let mut fresh = Draft {
+            status: Some(ListStatus::Planning),
+            ..Draft::default()
+        };
         assert_eq!(diff(None, &fresh).status, Some(ListStatus::Planning));
         fresh.status = None;
         assert!(diff(None, &fresh).is_empty());

@@ -97,7 +97,10 @@ mod tests {
         assert_eq!(next(Step::Theme, true), Some(Step::Accounts));
         assert_eq!(next(Step::Accounts, true), None);
         assert_eq!(saved_name(Step::Wifi), "wifi");
-        assert_eq!(steps(true), [Step::Layout, Step::Wifi, Step::Theme, Step::Accounts]);
+        assert_eq!(
+            steps(true),
+            [Step::Layout, Step::Wifi, Step::Theme, Step::Accounts]
+        );
         assert_eq!(steps(false), [Step::Layout, Step::Theme, Step::Accounts]);
     }
 

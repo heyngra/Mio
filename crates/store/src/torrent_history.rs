@@ -223,7 +223,11 @@ fn unused_files<'a>(kept: &[Entry], dropped: &'a [Played]) -> Vec<&'a Played> {
         .collect();
     dropped
         .iter()
-        .filter(|p| !p.link.starts_with("magnet:") && !p.link.starts_with("http") && !used.contains(p.hash.as_str()))
+        .filter(|p| {
+            !p.link.starts_with("magnet:")
+                && !p.link.starts_with("http")
+                && !used.contains(p.hash.as_str())
+        })
         .collect()
 }
 
@@ -670,7 +674,14 @@ mod tests {
     fn removing_a_show_forgets_it_and_restoring_puts_it_back_in_place() {
         let store = MemoryStore::new();
         record(&store, entry(1, "aa", 1)).unwrap();
-        record(&store, Entry { link: "bb".into(), ..entry(2, "bb", 2) }).unwrap();
+        record(
+            &store,
+            Entry {
+                link: "bb".into(),
+                ..entry(2, "bb", 2)
+            },
+        )
+        .unwrap();
         record(&store, entry(3, "cc", 3)).unwrap();
         store.set_blob(&blob_name("bb"), b"file").unwrap();
         let removed = remove_show(&store, 2).unwrap().unwrap();
@@ -679,7 +690,10 @@ mod tests {
         assert_eq!(shows, [3, 1]);
         assert!(remove_show(&store, 2).unwrap().is_none());
         restore_show(&store, removed).unwrap();
-        assert_eq!(store.blob(&blob_name("bb")).unwrap().as_deref(), Some(&b"file"[..]));
+        assert_eq!(
+            store.blob(&blob_name("bb")).unwrap().as_deref(),
+            Some(&b"file"[..])
+        );
         let shows: Vec<i64> = load(&store).iter().map(|e| e.show).collect();
         assert_eq!(shows, [3, 2, 1]);
     }

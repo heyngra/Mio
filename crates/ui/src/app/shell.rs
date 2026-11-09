@@ -286,9 +286,15 @@ impl App {
 
     pub(super) fn announce_stick_full(&mut self) {
         self.overlays.push_modal(
-            Modal::new(Kind::Warn, "usb", "The USB stick is full", "Keep watching", None)
-                .body("Nothing new is saved until there is room on it.")
-                .key("stick-full"),
+            Modal::new(
+                Kind::Warn,
+                "usb",
+                "The USB stick is full",
+                "Keep watching",
+                None,
+            )
+            .body("Nothing new is saved until there is room on it.")
+            .key("stick-full"),
         );
         self.sync_overlays();
         self.sync_status();

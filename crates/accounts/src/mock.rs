@@ -23,7 +23,9 @@ impl Mock {
         let seen = requests.clone();
         thread::spawn(move || {
             for (expected, status, body) in replies {
-                let Ok((stream, _)) = listener.accept() else { return };
+                let Ok((stream, _)) = listener.accept() else {
+                    return;
+                };
                 let mut reader = BufReader::new(stream);
                 let mut line = String::new();
                 reader.read_line(&mut line).unwrap();

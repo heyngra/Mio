@@ -308,7 +308,11 @@ fn a_full_stick_is_recognised_and_its_backup_can_be_dropped() {
     fs::write(dir.path().join(format!("{}.done", mio_update::BACKUP)), b"").unwrap();
     mio_update::drop_backup(dir.path());
     assert!(!dir.path().join(mio_update::BACKUP).exists());
-    assert!(!dir.path().join(format!("{}.done", mio_update::BACKUP)).exists());
+    assert!(
+        !dir.path()
+            .join(format!("{}.done", mio_update::BACKUP))
+            .exists()
+    );
 }
 
 #[test]

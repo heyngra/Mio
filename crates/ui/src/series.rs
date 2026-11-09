@@ -164,7 +164,13 @@ impl SeriesState {
         *self = fresh;
     }
 
-    pub fn apply_list(&mut self, series: &Series, local: impl Fn(&Episode) -> Option<(i64, u32)>, watched: impl Fn(i64, u32) -> bool, replaces_resume: impl Fn(i64) -> bool) {
+    pub fn apply_list(
+        &mut self,
+        series: &Series,
+        local: impl Fn(&Episode) -> Option<(i64, u32)>,
+        watched: impl Fn(i64, u32) -> bool,
+        replaces_resume: impl Fn(i64) -> bool,
+    ) {
         let at_current = self.nav.index() == first_to_watch(&self.states);
         for (row, state) in self.rows.iter().zip(self.states.iter_mut()) {
             if matches!(state, ResumeState::Watched) {
@@ -176,11 +182,19 @@ impl SeriesState {
                     let episode = &series.episodes[*i];
                     let season = episode.parsed.season.unwrap_or(1).max(1);
                     let number = episode.parsed.episode.as_ref().map(|n| n.number);
-                    local(episode).or_else(|| self.remote.iter().find(|r| r.season == season).zip(number).map(|(r, n)| (r.show, n)))
+                    local(episode).or_else(|| {
+                        self.remote
+                            .iter()
+                            .find(|r| r.season == season)
+                            .zip(number)
+                            .map(|(r, n)| (r.show, n))
+                    })
                 }
             };
             let resuming = !matches!(state, ResumeState::Unwatched);
-            if target.is_some_and(|(show, n)| watched(show, n) && (!resuming || replaces_resume(show))) {
+            if target
+                .is_some_and(|(show, n)| watched(show, n) && (!resuming || replaces_resume(show)))
+            {
                 *state = ResumeState::Watched;
             }
         }

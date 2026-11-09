@@ -81,18 +81,29 @@ fn fetch_from(account: &Account, anilist: &str, mal: &str) -> Result<Profile, Er
     let token = Some(account.access_token.as_str());
     match account.provider {
         Provider::Anilist => {
-            let reply: AniListReply = http.post_json(anilist, &json!({ "query": VIEWER }), token)?.ok()?.json()?;
-            let viewer = reply.data.ok_or_else(|| Error::Unexpected("no data".into()))?.viewer;
+            let reply: AniListReply = http
+                .post_json(anilist, &json!({ "query": VIEWER }), token)?
+                .ok()?
+                .json()?;
+            let viewer = reply
+                .data
+                .ok_or_else(|| Error::Unexpected("no data".into()))?
+                .viewer;
             let stats = viewer.statistics.and_then(|s| s.anime);
             Ok(Profile {
                 score_format: viewer.media_list_options.and_then(|o| o.score_format),
                 show_adult: viewer.options.and_then(|o| o.display_adult_content),
                 episodes: stats.as_ref().and_then(|s| s.episodes_watched),
-                days: stats.and_then(|s| s.minutes_watched).map(|m| m as f64 / 1440.0),
+                days: stats
+                    .and_then(|s| s.minutes_watched)
+                    .map(|m| m as f64 / 1440.0),
             })
         }
         Provider::Mal => {
-            let user: MalUser = http.get(&format!("{mal}/users/@me?fields=anime_statistics"), token)?.ok()?.json()?;
+            let user: MalUser = http
+                .get(&format!("{mal}/users/@me?fields=anime_statistics"), token)?
+                .ok()?
+                .json()?;
             let stats = user.anime_statistics;
             Ok(Profile {
                 score_format: Some("POINT_10".into()),
@@ -130,13 +141,24 @@ mod tests {
     #[test]
     fn mal_statistics_and_a_dead_token() {
         let mock = Mock::start(vec![
-            ("GET /users/@me?fields=anime_statistics", 200, r#"{"id":1,"name":"m","anime_statistics":{"num_episodes":409,"num_days":8.1}}"#),
-            ("GET /users/@me?fields=anime_statistics", 401, r#"{"error":"invalid_token"}"#),
+            (
+                "GET /users/@me?fields=anime_statistics",
+                200,
+                r#"{"id":1,"name":"m","anime_statistics":{"num_episodes":409,"num_days":8.1}}"#,
+            ),
+            (
+                "GET /users/@me?fields=anime_statistics",
+                401,
+                r#"{"error":"invalid_token"}"#,
+            ),
         ]);
         let account = sample(Provider::Mal, "m");
         let profile = fetch_from(&account, "unused", &mock.base()).unwrap();
         assert_eq!((profile.episodes, profile.days), (Some(409), Some(8.1)));
         assert_eq!(profile.score_format.as_deref(), Some("POINT_10"));
-        assert_eq!(fetch_from(&account, "unused", &mock.base()), Err(Error::Rejected));
+        assert_eq!(
+            fetch_from(&account, "unused", &mock.base()),
+            Err(Error::Rejected)
+        );
     }
 }

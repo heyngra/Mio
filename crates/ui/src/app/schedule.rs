@@ -251,10 +251,21 @@ impl App {
                 Some(list) => list
                     .entries
                     .iter()
-                    .filter(|e| matches!(e.status, mio_accounts::ListStatus::Watching | mio_accounts::ListStatus::Rewatching))
+                    .filter(|e| {
+                        matches!(
+                            e.status,
+                            mio_accounts::ListStatus::Watching
+                                | mio_accounts::ListStatus::Rewatching
+                        )
+                    })
                     .filter_map(|e| self.meta.by_id(e.media))
                     .collect(),
-                None => self.library.series.iter().filter_map(|s| self.meta.series(s)).collect(),
+                None => self
+                    .library
+                    .series
+                    .iter()
+                    .filter_map(|s| self.meta.series(s))
+                    .collect(),
             };
             let mut shows: Vec<&Show> = mine
                 .into_iter()
@@ -382,7 +393,11 @@ impl App {
                 Some((from, _)) if *from == start_of(monday, offset) => {
                     if days.iter().all(Vec::is_empty) {
                         if state.my_list {
-                            if listed { "None of your shows air this week." } else { "None of the shows on this PC air this week." }
+                            if listed {
+                                "None of your shows air this week."
+                            } else {
+                                "None of the shows on this PC air this week."
+                            }
                         } else {
                             "Nothing airs this week."
                         }
@@ -405,7 +420,11 @@ impl App {
                 "Loading..."
             }
         } else if season_cards.is_empty() {
-            if listed { "None of your shows air this season." } else { "None of the shows on this PC air this season." }
+            if listed {
+                "None of your shows air this season."
+            } else {
+                "None of the shows on this PC air this season."
+            }
         } else {
             ""
         };
@@ -624,7 +643,10 @@ impl App {
     fn schedule_mine(&self, show: i64) -> bool {
         match self.primary_list() {
             Some(list) => list.get(show).is_some_and(|e| {
-                matches!(e.status, mio_accounts::ListStatus::Watching | mio_accounts::ListStatus::Rewatching)
+                matches!(
+                    e.status,
+                    mio_accounts::ListStatus::Watching | mio_accounts::ListStatus::Rewatching
+                )
             }),
             None => self.meta.local_series(&self.library, show).is_some(),
         }
