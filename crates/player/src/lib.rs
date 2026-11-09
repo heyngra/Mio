@@ -55,6 +55,7 @@ pub struct Track {
     pub default: bool,
     pub external: bool,
     pub channels: Option<u32>,
+    pub styled: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -68,6 +69,7 @@ pub struct State {
     pub sub_tracks: Vec<Track>,
     pub audio_id: Option<i64>,
     pub sub_id: Option<i64>,
+    pub styled_subs: Vec<i64>,
     pub chapters: Vec<Chapter>,
     pub buffering: bool,
     pub buffer_percent: u8,
@@ -240,10 +242,26 @@ impl Core {
                     .mpv
                     .get_string(&key("demux-channel-count"))
                     .and_then(|s| s.trim().parse().ok()),
+                styled: state.styled_subs.contains(&id),
             };
             match kind {
                 TrackKind::Audio => state.audio_tracks.push(track),
                 TrackKind::Sub => state.sub_tracks.push(track),
+            }
+        }
+    }
+
+    fn note_styled(&self, state: &mut State) {
+        let Some(id) = state.sub_id.filter(|id| !state.styled_subs.contains(id)) else {
+            return;
+        };
+        let Some(header) = self.mpv.get_string("sub-ass-extradata") else {
+            return;
+        };
+        if header.lines().filter(|l| l.starts_with("Style:")).count() >= 2 {
+            state.styled_subs.push(id);
+            if let Some(track) = state.sub_tracks.iter_mut().find(|t| t.id == id) {
+                track.styled = true;
             }
         }
     }
@@ -282,8 +300,10 @@ impl Core {
                 self.read_chapters(state);
                 state.audio_id = self.selected("aid");
                 state.sub_id = self.selected("sid");
+                self.note_styled(state);
             }
             Event::PlaybackRestart => {
+                self.note_styled(state);
                 if !self.video_logged.swap(true, Ordering::AcqRel) {
                     self.log_video();
                 }
@@ -311,7 +331,10 @@ impl Core {
                     }
                 }
                 ("aid", value) => state.audio_id = selected_id(&value),
-                ("sid", value) => state.sub_id = selected_id(&value),
+                ("sid", value) => {
+                    state.sub_id = selected_id(&value);
+                    self.note_styled(state);
+                }
                 ("track-list", _) => self.read_tracks(state),
                 ("chapter-list", _) => self.read_chapters(state),
                 _ => return false,
@@ -835,6 +858,7 @@ mod tests {
             default: true,
             external: false,
             channels: None,
+            styled: false,
         });
         state.reset_for_load();
         assert!(state.paused);

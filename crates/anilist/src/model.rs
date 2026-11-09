@@ -1,4 +1,15 @@
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static ROMAJI_TITLES: AtomicBool = AtomicBool::new(false);
+
+pub fn set_romaji_titles(on: bool) {
+    ROMAJI_TITLES.store(on, Ordering::Relaxed);
+}
+
+pub fn romaji_titles() -> bool {
+    ROMAJI_TITLES.load(Ordering::Relaxed)
+}
 
 use serde::{Deserialize, Serialize};
 
@@ -78,7 +89,9 @@ pub struct EpisodeInfo {
 
 impl Show {
     pub fn title(&self) -> &str {
-        if !self.english.is_empty() {
+        if ROMAJI_TITLES.load(Ordering::Relaxed) && !self.romaji.is_empty() {
+            &self.romaji
+        } else if !self.english.is_empty() {
             &self.english
         } else if !self.romaji.is_empty() {
             &self.romaji

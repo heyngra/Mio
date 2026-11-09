@@ -18,7 +18,9 @@ use serde::{Deserialize, Serialize};
 pub use api::{Airing, Filter, anilist_limited, pace_anilist};
 pub use art::{ArtKind, Picture};
 pub use matching::{Query, match_key, queries};
-pub use model::{Character, EpisodeInfo, Related, Show, relation_label};
+pub use model::{
+    Character, EpisodeInfo, Related, Show, relation_label, romaji_titles, set_romaji_titles,
+};
 
 use api::{Http, is_offline};
 use jikan::Jikan;

@@ -51,7 +51,8 @@ impl App {
                 Ok(()) => post(|app| {
                     app.push_toast(
                         Toast::new(Kind::Warn, "rotate-ccw", "The update did not start")
-                            .body("Back on the previous version"),
+                            .body("Back on the previous version")
+                            .logged(),
                     )
                 }),
                 Err(e) => eprintln!("mio: cannot clear the failed update: {e:#}"),
