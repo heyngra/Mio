@@ -24,8 +24,11 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXTRA = os.path.join(REPO, "image", "mkosi.extra")
 WORK = os.environ.get("WORK", "/var/tmp/mio-build")
 DEFAULT_IMAGE = f"{WORK}/out/mio-{os.environ.get('VERSION', '0.0.0-spike')}-test.img"
-ENTRIES = {"console": "console only", "player": "player test"}
+ENTRIES = {"console": "console only", "player": "player test", "prod": "Mio"}
 ANSI = re.compile(rb"\x1b\[[0-9;?]*[a-zA-Z]|\x1b[()][0-9A-Za-z]|\r")
+
+
+SCREEN = (1920, 1080)
 
 
 def esp_file(image, name, dest):
@@ -35,7 +38,8 @@ def esp_file(image, name, dest):
 def kernel_cmdline(grub_cfg, entry):
     text = open(grub_cfg).read()
     for m in re.finditer(r'menuentry "([^"]*)" \{(.*?)\n\}', text, re.S):
-        if ENTRIES[entry].lower() in m.group(1).lower():
+        title = m.group(1).lower()
+        if title == "mio" if entry == "prod" else ENTRIES[entry].lower() in title:
             line = re.search(r"^\s*linux\s+\S+\s+(.*)$", m.group(2), re.M).group(1)
             line = line.replace("${slot_args}", "").replace("${root_arg}", "").replace("${slot}", "a")
             return " ".join(a for a in line.split() if a != "mio.test=poweroff")
@@ -228,8 +232,8 @@ def run_script(script, qmp_sock, serial, tmp):
                 time.sleep(0.15)
         elif verb == "click":
             x, y = (int(v) for v in rest.split())
-            move = [{"type": "abs", "data": {"axis": "x", "value": x * 32767 // 1919}},
-                    {"type": "abs", "data": {"axis": "y", "value": y * 32767 // 1079}}]
+            move = [{"type": "abs", "data": {"axis": "x", "value": x * 32767 // (SCREEN[0] - 1)}},
+                    {"type": "abs", "data": {"axis": "y", "value": y * 32767 // (SCREEN[1] - 1)}}]
             qmp(qmp_sock, ("input-send-event", {"events": move}))
             time.sleep(0.1)
             for down in (True, False):
@@ -295,6 +299,8 @@ def main():
     ap.add_argument("--boot-shot", action="append", default=[], metavar="SECONDS:PNG", help="save the screen this long after QEMU starts, during the boot (the splash); repeatable")
     ap.add_argument("--timeout", type=int, default=120, help="seconds for the boot, --wait-for and each command")
     ap.add_argument("--memory", default="3G")
+    ap.add_argument("--size", default="1920x1080", metavar="WxH")
+    ap.add_argument("--boot-unplug", type=float, metavar="SECONDS", help="unplug the USB stick this long after QEMU starts")
     ap.add_argument("--dev", action="store_true", help=f"developer mode: start the app with developer mode on, a wired network and this machine's port {DEV_PORT} forwarded to devd (MIO_DEV_PORT changes it); drive it with `cargo x dev --host 127.0.0.1:{DEV_PORT}` from --script host steps")
     ap.add_argument("--net", action="store_true", help="a wired network (QEMU user networking): the guest reaches this machine at 10.0.2.2")
     ap.add_argument("--forward", action="append", default=[], metavar="HOST:GUEST", help="with --net: forward this machine's TCP port HOST to the guest's port GUEST")
@@ -302,6 +308,8 @@ def main():
     ap.add_argument("-q", "--quiet", action="store_true", help="do not print the MIO boot lines")
     ap.add_argument("--stay", action="store_true", help="keep the VM running after the commands until Ctrl+C (with --dev: drive it from this PC with `cargo x dev --host vm`)")
     args = ap.parse_args()
+    global SCREEN
+    SCREEN = tuple(int(v) for v in args.size.split("x"))
 
     t0 = time.time()
     if not os.path.exists(args.image):
@@ -361,13 +369,17 @@ def main():
         "-device", "qemu-xhci,id=xhci",
         "-blockdev" if blockdev else "-drive", drive,
         "-device", "usb-storage,bus=xhci.0,drive=stick,id=stickdev",
-        "-vga", "none", "-device", "virtio-gpu-pci,xres=1920,yres=1080", "-device", "usb-tablet",
+        "-vga", "none", "-device", f"virtio-gpu-pci,xres={SCREEN[0]},yres={SCREEN[1]}", "-device", "usb-tablet",
         "-audiodev", "none,id=snd0", "-device", "intel-hda", "-device", "hda-duplex,audiodev=snd0",
         "-nic", "user,model=virtio-net-pci" + "".join(f",hostfwd=tcp:127.0.0.1:{f.replace(':', '-:')}" for f in args.forward) if args.net else "none", "-display", "none",
         "-serial", f"unix:{serial_sock},server=on,wait=off", "-qmp", f"unix:{qmp_sock},server=on,wait=off",
     ]
     print(f"[vm] {accel}, entry '{args.entry}': {cmdline}")
     qemu = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    if args.boot_unplug is not None:
+        import threading
+
+        threading.Timer(args.boot_unplug, lambda: print("[vm] unplug during boot:", qmp(qmp_sock, ("device_del", {"id": "stickdev"}))[0])).start()
     if args.boot_shot:
         import threading
 
