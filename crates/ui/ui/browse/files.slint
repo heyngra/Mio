@@ -1,4 +1,4 @@
-import { Theme } from "../theme.slint";
+import { Theme, Focus } from "../theme.slint";
 import { DriveData, FileData } from "../types.slint";
 import { Button } from "../components/button.slint";
 import { Tag } from "../components/tag.slint";
@@ -221,7 +221,7 @@ export component FilesScreen inherits Rectangle {
             y: i * 64px;
             width: parent.width;
             height: 64px;
-            background: i == root.selected ? Theme.accent-soft : area.has-hover ? Theme.surface-2 : transparent;
+            background: i == root.selected && Focus.visible ? Theme.accent-soft : area.has-hover ? Theme.surface-2 : transparent;
             HorizontalLayout {
                 padding-left: 18px;
                 padding-right: 18px;
