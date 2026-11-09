@@ -2,10 +2,90 @@ import { Theme } from "../theme.slint";
 import { CardData, FilterItem } from "../types.slint";
 import { Icons } from "../icons.slint";
 import { Icon } from "../components/icon.slint";
-import { Poster } from "card.slint";
+import { Poster, ListDot } from "card.slint";
+import { FocusRing } from "../components/focus-ring.slint";
 import { FilterSeg } from "../components/seg.slint";
 import { Chip } from "../components/chip.slint";
 import { LibraryMenu } from "../overlays/library-menu.slint";
+
+component LibraryRow inherits Rectangle {
+    in property <CardData> data;
+    in property <bool> focused;
+    callback clicked();
+    callback held();
+    height: 88px;
+    border-radius: 14px;
+    background: area.pressed ? Theme.surface-3 : area.has-hover ? Theme.surface-2 : Theme.surface;
+    border-width: 0.8px;
+    border-color: Theme.line;
+    Rectangle {
+        x: 10px;
+        y: 10px;
+        width: 46px;
+        height: 68px;
+        border-radius: 8px;
+        clip: true;
+        background: root.data.c1;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.data.art;
+            image-fit: cover;
+        }
+    }
+    VerticalLayout {
+        x: 72px;
+        width: parent.width - 72px - 170px;
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: root.data.title;
+            color: Theme.text;
+            font-size: 17px;
+            font-weight: 600;
+            overflow: elide;
+        }
+        Text {
+            text: root.data.meta;
+            color: Theme.dim;
+            font-size: 14px;
+            overflow: elide;
+        }
+    }
+    if root.data.list-status > 0: HorizontalLayout {
+        x: parent.width - self.width - 22px;
+        width: self.preferred-width;
+        spacing: 9px;
+        alignment: end;
+        VerticalLayout {
+            alignment: center;
+            ListDot {
+                status: root.data.list-status;
+            }
+        }
+        Text {
+            text: root.data.list-progress;
+            color: Theme.dim;
+            font-size: 15px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+    area := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.right && event.kind == PointerEventKind.down) {
+                root.held();
+            }
+        }
+    }
+    FocusRing {
+        active: root.focused;
+        radius: 14px;
+    }
+}
 
 export component LibraryScreen inherits Rectangle {
     in property <[FilterItem]> chips;
@@ -25,10 +105,10 @@ export component LibraryScreen inherits Rectangle {
     private property <length> side: 40px;
     private property <length> gap: 20px;
     private property <length> row-gap: 28px;
-    private property <int> cols: max(1, floor((root.width - 2 * root.side + root.gap) / (174px + root.gap)));
+    private property <int> cols: root.view == 1 ? 1 : max(1, floor((root.width - 2 * root.side + root.gap) / (174px + root.gap)));
     private property <length> col-w: (root.width - 2 * root.side - (root.cols - 1) * root.gap) / root.cols;
     private property <length> card-w: 178px;
-    private property <length> cell-h: root.card-w * 1.5 + 50.8px + root.row-gap;
+    private property <length> cell-h: root.view == 1 ? 96px : root.card-w * 1.5 + 50.8px + root.row-gap;
     private property <length> chip-h: 40px;
     private property <length> grid-y: 102px + 2 * root.chip-h + 12px + 24px;
 
@@ -142,18 +222,35 @@ export component LibraryScreen inherits Rectangle {
         height: parent.height - root.grid-y;
         content-width: parent.width;
         content-height: ceil(grid.length / root.cols) * root.cell-h + 38px;
-        for card[i] in grid: Poster {
-            x: mod(i, root.cols) * (root.col-w + root.gap) + 5px;
-            y: floor(i / root.cols) * root.cell-h + 5px;
-            card-width: root.card-w;
-            data: card;
-            focused: i == root.selected && root.focus-row == 0;
-            holdable: true;
-            clicked => {
-                root.card-clicked(i);
+        if root.view == 0: Rectangle {
+            for card[i] in grid: Poster {
+                x: mod(i, root.cols) * (root.col-w + root.gap) + 5px;
+                y: floor(i / root.cols) * root.cell-h + 5px;
+                card-width: root.card-w;
+                data: card;
+                focused: i == root.selected && root.focus-row == 0;
+                holdable: true;
+                clicked => {
+                    root.card-clicked(i);
+                }
+                held => {
+                    root.card-held(i);
+                }
             }
-            held => {
-                root.card-held(i);
+        }
+        if root.view == 1: Rectangle {
+            for card[i] in grid: LibraryRow {
+                x: 5px;
+                y: i * root.cell-h + 5px;
+                width: root.width - 2 * root.side;
+                data: card;
+                focused: i == root.selected && root.focus-row == 0;
+                clicked => {
+                    root.card-clicked(i);
+                }
+                held => {
+                    root.card-held(i);
+                }
             }
         }
     }

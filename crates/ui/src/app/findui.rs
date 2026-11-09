@@ -827,12 +827,7 @@ impl App {
 
     fn find_state(&self) -> i32 {
         let Some(find) = &self.find else { return 0 };
-        let failed = find.outcome.failures.len();
-        let all_failed = !find.searching
-            && !find.asked.is_empty()
-            && failed >= find.asked.len()
-            && find.outcome.releases.is_empty();
-        if find.offline || all_failed {
+        if find.offline {
             2
         } else if !find.searching && !find.waiting && find.shown.is_empty() {
             1

@@ -27,7 +27,7 @@ component ListRow inherits Rectangle {
         }
     }
     if root.data.kind == 0: Rectangle {
-        background: root.selected ? Theme.accent-soft : area.has-hover ? Theme.surface-2 : Theme.surface;
+        background: root.selected && Focus.visible ? Theme.accent-soft : area.has-hover ? Theme.surface-2 : Theme.surface;
         border-radius: root.data.corners == 3 ? 18px : 0px;
         if root.data.corners == 1 || root.data.corners == 3: Rectangle {
             height: parent.height / 2 + 9px;
@@ -60,7 +60,7 @@ component ListRow inherits Rectangle {
                     width: 40px;
                     height: 40px;
                     border-radius: Theme.r-small;
-                    background: root.selected ? Theme.accent-soft : Theme.surface-2;
+                    background: root.selected && Focus.visible ? Theme.accent-soft : Theme.surface-2;
                     Icon {
                         source: root.data.icon;
                         tint: root.selected ? Theme.accent : Theme.dim;

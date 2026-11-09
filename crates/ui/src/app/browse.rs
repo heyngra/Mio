@@ -1669,10 +1669,12 @@ impl App {
                     name: place.name.clone().into(),
                     subtitle: if place.locked {
                         SharedString::from("BitLocker")
-                    } else {
+                    } else if place.detail.is_empty() {
                         place.path.display().to_string().into()
+                    } else {
+                        place.detail.as_str().into()
                     },
-                    progress: -1.0,
+                    progress: place.used.unwrap_or(-1.0),
                     tag: if place.locked {
                         SharedString::from("Locked")
                     } else if readonly {
@@ -1865,6 +1867,8 @@ impl App {
                 name,
                 path: folder,
                 locked: false,
+                detail: String::new(),
+                used: None,
             });
         }
         places

@@ -1,9 +1,10 @@
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use mio_core::chapters::{Chapter, Skip, ending, opening, skip};
-use mio_core::resume::ResumeState;
-use slint::{ComponentHandle, ModelRc, SharedString, TimerMode, VecModel};
+use mio_core::chapters::{Chapter, Skip, ending, opening, skip, skip_target};
+use mio_core::media::MediaKey;
+use mio_core::resume::{Progress, ResumeState, classify};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, TimerMode, VecModel};
 
 use super::torrents::buffer_pill;
 use super::{App, NEXT_LEAD, OVERLAY_TIMEOUT, POKE_THROTTLE, TICK, to_model, with_app};
@@ -25,6 +26,7 @@ const SLOW_SEEK: Duration = Duration::from_millis(400);
 const HUD_TIME: Duration = Duration::from_millis(800);
 const WATCH_EVERY: Duration = Duration::from_secs(1);
 const STALL_AFTER: f64 = 2.0;
+const STILLS_AROUND: u32 = 12;
 
 pub fn chapter_at(chapters: &[Chapter], position: f64) -> Option<&Chapter> {
     chapters
@@ -67,6 +69,19 @@ fn skip_label(chapters: &[Chapter], position: f64) -> &'static str {
 }
 
 impl App {
+    fn auto_skip(&mut self, position: f64) {
+        if !self.prefs.auto_skip || self.pstate.paused {
+            return;
+        }
+        let Some(to) = skip_target(&self.pstate.chapters, position) else {
+            return;
+        };
+        if self.view.auto_skipped != Some(to.to_bits()) {
+            self.view.auto_skipped = Some(to.to_bits());
+            self.player.seek_absolute(to);
+        }
+    }
+
     pub(super) fn sync_player(&mut self) {
         let Some(ui) = self.ui() else { return };
         let Some((title, subtitle)) = self.playing.as_ref().map(|p| p.header.clone()) else {
@@ -120,10 +135,13 @@ impl App {
         p.set_next_status(status.into());
         p.set_next_ready(ready);
         p.set_has_next(self.playing.as_ref().is_some_and(|p| p.next.is_some()));
-        p.set_has_episodes(self.playing.as_ref().is_some_and(|p| p.series.is_some()));
+        p.set_has_episodes(self.has_episodes());
         p.set_has_subs(!self.pstate.sub_tracks.is_empty());
-        p.set_skip_visible(skip(&self.pstate.chapters, position).is_some());
+        p.set_skip_visible(
+            skip(&self.pstate.chapters, position).is_some() && !self.prefs.auto_skip,
+        );
         p.set_skip_label(skip_label(&self.pstate.chapters, position).into());
+        self.auto_skip(position);
         p.set_buffering(self.pstate.loaded && (self.pstate.buffering || self.view.seek_slow));
         p.set_buffer_percent(if self.pstate.buffering {
             self.pstate.buffer_percent as i32
@@ -197,17 +215,132 @@ impl App {
         p.set_sheet_tab(menu.tab());
         p.set_sheet_heading(heading.into());
         p.set_sheet_note(note.into());
-        p.set_sheet_rows(to_model(&rows));
         p.set_sheet_selected(nav.index() as i32);
+        p.set_sheet_rows(self.rows_with_stills(&rows));
         p.set_sheet_steps(ModelRc::new(VecModel::from(steps)));
         p.set_sheet_options(ModelRc::new(VecModel::from(options)));
         p.set_sheet_switches(ModelRc::new(VecModel::from(switches)));
         p.set_sheet_open(true);
     }
 
+    fn rows_with_stills(&self, rows: &[Row]) -> ModelRc<crate::RowData> {
+        let model = to_model(rows);
+        for (i, row) in rows.iter().enumerate().filter(|(_, r)| !r.still.is_empty()) {
+            let Some(mut data) = model.row_data(i) else {
+                continue;
+            };
+            data.thumb = self.meta.image(&row.still, mio_anilist::ArtKind::Still);
+            if row.marker != Marker::None {
+                data.badge = data.icon.clone();
+            }
+            model.set_row_data(i, data);
+        }
+        model
+    }
+
+    fn stream_show(&self) -> Option<(i64, u32, &mio_anilist::Show)> {
+        let playing = self.playing.as_ref().filter(|p| p.stream)?;
+        let (id, episode) = playing.key.parse_al()?;
+        let show = self.meta.by_id(id)?;
+        (crate::stream::stream_episode_count(show.aired(), show.episodes, episode) > 1)
+            .then_some((id, episode, show))
+    }
+
+    fn has_episodes(&self) -> bool {
+        self.playing.as_ref().is_some_and(|p| p.series.is_some()) || self.stream_show().is_some()
+    }
+
+    fn available_menu(&self, menu: Menu) -> Menu {
+        if menu != Menu::Episodes || self.has_episodes() {
+            menu
+        } else if self.pstate.sub_tracks.is_empty() {
+            Menu::Audio
+        } else {
+            Menu::Subs
+        }
+    }
+
+    pub(super) fn episodes_changed(&mut self) {
+        self.sync_player();
+        if matches!(&self.view.menu, Some((Menu::Episodes, _))) {
+            self.sync_menu();
+        }
+    }
+
+    fn stream_episode_watched(&self, id: i64, episode: u32) -> bool {
+        self.list_watched(id, episode)
+            || self
+                .store
+                .watch(&MediaKey::al(id, episode))
+                .ok()
+                .flatten()
+                .is_some_and(|r| {
+                    matches!(
+                        classify(Some(Progress {
+                            position: r.position,
+                            duration: r.duration,
+                        })),
+                        ResumeState::Watched
+                    )
+                })
+    }
+
+    fn stream_episode_rows(&self) -> Option<(Vec<Row>, String, String)> {
+        let (id, current, show) = self.stream_show()?;
+        let count = crate::stream::stream_episode_count(show.aired(), show.episodes, current);
+        let mut watched = 0;
+        let rows = (1..=count)
+            .map(|n| {
+                let done = self.stream_episode_watched(id, n);
+                watched += u32::from(done);
+                let info = show.episode(n);
+                let title = info
+                    .map(|i| i.title.clone())
+                    .filter(|t| !t.is_empty())
+                    .unwrap_or_else(|| format!("Episode {n}"));
+                let minutes = info
+                    .and_then(|i| i.minutes)
+                    .map_or_else(String::new, |m| format!("{m} min"));
+                let kicker = if n == current {
+                    format!("EPISODE {n} · PLAYING")
+                } else {
+                    format!("EPISODE {n}")
+                };
+                let mut row = Row::new(n as usize - 1, title)
+                    .kicker(kicker)
+                    .subtitle(minutes);
+                if let Some(info) = info.filter(|_| n.abs_diff(current) <= STILLS_AROUND) {
+                    row = row.still(info.image.clone());
+                }
+                if n == current {
+                    row.progress = self
+                        .player
+                        .position()
+                        .filter(|_| self.pstate.duration > 0.0)
+                        .map(|position| (position / self.pstate.duration).clamp(0.0, 1.0) as f32);
+                    row.marker(Marker::Accent).icon("audio-lines")
+                } else if done && !row.still.is_empty() {
+                    row.marker(Marker::Dim).icon("circle-check")
+                } else if done {
+                    row.marker(Marker::Done).icon("circle-check")
+                } else {
+                    row.icon("play")
+                }
+            })
+            .collect();
+        Some((
+            rows,
+            "Episodes".into(),
+            format!("{watched} of {count} watched"),
+        ))
+    }
+
     fn sheet_rows(&self, menu: Menu) -> (Vec<Row>, String, String) {
         match menu {
             Menu::Episodes => {
+                if let Some(stream) = self.stream_episode_rows() {
+                    return stream;
+                }
                 let Some(series) = self
                     .playing
                     .as_ref()
@@ -354,6 +487,12 @@ impl App {
     }
 
     pub(super) fn open_sheet(&mut self, menu: Menu) {
+        let menu = self.available_menu(menu);
+        if menu == Menu::Episodes
+            && let Some((id, ..)) = self.stream_show()
+        {
+            self.meta.open(id);
+        }
         let mut nav = menu.nav(&self.pstate);
         if menu == Menu::Episodes {
             let rows = self.sheet_rows(menu).0;
@@ -369,6 +508,7 @@ impl App {
     }
 
     pub(super) fn toggle_menu(&mut self, menu: Menu) {
+        let menu = self.available_menu(menu);
         if matches!(&self.view.menu, Some((m, _)) if *m == menu) {
             self.close_menu();
         } else {
@@ -392,10 +532,7 @@ impl App {
                 .player
                 .set_audio_track(state.audio_tracks.get(index).map(|t| t.id)),
             Menu::Subs => {
-                let id = index
-                    .checked_sub(1)
-                    .and_then(|i| state.sub_tracks.get(i))
-                    .map(|t| t.id);
+                let id = state.sub_tracks.get(index).map(|t| t.id);
                 self.show_chosen_subtitles(id);
                 self.player.set_sub_track(id);
             }
@@ -407,6 +544,14 @@ impl App {
                 return;
             }
             Menu::Episodes => {
+                if let Some((id, current, _)) = self.stream_show() {
+                    let episode = index as u32 + 1;
+                    self.close_menu();
+                    if episode != current && !self.torrent_play_episode(episode) {
+                        self.open_find(id, episode, false);
+                    }
+                    return;
+                }
                 let target = self
                     .playing
                     .as_ref()

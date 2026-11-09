@@ -188,6 +188,7 @@ impl App {
             Screen::Search => self.sync_search(),
             Screen::Schedule => self.sync_schedule(),
             Screen::Torrents => self.sync_torrents(),
+            Screen::Player => self.episodes_changed(),
             _ => {}
         }
     }

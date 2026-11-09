@@ -145,6 +145,32 @@ impl App {
         out
     }
 
+    fn untouched_list_next(&self) -> Vec<NextUp> {
+        self.entries_by_update()
+            .into_iter()
+            .filter(|e| active(e.status))
+            .filter_map(|e| {
+                let show = self.meta.by_id(e.media)?;
+                let next = e.progress + 1;
+                let aired = show
+                    .next_episode
+                    .map(|n| n.saturating_sub(1))
+                    .or(show.episodes)?;
+                (next <= aired).then(|| NextUp {
+                    show: e.media,
+                    episode: next,
+                    title: show.title().to_owned(),
+                    name: show
+                        .episode(next)
+                        .map(|ep| ep.title.clone())
+                        .unwrap_or_default(),
+                    file: None,
+                    at: 0,
+                })
+            })
+            .collect()
+    }
+
     pub(super) fn merge_list_next(
         &self,
         streamed: Vec<NextUp>,
@@ -153,6 +179,7 @@ impl App {
         let mut merged: Vec<NextUp> = streamed
             .into_iter()
             .chain(self.local_next(history))
+            .chain(self.untouched_list_next())
             .filter(|n| !self.list_watched(n.show, n.episode))
             .collect();
         merged.sort_by_key(|n| std::cmp::Reverse(n.at));

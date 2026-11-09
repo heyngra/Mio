@@ -38,6 +38,7 @@ component Swatch inherits Rectangle {
             Rectangle {
                 height: 38%;
                 border-radius: 6px;
+                clip: true;
                 for i in root.slices: Rectangle {
                     x: parent.width * i / 64;
                     width: i < 63 ? parent.width / 64 + 1px : parent.width / 64;

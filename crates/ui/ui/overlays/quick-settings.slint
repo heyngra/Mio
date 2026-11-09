@@ -82,6 +82,7 @@ export component QuickSettings inherits Rectangle {
     in property <float> brightness;
     in property <string> brightness-text;
     in property <float> volume;
+    in property <image> volume-icon: Icons.volume-2;
     in property <string> output-name;
     in property <string> stick-state;
     in property <[ToastData]> toasts;
@@ -237,7 +238,7 @@ export component QuickSettings inherits Rectangle {
         Icon {
             x: 0px;
             y: root.show-brightness ? 74px : 18px;
-            source: Icons.volume-2;
+            source: root.volume-icon;
             tint: Theme.text;
             size: 20px;
         }

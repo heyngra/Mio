@@ -58,7 +58,7 @@ export component SearchScreen inherits Rectangle {
             vertical-alignment: center;
         }
         if root.caret: Rectangle {
-            x: root.text == "" ? 55px : 58px + label.preferred-width;
+            x: 55px + (root.text == "" ? 0px : 3px + label.preferred-width);
             y: 20px;
             width: 2px;
             height: 24px;
@@ -76,17 +76,21 @@ export component SearchScreen inherits Rectangle {
                 tint: Theme.faint;
                 size: 20px;
             }
-            TouchArea {
-                accessible-role: button;
-                accessible-label: "Clear";
-                clicked => {
-                    root.clear();
-                }
-            }
         }
         TouchArea {
             clicked => {
                 root.field-clicked();
+            }
+        }
+        if root.text != "": TouchArea {
+            x: parent.width - self.width - 12px;
+            y: (parent.height - self.height) / 2;
+            width: 44px;
+            height: 44px;
+            accessible-role: button;
+            accessible-label: "Clear";
+            clicked => {
+                root.clear();
             }
         }
     }

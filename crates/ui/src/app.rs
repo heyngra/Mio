@@ -334,6 +334,7 @@ struct PlayerView {
     scrub: Option<f32>,
     next_cancelled: bool,
     next_at: Option<Instant>,
+    auto_skipped: Option<u64>,
     next_timer: Timer,
     stats_window: (Instant, u64, f64),
     watch_timer: Timer,
@@ -360,6 +361,7 @@ impl PlayerView {
             scrub: None,
             next_cancelled: false,
             next_at: None,
+            auto_skipped: None,
             next_timer: Timer::default(),
             stats_window: (Instant::now(), 0, 0.0),
             watch_timer: Timer::default(),
@@ -1109,7 +1111,7 @@ fn to_model(rows: &[Row]) -> ModelRc<RowData> {
         .iter()
         .enumerate()
         .map(|(i, r)| RowData {
-            kicker: SharedString::new(),
+            kicker: r.kicker.clone().into(),
             thumb: Default::default(),
             badge: Default::default(),
             title: r.title.clone().into(),
@@ -1235,6 +1237,8 @@ impl App {
                 name,
                 path: folder,
                 locked: false,
+                detail: String::new(),
+                used: None,
             });
         }
         if let Some(b) = &mut self.browser {
@@ -1355,8 +1359,10 @@ impl App {
         if let Some(ui) = self.ui() {
             ui.set_player_screen(true);
         }
+        self.view.auto_skipped = None;
         self.tune = crate::tune::Tune {
             audio_delay: self.sound.delay_now(),
+            speed: self.prefs.default_speed,
             ..crate::tune::Tune::default()
         };
         self.apply_tune();
@@ -1503,7 +1509,7 @@ impl App {
         let has_next = playing.next.is_some();
         if finished_now {
             self.save_progress(true);
-            if has_next && !self.view.next_cancelled {
+            if has_next && !self.view.next_cancelled && self.prefs.autoplay_next {
                 self.play_next();
             }
         } else if loaded && due {
@@ -2602,7 +2608,12 @@ impl App {
                 self.show_screen();
             }
             Action::OpenBrowser(mode) => {
-                self.browser = Some(BrowserState::new(mode, self.places()));
+                let mut browser = BrowserState::new(mode, self.places());
+                if let Some(place) = browser.places.iter().find(|p| !p.locked) {
+                    let dir = place.path.clone();
+                    browser.enter_dir(dir);
+                }
+                self.browser = Some(browser);
                 self.screen = Screen::Browser;
                 self.show_screen();
                 self.refresh_drives();
@@ -2840,6 +2851,9 @@ fn watch_pointer(ui: &AppWindow) {
                 let scale = f64::from(window.scale_factor());
                 with_app(|a| {
                     a.osk_kept = false;
+                    if let Some(ui) = a.ui() {
+                        ui.global::<crate::Focus>().set_visible(false);
+                    }
                     if a.developer {
                         eprintln!(
                             "mio: press at {:.0},{:.0} on {:?}",

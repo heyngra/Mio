@@ -13,10 +13,13 @@ export component SeekBar inherits Rectangle {
     private property <length> bar-h: root.big ? 10px : 6px;
     private property <length> head: root.big ? 28px : 20px;
 
-    for seg in root.segs: Rectangle {
-        x: root.width * seg.start;
+    private property <length> gap: 2px;
+    for seg[i] in root.segs: Rectangle {
+        private property <length> left-inset: i > 0 ? root.gap : 0px;
+        private property <length> right-inset: i < root.segs.length - 1 ? root.gap : 0px;
+        x: root.width * seg.start + self.left-inset;
         y: (root.height - self.height) / 2;
-        width: max(4px, root.width * (seg.end - seg.start));
+        width: max(4px, root.width * (seg.end - seg.start) - self.left-inset - self.right-inset);
         height: root.bar-h;
         border-radius: self.height / 2;
         background: #ffffff40;

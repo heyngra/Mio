@@ -23,6 +23,9 @@ pub struct Prefs {
     pub mark_watched: u8,
     pub private_mode: bool,
     pub episode_alerts: bool,
+    pub default_speed: usize,
+    pub auto_skip: bool,
+    pub autoplay_next: bool,
 }
 
 impl Default for Prefs {
@@ -38,6 +41,9 @@ impl Default for Prefs {
             mark_watched: 80,
             private_mode: false,
             episode_alerts: true,
+            default_speed: 0,
+            auto_skip: false,
+            autoplay_next: true,
         }
     }
 }
@@ -48,8 +54,8 @@ pub const SCALES: [Option<f32>; 5] = [None, Some(1.0), Some(1.25), Some(1.5), So
 
 fn scale_text(pick: Option<f32>, now: f32) -> String {
     match pick {
-        None => format!("Auto · {} %", (now * 100.0).round() as i32),
-        Some(v) => format!("{} %", (v * 100.0).round() as i32),
+        None => format!("Auto · {}%", (now * 100.0).round() as i32),
+        Some(v) => format!("{}%", (v * 100.0).round() as i32),
     }
 }
 
@@ -80,6 +86,12 @@ impl Prefs {
                 .unwrap_or(defaults.mark_watched),
             private_mode: get("private_mode").is_some_and(|v| v == "on"),
             episode_alerts: get("episode_alerts").map_or(defaults.episode_alerts, |v| v != "off"),
+            default_speed: get("default_speed")
+                .and_then(|v| v.parse::<usize>().ok())
+                .filter(|v| *v < crate::tune::SPEEDS.len())
+                .unwrap_or(defaults.default_speed),
+            auto_skip: get("auto_skip").is_some_and(|v| v == "on"),
+            autoplay_next: get("autoplay_next").map_or(defaults.autoplay_next, |v| v != "off"),
         }
     }
 
@@ -112,6 +124,15 @@ impl Prefs {
         put(
             "episode_alerts",
             if self.episode_alerts { "on" } else { "off" }.to_owned(),
+        );
+        put("default_speed", self.default_speed.to_string());
+        put(
+            "auto_skip",
+            if self.auto_skip { "on" } else { "off" }.to_owned(),
+        );
+        put(
+            "autoplay_next",
+            if self.autoplay_next { "on" } else { "off" }.to_owned(),
         );
         ok
     }
@@ -287,6 +308,10 @@ pub enum Item {
     MarkWatched,
     PrivateMode,
     EpisodeAlerts,
+    DefaultSpeed,
+    AutoSkip,
+    AutoplayNext,
+    Slot,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -529,7 +554,11 @@ fn groups_of(
                 ],
             ),
         ],
-        Category::Player | Category::Updates => Vec::new(),
+        Category::Player => vec![(
+            "",
+            vec![Item::DefaultSpeed, Item::AutoSkip, Item::AutoplayNext],
+        )],
+        Category::Updates => vec![("THIS STICK", vec![Item::Version, Item::Slot])],
     }
 }
 
@@ -889,6 +918,31 @@ impl SettingsState {
                 value: env!("CARGO_PKG_VERSION").into(),
                 ..row
             },
+            Item::DefaultSpeed => PageRow {
+                icon: "gauge",
+                title: "Default speed".into(),
+                value: crate::tune::speed_text(crate::tune::SPEEDS[view.prefs.default_speed]),
+                chevron: true,
+                ..row
+            },
+            Item::AutoSkip => PageRow {
+                icon: "skip-forward",
+                title: "Skip openings and endings".into(),
+                switch: Some(view.prefs.auto_skip),
+                ..row
+            },
+            Item::AutoplayNext => PageRow {
+                icon: "list-video",
+                title: "Play next episode automatically".into(),
+                switch: Some(view.prefs.autoplay_next),
+                ..row
+            },
+            Item::Slot => PageRow {
+                icon: "layers",
+                title: "Running from".into(),
+                value: format!("Slot {}", mio_update::booted_slot().to_uppercase()),
+                ..row
+            },
             Item::Screen => PageRow {
                 icon: "tv",
                 title: "Screen".into(),
@@ -971,7 +1025,24 @@ impl SettingsState {
                 prefs.reduce_motion = !prefs.reduce_motion;
                 Some(Outcome::PrefsChanged)
             }
-            Item::Version | Item::Screen | Item::Wired | Item::Brightness | Item::Data => None,
+            Item::Version
+            | Item::Screen
+            | Item::Wired
+            | Item::Brightness
+            | Item::Data
+            | Item::Slot => None,
+            Item::DefaultSpeed => {
+                prefs.default_speed = (prefs.default_speed + 1) % crate::tune::SPEEDS.len();
+                Some(Outcome::PrefsChanged)
+            }
+            Item::AutoSkip => {
+                prefs.auto_skip = !prefs.auto_skip;
+                Some(Outcome::PrefsChanged)
+            }
+            Item::AutoplayNext => {
+                prefs.autoplay_next = !prefs.autoplay_next;
+                Some(Outcome::PrefsChanged)
+            }
             Item::CheckUpdates => Some(Outcome::Action(Action::CheckExtensionUpdates)),
             Item::AddRepository => Some(Outcome::Action(Action::AddRepository)),
             Item::Extension(i) => Some(Outcome::Action(Action::OpenExtension(i))),
@@ -1240,6 +1311,9 @@ mod tests {
             mark_watched: 95,
             private_mode: true,
             episode_alerts: false,
+            default_speed: 0,
+            auto_skip: false,
+            autoplay_next: true,
         };
         assert!(prefs.save(&store));
         assert_eq!(Prefs::load(&store), prefs);
@@ -1338,7 +1412,7 @@ mod tests {
     fn a_page_without_rows_shows_no_groups() {
         let prefs = Prefs::default();
         let mut state = SettingsState::new(false, false);
-        for category in [Category::Extensions, Category::Updates] {
+        for category in [Category::Extensions] {
             let at = Category::ALL.iter().position(|c| *c == category).unwrap();
             state.select_category(at);
             let page = state.page(&view(&prefs, &[]));

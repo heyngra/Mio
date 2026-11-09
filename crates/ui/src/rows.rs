@@ -8,6 +8,8 @@ pub struct Row {
     pub item: Option<usize>,
     pub icon: String,
     pub kind: i32,
+    pub kicker: String,
+    pub still: String,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -40,6 +42,16 @@ impl Row {
 
     pub fn marker(mut self, marker: Marker) -> Self {
         self.marker = marker;
+        self
+    }
+
+    pub fn kicker(mut self, text: impl Into<String>) -> Self {
+        self.kicker = text.into();
+        self
+    }
+
+    pub fn still(mut self, url: impl Into<String>) -> Self {
+        self.still = url.into();
         self
     }
 

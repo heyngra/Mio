@@ -182,7 +182,7 @@ export component EditSheetView inherits Rectangle {
     Rectangle {
         x: (parent.width - self.width) / 2;
         y: EditSheet.osk ? min((parent.height - self.height) / 2, parent.height - 412.8px - 666px) : (parent.height - self.height) / 2;
-        width: min(1072px, parent.width - 2 * Theme.pad);
+        width: min(860px, parent.width - 2 * Theme.pad);
         height: box.preferred-height;
         border-radius: 28px;
         background: Theme.surface;
@@ -591,7 +591,7 @@ export component EditSheetView inherits Rectangle {
                 if EditSheet.removable: Button {
                     text: "Remove from list";
                     icon: Icons.trash-2;
-                    kind: "danger";
+                    kind: "ghost";
                     focused: EditSheet.focused == 9;
                     clicked => {
                         EditSheet.remove();

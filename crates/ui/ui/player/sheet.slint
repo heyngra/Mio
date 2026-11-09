@@ -10,7 +10,7 @@ component Tab inherits Rectangle {
     in property <string> text;
     in property <bool> on;
     callback clicked();
-    width: 103.9px;
+    horizontal-stretch: 1;
     height: 40px;
     border-radius: 20px;
     background: root.on ? #ffffff26 : transparent;
@@ -26,6 +26,55 @@ component Tab inherits Rectangle {
         clicked => {
             root.clicked();
         }
+    }
+}
+
+component TrackRow inherits Rectangle {
+    in property <RowData> data;
+    in property <bool> selected;
+    callback clicked();
+    height: 64px;
+    private property <bool> current: root.data.marker == 1;
+    Rectangle {
+        x: 0px;
+        y: 2px;
+        width: parent.width;
+        height: 60px;
+        border-radius: 12px;
+        background: root.current ? Theme.accent.with-alpha(0.25) : area.has-hover ? #ffffff12 : transparent;
+    }
+    VerticalLayout {
+        x: 14px;
+        width: parent.width - 58px;
+        alignment: center;
+        Text {
+            text: root.data.title;
+            color: #ffffff;
+            font-size: 16px;
+            font-weight: 600;
+            overflow: elide;
+        }
+        if root.data.subtitle != "": Text {
+            text: root.data.subtitle;
+            color: #ffffff80;
+            font-size: 13px;
+            overflow: elide;
+        }
+    }
+    if root.current: Icon {
+        x: parent.width - self.width - 16px;
+        y: (parent.height - self.height) / 2;
+        source: root.data.icon;
+        tint: Theme.accent;
+        size: 20px;
+    }
+    area := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+    FocusRing {
+        active: root.selected;
     }
 }
 
@@ -247,6 +296,7 @@ component ChoiceRow inherits Rectangle {
 
 export component Sheet inherits Rectangle {
     in property <int> tab;
+    private property <bool> compact-rows: root.tab == 1 || root.tab == 2;
     in property <string> heading;
     in property <string> note;
     in property <[RowData]> rows;
@@ -340,8 +390,24 @@ export component Sheet inherits Rectangle {
                 vertical-alignment: center;
             }
         }
-        if root.rows.length > 0: ListView {
+        if root.rows.length > 0 && root.compact-rows: Flickable {
+            height: min(root.rows.length * 64px, root.height * 0.46);
+            content-height: root.rows.length * 64px;
+            VerticalLayout {
+                for row[i] in root.rows: TrackRow {
+                    data: row;
+                    selected: Focus.visible && i == root.selected;
+                    clicked => {
+                        root.pick(i);
+                    }
+                }
+            }
+        }
+        if root.rows.length > 0 && !root.compact-rows: ListView {
             vertical-stretch: 1;
+            init => {
+                self.content-y = -max(0, root.selected - 2) * 108.4px;
+            }
             for row[i] in root.rows: SheetRow {
                 data: row;
                 selected: Focus.visible && i == root.selected;
@@ -372,14 +438,14 @@ export component Sheet inherits Rectangle {
         }
         if root.has-settings: VerticalLayout {
             spacing: 0px;
-            Rectangle {
+            if root.rows.length > 0: Rectangle {
                 height: 4px;
             }
-            Rectangle {
+            if root.rows.length > 0: Rectangle {
                 height: 1px;
                 background: #ffffff18;
             }
-            Rectangle {
+            if root.rows.length > 0: Rectangle {
                 height: 14px;
             }
             for step[i] in root.steps: HorizontalLayout {
