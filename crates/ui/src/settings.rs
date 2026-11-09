@@ -1474,14 +1474,13 @@ mod tests {
     fn a_page_without_rows_shows_no_groups() {
         let prefs = Prefs::default();
         let mut state = SettingsState::new(false, false);
-        for category in [Category::Extensions] {
-            let at = Category::ALL.iter().position(|c| *c == category).unwrap();
-            state.select_category(at);
-            let page = state.page(&view(&prefs, &[]));
-            assert!(page.groups.is_empty(), "{category:?} shows rows");
-            assert!(!page.cards);
-            assert_eq!(state.nav.index(), 0);
-        }
+        let category = Category::Extensions;
+        let at = Category::ALL.iter().position(|c| *c == category).unwrap();
+        state.select_category(at);
+        let page = state.page(&view(&prefs, &[]));
+        assert!(page.groups.is_empty(), "{category:?} shows rows");
+        assert!(!page.cards);
+        assert_eq!(state.nav.index(), 0);
     }
 
     #[test]
