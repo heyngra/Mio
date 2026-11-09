@@ -300,6 +300,7 @@ def main():
     ap.add_argument("--timeout", type=int, default=120, help="seconds for the boot, --wait-for and each command")
     ap.add_argument("--memory", default="3G")
     ap.add_argument("--size", default="1920x1080", metavar="WxH")
+    ap.add_argument("--boot-key", action="append", default=[], metavar="SECONDS:KEY", help="press this key this long after QEMU starts")
     ap.add_argument("--boot-unplug", type=float, metavar="SECONDS", help="unplug the USB stick this long after QEMU starts")
     ap.add_argument("--dev", action="store_true", help=f"developer mode: start the app with developer mode on, a wired network and this machine's port {DEV_PORT} forwarded to devd (MIO_DEV_PORT changes it); drive it with `cargo x dev --host 127.0.0.1:{DEV_PORT}` from --script host steps")
     ap.add_argument("--net", action="store_true", help="a wired network (QEMU user networking): the guest reaches this machine at 10.0.2.2")
@@ -385,6 +386,12 @@ def main():
         import threading
 
         threading.Timer(args.boot_unplug, lambda: print("[vm] unplug during boot:", qmp(qmp_sock, ("device_del", {"id": "stickdev"}))[0])).start()
+    if args.boot_key:
+        import threading
+
+        for spec in args.boot_key:
+            at, key = spec.split(":", 1)
+            threading.Timer(float(at), lambda key=key: print("[vm] key during boot:", key, qmp(qmp_sock, ("send-key", {"keys": [{"type": "qcode", "data": key}]})))).start()
     if args.boot_shot:
         import threading
 
