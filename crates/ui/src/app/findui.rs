@@ -253,6 +253,12 @@ pub(super) fn choose_up_next(
             change: false,
         });
     }
+    if let Some(release) = same_source(releases, last, &warn) {
+        return Some(UpNextPick {
+            release: release.clone(),
+            change: true,
+        });
+    }
     let warns: Vec<bool> = releases.iter().map(&warn).collect();
     let (batch, res) = settle(releases, false, 1);
     let rows = layout_rows(releases, &warns, batch, res, false, false, Sort::Seeders);
@@ -261,6 +267,24 @@ pub(super) fn choose_up_next(
         release: top.clone(),
         change: true,
     })
+}
+
+fn same_source<'a>(
+    releases: &'a [Release],
+    last: Option<(&str, Option<u32>)>,
+    warn: impl Fn(&Release) -> bool,
+) -> Option<&'a Release> {
+    let (group, resolution) = last?;
+    releases
+        .iter()
+        .filter(|r| {
+            r.seeders > 0
+                && !warn(r)
+                && r.group
+                    .as_deref()
+                    .is_some_and(|g| g.eq_ignore_ascii_case(group))
+        })
+        .max_by_key(|r| (!is_batch(r), r.resolution == resolution, r.seeders))
 }
 
 impl Find {
@@ -1071,10 +1095,38 @@ mod tests {
     }
 
     #[test]
+    fn up_next_with_auto_pick_off_suggests_the_last_source_and_offers_change() {
+        let list = vec![
+            release("SubsPlease", 1080, 900),
+            release("MTBB", 720, 40),
+            release("mtbb", 1080, 12),
+            batch("MTBB", 1080, 80),
+        ];
+        let pick =
+            choose_up_next(&list, false, Some(("MTBB", Some(1080))), |_| false).expect("a release");
+        assert_eq!(pick.release.group.as_deref(), Some("mtbb"));
+        assert_eq!(pick.release.resolution, Some(1080));
+        assert!(pick.change);
+        let pick = choose_up_next(&list, false, Some(("MTBB", Some(480))), |_| false).unwrap();
+        assert_eq!(pick.release.resolution, Some(720));
+        assert!(!is_batch(&pick.release));
+        let dead = vec![release("SubsPlease", 1080, 900), release("MTBB", 1080, 0)];
+        let pick = choose_up_next(&dead, false, Some(("MTBB", Some(1080))), |_| false).unwrap();
+        assert_eq!(pick.release.group.as_deref(), Some("SubsPlease"));
+        let stutter = |r: &Release| {
+            r.group
+                .as_deref()
+                .is_some_and(|g| g.eq_ignore_ascii_case("MTBB"))
+        };
+        let pick = choose_up_next(&list, false, Some(("MTBB", Some(1080))), stutter).unwrap();
+        assert_eq!(pick.release.group.as_deref(), Some("SubsPlease"));
+    }
+
+    #[test]
     fn up_next_with_auto_pick_off_takes_the_top_result_and_offers_change() {
         let list = vec![release("A", 1080, 900), release("B", 1080, 300)];
         let pick =
-            choose_up_next(&list, false, Some(("B", Some(1080))), |_| false).expect("a release");
+            choose_up_next(&list, false, Some(("C", Some(1080))), |_| false).expect("a release");
         assert_eq!(pick.release.group.as_deref(), Some("A"));
         assert!(pick.change);
         let stutter = |r: &Release| r.group.as_deref() == Some("A");
