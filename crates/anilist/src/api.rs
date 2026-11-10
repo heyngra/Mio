@@ -11,6 +11,9 @@ use crate::pace::{Pacer, Priority};
 
 const ANILIST: &str = "https://graphql.anilist.co";
 const ANIZIP: &str = "https://api.ani.zip/mappings";
+const KITSU: &str = "https://kitsu.app/api/edge";
+const KITSU_PAGE: u32 = 20;
+const KITSU_PAGES: u32 = 10;
 static ANILIST_PACE: Pacer = Pacer::new(Duration::from_millis(2300), 4);
 
 pub fn pace_anilist(priority: Priority) -> bool {
@@ -703,6 +706,7 @@ fn anizip_url(id: i64) -> String {
 pub struct Episodes {
     pub list: BTreeMap<u32, EpisodeInfo>,
     pub mappings: serde_json::Map<String, Value>,
+    pub stills: BTreeMap<u32, String>,
     opens_with_compilation: bool,
 }
 
@@ -747,7 +751,67 @@ pub fn episodes(http: &mut Http, id: i64) -> Result<Episodes> {
     let Some(bytes) = http.get(&anizip_url(id), MAX_JSON)? else {
         return Ok(Default::default());
     };
-    parse_anizip(&bytes)
+    let mut found = parse_anizip(&bytes)?;
+    let missing: Vec<u32> = found
+        .list
+        .iter()
+        .filter(|(_, e)| e.image.is_empty())
+        .map(|(n, _)| *n)
+        .collect();
+    if let Some(kitsu) = found.mappings.get("kitsu_id").and_then(Value::as_i64)
+        && !missing.is_empty()
+    {
+        match kitsu_stills(http, kitsu, &missing) {
+            Ok(stills) => found.stills = stills,
+            Err(e) => eprintln!("mio: no Kitsu stills for Kitsu {kitsu}: {e:#}"),
+        }
+    }
+    Ok(found)
+}
+
+fn kitsu_stills(http: &mut Http, id: i64, missing: &[u32]) -> Result<BTreeMap<u32, String>> {
+    let base = std::env::var("MIO_KITSU_URL").unwrap_or_else(|_| KITSU.into());
+    let (Some(&first), Some(&last)) = (missing.first(), missing.last()) else {
+        return Ok(BTreeMap::new());
+    };
+    let mut stills = BTreeMap::new();
+    let mut offset = (first - 1) / KITSU_PAGE * KITSU_PAGE;
+    for _ in 0..KITSU_PAGES {
+        let url = format!(
+            "{base}/anime/{id}/episodes?sort=number&page%5Blimit%5D={KITSU_PAGE}&page%5Boffset%5D={offset}"
+        );
+        let Some(bytes) = http.get(&url, MAX_JSON)? else {
+            break;
+        };
+        let (page, more) = parse_kitsu(&bytes)?;
+        let reached = page.last_key_value().is_some_and(|(n, _)| *n >= last);
+        stills.extend(page);
+        if !more || reached {
+            break;
+        }
+        offset += KITSU_PAGE;
+    }
+    Ok(stills)
+}
+
+fn parse_kitsu(bytes: &[u8]) -> Result<(BTreeMap<u32, String>, bool)> {
+    let value: Value =
+        serde_json::from_slice(bytes).context("Kitsu answered with something else than JSON")?;
+    let page = value["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|episode| {
+            let attributes = &episode["attributes"];
+            let number = u32::try_from(attributes["number"].as_u64()?).ok()?;
+            let thumbnail = &attributes["thumbnail"];
+            let url = ["original", "large"]
+                .iter()
+                .find_map(|size| thumbnail[*size].as_str().filter(|u| !u.is_empty()))?;
+            Some((number, url.to_string()))
+        })
+        .collect();
+    Ok((page, value["links"]["next"].is_string()))
 }
 
 pub fn mal_id(http: &mut Http, anilist_id: i64) -> Result<Option<i64>> {
@@ -809,6 +873,7 @@ fn parse_anizip(bytes: &[u8]) -> Result<Episodes> {
     Ok(Episodes {
         list,
         mappings: data.mappings,
+        stills: BTreeMap::new(),
         opens_with_compilation,
     })
 }
@@ -825,6 +890,27 @@ mod tests {
         );
         assert_eq!(streaming_title("Episode 12"), Some((12, "")));
         assert_eq!(streaming_title("Special"), None);
+    }
+
+    #[test]
+    fn kitsu_pages_give_numbered_thumbnails_and_say_whether_more_follow() {
+        let json = r#"{"data":[
+            {"attributes":{"number":2,"thumbnail":{"original":"https://k/2.jpg"}}},
+            {"attributes":{"number":3,"thumbnail":null}},
+            {"attributes":{"number":null,"thumbnail":{"original":"https://k/x.jpg"}}},
+            {"attributes":{"number":4,"thumbnail":{"original":"","large":"https://k/4l.jpg"}}}
+        ],"links":{"next":"https://kitsu.app/api/edge/anime/1/episodes?page=2"}}"#;
+        let (page, more) = parse_kitsu(json.as_bytes()).unwrap();
+        assert_eq!(
+            page,
+            BTreeMap::from([
+                (2, "https://k/2.jpg".to_string()),
+                (4, "https://k/4l.jpg".to_string())
+            ])
+        );
+        assert!(more);
+        let (_, more) = parse_kitsu(br#"{"data":[],"links":{}}"#).unwrap();
+        assert!(!more);
     }
 
     #[test]

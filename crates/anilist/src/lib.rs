@@ -670,6 +670,7 @@ fn stale(show: &Show, now: i64) -> bool {
 fn episodes_stale(show: &Show, now: i64) -> bool {
     show.episodes_at == 0
         || now - show.episodes_at > ttl(show)
+        || (!show.stills_checked && show.episode_info.values().any(|e| e.image.is_empty()))
         || aired_since(show, show.episodes_at, EPISODES_GRACE, now)
 }
 
@@ -684,6 +685,7 @@ fn carry_over(show: &mut Show, old: Show) {
         show.episode_info.insert(number, info);
     }
     show.episodes_at = old.episodes_at;
+    show.stills_checked = old.stills_checked;
     if show.mappings.is_empty() {
         show.mappings = old.mappings;
     }
@@ -961,7 +963,15 @@ impl Worker {
                         },
                     );
                 }
+                for (number, still) in found.stills {
+                    if let Some(info) = show.episode_info.get_mut(&number)
+                        && info.image.is_empty()
+                    {
+                        info.image = still;
+                    }
+                }
                 show.episodes_at = now;
+                show.stills_checked = true;
             }
             Err(e) if is_offline(&e) => return Err(Stop::Offline),
             Err(e) => {
@@ -1746,6 +1756,36 @@ mod tests {
         }
         assert!(matches!(events.try_recv().unwrap(), Event::Offline));
         assert!(events.try_recv().is_err());
+    }
+
+    #[test]
+    fn kitsu_stills_fill_only_episodes_without_an_image() {
+        let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
+        let (mut worker, _events) = worker(store);
+        let info = |image: &str| EpisodeInfo {
+            title: "Part".into(),
+            image: image.into(),
+            ..EpisodeInfo::default()
+        };
+        let mut found = api::Episodes::default();
+        found.list = BTreeMap::from([(1, info("https://tvdb/1")), (2, info(""))]);
+        found.stills = BTreeMap::from([
+            (1, "https://kitsu/1".to_string()),
+            (2, "https://kitsu/2".to_string()),
+            (3, "https://kitsu/3".to_string()),
+        ]);
+        let show = Show {
+            id: 7,
+            ..Show::default()
+        };
+        let Ok(show) = worker.merge_episodes(show, Ok(found), now()) else {
+            panic!("the merge stopped");
+        };
+        assert_eq!(show.episode(1).unwrap().image, "https://tvdb/1");
+        assert_eq!(show.episode(2).unwrap().image, "https://kitsu/2");
+        assert!(show.episode(3).is_none());
+        assert!(show.stills_checked);
+        assert!(!episodes_stale(&show, now()));
     }
 
     #[test]
