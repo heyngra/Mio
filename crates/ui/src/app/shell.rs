@@ -4,7 +4,7 @@ use mio_system::{Battery, Power, battery, local_hm, millis_to_next_minute, wired
 use slint::{ModelRc, SharedString, TimerMode, VecModel};
 
 use super::{App, with_app};
-use crate::icons::icon;
+use crate::icons::{icon, spins};
 use crate::input::{Input, Key};
 use crate::overlays::{Kind, Modal, Toast};
 use crate::screen::{Action, Screen};
@@ -209,6 +209,7 @@ impl App {
                         .map_or_else(SharedString::new, |(label, _)| label.clone().into()),
                     secondary_icon: icon(m.secondary_icon),
                     danger: m.danger,
+                    icon_spin: spins(m.icon),
                 });
                 ui.set_modal_focused(self.overlays.modal_focus as i32);
                 ui.set_modal_open(true);

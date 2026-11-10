@@ -343,6 +343,7 @@ fn to_row(row: &PageRow) -> SettingsRowData {
         tag_kind: row.tag_kind.into(),
         value: row.value.as_str().into(),
         trailing_icon: icons::icon(row.trailing_icon),
+        trailing_icon_spin: icons::spins(row.trailing_icon),
         chevron: row.chevron,
         checked: false,
         action_icon: icons::icon(row.action_icon),
