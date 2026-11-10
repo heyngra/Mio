@@ -670,8 +670,30 @@ fn stale(show: &Show, now: i64) -> bool {
 fn episodes_stale(show: &Show, now: i64) -> bool {
     show.episodes_at == 0
         || now - show.episodes_at > ttl(show)
-        || (!show.stills_checked && show.episode_info.values().any(|e| e.image.is_empty()))
+        || (!show.kitsu_checked && !api::lacking(&show.episode_info).is_empty())
         || aired_since(show, show.episodes_at, EPISODES_GRACE, now)
+}
+
+fn fill_from_kitsu(episodes: &mut BTreeMap<u32, EpisodeInfo>, kitsu: BTreeMap<u32, EpisodeInfo>) {
+    let owners: HashMap<String, u32> = kitsu
+        .iter()
+        .filter(|(_, k)| !k.synopsis.is_empty())
+        .map(|(n, k)| (api::synopsis_key(&k.synopsis), *n))
+        .collect();
+    for (number, found) in kitsu {
+        let Some(info) = episodes.get_mut(&number) else {
+            continue;
+        };
+        if info.image.is_empty() {
+            info.image = found.image;
+        }
+        let borrowed = owners
+            .get(&api::synopsis_key(&info.synopsis))
+            .is_some_and(|owner| *owner != number);
+        if !found.synopsis.is_empty() && (info.synopsis.is_empty() || borrowed) {
+            info.synopsis = found.synopsis;
+        }
+    }
 }
 
 fn carry_over(show: &mut Show, old: Show) {
@@ -685,7 +707,7 @@ fn carry_over(show: &mut Show, old: Show) {
         show.episode_info.insert(number, info);
     }
     show.episodes_at = old.episodes_at;
-    show.stills_checked = old.stills_checked;
+    show.kitsu_checked = old.kitsu_checked;
     if show.mappings.is_empty() {
         show.mappings = old.mappings;
     }
@@ -963,15 +985,9 @@ impl Worker {
                         },
                     );
                 }
-                for (number, still) in found.stills {
-                    if let Some(info) = show.episode_info.get_mut(&number)
-                        && info.image.is_empty()
-                    {
-                        info.image = still;
-                    }
-                }
+                fill_from_kitsu(&mut show.episode_info, found.kitsu);
                 show.episodes_at = now;
-                show.stills_checked = true;
+                show.kitsu_checked = true;
             }
             Err(e) if is_offline(&e) => return Err(Stop::Offline),
             Err(e) => {
@@ -1759,20 +1775,31 @@ mod tests {
     }
 
     #[test]
-    fn kitsu_stills_fill_only_episodes_without_an_image() {
+    fn kitsu_fills_gaps_and_replaces_descriptions_of_other_episodes() {
         let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
         let (mut worker, _events) = worker(store);
-        let info = |image: &str| EpisodeInfo {
+        let info = |image: &str, synopsis: &str| EpisodeInfo {
             title: "Part".into(),
             image: image.into(),
+            synopsis: synopsis.into(),
             ..EpisodeInfo::default()
         };
         let mut found = api::Episodes::default();
-        found.list = BTreeMap::from([(1, info("https://tvdb/1")), (2, info(""))]);
-        found.stills = BTreeMap::from([
-            (1, "https://kitsu/1".to_string()),
-            (2, "https://kitsu/2".to_string()),
-            (3, "https://kitsu/3".to_string()),
+        found.list = BTreeMap::from([
+            (1, info("https://tvdb/1", "Yotsugi watches Tsukihi.")),
+            (2, info("", "")),
+            (3, info("https://tvdb/3", "Nadeko doesn't go to school.")),
+            (4, info("https://tvdb/4", "Shinobu meets her first minion.")),
+        ]);
+        found.kitsu = BTreeMap::from([
+            (
+                1,
+                info("https://kitsu/1", "Yotsugi keeps an eye on Tsukihi."),
+            ),
+            (2, info("https://kitsu/2", "Nadeko doesn`t go to school!")),
+            (3, info("https://kitsu/3", "Koyomi visits the hospital.")),
+            (4, info("", "Koyomi goes to Heaven.")),
+            (5, info("https://kitsu/5", "Not an episode here.")),
         ]);
         let show = Show {
             id: 7,
@@ -1781,10 +1808,16 @@ mod tests {
         let Ok(show) = worker.merge_episodes(show, Ok(found), now()) else {
             panic!("the merge stopped");
         };
-        assert_eq!(show.episode(1).unwrap().image, "https://tvdb/1");
-        assert_eq!(show.episode(2).unwrap().image, "https://kitsu/2");
-        assert!(show.episode(3).is_none());
-        assert!(show.stills_checked);
+        let episode = |n| show.episode(n).unwrap();
+        assert_eq!(episode(1).image, "https://tvdb/1");
+        assert_eq!(episode(1).synopsis, "Yotsugi watches Tsukihi.");
+        assert_eq!(episode(2).image, "https://kitsu/2");
+        assert_eq!(episode(2).synopsis, "Nadeko doesn`t go to school!");
+        assert_eq!(episode(3).image, "https://tvdb/3");
+        assert_eq!(episode(3).synopsis, "Koyomi visits the hospital.");
+        assert_eq!(episode(4).synopsis, "Shinobu meets her first minion.");
+        assert!(show.episode(5).is_none());
+        assert!(show.kitsu_checked);
         assert!(!episodes_stale(&show, now()));
     }
 

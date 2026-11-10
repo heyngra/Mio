@@ -39,7 +39,7 @@ pub struct Show {
     pub episode_info: BTreeMap<u32, EpisodeInfo>,
     pub fetched_at: i64,
     pub episodes_at: i64,
-    pub stills_checked: bool,
+    pub kitsu_checked: bool,
     pub next_episode: Option<u32>,
     pub next_airing: Option<i64>,
     pub last_aired: Option<(u32, i64)>,
@@ -244,7 +244,7 @@ pub fn plain_description(html: &str) -> String {
     for paragraph in without_source
         .split('\n')
         .map(str::trim)
-        .filter(|p| !p.is_empty())
+        .filter(|p| !p.is_empty() && !p.starts_with("Source:"))
     {
         if !text.is_empty() {
             text.push(' ');
@@ -313,6 +313,14 @@ mod tests {
         assert_eq!(
             plain_description(html),
             "The adventure is over. Frieren & friends — \"elf\"."
+        );
+        assert_eq!(
+            plain_description("Another mummy is sighted.\nSource: Crunchyroll"),
+            "Another mummy is sighted."
+        );
+        assert_eq!(
+            plain_description("The Source: of it all."),
+            "The Source: of it all."
         );
         assert_eq!(plain_description("a < b and c > d"), "a < b and c > d");
         assert_eq!(plain_description(""), "");
