@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -706,7 +706,7 @@ fn anizip_url(id: i64) -> String {
 pub struct Episodes {
     pub list: BTreeMap<u32, EpisodeInfo>,
     pub mappings: serde_json::Map<String, Value>,
-    pub stills: BTreeMap<u32, String>,
+    pub kitsu: BTreeMap<u32, EpisodeInfo>,
     opens_with_compilation: bool,
 }
 
@@ -752,29 +752,50 @@ pub fn episodes(http: &mut Http, id: i64) -> Result<Episodes> {
         return Ok(Default::default());
     };
     let mut found = parse_anizip(&bytes)?;
-    let missing: Vec<u32> = found
-        .list
-        .iter()
-        .filter(|(_, e)| e.image.is_empty())
-        .map(|(n, _)| *n)
-        .collect();
+    let missing = lacking(&found.list);
     if let Some(kitsu) = found.mappings.get("kitsu_id").and_then(Value::as_i64)
         && !missing.is_empty()
     {
-        match kitsu_stills(http, kitsu, &missing) {
-            Ok(stills) => found.stills = stills,
-            Err(e) => eprintln!("mio: no Kitsu stills for Kitsu {kitsu}: {e:#}"),
+        match kitsu_episodes(http, kitsu, &missing) {
+            Ok(episodes) => found.kitsu = episodes,
+            Err(e) => eprintln!("mio: no Kitsu episodes for Kitsu {kitsu}: {e:#}"),
         }
     }
     Ok(found)
 }
 
-fn kitsu_stills(http: &mut Http, id: i64, missing: &[u32]) -> Result<BTreeMap<u32, String>> {
+pub fn lacking(list: &BTreeMap<u32, EpisodeInfo>) -> Vec<u32> {
+    let mut seen = HashMap::new();
+    for info in list.values() {
+        if !info.synopsis.is_empty() {
+            *seen.entry(synopsis_key(&info.synopsis)).or_insert(0) += 1;
+        }
+    }
+    list.iter()
+        .filter(|(_, e)| {
+            e.image.is_empty()
+                || e.synopsis.is_empty()
+                || seen.get(&synopsis_key(&e.synopsis)).is_some_and(|n| *n > 1)
+        })
+        .map(|(n, _)| *n)
+        .collect()
+}
+
+pub fn synopsis_key(synopsis: &str) -> String {
+    synopsis
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .take(80)
+        .collect()
+}
+
+fn kitsu_episodes(http: &mut Http, id: i64, missing: &[u32]) -> Result<BTreeMap<u32, EpisodeInfo>> {
     let base = std::env::var("MIO_KITSU_URL").unwrap_or_else(|_| KITSU.into());
     let (Some(&first), Some(&last)) = (missing.first(), missing.last()) else {
         return Ok(BTreeMap::new());
     };
-    let mut stills = BTreeMap::new();
+    let mut episodes = BTreeMap::new();
     let mut offset = (first - 1) / KITSU_PAGE * KITSU_PAGE;
     for _ in 0..KITSU_PAGES {
         let url = format!(
@@ -785,16 +806,16 @@ fn kitsu_stills(http: &mut Http, id: i64, missing: &[u32]) -> Result<BTreeMap<u3
         };
         let (page, more) = parse_kitsu(&bytes)?;
         let reached = page.last_key_value().is_some_and(|(n, _)| *n >= last);
-        stills.extend(page);
+        episodes.extend(page);
         if !more || reached {
             break;
         }
         offset += KITSU_PAGE;
     }
-    Ok(stills)
+    Ok(episodes)
 }
 
-fn parse_kitsu(bytes: &[u8]) -> Result<(BTreeMap<u32, String>, bool)> {
+fn parse_kitsu(bytes: &[u8]) -> Result<(BTreeMap<u32, EpisodeInfo>, bool)> {
     let value: Value =
         serde_json::from_slice(bytes).context("Kitsu answered with something else than JSON")?;
     let page = value["data"]
@@ -805,10 +826,24 @@ fn parse_kitsu(bytes: &[u8]) -> Result<(BTreeMap<u32, String>, bool)> {
             let attributes = &episode["attributes"];
             let number = u32::try_from(attributes["number"].as_u64()?).ok()?;
             let thumbnail = &attributes["thumbnail"];
-            let url = ["original", "large"]
+            let image = ["original", "large"]
                 .iter()
-                .find_map(|size| thumbnail[*size].as_str().filter(|u| !u.is_empty()))?;
-            Some((number, url.to_string()))
+                .find_map(|size| thumbnail[*size].as_str().filter(|u| !u.is_empty()))
+                .unwrap_or_default();
+            let synopsis = ["synopsis", "description"]
+                .iter()
+                .find_map(|key| attributes[*key].as_str().filter(|s| !s.trim().is_empty()))
+                .map(|s| plain_description(&fix_quotes(s)))
+                .unwrap_or_default();
+            if image.is_empty() && synopsis.is_empty() {
+                return None;
+            }
+            let info = EpisodeInfo {
+                image: image.to_string(),
+                synopsis,
+                ..EpisodeInfo::default()
+            };
+            Some((number, info))
         })
         .collect();
     Ok((page, value["links"]["next"].is_string()))
@@ -873,7 +908,7 @@ fn parse_anizip(bytes: &[u8]) -> Result<Episodes> {
     Ok(Episodes {
         list,
         mappings: data.mappings,
-        stills: BTreeMap::new(),
+        kitsu: BTreeMap::new(),
         opens_with_compilation,
     })
 }
@@ -893,24 +928,42 @@ mod tests {
     }
 
     #[test]
-    fn kitsu_pages_give_numbered_thumbnails_and_say_whether_more_follow() {
+    fn kitsu_pages_give_numbered_stills_and_descriptions_and_say_whether_more_follow() {
         let json = r#"{"data":[
             {"attributes":{"number":2,"thumbnail":{"original":"https://k/2.jpg"}}},
-            {"attributes":{"number":3,"thumbnail":null}},
+            {"attributes":{"number":3,"thumbnail":null,"synopsis":"Nadeko doesn`t go to school.\n\n(Source: Crunchyroll)"}},
+            {"attributes":{"number":5,"thumbnail":null,"synopsis":" "}},
             {"attributes":{"number":null,"thumbnail":{"original":"https://k/x.jpg"}}},
             {"attributes":{"number":4,"thumbnail":{"original":"","large":"https://k/4l.jpg"}}}
         ],"links":{"next":"https://kitsu.app/api/edge/anime/1/episodes?page=2"}}"#;
         let (page, more) = parse_kitsu(json.as_bytes()).unwrap();
+        let images: Vec<(u32, &str)> = page.iter().map(|(n, e)| (*n, e.image.as_str())).collect();
         assert_eq!(
-            page,
-            BTreeMap::from([
-                (2, "https://k/2.jpg".to_string()),
-                (4, "https://k/4l.jpg".to_string())
-            ])
+            images,
+            [(2, "https://k/2.jpg"), (3, ""), (4, "https://k/4l.jpg")]
         );
+        assert_eq!(page[&3].synopsis, "Nadeko doesn't go to school.");
+        assert!(page[&2].synopsis.is_empty());
         assert!(more);
         let (_, more) = parse_kitsu(br#"{"data":[],"links":{}}"#).unwrap();
         assert!(!more);
+    }
+
+    #[test]
+    fn episodes_lack_a_still_a_description_or_one_of_their_own() {
+        let info = |image: &str, synopsis: &str| EpisodeInfo {
+            image: image.into(),
+            synopsis: synopsis.into(),
+            ..EpisodeInfo::default()
+        };
+        let list = BTreeMap::from([
+            (1, info("a", "Nadeko draws.")),
+            (2, info("", "Koyomi runs.")),
+            (3, info("c", "")),
+            (4, info("d", "Shinobu eats.")),
+            (5, info("e", "nadeko DRAWS")),
+        ]);
+        assert_eq!(lacking(&list), [1, 2, 3, 5]);
     }
 
     #[test]
@@ -944,6 +997,7 @@ mod tests {
         assert_eq!(mappings["imdb_id"], "tt22248376");
         assert_eq!(episodes[&2].anidb_eid, None);
         assert_eq!(episodes[&2].title, "Betsu ni");
+        assert_eq!(episodes[&2].synopsis, "Magic.");
         assert_eq!(episodes[&2].minutes, Some(24));
     }
 
