@@ -4,6 +4,7 @@ import { Icon } from "icon.slint";
 export component Tag inherits Rectangle {
     in property <string> text;
     in property <image> icon;
+    in property <bool> icon-spin;
     in property <string> kind: "normal";
     in property <length> label-limit: 10000px;
     height: 24px;
@@ -21,6 +22,7 @@ export component Tag inherits Rectangle {
         source: root.icon;
         tint: kind == "accent" ? Theme.accent : kind == "ok" ? Theme.ok : kind == "warn" ? Theme.warn : kind == "danger" ? Theme.danger : kind == "solid" ? Theme.on-accent : Theme.dim;
         size: 16px;
+        spin: root.icon-spin;
     }
     label := Text {
         x: 9px + (root.icon.width > 0 ? 21px : 0px);

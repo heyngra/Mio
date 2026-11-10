@@ -1091,6 +1091,7 @@ impl App {
         b.set_torrent_cover_art(self.torrent_cover(current));
         b.set_torrent_state(label.into());
         b.set_torrent_state_icon(icon(glyph));
+        b.set_torrent_state_icon_spin(crate::icons::spins(glyph));
         b.set_torrent_batch(
             if current.videos > 1 {
                 format!("Batch · {} files", current.videos)

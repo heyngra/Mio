@@ -10,6 +10,10 @@ thread_local! {
     static CACHE: RefCell<HashMap<String, Image>> = RefCell::new(HashMap::new());
 }
 
+pub fn spins(name: &str) -> bool {
+    matches!(name, "loader" | "loader-circle")
+}
+
 pub fn icon(name: &str) -> Image {
     if name.is_empty() {
         return Image::default();
