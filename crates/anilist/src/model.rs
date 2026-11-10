@@ -39,6 +39,7 @@ pub struct Show {
     pub episode_info: BTreeMap<u32, EpisodeInfo>,
     pub fetched_at: i64,
     pub episodes_at: i64,
+    pub stills_checked: bool,
     pub next_episode: Option<u32>,
     pub next_airing: Option<i64>,
     pub last_aired: Option<(u32, i64)>,
