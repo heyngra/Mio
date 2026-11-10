@@ -57,6 +57,7 @@ export component ExtensionsScreen inherits Rectangle {
                 Button {
                     text: "Check updates";
                     icon: root.checking ? Icons.loader : Icons.refresh-cw;
+                    icon-spin: root.checking;
                     small: true;
                     enabled: !root.checking;
                     focused: root.key-stop == 0;

@@ -7,6 +7,7 @@ export component Button inherits Rectangle {
     in property <string> label;
     in property <image> icon;
     in property <bool> icon-end: false;
+    in property <bool> icon-spin: false;
     in property <length> lead: 0px;
     in property <string> kind: "normal";
     in property <bool> small: false;
@@ -44,6 +45,7 @@ export component Button inherits Rectangle {
                 source: root.icon;
                 tint: root.fg;
                 size: 20px;
+                spin: root.icon-spin;
             }
         }
         if root.text != "": Text {
@@ -62,6 +64,7 @@ export component Button inherits Rectangle {
                 source: root.icon;
                 tint: root.fg;
                 size: 20px;
+                spin: root.icon-spin;
             }
         }
     }
