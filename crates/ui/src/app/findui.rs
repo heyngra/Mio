@@ -79,6 +79,9 @@ pub(super) struct Find {
     outcome: SearchOutcome,
     asked: Vec<(String, String)>,
     shown: Vec<usize>,
+    best_at: Option<usize>,
+    last: Option<(String, Option<u32>)>,
+    last_at: Option<usize>,
     selected: usize,
     stop: Option<i32>,
 }
@@ -172,6 +175,13 @@ fn settle(releases: &[Release], batch: bool, res: u8) -> (bool, u8) {
     (batch, res)
 }
 
+struct Rows {
+    shown: Vec<usize>,
+    best: Option<usize>,
+    last: Option<usize>,
+}
+
+#[allow(clippy::too_many_arguments)]
 fn layout_rows(
     releases: &[Release],
     warns: &[bool],
@@ -180,7 +190,8 @@ fn layout_rows(
     dual: bool,
     floor: bool,
     sort: Sort,
-) -> Vec<usize> {
+    last: Option<(&str, Option<u32>)>,
+) -> Rows {
     let mut rows: Vec<usize> = (0..releases.len())
         .filter(|&i| {
             let r = &releases[i];
@@ -198,14 +209,23 @@ fn layout_rows(
             Sort::Size => y.size.cmp(&x.size),
         })
     });
-    if let Some(at) = rows
+    let best = rows
         .iter()
         .position(|&i| !warns[i] && releases[i].seeders >= SEED_FLOOR)
-    {
-        let best = rows.remove(at);
-        rows.insert(0, best);
+        .map(|at| {
+            let best = rows.remove(at);
+            rows.insert(0, best);
+            best
+        });
+    let last = same_source(releases, rows.iter().copied(), last, |i| warns[i]).inspect(|&i| {
+        rows.retain(|&r| r != i);
+        rows.insert(0, i);
+    });
+    Rows {
+        shown: rows,
+        best,
+        last,
     }
-    rows
 }
 
 const DECODED: &str = "hw.";
@@ -253,38 +273,52 @@ pub(super) fn choose_up_next(
             change: false,
         });
     }
-    if let Some(release) = same_source(releases, last, &warn) {
+    let warns: Vec<bool> = releases.iter().map(&warn).collect();
+    if let Some(i) = same_source(releases, 0..releases.len(), last, |i| warns[i]) {
         return Some(UpNextPick {
-            release: release.clone(),
+            release: releases[i].clone(),
             change: true,
         });
     }
-    let warns: Vec<bool> = releases.iter().map(&warn).collect();
     let (batch, res) = settle(releases, false, 1);
-    let rows = layout_rows(releases, &warns, batch, res, false, false, Sort::Seeders);
-    let top = releases.get(*rows.first()?)?;
+    let rows = layout_rows(
+        releases,
+        &warns,
+        batch,
+        res,
+        false,
+        false,
+        Sort::Seeders,
+        None,
+    );
+    let top = releases.get(*rows.shown.first()?)?;
     (top.seeders > 0).then(|| UpNextPick {
         release: top.clone(),
         change: true,
     })
 }
 
-fn same_source<'a>(
-    releases: &'a [Release],
+fn same_source(
+    releases: &[Release],
+    candidates: impl IntoIterator<Item = usize>,
     last: Option<(&str, Option<u32>)>,
-    warn: impl Fn(&Release) -> bool,
-) -> Option<&'a Release> {
+    warn: impl Fn(usize) -> bool,
+) -> Option<usize> {
     let (group, resolution) = last?;
-    releases
-        .iter()
-        .filter(|r| {
+    candidates
+        .into_iter()
+        .filter(|&i| {
+            let r = &releases[i];
             r.seeders > 0
-                && !warn(r)
+                && !warn(i)
                 && r.group
                     .as_deref()
                     .is_some_and(|g| g.eq_ignore_ascii_case(group))
         })
-        .max_by_key(|r| (!is_batch(r), r.resolution == resolution, r.seeders))
+        .max_by_key(|&i| {
+            let r = &releases[i];
+            (!is_batch(r), r.resolution == resolution, r.seeders)
+        })
 }
 
 impl Find {
@@ -316,8 +350,11 @@ impl Find {
             self.dual,
             self.floor,
             self.sort,
+            self.last.as_ref().map(|(g, r)| (g.as_str(), *r)),
         );
-        self.shown = rows;
+        self.shown = rows.shown;
+        self.best_at = rows.best;
+        self.last_at = rows.last;
         self.selected = self.selected.min(self.shown.len().saturating_sub(1));
     }
 }
@@ -430,6 +467,7 @@ impl App {
             && matches!(self.status_info().link, crate::status::Link::Offline);
         self.find_cancel();
         let token = self.find_token();
+        let last = self.last_choice(show);
         self.find = Some(Find {
             show,
             title,
@@ -452,6 +490,9 @@ impl App {
             outcome: SearchOutcome::default(),
             asked: Vec::new(),
             shown: Vec::new(),
+            best_at: None,
+            last,
+            last_at: None,
             selected: 0,
             stop: None,
         });
@@ -879,17 +920,19 @@ impl App {
         let rows: Vec<ReleaseData> = find
             .shown
             .iter()
-            .enumerate()
-            .filter_map(|(row, &i)| {
+            .filter_map(|&i| {
                 let r = find.outcome.releases.get(i)?;
                 let warn = self.release_warn(r);
+                let best = find.best_at == Some(i);
+                let last = find.last_at == Some(i);
+                let badges = usize::from(best) + usize::from(last) + usize::from(warn);
                 Some(ReleaseData {
                     group: r.group.clone().unwrap_or_else(|| names(r)).into(),
                     name: r.title.clone().into(),
                     tags: ModelRc::new(VecModel::from(
                         r.tags
                             .iter()
-                            .take(if row == 0 || warn { 2 } else { 3 })
+                            .take(3usize.saturating_sub(badges).max(1))
                             .map(|t| SharedString::from(t.as_str()))
                             .collect::<Vec<_>>(),
                     )),
@@ -899,7 +942,8 @@ impl App {
                     peers: count_label(r.leechers).into(),
                     age: age_label(&r.date, now).into(),
                     source: names(r).into(),
-                    best: row == 0 && !warn && r.seeders >= SEED_FLOOR,
+                    best,
+                    last,
                     warn,
                 })
             })
@@ -1213,6 +1257,9 @@ mod tests {
             outcome: SearchOutcome::default(),
             asked: Vec::new(),
             shown: Vec::new(),
+            best_at: None,
+            last: None,
+            last_at: None,
             selected: 0,
             stop: None,
         }
@@ -1284,6 +1331,28 @@ mod tests {
         let (batch_scope, res) = settle(&list, false, 1);
         assert_eq!((batch_scope, res), (false, 0));
         assert!(list.iter().all(|r| chip_fits(res, r)));
+    }
+
+    #[test]
+    fn the_picker_pins_the_last_source_above_the_best_release() {
+        let list = vec![
+            release("SubsPlease", 1080, 72),
+            release("ASW", 1080, 23),
+            release("MTBB", 1080, 24),
+            release("MTBB", 720, 30),
+        ];
+        let warns = vec![false; list.len()];
+        let last = Some(("mtbb", Some(1080)));
+        let rows = layout_rows(&list, &warns, false, 1, false, false, Sort::Seeders, last);
+        assert_eq!(rows.shown, vec![2, 0, 1]);
+        assert_eq!((rows.best, rows.last), (Some(0), Some(2)));
+        let rows = layout_rows(&list, &warns, false, 0, false, false, Sort::Seeders, None);
+        assert_eq!(rows.shown[0], 0);
+        assert_eq!(rows.last, None);
+        let warns = vec![false, false, true, true];
+        let rows = layout_rows(&list, &warns, false, 0, false, false, Sort::Seeders, last);
+        assert_eq!(rows.shown[0], 0);
+        assert_eq!(rows.last, None);
     }
 
     #[test]

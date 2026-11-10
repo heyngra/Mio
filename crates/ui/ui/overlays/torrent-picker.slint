@@ -346,10 +346,10 @@ export component TorrentPicker inherits Rectangle {
                 width: list.width;
                 height: 77.5px;
                 border-radius: 16px;
-                background: release.best ? Theme.accent-soft : i == root.selected && root.focus-stop < 0 ? Theme.surface-2 : transparent;
+                background: release.last ? Theme.ok.with-alpha(0.14) : release.best ? Theme.accent-soft : i == root.selected && root.focus-stop < 0 ? Theme.surface-2 : transparent;
                 opacity: release.warn ? 0.7 : 1.0;
                 border-width: 1px;
-                border-color: release.best ? Theme.accent.with-alpha(0.45) : i == root.selected && root.focus-stop < 0 ? Theme.line : transparent;
+                border-color: release.last ? Theme.ok.with-alpha(0.5) : release.best ? Theme.accent.with-alpha(0.45) : i == root.selected && root.focus-stop < 0 ? Theme.line : transparent;
                 Rectangle {
                     x: 18.8px;
                     y: 14px;
@@ -361,6 +361,11 @@ export component TorrentPicker inherits Rectangle {
                         width: parent.width;
                         height: 24px;
                         spacing: 8px;
+                        if release.last: Tag {
+                            text: @tr("Last used");
+                            icon: Icons.history;
+                            kind: "ok";
+                        }
                         if release.best: Tag {
                             text: "Best";
                             icon: Icons.sparkles;
