@@ -1,7 +1,15 @@
-export component Icon inherits Image {
+export component Icon inherits Rectangle {
+    in property <image> source;
     in property <color> tint;
     in property <length> size: 24px;
+    in property <bool> spin;
     width: size;
     height: size;
-    colorize: tint;
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.source;
+        colorize: root.tint;
+        transform-rotation: root.spin ? (animation-tick() / 1ms).mod(900) * 0.4deg : 0deg;
+    }
 }
