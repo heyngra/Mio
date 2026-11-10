@@ -29,6 +29,7 @@ pub(super) fn choice(
         } else {
             Image::default()
         },
+        trailing_icon_spin: false,
         chevron: false,
         checked: chosen,
         action_icon: Image::default(),

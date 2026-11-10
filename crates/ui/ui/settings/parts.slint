@@ -16,6 +16,7 @@ export struct SettingsRowData {
     tag-kind: string,
     value: string,
     trailing-icon: image,
+    trailing-icon-spin: bool,
     chevron: bool,
     checked: bool,
     action-icon: image,
@@ -51,6 +52,7 @@ export component SettingsRow inherits Rectangle {
     in property <string> tag-kind: "ok";
     in property <string> value;
     in property <image> trailing-icon;
+    in property <bool> trailing-icon-spin;
     in property <bool> chevron;
     in property <bool> checked;
     in property <image> action-icon;
@@ -157,6 +159,7 @@ export component SettingsRow inherits Rectangle {
                 source: root.trailing-icon;
                 tint: Theme.text;
                 size: 16px;
+                spin: root.trailing-icon-spin;
             }
         }
         if root.chevron: Rectangle {
@@ -316,6 +319,7 @@ export component SettingsGroup inherits Rectangle {
                 tag-kind: row.tag-kind;
                 value: row.value;
                 trailing-icon: row.trailing-icon;
+                trailing-icon-spin: row.trailing-icon-spin;
                 chevron: row.chevron;
                 checked: row.checked;
                 action-icon: row.action-icon;

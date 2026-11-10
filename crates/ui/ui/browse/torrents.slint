@@ -83,6 +83,7 @@ export component TorrentsScreen inherits Rectangle {
     in property <image> cover-art;
     in property <string> state;
     in property <image> state-icon;
+    in property <bool> state-icon-spin;
     in property <string> batch;
     in property <string> indexer;
     in property <string> meta;
@@ -205,6 +206,7 @@ export component TorrentsScreen inherits Rectangle {
                         Tag {
                             text: root.state;
                             icon: root.state-icon;
+                            icon-spin: root.state-icon-spin;
                             kind: "accent";
                         }
                         if root.batch != "": Tag {
