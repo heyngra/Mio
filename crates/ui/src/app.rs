@@ -2021,38 +2021,22 @@ impl App {
         if self.screen == Screen::Player {
             return;
         }
+        // Onboarding draws its own view (first_run_view), so only the plain list screens need a title.
         let (title, rows, selected, toolbar, note) = match self.screen {
-            Screen::Home
-            | Screen::Library
-            | Screen::Search
-            | Screen::Schedule
-            | Screen::Torrents
-            | Screen::Preview
-            | Screen::Shows => (String::new(), Vec::new(), 0, Vec::new(), String::new()),
-            Screen::Series => (String::new(), Vec::new(), 0, Vec::new(), String::new()),
-            Screen::Browser => (String::new(), Vec::new(), 0, Vec::new(), String::new()),
-            Screen::Settings
-            | Screen::Timezone
-            | Screen::ExtensionSource
-            | Screen::ExtensionChoice => (String::new(), Vec::new(), 0, Vec::new(), String::new()),
             Screen::Wifi => {
                 let rows = self.wifi.rows();
                 let selected = model_index(&rows, self.wifi.nav.index());
-                let mut toolbar = if self.onboarding.is_some() {
-                    vec![("Skip", Action::OnboardingNext)]
-                } else {
-                    vec![("Back", Action::Back)]
-                };
-                toolbar.push(("Rescan", Action::RescanWifi));
+                let mut toolbar = vec![("Back", Action::Back), ("Rescan", Action::RescanWifi)];
                 if self.wifi.selected().is_some_and(|n| n.known) {
                     toolbar.push(("Forget this network", Action::ForgetNetwork));
                 }
-                let title = if self.onboarding.is_some() {
-                    "Connect to Wi-Fi"
-                } else {
-                    "Wi-Fi"
-                };
-                (title.to_string(), rows, selected, toolbar, self.wifi.note())
+                (
+                    "Wi-Fi".to_string(),
+                    rows,
+                    selected,
+                    toolbar,
+                    self.wifi.note(),
+                )
             }
             Screen::Keyboard => {
                 let current = self
@@ -2063,29 +2047,26 @@ impl App {
                     .unwrap_or_else(|| self.current_layout_code());
                 let rows = wifi_screen::layout_rows(&current);
                 let selected = self.layouts.index();
-                let (title, toolbar, note) = if self.onboarding.is_some() {
-                    (
-                        "Welcome to Mio",
-                        vec![("Keep the current layout", Action::OnboardingNext)],
-                        "",
-                    )
-                } else {
-                    ("Keyboard layout", vec![("Back", Action::Back)], "")
-                };
-                (title.to_string(), rows, selected, toolbar, note.to_string())
+                (
+                    "Keyboard layout".to_string(),
+                    rows,
+                    selected,
+                    vec![("Back", Action::Back)],
+                    String::new(),
+                )
             }
             Screen::SignInStep => (
-                "Sign in".to_string(),
+                String::new(),
                 self.sign_in_rows(),
                 self.accounts.nav.index(),
-                vec![("Done", Action::OnboardingNext)],
+                Vec::new(),
                 String::new(),
             ),
             Screen::Theme => (
-                "Choose a look".to_string(),
+                String::new(),
                 self.theme_rows(),
                 self.theme_nav.index(),
-                vec![("Done", Action::OnboardingNext)],
+                Vec::new(),
                 String::new(),
             ),
             Screen::Folders => {
@@ -2107,7 +2088,7 @@ impl App {
                     note.to_string(),
                 )
             }
-            Screen::Player => return,
+            _ => (String::new(), Vec::new(), 0, Vec::new(), String::new()),
         };
         ui.set_list_title(title.into());
         ui.set_rail_visible(self.onboarding.is_none());
