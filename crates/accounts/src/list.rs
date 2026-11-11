@@ -15,7 +15,6 @@ const JOIN_BATCH: usize = 50;
 pub(crate) const MAL_FIELDS: &str = "list_status%7Bstart_date,finish_date,num_times_rewatched,comments%7D,num_episodes,nsfw,media_type";
 
 pub(crate) const ENTRY_FIELDS: &str = "id status progress score repeat notes private hiddenFromStatusLists createdAt updatedAt startedAt{year month day} completedAt{year month day} media{id idMal episodes isAdult format title{userPreferred} coverImage{large}}";
-const COLLECTION: &str = "query($user:Int,$chunk:Int,$per:Int){MediaListCollection(userId:$user,type:ANIME,chunk:$chunk,perChunk:$per){hasNextChunk lists{entries{id status progress score repeat notes private hiddenFromStatusLists updatedAt startedAt{year month day} completedAt{year month day} media{id idMal episodes isAdult format title{userPreferred} coverImage{large}}}}}}";
 const JOIN: &str = "query($ids:[Int]){Page(perPage:50){media(idMal_in:$ids,type:ANIME){id idMal}}}";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -343,7 +342,10 @@ fn pull_anilist(
     let mut entries: Vec<Entry> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for chunk in 1.. {
-        let body = json!({ "query": COLLECTION, "variables": { "user": user, "chunk": chunk, "per": PER_CHUNK } });
+        let query = format!(
+            "query($user:Int,$chunk:Int,$per:Int){{MediaListCollection(userId:$user,type:ANIME,chunk:$chunk,perChunk:$per){{hasNextChunk lists{{entries{{{ENTRY_FIELDS}}}}}}}}}"
+        );
+        let body = json!({ "query": query, "variables": { "user": user, "chunk": chunk, "per": PER_CHUNK } });
         let reply: Gql<CollectionData> =
             anilist_post(http, url, &body, Some(token), gate)?.json()?;
         let collection = reply
@@ -547,11 +549,12 @@ fn join(
     for batch in missing.chunks(JOIN_BATCH) {
         let body = json!({ "query": JOIN, "variables": { "ids": batch } });
         let reply: Gql<JoinData> = anilist_post(http, url, &body, None, gate)?.json()?;
+        // No page means AniList failed; storing "not on AniList" for the batch would stick forever.
         let found = reply
             .data
             .and_then(|d| d.page)
             .and_then(|p| p.media)
-            .unwrap_or_default();
+            .ok_or_else(|| Error::Unexpected("no join page".into()))?;
         for media in found.into_iter().flatten() {
             if let Some(mal) = media.id_mal {
                 joined.insert(mal, media.id);
