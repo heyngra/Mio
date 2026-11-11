@@ -225,20 +225,13 @@ pub(crate) fn find_series(library: &Library, record: &WatchRecord) -> Option<usi
         .position(|s| s.episodes.iter().any(|e| e.file.key() == record.key))
 }
 
-fn folder_title(folder: &Path) -> String {
-    folder
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| folder.display().to_string())
-}
-
 fn folder_shelves(library: &Library, folders: &[PathBuf], matching: &[usize]) -> Vec<Shelf> {
     let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
     for &i in matching {
         let first = library.series[i].episodes.first().map(|e| &e.file.path);
         let title = first
             .and_then(|p| folders.iter().find(|f| p.starts_with(f)))
-            .map_or_else(|| "Library".to_string(), |f| folder_title(f));
+            .map_or_else(|| "Library".to_string(), |f| fmt::file_name(f));
         match groups.iter_mut().find(|(t, _)| *t == title) {
             Some((_, list)) => list.push(i),
             None => groups.push((title, vec![i])),
