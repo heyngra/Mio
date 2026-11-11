@@ -289,27 +289,8 @@ impl Daemon {
             Ok(c) => c,
             Err(e) => return respond_error(w, 503, &format!("cannot run sh: {e}")),
         };
-        let collect = |pipe: Option<Box<dyn Read + Send>>| {
-            std::thread::spawn(move || {
-                let mut out = Vec::new();
-                if let Some(p) = pipe {
-                    let _ = p.take(MAX_OUTPUT).read_to_end(&mut out);
-                }
-                String::from_utf8_lossy(&out).into_owned()
-            })
-        };
-        let stdout = collect(
-            child
-                .stdout
-                .take()
-                .map(|p| Box::new(p) as Box<dyn Read + Send>),
-        );
-        let stderr = collect(
-            child
-                .stderr
-                .take()
-                .map(|p| Box::new(p) as Box<dyn Read + Send>),
-        );
+        let stdout = drain(child.stdout.take());
+        let stderr = drain(child.stderr.take());
         let started = Instant::now();
         let (code, timed_out) = loop {
             match child.try_wait() {
@@ -328,8 +309,9 @@ impl Daemon {
             &json!({
                 "code": code,
                 "timed_out": timed_out,
-                "stdout": stdout.join().unwrap_or_default(),
-                "stderr": stderr.join().unwrap_or_default(),
+                // A background child (`cmd &`) keeps the pipes open after sh exits, so don't wait for EOF.
+                "stdout": stdout.recv_timeout(Duration::from_secs(1)).unwrap_or_default(),
+                "stderr": stderr.recv_timeout(Duration::from_secs(1)).unwrap_or_default(),
             }),
         )
     }
@@ -590,4 +572,17 @@ impl Daemon {
             }
         }
     }
+}
+
+/// Reads a child's pipe on its own thread, up to MAX_OUTPUT bytes.
+fn drain(pipe: Option<impl Read + Send + 'static>) -> std::sync::mpsc::Receiver<String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut out = Vec::new();
+        if let Some(p) = pipe {
+            let _ = p.take(MAX_OUTPUT).read_to_end(&mut out);
+        }
+        let _ = tx.send(String::from_utf8_lossy(&out).into_owned());
+    });
+    rx
 }
