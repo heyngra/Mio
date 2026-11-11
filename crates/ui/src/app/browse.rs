@@ -1983,7 +1983,7 @@ impl App {
     fn locked_drive_toast(&mut self) {
         self.push_toast(
             crate::overlays::Toast::new(Kind::Info, "lock", "This drive is encrypted").body(
-                "Windows encrypted it with BitLocker or Device encryption, so Mio cannot read it. Turn                  encryption off in Windows to play from it here.",
+                "Windows encrypted it with BitLocker or Device encryption, so Mio cannot read it. Turn encryption off in Windows to play from it here.",
             ),
         );
     }

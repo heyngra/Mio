@@ -271,7 +271,8 @@ impl App {
                 .into_iter()
                 .filter(|s| s.season == season && s.year == Some(year as u32))
                 .collect();
-            shows.dedup_by_key(|s| s.id);
+            let mut seen = std::collections::HashSet::new();
+            shows.retain(|s| seen.insert(s.id));
             let key = |s: &Show| match self.schedule.sort {
                 1 => s.score,
                 3 => s.favourites,
