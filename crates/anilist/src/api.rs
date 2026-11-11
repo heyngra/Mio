@@ -796,7 +796,7 @@ fn kitsu_episodes(http: &mut Http, id: i64, missing: &[u32]) -> Result<BTreeMap<
         return Ok(BTreeMap::new());
     };
     let mut episodes = BTreeMap::new();
-    let mut offset = (first - 1) / KITSU_PAGE * KITSU_PAGE;
+    let mut offset = first.saturating_sub(1) / KITSU_PAGE * KITSU_PAGE;
     for _ in 0..KITSU_PAGES {
         let url = format!(
             "{base}/anime/{id}/episodes?sort=number&page%5Blimit%5D={KITSU_PAGE}&page%5Boffset%5D={offset}"
