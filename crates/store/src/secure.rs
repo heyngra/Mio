@@ -41,6 +41,8 @@ pub struct SecureStore {
     attached: AtomicBool,
     full: AtomicBool,
     on_detach: Mutex<Option<DetachHook>>,
+    /// Saves come from several threads and share temp file names; one at a time.
+    writing: Mutex<()>,
     pub recovered: bool,
 }
 
@@ -74,6 +76,7 @@ impl SecureStore {
             attached: AtomicBool::new(true),
             full: AtomicBool::new(false),
             on_detach: Mutex::new(None),
+            writing: Mutex::new(()),
             recovered,
         })
     }
@@ -110,6 +113,8 @@ impl SecureStore {
         if !self.attached.load(Ordering::Acquire) {
             return;
         }
+        // Held from snapshot to rename, so an older snapshot never replaces a newer one.
+        let _writing = self.writing.lock().unwrap_or_else(|p| p.into_inner());
         let result = serde_json::to_vec(&snapshot(&self.mem))
             .map_err(anyhow::Error::from)
             .and_then(|plain| crypt::seal(&self.key, &plain))
@@ -330,6 +335,7 @@ impl Store for SecureStore {
             return Ok(());
         }
         let sealed = crypt::seal(&self.key, bytes)?;
+        let _writing = self.writing.lock().unwrap_or_else(|p| p.into_inner());
         crypt::write_atomic(&self.dir.join(BLOB_DIR).join(name), &sealed)
     }
 
