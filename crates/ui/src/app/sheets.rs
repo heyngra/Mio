@@ -415,8 +415,9 @@ impl App {
 
     pub(super) fn boost_changed(&mut self) {
         self.tune.apply_boost(&self.player);
-        if self.prefs.boost != self.tune.boost {
+        if (self.prefs.boost, self.prefs.night) != (self.tune.boost, self.tune.night) {
             self.prefs.boost = self.tune.boost;
+            self.prefs.night = self.tune.night;
             self.prefs_timer
                 .start(TimerMode::SingleShot, super::PREFS_SAVE_DELAY, || {
                     with_app(App::save_prefs);
