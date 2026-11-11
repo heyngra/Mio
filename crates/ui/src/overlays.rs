@@ -271,13 +271,21 @@ impl Overlays {
             return;
         }
         self.modals.push(modal);
-        self.modal_focus = 0;
+        self.focus_top_modal();
+    }
+
+    /// A destructive dialog starts on its safe button, so a stray Enter does not confirm it.
+    fn focus_top_modal(&mut self) {
+        self.modal_focus = match self.modals.last() {
+            Some(m) if m.danger && m.secondary.is_some() => 1,
+            _ => 0,
+        };
     }
 
     pub fn close_modal(&mut self, key: &'static str) -> bool {
         let before = self.modals.len();
         self.modals.retain(|m| m.key != Some(key));
-        self.modal_focus = 0;
+        self.focus_top_modal();
         self.modals.len() != before
     }
 
@@ -291,7 +299,7 @@ impl Overlays {
 
     pub fn choose(&mut self, button: usize) -> Option<Action> {
         let modal = self.modals.pop()?;
-        self.modal_focus = 0;
+        self.focus_top_modal();
         if button == 0 {
             modal.primary.1
         } else {
