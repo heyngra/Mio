@@ -80,6 +80,8 @@ fn vaapi_decodes(render: &std::fs::File, profile: i32) -> Option<bool> {
         > = va.get(b"vaQueryConfigEntrypoints\0").ok()?;
         let terminate: libloading::Symbol<unsafe extern "C" fn(Display) -> c_int> =
             va.get(b"vaTerminate\0").ok()?;
+        let max_entry_points: libloading::Symbol<unsafe extern "C" fn(Display) -> c_int> =
+            va.get(b"vaMaxNumEntrypoints\0").ok()?;
 
         let display = get_display(render.as_raw_fd());
         if display.is_null() {
@@ -89,7 +91,11 @@ fn vaapi_decodes(render: &std::fs::File, profile: i32) -> Option<bool> {
         if initialize(display, &mut major, &mut minor) != 0 {
             return None;
         }
-        let mut found = [0 as c_int; 32];
+        // libva writes up to vaMaxNumEntrypoints values, whatever the buffer size.
+        let max = usize::try_from(max_entry_points(display))
+            .unwrap_or(0)
+            .max(1);
+        let mut found = vec![0 as c_int; max];
         let mut count: c_int = 0;
         let status = entry_points(display, profile, found.as_mut_ptr(), &mut count);
         terminate(display);
