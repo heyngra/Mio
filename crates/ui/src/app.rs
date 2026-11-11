@@ -2691,6 +2691,9 @@ impl App {
                 self.refresh_drives();
             }
             Action::OpenSettings => {
+                if self.screen == Screen::Player {
+                    self.stop();
+                }
                 self.settings = SettingsState::new(self.backlight.is_some(), self.data.on_stick());
                 self.screen = Screen::Settings;
                 self.refresh_net_status();
