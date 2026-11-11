@@ -961,6 +961,7 @@ impl App {
                 self.prefs.volume = (value * 100.0).round() as u8;
                 self.prefs.muted = false;
                 self.apply_prefs_to_player();
+                self.sync_status();
                 self.prefs_timer
                     .start(TimerMode::SingleShot, super::PREFS_SAVE_DELAY, || {
                         with_app(App::save_prefs);
