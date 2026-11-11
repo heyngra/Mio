@@ -1722,15 +1722,21 @@ impl App {
     }
 
     fn apply_prefs_to_player(&mut self) {
+        self.apply_player_volume();
+        if self.sound.has_sink() {
+            self.sink_volume_changed();
+        }
+        self.player.set_sub_visibility(self.prefs.subtitles);
+    }
+
+    fn apply_player_volume(&self) {
         if self.sound.has_sink() {
             self.player.set_volume(100.0);
             self.player.set_mute(false);
-            self.sink_volume_changed();
         } else {
             self.player.set_volume(self.prefs.volume as f64);
             self.player.set_mute(self.prefs.muted);
         }
-        self.player.set_sub_visibility(self.prefs.subtitles);
     }
 
     fn save_prefs(&mut self) {

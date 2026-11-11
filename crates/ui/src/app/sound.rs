@@ -13,6 +13,7 @@ const VOLUMES: &str = "sound_volumes";
 const PAUSE: &str = "pause_on_disconnect";
 const DELAYS: &str = "sound_delays";
 const SETTLE: Duration = Duration::from_secs(3);
+const HOLD: Duration = Duration::from_millis(1500);
 
 #[derive(Default)]
 pub(super) struct Sound {
@@ -22,13 +23,20 @@ pub(super) struct Sound {
     volumes: HashMap<String, u8>,
     delays: HashMap<String, i32>,
     delay_for: Option<String>,
+    volume_for: Option<String>,
     pause_off: bool,
     since: Option<Instant>,
+    held_until: Option<Instant>,
+    sink_mode: bool,
 }
 
 impl Sound {
     pub(super) fn has_sink(&self) -> bool {
-        self.audio.is_some() && self.current().is_some()
+        self.audio.is_some() && !self.outputs().is_empty()
+    }
+
+    fn held(&self, now: Instant) -> bool {
+        self.held_until.is_some_and(|t| now < t)
     }
 
     pub(super) fn outputs(&self) -> &[Output] {
@@ -134,7 +142,7 @@ impl App {
             })
             .collect();
         eprintln!("mio: audio outputs: {}", summary.join(", "));
-        let first = self.sound.outputs.is_none();
+        let was_sink_mode = self.sound.sink_mode;
         let started = *self.sound.since.get_or_insert_with(Instant::now);
         let settling = started.elapsed() < SETTLE;
         let before = if settling {
@@ -144,9 +152,9 @@ impl App {
         };
         let reaction = audio::react(before, &list, &self.sound.order);
         self.sound.outputs = Some(list);
-        if first {
-            self.player.set_volume(100.0);
-            self.player.set_mute(false);
+        self.sound.sink_mode = self.sound.has_sink();
+        if self.sound.sink_mode != was_sink_mode {
+            self.apply_player_volume();
         }
         match reaction {
             Reaction::Switch { id, announce } => {
@@ -193,11 +201,10 @@ impl App {
                     .body(body.join(" · ")),
                 );
             }
-            Reaction::Nothing => {
-                if first {
-                    self.restore_output_volume();
-                }
-            }
+            Reaction::Nothing => {}
+        }
+        if self.sound.current().map(|o| &o.id) != self.sound.volume_for.as_ref() {
+            self.restore_output_volume();
         }
         self.read_sink_volume();
         self.follow_output_delay();
@@ -278,43 +285,60 @@ impl App {
         let Some(current) = self.sound.current().map(|o| o.id.clone()) else {
             return;
         };
-        let saved = match self.sound.volumes.get(&current) {
+        self.sound.volume_for = Some(current.clone());
+        let node = current.split('|').next().unwrap_or_default();
+        let saved = match self
+            .sound
+            .volumes
+            .get(&current)
+            .or_else(|| self.sound.volumes.get(node))
+        {
             Some(v) => Some(*v),
             None if self.sound.volumes.is_empty() => Some(self.prefs.volume),
             None => None,
         };
         if let Some(v) = saved {
-            self.sound.volumes.insert(current, v);
+            self.sound.volumes.insert(current.clone(), v);
             self.prefs.volume = v;
-            if let Some(audio) = &self.sound.audio {
-                audio.set_volume(f32::from(v) / 100.0, self.prefs.muted);
-            }
+            self.send_sink_volume(Some(current));
         }
         self.save_sound();
         self.sync_sound_ui();
     }
 
+    fn send_sink_volume(&mut self, id: Option<String>) {
+        if let Some(audio) = &self.sound.audio {
+            audio.set_volume(
+                id.as_deref(),
+                f32::from(self.prefs.volume) / 100.0,
+                self.prefs.muted,
+            );
+            self.sound.held_until = Some(Instant::now() + HOLD);
+        }
+    }
+
     fn read_sink_volume(&mut self) {
-        if let Some(c) = self.sound.current() {
+        if !self.sound.held(Instant::now())
+            && let Some(c) = self.sound.current()
+        {
             let v = (c.volume * 100.0).round().clamp(0.0, 100.0) as u8;
             let (id, mute) = (c.id.clone(), c.mute);
             if v != self.prefs.volume || mute != self.prefs.muted {
                 self.prefs.volume = v;
                 self.prefs.muted = mute;
                 self.sound.volumes.insert(id, v);
+                self.save_sound();
             }
         }
         self.sync_sound_ui();
     }
 
     pub(super) fn sink_volume_changed(&mut self) {
-        let Some(id) = self.sound.current().map(|o| o.id.clone()) else {
-            return;
-        };
-        self.sound.volumes.insert(id, self.prefs.volume);
-        if let Some(audio) = &self.sound.audio {
-            audio.set_volume(f32::from(self.prefs.volume) / 100.0, self.prefs.muted);
+        let id = self.sound.current().map(|o| o.id.clone());
+        if let Some(id) = &id {
+            self.sound.volumes.insert(id.clone(), self.prefs.volume);
         }
+        self.send_sink_volume(id);
         self.save_sound();
     }
 
