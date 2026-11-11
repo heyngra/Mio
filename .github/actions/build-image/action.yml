@@ -28,12 +28,14 @@ runs:
 
     - id: paths
       shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
       run: |
         echo "MIO_TARGET_DIR=$GITHUB_WORKSPACE/target" >> "$GITHUB_ENV"
         echo "inputs=$(bash image/build.sh --inputs-hash)" >> "$GITHUB_OUTPUT"
         echo "clips=$(sha256sum image/make-test-clips.sh | cut -c1-16)" >> "$GITHUB_OUTPUT"
-        echo "image=$WORK/out/mio-${{ inputs.version }}.img" >> "$GITHUB_OUTPUT"
-        echo "test-image=$WORK/out/mio-${{ inputs.version }}-test.img" >> "$GITHUB_OUTPUT"
+        echo "image=$WORK/out/mio-$VERSION.img" >> "$GITHUB_OUTPUT"
+        echo "test-image=$WORK/out/mio-$VERSION-test.img" >> "$GITHUB_OUTPUT"
         mkdir -p "$WORK" /var/tmp/mio-cache
         df -h "$WORK" | tail -n 1
         ls -l /dev/kvm || true
