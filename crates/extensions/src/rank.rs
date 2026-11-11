@@ -263,22 +263,6 @@ pub struct Release {
     pub best: bool,
 }
 
-impl Release {
-    pub fn magnet(&self) -> String {
-        if self.link.starts_with("magnet:")
-            || self.link.starts_with("http://")
-            || self.link.starts_with("https://")
-        {
-            return self.link.clone();
-        }
-        if self.hash.is_empty() {
-            return self.link.clone();
-        }
-        let name: String = url::form_urlencoded::byte_serialize(self.title.as_bytes()).collect();
-        format!("magnet:?xt=urn:btih:{}&dn={name}", self.hash)
-    }
-}
-
 fn analyse(raw: &Raw) -> Release {
     let parsed = parse_filename(&raw.title);
     let title = &raw.title;
@@ -535,7 +519,6 @@ mod tests {
             &Prefs::default(),
         );
         assert!(any[0].best);
-        assert_eq!(any[0].magnet(), format!("magnet:?xt=urn:btih:{H1}"));
     }
 
     #[test]
@@ -544,12 +527,5 @@ mod tests {
         assert_eq!(choose(std::slice::from_ref(&silent), None, |_| false), None);
         let heard = analyse(&raw("[B] Show - 01 (1080p)", H1, 3, "high"));
         assert_eq!(choose(&[silent, heard], None, |_| false), Some(1));
-    }
-
-    #[test]
-    fn a_bare_hash_link_becomes_a_magnet() {
-        let r = parse_raw(&json!({ "title": "A B", "link": H1, "hash": H1 })).unwrap();
-        let release = analyse(&r);
-        assert_eq!(release.magnet(), format!("magnet:?xt=urn:btih:{H1}&dn=A+B"));
     }
 }
