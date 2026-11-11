@@ -174,6 +174,8 @@ pub struct Daemon {
     pub addr: SocketAddr,
 }
 
+const MAX_CONNECTIONS: usize = 64;
+
 fn random_hex(n: usize) -> Result<String> {
     let mut b = vec![0u8; n];
     getrandom::fill(&mut b).map_err(|e| anyhow::anyhow!("no randomness: {e}"))?;
@@ -234,9 +236,19 @@ impl Daemon {
         });
         let d = daemon.clone();
         std::thread::spawn(move || {
+            // Connections get a thread before they authenticate, so anyone on the network could
+            // otherwise open enough idle ones to starve the device.
+            let live = Arc::new(std::sync::atomic::AtomicUsize::new(0));
             for stream in tcp.incoming().flatten() {
-                let d = d.clone();
-                std::thread::spawn(move || d.serve_tcp(stream));
+                if live.fetch_add(1, std::sync::atomic::Ordering::AcqRel) >= MAX_CONNECTIONS {
+                    live.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+                    continue;
+                }
+                let (d, live) = (d.clone(), live.clone());
+                std::thread::spawn(move || {
+                    d.serve_tcp(stream);
+                    live.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+                });
             }
         });
         Ok(daemon)
