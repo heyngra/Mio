@@ -190,10 +190,6 @@ fn vm(args: &[String]) -> Result<(), String> {
     setup::ensure_build_host()?;
     host_app()?;
     load_kvm()?;
-    let quoted: Vec<String> = args
-        .iter()
-        .map(|a| format!("'{}'", a.replace('\'', r"'\''")))
-        .collect();
     let seed = if args.iter().any(|a| a == "--dev") {
         format!("MIO_DEV_SEED={}", dev::vm_seed()?)
     } else {
@@ -202,8 +198,16 @@ fn vm(args: &[String]) -> Result<(), String> {
     linux_root(&format!(
         "{} {seed} python3 image/vm-shell.py {}",
         app_env(),
-        quoted.join(" ")
+        sh_quote(args)
     ))
+}
+
+/// Quotes arguments for the shell scripts that run them under WSL or sudo.
+fn sh_quote(args: &[String]) -> String {
+    args.iter()
+        .map(|a| format!("'{}'", a.replace('\'', r"'\''")))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn load_kvm() -> Result<(), String> {
@@ -211,8 +215,11 @@ fn load_kvm() -> Result<(), String> {
 }
 
 fn test_cage(args: &[String]) -> Result<(), String> {
-    let extra: Vec<String> = args.iter().map(|a| format!("{a:?}")).collect();
-    linux_root(&format!("bash image/test-cage.sh {}", extra.join(" ")))
+    linux_root(&format!(
+        "{} bash image/test-cage.sh {}",
+        app_env(),
+        sh_quote(args)
+    ))
 }
 
 fn cage(_: &[String]) -> Result<(), String> {
