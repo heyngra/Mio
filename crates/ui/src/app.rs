@@ -2193,7 +2193,7 @@ impl App {
             ui.set_input_hint(format!("Password for {}", network.ssid).into());
             ui.set_search_text("\u{2022}".repeat(self.search.query.chars().count()).into());
         } else {
-            ui.set_input_hint("Search the library".into());
+            ui.set_input_hint("Search anime".into());
             ui.set_search_text(self.search.query.clone().into());
         }
         let typing_screen = password || self.screen == Screen::Search;
