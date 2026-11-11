@@ -611,7 +611,7 @@ export component AppWindow inherits Window {
                 Overlay.volume-changed(v);
             }
             output-tapped => {
-                Overlay.open = 2;
+                root.open-mixer();
             }
             eject => {
                 Overlay.eject();
