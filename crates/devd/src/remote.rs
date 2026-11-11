@@ -457,7 +457,7 @@ impl Daemon {
         let len = req.length();
         let Some(target) = req
             .param("path")
-            .map(|p| PathBuf::from(p.replace("%2F", "/")))
+            .map(|p| PathBuf::from(mio_dev::http::decode(p)))
             .filter(|p| p.is_absolute() && !p.components().any(|c| c.as_os_str() == ".."))
         else {
             return respond_error(r.get_mut(), 400, "path must be absolute");
@@ -559,7 +559,7 @@ impl Daemon {
             }
             _ => {
                 let paths: Vec<String> = match req.param("path") {
-                    Some(p) => vec![p.replace("%2F", "/")],
+                    Some(p) => vec![mio_dev::http::decode(p)],
                     None => self.overlay().into_keys().collect(),
                 };
                 let mut reverted = Vec::new();

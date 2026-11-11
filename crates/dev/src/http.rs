@@ -52,6 +52,42 @@ fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
         .map(|(_, v)| v.as_str())
 }
 
+/// Percent-encodes everything but unreserved characters and `/`, for a query value.
+pub fn encode(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for b in value.bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~/".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// Reverses `encode`; a malformed escape is kept as written.
+pub fn decode(value: &str) -> String {
+    let b = value.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = b
+            .get(i + 1..i + 3)
+            .and_then(|h| std::str::from_utf8(h).ok());
+        match (b[i], hex.and_then(|h| u8::from_str_radix(h, 16).ok())) {
+            (b'%', Some(v)) => {
+                out.push(v);
+                i += 3;
+            }
+            (c, _) => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 #[derive(Debug, Clone)]
 pub struct Request {
     pub method: String,
@@ -282,6 +318,14 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn query_values_round_trip() {
+        let path = "/tmp/a b&c#d%e/ż";
+        assert_eq!(encode(path), "/tmp/a%20b%26c%23d%25e/%C5%BC");
+        assert_eq!(decode(&encode(path)), path);
+        assert_eq!(decode("%2Fx%zz%"), "/x%zz%");
+    }
 
     #[test]
     fn parses_a_request() {
