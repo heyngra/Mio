@@ -261,6 +261,8 @@ export component QuickSettings inherits Rectangle {
             alignment: start;
             Text {
                 text: root.output-name;
+                overflow: elide;
+                horizontal-stretch: 1;
                 color: Theme.dim;
                 font-size: Theme.font-small;
                 font-weight: 600;
