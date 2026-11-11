@@ -358,20 +358,23 @@ impl Default for Prefs {
 
 pub fn merge(answers: Vec<(String, Vec<Raw>)>, prefs: &Prefs) -> Vec<Release> {
     let mut releases: Vec<Release> = Vec::new();
+    let mut index: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     for (source, results) in answers {
         for raw in results {
             let mut release = analyse(&raw);
             release.sources = vec![source.clone()];
-            let key = |r: &Release| {
-                if r.hash.is_empty() {
-                    r.link.clone()
-                } else {
-                    r.hash.clone()
-                }
+            let key = if release.hash.is_empty() {
+                release.link.clone()
+            } else {
+                release.hash.clone()
             };
-            match releases.iter_mut().find(|r| key(r) == key(&release)) {
-                None => releases.push(release),
-                Some(existing) => {
+            match index.get(&key) {
+                None => {
+                    index.insert(key, releases.len());
+                    releases.push(release);
+                }
+                Some(&at) => {
+                    let existing = &mut releases[at];
                     if (release.accuracy, release.seeders) > (existing.accuracy, existing.seeders) {
                         std::mem::swap(existing, &mut release);
                     }
