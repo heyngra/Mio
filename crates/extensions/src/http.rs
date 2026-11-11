@@ -69,6 +69,7 @@ impl Http {
             .iter()
             .filter_map(|(k, v)| Some((k.as_str().to_string(), v.to_str().ok()?.to_string())))
             .collect();
+        let url = ureq::ResponseExt::get_uri(&response).to_string();
         let body = response
             .body_mut()
             .with_config()
@@ -78,7 +79,7 @@ impl Http {
         Ok(Response {
             status: status.as_u16(),
             status_text: status.canonical_reason().unwrap_or("").to_string(),
-            url: request.url,
+            url,
             headers,
             body,
         })

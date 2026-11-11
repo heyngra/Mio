@@ -693,12 +693,9 @@ impl Extensions {
                     self.shared.options.runtime.query_timeout,
                     Box::new(move |result| {
                         if let Ok(text) = &result {
-                            this.shared
-                                .state
-                                .lock()
-                                .unwrap()
-                                .cache
-                                .insert(key, (Instant::now(), text.clone()));
+                            let cache = &mut this.shared.state.lock().unwrap().cache;
+                            cache.retain(|_, (at, _)| at.elapsed() <= CACHE_TTL);
+                            cache.insert(key, (Instant::now(), text.clone()));
                         }
                         finish(source, method_name, result);
                     }),
