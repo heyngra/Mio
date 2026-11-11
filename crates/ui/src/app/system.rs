@@ -614,10 +614,7 @@ impl App {
         match light.step(delta) {
             Ok(percent) => {
                 self.prefs.brightness = Some(percent);
-                self.prefs_timer
-                    .start(TimerMode::SingleShot, super::PREFS_SAVE_DELAY, || {
-                        with_app(App::save_prefs);
-                    });
+                self.save_prefs_soon();
             }
             Err(e) => self.notice = format!("Could not change the brightness: {e:#}"),
         }

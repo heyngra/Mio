@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use mio_system::Power;
-use slint::{ComponentHandle, Image, ModelRc, TimerMode, VecModel};
+use slint::{ComponentHandle, Image, ModelRc, VecModel};
 
 use super::{App, with_app};
 use crate::icons::icon;
@@ -400,10 +400,7 @@ impl App {
         match light.set_percent(percent) {
             Ok(()) => {
                 self.prefs.brightness = Some(percent);
-                self.prefs_timer
-                    .start(TimerMode::SingleShot, super::PREFS_SAVE_DELAY, || {
-                        with_app(App::save_prefs);
-                    });
+                self.save_prefs_soon();
             }
             Err(e) => self.notice = format!("Could not change the brightness: {e:#}"),
         }
@@ -418,10 +415,7 @@ impl App {
         if (self.prefs.boost, self.prefs.evener) != (self.tune.boost, self.tune.evener) {
             self.prefs.boost = self.tune.boost;
             self.prefs.evener = self.tune.evener;
-            self.prefs_timer
-                .start(TimerMode::SingleShot, super::PREFS_SAVE_DELAY, || {
-                    with_app(App::save_prefs);
-                });
+            self.save_prefs_soon();
         }
         self.sync_sheet();
         if self.view.menu.is_some() {

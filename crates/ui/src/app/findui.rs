@@ -802,7 +802,7 @@ impl App {
             return;
         };
         if asked_again {
-            self.meta.ask_full_again(show);
+            self.meta.open(show);
         }
         self.find_wait.stop();
         self.find_search();

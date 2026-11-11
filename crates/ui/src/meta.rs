@@ -208,11 +208,6 @@ impl Meta {
         }
     }
 
-    pub fn ask_full_again(&self, id: i64) {
-        self.full_asked.borrow_mut().remove(&id);
-        self.open(id);
-    }
-
     pub fn local_series(&self, library: &Library, id: i64) -> Option<usize> {
         library.series.iter().position(|series| {
             self.seasons.get(&series.key).is_some_and(|keys| {
