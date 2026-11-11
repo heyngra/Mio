@@ -723,8 +723,7 @@ impl App {
             }
             (Menu::Audio, 1) => {
                 self.tune.step_boost(direction);
-                self.tune.apply_boost(&self.player);
-                self.sync_sheet();
+                self.boost_changed();
             }
             (Menu::Audio, _) => {
                 if direction == 0 {
