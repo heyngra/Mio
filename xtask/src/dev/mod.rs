@@ -1,7 +1,7 @@
 use std::fs;
 use std::io::Write;
 use std::net::{SocketAddr, ToSocketAddrs};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use mio_dev::http::{Client, Reply};
@@ -53,7 +53,19 @@ fn save(machines: &[Machine]) -> Result<(), String> {
         fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     }
     let text = serde_json::to_string_pretty(machines).map_err(|e| e.to_string())?;
-    fs::write(&path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))
+    write_private(&path, text.as_bytes())
+}
+
+/// Writes a file only this user can read: pairings and VM keys grant root on a stick.
+pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let fail = |e: std::io::Error| format!("cannot write {}: {e}", path.display());
+    fs::write(path, bytes).map_err(fail)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(fail)?;
+    }
+    Ok(())
 }
 
 fn remember(fingerprint: &str, token: Option<String>, host: &str) -> Result<(), String> {
