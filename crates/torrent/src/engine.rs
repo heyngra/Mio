@@ -136,7 +136,6 @@ impl Limits {
 #[derive(Default)]
 pub struct ManagerStats {
     pub evictions: AtomicU64,
-    pub evicted_bytes: AtomicU64,
 }
 
 pub struct Core {
@@ -270,17 +269,14 @@ pub struct Warm {
     pub target: u64,
     pub store: Arc<RamStore>,
     pub same_torrent: bool,
-    stream: FileStream,
+    /// Held so the torrent keeps prioritising this file while it warms.
+    _stream: FileStream,
     task: Option<JoinHandle<()>>,
 }
 
 impl Warm {
     pub fn held(&self) -> u64 {
         self.store.cached_run(self.file_abs_offset, self.file_len)
-    }
-
-    pub fn lookahead(&self) -> u64 {
-        self.stream.lookahead()
     }
 }
 
@@ -304,9 +300,8 @@ impl Evictor {
         if !self.live.evict_piece(piece).unwrap_or(false) {
             return false;
         }
-        let freed = self.store.drop_piece(piece);
+        self.store.drop_piece(piece);
         self.stats.evictions.fetch_add(1, Ordering::Relaxed);
-        self.stats.evicted_bytes.fetch_add(freed, Ordering::Relaxed);
         true
     }
 }
@@ -378,10 +373,6 @@ impl Core {
             cfg,
             registry,
         })
-    }
-
-    pub fn config(&self) -> &Config {
-        &self.cfg
     }
 
     pub fn set_upload(&self, enabled: bool, bps: Option<u32>) {
@@ -620,7 +611,7 @@ impl Core {
             target,
             store: opened.store.clone(),
             same_torrent,
-            stream,
+            _stream: stream,
             task,
         })
     }
