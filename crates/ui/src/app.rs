@@ -1755,10 +1755,20 @@ impl App {
         }
     }
 
+    /// Saves prefs a second after the last change, so a slider drag is one write.
+    pub(super) fn save_prefs_soon(&self) {
+        self.prefs_timer
+            .start(TimerMode::SingleShot, PREFS_SAVE_DELAY, || {
+                with_app(App::save_prefs);
+            });
+    }
+
     fn save_prefs(&mut self) {
         if !self.prefs.save(&*self.store) {
             self.save_failed = true;
         }
+        // Per-output volumes change with the volume, so they save on the same delay.
+        self.save_sound();
         self.sync_status();
     }
 
