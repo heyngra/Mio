@@ -644,7 +644,7 @@ export component AppWindow inherits Window {
             boost-on: Overlay.boost-on;
             boost-level: Overlay.boost-level;
             boost-text: Overlay.boost-text;
-            night-on: Overlay.night-on;
+            evener-on: Overlay.evener-on;
             focused: Overlay.focused;
             volume-changed(v) => {
                 Overlay.volume-changed(v);
@@ -661,8 +661,8 @@ export component AppWindow inherits Window {
             boost-changed(v) => {
                 Overlay.boost-changed(v);
             }
-            night-toggled(v) => {
-                Overlay.night-toggled(v);
+            evener-toggled(v) => {
+                Overlay.evener-toggled(v);
             }
         }
         if Overlay.open == 3: AddTorrentModal {

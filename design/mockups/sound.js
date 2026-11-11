@@ -32,7 +32,7 @@ function soundPage({ radio = "on", active = "bt", mine, found, adapter = "Intel 
     ${group("PLAYBACK", `
       ${listRow("circle-pause", "Pause when output disconnects", "", toggle(true))}
       ${listRow("volume-x", "Volume boost", "", valueChevron("Off"))}
-      ${listRow("moon", "Night mode", "", toggle(false))}`)}
+      ${listRow("audio-waveform", "Audio evener", "", toggle(false))}`)}
   `);
 }
 
@@ -72,7 +72,7 @@ function mixerBt({ boost = 180 } = {}) {
     ${label("PLAYER")}
     <div class="list-row" style="padding:8px 4px;border:none"><div class="grow"><div class="lt">Volume boost</div></div>${toggle(boost > 100)}</div>
     ${boost > 100 ? `<div class="row gap16" style="height:48px;padding:0 4px">${ic("volume-2", "i20")}<div class="slider"><div style="width:${((boost - 100) / 200) * 100}%"></div></div><span style="font-weight:700;width:56px">${boost}%</span></div>` : ""}
-    <div class="list-row" style="padding:8px 4px;border:none"><div class="grow"><div class="lt">Night mode</div></div>${toggle(false)}</div>
+    <div class="list-row" style="padding:8px 4px;border:none"><div class="grow"><div class="lt">Audio evener</div></div>${toggle(false)}</div>
   </div>`;
 }
 SCREENS["mixer-bluetooth"] = () => over(SCREENS.home({ status: { torrent: null, audio: "headphones" } }), mixerBt());
