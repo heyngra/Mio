@@ -8,8 +8,8 @@ const RAISE: i32 = 12;
 pub const BOOST_MAX: i32 = 300;
 pub const BOOST_ON: i32 = 200;
 const BOOST_STEP: i32 = 25;
-const NIGHT: &str = "lavfi=[acompressor=threshold=0.1:ratio=4:attack=10:release=250:makeup=2]";
-const LIMITER: &str = "lavfi=[alimiter=limit=0.95:level=disabled]";
+const NIGHT: &str = "acompressor=threshold=0.03:ratio=6:attack=5:release=300:knee=4:makeup=5";
+const LIMITER: &str = "alimiter=limit=0.95:level=disabled";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tune {
@@ -110,16 +110,24 @@ impl Tune {
     }
 
     pub fn apply_boost(&self, player: &Player) {
-        let gain = 20.0 * (self.boost as f64 / 100.0).log10();
-        player.set_property("volume-gain", format!("{gain:.2}"));
-        let mut filters = Vec::new();
+        player.set_property("volume-gain", "0");
+        player.set_property("af", self.audio_filters());
+    }
+
+    fn audio_filters(&self) -> String {
+        let mut graph = Vec::new();
         if self.night {
-            filters.push(NIGHT);
+            graph.push(NIGHT.to_owned());
         }
         if self.boost_on() {
-            filters.push(LIMITER);
+            let gain = 20.0 * (self.boost as f64 / 100.0).log10();
+            graph.push(format!("volume={gain:.2}dB"));
         }
-        player.set_property("af", filters.join(","));
+        if graph.is_empty() {
+            return String::new();
+        }
+        graph.push(LIMITER.to_owned());
+        format!("lavfi=[{}]", graph.join(","))
     }
 
     pub fn step_zoom(&mut self, direction: i32) {
@@ -176,6 +184,24 @@ impl Tune {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_limiter_comes_after_the_boost_gain() {
+        let mut t = Tune::default();
+        assert_eq!(t.audio_filters(), "");
+        t.boost = 300;
+        assert_eq!(
+            t.audio_filters(),
+            "lavfi=[volume=9.54dB,alimiter=limit=0.95:level=disabled]"
+        );
+        t.night = true;
+        t.boost = 100;
+        assert!(t.audio_filters().starts_with("lavfi=[acompressor="));
+        assert!(
+            t.audio_filters()
+                .ends_with(",alimiter=limit=0.95:level=disabled]")
+        );
+    }
 
     #[test]
     fn speeds_cycle_and_label() {
