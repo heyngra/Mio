@@ -94,7 +94,8 @@ fn url(base: &str, name: &str) -> String {
     format!("{}/{name}", base.trim_end_matches('/'))
 }
 
-pub fn fetch_manifest(base: &str) -> Result<Manifest> {
+/// `sha256` pins the manifest to a hash that came over a trusted channel, since `base` may be plain HTTP.
+pub fn fetch_manifest(base: &str, sha256: Option<&str>) -> Result<Manifest> {
     let body = agent()
         .get(url(base, "manifest.json"))
         .call()
@@ -103,6 +104,11 @@ pub fn fetch_manifest(base: &str) -> Result<Manifest> {
         .with_config()
         .limit(64 * 1024)
         .read_to_vec()?;
+    if let Some(want) = sha256
+        && !hex(&Sha256::digest(&body)).eq_ignore_ascii_case(want)
+    {
+        bail!("the manifest is not the one the update was sent with");
+    }
     let manifest: Manifest = serde_json::from_slice(&body).context("the manifest is not valid")?;
     manifest.check()?;
     Ok(manifest)
@@ -346,16 +352,18 @@ pub fn install(
     target: &Target,
     progress: &mut dyn FnMut(Progress),
 ) -> Result<Manifest> {
-    install_with(base, target, &mut |_| Ok(()), progress)
+    let manifest = fetch_manifest(base, None)?;
+    install_with(base, &manifest, target, &mut |_| Ok(()), progress)?;
+    Ok(manifest)
 }
 
 pub fn install_with(
     base: &str,
+    manifest: &Manifest,
     target: &Target,
     make_room: &mut dyn FnMut(u64) -> Result<()>,
     progress: &mut dyn FnMut(Progress),
-) -> Result<Manifest> {
-    let manifest = fetch_manifest(base)?;
+) -> Result<()> {
     let env_path = target.env_path();
     let mut env = Env::read(&env_path)?;
     let a_k = env.get("a_k").unwrap_or_default().to_owned();
@@ -372,21 +380,25 @@ pub fn install_with(
     remove_unused_kernels(&target.esp, &[&a_k, &manifest.kernel]);
     make_room(manifest.root.size)?;
     let agent = agent();
-    install_kernel(&agent, base, &manifest, &target.esp, progress)?;
+    install_kernel(&agent, base, manifest, &target.esp, progress)?;
     install_root(&agent, base, &manifest.root, &target.root_b, progress)?;
     env.set("b_k", &manifest.kernel);
     env.set("b_root", target.root_b_uuid.as_deref().unwrap_or_default());
     env.set("trial", "b");
     env.set("tries", TRIES);
-    env.write(&env_path)?;
-    Ok(manifest)
+    env.write(&env_path)
 }
 
 #[cfg(target_os = "linux")]
-pub fn install_on_stick(base: &str, progress: &mut dyn FnMut(Progress)) -> Result<Manifest> {
+pub fn install_on_stick(
+    base: &str,
+    manifest: &Manifest,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<()> {
     let stick = Stick::open()?;
     install_with(
         base,
+        manifest,
         &stick.target,
         &mut |need| stick.make_room(need),
         progress,
@@ -394,7 +406,11 @@ pub fn install_on_stick(base: &str, progress: &mut dyn FnMut(Progress)) -> Resul
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn install_on_stick(_base: &str, _progress: &mut dyn FnMut(Progress)) -> Result<Manifest> {
+pub fn install_on_stick(
+    _base: &str,
+    _manifest: &Manifest,
+    _progress: &mut dyn FnMut(Progress),
+) -> Result<()> {
     bail!("updates run only on the Mio stick")
 }
 

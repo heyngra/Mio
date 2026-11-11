@@ -1091,6 +1091,9 @@ pub(crate) fn push(host: Option<String>, opts: &[&str]) -> Result<(), String> {
             ));
         }
     }
+    let manifest_sha256 = std::fs::read(bundle.join("manifest.json"))
+        .map(|m| mio_dev::sha256_hex(&m))
+        .map_err(|e| format!("cannot read the manifest: {e}"))?;
     let s = session(host.clone(), 30)?;
     let local = std::net::UdpSocket::bind("0.0.0.0:0")
         .and_then(|u| u.connect(s.client.addr).and_then(|()| u.local_addr()))
@@ -1108,7 +1111,8 @@ pub(crate) fn push(host: Option<String>, opts: &[&str]) -> Result<(), String> {
     s.send_json(
         "POST",
         "/update",
-        &serde_json::json!({ "url": url, "code": code }).to_string(),
+        &serde_json::json!({ "url": url, "code": code, "manifest_sha256": manifest_sha256 })
+            .to_string(),
     )?;
     if !control {
         println!("dev: confirm on the machine, the code is {code}");
