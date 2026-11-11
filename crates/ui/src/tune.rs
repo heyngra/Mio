@@ -8,7 +8,7 @@ const RAISE: i32 = 12;
 pub const BOOST_MAX: i32 = 300;
 pub const BOOST_ON: i32 = 200;
 const BOOST_STEP: i32 = 25;
-const NIGHT: &str = "acompressor=threshold=0.03:ratio=6:attack=5:release=300:knee=4:makeup=5";
+const EVENER: &str = "acompressor=threshold=0.03:ratio=6:attack=5:release=300:knee=4:makeup=5";
 const LIMITER: &str = "alimiter=limit=0.95:level=disabled";
 
 #[derive(Debug, Clone, PartialEq)]
@@ -20,7 +20,7 @@ pub struct Tune {
     pub sub_pos: usize,
     pub override_styling: bool,
     pub boost: i32,
-    pub night: bool,
+    pub evener: bool,
     pub aspect: usize,
     pub zoom: i32,
     pub deband: bool,
@@ -37,7 +37,7 @@ impl Default for Tune {
             sub_pos: 1,
             override_styling: false,
             boost: 100,
-            night: false,
+            evener: false,
             aspect: 0,
             zoom: 0,
             deband: true,
@@ -116,8 +116,8 @@ impl Tune {
 
     fn audio_filters(&self) -> String {
         let mut graph = Vec::new();
-        if self.night {
-            graph.push(NIGHT.to_owned());
+        if self.evener {
+            graph.push(EVENER.to_owned());
         }
         if self.boost_on() {
             let gain = 20.0 * (self.boost as f64 / 100.0).log10();
@@ -194,7 +194,7 @@ mod tests {
             t.audio_filters(),
             "lavfi=[volume=9.54dB,alimiter=limit=0.95:level=disabled]"
         );
-        t.night = true;
+        t.evener = true;
         t.boost = 100;
         assert!(t.audio_filters().starts_with("lavfi=[acompressor="));
         assert!(

@@ -258,7 +258,7 @@ impl App {
         g.set_boost_on(self.tune.boost_on());
         g.set_boost_level(self.tune.boost_fraction());
         g.set_boost_text(self.tune.boost_text().into());
-        g.set_night_on(self.tune.night);
+        g.set_evener_on(self.tune.evener);
         g.set_output_name(
             self.sound
                 .current()
@@ -337,7 +337,7 @@ impl App {
                 } else if stop == BT_DEVICES {
                     self.open_settings_at(Category::Sound);
                 } else if stop == 2 {
-                    self.tune.night = !self.tune.night;
+                    self.tune.evener = !self.tune.evener;
                     self.boost_changed();
                 } else if stop >= 10 {
                     self.pick_output_at((stop - 10) as usize);
@@ -415,9 +415,9 @@ impl App {
 
     pub(super) fn boost_changed(&mut self) {
         self.tune.apply_boost(&self.player);
-        if (self.prefs.boost, self.prefs.night) != (self.tune.boost, self.tune.night) {
+        if (self.prefs.boost, self.prefs.evener) != (self.tune.boost, self.tune.evener) {
             self.prefs.boost = self.tune.boost;
-            self.prefs.night = self.tune.night;
+            self.prefs.evener = self.tune.evener;
             self.prefs_timer
                 .start(TimerMode::SingleShot, super::PREFS_SAVE_DELAY, || {
                     with_app(App::save_prefs);
@@ -546,9 +546,9 @@ pub(super) fn wire(ui: &crate::AppWindow) {
             a.boost_changed();
         });
     });
-    g.on_night_toggled(|on| {
+    g.on_evener_toggled(|on| {
         with_app(|a| {
-            a.tune.night = on;
+            a.tune.evener = on;
             a.boost_changed();
         });
     });
