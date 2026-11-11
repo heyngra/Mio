@@ -343,11 +343,11 @@ impl App {
             let cfg = Config {
                 budget_bytes: budget.torrent_bytes,
                 keep_behind_bytes: prefs.keep_behind_bytes(budget),
-                upload_bps: prefs.upload_bps(),
+                upload_bps: prefs.upload_limit,
                 ..Config::default()
             };
             let engine = Engine::start(cfg);
-            engine.set_upload(prefs.upload, prefs.upload_bps());
+            engine.set_upload(prefs.upload, prefs.upload_limit);
             self.torrents.engine = Some(engine);
         }
         self.torrents
@@ -1050,7 +1050,6 @@ impl App {
                 meta: format!("{} · {}", ago(e.date, now), human_size(e.size)).into(),
             })
             .collect();
-        let history_len = history.len();
         b.set_torrent_history(ModelRc::new(VecModel::from(history)));
         let stop = self.torrents.stop;
         b.set_torrent_focused(stop);
@@ -1065,7 +1064,6 @@ impl App {
             b.set_torrent_session_down(human_size(t.stats.session_down).into());
             b.set_torrent_session_up(human_size(t.stats.session_up).into());
             b.set_torrent_link(self.torrent_link_text().into());
-            let _ = history_len;
             return;
         };
         let s = &t.stats;

@@ -164,7 +164,7 @@ impl App {
 pub(super) fn apply_to(engine: &mio_torrent::Engine, prefs: &TorrentPrefs, budget: Budget) {
     engine.set_budget(budget.torrent_bytes);
     engine.set_keep_behind(prefs.keep_behind_bytes(budget));
-    engine.set_upload(prefs.upload, prefs.upload_bps());
+    engine.set_upload(prefs.upload, prefs.upload_limit);
 }
 
 #[cfg(test)]

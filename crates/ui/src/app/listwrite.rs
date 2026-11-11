@@ -128,15 +128,6 @@ pub(super) fn list_key(
 }
 
 impl App {
-    fn signed_in(&self) -> Vec<Provider> {
-        Provider::ALL
-            .into_iter()
-            .filter(|p| {
-                self.accounts.list.get(*p).is_some() && !self.accounts.list.is_signed_out(*p)
-            })
-            .collect()
-    }
-
     pub(super) fn key_on_list(
         &self,
         key: &mio_core::media::MediaKey,
@@ -226,7 +217,7 @@ impl App {
         let mut asks = Vec::new();
         let day = today();
         for provider in self
-            .signed_in()
+            .list_accounts()
             .into_iter()
             .filter(|p| *p != Provider::Anilist || played.show > 0)
         {
@@ -366,7 +357,7 @@ impl App {
     }
 
     pub(super) fn list_favourite(&mut self, show: i64, on: bool) {
-        if self.signed_in().contains(&Provider::Anilist) {
+        if self.list_accounts().contains(&Provider::Anilist) {
             self.accounts.favourites.insert(show, on);
             self.queue_job(Provider::Anilist, show, None, Kind::Favourite { on });
         }
@@ -443,7 +434,7 @@ impl App {
             return;
         }
         let at = now();
-        let signed = self.signed_in();
+        let signed = self.list_accounts();
         let due: Vec<(Job, mio_accounts::Account)> = self
             .accounts
             .queue
@@ -484,7 +475,7 @@ impl App {
     }
 
     fn schedule_queue(&mut self) {
-        let signed = self.signed_in();
+        let signed = self.list_accounts();
         let at = now();
         let next = self
             .accounts
@@ -539,7 +530,7 @@ impl App {
     }
 
     pub(super) fn mark_watched_on_list(&mut self, show: i64, episode: u32) {
-        if self.signed_in().is_empty() || self.prefs.private_mode {
+        if self.list_accounts().is_empty() || self.prefs.private_mode {
             return;
         }
         let meta = self.meta.by_id(show);

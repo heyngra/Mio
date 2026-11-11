@@ -82,10 +82,6 @@ impl TorrentPrefs {
         budget.torrent_bytes * u64::from(self.keep_back) / 100
     }
 
-    pub fn upload_bps(&self) -> Option<u32> {
-        self.upload_limit
-    }
-
     pub fn memory_text(&self, automatic: Budget) -> String {
         match self.memory {
             None => format!("Automatic · {}", human_size(automatic.torrent_bytes)),

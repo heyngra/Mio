@@ -961,10 +961,7 @@ impl App {
                 self.prefs.muted = false;
                 self.apply_prefs_to_player();
                 self.sync_status();
-                self.prefs_timer
-                    .start(TimerMode::SingleShot, super::PREFS_SAVE_DELAY, || {
-                        with_app(App::save_prefs);
-                    });
+                self.save_prefs_soon();
             }
             Level::Brightness => {
                 if let Some(b) = &self.backlight {

@@ -1724,10 +1724,7 @@ impl App {
 
     fn volume_changed(&mut self) {
         self.apply_prefs_to_player();
-        self.prefs_timer
-            .start(TimerMode::SingleShot, PREFS_SAVE_DELAY, || {
-                with_app(App::save_prefs);
-            });
+        self.save_prefs_soon();
         match self.screen {
             Screen::Player => self.poke_overlay(true),
             Screen::Settings => self.sync_settings(),
