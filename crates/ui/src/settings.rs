@@ -282,7 +282,7 @@ impl Category {
             Category::Player => "Player",
             Category::Subtitles => "Subtitles",
             Category::Sound => "Sound",
-            Category::Network => "Network & VPN",
+            Category::Network => "Network",
             Category::Torrents => "Torrents",
             Category::Extensions => "Extensions",
             Category::Accounts => "Accounts",
@@ -733,7 +733,7 @@ impl SettingsState {
             Item::Brightness => PageRow {
                 icon: "sun",
                 title: "Screen brightness".into(),
-                value: view.brightness.map_or(String::new(), |b| format!("{b} %")),
+                value: view.brightness.map_or(String::new(), |b| format!("{b}%")),
                 slider: view.brightness.map(|b| f32::from(b) / 100.0),
                 ..row
             },
@@ -778,7 +778,7 @@ impl SettingsState {
                 let value = if view.prefs.muted {
                     "Muted".to_string()
                 } else {
-                    format!("{} %", view.prefs.volume)
+                    format!("{}%", view.prefs.volume)
                 };
                 PageRow {
                     icon: "volume-2",
@@ -1413,7 +1413,7 @@ mod tests {
     #[test]
     fn there_are_twelve_pages_in_the_order_of_the_list() {
         assert_eq!(Category::ALL.len(), 12);
-        assert_eq!(Category::ALL[4].title(), "Network & VPN");
+        assert_eq!(Category::ALL[4].title(), "Network");
         assert_eq!(Category::ALL[11].title(), "About this PC");
     }
 

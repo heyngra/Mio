@@ -14,7 +14,7 @@ msgstr ""
 
 #: E:\github\animeos\crates\ui\ui\app.slint:37
 msgctxt "AppWindow"
-msgid "Search the library"
+msgid "Search anime"
 msgstr ""
 
 #: E:\github\animeos\crates\ui\ui\app.slint:131
