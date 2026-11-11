@@ -378,7 +378,12 @@ impl<'a> Writer<'a> {
     }
 
     pub fn set_favourite(&self, media: i64, on: bool) -> Result<(), Error> {
-        if self.toggle_favourite(media)? == Some(!on) {
+        // A retry after a lost reply may toggle back, so check when the toggle can't tell.
+        let now = match self.toggle_favourite(media)? {
+            Some(now) => now,
+            None => self.favourite(media)?,
+        };
+        if now != on {
             self.toggle_favourite(media)?;
         }
         Ok(())
