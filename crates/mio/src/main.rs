@@ -34,13 +34,15 @@ fn open_stick_store(mount: &Path) -> Opened {
             None,
         )
     };
-    let Some(stick) = Stick::find(mount) else {
+    let Some(mut stick) = Stick::find(mount) else {
         eprintln!("mio: no data partition on the stick, so nothing is saved");
         return ram(DataState::NoRoom);
     };
     let root = mount.join("mio");
     let opened = (|| -> anyhow::Result<(SecureStore, PathBuf)> {
         let salt = load_or_create_salt(&root.join("install-salt"))?;
+        // A fresh stick only gets its salt now; without it any "data" drive would pass as this stick.
+        stick.id = Some(salt.to_vec());
         let machine = machine_id(&read_hardware_ids());
         if machine.is_none() {
             eprintln!(
