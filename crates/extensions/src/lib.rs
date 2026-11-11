@@ -423,9 +423,23 @@ impl Extensions {
             .collect())
     }
 
-    fn reload(&self, spec: &str, configs: Vec<SourceConfig>) -> usize {
+    fn reload(&self, spec: &str, mut configs: Vec<SourceConfig>) -> usize {
         {
             let mut state = self.shared.state.lock().unwrap();
+            // Settings are keyed by source id, so another repository must not take over an id.
+            configs.retain(|c| {
+                let taken = state
+                    .entries
+                    .iter()
+                    .any(|e| e.config.id == c.id && e.repository != spec);
+                if taken {
+                    eprintln!(
+                        "extensions: {spec} skips {}: another repository has that id",
+                        c.id
+                    );
+                }
+                !taken
+            });
             for config in &configs {
                 state.entries.retain(|e| e.config.id != config.id);
                 let status = if config.supported() {
