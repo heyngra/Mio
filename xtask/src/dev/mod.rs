@@ -339,7 +339,13 @@ pub(crate) fn dispatch(ctx: &Ctx, words: &[&str]) -> Result<(), String> {
         ["player", args @ ..] => steered(ctx, player(host, args)),
         ["files"] => send_json(host, "GET", "/files", "", 30),
         ["revert-files"] => send_json(host, "DELETE", "/files", "", 60),
-        ["revert-files", path] => send_json(host, "DELETE", &format!("/files?path={path}"), "", 60),
+        ["revert-files", path] => send_json(
+            host,
+            "DELETE",
+            &format!("/files?path={}", mio_dev::http::encode(path)),
+            "",
+            60,
+        ),
         ["snapshot", args @ ..] => snapshot(host, args),
         ["machines"] => {
             for m in load() {
@@ -1002,7 +1008,7 @@ fn push_app(host: Option<String>, opts: &[&str]) -> Result<(), String> {
 }
 
 fn put_path(remote: &str, mode: Option<&str>) -> String {
-    let mut path = format!("/file?path={remote}");
+    let mut path = format!("/file?path={}", mio_dev::http::encode(remote));
     if let Some(mode) = mode {
         path.push_str("&mode=");
         path.push_str(mode);
