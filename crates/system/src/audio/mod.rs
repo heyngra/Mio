@@ -57,12 +57,15 @@ impl Audio {
         let _ = id;
     }
 
-    pub fn set_volume(&self, volume: f32, mute: bool) {
+    pub fn set_volume(&self, id: Option<&str>, volume: f32, mute: bool) {
         #[cfg(target_os = "linux")]
-        self.inner
-            .send(pw::Cmd::Volume(volume.clamp(0.0, 1.0), mute));
+        self.inner.send(pw::Cmd::Volume(
+            id.map(str::to_owned),
+            volume.clamp(0.0, 1.0),
+            mute,
+        ));
         #[cfg(not(target_os = "linux"))]
-        let _ = (volume, mute);
+        let _ = (id, volume, mute);
     }
 }
 

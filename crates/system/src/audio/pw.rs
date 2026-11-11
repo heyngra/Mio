@@ -20,7 +20,7 @@ use super::{Kind, OnChange, Output, to_cubic, to_linear};
 
 pub enum Cmd {
     Select(String),
-    Volume(f32, bool),
+    Volume(Option<String>, f32, bool),
 }
 
 pub struct Handle {
@@ -619,13 +619,17 @@ fn set_device_route(dev: &Dev, value: &Value) {
     }
 }
 
+fn split_id(id: &str) -> (&str, Option<&str>) {
+    match id.split_once('|') {
+        Some((n, r)) => (n, Some(r)),
+        None => (id, None),
+    }
+}
+
 fn command(s: &State, cmd: Cmd) {
     match cmd {
         Cmd::Select(id) => {
-            let (node, route) = match id.split_once('|') {
-                Some((n, r)) => (n, Some(r)),
-                None => (id.as_str(), None),
-            };
+            let (node, route) = split_id(&id);
             let Some(sink) = s.sinks.values().find(|k| k.name == node) else {
                 return;
             };
@@ -648,18 +652,21 @@ fn command(s: &State, cmd: Cmd) {
                 );
             }
         }
-        Cmd::Volume(volume, mute) => {
-            let Some(name) = &s.default_sink else { return };
-            let Some(sink) = s.sinks.values().find(|k| &k.name == name) else {
+        Cmd::Volume(id, volume, mute) => {
+            let Some(target) = id.or_else(|| s.default_sink.clone()) else {
+                return;
+            };
+            let (node, route) = split_id(&target);
+            let Some(sink) = s.sinks.values().find(|k| k.name == node) else {
                 return;
             };
             let props = props_value(sink.volumes.len(), volume, mute);
             if let (Some(dev), Some(pd)) = (
                 sink.device.and_then(|d| s.devices.get(&d)),
                 sink.profile_device,
-            ) && let Some(index) = dev.active.get(&pd)
+            ) && let Some(index) = route_index(&dev.routes, &dev.active, pd, route)
             {
-                set_device_route(dev, &route_param(*index, pd, Some(props)));
+                set_device_route(dev, &route_param(index, pd, Some(props)));
                 return;
             }
             if let Some(bytes) = pod_bytes(&props)
@@ -668,6 +675,21 @@ fn command(s: &State, cmd: Cmd) {
                 sink.proxy.set_param(ParamType::Props, 0, pod);
             }
         }
+    }
+}
+
+fn route_index(
+    routes: &[Route],
+    active: &HashMap<i32, i32>,
+    profile_device: i32,
+    route: Option<&str>,
+) -> Option<i32> {
+    match route {
+        Some(name) => routes
+            .iter()
+            .find(|r| r.name == name && r.devices.contains(&profile_device))
+            .map(|r| r.index),
+        None => active.get(&profile_device).copied(),
     }
 }
 
@@ -689,6 +711,35 @@ mod tests {
             Some("alsa_output.pci-0000_00_1f.3.analog-stereo")
         );
         assert_eq!(json_name("{}"), None);
+    }
+
+    #[test]
+    fn volume_goes_to_the_named_route_not_the_active_one() {
+        let route = |index, name: &str| Route {
+            index,
+            name: name.into(),
+            devices: vec![3],
+            ..Route::default()
+        };
+        let routes = [
+            route(0, "analog-output-speaker"),
+            route(1, "analog-output-headphones"),
+        ];
+        let active = HashMap::from([(3, 0)]);
+        assert_eq!(
+            route_index(&routes, &active, 3, Some("analog-output-headphones")),
+            Some(1)
+        );
+        assert_eq!(route_index(&routes, &active, 3, None), Some(0));
+        assert_eq!(
+            route_index(&routes, &active, 4, Some("analog-output-speaker")),
+            None
+        );
+        assert_eq!(
+            split_id("alsa_output.pci|analog-output-speaker"),
+            ("alsa_output.pci", Some("analog-output-speaker"))
+        );
+        assert_eq!(split_id("bluez_output.AA"), ("bluez_output.AA", None));
     }
 
     #[test]
