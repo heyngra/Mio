@@ -339,9 +339,13 @@ pub(crate) fn dispatch(ctx: &Ctx, words: &[&str]) -> Result<(), String> {
         ),
         ["exec", cmd @ ..] => exec(host, &cmd.join(" ")),
         ["restart"] => steered(ctx, restart(host)),
-        [action @ ("reboot" | "poweroff")] => {
-            post_simple(host, "/power", &format!(r#"{{"action":"{action}"}}"#))
-        }
+        [action @ ("reboot" | "poweroff")] => send_json(
+            host,
+            "POST",
+            "/power",
+            &format!(r#"{{"action":"{action}"}}"#),
+            30,
+        ),
         ["push", opts @ ..] => push(host, opts),
         ["push-app", opts @ ..] => push_app(host, opts),
         ["revert-app"] => send_json(host, "DELETE", "/app", "", 90),
@@ -757,10 +761,6 @@ fn send_json(
         serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?
     );
     Ok(())
-}
-
-fn post_simple(host: Option<String>, path: &str, body: &str) -> Result<(), String> {
-    send_json(host, "POST", path, body, 30)
 }
 
 fn wait(host: Option<String>, opts: &[&str]) -> Result<(), String> {

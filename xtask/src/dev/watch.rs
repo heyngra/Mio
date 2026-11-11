@@ -21,18 +21,8 @@ pub fn logs_since(
     }
     let text = s.get(&path)?.bytes().map_err(|e| io_error(&s.host, e))?;
     let text = String::from_utf8_lossy(&text);
-    let grep = grep.map(str::to_lowercase);
     let mut out = std::io::stdout();
-    for line in text.lines() {
-        if errors && mio_dev::log_level(line).is_none() {
-            continue;
-        }
-        if grep
-            .as_ref()
-            .is_some_and(|g| !line.to_lowercase().contains(g))
-        {
-            continue;
-        }
+    for line in text.lines().filter(|l| filter_follow(l, errors, grep)) {
         writeln!(out, "{line}").map_err(|e| e.to_string())?;
     }
     Ok(())
