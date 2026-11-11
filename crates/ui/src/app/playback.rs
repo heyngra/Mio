@@ -1,0 +1,542 @@
+//! Playback: starting and stopping videos, progress, the overlay, volume and player input.
+
+use super::*;
+
+impl App {
+    pub(super) fn start(&mut self, path: PathBuf, series: Option<usize>) {
+        if let Some(prober) = &self.prober {
+            prober.want(Vec::new());
+        }
+        self.probed_dir.replace(None);
+        let key = MediaKey(path.to_string_lossy().into_owned());
+        if key.parse_torrent().is_some() || key.parse_al().is_some() {
+            self.torrent_resume_key(&key);
+            return;
+        }
+        self.begin(Playable::File(path), series);
+    }
+
+    pub(super) fn begin(&mut self, what: Playable, series: Option<usize>) {
+        self.save_progress(false);
+        let (path, stream) = match what {
+            Playable::File(path) => (path, None),
+            Playable::Stream(spec) => (PathBuf::from(&spec.title), Some(spec)),
+        };
+        let key = match &stream {
+            Some(s) => s.key.clone(),
+            None => MediaKey::from_path(&path),
+        };
+        let start = match self.store.watch(&key) {
+            Ok(Some(r)) => resume_position(Some(Progress {
+                position: r.position,
+                duration: r.duration,
+            })),
+            _ => 0.0,
+        };
+        self.player.set_sub_visibility(self.prefs.subtitles);
+        if let Some(thumbs) = &self.thumbs {
+            if stream.is_some() {
+                let ram = self.torrents.thumbnail_url();
+                thumbs.open_source(ram.as_deref());
+            } else {
+                thumbs.open(Some(&path));
+            }
+        }
+        let loaded = match &stream {
+            Some(s) => self
+                .player
+                .load_stream(&s.url, start, self.torrents.mpv_cache()),
+            None => self.player.load(&path, start),
+        };
+        if let Err(e) = loaded {
+            eprintln!("mio: cannot load {}: {e:#}", path.display());
+        }
+        let series = if stream.is_some() {
+            None
+        } else {
+            series.or_else(|| self.find_series(&path))
+        };
+        let next = series
+            .and_then(|i| {
+                self.library
+                    .series
+                    .get(i)
+                    .map(|s| (s, self.series_remote(s)))
+            })
+            .and_then(|(s, remote)| {
+                Some(match crate::series::next_row(s, &remote, &path)? {
+                    crate::series::Row::Local(i) => Next::File(s.episodes[i].file.path.clone()),
+                    crate::series::Row::Remote { show, episode } => Next::Find { show, episode },
+                })
+            });
+        let next = match &stream {
+            Some(s) => s
+                .next
+                .map(Next::Stream)
+                .or_else(|| self.stream_next_find(&s.key)),
+            None => next,
+        };
+        self.upnext_reset(stream.is_none());
+        let back_to = if self.screen == Screen::Player {
+            self.view.back_to
+        } else {
+            self.screen
+        };
+        self.view = PlayerView {
+            back_to,
+            series_back: self.view.series_back,
+            overlay_shown: true,
+            file_dir: path.parent().map(Path::to_path_buf),
+            ..PlayerView::new()
+        };
+        let header = match &stream {
+            Some(s) => s.header.clone(),
+            None => self.header_for(&path, series),
+        };
+        self.playing = Some(Playing {
+            title: fmt::display_title(&path),
+            header,
+            series,
+            key,
+            next,
+            stream: stream.is_some(),
+            last_save: Instant::now(),
+            ended_handled: false,
+            was_paused: false,
+            listed: false,
+            chain_asked: false,
+        });
+        self.pstate = State::default();
+        self.screen = Screen::Player;
+        if let Some(ui) = self.ui() {
+            ui.set_player_screen(true);
+        }
+        self.view.auto_skipped = None;
+        self.tune = crate::tune::Tune {
+            audio_delay: self.sound.delay_now(),
+            speed: self.prefs.default_speed,
+            boost: self.tune.boost,
+            evener: self.tune.evener,
+            ..crate::tune::Tune::default()
+        };
+        self.apply_tune();
+        self.sync_menu();
+        self.sync_player();
+        self.poke_overlay(true);
+    }
+
+    pub(super) fn header_for(&self, path: &Path, series: Option<usize>) -> (String, String) {
+        let episode = series
+            .and_then(|i| self.library.series.get(i))
+            .and_then(|s| {
+                let key = MediaKey::from_path(path);
+                s.episodes.iter().find(|e| e.file.key() == key).map(|e| {
+                    let label = fmt::episode_label(&e.parsed);
+                    match self.meta.episode(s, e) {
+                        Some((show, info)) => {
+                            let name = info.map(|i| i.title.as_str()).filter(|t| !t.is_empty());
+                            let label = label.map(|l| fmt::spelled_label(&l));
+                            let label = match (label, name) {
+                                (Some(label), Some(name)) => Some(format!("{label} · {name}")),
+                                (label, name) => label.or(name.map(str::to_string)),
+                            };
+                            (show.title().to_string(), label)
+                        }
+                        None => (s.title.clone(), label),
+                    }
+                })
+            });
+        match episode {
+            Some((title, Some(label))) => (title, label),
+            Some((title, None)) => (title, String::new()),
+            None => (fmt::display_title(path), String::new()),
+        }
+    }
+
+    pub(super) fn stop(&mut self) {
+        self.save_progress(false);
+        if let Some(p) = &self.playing {
+            eprintln!(
+                "mio: stopped {} at {:.0} of {:.0} s",
+                p.key.0,
+                self.player.position().unwrap_or(0.0),
+                self.pstate.duration
+            );
+        }
+        self.player.stop();
+        if let Some(thumbs) = &self.thumbs {
+            thumbs.open(None);
+        }
+        self.upnext_reset(true);
+        self.playing = None;
+        self.overlay_timer.stop();
+        self.tick_timer.stop();
+        self.view.watch_timer.stop();
+        self.view.next_timer.stop();
+        self.view.next_at = None;
+        self.screen = self.view.back_to;
+        self.show_ask();
+        if let Some(ui) = self.ui() {
+            ui.set_player_screen(false);
+            let p = ui.global::<crate::Player>();
+            p.set_sheet_open(false);
+            p.set_next_open(false);
+            p.set_scrub_open(false);
+            p.set_hold(false);
+        }
+        self.refresh_after_playback();
+        self.show_screen();
+    }
+
+    pub(super) fn refresh_after_playback(&mut self) {
+        self.rebuild_home();
+        let remote = self
+            .series
+            .as_ref()
+            .and_then(|s| self.library.series.get(s.index))
+            .map(|series| self.series_remote(series))
+            .unwrap_or_default();
+        if let Some(s) = &mut self.series {
+            let index = s.index;
+            if let Some(series) = self.library.series.get(index) {
+                let nav = s.nav.index();
+                *s = SeriesState::open(index, series, &*self.store, remote);
+                s.nav.select(nav);
+            }
+        }
+        self.apply_series_list();
+    }
+
+    pub(super) fn save_progress(&mut self, ended: bool) {
+        let Some(playing) = &mut self.playing else {
+            return;
+        };
+        let duration = self.pstate.duration;
+        let position = if ended {
+            duration
+        } else {
+            self.player.position().unwrap_or(0.0)
+        };
+        playing.last_save = Instant::now();
+        let progress = Progress { position, duration };
+        if !worth_saving(progress) {
+            return;
+        }
+        let record = WatchRecord {
+            key: playing.key.clone(),
+            title: playing.title.clone(),
+            position,
+            duration,
+            updated_at: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs() as i64),
+        };
+        if let Err(e) = self.store.save_watch(&record) {
+            eprintln!("mio: cannot save progress: {e:#}");
+            self.save_failed = true;
+        }
+        self.watched_point(position, duration);
+    }
+
+    pub(super) fn after_state(&mut self) {
+        if self.screen != Screen::Player {
+            return;
+        }
+        let Some(playing) = &mut self.playing else {
+            return;
+        };
+        let (paused, ended, loaded) = (self.pstate.paused, self.pstate.ended, self.pstate.loaded);
+        let pause_started = paused && !playing.was_paused;
+        let resumed = !paused && playing.was_paused;
+        playing.was_paused = paused;
+        if pause_started {
+            self.view.overlay_shown = true;
+            self.sync_player();
+        } else if resumed && self.view.overlay_shown {
+            self.poke_overlay(true);
+        }
+        let Some(playing) = &mut self.playing else {
+            return;
+        };
+        let due = fmt::save_due(playing.last_save.elapsed(), paused, pause_started);
+        let finished_now = ended && !playing.ended_handled;
+        playing.ended_handled |= ended;
+        let has_next = playing.next.is_some();
+        if finished_now {
+            self.save_progress(true);
+            if has_next && !self.view.next_cancelled && self.prefs.autoplay_next {
+                self.play_next();
+            }
+        } else if loaded && due {
+            self.save_progress(false);
+            self.learn_decoding();
+        }
+    }
+
+    pub(super) fn play_next(&mut self) {
+        match self.playing.as_ref().and_then(|p| p.next.clone()) {
+            Some(Next::File(path)) => self.start(path, None),
+            Some(Next::Stream(file)) => self.torrent_play_next(file),
+            Some(Next::Find { show, episode }) if !self.upnext_play(show, episode) => {
+                self.open_find(show, episode, true);
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn cancel_next(&mut self) {
+        self.upnext_reset(true);
+        self.view.next_cancelled = true;
+        self.view.next_at = None;
+        self.view.next_timer.stop();
+        self.sync_player();
+        self.retime();
+    }
+
+    pub(super) fn preview_next(&mut self) {
+        let Some(path) = self.playing.as_ref().map(|p| PathBuf::from(&p.key.0)) else {
+            return;
+        };
+        if let Some(playing) = &mut self.playing {
+            playing.next = Some(Next::File(path));
+        }
+        let duration = self.pstate.duration;
+        if duration > 0.0 {
+            self.player.seek_absolute((duration - 12.0).max(0.0));
+        }
+        self.hide_overlay();
+        self.sync_player();
+    }
+
+    pub(super) fn next_shown(&self) -> bool {
+        self.next_card().is_some() && !self.overlay_visible()
+    }
+
+    pub(super) fn skip(&mut self) {
+        let position = self.player.position().unwrap_or(0.0);
+        if let Some(to) = skip_target(&self.pstate.chapters, position) {
+            self.player.seek_absolute(to);
+        }
+    }
+
+    pub(super) fn toggle_pause(&mut self) {
+        self.player.set_pause(!self.pstate.paused);
+        self.poke_overlay(true);
+    }
+
+    pub(super) fn overlay_visible(&self) -> bool {
+        self.view.menu.is_some() || self.view.overlay_shown
+    }
+
+    pub(super) fn poke_overlay(&mut self, force: bool) {
+        if !force && self.view.overlay_shown && self.view.last_poke.elapsed() < POKE_THROTTLE {
+            return;
+        }
+        self.view.last_poke = Instant::now();
+        self.view.overlay_shown = true;
+        self.overlay_timer
+            .start(TimerMode::SingleShot, OVERLAY_TIMEOUT, || {
+                with_app(App::hide_overlay);
+            });
+        self.sync_player();
+        self.retime();
+    }
+
+    pub(super) fn hide_overlay(&mut self) {
+        if self.pstate.paused {
+            return;
+        }
+        self.view.overlay_shown = false;
+        self.sync_player();
+        self.retime();
+    }
+
+    pub(super) fn tick(&mut self) {
+        if self.screen != Screen::Player {
+            return;
+        }
+        let playing = self.pstate.loaded && !self.pstate.paused && !self.pstate.ended;
+        if let Some(p) = &self.playing
+            && playing
+            && p.last_save.elapsed() >= fmt::SAVE_EVERY
+        {
+            self.save_progress(false);
+        }
+        self.feed_torrent_position();
+        self.sync_player();
+    }
+
+    pub(super) fn stats_text(&mut self) -> String {
+        let draws = self.counters.video_draws.load(Ordering::Relaxed);
+        let (t0, d0, _) = self.view.stats_window;
+        if t0.elapsed() >= Duration::from_secs(1) {
+            let rate = (draws - d0) as f64 / t0.elapsed().as_secs_f64();
+            self.view.stats_window = (Instant::now(), draws, rate);
+        }
+        let fps = self.view.stats_window.2;
+        format!(
+            "draw {fps:.1} fps | video {} fps | display {} Hz | hwdec {} | ui passes {}",
+            self.player
+                .container_fps()
+                .map_or("?".into(), |v| format!("{v:.2}")),
+            Some(f64::from_bits(self.display_hz.load(Ordering::Acquire)))
+                .filter(|v| !v.is_nan())
+                .map_or("?".into(), |v| format!("{v:.2}")),
+            self.player.hwdec_current().unwrap_or_default(),
+            self.counters.ui_passes.load(Ordering::Relaxed),
+        )
+    }
+
+    pub(super) fn pointer_moved(&mut self) {
+        if self.ignore_input || self.screen != Screen::Player {
+            return;
+        }
+        self.poke_overlay(false);
+    }
+
+    pub(super) fn set_volume_fraction(&mut self, fraction: f32) {
+        self.prefs.volume = (fraction * 100.0).round().clamp(0.0, 100.0) as u8;
+        self.prefs.muted = false;
+        self.volume_changed();
+    }
+
+    pub(super) fn step_volume(&mut self, delta: i32) {
+        self.prefs.step_volume(delta);
+        self.volume_changed();
+    }
+
+    pub(super) fn toggle_mute(&mut self) {
+        self.prefs.muted = !self.prefs.muted;
+        self.volume_changed();
+    }
+
+    pub(super) fn volume_changed(&mut self) {
+        self.apply_prefs_to_player();
+        self.save_prefs_soon();
+        match self.screen {
+            Screen::Player => self.poke_overlay(true),
+            Screen::Settings => self.sync_settings(),
+            _ => {}
+        }
+        self.sync_status();
+        self.sync_sheet();
+    }
+
+    pub(super) fn apply_prefs_to_player(&mut self) {
+        self.apply_player_volume();
+        if self.sound.has_sink() {
+            self.sink_volume_changed();
+        }
+        self.player.set_sub_visibility(self.prefs.subtitles);
+    }
+
+    pub(super) fn apply_player_volume(&self) {
+        if self.sound.has_sink() {
+            self.player.set_volume(100.0);
+            self.player.set_mute(false);
+        } else {
+            self.player.set_volume(self.prefs.volume as f64);
+            self.player.set_mute(self.prefs.muted);
+        }
+    }
+
+    /// Saves prefs a second after the last change, so a slider drag is one write.
+    pub(super) fn save_prefs_soon(&self) {
+        self.prefs_timer
+            .start(TimerMode::SingleShot, PREFS_SAVE_DELAY, || {
+                with_app(App::save_prefs);
+            });
+    }
+
+    pub(super) fn save_prefs(&mut self) {
+        if !self.prefs.save(&*self.store) {
+            self.save_failed = true;
+        }
+        // Per-output volumes change with the volume, so they save on the same delay.
+        self.save_sound();
+        self.sync_status();
+    }
+
+    pub(super) fn input_player(&mut self, input: Input) -> Option<Action> {
+        if self.view.menu.is_some() {
+            return self.input_menu(input);
+        }
+        self.poke_overlay(false);
+        let step = if input.shift {
+            SEEK_STEP_LONG
+        } else {
+            SEEK_STEP
+        };
+        match input.key {
+            Key::Space => self.toggle_pause(),
+            Key::Enter => {
+                if self.next_shown() {
+                    self.play_next();
+                } else {
+                    self.toggle_pause();
+                }
+            }
+            Key::Left => self.player.seek_relative(-step),
+            Key::Right => self.player.seek_relative(step),
+            Key::Up => self.step_volume(VOLUME_STEP),
+            Key::Down => self.step_volume(-VOLUME_STEP),
+            Key::Escape | Key::Backspace => {
+                if self.next_shown() {
+                    self.cancel_next();
+                } else {
+                    return Some(Action::Back);
+                }
+            }
+            Key::Char(c) => match c.to_ascii_lowercase() {
+                'm' => self.toggle_mute(),
+                'a' => self.cycle_audio(),
+                'v' => self.cycle_subs(),
+                'c' if self.next_shown() && self.next_can_change() => self.next_change(),
+                'c' => self.toggle_menu(Menu::Chapters),
+                'e' => self.toggle_menu(Menu::Episodes),
+                's' => self.skip(),
+                'n' => self.play_next(),
+                'f' => self.toggle_fullscreen(),
+                'i' => {
+                    self.show_stats = !self.show_stats;
+                    self.sync_player();
+                    self.retime();
+                }
+                'q' if self.esc_quits => return Some(Action::Quit),
+                _ => {}
+            },
+            _ => {}
+        }
+        None
+    }
+
+    pub(super) fn cycle_audio(&self) {
+        let s = &self.pstate;
+        if !s.audio_tracks.is_empty() {
+            self.player
+                .set_audio_track(next_in_cycle(&s.audio_tracks, s.audio_id, false));
+        }
+    }
+
+    pub(super) fn show_chosen_subtitles(&self, id: Option<i64>) {
+        if id.is_some() {
+            self.player.set_sub_visibility(true);
+        }
+    }
+
+    pub(super) fn cycle_subs(&self) {
+        let s = &self.pstate;
+        if !s.sub_tracks.is_empty() {
+            let id = next_in_cycle(&s.sub_tracks, s.sub_id, true);
+            self.show_chosen_subtitles(id);
+            self.player.set_sub_track(id);
+        }
+    }
+
+    pub(super) fn toggle_fullscreen(&self) {
+        if let Some(ui) = self.ui() {
+            let window = ui.window();
+            window.set_fullscreen(!window.is_fullscreen());
+        }
+    }
+}
