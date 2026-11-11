@@ -583,7 +583,10 @@ impl App {
             self.save_accounts();
             self.accounts.lists.remove(&provider);
             let _ = List::forget(&*self.store, provider);
-            self.lists_changed();
+            // Unsent changes belong to this account, not to whoever signs in next.
+            self.accounts.queue.drop_provider(provider);
+            self.save_queue();
+            self.lists_touched();
             self.push_toast(Toast::new(
                 Kind::Info,
                 "log-out",
