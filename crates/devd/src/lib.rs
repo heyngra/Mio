@@ -247,13 +247,20 @@ impl Daemon {
         let Some((_, writer)) = &mut st.app else {
             return false;
         };
-        writer.write_all(line(message).as_bytes()).is_ok()
+        let sent = writer.write_all(line(message).as_bytes()).is_ok();
+        if !sent {
+            // A frozen app stops reading; ending the connection lets serve_app clean up.
+            let _ = writer.shutdown(std::net::Shutdown::Both);
+        }
+        sent
     }
 
     fn serve_app(&self, stream: UnixStream) {
         let Ok(writer) = stream.try_clone() else {
             return;
         };
+        // send_app writes under the state lock, so a frozen app must not stall every request.
+        let _ = writer.set_write_timeout(Some(std::time::Duration::from_secs(2)));
         let id = {
             let mut st = self.state.lock().unwrap();
             st.next += 1;
