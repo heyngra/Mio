@@ -1413,6 +1413,8 @@ impl App {
         self.tune = crate::tune::Tune {
             audio_delay: self.sound.delay_now(),
             speed: self.prefs.default_speed,
+            boost: self.tune.boost,
+            night: self.tune.night,
             ..crate::tune::Tune::default()
         };
         self.apply_tune();
