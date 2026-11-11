@@ -229,9 +229,21 @@ fn a_pending_trial_is_disarmed_before_writing() {
 fn fetches_the_manifest_of_a_served_bundle() {
     let b = bundle(1 << 20, false, false);
     let base = serve(b.files.clone(), HashMap::new());
-    let manifest = mio_update::fetch_manifest(&base).unwrap();
+    let manifest = mio_update::fetch_manifest(&base, None).unwrap();
     assert_eq!(manifest.version, "9.9.9");
     assert_eq!(manifest.root.size, 1 << 20);
+    let sha = sha256_hex(&b.files["manifest.json"]);
+    assert!(mio_update::fetch_manifest(&base, Some(&sha)).is_ok());
+    let err = mio_update::fetch_manifest(&base, Some(&"0".repeat(64))).unwrap_err();
+    assert!(format!("{err:#}").contains("not the one"));
+}
+
+fn sha256_hex(data: &[u8]) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(data)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 #[test]
@@ -323,8 +335,10 @@ fn makes_room_for_the_new_system_before_writing_it() {
     let base = serve(b.files.clone(), HashMap::new());
     let before = fs::read(&t.root_b).unwrap();
     let mut asked = None;
+    let manifest = mio_update::fetch_manifest(&base, None).unwrap();
     let err = mio_update::install_with(
         &base,
+        &manifest,
         &t,
         &mut |need| {
             asked = Some(need);

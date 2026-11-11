@@ -2,7 +2,7 @@ use std::process::ExitCode;
 
 use std::time::Duration;
 
-use mio_update::{Progress, Step, Trial, install_on_stick};
+use mio_update::{Progress, Step, Trial, fetch_manifest, install_on_stick};
 
 const TRIAL_WAIT: u64 = 180;
 
@@ -44,12 +44,15 @@ pub fn run(args: &[String]) -> ExitCode {
         return ExitCode::from(2);
     };
     let mut last = (Step::Kernel, u64::MAX);
-    let result = install_on_stick(&url, &mut |p: Progress| {
-        let pct = p.done * 100 / p.total.max(1);
-        if (p.step, pct / 10) != last {
-            last = (p.step, pct / 10);
-            println!("UPDATE {:?} {pct}%", p.step);
-        }
+    let result = fetch_manifest(&url, None).and_then(|m| {
+        install_on_stick(&url, &m, &mut |p: Progress| {
+            let pct = p.done * 100 / p.total.max(1);
+            if (p.step, pct / 10) != last {
+                last = (p.step, pct / 10);
+                println!("UPDATE {:?} {pct}%", p.step);
+            }
+        })
+        .map(|()| m)
     });
     match result {
         Ok(m) => {
