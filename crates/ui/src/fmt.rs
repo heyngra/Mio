@@ -30,14 +30,12 @@ pub fn left(seconds: f64) -> String {
     } else {
         0
     };
-    if secs >= 3600 {
-        let (h, m) = (secs / 3600, secs / 60 % 60);
-        return match m {
-            0 => format!("{h} h left"),
-            m => format!("{h} h {m} min left"),
-        };
+    let mins = ((secs + 30) / 60).max(1);
+    match (mins / 60, mins % 60) {
+        (0, m) => format!("{m} min left"),
+        (h, 0) => format!("{h} h left"),
+        (h, m) => format!("{h} h {m} min left"),
     }
-    format!("{} min left", ((secs + 30) / 60).max(1))
 }
 
 pub fn episode_label(parsed: &ParsedName) -> Option<String> {
@@ -107,6 +105,7 @@ mod tests {
         assert_eq!(left(720.0), "12 min left");
         assert_eq!(left(3900.0), "1 h 5 min left");
         assert_eq!(left(3600.0), "1 h left");
+        assert_eq!(left(3599.0), "1 h left");
     }
 
     #[test]
