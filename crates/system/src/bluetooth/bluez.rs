@@ -16,6 +16,17 @@ const DEVICE: &str = "org.bluez.Device1";
 const BATTERY: &str = "org.bluez.Battery1";
 const AGENT_PATH: &str = "/mio/agent";
 
+/// True while the app itself pairs a device; any other pairing request is someone else's.
+static PAIRING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn only_while_pairing() -> Result<(), AgentError> {
+    if PAIRING.load(std::sync::atomic::Ordering::Relaxed) {
+        Ok(())
+    } else {
+        Err(AgentError::Rejected("not pairing".into()))
+    }
+}
+
 type Props = HashMap<String, OwnedValue>;
 type Managed = HashMap<OwnedObjectPath, HashMap<String, Props>>;
 
@@ -51,11 +62,22 @@ impl Agent {
 
     fn display_passkey(&self, _device: OwnedObjectPath, _passkey: u32, _entered: u16) {}
 
-    fn request_confirmation(&self, _device: OwnedObjectPath, _passkey: u32) {}
+    fn request_confirmation(
+        &self,
+        _device: OwnedObjectPath,
+        _passkey: u32,
+    ) -> Result<(), AgentError> {
+        only_while_pairing()
+    }
 
-    fn request_authorization(&self, _device: OwnedObjectPath) {}
+    fn request_authorization(&self, _device: OwnedObjectPath) -> Result<(), AgentError> {
+        only_while_pairing()
+    }
 
-    fn authorize_service(&self, _device: OwnedObjectPath, _uuid: String) {}
+    // Devices the app paired or connected are trusted, so BlueZ only asks this for strangers.
+    fn authorize_service(&self, _device: OwnedObjectPath, _uuid: String) -> Result<(), AgentError> {
+        only_while_pairing()
+    }
 
     fn cancel(&self) {}
 }
@@ -318,7 +340,10 @@ impl Handle {
                 (h.on_event)(Event::PairFailed(address));
                 return;
             };
-            match d.call::<_, _, ()>("Pair", &()) {
+            PAIRING.store(true, std::sync::atomic::Ordering::Relaxed);
+            let paired = d.call::<_, _, ()>("Pair", &());
+            PAIRING.store(false, std::sync::atomic::Ordering::Relaxed);
+            match paired {
                 Ok(()) => {}
                 Err(e) if e.to_string().contains("AlreadyExists") => {}
                 Err(e) => {
