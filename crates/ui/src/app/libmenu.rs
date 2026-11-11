@@ -150,7 +150,7 @@ impl App {
                 let episodes = self.meta.by_id(show).and_then(|s| s.episodes);
                 self.open_list_menu(ListTarget {
                     show,
-                    mal: None,
+                    mal: self.meta.by_id(show).and_then(|s| s.id_mal),
                     episodes,
                 });
             }

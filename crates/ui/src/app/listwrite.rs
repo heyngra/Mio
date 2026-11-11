@@ -423,7 +423,7 @@ impl App {
         self.drain_queue();
     }
 
-    fn save_queue(&self) {
+    pub(super) fn save_queue(&self) {
         if let Err(e) = self.accounts.queue.save(&*self.store) {
             eprintln!("accounts: saving the queue failed: {e:#}");
         }
