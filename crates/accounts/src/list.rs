@@ -116,31 +116,6 @@ pub struct List {
     pub joined: HashMap<i64, i64>,
 }
 
-impl Entry {
-    pub fn for_tests(media: i64) -> Self {
-        Entry {
-            media,
-            mal: None,
-            status: ListStatus::Watching,
-            progress: 0,
-            episodes: None,
-            score_raw: 0.0,
-            repeat: 0,
-            started: None,
-            finished: None,
-            notes: String::new(),
-            private: false,
-            hidden: false,
-            adult: false,
-            updated_at: 0,
-            created_at: None,
-            title: String::new(),
-            cover: String::new(),
-            format: None,
-        }
-    }
-}
-
 impl List {
     fn blob_name(provider: Provider) -> String {
         format!("account-list-{}", provider.slug())
