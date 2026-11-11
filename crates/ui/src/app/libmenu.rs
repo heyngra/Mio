@@ -183,7 +183,11 @@ impl App {
             Ok(None) => self.reload_streamed(),
             Err(e) => {
                 eprintln!("mio: cannot delete the streamed show: {e:#}");
-                self.push_toast(Toast::new(Kind::Warn, "trash-2", "Could not delete it"));
+                self.push_toast(Toast::new(
+                    Kind::Warn,
+                    "trash-2",
+                    format!("Could not delete {title}"),
+                ));
             }
         }
     }
