@@ -606,7 +606,7 @@ function mixer() {
     ${out("speaker", "Speakers", "Built-in", true)}${out("headphones", "Headphones", "Jack, unplugged", false)}${out("monitor-speaker", "LG TV", "HDMI", false)}
     <div class="dim" style="font-weight:700;font-size:13px;margin:14px 4px 6px;letter-spacing:.3px">PLAYER</div>
     <div class="list-row" style="padding:8px 4px;border:none"><div class="grow"><div class="lt">Volume boost</div></div>${toggle(false)}</div>
-    <div class="list-row" style="padding:8px 4px;border:none"><div class="grow"><div class="lt">Night mode</div></div>${toggle(true)}</div>
+    <div class="list-row" style="padding:8px 4px;border:none"><div class="grow"><div class="lt">Audio evener</div></div>${toggle(true)}</div>
   </div>`;
 }
 SCREENS.mixer = () => over(SCREENS.home(), mixer());

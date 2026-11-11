@@ -15,7 +15,7 @@ export component Mixer inherits Rectangle {
     in property <bool> boost-on;
     in property <float> boost-level;
     in property <string> boost-text;
-    in property <bool> night-on;
+    in property <bool> evener-on;
     in property <bool> player-options: true;
     in property <int> focused: -1;
     callback volume-changed(float);
@@ -23,7 +23,7 @@ export component Mixer inherits Rectangle {
     callback bt-devices-tapped();
     callback boost-toggled(bool);
     callback boost-changed(float);
-    callback night-toggled(bool);
+    callback evener-toggled(bool);
 
     private property <length> outputs-h: root.outputs.length > 0 ? 37.5px + root.outputs.length * 64px : 0px;
     private property <length> bt-y: root.outputs.length > 0 ? 147.3px + root.outputs.length * 64px : 123.8px;
@@ -279,7 +279,7 @@ export component Mixer inherits Rectangle {
         y: root.player-y + 87.6px + root.boost-h + 21.2px;
         width: 322.4px;
         height: 21.6px;
-        text: "Night mode";
+        text: "Audio evener";
         color: Theme.text;
         font-size: 16px;
         font-weight: 600;
@@ -288,10 +288,10 @@ export component Mixer inherits Rectangle {
     if root.player-options: Toggle {
         x: 363.2px;
         y: root.player-y + 87.6px + root.boost-h + 16px;
-        label: "Night mode";
-        on: root.night-on;
+        label: "Audio evener";
+        on: root.evener-on;
         toggled(v) => {
-            root.night-toggled(v);
+            root.evener-toggled(v);
         }
     }
 }

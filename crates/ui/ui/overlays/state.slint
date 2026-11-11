@@ -33,14 +33,14 @@ export global Overlay {
     in property <bool> boost-on;
     in property <float> boost-level;
     in property <string> boost-text;
-    in property <bool> night-on;
+    in property <bool> evener-on;
     callback volume-changed(float);
     callback output-picked(int);
     in property <bool> bt-devices;
     callback bt-devices-tapped();
     callback boost-toggled(bool);
     callback boost-changed(float);
-    callback night-toggled(bool);
+    callback evener-toggled(bool);
 
     in property <string> link;
     in property <string> link-size;
