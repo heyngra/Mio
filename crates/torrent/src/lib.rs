@@ -34,23 +34,22 @@ pub enum Link {
 impl Link {
     pub fn parse(text: &str) -> Option<Link> {
         let text = text.trim();
-        if text.len() >= 8 && text[..8].eq_ignore_ascii_case("magnet:?") {
+        if text
+            .get(..8)
+            .is_some_and(|p| p.eq_ignore_ascii_case("magnet:?"))
+        {
             return magnet_hash(text).map(|_| Link::Magnet(text.to_owned()));
         }
         let hex = text.len() == 40 && text.bytes().all(|b| b.is_ascii_hexdigit());
         hex.then(|| Link::Hash(text.to_ascii_lowercase()))
     }
 
-    pub fn url(url: impl Into<String>) -> Link {
-        Link::Url {
-            url: url.into(),
-            hash: None,
-        }
-    }
-
     pub fn from_release(link: &str, hash: &str) -> Option<Link> {
         let link = link.trim();
-        if link.len() >= 8 && link[..8].eq_ignore_ascii_case("magnet:?") {
+        if link
+            .get(..8)
+            .is_some_and(|p| p.eq_ignore_ascii_case("magnet:?"))
+        {
             return Link::parse(link);
         }
         if link.starts_with("http://") || link.starts_with("https://") {
@@ -87,7 +86,8 @@ fn magnet_hash(magnet: &str) -> Option<String> {
     let query = magnet.split_once('?')?.1;
     let value = query.split('&').find_map(|kv| {
         let (k, v) = kv.split_once('=')?;
-        (k == "xt" && v.len() > 9 && v[..9].eq_ignore_ascii_case("urn:btih:")).then(|| &v[9..])
+        let hash = v.get(9..).filter(|h| !h.is_empty())?;
+        (k == "xt" && v[..9].eq_ignore_ascii_case("urn:btih:")).then_some(hash)
     })?;
     normal_hash(value)
 }
@@ -896,6 +896,8 @@ mod tests {
         );
         assert_eq!(Link::from_release("", hash), Some(Link::Hash(hash.into())));
         assert_eq!(Link::from_release("not a link", ""), None);
+        assert_eq!(Link::from_release("日本語のリンク", ""), None);
+        assert_eq!(Link::parse("magnet:?xt=日本語のリンク"), None);
         assert_eq!(Link::parse("magnet:?dn=nothing"), None);
         assert_eq!(Link::parse(""), None);
     }
