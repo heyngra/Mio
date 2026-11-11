@@ -17,6 +17,7 @@ pub struct Prefs {
     pub volume: u8,
     pub muted: bool,
     pub boost: i32,
+    pub night: bool,
     pub brightness: Option<u8>,
     pub theme: Theme,
     pub scale: Option<f32>,
@@ -38,6 +39,7 @@ impl Default for Prefs {
             volume: 100,
             muted: false,
             boost: 100,
+            night: false,
             brightness: None,
             theme: Theme::default(),
             scale: None,
@@ -83,6 +85,7 @@ impl Prefs {
             boost: get("boost")
                 .and_then(|v| v.parse::<i32>().ok())
                 .map_or(defaults.boost, |v| v.clamp(100, crate::tune::BOOST_MAX)),
+            night: get("night_mode").is_some_and(|v| v == "on"),
             brightness: get("brightness")
                 .and_then(|v| v.parse::<u8>().ok())
                 .map(|v| v.clamp(5, 100)),
@@ -116,6 +119,10 @@ impl Prefs {
         put("volume", self.volume.to_string());
         put("muted", if self.muted { "on" } else { "off" }.to_owned());
         put("boost", self.boost.to_string());
+        put(
+            "night_mode",
+            if self.night { "on" } else { "off" }.to_owned(),
+        );
         if let Some(b) = self.brightness {
             put("brightness", b.to_string());
         }
@@ -1371,6 +1378,7 @@ mod tests {
             volume: 35,
             muted: true,
             boost: 250,
+            night: true,
             brightness: Some(60),
             theme: Theme::Sakura,
             scale: Some(1.5),

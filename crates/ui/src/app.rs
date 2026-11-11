@@ -499,7 +499,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     let clip = deps.snapshot_clip.clone();
     let snapshot_repo = deps.snapshot_repo.clone();
     let prefs = Prefs::load(&*deps.store);
-    let boost = prefs.boost;
+    let (boost, night) = (prefs.boost, prefs.night);
     let torrent_prefs = crate::torrent_prefs::TorrentPrefs::load(&*deps.store);
     let decoded = findui::load_decoded(&*deps.store);
     let config = deps.player_config;
@@ -575,6 +575,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         view: PlayerView::new(),
         tune: crate::tune::Tune {
             boost,
+            night,
             ..crate::tune::Tune::default()
         },
         playing: None,
