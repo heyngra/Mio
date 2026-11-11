@@ -386,6 +386,8 @@ pub struct App {
     scale: Arc<ScaleState>,
     library: Library,
     scanning: bool,
+    /// Counts scans, so a slow scan of an older folder list cannot land after a newer one.
+    scan: u64,
     screen: Screen,
     home: HomeState,
     library_view: LibraryState,
@@ -561,6 +563,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         scale,
         library: Library::default(),
         scanning: false,
+        scan: 0,
         screen: Screen::Home,
         home: HomeState::default(),
         library_view: LibraryState::default(),
@@ -1220,6 +1223,7 @@ impl App {
     }
 
     fn start_scan(&mut self) {
+        self.scan += 1;
         let roots = self.store.folders().unwrap_or_default();
         if roots.is_empty() {
             self.library = Library::default();
@@ -1228,12 +1232,17 @@ impl App {
             return;
         }
         self.scanning = true;
+        let scan = self.scan;
         std::thread::spawn(move || {
             let files = roots
                 .iter()
                 .flat_map(|root| local::scan_videos(root, SCAN_DEPTH));
             let library = build_library(files);
-            post(move |app| app.finish_scan(library));
+            post(move |app| {
+                if scan == app.scan {
+                    app.finish_scan(library);
+                }
+            });
         });
     }
 

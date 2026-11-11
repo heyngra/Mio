@@ -76,6 +76,8 @@ pub(super) struct Torrents {
     osk: bool,
     focus: i32,
     token: u64,
+    /// Bumped by every stream request and by Stop, so only the latest stream starts playing.
+    stream: u64,
     resolving: Option<OpenHandle>,
     waiting: bool,
     failed: bool,
@@ -124,6 +126,7 @@ impl Torrents {
             osk: false,
             focus: FIELD,
             token: 0,
+            stream: 0,
             resolving: None,
             waiting: false,
             failed: false,
@@ -762,11 +765,12 @@ impl App {
             position: 0.0,
             duration: 0.0,
         };
-        let reopened = std::mem::take(&mut self.torrents.resolving);
-        drop(reopened);
+        self.torrents.resolving = None;
         self.torrents.waiting = false;
+        self.torrents.stream += 1;
+        let stream = self.torrents.stream;
         engine.stream(file_index, move |result| {
-            post(move |app| app.torrent_stream_ready(current, result));
+            post(move |app| app.torrent_stream_ready(stream, current, result));
         });
     }
 
@@ -793,7 +797,15 @@ impl App {
         }
     }
 
-    fn torrent_stream_ready(&mut self, current: Current, result: Result<String, String>) {
+    fn torrent_stream_ready(
+        &mut self,
+        stream: u64,
+        current: Current,
+        result: Result<String, String>,
+    ) {
+        if stream != self.torrents.stream {
+            return;
+        }
         let url = match result {
             Ok(url) => url,
             Err(e) => {
@@ -932,6 +944,7 @@ impl App {
             engine.stop();
         }
         self.torrents.current = None;
+        self.torrents.stream += 1;
         self.torrents.stats = Stats::default();
         self.torrents.samples.clear();
         self.torrents.stop = 0;
@@ -1514,11 +1527,13 @@ impl App {
         current.file_index = file;
         current.file_name = file_name(&entry.path).to_owned();
         current.file_size = entry.size;
+        self.torrents.stream += 1;
+        let stream = self.torrents.stream;
         let Some(engine) = &self.torrents.engine else {
             return;
         };
         engine.stream(file, move |result| {
-            post(move |app| app.torrent_stream_ready(current, result));
+            post(move |app| app.torrent_stream_ready(stream, current, result));
         });
     }
 
