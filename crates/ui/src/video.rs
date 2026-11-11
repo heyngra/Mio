@@ -1,7 +1,8 @@
-use std::ffi::{CStr, c_void};
+use std::collections::HashMap;
+use std::ffi::{CStr, CString, c_void};
 use std::num::NonZeroU32;
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 
 use mio_player::{GlResolver, NativeDisplay, Player};
 use slint::{ComponentHandle, GraphicsAPI};
@@ -115,10 +116,34 @@ impl Target {
     }
 }
 
-struct Resolve(*const Loader<'static>);
+/// Slint's `get_proc_address` only lives while its rendering notifier runs, so it is used during
+/// setup only; names mpv asks for later come from what setup resolved, or are missing.
+#[derive(Default)]
+struct Resolve {
+    loader: Mutex<Option<*const Loader<'static>>>,
+    seen: Mutex<HashMap<CString, usize>>,
+}
 
+// SAFETY: the loader pointer is only dereferenced while `Video::setup` runs, on the thread that
+// called it; afterwards it is None and only the plain addresses in `seen` are read.
 unsafe impl Send for Resolve {}
 unsafe impl Sync for Resolve {}
+
+impl Resolve {
+    fn get(&self, name: &CStr) -> *const c_void {
+        let mut seen = self.seen.lock().unwrap();
+        if let Some(&at) = seen.get(name) {
+            return at as *const c_void;
+        }
+        let Some(loader) = *self.loader.lock().unwrap() else {
+            return std::ptr::null();
+        };
+        // SAFETY: see the impl Send note; the loader is still borrowed from Slint here.
+        let at = unsafe { (*loader)(name) };
+        seen.insert(name.to_owned(), at as usize);
+        at
+    }
+}
 
 pub struct Video {
     gl: Gl,
@@ -137,16 +162,21 @@ impl Video {
         };
         let loader: &Loader = get_proc_address;
         let gl = Gl::load(loader).ok_or("a required OpenGL function is missing")?;
+        // SAFETY: the 'static is a lie that `Resolve` keeps: the pointer is cleared before return.
         let ptr: *const Loader<'static> = unsafe {
             std::mem::transmute::<*const Loader<'_>, *const Loader<'static>>(
                 loader as *const Loader,
             )
         };
-        let resolve = Arc::new(Resolve(ptr));
-        let resolver: GlResolver = Arc::new(move |name: &CStr| unsafe { (*resolve.0)(name) });
-        player
-            .create_render_context(resolver, display())
-            .map_err(|e| format!("{e:#}"))?;
+        let resolve = Arc::new(Resolve::default());
+        *resolve.loader.lock().unwrap() = Some(ptr);
+        let resolver: GlResolver = {
+            let resolve = resolve.clone();
+            Arc::new(move |name: &CStr| resolve.get(name))
+        };
+        let created = player.create_render_context(resolver, display());
+        *resolve.loader.lock().unwrap() = None;
+        created.map_err(|e| format!("{e:#}"))?;
         Ok(Self {
             gl,
             target: None,
