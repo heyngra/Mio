@@ -229,7 +229,7 @@ component Hero inherits Rectangle {
     private property <int> target;
     private property <length> threshold: max(80px, root.width * 0.15);
     animate offset {
-        duration: root.dragging ? 0ms : 320ms;
+        duration: root.dragging || Theme.reduce-motion ? 0ms : 320ms;
         easing: ease-in-out;
     }
 
@@ -247,7 +247,7 @@ component Hero inherits Rectangle {
     }
 
     leave := Timer {
-        interval: 330ms;
+        interval: Theme.reduce-motion ? 1ms : 330ms;
         running: false;
         triggered => {
             self.running = false;
