@@ -413,8 +413,15 @@ impl App {
         self.sync_sheet();
     }
 
-    fn boost_changed(&mut self) {
+    pub(super) fn boost_changed(&mut self) {
         self.tune.apply_boost(&self.player);
+        if self.prefs.boost != self.tune.boost {
+            self.prefs.boost = self.tune.boost;
+            self.prefs_timer
+                .start(TimerMode::SingleShot, super::PREFS_SAVE_DELAY, || {
+                    with_app(App::save_prefs);
+                });
+        }
         self.sync_sheet();
         if self.view.menu.is_some() {
             self.sync_menu();

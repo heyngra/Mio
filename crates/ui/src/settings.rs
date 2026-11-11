@@ -16,6 +16,7 @@ pub struct Prefs {
     pub subtitles: bool,
     pub volume: u8,
     pub muted: bool,
+    pub boost: i32,
     pub brightness: Option<u8>,
     pub theme: Theme,
     pub scale: Option<f32>,
@@ -36,6 +37,7 @@ impl Default for Prefs {
             subtitles: true,
             volume: 100,
             muted: false,
+            boost: 100,
             brightness: None,
             theme: Theme::default(),
             scale: None,
@@ -78,6 +80,9 @@ impl Prefs {
                 .and_then(|v| v.parse::<u8>().ok())
                 .map_or(defaults.volume, |v| v.min(100)),
             muted: get("muted").is_some_and(|v| v == "on"),
+            boost: get("boost")
+                .and_then(|v| v.parse::<i32>().ok())
+                .map_or(defaults.boost, |v| v.clamp(100, crate::tune::BOOST_MAX)),
             brightness: get("brightness")
                 .and_then(|v| v.parse::<u8>().ok())
                 .map(|v| v.clamp(5, 100)),
@@ -110,6 +115,7 @@ impl Prefs {
         );
         put("volume", self.volume.to_string());
         put("muted", if self.muted { "on" } else { "off" }.to_owned());
+        put("boost", self.boost.to_string());
         if let Some(b) = self.brightness {
             put("brightness", b.to_string());
         }
@@ -1364,6 +1370,7 @@ mod tests {
             subtitles: false,
             volume: 35,
             muted: true,
+            boost: 250,
             brightness: Some(60),
             theme: Theme::Sakura,
             scale: Some(1.5),
@@ -1389,8 +1396,10 @@ mod tests {
         assert_eq!(Prefs::load(&store), Prefs::default());
         store.set_setting("volume", "250").unwrap();
         store.set_setting("brightness", "0").unwrap();
+        store.set_setting("boost", "900").unwrap();
         let prefs = Prefs::load(&store);
         assert_eq!((prefs.volume, prefs.brightness), (100, Some(5)));
+        assert_eq!(prefs.boost, crate::tune::BOOST_MAX);
     }
 
     #[test]
