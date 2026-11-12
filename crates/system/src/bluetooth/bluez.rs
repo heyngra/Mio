@@ -342,17 +342,21 @@ impl Handle {
             };
             PAIRING.store(true, std::sync::atomic::Ordering::Relaxed);
             let paired = d.call::<_, _, ()>("Pair", &());
-            PAIRING.store(false, std::sync::atomic::Ordering::Relaxed);
-            match paired {
-                Ok(()) => {}
-                Err(e) if e.to_string().contains("AlreadyExists") => {}
-                Err(e) => {
-                    eprintln!("mio: bluetooth: pairing {address} failed: {e}");
-                    (h.on_event)(Event::PairFailed(address));
-                    return;
-                }
+            let paired = match paired {
+                Ok(()) => Ok(()),
+                Err(e) if e.to_string().contains("AlreadyExists") => Ok(()),
+                Err(e) => Err(e),
+            };
+            if paired.is_ok() {
+                // Trusted before the window closes, so the device's first connection is let in.
+                let _ = d.set_property("Trusted", true);
             }
-            let _ = d.set_property("Trusted", true);
+            PAIRING.store(false, std::sync::atomic::Ordering::Relaxed);
+            if let Err(e) = paired {
+                eprintln!("mio: bluetooth: pairing {address} failed: {e}");
+                (h.on_event)(Event::PairFailed(address));
+                return;
+            }
             (h.on_event)(Event::Paired(address.clone()));
             std::thread::sleep(Duration::from_millis(1500));
             connect_device(h, &d, address);
