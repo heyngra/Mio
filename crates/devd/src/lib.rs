@@ -176,6 +176,15 @@ pub struct Daemon {
 
 const MAX_CONNECTIONS: usize = 64;
 
+/// A taken connection slot, given back even if serving the connection panics.
+struct Slot(Arc<std::sync::atomic::AtomicUsize>);
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+    }
+}
+
 fn random_hex(n: usize) -> Result<String> {
     let mut b = vec![0u8; n];
     getrandom::fill(&mut b).map_err(|e| anyhow::anyhow!("no randomness: {e}"))?;
@@ -244,10 +253,10 @@ impl Daemon {
                     live.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
                     continue;
                 }
-                let (d, live) = (d.clone(), live.clone());
+                let (d, slot) = (d.clone(), Slot(live.clone()));
                 std::thread::spawn(move || {
+                    let _slot = slot;
                     d.serve_tcp(stream);
-                    live.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
                 });
             }
         });
