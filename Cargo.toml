@@ -46,6 +46,12 @@ librqbit = { path = "vendor/librqbit" }
 librqbit-utp = { path = "vendor/librqbit-utp" }
 i-slint-core = { path = "vendor/i-slint-core" }
 
+# 92 MB -> 70 MB for /usr/bin/mio, which is copied into RAM at every boot. Symbols stay:
+# mio-player runs the app with RUST_BACKTRACE=1 and crash logs need the function names.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
 [profile.dev]
 debug = "line-tables-only"
 
