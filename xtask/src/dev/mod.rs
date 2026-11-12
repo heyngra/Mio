@@ -59,13 +59,21 @@ fn save(machines: &[Machine]) -> Result<(), String> {
 /// Writes a file only this user can read: pairings and VM keys grant root on a stick.
 pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let fail = |e: std::io::Error| format!("cannot write {}: {e}", path.display());
-    fs::write(path, bytes).map_err(fail)?;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(fail)?;
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        options.mode(0o600);
+        // mode only applies to new files; an older file keeps its bits otherwise.
+        if path.exists() {
+            fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(fail)?;
+        }
     }
-    Ok(())
+    options
+        .open(path)
+        .and_then(|mut f| f.write_all(bytes))
+        .map_err(fail)
 }
 
 fn remember(fingerprint: &str, token: Option<String>, host: &str) -> Result<(), String> {
