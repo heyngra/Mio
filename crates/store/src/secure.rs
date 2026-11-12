@@ -41,7 +41,7 @@ pub struct SecureStore {
     attached: AtomicBool,
     full: AtomicBool,
     on_detach: Mutex<Option<DetachHook>>,
-    /// Saves come from several threads and share temp file names; one at a time.
+    /// Saves of store.bin come from several threads and share its temp file; one at a time.
     writing: Mutex<()>,
     pub recovered: bool,
 }
@@ -335,7 +335,6 @@ impl Store for SecureStore {
             return Ok(());
         }
         let sealed = crypt::seal(&self.key, bytes)?;
-        let _writing = self.writing.lock().unwrap_or_else(|p| p.into_inner());
         crypt::write_atomic(&self.dir.join(BLOB_DIR).join(name), &sealed)
     }
 
