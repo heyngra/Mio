@@ -193,6 +193,9 @@ fn event_loop(
     loop {
         let now = Instant::now();
         let mut wake = timers.peek().map(|Reverse((at, _, _))| *at);
+        if runtime.is_job_pending() {
+            wake = Some(now);
+        }
         for call in calls.values() {
             wake = Some(wake.map_or(call.deadline, |w| w.min(call.deadline)));
         }
@@ -329,10 +332,15 @@ fn event_loop(
             }
         }
 
-        // One budget for the whole queue, so a job that keeps queueing jobs cannot run forever.
-        arm(&slice_deadline);
-        let budget = Instant::now() + config.slice_limit;
-        while Instant::now() < budget && !matches!(runtime.execute_pending_job(), Ok(false)) {}
+        // Each job gets its own slice, but the queue only runs for one slice per turn: a job that
+        // keeps queueing jobs must not starve messages; what is left runs on the next turn.
+        let turn = Instant::now() + config.slice_limit;
+        while Instant::now() < turn {
+            arm(&slice_deadline);
+            if let Ok(false) = runtime.execute_pending_job() {
+                break;
+            }
+        }
         slice_deadline.store(u64::MAX, Ordering::Relaxed);
 
         let now = Instant::now();
