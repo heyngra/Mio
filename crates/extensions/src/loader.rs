@@ -2,8 +2,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, LazyLock};
 
 use anyhow::{Result, anyhow, bail};
+use mio_http::blob::{fnv64, load_json, save_json};
 use mio_store::Store;
 use regex::Regex;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -14,15 +16,6 @@ use crate::runtime::{ANITOMY_MODULE, resolve_specifier};
 const MAX_MODULES: usize = 64;
 const MAX_BUNDLE_BYTES: usize = 16 << 20;
 const MAX_DEPTH: usize = 3;
-
-pub fn fnv(text: &str) -> String {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in text.bytes() {
-        hash ^= u64::from(b);
-        hash = hash.wrapping_mul(0x0100_0000_01b3);
-    }
-    format!("{hash:016x}")
-}
 
 fn has_scheme(spec: &str) -> bool {
     spec.starts_with("gh:")
@@ -295,20 +288,12 @@ pub struct Loader {
 }
 
 impl Loader {
-    fn blob_json<T: for<'de> Deserialize<'de>>(&self, name: &str) -> Option<T> {
-        let bytes = self.store.blob(name).ok().flatten()?;
-        serde_json::from_slice(&bytes).ok()
+    fn blob_json<T: DeserializeOwned>(&self, name: &str) -> Option<T> {
+        load_json(&*self.store, name)
     }
 
     fn save_blob<T: Serialize>(&self, name: &str, value: &T) {
-        match serde_json::to_vec(value) {
-            Ok(bytes) => {
-                if let Err(e) = self.store.set_blob(name, &bytes) {
-                    eprintln!("extensions: cannot cache {name}: {e}");
-                }
-            }
-            Err(e) => eprintln!("extensions: cannot cache {name}: {e}"),
-        }
+        save_json(&*self.store, name, value)
     }
 
     pub fn sources(&self, spec: &str) -> Result<Vec<SourceConfig>> {
@@ -333,7 +318,7 @@ impl Loader {
     }
 
     fn index(&self, spec: &str, cached: Mode) -> Result<Index> {
-        let name = format!("ext-index-{}", fnv(spec));
+        let name = format!("ext-index-{:016x}", fnv64(spec));
         if cached == Mode::Cached {
             let body: String = self
                 .blob_json(&name)
@@ -412,14 +397,12 @@ impl Loader {
     }
 
     fn bundle_name(config: &SourceConfig) -> String {
-        format!(
-            "ext-code-{}",
-            fnv(&format!(
-                "{}\n{}",
-                config.update.first().map(String::as_str).unwrap_or(""),
-                config.id
-            ))
-        )
+        let key = format!(
+            "{}\n{}",
+            config.update.first().map(String::as_str).unwrap_or(""),
+            config.id
+        );
+        format!("ext-code-{:016x}", fnv64(&key))
     }
 
     pub fn bundle(&self, config: &SourceConfig) -> Result<Bundle> {

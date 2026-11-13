@@ -145,10 +145,6 @@ impl Queue {
             .retain(|j| now.saturating_sub(j.created_at) < KEEP);
     }
 
-    pub fn for_provider(&self, provider: Provider) -> usize {
-        self.jobs.iter().filter(|j| j.provider == provider).count()
-    }
-
     pub fn drop_provider(&mut self, provider: Provider) {
         self.jobs.retain(|j| j.provider != provider);
     }
@@ -158,10 +154,8 @@ pub fn run(writer: &Writer, job: &Job, today: &str) -> Outcome {
     match attempt(writer, job, today) {
         Ok(outcome) => outcome,
         Err(Error::Rejected) => Outcome::Rejected,
-        Err(Error::Unreachable | Error::Limited(_)) => Outcome::Retry,
-        Err(Error::Expired) => Outcome::Retry,
         Err(Error::Unexpected(why)) if job.attempts + 1 >= GIVE_UP => Outcome::Dropped(why),
-        Err(Error::Unexpected(_)) => Outcome::Retry,
+        Err(_) => Outcome::Retry,
     }
 }
 

@@ -1,9 +1,9 @@
 pub mod anitomy;
 pub mod http;
 pub mod loader;
-pub mod manifest;
-pub mod query;
-pub mod rank;
+mod manifest;
+mod query;
+mod rank;
 pub mod repository;
 pub mod runtime;
 

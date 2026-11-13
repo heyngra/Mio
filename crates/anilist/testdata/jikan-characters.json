@@ -1,0 +1,9 @@
+{"data": [
+  {"character": {"mal_id": 2, "url": "", "name": "Fern", "images": {"jpg": {"image_url": "fern.jpg"}}},
+   "role": "Supporting", "favorites": 900,
+   "voice_actors": [{"person": {"mal_id": 9, "name": "Ichinose, Kana"}, "language": "Japanese"}]},
+  {"character": {"mal_id": 1, "url": "", "name": "Frieren", "images": {"jpg": {"image_url": "f.jpg", "large_image_url": "fl.jpg"}}},
+   "role": "Main", "favorites": 100,
+   "voice_actors": [{"person": {"mal_id": 7, "name": "Smith, Jane"}, "language": "English"}, {"person": {"mal_id": 8, "name": "Tanezaki, Atsumi"}, "language": "Japanese"}]},
+  {"character": {"mal_id": 3, "url": "", "name": "Extra"}, "role": "Background"}
+]}
