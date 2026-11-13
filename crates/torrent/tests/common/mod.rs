@@ -14,6 +14,7 @@ use tokio::time::timeout;
 
 pub const MIB: u64 = 1 << 20;
 pub const FILE_LEN: u64 = 48 * MIB;
+pub const SMALL_LEN: u64 = 24 * MIB;
 pub const PIECE_LEN: u32 = 256 * 1024;
 pub const BUDGET: u64 = 16 * MIB;
 pub const KEEP_BEHIND: u64 = 4 * MIB;
@@ -29,10 +30,15 @@ pub struct Fixture {
     pub _seeder: Arc<Session>,
     pub seeder_addr: SocketAddr,
     pub torrent_bytes: Vec<u8>,
+    pub len: u64,
 }
 impl Fixture {
     pub async fn new(name: &str) -> Result<Self> {
         Self::with_files(name, &[("episode.mkv", FILE_LEN)]).await
+    }
+
+    pub async fn sized(name: &str, len: u64) -> Result<Self> {
+        Self::with_files(name, &[("episode.mkv", len)]).await
     }
 
     pub async fn batch(name: &str, count: u64) -> Result<Self> {
@@ -109,6 +115,7 @@ impl Fixture {
             _seeder: seeder,
             seeder_addr,
             torrent_bytes,
+            len: files.iter().map(|(_, len)| len).sum(),
         })
     }
 }
@@ -121,4 +128,18 @@ impl Drop for Fixture {
 
 pub fn path_str(path: &Path) -> Result<String> {
     Ok(path.to_str().context("utf8 path")?.to_owned())
+}
+
+pub fn sized_all(rt: &tokio::runtime::Runtime, specs: &[(&str, u64)]) -> Vec<Fixture> {
+    let builds: Vec<_> = specs
+        .iter()
+        .map(|(name, len)| {
+            let (name, len) = (name.to_string(), *len);
+            rt.spawn(async move { Fixture::sized(&name, len).await })
+        })
+        .collect();
+    builds
+        .into_iter()
+        .map(|build| rt.block_on(build).unwrap().unwrap())
+        .collect()
 }

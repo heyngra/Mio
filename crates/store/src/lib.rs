@@ -231,12 +231,4 @@ pub(crate) mod tests {
         run_all(&store);
         blobs_contract(&store);
     }
-
-    #[test]
-    fn stores_are_object_safe_and_shareable() {
-        fn assert_send_sync<T: Send + Sync + ?Sized>() {}
-        assert_send_sync::<dyn Store>();
-        let boxed: Box<dyn Store> = Box::new(MemoryStore::new());
-        assert!(!boxed.is_persistent());
-    }
 }

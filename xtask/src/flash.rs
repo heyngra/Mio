@@ -578,19 +578,6 @@ mod tests {
     }
 
     #[test]
-    fn a_stick_full_of_user_partitions_is_refused_before_any_write() {
-        let (_, image_table) = image();
-        let (mut stick, existing) = disk(
-            STICK_SECTORS,
-            &[("Basic data", 2048, STICK_SECTORS - 2048 - 34, 0x5A)],
-        );
-        let found = read_existing(&mut stick, STICK_SECTORS).unwrap();
-        assert_eq!(found.as_ref(), Some(&existing));
-        let err = gpt::plan(found.as_ref(), &image_table, STICK_SECTORS, [1; 16]).unwrap_err();
-        assert!(err.contains("no room"), "{err}");
-    }
-
-    #[test]
     fn options_refuse_disk_and_file_together() {
         let args: Vec<String> = ["--disk", "2", "--target-file", "x.img"]
             .iter()

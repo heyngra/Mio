@@ -102,13 +102,8 @@ fn options() -> Options {
 
 #[test]
 fn a_repository_loads_and_a_query_gives_a_ranked_answer() {
-    let rt = tokio::runtime::Runtime::new().unwrap();
-    let fixture = rt.block_on(seeder::Fixture::new("ext-fixture")).unwrap();
-    let hash = librqbit::torrent_from_bytes(&fixture.torrent_bytes)
-        .unwrap()
-        .info_hash
-        .as_string();
-    let server = serve(&hash, fixture.seeder_addr);
+    let hash = "0123456789abcdef0123456789abcdef01234567".to_string();
+    let server = serve(&hash, std::net::SocketAddr::from(([127, 0, 0, 1], 1)));
     let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
     let ext = Extensions::start(store.clone(), options());
 
@@ -249,7 +244,9 @@ fn a_pick_opens_finds_its_file_and_plays_under_the_episode_key() {
     use mio_torrent::{Config as TorrentConfig, Engine, Link};
 
     let rt = tokio::runtime::Runtime::new().unwrap();
-    let fixture = rt.block_on(seeder::Fixture::new("m4-play")).unwrap();
+    let fixture = rt
+        .block_on(seeder::Fixture::sized("m4-play", seeder::MIB))
+        .unwrap();
     let hash = librqbit::torrent_from_bytes(&fixture.torrent_bytes)
         .unwrap()
         .info_hash

@@ -895,7 +895,7 @@ mod tests {
     }
 
     #[test]
-    pub(super) fn up_from_the_buttons_reaches_see_more_only_when_the_text_runs_long() {
+    fn up_from_the_buttons_reaches_see_more_only_when_the_text_runs_long() {
         let show = series();
         let mut state = SeriesState::open(0, &show, &MemoryStore::new(), Vec::new());
         state.focus = SeriesFocus::Actions;
@@ -906,7 +906,7 @@ mod tests {
     }
 
     #[test]
-    pub(super) fn list_progress_ticks_local_and_remote_episodes_and_moves_continue() {
+    fn list_progress_ticks_local_and_remote_episodes_and_moves_continue() {
         let show = series();
         let remote = vec![crate::series::Remote {
             season: 1,
@@ -926,7 +926,7 @@ mod tests {
     }
 
     #[test]
-    pub(super) fn enter_opens_and_closes_the_description_and_down_leaves_it() {
+    fn enter_opens_and_closes_the_description_and_down_leaves_it() {
         let show = series();
         let mut state = SeriesState::open(0, &show, &MemoryStore::new(), Vec::new());
         state.focus = SeriesFocus::Synopsis;

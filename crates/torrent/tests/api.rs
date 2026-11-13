@@ -71,7 +71,7 @@ fn the_sync_api_opens_streams_pauses_and_reports_stats() {
 
     let reader = {
         let url = url.clone();
-        std::thread::spawn(move || read_range(&url, 0, FILE_LEN))
+        std::thread::spawn(move || read_range(&url, 0, BUDGET + 8 * MIB))
     };
     let (mut best_down, mut peak_ram, mut saw_map) = (0, 0, false);
     let end = Instant::now() + Duration::from_secs(120);

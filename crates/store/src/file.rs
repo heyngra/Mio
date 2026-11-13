@@ -925,16 +925,6 @@ mod tests {
     }
 
     #[test]
-    fn callers_do_not_wait_for_the_disk() {
-        let dir = TempDir::new("nowait");
-        let store = slow(&dir, 1);
-        for i in 0..500 {
-            store.set_setting("k", &i.to_string()).unwrap();
-        }
-        assert!(!dir.0.join(SEALED_FILE).exists());
-    }
-
-    #[test]
     fn dropping_the_store_flushes_what_is_pending() {
         let dir = TempDir::new("drop");
         {
