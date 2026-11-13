@@ -93,6 +93,7 @@ pub struct Player {
 const PLAYING_POLL: f64 = 0.25;
 const IDLE_POLL: f64 = 3600.0;
 const SETTLE_POLL: f64 = 0.05;
+const INFO_RETRIES: u32 = 40;
 const SEEK_SETTLE: Duration = Duration::from_millis(1500);
 
 struct Inner {
@@ -464,12 +465,14 @@ impl Core {
     fn run(&self) {
         let mut settle_until: Option<Instant> = None;
         let mut info_read = false;
+        let mut info_retries = 0u32;
         while !self.quit.load(Ordering::Acquire) {
             loop {
                 let next = self.commands.lock().unwrap().pop_front();
                 let Some(command) = next else { break };
                 if matches!(command, Command::Load { .. }) {
                     info_read = false;
+                    info_retries = 0;
                 }
                 if matches!(command, Command::SeekRelative(_) | Command::SeekAbsolute(_)) {
                     settle_until = Some(Instant::now() + SEEK_SETTLE);
@@ -509,8 +512,13 @@ impl Core {
                 (state.loaded, state.loaded && !state.paused && !state.ended)
             };
             self.playing.store(playing, Ordering::Release);
-            if settled || (loaded && !info_read) {
+            let hwdec_pending = playing
+                && info_read
+                && info_retries < INFO_RETRIES
+                && self.info.lock().unwrap().hwdec.is_none();
+            if settled || (loaded && !info_read) || hwdec_pending {
                 self.refresh_info();
+                info_retries += u32::from(info_read);
                 info_read = true;
             }
             let mut moved = false;

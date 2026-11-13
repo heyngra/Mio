@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, LazyLock};
 
 use anyhow::{Result, anyhow, bail};
+use mio_core::parse::re;
 use mio_store::Store;
 use mio_store::{load_json, save_json};
 use mio_util::hash::fnv64;
@@ -246,12 +247,12 @@ fn fetch_first(http: &Http, urls: &[String]) -> Result<(String, String)> {
 }
 
 static IMPORT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?:^|[;}\s])(?:import|export)\s*(?:[\w$*{}\s,]*?\sfrom\s*)?["']([^"'\n]+)["']|import\s*\(\s*["']([^"'\n]+)["']\s*\)"#)
-        .expect("static regex is valid")
+    re(
+        r#"(?:^|[;}\s])(?:import|export)\s*(?:[\w$*{}\s,]*?\sfrom\s*)?["']([^"'\n]+)["']|import\s*\(\s*["']([^"'\n]+)["']\s*\)"#,
+    )
 });
 
-static BLOCK_COMMENT: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?s)/\*.*?\*/").expect("static regex is valid"));
+static BLOCK_COMMENT: LazyLock<Regex> = LazyLock::new(|| re(r"(?s)/\*.*?\*/"));
 
 pub fn imports(code: &str) -> Vec<String> {
     let mut seen = HashSet::new();

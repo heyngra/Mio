@@ -29,6 +29,8 @@ const JIKAN_WAIT: Duration = if cfg!(test) {
 } else {
     Duration::from_secs(8)
 };
+const JIKAN_RETRY: Duration = Duration::from_secs(2);
+const JIKAN_RETRY_LONGEST: Duration = Duration::from_secs(10);
 const JIKAN_REST: Duration = Duration::from_secs(5 * 60);
 static JIKAN_RESTS_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
 
@@ -93,7 +95,11 @@ impl Jikan {
                         .map_err(|e| anyhow!("Jikan: {e}"));
                 }
                 404 => return Ok(None),
-                429 => std::thread::sleep(Duration::from_secs(2)),
+                429 => std::thread::sleep(
+                    mio_http::retry_after(&response)
+                        .unwrap_or(JIKAN_RETRY)
+                        .clamp(JIKAN_RETRY, JIKAN_RETRY_LONGEST),
+                ),
                 status => return Err(anyhow!("Jikan: HTTP {status}")),
             }
         }

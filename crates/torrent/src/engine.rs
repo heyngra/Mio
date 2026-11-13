@@ -221,7 +221,7 @@ pub struct FileMeta {
 
 impl FileMeta {
     pub fn is_video(&self) -> bool {
-        http::content_type(&self.path) != "application/octet-stream"
+        mio_core::library::is_video_file(std::path::Path::new(&self.path))
     }
 }
 
@@ -696,5 +696,23 @@ async fn manage(m: Manage) {
             }
             evictor.evict(piece);
         }
+    }
+}
+
+#[cfg(test)]
+mod video_tests {
+    use super::*;
+
+    #[test]
+    fn transport_streams_are_video() {
+        let file = |path: &str| FileMeta {
+            index: 0,
+            path: path.into(),
+            size: 1,
+        };
+        assert!(file("Show/01.m2ts").is_video());
+        assert!(file("Show/01.TS").is_video());
+        assert!(file("Show/01.mkv").is_video());
+        assert!(!file("Show/01.srt").is_video());
     }
 }

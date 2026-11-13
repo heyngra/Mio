@@ -13,6 +13,7 @@ use super::sheets;
 use super::statusfacet;
 use super::torrents;
 use super::with_app;
+use super::with_app_now;
 use crate::rows::{Marker, Row};
 use crate::screen::{Action, Screen};
 use crate::tracks::Menu;
@@ -31,7 +32,7 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
     editui::wire(ui);
     cardmenu::wire(ui);
     libmenu::wire(ui);
-    ui.on_key(|text, shift| with_app(move |a| a.key(text.as_str(), shift)).unwrap_or(false));
+    ui.on_key(|text, shift| with_app_now(move |a| a.key(text.as_str(), shift)).unwrap_or(false));
     torrents::wire(ui);
     findui::wire(ui);
     ui.on_row_clicked(|i| {

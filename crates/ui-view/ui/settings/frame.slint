@@ -68,6 +68,10 @@ export component SettingsFrame inherits Rectangle {
         }
     }
 
+    changed active => {
+        scroll.content-y = 0;
+    }
+
     function reveal(y: length, h: length) {
         if (y - scroll.absolute-position.y < 0) {
             scroll.content-y = scroll.content-y - (y - scroll.absolute-position.y);

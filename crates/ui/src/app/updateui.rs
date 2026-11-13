@@ -316,13 +316,7 @@ impl App {
     pub(super) fn dev_update_status(&self) -> serde_json::Value {
         let mut v: serde_json::Value =
             serde_json::from_str(&self.updates.status.get().json()).unwrap_or_default();
-        v["slot"] = std::fs::read_to_string("/proc/cmdline")
-            .ok()
-            .and_then(|c| {
-                c.split_whitespace()
-                    .find_map(|w| w.strip_prefix("mio.slot=").map(str::to_owned))
-            })
-            .into();
+        v["slot"] = mio_util::cmdline::value("mio.slot").into();
         v
     }
 }

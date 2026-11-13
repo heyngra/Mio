@@ -78,6 +78,17 @@ pub fn header_u64(response: &Response, name: &str) -> Option<u64> {
         .and_then(|v| v.trim().parse::<u64>().ok())
 }
 
+pub fn anilist_url() -> &'static str {
+    static URL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        std::env::var("MIO_ANILIST_URL").unwrap_or_else(|_| "https://graphql.anilist.co".into())
+    });
+    &URL
+}
+
+pub fn backoff(first: Duration, longest: Duration, failures: u32) -> Duration {
+    first.saturating_mul(1 << failures.min(16)).min(longest)
+}
+
 pub fn retry_after(response: &Response) -> Option<Duration> {
     header_u64(response, "retry-after")
         .map(Duration::from_secs)
@@ -141,5 +152,18 @@ mod tests {
         let refused = std::io::Error::from(std::io::ErrorKind::ConnectionRefused);
         assert_eq!(reach(&ureq::Error::Io(refused)), Reach::Offline);
         assert_eq!(reach(&ureq::Error::BadUri("x".into())), Reach::Other);
+    }
+}
+
+#[cfg(test)]
+mod backoff_tests {
+    use super::*;
+
+    #[test]
+    fn backoff_doubles_up_to_the_cap() {
+        let (first, longest) = (Duration::from_secs(3), Duration::from_secs(45));
+        assert_eq!(backoff(first, longest, 0), first);
+        assert_eq!(backoff(first, longest, 2), Duration::from_secs(12));
+        assert_eq!(backoff(first, longest, 30), longest);
     }
 }

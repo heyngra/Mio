@@ -102,6 +102,29 @@ impl ArtQueue {
     }
 }
 
+struct Permits {
+    free: Mutex<usize>,
+    freed: Condvar,
+}
+
+static DECODE: Permits = Permits {
+    free: Mutex::new(DECODE_THREADS),
+    freed: Condvar::new(),
+};
+
+fn decode_limited(bytes: &[u8], kind: ArtKind) -> anyhow::Result<(Picture, Vec<u8>)> {
+    let mut free = DECODE.free.lock().unwrap_or_else(|e| e.into_inner());
+    while *free == 0 {
+        free = DECODE.freed.wait(free).unwrap_or_else(|e| e.into_inner());
+    }
+    *free -= 1;
+    drop(free);
+    let decoded = art::decode(bytes, kind);
+    *DECODE.free.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+    DECODE.freed.notify_one();
+    decoded
+}
+
 pub(crate) fn art_worker(
     store: &dyn Store,
     deliver: &Deliver,
@@ -156,7 +179,7 @@ pub(crate) fn fetch_art(
 ) -> ArtTry {
     let name = art_blob(url, kind);
     if let Some(bytes) = store.blob(&name).ok().flatten()
-        && let Ok((picture, _)) = art::decode(&bytes, kind)
+        && let Ok((picture, _)) = decode_limited(&bytes, kind)
     {
         return ArtTry::Got(picture);
     }
@@ -165,7 +188,7 @@ pub(crate) fn fetch_art(
     }
     let generation = gate.generation();
     match http.image(url) {
-        Ok(Some(bytes)) => match art::decode(&bytes, kind) {
+        Ok(Some(bytes)) => match decode_limited(&bytes, kind) {
             Ok((picture, cached)) => {
                 gate.ok();
                 if let Err(e) = store.set_blob(&name, &cached) {

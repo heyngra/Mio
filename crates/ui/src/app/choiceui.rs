@@ -26,6 +26,7 @@ pub(super) struct Choices {
     pub(super) kb_test: String,
     pub(super) kb_osk: bool,
     pub(super) osk_kept: bool,
+    pub(super) layout_code: std::cell::RefCell<Option<String>>,
 }
 
 impl Choices {
@@ -38,6 +39,7 @@ impl Choices {
             kb_test: String::new(),
             kb_osk: false,
             osk_kept: false,
+            layout_code: Default::default(),
         }
     }
 }

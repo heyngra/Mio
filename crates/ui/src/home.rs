@@ -123,7 +123,6 @@ pub struct HomeState {
     pub slides: Vec<Hero>,
     pub slide: usize,
     pub shelves: Vec<Shelf>,
-    pub searching: bool,
     pub history: bool,
 }
 
@@ -133,162 +132,134 @@ impl HomeState {
         library: &Library,
         folders: &[PathBuf],
         previous: Option<&HomeState>,
-        query: &str,
         fallback: Vec<Hero>,
     ) -> Self {
-        let needle = query.trim().to_lowercase();
-        let searching = !needle.is_empty();
         let mut slides: Vec<Hero> = Vec::new();
         let mut shelves = Vec::new();
-        if searching {
-            let found: Vec<usize> = library
-                .series
-                .iter()
-                .enumerate()
-                .filter(|(_, s)| s.title.to_lowercase().contains(&needle))
-                .map(|(i, _)| i)
-                .collect();
-            if !found.is_empty() {
-                shelves.push(Shelf {
-                    title: "Results".into(),
-                    wide: false,
-                    tag: "",
-                    tag_icon: "",
-                    tag_accent: false,
-                    more: "",
-                    cards: found
-                        .iter()
-                        .map(|&i| series_card(&library.series[i], ""))
-                        .collect(),
-                    cells: found.into_iter().map(Cell::Series).collect(),
-                });
+        let resumable: Vec<&WatchRecord> = history
+            .iter()
+            .filter(|r| watching(r))
+            .take(CONTINUE_LIMIT)
+            .collect();
+        for record in &resumable {
+            let hero = hero_for(record, library);
+            if slides.len() < HERO_SLIDES
+                && (hero.series.is_none() || slides.iter().all(|h| h.series != hero.series))
+            {
+                slides.push(hero);
             }
-        } else {
-            let resumable: Vec<&WatchRecord> = history
+        }
+        if slides.is_empty() {
+            slides.extend(library_hero(library));
+        }
+        if slides.is_empty() {
+            slides = fallback;
+            slides.truncate(HERO_SLIDES);
+        }
+        if !resumable.is_empty() {
+            let (cells, cards): (Vec<_>, Vec<_>) = resumable
+                .iter()
+                .map(|r| {
+                    let left = (r.duration - r.position).max(0.0);
+                    let series = find_series(library, r);
+                    let title = series
+                        .map(|i| library.series[i].title.clone())
+                        .unwrap_or_else(|| record_title(r));
+                    let episode = series
+                        .and_then(|i| {
+                            library.series[i]
+                                .episodes
+                                .iter()
+                                .find(|e| e.file.key() == r.key)
+                        })
+                        .and_then(|e| fmt::episode_label(&e.parsed))
+                        .or_else(|| stream_label(r));
+                    let on_art = match &episode {
+                        Some(label) => format!("{label} · {}", fmt::left(left)),
+                        None => fmt::left(left),
+                    };
+                    let card = Card {
+                        title: title.clone(),
+                        meta: fmt::left(left),
+                        sub: String::new(),
+                        on_art,
+                        progress: (r.duration > 0.0).then(|| (r.position / r.duration) as f32),
+                        art: title,
+                        ..Card::default()
+                    };
+                    let cell = Cell::Continue {
+                        record: (*r).clone(),
+                        series,
+                    };
+                    (cell, card)
+                })
+                .unzip();
+            shelves.push(Shelf {
+                title: "Continue watching".into(),
+                wide: true,
+                tag: "",
+                tag_icon: "",
+                tag_accent: false,
+                more: "History",
+                cells,
+                cards,
+            });
+            let started: Vec<usize> = history
                 .iter()
                 .filter(|r| watching(r))
-                .take(CONTINUE_LIMIT)
+                .filter_map(|r| find_series(library, r))
                 .collect();
-            for record in &resumable {
-                let hero = hero_for(record, library);
-                if slides.len() < HERO_SLIDES
-                    && (hero.series.is_none() || slides.iter().all(|h| h.series != hero.series))
-                {
-                    slides.push(hero);
+            let mut seen = Vec::new();
+            let mut fresh = Vec::new();
+            for i in started {
+                if seen.contains(&i) {
+                    continue;
                 }
-            }
-            if slides.is_empty() {
-                slides.extend(library_hero(library));
-            }
-            if slides.is_empty() {
-                slides = fallback;
-                slides.truncate(HERO_SLIDES);
-            }
-            if !resumable.is_empty() {
-                let (cells, cards): (Vec<_>, Vec<_>) = resumable
-                    .iter()
-                    .map(|r| {
-                        let left = (r.duration - r.position).max(0.0);
-                        let series = find_series(library, r);
-                        let title = series
-                            .map(|i| library.series[i].title.clone())
-                            .unwrap_or_else(|| record_title(r));
-                        let episode = series
-                            .and_then(|i| {
-                                library.series[i]
-                                    .episodes
-                                    .iter()
-                                    .find(|e| e.file.key() == r.key)
-                            })
-                            .and_then(|e| fmt::episode_label(&e.parsed))
-                            .or_else(|| stream_label(r));
-                        let on_art = match &episode {
-                            Some(label) => format!("{label} · {}", fmt::left(left)),
-                            None => fmt::left(left),
-                        };
-                        let card = Card {
-                            title: title.clone(),
-                            meta: fmt::left(left),
-                            sub: String::new(),
-                            on_art,
-                            progress: (r.duration > 0.0).then(|| (r.position / r.duration) as f32),
-                            art: title,
-                            ..Card::default()
-                        };
-                        let cell = Cell::Continue {
-                            record: (*r).clone(),
-                            series,
-                        };
-                        (cell, card)
+                seen.push(i);
+                let series = &library.series[i];
+                let unwatched: Vec<usize> = (0..series.episodes.len())
+                    .filter(|&e| {
+                        let key = series.episodes[e].file.key();
+                        !history.iter().any(|r| r.key == key && !watching(r))
                     })
-                    .unzip();
-                shelves.push(Shelf {
-                    title: "Continue watching".into(),
-                    wide: true,
-                    tag: "",
-                    tag_icon: "",
-                    tag_accent: false,
-                    more: "History",
-                    cells,
-                    cards,
-                });
-                let started: Vec<usize> = history
-                    .iter()
-                    .filter(|r| watching(r))
-                    .filter_map(|r| find_series(library, r))
                     .collect();
-                let mut seen = Vec::new();
-                let mut fresh = Vec::new();
-                for i in started {
-                    if seen.contains(&i) {
-                        continue;
-                    }
-                    seen.push(i);
-                    let series = &library.series[i];
-                    let unwatched: Vec<usize> = (0..series.episodes.len())
-                        .filter(|&e| {
-                            let key = series.episodes[e].file.key();
-                            !history.iter().any(|r| r.key == key && !watching(r))
-                        })
-                        .collect();
-                    if unwatched.len() < series.episodes.len() {
-                        fresh.push((i, unwatched));
-                    }
-                }
-                if !fresh.is_empty() {
-                    shelves.push(Shelf {
-                        title: "New episodes".into(),
-                        wide: false,
-                        tag: "From your list",
-                        tag_icon: "",
-                        tag_accent: true,
-                        more: "",
-                        cards: fresh
-                            .iter()
-                            .map(|(i, unwatched)| {
-                                let series = &library.series[*i];
-                                Card {
-                                    title: series.title.clone(),
-                                    meta: match unwatched.len() {
-                                        1 => "1 new episode".into(),
-                                        n => format!("{n} new episodes"),
-                                    },
-                                    count: unwatched.len(),
-                                    fresh: true,
-                                    art: series.title.clone(),
-                                    ..Card::default()
-                                }
-                            })
-                            .collect(),
-                        cells: fresh.iter().map(|(i, _)| Cell::Series(*i)).collect(),
-                    });
+                if unwatched.len() < series.episodes.len() {
+                    fresh.push((i, unwatched));
                 }
             }
-            let all: Vec<usize> = (0..library.series.len()).collect();
-            shelves.extend(folder_shelves(library, folders, &all));
+            if !fresh.is_empty() {
+                shelves.push(Shelf {
+                    title: "New episodes".into(),
+                    wide: false,
+                    tag: "From your list",
+                    tag_icon: "",
+                    tag_accent: true,
+                    more: "",
+                    cards: fresh
+                        .iter()
+                        .map(|(i, unwatched)| {
+                            let series = &library.series[*i];
+                            Card {
+                                title: series.title.clone(),
+                                meta: match unwatched.len() {
+                                    1 => "1 new episode".into(),
+                                    n => format!("{n} new episodes"),
+                                },
+                                count: unwatched.len(),
+                                fresh: true,
+                                art: series.title.clone(),
+                                ..Card::default()
+                            }
+                        })
+                        .collect(),
+                    cells: fresh.iter().map(|(i, _)| Cell::Series(*i)).collect(),
+                });
+            }
         }
+        let all: Vec<usize> = (0..library.series.len()).collect();
+        shelves.extend(folder_shelves(library, folders, &all));
         let slide = previous
-            .filter(|p| p.searching == searching && p.slides.len() == slides.len())
+            .filter(|p| p.slides.len() == slides.len())
             .map_or(0, |p| p.slide);
         let hero = slides.get(slide).cloned();
         let mut state = Self {
@@ -297,13 +268,11 @@ impl HomeState {
             slides,
             slide,
             shelves,
-            searching,
             history: false,
         };
         state.nav = state.grid();
         if let Some(prev) = previous
             && prev.hero.is_some() == state.hero.is_some()
-            && prev.searching == searching
         {
             state.nav.select(prev.nav.row(), prev.nav.col());
         }
@@ -369,7 +338,6 @@ impl HomeState {
             slides: Vec::new(),
             slide: 0,
             shelves,
-            searching: false,
             history: true,
         }
     }
@@ -417,7 +385,7 @@ impl HomeState {
     }
 
     pub fn add_next_up(&mut self, list: Vec<NextUp>) {
-        if list.is_empty() || self.searching || self.history {
+        if list.is_empty() || self.history {
             return;
         }
         let (cells, cards): (Vec<Cell>, Vec<Card>) = list
@@ -600,15 +568,15 @@ mod tests {
         assert!(matches!(state.activate(1, 0), Some(Action::Play { .. })));
     }
 
-    fn build(hist: &[WatchRecord], lib: &Library, query: &str) -> HomeState {
-        HomeState::build(hist, lib, &[], None, query, Vec::new())
+    fn build(hist: &[WatchRecord], lib: &Library) -> HomeState {
+        HomeState::build(hist, lib, &[], None, Vec::new())
     }
 
     #[test]
     fn the_hero_is_what_you_are_watching() {
         let lib = library();
         let hist = vec![record("D:/anime/[G] Show A - 01.mkv", 300.0, 1400.0)];
-        let state = build(&hist, &lib, "");
+        let state = build(&hist, &lib);
         let hero = state.hero.unwrap();
         assert_eq!(hero.title, "Show A");
         assert_eq!(hero.series, Some(0));
@@ -617,9 +585,9 @@ mod tests {
 
     #[test]
     fn without_history_the_hero_is_the_first_show() {
-        let state = build(&[], &library(), "");
+        let state = build(&[], &library());
         assert_eq!(state.hero.unwrap().kicker, "FROM YOUR LIBRARY");
-        assert!(build(&[], &Library::default(), "").is_empty());
+        assert!(build(&[], &Library::default()).is_empty());
     }
 
     #[test]
@@ -651,7 +619,7 @@ mod tests {
             record("D:/anime/[G] Show A - 01.mkv", 300.0, 1400.0),
             record("D:/anime/done.mkv", 1390.0, 1400.0),
         ];
-        let state = build(&hist, &lib, "");
+        let state = build(&hist, &lib);
         let titles: Vec<&str> = state.shelves.iter().map(|s| s.title.as_str()).collect();
         assert_eq!(titles, ["Continue watching", "Library"]);
         assert!(state.shelves[0].wide);
@@ -663,7 +631,7 @@ mod tests {
     fn each_library_folder_gets_a_shelf() {
         let lib = library();
         let folders = vec![PathBuf::from("D:/anime")];
-        let one = HomeState::build(&[], &lib, &folders, None, "", Vec::new());
+        let one = HomeState::build(&[], &lib, &folders, None, Vec::new());
         assert_eq!(one.shelves[0].title, "Library");
         let lib2 = build_library(
             ["D:/a/[G] A - 01.mkv", "E:/b/[G] B - 01.mkv"]
@@ -674,7 +642,7 @@ mod tests {
                 }),
         );
         let folders = vec![PathBuf::from("D:/a"), PathBuf::from("E:/b")];
-        let two = HomeState::build(&[], &lib2, &folders, None, "", Vec::new());
+        let two = HomeState::build(&[], &lib2, &folders, None, Vec::new());
         let titles: Vec<&str> = two.shelves.iter().map(|s| s.title.as_str()).collect();
         assert_eq!(titles, ["a", "b"]);
         assert_eq!(two.shelves[0].tag, "Read-only");
@@ -684,7 +652,7 @@ mod tests {
     fn activation_maps_to_actions() {
         let lib = library();
         let hist = vec![record("D:/anime/[G] Show A - 01.mkv", 300.0, 1400.0)];
-        let state = build(&hist, &lib, "");
+        let state = build(&hist, &lib);
         assert!(matches!(state.activate(0, 0), Some(Action::Play { .. })));
         assert_eq!(state.activate(0, 1), Some(Action::OpenSeries(0)));
         assert!(matches!(state.activate(1, 0), Some(Action::Play { .. })));
@@ -711,7 +679,7 @@ mod tests {
     #[test]
     fn the_hero_falls_back_to_airing_shows_that_turn_and_open_their_page() {
         let slides: Vec<Hero> = (1..=8).map(airing).collect();
-        let mut state = HomeState::build(&[], &Library::default(), &[], None, "", slides);
+        let mut state = HomeState::build(&[], &Library::default(), &[], None, slides);
         assert_eq!(state.slides.len(), HERO_SLIDES);
         assert_eq!(state.activate(0, 0), Some(Action::OpenShow(1)));
         assert_eq!(state.activate(0, 1), None);
@@ -723,7 +691,7 @@ mod tests {
         assert_eq!(state.slide_dir(crate::input::Key::Right), Some(1));
         assert_eq!(state.slide_dir(crate::input::Key::Left), Some(-1));
         let hist = vec![record("D:/anime/[G] Show A - 01.mkv", 300.0, 1400.0)];
-        let state = HomeState::build(&hist, &library(), &[], None, "", vec![airing(1)]);
+        let state = HomeState::build(&hist, &library(), &[], None, vec![airing(1)]);
         assert_eq!(state.slides.len(), 1);
         assert_eq!(state.hero.unwrap().kicker, "CONTINUE WATCHING");
     }
@@ -731,21 +699,10 @@ mod tests {
     #[test]
     fn rebuild_keeps_the_selection() {
         let lib = library();
-        let mut state = build(&[], &lib, "");
+        let mut state = build(&[], &lib);
         state.nav.select(1, 1);
-        let rebuilt = HomeState::build(&[], &lib, &[], Some(&state), "", Vec::new());
+        let rebuilt = HomeState::build(&[], &lib, &[], Some(&state), Vec::new());
         assert_eq!((rebuilt.nav.row(), rebuilt.nav.col()), (1, 1));
-    }
-
-    #[test]
-    fn searching_shows_matches_only() {
-        let lib = library();
-        let state = build(&[], &lib, "show b");
-        assert!(state.hero.is_none());
-        assert_eq!(state.shelves.len(), 1);
-        assert_eq!(state.shelves[0].cells, vec![Cell::Series(1)]);
-        assert_eq!(state.activate(0, 0), Some(Action::OpenSeries(1)));
-        assert!(build(&[], &lib, "zzz").is_empty());
     }
 
     fn streamed(show: i64, episode: u32, position: f64) -> WatchRecord {
@@ -791,7 +748,6 @@ mod tests {
             &Library::default(),
             &[],
             None,
-            "",
             Vec::new(),
         );
         state.add_next_up(vec![up(7)]);
@@ -799,7 +755,7 @@ mod tests {
         assert_eq!(state.shelves[0].cells.len(), 2);
         assert_eq!(state.shelves[0].cards[1].on_art, "E2 · Next up");
 
-        let mut empty = build(&[], &Library::default(), "");
+        let mut empty = build(&[], &Library::default());
         empty.add_next_up(vec![up(7)]);
         assert_eq!(empty.shelves[0].title, "Continue watching");
         let row = usize::from(empty.hero.is_some());

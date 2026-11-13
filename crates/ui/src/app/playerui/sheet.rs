@@ -211,11 +211,11 @@ impl App {
         let Some(browser) = &mut self.view.sub_files else {
             return;
         };
-        if browser.location != crate::browser::Location::Places {
-            return;
-        }
+        let at_places = browser.location == crate::browser::Location::Places;
         browser.set_places(places.into_iter().filter(|p| !p.locked).collect());
-        self.subtitle_files_moved();
+        if at_places {
+            self.subtitle_files_moved();
+        }
     }
 
     pub(super) fn subtitle_files_moved(&mut self) {

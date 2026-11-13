@@ -1,12 +1,14 @@
 use std::collections::BTreeMap;
+use std::collections::hash_map::DefaultHasher;
 use std::fs;
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use mio_core::media::MediaKey;
 use serde::{Deserialize, Serialize};
 
@@ -17,6 +19,7 @@ const SEALED_FILE: &str = "store.bin";
 const PLAIN_FILE: &str = "store.json";
 const BLOB_DIR: &str = "cache";
 const MARK_USED_AFTER: Duration = Duration::from_secs(86_400);
+const BLOB_STRIPES: usize = 16;
 const WRITE_DELAY: Duration = Duration::from_millis(250);
 
 #[derive(Deserialize, Default)]
@@ -100,7 +103,7 @@ struct Shared {
     full: AtomicBool,
     on_detach: Mutex<Option<DetachHook>>,
     writing: Mutex<()>,
-    blob_writing: Mutex<()>,
+    blob_writing: [Mutex<()>; BLOB_STRIPES],
     queue: Mutex<Queue>,
     wake: Condvar,
     done: Condvar,
@@ -156,7 +159,7 @@ impl FileStore {
             full: AtomicBool::new(false),
             on_detach: Mutex::new(None),
             writing: Mutex::new(()),
-            blob_writing: Mutex::new(()),
+            blob_writing: std::array::from_fn(|_| Mutex::new(())),
             queue: Mutex::new(Queue::default()),
             wake: Condvar::new(),
             done: Condvar::new(),
@@ -329,7 +332,11 @@ impl Shared {
             Err(e) => {
                 eprintln!("mio: cannot save to the stick: {e:#}");
                 self.set_last_error(Some(format!("{e:#}")));
-                self.detach();
+                if matches!(self.lock, Lock::Plain) {
+                    self.notify();
+                } else {
+                    self.detach();
+                }
             }
         }
     }
@@ -554,9 +561,9 @@ impl Store for FileStore {
             return Ok(());
         }
         let sealed = self.shared.lock.seal(bytes)?;
-        let _writing = self
-            .shared
-            .blob_writing
+        let mut hasher = DefaultHasher::new();
+        name.hash(&mut hasher);
+        let _writing = self.shared.blob_writing[hasher.finish() as usize % BLOB_STRIPES]
             .lock()
             .unwrap_or_else(|p| p.into_inner());
         crypt::write_atomic(&self.shared.dir.join(BLOB_DIR).join(name), &sealed)
@@ -575,6 +582,9 @@ impl Store for FileStore {
 
     fn forget_device(&self) -> Result<()> {
         let shared = &self.shared;
+        if matches!(shared.lock, Lock::Plain) {
+            bail!("this store has nothing to forget");
+        }
         let _writing = shared.writing.lock().unwrap_or_else(|p| p.into_inner());
         {
             let mut data = shared.mem.data();
@@ -830,6 +840,44 @@ mod tests {
         store.set_setting("b", "2").unwrap();
         store.flush().unwrap();
         assert!(machine.join(SEALED_FILE).exists());
+    }
+
+    #[test]
+    fn a_plain_folder_refuses_to_forget_and_keeps_its_files() {
+        let dir = TempDir::new("plain-forget");
+        let store = FileStore::open_plain(&dir.0).unwrap();
+        fs::write(dir.0.join("mine.txt"), b"keep").unwrap();
+        store.set_setting("a", "1").unwrap();
+        store.flush().unwrap();
+        assert!(store.forget_device().is_err());
+        assert!(dir.0.join("mine.txt").exists());
+        assert!(dir.0.join(PLAIN_FILE).exists());
+        assert_eq!(store.setting("a").unwrap().as_deref(), Some("1"));
+    }
+
+    #[test]
+    fn a_plain_folder_reports_a_failed_write_and_keeps_trying() {
+        let dir = TempDir::new("plain-error");
+        let store = FileStore::open_plain(&dir.0).unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let seen = calls.clone();
+        store.set_on_detach(move || {
+            seen.fetch_add(1, Ordering::SeqCst);
+        });
+        fs::remove_dir_all(&dir.0).unwrap();
+        fs::write(&dir.0, b"not a folder any more").unwrap();
+        store.set_setting("a", "1").unwrap();
+        assert!(store.flush().is_err());
+        assert!(store.last_error().is_some());
+        assert!(store.is_persistent());
+        assert!(calls.load(Ordering::SeqCst) >= 1);
+        fs::remove_file(&dir.0).unwrap();
+        fs::create_dir_all(&dir.0).unwrap();
+        store.set_setting("b", "2").unwrap();
+        store.flush().unwrap();
+        assert_eq!(store.last_error(), None);
+        let reopened = FileStore::open_plain(&dir.0).unwrap();
+        assert_eq!(reopened.setting("b").unwrap().as_deref(), Some("2"));
     }
 
     fn slow(dir: &TempDir, byte: u8) -> FileStore {
