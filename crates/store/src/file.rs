@@ -13,12 +13,14 @@ use serde::{Deserialize, Serialize};
 use crate::crypt::{self, DeviceKeys};
 use crate::{MemoryStore, Store, WatchRecord, check_blob_name};
 
-const FILE_NAME: &str = "store.bin";
+const SEALED_FILE: &str = "store.bin";
+const PLAIN_FILE: &str = "store.json";
 const BLOB_DIR: &str = "cache";
 const MARK_USED_AFTER: Duration = Duration::from_secs(86_400);
 const WRITE_DELAY: Duration = Duration::from_millis(250);
 
 #[derive(Deserialize, Default)]
+#[serde(default)]
 struct Snapshot {
     watch: Vec<Watch>,
     folders: Vec<String>,
@@ -52,6 +54,35 @@ struct WatchRef<'a> {
 
 type DetachHook = Box<dyn Fn() + Send + Sync>;
 
+#[derive(Clone, Copy)]
+enum Lock {
+    Sealed([u8; 32]),
+    Plain,
+}
+
+impl Lock {
+    fn file_name(self) -> &'static str {
+        match self {
+            Lock::Sealed(_) => SEALED_FILE,
+            Lock::Plain => PLAIN_FILE,
+        }
+    }
+
+    fn seal(self, plain: &[u8]) -> Result<Vec<u8>> {
+        match self {
+            Lock::Sealed(key) => crypt::seal(&key, plain),
+            Lock::Plain => Ok(plain.to_vec()),
+        }
+    }
+
+    fn open(self, bytes: Vec<u8>) -> Result<Vec<u8>> {
+        match self {
+            Lock::Sealed(key) => crypt::open(&key, &bytes),
+            Lock::Plain => Ok(bytes),
+        }
+    }
+}
+
 #[derive(Default)]
 struct Queue {
     requested: u64,
@@ -63,7 +94,7 @@ struct Queue {
 
 struct Shared {
     dir: PathBuf,
-    key: [u8; 32],
+    lock: Lock,
     mem: MemoryStore,
     attached: AtomicBool,
     full: AtomicBool,
@@ -77,33 +108,39 @@ struct Shared {
     last_error: Mutex<Option<String>>,
 }
 
-pub struct SecureStore {
+pub struct FileStore {
     shared: Arc<Shared>,
     writer: Option<JoinHandle<()>>,
     pub recovered: bool,
 }
 
-impl SecureStore {
+impl FileStore {
     pub fn open(dir: &Path, keys: &DeviceKeys) -> Result<Self> {
-        Self::open_with_delay(dir, keys, WRITE_DELAY)
+        Self::open_with(dir, Lock::Sealed(keys.key), WRITE_DELAY)
     }
 
-    fn open_with_delay(dir: &Path, keys: &DeviceKeys, delay: Duration) -> Result<Self> {
+    pub fn open_plain(dir: &Path) -> Result<Self> {
+        Self::open_with(dir, Lock::Plain, WRITE_DELAY)
+    }
+
+    fn open_with(dir: &Path, lock: Lock, delay: Duration) -> Result<Self> {
         fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-        let file = dir.join(FILE_NAME);
+        let file = dir.join(lock.file_name());
         let mem = MemoryStore::new();
         let mut recovered = false;
         match fs::read(&file) {
-            Ok(bytes) => match crypt::open(&keys.key, &bytes)
+            Ok(bytes) => match lock
+                .open(bytes)
                 .and_then(|plain| Ok(serde_json::from_slice::<Snapshot>(&plain)?))
             {
                 Ok(snapshot) => restore(&mem, snapshot),
                 Err(e) => {
                     eprintln!(
-                        "mio: {}: {e:#}; starting empty and keeping the old file as store.bad",
-                        file.display()
+                        "mio: {}: {e:#}; starting empty and keeping the old file as {}.bad",
+                        file.display(),
+                        lock.file_name()
                     );
-                    let _ = fs::rename(&file, dir.join("store.bad"));
+                    let _ = fs::rename(&file, dir.join(format!("{}.bad", lock.file_name())));
                     recovered = true;
                 }
             },
@@ -112,7 +149,7 @@ impl SecureStore {
         }
         let shared = Arc::new(Shared {
             dir: dir.to_path_buf(),
-            key: keys.key,
+            lock,
             mem,
             attached: AtomicBool::new(true),
             full: AtomicBool::new(false),
@@ -146,7 +183,7 @@ impl SecureStore {
     }
 }
 
-impl Drop for SecureStore {
+impl Drop for FileStore {
     fn drop(&mut self) {
         self.shared.queue().shutdown = true;
         self.shared.wake.notify_all();
@@ -186,7 +223,7 @@ impl Shared {
     }
 
     fn file(&self) -> PathBuf {
-        self.dir.join(FILE_NAME)
+        self.dir.join(self.lock.file_name())
     }
 
     fn mark_used(&self, path: &Path) {
@@ -270,7 +307,7 @@ impl Shared {
         }
         let _writing = self.writing.lock().unwrap_or_else(|p| p.into_inner());
         let result = snapshot_json(&self.mem)
-            .and_then(|plain| crypt::seal(&self.key, &plain))
+            .and_then(|plain| self.lock.seal(&plain))
             .and_then(|sealed| crypt::write_atomic(&self.file(), &sealed));
         self.writes.fetch_add(1, Ordering::AcqRel);
         match result {
@@ -363,7 +400,7 @@ fn restore(mem: &MemoryStore, snapshot: Snapshot) {
     data.settings = snapshot.settings.into_iter().collect();
 }
 
-impl Store for SecureStore {
+impl Store for FileStore {
     fn is_persistent(&self) -> bool {
         self.shared.attached.load(Ordering::Acquire)
     }
@@ -451,7 +488,7 @@ impl Store for SecureStore {
         let path = self.shared.dir.join(BLOB_DIR).join(name);
         match fs::read(&path) {
             Ok(bytes) => {
-                let plain = crypt::open(&self.shared.key, &bytes).ok();
+                let plain = self.shared.lock.open(bytes).ok();
                 if plain.is_some() {
                     self.shared.mark_used(&path);
                 }
@@ -514,7 +551,7 @@ impl Store for SecureStore {
         if !self.shared.attached.load(Ordering::Acquire) {
             return Ok(());
         }
-        let sealed = crypt::seal(&self.shared.key, bytes)?;
+        let sealed = self.shared.lock.seal(bytes)?;
         crypt::write_atomic(&self.shared.dir.join(BLOB_DIR).join(name), &sealed)
     }
 
@@ -568,7 +605,7 @@ mod tests {
     impl TempDir {
         fn new(name: &str) -> Self {
             let dir =
-                std::env::temp_dir().join(format!("mio-secure-{name}-{}", std::process::id()));
+                std::env::temp_dir().join(format!("mio-filestore-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).unwrap();
             Self(dir)
@@ -604,12 +641,12 @@ mod tests {
     #[test]
     fn blobs_are_sealed_files_and_skipped_while_detached() {
         let dir = TempDir::new("blobs");
-        let store = SecureStore::open(&dir.0, &keys(3)).unwrap();
+        let store = FileStore::open(&dir.0, &keys(3)).unwrap();
         crate::tests::blobs_contract(&store);
         store.set_blob("show-1", b"Sousou no Frieren").unwrap();
         let raw = fs::read(dir.0.join(BLOB_DIR).join("show-1")).unwrap();
         assert!(!String::from_utf8_lossy(&raw).contains("Frieren"));
-        let other = SecureStore::open(&dir.0, &keys(4)).unwrap();
+        let other = FileStore::open(&dir.0, &keys(4)).unwrap();
         assert_eq!(other.blob("show-1").unwrap(), None);
         store.detach();
         store.set_blob("later", b"x").unwrap();
@@ -619,7 +656,7 @@ mod tests {
     #[test]
     fn one_blob_saved_from_many_threads_stays_readable() {
         let dir = TempDir::new("blob-race");
-        let store = SecureStore::open(&dir.0, &keys(5)).unwrap();
+        let store = FileStore::open(&dir.0, &keys(5)).unwrap();
         std::thread::scope(|s| {
             for i in 0..16u8 {
                 let store = &store;
@@ -638,7 +675,7 @@ mod tests {
     #[test]
     fn trimming_drops_the_least_recently_used_blobs_of_a_kind() {
         let dir = TempDir::new("trim");
-        let store = SecureStore::open(&dir.0, &keys(3)).unwrap();
+        let store = FileStore::open(&dir.0, &keys(3)).unwrap();
         let age = |name: &str, days: u64| {
             let at = SystemTime::now() - Duration::from_secs(days * 86_400);
             fs::File::options()
@@ -667,13 +704,13 @@ mod tests {
         let dir = TempDir::new("reopen");
         let keys = keys(1);
         {
-            let store = SecureStore::open(&dir.0, &keys).unwrap();
+            let store = FileStore::open(&dir.0, &keys).unwrap();
             assert!(store.is_persistent());
             store.save_watch(&record("/mnt/アニメ/ep1.mkv")).unwrap();
             store.add_folder(PathBuf::from("/mnt/anime")).unwrap();
             store.set_setting("wifi.6162", "hunter2-password").unwrap();
         }
-        let raw = fs::read(dir.0.join(FILE_NAME)).unwrap();
+        let raw = fs::read(dir.0.join(SEALED_FILE)).unwrap();
         let text = String::from_utf8_lossy(&raw);
         assert!(!text.contains("hunter2") && !text.contains("anime") && !text.contains("進撃"));
         assert!(
@@ -683,7 +720,7 @@ mod tests {
                 .all(|e| !e.file_name().to_string_lossy().ends_with(".tmp"))
         );
 
-        let store = SecureStore::open(&dir.0, &keys).unwrap();
+        let store = FileStore::open(&dir.0, &keys).unwrap();
         assert!(!store.recovered);
         assert_eq!(
             store
@@ -702,32 +739,30 @@ mod tests {
     fn another_machines_key_cannot_read_it_and_the_file_is_kept() {
         let dir = TempDir::new("otherkey");
         {
-            let store = SecureStore::open(&dir.0, &keys(1)).unwrap();
+            let store = FileStore::open(&dir.0, &keys(1)).unwrap();
             store.set_setting("a", "b").unwrap();
         }
-        let other = SecureStore::open(&dir.0, &keys(2)).unwrap();
+        let other = FileStore::open(&dir.0, &keys(2)).unwrap();
         assert!(other.recovered);
         assert_eq!(other.setting("a").unwrap(), None);
-        assert!(dir.0.join("store.bad").exists());
+        assert!(dir.0.join("store.bin.bad").exists());
     }
 
     #[test]
     fn a_damaged_file_is_set_aside() {
         let dir = TempDir::new("damaged");
-        fs::write(dir.0.join(FILE_NAME), b"garbage garbage garbage garbage").unwrap();
-        let store = SecureStore::open(&dir.0, &keys(1)).unwrap();
+        fs::write(dir.0.join(SEALED_FILE), b"garbage garbage garbage garbage").unwrap();
+        let store = FileStore::open(&dir.0, &keys(1)).unwrap();
         assert!(store.recovered);
         store.set_setting("x", "y").unwrap();
         store.flush().unwrap();
-        assert!(
-            SecureStore::open(&dir.0, &keys(1)).is_ok_and(|s| s.setting("x").unwrap().is_some())
-        );
+        assert!(FileStore::open(&dir.0, &keys(1)).is_ok_and(|s| s.setting("x").unwrap().is_some()));
     }
 
     #[test]
     fn a_failed_write_detaches_once_and_keeps_working_in_ram() {
         let dir = TempDir::new("detach");
-        let store = SecureStore::open(&dir.0, &keys(1)).unwrap();
+        let store = FileStore::open(&dir.0, &keys(1)).unwrap();
         let calls = Arc::new(AtomicUsize::new(0));
         let seen = calls.clone();
         store.set_on_detach(move || {
@@ -763,13 +798,13 @@ mod tests {
     #[test]
     fn detaching_stops_writes() {
         let dir = TempDir::new("stop");
-        let store = SecureStore::open(&dir.0, &keys(1)).unwrap();
+        let store = FileStore::open(&dir.0, &keys(1)).unwrap();
         store.set_setting("a", "1").unwrap();
         store.flush().unwrap();
         store.detach();
         store.set_setting("b", "2").unwrap();
         store.flush().unwrap();
-        let reopened = SecureStore::open(&dir.0, &keys(1)).unwrap();
+        let reopened = FileStore::open(&dir.0, &keys(1)).unwrap();
         assert_eq!(reopened.setting("a").unwrap().as_deref(), Some("1"));
         assert_eq!(reopened.setting("b").unwrap(), None);
     }
@@ -778,20 +813,25 @@ mod tests {
     fn forgetting_the_device_deletes_its_folder_and_starts_clean() {
         let dir = TempDir::new("forget");
         let machine = dir.0.join("machines").join("abc");
-        let store = SecureStore::open(&machine, &keys(1)).unwrap();
+        let store = FileStore::open(&machine, &keys(1)).unwrap();
         store.set_setting("a", "1").unwrap();
         store.flush().unwrap();
-        assert!(machine.join(FILE_NAME).exists());
+        assert!(machine.join(SEALED_FILE).exists());
         store.forget_device().unwrap();
         assert!(!machine.exists());
         assert_eq!(store.setting("a").unwrap(), None);
         store.set_setting("b", "2").unwrap();
         store.flush().unwrap();
-        assert!(machine.join(FILE_NAME).exists());
+        assert!(machine.join(SEALED_FILE).exists());
     }
 
-    fn slow(dir: &TempDir, byte: u8) -> SecureStore {
-        SecureStore::open_with_delay(&dir.0, &keys(byte), Duration::from_secs(30)).unwrap()
+    fn slow(dir: &TempDir, byte: u8) -> FileStore {
+        FileStore::open_with(
+            &dir.0,
+            Lock::Sealed(keys(byte).key),
+            Duration::from_secs(30),
+        )
+        .unwrap()
     }
 
     #[test]
@@ -836,7 +876,7 @@ mod tests {
         for i in 0..500 {
             store.set_setting("k", &i.to_string()).unwrap();
         }
-        assert!(!dir.0.join(FILE_NAME).exists());
+        assert!(!dir.0.join(SEALED_FILE).exists());
     }
 
     #[test]
@@ -846,9 +886,9 @@ mod tests {
             let store = slow(&dir, 1);
             store.set_setting("last", "words").unwrap();
             store.add_folder(PathBuf::from("/m")).unwrap();
-            assert!(!dir.0.join(FILE_NAME).exists());
+            assert!(!dir.0.join(SEALED_FILE).exists());
         }
-        let store = SecureStore::open(&dir.0, &keys(1)).unwrap();
+        let store = FileStore::open(&dir.0, &keys(1)).unwrap();
         assert_eq!(store.setting("last").unwrap().as_deref(), Some("words"));
         assert_eq!(store.folders().unwrap(), vec![PathBuf::from("/m")]);
     }
@@ -857,7 +897,8 @@ mod tests {
     fn the_newest_snapshot_wins() {
         let dir = TempDir::new("newest");
         let store =
-            SecureStore::open_with_delay(&dir.0, &keys(1), Duration::from_millis(1)).unwrap();
+            FileStore::open_with(&dir.0, Lock::Sealed(keys(1).key), Duration::from_millis(1))
+                .unwrap();
         std::thread::scope(|s| {
             for t in 0..4 {
                 let store = &store;
@@ -871,7 +912,7 @@ mod tests {
         store.set_setting("final", "yes").unwrap();
         store.set_setting("final", "newest").unwrap();
         drop(store);
-        let reopened = SecureStore::open(&dir.0, &keys(1)).unwrap();
+        let reopened = FileStore::open(&dir.0, &keys(1)).unwrap();
         for t in 0..4 {
             assert_eq!(
                 reopened.setting(&format!("t{t}")).unwrap().as_deref(),
@@ -923,14 +964,50 @@ mod tests {
         store.reattach();
         assert!(store.is_persistent());
         drop(store);
-        let reopened = SecureStore::open(&dir.0, &keys(1)).unwrap();
+        let reopened = FileStore::open(&dir.0, &keys(1)).unwrap();
         assert_eq!(reopened.setting("b").unwrap().as_deref(), Some("2"));
     }
 
     #[test]
     fn it_honours_the_store_contract() {
         let dir = TempDir::new("contract");
-        let store = SecureStore::open(&dir.0, &keys(1)).unwrap();
+        let store = FileStore::open(&dir.0, &keys(1)).unwrap();
         crate::tests::run_all(&store);
+    }
+
+    #[test]
+    fn a_plain_folder_honours_the_store_contract() {
+        let dir = TempDir::new("plain-contract");
+        let store = FileStore::open_plain(&dir.0).unwrap();
+        crate::tests::run_all(&store);
+        crate::tests::blobs_contract(&store);
+    }
+
+    #[test]
+    fn a_plain_folder_is_readable_json_that_survives_reopen() {
+        let dir = TempDir::new("plain");
+        {
+            let store = FileStore::open_plain(&dir.0).unwrap();
+            store.save_watch(&record("/mnt/ep1.mkv")).unwrap();
+            store.set_setting("developer_mode", "on").unwrap();
+            store.set_blob("show-1", b"{}").unwrap();
+        }
+        assert!(!dir.0.join(SEALED_FILE).exists());
+        let raw = fs::read_to_string(dir.0.join(PLAIN_FILE)).unwrap();
+        let json: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(json["settings"]["developer_mode"], "on");
+        assert_eq!(
+            fs::read(dir.0.join(BLOB_DIR).join("show-1")).unwrap(),
+            b"{}"
+        );
+
+        fs::write(
+            dir.0.join(PLAIN_FILE),
+            r#"{"watch":[],"folders":["/media"],"settings":{"a":"1"}}"#,
+        )
+        .unwrap();
+        let store = FileStore::open_plain(&dir.0).unwrap();
+        assert_eq!(store.setting("a").unwrap().as_deref(), Some("1"));
+        assert_eq!(store.folders().unwrap(), vec![PathBuf::from("/media")]);
     }
 }

@@ -95,31 +95,16 @@ export XDG_RUNTIME_DIR=/run/user/0 LIBSEAT_BACKEND=builtin WLR_DRM_NO_ATOMIC=1 M
 mkdir -p /run/user/0 /run/mio && chmod 700 /run/user/0
 (while :; do /usr/bin/cage -d -s -- /usr/bin/mio --data /root/d >> /run/mio/player.log 2>&1; rc=$?; echo "MIO: PLAYER_EXIT rc=$rc" >> /run/mio/player.log; [ "$rc" = 0 ] && break; sleep 1; done) &
 """
-DEV_SCHEMA = """
-CREATE TABLE watch (key TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, position REAL NOT NULL, duration REAL NOT NULL, updated_at INTEGER NOT NULL);
-CREATE INDEX watch_updated_at ON watch (updated_at DESC);
-CREATE TABLE folder (path TEXT PRIMARY KEY NOT NULL, position INTEGER NOT NULL);
-CREATE TABLE setting (name TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
-CREATE TABLE blob (name TEXT PRIMARY KEY NOT NULL, bytes BLOB NOT NULL);
-INSERT INTO setting VALUES ('developer_mode', 'on');
-PRAGMA user_version = 2;
-"""
-
-
-def dev_files(tmp):
-    import sqlite3
-
-    db = os.path.join(tmp, "dev.db")
-    with sqlite3.connect(db) as c:
-        c.executescript(DEV_SCHEMA)
-        seed = os.environ.get("MIO_DEV_SEED")
-        if seed:
-            with open(seed) as f:
-                c.executemany("INSERT OR REPLACE INTO setting VALUES (?, ?)", json.load(f).items())
-    c.close()
+def dev_files():
+    settings = {"developer_mode": "on"}
+    seed = os.environ.get("MIO_DEV_SEED")
+    if seed:
+        with open(seed) as f:
+            settings.update(json.load(f))
+    store = json.dumps({"watch": [], "folders": [], "settings": settings}).encode()
     return {
         "root/run-app.sh": (DEV_RUN.encode(), 0o755),
-        "root/d/mio.db": (open(db, "rb").read(), 0o644),
+        "root/d/store.json": (store, 0o644),
     }
 
 
@@ -309,7 +294,7 @@ def main():
     if args.dev:
         args.net = True
         args.forward.append(f"{DEV_PORT}:7878")
-        files.update(dev_files(tmp))
+        files.update(dev_files())
     for spec in args.file:
         local, remote = spec.rsplit(":", 1)
         files[remote] = (open(local, "rb").read(), 0o755 if os.access(local, os.X_OK) or "/bin/" in remote else 0o644)

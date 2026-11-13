@@ -13,7 +13,7 @@ use mio_extensions::runtime::Config;
 use mio_extensions::{
     Extensions, Options, Prefs, SearchOutcome, SearchRequest, SourceInfo, Status, build_query,
 };
-use mio_store::{SqliteStore, Store};
+use mio_store::{MemoryStore, Store};
 use serde_json::{Value, json};
 
 const INDEX: &str = include_str!("fixtures/repo/index.json");
@@ -109,7 +109,7 @@ fn a_repository_loads_and_a_query_gives_a_ranked_answer() {
         .info_hash
         .as_string();
     let server = serve(&hash, fixture.seeder_addr);
-    let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
     let ext = Extensions::start(store.clone(), options());
 
     let sources = load(&ext, &server.url("/repo/index.json"));
@@ -255,7 +255,7 @@ fn a_pick_opens_finds_its_file_and_plays_under_the_episode_key() {
         .info_hash
         .as_string();
     let server = serve(&hash, fixture.seeder_addr);
-    let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
     let ext = Extensions::start(store.clone(), options());
     load(&ext, &server.url("/repo/index.json"));
 

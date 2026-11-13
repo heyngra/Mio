@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use mio_anilist::{Ask, Event, Service, Show};
 use mio_extensions::{Extensions, Options, Prefs, SearchRequest, Status, build_query};
-use mio_store::{SqliteStore, Store};
+use mio_store::{MemoryStore, Store};
 
 struct Args {
     repository: String,
@@ -89,8 +89,7 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let store: Arc<dyn Store> =
-        Arc::new(SqliteStore::open_in_memory().expect("an in-memory store"));
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
     let ext = Extensions::start(store.clone(), Options::default());
 
     println!("loading {} ...", args.repository);
