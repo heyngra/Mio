@@ -3,14 +3,14 @@ use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
 use mio_anilist::{ArtKind, Show, relation_label};
 
 use super::App;
-use super::browse::{series_facts, strings};
+use super::browse::{SeriesParts, range_items, series_facts};
 use crate::art;
 use crate::calendar;
 use crate::input::{Input, Key};
 use crate::nav::ListNav;
 use crate::screen::Screen;
 use crate::series::PER_PAGE;
-use crate::{Browse, CardData, CharacterData, EpisodeData, FilterItem, SeriesData};
+use crate::{Browse, CardData, CharacterData, EpisodeData, FilterItem};
 
 pub(super) const TABS: [&str; 3] = ["Episodes", "Related", "Characters"];
 const POSTER_STEP: f32 = 198.0;
@@ -289,7 +289,6 @@ impl App {
         let Some(preview) = &self.preview else { return };
         let show = self.meta.full(preview.id);
         let title = show.map_or("", Show::title).to_string();
-        let (c1, c2) = art::colors(&title);
         let banner = show.map_or_else(Image::default, |s| {
             self.meta.image(&s.banner, ArtKind::Banner)
         });
@@ -362,74 +361,34 @@ impl App {
                 .collect(),
             _ => Vec::new(),
         };
-        let ranges: Vec<FilterItem> = (0..pages)
-            .map(|page| FilterItem {
-                label: format!(
-                    "{}–{}",
-                    page * PER_PAGE + 1,
-                    ((page + 1) * PER_PAGE).min(count)
-                )
-                .into(),
-                icon: Image::default(),
-                count: SharedString::new(),
-                on: page == range,
-                disabled: false,
-                dot: 0,
-            })
-            .collect();
+        let ranges = range_items(pages, range, count);
         let listed = if preview.tab == 0 {
             episodes.len()
         } else {
             len
         };
         let note = self.tab_note(preview.tab, show, listed);
-        let (list_status, list_line, my_score) =
-            self.list_summary(show.map(|s| s.id), show.and_then(|s| s.episodes));
-        let account = show.is_some() && !self.list_accounts().is_empty();
-        let data = SeriesData {
-            list_status,
-            list_line: if account && list_status == 0 {
-                "Add to list".into()
-            } else {
-                list_line
-            },
-            my_score,
-            account,
-            favourite: show.map_or(0, |s| self.favourite_state(s.id)),
-            title: title.as_str().into(),
+        let data = self.series_view(SeriesParts {
+            show,
+            title: &title,
+            art_title: &title,
             banner,
             cover,
-            native: show.map_or_else(String::new, Show::alt_titles).into(),
-            score: show.map_or_else(String::new, Show::score_label).into(),
-            facts: strings(show.map_or_else(Vec::new, |s| series_facts(s, count))),
-            genres: strings(
-                show.into_iter()
-                    .flat_map(|s| s.genres.iter().take(3).cloned()),
-            ),
-            synopsis: show.map_or("", |s| s.description.as_str()).into(),
+            facts: show.map_or_else(Vec::new, |s| series_facts(s, count)),
             primary: SharedString::new(),
             progress: SharedString::new(),
-            c1: art::color(c1),
-            c2: art::color(c2),
-            initials: art::initials(&title).into(),
-            sources: ModelRc::new(VecModel::from(Vec::new())),
+            sources: Vec::new(),
             tabs: self.tab_items(preview.tab, show, None),
             files: Default::default(),
-            ranges: ModelRc::new(VecModel::from(ranges)),
-            range: range as i32,
+            ranges,
+            range,
             range_shown: preview.tab == 0 && count > PER_PAGE,
-            episodes: ModelRc::new(VecModel::from(episodes)),
+            episodes,
             local: false,
             play: preview.tab == 0 && self.has_sources(),
-            tab: preview.tab as i32,
-            related: ModelRc::new(VecModel::from(
-                show.map_or_else(Vec::new, |s| self.related_cards(s)),
-            )),
-            characters: ModelRc::new(VecModel::from(
-                show.map_or_else(Vec::new, |s| self.character_data(s)),
-            )),
+            tab: preview.tab,
             note: note.into(),
-        };
+        });
         let selected = if preview.tab == 0 {
             preview.nav.index().saturating_sub(range * PER_PAGE)
         } else {

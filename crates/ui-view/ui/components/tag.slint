@@ -1,5 +1,5 @@
 import { Theme } from "../theme.slint";
-import { Icon } from "icon.slint";
+import { Icon, SpinIcon } from "icon.slint";
 
 export component Tag inherits Rectangle {
     in property <string> text;
@@ -16,7 +16,7 @@ export component Tag inherits Rectangle {
         : kind == "danger" ? Theme.danger.with-alpha(0.18)
         : kind == "solid" ? Theme.accent
         : Theme.surface-3;
-    if root.icon.width > 0: Icon {
+    if root.icon.width > 0: SpinIcon {
         x: 9px;
         y: 4px;
         source: root.icon;

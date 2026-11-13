@@ -256,9 +256,16 @@ impl App {
             if !on {
                 return;
             }
+            let mut client: Option<Wifi> = None;
             for _ in 0..20 {
                 std::thread::sleep(Duration::from_secs(1));
-                if Wifi::open().is_ok_and(|w| matches!(w.connected_ssid(), Ok(Some(_)))) {
+                if client.is_none() {
+                    client = Wifi::open().ok();
+                }
+                if client
+                    .as_ref()
+                    .is_some_and(|w| matches!(w.connected_ssid(), Ok(Some(_))))
+                {
                     post(App::refresh_net_status);
                     return;
                 }
@@ -802,13 +809,22 @@ fn watch_routes() {
     }
     let started = std::thread::Builder::new().name("routes".into()).spawn(|| {
         let mut was = routed();
-        loop {
-            std::thread::sleep(ROUTE_POLL);
+        let mut check = || {
             let now = routed();
             if now && !was {
                 post(App::network_up);
             }
             was = now;
+        };
+        #[cfg(target_os = "linux")]
+        if let Ok(watcher) = mio_system::RouteWatcher::open() {
+            while watcher.wait().is_ok() {
+                check();
+            }
+        }
+        loop {
+            std::thread::sleep(ROUTE_POLL);
+            check();
         }
     });
     if let Err(e) = started {

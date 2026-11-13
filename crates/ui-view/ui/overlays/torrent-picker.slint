@@ -1,4 +1,5 @@
 import { Theme } from "../theme.slint";
+import { DialogCard, Scrim } from "../components/dialog.slint";
 import { ReleaseData, PickerSourceData } from "../types.slint";
 import { Button } from "../components/button.slint";
 import { Chip } from "../components/chip.slint";
@@ -42,24 +43,18 @@ export component TorrentPicker inherits Rectangle {
 
     private property <length> pad: 28px;
 
-    Rectangle {
+    Scrim {
         x: 0px;
         y: 0px;
         width: parent.width;
         height: parent.height;
-        background: Theme.scrim;
-        TouchArea { }
     }
-    Rectangle {
+    DialogCard {
         x: 120px;
         y: 60px;
         width: parent.width - 240px;
         height: parent.height - 120px;
-        border-radius: 28px;
-        background: Theme.surface;
         border-width: 1px;
-        border-color: Theme.line;
-        drop-shadow-color: Theme.shadow;
         drop-shadow-blur: 60px;
         drop-shadow-offset-y: 24px;
         Rectangle {

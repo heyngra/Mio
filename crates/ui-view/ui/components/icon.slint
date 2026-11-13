@@ -1,8 +1,10 @@
+import { Theme } from "../theme.slint";
+
 export component Icon inherits Rectangle {
     in property <image> source;
     in property <color> tint;
     in property <length> size: 24px;
-    in property <bool> spin;
+    in property <angle> rotation;
     width: size;
     height: size;
     Image {
@@ -10,6 +12,19 @@ export component Icon inherits Rectangle {
         height: parent.height;
         source: root.source;
         colorize: root.tint;
-        transform-rotation: root.spin ? (animation-tick() / 1ms).mod(900) * 0.4deg : 0deg;
+        transform-rotation: root.rotation;
+    }
+}
+
+export component SpinIcon inherits Icon {
+    in property <bool> spin;
+    private property <int> step;
+    rotation: root.spin ? root.step * 30deg : 0deg;
+    Timer {
+        interval: 75ms;
+        running: root.spin && !Theme.reduce-motion;
+        triggered => {
+            root.step = Math.mod(root.step + 1, 12);
+        }
     }
 }

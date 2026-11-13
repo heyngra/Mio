@@ -3,6 +3,7 @@ import { CardData } from "../types.slint";
 import { Icon } from "../components/icon.slint";
 import { Icons } from "../icons.slint";
 import { FocusRing } from "../components/focus-ring.slint";
+import { HoldArea } from "../components/hold-area.slint";
 
 component Art inherits Rectangle {
     in property <CardData> data;
@@ -92,7 +93,6 @@ export component Poster inherits Rectangle {
     in property <bool> holdable: false;
     callback clicked();
     callback held();
-    private property <bool> was-held;
     width: root.card-width;
     height: art.height + 50.8px;
     art := Rectangle {
@@ -237,29 +237,15 @@ export component Poster inherits Rectangle {
         overflow: elide;
         vertical-alignment: center;
     }
-    area := TouchArea {
-        accessible-role: button;
-        accessible-label: root.data.title;
-        pointer-event(e) => {
-            if root.holdable && e.kind == PointerEventKind.down {
-                root.was-held = false;
-                if e.button == PointerEventButton.right {
-                    root.was-held = true;
-                    root.held();
-                }
-            }
-        }
+    HoldArea {
+        width: parent.width;
+        height: parent.height;
+        label: root.data.title;
+        holdable: root.holdable;
         clicked => {
-            if !root.was-held {
-                root.clicked();
-            }
+            root.clicked();
         }
-    }
-    Timer {
-        interval: 500ms;
-        running: root.holdable && area.pressed && !root.was-held && abs(area.mouse-x - area.pressed-x) + abs(area.mouse-y - area.pressed-y) < 12px;
-        triggered => {
-            root.was-held = true;
+        held => {
             root.held();
         }
     }
@@ -389,30 +375,14 @@ export component Wide inherits Rectangle {
         overflow: elide;
         vertical-alignment: center;
     }
-    private property <bool> was-held;
-    area := TouchArea {
-        accessible-role: button;
-        accessible-label: root.data.title;
-        pointer-event(e) => {
-            if e.kind == PointerEventKind.down {
-                root.was-held = false;
-                if e.button == PointerEventButton.right {
-                    root.was-held = true;
-                    root.held();
-                }
-            }
-        }
+    HoldArea {
+        width: parent.width;
+        height: parent.height;
+        label: root.data.title;
         clicked => {
-            if !root.was-held {
-                root.clicked();
-            }
+            root.clicked();
         }
-    }
-    Timer {
-        interval: 500ms;
-        running: area.pressed && !root.was-held && abs(area.mouse-x - area.pressed-x) + abs(area.mouse-y - area.pressed-y) < 12px;
-        triggered => {
-            root.was-held = true;
+        held => {
             root.held();
         }
     }

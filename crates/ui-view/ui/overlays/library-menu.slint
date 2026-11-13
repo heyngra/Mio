@@ -1,4 +1,5 @@
 import { Theme, Focus } from "../theme.slint";
+import { DialogCard } from "../components/dialog.slint";
 import { Icon } from "../components/icon.slint";
 import { MenuItem } from "card-menu.slint";
 
@@ -24,16 +25,12 @@ export component LibraryMenuSheet inherits Rectangle {
             LibraryMenu.close();
         }
     }
-    Rectangle {
+    DialogCard {
         x: root.after + root.menu-w + root.edge <= parent.width ? root.after : max(root.edge, root.before);
         y: clamp(LibraryMenu.card-y, root.edge, max(root.edge, parent.height - self.height - root.edge));
         width: root.menu-w;
         height: box.preferred-height;
         border-radius: 20px;
-        background: Theme.surface;
-        border-width: 0.8px;
-        border-color: Theme.line;
-        drop-shadow-color: Theme.shadow;
         drop-shadow-blur: 60px;
         drop-shadow-offset-y: 24px;
         TouchArea { }

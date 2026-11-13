@@ -13,6 +13,7 @@ const REFRESH: Duration = Duration::from_secs(3600);
 
 impl App {
     pub(super) fn meta_event(&mut self, event: Event) {
+        let mut applied = false;
         let event = match event {
             Event::Browsed {
                 token,
@@ -75,7 +76,7 @@ impl App {
                 });
                 let event = Event::Matched(list);
                 if ours {
-                    self.meta.apply(event);
+                    applied = self.meta.apply(event);
                     if let Some(series) = open {
                         self.meta.open_series(series);
                     }
@@ -102,13 +103,13 @@ impl App {
             Event::Updated(show) if show.full => Some(show.id),
             _ => None,
         };
-        let changed = self.meta.apply(event);
+        let changed = self.meta.apply(event) | applied;
         self.meta_rebuild |= changed && !art;
         if let Some(id) = updated {
             self.find_show_arrived(id);
             self.upnext_show_arrived(id);
         }
-        if matched || updated.is_some() {
+        if changed && (matched || updated.is_some()) {
             self.refresh_keys();
             self.migrate_torrent_keys();
         }

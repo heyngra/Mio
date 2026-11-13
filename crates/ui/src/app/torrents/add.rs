@@ -4,7 +4,6 @@ use super::stream::batch_files;
 use super::stream::episode_number;
 use super::stream::file_name;
 use super::watch_key;
-use crate::browser::human_size;
 use crate::input::{self, Input, Key};
 use crate::overlays::{Kind, Toast};
 use crate::screen::{Action, BrowseMode};
@@ -13,6 +12,7 @@ use mio_core::batch::{Wanted, pick_episode};
 use mio_core::media::MediaKey;
 use mio_core::resume::{Progress, ResumeState, classify};
 use mio_torrent::{FileMeta, Link, Meta};
+use mio_util::fmt::human_size;
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 pub(crate) const ADD: i32 = 3;

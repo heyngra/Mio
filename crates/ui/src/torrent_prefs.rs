@@ -1,8 +1,8 @@
 use mio_store::Store;
 use mio_torrent::Budget;
 
-use crate::browser::human_size;
 use crate::status::format_speed;
+use mio_sources::drives::human_size;
 
 const MEMORY: &str = "torrent_memory";
 const KEEP_BACK: &str = "torrent_keep_back";

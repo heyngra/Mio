@@ -1,20 +1,34 @@
 import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
 import { SettingsGroup, SettingsGroupData } from "parts.slint";
 import { SettingsNav } from "nav.slint";
 
-export component UpdatesScreen inherits Rectangle {
+export component SettingsHeading inherits Text {
+    height: 28.4px;
+    color: Theme.text;
+    font-size: Theme.font-xl;
+    font-weight: 700;
+    letter-spacing: -0.2px;
+    vertical-alignment: center;
+}
+
+export component SettingsFrame inherits Rectangle {
+    in property <int> active;
     in property <[SettingsGroupData]> groups;
     in property <int> key-stop: -1;
     in property <bool> nav-focused: true;
     in property <string> updates-badge;
+    in property <bool> switch-separate: false;
     callback nav-picked(int);
     callback row-picked(int);
+    callback row-switched(int, bool);
+    callback row-action(int);
 
     SettingsNav {
         x: 40px;
         y: 28px;
         height: root.height - 28px;
-        active: 10;
+        active: root.active;
         updates-badge: root.updates-badge;
         focused: root.nav-focused;
         picked(i) => {
@@ -30,14 +44,22 @@ export component UpdatesScreen inherits Rectangle {
             width: min(980px, root.width - 334px - 24px);
             padding-top: 74px;
             padding-bottom: 24px;
+            @children
             for group in root.groups: SettingsGroup {
                 data: group;
                 key-stop: root.key-stop;
                 picked(id) => {
                     root.row-picked(id);
                 }
-                switched(id, v) => {
-                    root.row-picked(id);
+                switched(id, on) => {
+                    if (root.switch-separate) {
+                        root.row-switched(id, on);
+                    } else {
+                        root.row-picked(id);
+                    }
+                }
+                action-picked(id) => {
+                    root.row-action(id);
                 }
                 at-focus(y, h) => {
                     root.reveal(y, h);

@@ -1,4 +1,5 @@
 import { Theme } from "../theme.slint";
+import { DialogCard } from "../components/dialog.slint";
 import { ToastData } from "../types.slint";
 import { Icon } from "../components/icon.slint";
 import { Button } from "../components/button.slint";
@@ -69,7 +70,7 @@ component Tile inherits Rectangle {
     }
 }
 
-export component QuickSettings inherits Rectangle {
+export component QuickSettings inherits DialogCard {
     in property <string> clock;
     in property <string> date;
     in property <image> battery-icon;
@@ -105,11 +106,6 @@ export component QuickSettings inherits Rectangle {
     private property <length> notes-y: root.power-y + 44px + 22px;
     width: 440px;
     height: root.toasts.length > 0 ? root.notes-y + 33px + toast-list.preferred-height + 20.8px : root.power-y + 44px + 20.8px;
-    border-radius: 28px;
-    background: Theme.surface;
-    border-width: 0.8px;
-    border-color: Theme.line;
-    drop-shadow-color: Theme.shadow;
     drop-shadow-blur: 60px;
     drop-shadow-offset-y: 24px;
 

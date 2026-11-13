@@ -1,33 +1,12 @@
 import { Theme } from "../theme.slint";
 import { Settings } from "state.slint";
-import { AppearanceScreen } from "appearance.slint";
 import { NetworkScreen } from "network.slint";
-import { ExtensionsScreen } from "extensions.slint";
-import { AccountsScreen } from "accounts.slint";
-import { UpdatesScreen } from "updates.slint";
-import { TorrentsScreen } from "torrents.slint";
-import { SettingsPage } from "page.slint";
+import { ThemeCards } from "../components/theme-cards.slint";
+import { SettingsFrame, SettingsHeading } from "frame.slint";
+import { ExtensionsHeader } from "extensions.slint";
+import { AccountsHeader } from "accounts.slint";
 
 export component SettingsScreen inherits Rectangle {
-    if Settings.page == 0: AppearanceScreen {
-        width: parent.width;
-        height: parent.height;
-        swatches: Theme.swatches;
-        cards: Settings.cards;
-        groups: Settings.groups;
-        key-stop: Settings.key-stop;
-        nav-focused: Settings.nav-focused;
-        updates-badge: Settings.updates-badge;
-        nav-picked(i) => {
-            Settings.nav-picked(i);
-        }
-        theme-picked(i) => {
-            Settings.theme-picked(i);
-        }
-        row-picked(i) => {
-            Settings.row-picked(i);
-        }
-    }
     if Settings.page == 4: NetworkScreen {
         width: parent.width;
         height: parent.height;
@@ -48,28 +27,15 @@ export component SettingsScreen inherits Rectangle {
             Settings.row-picked(i);
         }
     }
-    if Settings.page == 5: TorrentsScreen {
+    if Settings.page != 4: SettingsFrame {
         width: parent.width;
         height: parent.height;
+        active: Settings.page;
         groups: Settings.groups;
         key-stop: Settings.key-stop;
         nav-focused: Settings.nav-focused;
         updates-badge: Settings.updates-badge;
-        nav-picked(i) => {
-            Settings.nav-picked(i);
-        }
-        row-picked(i) => {
-            Settings.row-picked(i);
-        }
-    }
-    if Settings.page == 6: ExtensionsScreen {
-        width: parent.width;
-        height: parent.height;
-        groups: Settings.groups;
-        key-stop: Settings.key-stop;
-        nav-focused: Settings.nav-focused;
-        updates-badge: Settings.updates-badge;
-        checking: Settings.checking;
+        switch-separate: Settings.page == 6;
         nav-picked(i) => {
             Settings.nav-picked(i);
         }
@@ -82,64 +48,41 @@ export component SettingsScreen inherits Rectangle {
         row-action(i) => {
             Settings.row-action(i);
         }
-        check-updates => {
-            Settings.row-picked(0);
+        if Settings.page == 0 && Settings.cards: ThemeCards {
+            swatches: Theme.swatches;
+            focused: Settings.key-stop == 0;
+            picked(i) => {
+                Settings.theme-picked(i);
+            }
         }
-        add-repository => {
-            Settings.row-picked(1);
+        if Settings.page == 5: SettingsHeading {
+            text: "Torrents";
         }
-    }
-    if Settings.page == 7: AccountsScreen {
-        width: parent.width;
-        height: parent.height;
-        anilist: Settings.anilist;
-        mal: Settings.mal;
-        actions: true;
-        groups: Settings.groups;
-        key-stop: Settings.key-stop;
-        nav-focused: Settings.nav-focused;
-        updates-badge: Settings.updates-badge;
-        nav-picked(i) => {
-            Settings.nav-picked(i);
+        if Settings.page == 6: ExtensionsHeader {
+            key-stop: Settings.key-stop;
+            empty: Settings.groups.length == 0;
+            checking: Settings.checking;
+            check-updates => {
+                Settings.row-picked(0);
+            }
+            add-repository => {
+                Settings.row-picked(1);
+            }
         }
-        row-picked(i) => {
-            Settings.row-picked(i);
+        if Settings.page == 7: AccountsHeader {
+            key-stop: Settings.key-stop;
+            anilist: Settings.anilist;
+            mal: Settings.mal;
+            actions: true;
+            account-action(i) => {
+                Settings.account-action(i);
+            }
         }
-        account-action(i) => {
-            Settings.account-action(i);
+        if Settings.page != 0 && Settings.page != 4 && Settings.page != 5 && Settings.page != 6 && Settings.page != 7 && Settings.page != 10: SettingsHeading {
+            text: Settings.heading;
         }
-    }
-    if Settings.page == 10: UpdatesScreen {
-        width: parent.width;
-        height: parent.height;
-        groups: Settings.groups;
-        key-stop: Settings.key-stop;
-        nav-focused: Settings.nav-focused;
-        updates-badge: Settings.updates-badge;
-        nav-picked(i) => {
-            Settings.nav-picked(i);
-        }
-        row-picked(i) => {
-            Settings.row-picked(i);
-        }
-    }
-    if Settings.page != 0 && Settings.page != 4 && Settings.page != 5 && Settings.page != 6 && Settings.page != 7 && Settings.page != 10: SettingsPage {
-        width: parent.width;
-        height: parent.height;
-        page: Settings.page;
-        heading: Settings.heading;
-        groups: Settings.groups;
-        key-stop: Settings.key-stop;
-        nav-focused: Settings.nav-focused;
-        updates-badge: Settings.updates-badge;
-        nav-picked(i) => {
-            Settings.nav-picked(i);
-        }
-        row-picked(i) => {
-            Settings.row-picked(i);
-        }
-        row-action(i) => {
-            Settings.row-action(i);
+        if Settings.page != 0 && Settings.page != 4 && Settings.page != 5 && Settings.page != 6 && Settings.page != 7 && Settings.page != 10: Rectangle {
+            height: 16px;
         }
     }
 }

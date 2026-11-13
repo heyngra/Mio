@@ -18,7 +18,6 @@ use mio_system::stick::Stick;
 use mio_system::wifi::{Network, Wifi};
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
-use crate::AppWindow;
 use crate::browser::BrowserState;
 use crate::fmt;
 use crate::gesture::{Gesture, Taps};
@@ -34,6 +33,7 @@ use crate::series::SeriesState;
 use crate::settings::{DataState, FoldersState, Outcome, Prefs, SettingsState};
 use crate::tracks::{Menu, next_in_cycle};
 use crate::wifi_screen::{self, NetAction, WifiState};
+use crate::{AppWindow, ScreenView};
 
 mod accountsui;
 mod bluetooth;
@@ -97,9 +97,6 @@ pub struct Deps {
     pub stick: Option<Stick>,
     pub data: DataState,
     pub profile: Option<PathBuf>,
-    pub snapshots: Option<PathBuf>,
-    pub snapshot_clip: Option<PathBuf>,
-    pub snapshot_repo: Option<String>,
 }
 
 pub fn refresh() {
@@ -841,20 +838,20 @@ impl App {
         let first_run = self.first_run_view();
         let choices = self.choice_view();
         ui.set_view(match self.screen {
-            _ if first_run => 8,
-            _ if choices => 11,
-            Screen::Timezone => 12,
-            Screen::Home => 1,
-            Screen::Search => 6,
-            Screen::Library => 2,
-            Screen::Schedule => 9,
-            Screen::Torrents => 10,
-            Screen::Series | Screen::Preview => 5,
-            Screen::Shows => 13,
-            Screen::Browser => 7,
-            Screen::Settings => 4,
-            Screen::ExtensionSource => 14,
-            _ => 0,
+            _ if first_run => ScreenView::Onboarding,
+            _ if choices => ScreenView::Choice,
+            Screen::Timezone => ScreenView::Timezone,
+            Screen::Home => ScreenView::Home,
+            Screen::Search => ScreenView::Search,
+            Screen::Library => ScreenView::Library,
+            Screen::Schedule => ScreenView::Schedule,
+            Screen::Torrents => ScreenView::Torrents,
+            Screen::Series | Screen::Preview => ScreenView::Series,
+            Screen::Shows => ScreenView::Shows,
+            Screen::Browser => ScreenView::Files,
+            Screen::Settings => ScreenView::Settings,
+            Screen::ExtensionSource => ScreenView::ExtensionSource,
+            _ => ScreenView::List,
         });
         match self.screen {
             Screen::Home => self.sync_home(),
@@ -898,12 +895,6 @@ impl App {
             _ => None,
         };
         ui.set_warn(error.unwrap_or_else(|| self.notice.clone()).into());
-        ui.set_cannot_save(
-            !self.store.is_persistent()
-                || self.store.is_full()
-                || self.save_failed
-                || self.store.last_error().is_some(),
-        );
         let password = self.screen == Screen::Wifi && self.password_for.is_some();
         ui.set_search_visible(password);
         if let (true, Some(network)) = (password, &self.password_for) {
@@ -1579,54 +1570,5 @@ impl App {
         if self.store.flush().is_err() {
             self.save_failed = true;
         }
-    }
-}
-
-#[derive(Debug, Clone)]
-pub(crate) enum Step {
-    Wait,
-    Keys(&'static [&'static str]),
-    OpenKeyboard,
-    Rail(i32),
-    Play(PathBuf),
-    NextCard,
-    Type(String),
-    Act(Action),
-    Find(i64, u32),
-    Seek(f64),
-    Scrub(f64),
-    ScrubEnd,
-    Quit,
-}
-
-impl App {
-    pub(crate) fn run_step(&mut self, step: Step) {
-        let was_ignoring = std::mem::replace(&mut self.ignore_input, false);
-        match step {
-            Step::Wait => {}
-            Step::Keys(keys) => {
-                for key in keys {
-                    self.key(key, false);
-                }
-            }
-            Step::OpenKeyboard => self.handle(Action::Search),
-            Step::Rail(id) => self.navigate(id),
-            Step::Play(path) => self.start(path, None),
-            Step::NextCard => self.preview_next(),
-            Step::Type(text) => {
-                for c in text.chars() {
-                    self.key(&c.to_string(), false);
-                }
-            }
-            Step::Act(action) => self.handle(action),
-            Step::Find(show, episode) => self.open_find(show, episode, false),
-            Step::Seek(share) => self.player.seek_absolute(self.pstate.duration * share),
-            Step::Scrub(share) => self.show_scrub(self.pstate.duration * share, None),
-            Step::ScrubEnd => self.hide_scrub(),
-            Step::Quit => {
-                let _ = slint::quit_event_loop();
-            }
-        }
-        self.ignore_input = was_ignoring;
     }
 }
