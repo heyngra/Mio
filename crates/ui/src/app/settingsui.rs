@@ -27,12 +27,12 @@ impl App {
         mio_anilist::set_romaji_titles(self.prefs.romaji_titles);
         let Some(ui) = self.ui() else { return };
         let theme = ui.global::<crate::Theme>();
-        theme.set_palette(self.prefs.theme.palette());
+        theme.set_palette(crate::theme::palette(self.prefs.theme));
         theme.set_reduce_motion(self.prefs.reduce_motion);
         let swatches: Vec<crate::ThemeSwatch> = Theme::ALL
             .iter()
             .map(|t| {
-                let p = t.palette();
+                let p = crate::theme::palette(*t);
                 crate::ThemeSwatch {
                     name: t.name().into(),
                     bg: p.bg,
@@ -45,7 +45,7 @@ impl App {
             })
             .collect();
         theme.set_swatches(slint::ModelRc::new(slint::VecModel::from(swatches)));
-        if std::env::var_os("MIO_SCALE").is_none() {
+        if !self.scale.env_forced() {
             self.scale.set_pick(self.prefs.scale);
             super::set_scale(&ui.as_weak(), self.scale.effective());
         }

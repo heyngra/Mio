@@ -14,9 +14,25 @@ pub fn human_size(bytes: u64) -> String {
     }
 }
 
+pub fn human_rate(bytes_per_second: u64) -> String {
+    let mb = bytes_per_second as f64 / 1_000_000.0;
+    if mb >= 1.0 {
+        format!("{mb:.1} MB/s")
+    } else {
+        format!("{} kB/s", (bytes_per_second / 1000).max(1))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rates_use_decimal_units() {
+        assert_eq!(human_rate(8_400_000), "8.4 MB/s");
+        assert_eq!(human_rate(250_000), "250 kB/s");
+        assert_eq!(human_rate(0), "1 kB/s");
+    }
 
     #[test]
     fn sizes_use_binary_units_and_one_decimal() {

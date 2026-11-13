@@ -2,13 +2,13 @@ use super::super::{App, post};
 use super::Current;
 use super::Target;
 use super::add::key_moves;
-use super::now;
 use crate::overlays::{Kind, Toast};
 use mio_core::batch::Wanted;
 use mio_core::library::build_library;
 use mio_core::media::{FileEntry, MediaKey};
 use mio_store::torrent_history::{self, Entry as HistoryEntry};
 use mio_torrent::{Link, Meta};
+use mio_util::time::unix_now;
 use std::path::PathBuf;
 
 impl App {
@@ -48,7 +48,7 @@ impl App {
             hash: current.info_hash.clone(),
             file: current.file_index,
             size: current.total_size,
-            date: now(),
+            date: unix_now(),
             wanted: current.target.as_ref().map(|t| t.wanted.into()),
             episodes: Vec::new(),
         };

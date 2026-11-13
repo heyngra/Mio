@@ -32,27 +32,6 @@ pub struct Writer<'a> {
     mal: String,
 }
 
-fn anilist_status(status: ListStatus) -> &'static str {
-    match status {
-        ListStatus::Watching => "CURRENT",
-        ListStatus::Planning => "PLANNING",
-        ListStatus::Completed => "COMPLETED",
-        ListStatus::Rewatching => "REPEATING",
-        ListStatus::Paused => "PAUSED",
-        ListStatus::Dropped => "DROPPED",
-    }
-}
-
-fn mal_status(status: ListStatus) -> &'static str {
-    match status {
-        ListStatus::Watching => "watching",
-        ListStatus::Planning => "plan_to_watch",
-        ListStatus::Completed | ListStatus::Rewatching => "completed",
-        ListStatus::Paused => "on_hold",
-        ListStatus::Dropped => "dropped",
-    }
-}
-
 fn fuzzy(date: &str) -> Value {
     let mut parts = date.split('-').map(|p| p.parse::<u32>().ok());
     json!({ "year": parts.next().flatten(), "month": parts.next().flatten(), "day": parts.next().flatten() })
@@ -212,7 +191,7 @@ impl<'a> Writer<'a> {
                 let mut vars = Map::new();
                 vars.insert("mediaId".into(), json!(target.media));
                 if let Some(s) = change.status {
-                    vars.insert("status".into(), json!(anilist_status(s)));
+                    vars.insert("status".into(), json!(s.anilist()));
                 }
                 if let Some(p) = change.progress {
                     vars.insert("progress".into(), json!(p));
@@ -252,7 +231,7 @@ impl<'a> Writer<'a> {
                 let id = self.mal_id(target)?;
                 let mut form: Vec<(&str, String)> = Vec::new();
                 if let Some(s) = change.status {
-                    form.push(("status", mal_status(s).into()));
+                    form.push(("status", s.mal().into()));
                     form.push(("is_rewatching", (s == ListStatus::Rewatching).to_string()));
                 }
                 if let Some(p) = change.progress {

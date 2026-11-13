@@ -3830,6 +3830,7 @@ dependencies = [
  "mio-store",
  "mio-system",
  "mio-torrent",
+ "mio-ui-state",
  "mio-ui-view",
  "mio-update",
  "mio-util",
@@ -3838,6 +3839,23 @@ dependencies = [
  "serde_json",
  "slint",
  "wayland-client",
+]
+
+[[package]]
+name = "mio-ui-state"
+version = "0.0.0"
+dependencies = [
+ "mio-accounts",
+ "mio-anilist",
+ "mio-core",
+ "mio-extensions",
+ "mio-player",
+ "mio-sources",
+ "mio-store",
+ "mio-system",
+ "mio-torrent",
+ "mio-util",
+ "serde_json",
 ]
 
 [[package]]
@@ -3854,6 +3872,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "libc",
+ "mio-http",
  "mio-util",
  "serde",
  "serde_json",

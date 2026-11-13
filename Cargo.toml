@@ -9,6 +9,7 @@ members = [
     "crates/anilist",
     "crates/accounts",
     "crates/ui",
+    "crates/ui-state",
     "crates/ui-view",
     "crates/mio",
     "crates/torrent",
@@ -30,6 +31,7 @@ default-members = [
     "crates/anilist",
     "crates/accounts",
     "crates/ui",
+    "crates/ui-state",
     "crates/ui-view",
     "crates/mio",
     "crates/torrent",
@@ -72,6 +74,7 @@ mio-anilist = { path = "crates/anilist" }
 mio-accounts = { path = "crates/accounts" }
 mio-ui = { path = "crates/ui" }
 mio-ui-view = { path = "crates/ui-view" }
+mio-ui-state = { path = "crates/ui-state" }
 mio-http = { path = "crates/http" }
 mio-system = { path = "crates/system" }
 mio-torrent = { path = "crates/torrent" }

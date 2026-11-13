@@ -1,40 +1,6 @@
 use slint::platform::Key as SlintKey;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Key {
-    Up,
-    Down,
-    Left,
-    Right,
-    PageUp,
-    PageDown,
-    Home,
-    End,
-    Enter,
-    Escape,
-    Backspace,
-    Space,
-    F11,
-    Menu,
-    Char(char),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Input {
-    pub key: Key,
-    pub shift: bool,
-}
-
-impl Input {
-    #[cfg(test)]
-    pub fn plain(key: Key) -> Self {
-        Self { key, shift: false }
-    }
-
-    pub fn is_back(&self) -> bool {
-        matches!(self.key, Key::Escape | Key::Backspace)
-    }
-}
+pub use mio_ui_state::input::{Input, Key};
 
 pub fn parse(text: &str, shift: bool) -> Option<Input> {
     let mut chars = text.chars();

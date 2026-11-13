@@ -313,7 +313,7 @@ impl App {
             ((range + 1) * PER_PAGE).min(count),
         );
         let offset = calendar::local_offset();
-        let now = mio_anilist::now();
+        let now = mio_util::time::unix_now();
         let episodes: Vec<EpisodeData> = match (preview.tab, show) {
             (0, Some(show)) => (first..last)
                 .map(|i| {

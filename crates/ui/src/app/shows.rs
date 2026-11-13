@@ -260,7 +260,7 @@ impl App {
         }
         let token = self.meta.data.token();
         self.meta.lists_token = token;
-        let filters = home_lists(mio_anilist::now(), crate::calendar::local_offset())
+        let filters = home_lists(mio_util::time::unix_now(), crate::calendar::local_offset())
             .into_iter()
             .map(|(_, _, f)| f)
             .collect();
@@ -322,7 +322,7 @@ impl App {
     }
 
     pub(super) fn anilist_shelves(&self) -> Vec<crate::home::Shelf> {
-        let lists = home_lists(mio_anilist::now(), crate::calendar::local_offset());
+        let lists = home_lists(mio_util::time::unix_now(), crate::calendar::local_offset());
         lists
             .iter()
             .zip(&self.meta.lists)
@@ -359,7 +359,7 @@ impl App {
     }
 
     pub(super) fn open_home_list(&mut self, title: &str) -> bool {
-        let lists = home_lists(mio_anilist::now(), crate::calendar::local_offset());
+        let lists = home_lists(mio_util::time::unix_now(), crate::calendar::local_offset());
         let Some((title, subtitle, filter)) = lists.into_iter().find(|(t, _, _)| *t == title)
         else {
             return false;

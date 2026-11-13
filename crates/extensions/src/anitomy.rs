@@ -1,13 +1,19 @@
 use std::sync::LazyLock;
 
-use mio_core::parse::{Kind, ParsedName, parse_filename, re};
+use mio_core::parse::{
+    Kind, ParsedName, SUBTITLE_EXTENSIONS, VIDEO_EXTENSIONS, parse_filename, re,
+};
 use regex::Regex;
 use serde_json::{Map, Value};
 
 static EXTENSION: LazyLock<Regex> = LazyLock::new(|| {
-    re(
-        r"(?i)\.(mkv|mp4|avi|webm|mov|m4v|ts|m2ts|wmv|flv|ogv|mpg|mpeg|rmvb|srt|ass|ssa|vtt|torrent)$",
-    )
+    let names: Vec<&str> = VIDEO_EXTENSIONS
+        .iter()
+        .chain(SUBTITLE_EXTENSIONS)
+        .chain(&["rmvb", "torrent"])
+        .copied()
+        .collect();
+    re(&format!(r"(?i)\.({})$", names.join("|")))
 });
 static CHECKSUM: LazyLock<Regex> = LazyLock::new(|| re(r"[\[(]([0-9A-Fa-f]{8})[\])]"));
 static VIDEO_TERM: LazyLock<Regex> = LazyLock::new(|| {

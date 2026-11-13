@@ -49,29 +49,45 @@ impl ListStatus {
         }
     }
 
+    pub(crate) fn anilist(self) -> &'static str {
+        name_of(&ANILIST, self).unwrap_or("CURRENT")
+    }
+
+    pub(crate) fn mal(self) -> &'static str {
+        name_of(&MAL, self).unwrap_or("completed")
+    }
+
     fn from_anilist(status: &str) -> Option<Self> {
-        Some(match status {
-            "CURRENT" => ListStatus::Watching,
-            "PLANNING" => ListStatus::Planning,
-            "COMPLETED" => ListStatus::Completed,
-            "REPEATING" => ListStatus::Rewatching,
-            "PAUSED" => ListStatus::Paused,
-            "DROPPED" => ListStatus::Dropped,
-            _ => return None,
-        })
+        ANILIST.iter().find(|(_, n)| *n == status).map(|(s, _)| *s)
     }
 
     fn from_mal(status: &str, rewatching: bool) -> Option<Self> {
-        Some(match status {
-            _ if rewatching => ListStatus::Rewatching,
-            "watching" => ListStatus::Watching,
-            "plan_to_watch" => ListStatus::Planning,
-            "completed" => ListStatus::Completed,
-            "on_hold" => ListStatus::Paused,
-            "dropped" => ListStatus::Dropped,
-            _ => return None,
-        })
+        if rewatching {
+            return Some(ListStatus::Rewatching);
+        }
+        MAL.iter().find(|(_, n)| *n == status).map(|(s, _)| *s)
     }
+}
+
+const ANILIST: [(ListStatus, &str); 6] = [
+    (ListStatus::Watching, "CURRENT"),
+    (ListStatus::Planning, "PLANNING"),
+    (ListStatus::Completed, "COMPLETED"),
+    (ListStatus::Rewatching, "REPEATING"),
+    (ListStatus::Paused, "PAUSED"),
+    (ListStatus::Dropped, "DROPPED"),
+];
+
+const MAL: [(ListStatus, &str); 5] = [
+    (ListStatus::Watching, "watching"),
+    (ListStatus::Planning, "plan_to_watch"),
+    (ListStatus::Completed, "completed"),
+    (ListStatus::Paused, "on_hold"),
+    (ListStatus::Dropped, "dropped"),
+];
+
+fn name_of(table: &[(ListStatus, &'static str)], status: ListStatus) -> Option<&'static str> {
+    table.iter().find(|(s, _)| *s == status).map(|(_, n)| *n)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

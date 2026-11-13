@@ -114,15 +114,9 @@ impl App {
             genre: facets.genre.clone(),
             year: facets.season.as_ref().map(|(_, y)| *y).or(facets.year),
             season: facets.season.as_ref().map(|(s, _)| s.to_string()),
-            format: facets.format.map(|f| {
-                match f {
-                    "Movie" => "MOVIE",
-                    "Special" => "SPECIAL",
-                    "TV Short" => "TV_SHORT",
-                    other => other,
-                }
-                .to_string()
-            }),
+            format: facets
+                .format
+                .map(|f| mio_anilist::format::from_label(f).to_string()),
             status: facets.status.map(|s| s.anilist().to_string()),
             sort: Some("TRENDING_DESC".into()),
         })
@@ -508,7 +502,7 @@ impl App {
             self.open_status_facet();
             return;
         }
-        let now = mio_anilist::now();
+        let now = mio_util::time::unix_now();
         let today = calendar::day_of(now, calendar::local_offset());
         let (this_year, _, _) = calendar::civil(today);
         let (season, year) = calendar::season_of(today);

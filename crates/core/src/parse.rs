@@ -27,10 +27,10 @@ pub struct ParsedName {
     pub kind: Kind,
 }
 
-pub(crate) const VIDEO_EXTENSIONS: &[&str] = &[
+pub const VIDEO_EXTENSIONS: &[&str] = &[
     "mkv", "mp4", "avi", "webm", "mov", "m4v", "ts", "m2ts", "wmv", "flv", "ogv", "mpg", "mpeg",
 ];
-const SUBTITLE_EXTENSIONS: &[&str] = &["srt", "ass", "ssa", "vtt", "sub", "idx", "sup"];
+pub const SUBTITLE_EXTENSIONS: &[&str] = &["srt", "ass", "ssa", "vtt", "sub", "idx", "sup"];
 const BRACKET_CHARS: &str = "[](){}【】";
 
 pub fn re(pattern: &str) -> Regex {

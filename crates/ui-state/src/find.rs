@@ -2,14 +2,14 @@ use crate::calendar::days_from_civil;
 use mio_extensions::{Release, SEED_FLOOR, is_batch, pick_release};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Sort {
+pub enum Sort {
     Seeders,
     Newest,
     Size,
 }
 
 impl Sort {
-    pub(crate) fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
             Sort::Seeders => "Seeders",
             Sort::Newest => "Newest",
@@ -17,7 +17,7 @@ impl Sort {
         }
     }
 
-    pub(crate) fn next(self) -> Self {
+    pub fn next(self) -> Self {
         match self {
             Sort::Seeders => Sort::Newest,
             Sort::Newest => Sort::Size,
@@ -26,7 +26,7 @@ impl Sort {
     }
 }
 
-pub(crate) fn age_label(date: &str, now: i64) -> String {
+pub fn age_label(date: &str, now: i64) -> String {
     let Some(then) = parse_date(date) else {
         return String::new();
     };
@@ -41,7 +41,7 @@ pub(crate) fn age_label(date: &str, now: i64) -> String {
     }
 }
 
-pub(crate) fn parse_date(date: &str) -> Option<i64> {
+pub fn parse_date(date: &str) -> Option<i64> {
     let (day, time) = date.split_once(['T', ' ']).unwrap_or((date, ""));
     let mut parts = day.split('-');
     let (y, m, d) = (
@@ -65,7 +65,7 @@ pub(crate) fn parse_date(date: &str) -> Option<i64> {
     Some(days_from_civil(y, m, d) * 86_400 + h * 3600 + min * 60 + s)
 }
 
-pub(crate) fn count_label(n: u32) -> String {
+pub fn count_label(n: u32) -> String {
     if n < 1000 {
         return n.to_string();
     }
@@ -73,7 +73,7 @@ pub(crate) fn count_label(n: u32) -> String {
     format!("{}k", text.trim_end_matches(".0"))
 }
 
-pub(crate) fn quality_label(resolution: Option<u32>) -> String {
+pub fn quality_label(resolution: Option<u32>) -> String {
     match resolution {
         Some(2160) => "4K".into(),
         Some(r) => format!("{r}p"),
@@ -81,7 +81,7 @@ pub(crate) fn quality_label(resolution: Option<u32>) -> String {
     }
 }
 
-pub(crate) fn decode_key(release: &Release) -> Option<&'static str> {
+pub fn decode_key(release: &Release) -> Option<&'static str> {
     use mio_extensions::Codec;
     match release.codec {
         Some(Codec::Av1) => Some("av1"),
@@ -90,11 +90,11 @@ pub(crate) fn decode_key(release: &Release) -> Option<&'static str> {
     }
 }
 
-pub(crate) fn may_stutter(probe: Option<bool>, learned: Option<bool>) -> bool {
+pub fn may_stutter(probe: Option<bool>, learned: Option<bool>) -> bool {
     !probe.or(learned).unwrap_or(false)
 }
 
-pub(crate) fn chip_fits(res: u8, release: &Release) -> bool {
+pub fn chip_fits(res: u8, release: &Release) -> bool {
     match res {
         1 => release.resolution == Some(1080),
         2 => release.resolution == Some(720),
@@ -103,7 +103,7 @@ pub(crate) fn chip_fits(res: u8, release: &Release) -> bool {
     }
 }
 
-pub(crate) fn settle(releases: &[Release], batch: bool, res: u8) -> (bool, u8) {
+pub fn settle(releases: &[Release], batch: bool, res: u8) -> (bool, u8) {
     let batch = batch || (!releases.is_empty() && releases.iter().all(is_batch));
     let scope: Vec<&Release> = releases.iter().filter(|r| is_batch(r) == batch).collect();
     let res = if res == 1 && !scope.is_empty() && !scope.iter().any(|r| r.resolution == Some(1080))
@@ -115,14 +115,14 @@ pub(crate) fn settle(releases: &[Release], batch: bool, res: u8) -> (bool, u8) {
     (batch, res)
 }
 
-pub(crate) struct Rows {
-    pub(crate) shown: Vec<usize>,
-    pub(crate) best: Option<usize>,
-    pub(crate) last: Option<usize>,
+pub struct Rows {
+    pub shown: Vec<usize>,
+    pub best: Option<usize>,
+    pub last: Option<usize>,
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn layout_rows(
+pub fn layout_rows(
     releases: &[Release],
     warns: &[bool],
     batch: bool,
@@ -168,11 +168,9 @@ pub(crate) fn layout_rows(
     }
 }
 
-pub(crate) const DECODED: &str = "hw.";
+pub const DECODED: &str = "hw.";
 
-pub(crate) fn load_decoded(
-    store: &dyn mio_store::Store,
-) -> std::collections::HashMap<String, bool> {
+pub fn load_decoded(store: &dyn mio_store::Store) -> std::collections::HashMap<String, bool> {
     store
         .settings_with_prefix(DECODED)
         .unwrap_or_default()
@@ -186,7 +184,7 @@ pub(crate) fn load_decoded(
         .collect()
 }
 
-pub(crate) fn choice_of(release: &Release) -> Option<String> {
+pub fn choice_of(release: &Release) -> Option<String> {
     let group = release.group.as_ref()?;
     Some(format!(
         "{group}|{}",
@@ -196,12 +194,12 @@ pub(crate) fn choice_of(release: &Release) -> Option<String> {
     ))
 }
 
-pub(crate) struct UpNextPick {
+pub struct UpNextPick {
     pub release: Release,
     pub change: bool,
 }
 
-pub(crate) fn choose_up_next(
+pub fn choose_up_next(
     releases: &[Release],
     auto: bool,
     last: Option<(&str, Option<u32>)>,
@@ -238,7 +236,7 @@ pub(crate) fn choose_up_next(
     })
 }
 
-pub(crate) fn same_source(
+pub fn same_source(
     releases: &[Release],
     candidates: impl IntoIterator<Item = usize>,
     last: Option<(&str, Option<u32>)>,

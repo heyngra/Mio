@@ -1,5 +1,5 @@
 use super::super::App;
-use crate::browser::{BrowserState, Location, folder_meta, human_size, video_meta};
+use crate::browser::{BrowserState, Location, folder_meta, video_meta};
 use crate::icons::icon;
 use crate::input::{Input, Key};
 use crate::overlays::Kind;
@@ -7,6 +7,7 @@ use crate::screen::{Action, Screen};
 use crate::{Browse, DriveData, FileData, FilesData};
 use mio_sources::drives::{self, Place};
 use mio_sources::local::{DirEntry, EntryKind};
+use mio_util::fmt::human_size;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::path::{Path, PathBuf};
 use std::time::Duration;

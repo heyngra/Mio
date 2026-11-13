@@ -82,7 +82,7 @@ fn current_season(season: i64, now: i64, offset: i64) -> (&'static str, i64) {
 
 impl App {
     fn schedule_load(&mut self) {
-        let now = mio_anilist::now();
+        let now = mio_util::time::unix_now();
         let offset = calendar::local_offset();
         let state = &mut self.schedule;
         if state.mode == 0 {
@@ -159,7 +159,7 @@ impl App {
         if done {
             self.schedule.week_token = 0;
         }
-        let now = mio_anilist::now();
+        let now = mio_util::time::unix_now();
         let offset = calendar::local_offset();
         let (_, from) = week_start(self.schedule.week, now, offset);
         for airing in &airings {
@@ -175,7 +175,7 @@ impl App {
 
     pub(super) fn schedule_season_loaded(&mut self, page: u32, shows: Vec<Arc<Show>>, more: bool) {
         self.schedule.season_token = 0;
-        let now = mio_anilist::now();
+        let now = mio_util::time::unix_now();
         let season = current_season(self.schedule.season, now, calendar::local_offset());
         for show in &shows {
             self.meta.data.keep(show.clone());
@@ -192,7 +192,7 @@ impl App {
     }
 
     pub(super) fn schedule_failed(&mut self, token: u64) {
-        let now = mio_anilist::now();
+        let now = mio_util::time::unix_now();
         let offset = calendar::local_offset();
         if token == self.schedule.week_token {
             self.schedule.week_token = 0;
@@ -244,7 +244,7 @@ impl App {
         if self.schedule.my_list {
             let (season, year) = current_season(
                 self.schedule.season,
-                mio_anilist::now(),
+                mio_util::time::unix_now(),
                 calendar::local_offset(),
             );
             let mine: Vec<&Show> = match self.primary_list() {
@@ -294,7 +294,7 @@ impl App {
     pub(super) fn sync_schedule(&mut self) {
         self.schedule_load();
         let Some(ui) = self.ui() else { return };
-        let now = mio_anilist::now();
+        let now = mio_util::time::unix_now();
         let offset = calendar::local_offset();
         let state = &self.schedule;
         let b = ui.global::<Browse>();
@@ -509,7 +509,7 @@ impl App {
     }
 
     pub(super) fn schedule_show_clicked(&mut self, day: usize, index: usize) {
-        let now = mio_anilist::now();
+        let now = mio_util::time::unix_now();
         let id = self
             .schedule_days(now, calendar::local_offset())
             .get(day)
@@ -594,7 +594,7 @@ impl App {
             return None;
         }
         let days: Vec<usize> = self
-            .schedule_days(mio_anilist::now(), calendar::local_offset())
+            .schedule_days(mio_util::time::unix_now(), calendar::local_offset())
             .iter()
             .map(Vec::len)
             .collect();

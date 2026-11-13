@@ -7,7 +7,6 @@ mod stick;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
@@ -80,14 +79,15 @@ impl Target {
 }
 
 fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .timeout_resolve(Some(Duration::from_secs(10)))
-        .timeout_connect(Some(Duration::from_secs(10)))
-        .timeout_recv_response(Some(Duration::from_secs(30)))
-        .timeout_recv_body(Some(Duration::from_secs(30 * 60)))
-        .user_agent(concat!("Mio/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .into()
+    mio_http::agent(mio_http::Timeouts::new(10, 10, 30 * 60))
+}
+
+fn answered(response: ureq::http::Response<ureq::Body>) -> Result<ureq::Body> {
+    let status = response.status();
+    if !status.is_success() {
+        bail!("the server answered {status}");
+    }
+    Ok(response.into_body())
 }
 
 fn url(base: &str, name: &str) -> String {
@@ -95,14 +95,16 @@ fn url(base: &str, name: &str) -> String {
 }
 
 pub fn fetch_manifest(base: &str, sha256: Option<&str>) -> Result<Manifest> {
-    let body = agent()
-        .get(url(base, "manifest.json"))
-        .call()
-        .with_context(|| format!("cannot reach {base}"))?
-        .into_body()
-        .with_config()
-        .limit(64 * 1024)
-        .read_to_vec()?;
+    let body = answered(
+        agent()
+            .get(url(base, "manifest.json"))
+            .call()
+            .with_context(|| format!("cannot reach {base}"))?,
+    )
+    .with_context(|| format!("cannot reach {base}"))?
+    .with_config()
+    .limit(64 * 1024)
+    .read_to_vec()?;
     if let Some(want) = sha256
         && !mio_util::hex::to_hex(&Sha256::digest(&body)).eq_ignore_ascii_case(want)
     {
@@ -121,14 +123,16 @@ fn download(
     progress: &mut dyn FnMut(Progress),
     sink: &mut dyn FnMut(&[u8]) -> Result<()>,
 ) -> Result<()> {
-    let mut reader = agent
-        .get(url)
-        .call()
-        .with_context(|| format!("cannot download {url}"))?
-        .into_body()
-        .into_with_config()
-        .limit(want.size + 1)
-        .reader();
+    let mut reader = answered(
+        agent
+            .get(url)
+            .call()
+            .with_context(|| format!("cannot download {url}"))?,
+    )
+    .with_context(|| format!("cannot download {url}"))?
+    .into_with_config()
+    .limit(want.size + 1)
+    .reader();
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; MIB];
     let mut done = 0u64;

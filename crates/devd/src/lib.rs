@@ -9,7 +9,9 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
+
+use mio_util::backoff::Backoff;
 
 use anyhow::{Context, Result};
 use mio_dev::http::{Request, respond, respond_error, respond_json, stream_head};
@@ -117,30 +119,25 @@ impl Default for Config {
     }
 }
 
-#[derive(Debug, Default, Clone, Copy)]
-pub struct Cooldown {
-    until: Option<Instant>,
-    step: Duration,
+struct Cooldown(Backoff);
+
+impl Default for Cooldown {
+    fn default() -> Self {
+        Self(Backoff::new(COOLDOWN_MIN, COOLDOWN_MAX))
+    }
 }
 
 impl Cooldown {
-    pub fn wait(&self, now: Instant) -> Option<Duration> {
-        self.until
-            .and_then(|u| u.checked_duration_since(now))
-            .filter(|d| !d.is_zero())
+    fn wait(&self, now: Instant) -> Option<Duration> {
+        self.0.wait(now)
     }
 
-    pub fn failed(&mut self, now: Instant) {
-        self.step = if self.step.is_zero() {
-            COOLDOWN_MIN
-        } else {
-            (self.step * 2).min(COOLDOWN_MAX)
-        };
-        self.until = Some(now + self.step);
+    fn failed(&mut self, now: Instant) {
+        self.0.fail(now);
     }
 
-    pub fn reset(&mut self) {
-        *self = Self::default();
+    fn reset(&mut self) {
+        self.0.reset();
     }
 }
 
@@ -186,9 +183,7 @@ impl Drop for Slot {
 }
 
 pub(crate) fn now_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
+    mio_util::time::unix_now().max(0) as u64
 }
 
 fn load_tls(cert: &str, key: &str) -> Result<(Arc<ServerConfig>, String)> {
