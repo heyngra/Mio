@@ -31,10 +31,67 @@ impl App {
     }
 
     pub(crate) fn sync_player(&mut self) {
+        self.sync_player_slow();
+        self.sync_player_fast();
+    }
+
+    pub(crate) fn auto_skip_now(&mut self) {
+        if self.screen == crate::screen::Screen::Player {
+            let position = self.player.position().unwrap_or(0.0);
+            self.auto_skip(position);
+        }
+    }
+
+    fn sync_player_slow(&mut self) {
         let Some(ui) = self.ui() else { return };
         let Some((title, subtitle)) = self.live.playing.as_ref().map(|p| p.header.clone()) else {
             return;
         };
+        let p = ui.global::<Player>();
+        let controls = self.overlay_visible();
+        p.set_title(title.into());
+        p.set_subtitle(subtitle.into());
+        p.set_paused(self.live.state.paused);
+        p.set_loading(!self.live.state.loaded);
+        p.set_error(self.live.state.error.clone().unwrap_or_default().into());
+        p.set_controls(controls);
+        p.set_speed(self.live.tune.speed_label().into());
+        p.set_volume(self.prefs.volume as f32 / 100.0);
+        p.set_muted(self.prefs.muted);
+        p.set_volume_icon(icon(volume_icon(self.prefs.muted, self.prefs.volume)));
+        let (release, status, ready) = self.upnext.card();
+        p.set_next_release(release.into());
+        p.set_next_status(status.into());
+        p.set_next_ready(ready);
+        p.set_has_next(self.live.playing.as_ref().is_some_and(|p| p.next.is_some()));
+        p.set_has_episodes(self.has_episodes());
+        p.set_has_subs(!self.live.state.sub_tracks.is_empty());
+        p.set_buffering(
+            self.live.state.loaded && (self.live.state.buffering || self.view.seek_slow),
+        );
+        p.set_buffer_percent(if self.live.state.buffering {
+            self.live.state.buffer_percent as i32
+        } else {
+            0
+        });
+        let duration = self.live.state.duration;
+        let key = (self.live.state.chapters.len(), duration.to_bits());
+        if self.view.segs_key != Some(key) {
+            self.view.segs_key = Some(key);
+            let segs: Vec<Seg> = segments(&self.live.state.chapters, duration)
+                .into_iter()
+                .map(|(start, end)| Seg { start, end })
+                .collect();
+            p.set_segs(ModelRc::new(VecModel::from(segs)));
+        }
+        self.raise_subtitles(controls);
+    }
+
+    pub(crate) fn sync_player_fast(&mut self) {
+        let Some(ui) = self.ui() else { return };
+        if self.live.playing.is_none() {
+            return;
+        }
         let p = ui.global::<Player>();
         let position = self.player.position().unwrap_or(0.0);
         let duration = self.live.state.duration;
@@ -43,16 +100,10 @@ impl App {
             None if duration > 0.0 => (position / duration).clamp(0.0, 1.0) as f32,
             None => 0.0,
         };
-        let controls = self.overlay_visible();
-        p.set_title(title.into());
-        p.set_subtitle(subtitle.into());
-        p.set_paused(self.live.state.paused);
-        p.set_loading(!self.live.state.loaded);
-        p.set_error(self.live.state.error.clone().unwrap_or_default().into());
-        p.set_controls(controls);
         p.set_position(fraction);
         let mpv_until = self.player.buffered_until();
-        let buffered = match self.stream_buffer() {
+        let stream = self.stream_buffer();
+        let buffered = match &stream {
             Some(held) => crate::stream::buffered_fraction(
                 position,
                 duration,
@@ -74,33 +125,12 @@ impl App {
                 .unwrap_or_default()
                 .into(),
         );
-        p.set_speed(self.live.tune.speed_label().into());
-        p.set_volume(self.prefs.volume as f32 / 100.0);
-        p.set_muted(self.prefs.muted);
-        p.set_volume_icon(icon(volume_icon(self.prefs.muted, self.prefs.volume)));
-        let (release, status, ready) = self.upnext.card();
-        p.set_next_release(release.into());
-        p.set_next_status(status.into());
-        p.set_next_ready(ready);
-        p.set_has_next(self.live.playing.as_ref().is_some_and(|p| p.next.is_some()));
-        p.set_has_episodes(self.has_episodes());
-        p.set_has_subs(!self.live.state.sub_tracks.is_empty());
         p.set_skip_visible(
             skip(&self.live.state.chapters, position).is_some() && !self.prefs.auto_skip,
         );
         p.set_skip_label(skip_label(&self.live.state.chapters, position).into());
-        self.auto_skip(position);
-        p.set_buffering(
-            self.live.state.loaded && (self.live.state.buffering || self.view.seek_slow),
-        );
-        p.set_buffer_percent(if self.live.state.buffering {
-            self.live.state.buffer_percent as i32
-        } else {
-            0
-        });
-        let (speed, peers) = self
-            .stream_buffer()
-            .map_or_else(Default::default, |s| buffer_pill(s.down_bps, s.peers));
+        let (speed, peers) =
+            stream.map_or_else(Default::default, |s| buffer_pill(s.down_bps, s.peers));
         p.set_buffer_speed(speed.into());
         p.set_buffer_peers(peers.into());
         let stats = if self.show_stats {
@@ -109,16 +139,6 @@ impl App {
             String::new()
         };
         p.set_stats(stats.into());
-
-        let key = (self.live.state.chapters.len(), duration.to_bits());
-        if self.view.segs_key != Some(key) {
-            self.view.segs_key = Some(key);
-            let segs: Vec<Seg> = segments(&self.live.state.chapters, duration)
-                .into_iter()
-                .map(|(start, end)| Seg { start, end })
-                .collect();
-            p.set_segs(ModelRc::new(VecModel::from(segs)));
-        }
 
         let next = self.live.playing.as_ref().and_then(|p| p.next.clone());
         match (self.next_card(), next) {
@@ -136,7 +156,6 @@ impl App {
             }
             _ => p.set_next_open(false),
         }
-        self.raise_subtitles(controls);
     }
 
     pub(super) fn raise_subtitles(&mut self, controls: bool) {
@@ -274,6 +293,7 @@ impl App {
             wait,
             |app| &mut app.view.next,
             |app| {
+                app.auto_skip_now();
                 app.sync_player();
                 app.retime();
             },

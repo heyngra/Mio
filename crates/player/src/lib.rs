@@ -103,7 +103,7 @@ struct Inner {
 
 struct Core {
     mpv: Mpv,
-    state: Mutex<State>,
+    state: Mutex<Arc<State>>,
     info: Mutex<Info>,
     position: AtomicU64,
     cached: AtomicU64,
@@ -407,7 +407,7 @@ impl Core {
             Command::Load { path, start, cache } => {
                 self.pending_subs.lock().unwrap().clear();
                 self.set_demuxer_cache(cache);
-                self.state.lock().unwrap().reset_for_load();
+                Arc::make_mut(&mut self.state.lock().unwrap()).reset_for_load();
                 self.video_logged.store(false, Ordering::Release);
                 let _ = self.set_position(None);
                 *self.info.lock().unwrap() = Info::default();
@@ -419,7 +419,7 @@ impl Core {
                     self.mpv.command(&["loadfile", &path, "replace"])
                 };
                 if let Err(e) = &result {
-                    self.state.lock().unwrap().error = Some(e.to_string());
+                    Arc::make_mut(&mut self.state.lock().unwrap()).error = Some(e.to_string());
                     self.notify();
                 }
                 result
@@ -498,13 +498,13 @@ impl Core {
             let any = !events.is_empty();
             let mut changed = false;
             let (loaded, playing) = if any {
-                let mut state = self.state.lock().unwrap().clone();
+                let mut state = State::clone(&self.state.lock().unwrap());
                 for event in events {
                     changed |= self.apply(&mut state, event);
                 }
                 let flags = (state.loaded, state.loaded && !state.paused && !state.ended);
                 if changed {
-                    *self.state.lock().unwrap() = state;
+                    *self.state.lock().unwrap() = Arc::new(state);
                 }
                 flags
             } else {
@@ -598,7 +598,7 @@ impl Player {
 
         let core = Arc::new(Core {
             mpv,
-            state: Mutex::new(State::default()),
+            state: Mutex::new(Arc::default()),
             info: Mutex::new(Info::default()),
             position: AtomicU64::new(f64::NAN.to_bits()),
             cached: AtomicU64::new(f64::NAN.to_bits()),
@@ -656,17 +656,21 @@ impl Player {
         self.inner.core.mpv.destroy_render_context();
     }
 
-    pub fn pump(&self) -> State {
-        let core = &self.inner.core;
-        core.events_pending.store(false, Ordering::Release);
-        core.state.lock().unwrap().clone()
+    pub fn state(&self) -> Arc<State> {
+        Arc::clone(&self.inner.core.state.lock().unwrap())
     }
 
-    pub fn poll_state(&self) -> Option<State> {
+    pub fn pump(&self) -> Arc<State> {
+        let core = &self.inner.core;
+        core.events_pending.store(false, Ordering::Release);
+        self.state()
+    }
+
+    pub fn poll_state(&self) -> Option<Arc<State>> {
         let core = &self.inner.core;
         core.events_pending
             .swap(false, Ordering::AcqRel)
-            .then(|| core.state.lock().unwrap().clone())
+            .then(|| self.state())
     }
 
     pub fn frame_pending(&self) -> bool {

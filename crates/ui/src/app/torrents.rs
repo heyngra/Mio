@@ -74,6 +74,8 @@ pub(super) struct Torrents {
     stats: Stats,
     samples: VecDeque<u64>,
     timer: slint::Timer,
+    idle_timer: slint::Timer,
+    paused: bool,
     pushed_speed: String,
     pieces: OnceCell<Rc<VecModel<i32>>>,
     history_rows: Option<Vec<(String, String)>>,
@@ -125,6 +127,8 @@ impl Torrents {
             stats: Stats::default(),
             samples: VecDeque::new(),
             timer: slint::Timer::default(),
+            idle_timer: slint::Timer::default(),
+            paused: false,
             pushed_speed: String::new(),
             pieces: OnceCell::new(),
             history_rows: None,
@@ -133,6 +137,15 @@ impl Torrents {
             history_loaded: false,
             subs: None,
         }
+    }
+
+    pub(super) fn quiet(&self) -> bool {
+        self.current.is_none()
+            && self.resolving.is_none()
+            && self.meta.is_none()
+            && self.subs.is_none()
+            && !self.waiting
+            && self.reopen.is_none()
     }
 
     pub(super) fn is_open(&self) -> bool {

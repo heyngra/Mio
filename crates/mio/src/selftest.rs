@@ -132,11 +132,8 @@ pub fn run(args: Args, remote: Remote, input: Option<PathBuf>) {
     remote.open(input);
     let started = Instant::now();
     loop {
-        let (loaded, error) = remote
-            .state
-            .lock()
-            .map(|s| (s.loaded, s.error.clone()))
-            .unwrap_or_default();
+        let st = remote.player.state();
+        let (loaded, error) = (st.loaded, st.error.clone());
         if let Some(e) = error {
             return fail(&format!("mpv could not play the input: {e}"));
         }
@@ -158,7 +155,7 @@ pub fn run(args: Args, remote: Remote, input: Option<PathBuf>) {
         std::thread::sleep(Duration::from_millis(50));
     }
     {
-        let st = remote.state.lock().map(|s| s.clone()).unwrap_or_default();
+        let st = remote.player.state();
         println!(
             "selftest: tracks audio={} sub={} chapters={} opening={:?}",
             st.audio_tracks.len(),
@@ -213,9 +210,9 @@ pub fn run(args: Args, remote: Remote, input: Option<PathBuf>) {
         "selftest: step measuring idle (+{:.1}s)",
         t0.elapsed().as_secs_f64()
     );
-    let paused_before = remote.state.lock().map(|s| s.paused).unwrap_or(false);
+    let paused_before = remote.player.state().paused;
     let idle = measure(&counters, phase_secs, "paused");
-    let paused_after = remote.state.lock().map(|s| s.paused).unwrap_or(false);
+    let paused_after = remote.player.state().paused;
     println!(
         "selftest: pause state before={paused_before} after={paused_after} position={:?}",
         remote.player.position()
