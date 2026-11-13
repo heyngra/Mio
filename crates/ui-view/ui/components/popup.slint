@@ -1,0 +1,33 @@
+import { Theme } from "../theme.slint";
+import { DialogCard } from "dialog.slint";
+
+export component PopupSheet inherits Rectangle {
+    in property <bool> scrim: true;
+    in property <length> card-w;
+    in property <length> card-h;
+    in property <length> card-x: (root.width - root.card-w) / 2;
+    in property <length> card-y: (root.height - root.card-h) / 2;
+    in property <length> card-radius: 28px;
+    in property <length> card-blur: 80px;
+    in property <length> card-offset-y: 30px;
+    in property <bool> card-clip: false;
+    callback dismiss();
+    background: root.scrim ? Theme.scrim : transparent;
+    TouchArea {
+        clicked => {
+            root.dismiss();
+        }
+    }
+    DialogCard {
+        x: root.card-x;
+        y: root.card-y;
+        width: root.card-w;
+        height: root.card-h;
+        border-radius: root.card-radius;
+        drop-shadow-blur: root.card-blur;
+        drop-shadow-offset-y: root.card-offset-y;
+        clip: root.card-clip;
+        TouchArea { }
+        @children
+    }
+}

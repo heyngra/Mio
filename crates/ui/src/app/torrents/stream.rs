@@ -6,9 +6,9 @@ use super::Torrents;
 use super::add::file_key;
 use super::add::next_target;
 use super::screen::speed_text;
-use crate::Overlay;
 use crate::overlays::{Kind, Toast};
 use crate::screen::Screen;
+use crate::{Overlay, OverlayKind};
 use mio_core::batch::{BatchFile, Wanted, next_file, pick_episode};
 use mio_core::media::MediaKey;
 use mio_core::parse::parse_filename;
@@ -96,7 +96,7 @@ impl App {
         };
         let engine = self.torrent_engine();
         if let Some(ui) = self.ui() {
-            ui.global::<Overlay>().set_open(0);
+            ui.global::<Overlay>().set_open(OverlayKind::None);
         }
         let videos = meta.videos().count();
         let title = if meta.name.is_empty() {

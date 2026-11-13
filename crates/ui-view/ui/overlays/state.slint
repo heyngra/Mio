@@ -1,8 +1,8 @@
-import { ReleaseData, PickerSourceData, OutputData, TorrentFileData } from "../types.slint";
+import { OverlayKind, ReleaseData, PickerSourceData, OutputData, TorrentFileData } from "../types.slint";
 import { TileData } from "quick-settings.slint";
 
 export global Overlay {
-    in-out property <int> open;
+    in-out property <OverlayKind> open;
 
     in property <string> clock;
     in property <string> date;

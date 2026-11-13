@@ -2,8 +2,9 @@ use mio_accounts::{Change, Entry, ListStatus, Provider};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use super::listwrite::today;
+use super::menu::{MenuKey, menu_key};
 use super::{App, with_app};
-use crate::input::{Input, Key};
+use crate::input::Input;
 use crate::{FacetChip, ListMenu};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -193,13 +194,11 @@ impl App {
             return false;
         };
         let len = self.menu_len(menu);
-        let focus = menu.focus;
-        match input.key {
-            Key::Up => self.set_menu_focus((focus + len - 1) % len),
-            Key::Down => self.set_menu_focus((focus + 1) % len),
-            Key::Enter | Key::Space => self.list_menu_picked(focus),
-            Key::Escape | Key::Backspace => self.close_list_menu(),
-            _ => {}
+        let mut focus = menu.focus;
+        match menu_key(&mut focus, len, true, input) {
+            MenuKey::Pick(index) => self.list_menu_picked(index),
+            MenuKey::Close => self.close_list_menu(),
+            MenuKey::Moved => self.set_menu_focus(focus),
         }
         true
     }

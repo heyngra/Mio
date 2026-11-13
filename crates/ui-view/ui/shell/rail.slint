@@ -2,6 +2,16 @@ import { Theme } from "../theme.slint";
 import { Icon } from "../components/icon.slint";
 import { Icons } from "../icons.slint";
 
+export enum RailItem {
+    home,
+    search,
+    library,
+    schedule,
+    files,
+    torrents,
+    settings,
+}
+
 component NavItem inherits Rectangle {
     in property <image> icon;
     in property <string> label;
@@ -66,11 +76,11 @@ component NavItem inherits Rectangle {
 }
 
 export component Rail inherits Rectangle {
-    in property <int> active;
+    in property <RailItem> active;
     in property <int> torrents: 0;
     in property <bool> show-schedule: false;
     in property <bool> show-torrents: false;
-    callback navigate(int);
+    callback navigate(RailItem);
     width: 92px;
     background: Theme.bg;
     Rectangle {
@@ -114,7 +124,7 @@ export component Rail inherits Rectangle {
                 }
                 TouchArea {
                     clicked => {
-                        root.navigate(0);
+                        root.navigate(RailItem.home);
                     }
                 }
             }
@@ -122,50 +132,50 @@ export component Rail inherits Rectangle {
         NavItem {
             icon: Icons.house;
             label: @tr("Home");
-            on: root.active == 0;
+            on: root.active == RailItem.home;
             clicked => {
-                root.navigate(0);
+                root.navigate(RailItem.home);
             }
         }
         NavItem {
             icon: Icons.search;
             label: @tr("Search");
-            on: root.active == 1;
+            on: root.active == RailItem.search;
             clicked => {
-                root.navigate(1);
+                root.navigate(RailItem.search);
             }
         }
         NavItem {
             icon: Icons.library-big;
             label: @tr("Library");
-            on: root.active == 2;
+            on: root.active == RailItem.library;
             clicked => {
-                root.navigate(2);
+                root.navigate(RailItem.library);
             }
         }
         if root.show-schedule: NavItem {
             icon: Icons.calendar-days;
             label: @tr("Schedule");
-            on: root.active == 3;
+            on: root.active == RailItem.schedule;
             clicked => {
-                root.navigate(3);
+                root.navigate(RailItem.schedule);
             }
         }
         NavItem {
             icon: Icons.hard-drive;
             label: @tr("Files");
-            on: root.active == 4;
+            on: root.active == RailItem.files;
             clicked => {
-                root.navigate(4);
+                root.navigate(RailItem.files);
             }
         }
         if root.show-torrents: NavItem {
             icon: Icons.magnet;
             label: @tr("Torrents");
-            on: root.active == 5;
+            on: root.active == RailItem.torrents;
             badge: root.torrents;
             clicked => {
-                root.navigate(5);
+                root.navigate(RailItem.torrents);
             }
         }
         Rectangle {
@@ -174,9 +184,9 @@ export component Rail inherits Rectangle {
         NavItem {
             icon: Icons.settings;
             label: @tr("Settings");
-            on: root.active == 6;
+            on: root.active == RailItem.settings;
             clicked => {
-                root.navigate(6);
+                root.navigate(RailItem.settings);
             }
         }
     }

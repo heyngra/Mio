@@ -1,13 +1,13 @@
 use mio_store::torrent_history;
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::ComponentHandle;
 
 use super::listui::ListTarget;
+use super::menu::{MenuKey, menu_items, menu_key};
 use super::{App, with_app};
-use crate::icons::icon;
-use crate::input::{Input, Key};
+use crate::LibraryMenu;
+use crate::input::Input;
 use crate::overlays::{Kind, Toast};
 use crate::screen::{Action, Screen};
-use crate::{LibraryMenu, MenuItem};
 
 const OPEN: &str = "Open";
 const ADD: &str = "Add to list";
@@ -27,23 +27,15 @@ impl App {
             g.set_open(false);
             return;
         };
-        let items: Vec<MenuItem> = menu
-            .items
-            .iter()
-            .map(|label| {
-                let glyph = match *label {
-                    OPEN => "play",
-                    ADD => "list-plus",
-                    _ => "trash-2",
-                };
-                MenuItem {
-                    label: (*label).into(),
-                    icon: icon(glyph),
-                    danger: *label == DELETE,
-                }
-            })
-            .collect();
-        g.set_items(ModelRc::new(VecModel::from(items)));
+        let items = menu_items(menu.items.iter().map(|label| {
+            let glyph = match *label {
+                OPEN => "play",
+                ADD => "list-plus",
+                _ => "trash-2",
+            };
+            (*label, glyph, *label == DELETE)
+        }));
+        g.set_items(items);
         g.set_focused(menu.focus as i32);
         g.set_open(true);
     }
@@ -67,22 +59,11 @@ impl App {
         let Some(menu) = &mut self.modals.library_menu else {
             return false;
         };
-        let last = menu.items.len().saturating_sub(1);
-        match input.key {
-            Key::Up => menu.focus = menu.focus.saturating_sub(1),
-            Key::Down => menu.focus = (menu.focus + 1).min(last),
-            Key::Enter | Key::Space => {
-                let focus = menu.focus;
-                self.library_menu_pick(focus);
-                return true;
-            }
-            Key::Escape | Key::Backspace => {
-                self.close_library_menu();
-                return true;
-            }
-            _ => {}
+        match menu_key(&mut menu.focus, menu.items.len(), false, input) {
+            MenuKey::Pick(index) => self.library_menu_pick(index),
+            MenuKey::Close => self.close_library_menu(),
+            MenuKey::Moved => self.sync_library_menu(),
         }
-        self.sync_library_menu();
         true
     }
 

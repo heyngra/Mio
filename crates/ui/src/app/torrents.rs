@@ -17,7 +17,7 @@ mod history;
 mod screen;
 mod stream;
 use self::add::FIELD;
-pub(crate) use self::add::{ADD, FILES, wire};
+pub(crate) use self::add::wire;
 pub(crate) use self::stream::{batch_files, buffer_pill};
 
 #[derive(Debug, Clone)]
