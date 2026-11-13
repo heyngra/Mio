@@ -1,10 +1,8 @@
 pub mod crypt;
+mod file;
 pub mod keys;
 pub mod machine_id;
 mod memory;
-mod secure;
-#[cfg(feature = "sqlite")]
-mod sqlite;
 pub mod torrent_history;
 
 use std::path::{Path, PathBuf};
@@ -13,11 +11,9 @@ use anyhow::Result;
 use mio_core::media::MediaKey;
 
 pub use crypt::{DeviceKeys, Salt, derive, load_or_create_salt};
+pub use file::{FileStore, out_of_space};
 pub use keys::AliasStore;
 pub use memory::MemoryStore;
-pub use secure::{SecureStore, out_of_space};
-#[cfg(feature = "sqlite")]
-pub use sqlite::SqliteStore;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct WatchRecord {
@@ -230,15 +226,6 @@ pub(crate) mod tests {
     fn memory_store_contract() {
         let store = MemoryStore::new();
         assert!(!store.is_persistent());
-        run_all(&store);
-        blobs_contract(&store);
-    }
-
-    #[cfg(feature = "sqlite")]
-    #[test]
-    fn sqlite_store_contract() {
-        let store = SqliteStore::open_in_memory().unwrap();
-        assert!(store.is_persistent());
         run_all(&store);
         blobs_contract(&store);
     }

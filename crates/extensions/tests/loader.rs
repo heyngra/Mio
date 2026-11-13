@@ -5,7 +5,7 @@ use std::sync::Arc;
 use common::Server;
 use mio_extensions::http::Http;
 use mio_extensions::loader::{Hosts, Loader};
-use mio_store::{SqliteStore, Store};
+use mio_store::{MemoryStore, Store};
 
 fn hosts(base: &str) -> Hosts {
     Hosts {
@@ -25,7 +25,7 @@ fn loader(store: &Arc<dyn Store>, base: &str) -> Loader {
 }
 
 fn store() -> Arc<dyn Store> {
-    Arc::new(SqliteStore::open_in_memory().unwrap())
+    Arc::new(MemoryStore::new())
 }
 
 fn repository(server: &Server, version: &str) {

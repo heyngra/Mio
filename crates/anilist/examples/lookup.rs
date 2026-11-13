@@ -6,7 +6,7 @@ use std::time::Duration;
 use mio_anilist::{Ask, Event, Filter, Service, now, queries};
 use mio_core::library::build_library;
 use mio_core::media::FileEntry;
-use mio_store::{SqliteStore, Store};
+use mio_store::{MemoryStore, Store};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -25,7 +25,7 @@ fn main() {
             q.title, q.season, q.files
         );
     }
-    let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
     let (tx, rx) = channel();
     let tx = std::sync::Mutex::new(tx);
     let service = Service::start(store, move |e| {
@@ -68,7 +68,7 @@ fn main() {
 }
 
 fn ask(flag: &str, value: String) {
-    let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
     let (tx, rx) = channel();
     let tx = std::sync::Mutex::new(tx);
     let service = Service::start(store, move |e| {

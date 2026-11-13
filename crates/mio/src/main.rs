@@ -9,28 +9,18 @@ use std::sync::atomic::Ordering;
 
 use mio_player::PlayerConfig;
 use mio_store::machine_id::{machine_id, read_hardware_ids};
-use mio_store::{MemoryStore, SecureStore, Store, derive, load_or_create_salt};
+use mio_store::{FileStore, MemoryStore, Store, derive, load_or_create_salt};
 use mio_system::stick::Stick;
 use mio_ui::{DataState, Deps};
 
-#[cfg(feature = "desktop")]
 fn open_folder_store(dir: &Path) -> Arc<dyn Store> {
-    match mio_store::SqliteStore::open(&dir.join("mio.db")) {
+    match FileStore::open_plain(dir) {
         Ok(store) => Arc::new(store),
         Err(e) => {
             eprintln!("mio: cannot open the store in {}: {e:#}", dir.display());
             Arc::new(MemoryStore::new())
         }
     }
-}
-
-#[cfg(not(feature = "desktop"))]
-fn open_folder_store(dir: &Path) -> Arc<dyn Store> {
-    eprintln!(
-        "mio: this build has no desktop store, so nothing from {} is saved",
-        dir.display()
-    );
-    Arc::new(MemoryStore::new())
 }
 
 type Opened = (Arc<dyn Store>, DataState, Option<Stick>, Option<PathBuf>);
@@ -49,7 +39,7 @@ fn open_stick_store(mount: &Path) -> Opened {
         return ram(DataState::NoRoom);
     };
     let root = mount.join("mio");
-    let opened = (|| -> anyhow::Result<(SecureStore, PathBuf)> {
+    let opened = (|| -> anyhow::Result<(FileStore, PathBuf)> {
         let salt = load_or_create_salt(&root.join("install-salt"))?;
         stick.id = Some(salt.to_vec());
         let machine = machine_id(&read_hardware_ids());
@@ -60,7 +50,7 @@ fn open_stick_store(mount: &Path) -> Opened {
         }
         let keys = derive(machine.as_ref(), &salt);
         let dir = root.join("machines").join(&keys.dir_name);
-        Ok((SecureStore::open(&dir, &keys)?, dir))
+        Ok((FileStore::open(&dir, &keys)?, dir))
     })();
     match opened {
         Ok((store, dir)) => {

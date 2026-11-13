@@ -1,6 +1,6 @@
 use std::sync::mpsc;
 
-use mio_store::SqliteStore;
+use mio_store::MemoryStore;
 
 use super::*;
 
@@ -32,7 +32,7 @@ fn worker(store: Arc<dyn Store>) -> (Worker, mpsc::Receiver<Event>) {
 
 #[test]
 fn offline_lookups_answer_from_the_cache_and_say_the_rest_must_wait() {
-    let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
     let show = Show {
         id: 7,
         romaji: "Show".into(),
@@ -76,7 +76,7 @@ fn offline_lookups_answer_from_the_cache_and_say_the_rest_must_wait() {
 
 #[test]
 fn kitsu_fills_gaps_and_replaces_descriptions_of_other_episodes() {
-    let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
     let (mut worker, _events) = worker(store);
     let info = |image: &str, synopsis: &str| EpisodeInfo {
         title: "Part".into(),
@@ -123,7 +123,7 @@ fn kitsu_fills_gaps_and_replaces_descriptions_of_other_episodes() {
 
 #[test]
 fn a_fully_cached_library_needs_no_network() {
-    let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
     let show = Show {
         id: 7,
         fetched_at: now(),
@@ -211,7 +211,7 @@ fn the_cancelled_tokens_do_not_grow_past_64() {
 
 #[test]
 fn offline_schedules_come_from_the_cache() {
-    let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
     let airing = Airing {
         episode: 3,
         at: 100,
@@ -258,7 +258,7 @@ fn offline_schedules_come_from_the_cache() {
 
 #[test]
 fn a_refusal_of_one_source_asks_the_other() {
-    let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
     let (mut worker, _events) = worker(store);
     let refused = |_: &mut Worker| -> anyhow::Result<i32> { Err(anyhow::anyhow!("HTTP 503")) };
     let offline = |_: &mut Worker| -> anyhow::Result<i32> {
@@ -289,7 +289,7 @@ fn a_refusal_of_one_source_asks_the_other() {
 
 #[test]
 fn a_match_made_while_anilist_was_away_is_checked_again() {
-    let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
     let show = Show {
         id: -7,
         full: true,
@@ -318,7 +318,7 @@ fn a_match_made_while_anilist_was_away_is_checked_again() {
 
 #[test]
 fn a_miss_made_while_anilist_was_away_is_not_kept() {
-    let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
     save(
         &*store,
         &found_blob("new#1"),
@@ -357,7 +357,7 @@ fn a_show_from_jikan_is_stale_at_once() {
 
 #[test]
 fn offline_art_comes_from_the_cache_only() {
-    let store = SqliteStore::open_in_memory().unwrap();
+    let store = MemoryStore::new();
     let gate = Gate::default();
     gate.fail(0);
     let mut http = Http::new(http::agent());
@@ -417,7 +417,7 @@ fn an_opened_show_outranks_the_same_show_wanted_in_the_background() {
 
 #[test]
 fn known_shows_answer_from_the_cache_and_only_stale_ones_go_out() {
-    let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
     let fresh = Show {
         id: 7,
         full: true,
@@ -452,7 +452,7 @@ fn known_shows_answer_from_the_cache_and_only_stale_ones_go_out() {
 
 #[test]
 fn cached_shelves_that_cannot_be_refreshed_still_report_the_failure() {
-    let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
     save(
         &*store,
         &shelves_blob("home"),
@@ -562,7 +562,7 @@ fn work_put_off_while_offline_runs_once_the_network_is_back() {
 
 #[test]
 fn an_opened_show_is_answered_on_the_page_thread() {
-    let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
     let cached = Show {
         id: 9,
         full: true,
@@ -583,7 +583,7 @@ fn an_opened_show_is_answered_on_the_page_thread() {
 
 #[test]
 fn a_cached_page_needs_no_network_and_an_expired_one_stands_in_while_offline() {
-    let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
     let (mut worker, events) = worker(store.clone());
     let filter = Filter {
         search: "frieren".into(),
@@ -632,7 +632,7 @@ fn a_cached_page_needs_no_network_and_an_expired_one_stands_in_while_offline() {
 
 #[test]
 fn a_page_still_in_memory_is_answered_without_waiting_in_the_queue() {
-    let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
     let (tx, rx) = mpsc::channel();
     let tx = Mutex::new(tx);
     let service = Service::start(store.clone(), move |e| {
@@ -690,7 +690,7 @@ fn the_offline_pause_starts_short_and_grows() {
 
 #[test]
 fn a_show_asked_while_offline_is_kept_until_the_gate_reopens() {
-    let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
     let (mut worker, rx) = worker(store);
     let reopens = worker.gate.reopens().unwrap();
     worker.shows(&[42], Priority::Page);

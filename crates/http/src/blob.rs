@@ -31,7 +31,7 @@ pub fn save_json<T: Serialize>(store: &dyn Store, name: &str, value: &T) {
 mod tests {
     use std::sync::Arc;
 
-    use mio_store::SqliteStore;
+    use mio_store::MemoryStore;
 
     use super::*;
 
@@ -43,7 +43,7 @@ mod tests {
 
     #[test]
     fn json_survives_a_round_trip_and_garbage_reads_as_missing() {
-        let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
+        let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
         assert_eq!(load_json::<Vec<u32>>(&*store, "x"), None);
         save_json(&*store, "x", &vec![1u32, 2]);
         assert_eq!(load_json::<Vec<u32>>(&*store, "x"), Some(vec![1, 2]));

@@ -198,7 +198,7 @@ impl Pages {
 
 #[cfg(test)]
 mod tests {
-    use mio_store::SqliteStore;
+    use mio_store::MemoryStore;
 
     use super::*;
 
@@ -222,7 +222,7 @@ mod tests {
 
     #[test]
     fn the_same_search_typed_differently_finds_the_same_page() {
-        let store = SqliteStore::open_in_memory().unwrap();
+        let store = MemoryStore::new();
         let pages = Pages::default();
         pages.put(
             &store,
@@ -250,7 +250,7 @@ mod tests {
         assert!((SEARCH_TTL..=SEARCH_TTL * 5 / 4).contains(&found));
         assert!(ttl(&Filter::default(), false) >= CATALOG_TTL);
         assert!(ttl(&search("zzzz"), true) <= EMPTY_TTL * 5 / 4);
-        let store = SqliteStore::open_in_memory().unwrap();
+        let store = MemoryStore::new();
         let pages = Pages::default();
         pages.put(&store, &search("zzzz"), 1, &[], false, at, false);
         assert!(pages.peek(&search("zzzz"), 1, at + 60).is_some());
@@ -260,7 +260,7 @@ mod tests {
 
     #[test]
     fn pages_survive_a_restart_but_borrowed_ones_do_not() {
-        let store = SqliteStore::open_in_memory().unwrap();
+        let store = MemoryStore::new();
         Pages::default().put(
             &store,
             &search("frieren"),
@@ -280,7 +280,7 @@ mod tests {
 
     #[test]
     fn a_page_saved_under_another_filter_is_not_taken() {
-        let store = SqliteStore::open_in_memory().unwrap();
+        let store = MemoryStore::new();
         let key = Key::new(&search("frieren"), 1);
         save(
             &store,
@@ -302,7 +302,7 @@ mod tests {
 
     #[test]
     fn memory_keeps_the_most_recently_used_pages() {
-        let store = SqliteStore::open_in_memory().unwrap();
+        let store = MemoryStore::new();
         let pages = Pages::default();
         for n in 0..KEPT_IN_MEMORY {
             pages.put(&store, &search(&format!("q{n}")), 1, &[], false, 100, true);

@@ -16,7 +16,7 @@ use mio_extensions::runtime::Config;
 use mio_extensions::{
     Extensions, Options, Prefs, SearchOutcome, SearchRequest, build_query, pick_release,
 };
-use mio_store::{SqliteStore, Store};
+use mio_store::{MemoryStore, Store};
 use mio_torrent::{Config as TorrentConfig, Engine, Link, Meta, PREBUFFER_BYTES};
 use seeder::{Fixture, MIB, PIECE_LEN};
 use serde_json::{Value, json};
@@ -171,7 +171,7 @@ fn three_episodes_from_three_torrents_play_in_a_row_with_the_next_one_already_in
         })
         .collect();
     let server = serve(&torrents);
-    let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
     let ext = Extensions::start(
         store,
         Options {
