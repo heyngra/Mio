@@ -7,11 +7,8 @@ use mio_update::{Progress, Step, Trial, fetch_manifest, install_on_stick};
 const TRIAL_WAIT: u64 = 180;
 
 fn watchdog() -> ExitCode {
-    let secs = std::fs::read_to_string("/proc/cmdline")
-        .unwrap_or_default()
-        .split_whitespace()
-        .filter_map(|a| a.strip_prefix("mio.trial_wait=")?.parse().ok())
-        .next_back()
+    let secs = mio_util::cmdline::value("mio.trial_wait")
+        .and_then(|v| v.parse().ok())
         .unwrap_or(TRIAL_WAIT);
     std::thread::sleep(Duration::from_secs(secs));
     match mio_update::trial_now() {

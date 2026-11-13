@@ -33,6 +33,23 @@ fn any_wired(root: &Path, need_link: bool) -> bool {
     })
 }
 
+#[cfg(target_os = "linux")]
+pub struct RouteWatcher(crate::netlink::Socket);
+
+#[cfg(target_os = "linux")]
+impl RouteWatcher {
+    const GROUPS: u32 = 0x40 | 0x400;
+
+    pub fn open() -> std::io::Result<Self> {
+        crate::netlink::Socket::open(libc::NETLINK_ROUTE, Self::GROUPS).map(Self)
+    }
+
+    pub fn wait(&self) -> std::io::Result<()> {
+        let mut buf = [0u8; 4096];
+        self.0.recv(&mut buf).map(|_| ())
+    }
+}
+
 pub fn routed() -> bool {
     fs::read_to_string("/proc/net/route").is_ok_and(|t| default_v4(&t))
         || fs::read_to_string("/proc/net/ipv6_route").is_ok_and(|t| default_v6(&t))

@@ -1,0 +1,367 @@
+use std::collections::HashSet;
+use std::path::PathBuf;
+
+use super::lsblk::BlockDev;
+use super::{IMG_MOUNT, Place};
+use mio_util::fmt::human_size;
+
+pub(super) fn is_app_partition(dev: &BlockDev) -> bool {
+    let root_slot = dev
+        .partlabel
+        .as_deref()
+        .is_some_and(|l| l.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("root-")));
+    let data = dev
+        .partlabel
+        .as_deref()
+        .is_some_and(|l| l.eq_ignore_ascii_case("data"));
+    let img = dev.mountpoints.iter().any(|m| m == IMG_MOUNT);
+    let esp = dev
+        .label
+        .as_deref()
+        .is_some_and(|l| l.eq_ignore_ascii_case("ESP"))
+        && dev
+            .partlabel
+            .as_deref()
+            .is_some_and(|l| l.eq_ignore_ascii_case("ESP"));
+    root_slot || data || img || esp
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct MountSpec {
+    pub fs_type: &'static str,
+    pub option_sets: Vec<String>,
+    pub fallback: Option<(&'static str, String)>,
+}
+
+pub(super) const BASE_OPTIONS: &str = "ro,nosuid,nodev,noexec,noatime";
+
+pub(super) fn mount_spec(fstype: &str) -> Option<MountSpec> {
+    let with = |extra: &str| {
+        if extra.is_empty() {
+            BASE_OPTIONS.to_string()
+        } else {
+            format!("{BASE_OPTIONS},{extra}")
+        }
+    };
+    let mut fallback = None;
+    let (fs_type, option_sets) = match fstype.to_ascii_lowercase().as_str() {
+        "ntfs" | "ntfs3" => {
+            fallback = Some(("ntfs-3g", with("umask=022")));
+            ("ntfs3", vec![with("iocharset=utf8,umask=022")])
+        }
+        "exfat" => ("exfat", vec![with("iocharset=utf8,umask=022")]),
+        "vfat" => (
+            "vfat",
+            vec![with("iocharset=utf8,shortname=mixed,umask=022")],
+        ),
+        "ext2" => ("ext2", vec![with("")]),
+        "ext3" => ("ext3", vec![with("noload")]),
+        "ext4" => ("ext4", vec![with("noload")]),
+        "xfs" => ("xfs", vec![with("norecovery,nouuid")]),
+        "btrfs" => ("btrfs", vec![with("rescue=nologreplay"), with("")]),
+        "f2fs" => ("f2fs", vec![with("norecovery"), with("")]),
+        "hfsplus" => ("hfsplus", vec![with("")]),
+        "iso9660" => ("iso9660", vec![with("")]),
+        "udf" => ("udf", vec![with("")]),
+        _ => return None,
+    };
+    Some(MountSpec {
+        fs_type,
+        option_sets,
+        fallback,
+    })
+}
+
+pub(super) fn is_virtual_dev(dev: &BlockDev) -> bool {
+    matches!(dev.kind.as_str(), "loop" | "ram")
+        || ["loop", "ram", "zram"]
+            .iter()
+            .any(|p| dev.name.starts_with(p))
+}
+
+const EFI_PARTITION_TYPE: &str = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
+
+const WINDOWS_RECOVERY_TYPE: &str = "de94bba4-06d1-4d40-a16a-bfd50179d6ac";
+
+pub(super) fn is_recovery_partition(dev: &BlockDev) -> bool {
+    dev.parttype
+        .as_deref()
+        .is_some_and(|t| t.eq_ignore_ascii_case(WINDOWS_RECOVERY_TYPE))
+}
+
+pub(super) fn holds_windows(dev: &BlockDev, devs: &[BlockDev]) -> bool {
+    !dev.removable
+        && devs
+            .iter()
+            .any(|d| d.disk == dev.disk && is_host_efi_partition(d))
+        && !select_locked(devs)
+            .iter()
+            .any(|d| d.disk == dev.disk && d.size > dev.size)
+}
+
+pub(super) fn is_host_efi_partition(dev: &BlockDev) -> bool {
+    dev.partlabel
+        .as_deref()
+        .is_some_and(|l| l.eq_ignore_ascii_case("EFI system partition"))
+        || dev
+            .parttype
+            .as_deref()
+            .is_some_and(|t| t.eq_ignore_ascii_case(EFI_PARTITION_TYPE))
+}
+
+pub(super) fn select_mountable(devs: &[BlockDev]) -> Vec<(&BlockDev, MountSpec)> {
+    devs.iter()
+        .filter(|d| !is_app_partition(d))
+        .filter(|d| !is_virtual_dev(d) && !d.has_children && d.mountpoints.is_empty())
+        .filter(|d| !is_host_efi_partition(d) && !is_recovery_partition(d))
+        .filter_map(|d| {
+            let spec = mount_spec(d.fstype.as_deref()?)?;
+            Some((d, spec))
+        })
+        .collect()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum BootSector {
+    Ntfs,
+    BitLocker,
+    Other,
+}
+
+pub(super) fn boot_sector(sector: &[u8]) -> BootSector {
+    match sector.get(3..11) {
+        Some(b"NTFS    ") => BootSector::Ntfs,
+        Some(b"-FVE-FS-") => BootSector::BitLocker,
+        _ => BootSector::Other,
+    }
+}
+
+pub(super) fn select_locked(devs: &[BlockDev]) -> Vec<&BlockDev> {
+    devs.iter()
+        .filter(|d| !is_app_partition(d) && !is_virtual_dev(d) && !d.has_children)
+        .filter(|d| {
+            d.fstype
+                .as_deref()
+                .is_some_and(|f| f.eq_ignore_ascii_case("BitLocker"))
+        })
+        .collect()
+}
+
+pub(super) fn locked_place(dev: &BlockDev, windows: bool) -> Place {
+    let name = match (dev.label.as_deref().filter(|l| !l.is_empty()), &dev.model) {
+        _ if windows => "Windows (C:)".to_string(),
+        (Some(label), _) => label.to_string(),
+        (None, Some(model)) => model.clone(),
+        (None, None) => format!("{} GB drive", (dev.size + 500_000_000) / 1_000_000_000),
+    };
+    let detail = if dev.size > 0 {
+        format!("{} · BitLocker", human_size(dev.size))
+    } else {
+        "BitLocker".to_string()
+    };
+    Place {
+        name,
+        path: PathBuf::from(&dev.path),
+        locked: true,
+        detail,
+        used: None,
+    }
+}
+
+pub(super) fn sanitize_dir_name(raw: &str) -> String {
+    let mapped: String = raw
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || matches!(c, '-' | '_' | '.') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    mapped
+        .trim_matches(|c| c == '.' || c == '_')
+        .chars()
+        .take(48)
+        .collect()
+}
+
+pub(super) fn unique_dir_name(dev: &BlockDev, used: &HashSet<String>) -> String {
+    let base = [dev.label.as_deref().unwrap_or(""), dev.name.as_str()]
+        .iter()
+        .map(|s| sanitize_dir_name(s))
+        .find(|s| !s.is_empty())
+        .unwrap_or_else(|| "drive".to_string());
+    let mut candidate = base.clone();
+    let mut n = 2;
+    while used.contains(&candidate.to_lowercase()) {
+        candidate = format!("{base}-{n}");
+        n += 1;
+    }
+    candidate
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::drives::lsblk;
+
+    fn dev(name: &str, fstype: Option<&str>, disk: &str) -> BlockDev {
+        BlockDev {
+            name: name.into(),
+            path: format!("/dev/{name}"),
+            fstype: fstype.map(str::to_string),
+            kind: "part".into(),
+            disk: disk.into(),
+            ..BlockDev::default()
+        }
+    }
+
+    #[test]
+    fn selects_only_safe_host_filesystems() {
+        let devs = lsblk::parse(lsblk::SAMPLE).unwrap();
+        let picked: Vec<_> = select_mountable(&devs)
+            .into_iter()
+            .map(|(d, s)| (d.name.as_str(), s.fs_type))
+            .collect();
+        assert_eq!(
+            picked,
+            [("sda2", "ntfs3"), ("sdc", "exfat"), ("sr0", "iso9660")]
+        );
+    }
+
+    #[test]
+    fn excludes_app_partitions_by_any_marker() {
+        let mut esp = dev("sdx1", Some("vfat"), "sdx");
+        esp.label = Some("ESP".into());
+        esp.partlabel = Some("ESP".into());
+        let mut data = dev("sdx3", Some("ext4"), "sdx");
+        data.partlabel = Some("data".into());
+        assert!(select_mountable(&[esp, data]).is_empty());
+
+        let mut root = dev("sdy2", Some("ext4"), "sdy");
+        root.partlabel = Some("Root-B".into());
+        let mut data = dev("sdy3", Some("ext4"), "sdy");
+        data.partlabel = Some("data".into());
+        let other = dev("sdz1", Some("ext4"), "sdz");
+        let devs = [root, data, other];
+        let picked: Vec<_> = select_mountable(&devs)
+            .into_iter()
+            .map(|(d, _)| d.name.as_str())
+            .collect();
+        assert_eq!(picked, ["sdz1"]);
+    }
+
+    #[test]
+    fn a_pc_efi_partition_labelled_esp_is_not_the_stick() {
+        let mut esp = dev("nvme0n1p1", Some("vfat"), "nvme0n1");
+        esp.label = Some("ESP".into());
+        esp.partlabel = Some("EFI system partition".into());
+        let windows = dev("nvme0n1p3", Some("ntfs"), "nvme0n1");
+        let devs = [esp, windows];
+        let picked: Vec<_> = select_mountable(&devs)
+            .into_iter()
+            .map(|(d, _)| d.name.as_str())
+            .collect();
+        assert_eq!(picked, ["nvme0n1p3"]);
+    }
+
+    #[test]
+    fn boot_sectors_say_what_they_are() {
+        let mut ntfs = [0u8; 512];
+        ntfs[3..11].copy_from_slice(b"NTFS    ");
+        assert_eq!(boot_sector(&ntfs), BootSector::Ntfs);
+        let mut bde = [0u8; 512];
+        bde[3..11].copy_from_slice(b"-FVE-FS-");
+        assert_eq!(boot_sector(&bde), BootSector::BitLocker);
+        assert_eq!(boot_sector(&[0u8; 512]), BootSector::Other);
+        assert_eq!(boot_sector(&[0u8; 4]), BootSector::Other);
+    }
+
+    #[test]
+    fn bitlocker_drives_are_listed_as_locked() {
+        let devs = lsblk::parse(lsblk::SAMPLE).unwrap();
+        let locked: Vec<_> = select_locked(&devs)
+            .into_iter()
+            .map(|d| locked_place(d, false))
+            .collect();
+        assert_eq!(locked.len(), 1);
+        assert_eq!(locked[0].path, PathBuf::from("/dev/sda3"));
+        assert!(locked[0].locked);
+        assert_eq!(locked[0].name, "0 GB drive");
+    }
+
+    #[test]
+    fn skips_unsupported_and_virtual() {
+        for fs in [
+            "swap",
+            "crypto_LUKS",
+            "BitLocker",
+            "LVM2_member",
+            "linux_raid_member",
+        ] {
+            assert!(
+                select_mountable(&[dev("sda1", Some(fs), "sda")]).is_empty(),
+                "{fs}"
+            );
+        }
+        assert!(select_mountable(&[dev("sda1", None, "sda")]).is_empty());
+        let mut loop0 = dev("loop0", Some("ext4"), "loop0");
+        loop0.kind = "loop".into();
+        assert!(select_mountable(&[loop0]).is_empty());
+        assert!(select_mountable(&[dev("zram0", Some("ext4"), "zram0")]).is_empty());
+    }
+
+    #[test]
+    fn options_are_always_read_only() {
+        for fs in [
+            "ntfs", "ntfs3", "exfat", "vfat", "ext2", "ext3", "ext4", "xfs", "btrfs", "f2fs",
+            "hfsplus", "iso9660", "udf",
+        ] {
+            let spec = mount_spec(fs).unwrap();
+            assert!(!spec.option_sets.is_empty());
+            for opts in &spec.option_sets {
+                let parts: Vec<_> = opts.split(',').collect();
+                assert_eq!(parts[0], "ro", "{fs}");
+                for needed in ["nosuid", "nodev", "noexec", "noatime"] {
+                    assert!(parts.contains(&needed), "{fs} {needed}");
+                }
+                assert!(!parts.contains(&"rw"), "{fs}");
+            }
+        }
+        assert!(mount_spec("zfs_member").is_none());
+    }
+
+    #[test]
+    fn options_per_filesystem() {
+        assert_eq!(mount_spec("ntfs").unwrap().fs_type, "ntfs3");
+        let (fallback, options) = mount_spec("ntfs").unwrap().fallback.unwrap();
+        assert_eq!(fallback, "ntfs-3g");
+        assert!(options.starts_with("ro,"));
+        assert!(mount_spec("ext4").unwrap().option_sets[0].contains("noload"));
+        assert_eq!(mount_spec("ext4").unwrap().option_sets.len(), 1);
+        assert!(mount_spec("xfs").unwrap().option_sets[0].contains("norecovery"));
+        let btrfs = mount_spec("BTRFS").unwrap();
+        assert!(btrfs.option_sets[0].contains("rescue=nologreplay"));
+        assert_eq!(btrfs.option_sets[1], BASE_OPTIONS);
+    }
+
+    #[test]
+    fn sanitizes_and_uniquifies_names() {
+        assert_eq!(sanitize_dir_name("My Anime/HD"), "My_Anime_HD");
+        assert_eq!(sanitize_dir_name("../etc"), "etc");
+        assert_eq!(sanitize_dir_name("..."), "");
+        assert_eq!(sanitize_dir_name(&"a".repeat(100)).len(), 48);
+
+        let mut d = dev("sda2", Some("ntfs"), "sda");
+        d.label = Some("Anime".into());
+        let mut used = HashSet::new();
+        assert_eq!(unique_dir_name(&d, &used), "Anime");
+        used.insert("anime".to_string());
+        assert_eq!(unique_dir_name(&d, &used), "Anime-2");
+        used.insert("anime-2".to_string());
+        assert_eq!(unique_dir_name(&d, &used), "Anime-3");
+        d.label = Some("///".into());
+        assert_eq!(unique_dir_name(&d, &used), "sda2");
+    }
+}

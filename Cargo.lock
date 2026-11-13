@@ -3799,6 +3799,7 @@ dependencies = [
  "mio-system",
  "mio-ui",
  "mio-update",
+ "mio-util",
 ]
 
 [[package]]
@@ -3818,6 +3819,8 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "mio-core",
+ "mio-util",
+ "serde_json",
  "tempfile",
 ]
 
@@ -3843,6 +3846,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "libc",
+ "mio-util",
  "pipewire",
  "windows-sys 0.61.2",
  "zbus",

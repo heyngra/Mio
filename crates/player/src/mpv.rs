@@ -232,6 +232,18 @@ impl Player {
         Ok(())
     }
 
+    pub fn headless_defaults(&self) -> Result<()> {
+        for (name, value) in [
+            ("terminal", "no"),
+            ("load-scripts", "no"),
+            ("ytdl", "no"),
+            ("osc", "no"),
+        ] {
+            self.set_option(name, value)?;
+        }
+        Ok(())
+    }
+
     pub fn set_option(&self, name: &str, value: &str) -> Result<()> {
         let (n, v) = (CString::new(name)?, CString::new(value)?);
         let rc = unsafe { (self.api.mpv_set_option_string)(self.handle, n.as_ptr(), v.as_ptr()) };
