@@ -46,7 +46,10 @@ impl RouteWatcher {
 
     pub fn wait(&self) -> std::io::Result<()> {
         let mut buf = [0u8; 4096];
-        self.0.recv(&mut buf).map(|_| ())
+        match self.0.recv(&mut buf) {
+            Err(e) if e.raw_os_error() == Some(libc::ENOBUFS) => Ok(()),
+            other => other.map(|_| ()),
+        }
     }
 }
 

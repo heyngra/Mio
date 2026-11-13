@@ -32,6 +32,7 @@ use crate::video::Video;
 use anyhow::Result;
 use mio_core::library::Library;
 use mio_player::{NativeDisplay, Player, State};
+use mio_store::Store;
 use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 use slint::{ComponentHandle, Timer};
 use std::cell::RefCell;
@@ -121,7 +122,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     if let Some(scale) = scale_override {
         set_scale(&ui.as_weak(), scale);
     }
-    install_video(&ui, &player, &counters, &display_hz, &scale);
+    install_video(&ui, &player, &counters, &display_hz, &scale, &deps.store);
 
     let meta = crate::meta::Meta::new(mio_anilist::Service::start(deps.store.clone(), |event| {
         post(move |app| app.meta_event(event))
@@ -243,8 +244,16 @@ pub(super) fn install_video(
     counters: &Arc<Counters>,
     display_hz: &Arc<AtomicU64>,
     scale: &Arc<ScaleState>,
+    store: &Arc<dyn Store>,
 ) {
     let (player, counters, display_hz) = (player.clone(), counters.clone(), display_hz.clone());
+    let fail = {
+        let store = store.clone();
+        move || -> ! {
+            let _ = store.flush();
+            std::process::exit(2)
+        }
+    };
     let scale = scale.clone();
     let weak = ui.as_weak();
     let mut video: Option<Video> = None;
@@ -263,7 +272,7 @@ pub(super) fn install_video(
                     Ok(v) => video = Some(v),
                     Err(e) => {
                         eprintln!("mio: cannot set up video: {e}");
-                        std::process::exit(2);
+                        fail();
                     }
                 }
             }
@@ -282,6 +291,7 @@ pub(super) fn install_video(
     });
     if let Err(e) = result {
         eprintln!("mio: cannot install the video renderer: {e}");
+        let _ = store.flush();
         std::process::exit(2);
     }
 }

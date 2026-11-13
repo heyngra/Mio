@@ -19,7 +19,7 @@ export component Icon inherits Rectangle {
 export component SpinIcon inherits Icon {
     in property <bool> spin;
     private property <int> step;
-    rotation: root.spin ? root.step * 30deg : 0deg;
+    rotation: root.spin && !Theme.reduce-motion ? root.step * 30deg : 0deg;
     Timer {
         interval: 75ms;
         running: root.spin && !Theme.reduce-motion;

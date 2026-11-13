@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use mio_core::parse::parse_filename;
+use mio_core::parse::{parse_filename, re};
 use regex::Regex;
 use serde::Serialize;
 use serde_json::Value;
@@ -150,10 +150,6 @@ pub fn info_hash(hash: &str, link: &str) -> String {
         return h;
     }
     normalize_hash(link).unwrap_or_default()
-}
-
-fn re(pattern: &str) -> Regex {
-    Regex::new(pattern).expect("static regex is valid")
 }
 
 static HEVC: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(?:hevc|x\.?265|h\.?265)\b"));

@@ -7,7 +7,6 @@ use serde_json::{Value, json};
 
 use crate::pace::{Pacer, Priority};
 
-pub(crate) const ANILIST: &str = "https://graphql.anilist.co";
 pub(crate) static ANILIST_PACE: Pacer = Pacer::new(Duration::from_millis(2300), 4);
 
 pub fn pace_anilist(priority: Priority) -> bool {
@@ -105,10 +104,6 @@ fn answer(mut value: Value) -> Result<Value> {
     }
 }
 
-fn anilist_url() -> String {
-    std::env::var("MIO_ANILIST_URL").unwrap_or_else(|_| ANILIST.into())
-}
-
 #[derive(Clone)]
 pub struct Http {
     agent: ureq::Agent,
@@ -157,10 +152,10 @@ impl Http {
                 return Err(anyhow::Error::new(Limited { until }));
             }
             ANILIST_PACE.take(self.priority);
-            let url = anilist_url();
+            let url = mio_http::anilist_url();
             let mut response = self
                 .agent
-                .post(url.as_str())
+                .post(url)
                 .header("Accept", "application/json")
                 .header("Content-Type", "application/json")
                 .send(&body[..])

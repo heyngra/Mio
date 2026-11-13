@@ -15,7 +15,10 @@ use mio_ui::{DataState, Deps};
 
 fn open_folder_store(dir: &Path) -> Arc<dyn Store> {
     match FileStore::open_plain(dir) {
-        Ok(store) => Arc::new(store),
+        Ok(store) => {
+            store.set_on_detach(mio_ui::refresh);
+            Arc::new(store)
+        }
         Err(e) => {
             eprintln!("mio: cannot open the store in {}: {e:#}", dir.display());
             Arc::new(MemoryStore::new())
@@ -74,13 +77,43 @@ fn open_store(args: &args::Args) -> Opened {
     (open_folder_store(&dir), DataState::Desktop, None, Some(dir))
 }
 
+#[cfg(unix)]
+fn block_sigterm() {
+    unsafe {
+        let mut set: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut set);
+        libc::sigaddset(&mut set, libc::SIGTERM);
+        libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
+    }
+}
+
+#[cfg(unix)]
+fn flush_on_sigterm(store: Arc<dyn Store>) {
+    std::thread::spawn(move || {
+        let mut sig = 0;
+        unsafe {
+            let mut set: libc::sigset_t = std::mem::zeroed();
+            libc::sigemptyset(&mut set);
+            libc::sigaddset(&mut set, libc::SIGTERM);
+            libc::sigwait(&set, &mut sig);
+        }
+        let _ = store.flush();
+        std::process::exit(128 + libc::SIGTERM);
+    });
+}
+
 fn main() -> anyhow::Result<ExitCode> {
+    #[cfg(unix)]
+    block_sigterm();
     let raw: Vec<String> = std::env::args().skip(1).collect();
     if raw.first().map(String::as_str) == Some("update") {
         return Ok(update::run(&raw[1..]));
     }
     let args = args::parse(raw);
     let (store, data, stick, profile) = open_store(&args);
+    #[cfg(unix)]
+    flush_on_sigterm(store.clone());
+    let exit_store = store.clone();
     for folder in &args.add_folders {
         if let Err(e) = store.add_folder(folder.clone()) {
             eprintln!("mio: cannot add {}: {e:#}", folder.display());
@@ -114,12 +147,14 @@ fn main() -> anyhow::Result<ExitCode> {
         profile,
     };
     let selftest_input = args.selftest.then(|| args.input.clone()).flatten();
-    mio_ui::run(deps, |remote| {
+    let ran = mio_ui::run(deps, |remote| {
         if args.selftest {
             let args = args.clone();
             std::thread::spawn(move || selftest::run(args, remote, selftest_input));
         }
-    })?;
+    });
+    let _ = exit_store.flush();
+    ran?;
     Ok(ExitCode::from(
         selftest::EXIT_CODE.load(Ordering::SeqCst) as u8
     ))

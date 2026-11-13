@@ -17,6 +17,8 @@ pub(in crate::app) struct FilesUi {
     pub(in crate::app) details_timer: slint::Timer,
     pub(in crate::app) stick_usage: Option<(u64, Option<f32>)>,
     pub(in crate::app) places_cache: Option<Vec<Place>>,
+    pub(in crate::app) places_gen: u64,
+    pub(in crate::app) places_scanning: bool,
     pub(in crate::app) prober: Option<mio_player::Prober>,
 }
 
@@ -28,6 +30,8 @@ impl FilesUi {
             details_timer: slint::Timer::default(),
             stick_usage: None,
             places_cache: None,
+            places_gen: 0,
+            places_scanning: false,
             prober,
         }
     }
@@ -326,25 +330,36 @@ impl App {
     }
 
     pub(crate) fn places(&mut self) -> Vec<Place> {
-        match &self.files.places_cache {
-            Some(places) => places.clone(),
-            None => {
-                self.request_places();
-                self.with_folders(Vec::new())
-            }
+        if self.files.places_cache.is_none() {
+            self.request_places();
         }
+        self.cached_places()
     }
 
-    pub(crate) fn request_places(&self) {
-        std::thread::spawn(|| {
+    pub(crate) fn cached_places(&self) -> Vec<Place> {
+        self.with_folders(self.files.places_cache.clone().unwrap_or_default())
+    }
+
+    pub(crate) fn request_places(&mut self) {
+        if self.files.places_scanning {
+            return;
+        }
+        self.files.places_scanning = true;
+        self.files.places_gen += 1;
+        let generation = self.files.places_gen;
+        std::thread::spawn(move || {
             let places = drives::places();
-            super::super::post(move |app| app.places_ready(places));
+            super::super::post(move |app| app.places_ready(generation, places));
         });
     }
 
-    fn places_ready(&mut self, places: Vec<Place>) {
-        let places = self.with_folders(places);
-        self.files.places_cache = Some(places.clone());
+    fn places_ready(&mut self, generation: u64, places: Vec<Place>) {
+        if generation != self.files.places_gen {
+            return;
+        }
+        self.files.places_scanning = false;
+        self.files.places_cache = Some(places);
+        let places = self.cached_places();
         self.subtitle_places(places);
     }
 

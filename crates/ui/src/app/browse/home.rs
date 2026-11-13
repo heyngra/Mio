@@ -161,10 +161,8 @@ impl App {
     }
 
     pub(crate) fn arm_hero_timer(&self, restart: bool) {
-        let turning = self.screen == Screen::Home
-            && !self.home.searching
-            && !self.home.history
-            && self.home.slides.len() > 1;
+        let turning =
+            self.screen == Screen::Home && !self.home.history && self.home.slides.len() > 1;
         if !turning {
             self.hero_timer.stop();
         } else if restart || !self.hero_timer.running() {

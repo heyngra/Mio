@@ -6,12 +6,11 @@ use serde_json::json;
 use crate::account::{Account, Profile, Provider};
 use crate::http::{Error, Http};
 
-const ANILIST: &str = "https://graphql.anilist.co";
 const MAL: &str = "https://api.myanimelist.net/v2";
 const VIEWER: &str = "{ Viewer { mediaListOptions { scoreFormat } options { displayAdultContent } statistics { anime { episodesWatched minutesWatched } } } }";
 
 pub(crate) fn anilist_url() -> String {
-    std::env::var("MIO_ANILIST_URL").unwrap_or_else(|_| ANILIST.into())
+    mio_http::anilist_url().into()
 }
 
 pub(crate) fn mal_url() -> String {

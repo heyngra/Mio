@@ -3735,6 +3735,7 @@ name = "mio-os"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "libc",
  "mio-core",
  "mio-player",
  "mio-store",
@@ -3809,6 +3810,7 @@ dependencies = [
  "anyhow",
  "librqbit",
  "librqbit-core",
+ "mio-core",
  "tokio",
 ]
 

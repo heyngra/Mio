@@ -44,6 +44,7 @@ impl MetaUi {
 impl App {
     pub(super) fn meta_event(&mut self, event: Event) {
         let mut applied = false;
+        let mut annotate_after = false;
         let event = match event {
             Event::Browsed {
                 token,
@@ -113,12 +114,13 @@ impl App {
                     self.annotate_library();
                     Event::Matched(Vec::new())
                 } else {
-                    self.annotate_library();
+                    annotate_after = true;
                     event
                 }
             }
             other => other,
         };
+        let was_offline = self.meta.offline;
         let offline = matches!(event, Event::Offline);
         if offline {
             self.meta.offline = true;
@@ -133,14 +135,19 @@ impl App {
             Event::Updated(show) if show.full => Some(show.id),
             _ => None,
         };
-        let changed = self.meta.data.apply(event) | applied;
+        let changed = self.meta.data.apply(event) | applied | (was_offline != self.meta.offline);
+        if annotate_after {
+            self.annotate_library();
+        }
         self.meta.rebuild |= changed && !art;
         if let Some(id) = updated {
             self.find_show_arrived(id);
             self.upnext_show_arrived(id);
         }
-        if changed && (matched || updated.is_some()) {
-            self.refresh_keys();
+        if matched || updated.is_some() {
+            if changed {
+                self.refresh_keys();
+            }
             self.migrate_torrent_keys();
         }
         if (changed || offline) && !self.meta.timer.running() {

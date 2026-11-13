@@ -33,7 +33,7 @@ pub(crate) const VIDEO_EXTENSIONS: &[&str] = &[
 const SUBTITLE_EXTENSIONS: &[&str] = &["srt", "ass", "ssa", "vtt", "sub", "idx", "sup"];
 const BRACKET_CHARS: &str = "[](){}【】";
 
-pub(crate) fn re(pattern: &str) -> Regex {
+pub fn re(pattern: &str) -> Regex {
     Regex::new(pattern).expect("static regex is valid")
 }
 
