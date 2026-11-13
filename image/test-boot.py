@@ -1,40 +1,16 @@
 #!/usr/bin/env python3
 import argparse
-import json
 import os
 import re
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
 import time
 
+from qemu_common import Qmp, cpu_budget, pick_accel
+
 OVMF_DIR = "/usr/share/OVMF"
-
-def qmp_connect(path, timeout=30):
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        try:
-            s = socket.socket(socket.AF_UNIX)
-            s.connect(path)
-            f = s.makefile("rw")
-            f.readline()
-            f.write(json.dumps({"execute": "qmp_capabilities"}) + "\n")
-            f.flush()
-            f.readline()
-            return f
-        except OSError:
-            time.sleep(0.5)
-    raise RuntimeError("could not connect to QMP")
-
-def qmp(f, cmd, **args):
-    f.write(json.dumps({"execute": cmd, "arguments": args}) + "\n")
-    f.flush()
-    while True:
-        line = json.loads(f.readline())
-        if "return" in line or "error" in line:
-            return line
 
 def make_corrupt_copy(image, tmp, wipe_trailer):
     out = os.path.join(tmp, "corrupt.qcow2")
@@ -94,7 +70,7 @@ def run_trial(image, kind, secure, cpus, timeout):
     else:
         code, machine = f"{OVMF_DIR}/OVMF_CODE_4M.fd", "q35"
         shutil.copy(f"{OVMF_DIR}/OVMF_VARS_4M.fd", vars_copy)
-    accel = pick_accel()
+    accel = pick_accel("test")
     cmd = [
         "qemu-system-x86_64", "-machine", f"{machine},accel={accel}",
         "-cpu", "host" if accel == "kvm" else "max", "-smp", str(cpus), "-m", "3G",
@@ -156,9 +132,6 @@ def run_trial(image, kind, secure, cpus, timeout):
     print("[trial] RESULT:", "PASS" if not failures else "FAIL (" + ", ".join(failures) + ")")
     return 1 if failures else 0
 
-def cpu_budget():
-    return max(2, int(os.environ.get("MIO_VM_CPUS") or 0) or (os.cpu_count() or 4) // 2)
-
 def run_suite(image):
     me = os.path.abspath(__file__)
     budget = cpu_budget()
@@ -180,19 +153,6 @@ def run_suite(image):
             failed.append(name)
     print("[suite] RESULT:", "PASS" if not failed else "FAIL (" + ", ".join(failed) + ")")
     return 1 if failed else 0
-
-def pick_accel():
-    if not os.access("/dev/kvm", os.W_OK):
-        for module in ("kvm_amd", "kvm_intel"):
-            subprocess.run(["modprobe", module], stderr=subprocess.DEVNULL)
-        for _ in range(20):
-            if os.access("/dev/kvm", os.W_OK):
-                break
-            time.sleep(0.05)
-    if os.access("/dev/kvm", os.W_OK):
-        return "kvm"
-    print("[test] WARNING: no /dev/kvm, so QEMU emulates the CPU (TCG), about 3 times slower", file=sys.stderr)
-    return "tcg"
 
 def main():
     ap = argparse.ArgumentParser()
@@ -227,7 +187,7 @@ def main():
     vars_copy = os.path.join(tmp, "vars.fd")
     shutil.copy(f"{OVMF_DIR}/OVMF_VARS_4M.fd", vars_copy)
 
-    accel = pick_accel()
+    accel = pick_accel("test")
     gpu = "virtio-gpu-pci,xres=1920,yres=1080"
     cmd = [
         "qemu-system-x86_64",
@@ -250,7 +210,7 @@ def main():
     qemu = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     results = {}
     try:
-        q = qmp_connect(qmp_sock)
+        q = Qmp(qmp_sock, 30)
         started = time.time()
         pulled_at = None
         alive_after_pull = 0
@@ -268,7 +228,7 @@ def main():
                 results.setdefault(m.group(1), m.group(2).strip())
             if not args.no_pull and pulled_at is None and "BOOT_OK" in results:
                 print("[test] hot-unplugging the USB stick")
-                r = qmp(q, "device_del", id="stickdev")
+                r = q.run("device_del", id="stickdev")
                 if "error" in r:
                     print("[test] device_del failed:", r["error"])
                 pulled_at = len(text)
@@ -280,7 +240,7 @@ def main():
                 break
         if not results:
             shot = serial_log + ".ppm"
-            qmp(q, "screendump", filename=shot)
+            q.run("screendump", filename=shot)
             print(f"[test] no output on serial; screen saved to {shot}")
         if "TEST_DONE" in results:
             try:

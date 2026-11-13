@@ -20,6 +20,8 @@ import sys
 import tempfile
 import time
 
+from qemu_common import cpu_budget, pick_accel, qmp
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXTRA = os.path.join(REPO, "image", "mkosi.extra")
 WORK = os.environ.get("WORK", "/var/tmp/mio-build")
@@ -171,24 +173,6 @@ class Serial:
         return rc, re.sub(r"^root@mio[^\n]*# ?$\n?", "", body, flags=re.M).strip("\n")
 
 
-def qmp(path, *commands):
-    s = socket.socket(socket.AF_UNIX)
-    s.connect(path)
-    f = s.makefile("rw")
-    f.readline()
-    replies = []
-    for cmd, args in (("qmp_capabilities", {}),) + commands:
-        f.write(json.dumps({"execute": cmd, "arguments": args}) + "\n")
-        f.flush()
-        while True:
-            line = json.loads(f.readline())
-            if "return" in line or "error" in line:
-                replies.append(line)
-                break
-    s.close()
-    return replies[1:]
-
-
 QCODES = {" ": "spc", "\n": "ret", "-": "minus", "=": "equal", ".": "dot", ",": "comma", "/": "slash", ";": "semicolon"}
 
 
@@ -259,24 +243,6 @@ def run_script(script, qmp_sock, serial, tmp):
             print(out or "")
         else:
             raise SystemExit(f"unknown script step: {step}")
-
-
-def pick_accel():
-    if not os.access("/dev/kvm", os.W_OK):
-        for module in ("kvm_amd", "kvm_intel"):
-            subprocess.run(["modprobe", module], stderr=subprocess.DEVNULL)
-        for _ in range(20):
-            if os.access("/dev/kvm", os.W_OK):
-                break
-            time.sleep(0.05)
-    if os.access("/dev/kvm", os.W_OK):
-        return "kvm"
-    print("[vm] WARNING: no /dev/kvm, so QEMU emulates the CPU (TCG), about 3 times slower", file=sys.stderr)
-    return "tcg"
-
-
-def cpu_budget():
-    return max(2, int(os.environ.get("MIO_VM_CPUS") or 0) or (os.cpu_count() or 4) // 2)
 
 
 def main():
@@ -363,7 +329,7 @@ def main():
             subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-b", os.path.abspath(args.image), "-F", "raw", overlay] + ([size] if size else []), check=True)
         drive = f"driver=qcow2,node-name=stick,file.driver=file,file.filename={overlay}"
         blockdev = True
-    accel = pick_accel()
+    accel = pick_accel("vm")
     extra_disks = []
     for i, disk in enumerate(args.plug_disk):
         extra_disks += ["-drive", f"if=none,id=extra{i},format=raw,file={disk},snapshot=on", "-device", f"usb-storage,bus=xhci.0,drive=extra{i},id=extradev{i}"]

@@ -354,10 +354,9 @@ fn confirm(stick: &Stick, yes: bool) -> Result<(), String> {
 }
 
 fn random_guid() -> Result<[u8; 16], String> {
-    let mut guid = [0u8; 16];
-    getrandom::fill(&mut guid)
+    let bytes = mio_util::random::random_bytes(16)
         .map_err(|e| format!("cannot get random bytes for the disk GUID: {e}"))?;
-    Ok(guid)
+    Ok(bytes.try_into().expect("sixteen bytes"))
 }
 
 fn write_partitions<I: Read + Seek, D: Write + Seek>(

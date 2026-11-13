@@ -2,47 +2,10 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 
 use anyhow::{Context, Result, bail};
-
-const NAME_AT: usize = 56;
-const NAME_LEN: usize = 72;
-
-fn crc32(data: &[u8]) -> u32 {
-    let mut crc = 0xFFFF_FFFFu32;
-    for &byte in data {
-        crc ^= byte as u32;
-        for _ in 0..8 {
-            crc = if crc & 1 != 0 {
-                (crc >> 1) ^ 0xEDB8_8320
-            } else {
-                crc >> 1
-            };
-        }
-    }
-    !crc
-}
-
-fn le32(b: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes(b[at..at + 4].try_into().unwrap())
-}
-
-fn le64(b: &[u8], at: usize) -> u64 {
-    u64::from_le_bytes(b[at..at + 8].try_into().unwrap())
-}
-
-pub fn guid_string(g: &[u8]) -> String {
-    format!(
-        "{:08x}-{:04x}-{:04x}-{:02x}{:02x}-{}",
-        le32(g, 0),
-        u16::from_le_bytes([g[4], g[5]]),
-        u16::from_le_bytes([g[6], g[7]]),
-        g[8],
-        g[9],
-        g[10..16]
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>()
-    )
-}
+use mio_util::gpt::{
+    Header, NAME_AT, NAME_LEN, crc32, decode_name, guid_string, is_used, sign_header, u32_at,
+    u64_at,
+};
 
 fn encode_name(name: &str) -> Result<[u8; NAME_LEN]> {
     let mut out = [0u8; NAME_LEN];
@@ -80,41 +43,27 @@ fn sector_size(f: &mut File) -> Result<u64> {
 
 struct Table {
     header: Vec<u8>,
-    header_size: usize,
-    entries_lba: u64,
-    entry_size: usize,
+    parsed: Header,
     entries: Vec<u8>,
 }
 
 fn table(f: &mut File, sector: u64, header_lba: u64) -> Result<Table> {
     let header = read_at(f, header_lba * sector, sector as usize)?;
-    if &header[..8] != b"EFI PART" {
-        bail!("no GPT header at LBA {header_lba}");
-    }
-    let header_size = le32(&header, 12) as usize;
-    if !(92..=sector as usize).contains(&header_size) {
-        bail!("odd GPT header size {header_size}");
-    }
-    let mut zeroed = header[..header_size].to_vec();
-    zeroed[16..20].fill(0);
-    if crc32(&zeroed) != le32(&header, 16) {
-        bail!("the GPT header at LBA {header_lba} fails its checksum");
-    }
-    let entries_lba = le64(&header, 72);
-    let count = le32(&header, 80) as usize;
-    let entry_size = le32(&header, 84) as usize;
+    let parsed = Header::parse(&header).map_err(|e| anyhow::anyhow!("{e} at LBA {header_lba}"))?;
+    let (count, entry_size) = (parsed.count, parsed.entry_size);
     if entry_size < 128 || count == 0 || count * entry_size > 1 << 20 {
         bail!("odd GPT entry table ({count} x {entry_size})");
     }
-    let entries = read_at(f, entries_lba * sector, count * entry_size)?;
-    if crc32(&entries) != le32(&header, 88) {
-        bail!("the GPT entry table at LBA {entries_lba} fails its checksum");
+    let entries = read_at(f, parsed.entries_lba * sector, count * entry_size)?;
+    if crc32(&entries) != parsed.entries_crc {
+        bail!(
+            "the GPT entry table at LBA {} fails its checksum",
+            parsed.entries_lba
+        );
     }
     Ok(Table {
         header,
-        header_size,
-        entries_lba,
-        entry_size,
+        parsed,
         entries,
     })
 }
@@ -126,16 +75,14 @@ fn edit_in(
     edit: &mut dyn FnMut(&mut [u8], usize) -> Result<()>,
 ) -> Result<u64> {
     let mut t = table(f, sector, header_lba)?;
-    edit(&mut t.entries, t.entry_size)?;
+    edit(&mut t.entries, t.parsed.entry_size)?;
     let crc = crc32(&t.entries);
     t.header[88..92].copy_from_slice(&crc.to_le_bytes());
-    t.header[16..20].fill(0);
-    let hcrc = crc32(&t.header[..t.header_size]);
-    t.header[16..20].copy_from_slice(&hcrc.to_le_bytes());
-    write_at(f, t.entries_lba * sector, &t.entries)?;
+    sign_header(&mut t.header, t.parsed.size);
+    write_at(f, t.parsed.entries_lba * sector, &t.entries)?;
     write_at(f, header_lba * sector, &t.header)?;
     f.sync_all()?;
-    Ok(le64(&t.header, 32))
+    Ok(t.parsed.alt_lba)
 }
 
 fn edit_both(f: &mut File, edit: &mut dyn FnMut(&mut [u8], usize) -> Result<()>) -> Result<()> {
@@ -187,12 +134,8 @@ pub fn grow(f: &mut File, uuid: &str, need: u64) -> Result<Option<Span>> {
     let t = table(f, sector, 1)?;
     let mut mine = None;
     let mut others_end = 0;
-    for e in t
-        .entries
-        .chunks(t.entry_size)
-        .filter(|e| e[..16].iter().any(|&b| b != 0))
-    {
-        let (first, last) = (le64(e, 32), le64(e, 40));
+    for e in t.entries.chunks(t.parsed.entry_size).filter(|e| is_used(e)) {
+        let (first, last) = (u64_at(e, 32), u64_at(e, 40));
         if guid_string(&e[16..32]) == uuid {
             mine = Some((first, last));
         } else {
@@ -209,7 +152,7 @@ pub fn grow(f: &mut File, uuid: &str, need: u64) -> Result<Option<Span>> {
     } else {
         (others_end + 1).div_ceil(align) * align
     };
-    let last_usable = le64(&t.header, 48);
+    let last_usable = t.parsed.last_usable;
     let free = (last_usable + 1).saturating_sub(start) * sector;
     let pick = [need + need / 4, need]
         .into_iter()
@@ -243,22 +186,15 @@ pub fn names(f: &mut File) -> Result<Vec<(String, String)>> {
     let sector = sector_size(f)?;
     let header = read_at(f, sector, sector as usize)?;
     let (lba, count, size) = (
-        le64(&header, 72),
-        le32(&header, 80) as usize,
-        le32(&header, 84) as usize,
+        u64_at(&header, 72),
+        u32_at(&header, 80) as usize,
+        u32_at(&header, 84) as usize,
     );
     let entries = read_at(f, lba * sector, count * size)?;
     Ok(entries
         .chunks(size)
-        .filter(|e| e[..16].iter().any(|&b| b != 0))
-        .map(|e| {
-            let units: Vec<u16> = e[NAME_AT..NAME_AT + NAME_LEN]
-                .chunks(2)
-                .map(|c| u16::from_le_bytes([c[0], c[1]]))
-                .take_while(|&u| u != 0)
-                .collect();
-            (guid_string(&e[16..32]), String::from_utf16_lossy(&units))
-        })
+        .filter(|e| is_used(e))
+        .map(|e| (guid_string(&e[16..32]), decode_name(e)))
         .collect())
 }
 
@@ -331,16 +267,11 @@ mod tests {
 
     fn check_crcs(f: &mut File, lba: u64) {
         let mut h = read_at(f, lba * SECTOR, 512).unwrap();
-        let stored = le32(&h, 16);
+        let stored = u32_at(&h, 16);
         h[16..20].fill(0);
         assert_eq!(crc32(&h[..92]), stored, "header crc at {lba}");
-        let entries = read_at(f, le64(&h, 72) * SECTOR, 128 * 128).unwrap();
-        assert_eq!(crc32(&entries), le32(&h, 88), "entries crc at {lba}");
-    }
-
-    #[test]
-    fn crc32_matches_the_standard_check_value() {
-        assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
+        let entries = read_at(f, u64_at(&h, 72) * SECTOR, 128 * 128).unwrap();
+        assert_eq!(crc32(&entries), u32_at(&h, 88), "entries crc at {lba}");
     }
 
     #[test]
@@ -364,11 +295,11 @@ mod tests {
 
     fn spans(f: &mut File, lba: u64) -> Vec<(u64, u64)> {
         let h = read_at(f, lba * SECTOR, 512).unwrap();
-        let entries = read_at(f, le64(&h, 72) * SECTOR, 128 * 128).unwrap();
+        let entries = read_at(f, u64_at(&h, 72) * SECTOR, 128 * 128).unwrap();
         entries
             .chunks(128)
             .take(4)
-            .map(|e| (le64(e, 32), le64(e, 40)))
+            .map(|e| (u64_at(e, 32), u64_at(e, 40)))
             .collect()
     }
 
@@ -420,11 +351,23 @@ mod tests {
     }
 
     #[test]
-    fn guid_strings_use_the_mixed_endian_layout() {
-        let g = [
-            0x33, 0x22, 0x11, 0x00, 0x55, 0x44, 0x77, 0x66, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd,
-            0xee, 0xff,
-        ];
-        assert_eq!(guid_string(&g), "00112233-4455-6677-8899-aabbccddeeff");
+    fn golden_edit_bytes() {
+        use sha2::{Digest, Sha256};
+        let dir = tempfile::tempdir().unwrap();
+        let mut f = disk(dir.path());
+        let a = guid_string(&guid(1));
+        let b = guid_string(&guid(3));
+        set_names(&mut f, &[(&b, "root-a"), (&a, "root-b")]).unwrap();
+        grow(&mut f, &b, 6 * MIB).unwrap();
+        grow(&mut f, &a, 6 * MIB).unwrap();
+        let bytes = read_at(&mut f, 0, (DISK_SECTORS * SECTOR) as usize).unwrap();
+        let hex: String = Sha256::digest(&bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(
+            hex,
+            "0490dff0be0282ebbc398c4fa1a8976f3cfeea7a890253cf069dc7e8151ca938"
+        );
     }
 }
