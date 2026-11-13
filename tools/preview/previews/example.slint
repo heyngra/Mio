@@ -1,0 +1,20 @@
+import { Theme } from "../../../crates/ui-view/ui/theme.slint";
+import { Poster, Wide } from "../../../crates/ui-view/ui/browse/card.slint";
+
+export component Preview inherits Window {
+    background: Theme.bg;
+    default-font-family: Theme.font-family;
+    HorizontalLayout {
+        padding: 40px;
+        spacing: 20px;
+        alignment: start;
+        Poster { data: { title: "Frieren: Beyond Journey's End", meta: "TV · 28 eps", count: 3, progress: -1, c1: #3b4a6b, c2: #1b2236 }; }
+        Image {
+            width: 178px;
+            height: 252px;
+            source: @image-url("../../../.local/mockup-assets/art/154587-cover.jpg");
+            image-fit: cover;
+        }
+        Wide { data: { title: "Frieren", on-art: "E5 · 12 min left", sub: "Episode 5", progress: 0.6, c1: #3b4a6b, c2: #1b2236 }; }
+    }
+}

@@ -1,4 +1,4 @@
-slint::include_modules!();
+pub(crate) use mio_ui_view::*;
 
 mod app;
 mod art;
@@ -10,7 +10,6 @@ mod fmt;
 mod gesture;
 mod grid;
 mod home;
-mod icons;
 mod input;
 mod library;
 mod meta;

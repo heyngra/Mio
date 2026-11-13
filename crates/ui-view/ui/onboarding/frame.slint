@@ -1,0 +1,208 @@
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Icon } from "../components/icon.slint";
+import { Button } from "../components/button.slint";
+import { SettingsRow, SettingsRowData } from "../settings/parts.slint";
+
+export component ChoiceList inherits Rectangle {
+    in property <[SettingsRowData]> rows;
+    in property <int> selected;
+    in property <int> max-rows: 4;
+    in property <bool> focused: true;
+    callback picked(int);
+    height: min(root.rows.length, root.max-rows) * 64px + 1.6px;
+    background: Theme.surface-2;
+    border-radius: 18px;
+    border-width: 0.8px;
+    border-color: Theme.line;
+    clip: true;
+    function reveal() {
+        if (root.selected < 0) {
+            return;
+        }
+        if (root.selected * 64px < -list.content-y) {
+            list.content-y = -root.selected * 64px;
+        } else if ((root.selected + 1) * 64px > -list.content-y + list.height) {
+            list.content-y = -((root.selected + 1) * 64px - list.height);
+        }
+    }
+    changed selected => {
+        root.reveal();
+    }
+    init => {
+        list.content-y = -clamp(root.selected - 1, 0, max(0, root.rows.length - root.max-rows)) * 64px;
+    }
+    list := Flickable {
+        x: 0.8px;
+        y: 0.8px;
+        width: parent.width - 1.6px;
+        height: parent.height - 1.6px;
+        content-height: root.rows.length * 64px;
+        interactive: true;
+        for row[i] in root.rows: SettingsRow {
+            y: i * 64px;
+            width: parent.width;
+            icon: row.icon;
+            accent: row.accent;
+            title: row.title;
+            sub: row.sub;
+            tag: row.tag;
+            tag-kind: row.tag-kind;
+            trailing-icon: row.trailing-icon;
+            checked: row.checked;
+            focused: root.focused && i == root.selected;
+            divider: row.divider;
+            clicked => {
+                root.picked(row.id);
+            }
+        }
+    }
+}
+
+export component StepNav inherits Rectangle {
+    in property <bool> back: true;
+    in property <bool> skip: true;
+    in property <bool> next-chevron: true;
+    in property <string> next: "Next";
+    callback back-clicked();
+    callback skip-clicked();
+    callback next-clicked();
+    height: 52px;
+    HorizontalLayout {
+        height: 52px;
+        spacing: 12px;
+        if root.back: Button {
+            text: "Back";
+            icon: Icons.chevron-left;
+            kind: "ghost";
+            clicked => {
+                root.back-clicked();
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+        if root.skip: Button {
+            text: "Skip";
+            clicked => {
+                root.skip-clicked();
+            }
+        }
+        if root.next-chevron: Button {
+            text: root.next;
+            icon: Icons.chevron-right;
+            icon-end: true;
+            kind: "primary";
+            clicked => {
+                root.next-clicked();
+            }
+        }
+        if !root.next-chevron: Button {
+            text: root.next;
+            kind: "primary";
+            clicked => {
+                root.next-clicked();
+            }
+        }
+    }
+}
+
+export component OnboardingFrame inherits Rectangle {
+    in property <int> step;
+    in property <length> panel-height;
+    in property <bool> raised: false;
+    callback step-picked(int);
+    callback blank-clicked();
+    in property <[string]> labels: ["Language", "Keyboard", "Wi-Fi", "Theme", "Accounts"];
+    background: Theme.bg;
+    TouchArea {
+        clicked => {
+            root.blank-clicked();
+        }
+    }
+    VerticalLayout {
+        x: (parent.width - 760px) / 2;
+        y: root.raised ? 20px : (parent.height - (root.panel-height + 56px)) / 2;
+        width: 760px;
+        spacing: 28px;
+        HorizontalLayout {
+            height: 28px;
+            alignment: center;
+            spacing: 8px;
+            for label[i] in root.labels: HorizontalLayout {
+                spacing: 8px;
+                Rectangle {
+                  width: step-row.preferred-width;
+                  step-row := HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle {
+                        width: 28px;
+                        height: parent.height;
+                        border-radius: 14px;
+                        background: i < root.step ? Theme.accent : i == root.step ? Theme.accent-soft : Theme.surface-2;
+                        if i < root.step: Icon {
+                            x: 6px;
+                            y: 6px;
+                            source: Icons.check;
+                            tint: Theme.on-accent;
+                            size: 16px;
+                        }
+                        if i >= root.step: Text {
+                            x: 0px;
+                            y: 0px;
+                            width: parent.width;
+                            height: parent.height;
+                            text: "\{i + 1}";
+                            color: i == root.step ? Theme.accent : Theme.faint;
+                            font-size: 13px;
+                            font-weight: 800;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                    Text {
+                        text: label;
+                        color: i <= root.step ? Theme.text : Theme.faint;
+                        font-size: Theme.font-small;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                  }
+                  TouchArea {
+                      clicked => {
+                          root.step-picked(i);
+                      }
+                  }
+                }
+                if i < root.labels.length - 1: Rectangle {
+                    width: 36px;
+                    height: parent.height;
+                    Rectangle {
+                        x: 0px;
+                        y: 13px;
+                        width: 36px;
+                        height: 2px;
+                        background: Theme.surface-3;
+                    }
+                }
+            }
+        }
+        Rectangle {
+            height: root.panel-height;
+            border-radius: 32px;
+            background: Theme.surface;
+            border-width: 0.8px;
+            border-color: Theme.line;
+            drop-shadow-color: Theme.shadow;
+            drop-shadow-blur: 80px;
+            drop-shadow-offset-y: 30px;
+            VerticalLayout {
+                x: 36.8px;
+                y: 36.8px;
+                width: parent.width - 73.6px;
+                height: parent.height - 73.6px;
+                @children
+            }
+        }
+    }
+}
