@@ -596,7 +596,7 @@ fn is_app_partition(dev: &BlockDev) -> bool {
     let root_slot = dev
         .partlabel
         .as_deref()
-        .is_some_and(|l| l.len() >= 5 && l[..5].eq_ignore_ascii_case("root-"));
+        .is_some_and(|l| l.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("root-")));
     let data = dev
         .partlabel
         .as_deref()

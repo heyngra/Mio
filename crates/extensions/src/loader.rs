@@ -12,6 +12,8 @@ use crate::manifest::{Index, SourceConfig, parse_index};
 use crate::runtime::{ANITOMY_MODULE, resolve_specifier};
 
 const MAX_MODULES: usize = 64;
+/// The whole bundle is kept in memory and saved on the stick as one blob.
+const MAX_BUNDLE_BYTES: usize = 16 << 20;
 const MAX_DEPTH: usize = 3;
 
 pub fn fnv(text: &str) -> String {
@@ -468,6 +470,7 @@ impl Loader {
 
         let mut modules = HashMap::new();
         let mut alias = HashMap::new();
+        let mut total = code.len();
         modules.insert(entry_url.clone(), code.clone());
         let mut queue = vec![(entry_url.clone(), code)];
         while let Some((base, code)) = queue.pop() {
@@ -494,6 +497,14 @@ impl Loader {
                             alias.insert(resolved, url.clone());
                         }
                         if !modules.contains_key(&url) {
+                            total += body.len();
+                            if total > MAX_BUNDLE_BYTES {
+                                bail!(
+                                    "{} is larger than {} MiB",
+                                    config.id,
+                                    MAX_BUNDLE_BYTES >> 20
+                                );
+                            }
                             modules.insert(url.clone(), body.clone());
                             queue.push((url, body));
                         }

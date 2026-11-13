@@ -339,7 +339,6 @@ impl App {
             self.sound.volumes.insert(id.clone(), self.prefs.volume);
         }
         self.send_sink_volume(id);
-        self.save_sound();
     }
 
     pub(super) fn choose_output(&mut self, id: &str) {
@@ -367,7 +366,7 @@ impl App {
         }
     }
 
-    fn save_sound(&mut self) {
+    pub(super) fn save_sound(&mut self) {
         if !self.sound.save(&*self.store) {
             self.save_failed = true;
         }

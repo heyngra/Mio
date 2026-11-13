@@ -107,8 +107,13 @@ pub fn request_layout(code: &str) -> Result<()> {
     request_layout_at(Path::new(LAYOUT_FILE), code)?;
     #[cfg(target_os = "linux")]
     if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        // SAFETY: getppid has no preconditions.
         let parent = unsafe { libc::getppid() };
-        if parent > 1 && unsafe { libc::kill(parent, libc::SIGUSR1) } != 0 {
+        // Only our cage fork reloads the layout on SIGUSR1; it would kill a shell or cargo.
+        let is_cage = std::fs::read_to_string(format!("/proc/{parent}/comm"))
+            .is_ok_and(|c| c.trim() == "cage");
+        // SAFETY: kill only sends a signal to the process that started us.
+        if is_cage && unsafe { libc::kill(parent, libc::SIGUSR1) } != 0 {
             anyhow::bail!(
                 "could not reach the compositor: {}",
                 std::io::Error::last_os_error()

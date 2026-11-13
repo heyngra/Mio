@@ -493,7 +493,11 @@ impl App {
         if !matches!(self.data, DataState::Removed | DataState::Ejected) {
             return;
         }
-        if self.stick.as_ref().is_none_or(|old| old.id != back.id) {
+        if self
+            .stick
+            .as_ref()
+            .is_none_or(|old| old.id.is_none() || old.id != back.id)
+        {
             eprintln!("mio: a different stick was plugged in, so it is not used");
             std::thread::spawn(move || {
                 let _ = back.eject();
@@ -610,10 +614,7 @@ impl App {
         match light.step(delta) {
             Ok(percent) => {
                 self.prefs.brightness = Some(percent);
-                self.prefs_timer
-                    .start(TimerMode::SingleShot, super::PREFS_SAVE_DELAY, || {
-                        with_app(App::save_prefs);
-                    });
+                self.save_prefs_soon();
             }
             Err(e) => self.notice = format!("Could not change the brightness: {e:#}"),
         }

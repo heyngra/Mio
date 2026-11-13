@@ -164,7 +164,8 @@ pub struct Score {
 }
 
 pub fn score(query: &Query, candidate: &Candidate, rank: usize) -> Score {
-    let (wanted, _) = split_season(&normalize(&query.title));
+    let whole = normalize(&query.title);
+    let (wanted, _) = split_season(&whole);
     let mut best = f32::MIN;
     let mut season_named = false;
     for title in &candidate.titles {
@@ -174,7 +175,7 @@ pub fn score(query: &Query, candidate: &Candidate, rank: usize) -> Score {
         }
         let (base, season) = split_season(&normalized);
         let fit = title_fit(&wanted, &base, query.signals).max(title_fit(
-            &normalize(&query.title),
+            &whole,
             &normalized,
             query.signals,
         ));

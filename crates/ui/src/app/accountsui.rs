@@ -384,7 +384,7 @@ impl App {
                             eprintln!("accounts: saving the list failed: {e:#}");
                         }
                         self.accounts.lists.insert(provider, list);
-                        self.lists_changed();
+                        self.lists_touched();
                     }
                 }
             }
@@ -509,14 +509,6 @@ impl App {
         }
     }
 
-    fn lists_changed(&mut self) {
-        self.apply_series_list();
-        self.refresh_library_list();
-        self.filter_anilist_results();
-        self.rebuild_home();
-        self.show_screen();
-    }
-
     pub(super) fn show_adult(&self) -> bool {
         self.accounts
             .list
@@ -568,7 +560,7 @@ impl App {
         if self.accounts.list.get(next).is_some() {
             self.accounts.list.set_primary(next);
             self.save_accounts();
-            self.lists_changed();
+            self.lists_touched();
             self.refresh_account_views();
         }
     }
@@ -583,7 +575,10 @@ impl App {
             self.save_accounts();
             self.accounts.lists.remove(&provider);
             let _ = List::forget(&*self.store, provider);
-            self.lists_changed();
+            // Unsent changes belong to this account, not to whoever signs in next.
+            self.accounts.queue.drop_provider(provider);
+            self.save_queue();
+            self.lists_touched();
             self.push_toast(Toast::new(
                 Kind::Info,
                 "log-out",

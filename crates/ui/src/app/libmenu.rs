@@ -150,7 +150,7 @@ impl App {
                 let episodes = self.meta.by_id(show).and_then(|s| s.episodes);
                 self.open_list_menu(ListTarget {
                     show,
-                    mal: None,
+                    mal: self.meta.by_id(show).and_then(|s| s.id_mal),
                     episodes,
                 });
             }
@@ -183,7 +183,11 @@ impl App {
             Ok(None) => self.reload_streamed(),
             Err(e) => {
                 eprintln!("mio: cannot delete the streamed show: {e:#}");
-                self.push_toast(Toast::new(Kind::Warn, "trash-2", "Could not delete it"));
+                self.push_toast(Toast::new(
+                    Kind::Warn,
+                    "trash-2",
+                    format!("Could not delete {title}"),
+                ));
             }
         }
     }

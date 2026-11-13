@@ -326,7 +326,7 @@ mod tests {
         let p = seek(g.moved(1000.0, 300.0, W, H, ctx()));
         assert_eq!(p.target, 1440.0);
         let p = seek(g.moved(500.0, 300.0, W, H, ctx()));
-        assert!((p.target - (600.0 + 720.0)).abs() < 1e-6 || p.target == 1440.0);
+        assert!((p.target - (600.0 + 720.0)).abs() < 1e-3);
         assert_eq!(g.up(500.0, W), Outcome::Seek(p.target));
     }
 

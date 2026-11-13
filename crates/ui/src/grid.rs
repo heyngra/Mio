@@ -56,16 +56,29 @@ impl GridNav {
     }
 
     fn vertical(&mut self, delta: isize) -> bool {
-        let mut row = self.row as isize + delta;
-        while row >= 0 && (row as usize) < self.rows.len() {
-            if self.rows[row as usize] > 0 {
-                self.row = row as usize;
-                self.col = self.col.min(self.row_len(self.row) - 1);
-                return true;
-            }
-            row += delta;
-        }
-        false
+        let (here, step) = (self.row, delta.signum());
+        let Some(last) = self.rows.len().checked_sub(1) else {
+            return false;
+        };
+        // A page jump past the end stops at the edge; a single step past it leaves the grid.
+        let target = here.saturating_add_signed(delta).min(last);
+        let full = |r: &usize| self.rows[*r] > 0;
+        let found = if step > 0 {
+            (target..=last)
+                .find(full)
+                .or_else(|| (here + 1..target).rev().find(full))
+        } else {
+            (0..=target)
+                .rev()
+                .find(full)
+                .or_else(|| (target + 1..here).find(full))
+        };
+        let Some(row) = found.filter(|&r| r != here) else {
+            return false;
+        };
+        self.row = row;
+        self.col = self.col.min(self.row_len(row) - 1);
+        true
     }
 
     fn horizontal(&mut self, delta: isize) -> bool {
@@ -135,6 +148,16 @@ mod tests {
         assert!(!nav.apply(key(Key::Right)));
         assert!(nav.apply(key(Key::Down)));
         assert!(!nav.apply(key(Key::Down)));
+    }
+
+    #[test]
+    fn a_page_jump_stops_at_the_last_filled_row() {
+        let mut nav = GridNav::new(vec![3, 3, 3, 0]);
+        assert!(nav.apply(key(Key::PageDown)));
+        assert_eq!(nav.row(), 2);
+        assert!(!nav.apply(key(Key::PageDown)));
+        assert!(nav.apply(key(Key::PageUp)));
+        assert_eq!(nav.row(), 0);
     }
 
     #[test]

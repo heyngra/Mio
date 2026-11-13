@@ -1,7 +1,7 @@
 use std::fs;
 use std::io::Write;
 use std::net::{SocketAddr, ToSocketAddrs};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use mio_dev::http::{Client, Reply};
@@ -53,7 +53,27 @@ fn save(machines: &[Machine]) -> Result<(), String> {
         fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     }
     let text = serde_json::to_string_pretty(machines).map_err(|e| e.to_string())?;
-    fs::write(&path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))
+    write_private(&path, text.as_bytes())
+}
+
+/// Writes a file only this user can read: pairings and VM keys grant root on a stick.
+pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let fail = |e: std::io::Error| format!("cannot write {}: {e}", path.display());
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        options.mode(0o600);
+        // mode only applies to new files; an older file keeps its bits otherwise.
+        if path.exists() {
+            fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(fail)?;
+        }
+    }
+    options
+        .open(path)
+        .and_then(|mut f| f.write_all(bytes))
+        .map_err(fail)
 }
 
 fn remember(fingerprint: &str, token: Option<String>, host: &str) -> Result<(), String> {
@@ -327,9 +347,13 @@ pub(crate) fn dispatch(ctx: &Ctx, words: &[&str]) -> Result<(), String> {
         ),
         ["exec", cmd @ ..] => exec(host, &cmd.join(" ")),
         ["restart"] => steered(ctx, restart(host)),
-        [action @ ("reboot" | "poweroff")] => {
-            post_simple(host, "/power", &format!(r#"{{"action":"{action}"}}"#))
-        }
+        [action @ ("reboot" | "poweroff")] => send_json(
+            host,
+            "POST",
+            "/power",
+            &format!(r#"{{"action":"{action}"}}"#),
+            30,
+        ),
         ["push", opts @ ..] => push(host, opts),
         ["push-app", opts @ ..] => push_app(host, opts),
         ["revert-app"] => send_json(host, "DELETE", "/app", "", 90),
@@ -339,7 +363,13 @@ pub(crate) fn dispatch(ctx: &Ctx, words: &[&str]) -> Result<(), String> {
         ["player", args @ ..] => steered(ctx, player(host, args)),
         ["files"] => send_json(host, "GET", "/files", "", 30),
         ["revert-files"] => send_json(host, "DELETE", "/files", "", 60),
-        ["revert-files", path] => send_json(host, "DELETE", &format!("/files?path={path}"), "", 60),
+        ["revert-files", path] => send_json(
+            host,
+            "DELETE",
+            &format!("/files?path={}", mio_dev::http::encode(path)),
+            "",
+            60,
+        ),
         ["snapshot", args @ ..] => snapshot(host, args),
         ["machines"] => {
             for m in load() {
@@ -741,10 +771,6 @@ fn send_json(
     Ok(())
 }
 
-fn post_simple(host: Option<String>, path: &str, body: &str) -> Result<(), String> {
-    send_json(host, "POST", path, body, 30)
-}
-
 fn wait(host: Option<String>, opts: &[&str]) -> Result<(), String> {
     let secs: u64 = match opts {
         ["--timeout", s] => s.parse().map_err(|_| "bad --timeout")?,
@@ -1002,7 +1028,7 @@ fn push_app(host: Option<String>, opts: &[&str]) -> Result<(), String> {
 }
 
 fn put_path(remote: &str, mode: Option<&str>) -> String {
-    let mut path = format!("/file?path={remote}");
+    let mut path = format!("/file?path={}", mio_dev::http::encode(remote));
     if let Some(mode) = mode {
         path.push_str("&mode=");
         path.push_str(mode);
@@ -1085,6 +1111,9 @@ pub(crate) fn push(host: Option<String>, opts: &[&str]) -> Result<(), String> {
             ));
         }
     }
+    let manifest_sha256 = std::fs::read(bundle.join("manifest.json"))
+        .map(|m| mio_dev::sha256_hex(&m))
+        .map_err(|e| format!("cannot read the manifest: {e}"))?;
     let s = session(host.clone(), 30)?;
     let local = std::net::UdpSocket::bind("0.0.0.0:0")
         .and_then(|u| u.connect(s.client.addr).and_then(|()| u.local_addr()))
@@ -1102,7 +1131,8 @@ pub(crate) fn push(host: Option<String>, opts: &[&str]) -> Result<(), String> {
     s.send_json(
         "POST",
         "/update",
-        &serde_json::json!({ "url": url, "code": code }).to_string(),
+        &serde_json::json!({ "url": url, "code": code, "manifest_sha256": manifest_sha256 })
+            .to_string(),
     )?;
     if !control {
         println!("dev: confirm on the machine, the code is {code}");

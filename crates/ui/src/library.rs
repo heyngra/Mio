@@ -516,9 +516,10 @@ impl LibraryState {
                 let (a, b) = (self.entry(ia), self.entry(ib));
                 b.last
                     .cmp(&a.last)
-                    .then_with(|| match (rank(ia), rank(ib)) {
-                        (Some(x), Some(y)) => x.cmp(&y),
-                        _ => std::cmp::Ordering::Equal,
+                    // Unranked last: treating them as equal to everything breaks the total order sort needs.
+                    .then_with(|| {
+                        let rank = |i| rank(i).unwrap_or(usize::MAX);
+                        rank(ia).cmp(&rank(ib))
                     })
                     .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
             }),

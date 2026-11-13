@@ -3,6 +3,7 @@ use std::io::{self, BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -289,27 +290,8 @@ impl Daemon {
             Ok(c) => c,
             Err(e) => return respond_error(w, 503, &format!("cannot run sh: {e}")),
         };
-        let collect = |pipe: Option<Box<dyn Read + Send>>| {
-            std::thread::spawn(move || {
-                let mut out = Vec::new();
-                if let Some(p) = pipe {
-                    let _ = p.take(MAX_OUTPUT).read_to_end(&mut out);
-                }
-                String::from_utf8_lossy(&out).into_owned()
-            })
-        };
-        let stdout = collect(
-            child
-                .stdout
-                .take()
-                .map(|p| Box::new(p) as Box<dyn Read + Send>),
-        );
-        let stderr = collect(
-            child
-                .stderr
-                .take()
-                .map(|p| Box::new(p) as Box<dyn Read + Send>),
-        );
+        let stdout = drain(child.stdout.take());
+        let stderr = drain(child.stderr.take());
         let started = Instant::now();
         let (code, timed_out) = loop {
             match child.try_wait() {
@@ -328,8 +310,8 @@ impl Daemon {
             &json!({
                 "code": code,
                 "timed_out": timed_out,
-                "stdout": stdout.join().unwrap_or_default(),
-                "stderr": stderr.join().unwrap_or_default(),
+                "stdout": stdout.finish(),
+                "stderr": stderr.finish(),
             }),
         )
     }
@@ -475,7 +457,7 @@ impl Daemon {
         let len = req.length();
         let Some(target) = req
             .param("path")
-            .map(|p| PathBuf::from(p.replace("%2F", "/")))
+            .map(|p| PathBuf::from(mio_dev::http::decode(p)))
             .filter(|p| p.is_absolute() && !p.components().any(|c| c.as_os_str() == ".."))
         else {
             return respond_error(r.get_mut(), 400, "path must be absolute");
@@ -577,7 +559,7 @@ impl Daemon {
             }
             _ => {
                 let paths: Vec<String> = match req.param("path") {
-                    Some(p) => vec![p.replace("%2F", "/")],
+                    Some(p) => vec![mio_dev::http::decode(p)],
                     None => self.overlay().into_keys().collect(),
                 };
                 let mut reverted = Vec::new();
@@ -589,5 +571,36 @@ impl Daemon {
                 respond_json(w, 200, &json!({ "reverted": reverted }))
             }
         }
+    }
+}
+
+/// Reads a child's pipe on its own thread, up to MAX_OUTPUT bytes.
+fn drain(pipe: Option<impl Read + Send + 'static>) -> Drained {
+    let out = Arc::new(Mutex::new(Vec::new()));
+    let (done, ended) = std::sync::mpsc::channel();
+    let sink = out.clone();
+    std::thread::spawn(move || {
+        if let Some(mut p) = pipe.map(|p| p.take(MAX_OUTPUT)) {
+            let mut buf = [0u8; 8192];
+            while let Ok(n @ 1..) = p.read(&mut buf) {
+                sink.lock().unwrap().extend_from_slice(&buf[..n]);
+            }
+        }
+        let _ = done.send(());
+    });
+    Drained { out, ended }
+}
+
+/// A pipe being read on its own thread; `finish` returns what arrived even if it never ends.
+struct Drained {
+    out: Arc<Mutex<Vec<u8>>>,
+    ended: std::sync::mpsc::Receiver<()>,
+}
+
+impl Drained {
+    fn finish(self) -> String {
+        // A background child (`cmd &`) can keep the pipe open long after sh exits.
+        let _ = self.ended.recv_timeout(Duration::from_secs(1));
+        String::from_utf8_lossy(&self.out.lock().unwrap()).into_owned()
     }
 }

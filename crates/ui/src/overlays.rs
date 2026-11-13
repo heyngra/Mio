@@ -271,13 +271,26 @@ impl Overlays {
             return;
         }
         self.modals.push(modal);
-        self.modal_focus = 0;
+        self.focus_top_modal();
+    }
+
+    /// A destructive dialog starts on its safe button, so a stray Enter does not confirm it.
+    fn focus_top_modal(&mut self) {
+        self.modal_focus = self.safe_button();
+    }
+
+    /// The button Back stands for: Cancel on a destructive dialog, otherwise the main button.
+    pub fn safe_button(&self) -> usize {
+        match self.modals.last() {
+            Some(m) if m.danger && m.secondary.is_some() => 1,
+            _ => 0,
+        }
     }
 
     pub fn close_modal(&mut self, key: &'static str) -> bool {
         let before = self.modals.len();
         self.modals.retain(|m| m.key != Some(key));
-        self.modal_focus = 0;
+        self.focus_top_modal();
         self.modals.len() != before
     }
 
@@ -291,7 +304,7 @@ impl Overlays {
 
     pub fn choose(&mut self, button: usize) -> Option<Action> {
         let modal = self.modals.pop()?;
-        self.modal_focus = 0;
+        self.focus_top_modal();
         if button == 0 {
             modal.primary.1
         } else {
@@ -438,6 +451,27 @@ mod tests {
             o.next_expiry(t0 + Duration::from_secs(2)),
             Some(Duration::from_secs(3))
         );
+    }
+
+    #[test]
+    fn a_destructive_dialog_starts_on_cancel_and_back_cancels() {
+        let mut o = Overlays::default();
+        o.push_modal(
+            Modal::new(Kind::Warn, "trash-2", "Clear?", "Clear", Some(Action::Quit))
+                .secondary("Cancel", None)
+                .danger(),
+        );
+        assert_eq!(o.modal_focus, 1);
+        assert_eq!(o.safe_button(), 1);
+        assert_eq!(o.choose(o.safe_button()), None);
+        o.push_modal(Modal::new(
+            Kind::Info,
+            "x",
+            "Done",
+            "Ok",
+            Some(Action::Quit),
+        ));
+        assert_eq!((o.modal_focus, o.safe_button()), (0, 0));
     }
 
     #[test]

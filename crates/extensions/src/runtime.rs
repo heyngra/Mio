@@ -2,7 +2,7 @@ use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -79,6 +79,7 @@ enum Msg {
         id: u32,
     },
     CallDone {
+        ctx: u64,
         call: u32,
         ok: bool,
         text: String,
@@ -180,7 +181,7 @@ fn event_loop(
         slice_deadline.store(limit.as_nanos() as u64, Ordering::Relaxed);
     };
 
-    let http = Http::new(config.request_timeout);
+    let fetch = fetch_pool(Http::new(config.request_timeout), &tx);
     let mut sources: HashMap<String, Source> = HashMap::new();
     let mut by_id: HashMap<u64, String> = HashMap::new();
     let mut next_ctx = 0u64;
@@ -192,6 +193,9 @@ fn event_loop(
     loop {
         let now = Instant::now();
         let mut wake = timers.peek().map(|Reverse((at, _, _))| *at);
+        if runtime.is_job_pending() {
+            wake = Some(now);
+        }
         for call in calls.values() {
             wake = Some(wake.map_or(call.deadline, |w| w.min(call.deadline)));
         }
@@ -215,15 +219,30 @@ fn event_loop(
                         by_id.remove(&source.id);
                     }
                 }
-                Msg::CallDone { call, ok, text } => {
-                    if let Some(pending) = calls.remove(&call) {
+                Msg::CallDone {
+                    ctx,
+                    call,
+                    ok,
+                    text,
+                } => {
+                    // Only the extension a call was made to may answer it.
+                    let owner = by_id.get(&ctx);
+                    if calls.get(&call).is_some_and(|p| Some(&p.key) == owner)
+                        && let Some(pending) = calls.remove(&call)
+                    {
                         (pending.done)(if ok { Ok(text) } else { Err(text) });
                     }
                 }
                 Msg::SetTimer { ctx, id, ms } => {
                     cancelled.remove(&(ctx, id));
+                    // from_secs_f64 panics on NaN, infinity and overflow; i32::MAX ms is what browsers allow.
+                    let ms = if ms.is_finite() {
+                        ms.clamp(0.0, i32::MAX as f64)
+                    } else {
+                        0.0
+                    };
                     timers.push(Reverse((
-                        Instant::now() + Duration::from_secs_f64(ms.max(0.0) / 1000.0),
+                        Instant::now() + Duration::from_secs_f64(ms / 1000.0),
                         ctx,
                         id,
                     )));
@@ -237,15 +256,15 @@ fn event_loop(
                         source.context.with(|c| {
                             let outcome = (|| -> rquickjs::Result<()> {
                                 let done: Function = c.globals().get("__fetchDone")?;
-                                match &result {
+                                match result {
                                     Ok(r) => {
                                         let meta = serde_json::json!({
                                             "status": r.status, "statusText": r.status_text, "url": r.url, "headers": r.headers,
                                         });
-                                        let body = ArrayBuffer::new(c.clone(), r.body.clone())?;
+                                        let body = ArrayBuffer::new(c.clone(), r.body)?;
                                         done.call::<_, ()>((id, true, meta.to_string(), body))
                                     }
-                                    Err(message) => done.call::<_, ()>((id, false, message.clone(), rquickjs::Undefined)),
+                                    Err(message) => done.call::<_, ()>((id, false, message, rquickjs::Undefined)),
                                 }
                             })();
                             if let Err(e) = outcome {
@@ -271,8 +290,7 @@ fn event_loop(
                         job,
                         call,
                         &tx,
-                        &http,
-                        &config,
+                        &fetch,
                         &slice_deadline,
                         &arm,
                     );
@@ -314,12 +332,13 @@ fn event_loop(
             }
         }
 
-        loop {
+        // Each job gets its own slice, but the queue only runs for one slice per turn: a job that
+        // keeps queueing jobs must not starve messages; what is left runs on the next turn.
+        let turn = Instant::now() + config.slice_limit;
+        while Instant::now() < turn {
             arm(&slice_deadline);
-            match runtime.execute_pending_job() {
-                Ok(true) => {}
-                Ok(false) => break,
-                Err(_) => {}
+            if let Ok(false) = runtime.execute_pending_job() {
+                break;
             }
         }
         slice_deadline.store(u64::MAX, Ordering::Relaxed);
@@ -352,8 +371,7 @@ fn start_job(
     job: Job,
     call: u32,
     tx: &Sender<Msg>,
-    http: &Http,
-    config: &Config,
+    fetch: &Sender<Fetch>,
     slice_deadline: &AtomicU64,
     arm: &dyn Fn(&AtomicU64),
 ) -> Result<(), String> {
@@ -366,7 +384,7 @@ fn start_job(
         let context = Context::full(runtime).map_err(|e| e.to_string())?;
         arm(slice_deadline);
         context
-            .with(|c| install(&c, id, key, tx, http, config))
+            .with(|c| install(&c, id, key, tx, fetch))
             .map_err(|e| format!("setting up the sandbox failed: {e}"))?;
         sources.insert(key.to_string(), Source { context, id });
         by_id.insert(id, key.to_string());
@@ -396,27 +414,26 @@ fn start_job(
     })
 }
 
-struct Permits {
-    free: Mutex<usize>,
-    wake: Condvar,
-}
+type Fetch = (u64, u32, http::Request);
 
-static PERMITS: Permits = Permits {
-    free: Mutex::new(8),
-    wake: Condvar::new(),
-};
+const FETCH_WORKERS: usize = 8;
 
-fn acquire() {
-    let mut free = PERMITS.free.lock().unwrap();
-    while *free == 0 {
-        free = PERMITS.wake.wait(free).unwrap();
+/// Extensions' requests run on a few shared threads; they stop when the event loop drops the sender.
+fn fetch_pool(http: Http, done: &Sender<Msg>) -> Sender<Fetch> {
+    let (tx, rx) = channel::<Fetch>();
+    let rx = Arc::new(Mutex::new(rx));
+    for _ in 0..FETCH_WORKERS {
+        let (rx, http, done) = (rx.clone(), http.clone(), done.clone());
+        thread::spawn(move || {
+            loop {
+                let next = rx.lock().unwrap().recv();
+                let Ok((ctx, id, request)) = next else { return };
+                let result = http.send(request).map_err(|e| e.to_string());
+                let _ = done.send(Msg::FetchDone { ctx, id, result });
+            }
+        });
     }
-    *free -= 1;
-}
-
-fn release() {
-    *PERMITS.free.lock().unwrap() += 1;
-    PERMITS.wake.notify_one();
+    tx
 }
 
 fn install<'js>(
@@ -424,8 +441,7 @@ fn install<'js>(
     id: u64,
     key: &str,
     tx: &Sender<Msg>,
-    http: &Http,
-    _config: &Config,
+    fetch: &Sender<Fetch>,
 ) -> rquickjs::Result<()> {
     let host = Object::new(c.clone())?;
 
@@ -441,8 +457,7 @@ fn install<'js>(
     )?;
 
     {
-        let tx = tx.clone();
-        let http = http.clone();
+        let fetch = fetch.clone();
         host.set(
             "fetch",
             Function::new(
@@ -457,24 +472,13 @@ fn install<'js>(
                     let body = body
                         .and_then(|b| unsafe { b.as_bytes() }.map(<[u8]>::to_vec))
                         .unwrap_or_default();
-                    let (tx, http) = (tx.clone(), http.clone());
-                    thread::spawn(move || {
-                        acquire();
-                        let result = http
-                            .send(http::Request {
-                                method,
-                                url,
-                                headers,
-                                body,
-                            })
-                            .map_err(|e| e.to_string());
-                        release();
-                        let _ = tx.send(Msg::FetchDone {
-                            ctx: id,
-                            id: request_id,
-                            result,
-                        });
-                    });
+                    let request = http::Request {
+                        method,
+                        url,
+                        headers,
+                        body,
+                    };
+                    let _ = fetch.send((id, request_id, request));
                 },
             )?,
         )?;
@@ -506,7 +510,12 @@ fn install<'js>(
         host.set(
             "done",
             Function::new(c.clone(), move |call: u32, ok: bool, text: String| {
-                let _ = tx.send(Msg::CallDone { call, ok, text });
+                let _ = tx.send(Msg::CallDone {
+                    ctx: id,
+                    call,
+                    ok,
+                    text,
+                });
             })?,
         )?;
     }

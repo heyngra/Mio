@@ -34,11 +34,10 @@ fn keys() -> Result<VmKeys, String> {
         token: super::random_hex(32)?,
     };
     fs::create_dir_all(dir()).map_err(|e| e.to_string())?;
-    fs::write(
+    super::write_private(
         &path,
-        serde_json::to_vec_pretty(&k).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+        &serde_json::to_vec_pretty(&k).map_err(|e| e.to_string())?,
+    )?;
     Ok(k)
 }
 

@@ -3,7 +3,7 @@ set -euo pipefail
 
 WORK="${WORK:-/var/tmp/mio-build}"
 CAGE="$WORK/cage-root/usr/bin/cage"
-APP="$WORK/target/release/mio"
+APP="${MIO_APP_BIN:-$WORK/target/release/mio}"
 CLIP="$WORK/app-root/usr/share/mio/testclip-small.mp4"
 for f in "$CAGE" "$APP" "$CLIP"; do
     [ -e "$f" ] || { echo "missing $f: run 'cargo x image' first" >&2; exit 1; }

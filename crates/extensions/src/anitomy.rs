@@ -92,14 +92,11 @@ fn put(out: &mut Map<String, Value>, key: &str, mut values: Vec<String>) {
     }
 }
 
+/// The episode number as the name writes it (with its leading zeros), or two digits.
 fn literal_episode(name: &str, number: u32) -> String {
-    let pattern = format!(r"(?:^|[^0-9])(0*{number})(?:v\d{{1,2}})?(?:[^0-9]|$)");
-    if let Some(caps) = Regex::new(&pattern).ok().and_then(|r| r.captures(name))
-        && let Some(m) = caps.get(1)
-    {
-        return m.as_str().to_string();
-    }
-    format!("{number:02}")
+    name.split(|c: char| !c.is_ascii_digit())
+        .find(|run| !run.is_empty() && run.parse::<u64>().ok() == Some(u64::from(number)))
+        .map_or_else(|| format!("{number:02}"), str::to_owned)
 }
 
 static TRAILING_NUMBER: LazyLock<Regex> =

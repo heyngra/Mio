@@ -271,7 +271,8 @@ impl App {
                 .into_iter()
                 .filter(|s| s.season == season && s.year == Some(year as u32))
                 .collect();
-            shows.dedup_by_key(|s| s.id);
+            let mut seen = std::collections::HashSet::new();
+            shows.retain(|s| seen.insert(s.id));
             let key = |s: &Show| match self.schedule.sort {
                 1 => s.score,
                 3 => s.favourites,
@@ -529,23 +530,10 @@ impl App {
     }
 
     fn input_schedule_bar(&mut self, stop: usize, input: Input) -> Option<Action> {
-        let skip = |_: usize, _: usize| false;
         let mode = self.schedule.mode;
         match input.key {
-            Key::Left => {
-                let mut next = stop.saturating_sub(1);
-                if skip(next, mode) {
-                    next -= 1;
-                }
-                self.schedule.bar = Some(next);
-            }
-            Key::Right => {
-                let mut next = (stop + 1).min(BAR - 1);
-                if skip(next, mode) {
-                    next += 1;
-                }
-                self.schedule.bar = Some(next);
-            }
+            Key::Left => self.schedule.bar = Some(stop.saturating_sub(1)),
+            Key::Right => self.schedule.bar = Some((stop + 1).min(BAR - 1)),
             Key::Down => self.schedule.bar = None,
             Key::Enter | Key::Space => {
                 match stop {

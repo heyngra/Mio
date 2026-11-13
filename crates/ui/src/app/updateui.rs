@@ -193,7 +193,7 @@ impl App {
                 })
                 .and_then(|()| {
                     let mut last = 0;
-                    mio_update::install_on_stick(&request.url, &mut |p| {
+                    mio_update::install_on_stick(&request.url, &request.manifest, &mut |p| {
                         let pct = overall(p);
                         if pct != last {
                             last = pct;
@@ -278,6 +278,10 @@ impl App {
         let url = arg["url"].as_str().unwrap_or_default();
         let code = arg["code"].as_str().unwrap_or_default().to_owned();
         let from = arg["from"].as_str().unwrap_or("developer mode").to_owned();
+        // The bundle comes over plain HTTP; this hash came over the paired TLS link.
+        let Some(pin) = arg["manifest_sha256"].as_str().map(str::to_owned) else {
+            return serde_json::json!({ "error": "no manifest_sha256: update cargo x on the PC" });
+        };
         let ask = !self.devlink.control;
         if !url.starts_with("http://") && !url.starts_with("https://") {
             return serde_json::json!({ "error": "the url must be http or https" });
@@ -287,7 +291,7 @@ impl App {
         }
         self.updates.status.set(RemoteState::Waiting);
         let url = url.to_owned();
-        std::thread::spawn(move || match mio_update::fetch_manifest(&url) {
+        std::thread::spawn(move || match mio_update::fetch_manifest(&url, Some(&pin)) {
             Ok(manifest) => post(move |app| {
                 let request = Request {
                     url,

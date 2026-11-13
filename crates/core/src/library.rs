@@ -2,11 +2,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::media::{FileEntry, MediaKey};
-use crate::parse::{EpisodeNumber, Kind, ParsedName, parse_filename};
-
-const VIDEO_EXTENSIONS: &[&str] = &[
-    "mkv", "mp4", "avi", "webm", "mov", "m4v", "ts", "m2ts", "wmv", "flv", "ogv", "mpg", "mpeg",
-];
+use crate::parse::{EpisodeNumber, Kind, ParsedName, VIDEO_EXTENSIONS, parse_filename};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Episode {

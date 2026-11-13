@@ -174,6 +174,17 @@ pub struct Daemon {
     pub addr: SocketAddr,
 }
 
+const MAX_CONNECTIONS: usize = 64;
+
+/// A taken connection slot, given back even if serving the connection panics.
+struct Slot(Arc<std::sync::atomic::AtomicUsize>);
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+    }
+}
+
 fn random_hex(n: usize) -> Result<String> {
     let mut b = vec![0u8; n];
     getrandom::fill(&mut b).map_err(|e| anyhow::anyhow!("no randomness: {e}"))?;
@@ -234,9 +245,19 @@ impl Daemon {
         });
         let d = daemon.clone();
         std::thread::spawn(move || {
+            // Connections get a thread before they authenticate, so anyone on the network could
+            // otherwise open enough idle ones to starve the device.
+            let live = Arc::new(std::sync::atomic::AtomicUsize::new(0));
             for stream in tcp.incoming().flatten() {
-                let d = d.clone();
-                std::thread::spawn(move || d.serve_tcp(stream));
+                if live.fetch_add(1, std::sync::atomic::Ordering::AcqRel) >= MAX_CONNECTIONS {
+                    live.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+                    continue;
+                }
+                let (d, slot) = (d.clone(), Slot(live.clone()));
+                std::thread::spawn(move || {
+                    let _slot = slot;
+                    d.serve_tcp(stream);
+                });
             }
         });
         Ok(daemon)
@@ -247,13 +268,20 @@ impl Daemon {
         let Some((_, writer)) = &mut st.app else {
             return false;
         };
-        writer.write_all(line(message).as_bytes()).is_ok()
+        let sent = writer.write_all(line(message).as_bytes()).is_ok();
+        if !sent {
+            // A frozen app stops reading; ending the connection lets serve_app clean up.
+            let _ = writer.shutdown(std::net::Shutdown::Both);
+        }
+        sent
     }
 
     fn serve_app(&self, stream: UnixStream) {
         let Ok(writer) = stream.try_clone() else {
             return;
         };
+        // send_app writes under the state lock, so a frozen app must not stall every request.
+        let _ = writer.set_write_timeout(Some(std::time::Duration::from_secs(2)));
         let id = {
             let mut st = self.state.lock().unwrap();
             st.next += 1;

@@ -95,6 +95,11 @@ fn table(f: &mut File, sector: u64, header_lba: u64) -> Result<Table> {
     if !(92..=sector as usize).contains(&header_size) {
         bail!("odd GPT header size {header_size}");
     }
+    let mut zeroed = header[..header_size].to_vec();
+    zeroed[16..20].fill(0);
+    if crc32(&zeroed) != le32(&header, 16) {
+        bail!("the GPT header at LBA {header_lba} fails its checksum");
+    }
     let entries_lba = le64(&header, 72);
     let count = le32(&header, 80) as usize;
     let entry_size = le32(&header, 84) as usize;
