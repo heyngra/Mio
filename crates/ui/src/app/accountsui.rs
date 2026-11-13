@@ -1,5 +1,3 @@
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use std::collections::HashMap;
@@ -9,6 +7,7 @@ use mio_accounts::{
     fetch_profile, now, pull,
 };
 use mio_anilist::pace::Priority;
+use mio_system::Cancel;
 use slint::{Color, ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::{App, with_app};
@@ -48,7 +47,7 @@ pub(super) struct AccountsState {
 struct Run {
     provider: Provider,
     generation: u64,
-    stop: Arc<AtomicBool>,
+    stop: Cancel,
     session: Option<String>,
     phase: i32,
     qr: Vec<bool>,
@@ -102,7 +101,7 @@ fn qr(url: &str) -> (Vec<bool>, i32) {
     }
 }
 
-fn work(provider: Provider, generation: u64, stop: Arc<AtomicBool>) {
+fn work(provider: Provider, generation: u64, stop: Cancel) {
     let client = SignIn::new();
     let started = match client.start(provider) {
         Ok(started) => started,
@@ -119,7 +118,7 @@ fn work(provider: Provider, generation: u64, stop: Arc<AtomicBool>) {
     post(generation, Step::Started(started));
     let mut scanned = false;
     let mut failures = 0;
-    while !stop.load(Ordering::Acquire) {
+    while !stop.is_cancelled() {
         if Instant::now() >= deadline {
             return post(generation, Step::Refused("Sign-in expired".into()));
         }
@@ -151,7 +150,9 @@ fn work(provider: Provider, generation: u64, stop: Arc<AtomicBool>) {
                 if failures >= POLL_FAILURES {
                     return post(generation, Step::Unreachable);
                 }
-                std::thread::sleep(Duration::from_secs(3));
+                if !stop.sleep(Duration::from_secs(3)) {
+                    break;
+                }
             }
         }
     }
@@ -586,11 +587,11 @@ impl App {
 
     pub(super) fn start_sign_in(&mut self, provider: Provider) {
         if let Some(run) = self.accounts.run.take() {
-            run.stop.store(true, Ordering::Release);
+            run.stop.cancel();
         }
         self.accounts.generation += 1;
         let generation = self.accounts.generation;
-        let stop = Arc::new(AtomicBool::new(false));
+        let stop = Cancel::new();
         self.accounts.run = Some(Run {
             provider,
             generation,
@@ -665,7 +666,7 @@ impl App {
 
     pub(super) fn sign_in_closed(&mut self) {
         if let Some(run) = self.accounts.run.take() {
-            run.stop.store(true, Ordering::Release);
+            run.stop.cancel();
             if let Some(session) = run.session {
                 let provider = run.provider;
                 std::thread::Builder::new()

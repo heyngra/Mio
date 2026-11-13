@@ -8,7 +8,8 @@ use zbus::message::Type as MessageType;
 use zbus::zvariant::{OwnedObjectPath, Value};
 use zbus::{MatchRule, interface};
 
-use crate::dbus::{Managed, flag, string};
+use crate::Cancel;
+use crate::dbus::{self, Managed, flag, string};
 
 use super::{Device, Event, OnEvent, Snapshot, is_audio, kind_of};
 
@@ -32,6 +33,7 @@ pub struct Handle {
     conn: Connection,
     on_event: Arc<OnEvent>,
     discovering: Arc<Mutex<bool>>,
+    cancel: Cancel,
 }
 
 #[derive(Debug, zbus::DBusError)]
@@ -150,6 +152,30 @@ fn connected(d: &Proxy<'_>) -> bool {
     d.get_property::<bool>("Connected").unwrap_or(false)
 }
 
+fn wait<T>(
+    cancel: &Cancel,
+    timeout: Duration,
+    tick: Duration,
+    check: impl FnMut() -> Option<T>,
+) -> Option<T> {
+    let waiter = cancel.waiter();
+    let _subscription = dbus::subscribe(SERVICE, &waiter);
+    waiter.until(timeout, tick, check)
+}
+
+pub fn wait_ready(cancel: &Cancel, timeout: Duration) -> bool {
+    let Ok(conn) = Connection::system() else {
+        return cancel.sleep(timeout);
+    };
+    wait(cancel, timeout, Duration::from_millis(100), || {
+        managed(&conn)
+            .ok()
+            .and_then(|m| adapter_path(&m))
+            .map(|_| ())
+    })
+    .is_some()
+}
+
 fn connect_device(h: &Handle, d: &Proxy<'_>, address: String) {
     for attempt in 0..3 {
         if connected(d) {
@@ -166,7 +192,15 @@ fn connect_device(h: &Handle, d: &Proxy<'_>, address: String) {
                 if text.contains("AlreadyConnected") {
                     return;
                 }
-                std::thread::sleep(Duration::from_secs(2));
+                wait(
+                    &h.cancel,
+                    Duration::from_secs(2),
+                    Duration::from_secs(2),
+                    || connected(d).then_some(()),
+                );
+                if h.cancel.is_cancelled() {
+                    return;
+                }
             }
         }
     }
@@ -175,25 +209,28 @@ fn connect_device(h: &Handle, d: &Proxy<'_>, address: String) {
     }
 }
 
-fn register_agent(conn: &Connection) {
+fn register_agent(conn: &Connection, cancel: &Cancel) {
     let Ok(path) = OwnedObjectPath::try_from(AGENT_PATH) else {
         return;
     };
     if let Ok(manager) = Proxy::new(conn, SERVICE, "/org/bluez", "org.bluez.AgentManager1") {
-        for _ in 0..20 {
-            match manager.call::<_, _, ()>("RegisterAgent", &(&path, "NoInputNoOutput")) {
+        wait(
+            cancel,
+            Duration::from_secs(10),
+            Duration::from_millis(500),
+            || match manager.call::<_, _, ()>("RegisterAgent", &(&path, "NoInputNoOutput")) {
                 Ok(()) => {
                     let _: zbus::Result<()> = manager.call("RequestDefaultAgent", &(&path,));
                     eprintln!("mio: bluetooth: agent registered");
-                    return;
+                    Some(())
                 }
-                Err(e) if e.to_string().contains("AlreadyExists") => return,
+                Err(e) if e.to_string().contains("AlreadyExists") => Some(()),
                 Err(e) => {
                     eprintln!("mio: bluetooth: cannot register the agent yet: {e}");
-                    std::thread::sleep(Duration::from_millis(500));
+                    None
                 }
-            }
-        }
+            },
+        );
     }
 }
 
@@ -251,13 +288,15 @@ impl Handle {
         let conn = Connection::system().ok()?;
         conn.object_server().at(AGENT_PATH, Agent).ok()?;
         let on_event = Arc::new(on_event);
+        let cancel = Cancel::new();
         {
             let conn = conn.clone();
             let on_event = on_event.clone();
+            let cancel = cancel.clone();
             std::thread::Builder::new()
                 .name("mio-bt".into())
                 .spawn(move || {
-                    register_agent(&conn);
+                    register_agent(&conn, &cancel);
                     watch(conn, on_event)
                 })
                 .ok()?;
@@ -266,6 +305,7 @@ impl Handle {
             conn,
             on_event,
             discovering: Arc::new(Mutex::new(false)),
+            cancel,
         })
     }
 
@@ -284,8 +324,13 @@ impl Handle {
             conn: self.conn.clone(),
             on_event: self.on_event.clone(),
             discovering: self.discovering.clone(),
+            cancel: self.cancel.clone(),
         };
         std::thread::spawn(move || f(&me));
+    }
+
+    pub fn cancel(&self) {
+        self.cancel.cancel();
     }
 
     pub fn power(&self, on: bool) {
@@ -340,7 +385,9 @@ impl Handle {
                 return;
             }
             (h.on_event)(Event::Paired(address.clone()));
-            std::thread::sleep(Duration::from_millis(1500));
+            if !h.cancel.sleep(Duration::from_millis(1500)) {
+                return;
+            }
             connect_device(h, &d, address);
         });
     }
