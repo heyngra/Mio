@@ -202,7 +202,6 @@ fn vm(args: &[String]) -> Result<(), String> {
     ))
 }
 
-/// Quotes arguments for the shell scripts that run them under WSL or sudo.
 fn sh_quote(args: &[String]) -> String {
     args.iter()
         .map(|a| format!("'{}'", a.replace('\'', r"'\''")))

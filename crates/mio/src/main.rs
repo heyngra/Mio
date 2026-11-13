@@ -41,7 +41,6 @@ fn open_stick_store(mount: &Path) -> Opened {
     let root = mount.join("mio");
     let opened = (|| -> anyhow::Result<(SecureStore, PathBuf)> {
         let salt = load_or_create_salt(&root.join("install-salt"))?;
-        // A fresh stick only gets its salt now; without it any "data" drive would pass as this stick.
         stick.id = Some(salt.to_vec());
         let machine = machine_id(&read_hardware_ids());
         if machine.is_none() {

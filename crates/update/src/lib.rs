@@ -94,7 +94,6 @@ fn url(base: &str, name: &str) -> String {
     format!("{}/{name}", base.trim_end_matches('/'))
 }
 
-/// `sha256` pins the manifest to a hash that came over a trusted channel, since `base` may be plain HTTP.
 pub fn fetch_manifest(base: &str, sha256: Option<&str>) -> Result<Manifest> {
     let body = agent()
         .get(url(base, "manifest.json"))

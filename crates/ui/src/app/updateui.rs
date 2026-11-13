@@ -278,7 +278,6 @@ impl App {
         let url = arg["url"].as_str().unwrap_or_default();
         let code = arg["code"].as_str().unwrap_or_default().to_owned();
         let from = arg["from"].as_str().unwrap_or("developer mode").to_owned();
-        // The bundle comes over plain HTTP; this hash came over the paired TLS link.
         let Some(pin) = arg["manifest_sha256"].as_str().map(str::to_owned) else {
             return serde_json::json!({ "error": "no manifest_sha256: update cargo x on the PC" });
         };

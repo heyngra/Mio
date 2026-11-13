@@ -116,16 +116,12 @@ impl Target {
     }
 }
 
-/// Slint's `get_proc_address` only lives while its rendering notifier runs, so it is used during
-/// setup only; names mpv asks for later come from what setup resolved, or are missing.
 #[derive(Default)]
 struct Resolve {
     loader: Mutex<Option<*const Loader<'static>>>,
     seen: Mutex<HashMap<CString, usize>>,
 }
 
-// SAFETY: the loader pointer is only dereferenced while `Video::setup` runs, on the thread that
-// called it; afterwards it is None and only the plain addresses in `seen` are read.
 unsafe impl Send for Resolve {}
 unsafe impl Sync for Resolve {}
 
@@ -138,7 +134,6 @@ impl Resolve {
         let Some(loader) = *self.loader.lock().unwrap() else {
             return std::ptr::null();
         };
-        // SAFETY: see the impl Send note; the loader is still borrowed from Slint here.
         let at = unsafe { (*loader)(name) };
         seen.insert(name.to_owned(), at as usize);
         at
@@ -162,7 +157,6 @@ impl Video {
         };
         let loader: &Loader = get_proc_address;
         let gl = Gl::load(loader).ok_or("a required OpenGL function is missing")?;
-        // SAFETY: the 'static is a lie that `Resolve` keeps: the pointer is cleared before return.
         let ptr: *const Loader<'static> = unsafe {
             std::mem::transmute::<*const Loader<'_>, *const Loader<'static>>(
                 loader as *const Loader,

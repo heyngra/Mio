@@ -1,6 +1,7 @@
 use std::sync::LazyLock;
 
 use mio_anilist::Show;
+use regex::Regex;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
@@ -59,10 +60,11 @@ fn titles(show: &Show) -> Vec<String> {
             names.push(name.clone());
         }
     }
-    static SEASON_A: LazyLock<regex::Regex> =
-        LazyLock::new(|| regex::Regex::new(r"(?i)(\d)(?:nd|rd|th) Season").unwrap());
-    static SEASON_B: LazyLock<regex::Regex> =
-        LazyLock::new(|| regex::Regex::new(r"(?i)Season (\d)").unwrap());
+    static SEASON_A: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)(\d)(?:nd|rd|th) Season").expect("static regex is valid")
+    });
+    static SEASON_B: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)Season (\d)").expect("static regex is valid"));
     let (season_a, season_b) = (&*SEASON_A, &*SEASON_B);
     let mut out: Vec<String> = Vec::new();
     let mut push = |title: String| out.push(title);

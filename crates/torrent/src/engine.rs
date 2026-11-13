@@ -269,7 +269,6 @@ pub struct Warm {
     pub target: u64,
     pub store: Arc<RamStore>,
     pub same_torrent: bool,
-    /// Held so the torrent keeps prioritising this file while it warms.
     _stream: FileStream,
     task: Option<JoinHandle<()>>,
 }

@@ -92,7 +92,6 @@ fn put(out: &mut Map<String, Value>, key: &str, mut values: Vec<String>) {
     }
 }
 
-/// The episode number as the name writes it (with its leading zeros), or two digits.
 fn literal_episode(name: &str, number: u32) -> String {
     name.split(|c: char| !c.is_ascii_digit())
         .find(|run| !run.is_empty() && run.parse::<u64>().ok() == Some(u64::from(number)))

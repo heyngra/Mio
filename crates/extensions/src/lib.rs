@@ -426,7 +426,6 @@ impl Extensions {
     fn reload(&self, spec: &str, mut configs: Vec<SourceConfig>) -> usize {
         {
             let mut state = self.shared.state.lock().unwrap();
-            // Settings are keyed by source id, so another repository must not take over an id.
             configs.retain(|c| {
                 let taken = state
                     .entries
