@@ -99,7 +99,10 @@ impl App {
                 let _ = std::process::Command::new("systemctl")
                     .args(["restart", "bluetooth.service"])
                     .status();
-                std::thread::sleep(std::time::Duration::from_millis(800));
+                bluetooth::wait_ready(
+                    &mio_system::Cancel::new(),
+                    std::time::Duration::from_millis(800),
+                );
             }
             post(App::start_bluetooth);
         });

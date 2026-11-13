@@ -2,6 +2,7 @@ pub mod audio;
 mod backlight;
 mod battery;
 pub mod bluetooth;
+mod cancel;
 mod clock;
 #[cfg(target_os = "linux")]
 mod dbus;
@@ -17,6 +18,7 @@ pub mod wifi;
 
 pub use backlight::Backlight;
 pub use battery::{Battery, battery};
+pub use cancel::{Cancel, Waiter};
 pub use clock::{local_hm, millis_to_next_minute};
 pub use keyboard::{LAYOUTS, Layout, current_layout, request_layout};
 #[cfg(target_os = "linux")]

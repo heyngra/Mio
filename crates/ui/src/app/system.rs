@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use mio_system::stick::Stick;
 use mio_system::wifi::{self, IWD_DIR, Network, Wifi};
-use mio_system::{Backlight, LAYOUTS, current_layout, request_layout, routed, wired_up};
+use mio_system::{Backlight, Cancel, LAYOUTS, current_layout, request_layout, routed, wired_up};
 use slint::TimerMode;
 
 use super::{App, post, with_app};
@@ -34,6 +34,7 @@ pub(super) struct NetUi {
     pub(super) refreshing: bool,
     pub(super) timer: slint::Timer,
     first: slint::Timer,
+    background: Cancel,
     pub(super) wired: bool,
     pub(super) password_for: Option<mio_system::wifi::Network>,
     pub(super) status: String,
@@ -51,6 +52,7 @@ impl NetUi {
             refreshing: false,
             timer: slint::Timer::default(),
             first: slint::Timer::default(),
+            background: Cancel::new(),
             wired: wired_up(),
             password_for: None,
             status: String::new(),
@@ -203,28 +205,40 @@ impl App {
         if !cfg!(target_os = "linux") || saved.is_empty() || self.net.off {
             return;
         }
+        let cancel = self.net.background.clone();
         std::thread::spawn(move || {
-            let Ok(client) = Wifi::open() else { return };
-            let deadline = std::time::Instant::now() + Duration::from_secs(15);
+            let Ok(client) = Wifi::open_until(&cancel) else {
+                return;
+            };
             let mut scanned = false;
-            while std::time::Instant::now() < deadline {
-                if let Ok(Some(ssid)) = client.connected_ssid() {
-                    post(move |app| app.joined(ssid));
-                    return;
-                }
-                if !scanned {
-                    scanned = client.scan().is_ok();
-                }
-                let networks = client.networks().unwrap_or_default();
-                if let Some(network) = networks.into_iter().find(|n| saved.contains(&n.ssid)) {
+            let found = wifi::wait(
+                &cancel,
+                Duration::from_secs(15),
+                Duration::from_secs(1),
+                || {
+                    if let Ok(Some(ssid)) = client.connected_ssid() {
+                        return Some(Err(ssid));
+                    }
+                    if !scanned {
+                        scanned = client.scan().is_ok();
+                    }
+                    let networks = client.networks().unwrap_or_default();
+                    networks
+                        .into_iter()
+                        .find(|n| saved.contains(&n.ssid))
+                        .map(Ok)
+                },
+            );
+            match found {
+                Some(Err(ssid)) => post(move |app| app.joined(ssid)),
+                Some(Ok(network)) => {
                     let ssid = network.ssid.clone();
-                    match connect_blocking(&client, &network, None) {
+                    match connect_blocking(&client, &network, None, &cancel) {
                         Ok(()) => post(move |app| app.joined(ssid)),
                         Err(e) => eprintln!("mio: cannot join {ssid} at start: {e}"),
                     }
-                    return;
                 }
-                std::thread::sleep(Duration::from_secs(1));
+                None => {}
             }
         });
     }
@@ -284,6 +298,9 @@ impl App {
             self.net.client = None;
             self.net.status = "Wi-Fi off".to_string();
         }
+        self.net.background.cancel();
+        self.net.background = Cancel::new();
+        let cancel = self.net.background.clone();
         std::thread::spawn(move || {
             if let Err(e) = Wifi::set_powered(on) {
                 eprintln!("mio: cannot switch Wi-Fi: {e:#}");
@@ -293,18 +310,22 @@ impl App {
                 return;
             }
             let mut client: Option<Wifi> = None;
-            for _ in 0..20 {
-                std::thread::sleep(Duration::from_secs(1));
-                if client.is_none() {
-                    client = Wifi::open().ok();
-                }
-                if client
-                    .as_ref()
-                    .is_some_and(|w| matches!(w.connected_ssid(), Ok(Some(_))))
-                {
-                    post(App::refresh_net_status);
-                    return;
-                }
+            let joined = wifi::wait(
+                &cancel,
+                Duration::from_secs(20),
+                Duration::from_secs(1),
+                || {
+                    if client.is_none() {
+                        client = Wifi::open_until(&cancel).ok();
+                    }
+                    client
+                        .as_ref()
+                        .is_some_and(|w| matches!(w.connected_ssid(), Ok(Some(_))))
+                        .then_some(())
+                },
+            );
+            if joined.is_some() {
+                post(App::refresh_net_status);
             }
         });
         self.sync_status();
@@ -384,7 +405,7 @@ impl App {
         self.net.list.error = None;
         self.show_screen();
         std::thread::spawn(move || {
-            let result = connect_blocking(&client, &network, passphrase.as_deref());
+            let result = connect_blocking(&client, &network, passphrase.as_deref(), &Cancel::new());
             post(move |app| app.connected(network, passphrase, result));
         });
     }
@@ -902,19 +923,26 @@ fn connect_blocking(
     client: &Wifi,
     network: &Network,
     passphrase: Option<&str>,
+    cancel: &Cancel,
 ) -> Result<(), String> {
     let mut target = network.clone();
     if let Some(p) = passphrase {
         wifi::write_profile(Path::new(IWD_DIR), &network.ssid, p)
             .map_err(|e| format!("cannot save the password: {e}"))?;
-        for _ in 0..20 {
-            std::thread::sleep(Duration::from_millis(250));
-            if let Ok(list) = client.networks()
-                && let Some(n) = list.into_iter().find(|n| n.ssid == network.ssid && n.known)
-            {
-                target = n;
-                break;
-            }
+        let known = wifi::wait(
+            cancel,
+            Duration::from_secs(5),
+            Duration::from_millis(250),
+            || {
+                client
+                    .networks()
+                    .ok()?
+                    .into_iter()
+                    .find(|n| n.ssid == network.ssid && n.known)
+            },
+        );
+        if let Some(known) = known {
+            target = known;
         }
     }
     client.connect(&target).map_err(|e| format!("{e:#}"))

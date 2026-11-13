@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use mio_dev::wire::{Pairing, ToApp, ToDevd};
+use mio_system::Cancel;
 use slint::{ComponentHandle, Timer, TimerMode};
 
 use super::{App, with_app};
@@ -21,6 +22,7 @@ pub(super) struct DevLink {
     pub(super) control: bool,
     ask: Option<u64>,
     retry: Timer,
+    cancel: Cancel,
     #[cfg(unix)]
     writer: Option<std::os::unix::net::UnixStream>,
 }
@@ -64,13 +66,16 @@ impl App {
 
     #[cfg(unix)]
     fn dev_disconnect(&mut self) {
+        self.devlink.cancel.cancel();
         if let Some(w) = self.devlink.writer.take() {
             let _ = w.shutdown(std::net::Shutdown::Both);
         }
     }
 
     #[cfg(not(unix))]
-    fn dev_disconnect(&mut self) {}
+    fn dev_disconnect(&mut self) {
+        self.devlink.cancel.cancel();
+    }
 
     #[cfg(not(unix))]
     fn dev_connect(&mut self) {}
@@ -90,6 +95,9 @@ impl App {
             paired: self.devlink.paired.clone(),
             control: self.devlink.control,
         });
+        self.devlink.cancel.cancel();
+        self.devlink.cancel = Cancel::new();
+        let cancel = self.devlink.cancel.clone();
         std::thread::spawn(move || {
             let mut stream = None;
             for _ in 0..40 {
@@ -97,7 +105,9 @@ impl App {
                     stream = Some(s);
                     break;
                 }
-                std::thread::sleep(Duration::from_millis(250));
+                if !cancel.sleep(Duration::from_millis(250)) {
+                    return;
+                }
             }
             let Some(mut stream) = stream else {
                 eprintln!("mio: cannot reach mio-devd");
