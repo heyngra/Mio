@@ -83,6 +83,18 @@ pub fn remove_profile(dir: &Path, ssid: &str) {
     }
 }
 
+pub fn wait<T>(
+    cancel: &crate::Cancel,
+    timeout: std::time::Duration,
+    tick: std::time::Duration,
+    check: impl FnMut() -> Option<T>,
+) -> Option<T> {
+    let waiter = cancel.waiter();
+    #[cfg(target_os = "linux")]
+    let _subscription = crate::dbus::subscribe(iwd::SERVICE, &waiter);
+    waiter.until(timeout, tick, check)
+}
+
 #[cfg(target_os = "linux")]
 pub use iwd::Wifi;
 #[cfg(not(target_os = "linux"))]
@@ -90,16 +102,17 @@ pub use other::Wifi;
 
 #[cfg(target_os = "linux")]
 mod iwd {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     use anyhow::{Context, Result, anyhow, bail};
     use zbus::blocking::{Connection, Proxy};
     use zbus::zvariant::OwnedObjectPath;
 
     use super::{Network, bars};
+    use crate::Cancel;
     use crate::dbus::{Managed, flag, string};
 
-    const SERVICE: &str = "net.connman.iwd";
+    pub(super) const SERVICE: &str = "net.connman.iwd";
     const DEVICE: &str = "net.connman.iwd.Device";
     const STATION: &str = "net.connman.iwd.Station";
     const NETWORK: &str = "net.connman.iwd.Network";
@@ -125,36 +138,57 @@ mod iwd {
         }
 
         pub fn open() -> Result<Self> {
+            Self::open_until(&Cancel::new())
+        }
+
+        pub fn open_until(cancel: &Cancel) -> Result<Self> {
             let conn = Connection::system().context("the system bus is not available")?;
-            let deadline = Instant::now() + Duration::from_secs(5);
-            loop {
-                let managed = managed(&conn)?;
-                if let Some((path, _)) = managed
-                    .iter()
-                    .find(|(_, ifaces)| ifaces.contains_key(STATION))
-                {
-                    return Ok(Self {
-                        conn,
-                        station: path.clone(),
-                    });
-                }
-                if let Some((path, ifaces)) = managed
-                    .iter()
-                    .find(|(_, ifaces)| ifaces.contains_key(DEVICE))
-                {
-                    if !flag(&ifaces[DEVICE], "Powered") {
-                        let proxy = Proxy::new(&conn, SERVICE, path.clone(), DEVICE)?;
-                        proxy
-                            .set_property("Powered", true)
-                            .map_err(|e| anyhow!("cannot switch Wi-Fi on: {e}"))?;
+            let mut adapter = false;
+            let opened = super::wait(
+                cancel,
+                Duration::from_secs(5),
+                Duration::from_millis(250),
+                || {
+                    let managed = match managed(&conn) {
+                        Ok(managed) => managed,
+                        Err(e) => return Some(Err(e)),
+                    };
+                    if let Some((path, _)) = managed
+                        .iter()
+                        .find(|(_, ifaces)| ifaces.contains_key(STATION))
+                    {
+                        return Some(Ok(path.clone()));
                     }
-                } else if Instant::now() > deadline {
-                    bail!("no Wi-Fi adapter");
-                }
-                if Instant::now() > deadline {
-                    bail!("the Wi-Fi adapter did not come up");
-                }
-                std::thread::sleep(Duration::from_millis(250));
+                    adapter = false;
+                    if let Some((path, ifaces)) = managed
+                        .iter()
+                        .find(|(_, ifaces)| ifaces.contains_key(DEVICE))
+                    {
+                        adapter = true;
+                        if !flag(&ifaces[DEVICE], "Powered") {
+                            let powered = Proxy::new(&conn, SERVICE, path.clone(), DEVICE)
+                                .map_err(anyhow::Error::from)
+                                .and_then(|proxy| {
+                                    proxy
+                                        .set_property("Powered", true)
+                                        .map_err(anyhow::Error::from)
+                                });
+                            if let Err(e) = powered {
+                                return Some(Err(anyhow!("cannot switch Wi-Fi on: {e:#}")));
+                            }
+                        }
+                    }
+                    None
+                },
+            );
+            match opened {
+                Some(station) => Ok(Self {
+                    conn,
+                    station: station?,
+                }),
+                None if cancel.is_cancelled() => bail!("cancelled"),
+                None if adapter => bail!("the Wi-Fi adapter did not come up"),
+                None => bail!("no Wi-Fi adapter"),
             }
         }
 
@@ -288,6 +322,10 @@ mod other {
 
         pub fn open() -> Result<Self> {
             bail!("Wi-Fi is only available on the Mio image")
+        }
+
+        pub fn open_until(_cancel: &crate::Cancel) -> Result<Self> {
+            Self::open()
         }
 
         pub fn scan(&self) -> Result<()> {

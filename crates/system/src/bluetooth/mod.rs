@@ -3,6 +3,13 @@ mod bluez;
 
 pub const KEYS_DIR: &str = "/var/lib/bluetooth";
 
+pub fn wait_ready(cancel: &crate::Cancel, timeout: std::time::Duration) -> bool {
+    #[cfg(target_os = "linux")]
+    return bluez::wait_ready(cancel, timeout);
+    #[cfg(not(target_os = "linux"))]
+    cancel.sleep(timeout)
+}
+
 pub fn adapter_present() -> bool {
     std::fs::read_dir("/sys/class/bluetooth").is_ok_and(|mut d| d.next().is_some())
 }
@@ -47,6 +54,13 @@ pub type OnEvent = Box<dyn Fn(Event) + Send + Sync + 'static>;
 pub struct Bluetooth {
     #[cfg(target_os = "linux")]
     inner: bluez::Handle,
+}
+
+impl Drop for Bluetooth {
+    fn drop(&mut self) {
+        #[cfg(target_os = "linux")]
+        self.inner.cancel();
+    }
 }
 
 impl Bluetooth {
