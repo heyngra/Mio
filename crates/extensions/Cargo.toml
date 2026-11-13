@@ -15,7 +15,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 url = "2"
 rquickjs = { version = "0.14", default-features = false, features = ["loader", "array-buffer"] }
-mio-http = { path = "../http" }
+mio-http.workspace = true
 
 [dev-dependencies]
 mio-torrent.workspace = true

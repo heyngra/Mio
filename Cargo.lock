@@ -3788,6 +3788,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mio-preview"
+version = "0.0.0"
+dependencies = [
+ "mio-ui",
+ "slint",
+ "slint-interpreter",
+]
+
+[[package]]
 name = "mio-sources"
 version = "0.0.0"
 dependencies = [
@@ -3852,14 +3861,21 @@ dependencies = [
  "mio-store",
  "mio-system",
  "mio-torrent",
+ "mio-ui-view",
  "mio-update",
  "qrcodegen",
  "raw-window-handle",
  "serde_json",
  "slint",
- "slint-build",
- "slint-interpreter",
  "wayland-client",
+]
+
+[[package]]
+name = "mio-ui-view"
+version = "0.0.0"
+dependencies = [
+ "slint",
+ "slint-build",
 ]
 
 [[package]]
@@ -6026,17 +6042,6 @@ dependencies = [
  "web-sys",
  "windows-sys 0.61.2",
  "x11rb",
-]
-
-[[package]]
-name = "spike-slint-mpv"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "mio-player",
- "raw-window-handle",
- "slint",
- "slint-build",
 ]
 
 [[package]]

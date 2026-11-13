@@ -1,0 +1,507 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, RowData, Focus } from "../theme.slint";
+import { StepData, OptionData, SwitchData } from "../types.slint";
+import { Icon } from "../components/icon.slint";
+import { Icons } from "../icons.slint";
+import { Toggle } from "../components/toggle.slint";
+import { FocusRing } from "../components/focus-ring.slint";
+
+component Tab inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    callback clicked();
+    horizontal-stretch: 1;
+    min-width: 0px;
+    preferred-width: 0px;
+    height: 40px;
+    border-radius: 20px;
+    background: root.on ? #ffffff26 : transparent;
+    Text {
+        text: root.text;
+        color: root.on ? #ffffff : #ffffffa0;
+        font-size: 15px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component TrackRow inherits Rectangle {
+    in property <RowData> data;
+    in property <bool> selected;
+    callback clicked();
+    height: 64px;
+    private property <bool> current: root.data.marker == 1;
+    private property <bool> has-lead: !root.current && root.data.icon.width > 0;
+    Rectangle {
+        x: 0px;
+        y: 2px;
+        width: parent.width;
+        height: 60px;
+        border-radius: 12px;
+        background: root.current ? Theme.accent.with-alpha(0.25) : area.has-hover ? #ffffff12 : transparent;
+    }
+    if root.has-lead: Icon {
+        x: 14px;
+        y: (parent.height - self.height) / 2;
+        source: root.data.icon;
+        tint: #ffffffc8;
+        size: 20px;
+    }
+    VerticalLayout {
+        x: root.has-lead ? 44px : 14px;
+        width: parent.width - self.x - 44px;
+        alignment: center;
+        Text {
+            text: root.data.title;
+            color: root.has-lead ? #ffffffc8 : #ffffff;
+            font-size: 16px;
+            font-weight: 600;
+            overflow: elide;
+        }
+        if root.data.subtitle != "": Text {
+            text: root.data.subtitle;
+            color: #ffffff80;
+            font-size: 13px;
+            overflow: elide;
+        }
+    }
+    if root.current: Icon {
+        x: parent.width - self.width - 16px;
+        y: (parent.height - self.height) / 2;
+        source: root.data.icon;
+        tint: Theme.accent;
+        size: 20px;
+    }
+    area := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+    FocusRing {
+        active: root.selected;
+    }
+}
+
+component SheetRow inherits Rectangle {
+    in property <RowData> data;
+    in property <bool> selected;
+    callback clicked();
+    height: 108.4px;
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: 104.4px;
+        border-radius: 16px;
+        background: root.data.marker == 1 ? Theme.accent.with-alpha(0.25) : area.has-hover ? #ffffff12 : transparent;
+    }
+    if root.data.thumb.width > 0: Rectangle {
+        x: 10px;
+        y: 10px;
+        width: 150px;
+        height: 84.4px;
+        border-radius: 10px;
+        clip: true;
+        background: #ffffff14;
+        Image {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            source: root.data.thumb;
+            image-fit: cover;
+            opacity: root.data.marker == 3 ? 0.5 : 1.0;
+        }
+        if root.data.marker == 1: Rectangle {
+            x: 0px;
+            y: parent.height - self.height;
+            width: parent.width;
+            height: 5px;
+            background: #00000080;
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width * clamp(root.data.progress, 0.0, 1.0);
+                height: parent.height;
+                background: Theme.accent;
+            }
+        }
+        if root.data.badge.width > 0: Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: root.data.badge;
+            tint: #ffffff;
+            size: 28px;
+        }
+    }
+    if root.data.thumb.width == 0: Rectangle {
+        x: 10px;
+        y: 10px;
+        width: 52px;
+        height: 52px;
+        border-radius: 12px;
+        background: #ffffff14;
+        Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: root.data.icon;
+            tint: root.data.marker == 1 ? Theme.accent : #ffffffc0;
+            size: 24px;
+        }
+    }
+    Text {
+        x: root.data.thumb.width > 0 ? 176px : 74px;
+        y: root.data.thumb.width > 0 ? 20.8px : 20px;
+        width: parent.width - self.x - 14px;
+        height: 17.6px;
+        text: root.data.kicker;
+        color: #ffffff90;
+        font-size: 13px;
+        font-weight: 700;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Text {
+        x: root.data.thumb.width > 0 ? 176px : 74px;
+        y: root.data.thumb.width > 0 ? 41.3px : 40px;
+        width: parent.width - self.x - 14px;
+        height: 21.6px;
+        text: root.data.title;
+        color: #ffffff;
+        font-size: 16px;
+        font-weight: 600;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Text {
+        x: root.data.thumb.width > 0 ? 176px : 74px;
+        y: root.data.thumb.width > 0 ? 65.9px : 64px;
+        width: parent.width - self.x - 14px;
+        height: 17.6px;
+        text: root.data.subtitle;
+        color: #ffffff80;
+        font-size: 13px;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if root.data.trailing != "": Text {
+        x: parent.width - self.width - 14px;
+        y: (parent.height - self.height) / 2;
+        width: self.preferred-width;
+        height: 20px;
+        text: root.data.trailing;
+        color: #ffffff90;
+        font-size: 14px;
+        vertical-alignment: center;
+    }
+    area := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+    FocusRing {
+        active: root.selected;
+        radius: 16px;
+    }
+}
+component RoundButton inherits Rectangle {
+    in property <image> icon;
+    callback clicked();
+    width: 48px;
+    height: 48px;
+    border-radius: 24px;
+    background: area.pressed ? #ffffff30 : #ffffff1f;
+    Icon {
+        x: (parent.width - 20px) / 2;
+        y: (parent.height - 20px) / 2;
+        width: 20px;
+        height: 20px;
+        source: root.icon;
+        tint: #ffffff;
+        size: 20px;
+    }
+    area := TouchArea {
+        x: -2px;
+        y: -2px;
+        width: parent.width + 4px;
+        height: parent.height + 4px;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component Sheet inherits Rectangle {
+    in property <int> tab;
+    private property <bool> compact-rows: root.tab == 1 || root.tab == 2;
+    in property <string> heading;
+    in property <string> note;
+    in property <[RowData]> rows;
+    in property <int> selected;
+    in property <[StepData]> steps;
+    in property <[OptionData]> options;
+    in property <[SwitchData]> switches;
+    in property <bool> episodes: true;
+    in property <bool> subs: true;
+    callback open(int);
+    callback pick(int);
+    callback step(int, int);
+    callback option(int, int);
+    callback switched(int, bool);
+    callback close();
+    private property <bool> has-settings: root.steps.length + root.options.length + root.switches.length > 0;
+    width: 480px;
+    background: #101116f2;
+    Rectangle {
+        x: 0px;
+        width: 1px;
+        background: #ffffff14;
+    }
+    TouchArea { }
+    VerticalLayout {
+        padding: 24px;
+        spacing: 10px;
+        Rectangle {
+            height: 49.6px;
+            border-radius: 24px;
+            border-width: 1px;
+            border-color: #ffffff14;
+            background: #ffffff14;
+            HorizontalLayout {
+                padding: 4px;
+                spacing: 2px;
+                if root.episodes: Tab {
+                    text: @tr("Episodes");
+                    on: root.tab == 0;
+                    clicked => {
+                        root.open(0);
+                    }
+                }
+                if root.subs: Tab {
+                    text: @tr("Subtitles");
+                    on: root.tab == 1;
+                    clicked => {
+                        root.open(1);
+                    }
+                }
+                Tab {
+                    text: @tr("Audio");
+                    on: root.tab == 2;
+                    clicked => {
+                        root.open(2);
+                    }
+                }
+                Tab {
+                    text: @tr("Video");
+                    on: root.tab == 3;
+                    clicked => {
+                        root.open(3);
+                    }
+                }
+            }
+        }
+        if root.heading != "": Rectangle {
+            height: 31px;
+            Text {
+                x: 0px;
+                y: 8px;
+                width: self.preferred-width;
+                height: 23px;
+                text: root.heading;
+                color: #ffffff;
+                font-size: 17px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+            if root.note != "": Text {
+                x: parent.width - self.width;
+                y: 8px;
+                width: self.preferred-width;
+                height: 23px;
+                text: root.note;
+                color: #ffffffa0;
+                font-size: 14px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+        }
+        if root.rows.length > 0 && root.compact-rows: Flickable {
+            property <int> at: root.selected;
+            changed at => {
+                if (self.at * 64px < -self.content-y) {
+                    self.content-y = -self.at * 64px;
+                } else if ((self.at + 1) * 64px > -self.content-y + self.height) {
+                    self.content-y = -((self.at + 1) * 64px - self.height);
+                }
+            }
+            height: min(root.rows.length * 64px + 6px, root.has-settings ? root.height * 0.46 : root.height - 150px);
+            content-height: root.rows.length * 64px + 6px;
+            VerticalLayout {
+                padding-top: 6px;
+                for row[i] in root.rows: TrackRow {
+                    data: row;
+                    selected: Focus.visible && i == root.selected;
+                    clicked => {
+                        root.pick(i);
+                    }
+                }
+            }
+        }
+        if root.rows.length > 0 && !root.compact-rows: ListView {
+            vertical-stretch: 1;
+            init => {
+                self.content-y = -max(0, root.selected - 2) * 108.4px;
+            }
+            for row[i] in root.rows: SheetRow {
+                data: row;
+                selected: Focus.visible && i == root.selected;
+                clicked => {
+                    root.pick(i);
+                }
+            }
+        }
+        if root.rows.length == 0 && !root.has-settings: Rectangle {
+            vertical-stretch: 1;
+            if root.note != "": Text {
+                text: root.note;
+                color: #ffffff90;
+                font-size: 16px;
+                wrap: word-wrap;
+                width: parent.width;
+            }
+        }
+        if root.has-settings: VerticalLayout {
+            spacing: 0px;
+            if root.rows.length > 0: Rectangle {
+                height: 4px;
+            }
+            if root.rows.length > 0: Rectangle {
+                height: 1px;
+                background: #ffffff18;
+            }
+            if root.rows.length > 0: Rectangle {
+                height: 14px;
+            }
+            for step[i] in root.steps: HorizontalLayout {
+                height: step.sub != "" ? 68px : 60px;
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    Text {
+                        text: step.label;
+                        color: #ffffff;
+                        font-size: 16px;
+                        font-weight: 600;
+                    }
+                    if step.sub != "": Text {
+                        text: step.sub;
+                        color: #ffffff90;
+                        font-size: 13px;
+                        overflow: elide;
+                    }
+                }
+                if step.reset: RoundButton {
+                    icon: Icons.rotate-ccw;
+                    y: (parent.height - self.height) / 2;
+                    clicked => {
+                        root.step(i, 0);
+                    }
+                }
+                RoundButton {
+                    icon: Icons.minus;
+                    y: (parent.height - self.height) / 2;
+                    clicked => {
+                        root.step(i, -1);
+                    }
+                }
+                Text {
+                    text: step.value;
+                    color: #ffffff;
+                    font-size: 16px;
+                    font-weight: 700;
+                    width: 84px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                RoundButton {
+                    icon: Icons.plus;
+                    y: (parent.height - self.height) / 2;
+                    clicked => {
+                        root.step(i, 1);
+                    }
+                }
+            }
+            for opt[i] in root.options: HorizontalLayout {
+                height: 60px;
+                spacing: 12px;
+                Text {
+                    text: opt.label;
+                    color: #ffffff;
+                    font-size: 16px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Rectangle {
+                    height: 49.6px;
+                    y: (parent.height - self.height) / 2;
+                    min-width: opts.preferred-width + 2px;
+                    border-radius: 24px;
+                    background: #ffffff14;
+                    border-width: 1px;
+                    border-color: #ffffff14;
+                    opts := HorizontalLayout {
+                        padding: 4px;
+                        spacing: 2px;
+                        for name[j] in opt.options: Rectangle {
+                            min-width: label.preferred-width + 36px;
+                            height: 40px;
+                            border-radius: 20px;
+                            background: j == opt.current ? #ffffff26 : transparent;
+                            label := Text {
+                                text: name;
+                                color: j == opt.current ? #ffffff : #ffffffa0;
+                                font-size: 15px;
+                                font-weight: 600;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            TouchArea {
+                                clicked => {
+                                    root.option(i, j);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            for sw[i] in root.switches: HorizontalLayout {
+                height: 60px;
+                spacing: 12px;
+                Text {
+                    text: sw.label;
+                    color: #ffffff;
+                    font-size: 16px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Toggle {
+                    y: (parent.height - self.height) / 2;
+                    on: sw.on;
+                    label: sw.label;
+                    toggled(v) => {
+                        root.switched(i, v);
+                    }
+                }
+            }
+        }
+    }
+}
