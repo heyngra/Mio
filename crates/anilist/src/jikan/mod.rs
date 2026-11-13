@@ -25,7 +25,7 @@ const MAX_JSON: u64 = 8 << 20;
 static JIKAN_PACE: Pacer = Pacer::new(Duration::from_millis(1100), 3);
 
 const JIKAN_WAIT: Duration = if cfg!(test) {
-    Duration::from_millis(1500)
+    Duration::from_millis(400)
 } else {
     Duration::from_secs(8)
 };

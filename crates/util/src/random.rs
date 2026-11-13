@@ -23,12 +23,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn hex_has_two_digits_per_byte() {
+    fn hex_has_two_digits_per_byte_and_codes_are_six_digits() {
         assert_eq!(random_hex(8).unwrap().len(), 16);
-    }
-
-    #[test]
-    fn codes_are_six_digits() {
         for _ in 0..50 {
             let c = six_digit_code().unwrap();
             assert_eq!(c.len(), 6);

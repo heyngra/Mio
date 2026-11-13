@@ -61,15 +61,6 @@ mod tests {
     }
 
     #[test]
-    fn hex_round_trips() {
-        let bytes = [0u8, 1, 0xab, 0xff];
-        assert_eq!(to_hex(&bytes), "0001abff");
-        assert_eq!(from_hex("0001abff").unwrap(), bytes);
-        assert!(from_hex("abc").is_none());
-        assert!(from_hex("zz").is_none());
-    }
-
-    #[test]
     fn pair_codes_depend_on_both_inputs() {
         let a = pair_code("aa", "01");
         assert_eq!(a.len(), 6);

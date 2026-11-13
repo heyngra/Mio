@@ -64,7 +64,7 @@ fn read_start(url: &str, len: u64) {
 #[test]
 fn every_setting_reaches_the_running_engine() {
     let rt = tokio::runtime::Runtime::new().unwrap();
-    let fixture = rt.block_on(Fixture::new("tuning")).unwrap();
+    let fixture = rt.block_on(Fixture::sized("tuning", SMALL_LEN)).unwrap();
     let engine = start(&fixture);
 
     let at_start = engine.applied();
@@ -114,7 +114,9 @@ fn every_setting_reaches_the_running_engine() {
 #[test]
 fn a_smaller_window_is_in_force_for_the_stream_that_is_playing() {
     let rt = tokio::runtime::Runtime::new().unwrap();
-    let fixture = rt.block_on(Fixture::new("tuning-window")).unwrap();
+    let fixture = rt
+        .block_on(Fixture::sized("tuning-window", SMALL_LEN))
+        .unwrap();
     let engine = start(&fixture);
     let url = play(&engine, &fixture);
     read_start(&url, 12 * MIB);

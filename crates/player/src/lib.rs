@@ -792,7 +792,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn track_ids_parse_and_no_is_none() {
+    fn mpv_value_helpers_map_tracks_flags_and_strings() {
         assert_eq!(parse_track_id("3"), Some(3));
         assert_eq!(parse_track_id(" 12 "), Some(12));
         assert_eq!(parse_track_id("no"), None);
@@ -801,26 +801,14 @@ mod tests {
         assert_eq!(selected_id(&Value::Str("2".into())), Some(2));
         assert_eq!(selected_id(&Value::Str("no".into())), None);
         assert_eq!(selected_id(&Value::Unavailable), None);
-    }
-
-    #[test]
-    fn track_value_round_trips() {
         assert_eq!(track_value(Some(4)), "4");
         assert_eq!(track_value(None), "no");
-    }
-
-    #[test]
-    fn flags_and_strings() {
         assert!(parse_flag(Some("yes")));
         assert!(!parse_flag(Some("no")));
         assert!(!parse_flag(None));
         assert_eq!(non_empty(Some(String::new())), None);
         assert_eq!(non_empty(None), None);
         assert_eq!(non_empty(Some("jpn".into())), Some("jpn".into()));
-    }
-
-    #[test]
-    fn only_audio_and_sub_tracks_are_kept() {
         assert_eq!(track_kind("audio"), Some(TrackKind::Audio));
         assert_eq!(track_kind("sub"), Some(TrackKind::Sub));
         assert_eq!(track_kind("video"), None);

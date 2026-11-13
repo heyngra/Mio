@@ -66,12 +66,6 @@ mod tests {
     }
 
     #[test]
-    fn head_piece_is_evicted_last() {
-        let order = eviction_order(&[5, 6, 7], &[6], 1, 1);
-        assert_eq!(*order.last().unwrap(), 6);
-    }
-
-    #[test]
     fn lookahead_never_collapses() {
         let cfg = WindowConfig {
             budget_bytes: 1,

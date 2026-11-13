@@ -98,6 +98,17 @@ fn start(follow: Vec<(String, Vec<String>)>) -> (Daemon, PathBuf, tempfile::Temp
     (daemon, socket, dir)
 }
 
+fn eventually(what: &str, mut check: impl FnMut() -> bool) {
+    let end = std::time::Instant::now() + Duration::from_secs(10);
+    while !check() {
+        assert!(
+            std::time::Instant::now() < end,
+            "timed out waiting for: {what}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 fn client(d: &Daemon, pin: std::sync::Arc<Pin>, token: Option<&str>) -> Client {
     Client {
         addr: d.addr,
@@ -176,7 +187,14 @@ fn pairs_after_confirming_and_then_needs_the_token() {
     );
 
     app.send(&ToDevd::Paired { paired: vec![] });
-    std::thread::sleep(Duration::from_millis(200));
+    eventually("the pairing forgotten", || {
+        client(&d, Pin::only(vec![fp.clone()]), Some(&token))
+            .send("GET", "/ping", b"")
+            .unwrap()
+            .response
+            .status
+            == 401
+    });
     let forgotten = client(&d, Pin::only(vec![fp]), Some(&token))
         .send("GET", "/ping", b"")
         .unwrap();
@@ -745,14 +763,15 @@ fn faults_run_their_undo_when_cleared_or_due() {
     );
     let (_, list) = send(&d, &fp, token, "GET", "/faults", b"");
     assert_eq!(list["faults"][0]["kind"], "net-off");
-    std::thread::sleep(Duration::from_millis(1500));
-    assert!(
+    eventually("the fault undone", || {
         std::fs::read_to_string(&log)
             .unwrap()
             .contains("nft delete table inet mio_fault")
-    );
-    let (_, list) = send(&d, &fp, token, "GET", "/faults", b"");
-    assert_eq!(list["faults"].as_array().unwrap().len(), 0);
+    });
+    eventually("the fault list is empty", || {
+        let (_, list) = send(&d, &fp, token, "GET", "/faults", b"");
+        list["faults"].as_array().unwrap().is_empty()
+    });
 
     assert_eq!(
         send(
@@ -782,7 +801,9 @@ fn swaps_devd_apart_from_the_overlay_files() {
     std::fs::write(&bin, b"devd v1").unwrap();
     assert_eq!(send(&d, &fp, token, "PUT", "/devd", b"devd v2").0, 200);
     assert_eq!(std::fs::read(&bin).unwrap(), b"devd v2");
-    std::thread::sleep(Duration::from_millis(800));
+    eventually("devd restarted", || {
+        dir.path().join("devd-restarted").exists()
+    });
     assert!(dir.path().join("devd-restarted").exists());
     let (_, files) = send(&d, &fp, token, "GET", "/files", b"");
     assert_eq!(files["files"].as_array().unwrap().len(), 0);

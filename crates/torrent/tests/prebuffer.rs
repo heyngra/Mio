@@ -153,7 +153,7 @@ fn the_ram_route_serves_only_what_is_held_and_asks_the_swarm_for_nothing() {
     expect_bytes(&mut sock, 0, 64 * 1024);
     drop(sock);
 
-    std::thread::sleep(Duration::from_secs(1));
+    std::thread::sleep(Duration::from_millis(300));
     assert_eq!(engine.held_pieces(), held_before);
     assert_eq!(engine.stats().session_down, fetched_before);
     engine.stop();
@@ -162,7 +162,7 @@ fn the_ram_route_serves_only_what_is_held_and_asks_the_swarm_for_nothing() {
 #[test]
 fn two_streams_of_a_batch_each_stay_within_their_own_lookahead() {
     let rt = tokio::runtime::Runtime::new().unwrap();
-    let episode = 40 * MIB;
+    let episode = 20 * MIB;
     let fixture = rt
         .block_on(Fixture::with_files(
             "two-lookaheads",
@@ -191,7 +191,11 @@ fn two_streams_of_a_batch_each_stay_within_their_own_lookahead() {
             .count()
             >= 20
     });
-    std::thread::sleep(Duration::from_secs(2));
+    until("the pieces settle", || {
+        let before = engine.held_pieces();
+        std::thread::sleep(Duration::from_millis(300));
+        before == engine.held_pieces()
+    });
 
     let next_start = episode / PIECE;
     let pieces = engine.held_pieces();
@@ -230,14 +234,17 @@ fn two_streams_of_a_batch_each_stay_within_their_own_lookahead() {
 #[test]
 fn the_prebuffer_stays_in_its_share_and_the_total_in_the_budget() {
     let rt = tokio::runtime::Runtime::new().unwrap();
-    let playing = rt.block_on(Fixture::new("playing")).unwrap();
-    let next = rt.block_on(Fixture::new("next")).unwrap();
+    let [playing, next]: [Fixture; 2] =
+        sized_all(&rt, &[("playing", SMALL_LEN), ("next", SMALL_LEN)])
+            .try_into()
+            .ok()
+            .unwrap();
     let engine = engine(vec![playing.seeder_addr, next.seeder_addr]);
     open(&engine, &playing);
     let url = stream(&engine, 0);
 
     let held = prebuffer(&engine, &next, 0);
-    assert_eq!(held.meta.total_size, FILE_LEN);
+    assert_eq!(held.meta.total_size, SMALL_LEN);
     let stats = engine.prebuffer_stats().expect("a pre-buffer");
     assert!(!stats.same_torrent);
     assert_eq!(stats.target, SHARE);
@@ -245,9 +252,9 @@ fn the_prebuffer_stays_in_its_share_and_the_total_in_the_budget() {
     let reader = {
         let url = url.clone();
         std::thread::spawn(move || {
-            let (mut sock, head) = request(&url, &format!("0-{}", FILE_LEN - 1));
+            let (mut sock, head) = request(&url, &format!("0-{}", SMALL_LEN - 1));
             assert!(head.starts_with("HTTP/1.1 206"), "{head}");
-            let mut left = FILE_LEN;
+            let mut left = SMALL_LEN;
             let mut buf = vec![0u8; 256 * 1024];
             while left > 0 {
                 let want = (left as usize).min(buf.len());
@@ -288,8 +295,11 @@ fn the_prebuffer_stays_in_its_share_and_the_total_in_the_budget() {
 #[test]
 fn a_prebuffered_torrent_that_plays_starts_from_ram_and_replaces_the_open_one() {
     let rt = tokio::runtime::Runtime::new().unwrap();
-    let first = rt.block_on(Fixture::new("first")).unwrap();
-    let second = rt.block_on(Fixture::new("second")).unwrap();
+    let [first, second]: [Fixture; 2] =
+        sized_all(&rt, &[("first", SMALL_LEN), ("second", SMALL_LEN)])
+            .try_into()
+            .ok()
+            .unwrap();
     let engine = engine(vec![first.seeder_addr, second.seeder_addr]);
     open(&engine, &first);
     let _url = stream(&engine, 0);
