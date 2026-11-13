@@ -82,7 +82,7 @@ pub fn format_of(episodes: usize) -> &'static str {
     if episodes > 1 { "TV" } else { "Movie" }
 }
 
-pub(crate) fn watching(record: &WatchRecord) -> bool {
+pub fn watching(record: &WatchRecord) -> bool {
     !matches!(
         classify(Some(Progress {
             position: record.position,
@@ -105,7 +105,7 @@ pub(super) fn record_title(record: &WatchRecord) -> String {
     }
 }
 
-pub(crate) fn find_series(library: &Library, record: &WatchRecord) -> Option<usize> {
+pub fn find_series(library: &Library, record: &WatchRecord) -> Option<usize> {
     library
         .series
         .iter()

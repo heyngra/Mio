@@ -3,6 +3,8 @@ mod backlight;
 mod battery;
 pub mod bluetooth;
 mod clock;
+#[cfg(target_os = "linux")]
+mod dbus;
 mod keyboard;
 pub mod keys;
 mod net;

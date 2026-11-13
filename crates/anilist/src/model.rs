@@ -112,16 +112,7 @@ impl Show {
     }
 
     pub fn format_label(&self) -> &str {
-        match self.format.as_str() {
-            "TV" => "TV",
-            "TV_SHORT" => "TV Short",
-            "MOVIE" => "Movie",
-            "SPECIAL" => "Special",
-            "OVA" => "OVA",
-            "ONA" => "ONA",
-            "MUSIC" => "Music",
-            other => other,
-        }
+        crate::format::label(&self.format)
     }
 
     pub fn season_label(&self) -> String {
@@ -154,6 +145,12 @@ impl Show {
             "NOT_YET_RELEASED" => Some(0),
             _ => self.episodes,
         }
+    }
+
+    pub fn known_episodes(&self) -> Option<u32> {
+        self.next_episode
+            .map(|next| next.saturating_sub(1))
+            .or(self.episodes)
     }
 
     pub fn airing(&self) -> bool {

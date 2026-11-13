@@ -126,8 +126,7 @@ impl App {
                 .find(|e| list_key(&self.meta.data, series, e) == Some((show, next)))
                 .map(|e| (e.file.path.clone(), at));
             let meta = self.meta.data.by_id(show);
-            let aired =
-                meta.and_then(|s| s.next_episode.map(|n| n.saturating_sub(1)).or(s.episodes));
+            let aired = meta.and_then(|s| s.known_episodes());
             if file.is_none() && aired.is_none_or(|n| next > n) {
                 continue;
             }
@@ -153,10 +152,7 @@ impl App {
             .filter_map(|e| {
                 let show = self.meta.data.by_id(e.media)?;
                 let next = e.progress + 1;
-                let aired = show
-                    .next_episode
-                    .map(|n| n.saturating_sub(1))
-                    .or(show.episodes)?;
+                let aired = show.known_episodes()?;
                 (next <= aired).then(|| NextUp {
                     show: e.media,
                     episode: next,
@@ -249,7 +245,7 @@ impl App {
     }
 
     pub(super) fn new_episodes_shelf(&self) -> Option<Shelf> {
-        let now = mio_anilist::now();
+        let now = mio_util::time::unix_now();
         let offset = crate::calendar::local_offset();
         let mut rows: Vec<(i64, i64, Card)> = Vec::new();
         for entry in self

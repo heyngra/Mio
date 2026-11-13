@@ -5,8 +5,10 @@ use std::time::Duration;
 
 use zbus::blocking::{Connection, MessageIterator, Proxy};
 use zbus::message::Type as MessageType;
-use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
+use zbus::zvariant::{OwnedObjectPath, Value};
 use zbus::{MatchRule, interface};
+
+use crate::dbus::{Managed, flag, string};
 
 use super::{Device, Event, OnEvent, Snapshot, is_audio, kind_of};
 
@@ -25,9 +27,6 @@ fn only_while_pairing() -> Result<(), AgentError> {
         Err(AgentError::Rejected("not pairing".into()))
     }
 }
-
-type Props = HashMap<String, OwnedValue>;
-type Managed = HashMap<OwnedObjectPath, HashMap<String, Props>>;
 
 pub struct Handle {
     conn: Connection,
@@ -80,22 +79,8 @@ impl Agent {
     fn cancel(&self) {}
 }
 
-fn string(props: &Props, name: &str) -> Option<String> {
-    props
-        .get(name)
-        .and_then(|v| String::try_from(v.clone()).ok())
-}
-
-fn flag(props: &Props, name: &str) -> bool {
-    props
-        .get(name)
-        .and_then(|v| bool::try_from(v.clone()).ok())
-        .unwrap_or(false)
-}
-
 fn managed(conn: &Connection) -> zbus::Result<Managed> {
-    let proxy = Proxy::new(conn, SERVICE, "/", "org.freedesktop.DBus.ObjectManager")?;
-    proxy.call("GetManagedObjects", &())
+    crate::dbus::managed(conn, SERVICE)
 }
 
 fn adapter_path(m: &Managed) -> Option<OwnedObjectPath> {

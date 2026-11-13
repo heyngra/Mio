@@ -1,14 +1,33 @@
 use super::*;
-use std::sync::atomic::AtomicU32;
+use mio_util::backoff::Backoff;
+use std::sync::LazyLock;
+
+const FIRST_REST: Duration = Duration::from_secs(30);
+const LONGEST_REST: Duration = Duration::from_secs(10 * 60);
+const JIKAN_REST: Duration = Duration::from_secs(5 * 60);
+
+static JIKAN_ONLY: LazyLock<bool> =
+    LazyLock::new(|| std::env::var("MIO_METADATA").is_ok_and(|v| v == "jikan"));
 
 #[derive(Default)]
 pub(crate) struct Gate(pub(crate) Mutex<GateState>);
 
-#[derive(Default)]
 pub(crate) struct GateState {
-    pub(crate) until: Option<Instant>,
+    pub(crate) offline: Backoff,
+    pub(crate) anilist: Backoff,
+    pub(crate) jikan: Backoff,
     pub(crate) generation: u64,
-    pub(crate) streak: u32,
+}
+
+impl Default for GateState {
+    fn default() -> Self {
+        Self {
+            offline: Backoff::new(OFFLINE_FIRST, OFFLINE_BACKOFF),
+            anilist: Backoff::new(FIRST_REST, LONGEST_REST),
+            jikan: Backoff::new(JIKAN_REST, JIKAN_REST),
+            generation: 0,
+        }
+    }
 }
 
 impl Gate {
@@ -25,7 +44,7 @@ impl Gate {
     }
 
     pub(crate) fn reopens(&self) -> Option<Instant> {
-        self.lock().until.filter(|u| Instant::now() < *u)
+        self.lock().offline.resting_until(Instant::now())
     }
 
     pub(crate) fn fail(&self, generation: u64) -> Option<bool> {
@@ -34,24 +53,51 @@ impl Gate {
             return None;
         }
         let now = Instant::now();
-        if state.until.is_some_and(|u| now < u) {
+        if state.offline.resting_until(now).is_some() {
             return Some(false);
         }
-        let pause = mio_http::backoff(OFFLINE_FIRST, OFFLINE_BACKOFF, state.streak);
-        state.until = Some(now + pause);
-        state.streak = state.streak.saturating_add(1);
+        state.offline.fail(now);
         Some(true)
     }
 
     pub(crate) fn ok(&self) {
-        self.lock().streak = 0;
+        self.lock().offline.calm();
     }
 
     pub(crate) fn clear(&self) {
         let mut state = self.lock();
-        state.until = None;
-        state.streak = 0;
+        state.offline.reset();
         state.generation += 1;
+    }
+
+    pub(crate) fn anilist_resting(&self) -> bool {
+        *JIKAN_ONLY || self.anilist_rest_until().is_some()
+    }
+
+    pub(crate) fn anilist_rest_until(&self) -> Option<Instant> {
+        self.lock().anilist.resting_until(Instant::now())
+    }
+
+    pub(crate) fn anilist_refused(&self, until: Option<Instant>) {
+        let mut state = self.lock();
+        match until {
+            Some(until) => state.anilist.fail_until(until),
+            None => {
+                state.anilist.fail(Instant::now());
+            }
+        }
+    }
+
+    pub(crate) fn anilist_back(&self) {
+        self.lock().anilist.reset();
+    }
+
+    pub(crate) fn jikan_resting(&self) -> bool {
+        self.lock().jikan.resting_until(Instant::now()).is_some()
+    }
+
+    pub(crate) fn jikan_silent(&self) {
+        self.lock().jikan.fail(Instant::now());
     }
 }
 
@@ -70,53 +116,20 @@ pub(crate) fn wake_owed<T>(
     }
 }
 
-const FIRST_REST: Duration = Duration::from_secs(30);
-const LONGEST_REST: Duration = Duration::from_secs(10 * 60);
-static ANILIST_RESTS_UNTIL: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
-static ANILIST_REFUSALS: AtomicU32 = AtomicU32::new(0);
-
-pub(crate) fn rest_after(refusals: u32) -> Duration {
-    mio_http::backoff(FIRST_REST, LONGEST_REST, refusals)
-}
-
-pub(crate) fn anilist_resting() -> bool {
-    if std::env::var("MIO_METADATA").is_ok_and(|v| v == "jikan") {
-        return true;
-    }
-    anilist_rest_until().is_some()
-}
-
-pub(crate) fn anilist_rest_until() -> Option<Instant> {
-    let until = *ANILIST_RESTS_UNTIL
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
-    until.filter(|until| *until > Instant::now())
-}
-
-pub(crate) fn anilist_refused(until: Option<Instant>) {
-    let refusals = ANILIST_REFUSALS.fetch_add(1, Ordering::Relaxed);
-    *ANILIST_RESTS_UNTIL
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) =
-        Some(until.unwrap_or_else(|| Instant::now() + rest_after(refusals)));
-}
-
-pub(crate) fn anilist_back() {
-    ANILIST_REFUSALS.store(0, Ordering::Relaxed);
-    *ANILIST_RESTS_UNTIL
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = None;
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn anilist_rests_longer_each_time_it_refuses_in_a_row() {
-        assert_eq!(rest_after(0), Duration::from_secs(30));
-        assert_eq!(rest_after(1), Duration::from_secs(60));
-        assert_eq!(rest_after(3), Duration::from_secs(240));
-        assert_eq!(rest_after(9), Duration::from_secs(600));
+        let mut state = GateState::default();
+        let now = Instant::now();
+        for secs in [30, 60, 120, 240] {
+            assert_eq!(state.anilist.fail(now), now + Duration::from_secs(secs));
+        }
+        for _ in 0..9 {
+            state.anilist.fail(now);
+        }
+        assert_eq!(state.anilist.fail(now), now + Duration::from_secs(600));
     }
 }

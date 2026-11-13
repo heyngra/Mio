@@ -43,6 +43,8 @@ mod choiceui;
 mod devlink;
 #[cfg_attr(not(unix), allow(dead_code))]
 mod devquery;
+#[cfg(feature = "dev-tree")]
+mod devtree;
 mod editui;
 mod extensionsui;
 mod field;
@@ -619,9 +621,10 @@ impl App {
             }
         }
         if self.home_history {
-            let now = mio_util::time::unix_now();
-            let local = now + mio_system::timezone::offset_minutes() * 60;
-            let today = now - local.rem_euclid(86_400);
+            let today = mio_util::time::local_midnight(
+                mio_util::time::unix_now(),
+                crate::calendar::local_offset(),
+            );
             self.home = HomeState::history(&history, &self.library, today);
             return;
         }
@@ -645,9 +648,7 @@ impl App {
             .collect();
         let next = crate::home::next_up(&history, |id| {
             let show = self.meta.data.by_id(id)?;
-            show.next_episode
-                .map(|n| n.saturating_sub(1))
-                .or(show.episodes)
+            show.known_episodes()
         })
         .into_iter()
         .filter_map(|(id, episode)| {
@@ -708,7 +709,7 @@ impl App {
     }
 
     fn airing_shelf(&self) -> Option<crate::home::Shelf> {
-        let now = mio_anilist::now();
+        let now = mio_util::time::unix_now();
         let offset = crate::calendar::local_offset();
         let mut airing: Vec<(i64, usize, u32)> = self
             .library

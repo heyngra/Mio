@@ -1,8 +1,7 @@
 use mio_store::Store;
 use mio_torrent::Budget;
 
-use crate::status::format_speed;
-use mio_sources::drives::human_size;
+use mio_util::fmt::{human_rate, human_size};
 
 const MEMORY: &str = "torrent_memory";
 const KEEP_BACK: &str = "torrent_keep_back";
@@ -95,7 +94,7 @@ impl TorrentPrefs {
 
     pub fn upload_limit_text(&self) -> String {
         self.upload_limit
-            .map_or("No limit".to_owned(), |v| format_speed(u64::from(v)))
+            .map_or("No limit".to_owned(), |v| human_rate(u64::from(v)))
     }
 }
 

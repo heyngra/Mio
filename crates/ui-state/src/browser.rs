@@ -1,12 +1,13 @@
-pub use mio_util::fmt::human_size;
 use std::path::{Path, PathBuf};
 
+use mio_core::library::is_subtitle_file;
 use mio_core::media::MediaKey;
 use mio_core::resume::{Progress, ResumeState, classify};
 use mio_player::MediaInfo;
 use mio_sources::drives::Place;
 use mio_sources::local::{self, DirEntry, EntryKind};
 use mio_store::Store;
+use mio_util::fmt::human_size;
 
 use crate::nav::ListNav;
 use crate::screen::{Action, BrowseMode};
@@ -192,13 +193,6 @@ impl BrowserState {
 fn is_torrent_file(path: &Path) -> bool {
     path.extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("torrent"))
-}
-
-fn is_subtitle_file(path: &Path) -> bool {
-    const KINDS: [&str; 6] = ["ass", "ssa", "srt", "vtt", "sub", "sup"];
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| KINDS.iter().any(|k| e.eq_ignore_ascii_case(k)))
 }
 
 fn parent_of(dir: &Path, places: &[Place]) -> Option<PathBuf> {

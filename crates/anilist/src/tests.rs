@@ -270,12 +270,12 @@ fn a_refusal_of_one_source_asks_the_other() {
         }),
         Err(Stop::Offline)
     ));
-    assert!(!gate::anilist_resting());
+    assert!(!worker.gate.anilist_resting());
     assert!(matches!(worker.either(refused, |_| Ok(2)), Ok(2)));
-    assert!(gate::anilist_resting());
+    assert!(worker.gate.anilist_resting());
     assert!(matches!(worker.either(|_| Ok(1), |_| Ok(2)), Ok(2)));
     assert!(matches!(worker.either(|_| Ok(1), refused), Ok(1)));
-    assert!(!gate::anilist_resting());
+    assert!(!worker.gate.anilist_resting());
     assert!(matches!(
         worker.either(offline, offline),
         Err(Stop::Offline)
@@ -284,7 +284,6 @@ fn a_refusal_of_one_source_asks_the_other() {
         worker.either(refused, offline),
         Err(Stop::Failed(_))
     ));
-    gate::anilist_back();
 }
 
 #[test]
@@ -671,7 +670,7 @@ fn a_failure_from_before_the_network_came_back_keeps_the_gate_open() {
 fn the_offline_pause_starts_short_and_grows() {
     let gate = Gate::default();
     let pause = |gate: &Gate| {
-        gate.lock().until = None;
+        gate.lock().offline.forgive();
         gate.fail(gate.generation());
         gate.reopens()
             .unwrap()

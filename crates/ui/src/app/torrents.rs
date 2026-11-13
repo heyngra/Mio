@@ -183,10 +183,6 @@ impl Torrents {
     }
 }
 
-fn now() -> i64 {
-    mio_util::time::unix_now()
-}
-
 pub(super) fn watch_key(info_hash: &str, file_index: usize) -> MediaKey {
     MediaKey::torrent(info_hash, file_index)
 }

@@ -245,7 +245,7 @@ fn capitalise(text: &str) -> String {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+pub mod tests {
     use std::collections::BTreeMap;
 
     use mio_extensions::SettingOption;
@@ -253,7 +253,7 @@ pub(crate) mod tests {
 
     use super::*;
 
-    pub(crate) fn source(id: &str, repo: &str) -> SourceInfo {
+    pub fn source(id: &str, repo: &str) -> SourceInfo {
         SourceInfo {
             id: id.into(),
             name: id.to_uppercase(),

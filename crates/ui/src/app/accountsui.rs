@@ -242,15 +242,11 @@ pub(super) fn score_label(raw: f64, format: Option<&str>) -> Option<String> {
 }
 
 pub(super) fn list_meta(entry: &mio_accounts::Entry) -> String {
-    let format = match entry.format.as_deref() {
-        Some("MOVIE") => "Movie",
-        Some("TV_SHORT") => "TV Short",
-        Some("SPECIAL") => "Special",
-        Some("MUSIC") => "Music",
-        Some("OVA") => "OVA",
-        Some("ONA") => "ONA",
-        _ => "TV",
-    };
+    let format = entry
+        .format
+        .as_deref()
+        .and_then(mio_anilist::format::known_label)
+        .unwrap_or("TV");
     match entry.episodes {
         Some(1) if format == "Movie" => format.to_string(),
         Some(n) => format!("{format} · {n} eps"),

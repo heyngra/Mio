@@ -3,10 +3,11 @@ use std::sync::Arc;
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
-use mio_anilist::{Ask, Event, Filter, Service, now, queries};
+use mio_anilist::{Ask, Event, Filter, Service, queries};
 use mio_core::library::build_library;
 use mio_core::media::FileEntry;
 use mio_store::{MemoryStore, Store};
+use mio_util::time::unix_now as now;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();

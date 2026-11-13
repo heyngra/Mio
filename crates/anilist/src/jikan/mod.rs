@@ -3,15 +3,16 @@ mod path;
 mod wire;
 
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::Arc;
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyhow::{Result, anyhow};
 use mio_http::{Reach, reach, read_body};
 use serde::de::DeserializeOwned;
 
 use crate::api::{Airing, Filter};
+use crate::gate::Gate;
 use crate::http::Offline;
 use crate::matching::Candidate;
 use crate::model::Show;
@@ -31,39 +32,31 @@ const JIKAN_WAIT: Duration = if cfg!(test) {
 };
 const JIKAN_RETRY: Duration = Duration::from_secs(2);
 const JIKAN_RETRY_LONGEST: Duration = Duration::from_secs(10);
-const JIKAN_REST: Duration = Duration::from_secs(5 * 60);
-static JIKAN_RESTS_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
-
-fn jikan_resting() -> bool {
-    JIKAN_RESTS_UNTIL
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .is_some_and(|until| until > Instant::now())
-}
-
-fn jikan_silent() -> anyhow::Error {
-    *JIKAN_RESTS_UNTIL.lock().unwrap_or_else(|p| p.into_inner()) =
-        Some(Instant::now() + JIKAN_REST);
-    anyhow!("Jikan did not answer within {} ms", JIKAN_WAIT.as_millis())
-}
 
 pub struct Jikan {
     agent: mio_http::ureq::Agent,
+    gate: Arc<Gate>,
     base: String,
     pub priority: Priority,
 }
 
 impl Jikan {
-    pub fn new(agent: mio_http::ureq::Agent) -> Self {
+    pub(crate) fn new(agent: mio_http::ureq::Agent, gate: Arc<Gate>) -> Self {
         Self {
             agent,
+            gate,
             base: std::env::var("MIO_JIKAN_URL").unwrap_or_else(|_| JIKAN.into()),
             priority: Priority::default(),
         }
     }
 
+    fn silent(&self) -> anyhow::Error {
+        self.gate.jikan_silent();
+        anyhow!("Jikan did not answer within {} ms", JIKAN_WAIT.as_millis())
+    }
+
     fn get<T: DeserializeOwned>(&mut self, path: &str) -> Result<Option<T>> {
-        if jikan_resting() {
+        if self.gate.jikan_resting() {
             return Err(anyhow!("Jikan did not answer lately"));
         }
         let url = format!("{}{path}", self.base);
@@ -77,7 +70,7 @@ impl Jikan {
                 .build();
             let mut response = match request.call() {
                 Ok(response) => response,
-                Err(mio_http::ureq::Error::Timeout(_)) => return Err(jikan_silent()),
+                Err(mio_http::ureq::Error::Timeout(_)) => return Err(self.silent()),
                 Err(e) if reach(&e) == Reach::Offline => {
                     return Err(anyhow!(e).context(Offline));
                 }
@@ -87,7 +80,7 @@ impl Jikan {
                 200 => {
                     let bytes = match read_body(&mut response, MAX_JSON) {
                         Ok(bytes) => bytes,
-                        Err(mio_http::ureq::Error::Timeout(_)) => return Err(jikan_silent()),
+                        Err(mio_http::ureq::Error::Timeout(_)) => return Err(self.silent()),
                         Err(e) => return Err(anyhow!("Jikan: {e}")),
                     };
                     return serde_json::from_slice(&bytes)
@@ -222,6 +215,8 @@ impl Jikan {
 mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
+    use std::sync::Mutex;
+    use std::time::Instant;
 
     use super::*;
 
@@ -267,15 +262,14 @@ mod tests {
     fn client(url: String) -> Jikan {
         Jikan {
             agent: mio_http::agent(mio_http::Timeouts::new(2, 2, 10)),
+            gate: Arc::default(),
             base: url,
             priority: Priority::Page,
         }
     }
 
     fn quiet() -> std::sync::MutexGuard<'static, ()> {
-        let guard = SERVER.lock().unwrap_or_else(|p| p.into_inner());
-        *JIKAN_RESTS_UNTIL.lock().unwrap() = None;
-        guard
+        SERVER.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     #[test]
@@ -403,6 +397,5 @@ mod tests {
         let again = Instant::now();
         assert!(jikan.search(&["frieren".into()]).is_err());
         assert!(again.elapsed() < JIKAN_WAIT / 2);
-        *JIKAN_RESTS_UNTIL.lock().unwrap() = None;
     }
 }
