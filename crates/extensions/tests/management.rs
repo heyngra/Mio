@@ -7,7 +7,7 @@ use std::time::Duration;
 use common::{Reply, Server};
 use mio_extensions::runtime::Config;
 use mio_extensions::{Extensions, Options, SourceInfo, Status, UpdateReport};
-use mio_store::{SqliteStore, Store};
+use mio_store::{MemoryStore, Store};
 use serde_json::{Value, json};
 
 const INDEX: &str = include_str!("fixtures/repo/index.json");
@@ -90,10 +90,7 @@ fn index_with_version(base: &str, id: &str, version: &str) -> String {
 fn a_repository_is_named_and_counts_its_sources() {
     let index: Index = Arc::default();
     let server = serve(&index);
-    let ext = Extensions::start(
-        Arc::new(SqliteStore::open_in_memory().unwrap()) as Arc<dyn Store>,
-        options(),
-    );
+    let ext = Extensions::start(Arc::new(MemoryStore::new()) as Arc<dyn Store>, options());
     let link = server.url("/repo/index.json");
     let added = wait(|done| ext.add_repository(&link, done)).unwrap();
 
@@ -117,10 +114,7 @@ fn a_repository_is_named_and_counts_its_sources() {
 fn checking_finds_nothing_when_the_versions_match() {
     let index: Index = Arc::default();
     let server = serve(&index);
-    let ext = Extensions::start(
-        Arc::new(SqliteStore::open_in_memory().unwrap()) as Arc<dyn Store>,
-        options(),
-    );
+    let ext = Extensions::start(Arc::new(MemoryStore::new()) as Arc<dyn Store>, options());
     wait(|done| ext.add_repository(&server.url("/repo/index.json"), done)).unwrap();
 
     let report = wait(|done| ext.check_updates(done));
@@ -140,10 +134,7 @@ fn checking_finds_nothing_when_the_versions_match() {
 fn checking_reloads_the_source_whose_version_changed() {
     let index: Index = Arc::default();
     let server = serve(&index);
-    let ext = Extensions::start(
-        Arc::new(SqliteStore::open_in_memory().unwrap()) as Arc<dyn Store>,
-        options(),
-    );
+    let ext = Extensions::start(Arc::new(MemoryStore::new()) as Arc<dyn Store>, options());
     wait(|done| ext.add_repository(&server.url("/repo/index.json"), done)).unwrap();
 
     *index.lock().unwrap() = Some(index_with_version(&server.url(""), "fixture-nyaa", "1.0.1"));
@@ -167,10 +158,7 @@ fn checking_reloads_the_source_whose_version_changed() {
 fn checking_adds_the_sources_a_repository_gained() {
     let index: Index = Arc::default();
     let server = serve(&index);
-    let ext = Extensions::start(
-        Arc::new(SqliteStore::open_in_memory().unwrap()) as Arc<dyn Store>,
-        options(),
-    );
+    let ext = Extensions::start(Arc::new(MemoryStore::new()) as Arc<dyn Store>, options());
     wait(|done| ext.add_repository(&server.url("/repo/index.json"), done)).unwrap();
     assert_eq!(ext.sources().len(), 4);
 
@@ -195,10 +183,7 @@ fn checking_adds_the_sources_a_repository_gained() {
 fn a_repository_that_cannot_be_reached_is_reported_and_keeps_its_sources() {
     let index: Index = Arc::default();
     let server = serve(&index);
-    let ext = Extensions::start(
-        Arc::new(SqliteStore::open_in_memory().unwrap()) as Arc<dyn Store>,
-        options(),
-    );
+    let ext = Extensions::start(Arc::new(MemoryStore::new()) as Arc<dyn Store>, options());
     let link = server.url("/repo/index.json");
     wait(|done| ext.add_repository(&link, done)).unwrap();
 
@@ -224,7 +209,7 @@ fn a_repository_that_cannot_be_reached_is_reported_and_keeps_its_sources() {
 fn offline_restore_uses_the_cached_index_and_code() {
     let index: Index = Arc::default();
     let server = serve(&index);
-    let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
     let link = server.url("/repo/index.json");
     let first = Extensions::start(store.clone(), options());
     wait(|done| first.add_repository(&link, done)).unwrap();
@@ -255,10 +240,7 @@ fn index_without(base: &str, id: &str) -> String {
 fn checking_takes_out_the_sources_a_repository_dropped() {
     let index: Index = Arc::default();
     let server = serve(&index);
-    let ext = Extensions::start(
-        Arc::new(SqliteStore::open_in_memory().unwrap()) as Arc<dyn Store>,
-        options(),
-    );
+    let ext = Extensions::start(Arc::new(MemoryStore::new()) as Arc<dyn Store>, options());
     wait(|done| ext.add_repository(&server.url("/repo/index.json"), done)).unwrap();
 
     *index.lock().unwrap() = Some(index_without(&server.url(""), "fixture-hayase"));
@@ -282,7 +264,7 @@ fn checking_takes_out_the_sources_a_repository_dropped() {
 fn restore_shows_the_stored_sources_before_asking_the_repository() {
     let index: Index = Arc::default();
     let server = serve(&index);
-    let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
     let link = server.url("/repo/index.json");
     let first = Extensions::start(store.clone(), options());
     wait(|done| first.add_repository(&link, done)).unwrap();
