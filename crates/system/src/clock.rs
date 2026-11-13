@@ -3,10 +3,7 @@ pub fn local_hm() -> (u8, u8) {
 }
 
 pub fn millis_to_next_minute() -> u64 {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64);
-    60_000 - secs % 60_000
+    60_000 - mio_util::time::unix_now_ms() % 60_000
 }
 
 #[cfg(target_os = "linux")]
@@ -48,9 +45,7 @@ mod imp {
 
 #[allow(dead_code)]
 fn utc_hm() -> (u8, u8) {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
+    let secs = mio_util::time::unix_now().max(0) as u64;
     (((secs / 3600) % 24) as u8, ((secs / 60) % 60) as u8)
 }
 

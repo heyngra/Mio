@@ -11,12 +11,12 @@ use slint::{ComponentHandle, ModelRc, SharedString, TimerMode, VecModel};
 
 use super::torrents::Target;
 use super::{App, post, with_app};
-use crate::browser::human_size;
 use crate::input::{Input, Key};
 use crate::overlays::{Kind, Toast};
 use crate::screen::{Action, Screen};
 use crate::series::Row;
 use crate::{Overlay, PickerSourceData, ReleaseData};
+use mio_util::fmt::human_size;
 
 use crate::find::{
     DECODED, age_label, count_label, decode_key, layout_rows, may_stutter, quality_label, settle,
@@ -692,7 +692,7 @@ impl App {
             return;
         };
         let state = self.find_state();
-        let now = mio_anilist::now();
+        let now = mio_util::time::unix_now();
         let names = |r: &Release| {
             r.sources
                 .first()

@@ -131,7 +131,7 @@ impl Queue {
             Outcome::Retry | Outcome::Rejected => {
                 let held = &mut self.jobs[at];
                 held.attempts += 1;
-                let wait = mio_http::backoff(
+                let wait = mio_util::backoff::delay(
                     Duration::from_secs(30),
                     Duration::from_secs(3600),
                     held.attempts,

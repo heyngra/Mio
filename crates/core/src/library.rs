@@ -2,7 +2,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::media::{FileEntry, MediaKey};
-use crate::parse::{EpisodeNumber, Kind, ParsedName, VIDEO_EXTENSIONS, parse_filename};
+use crate::parse::{
+    EpisodeNumber, Kind, ParsedName, SUBTITLE_EXTENSIONS, VIDEO_EXTENSIONS, parse_filename,
+};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Episode {
@@ -26,6 +28,16 @@ pub fn is_video_file(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| VIDEO_EXTENSIONS.iter().any(|v| ext.eq_ignore_ascii_case(v)))
+}
+
+pub fn is_subtitle_file(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            SUBTITLE_EXTENSIONS
+                .iter()
+                .any(|s| ext.eq_ignore_ascii_case(s))
+        })
 }
 
 pub fn series_key(title: &str) -> String {

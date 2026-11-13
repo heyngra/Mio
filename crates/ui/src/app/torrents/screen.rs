@@ -1,15 +1,15 @@
 use super::super::{App, with_app};
 use super::Current;
-use super::now;
 use super::stream::episode_number;
 use crate::icons::icon;
 use crate::input::{Input, Key};
 use crate::screen::{Action, Screen};
-use crate::status::format_speed;
 use crate::{Browse, HistoryData};
-use mio_sources::drives::human_size;
 use mio_torrent::State;
 use mio_torrent::stats::{MAP_AHEAD, MAP_BEHIND, MAP_PLAYHEAD};
+use mio_util::fmt::human_rate;
+use mio_util::fmt::human_size;
+use mio_util::time::unix_now;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, TimerMode, VecModel};
 use std::collections::VecDeque;
 use std::fmt::Write as _;
@@ -39,13 +39,13 @@ pub(super) fn speed_text(bps: u64) -> String {
     if bps == 0 {
         "0 kB/s".into()
     } else {
-        format_speed(bps)
+        human_rate(bps)
     }
 }
 
 pub(super) fn ago(date: i64, now: i64) -> String {
-    let offset = mio_system::timezone::offset_minutes() * 60;
-    let day = |t: i64| (t + offset).div_euclid(86_400);
+    let offset = crate::calendar::local_offset();
+    let day = |t: i64| mio_util::time::local_day(t, offset);
     match day(now) - day(date) {
         ..=0 => "Today".into(),
         1 => "Yesterday".into(),
@@ -185,7 +185,7 @@ impl App {
         self.torrent_history_load();
         let Some(ui) = self.ui() else { return };
         let b = ui.global::<Browse>();
-        let now = now();
+        let now = unix_now();
         let open_hash = self.torrents.current.as_ref().map(|c| c.info_hash.clone());
         let history: Vec<(String, String)> = self
             .torrents

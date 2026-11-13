@@ -35,7 +35,7 @@ pub(super) struct Played {
 }
 
 pub(super) fn today() -> String {
-    let day = crate::calendar::day_of(mio_anilist::now(), crate::calendar::local_offset());
+    let day = crate::calendar::day_of(mio_util::time::unix_now(), crate::calendar::local_offset());
     let (y, m, d) = crate::calendar::civil(day);
     format!("{y:04}-{m:02}-{d:02}")
 }

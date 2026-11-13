@@ -1,4 +1,5 @@
 use mio_system::Battery;
+use mio_util::fmt::human_rate;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Link {
@@ -72,17 +73,8 @@ impl Status {
 
 pub fn torrent_speed_text(speed: Option<u64>) -> String {
     match speed {
-        Some(bps) if bps > 0 => format_speed(bps),
+        Some(bps) if bps > 0 => human_rate(bps),
         _ => String::new(),
-    }
-}
-
-pub fn format_speed(bytes_per_second: u64) -> String {
-    let mb = bytes_per_second as f64 / 1_000_000.0;
-    if mb >= 1.0 {
-        format!("{mb:.1} MB/s")
-    } else {
-        format!("{} kB/s", (bytes_per_second / 1000).max(1))
     }
 }
 
@@ -150,8 +142,6 @@ mod tests {
 
     #[test]
     fn speeds() {
-        assert_eq!(format_speed(8_400_000), "8.4 MB/s");
-        assert_eq!(format_speed(250_000), "250 kB/s");
         assert_eq!(status().speed_text(), "");
     }
 }

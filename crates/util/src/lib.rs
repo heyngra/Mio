@@ -1,3 +1,4 @@
+pub mod backoff;
 pub mod block;
 pub mod cmdline;
 pub mod fmt;

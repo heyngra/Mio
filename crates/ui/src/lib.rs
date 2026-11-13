@@ -1,44 +1,22 @@
 pub(crate) use mio_ui_view::*;
 
+pub(crate) use mio_ui_state::{
+    browser, calendar, ext_page, find, fmt, gesture, home, library, nav, onboarding, overlays,
+    rows, screen, series, settings, status, stream, torrent_prefs, tracks, tune, wifi_screen,
+};
+
 mod app;
 mod art;
 mod art_cache;
-mod browser;
-mod calendar;
-mod data_state;
 mod display;
-mod ext_page;
-mod find;
-mod fmt;
-mod folders;
-mod gesture;
-mod grid;
-mod home;
 mod input;
-mod library;
-mod library_data;
 mod meta;
 mod metrics;
 mod models;
-mod nav;
-mod onboarding;
-mod overlays;
 mod png;
-mod prefs;
-mod rows;
-mod screen;
-mod series;
-mod settings;
-mod status;
-mod stream;
 mod theme;
-mod torrent_prefs;
-mod tracks;
-mod tune;
 mod video;
-mod wifi_screen;
-
 pub use app::{Deps, Remote, refresh, run};
 pub use metrics::{Counters, process_cpu_time};
+pub use mio_ui_state::data_state::DataState;
 pub use png::write_png;
-pub use settings::DataState;

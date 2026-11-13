@@ -13,8 +13,6 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use mio_util::mountinfo::Mount;
 
-pub use mio_util::fmt::human_size;
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct Place {
     pub name: String,

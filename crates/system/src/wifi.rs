@@ -90,14 +90,14 @@ pub use other::Wifi;
 
 #[cfg(target_os = "linux")]
 mod iwd {
-    use std::collections::HashMap;
     use std::time::{Duration, Instant};
 
     use anyhow::{Context, Result, anyhow, bail};
     use zbus::blocking::{Connection, Proxy};
-    use zbus::zvariant::{OwnedObjectPath, OwnedValue};
+    use zbus::zvariant::OwnedObjectPath;
 
     use super::{Network, bars};
+    use crate::dbus::{Managed, flag, string};
 
     const SERVICE: &str = "net.connman.iwd";
     const DEVICE: &str = "net.connman.iwd.Device";
@@ -105,26 +105,10 @@ mod iwd {
     const NETWORK: &str = "net.connman.iwd.Network";
     const KNOWN: &str = "net.connman.iwd.KnownNetwork";
 
-    type Props = HashMap<String, OwnedValue>;
-    type Managed = HashMap<OwnedObjectPath, HashMap<String, Props>>;
-
     #[derive(Clone)]
     pub struct Wifi {
         conn: Connection,
         station: OwnedObjectPath,
-    }
-
-    fn string(props: &Props, name: &str) -> Option<String> {
-        props
-            .get(name)
-            .and_then(|v| String::try_from(v.clone()).ok())
-    }
-
-    fn flag(props: &Props, name: &str) -> bool {
-        props
-            .get(name)
-            .and_then(|v| bool::try_from(v.clone()).ok())
-            .unwrap_or(false)
     }
 
     impl Wifi {
@@ -270,11 +254,7 @@ mod iwd {
     }
 
     fn managed(conn: &Connection) -> Result<Managed> {
-        let proxy = Proxy::new(conn, SERVICE, "/", "org.freedesktop.DBus.ObjectManager")
-            .map_err(|e| anyhow!("iwd is not running: {e}"))?;
-        proxy
-            .call("GetManagedObjects", &())
-            .map_err(|e| anyhow!("iwd is not running: {e}"))
+        crate::dbus::managed(conn, SERVICE).map_err(|e| anyhow!("iwd is not running: {e}"))
     }
 
     fn friendly(error: &str) -> &'static str {

@@ -44,14 +44,20 @@ use std::time::Duration;
 pub struct ScaleState {
     pick: AtomicU32,
     auto: AtomicU32,
+    from_env: bool,
 }
 
 impl ScaleState {
-    pub(super) fn new(pick: Option<f32>) -> Self {
+    pub(super) fn new(pick: Option<f32>, from_env: bool) -> Self {
         Self {
             pick: AtomicU32::new(pick.map_or(0, f32::to_bits)),
             auto: AtomicU32::new(0),
+            from_env,
         }
+    }
+
+    pub(super) fn env_forced(&self) -> bool {
+        self.from_env
     }
 
     pub(super) fn set_pick(&self, pick: Option<f32>) {
@@ -117,8 +123,11 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         .filter(|v| (1.0..=3.0).contains(v))
         .or_else(|| theme::load_scale_override(&*deps.store));
     ui.global::<crate::Theme>()
-        .set_palette(theme::Theme::load(&*deps.store).palette());
-    let scale = Arc::new(ScaleState::new(scale_override));
+        .set_palette(theme::palette(theme::Theme::load(&*deps.store)));
+    let scale = Arc::new(ScaleState::new(
+        scale_override,
+        std::env::var_os("MIO_SCALE").is_some(),
+    ));
     if let Some(scale) = scale_override {
         set_scale(&ui.as_weak(), scale);
     }

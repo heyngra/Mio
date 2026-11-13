@@ -3,6 +3,7 @@ mod art;
 mod art_queue;
 mod cache;
 mod episodes;
+pub mod format;
 mod gate;
 mod http;
 mod jikan;
@@ -22,6 +23,7 @@ use std::time::{Duration, Instant};
 
 use mio_store::{Store, load_json as load, save_json as save};
 use mio_util::hash::fnv64;
+use mio_util::time::unix_now as now;
 use serde::{Deserialize, Serialize};
 
 pub use api::{Airing, Filter};
@@ -339,8 +341,6 @@ fn spawn(name: &str, f: impl FnOnce() + Send + 'static) {
     }
 }
 
-pub use mio_util::time::unix_now as now;
-
 struct Worker {
     store: Arc<dyn Store>,
     deliver: Deliver,
@@ -378,12 +378,13 @@ impl Worker {
         browsed: Arc<Pages>,
         agent: mio_http::ureq::Agent,
     ) -> Self {
+        let jikan = Jikan::new(agent.clone(), gate.clone());
         Self {
             store,
             deliver,
             gate,
-            http: Http::new(agent.clone()),
-            jikan: Jikan::new(agent),
+            http: Http::new(agent),
+            jikan,
             browsed,
             fallback: false,
             later: None,
@@ -675,7 +676,7 @@ impl Worker {
             _ => None,
         };
         if let (Some(token), Some((page, hit))) = (token, &cached_page)
-            && (hit.fresh(now) || (gate::anilist_resting() && hit.recent(now)))
+            && (hit.fresh(now) || (self.gate.anilist_resting() && hit.recent(now)))
         {
             (self.deliver)(Event::Browsed {
                 token,
@@ -950,22 +951,22 @@ impl Worker {
             }
         };
         let page = self.http.priority == Priority::Page;
-        if gate::anilist_resting() && !page {
+        if self.gate.anilist_resting() && !page {
             match jikan(self) {
                 Ok(value) => {
                     self.fallback = true;
-                    self.later_at(gate::anilist_rest_until());
+                    self.later_at(self.gate.anilist_rest_until());
                     Ok(value)
                 }
                 Err(j) => {
                     eprintln!("mio: Jikan refused ({j:#}), asking AniList");
                     match anilist(self) {
                         Ok(value) => {
-                            gate::anilist_back();
+                            self.gate.anilist_back();
                             Ok(value)
                         }
                         Err(a) => {
-                            self.later_at(gate::anilist_rest_until());
+                            self.later_at(self.gate.anilist_rest_until());
                             Err(worse(a, j))
                         }
                     }
@@ -977,13 +978,13 @@ impl Worker {
                 Err(a) if is_offline(&a) => Err(Stop::Offline),
                 Err(a) => {
                     eprintln!("mio: AniList refused ({a:#}), asking Jikan");
-                    gate::anilist_refused(http::limited_until(&a));
+                    self.gate.anilist_refused(http::limited_until(&a));
                     if page {
                         let soon =
                             http::limited_until(&a).unwrap_or_else(|| Instant::now() + PAGE_RETRY);
                         self.later_at(Some(soon));
                     } else {
-                        self.later_at(gate::anilist_rest_until());
+                        self.later_at(self.gate.anilist_rest_until());
                     }
                     match jikan(self) {
                         Ok(value) => {

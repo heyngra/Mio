@@ -6,7 +6,7 @@ pub fn local_offset() -> i64 {
 const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 pub fn day_of(t: i64, offset: i64) -> i64 {
-    (t + offset).div_euclid(DAY)
+    mio_util::time::local_day(t, offset)
 }
 
 pub fn weekday(day: i64) -> usize {

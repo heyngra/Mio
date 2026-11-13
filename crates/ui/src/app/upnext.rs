@@ -8,7 +8,7 @@ use super::torrents::{Target, batch_files};
 use super::{App, Next, post};
 use crate::screen::Screen;
 use crate::stream::{Step, has_next_episode, next_step, prebuffer_status, release_label};
-use mio_sources::drives::human_size;
+use mio_util::fmt::human_size;
 
 const HELD_RECHECK: f64 = 2.0;
 const LOOK_AGAIN: Duration = Duration::from_secs(20);
