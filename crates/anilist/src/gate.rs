@@ -37,9 +37,7 @@ impl Gate {
         if state.until.is_some_and(|u| now < u) {
             return Some(false);
         }
-        let pause = OFFLINE_FIRST
-            .saturating_mul(1 << state.streak.min(8))
-            .min(OFFLINE_BACKOFF);
+        let pause = mio_http::backoff(OFFLINE_FIRST, OFFLINE_BACKOFF, state.streak);
         state.until = Some(now + pause);
         state.streak = state.streak.saturating_add(1);
         Some(true)
@@ -78,9 +76,7 @@ static ANILIST_RESTS_UNTIL: std::sync::Mutex<Option<Instant>> = std::sync::Mutex
 static ANILIST_REFUSALS: AtomicU32 = AtomicU32::new(0);
 
 pub(crate) fn rest_after(refusals: u32) -> Duration {
-    FIRST_REST
-        .saturating_mul(1 << refusals.min(5))
-        .min(LONGEST_REST)
+    mio_http::backoff(FIRST_REST, LONGEST_REST, refusals)
 }
 
 pub(crate) fn anilist_resting() -> bool {

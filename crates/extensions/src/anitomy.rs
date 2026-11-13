@@ -1,12 +1,8 @@
 use std::sync::LazyLock;
 
-use mio_core::parse::{Kind, ParsedName, parse_filename};
+use mio_core::parse::{Kind, ParsedName, parse_filename, re};
 use regex::Regex;
 use serde_json::{Map, Value};
-
-fn re(pattern: &str) -> Regex {
-    Regex::new(pattern).expect("static regex is valid")
-}
 
 static EXTENSION: LazyLock<Regex> = LazyLock::new(|| {
     re(

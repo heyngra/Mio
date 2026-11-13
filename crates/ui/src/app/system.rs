@@ -596,18 +596,22 @@ impl App {
             return;
         }
         self.ejecting = true;
-        self.flush_store();
-        self.store.detach();
         self.notice = "Ejecting...".into();
         self.show_screen();
+        let store = self.store.clone();
         std::thread::spawn(move || {
+            let flushed = store.flush().is_ok();
+            store.detach();
             let result = stick.eject().map_err(|e| format!("{e:#}"));
-            post(move |app| app.ejected(result));
+            post(move |app| app.ejected(flushed, result));
         });
     }
 
-    fn ejected(&mut self, result: Result<(), String>) {
+    fn ejected(&mut self, flushed: bool, result: Result<(), String>) {
         self.ejecting = false;
+        if !flushed {
+            self.save_failed = true;
+        }
         match result {
             Ok(()) => {
                 self.data = DataState::Ejected;
@@ -702,7 +706,11 @@ impl App {
     }
 
     pub(super) fn current_layout_code(&self) -> String {
-        current_layout()
+        self.choices
+            .layout_code
+            .borrow_mut()
+            .get_or_insert_with(current_layout)
+            .clone()
     }
 
     pub(super) fn select_layout(&mut self, code: &'static str) {
@@ -710,8 +718,10 @@ impl App {
             eprintln!("mio: cannot save the keyboard layout: {e:#}");
         }
         let during_onboarding = self.onboarding == Some(Step::Layout);
-        let unchanged = code == current_layout();
-        match request_layout(code) {
+        let unchanged = code == self.current_layout_code();
+        let requested = request_layout(code);
+        *self.choices.layout_code.borrow_mut() = None;
+        match requested {
             Ok(()) => self.after_layout(during_onboarding, unchanged),
             Err(e) => {
                 self.notice = format!("Could not change the keyboard layout: {e:#}");
@@ -850,23 +860,24 @@ fn watch_routes() {
         return;
     }
     let started = std::thread::Builder::new().name("routes".into()).spawn(|| {
-        let mut was = routed();
+        let mut was: Option<bool> = None;
         let mut check = || {
             let now = routed();
-            if now && !was {
+            if now && was == Some(false) {
                 post(App::network_up);
             }
-            was = now;
+            was = Some(now);
         };
-        #[cfg(target_os = "linux")]
-        if let Ok(watcher) = mio_system::RouteWatcher::open() {
-            while watcher.wait().is_ok() {
-                check();
-            }
-        }
         loop {
-            std::thread::sleep(ROUTE_POLL);
+            #[cfg(target_os = "linux")]
+            if let Ok(watcher) = mio_system::RouteWatcher::open() {
+                check();
+                while watcher.wait().is_ok() {
+                    check();
+                }
+            }
             check();
+            std::thread::sleep(ROUTE_POLL);
         }
     });
     if let Err(e) = started {

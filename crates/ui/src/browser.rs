@@ -71,6 +71,7 @@ impl BrowserState {
             .find(|p| !p.locked)
             .map(|p| p.path.clone())
         else {
+            self.untouched = true;
             return;
         };
         if self.current_dir() != Some(dir.as_path()) {
@@ -321,6 +322,16 @@ mod tests {
             parent_of(Path::new("/mnt/disk/a"), &places),
             Some(PathBuf::from("/mnt/disk"))
         );
+    }
+
+    #[test]
+    fn an_empty_places_list_still_waits_for_the_first_drive() {
+        let mut state = BrowserState::new(BrowseMode::Play, Vec::new());
+        state.open_first_place();
+        assert!(state.untouched);
+        state.set_places(vec![place("Disk", "/mnt/disk")]);
+        state.open_first_place();
+        assert_eq!(state.current_dir(), Some(Path::new("/mnt/disk")));
     }
 
     #[test]

@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use mio_store::{Store, load_json as load, save_json as save};
 use mio_util::hash::fnv64;
@@ -49,7 +49,8 @@ const NOT_FOUND_TTL: i64 = 3 * 86_400;
 const FINISHED_TTL: i64 = 30 * 86_400;
 const AIRING_TTL: i64 = 86_400;
 const SEARCH_CHUNK: usize = 6;
-const ART_THREADS: usize = 2;
+const ART_THREADS: usize = 6;
+const DECODE_THREADS: usize = 2;
 const RETRY_LATER: Duration = Duration::from_secs(5 * 60);
 const RETRY_FLOOR: Duration = Duration::from_secs(1);
 const BROWSE_RETRY: Duration = Duration::from_secs(8);
@@ -334,11 +335,7 @@ fn spawn(name: &str, f: impl FnOnce() + Send + 'static) {
     }
 }
 
-pub fn now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
-}
+pub use mio_util::time::unix_now as now;
 
 struct Worker {
     store: Arc<dyn Store>,

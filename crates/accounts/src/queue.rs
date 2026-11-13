@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use anyhow::Result;
 use mio_store::Store;
 use serde::{Deserialize, Serialize};
@@ -129,7 +131,12 @@ impl Queue {
             Outcome::Retry | Outcome::Rejected => {
                 let held = &mut self.jobs[at];
                 held.attempts += 1;
-                let wait = 30u64.saturating_mul(1 << held.attempts.min(7)).min(3600);
+                let wait = mio_http::backoff(
+                    Duration::from_secs(30),
+                    Duration::from_secs(3600),
+                    held.attempts,
+                )
+                .as_secs();
                 held.next_at = now
                     + if matches!(outcome, Outcome::Rejected) {
                         0

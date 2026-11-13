@@ -125,10 +125,21 @@ pub(crate) fn with_app<R: 'static>(f: impl FnOnce(&mut App) -> R + 'static) -> O
         return None;
     };
     let result = f(&mut guard);
-    while let Some(job) = DEFERRED.with(|queue| queue.borrow_mut().pop_front()) {
+    for _ in 0..DRAIN_LIMIT {
+        let Some(job) = DEFERRED.with(|queue| queue.borrow_mut().pop_front()) else {
+            break;
+        };
         job(&mut guard);
     }
     Some(result)
+}
+
+const DRAIN_LIMIT: usize = 256;
+
+pub(crate) fn with_app_now<R: 'static>(f: impl FnOnce(&mut App) -> R + 'static) -> Option<R> {
+    let app = APP.with(|a| a.borrow().clone())?;
+    let mut guard = app.try_borrow_mut().ok()?;
+    Some(f(&mut guard))
 }
 
 fn post(f: impl FnOnce(&mut App) + Send + 'static) {
@@ -556,6 +567,9 @@ impl App {
             b.mounting = true;
         }
         let data_dir = self.store.data_dir().filter(|_| self.data.on_stick());
+        self.files.places_scanning = true;
+        self.files.places_gen += 1;
+        let generation = self.files.places_gen;
         std::thread::spawn(move || {
             if let Err(e) = drives::mount_host_drives_readonly() {
                 eprintln!("mio: mounting drives failed: {e:#}");
@@ -564,15 +578,18 @@ impl App {
             let usage = data_dir.as_deref().map(drives::saved_data_usage);
             post(move |app| {
                 app.files.stick_usage = usage;
-                app.finish_mount(places);
+                app.finish_mount(generation, places);
             });
         });
         self.show_screen();
     }
 
-    fn finish_mount(&mut self, places: Vec<Place>) {
-        let places = self.with_folders(places);
-        self.files.places_cache = Some(places.clone());
+    fn finish_mount(&mut self, generation: u64, places: Vec<Place>) {
+        if generation == self.files.places_gen {
+            self.files.places_scanning = false;
+        }
+        self.files.places_cache = Some(places);
+        let places = self.cached_places();
         if let Some(b) = &mut self.browser {
             b.mounting = false;
             b.set_places(places);
@@ -619,7 +636,6 @@ impl App {
             &self.library,
             &folders,
             Some(&self.home),
-            "",
             self.airing_heroes(),
         );
         let updated_at: std::collections::HashMap<i64, i64> = history
@@ -887,8 +903,12 @@ impl App {
         ui.set_osk_visible(
             typing_screen && self.search.typing && self.search.osk || self.layout_osk(),
         );
-        ui.set_osk_layout(mio_system::current_layout().into());
+        ui.set_osk_layout(self.current_layout_code().into());
         self.retime_torrents();
+        self.arm_hero_timer(false);
+        if !self.wifi_live() {
+            self.net.timer.stop();
+        }
         if log_ui() {
             eprintln!(
                 "ui: screen={:?} rows={} selected={} input={} osk={} banner={:?} warn={:?}",
@@ -1279,14 +1299,7 @@ impl App {
 
     fn set_query(&mut self, query: String) {
         self.apply_query(query);
-        if self.screen == Screen::Search {
-            if let Some(ui) = self.ui() {
-                ui.set_search_text(self.search.query.clone().into());
-            }
-            self.sync_search();
-        } else {
-            self.show_screen();
-        }
+        self.show_screen();
     }
 
     fn osk_typed(&mut self, text: &str) {
@@ -1397,7 +1410,7 @@ impl App {
                 self.show_screen();
             }
             Action::OpenBrowser(mode) => {
-                let mut browser = BrowserState::new(mode, self.places());
+                let mut browser = BrowserState::new(mode, self.cached_places());
                 browser.open_first_place();
                 self.browser = Some(browser);
                 self.screen = Screen::Browser;
@@ -1543,7 +1556,54 @@ impl App {
             Action::AddRepository => self.open_add_repository(),
             Action::OpenExtension(index) => self.open_extension(index),
             Action::RemoveRepository(index) => self.remove_repository_at(index),
-            _ => {}
+            Action::OpenSettings
+            | Action::OpenFolders
+            | Action::OpenKeyboard
+            | Action::OpenTimezone
+            | Action::TorrentMemory
+            | Action::TorrentKeepBack
+            | Action::TorrentUpload
+            | Action::TorrentUploadLimit
+            | Action::OpenTorrentHistory
+            | Action::ClearTorrentHistory
+            | Action::ConfirmClearTorrentHistory
+            | Action::UndoDeleteShow
+            | Action::EjectStick
+            | Action::PauseOnDisconnect
+            | Action::DeveloperMode
+            | Action::InstallUpdate
+            | Action::DeclineUpdate
+            | Action::HideUpdateProgress
+            | Action::AcceptPair
+            | Action::DeclinePair
+            | Action::RemoteControl
+            | Action::SwitchPrimary
+            | Action::ListMove
+            | Action::ConfirmRemoteControl
+            | Action::ForgetDevice
+            | Action::RescanWifi
+            | Action::ForgetNetwork
+            | Action::OnboardingNext
+            | Action::RefreshDrives
+            | Action::Search
+            | Action::Back
+            | Action::Quit
+            | Action::OpenSeries(..)
+            | Action::Play { .. }
+            | Action::Find { .. }
+            | Action::OpenShow(..)
+            | Action::MarkSeriesWatched(..)
+            | Action::OpenBrowser(..)
+            | Action::LoadSubtitle(..)
+            | Action::SelectLayout(..)
+            | Action::SelectOutput(..)
+            | Action::ForgetPairing(..)
+            | Action::SignIn(..)
+            | Action::AccountButton(..)
+            | Action::AddFolder(..)
+            | Action::PickTorrent(..)
+            | Action::RemoveFolder(..)
+            | Action::Power(..) => {}
         }
     }
 

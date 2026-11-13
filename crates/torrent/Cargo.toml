@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+mio-core.workspace = true
 librqbit.workspace = true
 librqbit-core.workspace = true
 tokio.workspace = true

@@ -35,6 +35,12 @@ pub fn content_type(name: &str) -> &'static str {
         Some("mp4" | "m4v") => "video/mp4",
         Some("webm") => "video/webm",
         Some("avi") => "video/x-msvideo",
+        Some("ts" | "m2ts") => "video/mp2t",
+        Some("mov") => "video/quicktime",
+        Some("wmv") => "video/x-ms-wmv",
+        Some("flv") => "video/x-flv",
+        Some("ogv") => "video/ogg",
+        Some("mpg" | "mpeg") => "video/mpeg",
         _ => "application/octet-stream",
     }
 }
