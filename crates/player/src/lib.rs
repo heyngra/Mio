@@ -91,7 +91,7 @@ pub struct Player {
 }
 
 const PLAYING_POLL: f64 = 0.25;
-const IDLE_POLL: f64 = 5.0;
+const IDLE_POLL: f64 = 3600.0;
 const SETTLE_POLL: f64 = 0.05;
 const SEEK_SETTLE: Duration = Duration::from_millis(1500);
 
@@ -463,10 +463,14 @@ impl Core {
 
     fn run(&self) {
         let mut settle_until: Option<Instant> = None;
+        let mut info_read = false;
         while !self.quit.load(Ordering::Acquire) {
             loop {
                 let next = self.commands.lock().unwrap().pop_front();
                 let Some(command) = next else { break };
+                if matches!(command, Command::Load { .. }) {
+                    info_read = false;
+                }
                 if matches!(command, Command::SeekRelative(_) | Command::SeekAbsolute(_)) {
                     settle_until = Some(Instant::now() + SEEK_SETTLE);
                 }
@@ -489,18 +493,25 @@ impl Core {
                 .iter()
                 .any(|e| matches!(e, Event::PlaybackRestart | Event::FileLoaded));
             let any = !events.is_empty();
-            let mut state = self.state.lock().unwrap().clone();
             let mut changed = false;
-            for event in events {
-                changed |= self.apply(&mut state, event);
-            }
-            let (loaded, playing) = (state.loaded, state.loaded && !state.paused && !state.ended);
-            if changed {
-                *self.state.lock().unwrap() = state;
-            }
+            let (loaded, playing) = if any {
+                let mut state = self.state.lock().unwrap().clone();
+                for event in events {
+                    changed |= self.apply(&mut state, event);
+                }
+                let flags = (state.loaded, state.loaded && !state.paused && !state.ended);
+                if changed {
+                    *self.state.lock().unwrap() = state;
+                }
+                flags
+            } else {
+                let state = self.state.lock().unwrap();
+                (state.loaded, state.loaded && !state.paused && !state.ended)
+            };
             self.playing.store(playing, Ordering::Release);
-            if settled || (loaded && self.info.lock().unwrap().hwdec.is_none()) {
+            if settled || (loaded && !info_read) {
                 self.refresh_info();
+                info_read = true;
             }
             let mut moved = false;
             if playing || any || settling {
@@ -548,16 +559,13 @@ impl Player {
         mpv.set_option("vo", vo)?;
         mpv.set_option("hwdec", &config.hwdec)?;
         mpv.set_option("video-sync", &config.video_sync)?;
+        mpv.headless_defaults()?;
         mpv.set_option("keep-open", "yes")?;
         mpv.set_option("idle", "yes")?;
-        mpv.set_option("terminal", "no")?;
         mpv.set_option("input-default-bindings", "no")?;
-        mpv.set_option("osc", "no")?;
         mpv.set_option("input-vo-keyboard", "no")?;
         mpv.set_option("sub-auto", "fuzzy")?;
         mpv.set_option("embeddedfonts", "yes")?;
-        mpv.set_option("ytdl", "no")?;
-        mpv.set_option("load-scripts", "no")?;
         mpv.set_option("audio-display", "no")?;
         mpv.set_option("cache-secs", "30")?;
         mpv.set_option("demuxer-max-bytes", "64MiB")?;

@@ -1626,7 +1626,12 @@ impl App {
             _ => None,
         };
         ui.set_warn(error.unwrap_or_else(|| self.notice.clone()).into());
-        ui.set_cannot_save(!self.store.is_persistent() || self.store.is_full() || self.save_failed);
+        ui.set_cannot_save(
+            !self.store.is_persistent()
+                || self.store.is_full()
+                || self.save_failed
+                || self.store.last_error().is_some(),
+        );
         let password = self.screen == Screen::Wifi && self.password_for.is_some();
         ui.set_search_visible(password);
         if let (true, Some(network)) = (password, &self.password_for) {
@@ -2199,6 +2204,7 @@ impl App {
                 self.show_screen();
             }
             Action::Power(power) => {
+                self.flush_store();
                 if let Err(e) = mio_system::power(power) {
                     self.notice = format!("{e:#}");
                 }
@@ -2294,6 +2300,13 @@ impl App {
     fn shutdown(&mut self) {
         self.save_progress(false);
         self.save_prefs();
+        self.flush_store();
+    }
+
+    pub(super) fn flush_store(&mut self) {
+        if self.store.flush().is_err() {
+            self.save_failed = true;
+        }
     }
 }
 

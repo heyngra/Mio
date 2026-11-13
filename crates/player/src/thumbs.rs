@@ -113,13 +113,10 @@ fn run(shared: &Shared, dir: &Path, ready: &dyn Fn(Frame)) -> Result<()> {
         ("vd-lavc-skiploopfilter", "all"),
         ("vd-lavc-threads", "2"),
         ("demuxer-max-bytes", "8MiB"),
-        ("terminal", "no"),
-        ("load-scripts", "no"),
-        ("ytdl", "no"),
-        ("osc", "no"),
     ] {
         mpv.set_option(name, value)?;
     }
+    mpv.headless_defaults()?;
     mpv.initialize()?;
     let mut generation = 0;
     let mut loaded = false;

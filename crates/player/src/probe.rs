@@ -72,13 +72,10 @@ fn open() -> Result<Mpv> {
         ("idle", "yes"),
         ("cache", "no"),
         ("demuxer-readahead-secs", "0"),
-        ("terminal", "no"),
-        ("load-scripts", "no"),
-        ("ytdl", "no"),
-        ("osc", "no"),
     ] {
         mpv.set_option(name, value)?;
     }
+    mpv.headless_defaults()?;
     mpv.initialize()?;
     Ok(mpv)
 }

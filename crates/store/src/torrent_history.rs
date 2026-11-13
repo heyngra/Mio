@@ -360,7 +360,7 @@ pub fn clear(store: &dyn Store) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{MemoryStore, SqliteStore};
+    use crate::MemoryStore;
 
     fn entry(show: i64, hash: &str, date: i64) -> Entry {
         Entry {
@@ -399,7 +399,7 @@ mod tests {
 
     #[test]
     fn the_51st_show_drops_the_oldest() {
-        let store = SqliteStore::open_in_memory().unwrap();
+        let store = MemoryStore::new();
         for show in 1..=MAX_SHOWS as i64 {
             assert!(
                 record(&store, entry(show, &format!("{show:040}"), show))
@@ -518,7 +518,7 @@ mod tests {
 
     #[test]
     fn a_dropped_episodes_torrent_file_goes_unless_a_kept_episode_uses_it() {
-        let store = SqliteStore::open_in_memory().unwrap();
+        let store = MemoryStore::new();
         let blob = |hash: &str| store.blob(&blob_name(hash)).unwrap().unwrap_or_default();
         store.set_blob(&blob_name("aa"), b"file-a").unwrap();
         store.set_blob(&blob_name("bb"), b"file-b").unwrap();
@@ -535,7 +535,7 @@ mod tests {
 
     #[test]
     fn clearing_also_clears_the_kept_torrent_files() {
-        let store = SqliteStore::open_in_memory().unwrap();
+        let store = MemoryStore::new();
         store.set_blob(&blob_name("aa"), b"file-a").unwrap();
         record(&store, episode_of(1, 1, "aa", "aa")).unwrap();
         clear(&store).unwrap();
@@ -655,7 +655,7 @@ mod tests {
 
     #[test]
     fn the_history_of_the_first_milestone_is_read_once() {
-        let store = SqliteStore::open_in_memory().unwrap();
+        let store = MemoryStore::new();
         let old = serde_json::json!([{ "hash": "aa", "title": "T", "size": 5, "date": 7, "file": 2, "magnet": "magnet:?xt=urn:btih:aa" }]);
         store
             .set_blob("torrent-history", old.to_string().as_bytes())

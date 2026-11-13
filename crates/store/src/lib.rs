@@ -3,6 +3,7 @@ pub mod keys;
 pub mod machine_id;
 mod memory;
 mod secure;
+#[cfg(feature = "sqlite")]
 mod sqlite;
 pub mod torrent_history;
 
@@ -15,6 +16,7 @@ pub use crypt::{DeviceKeys, Salt, derive, load_or_create_salt};
 pub use keys::AliasStore;
 pub use memory::MemoryStore;
 pub use secure::{SecureStore, out_of_space};
+#[cfg(feature = "sqlite")]
 pub use sqlite::SqliteStore;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -44,6 +46,12 @@ pub trait Store: Send + Sync {
     fn settings_with_prefix(&self, prefix: &str) -> Result<Vec<(String, String)>>;
     fn is_full(&self) -> bool {
         false
+    }
+    fn flush(&self) -> Result<()> {
+        Ok(())
+    }
+    fn last_error(&self) -> Option<String> {
+        None
     }
     fn detach(&self) {}
     fn reattach(&self) {}
@@ -226,6 +234,7 @@ pub(crate) mod tests {
         blobs_contract(&store);
     }
 
+    #[cfg(feature = "sqlite")]
     #[test]
     fn sqlite_store_contract() {
         let store = SqliteStore::open_in_memory().unwrap();

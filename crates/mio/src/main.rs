@@ -9,18 +9,28 @@ use std::sync::atomic::Ordering;
 
 use mio_player::PlayerConfig;
 use mio_store::machine_id::{machine_id, read_hardware_ids};
-use mio_store::{MemoryStore, SecureStore, SqliteStore, Store, derive, load_or_create_salt};
+use mio_store::{MemoryStore, SecureStore, Store, derive, load_or_create_salt};
 use mio_system::stick::Stick;
 use mio_ui::{DataState, Deps};
 
+#[cfg(feature = "desktop")]
 fn open_folder_store(dir: &Path) -> Arc<dyn Store> {
-    match SqliteStore::open(&dir.join("mio.db")) {
+    match mio_store::SqliteStore::open(&dir.join("mio.db")) {
         Ok(store) => Arc::new(store),
         Err(e) => {
             eprintln!("mio: cannot open the store in {}: {e:#}", dir.display());
             Arc::new(MemoryStore::new())
         }
     }
+}
+
+#[cfg(not(feature = "desktop"))]
+fn open_folder_store(dir: &Path) -> Arc<dyn Store> {
+    eprintln!(
+        "mio: this build has no desktop store, so nothing from {} is saved",
+        dir.display()
+    );
+    Arc::new(MemoryStore::new())
 }
 
 type Opened = (Arc<dyn Store>, DataState, Option<Stick>, Option<PathBuf>);

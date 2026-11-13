@@ -31,39 +31,6 @@ pub fn data_partition_added(message: &[u8]) -> Option<String> {
     }
 }
 
-#[cfg(any(target_os = "linux", test))]
-fn source_of(mountinfo: &str, mount: &Path) -> Option<String> {
-    mountinfo.lines().find_map(|line| {
-        let (before, after) = line.split_once(" - ")?;
-        let at = before.split(' ').nth(4)?;
-        if Path::new(&unescape(at)) != mount {
-            return None;
-        }
-        after.split(' ').nth(1).map(unescape)
-    })
-}
-
-#[cfg(any(target_os = "linux", test))]
-fn unescape(field: &str) -> String {
-    let mut out = String::with_capacity(field.len());
-    let mut chars = field.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\\' {
-            let digits: String = chars.clone().take(3).collect();
-            if digits.len() == 3
-                && digits.chars().all(|d| ('0'..='7').contains(&d))
-                && let Ok(code) = u8::from_str_radix(&digits, 8)
-            {
-                out.push(code as char);
-                chars.nth(2);
-                continue;
-            }
-        }
-        out.push(c);
-    }
-    out
-}
-
 pub fn is_removal(message: &[u8], names: &[&str]) -> bool {
     let mut removed = false;
     let mut block = false;
@@ -85,18 +52,18 @@ pub fn is_removal(message: &[u8], names: &[&str]) -> bool {
 #[cfg(target_os = "linux")]
 mod linux {
     use std::fs;
-    use std::mem;
     use std::process::Command;
 
     use anyhow::{Context, Result, bail};
 
     use super::*;
+    use crate::netlink::Socket;
 
     impl Stick {
         pub fn find(mount: &Path) -> Option<Self> {
-            let info = fs::read_to_string("/proc/self/mountinfo").ok()?;
-            let source = source_of(&info, mount)?;
-            let partition = Path::new(&source).file_name()?.to_str()?.to_owned();
+            let mounts = mio_util::mountinfo::read();
+            let source = mio_util::mountinfo::source_of(&mounts, mount.to_str()?)?;
+            let partition = Path::new(source).file_name()?.to_str()?.to_owned();
             let disk = disk_of(&partition)?;
             let id = fs::read(mount.join("mio/install-salt")).ok();
             Some(Self {
@@ -120,25 +87,14 @@ mod linux {
         }
 
         pub fn watch_return(mount: &Path, on_back: impl Fn(Stick) + Send + 'static) -> Result<()> {
-            let fd = open_uevents()?;
+            let socket = open_uevents()?;
             let mount = mount.to_path_buf();
             std::thread::Builder::new()
                 .name("mio-stick-return".into())
                 .spawn(move || {
                     let mut buf = vec![0u8; 8192];
-                    loop {
-                        let n = unsafe {
-                            libc::recv(fd, buf.as_mut_ptr() as *mut libc::c_void, buf.len(), 0)
-                        };
-                        if n < 0 {
-                            if std::io::Error::last_os_error().kind()
-                                == std::io::ErrorKind::Interrupted
-                            {
-                                continue;
-                            }
-                            break;
-                        }
-                        let Some(name) = data_partition_added(&buf[..n as usize]) else {
+                    while let Ok(n) = socket.recv(&mut buf) {
+                        let Some(name) = data_partition_added(&buf[..n]) else {
                             continue;
                         };
                         match Stick::find(&mount) {
@@ -151,7 +107,6 @@ mod linux {
                             Err(e) => eprintln!("mio: cannot mount the stick again: {e:#}"),
                         }
                     }
-                    unsafe { libc::close(fd) };
                 })?;
             Ok(())
         }
@@ -161,7 +116,7 @@ mod linux {
         }
 
         pub fn watch(&self, on_removed: impl FnOnce() + Send + 'static) -> Result<()> {
-            let fd = open_uevents()?;
+            let socket = open_uevents()?;
             let stick = self.clone();
             std::thread::Builder::new()
                 .name("mio-stick".into())
@@ -170,20 +125,11 @@ mod linux {
                     let mut buf = vec![0u8; 8192];
                     let mut gone = !stick.is_present();
                     while !gone {
-                        let n = unsafe {
-                            libc::recv(fd, buf.as_mut_ptr() as *mut libc::c_void, buf.len(), 0)
-                        };
-                        if n < 0 {
-                            if std::io::Error::last_os_error().kind()
-                                == std::io::ErrorKind::Interrupted
-                            {
-                                continue;
-                            }
+                        let Ok(n) = socket.recv(&mut buf) else {
                             break;
-                        }
-                        gone = is_removal(&buf[..n as usize], &names) || !stick.is_present();
+                        };
+                        gone = is_removal(&buf[..n], &names) || !stick.is_present();
                     }
-                    unsafe { libc::close(fd) };
                     if gone {
                         on_removed();
                     }
@@ -211,31 +157,8 @@ mod linux {
         }
     }
 
-    fn open_uevents() -> Result<libc::c_int> {
-        let fd =
-            unsafe { libc::socket(libc::AF_NETLINK, libc::SOCK_DGRAM | libc::SOCK_CLOEXEC, 15) };
-        if fd < 0 {
-            bail!(
-                "cannot listen for device events: {}",
-                std::io::Error::last_os_error()
-            );
-        }
-        let mut addr: libc::sockaddr_nl = unsafe { mem::zeroed() };
-        addr.nl_family = libc::AF_NETLINK as libc::sa_family_t;
-        addr.nl_groups = 1;
-        let bound = unsafe {
-            libc::bind(
-                fd,
-                &addr as *const _ as *const libc::sockaddr,
-                mem::size_of::<libc::sockaddr_nl>() as u32,
-            )
-        };
-        if bound < 0 {
-            let err = std::io::Error::last_os_error();
-            unsafe { libc::close(fd) };
-            bail!("cannot listen for device events: {err}");
-        }
-        Ok(fd)
+    fn open_uevents() -> Result<Socket> {
+        Socket::open(15, 1).context("cannot listen for device events")
     }
 
     fn remount(name: &str, mount: &Path) -> Result<Stick> {
@@ -320,24 +243,6 @@ mod other {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const INFO: &str = "\
-24 29 0:22 / /sys rw,nosuid,nodev,noexec,relatime shared:7 - sysfs sysfs rw\n\
-91 29 8:3 / /run/mio/stick rw,nosuid,nodev,noexec,noatime shared:40 - ext4 /dev/sda3 rw,errors=remount-ro\n\
-92 29 8:4 / /mnt/with\\040space rw - ext4 /dev/disk/by-label/My\\040Disk rw\n";
-
-    #[test]
-    fn finds_the_device_of_a_mount() {
-        assert_eq!(
-            source_of(INFO, Path::new("/run/mio/stick")).as_deref(),
-            Some("/dev/sda3")
-        );
-        assert_eq!(
-            source_of(INFO, Path::new("/mnt/with space")).as_deref(),
-            Some("/dev/disk/by-label/My Disk")
-        );
-        assert_eq!(source_of(INFO, Path::new("/nowhere")), None);
-    }
 
     #[test]
     fn recognises_a_data_partition_being_plugged_in() {
