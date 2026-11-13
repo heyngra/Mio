@@ -104,17 +104,13 @@ pub fn fetch_manifest(base: &str, sha256: Option<&str>) -> Result<Manifest> {
         .limit(64 * 1024)
         .read_to_vec()?;
     if let Some(want) = sha256
-        && !hex(&Sha256::digest(&body)).eq_ignore_ascii_case(want)
+        && !mio_util::hex::to_hex(&Sha256::digest(&body)).eq_ignore_ascii_case(want)
     {
         bail!("the manifest is not the one the update was sent with");
     }
     let manifest: Manifest = serde_json::from_slice(&body).context("the manifest is not valid")?;
     manifest.check()?;
     Ok(manifest)
-}
-
-fn hex(digest: &[u8]) -> String {
-    digest.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn download(
@@ -165,7 +161,7 @@ fn download(
     if done != want.size {
         bail!("{url} ended after {done} of {} bytes", want.size);
     }
-    if hex(&hasher.finalize()) != want.sha256 {
+    if mio_util::hex::to_hex(&hasher.finalize()) != want.sha256 {
         bail!("{url} does not match its checksum");
     }
     Ok(())
@@ -187,7 +183,7 @@ fn file_matches(path: &Path, want: &FileInfo) -> bool {
             Err(_) => return false,
         }
     }
-    hex(&hasher.finalize()) == want.sha256
+    mio_util::hex::to_hex(&hasher.finalize()) == want.sha256
 }
 
 fn sync_dir(path: &Path) {
@@ -340,7 +336,7 @@ fn install_root(
             });
         }
     }
-    if hex(&hasher.finalize()) != want.sha256 {
+    if mio_util::hex::to_hex(&hasher.finalize()) != want.sha256 {
         bail!("root-b does not read back what was written: the stick may be failing");
     }
     Ok(())

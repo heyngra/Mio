@@ -13,6 +13,8 @@ import tempfile
 import threading
 import time
 
+from qemu_common import pick_accel
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORK = os.environ.get("WORK", "/var/tmp/mio-build")
 OVMF_DIR = "/usr/share/OVMF"
@@ -79,7 +81,7 @@ def uefi_boot(overlay, tmp, cpus, timeout):
     serial_log = os.path.join(tmp, "uefi.log")
     vars_copy = os.path.join(tmp, "vars.fd")
     shutil.copy(f"{OVMF_DIR}/OVMF_VARS_4M.fd", vars_copy)
-    accel = "kvm" if os.access("/dev/kvm", os.W_OK) else "tcg"
+    accel = pick_accel("test")
     qemu = subprocess.Popen([
         "qemu-system-x86_64", "-machine", f"q35,accel={accel}", "-cpu", "host" if accel == "kvm" else "max",
         "-smp", str(cpus), "-m", "3G",

@@ -1,3 +1,4 @@
+use crate::dev::PushOpts;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -9,25 +10,19 @@ pub(crate) const FILES: [&str; 4] = ["manifest.json", "root.img", "vmlinuz", "in
 
 pub fn run(args: &[String]) -> Result<(), String> {
     let mut host = None;
-    let mut opts = Vec::new();
+    let mut opts = PushOpts::default();
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--bundle" | "--advertise" => {
-                opts.push(a.as_str());
-                opts.push(it.next().ok_or(format!("{a} needs a value"))?.as_str());
+                let value = it.next().ok_or(format!("{a} needs a value"))?;
+                opts.set(a, value);
             }
             other if other.starts_with('-') => return Err(format!("unknown argument {other}")),
             other => host = Some(other.to_owned()),
         }
     }
-    crate::dev::push(host, &opts)
-}
-
-pub(crate) fn code() -> Result<String, String> {
-    let mut b = [0u8; 4];
-    getrandom::fill(&mut b).map_err(|e| e.to_string())?;
-    Ok(format!("{:06}", u32::from_le_bytes(b) % 1_000_000))
+    crate::dev::push(host, opts)
 }
 
 pub(crate) fn serve(bundle: &Path, served: Arc<AtomicU64>) -> Result<u16, String> {
@@ -90,17 +85,5 @@ fn send_file(mut stream: TcpStream, bundle: &Path, served: &AtomicU64) {
         if name == "root.img" {
             served.fetch_add(n as u64, Ordering::Relaxed);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn codes_are_six_digits() {
-        let c = code().unwrap();
-        assert_eq!(c.len(), 6);
-        assert!(c.bytes().all(|b| b.is_ascii_digit()));
     }
 }
