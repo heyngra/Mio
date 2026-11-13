@@ -387,7 +387,6 @@ pub struct App {
     scale: Arc<ScaleState>,
     library: Library,
     scanning: bool,
-    /// Counts scans, so a slow scan of an older folder list cannot land after a newer one.
     scan: u64,
     screen: Screen,
     home: HomeState,
@@ -1482,7 +1481,6 @@ impl App {
         if self.screen == Screen::Player {
             return;
         }
-        // Onboarding draws its own view (first_run_view), so only the plain list screens need a title.
         let (title, rows, selected, toolbar, note) = match self.screen {
             Screen::Wifi => {
                 let rows = self.wifi.rows();

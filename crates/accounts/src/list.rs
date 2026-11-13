@@ -524,7 +524,6 @@ fn join(
     for batch in missing.chunks(JOIN_BATCH) {
         let body = json!({ "query": JOIN, "variables": { "ids": batch } });
         let reply: Gql<JoinData> = anilist_post(http, url, &body, None, gate)?.json()?;
-        // No page means AniList failed; storing "not on AniList" for the batch would stick forever.
         let found = reply
             .data
             .and_then(|d| d.page)

@@ -52,7 +52,6 @@ fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
         .map(|(_, v)| v.as_str())
 }
 
-/// Percent-encodes everything but unreserved characters and `/`, for a query value.
 pub fn encode(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for b in value.bytes() {
@@ -65,7 +64,6 @@ pub fn encode(value: &str) -> String {
     out
 }
 
-/// Reverses `encode`; a malformed escape is kept as written.
 pub fn decode(value: &str) -> String {
     let b = value.as_bytes();
     let mut out = Vec::with_capacity(b.len());

@@ -91,7 +91,6 @@ fn vaapi_decodes(render: &std::fs::File, profile: i32) -> Option<bool> {
         if initialize(display, &mut major, &mut minor) != 0 {
             return None;
         }
-        // libva writes up to vaMaxNumEntrypoints values, whatever the buffer size.
         let max = usize::try_from(max_entry_points(display))
             .unwrap_or(0)
             .max(1);

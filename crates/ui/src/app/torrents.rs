@@ -76,7 +76,6 @@ pub(super) struct Torrents {
     osk: bool,
     focus: i32,
     token: u64,
-    /// Bumped by every stream request and by Stop, so only the latest stream starts playing.
     stream: u64,
     resolving: Option<OpenHandle>,
     waiting: bool,

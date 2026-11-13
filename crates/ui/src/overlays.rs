@@ -274,12 +274,10 @@ impl Overlays {
         self.focus_top_modal();
     }
 
-    /// A destructive dialog starts on its safe button, so a stray Enter does not confirm it.
     fn focus_top_modal(&mut self) {
         self.modal_focus = self.safe_button();
     }
 
-    /// The button Back stands for: Cancel on a destructive dialog, otherwise the main button.
     pub fn safe_button(&self) -> usize {
         match self.modals.last() {
             Some(m) if m.danger && m.secondary.is_some() => 1,

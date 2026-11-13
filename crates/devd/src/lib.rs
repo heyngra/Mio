@@ -176,7 +176,6 @@ pub struct Daemon {
 
 const MAX_CONNECTIONS: usize = 64;
 
-/// A taken connection slot, given back even if serving the connection panics.
 struct Slot(Arc<std::sync::atomic::AtomicUsize>);
 
 impl Drop for Slot {
@@ -245,8 +244,6 @@ impl Daemon {
         });
         let d = daemon.clone();
         std::thread::spawn(move || {
-            // Connections get a thread before they authenticate, so anyone on the network could
-            // otherwise open enough idle ones to starve the device.
             let live = Arc::new(std::sync::atomic::AtomicUsize::new(0));
             for stream in tcp.incoming().flatten() {
                 if live.fetch_add(1, std::sync::atomic::Ordering::AcqRel) >= MAX_CONNECTIONS {
@@ -270,7 +267,6 @@ impl Daemon {
         };
         let sent = writer.write_all(line(message).as_bytes()).is_ok();
         if !sent {
-            // A frozen app stops reading; ending the connection lets serve_app clean up.
             let _ = writer.shutdown(std::net::Shutdown::Both);
         }
         sent
@@ -280,7 +276,6 @@ impl Daemon {
         let Ok(writer) = stream.try_clone() else {
             return;
         };
-        // send_app writes under the state lock, so a frozen app must not stall every request.
         let _ = writer.set_write_timeout(Some(std::time::Duration::from_secs(2)));
         let id = {
             let mut st = self.state.lock().unwrap();

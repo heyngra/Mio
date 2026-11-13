@@ -225,7 +225,6 @@ fn event_loop(
                     ok,
                     text,
                 } => {
-                    // Only the extension a call was made to may answer it.
                     let owner = by_id.get(&ctx);
                     if calls.get(&call).is_some_and(|p| Some(&p.key) == owner)
                         && let Some(pending) = calls.remove(&call)
@@ -235,7 +234,6 @@ fn event_loop(
                 }
                 Msg::SetTimer { ctx, id, ms } => {
                     cancelled.remove(&(ctx, id));
-                    // from_secs_f64 panics on NaN, infinity and overflow; i32::MAX ms is what browsers allow.
                     let ms = if ms.is_finite() {
                         ms.clamp(0.0, i32::MAX as f64)
                     } else {
@@ -332,8 +330,6 @@ fn event_loop(
             }
         }
 
-        // Each job gets its own slice, but the queue only runs for one slice per turn: a job that
-        // keeps queueing jobs must not starve messages; what is left runs on the next turn.
         let turn = Instant::now() + config.slice_limit;
         while Instant::now() < turn {
             arm(&slice_deadline);
@@ -418,7 +414,6 @@ type Fetch = (u64, u32, http::Request);
 
 const FETCH_WORKERS: usize = 8;
 
-/// Extensions' requests run on a few shared threads; they stop when the event loop drops the sender.
 fn fetch_pool(http: Http, done: &Sender<Msg>) -> Sender<Fetch> {
     let (tx, rx) = channel::<Fetch>();
     let rx = Arc::new(Mutex::new(rx));
