@@ -1,0 +1,145 @@
+use super::SettingsState;
+use super::items::Adjusted;
+use super::items::BtPick;
+use super::items::Item;
+use super::items::Outcome;
+use crate::prefs::Prefs;
+use crate::screen::Action;
+
+impl SettingsState {
+    pub fn activate(&mut self, index: usize, prefs: &mut Prefs) -> Option<Outcome> {
+        let item = *self.items.get(index)?;
+        if item != Item::Forget {
+            self.confirm_forget = false;
+        }
+        match item {
+            Item::Theme => {
+                prefs.step_theme(1);
+                Some(Outcome::PrefsChanged)
+            }
+            Item::Scale => {
+                prefs.step_scale(1);
+                Some(Outcome::PrefsChanged)
+            }
+            Item::Timezone => Some(Outcome::Action(Action::OpenTimezone)),
+            Item::ReduceMotion => {
+                prefs.reduce_motion = !prefs.reduce_motion;
+                Some(Outcome::PrefsChanged)
+            }
+            Item::TitleLanguage => {
+                prefs.romaji_titles = !prefs.romaji_titles;
+                Some(Outcome::PrefsChanged)
+            }
+            Item::DimIdle => {
+                prefs.dim_idle = !prefs.dim_idle;
+                Some(Outcome::PrefsChanged)
+            }
+            Item::Version | Item::Screen | Item::Wired | Item::Brightness | Item::Data => None,
+            Item::DefaultSpeed => {
+                prefs.default_speed = (prefs.default_speed + 1) % crate::tune::SPEEDS.len();
+                Some(Outcome::PrefsChanged)
+            }
+            Item::AutoSkip => {
+                prefs.auto_skip = !prefs.auto_skip;
+                Some(Outcome::PrefsChanged)
+            }
+            Item::AutoplayNext => {
+                prefs.autoplay_next = !prefs.autoplay_next;
+                Some(Outcome::PrefsChanged)
+            }
+            Item::CheckUpdates => Some(Outcome::Action(Action::CheckExtensionUpdates)),
+            Item::AddRepository => Some(Outcome::Action(Action::AddRepository)),
+            Item::Extension(i) => Some(Outcome::Action(Action::OpenExtension(i))),
+            Item::Repository(i) => Some(Outcome::Action(Action::RemoveRepository(i))),
+            Item::Network(i) => Some(Outcome::Network(i)),
+            Item::WifiRadio => Some(Outcome::WifiRadio),
+            Item::Output(i) => Some(Outcome::Output(i)),
+            Item::PauseOnDisconnect => Some(Outcome::Action(Action::PauseOnDisconnect)),
+            Item::Developer => Some(Outcome::Action(Action::DeveloperMode)),
+            Item::DevControl => Some(Outcome::Action(Action::RemoteControl)),
+            Item::DevPaired(i) => Some(Outcome::Action(Action::ForgetPairing(i))),
+            Item::BtRadio => Some(Outcome::Bluetooth(BtPick::Radio)),
+            Item::BtPaired(i) => Some(Outcome::Bluetooth(BtPick::Paired(i))),
+            Item::BtFound(i) => Some(Outcome::Bluetooth(BtPick::Found(i))),
+            Item::Keyboard => Some(Outcome::Action(Action::OpenKeyboard)),
+            Item::Account(i) => Some(Outcome::Action(Action::AccountButton(i))),
+            Item::SyncPrimary => Some(Outcome::Action(Action::SwitchPrimary)),
+            Item::MarkWatched => {
+                prefs.step_mark_watched(1);
+                Some(Outcome::PrefsChanged)
+            }
+            Item::PrivateMode => {
+                prefs.private_mode = !prefs.private_mode;
+                Some(Outcome::PrefsChanged)
+            }
+            Item::EpisodeAlerts => {
+                prefs.episode_alerts = !prefs.episode_alerts;
+                Some(Outcome::PrefsChanged)
+            }
+            Item::Subtitles => {
+                prefs.subtitles = !prefs.subtitles;
+                Some(Outcome::PrefsChanged)
+            }
+            Item::Volume => {
+                prefs.muted = !prefs.muted;
+                Some(Outcome::PrefsChanged)
+            }
+            Item::TorrentMemory => Some(Outcome::Action(Action::TorrentMemory)),
+            Item::TorrentKeepBack => Some(Outcome::Action(Action::TorrentKeepBack)),
+            Item::TorrentUpload => Some(Outcome::Action(Action::TorrentUpload)),
+            Item::TorrentUploadLimit => Some(Outcome::Action(Action::TorrentUploadLimit)),
+            Item::TorrentHistory => Some(Outcome::Action(Action::OpenTorrentHistory)),
+            Item::TorrentClear => Some(Outcome::Action(Action::ClearTorrentHistory)),
+            Item::Folders => Some(Outcome::Action(Action::OpenFolders)),
+            Item::Eject => Some(Outcome::Action(Action::EjectStick)),
+            Item::Forget => {
+                if self.confirm_forget {
+                    self.confirm_forget = false;
+                    Some(Outcome::Action(Action::ForgetDevice))
+                } else {
+                    self.confirm_forget = true;
+                    None
+                }
+            }
+        }
+    }
+
+    pub fn adjust(&mut self, index: usize, delta: i32, prefs: &mut Prefs) -> Adjusted {
+        match self.items.get(index) {
+            Some(Item::Theme) => {
+                prefs.step_theme(delta);
+                Adjusted::Prefs
+            }
+            Some(Item::Scale) => {
+                prefs.step_scale(delta);
+                Adjusted::Prefs
+            }
+            Some(Item::ReduceMotion) => {
+                prefs.reduce_motion = delta > 0;
+                Adjusted::Prefs
+            }
+            Some(Item::Volume) => {
+                prefs.step_volume(delta * 5);
+                Adjusted::Prefs
+            }
+            Some(Item::Subtitles) => {
+                prefs.subtitles = delta > 0;
+                Adjusted::Prefs
+            }
+            Some(Item::Brightness) => Adjusted::Brightness(delta * 10),
+            Some(Item::MarkWatched) => {
+                prefs.step_mark_watched(delta);
+                Adjusted::Prefs
+            }
+            Some(Item::PrivateMode) => {
+                prefs.private_mode = delta > 0;
+                Adjusted::Prefs
+            }
+            Some(Item::EpisodeAlerts) => {
+                prefs.episode_alerts = delta > 0;
+                Adjusted::Prefs
+            }
+            _ => Adjusted::Nothing,
+        }
+    }
+}
