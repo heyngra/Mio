@@ -31,7 +31,7 @@ fn keys() -> Result<VmKeys, String> {
         cert: mio_dev::to_hex(c.cert.der()),
         key: mio_dev::to_hex(&c.signing_key.serialize_der()),
         fingerprint: mio_dev::pin::fingerprint(c.cert.der()),
-        token: super::random_hex(32)?,
+        token: mio_util::random::random_hex(32)?,
     };
     fs::create_dir_all(dir()).map_err(|e| e.to_string())?;
     super::write_private(

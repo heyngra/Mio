@@ -16,6 +16,7 @@ use mio_dev::http::{Request, respond, respond_error, respond_json, stream_head};
 use mio_dev::pin::{fingerprint, server_config};
 use mio_dev::wire::{Pairing, ToApp, ToDevd, line};
 use mio_dev::{from_hex, pair_code, to_hex, token_hash};
+use mio_util::random::random_hex;
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use serde::Deserialize;
 
@@ -182,12 +183,6 @@ impl Drop for Slot {
     fn drop(&mut self) {
         self.0.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
     }
-}
-
-fn random_hex(n: usize) -> Result<String> {
-    let mut b = vec![0u8; n];
-    getrandom::fill(&mut b).map_err(|e| anyhow::anyhow!("no randomness: {e}"))?;
-    Ok(to_hex(&b))
 }
 
 pub(crate) fn now_secs() -> u64 {

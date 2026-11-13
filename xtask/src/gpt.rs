@@ -1,8 +1,11 @@
 use std::io::{self, Read, Seek, SeekFrom, Write};
 
+use mio_util::gpt::{
+    ENTRY_COUNT, ENTRY_SIZE, Header, HeaderFields, build_header, crc32, decode_name, guid_bytes,
+    u64_at,
+};
+
 pub const SECTOR: u64 = 512;
-const ENTRY_SIZE: usize = 128;
-const ENTRY_COUNT: usize = 128;
 const ENTRY_SECTORS: u64 = (ENTRY_SIZE * ENTRY_COUNT) as u64 / SECTOR;
 const FIRST_USABLE: u64 = 2 + ENTRY_SECTORS;
 const BACKUP_SECTORS: u64 = ENTRY_SECTORS + 1;
@@ -14,8 +17,6 @@ const LINUX_FS: &str = "0FC63DAF-8483-4772-8E79-3D69D8477DE4";
 const ROOT: &str = "root-a";
 const SPARE: &str = "root-b";
 const DATA: &str = "data";
-const SIGNATURE: &[u8; 8] = b"EFI PART";
-const HEADER_SIZE: usize = 92;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry([u8; ENTRY_SIZE]);
@@ -42,14 +43,7 @@ impl Entry {
     }
 
     pub fn name(&self) -> String {
-        let units: Vec<u16> = self.0[56..]
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
-            .take_while(|&u| u != 0)
-            .collect();
-        String::from_utf16_lossy(&units)
+        decode_name(&self.0)
     }
 
     fn new(type_guid: &str, unique: [u8; 16], name: &str) -> Self {
@@ -141,37 +135,6 @@ pub fn data_sectors(total: u64) -> u64 {
     (total / 100).clamp(DATA_MIN, DATA_MAX) / ALIGN * ALIGN
 }
 
-fn guid_bytes(text: &str) -> [u8; 16] {
-    let hex: Vec<u8> = text
-        .bytes()
-        .filter(|b| *b != b'-')
-        .map(|b| (b as char).to_digit(16).expect("hex digit") as u8)
-        .collect();
-    let mut raw = [0u8; 16];
-    for (i, pair) in hex.as_chunks::<2>().0.iter().enumerate() {
-        raw[i] = pair[0] << 4 | pair[1];
-    }
-    raw[..4].reverse();
-    raw[4..6].reverse();
-    raw[6..8].reverse();
-    raw
-}
-
-pub fn crc32(data: &[u8]) -> u32 {
-    let mut crc = !0u32;
-    for &byte in data {
-        crc ^= u32::from(byte);
-        for _ in 0..8 {
-            crc = if crc & 1 == 1 {
-                (crc >> 1) ^ 0xEDB8_8320
-            } else {
-                crc >> 1
-            };
-        }
-    }
-    !crc
-}
-
 pub fn read_sectors<D: Read + Seek>(disk: &mut D, lba: u64, count: u64) -> Result<Vec<u8>, String> {
     let mut buf = vec![0u8; (count * SECTOR) as usize];
     disk.seek(SeekFrom::Start(lba * SECTOR))
@@ -238,41 +201,18 @@ fn read_table_at<D: Read + Seek>(disk: &mut D, lba: u64) -> Result<Table, String
     })
 }
 
-struct Header {
-    disk_guid: [u8; 16],
-    entries_lba: u64,
-    entries_crc: u32,
-}
-
 fn parse_header(sector: &[u8], lba: u64) -> Result<Header, String> {
-    if &sector[..8] != SIGNATURE {
-        return Err("there is no GPT header".into());
-    }
-    let size = u32_at(sector, 12) as usize;
-    if !(HEADER_SIZE..=SECTOR as usize).contains(&size) {
-        return Err(format!("the GPT header has the odd size {size}"));
-    }
-    let mut signed = sector[..size].to_vec();
-    signed[16..20].fill(0);
-    if crc32(&signed) != u32_at(sector, 16) {
-        return Err("the GPT header fails its CRC".into());
-    }
-    if u64_at(sector, 24) != lba {
+    let header = Header::parse(sector)?;
+    if header.my_lba != lba {
         return Err(format!(
             "the GPT header claims LBA {} instead of {lba}",
-            u64_at(sector, 24)
+            header.my_lba
         ));
     }
-    if u32_at(sector, 80) as usize != ENTRY_COUNT || u32_at(sector, 84) as usize != ENTRY_SIZE {
+    if header.count != ENTRY_COUNT || header.entry_size != ENTRY_SIZE {
         return Err("the GPT uses an entry layout this tool does not know".into());
     }
-    let mut disk_guid = [0u8; 16];
-    disk_guid.copy_from_slice(&sector[56..72]);
-    Ok(Header {
-        disk_guid,
-        entries_lba: u64_at(sector, 72),
-        entries_crc: u32_at(sector, 88),
-    })
+    Ok(header)
 }
 
 pub fn plan(
@@ -482,18 +422,36 @@ pub fn encode(table: &Table, total: u64) -> Vec<(u64, Vec<u8>)> {
     let crc = crc32(&entries);
     vec![
         (0, protective_mbr(total)),
-        (1, header(&table.disk_guid, 1, last, last_usable, 2, crc)),
+        (
+            1,
+            build_header(
+                SECTOR as usize,
+                &HeaderFields {
+                    guid: table.disk_guid,
+                    my_lba: 1,
+                    alt_lba: last,
+                    first_usable: FIRST_USABLE,
+                    last_usable,
+                    entries_lba: 2,
+                    entries_crc: crc,
+                },
+            ),
+        ),
         (2, entries.clone()),
         (last - ENTRY_SECTORS, entries),
         (
             last,
-            header(
-                &table.disk_guid,
-                last,
-                1,
-                last_usable,
-                last - ENTRY_SECTORS,
-                crc,
+            build_header(
+                SECTOR as usize,
+                &HeaderFields {
+                    guid: table.disk_guid,
+                    my_lba: last,
+                    alt_lba: 1,
+                    first_usable: FIRST_USABLE,
+                    last_usable,
+                    entries_lba: last - ENTRY_SECTORS,
+                    entries_crc: crc,
+                },
             ),
         ),
     ]
@@ -510,40 +468,6 @@ fn protective_mbr(total: u64) -> Vec<u8> {
     entry[12..16].copy_from_slice(&sectors.to_le_bytes());
     mbr[510..512].copy_from_slice(&[0x55, 0xAA]);
     mbr
-}
-
-fn header(
-    guid: &[u8; 16],
-    my_lba: u64,
-    alt_lba: u64,
-    last_usable: u64,
-    entries_lba: u64,
-    entries_crc: u32,
-) -> Vec<u8> {
-    let mut h = vec![0u8; SECTOR as usize];
-    h[..8].copy_from_slice(SIGNATURE);
-    h[8..12].copy_from_slice(&0x0001_0000u32.to_le_bytes());
-    h[12..16].copy_from_slice(&(HEADER_SIZE as u32).to_le_bytes());
-    h[24..32].copy_from_slice(&my_lba.to_le_bytes());
-    h[32..40].copy_from_slice(&alt_lba.to_le_bytes());
-    h[40..48].copy_from_slice(&FIRST_USABLE.to_le_bytes());
-    h[48..56].copy_from_slice(&last_usable.to_le_bytes());
-    h[56..72].copy_from_slice(guid);
-    h[72..80].copy_from_slice(&entries_lba.to_le_bytes());
-    h[80..84].copy_from_slice(&(ENTRY_COUNT as u32).to_le_bytes());
-    h[84..88].copy_from_slice(&(ENTRY_SIZE as u32).to_le_bytes());
-    h[88..92].copy_from_slice(&entries_crc.to_le_bytes());
-    let crc = crc32(&h[..HEADER_SIZE]);
-    h[16..20].copy_from_slice(&crc.to_le_bytes());
-    h
-}
-
-fn u32_at(b: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes(b[at..at + 4].try_into().expect("four bytes"))
-}
-
-fn u64_at(b: &[u8], at: usize) -> u64 {
-    u64::from_le_bytes(b[at..at + 8].try_into().expect("eight bytes"))
 }
 
 pub fn size(sectors: u64) -> String {
@@ -595,11 +519,6 @@ mod tests {
             test_entry("ESP", 2048, 3071),
             test_entry("root-a", 4096, 4607),
         ])
-    }
-
-    #[test]
-    fn crc32_matches_the_standard_check_value() {
-        assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
     }
 
     #[test]
@@ -712,13 +631,6 @@ mod tests {
     }
 
     #[test]
-    fn guid_text_becomes_mixed_endian_bytes() {
-        let b = guid_bytes("0FC63DAF-8483-4772-8E79-3D69D8477DE4");
-        assert_eq!(b[..4], [0xAF, 0x3D, 0xC6, 0x0F]);
-        assert_eq!(b[8..], [0x8E, 0x79, 0x3D, 0x69, 0xD8, 0x47, 0x7D, 0xE4]);
-    }
-
-    #[test]
     fn existing_data_partition_is_kept_and_old_image_partitions_replaced() {
         let existing = test_table(&[
             test_entry("ESP", 2048, 4095),
@@ -808,5 +720,21 @@ mod tests {
         assert_eq!(u64_at(header, 24), TOTAL - 1);
         assert_eq!(u64_at(header, 32), 1);
         assert_eq!(u64_at(header, 48), TOTAL - 34);
+    }
+
+    #[test]
+    fn golden_encode_bytes() {
+        use sha2::{Digest, Sha256};
+        let planned = plan(None, &image_with_root(1000), 4 * 2048 * 1024, [7; 16]).unwrap();
+        let mut h = Sha256::new();
+        for (lba, bytes) in encode(&planned.table, 4 * 2048 * 1024) {
+            h.update(lba.to_le_bytes());
+            h.update(&bytes);
+        }
+        let hex: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(
+            hex,
+            "697737c450ec008a09036c12af7769c9a7de82323b6ff3860a641198a727695e"
+        );
     }
 }

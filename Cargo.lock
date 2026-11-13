@@ -3747,6 +3747,7 @@ dependencies = [
 name = "mio-dev"
 version = "0.0.0"
 dependencies = [
+ "mio-util",
  "rustls",
  "serde",
  "serde_json",
@@ -3758,9 +3759,9 @@ name = "mio-devd"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "getrandom 0.4.3",
  "libc",
  "mio-dev",
+ "mio-util",
  "rcgen",
  "rustls",
  "serde",
@@ -3889,6 +3890,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "libc",
+ "mio-util",
  "serde",
  "serde_json",
  "sha2",
@@ -3899,6 +3901,9 @@ dependencies = [
 [[package]]
 name = "mio-util"
 version = "0.0.0"
+dependencies = [
+ "getrandom 0.4.3",
+]
 
 [[package]]
 name = "moxcms"
@@ -8010,8 +8015,8 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 name = "xtask"
 version = "0.0.0"
 dependencies = [
- "getrandom 0.4.3",
  "mio-dev",
+ "mio-util",
  "rcgen",
  "serde",
  "serde_json",

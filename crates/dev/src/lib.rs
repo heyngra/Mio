@@ -2,24 +2,11 @@ pub mod http;
 pub mod pin;
 pub mod wire;
 
+pub use mio_util::hex::{from_hex, to_hex};
 use sha2::{Digest, Sha256};
 
 pub const PORT: u16 = 7878;
 pub const SOCKET: &str = "/run/mio/devd.sock";
-
-pub fn to_hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-pub fn from_hex(text: &str) -> Option<Vec<u8>> {
-    if !text.len().is_multiple_of(2) {
-        return None;
-    }
-    (0..text.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(text.get(i..i + 2)?, 16).ok())
-        .collect()
-}
 
 pub fn sha256_hex(data: &[u8]) -> String {
     to_hex(&Sha256::digest(data))
