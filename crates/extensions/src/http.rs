@@ -1,6 +1,8 @@
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
+use mio_http::{Timeouts, read_body, ureq};
 
 pub const MAX_BODY: u64 = 8 << 20;
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
@@ -22,9 +24,12 @@ pub struct Response {
     pub body: Vec<u8>,
 }
 
+static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+
 #[derive(Clone)]
 pub struct Http {
     agent: ureq::Agent,
+    timeout: Duration,
 }
 
 impl Default for Http {
@@ -35,15 +40,10 @@ impl Default for Http {
 
 impl Http {
     pub fn new(timeout: Duration) -> Self {
-        let agent = ureq::Agent::config_builder()
-            .timeout_resolve(Some(Duration::from_secs(5)))
-            .timeout_connect(Some(Duration::from_secs(8)))
-            .timeout_global(Some(timeout))
-            .http_status_as_error(false)
-            .user_agent(concat!("Mio/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .into();
-        Self { agent }
+        let agent = AGENT
+            .get_or_init(|| mio_http::agent(Timeouts::new(5, 8, 15)))
+            .clone();
+        Self { agent, timeout }
     }
 
     pub fn send(&self, request: Request) -> Result<Response> {
@@ -56,10 +56,21 @@ impl Http {
             builder = builder.header(name, value);
         }
         let mut response = if request.body.is_empty() {
-            self.agent.run(builder.body(()).context("bad request")?)
+            let request = builder.body(()).context("bad request")?;
+            let request = self
+                .agent
+                .configure_request(request)
+                .timeout_global(Some(self.timeout))
+                .build();
+            self.agent.run(request)
         } else {
-            self.agent
-                .run(builder.body(request.body).context("bad request")?)
+            let request = builder.body(request.body).context("bad request")?;
+            let request = self
+                .agent
+                .configure_request(request)
+                .timeout_global(Some(self.timeout))
+                .build();
+            self.agent.run(request)
         }
         .map_err(|e| anyhow!("network error: {e}"))?;
 
@@ -70,11 +81,7 @@ impl Http {
             .filter_map(|(k, v)| Some((k.as_str().to_string(), v.to_str().ok()?.to_string())))
             .collect();
         let url = ureq::ResponseExt::get_uri(&response).to_string();
-        let body = response
-            .body_mut()
-            .with_config()
-            .limit(MAX_BODY)
-            .read_to_vec()
+        let body = read_body(&mut response, MAX_BODY)
             .map_err(|e| anyhow!("reading the response failed: {e}"))?;
         Ok(Response {
             status: status.as_u16(),

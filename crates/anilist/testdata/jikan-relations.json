@@ -1,0 +1,5 @@
+{"data": [
+  {"relation": "Adaptation", "entry": [{"mal_id": 118586, "type": "manga", "name": "Sousou no Frieren", "url": ""}]},
+  {"relation": "Prequel", "entry": [{"mal_id": 10, "type": "anime", "name": "Before", "url": ""}]},
+  {"relation": "Sequel", "entry": [{"mal_id": 77, "type": "manga", "name": "Not anime", "url": ""}, {"mal_id": 59978, "type": "anime", "name": "Sousou no Frieren 2nd Season", "url": ""}]}
+]}

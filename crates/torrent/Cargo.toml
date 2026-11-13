@@ -8,5 +8,8 @@ publish.workspace = true
 [dependencies]
 librqbit = { version = "9.0.1", default-features = false, features = ["rust-tls"] }
 librqbit-core = { version = "9.0.1", default-features = false }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync", "signal"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
 anyhow.workspace = true
+
+[dev-dependencies]
+tokio = { version = "1", features = ["signal"] }
