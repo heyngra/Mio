@@ -16,7 +16,6 @@ const DEVICE: &str = "org.bluez.Device1";
 const BATTERY: &str = "org.bluez.Battery1";
 const AGENT_PATH: &str = "/mio/agent";
 
-/// True while the app itself pairs a device; any other pairing request is someone else's.
 static PAIRING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn only_while_pairing() -> Result<(), AgentError> {
@@ -74,7 +73,6 @@ impl Agent {
         only_while_pairing()
     }
 
-    // Devices the app paired or connected are trusted, so BlueZ only asks this for strangers.
     fn authorize_service(&self, _device: OwnedObjectPath, _uuid: String) -> Result<(), AgentError> {
         only_while_pairing()
     }
@@ -348,7 +346,6 @@ impl Handle {
                 Err(e) => Err(e),
             };
             if paired.is_ok() {
-                // Trusted before the window closes, so the device's first connection is let in.
                 let _ = d.set_property("Trusted", true);
             }
             PAIRING.store(false, std::sync::atomic::Ordering::Relaxed);

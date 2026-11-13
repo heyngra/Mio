@@ -516,7 +516,6 @@ impl LibraryState {
                 let (a, b) = (self.entry(ia), self.entry(ib));
                 b.last
                     .cmp(&a.last)
-                    // Unranked last: treating them as equal to everything breaks the total order sort needs.
                     .then_with(|| {
                         let rank = |i| rank(i).unwrap_or(usize::MAX);
                         rank(ia).cmp(&rank(ib))

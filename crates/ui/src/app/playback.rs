@@ -1,5 +1,3 @@
-//! Playback: starting and stopping videos, progress, the overlay, volume and player input.
-
 use super::*;
 
 impl App {
@@ -440,7 +438,6 @@ impl App {
         }
     }
 
-    /// Saves prefs a second after the last change, so a slider drag is one write.
     pub(super) fn save_prefs_soon(&self) {
         self.prefs_timer
             .start(TimerMode::SingleShot, PREFS_SAVE_DELAY, || {
@@ -452,7 +449,6 @@ impl App {
         if !self.prefs.save(&*self.store) {
             self.save_failed = true;
         }
-        // Per-output volumes change with the volume, so they save on the same delay.
         self.save_sound();
         self.sync_status();
     }

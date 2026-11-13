@@ -60,7 +60,6 @@ impl GridNav {
         let Some(last) = self.rows.len().checked_sub(1) else {
             return false;
         };
-        // A page jump past the end stops at the edge; a single step past it leaves the grid.
         let target = here.saturating_add_signed(delta).min(last);
         let full = |r: &usize| self.rows[*r] > 0;
         let found = if step > 0 {

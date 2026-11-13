@@ -574,7 +574,6 @@ impl Daemon {
     }
 }
 
-/// Reads a child's pipe on its own thread, up to MAX_OUTPUT bytes.
 fn drain(pipe: Option<impl Read + Send + 'static>) -> Drained {
     let out = Arc::new(Mutex::new(Vec::new()));
     let (done, ended) = std::sync::mpsc::channel();
@@ -591,7 +590,6 @@ fn drain(pipe: Option<impl Read + Send + 'static>) -> Drained {
     Drained { out, ended }
 }
 
-/// A pipe being read on its own thread; `finish` returns what arrived even if it never ends.
 struct Drained {
     out: Arc<Mutex<Vec<u8>>>,
     ended: std::sync::mpsc::Receiver<()>,
@@ -599,7 +597,6 @@ struct Drained {
 
 impl Drained {
     fn finish(self) -> String {
-        // A background child (`cmd &`) can keep the pipe open long after sh exits.
         let _ = self.ended.recv_timeout(Duration::from_secs(1));
         String::from_utf8_lossy(&self.out.lock().unwrap()).into_owned()
     }

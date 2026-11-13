@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use mio_core::parse::parse_filename;
@@ -342,7 +343,7 @@ impl Default for Prefs {
 
 pub fn merge(answers: Vec<(String, Vec<Raw>)>, prefs: &Prefs) -> Vec<Release> {
     let mut releases: Vec<Release> = Vec::new();
-    let mut index: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut index: HashMap<String, usize> = HashMap::new();
     for (source, results) in answers {
         for raw in results {
             let mut release = analyse(&raw);

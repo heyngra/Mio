@@ -6,5 +6,4 @@ After=network.target systemd-resolved.service
 ExecStart=/usr/bin/mio-devd
 Restart=on-failure
 RestartSec=2
-# mio-devd turns mDNS on to announce mio.local; stop announcing once developer mode is off.
 ExecStopPost=-/bin/sh -c 'for l in /sys/class/net/*; do resolvectl mdns "$${l##*/}" no; done 2>/dev/null'

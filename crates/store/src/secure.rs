@@ -41,7 +41,6 @@ pub struct SecureStore {
     attached: AtomicBool,
     full: AtomicBool,
     on_detach: Mutex<Option<DetachHook>>,
-    /// Saves of store.bin come from several threads and share its temp file; one at a time.
     writing: Mutex<()>,
     pub recovered: bool,
 }
@@ -113,7 +112,6 @@ impl SecureStore {
         if !self.attached.load(Ordering::Acquire) {
             return;
         }
-        // Held from snapshot to rename, so an older snapshot never replaces a newer one.
         let _writing = self.writing.lock().unwrap_or_else(|p| p.into_inner());
         let result = serde_json::to_vec(&snapshot(&self.mem))
             .map_err(anyhow::Error::from)
@@ -433,6 +431,25 @@ mod tests {
     }
 
     #[test]
+    fn one_blob_saved_from_many_threads_stays_readable() {
+        let dir = TempDir::new("blob-race");
+        let store = SecureStore::open(&dir.0, &keys(5)).unwrap();
+        std::thread::scope(|s| {
+            for i in 0..16u8 {
+                let store = &store;
+                s.spawn(move || {
+                    for _ in 0..20 {
+                        store.set_blob("show-1", &[i; 4096]).unwrap();
+                    }
+                });
+            }
+        });
+        let bytes = store.blob("show-1").unwrap().unwrap();
+        assert_eq!(bytes.len(), 4096);
+        assert!(bytes.iter().all(|&b| b == bytes[0]));
+    }
+
+    #[test]
     fn trimming_drops_the_least_recently_used_blobs_of_a_kind() {
         let dir = TempDir::new("trim");
         let store = SecureStore::open(&dir.0, &keys(3)).unwrap();
@@ -473,7 +490,12 @@ mod tests {
         let raw = fs::read(dir.0.join(FILE_NAME)).unwrap();
         let text = String::from_utf8_lossy(&raw);
         assert!(!text.contains("hunter2") && !text.contains("anime") && !text.contains("進撃"));
-        assert!(!dir.0.join("store.tmp").exists());
+        assert!(
+            fs::read_dir(&dir.0)
+                .unwrap()
+                .flatten()
+                .all(|e| !e.file_name().to_string_lossy().ends_with(".tmp"))
+        );
 
         let store = SecureStore::open(&dir.0, &keys).unwrap();
         assert!(!store.recovered);

@@ -12,7 +12,6 @@ use crate::manifest::{Index, SourceConfig, parse_index};
 use crate::runtime::{ANITOMY_MODULE, resolve_specifier};
 
 const MAX_MODULES: usize = 64;
-/// The whole bundle is kept in memory and saved on the stick as one blob.
 const MAX_BUNDLE_BYTES: usize = 16 << 20;
 const MAX_DEPTH: usize = 3;
 
