@@ -42,7 +42,7 @@ impl App {
             self.close_sheet();
             return;
         }
-        self.sheet_focus = 0;
+        self.modals.sheet_focus = 0;
         if let Some(ui) = self.ui() {
             ui.global::<Overlay>().set_open(which);
         }
@@ -90,7 +90,7 @@ impl App {
             stops.push(BT_TILE);
         }
         stops.push(KEEP_AWAKE);
-        if self.backlight.is_some() {
+        if self.energy.backlight.is_some() {
             stops.push(BRIGHTNESS);
         }
         stops.push(VOLUME);
@@ -121,12 +121,12 @@ impl App {
         match self.sheet() {
             QUICK => self
                 .quick_stops()
-                .get(self.sheet_focus)
+                .get(self.modals.sheet_focus)
                 .copied()
                 .unwrap_or(-1),
             SOUND => self
                 .sound_stops()
-                .get(self.sheet_focus)
+                .get(self.modals.sheet_focus)
                 .copied()
                 .unwrap_or(-1),
             _ => -1,
@@ -144,10 +144,10 @@ impl App {
         let tiles = if self.has_wifi_tile() {
             let sub = if mio_system::wired_up() {
                 "Wired".to_string()
-            } else if self.net_status.is_empty() {
+            } else if self.net.status.is_empty() {
                 "Not connected".to_string()
             } else {
-                self.net_status.clone()
+                self.net.status.clone()
             };
             let on = !matches!(sub.as_str(), "Not connected" | "No Wi-Fi" | "Wi-Fi off");
             vec![TileData {
@@ -178,13 +178,13 @@ impl App {
             id: KEEP_AWAKE,
             icon: icon("coffee"),
             title: "Keep awake".into(),
-            sub: if self.keep_awake.is_some() {
+            sub: if self.energy.keep_awake.is_some() {
                 "On"
             } else {
                 "Off"
             }
             .into(),
-            on: self.keep_awake.is_some(),
+            on: self.energy.keep_awake.is_some(),
         });
         let now = Instant::now();
         let notes: Vec<ToastData> = self
@@ -208,7 +208,7 @@ impl App {
             .collect();
         ui.set_notes(ModelRc::new(VecModel::from(notes)));
         g.set_clock(status.time_text().into());
-        g.set_battery_icon(match self.battery {
+        g.set_battery_icon(match self.energy.battery {
             Some(_) => icon(status.battery_icon()),
             None => Image::default(),
         });
@@ -255,10 +255,10 @@ impl App {
         g.set_outputs(ModelRc::new(VecModel::from(outputs)));
         g.set_bt_devices(self.bt_tile().is_some());
         g.set_player_options(self.screen == Screen::Player);
-        g.set_boost_on(self.tune.boost_on());
-        g.set_boost_level(self.tune.boost_fraction());
-        g.set_boost_text(self.tune.boost_text().into());
-        g.set_evener_on(self.tune.evener);
+        g.set_boost_on(self.live.tune.boost_on());
+        g.set_boost_level(self.live.tune.boost_fraction());
+        g.set_boost_text(self.live.tune.boost_text().into());
+        g.set_evener_on(self.live.tune.evener);
         g.set_output_name(
             self.sound
                 .current()
@@ -300,10 +300,10 @@ impl App {
                     self.sound_stops().len()
                 };
                 let last = stops.saturating_sub(1);
-                self.sheet_focus = if input.key == Key::Down {
-                    (self.sheet_focus + 1).min(last)
+                self.modals.sheet_focus = if input.key == Key::Down {
+                    (self.modals.sheet_focus + 1).min(last)
                 } else {
-                    self.sheet_focus.saturating_sub(1)
+                    self.modals.sheet_focus.saturating_sub(1)
                 };
                 self.sync_sheet();
             }
@@ -320,7 +320,7 @@ impl App {
                 } else if stop == 0 && open == SOUND || stop == VOLUME {
                     self.step_volume_by(delta);
                 } else if stop == 1 && open == SOUND {
-                    self.tune.step_boost(delta.signum());
+                    self.live.tune.step_boost(delta.signum());
                     self.boost_changed();
                 }
             }
@@ -328,7 +328,7 @@ impl App {
             Key::Enter | Key::Space if open == SOUND => {
                 let stop = self.sheet_stop();
                 if stop == 1 {
-                    self.tune.boost = if self.tune.boost_on() {
+                    self.live.tune.boost = if self.live.tune.boost_on() {
                         100
                     } else {
                         crate::tune::BOOST_ON
@@ -337,7 +337,7 @@ impl App {
                 } else if stop == BT_DEVICES {
                     self.open_settings_at(Category::Sound);
                 } else if stop == 2 {
-                    self.tune.evener = !self.tune.evener;
+                    self.live.tune.evener = !self.live.tune.evener;
                     self.boost_changed();
                 } else if stop >= 10 {
                     self.pick_output_at((stop - 10) as usize);
@@ -395,7 +395,9 @@ impl App {
     }
 
     pub(super) fn set_brightness_fraction(&mut self, fraction: f32) {
-        let Some(light) = &self.backlight else { return };
+        let Some(light) = &self.energy.backlight else {
+            return;
+        };
         let percent = (fraction * 100.0).round().clamp(1.0, 100.0) as u8;
         match light.set_percent(percent) {
             Ok(()) => {
@@ -411,10 +413,10 @@ impl App {
     }
 
     pub(super) fn boost_changed(&mut self) {
-        self.tune.apply_boost(&self.player);
-        if (self.prefs.boost, self.prefs.evener) != (self.tune.boost, self.tune.evener) {
-            self.prefs.boost = self.tune.boost;
-            self.prefs.evener = self.tune.evener;
+        self.live.tune.apply_boost(&self.player);
+        if (self.prefs.boost, self.prefs.evener) != (self.live.tune.boost, self.live.tune.evener) {
+            self.prefs.boost = self.live.tune.boost;
+            self.prefs.evener = self.live.tune.evener;
             self.save_prefs_soon();
         }
         self.sync_sheet();
@@ -434,11 +436,11 @@ impl App {
     }
 
     fn toggle_keep_awake(&mut self) {
-        if let Some(mut child) = self.keep_awake.take() {
+        if let Some(mut child) = self.energy.keep_awake.take() {
             let _ = child.kill();
             let _ = child.wait();
         } else {
-            self.keep_awake = std::process::Command::new("systemd-inhibit")
+            self.energy.keep_awake = std::process::Command::new("systemd-inhibit")
                 .args([
                     "--who=Mio",
                     "--why=Keep awake",
@@ -458,43 +460,45 @@ impl App {
     }
 
     pub(super) fn user_active(&mut self) {
-        if let Some(percent) = self.dimmed_from.take()
-            && let Some(backlight) = &self.backlight
+        if let Some(percent) = self.energy.dimmed_from.take()
+            && let Some(backlight) = &self.energy.backlight
         {
             let _ = backlight.set_percent(percent);
         }
-        if !self.prefs.dim_idle || self.backlight.is_none() {
-            self.dim_timer.stop();
+        if !self.prefs.dim_idle || self.energy.backlight.is_none() {
+            self.energy.dim_timer.stop();
             return;
         }
         let now = Instant::now();
-        if self.dim_timer.running()
+        if self.energy.dim_timer.running()
             && self
+                .energy
                 .last_active
                 .is_some_and(|at| now.duration_since(at) < Duration::from_secs(1))
         {
             return;
         }
-        self.last_active = Some(now);
+        self.energy.last_active = Some(now);
         self.arm_dim();
     }
 
     fn arm_dim(&self) {
-        self.dim_timer
+        self.energy
+            .dim_timer
             .start(slint::TimerMode::SingleShot, DIM_AFTER, || {
                 with_app(App::idle_reached);
             });
     }
 
     fn idle_reached(&mut self) {
-        if !self.prefs.dim_idle || self.keep_awake.is_some() {
+        if !self.prefs.dim_idle || self.energy.keep_awake.is_some() {
             return;
         }
-        if self.playing.is_some() && !self.pstate.paused {
+        if self.live.playing.is_some() && !self.live.state.paused {
             self.arm_dim();
             return;
         }
-        let Some(backlight) = &self.backlight else {
+        let Some(backlight) = &self.energy.backlight else {
             return;
         };
         let Some(percent) = backlight.percent() else {
@@ -502,7 +506,7 @@ impl App {
         };
         let dimmed = (u16::from(percent) * DIMMED_SHARE / 100).max(5) as u8;
         if dimmed < percent && backlight.set_percent(dimmed).is_ok() {
-            self.dimmed_from = Some(percent);
+            self.energy.dimmed_from = Some(percent);
         }
     }
 }
@@ -513,61 +517,61 @@ pub(super) fn wire(ui: &crate::AppWindow) {
         with_app(App::close_sheet);
     });
     g.on_tile_tapped(|id| {
-        with_app(|a| a.activate_stop(id));
+        with_app(move |a| a.activate_stop(id));
     });
     g.on_brightness_changed(|v| {
-        with_app(|a| a.set_brightness_fraction(v));
+        with_app(move |a| a.set_brightness_fraction(v));
     });
     g.on_volume_changed(|v| {
-        with_app(|a| {
+        with_app(move |a| {
             a.set_volume_fraction(v);
             a.sync_sheet();
             a.sync_status();
         });
     });
     g.on_boost_toggled(|on| {
-        with_app(|a| {
-            a.tune.boost = if on { crate::tune::BOOST_ON } else { 100 };
+        with_app(move |a| {
+            a.live.tune.boost = if on { crate::tune::BOOST_ON } else { 100 };
             a.boost_changed();
         });
     });
     g.on_boost_changed(|v| {
-        with_app(|a| {
-            a.tune.set_boost_fraction(v);
-            if !a.tune.boost_on() {
-                a.tune.boost = 110;
+        with_app(move |a| {
+            a.live.tune.set_boost_fraction(v);
+            if !a.live.tune.boost_on() {
+                a.live.tune.boost = 110;
             }
             a.boost_changed();
         });
     });
     g.on_evener_toggled(|on| {
-        with_app(|a| {
-            a.tune.evener = on;
+        with_app(move |a| {
+            a.live.tune.evener = on;
             a.boost_changed();
         });
     });
     g.on_output_picked(|i| {
-        with_app(|a| a.pick_output_at(i.max(0) as usize));
+        with_app(move |a| a.pick_output_at(i.max(0) as usize));
     });
     g.on_bt_devices_tapped(|| {
-        with_app(|a| a.open_settings_at(Category::Sound));
+        with_app(move |a| a.open_settings_at(Category::Sound));
     });
     g.on_eject(|| {
-        with_app(|a| a.activate_stop(EJECT));
+        with_app(move |a| a.activate_stop(EJECT));
     });
     g.on_sleep_now(|| {
-        with_app(|a| a.activate_stop(SLEEP));
+        with_app(move |a| a.activate_stop(SLEEP));
     });
     g.on_restart_now(|| {
-        with_app(|a| a.activate_stop(RESTART));
+        with_app(move |a| a.activate_stop(RESTART));
     });
     g.on_power_off(|| {
-        with_app(|a| a.activate_stop(POWER_OFF));
+        with_app(move |a| a.activate_stop(POWER_OFF));
     });
     g.on_clear_all(|| {
         with_app(App::clear_toasts);
     });
     ui.on_note_dismiss(|id| {
-        with_app(|a| a.note_dismiss(id));
+        with_app(move |a| a.note_dismiss(id));
     });
 }

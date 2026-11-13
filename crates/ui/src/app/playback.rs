@@ -2,10 +2,10 @@ use super::*;
 
 impl App {
     pub(super) fn start(&mut self, path: PathBuf, series: Option<usize>) {
-        if let Some(prober) = &self.prober {
+        if let Some(prober) = &self.files.prober {
             prober.want(Vec::new());
         }
-        self.probed_dir.replace(None);
+        self.files.probed_dir.replace(None);
         let key = MediaKey(path.to_string_lossy().into_owned());
         if key.parse_torrent().is_some() || key.parse_al().is_some() {
             self.torrent_resume_key(&key);
@@ -32,7 +32,7 @@ impl App {
             _ => 0.0,
         };
         self.player.set_sub_visibility(self.prefs.subtitles);
-        if let Some(thumbs) = &self.thumbs {
+        if let Some(thumbs) = &self.live.thumbs {
             if stream.is_some() {
                 let ram = self.torrents.thumbnail_url();
                 thumbs.open_source(ram.as_deref());
@@ -91,7 +91,7 @@ impl App {
             Some(s) => s.header.clone(),
             None => self.header_for(&path, series),
         };
-        self.playing = Some(Playing {
+        self.live.playing = Some(Playing {
             title: fmt::display_title(&path),
             header,
             series,
@@ -104,17 +104,17 @@ impl App {
             listed: false,
             chain_asked: false,
         });
-        self.pstate = State::default();
+        self.live.state = Arc::default();
         self.screen = Screen::Player;
         if let Some(ui) = self.ui() {
             ui.set_player_screen(true);
         }
         self.view.auto_skipped = None;
-        self.tune = crate::tune::Tune {
+        self.live.tune = crate::tune::Tune {
             audio_delay: self.sound.delay_now(),
             speed: self.prefs.default_speed,
-            boost: self.tune.boost,
-            evener: self.tune.evener,
+            boost: self.live.tune.boost,
+            evener: self.live.tune.evener,
             ..crate::tune::Tune::default()
         };
         self.apply_tune();
@@ -130,7 +130,7 @@ impl App {
                 let key = MediaKey::from_path(path);
                 s.episodes.iter().find(|e| e.file.key() == key).map(|e| {
                     let label = fmt::episode_label(&e.parsed);
-                    match self.meta.episode(s, e) {
+                    match self.meta.data.episode(s, e) {
                         Some((show, info)) => {
                             let name = info.map(|i| i.title.as_str()).filter(|t| !t.is_empty());
                             let label = label.map(|l| fmt::spelled_label(&l));
@@ -153,25 +153,24 @@ impl App {
 
     pub(super) fn stop(&mut self) {
         self.save_progress(false);
-        if let Some(p) = &self.playing {
+        if let Some(p) = &self.live.playing {
             eprintln!(
                 "mio: stopped {} at {:.0} of {:.0} s",
                 p.key.0,
                 self.player.position().unwrap_or(0.0),
-                self.pstate.duration
+                self.live.state.duration
             );
         }
         self.player.stop();
-        if let Some(thumbs) = &self.thumbs {
+        if let Some(thumbs) = &self.live.thumbs {
             thumbs.open(None);
         }
         self.upnext_reset(true);
-        self.playing = None;
-        self.overlay_timer.stop();
-        self.tick_timer.stop();
+        self.live.playing = None;
+        self.live.overlay_timer.stop();
+        self.live.tick_timer.stop();
         self.view.watch_timer.stop();
-        self.view.next_timer.stop();
-        self.view.next_at = None;
+        self.view.next.stop();
         self.screen = self.view.back_to;
         self.show_ask();
         if let Some(ui) = self.ui() {
@@ -206,10 +205,10 @@ impl App {
     }
 
     pub(super) fn save_progress(&mut self, ended: bool) {
-        let Some(playing) = &mut self.playing else {
+        let Some(playing) = &mut self.live.playing else {
             return;
         };
-        let duration = self.pstate.duration;
+        let duration = self.live.state.duration;
         let position = if ended {
             duration
         } else {
@@ -225,9 +224,7 @@ impl App {
             title: playing.title.clone(),
             position,
             duration,
-            updated_at: SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |d| d.as_secs() as i64),
+            updated_at: mio_util::time::unix_now(),
         };
         if let Err(e) = self.store.save_watch(&record) {
             eprintln!("mio: cannot save progress: {e:#}");
@@ -240,10 +237,14 @@ impl App {
         if self.screen != Screen::Player {
             return;
         }
-        let Some(playing) = &mut self.playing else {
+        let Some(playing) = &mut self.live.playing else {
             return;
         };
-        let (paused, ended, loaded) = (self.pstate.paused, self.pstate.ended, self.pstate.loaded);
+        let (paused, ended, loaded) = (
+            self.live.state.paused,
+            self.live.state.ended,
+            self.live.state.loaded,
+        );
         let pause_started = paused && !playing.was_paused;
         let resumed = !paused && playing.was_paused;
         playing.was_paused = paused;
@@ -253,7 +254,7 @@ impl App {
         } else if resumed && self.view.overlay_shown {
             self.poke_overlay(true);
         }
-        let Some(playing) = &mut self.playing else {
+        let Some(playing) = &mut self.live.playing else {
             return;
         };
         let due = fmt::save_due(playing.last_save.elapsed(), paused, pause_started);
@@ -272,7 +273,7 @@ impl App {
     }
 
     pub(super) fn play_next(&mut self) {
-        match self.playing.as_ref().and_then(|p| p.next.clone()) {
+        match self.live.playing.as_ref().and_then(|p| p.next.clone()) {
             Some(Next::File(path)) => self.start(path, None),
             Some(Next::Stream(file)) => self.torrent_play_next(file),
             Some(Next::Find { show, episode }) if !self.upnext_play(show, episode) => {
@@ -285,8 +286,7 @@ impl App {
     pub(super) fn cancel_next(&mut self) {
         self.upnext_reset(true);
         self.view.next_cancelled = true;
-        self.view.next_at = None;
-        self.view.next_timer.stop();
+        self.view.next.stop();
         self.sync_player();
         self.retime();
     }
@@ -297,13 +297,13 @@ impl App {
 
     pub(super) fn skip(&mut self) {
         let position = self.player.position().unwrap_or(0.0);
-        if let Some(to) = skip_target(&self.pstate.chapters, position) {
+        if let Some(to) = skip_target(&self.live.state.chapters, position) {
             self.player.seek_absolute(to);
         }
     }
 
     pub(super) fn toggle_pause(&mut self) {
-        self.player.set_pause(!self.pstate.paused);
+        self.player.set_pause(!self.live.state.paused);
         self.poke_overlay(true);
     }
 
@@ -317,7 +317,8 @@ impl App {
         }
         self.view.last_poke = Instant::now();
         self.view.overlay_shown = true;
-        self.overlay_timer
+        self.live
+            .overlay_timer
             .start(TimerMode::SingleShot, OVERLAY_TIMEOUT, || {
                 with_app(App::hide_overlay);
             });
@@ -326,7 +327,7 @@ impl App {
     }
 
     pub(super) fn hide_overlay(&mut self) {
-        if self.pstate.paused {
+        if self.live.state.paused {
             return;
         }
         self.view.overlay_shown = false;
@@ -338,8 +339,8 @@ impl App {
         if self.screen != Screen::Player {
             return;
         }
-        let playing = self.pstate.loaded && !self.pstate.paused && !self.pstate.ended;
-        if let Some(p) = &self.playing
+        let playing = self.live.state.loaded && !self.live.state.paused && !self.live.state.ended;
+        if let Some(p) = &self.live.playing
             && playing
             && p.last_save.elapsed() >= fmt::SAVE_EVERY
         {
@@ -362,7 +363,7 @@ impl App {
             self.player
                 .container_fps()
                 .map_or("?".into(), |v| format!("{v:.2}")),
-            Some(f64::from_bits(self.display_hz.load(Ordering::Acquire)))
+            Some(f64::from_bits(self.live.display_hz.load(Ordering::Acquire)))
                 .filter(|v| !v.is_nan())
                 .map_or("?".into(), |v| format!("{v:.2}")),
             self.player.hwdec_current().unwrap_or_default(),
@@ -492,7 +493,7 @@ impl App {
     }
 
     pub(super) fn cycle_audio(&self) {
-        let s = &self.pstate;
+        let s = &self.live.state;
         if !s.audio_tracks.is_empty() {
             self.player
                 .set_audio_track(next_in_cycle(&s.audio_tracks, s.audio_id, false));
@@ -506,7 +507,7 @@ impl App {
     }
 
     pub(super) fn cycle_subs(&self) {
-        let s = &self.pstate;
+        let s = &self.live.state;
         if !s.sub_tracks.is_empty() {
             let id = next_in_cycle(&s.sub_tracks, s.sub_id, true);
             self.show_chosen_subtitles(id);

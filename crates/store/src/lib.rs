@@ -1,5 +1,6 @@
 pub mod crypt;
 mod file;
+mod json;
 pub mod keys;
 pub mod machine_id;
 mod memory;
@@ -12,6 +13,7 @@ use mio_core::media::MediaKey;
 
 pub use crypt::{DeviceKeys, Salt, derive, load_or_create_salt};
 pub use file::{FileStore, out_of_space};
+pub use json::{load_json, save_json};
 pub use keys::AliasStore;
 pub use memory::MemoryStore;
 

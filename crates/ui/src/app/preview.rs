@@ -82,12 +82,12 @@ pub(super) fn grid_step(index: usize, len: usize, cols: usize, key: Key) -> Opti
 
 impl App {
     pub(super) fn open_show(&mut self, id: i64) {
-        if let Some(index) = self.meta.local_series(&self.library, id) {
+        if let Some(index) = self.meta.data.local_series(&self.library, id) {
             self.view.series_back = self.screen;
             self.handle(crate::screen::Action::OpenSeries(index));
             return;
         }
-        let _ = self.meta.open(id);
+        let _ = self.meta.data.open(id);
         match &mut self.preview {
             Some(preview) if self.screen == Screen::Preview => {
                 preview.stack.push(preview.id);
@@ -111,7 +111,7 @@ impl App {
         let Some(id) = self.preview.as_ref().map(|p| p.id) else {
             return;
         };
-        let show = self.meta.by_id(id);
+        let show = self.meta.data.by_id(id);
         let target = super::listui::ListTarget {
             show: id,
             mal: show.and_then(|s| s.id_mal),
@@ -177,13 +177,18 @@ impl App {
                     count: 0,
                     fresh: false,
                     progress: -1.0,
-                    source: if self.meta.local_series(&self.library, r.show.id).is_some() {
+                    source: if self
+                        .meta
+                        .data
+                        .local_series(&self.library, r.show.id)
+                        .is_some()
+                    {
                         crate::icons::icon("hard-drive")
                     } else {
                         Image::default()
                     },
                     folder: false,
-                    art: self.meta.image(&r.show.cover, ArtKind::Cover),
+                    art: self.meta.data.image(&r.show.cover, ArtKind::Cover),
                     c1: art::color(c1),
                     c2: art::color(c2),
                     initials: art::initials(&title).into(),
@@ -206,7 +211,7 @@ impl App {
                 }
                 .into(),
                 voice: c.voice.as_str().into(),
-                image: self.meta.image(&c.image, ArtKind::Cover),
+                image: self.meta.data.image(&c.image, ArtKind::Cover),
             })
             .collect()
     }
@@ -243,10 +248,10 @@ impl App {
 
     pub(super) fn tab_note(&self, tab: usize, show: Option<&Show>, listed: usize) -> &'static str {
         match show {
-            None if self.meta_offline => "No connection. The show appears once Mio is online.",
+            None if self.meta.offline => "No connection. The show appears once Mio is online.",
             None => "Loading...",
             Some(s) if listed == 0 && !s.full => {
-                if self.meta_offline {
+                if self.meta.offline {
                     "No connection."
                 } else {
                     "Loading..."
@@ -267,7 +272,7 @@ impl App {
         };
         let id = preview.id;
         let moved = preview.nav.index() != 0;
-        let count = self.meta.full(id).map_or(0, episode_count);
+        let count = self.meta.data.full(id).map_or(0, episode_count);
         if count == 0 && !moved {
             return;
         }
@@ -287,13 +292,13 @@ impl App {
         self.place_preview();
         let Some(ui) = self.ui() else { return };
         let Some(preview) = &self.preview else { return };
-        let show = self.meta.full(preview.id);
+        let show = self.meta.data.full(preview.id);
         let title = show.map_or("", Show::title).to_string();
         let banner = show.map_or_else(Image::default, |s| {
-            self.meta.image(&s.banner, ArtKind::Banner)
+            self.meta.data.image(&s.banner, ArtKind::Banner)
         });
         let cover = show.map_or_else(Image::default, |s| {
-            self.meta.image(&s.cover, ArtKind::Cover)
+            self.meta.data.image(&s.cover, ArtKind::Cover)
         });
         let count = show.map_or(0, episode_count);
         let len = match preview.tab {
@@ -317,7 +322,7 @@ impl App {
                     EpisodeData {
                         number: number.to_string().into(),
                         thumb: info.map_or_else(Image::default, |e| {
-                            self.meta.image(&e.image, ArtKind::Still)
+                            self.meta.data.image(&e.image, ArtKind::Still)
                         }),
                         warn: SharedString::new(),
                         label: info
@@ -445,6 +450,7 @@ impl App {
         if tab == 1 {
             let related = self
                 .meta
+                .data
                 .by_id(id)
                 .and_then(|s| s.related.get(index))
                 .map(|r| r.show.id);
@@ -479,7 +485,7 @@ impl App {
         let count = self
             .preview
             .as_ref()
-            .and_then(|p| self.meta.by_id(p.id))
+            .and_then(|p| self.meta.data.by_id(p.id))
             .map_or(0, episode_count);
         let long = self.synopsis_long();
         let Some(preview) = &mut self.preview else {

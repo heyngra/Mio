@@ -15,7 +15,7 @@ const TOP: [ListStatus; 4] = [
 pub(super) fn wire(ui: &crate::AppWindow) {
     let g = ui.global::<StatusFacet>();
     g.on_tapped(|i| {
-        with_app(|app| app.status_facet_tapped(i as usize));
+        with_app(move |app| app.status_facet_tapped(i as usize));
     });
     g.on_clear(|| {
         with_app(App::status_facet_clear);
@@ -86,12 +86,12 @@ impl App {
                 _ => false,
             })
             .unwrap_or(0);
-        self.status_facet = Some(focus);
+        self.modals.status_facet = Some(focus);
         self.sync_status_facet();
     }
 
     pub(super) fn close_status_facet(&mut self) {
-        self.status_facet = None;
+        self.modals.status_facet = None;
         self.sync_status_facet();
     }
 
@@ -104,7 +104,7 @@ impl App {
     }
 
     fn status_facet_tapped(&mut self, index: usize) {
-        if let Some(focus) = self.status_facet.as_mut() {
+        if let Some(focus) = self.modals.status_facet.as_mut() {
             *focus = index;
         }
         let rows = self.facet_targets();
@@ -139,7 +139,7 @@ impl App {
     pub(super) fn sync_status_facet(&self) {
         let Some(ui) = self.ui() else { return };
         let g = ui.global::<StatusFacet>();
-        let Some(focus) = self.status_facet else {
+        let Some(focus) = self.modals.status_facet else {
             g.set_open(false);
             return;
         };
@@ -180,7 +180,7 @@ impl App {
     }
 
     pub(super) fn input_status_facet(&mut self, input: Input) -> bool {
-        let Some(focus) = self.status_facet else {
+        let Some(focus) = self.modals.status_facet else {
             return false;
         };
         let rows = self.facet_targets();
@@ -211,7 +211,7 @@ impl App {
             }
             _ => return true,
         };
-        self.status_facet = Some(next);
+        self.modals.status_facet = Some(next);
         self.sync_status_facet();
         true
     }

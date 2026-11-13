@@ -13,13 +13,7 @@ use crate::{
 const LOCK: &str = "/run/mio/esp.lock";
 
 pub fn booted_slot() -> String {
-    fs::read_to_string("/proc/cmdline")
-        .unwrap_or_default()
-        .split_whitespace()
-        .filter_map(|a| a.strip_prefix("mio.slot="))
-        .next_back()
-        .unwrap_or("a")
-        .to_owned()
+    mio_util::cmdline::value("mio.slot").unwrap_or_else(|| "a".to_owned())
 }
 
 fn by_label(label: &str) -> Option<PathBuf> {
@@ -27,11 +21,8 @@ fn by_label(label: &str) -> Option<PathBuf> {
 }
 
 fn disk_of(dev: &Path) -> Option<PathBuf> {
-    let part = fs::canonicalize(Path::new("/sys/class/block").join(dev.file_name()?)).ok()?;
-    if !part.join("partition").exists() {
-        return None;
-    }
-    Some(PathBuf::from("/dev").join(part.parent()?.file_name()?))
+    let disk = mio_util::block::parent_disk(dev.file_name()?.to_str()?)?;
+    Some(PathBuf::from("/dev").join(disk))
 }
 
 fn partuuid(dev: &Path) -> Option<String> {

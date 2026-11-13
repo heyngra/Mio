@@ -103,6 +103,26 @@ impl Find {
     }
 }
 
+pub(super) struct FindUi {
+    pub(super) current: Option<Find>,
+    pub(super) tokens: u64,
+    pub(super) wait: slint::Timer,
+    pub(super) answered: std::collections::HashMap<i64, Vec<String>>,
+    pub(super) decoded: std::collections::HashMap<String, bool>,
+}
+
+impl FindUi {
+    pub(super) fn new(decoded: std::collections::HashMap<String, bool>) -> Self {
+        Self {
+            current: None,
+            tokens: 0,
+            wait: slint::Timer::default(),
+            answered: std::collections::HashMap::new(),
+            decoded,
+        }
+    }
+}
+
 impl App {
     pub(super) fn has_sources(&self) -> bool {
         self.ext
@@ -149,7 +169,7 @@ impl App {
     }
 
     fn decode_known(&self, key: &str) -> Option<bool> {
-        self.decoded.get(key).copied()
+        self.find.decoded.get(key).copied()
     }
 
     pub(super) fn learn_decoding(&mut self) {
@@ -162,7 +182,7 @@ impl App {
         let _ = self
             .store
             .set_setting(&format!("{DECODED}{key}"), if hardware { "1" } else { "0" });
-        self.decoded.insert(key, hardware);
+        self.find.decoded.insert(key, hardware);
     }
 
     pub(super) fn release_warn(&self, release: &Release) -> bool {
@@ -202,7 +222,7 @@ impl App {
             self.open_extensions_settings();
             return;
         }
-        let (title, cover, waiting) = match self.meta.open(show) {
+        let (title, cover, waiting) = match self.meta.data.open(show) {
             Some(info) => (info.title().to_owned(), info.cover.clone(), !info.full),
             None => (String::new(), String::new(), true),
         };
@@ -212,7 +232,7 @@ impl App {
         self.find_cancel();
         let token = self.find_token();
         let last = self.last_choice(show);
-        self.find = Some(Find {
+        self.find.current = Some(Find {
             show,
             title,
             cover,
@@ -259,8 +279,10 @@ impl App {
     }
 
     pub(super) fn find_show_arrived(&mut self, id: i64) {
-        let Some(find) = &mut self.find else { return };
-        let Some(show) = self.meta.by_id(id).filter(|s| s.full) else {
+        let Some(find) = &mut self.find.current else {
+            return;
+        };
+        let Some(show) = self.meta.data.by_id(id).filter(|s| s.full) else {
             return;
         };
         if find.show != id || !find.waiting {
@@ -271,7 +293,7 @@ impl App {
             find.cover = show.cover.clone();
         }
         find.waiting = false;
-        self.find_wait.stop();
+        self.find.wait.stop();
         if !find.offline {
             self.find_search();
         }
@@ -279,7 +301,9 @@ impl App {
     }
 
     pub(super) fn find_online(&mut self) {
-        let Some(find) = &mut self.find else { return };
+        let Some(find) = &mut self.find.current else {
+            return;
+        };
         if !find.offline {
             return;
         }
@@ -294,14 +318,17 @@ impl App {
     }
 
     fn find_wait_for_details(&mut self, token: u64) {
-        self.find_wait
+        self.find
+            .wait
             .start(TimerMode::SingleShot, DETAILS_WAIT, move || {
-                with_app(|app| app.find_deadline(token));
+                with_app(move |app| app.find_deadline(token));
             });
     }
 
     fn find_deadline(&mut self, token: u64) {
-        let Some(find) = &mut self.find else { return };
+        let Some(find) = &mut self.find.current else {
+            return;
+        };
         if !find.waited_out(token) {
             return;
         }
@@ -313,12 +340,12 @@ impl App {
     }
 
     fn find_token(&mut self) -> u64 {
-        self.find_tokens += 1;
-        self.find_tokens
+        self.find.tokens += 1;
+        self.find.tokens
     }
 
     fn find_cancel(&mut self) {
-        self.find_wait.stop();
+        self.find.wait.stop();
         self.find_token();
     }
 
@@ -327,7 +354,7 @@ impl App {
         show: i64,
         episode: u32,
     ) -> Option<(SearchRequest, Wanted)> {
-        let info = self.meta.by_id(show)?;
+        let info = self.meta.data.by_id(show)?;
         let query = build_query(info, Some(episode), RESOLUTION);
         let wanted = Wanted {
             episode,
@@ -349,7 +376,9 @@ impl App {
     }
 
     fn find_search(&mut self) {
-        let Some(find) = &self.find else { return };
+        let Some(find) = &self.find.current else {
+            return;
+        };
         let (show, episode) = (find.show, find.episode);
         let Some((request, wanted)) = self.search_request(show, episode) else {
             return;
@@ -362,7 +391,7 @@ impl App {
             .map(|s| (s.id.clone(), s.name.clone()))
             .collect();
         let token = self.find_token();
-        if let Some(find) = &mut self.find {
+        if let Some(find) = &mut self.find.current {
             find.token = token;
             find.wanted = wanted;
             find.searching = true;
@@ -382,7 +411,9 @@ impl App {
             .iter()
             .map(|r| self.release_warn(r))
             .collect();
-        let Some(find) = &mut self.find else { return };
+        let Some(find) = &mut self.find.current else {
+            return;
+        };
         if find.token != token {
             return;
         }
@@ -396,7 +427,7 @@ impl App {
                 .map(|(_, name)| name.clone())
                 .collect();
             if !answered.is_empty() {
-                self.find_answered.insert(find.show, answered);
+                self.find.answered.insert(find.show, answered);
             }
             (find.batch, find.res) = settle(&find.outcome.releases, find.batch, find.res);
         }
@@ -411,7 +442,9 @@ impl App {
     }
 
     fn find_auto_play(&mut self) {
-        let Some(find) = &self.find else { return };
+        let Some(find) = &self.find.current else {
+            return;
+        };
         let last = self.last_choice(find.show);
         let picked = pick_release(
             &find.outcome.releases,
@@ -421,7 +454,7 @@ impl App {
         match picked {
             Some(release) => self.find_play_release(&release),
             None => {
-                if let Some(find) = &mut self.find {
+                if let Some(find) = &mut self.find.current {
                     find.auto = false;
                     if let Some(ui) = self.ui() {
                         ui.global::<Overlay>().set_open(FIND);
@@ -435,6 +468,7 @@ impl App {
     fn find_play(&mut self, row: usize) {
         let release = self
             .find
+            .current
             .as_ref()
             .and_then(|f| f.shown.get(row).and_then(|&i| f.outcome.releases.get(i)))
             .cloned();
@@ -444,7 +478,7 @@ impl App {
     }
 
     fn find_play_release(&mut self, release: &Release) {
-        if self.find.is_none() {
+        if self.find.current.is_none() {
             return;
         }
         let Some(link) = Link::from_release(&release.link, &release.hash) else {
@@ -457,7 +491,9 @@ impl App {
         };
         let choice = choice_of(release);
         let source = self.source_name(release);
-        let Some(find) = &self.find else { return };
+        let Some(find) = &self.find.current else {
+            return;
+        };
         let target = Target {
             show: find.show,
             title: find.title.clone(),
@@ -468,7 +504,7 @@ impl App {
         if let Some(ui) = self.ui() {
             ui.global::<Overlay>().set_open(0);
         }
-        self.find = None;
+        self.find.current = None;
         self.find_cancel();
         self.torrent_open_for(link, target);
         self.sync_overlays();
@@ -476,7 +512,7 @@ impl App {
 
     pub(super) fn find_closed(&mut self) {
         self.find_cancel();
-        self.find = None;
+        self.find.current = None;
     }
 
     pub(super) fn find_wifi(&mut self) {
@@ -486,7 +522,7 @@ impl App {
     }
 
     pub(super) fn find_set_scope(&mut self, batch: bool) {
-        if let Some(find) = &mut self.find {
+        if let Some(find) = &mut self.find.current {
             find.batch = batch;
             find.selected = 0;
         }
@@ -494,7 +530,7 @@ impl App {
     }
 
     pub(super) fn find_set_res(&mut self, res: u8) {
-        if let Some(find) = &mut self.find {
+        if let Some(find) = &mut self.find.current {
             find.res = if find.res == res { 0 } else { res };
             find.selected = 0;
         }
@@ -502,7 +538,7 @@ impl App {
     }
 
     pub(super) fn find_toggle_dual(&mut self) {
-        if let Some(find) = &mut self.find {
+        if let Some(find) = &mut self.find.current {
             find.dual = !find.dual;
             find.selected = 0;
         }
@@ -510,7 +546,7 @@ impl App {
     }
 
     pub(super) fn find_toggle_floor(&mut self) {
-        if let Some(find) = &mut self.find {
+        if let Some(find) = &mut self.find.current {
             find.floor = !find.floor;
             find.selected = 0;
         }
@@ -518,7 +554,7 @@ impl App {
     }
 
     pub(super) fn find_cycle_sort(&mut self) {
-        if let Some(find) = &mut self.find {
+        if let Some(find) = &mut self.find.current {
             find.sort = find.sort.next();
             find.selected = 0;
         }
@@ -526,7 +562,7 @@ impl App {
     }
 
     pub(super) fn find_toggle_auto(&mut self) {
-        let Some(show) = self.find.as_ref().map(|f| f.show) else {
+        let Some(show) = self.find.current.as_ref().map(|f| f.show) else {
             return;
         };
         let on = !self.auto_on(show);
@@ -540,15 +576,17 @@ impl App {
     }
 
     pub(super) fn find_retry(&mut self) {
-        let Some(find) = &mut self.find else { return };
+        let Some(find) = &mut self.find.current else {
+            return;
+        };
         let show = find.show;
         let Some(asked_again) = find.retry() else {
             return;
         };
         if asked_again {
-            self.meta.open(show);
+            self.meta.data.open(show);
         }
-        self.find_wait.stop();
+        self.find.wait.stop();
         self.find_search();
         self.sync_find();
     }
@@ -556,6 +594,7 @@ impl App {
     fn find_relayout(&mut self) {
         let warns: Vec<bool> = self
             .find
+            .current
             .as_ref()
             .map(|f| {
                 f.outcome
@@ -565,14 +604,14 @@ impl App {
                     .collect()
             })
             .unwrap_or_default();
-        if let Some(find) = &mut self.find {
+        if let Some(find) = &mut self.find.current {
             find.lay_out(&warns);
         }
         self.sync_find();
     }
 
     pub(super) fn find_select(&mut self, row: usize) {
-        if let Some(find) = &mut self.find {
+        if let Some(find) = &mut self.find.current {
             find.selected = row.min(find.shown.len().saturating_sub(1));
             find.stop = None;
         }
@@ -580,7 +619,7 @@ impl App {
     }
 
     pub(super) fn find_play_selected(&mut self) {
-        let row = self.find.as_ref().map_or(0, |f| f.selected);
+        let row = self.find.current.as_ref().map_or(0, |f| f.selected);
         self.find_play(row);
     }
 
@@ -600,12 +639,12 @@ impl App {
     }
 
     pub(super) fn input_find(&mut self, input: Input) -> bool {
-        let Some(find) = &mut self.find else {
+        let Some(find) = &mut self.find.current else {
             self.close_sheet();
             return true;
         };
         let (rows, state) = (find.shown.len(), self.find_state());
-        let find = self.find.as_mut().expect("checked above");
+        let find = self.find.current.as_mut().expect("checked above");
         match (find.stop, input.key) {
             (_, Key::Escape | Key::Backspace) => self.close_sheet(),
             (None, Key::Up) if find.selected == 0 => find.stop = Some(STOP_1080),
@@ -635,7 +674,9 @@ impl App {
     }
 
     fn find_state(&self) -> i32 {
-        let Some(find) = &self.find else { return 0 };
+        let Some(find) = &self.find.current else {
+            return 0;
+        };
         if find.offline {
             2
         } else if !find.searching && !find.waiting && find.shown.is_empty() {
@@ -647,7 +688,9 @@ impl App {
 
     pub(super) fn sync_find(&mut self) {
         let Some(ui) = self.ui() else { return };
-        let Some(find) = &self.find else { return };
+        let Some(find) = &self.find.current else {
+            return;
+        };
         let state = self.find_state();
         let now = mio_anilist::now();
         let names = |r: &Release| {
@@ -769,7 +812,7 @@ impl App {
                         .fold("Play".to_owned(), |a, s| format!("{a} {s}"))
                 },
             );
-        let cover = self.meta.image(&find.cover, ArtKind::Cover);
+        let cover = self.meta.data.image(&find.cover, ArtKind::Cover);
         let g = ui.global::<Overlay>();
         g.set_picker_title(format!("{} · Episode {}", find.title, find.episode).into());
         g.set_picker_art(cover);
@@ -810,7 +853,7 @@ pub(super) fn wire(ui: &crate::AppWindow) {
     use super::with_app;
     let g = ui.global::<Overlay>();
     g.on_release_picked(|i| {
-        with_app(|a| {
+        with_app(move |a| {
             a.find_select(i as usize);
             a.find_play_selected();
         });
@@ -822,10 +865,10 @@ pub(super) fn wire(ui: &crate::AppWindow) {
         with_app(App::find_toggle_auto);
     });
     g.on_picker_scope_set(|i| {
-        with_app(|a| a.find_set_scope(i == 1));
+        with_app(move |a| a.find_set_scope(i == 1));
     });
     g.on_picker_res_set(|i| {
-        with_app(|a| a.find_set_res(i as u8));
+        with_app(move |a| a.find_set_res(i as u8));
     });
     g.on_picker_dual_toggle(|| {
         with_app(App::find_toggle_dual);

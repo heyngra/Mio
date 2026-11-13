@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow};
-use mio_http::{Reach, percent_encode, reach, read_body};
+use mio_http::{Reach, reach, read_body};
 use serde::de::DeserializeOwned;
 
 use crate::api::{Airing, Filter};
@@ -112,7 +112,7 @@ impl Jikan {
         for title in titles {
             let (list, _) = self.list(&format!(
                 "/anime?q={}&limit=8&sfw=true",
-                percent_encode(title.trim())
+                mio_util::percent::encode(title.trim())
             ))?;
             out.push(list.iter().map(candidate).collect());
         }

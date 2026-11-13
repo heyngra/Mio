@@ -64,7 +64,7 @@ impl App {
                     .library
                     .series
                     .get(e.series)
-                    .and_then(|s| self.meta.series(s));
+                    .and_then(|s| self.meta.data.series(s));
                 let text = needle.is_empty()
                     || contains_lower(&e.title, &needle)
                     || show.is_some_and(|s| {
@@ -177,7 +177,7 @@ impl App {
             .anilist
             .filter
             .as_ref()
-            .is_some_and(|filter| self.meta.browse_cached(filter, 1));
+            .is_some_and(|filter| self.meta.data.browse_cached(filter, 1));
         let delay = if self.search.query.is_empty() || cached {
             0
         } else {
@@ -187,7 +187,7 @@ impl App {
             slint::TimerMode::SingleShot,
             std::time::Duration::from_millis(delay),
             || {
-                super::super::with_app(|app| app.search_anilist_page(1));
+                super::super::with_app(move |app| app.search_anilist_page(1));
             },
         );
     }
@@ -196,10 +196,10 @@ impl App {
         let Some(filter) = self.search.anilist.filter.clone() else {
             return;
         };
-        let token = self.meta.token();
+        let token = self.meta.data.token();
         self.search.anilist.token = token;
         self.search.anilist.loading = true;
-        self.meta.ask(mio_anilist::Ask::Browse {
+        self.meta.data.ask(mio_anilist::Ask::Browse {
             token,
             filter,
             page,
@@ -225,7 +225,7 @@ impl App {
         }
         a.raw.extend(shows.iter().cloned());
         for show in shows {
-            self.meta.keep(show);
+            self.meta.data.keep(show);
         }
         self.filter_anilist_results();
         let a = &self.search.anilist;
@@ -286,7 +286,7 @@ impl App {
     pub(crate) fn show_line(&self, s: &Show) -> String {
         let mut facts = vec![s.format_label().to_string()];
         facts.extend(s.year.map(|y| y.to_string()));
-        if self.meta.local_series(&self.library, s.id).is_some() {
+        if self.meta.data.local_series(&self.library, s.id).is_some() {
             facts.push("On this PC".into());
         }
         facts
@@ -299,7 +299,7 @@ impl App {
     pub(crate) fn show_card(&self, s: &Show, meta: String) -> CardData {
         let title = s.title().to_string();
         let (c1, c2) = art::colors(&title);
-        let local = self.meta.local_series(&self.library, s.id).is_some();
+        let local = self.meta.data.local_series(&self.library, s.id).is_some();
         let badge = self.list_badge(Some(s.id));
         CardData {
             title: title.as_str().into(),
@@ -315,7 +315,7 @@ impl App {
                 Image::default()
             },
             folder: false,
-            art: self.meta.image(&s.cover, ArtKind::Cover),
+            art: self.meta.data.image(&s.cover, ArtKind::Cover),
             c1: art::color(c1),
             c2: art::color(c2),
             initials: art::initials(&title).into(),
@@ -326,7 +326,7 @@ impl App {
 
     pub(crate) fn sync_search(&mut self) {
         self.search_anilist_later();
-        if self.status_facet.is_some() {
+        if self.modals.status_facet.is_some() {
             self.sync_status_facet();
         }
         let Some(ui) = self.ui() else { return };
@@ -574,7 +574,7 @@ impl App {
         }
         self.search.typing = true;
         self.search.osk = true;
-        self.osk_kept = true;
+        self.choices.osk_kept = true;
         self.show_screen();
     }
 

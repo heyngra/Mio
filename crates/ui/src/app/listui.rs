@@ -22,7 +22,7 @@ pub(super) struct MenuState {
 pub(super) fn wire(ui: &crate::AppWindow) {
     let g = ui.global::<ListMenu>();
     g.on_picked(|i| {
-        with_app(|app| app.list_menu_picked(i as usize));
+        with_app(move |app| app.list_menu_picked(i as usize));
     });
     g.on_close(|| {
         with_app(App::close_list_menu);
@@ -244,7 +244,7 @@ impl App {
                 let gate = super::accountsui::Paced(mio_anilist::pace::Priority::Account);
                 if let Ok(on) = mio_accounts::Writer::new(&account, &gate).favourite(show) {
                     let _ = slint::invoke_from_event_loop(move || {
-                        with_app(|app| {
+                        with_app(move |app| {
                             app.accounts.favourites.insert(show, on);
                             app.show_screen();
                         });

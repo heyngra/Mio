@@ -28,6 +28,36 @@ impl Hardware {
     }
 }
 
+pub(super) struct NetUi {
+    pub(super) list: crate::wifi_screen::WifiState,
+    pub(super) client: Option<mio_system::wifi::Wifi>,
+    pub(super) refreshing: bool,
+    pub(super) timer: slint::Timer,
+    pub(super) password_for: Option<mio_system::wifi::Network>,
+    pub(super) status: String,
+    pub(super) off: bool,
+    pub(super) picked: bool,
+    pub(super) pw_caret: usize,
+    pub(super) show_password: bool,
+}
+
+impl NetUi {
+    pub(super) fn new() -> Self {
+        Self {
+            list: crate::wifi_screen::WifiState::new(),
+            client: None,
+            refreshing: false,
+            timer: slint::Timer::default(),
+            password_for: None,
+            status: String::new(),
+            off: false,
+            picked: false,
+            pw_caret: 0,
+            show_password: false,
+        }
+    }
+}
+
 impl App {
     pub(super) fn toggle_developer_mode(&mut self) {
         self.developer = !self.developer;
@@ -54,7 +84,7 @@ impl App {
     }
 
     pub(super) fn init_system(&mut self) {
-        if let (Some(light), Some(percent)) = (&self.backlight, self.prefs.brightness)
+        if let (Some(light), Some(percent)) = (&self.energy.backlight, self.prefs.brightness)
             && let Err(e) = light.set_percent(percent)
         {
             eprintln!("mio: cannot set the brightness: {e:#}");
@@ -117,7 +147,7 @@ impl App {
         if !cfg!(target_os = "linux") {
             return;
         }
-        if self.wifi_off {
+        if self.net.off {
             return;
         }
         std::thread::spawn(|| {
@@ -129,8 +159,8 @@ impl App {
                 Err(_) => "No Wi-Fi".to_string(),
             };
             post(move |app| {
-                if app.net_status != status {
-                    app.net_status = status;
+                if app.net.status != status {
+                    app.net.status = status;
                     app.sync_status();
                     if app.screen == Screen::Settings {
                         app.show_screen();
@@ -166,7 +196,7 @@ impl App {
     }
 
     fn auto_join(&self, saved: Vec<String>) {
-        if !cfg!(target_os = "linux") || saved.is_empty() || self.wifi_off {
+        if !cfg!(target_os = "linux") || saved.is_empty() || self.net.off {
             return;
         }
         std::thread::spawn(move || {
@@ -196,8 +226,8 @@ impl App {
     }
 
     fn joined(&mut self, ssid: String) {
-        self.net_status = ssid;
-        self.meta.retry(&self.library);
+        self.net.status = ssid;
+        self.meta.data.retry(&self.library);
         self.sync_status();
         if self.screen == Screen::Settings {
             self.show_screen();
@@ -206,9 +236,9 @@ impl App {
 
     pub(super) fn open_wifi(&mut self) {
         self.screen = Screen::Wifi;
-        self.wifi_picked = false;
-        self.wifi = WifiState::new();
-        self.password_for = None;
+        self.net.picked = false;
+        self.net.list = WifiState::new();
+        self.net.password_for = None;
         self.search.typing = false;
         self.search.osk = false;
         self.search.query.clear();
@@ -217,36 +247,35 @@ impl App {
         Timer::single_shot(FIRST_RESULTS, || {
             with_app(App::wifi_refresh);
         });
-        self.wifi_timer
-            .start(TimerMode::Repeated, WIFI_REFRESH, || {
-                with_app(App::wifi_refresh);
-            });
+        self.net.timer.start(TimerMode::Repeated, WIFI_REFRESH, || {
+            with_app(App::wifi_refresh);
+        });
     }
 
     pub(super) fn leave_wifi(&mut self) {
-        self.wifi_timer.stop();
-        self.password_for = None;
+        self.net.timer.stop();
+        self.net.password_for = None;
         self.search.typing = false;
         self.search.osk = false;
         self.search.query.clear();
     }
 
     pub(super) fn wifi_live(&self) -> bool {
-        !self.wifi_off
+        !self.net.off
             && (self.screen == Screen::Wifi
                 || (self.screen == Screen::Settings
                     && self.settings.category() == crate::settings::Category::Network))
     }
 
     pub(super) fn toggle_wifi(&mut self) {
-        self.wifi_off = !self.wifi_off;
-        let on = !self.wifi_off;
+        self.net.off = !self.net.off;
+        let on = !self.net.off;
         if on {
-            self.net_status = "Not connected".to_string();
+            self.net.status = "Not connected".to_string();
         } else {
-            self.wifi.set_networks(Vec::new());
-            self.wifi_client = None;
-            self.net_status = "Wi-Fi off".to_string();
+            self.net.list.set_networks(Vec::new());
+            self.net.client = None;
+            self.net.status = "Wi-Fi off".to_string();
         }
         std::thread::spawn(move || {
             if let Err(e) = Wifi::set_powered(on) {
@@ -277,14 +306,14 @@ impl App {
 
     pub(super) fn wifi_refresh(&mut self) {
         if !self.wifi_live() {
-            self.wifi_timer.stop();
+            self.net.timer.stop();
             return;
         }
-        if self.wifi_refreshing || self.wifi.busy.is_some() {
+        if self.net.refreshing || self.net.list.busy.is_some() {
             return;
         }
-        self.wifi_refreshing = true;
-        let client = self.wifi_client.clone();
+        self.net.refreshing = true;
+        let client = self.net.client.clone();
         std::thread::spawn(move || {
             let result = (|| -> anyhow::Result<(Wifi, Vec<Network>)> {
                 let client = match client {
@@ -300,20 +329,23 @@ impl App {
     }
 
     fn wifi_refreshed(&mut self, result: Result<(Wifi, Vec<Network>), String>) {
-        self.wifi_refreshing = false;
-        if self.wifi_off {
+        self.net.refreshing = false;
+        if self.net.off {
             return;
         }
-        let before = (self.wifi.networks.clone(), self.wifi.adapter.clone());
+        let before = (
+            self.net.list.networks.clone(),
+            self.net.list.adapter.clone(),
+        );
         match result {
             Ok((client, networks)) => {
-                self.net_status = networks
+                self.net.status = networks
                     .iter()
                     .find(|n| n.connected)
                     .map_or("Not connected".to_string(), |n| n.ssid.clone());
-                self.wifi_client = Some(client);
-                self.wifi.adapter = Adapter::Ready;
-                self.wifi.set_networks(networks);
+                self.net.client = Some(client);
+                self.net.list.adapter = Adapter::Ready;
+                self.net.list.set_networks(networks);
                 self.sync_status();
             }
             Err(why) => {
@@ -322,21 +354,27 @@ impl App {
                 } else {
                     "Wi-Fi is not available.".to_string()
                 };
-                self.wifi.adapter = Adapter::Missing(why);
-                self.wifi_client = None;
+                self.net.list.adapter = Adapter::Missing(why);
+                self.net.client = None;
             }
         }
-        if self.wifi_live() && before != (self.wifi.networks.clone(), self.wifi.adapter.clone()) {
+        if self.wifi_live()
+            && before
+                != (
+                    self.net.list.networks.clone(),
+                    self.net.list.adapter.clone(),
+                )
+        {
             self.show_screen();
         }
     }
 
     pub(super) fn connect_network(&mut self, network: Network, passphrase: Option<String>) {
-        let Some(client) = self.wifi_client.clone() else {
+        let Some(client) = self.net.client.clone() else {
             return;
         };
-        self.wifi.busy = Some(format!("Connecting to {}...", network.ssid));
-        self.wifi.error = None;
+        self.net.list.busy = Some(format!("Connecting to {}...", network.ssid));
+        self.net.list.error = None;
         self.show_screen();
         std::thread::spawn(move || {
             let result = connect_blocking(&client, &network, passphrase.as_deref());
@@ -350,7 +388,7 @@ impl App {
         passphrase: Option<String>,
         result: Result<(), String>,
     ) {
-        self.wifi.busy = None;
+        self.net.list.busy = None;
         match result {
             Ok(()) => {
                 let saved = passphrase
@@ -363,11 +401,11 @@ impl App {
                 {
                     eprintln!("mio: cannot save the Wi-Fi password: {e:#}");
                 }
-                self.net_status = network.ssid.clone();
-                self.meta.retry(&self.library);
-                self.wifi.error = None;
-                self.password_for = None;
-                self.show_password = false;
+                self.net.status = network.ssid.clone();
+                self.meta.data.retry(&self.library);
+                self.net.list.error = None;
+                self.net.password_for = None;
+                self.net.show_password = false;
                 self.search.query.clear();
                 if self.screen == Screen::Wifi && self.onboarding == Some(Step::Wifi) {
                     self.onboarding_next();
@@ -382,40 +420,40 @@ impl App {
             }
             Err(why) => {
                 if passphrase.is_some() {
-                    if let Some(client) = &self.wifi_client {
+                    if let Some(client) = &self.net.client {
                         let _ = client.forget(&network);
                     }
                     wifi::remove_profile(Path::new(IWD_DIR), &network.ssid);
                 }
-                self.wifi.error = Some(format!("{}: {why}", network.ssid));
-                if self.password_for.is_some() {
+                self.net.list.error = Some(format!("{}: {why}", network.ssid));
+                if self.net.password_for.is_some() {
                     self.search.typing = true;
                     self.search.osk = true;
-                    self.osk_kept = true;
+                    self.choices.osk_kept = true;
                 }
             }
         }
-        self.wifi_refreshing = false;
+        self.net.refreshing = false;
         self.wifi_refresh();
         self.show_screen();
     }
 
     pub(super) fn disconnect_network(&mut self) {
-        let Some(client) = self.wifi_client.clone() else {
+        let Some(client) = self.net.client.clone() else {
             return;
         };
         std::thread::spawn(move || {
             let _ = client.disconnect();
             post(|app| {
-                app.net_status = "Not connected".into();
-                app.wifi_refreshing = false;
+                app.net.status = "Not connected".into();
+                app.net.refreshing = false;
                 app.wifi_refresh();
             });
         });
     }
 
     pub(super) fn forget_network(&mut self) {
-        let Some(network) = self.wifi.selected().cloned() else {
+        let Some(network) = self.net.list.selected().cloned() else {
             return;
         };
         if !network.known {
@@ -425,42 +463,42 @@ impl App {
             .store
             .remove_setting(&wifi::setting_name(&network.ssid));
         wifi::remove_profile(Path::new(IWD_DIR), &network.ssid);
-        let Some(client) = self.wifi_client.clone() else {
+        let Some(client) = self.net.client.clone() else {
             return;
         };
         std::thread::spawn(move || {
             let _ = client.forget(&network);
             post(|app| {
-                app.wifi_refreshing = false;
+                app.net.refreshing = false;
                 app.wifi_refresh();
             });
         });
     }
 
     pub(super) fn submit_password(&mut self) {
-        if self.wifi.busy.is_some() {
+        if self.net.list.busy.is_some() {
             return;
         }
-        let Some(network) = self.password_for.clone() else {
+        let Some(network) = self.net.password_for.clone() else {
             return;
         };
         let passphrase = self.search.query.clone();
         if !wifi::valid_passphrase(&passphrase) {
-            self.wifi.error =
+            self.net.list.error =
                 Some("A Wi-Fi password has 8 to 63 characters, with no accents.".into());
             self.show_screen();
             return;
         }
-        self.wifi.error = None;
+        self.net.list.error = None;
         self.search.typing = false;
         self.search.osk = false;
         self.connect_network(network, Some(passphrase));
     }
 
     pub(super) fn cancel_password(&mut self) {
-        self.password_for = None;
-        self.show_password = false;
-        self.wifi.error = None;
+        self.net.password_for = None;
+        self.net.show_password = false;
+        self.net.list.error = None;
         self.search.typing = false;
         self.search.osk = false;
         self.search.query.clear();
@@ -590,8 +628,10 @@ impl App {
 
     pub(super) fn rebuild_settings(&mut self) {
         let selected = self.settings.nav.index();
-        self.settings =
-            crate::settings::SettingsState::new(self.backlight.is_some(), self.data.on_stick());
+        self.settings = crate::settings::SettingsState::new(
+            self.energy.backlight.is_some(),
+            self.data.on_stick(),
+        );
         self.settings.nav.select(selected);
     }
 
@@ -618,7 +658,9 @@ impl App {
     }
 
     pub(super) fn step_brightness(&mut self, delta: i32) {
-        let Some(light) = &self.backlight else { return };
+        let Some(light) = &self.energy.backlight else {
+            return;
+        };
         match light.step(delta) {
             Ok(percent) => {
                 self.prefs.brightness = Some(percent);
@@ -643,7 +685,7 @@ impl App {
     }
 
     pub(super) fn brightness_now(&self) -> Option<u8> {
-        self.backlight.as_ref().and_then(|b| b.percent())
+        self.energy.backlight.as_ref().and_then(|b| b.percent())
     }
 
     pub(super) fn layout_name(&self) -> String {
@@ -711,7 +753,7 @@ impl App {
                     .flatten()
                     .unwrap_or_else(|| self.current_layout_code());
                 if let Some(at) = mio_system::LAYOUTS.iter().position(|l| l.code == current) {
-                    self.layouts.select(at);
+                    self.choices.layouts.select(at);
                 }
                 self.screen = Screen::Keyboard;
                 self.show_screen();
@@ -722,8 +764,8 @@ impl App {
                     .iter()
                     .position(|t| *t == self.prefs.theme)
                     .unwrap_or(0);
-                self.theme_nav = crate::nav::ListNav::new(crate::theme::Theme::ALL.len());
-                self.theme_nav.select(at);
+                self.choices.theme_nav = crate::nav::ListNav::new(crate::theme::Theme::ALL.len());
+                self.choices.theme_nav.select(at);
                 self.screen = Screen::Theme;
                 self.show_screen();
             }
@@ -759,7 +801,7 @@ impl App {
         self.show_screen();
     }
 
-    pub(super) fn handle_system(&mut self, action: Action) -> bool {
+    pub(super) fn handle_system(&mut self, action: Action) -> Option<Action> {
         match action {
             Action::OpenKeyboard => {
                 self.screen = Screen::Keyboard;
@@ -789,7 +831,7 @@ impl App {
             Action::ConfirmRemoteControl => self.set_control(true, true),
             Action::ForgetDevice => self.forget_device(),
             Action::RescanWifi => {
-                self.wifi_refreshing = false;
+                self.net.refreshing = false;
                 self.wifi_refresh();
             }
             Action::ForgetNetwork => {
@@ -797,9 +839,9 @@ impl App {
                 self.show_screen();
             }
             Action::OnboardingNext => self.onboarding_next(),
-            _ => return false,
+            _ => return Some(action),
         }
-        true
+        None
     }
 }
 

@@ -7,12 +7,12 @@ publish.workspace = true
 description = "Project tasks: run with `cargo x <task>`"
 
 [dependencies]
-rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
-sha2 = "0.11"
+rcgen.workspace = true
+sha2.workspace = true
 mio-dev.workspace = true
 mio-util.workspace = true
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

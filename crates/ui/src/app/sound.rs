@@ -179,7 +179,7 @@ impl App {
             }
             Reaction::Lost { title, fallback } => {
                 let paused = self.screen == Screen::Player
-                    && !self.pstate.paused
+                    && !self.live.state.paused
                     && self.sound.pause_on_disconnect();
                 if paused {
                     self.player.set_pause(true);
@@ -219,11 +219,11 @@ impl App {
             return;
         }
         self.sound.delay_for = current;
-        self.tune.audio_delay = self.sound.delay_now();
+        self.live.tune.audio_delay = self.sound.delay_now();
         if self.screen == Screen::Player {
             self.player.set_property(
                 "audio-delay",
-                (self.tune.audio_delay as f64 / 1000.0).to_string(),
+                (self.live.tune.audio_delay as f64 / 1000.0).to_string(),
             );
             if self.view.menu.is_some() {
                 self.sync_menu();
@@ -233,7 +233,7 @@ impl App {
 
     pub(super) fn output_delay_changed(&mut self) {
         if let Some(id) = self.sound.current().map(|o| o.id.clone()) {
-            self.sound.delays.insert(id, self.tune.audio_delay);
+            self.sound.delays.insert(id, self.live.tune.audio_delay);
             self.save_sound();
         }
     }

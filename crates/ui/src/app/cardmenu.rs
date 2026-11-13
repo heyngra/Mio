@@ -64,11 +64,11 @@ impl App {
         if record.is_some() {
             items.push(Item::Remove);
         }
-        if let Some(thumbs) = &self.thumbs {
+        if let Some(thumbs) = &self.live.thumbs {
             thumbs.open(Some(&path));
             thumbs.request(record.as_ref().map_or(0.0, |r| r.position.max(1.0)));
         }
-        self.card_menu = Some(MenuState {
+        self.modals.card_menu = Some(MenuState {
             path,
             title,
             meta,
@@ -129,7 +129,7 @@ impl App {
     fn sync_card_menu(&self) {
         let Some(ui) = self.ui() else { return };
         let g = ui.global::<CardMenu>();
-        let Some(menu) = &self.card_menu else {
+        let Some(menu) = &self.modals.card_menu else {
             g.set_open(false);
             return;
         };
@@ -171,11 +171,11 @@ impl App {
     }
 
     pub(super) fn close_card_menu(&mut self) {
-        if self.card_menu.take().is_none() {
+        if self.modals.card_menu.take().is_none() {
             return;
         }
         if self.screen != Screen::Player
-            && let Some(thumbs) = &self.thumbs
+            && let Some(thumbs) = &self.live.thumbs
         {
             thumbs.open(None);
         }
@@ -187,7 +187,7 @@ impl App {
     }
 
     pub(super) fn card_menu_frame(&mut self, image: &Image) -> bool {
-        if self.card_menu.is_none() || self.screen == Screen::Player {
+        if self.modals.card_menu.is_none() || self.screen == Screen::Player {
             return false;
         }
         if let Some(ui) = self.ui() {
@@ -197,7 +197,9 @@ impl App {
     }
 
     fn card_menu_pick(&mut self, index: usize) {
-        let Some(menu) = &self.card_menu else { return };
+        let Some(menu) = &self.modals.card_menu else {
+            return;
+        };
         let Some(item) = menu.items.get(index).copied() else {
             return;
         };
@@ -250,7 +252,7 @@ impl App {
     }
 
     pub(super) fn input_card_menu(&mut self, input: Input) -> bool {
-        let Some(menu) = &mut self.card_menu else {
+        let Some(menu) = &mut self.modals.card_menu else {
             return false;
         };
         let last = menu.items.len().saturating_sub(1);
@@ -276,19 +278,19 @@ impl App {
 pub(super) fn wire(ui: &crate::AppWindow) {
     let g = ui.global::<CardMenu>();
     g.on_picked(|i| {
-        with_app(|a| a.card_menu_pick(i as usize));
+        with_app(move |a| a.card_menu_pick(i as usize));
     });
     g.on_close(|| {
         with_app(App::close_card_menu);
     });
     let b = ui.global::<Browse>();
     b.on_card_held(|r, c| {
-        with_app(|a| a.card_held(r as usize, c as usize));
+        with_app(move |a| a.card_held(r as usize, c as usize));
     });
     b.on_hero_more(|| {
         with_app(App::hero_more);
     });
     b.on_hero_slide(|i| {
-        with_app(|a| a.hero_slide(i as usize));
+        with_app(move |a| a.hero_slide(i as usize));
     });
 }

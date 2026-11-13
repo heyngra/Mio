@@ -1,6 +1,8 @@
+pub mod block;
 pub mod cmdline;
 pub mod fmt;
 pub mod gpt;
+pub mod hash;
 pub mod hex;
 pub mod mountinfo;
 pub mod percent;

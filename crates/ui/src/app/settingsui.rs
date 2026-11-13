@@ -52,7 +52,7 @@ impl App {
     }
 
     pub(super) fn screen_info(&self) -> String {
-        let hz = f64::from_bits(self.display_hz.load(Ordering::Acquire));
+        let hz = f64::from_bits(self.live.display_hz.load(Ordering::Acquire));
         let panel = self.panel_info();
         if hz.is_nan() {
             panel
@@ -158,8 +158,8 @@ impl App {
     }
 
     pub(super) fn input_theme(&mut self, input: Input) -> Option<Action> {
-        if self.theme_nav.apply(input) {
-            let at = self.theme_nav.index();
+        if self.choices.theme_nav.apply(input) {
+            let at = self.choices.theme_nav.index();
             self.pick_theme(at);
             return None;
         }
@@ -189,14 +189,14 @@ impl App {
         let layout = self.layout_name();
         let screen_info = self.screen_info();
         let panel_info = self.panel_info();
-        let wifi_note = if self.wifi_off
-            || (self.wifi.adapter == Adapter::Ready
-                && self.wifi.busy.is_none()
-                && !self.wifi.networks.is_empty())
+        let wifi_note = if self.net.off
+            || (self.net.list.adapter == Adapter::Ready
+                && self.net.list.busy.is_none()
+                && !self.net.list.networks.is_empty())
         {
             String::new()
         } else {
-            self.wifi.note()
+            self.net.list.note()
         };
         let folders = self.store.folders().map_or(0, |f| f.len());
         let outputs: Vec<mio_system::audio::Output> =
@@ -228,7 +228,7 @@ impl App {
             screen: &screen_info,
             panel: &panel_info,
             scale: self.scale.effective(),
-            networks: &self.wifi.networks,
+            networks: &self.net.list.networks,
             wifi_note: &wifi_note,
             wired: wired_up(),
             extensions: &self.ext.sources,
@@ -238,8 +238,8 @@ impl App {
             outputs: &outputs,
             output_extra: &output_extra,
             bluetooth: &bluetooth,
-            wifi_radio: (cfg!(target_os = "linux") && self.net_status != "No Wi-Fi")
-                .then_some(!self.wifi_off),
+            wifi_radio: (cfg!(target_os = "linux") && self.net.status != "No Wi-Fi")
+                .then_some(!self.net.off),
             pause_on_disconnect: self.sound.pause_on_disconnect(),
             developer: self.developer,
             dev_paired: &dev_paired,
@@ -272,9 +272,10 @@ impl App {
         settings.set_checking(page.checking);
         settings.set_anilist(self.account_data(mio_accounts::Provider::Anilist));
         settings.set_mal(self.account_data(mio_accounts::Provider::Mal));
-        if self.wifi_live() && !self.wifi_timer.running() {
+        if self.wifi_live() && !self.net.timer.running() {
             self.wifi_refresh();
-            self.wifi_timer
+            self.net
+                .timer
                 .start(TimerMode::Repeated, super::system::WIFI_REFRESH, || {
                     with_app(App::wifi_refresh);
                 });
@@ -297,18 +298,18 @@ impl App {
     }
 
     pub(super) fn settings_network(&mut self, index: usize) {
-        match self.wifi.activate(index) {
+        match self.net.list.activate(index) {
             Some(NetAction::Connect(network)) => self.connect_network(network, None),
             Some(NetAction::Disconnect) => self.disconnect_network(),
             Some(NetAction::AskPassword(network)) => {
                 self.screen = Screen::Wifi;
-                self.password_for = Some(network);
-                self.show_password = false;
-                self.wifi.error = None;
+                self.net.password_for = Some(network);
+                self.net.show_password = false;
+                self.net.list.error = None;
                 self.search.query.clear();
                 self.search.typing = true;
                 self.search.osk = true;
-                self.osk_kept = true;
+                self.choices.osk_kept = true;
                 self.show_screen();
             }
             None => {}

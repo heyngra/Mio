@@ -1,12 +1,16 @@
 use super::APP;
 use super::App;
 use super::Deps;
+use super::PlayerLive;
 use super::PlayerView;
 use super::Remote;
 use super::Search;
 use super::bluetooth;
+use super::browse;
+use super::choiceui;
 use super::extensionsui;
 use super::findui;
+use super::metaui;
 use super::post;
 use super::schedule;
 use super::shell;
@@ -21,12 +25,10 @@ use crate::display;
 use crate::home::HomeState;
 use crate::library::LibraryState;
 use crate::metrics::Counters;
-use crate::nav::ListNav;
 use crate::screen::Screen;
 use crate::settings::{DataState, FoldersState, Prefs, SettingsState};
 use crate::theme;
 use crate::video::Video;
-use crate::wifi_screen::WifiState;
 use anyhow::Result;
 use mio_core::library::Library;
 use mio_player::{NativeDisplay, Player, State};
@@ -97,11 +99,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
                 let queued = queued.clone();
                 let _ = slint::invoke_from_event_loop(move || {
                     queued.store(false, Ordering::Release);
-                    if with_app(App::on_wake).is_none() {
-                        slint::Timer::single_shot(Duration::from_millis(5), || {
-                            with_app(App::on_wake);
-                        });
-                    }
+                    with_app(App::on_wake);
                 });
             }
         }
@@ -109,7 +107,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     mio_player::hwdec::start();
     let player = Player::new(config, wake)?;
     let counters = Arc::new(Counters::default());
-    let shared = Arc::new(Mutex::new(State::default()));
+    let shared = Arc::new(Mutex::new(Arc::new(State::default())));
     let display_hz = Arc::new(AtomicU64::new(f64::NAN.to_bits()));
 
     let scale_override = std::env::var("MIO_SCALE")
@@ -130,16 +128,39 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     }));
     let ext = extensionsui::ExtState::start(deps.store.clone());
     let aliases = Arc::new(mio_store::AliasStore::new(deps.store));
+    let thumbs = mio_player::Thumbnailer::new(|frame| {
+        let _ = slint::invoke_from_event_loop(move || {
+            with_app(move |a| a.thumb_ready(frame));
+        });
+    })
+    .map_err(|e| eprintln!("mio: no seek previews: {e:#}"))
+    .ok();
+    let prober = mio_player::Prober::new(|path, info| {
+        post(move |a| a.file_details_ready(path, info));
+    })
+    .map_err(|e| eprintln!("mio: no file details: {e:#}"))
+    .ok();
+    let tune = crate::tune::Tune {
+        boost,
+        evener,
+        ..crate::tune::Tune::default()
+    };
     let mut app = App {
         ui: ui.as_weak(),
+        view: PlayerView::new(),
+        modals: Default::default(),
+        live: PlayerLive::new(shared.clone(), display_hz.clone(), tune, thumbs),
+        net: system::NetUi::new(),
+        meta: metaui::MetaUi::new(meta),
+        find: findui::FindUi::new(decoded),
+        files: browse::files::FilesUi::new(prober),
+        choices: choiceui::Choices::new(),
         store: aliases.clone(),
         aliases,
         player: player.clone(),
         torrents: torrents::Torrents::new(torrent_prefs),
         upnext: upnext::UpNext::new(),
         counters: counters.clone(),
-        shared: shared.clone(),
-        display_hz: display_hz.clone(),
         prefs,
         scale,
         library: Library::default(),
@@ -156,14 +177,6 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         rows: Vec::new(),
         toolbar: Vec::new(),
         notice: String::new(),
-        view: PlayerView::new(),
-        tune: crate::tune::Tune {
-            boost,
-            evener,
-            ..crate::tune::Tune::default()
-        },
-        playing: None,
-        pstate: State::default(),
         save_failed: false,
         developer: false,
         updates: Default::default(),
@@ -171,88 +184,26 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         show_stats: deps.show_stats,
         esc_quits: deps.esc_quits,
         ignore_input: deps.ignore_input,
-        overlay_timer: Timer::default(),
-        tick_timer: Timer::default(),
         prefs_timer: Timer::default(),
         stick: deps.stick,
         profile: deps.profile,
         data: deps.data,
-        backlight: hardware.backlight,
-        wifi: WifiState::new(),
-        wifi_client: None,
-        wifi_refreshing: false,
-        wifi_timer: Timer::default(),
-        password_for: None,
-        net_status: String::new(),
         sound: sound::Sound::default(),
         btstate: bluetooth::BtState::default(),
         onboarding: None,
         ejecting: false,
-        layouts: ListNav::new(mio_system::LAYOUTS.len()),
-        kb_test: String::new(),
-        kb_osk: false,
-        osk_kept: false,
-        thumbs: mio_player::Thumbnailer::new(|frame| {
-            let _ = slint::invoke_from_event_loop(move || {
-                with_app(|a| a.thumb_ready(frame));
-            });
-        })
-        .map_err(|e| eprintln!("mio: no seek previews: {e:#}"))
-        .ok(),
-        keep_awake: None,
-        wifi_off: false,
-        dim_timer: slint::Timer::default(),
-        details_timer: slint::Timer::default(),
-        dimmed_from: None,
-        last_active: None,
-        prober: mio_player::Prober::new(|path, info| {
-            post(move |a| a.file_details_ready(path, info));
-        })
-        .map_err(|e| eprintln!("mio: no file details: {e:#}"))
-        .ok(),
-        file_info: Default::default(),
-        probed_dir: Default::default(),
-        stick_usage: None,
-        zones: Vec::new(),
-        tz_nav: ListNav::new(0),
-        wifi_picked: false,
-        pw_caret: 0,
-        show_password: false,
-        sheet_focus: 0,
-        card_menu: None,
-        library_menu: None,
         deleted: None,
         home_history: false,
-        theme_nav: ListNav::default(),
         overlays: crate::overlays::Overlays::default(),
         toast_timer: Timer::default(),
-        clock_timer: Timer::default(),
-        battery: None,
-        battery_stages: shell::BatteryStages::default(),
-        meta,
-        meta_timer: Timer::default(),
-        meta_retry_timer: Timer::default(),
-        meta_refresh_timer: Timer::default(),
-        meta_offline: false,
-        meta_rebuild: false,
         search_timer: Timer::default(),
         hero_timer: Timer::default(),
         preview: None,
         shows: None,
-        home_lists: Vec::new(),
-        home_lists_token: 0,
-        home_lists_at: None,
-        home_lists_failed: None,
         schedule: schedule::ScheduleState::default(),
-        picker: None,
-        status_facet: None,
         ext,
-        find: None,
-        find_tokens: 0,
-        find_wait: Timer::default(),
-        find_answered: std::collections::HashMap::new(),
-        decoded,
         accounts: Default::default(),
+        energy: shell::Energy::new(hardware.backlight),
     };
     app.apply_prefs_to_player();
     app.init_system();
@@ -445,9 +396,9 @@ pub(super) fn watch_pointer(ui: &AppWindow) {
         match press {
             Some((true, x, y)) => {
                 let scale = f64::from(window.scale_factor());
-                with_app(|a| {
+                with_app(move |a| {
                     a.user_active();
-                    a.osk_kept = false;
+                    a.choices.osk_kept = false;
                     if let Some(ui) = a.ui() {
                         ui.global::<crate::Focus>().set_visible(false);
                     }
@@ -464,7 +415,7 @@ pub(super) fn watch_pointer(ui: &AppWindow) {
             Some((false, _, y)) => {
                 let y = y as f32 / window.scale_factor();
                 slint::Timer::single_shot(std::time::Duration::ZERO, move || {
-                    with_app(|a| a.tap_released(y));
+                    with_app(move |a| a.tap_released(y));
                 });
             }
             None => {}

@@ -1,5 +1,5 @@
 mod cards;
-mod files;
+pub(super) mod files;
 mod home;
 mod library;
 mod search;

@@ -20,8 +20,8 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use mio_http::blob::{fnv64, load_json as load, save_json as save};
-use mio_store::Store;
+use mio_store::{Store, load_json as load, save_json as save};
+use mio_util::hash::fnv64;
 use serde::{Deserialize, Serialize};
 
 pub use api::{Airing, Filter};

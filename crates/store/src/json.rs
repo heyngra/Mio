@@ -1,15 +1,7 @@
-use mio_store::Store;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-pub fn fnv64(text: &str) -> u64 {
-    let mut hash = 0xcbf2_9ce4_8422_2325u64;
-    for byte in text.bytes() {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0100_0000_01b3);
-    }
-    hash
-}
+use crate::Store;
 
 pub fn load_json<T: DeserializeOwned>(store: &dyn Store, name: &str) -> Option<T> {
     let bytes = store.blob(name).ok().flatten()?;
@@ -31,15 +23,8 @@ pub fn save_json<T: Serialize>(store: &dyn Store, name: &str, value: &T) {
 mod tests {
     use std::sync::Arc;
 
-    use mio_store::MemoryStore;
-
     use super::*;
-
-    #[test]
-    fn the_hash_is_fnv_1a_64() {
-        assert_eq!(fnv64(""), 0xcbf2_9ce4_8422_2325);
-        assert_eq!(fnv64("a"), 0xaf63_dc4c_8601_ec8c);
-    }
+    use crate::MemoryStore;
 
     #[test]
     fn json_survives_a_round_trip_and_garbage_reads_as_missing() {

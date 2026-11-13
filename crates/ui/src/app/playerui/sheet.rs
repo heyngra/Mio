@@ -42,7 +42,10 @@ impl App {
             let Some(mut data) = model.row_data(i) else {
                 continue;
             };
-            data.thumb = self.meta.image(&row.still, mio_anilist::ArtKind::Still);
+            data.thumb = self
+                .meta
+                .data
+                .image(&row.still, mio_anilist::ArtKind::Still);
             if row.marker != Marker::None {
                 data.badge = data.icon.clone();
             }
@@ -52,21 +55,25 @@ impl App {
     }
 
     pub(super) fn stream_show(&self) -> Option<(i64, u32, &mio_anilist::Show)> {
-        let playing = self.playing.as_ref().filter(|p| p.stream)?;
+        let playing = self.live.playing.as_ref().filter(|p| p.stream)?;
         let (id, episode) = playing.key.parse_al()?;
-        let show = self.meta.by_id(id)?;
+        let show = self.meta.data.by_id(id)?;
         (crate::stream::stream_episode_count(show.aired(), show.episodes, episode) > 1)
             .then_some((id, episode, show))
     }
 
     pub(super) fn has_episodes(&self) -> bool {
-        self.playing.as_ref().is_some_and(|p| p.series.is_some()) || self.stream_show().is_some()
+        self.live
+            .playing
+            .as_ref()
+            .is_some_and(|p| p.series.is_some())
+            || self.stream_show().is_some()
     }
 
     pub(super) fn available_menu(&self, menu: Menu) -> Menu {
         if menu != Menu::Episodes || self.has_episodes() {
             menu
-        } else if self.pstate.sub_tracks.is_empty() {
+        } else if self.live.state.sub_tracks.is_empty() {
             Menu::Audio
         } else {
             Menu::Subs
@@ -129,8 +136,10 @@ impl App {
                     row.progress = self
                         .player
                         .position()
-                        .filter(|_| self.pstate.duration > 0.0)
-                        .map(|position| (position / self.pstate.duration).clamp(0.0, 1.0) as f32);
+                        .filter(|_| self.live.state.duration > 0.0)
+                        .map(|position| {
+                            (position / self.live.state.duration).clamp(0.0, 1.0) as f32
+                        });
                     row.marker(Marker::Accent).icon("audio-lines")
                 } else if done && !row.still.is_empty() {
                     row.marker(Marker::Dim).icon("circle-check")
@@ -182,8 +191,10 @@ impl App {
 
     pub(super) fn open_subtitle_files(&mut self) {
         let places: Vec<_> = self.places().into_iter().filter(|p| !p.locked).collect();
+        self.request_places();
         let mut browser = BrowserState::new(BrowseMode::PickSubtitle, places);
         let folder = self
+            .live
             .playing
             .as_ref()
             .filter(|p| !p.stream)
@@ -193,6 +204,17 @@ impl App {
             browser.enter_dir(dir);
         }
         self.view.sub_files = Some(browser);
+        self.subtitle_files_moved();
+    }
+
+    pub(in crate::app) fn subtitle_places(&mut self, places: Vec<mio_sources::drives::Place>) {
+        let Some(browser) = &mut self.view.sub_files else {
+            return;
+        };
+        if browser.location != crate::browser::Location::Places {
+            return;
+        }
+        browser.set_places(places.into_iter().filter(|p| !p.locked).collect());
         self.subtitle_files_moved();
     }
 
@@ -210,7 +232,7 @@ impl App {
 
     pub(super) fn close_subtitle_files(&mut self) {
         self.view.sub_files = None;
-        let nav = Menu::Subs.nav(&self.pstate);
+        let nav = Menu::Subs.nav(&self.live.state);
         if let Some((_, current)) = &mut self.view.menu {
             *current = nav;
         }
@@ -259,6 +281,7 @@ impl App {
                     return stream;
                 }
                 let Some(series) = self
+                    .live
                     .playing
                     .as_ref()
                     .and_then(|p| p.series)
@@ -278,7 +301,7 @@ impl App {
                 );
                 state.apply_list(
                     series.1,
-                    |e| super::super::listwrite::list_key(&self.meta, series.1, e),
+                    |e| super::super::listwrite::list_key(&self.meta.data, series.1, e),
                     |show, n| self.list_watched(show, n),
                     |show| {
                         self.list_entry(show).is_some_and(|e| {
@@ -290,7 +313,7 @@ impl App {
                         })
                     },
                 );
-                let current = self.playing.as_ref().map(|p| &p.key);
+                let current = self.live.playing.as_ref().map(|p| &p.key);
                 let watched = state
                     .states
                     .iter()
@@ -332,7 +355,7 @@ impl App {
                 } else {
                     ""
                 };
-                (menu.rows(&self.pstate), heading.into(), note.into())
+                (menu.rows(&self.live.state), heading.into(), note.into())
             }
             Menu::Video => (
                 Vec::new(),
@@ -355,7 +378,7 @@ impl App {
         if self.view.sub_files.is_some() {
             return (Vec::new(), Vec::new(), Vec::new());
         }
-        let t = &self.tune;
+        let t = &self.live.tune;
         let step = |label: &str, value: String| StepData {
             label: label.into(),
             value: value.into(),
@@ -415,9 +438,9 @@ impl App {
         if menu == Menu::Episodes
             && let Some((id, ..)) = self.stream_show()
         {
-            self.meta.open(id);
+            self.meta.data.open(id);
         }
-        let mut nav = menu.nav(&self.pstate);
+        let mut nav = menu.nav(&self.live.state);
         if menu == Menu::Episodes {
             let rows = self.sheet_rows(menu).0;
             nav = ListNav::new(rows.len());
@@ -445,7 +468,7 @@ impl App {
             return;
         }
         let nav = match &self.view.menu {
-            Some((menu @ (Menu::Subs | Menu::Audio), _)) => menu.nav(&self.pstate),
+            Some((menu @ (Menu::Subs | Menu::Audio), _)) => menu.nav(&self.live.state),
             _ => return,
         };
         if let Some((_, current)) = &mut self.view.menu {
@@ -469,11 +492,11 @@ impl App {
             self.subtitle_file_picked(index);
             return;
         }
-        if menu == Menu::Subs && index == self.pstate.sub_tracks.len() + 1 {
+        if menu == Menu::Subs && index == self.live.state.sub_tracks.len() + 1 {
             self.open_subtitle_files();
             return;
         }
-        let state = &self.pstate;
+        let state = &self.live.state;
         match menu {
             Menu::Audio => self
                 .player
@@ -500,6 +523,7 @@ impl App {
                     return;
                 }
                 let target = self
+                    .live
                     .playing
                     .as_ref()
                     .and_then(|p| p.series)
@@ -522,35 +546,37 @@ impl App {
         };
         match (menu, index) {
             (Menu::Subs, 0) => {
-                self.tune.step_sub_delay(direction);
+                self.live.tune.step_sub_delay(direction);
                 self.player.set_property(
                     "sub-delay",
-                    (self.tune.sub_delay as f64 / 1000.0).to_string(),
+                    (self.live.tune.sub_delay as f64 / 1000.0).to_string(),
                 );
             }
             (Menu::Subs, _) => {
-                self.tune.step_sub_size(direction);
-                self.player
-                    .set_property("sub-scale", (self.tune.sub_size as f64 / 100.0).to_string());
+                self.live.tune.step_sub_size(direction);
+                self.player.set_property(
+                    "sub-scale",
+                    (self.live.tune.sub_size as f64 / 100.0).to_string(),
+                );
             }
             (Menu::Audio, 1) => {
-                self.tune.step_boost(direction);
+                self.live.tune.step_boost(direction);
                 self.boost_changed();
             }
             (Menu::Audio, _) => {
                 if direction == 0 {
-                    self.tune.audio_delay = 0;
+                    self.live.tune.audio_delay = 0;
                 } else {
-                    self.tune.step_audio_delay(direction);
+                    self.live.tune.step_audio_delay(direction);
                 }
                 self.player.set_property(
                     "audio-delay",
-                    (self.tune.audio_delay as f64 / 1000.0).to_string(),
+                    (self.live.tune.audio_delay as f64 / 1000.0).to_string(),
                 );
                 self.output_delay_changed();
             }
             (Menu::Video, _) => {
-                self.tune.step_zoom(direction);
+                self.live.tune.step_zoom(direction);
                 self.apply_tune();
             }
             _ => {}
@@ -561,12 +587,12 @@ impl App {
     pub(crate) fn sheet_option(&mut self, index: usize, choice: usize) {
         match self.view.menu.as_ref().map(|(m, _)| *m) {
             Some(Menu::Subs) if index == 0 => {
-                self.tune.sub_pos = choice.min(2);
+                self.live.tune.sub_pos = choice.min(2);
                 self.view.raised = None;
                 self.raise_subtitles(self.overlay_visible());
             }
             Some(Menu::Video) if index == 0 => {
-                self.tune.aspect = choice.min(ASPECTS.len() - 1);
+                self.live.tune.aspect = choice.min(ASPECTS.len() - 1);
                 self.apply_tune();
             }
             _ => {}
@@ -576,9 +602,9 @@ impl App {
 
     pub(crate) fn sheet_switch(&mut self, index: usize, on: bool) {
         match (self.view.menu.as_ref().map(|(m, _)| *m), index) {
-            (Some(Menu::Subs), 0) => self.tune.override_styling = on,
-            (Some(Menu::Video), 0) => self.tune.deband = on,
-            (Some(Menu::Video), 1) => self.tune.deinterlace = on,
+            (Some(Menu::Subs), 0) => self.live.tune.override_styling = on,
+            (Some(Menu::Video), 0) => self.live.tune.deband = on,
+            (Some(Menu::Video), 1) => self.live.tune.deinterlace = on,
             _ => return,
         }
         self.apply_tune();

@@ -53,7 +53,7 @@ pub(super) fn close(mut rows: Vec<SettingsRowData>) -> Vec<SettingsRowData> {
 impl App {
     pub(super) fn first_run_view(&self) -> bool {
         match self.screen {
-            Screen::Wifi if self.password_for.is_some() => true,
+            Screen::Wifi if self.net.password_for.is_some() => true,
             Screen::Keyboard | Screen::Theme | Screen::Wifi | Screen::SignInStep => {
                 self.onboarding.is_some()
             }
@@ -62,7 +62,7 @@ impl App {
     }
 
     pub(super) fn password_card(&self) -> bool {
-        self.screen == Screen::Wifi && self.password_for.is_some()
+        self.screen == Screen::Wifi && self.net.password_for.is_some()
     }
 
     pub(super) fn sync_onboarding(&mut self) {
@@ -76,6 +76,7 @@ impl App {
             Vec::new()
         };
         if let Some(network) = self
+            .net
             .password_for
             .clone()
             .filter(|_| self.screen == Screen::Wifi)
@@ -86,13 +87,13 @@ impl App {
                 _ => "strong signal",
             };
             let shown = |part: &str| {
-                if self.show_password {
+                if self.net.show_password {
                     part.to_string()
                 } else {
                     "\u{2022}".repeat(part.chars().count())
                 }
             };
-            let caret = self.pw_caret.min(self.search.query.chars().count());
+            let caret = self.net.pw_caret.min(self.search.query.chars().count());
             let split = self
                 .search
                 .query
@@ -103,7 +104,7 @@ impl App {
                 shown(&self.search.query[..split]),
                 shown(&self.search.query[split..]),
             );
-            let error = self.wifi.error.as_deref().map_or(String::new(), |e| {
+            let error = self.net.list.error.as_deref().map_or(String::new(), |e| {
                 e.strip_prefix(&format!("{}: ", network.ssid))
                     .unwrap_or(e)
                     .to_string()
@@ -116,10 +117,10 @@ impl App {
             g.set_detail(format!("Secured \u{b7} {signal}").into());
             g.set_value(value.into());
             g.set_after(after.into());
-            g.set_revealed(self.show_password);
+            g.set_revealed(self.net.show_password);
             g.set_error(error.into());
             g.set_join(
-                if self.wifi.busy.is_some() {
+                if self.net.list.busy.is_some() {
                     "Joining..."
                 } else {
                     "Join"
@@ -146,22 +147,23 @@ impl App {
                         .map(|(i, l)| choice(i, "keyboard", l.name, "", l.code == current, false))
                         .collect(),
                 );
-                selected = self.layouts.index() as i32;
+                selected = self.choices.layouts.index() as i32;
                 0
             }
             Step::Wifi => {
-                if self.wifi.networks.is_empty() {
+                if self.net.list.networks.is_empty() {
                     rows = close(vec![choice(
                         0,
                         "wifi-low",
-                        &self.wifi.note(),
+                        &self.net.list.note(),
                         "",
                         false,
                         false,
                     )]);
                 } else {
                     rows = close(
-                        self.wifi
+                        self.net
+                            .list
                             .networks
                             .iter()
                             .enumerate()
@@ -180,16 +182,17 @@ impl App {
                             })
                             .collect(),
                     );
-                    selected = if self.wifi_picked {
-                        self.wifi.nav.index() as i32
+                    selected = if self.net.picked {
+                        self.net.list.nav.index() as i32
                     } else {
                         -1
                     };
                     note = self
-                        .wifi
+                        .net
+                        .list
                         .busy
                         .clone()
-                        .or_else(|| self.wifi.error.clone())
+                        .or_else(|| self.net.list.error.clone())
                         .unwrap_or_default();
                 }
                 1
@@ -206,7 +209,7 @@ impl App {
         g.set_labels(ModelRc::new(VecModel::from(labels)));
         g.set_rows(ModelRc::new(VecModel::from(rows)));
         g.set_selected(selected);
-        g.set_typed(self.kb_test.as_str().into());
+        g.set_typed(self.choices.kb_test.as_str().into());
         g.set_osk(self.layout_osk());
         g.set_note(note.into());
         g.set_can_back(at > 0);
@@ -234,10 +237,10 @@ impl App {
         if self.ignore_input {
             return;
         }
-        if self.screen == Screen::Wifi && !(self.wifi_picked && self.wifi.nav.index() == index) {
-            if index < self.wifi.networks.len() {
-                self.wifi.nav.select(index);
-                self.wifi_picked = true;
+        if self.screen == Screen::Wifi && !(self.net.picked && self.net.list.nav.index() == index) {
+            if index < self.net.list.networks.len() {
+                self.net.list.nav.select(index);
+                self.net.picked = true;
                 self.show_screen();
             }
             return;
@@ -248,15 +251,18 @@ impl App {
     }
 
     pub(super) fn layout_osk(&self) -> bool {
-        self.kb_osk && self.onboarding == Some(Step::Layout) && self.screen == Screen::Keyboard
+        self.choices.kb_osk
+            && self.onboarding == Some(Step::Layout)
+            && self.screen == Screen::Keyboard
     }
 
     fn picked_network(&self) -> Option<usize> {
-        if self.onboarding != Some(Step::Wifi) || self.screen != Screen::Wifi || !self.wifi_picked {
+        if self.onboarding != Some(Step::Wifi) || self.screen != Screen::Wifi || !self.net.picked {
             return None;
         }
-        let i = self.wifi.nav.index();
-        self.wifi
+        let i = self.net.list.nav.index();
+        self.net
+            .list
             .networks
             .get(i)
             .filter(|n| !n.connected)
@@ -282,10 +288,10 @@ impl App {
             return false;
         }
         match input.key {
-            Key::Char(c) if !c.is_control() => self.kb_test.push(c),
-            Key::Space => self.kb_test.push(' '),
+            Key::Char(c) if !c.is_control() => self.choices.kb_test.push(c),
+            Key::Space => self.choices.kb_test.push(' '),
             Key::Backspace => {
-                self.kb_test.pop();
+                self.choices.kb_test.pop();
             }
             _ => return false,
         }
@@ -297,31 +303,31 @@ impl App {
 pub(super) fn wire(ui: &crate::AppWindow) {
     let g = ui.global::<Onboarding>();
     g.on_row_picked(|i| {
-        with_app(|a| a.onboarding_row(i as usize));
+        with_app(move |a| a.onboarding_row(i as usize));
     });
     g.on_blank(|| {
-        with_app(|a| {
-            if a.wifi_picked {
-                a.wifi_picked = false;
+        with_app(move |a| {
+            if a.net.picked {
+                a.net.picked = false;
                 a.show_screen();
             }
         });
     });
     g.on_theme_picked(|i| {
-        with_app(|a| {
-            a.theme_nav.select(i as usize);
+        with_app(move |a| {
+            a.choices.theme_nav.select(i as usize);
             a.pick_theme(i as usize);
             a.show_screen();
         });
     });
     g.on_account_tapped(|i| {
-        with_app(|a| {
+        with_app(move |a| {
             a.accounts.nav.select(i as usize);
             a.account_action(i as usize);
         });
     });
     g.on_step_picked(|i| {
-        with_app(|a| a.onboarding_goto(i as usize));
+        with_app(move |a| a.onboarding_goto(i as usize));
     });
     g.on_back(|| {
         with_app(App::onboarding_back);
@@ -330,9 +336,9 @@ pub(super) fn wire(ui: &crate::AppWindow) {
         with_app(App::onboarding_next);
     });
     g.on_next(|| {
-        with_app(|a| {
+        with_app(move |a| {
             if a.password_card() {
-                a.osk_kept = true;
+                a.choices.osk_kept = true;
                 a.submit_password();
             } else if let Some(i) = a.picked_network() {
                 let action = a.activate(i);
@@ -343,22 +349,22 @@ pub(super) fn wire(ui: &crate::AppWindow) {
         });
     });
     g.on_reveal(|| {
-        with_app(|a| {
-            a.show_password = !a.show_password;
-            a.osk_kept = true;
+        with_app(move |a| {
+            a.net.show_password = !a.net.show_password;
+            a.choices.osk_kept = true;
             a.show_screen();
         });
     });
     g.on_field(|| {
-        with_app(|a| {
+        with_app(move |a| {
             if a.onboarding == Some(Step::Layout) && a.screen == Screen::Keyboard {
-                a.kb_osk = true;
-                a.osk_kept = true;
+                a.choices.kb_osk = true;
+                a.choices.osk_kept = true;
                 a.show_screen();
-            } else if a.password_card() && a.wifi.busy.is_none() {
+            } else if a.password_card() && a.net.list.busy.is_none() {
                 a.search.typing = true;
                 a.search.osk = true;
-                a.osk_kept = true;
+                a.choices.osk_kept = true;
                 a.show_screen();
             }
         });

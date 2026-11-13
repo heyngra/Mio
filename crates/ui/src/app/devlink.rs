@@ -136,7 +136,7 @@ impl App {
             return;
         }
         self.devlink.retry.start(TimerMode::SingleShot, RETRY, || {
-            with_app(|app| {
+            with_app(move |app| {
                 if app.developer {
                     app.dev_connect();
                 }
@@ -235,7 +235,7 @@ Code {code}"
                                 .dispatch_event(WindowEvent::KeyReleased { text });
                         }
                     }
-                    with_app(|app| {
+                    with_app(move |app| {
                         app.dev_send(&ToDevd::Reply {
                             id,
                             data: serde_json::json!({ "typed": true }),
