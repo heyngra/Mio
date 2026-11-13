@@ -154,6 +154,14 @@ impl Store for AliasStore {
         self.inner.is_full()
     }
 
+    fn flush(&self) -> Result<()> {
+        self.inner.flush()
+    }
+
+    fn last_error(&self) -> Option<String> {
+        self.inner.last_error()
+    }
+
     fn detach(&self) {
         self.inner.detach();
     }

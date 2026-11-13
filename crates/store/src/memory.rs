@@ -32,6 +32,52 @@ impl MemoryStore {
     }
 }
 
+impl MemoryStore {
+    pub(crate) fn put_watch(&self, record: &WatchRecord) -> bool {
+        let mut data = self.data();
+        if data.watch.get(&record.key) == Some(record) {
+            return false;
+        }
+        data.watch.insert(record.key.clone(), record.clone());
+        true
+    }
+
+    pub(crate) fn drop_watch(&self, key: &MediaKey) -> bool {
+        self.data().watch.remove(key).is_some()
+    }
+
+    pub(crate) fn put_folder(&self, path: &Path) -> bool {
+        let path = folder_string(path);
+        let mut data = self.data();
+        if data.folders.contains(&path) {
+            return false;
+        }
+        data.folders.push(path);
+        true
+    }
+
+    pub(crate) fn drop_folder(&self, path: &Path) -> bool {
+        let path = folder_string(path);
+        let mut data = self.data();
+        let before = data.folders.len();
+        data.folders.retain(|folder| *folder != path);
+        data.folders.len() != before
+    }
+
+    pub(crate) fn put_setting(&self, name: &str, value: &str) -> bool {
+        let mut data = self.data();
+        if data.settings.get(name).is_some_and(|old| old == value) {
+            return false;
+        }
+        data.settings.insert(name.to_owned(), value.to_owned());
+        true
+    }
+
+    pub(crate) fn drop_setting(&self, name: &str) -> bool {
+        self.data().settings.remove(name).is_some()
+    }
+}
+
 impl Store for MemoryStore {
     fn is_persistent(&self) -> bool {
         false
@@ -42,7 +88,7 @@ impl Store for MemoryStore {
     }
 
     fn save_watch(&self, record: &WatchRecord) -> Result<()> {
-        self.data().watch.insert(record.key.clone(), record.clone());
+        self.put_watch(record);
         Ok(())
     }
 
@@ -58,7 +104,7 @@ impl Store for MemoryStore {
     }
 
     fn forget_watch(&self, key: &MediaKey) -> Result<()> {
-        self.data().watch.remove(key);
+        self.drop_watch(key);
         Ok(())
     }
 
@@ -67,17 +113,12 @@ impl Store for MemoryStore {
     }
 
     fn add_folder(&self, path: PathBuf) -> Result<()> {
-        let path = folder_string(&path);
-        let mut data = self.data();
-        if !data.folders.contains(&path) {
-            data.folders.push(path);
-        }
+        self.put_folder(&path);
         Ok(())
     }
 
     fn remove_folder(&self, path: &Path) -> Result<()> {
-        let path = folder_string(path);
-        self.data().folders.retain(|folder| *folder != path);
+        self.drop_folder(path);
         Ok(())
     }
 
@@ -86,14 +127,12 @@ impl Store for MemoryStore {
     }
 
     fn set_setting(&self, name: &str, value: &str) -> Result<()> {
-        self.data()
-            .settings
-            .insert(name.to_owned(), value.to_owned());
+        self.put_setting(name, value);
         Ok(())
     }
 
     fn remove_setting(&self, name: &str) -> Result<()> {
-        self.data().settings.remove(name);
+        self.drop_setting(name);
         Ok(())
     }
 

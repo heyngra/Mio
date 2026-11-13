@@ -551,6 +551,7 @@ impl App {
             return;
         }
         self.ejecting = true;
+        self.flush_store();
         self.store.detach();
         self.notice = "Ejecting...".into();
         self.show_screen();

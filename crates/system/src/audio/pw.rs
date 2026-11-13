@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::Cursor;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use pipewire as pw;
 use pw::device::{Device, DeviceChangeMask, DeviceListener};
@@ -17,6 +17,10 @@ use spa::pod::{Object, Pod, Property, Value, ValueArray};
 use spa::sys as ss;
 
 use super::{Kind, OnChange, Output, to_cubic, to_linear};
+
+const RETRY_MIN: Duration = Duration::from_secs(1);
+const RETRY_MAX: Duration = Duration::from_secs(60);
+const RETRY_STABLE: Duration = Duration::from_secs(10);
 
 pub enum Cmd {
     Select(String),
@@ -88,7 +92,9 @@ fn run(rx: pw::channel::Receiver<Cmd>, on_change: OnChange) {
     pw::init();
     let on_change: Rc<OnChange> = Rc::new(on_change);
     let mut rx = Some(rx);
+    let mut wait = RETRY_MIN;
     loop {
+        let started = Instant::now();
         match session(rx.take().expect("receiver"), on_change.clone()) {
             Ok(back) => rx = Some(back),
             Err(e) => {
@@ -96,7 +102,12 @@ fn run(rx: pw::channel::Receiver<Cmd>, on_change: OnChange) {
                 return;
             }
         }
-        std::thread::sleep(Duration::from_secs(1));
+        wait = if started.elapsed() > RETRY_STABLE {
+            RETRY_MIN
+        } else {
+            (wait * 2).min(RETRY_MAX)
+        };
+        std::thread::sleep(wait);
     }
 }
 
