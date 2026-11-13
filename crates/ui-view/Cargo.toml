@@ -12,7 +12,7 @@ dev-tree = []
 x11 = ["slint/backend-winit-x11"]
 
 [dependencies]
-slint = { version = "1.18", default-features = false, features = ["std", "compat-1-2", "renderer-femtovg", "backend-winit", "backend-winit-wayland", "raw-window-handle-06", "unstable-winit-030"] }
+slint.workspace = true
 
 [build-dependencies]
 slint-build = "1.18"

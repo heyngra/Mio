@@ -16,8 +16,8 @@ impl App {
         let (c1, c2) = art::colors(&h.title);
         let series = h.series.and_then(|i| self.library.series.get(i));
         let show = match h.show {
-            Some(id) => self.meta.full(id),
-            None => series.and_then(|s| self.meta.series(s)),
+            Some(id) => self.meta.data.full(id),
+            None => series.and_then(|s| self.meta.data.series(s)),
         };
         let episodes = series.map_or(0, |s| s.episodes.len());
         HeroData {
@@ -36,7 +36,7 @@ impl App {
                 .into(),
             play: h.play.clone().into(),
             banner: show.map_or_else(Image::default, |s| {
-                self.meta.image(&s.banner, ArtKind::Banner)
+                self.meta.data.image(&s.banner, ArtKind::Banner)
             }),
             c1: art::color(c1),
             c2: art::color(c2),
@@ -133,7 +133,8 @@ impl App {
                 self.search.osk = false;
                 let mut query = self.search.query.clone();
                 query.push(c);
-                self.set_query(query);
+                self.apply_query(query);
+                self.show_screen();
                 None
             }
             _ => None,
@@ -175,7 +176,7 @@ impl App {
     }
 
     pub(super) fn turn_hero(&mut self) {
-        if self.screen != Screen::Home || self.ignore_input || self.card_menu.is_some() {
+        if self.screen != Screen::Home || self.ignore_input || self.modals.card_menu.is_some() {
             return;
         }
         self.request_turn(1);

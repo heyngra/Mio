@@ -18,6 +18,30 @@ fn on_map((lat, lon): (f32, f32)) -> (f32, f32) {
     )
 }
 
+pub(super) struct Choices {
+    pub(super) zones: Vec<mio_system::timezone::Zone>,
+    pub(super) tz_nav: ListNav,
+    pub(super) theme_nav: ListNav,
+    pub(super) layouts: ListNav,
+    pub(super) kb_test: String,
+    pub(super) kb_osk: bool,
+    pub(super) osk_kept: bool,
+}
+
+impl Choices {
+    pub(super) fn new() -> Self {
+        Self {
+            zones: Vec::new(),
+            tz_nav: ListNav::new(0),
+            theme_nav: ListNav::default(),
+            layouts: ListNav::new(mio_system::LAYOUTS.len()),
+            kb_test: String::new(),
+            kb_osk: false,
+            osk_kept: false,
+        }
+    }
+}
+
 impl App {
     pub(super) fn choice_view(&self) -> bool {
         (self.screen == Screen::Keyboard && self.onboarding.is_none())
@@ -33,27 +57,27 @@ impl App {
     }
 
     pub(super) fn open_timezones(&mut self) {
-        self.zones = timezone::zones();
+        self.choices.zones = timezone::zones();
         let current = timezone::current();
         let current = current.trim_start_matches("Etc/");
-        self.tz_nav = ListNav::new(self.zones.len());
-        if let Some(at) = self.zones.iter().position(|z| z.name == current) {
-            self.tz_nav.select(at);
+        self.choices.tz_nav = ListNav::new(self.choices.zones.len());
+        if let Some(at) = self.choices.zones.iter().position(|z| z.name == current) {
+            self.choices.tz_nav.select(at);
         }
         self.screen = Screen::Timezone;
         self.show_screen();
     }
 
     pub(super) fn select_timezone(&mut self, index: usize, save: bool) {
-        let Some(zone) = self.zones.get(index) else {
+        let Some(zone) = self.choices.zones.get(index) else {
             return;
         };
         let name = zone.name.clone();
         if save && let Err(e) = self.store.set_setting("timezone", &name) {
             eprintln!("mio: cannot save the time zone: {e:#}");
         }
-        if self.tz_nav.index() != index || timezone::current() != name {
-            self.tz_nav.select(index);
+        if self.choices.tz_nav.index() != index || timezone::current() != name {
+            self.choices.tz_nav.select(index);
             timezone::apply(&name);
             self.sync_status();
             self.sync_timezone();
@@ -63,7 +87,7 @@ impl App {
     fn map_tapped(&mut self, x: f32, y: f32, done: bool) {
         let lon = x.clamp(0.0, 1.0) * 360.0 - 180.0;
         let lat = MAP_TOP - y.clamp(0.0, 1.0) * (MAP_TOP - MAP_BOTTOM);
-        if let Some(i) = timezone::nearest(&self.zones, lat, lon) {
+        if let Some(i) = timezone::nearest(&self.choices.zones, lat, lon) {
             self.select_timezone(i, done);
         }
     }
@@ -72,7 +96,7 @@ impl App {
         if input.is_back() {
             return Some(Action::Back);
         }
-        let from = self.tz_nav.index();
+        let from = self.choices.tz_nav.index();
         let (dlat, dlon) = match input.key {
             Key::Left => (0, -1),
             Key::Right => (0, 1),
@@ -80,8 +104,9 @@ impl App {
             Key::Down => (-1, 0),
             _ => return None,
         };
-        let to = timezone::step(&self.zones, from, dlat, dlon).or_else(|| {
-            self.zones
+        let to = timezone::step(&self.choices.zones, from, dlat, dlon).or_else(|| {
+            self.choices
+                .zones
                 .get(from)
                 .is_some_and(|z| z.at.is_none())
                 .then_some(from + 1)
@@ -93,16 +118,16 @@ impl App {
     }
 
     fn step_timezone(&mut self, dir: i32) {
-        let n = self.zones.len() as i64;
+        let n = self.choices.zones.len() as i64;
         if n == 0 {
             return;
         }
-        let to = (self.tz_nav.index() as i64 + dir as i64).rem_euclid(n) as usize;
+        let to = (self.choices.tz_nav.index() as i64 + dir as i64).rem_euclid(n) as usize;
         self.select_timezone(to, true);
     }
 
     fn pick_utc(&mut self) {
-        if let Some(i) = self.zones.iter().position(|z| z.name == "UTC") {
+        if let Some(i) = self.choices.zones.iter().position(|z| z.name == "UTC") {
             self.select_timezone(i, true);
         }
     }
@@ -119,9 +144,10 @@ impl App {
         }
         let Some(ui) = self.ui() else { return };
         let g = ui.global::<TimezoneMap>();
-        let cities = self.zones.iter().filter(|z| z.at.is_some()).count();
+        let cities = self.choices.zones.iter().filter(|z| z.at.is_some()).count();
         if g.get_dots().row_count() != cities {
             let dots: Vec<MapDot> = self
+                .choices
                 .zones
                 .iter()
                 .filter_map(|z| z.at)
@@ -132,7 +158,7 @@ impl App {
                 .collect();
             g.set_dots(ModelRc::new(VecModel::from(dots)));
         }
-        let zone = self.zones.get(self.tz_nav.index());
+        let zone = self.choices.zones.get(self.choices.tz_nav.index());
         let (x, y) = zone.and_then(|z| z.at).map_or((-1.0, -1.0), on_map);
         g.set_picked_x(x);
         g.set_picked_y(y);
@@ -168,29 +194,29 @@ impl App {
         g.set_heading("Keyboard layout".into());
         g.set_sub("".into());
         g.set_rows(ModelRc::new(VecModel::from(close(rows))));
-        g.set_selected(self.layouts.index() as i32);
+        g.set_selected(self.choices.layouts.index() as i32);
     }
 }
 
 pub(super) fn wire(ui: &crate::AppWindow) {
     let g = ui.global::<Choice>();
     g.on_picked(|i| {
-        with_app(|a| a.choice_picked(i as usize));
+        with_app(move |a| a.choice_picked(i as usize));
     });
     g.on_back(|| {
-        with_app(|a| a.handle(Action::Back));
+        with_app(move |a| a.handle(Action::Back));
     });
     let t = ui.global::<TimezoneMap>();
     t.on_tapped(|x, y, done| {
-        with_app(|a| a.map_tapped(x, y, done));
+        with_app(move |a| a.map_tapped(x, y, done));
     });
     t.on_step(|dir| {
-        with_app(|a| a.step_timezone(dir));
+        with_app(move |a| a.step_timezone(dir));
     });
     t.on_utc(|| {
         with_app(App::pick_utc);
     });
     t.on_back(|| {
-        with_app(|a| a.handle(Action::Back));
+        with_app(move |a| a.handle(Action::Back));
     });
 }

@@ -214,7 +214,7 @@ impl App {
     }
 
     pub(crate) fn torrent_subtitles_next(&mut self) {
-        if !self.pstate.loaded || !self.torrent_playing() {
+        if !self.live.state.loaded || !self.torrent_playing() {
             return;
         }
         let (Some(engine), Some(due)) = (&self.torrents.engine, &mut self.torrents.subs) else {
@@ -241,6 +241,7 @@ impl App {
         result: Result<Vec<u8>, String>,
     ) {
         if !self
+            .live
             .playing
             .as_ref()
             .is_some_and(|p| p.stream && p.key == *key)
@@ -260,7 +261,7 @@ impl App {
     }
 
     pub(crate) fn feed_torrent_position(&mut self) {
-        let (position, duration) = (self.player.position(), self.pstate.duration);
+        let (position, duration) = (self.player.position(), self.live.state.duration);
         let (Some(engine), Some(current)) = (&self.torrents.engine, &mut self.torrents.current)
         else {
             return;
@@ -273,7 +274,7 @@ impl App {
     }
 
     pub(crate) fn torrent_playing(&self) -> bool {
-        self.playing.as_ref().is_some_and(|p| p.stream)
+        self.live.playing.as_ref().is_some_and(|p| p.stream)
     }
 
     pub(crate) fn stream_buffer(&self) -> Option<StreamBuffer> {
@@ -329,7 +330,7 @@ impl App {
         file: usize,
         target: Option<&Target>,
     ) -> (MediaKey, i64) {
-        file_key(&self.meta, hash, path, file, target)
+        file_key(&self.meta.data, hash, path, file, target)
     }
 
     pub(super) fn stream_header(&self, current: &Current) -> ((String, String), Option<usize>) {
@@ -347,7 +348,7 @@ impl App {
     pub(super) fn hand_added_header(&self, key: &MediaKey, fallback: &str) -> (String, String) {
         let known = key
             .parse_al()
-            .and_then(|(id, n)| Some((self.meta.by_id(id)?.title().to_owned(), n)));
+            .and_then(|(id, n)| Some((self.meta.data.by_id(id)?.title().to_owned(), n)));
         match known {
             Some((title, n)) => (title, format!("E{n}")),
             None => (fallback.to_owned(), String::new()),

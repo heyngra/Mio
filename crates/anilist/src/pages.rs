@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use mio_http::blob::fnv64;
 use mio_store::Store;
+use mio_util::hash::fnv64;
 use serde::{Deserialize, Serialize};
 
 use crate::api::Filter;

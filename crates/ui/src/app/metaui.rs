@@ -11,6 +11,36 @@ const BATCH: Duration = Duration::from_millis(120);
 const RETRY: Duration = Duration::from_secs(90);
 const REFRESH: Duration = Duration::from_secs(3600);
 
+pub(super) struct MetaUi {
+    pub(super) data: crate::meta::Meta,
+    pub(super) timer: slint::Timer,
+    pub(super) retry_timer: slint::Timer,
+    pub(super) refresh_timer: slint::Timer,
+    pub(super) offline: bool,
+    pub(super) rebuild: bool,
+    pub(super) lists: Vec<Vec<std::sync::Arc<mio_anilist::Show>>>,
+    pub(super) lists_token: u64,
+    pub(super) lists_at: Option<std::time::Instant>,
+    pub(super) lists_failed: Option<std::time::Instant>,
+}
+
+impl MetaUi {
+    pub(super) fn new(data: crate::meta::Meta) -> Self {
+        Self {
+            data,
+            timer: slint::Timer::default(),
+            retry_timer: slint::Timer::default(),
+            refresh_timer: slint::Timer::default(),
+            offline: false,
+            rebuild: false,
+            lists: Vec::new(),
+            lists_token: 0,
+            lists_at: None,
+            lists_failed: None,
+        }
+    }
+}
+
 impl App {
     pub(super) fn meta_event(&mut self, event: Event) {
         let mut applied = false;
@@ -22,7 +52,7 @@ impl App {
                 more,
                 stale,
             } => {
-                self.meta_offline = stale;
+                self.meta.offline = stale;
                 if token == self.search_token() {
                     self.search_browsed(page, shows, more);
                 } else if token == self.shows_token() {
@@ -38,7 +68,7 @@ impl App {
                 done,
                 stale,
             } => {
-                self.meta_offline = stale;
+                self.meta.offline = stale;
                 self.schedule_loaded(token, airings, done, stale);
                 return;
             }
@@ -47,7 +77,7 @@ impl App {
                 lists,
                 fresh,
             } => {
-                if token == self.home_lists_token {
+                if token == self.meta.lists_token {
                     self.home_lists_loaded(lists, fresh);
                 }
                 return;
@@ -57,7 +87,7 @@ impl App {
                     self.search_failed();
                 } else if token == self.shows_token() {
                     self.shows_failed();
-                } else if token == self.home_lists_token {
+                } else if token == self.meta.lists_token {
                     self.home_lists_failed();
                 } else {
                     self.schedule_failed(token);
@@ -72,13 +102,13 @@ impl App {
                     .and_then(|state| self.library.series.get(state.index));
                 let ours = open.is_some_and(|series| {
                     list.iter()
-                        .any(|(key, show)| show.is_some() && self.meta.owns_key(series, key))
+                        .any(|(key, show)| show.is_some() && self.meta.data.owns_key(series, key))
                 });
                 let event = Event::Matched(list);
                 if ours {
-                    applied = self.meta.apply(event);
+                    applied = self.meta.data.apply(event);
                     if let Some(series) = open {
-                        self.meta.open_series(series);
+                        self.meta.data.open_series(series);
                     }
                     self.annotate_library();
                     Event::Matched(Vec::new())
@@ -91,11 +121,11 @@ impl App {
         };
         let offline = matches!(event, Event::Offline);
         if offline {
-            self.meta_offline = true;
+            self.meta.offline = true;
         } else if matches!(&event, Event::Updated(show) if show.full)
             || matches!(&event, Event::Browsed { .. } | Event::Shelves { .. })
         {
-            self.meta_offline = false;
+            self.meta.offline = false;
         }
         let matched = matches!(event, Event::Matched(_));
         let art = matches!(event, Event::Art { .. });
@@ -103,8 +133,8 @@ impl App {
             Event::Updated(show) if show.full => Some(show.id),
             _ => None,
         };
-        let changed = self.meta.apply(event) | applied;
-        self.meta_rebuild |= changed && !art;
+        let changed = self.meta.data.apply(event) | applied;
+        self.meta.rebuild |= changed && !art;
         if let Some(id) = updated {
             self.find_show_arrived(id);
             self.upnext_show_arrived(id);
@@ -113,17 +143,18 @@ impl App {
             self.refresh_keys();
             self.migrate_torrent_keys();
         }
-        if (changed || offline) && !self.meta_timer.running() {
-            self.meta_timer.start(TimerMode::SingleShot, BATCH, || {
+        if (changed || offline) && !self.meta.timer.running() {
+            self.meta.timer.start(TimerMode::SingleShot, BATCH, || {
                 with_app(App::meta_redraw);
             });
         }
-        if offline && !self.meta_retry_timer.running() {
-            self.meta_retry_timer
+        if offline && !self.meta.retry_timer.running() {
+            self.meta
+                .retry_timer
                 .start(TimerMode::SingleShot, RETRY, || {
-                    with_app(|app| {
-                        app.meta.retry(&app.library);
-                        app.meta_rebuild = true;
+                    with_app(move |app| {
+                        app.meta.data.retry(&app.library);
+                        app.meta.rebuild = true;
                         app.meta_redraw();
                     });
                 });
@@ -131,9 +162,9 @@ impl App {
     }
 
     pub(super) fn network_up(&mut self) {
-        self.meta.retry(&self.library);
+        self.meta.data.retry(&self.library);
         self.network_back();
-        self.meta_rebuild = true;
+        self.meta.rebuild = true;
         self.meta_redraw();
         self.find_online();
         self.accounts_online();
@@ -142,10 +173,11 @@ impl App {
     }
 
     pub(super) fn keep_meta_fresh(&mut self) {
-        if !self.meta_refresh_timer.running() {
-            self.meta_refresh_timer
+        if !self.meta.refresh_timer.running() {
+            self.meta
+                .refresh_timer
                 .start(TimerMode::Repeated, REFRESH, || {
-                    with_app(|app| app.meta.refresh());
+                    with_app(move |app| app.meta.data.refresh());
                 });
         }
     }
@@ -158,7 +190,7 @@ impl App {
             .flat_map(|s| {
                 s.episodes
                     .iter()
-                    .filter_map(|e| Some((e.file.key(), self.meta.episode_key(s, e)?)))
+                    .filter_map(|e| Some((e.file.key(), self.meta.data.episode_key(s, e)?)))
             })
             .collect();
         match self.aliases.align(pairs) {
@@ -169,28 +201,18 @@ impl App {
     }
 
     fn meta_redraw(&mut self) {
-        let rebuild = std::mem::take(&mut self.meta_rebuild);
-        match self.screen {
-            Screen::Home => {
-                if rebuild {
-                    self.rebuild_home();
-                }
-                self.sync_home();
+        let rebuild = std::mem::take(&mut self.meta.rebuild);
+        if rebuild {
+            match self.screen {
+                Screen::Home => self.rebuild_home(),
+                Screen::Series => self.series_rows_changed(),
+                _ => {}
             }
-            Screen::Library => self.sync_library(),
-            Screen::Series => {
-                if rebuild {
-                    self.series_rows_changed();
-                }
-                self.sync_series();
-            }
-            Screen::Preview => self.sync_preview(),
-            Screen::Shows => self.sync_shows(),
-            Screen::Search => self.sync_search(),
-            Screen::Schedule => self.sync_schedule(),
-            Screen::Torrents => self.sync_torrents(),
-            Screen::Player => self.episodes_changed(),
-            _ => {}
+        }
+        if self.screen == Screen::Player {
+            self.episodes_changed();
+        } else {
+            self.sync_screen(false);
         }
     }
 }

@@ -160,46 +160,46 @@ pub(super) struct EditState {
 pub(super) fn wire(ui: &crate::AppWindow) {
     let g = ui.global::<EditSheet>();
     g.on_tab_picked(|i| {
-        with_app(|a| a.edit_tab(i as usize));
+        with_app(move |a| a.edit_tab(i as usize));
     });
     g.on_status_clicked(|| {
-        with_app(|a| a.edit_activate(STATUS));
+        with_app(move |a| a.edit_activate(STATUS));
     });
     g.on_progress_step(|d| {
-        with_app(|a| a.edit_step(PROGRESS, d));
+        with_app(move |a| a.edit_step(PROGRESS, d));
     });
     g.on_score_step(|d| {
-        with_app(|a| a.edit_step(SCORE, d));
+        with_app(move |a| a.edit_step(SCORE, d));
     });
     g.on_repeat_step(|d| {
-        with_app(|a| a.edit_step(REPEAT, d));
+        with_app(move |a| a.edit_step(REPEAT, d));
     });
     g.on_score_set(|v| {
-        with_app(|a| a.edit_draft(|d, _| d.score = f64::from(v)));
+        with_app(move |a| a.edit_draft(|d, _| d.score = f64::from(v)));
     });
     g.on_started_clicked(|| {
-        with_app(|a| a.edit_activate(STARTED));
+        with_app(move |a| a.edit_activate(STARTED));
     });
     g.on_finished_clicked(|| {
-        with_app(|a| a.edit_activate(FINISHED));
+        with_app(move |a| a.edit_activate(FINISHED));
     });
     g.on_notes_clicked(|| {
-        with_app(|a| a.edit_osk(true));
+        with_app(move |a| a.edit_osk(true));
     });
     g.on_osk_typed(|text| {
-        with_app(|a| a.edit_osk_typed(text.as_str()));
+        with_app(move |a| a.edit_osk_typed(text.as_str()));
     });
     g.on_osk_close(|| {
-        with_app(|a| a.edit_osk(false));
+        with_app(move |a| a.edit_osk(false));
     });
     g.on_private_toggled(|| {
-        with_app(|a| a.edit_activate(PRIVATE));
+        with_app(move |a| a.edit_activate(PRIVATE));
     });
     g.on_same_toggled(|| {
-        with_app(|a| a.edit_activate(SAME));
+        with_app(move |a| a.edit_activate(SAME));
     });
     g.on_remove(|| {
-        with_app(|a| a.edit_activate(REMOVE));
+        with_app(move |a| a.edit_activate(REMOVE));
     });
     g.on_cancel(|| {
         with_app(App::close_edit);
@@ -294,7 +294,7 @@ impl App {
         };
         let provider = edit.tabs[edit.tab];
         let draft = &edit.drafts[edit.tab];
-        let show = self.meta.by_id(edit.target.show);
+        let show = self.meta.data.by_id(edit.target.show);
         let entry = edit.base.iter().flatten().next();
         let title = show
             .map(|s| s.title().to_string())
@@ -329,7 +329,7 @@ impl App {
         g.set_cover(if cover.is_empty() {
             slint::Image::default()
         } else {
-            self.meta.image(&cover, ArtKind::Cover)
+            self.meta.data.image(&cover, ArtKind::Cover)
         });
         g.set_tabs(ModelRc::new(VecModel::from(tabs)));
         g.set_tab(edit.tab as i32);

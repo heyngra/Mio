@@ -1,7 +1,6 @@
 use std::cell::OnceCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use mio_core::batch::{BatchFile, Wanted};
 use mio_core::media::MediaKey;
@@ -185,9 +184,7 @@ impl Torrents {
 }
 
 fn now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
+    mio_util::time::unix_now()
 }
 
 pub(super) fn watch_key(info_hash: &str, file_index: usize) -> MediaKey {

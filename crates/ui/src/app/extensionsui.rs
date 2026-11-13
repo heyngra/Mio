@@ -711,10 +711,10 @@ pub(super) fn wire(ui: &crate::AppWindow) {
     });
     let s = ui.global::<Settings>();
     s.on_row_switched(|id, on| {
-        with_app(|a| a.settings_switched(id as usize, on));
+        with_app(move |a| a.settings_switched(id as usize, on));
     });
     s.on_row_action(|id| {
-        with_app(|a| a.settings_action(id as usize));
+        with_app(move |a| a.settings_action(id as usize));
     });
     s.on_source_back(|| {
         with_app(App::close_extension_source);

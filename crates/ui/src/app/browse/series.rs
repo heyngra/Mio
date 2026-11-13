@@ -92,8 +92,12 @@ impl App {
         seasons
             .into_iter()
             .filter_map(|season| {
-                let id = self.meta.season_entry(series, season)?.id;
-                let show = self.meta.full(id).filter(|s| s.full && !s.is_movie())?;
+                let id = self.meta.data.season_entry(series, season)?.id;
+                let show = self
+                    .meta
+                    .data
+                    .full(id)
+                    .filter(|s| s.full && !s.is_movie())?;
                 remote_of(season, show)
             })
             .collect()
@@ -120,12 +124,12 @@ impl App {
         let watched = state.watched();
         let current = state.current();
         let (first, last) = state.page();
-        let show = self.meta.series(series);
+        let show = self.meta.data.series(series);
         let banner = show.map_or_else(Image::default, |s| {
-            self.meta.image(&s.banner, ArtKind::Banner)
+            self.meta.data.image(&s.banner, ArtKind::Banner)
         });
         let cover = show.map_or_else(Image::default, |s| {
-            self.meta.image(&s.cover, ArtKind::Cover)
+            self.meta.data.image(&s.cover, ArtKind::Cover)
         });
 
         let facts: Vec<String> = match show {
@@ -145,7 +149,8 @@ impl App {
             .map(|i| {
                 let (quality, audio) = match state.rows[i] {
                     Row::Local(at) => self
-                        .file_info
+                        .files
+                        .info
                         .get(&series.episodes[at].file.path)
                         .map_or_else(Default::default, |info| {
                             (quality_tag(info), languages_tag(info))
@@ -157,6 +162,7 @@ impl App {
                         let episode = &series.episodes[at];
                         let (season_show, info) = self
                             .meta
+                            .data
                             .episode(series, episode)
                             .map_or((None, None), |(s, info)| (Some(s), info));
                         (episode_number(episode, at), season_show, info)
@@ -165,7 +171,7 @@ impl App {
                         show: id,
                         episode: n,
                     } => {
-                        let season_show = self.meta.by_id(id);
+                        let season_show = self.meta.data.by_id(id);
                         (
                             n.to_string(),
                             season_show,
@@ -180,7 +186,7 @@ impl App {
                 EpisodeData {
                     number: number.into(),
                     thumb: info.map_or_else(Image::default, |e| {
-                        self.meta.image(&e.image, ArtKind::Still)
+                        self.meta.data.image(&e.image, ArtKind::Still)
                     }),
                     warn: SharedString::new(),
                     label: info.map_or_else(SharedString::new, |e| e.title.as_str().into()),
@@ -321,7 +327,7 @@ impl App {
             .series
             .as_ref()
             .and_then(|s| self.library.series.get(s.index))
-            .and_then(|s| self.meta.series(s));
+            .and_then(|s| self.meta.data.series(s));
         match tab {
             1 => show.map_or(0, |s| s.related.len()),
             2 => show.map_or(0, |s| s.characters.len()),
@@ -349,7 +355,7 @@ impl App {
         let watched = tag_kind == "ok";
         FileData {
             title: name.into(),
-            meta: video_meta(&entry, self.file_info.get(path)).into(),
+            meta: video_meta(&entry, self.files.info.get(path)).into(),
             kind: 1,
             accent: !watched,
             tag: tag.into(),
@@ -363,18 +369,20 @@ impl App {
     }
 
     pub(super) fn ask_series_details(&self, series: &Series) {
-        let Some(prober) = &self.prober else { return };
+        let Some(prober) = &self.files.prober else {
+            return;
+        };
         let key = series.episodes.first().map(|e| e.file.path.clone());
-        if *self.probed_dir.borrow() == key {
+        if *self.files.probed_dir.borrow() == key {
             return;
         }
-        self.probed_dir.replace(key);
+        self.files.probed_dir.replace(key);
         prober.want(
             series
                 .episodes
                 .iter()
                 .map(|e| e.file.path.clone())
-                .filter(|p| !self.file_info.contains_key(p))
+                .filter(|p| !self.files.info.contains_key(p))
                 .collect(),
         );
     }
@@ -387,7 +395,7 @@ impl App {
             .series
             .as_ref()
             .and_then(|s| self.library.series.get(s.index))
-            .and_then(|s| self.meta.series(s))
+            .and_then(|s| self.meta.data.series(s))
             .and_then(|s| s.related.get(index))
             .map(|r| r.show.id);
         if let Some(state) = self.series.as_mut() {
@@ -471,9 +479,9 @@ impl App {
             });
         }
         if self.has_sources() {
-            let show = self.meta.series(series);
+            let show = self.meta.data.series(series);
             let names = show
-                .and_then(|s| self.find_answered.get(&s.id))
+                .and_then(|s| self.find.answered.get(&s.id))
                 .cloned()
                 .unwrap_or_else(|| self.enabled_source_names());
             let episodes = show
@@ -512,7 +520,7 @@ impl App {
             .series
             .as_ref()
             .and_then(|s| self.library.series.get(s.index))
-            .and_then(|s| self.meta.series(s))
+            .and_then(|s| self.meta.data.series(s))
             .map(|s| s.id);
         let mut order = vec![0, 1];
         if show.is_some_and(|id| !self.list_accounts().is_empty() && self.list_entry(id).is_some())
@@ -568,14 +576,15 @@ impl App {
                 None
             }
             1 => {
-                let show = self
-                    .meta
-                    .series(series)
-                    .map(|s| super::super::listui::ListTarget {
-                        show: s.id,
-                        mal: s.id_mal,
-                        episodes: s.episodes,
-                    });
+                let show =
+                    self.meta
+                        .data
+                        .series(series)
+                        .map(|s| super::super::listui::ListTarget {
+                            show: s.id,
+                            mal: s.id_mal,
+                            episodes: s.episodes,
+                        });
                 match show {
                     Some(target) if !self.list_accounts().is_empty() => self.open_list_menu(target),
                     _ => {
@@ -590,6 +599,7 @@ impl App {
             4 => {
                 if let Some(target) =
                     self.meta
+                        .data
                         .series(series)
                         .map(|s| super::super::listui::ListTarget {
                             show: s.id,
@@ -602,7 +612,7 @@ impl App {
                 None
             }
             5 => {
-                if let Some(id) = self.meta.series(series).map(|s| s.id) {
+                if let Some(id) = self.meta.data.series(series).map(|s| s.id) {
                     self.toggle_favourite(id);
                 }
                 None

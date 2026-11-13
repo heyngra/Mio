@@ -86,7 +86,7 @@ impl App {
                     .map(|e| e.media),
             );
         for id in ids {
-            self.meta.full(id);
+            self.meta.data.full(id);
         }
     }
 
@@ -123,9 +123,9 @@ impl App {
             let file = series
                 .episodes
                 .iter()
-                .find(|e| list_key(&self.meta, series, e) == Some((show, next)))
+                .find(|e| list_key(&self.meta.data, series, e) == Some((show, next)))
                 .map(|e| (e.file.path.clone(), at));
-            let meta = self.meta.by_id(show);
+            let meta = self.meta.data.by_id(show);
             let aired =
                 meta.and_then(|s| s.next_episode.map(|n| n.saturating_sub(1)).or(s.episodes));
             if file.is_none() && aired.is_none_or(|n| next > n) {
@@ -151,7 +151,7 @@ impl App {
             .into_iter()
             .filter(|e| active(e.status))
             .filter_map(|e| {
-                let show = self.meta.by_id(e.media)?;
+                let show = self.meta.data.by_id(e.media)?;
                 let next = e.progress + 1;
                 let aired = show
                     .next_episode
@@ -211,6 +211,7 @@ impl App {
         {
             let Some((show, last)) = self
                 .meta
+                .data
                 .by_id(entry.media)
                 .filter(|s| s.status == "RELEASING")
                 .and_then(|s| Some((s, s.next_episode?.saturating_sub(1))))
@@ -258,6 +259,7 @@ impl App {
         {
             let Some(show) = self
                 .meta
+                .data
                 .by_id(entry.media)
                 .filter(|s| s.status == "RELEASING")
             else {
@@ -328,13 +330,19 @@ impl App {
             .map(|e| {
                 let title = self
                     .meta
+                    .data
                     .by_id(e.media)
                     .map_or_else(|| e.title.clone(), |s| s.title().to_owned());
                 Card {
                     art: title.clone(),
                     title,
                     meta: e.format.clone().unwrap_or_default(),
-                    source: if self.meta.local_series(&self.library, e.media).is_some() {
+                    source: if self
+                        .meta
+                        .data
+                        .local_series(&self.library, e.media)
+                        .is_some()
+                    {
                         "hard-drive"
                     } else {
                         ""
@@ -371,7 +379,7 @@ impl App {
             if !covered.insert(id) {
                 continue;
             }
-            let Some(show) = self.meta.by_id(id) else {
+            let Some(show) = self.meta.data.by_id(id) else {
                 continue;
             };
             pending.extend(
@@ -395,7 +403,7 @@ impl App {
             .into_iter()
             .filter(|e| e.status == ListStatus::Completed);
         for entry in completed {
-            let Some(show) = self.meta.by_id(entry.media) else {
+            let Some(show) = self.meta.data.by_id(entry.media) else {
                 continue;
             };
             for related in show.related.iter().filter(|r| r.relation == "SEQUEL") {
@@ -420,7 +428,7 @@ impl App {
                 title: s.title().to_owned(),
                 art: s.title().to_owned(),
                 meta: format!("Sequel · {}", s.format_label()),
-                source: if self.meta.local_series(&self.library, s.id).is_some() {
+                source: if self.meta.data.local_series(&self.library, s.id).is_some() {
                     "hard-drive"
                 } else {
                     ""
@@ -430,7 +438,7 @@ impl App {
             .collect();
         let cells = sequels.iter().map(|s| Cell::Show(s.id)).collect();
         for sequel in sequels {
-            self.meta.keep(Arc::new(sequel));
+            self.meta.data.keep(Arc::new(sequel));
         }
         Some(Shelf {
             title: "Sequels you missed".into(),
@@ -493,7 +501,7 @@ impl App {
         let mal = self
             .list_entry(show)
             .and_then(|e| e.mal)
-            .or_else(|| self.meta.by_id(show).and_then(|s| s.id_mal));
+            .or_else(|| self.meta.data.by_id(show).and_then(|s| s.id_mal));
         std::thread::Builder::new()
             .name("list-entry".into())
             .spawn(move || {
@@ -501,7 +509,7 @@ impl App {
                 if let Ok(remote) = Writer::new(&account, &gate).fetch(Target { media: show, mal })
                 {
                     let _ = slint::invoke_from_event_loop(move || {
-                        with_app(|app| app.entry_refetched(provider, show, remote.entry));
+                        with_app(move |app| app.entry_refetched(provider, show, remote.entry));
                     });
                 }
             })

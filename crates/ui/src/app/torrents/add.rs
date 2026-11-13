@@ -436,13 +436,13 @@ pub(crate) fn wire(ui: &crate::AppWindow) {
         with_app(App::torrent_play_link);
     });
     g.on_osk_typed(|text| {
-        with_app(|a| a.sheet_osk_typed(text.as_str()));
+        with_app(move |a| a.sheet_osk_typed(text.as_str()));
     });
     g.on_osk_close(|| {
         with_app(App::sheet_osk_close);
     });
     g.on_file_picked(|i| {
-        with_app(|a| a.files_picked(i as usize));
+        with_app(move |a| a.files_picked(i as usize));
     });
     g.on_play_file(|| {
         with_app(App::torrent_play_chosen);
@@ -458,7 +458,7 @@ pub(crate) fn wire(ui: &crate::AppWindow) {
         with_app(App::torrent_stop);
     });
     b.on_torrent_resume(|i| {
-        with_app(|a| a.torrent_resume(i as usize));
+        with_app(move |a| a.torrent_resume(i as usize));
     });
 }
 

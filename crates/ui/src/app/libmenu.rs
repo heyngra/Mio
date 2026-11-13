@@ -23,7 +23,7 @@ impl App {
     fn sync_library_menu(&self) {
         let Some(ui) = self.ui() else { return };
         let g = ui.global::<LibraryMenu>();
-        let Some(menu) = &self.library_menu else {
+        let Some(menu) = &self.modals.library_menu else {
             g.set_open(false);
             return;
         };
@@ -49,12 +49,12 @@ impl App {
     }
 
     fn close_library_menu(&mut self) {
-        self.library_menu = None;
+        self.modals.library_menu = None;
         self.sync_library_menu();
     }
 
     fn library_menu_pick(&mut self, index: usize) {
-        let Some(menu) = self.library_menu.take() else {
+        let Some(menu) = self.modals.library_menu.take() else {
             return;
         };
         self.sync_library_menu();
@@ -64,7 +64,7 @@ impl App {
     }
 
     pub(super) fn input_library_menu(&mut self, input: Input) -> bool {
-        let Some(menu) = &mut self.library_menu else {
+        let Some(menu) = &mut self.modals.library_menu else {
             return false;
         };
         let last = menu.items.len().saturating_sub(1);
@@ -89,8 +89,8 @@ impl App {
     pub(super) fn library_held(&mut self, index: usize) {
         if self.ignore_input
             || self.screen != Screen::Library
-            || self.picker.is_some()
-            || self.library_menu.is_some()
+            || self.modals.picker.is_some()
+            || self.modals.library_menu.is_some()
         {
             return;
         }
@@ -105,7 +105,7 @@ impl App {
             self.library
                 .series
                 .get(series)
-                .and_then(|s| self.meta.series(s))
+                .and_then(|s| self.meta.data.series(s))
                 .map(|s| s.id)
         });
         let accounts = !self.list_accounts().is_empty();
@@ -120,7 +120,7 @@ impl App {
             items.push(DELETE);
         }
         self.sync_library();
-        self.library_menu = Some(MenuState {
+        self.modals.library_menu = Some(MenuState {
             card: index,
             items,
             focus: 0,
@@ -143,14 +143,14 @@ impl App {
                     self.library
                         .series
                         .get(series)
-                        .and_then(|s| self.meta.series(s))
+                        .and_then(|s| self.meta.data.series(s))
                         .map(|s| s.id)
                 });
                 let Some(show) = show else { return };
-                let episodes = self.meta.by_id(show).and_then(|s| s.episodes);
+                let episodes = self.meta.data.by_id(show).and_then(|s| s.episodes);
                 self.open_list_menu(ListTarget {
                     show,
-                    mal: self.meta.by_id(show).and_then(|s| s.id_mal),
+                    mal: self.meta.data.by_id(show).and_then(|s| s.id_mal),
                     episodes,
                 });
             }
@@ -216,7 +216,7 @@ impl App {
 pub(super) fn wire(ui: &crate::AppWindow) {
     let g = ui.global::<LibraryMenu>();
     g.on_picked(|i| {
-        with_app(|a| a.library_menu_pick(i as usize));
+        with_app(move |a| a.library_menu_pick(i as usize));
     });
     g.on_close(|| {
         with_app(App::close_library_menu);

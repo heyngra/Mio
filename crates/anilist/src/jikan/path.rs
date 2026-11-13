@@ -1,4 +1,4 @@
-use mio_http::percent_encode;
+use mio_util::percent;
 
 use crate::api::Filter;
 use crate::model::Show;
@@ -66,7 +66,7 @@ pub(super) fn browse_path(filter: &Filter, page: u32, per_page: u32) -> String {
             query.push("status=airing".into());
         }
     } else {
-        query.push(format!("q={}", percent_encode(search)));
+        query.push(format!("q={}", percent::encode(search)));
     }
     if let Some(id) = filter.genre.as_deref().and_then(genre_id) {
         query.push(format!("genres={id}"));

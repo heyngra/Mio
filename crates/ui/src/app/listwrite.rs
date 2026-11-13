@@ -138,7 +138,7 @@ impl App {
         }
         let series = self.library.series.get(series?)?;
         let episode = series.episodes.iter().find(|e| &e.file.key() == key)?;
-        list_key(&self.meta, series, episode)
+        list_key(&self.meta.data, series, episode)
     }
 
     pub(super) fn key_for_write(
@@ -157,9 +157,9 @@ impl App {
     }
 
     pub(super) fn played_now(&self) -> Option<Played> {
-        let playing = self.playing.as_ref()?;
+        let playing = self.live.playing.as_ref()?;
         let (show, episode) = self.key_on_list(&playing.key, playing.series)?;
-        let meta = self.meta.by_id(show);
+        let meta = self.meta.data.by_id(show);
         Some(Played {
             show,
             episode,
@@ -170,7 +170,7 @@ impl App {
     }
 
     pub(super) fn watched_point(&mut self, position: f64, duration: f64) {
-        let Some(playing) = self.playing.as_mut() else {
+        let Some(playing) = self.live.playing.as_mut() else {
             return;
         };
         if !playing.chain_asked {
@@ -178,14 +178,14 @@ impl App {
             let (key, series) = (playing.key.clone(), playing.series);
             let _ = self.key_on_list(&key, series);
         }
-        let Some(playing) = self.playing.as_mut() else {
+        let Some(playing) = self.live.playing.as_mut() else {
             return;
         };
         if playing.listed || duration <= 0.0 {
             return;
         }
         let share = f64::from(self.prefs.mark_watched) / 100.0;
-        let ending = mio_core::chapters::ending(&self.pstate.chapters)
+        let ending = mio_core::chapters::ending(&self.live.state.chapters)
             .map(|c| c.start)
             .filter(|s| *s > duration * 0.5);
         if position < duration * share && ending.is_none_or(|start| position < start) {
@@ -197,13 +197,13 @@ impl App {
         }
         match self.played_now() {
             Some(played) => {
-                if let Some(playing) = self.playing.as_mut() {
+                if let Some(playing) = self.live.playing.as_mut() {
                     playing.listed = true;
                 }
                 self.list_played(played);
             }
             None if position >= duration - UNSURE_LAST_SECONDS => {
-                if let Some(playing) = self.playing.as_mut() {
+                if let Some(playing) = self.live.playing.as_mut() {
                     playing.listed = true;
                     let (key, series) = (playing.key.clone(), playing.series);
                     let _ = self.key_for_write(&key, series);
@@ -458,14 +458,14 @@ impl App {
                     let outcome = run(&writer, &job, &day);
                     let stop = matches!(outcome, Outcome::Retry);
                     let _ = slint::invoke_from_event_loop(move || {
-                        with_app(|app| app.queue_settled(job, outcome));
+                        with_app(move |app| app.queue_settled(job, outcome));
                     });
                     if stop {
                         break;
                     }
                 }
                 let _ = slint::invoke_from_event_loop(|| {
-                    with_app(|app| {
+                    with_app(move |app| {
                         app.accounts.sending = false;
                         app.drain_queue();
                     });
@@ -533,7 +533,7 @@ impl App {
         if self.list_accounts().is_empty() || self.prefs.private_mode {
             return;
         }
-        let meta = self.meta.by_id(show);
+        let meta = self.meta.data.by_id(show);
         let played = Played {
             show,
             episode,

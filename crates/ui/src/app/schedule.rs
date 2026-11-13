@@ -91,8 +91,8 @@ impl App {
                 && state.week_token == 0
                 && !failed_lately(&state.week_failed, &from)
             {
-                state.week_token = self.meta.token();
-                self.meta.ask(Ask::Schedule {
+                state.week_token = self.meta.data.token();
+                self.meta.data.ask(Ask::Schedule {
                     token: state.week_token,
                     from,
                     to: from + 7 * DAY,
@@ -132,9 +132,9 @@ impl App {
     }
 
     fn ask_season(&mut self, (season, year): (&'static str, i64), page: u32) {
-        let token = self.meta.token();
+        let token = self.meta.data.token();
         self.schedule.season_token = token;
-        self.meta.ask(Ask::Browse {
+        self.meta.data.ask(Ask::Browse {
             token,
             filter: Filter {
                 season: Some(season.to_string()),
@@ -163,7 +163,7 @@ impl App {
         let offset = calendar::local_offset();
         let (_, from) = week_start(self.schedule.week, now, offset);
         for airing in &airings {
-            self.meta.keep(Arc::new(airing.show.clone()));
+            self.meta.data.keep(Arc::new(airing.show.clone()));
         }
         self.schedule.airings = Some((from, airings));
         self.schedule.stale = stale;
@@ -178,7 +178,7 @@ impl App {
         let now = mio_anilist::now();
         let season = current_season(self.schedule.season, now, calendar::local_offset());
         for show in &shows {
-            self.meta.keep(show.clone());
+            self.meta.data.keep(show.clone());
         }
         match &mut self.schedule.shows {
             Some((s, list, has_more)) if *s == season && page > 1 => {
@@ -258,13 +258,13 @@ impl App {
                                 | mio_accounts::ListStatus::Rewatching
                         )
                     })
-                    .filter_map(|e| self.meta.by_id(e.media))
+                    .filter_map(|e| self.meta.data.by_id(e.media))
                     .collect(),
                 None => self
                     .library
                     .series
                     .iter()
-                    .filter_map(|s| self.meta.series(s))
+                    .filter_map(|s| self.meta.data.series(s))
                     .collect(),
             };
             let mut shows: Vec<&Show> = mine
@@ -311,7 +311,7 @@ impl App {
                     list.iter()
                         .map(|a| ScheduleShow {
                             title: a.show.title().into(),
-                            cover: self.meta.image(&a.show.cover, ArtKind::Cover),
+                            cover: self.meta.data.image(&a.show.cover, ArtKind::Cover),
                             tag: if a.at <= now {
                                 "Aired".into()
                             } else {
@@ -358,13 +358,13 @@ impl App {
                     count: 0,
                     fresh: false,
                     progress: -1.0,
-                    source: if self.meta.local_series(&self.library, s.id).is_some() {
+                    source: if self.meta.data.local_series(&self.library, s.id).is_some() {
                         crate::icons::icon("hard-drive")
                     } else {
                         Image::default()
                     },
                     folder: false,
-                    art: self.meta.image(&s.cover, ArtKind::Cover),
+                    art: self.meta.data.image(&s.cover, ArtKind::Cover),
                     c1: art::color(c1),
                     c2: art::color(c2),
                     initials: art::initials(&title).into(),
@@ -636,7 +636,7 @@ impl App {
                     mio_accounts::ListStatus::Watching | mio_accounts::ListStatus::Rewatching
                 )
             }),
-            None => self.meta.local_series(&self.library, show).is_some(),
+            None => self.meta.data.local_series(&self.library, show).is_some(),
         }
     }
 }

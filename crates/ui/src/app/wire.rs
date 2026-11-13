@@ -31,23 +31,23 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
     editui::wire(ui);
     cardmenu::wire(ui);
     libmenu::wire(ui);
-    ui.on_key(|text, shift| with_app(|a| a.key(text.as_str(), shift)).unwrap_or(false));
+    ui.on_key(|text, shift| with_app(move |a| a.key(text.as_str(), shift)).unwrap_or(false));
     torrents::wire(ui);
     findui::wire(ui);
     ui.on_row_clicked(|i| {
-        with_app(|a| a.row_clicked(i as usize));
+        with_app(move |a| a.row_clicked(i as usize));
     });
     ui.on_theme_picked(|i| {
-        with_app(|a| a.pick_theme(i as usize));
+        with_app(move |a| a.pick_theme(i as usize));
     });
     ui.on_toolbar_clicked(|i| {
-        with_app(|a| a.toolbar_clicked(i as usize));
+        with_app(move |a| a.toolbar_clicked(i as usize));
     });
     ui.on_search_clicked(|| {
-        with_app(|a| a.handle(Action::Search));
+        with_app(move |a| a.handle(Action::Search));
     });
     ui.on_osk_typed(|text| {
-        with_app(|a| a.osk_typed(text.as_str()));
+        with_app(move |a| a.osk_typed(text.as_str()));
     });
     ui.on_osk_close(|| {
         with_app(App::close_osk);
@@ -57,46 +57,46 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
         with_app(App::pointer_moved);
     });
     p.on_video_down(|x, y| {
-        with_app(|a| a.video_down(x, y));
+        with_app(move |a| a.video_down(x, y));
     });
     p.on_video_move(|x, y, w, h| {
-        with_app(|a| a.video_move(x, y, w, h));
+        with_app(move |a| a.video_move(x, y, w, h));
     });
     p.on_video_up(|x, _y, w, _h| {
-        with_app(|a| a.video_up(x, w));
+        with_app(move |a| a.video_up(x, w));
     });
     p.on_video_cancel(|| {
         with_app(App::video_cancel);
     });
     p.on_seek_scrub(|f| {
-        with_app(|a| a.seek_scrub(f));
+        with_app(move |a| a.seek_scrub(f));
     });
     p.on_seek_commit(|f| {
-        with_app(|a| a.seek_commit(f));
+        with_app(move |a| a.seek_commit(f));
     });
     p.on_toggle_pause(|| {
         with_app(App::toggle_pause);
     });
     p.on_jump(|d| {
-        with_app(|a| a.jump(d));
+        with_app(move |a| a.jump(d));
     });
     p.on_cycle_speed(|| {
         with_app(App::cycle_speed);
     });
     p.on_open_sheet(|i| {
-        with_app(|a| a.toggle_menu(Menu::from_tab(i)));
+        with_app(move |a| a.toggle_menu(Menu::from_tab(i)));
     });
     p.on_sheet_pick(|i| {
-        with_app(|a| a.pick(i as usize));
+        with_app(move |a| a.pick(i as usize));
     });
     p.on_sheet_step(|i, d| {
-        with_app(|a| a.sheet_step(i as usize, d));
+        with_app(move |a| a.sheet_step(i as usize, d));
     });
     p.on_sheet_option(|i, j| {
-        with_app(|a| a.sheet_option(i as usize, j as usize));
+        with_app(move |a| a.sheet_option(i as usize, j as usize));
     });
     p.on_sheet_switch(|i, on| {
-        with_app(|a| a.sheet_switch(i as usize, on));
+        with_app(move |a| a.sheet_switch(i as usize, on));
     });
     p.on_next_now(|| {
         with_app(App::play_next);
@@ -111,32 +111,32 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
         with_app(App::skip);
     });
     p.on_back(|| {
-        with_app(|a| a.handle(Action::Back));
+        with_app(move |a| a.handle(Action::Back));
     });
     p.on_next(|| {
         with_app(App::play_next);
     });
     let b = ui.global::<crate::Browse>();
     b.on_card_clicked(|r, c| {
-        with_app(|a| a.card_clicked(r as usize, c as usize));
+        with_app(move |a| a.card_clicked(r as usize, c as usize));
     });
     b.on_grid_clicked(|i| {
-        with_app(|a| a.grid_clicked(i as usize));
+        with_app(move |a| a.grid_clicked(i as usize));
     });
     b.on_lib_held(|i| {
-        with_app(|a| a.library_held(i as usize));
+        with_app(move |a| a.library_held(i as usize));
     });
     b.on_lib_chip_picked(|i| {
-        with_app(|a| a.library_chip_picked(i as usize));
+        with_app(move |a| a.library_chip_picked(i as usize));
     });
     b.on_series_back(|| {
         with_app(App::series_back);
     });
     b.on_series_source_picked(|i| {
-        with_app(|a| a.series_source_picked(i as usize));
+        with_app(move |a| a.series_source_picked(i as usize));
     });
     b.on_series_action_picked(|i| {
-        with_app(|a| {
+        with_app(move |a| {
             if a.screen == Screen::Preview {
                 a.preview_action(i as usize);
             } else {
@@ -145,7 +145,7 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
         });
     });
     b.on_series_range_picked(|i| {
-        with_app(|a| {
+        with_app(move |a| {
             if a.screen == Screen::Preview {
                 a.preview_range_picked(i as usize);
             } else {
@@ -154,7 +154,7 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
         });
     });
     b.on_series_episode_picked(|i| {
-        with_app(|a| {
+        with_app(move |a| {
             if a.screen == Screen::Preview {
                 a.preview_item_picked(i as usize);
             } else {
@@ -163,7 +163,7 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
         });
     });
     b.on_series_tab_picked(|i| {
-        with_app(|a| {
+        with_app(move |a| {
             if a.screen == Screen::Preview {
                 a.preview_tab_picked(i as usize);
             } else {
@@ -172,7 +172,7 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
         });
     });
     b.on_series_related_picked(|i| {
-        with_app(|a| {
+        with_app(move |a| {
             if a.screen == Screen::Preview {
                 a.preview_item_picked(i as usize);
             } else {
@@ -181,7 +181,7 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
         });
     });
     b.on_series_synopsis_picked(|| {
-        with_app(|a| {
+        with_app(move |a| {
             if a.screen == Screen::Preview {
                 a.preview_synopsis_picked();
             } else {
@@ -190,40 +190,40 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
         });
     });
     b.on_schedule_week_picked(|i| {
-        with_app(|a| a.schedule_mode_picked(i as usize));
+        with_app(move |a| a.schedule_mode_picked(i as usize));
     });
     b.on_schedule_my_list_toggled(|| {
-        with_app(|a| a.schedule_toggle(true));
+        with_app(move |a| a.schedule_toggle(true));
     });
     b.on_schedule_hide_aired_toggled(|| {
-        with_app(|a| a.schedule_toggle(false));
+        with_app(move |a| a.schedule_toggle(false));
     });
     b.on_schedule_today(|| {
-        with_app(|a| a.schedule_shift(0));
+        with_app(move |a| a.schedule_shift(0));
     });
     b.on_schedule_shift(|d| {
-        with_app(|a| a.schedule_shift(d as i64));
+        with_app(move |a| a.schedule_shift(d as i64));
     });
     b.on_schedule_show(|d, i| {
-        with_app(|a| a.schedule_show_clicked(d as usize, i as usize));
+        with_app(move |a| a.schedule_show_clicked(d as usize, i as usize));
     });
     b.on_schedule_season_picked(|i| {
-        with_app(|a| a.schedule_poster_clicked(i as usize));
+        with_app(move |a| a.schedule_poster_clicked(i as usize));
     });
     b.on_shows_back(|| {
         with_app(App::shows_back);
     });
     b.on_shows_picked(|i| {
-        with_app(|a| a.shows_picked(i as usize));
+        with_app(move |a| a.shows_picked(i as usize));
     });
     b.on_shows_seen(|n| {
-        with_app(|a| a.shows_seen(n as usize));
+        with_app(move |a| a.shows_seen(n as usize));
     });
     b.on_schedule_sort_clicked(|| {
         with_app(App::schedule_sort_clicked);
     });
     b.on_schedule_season_seen(|n| {
-        with_app(|a| a.schedule_season_seen(n as usize));
+        with_app(move |a| a.schedule_season_seen(n as usize));
     });
     b.on_search_focus(|| {
         with_app(App::search_focus);
@@ -235,25 +235,25 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
         with_app(App::search_filters_toggled);
     });
     b.on_search_scope_picked(|i| {
-        with_app(|a| a.search_scope_picked(i as usize));
+        with_app(move |a| a.search_scope_picked(i as usize));
     });
     b.on_search_chip_picked(|i| {
-        with_app(|a| a.search_chip_picked(i as usize));
+        with_app(move |a| a.search_chip_picked(i as usize));
     });
     b.on_search_result(|s, c| {
-        with_app(|a| a.search_result(s as usize, c as usize));
+        with_app(move |a| a.search_result(s as usize, c as usize));
     });
     b.on_search_more(|s| {
-        with_app(|a| a.search_more(s as usize));
+        with_app(move |a| a.search_more(s as usize));
     });
     b.on_files_drive(|i| {
-        with_app(|a| a.files_drive(i as usize));
+        with_app(move |a| a.files_drive(i as usize));
     });
     b.on_files_row(|i| {
-        with_app(|a| a.files_row(i as usize));
+        with_app(move |a| a.files_row(i as usize));
     });
     b.on_files_crumb(|i| {
-        with_app(|a| a.files_crumb(i as usize));
+        with_app(move |a| a.files_crumb(i as usize));
     });
     b.on_files_add_folder(|| {
         with_app(App::files_add_folder);
@@ -262,13 +262,13 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
         with_app(App::files_refresh);
     });
     b.on_hero_play(|| {
-        with_app(|a| a.hero_action(0));
+        with_app(move |a| a.hero_action(0));
     });
     b.on_hero_episodes(|| {
-        with_app(|a| a.hero_action(1));
+        with_app(move |a| a.hero_action(1));
     });
     b.on_shelf_more(|row| {
-        with_app(|a| {
+        with_app(move |a| {
             let Some(shelf) = a.home.shelves.get(row as usize) else {
                 return;
             };
@@ -288,38 +288,38 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
         });
     });
     b.on_grid_cols_changed(|n| {
-        with_app(|a| a.grid_cols(n as usize));
+        with_app(move |a| a.grid_cols(n as usize));
     });
     let settings = ui.global::<crate::Settings>();
     settings.on_nav_picked(|i| {
-        with_app(|a| a.cat_clicked(i as usize));
+        with_app(move |a| a.cat_clicked(i as usize));
     });
     settings.on_row_picked(|i| {
-        with_app(|a| a.settings_row(i as usize));
+        with_app(move |a| a.settings_row(i as usize));
     });
     ui.global::<crate::SettingsSliders>().on_changed(|id, v| {
-        with_app(|a| a.settings_slider(id as usize, v));
+        with_app(move |a| a.settings_slider(id as usize, v));
     });
     settings.on_theme_picked(|i| {
-        with_app(|a| a.pick_theme(i as usize));
+        with_app(move |a| a.pick_theme(i as usize));
     });
     ui.on_navigate(|i| {
-        with_app(|a| a.navigate(i));
+        with_app(move |a| a.navigate(i));
     });
     ui.on_open_quick(|| {
-        with_app(|a| a.open_status_sheet(1));
+        with_app(move |a| a.open_status_sheet(1));
     });
     ui.on_open_mixer(|| {
-        with_app(|a| a.open_status_sheet(2));
+        with_app(move |a| a.open_status_sheet(2));
     });
     ui.on_toast_action(|id| {
-        with_app(|a| a.toast_action(id));
+        with_app(move |a| a.toast_action(id));
     });
     ui.on_toast_dismiss(|id| {
-        with_app(|a| a.toast_dismiss(id));
+        with_app(move |a| a.toast_dismiss(id));
     });
     ui.on_modal_choice(|i| {
-        with_app(|a| a.modal_choice(i));
+        with_app(move |a| a.modal_choice(i));
     });
 }
 

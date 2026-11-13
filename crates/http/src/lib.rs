@@ -1,7 +1,5 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub mod blob;
-
 pub use ureq;
 
 pub type Response = ureq::http::Response<ureq::Body>;
@@ -96,19 +94,6 @@ pub fn read_body(response: &mut Response, limit: u64) -> Result<Vec<u8>, ureq::E
     response.body_mut().with_config().limit(limit).read_to_vec()
 }
 
-pub fn percent_encode(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for byte in text.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(byte as char)
-            }
-            _ => out.push_str(&format!("%{byte:02X}")),
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,12 +106,6 @@ mod tests {
         builder
             .body(ureq::Body::builder().data(Vec::new()))
             .unwrap()
-    }
-
-    #[test]
-    fn text_is_percent_encoded() {
-        assert_eq!(percent_encode("Frieren 2/é"), "Frieren%202%2F%C3%A9");
-        assert_eq!(percent_encode("a-b_c.d~e"), "a-b_c.d~e");
     }
 
     #[test]

@@ -11,6 +11,28 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+pub(in crate::app) struct FilesUi {
+    pub(in crate::app) info: std::collections::HashMap<PathBuf, mio_player::MediaInfo>,
+    pub(in crate::app) probed_dir: std::cell::RefCell<Option<PathBuf>>,
+    pub(in crate::app) details_timer: slint::Timer,
+    pub(in crate::app) stick_usage: Option<(u64, Option<f32>)>,
+    pub(in crate::app) places_cache: Option<Vec<Place>>,
+    pub(in crate::app) prober: Option<mio_player::Prober>,
+}
+
+impl FilesUi {
+    pub(in crate::app) fn new(prober: Option<mio_player::Prober>) -> Self {
+        Self {
+            info: Default::default(),
+            probed_dir: Default::default(),
+            details_timer: slint::Timer::default(),
+            stick_usage: None,
+            places_cache: None,
+            prober,
+        }
+    }
+}
+
 impl App {
     pub(crate) fn sync_files(&self) {
         let Some(ui) = self.ui() else { return };
@@ -84,7 +106,7 @@ impl App {
         if !self.data.on_stick() {
             return None;
         }
-        let (used, share) = self.stick_usage.unwrap_or((0, None));
+        let (used, share) = self.files.stick_usage.unwrap_or((0, None));
         let saving = self.data.saving();
         Some(DriveData {
             name: "Mio stick".into(),
@@ -109,7 +131,7 @@ impl App {
             EntryKind::Dir => (0, folder_meta(entry), true),
             EntryKind::Video => (
                 1,
-                video_meta(entry, self.file_info.get(&entry.path)),
+                video_meta(entry, self.files.info.get(&entry.path)),
                 !watched,
             ),
             EntryKind::Other => (2, human_size(entry.size), false),
@@ -130,30 +152,32 @@ impl App {
     }
 
     pub(super) fn ask_file_details(&self, browser: &BrowserState) {
-        let Some(prober) = &self.prober else { return };
+        let Some(prober) = &self.files.prober else {
+            return;
+        };
         let dir = browser.current_dir().map(Path::to_path_buf);
-        if *self.probed_dir.borrow() == dir {
+        if *self.files.probed_dir.borrow() == dir {
             return;
         }
-        self.probed_dir.replace(dir);
+        self.files.probed_dir.replace(dir);
         prober.want(
             browser
                 .entries
                 .iter()
-                .filter(|e| e.kind == EntryKind::Video && !self.file_info.contains_key(&e.path))
+                .filter(|e| e.kind == EntryKind::Video && !self.files.info.contains_key(&e.path))
                 .map(|e| e.path.clone())
                 .collect(),
         );
     }
 
     pub(crate) fn file_details_ready(&mut self, path: PathBuf, info: mio_player::MediaInfo) {
-        self.file_info.insert(path.clone(), info);
-        if self.screen == Screen::Series && !self.details_timer.running() {
-            self.details_timer.start(
+        self.files.info.insert(path.clone(), info);
+        if self.screen == Screen::Series && !self.files.details_timer.running() {
+            self.files.details_timer.start(
                 slint::TimerMode::SingleShot,
                 Duration::from_millis(300),
                 || {
-                    super::super::with_app(|a| {
+                    super::super::with_app(move |a| {
                         if a.screen == Screen::Series {
                             a.sync_series();
                         }
@@ -301,8 +325,30 @@ impl App {
         self.handle(Action::RefreshDrives);
     }
 
-    pub(crate) fn places(&self) -> Vec<Place> {
-        let mut places = drives::places();
+    pub(crate) fn places(&mut self) -> Vec<Place> {
+        match &self.files.places_cache {
+            Some(places) => places.clone(),
+            None => {
+                self.request_places();
+                self.with_folders(Vec::new())
+            }
+        }
+    }
+
+    pub(crate) fn request_places(&self) {
+        std::thread::spawn(|| {
+            let places = drives::places();
+            super::super::post(move |app| app.places_ready(places));
+        });
+    }
+
+    fn places_ready(&mut self, places: Vec<Place>) {
+        let places = self.with_folders(places);
+        self.files.places_cache = Some(places.clone());
+        self.subtitle_places(places);
+    }
+
+    pub(crate) fn with_folders(&self, mut places: Vec<Place>) -> Vec<Place> {
         for folder in self.store.folders().unwrap_or_default() {
             if places.iter().any(|p| p.path == folder) {
                 continue;

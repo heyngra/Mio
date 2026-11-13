@@ -122,7 +122,7 @@ impl List {
     }
 
     pub fn load(store: &dyn Store, account: &Account) -> Option<Self> {
-        let list: List = mio_http::blob::load_json(store, &Self::blob_name(account.provider))?;
+        let list: List = mio_store::load_json(store, &Self::blob_name(account.provider))?;
         (list.user_id == account.user_id).then_some(list)
     }
 
