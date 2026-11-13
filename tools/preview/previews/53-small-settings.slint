@@ -1,0 +1,59 @@
+import { Theme } from "../../../crates/ui-view/ui/theme.slint";
+import { Icons } from "../../../crates/ui-view/ui/icons.slint";
+import { Rail } from "../../../crates/ui-view/ui/shell/rail.slint";
+import { Status } from "../../../crates/ui-view/ui/shell/status.slint";
+import { UpdatesScreen } from "../../../crates/ui-view/ui/settings/updates.slint";
+
+export component Preview inherits Window {
+    background: Theme.bg;
+    default-font-family: Theme.font-family;
+    width: 1366px;
+    height: 768px;
+
+    Rail {
+        x: 0px;
+        y: 0px;
+        width: 92px;
+        height: 768px;
+        active: 6;
+        torrents: 1;
+        show-schedule: true;
+        show-torrents: true;
+    }
+
+    UpdatesScreen {
+        x: 92px;
+        y: 0px;
+        width: 1274px;
+        height: 768px;
+        updates-badge: "1";
+        groups: [
+            { title: "THIS STICK", rows: [
+                { id: 0, title: "Two slots", icon: Icons.layers, sub: "A: 0.4.2 · B: 0.5.0", divider: true },
+                { id: 1, title: "Check automatically", icon: Icons.refresh-cw, switch-state: 2, divider: true },
+                { id: 2, title: "Previous version", icon: Icons.history, sub: "0.4.2", button-text: "Roll back", divider: false }
+            ] },
+        ];
+    }
+
+    status-bar := Rectangle {
+        x: 0px;
+        y: 16px;
+        width: 1536px;
+        height: 44px;
+        Status {
+            x: 1366px - self.pill-width - 20px;
+            y: 0px;
+            data: {
+                speed: "",
+                not-saving: false,
+                volume-icon: Icons.volume-2,
+                wifi-icon: Icons.wifi,
+                battery-icon: Icons.battery-full,
+                battery-text: "78%",
+                battery-low: false,
+                time: "21:42",
+            };
+        }
+    }
+}

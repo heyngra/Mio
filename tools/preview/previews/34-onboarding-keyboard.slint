@@ -1,0 +1,45 @@
+import { Theme } from "../../../crates/ui-view/ui/theme.slint";
+import { Icons } from "../../../crates/ui-view/ui/icons.slint";
+import { Status } from "../../../crates/ui-view/ui/shell/status.slint";
+import { KeyboardStep } from "../../../crates/ui-view/ui/onboarding/keyboard.slint";
+
+export component Preview inherits Window {
+    background: Theme.bg;
+    default-font-family: Theme.font-family;
+
+    KeyboardStep {
+        x: 0px;
+        y: 0px;
+        width: 1536px;
+        height: 864px;
+        selected: 0;
+        rows: [
+            { id: 0, icon: Icons.keyboard, title: "English (US)", accent: true, checked: true, divider: true },
+            { id: 1, icon: Icons.keyboard, title: "English (UK)", divider: true },
+            { id: 2, icon: Icons.keyboard, title: "Polish", divider: true },
+            { id: 3, icon: Icons.keyboard, title: "German", divider: false }
+        ];
+        typed: "Zażółć gęślą jaźń";
+    }
+
+    status-bar := Rectangle {
+        x: 0px;
+        y: 16px;
+        width: 1536px;
+        height: 44px;
+        Status {
+            x: 1536px - self.pill-width - 20px;
+            y: 0px;
+            data: {
+                speed: "",
+                not-saving: false,
+                volume-icon: Icons.volume-2,
+                wifi-icon: Icons.wifi,
+                battery-icon: Icons.battery-full,
+                battery-text: "78%",
+                battery-low: false,
+                time: "21:42",
+            };
+        }
+    }
+}

@@ -1,0 +1,67 @@
+import { Theme } from "../../../crates/ui-view/ui/theme.slint";
+import { Icons } from "../../../crates/ui-view/ui/icons.slint";
+import { Rail } from "../../../crates/ui-view/ui/shell/rail.slint";
+import { Status } from "../../../crates/ui-view/ui/shell/status.slint";
+import { ExtensionSourceScreen } from "../../../crates/ui-view/ui/settings/source.slint";
+
+export component Preview inherits Window {
+    background: Theme.bg;
+    default-font-family: Theme.font-family;
+
+    Rail {
+        x: 0px;
+        y: 0px;
+        width: 92px;
+        height: 864px;
+        active: 6;
+        torrents: 1;
+        show-schedule: true;
+        show-torrents: true;
+    }
+
+    ExtensionSourceScreen {
+        x: 92px;
+        y: 0px;
+        width: 1444px;
+        height: 864px;
+        updates-badge: "1";
+        name: "AnimeTosho";
+        sub: "v1.3.0 · github.com/…/shiru-extensions";
+        accuracy: "Medium accuracy";
+        accuracy-kind: "normal";
+        speed: "Moderate speed";
+        unregulated: true;
+        groups: [
+            { title: "SOURCE", rows: [
+                { id: 0, title: "Enabled", icon: Icons.power, accent: true, switch-state: 2, divider: false }
+            ] },
+            { title: "SETTINGS", rows: [
+                { id: 1, title: "API key", icon: Icons.key-round, value: "••••••••", trailing-icon: Icons.pencil, divider: true },
+                { id: 2, title: "Include raw releases", icon: Icons.toggle-right, switch-state: 1, divider: true },
+                { id: 3, title: "Preferred language", icon: Icons.languages, value: "English", chevron: true, divider: true },
+                { id: 4, title: "Release types", icon: Icons.list-filter, value: "Sub, Dual audio", chevron: true, divider: false }
+            ] },
+        ];
+    }
+
+    status-bar := Rectangle {
+        x: 0px;
+        y: 16px;
+        width: 1536px;
+        height: 44px;
+        Status {
+            x: 1536px - self.pill-width - 20px;
+            y: 0px;
+            data: {
+                speed: "",
+                not-saving: false,
+                volume-icon: Icons.volume-2,
+                wifi-icon: Icons.wifi,
+                battery-icon: Icons.battery-full,
+                battery-text: "78%",
+                battery-low: false,
+                time: "21:42",
+            };
+        }
+    }
+}

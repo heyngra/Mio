@@ -1,0 +1,122 @@
+import "fonts/Inter-Regular.ttf";
+import "fonts/Inter-Medium.ttf";
+import "fonts/Inter-SemiBold.ttf";
+import "fonts/Inter-Bold.ttf";
+import "fonts/Inter-ExtraBold.ttf";
+
+export struct Palette {
+    bg: color,
+    surface: color,
+    surface-2: color,
+    surface-3: color,
+    line: color,
+    text: color,
+    dim: color,
+    faint: color,
+    accent: color,
+    on-accent: color,
+    accent-soft: color,
+    ok: color,
+    warn: color,
+    danger: color,
+    scrim: color,
+    shadow: color,
+    hero-fade: color,
+}
+
+export struct ThemeSwatch {
+    name: string,
+    bg: color,
+    surface: color,
+    surface-2: color,
+    accent: color,
+    on-accent: color,
+    on: bool,
+}
+
+export global Theme {
+    in-out property <Palette> palette: {
+        bg: #0e0f14,
+        surface: #171920,
+        surface-2: #1f222b,
+        surface-3: #2a2e39,
+        line: #ffffff14,
+        text: #eceef4,
+        dim: #a3a8b8,
+        faint: #6c7182,
+        accent: #8aa4ff,
+        on-accent: #0b1020,
+        accent-soft: #8aa4ff26,
+        ok: #5fd39a,
+        warn: #f3b950,
+        danger: #ff6b6b,
+        scrim: #05060ab8,
+        shadow: #00000080,
+        hero-fade: #0e0f14,
+    };
+    out property <color> bg: palette.bg;
+    out property <color> surface: palette.surface;
+    out property <color> surface-2: palette.surface-2;
+    out property <color> surface-3: palette.surface-3;
+    out property <color> line: palette.line;
+    out property <color> text: palette.text;
+    out property <color> dim: palette.dim;
+    out property <color> faint: palette.faint;
+    out property <color> accent: palette.accent;
+    out property <color> on-accent: palette.on-accent;
+    out property <color> accent-soft: palette.accent-soft;
+    out property <color> ok: palette.ok;
+    out property <color> warn: palette.warn;
+    out property <color> danger: palette.danger;
+    out property <color> scrim: palette.scrim;
+    out property <color> shadow: palette.shadow;
+    out property <color> hero-fade: palette.hero-fade;
+
+    out property <string> font-family: "Inter";
+
+    in-out property <[ThemeSwatch]> swatches;
+
+    out property <length> gap: 12px;
+    out property <length> pad: 24px;
+
+    out property <length> r-tag: 7px;
+    out property <length> r-art: 14px;
+    out property <length> r-small: 12px;
+    out property <length> r-card: 16px;
+    out property <length> radius: 12px;
+
+    out property <float> lh-tight: 0.868;
+    out property <float> lh-loose: 1.24;
+    out property <float> lh-desc: 1.281;
+
+    out property <length> font-small: 14px;
+    out property <length> font: 16px;
+    out property <length> font-xl: 21px;
+    out property <length> font-title: 30px;
+
+    out property <length> touch: 48px;
+    out property <length> button-h: 52px;
+    out property <length> row-h: 64px;
+    out property <length> osk-h: 4 * 56px + 3 * 6px + 2 * gap;
+
+    in-out property <bool> reduce-motion: false;
+    out property <duration> press: reduce-motion ? 0ms : 120ms;
+}
+
+export struct RowData {
+    title: string,
+    kicker: string,
+    thumb: image,
+    badge: image,
+    subtitle: string,
+    trailing: string,
+    progress: float,
+    marker: int,
+    kind: int,
+    corners: int,
+    icon: image,
+}
+
+export global Focus {
+    in-out property <bool> visible: false;
+}

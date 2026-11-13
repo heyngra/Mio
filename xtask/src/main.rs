@@ -101,12 +101,12 @@ const TASKS: &[Task] = &[
     },
     Task {
         name: "icons",
-        help: "Copy the Lucide icons listed in crates/ui/icons.txt into the UI and generate icons.slint",
+        help: "Copy the Lucide icons listed in crates/ui-view/icons.txt into the UI and generate icons.slint",
         run: assets::icons,
     },
     Task {
         name: "i18n",
-        help: "Extract the UI strings into crates/ui/i18n/mio.pot",
+        help: "Extract the UI strings into crates/ui-view/i18n/mio.pot",
         run: assets::i18n,
     },
     Task {
