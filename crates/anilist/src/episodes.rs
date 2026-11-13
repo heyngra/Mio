@@ -1,0 +1,401 @@
+use std::collections::{BTreeMap, HashMap};
+
+use anyhow::{Context, Result};
+use serde::Deserialize;
+use serde_json::Value;
+
+use crate::http::{Http, MAX_JSON};
+use crate::model::{EpisodeInfo, fix_quotes, plain_description};
+
+const ANIZIP: &str = "https://api.ani.zip/mappings";
+const KITSU: &str = "https://kitsu.app/api/edge";
+const KITSU_PAGE: u32 = 20;
+const KITSU_PAGES: u32 = 10;
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct AniZip {
+    episodes: BTreeMap<String, AniZipEpisode>,
+    mappings: serde_json::Map<String, Value>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct AniZipEpisode {
+    title: BTreeMap<String, Option<String>>,
+    overview: Option<String>,
+    summary: Option<String>,
+    image: Option<String>,
+    runtime: Option<u32>,
+    length: Option<u32>,
+    airdate: Option<String>,
+    #[serde(rename = "anidbEid")]
+    anidb_eid: Option<u32>,
+    #[serde(rename = "tvdbId")]
+    tvdb_eid: Option<u32>,
+    #[serde(rename = "seasonNumber")]
+    season_number: Option<u32>,
+    #[serde(rename = "absoluteEpisodeNumber")]
+    absolute_number: Option<u32>,
+}
+
+fn anizip_url(id: i64) -> String {
+    let base = std::env::var("MIO_ANIZIP_URL").unwrap_or_else(|_| ANIZIP.into());
+    if id < 0 {
+        format!("{base}?mal_id={}", -id)
+    } else {
+        format!("{base}?anilist_id={id}")
+    }
+}
+
+#[derive(Default)]
+pub struct Episodes {
+    pub list: BTreeMap<u32, EpisodeInfo>,
+    pub mappings: serde_json::Map<String, Value>,
+    pub kitsu: BTreeMap<u32, EpisodeInfo>,
+    opens_with_compilation: bool,
+}
+
+impl Episodes {
+    pub fn drop_compilation(&mut self, count: Option<u32>) -> bool {
+        let extra = self.opens_with_compilation && count == Some(self.list.len() as u32 - 1);
+        if extra {
+            self.list = std::mem::take(&mut self.list)
+                .into_iter()
+                .filter(|(number, _)| *number > 1)
+                .map(|(number, info)| (number - 1, info))
+                .collect();
+        }
+        extra
+    }
+}
+
+fn opens_with_compilation(episodes: &BTreeMap<String, AniZipEpisode>) -> bool {
+    let length = |n: u32| {
+        episodes
+            .get(&n.to_string())
+            .and_then(|e| e.length)
+            .map(u64::from)
+    };
+    let numbered = episodes.keys().filter(|k| k.parse::<u32>().is_ok()).count() as u32;
+    let rest = (2..=numbered).map(length).sum::<Option<u64>>();
+    match (numbered >= 3, length(1), rest) {
+        (true, Some(whole), Some(rest)) => whole * 5 >= rest * 4 && whole * 5 <= rest * 6,
+        _ => false,
+    }
+}
+
+fn numbered_part(title: &str) -> bool {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    title
+        .strip_prefix("Part ")
+        .and_then(|rest| rest.split_once(" of "))
+        .is_some_and(|(part, total)| digits(part) && digits(total))
+}
+
+pub fn episodes(http: &mut Http, id: i64) -> Result<Episodes> {
+    let Some(bytes) = http.get(&anizip_url(id), MAX_JSON)? else {
+        return Ok(Default::default());
+    };
+    let mut found = parse_anizip(&bytes)?;
+    let missing = lacking(&found.list);
+    if let Some(kitsu) = found.mappings.get("kitsu_id").and_then(Value::as_i64)
+        && !missing.is_empty()
+    {
+        match kitsu_episodes(http, kitsu, &missing) {
+            Ok(episodes) => found.kitsu = episodes,
+            Err(e) => eprintln!("mio: no Kitsu episodes for Kitsu {kitsu}: {e:#}"),
+        }
+    }
+    Ok(found)
+}
+
+pub fn lacking(list: &BTreeMap<u32, EpisodeInfo>) -> Vec<u32> {
+    let mut seen = HashMap::new();
+    for info in list.values() {
+        if !info.synopsis.is_empty() {
+            *seen.entry(synopsis_key(&info.synopsis)).or_insert(0) += 1;
+        }
+    }
+    list.iter()
+        .filter(|(_, e)| {
+            e.image.is_empty()
+                || e.synopsis.is_empty()
+                || seen.get(&synopsis_key(&e.synopsis)).is_some_and(|n| *n > 1)
+        })
+        .map(|(n, _)| *n)
+        .collect()
+}
+
+pub fn synopsis_key(synopsis: &str) -> String {
+    synopsis
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .take(80)
+        .collect()
+}
+
+fn kitsu_episodes(http: &mut Http, id: i64, missing: &[u32]) -> Result<BTreeMap<u32, EpisodeInfo>> {
+    let base = std::env::var("MIO_KITSU_URL").unwrap_or_else(|_| KITSU.into());
+    let (Some(&first), Some(&last)) = (missing.first(), missing.last()) else {
+        return Ok(BTreeMap::new());
+    };
+    let mut episodes = BTreeMap::new();
+    let mut offset = first.saturating_sub(1) / KITSU_PAGE * KITSU_PAGE;
+    for _ in 0..KITSU_PAGES {
+        let url = format!(
+            "{base}/anime/{id}/episodes?sort=number&page%5Blimit%5D={KITSU_PAGE}&page%5Boffset%5D={offset}"
+        );
+        let Some(bytes) = http.get(&url, MAX_JSON)? else {
+            break;
+        };
+        let (page, more) = parse_kitsu(&bytes)?;
+        let reached = page.last_key_value().is_some_and(|(n, _)| *n >= last);
+        episodes.extend(page);
+        if !more || reached {
+            break;
+        }
+        offset += KITSU_PAGE;
+    }
+    Ok(episodes)
+}
+
+fn parse_kitsu(bytes: &[u8]) -> Result<(BTreeMap<u32, EpisodeInfo>, bool)> {
+    let value: Value =
+        serde_json::from_slice(bytes).context("Kitsu answered with something else than JSON")?;
+    let page = value["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|episode| {
+            let attributes = &episode["attributes"];
+            let number = u32::try_from(attributes["number"].as_u64()?).ok()?;
+            let thumbnail = &attributes["thumbnail"];
+            let image = ["original", "large"]
+                .iter()
+                .find_map(|size| thumbnail[*size].as_str().filter(|u| !u.is_empty()))
+                .unwrap_or_default();
+            let synopsis = ["synopsis", "description"]
+                .iter()
+                .find_map(|key| attributes[*key].as_str().filter(|s| !s.trim().is_empty()))
+                .map(|s| plain_description(&fix_quotes(s)))
+                .unwrap_or_default();
+            if image.is_empty() && synopsis.is_empty() {
+                return None;
+            }
+            let info = EpisodeInfo {
+                image: image.to_string(),
+                synopsis,
+                ..EpisodeInfo::default()
+            };
+            Some((number, info))
+        })
+        .collect();
+    Ok((page, value["links"]["next"].is_string()))
+}
+
+pub fn mal_id(http: &mut Http, anilist_id: i64) -> Result<Option<i64>> {
+    let Some(bytes) = http.get(&anizip_url(anilist_id), MAX_JSON)? else {
+        return Ok(None);
+    };
+    let value: Value =
+        serde_json::from_slice(&bytes).context("ani.zip answered with something else than JSON")?;
+    Ok(value["mappings"]["mal_id"].as_i64())
+}
+
+fn parse_anizip(bytes: &[u8]) -> Result<Episodes> {
+    let data: AniZip =
+        serde_json::from_slice(bytes).context("ani.zip answered with something unexpected")?;
+    let opens_with_compilation = opens_with_compilation(&data.episodes);
+    let pick = |e: &AniZipEpisode, keys: &[&str]| {
+        keys.iter()
+            .find_map(|k| {
+                e.title
+                    .get(*k)
+                    .cloned()
+                    .flatten()
+                    .filter(|t| !t.trim().is_empty())
+            })
+            .unwrap_or_default()
+    };
+    let list = data
+        .episodes
+        .into_iter()
+        .filter_map(|(key, e)| {
+            let number = key.parse::<u32>().ok()?;
+            let synopsis = e
+                .overview
+                .clone()
+                .or(e.summary.clone())
+                .map(|s| plain_description(&fix_quotes(&s)))
+                .unwrap_or_default();
+            let order: &[&str] = if numbered_part(&pick(&e, &["en"])) {
+                &["x-jat", "en", "ja"]
+            } else {
+                &["en", "x-jat", "ja"]
+            };
+            Some((
+                number,
+                EpisodeInfo {
+                    title: fix_quotes(&pick(&e, order)),
+                    synopsis,
+                    image: e.image.clone().unwrap_or_default(),
+                    minutes: e.runtime.or(e.length).filter(|m| *m > 0),
+                    aired: e.airdate.clone().unwrap_or_default(),
+                    anidb_eid: e.anidb_eid,
+                    tvdb_eid: e.tvdb_eid,
+                    season_number: e.season_number,
+                    absolute_number: e.absolute_number,
+                },
+            ))
+        })
+        .collect();
+    Ok(Episodes {
+        list,
+        mappings: data.mappings,
+        kitsu: BTreeMap::new(),
+        opens_with_compilation,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kitsu_pages_give_numbered_stills_and_descriptions_and_say_whether_more_follow() {
+        let json = r#"{"data":[
+            {"attributes":{"number":2,"thumbnail":{"original":"https://k/2.jpg"}}},
+            {"attributes":{"number":3,"thumbnail":null,"synopsis":"Nadeko doesn`t go to school.\n\n(Source: Crunchyroll)"}},
+            {"attributes":{"number":5,"thumbnail":null,"synopsis":" "}},
+            {"attributes":{"number":null,"thumbnail":{"original":"https://k/x.jpg"}}},
+            {"attributes":{"number":4,"thumbnail":{"original":"","large":"https://k/4l.jpg"}}}
+        ],"links":{"next":"https://kitsu.app/api/edge/anime/1/episodes?page=2"}}"#;
+        let (page, more) = parse_kitsu(json.as_bytes()).unwrap();
+        let images: Vec<(u32, &str)> = page.iter().map(|(n, e)| (*n, e.image.as_str())).collect();
+        assert_eq!(
+            images,
+            [(2, "https://k/2.jpg"), (3, ""), (4, "https://k/4l.jpg")]
+        );
+        assert_eq!(page[&3].synopsis, "Nadeko doesn't go to school.");
+        assert!(page[&2].synopsis.is_empty());
+        assert!(more);
+        let (_, more) = parse_kitsu(br#"{"data":[],"links":{}}"#).unwrap();
+        assert!(!more);
+    }
+
+    #[test]
+    fn episodes_lack_a_still_a_description_or_one_of_their_own() {
+        let info = |image: &str, synopsis: &str| EpisodeInfo {
+            image: image.into(),
+            synopsis: synopsis.into(),
+            ..EpisodeInfo::default()
+        };
+        let list = BTreeMap::from([
+            (1, info("a", "Nadeko draws.")),
+            (2, info("", "Koyomi runs.")),
+            (3, info("c", "")),
+            (4, info("d", "Shinobu eats.")),
+            (5, info("e", "nadeko DRAWS")),
+        ]);
+        assert_eq!(lacking(&list), [1, 2, 3, 5]);
+    }
+
+    #[test]
+    fn anizip_episodes_take_english_titles_and_skip_specials() {
+        let json = r#"{"episodes":{
+            "1":{"title":{"ja":"冒険の終わり","en":"The Journey`s End","x-jat":"Bouken no Owari"},"overview":"The world celebrates.","image":"https://x/1.jpg","runtime":26,"length":30,"airdate":"2023-09-29","anidbEid":271,"tvdbId":9001,"seasonNumber":1,"absoluteEpisodeNumber":1},
+            "2":{"title":{"x-jat":"Betsu ni"},"summary":"Magic.\nSource: Crunchyroll","length":24},
+            "S1":{"title":{"en":"Special"}}
+        },"mappings":{"anidb_id":17617,"thetvdb_id":424536,"imdb_id":"tt22248376"}}"#;
+        let Episodes {
+            list: episodes,
+            mappings,
+            ..
+        } = parse_anizip(json.as_bytes()).unwrap();
+        assert_eq!(episodes.len(), 2);
+        let first = &episodes[&1];
+        assert_eq!(first.title, "The Journey's End");
+        assert_eq!(first.synopsis, "The world celebrates.");
+        assert_eq!(first.minutes, Some(26));
+        assert_eq!(first.aired, "2023-09-29");
+        assert_eq!(
+            (
+                first.anidb_eid,
+                first.tvdb_eid,
+                first.season_number,
+                first.absolute_number
+            ),
+            (Some(271), Some(9001), Some(1), Some(1))
+        );
+        assert_eq!(mappings["anidb_id"], 17617);
+        assert_eq!(mappings["imdb_id"], "tt22248376");
+        assert_eq!(episodes[&2].anidb_eid, None);
+        assert_eq!(episodes[&2].title, "Betsu ni");
+        assert_eq!(episodes[&2].synopsis, "Magic.");
+        assert_eq!(episodes[&2].minutes, Some(24));
+    }
+
+    fn anizip_with_lengths(lengths: &[u32]) -> Episodes {
+        let entries: Vec<String> = lengths
+            .iter()
+            .enumerate()
+            .map(|(i, length)| {
+                format!(
+                    r#""{}":{{"title":{{"en":"E{i}"}},"length":{length}}}"#,
+                    i + 1
+                )
+            })
+            .collect();
+        let json = format!(r#"{{"episodes":{{{}}}}}"#, entries.join(","));
+        parse_anizip(json.as_bytes()).unwrap()
+    }
+
+    #[test]
+    fn a_leading_compilation_of_the_parts_is_dropped() {
+        let json = r#"{"episodes":{
+            "1":{"title":{"en":"TV Special"},"runtime":25,"length":100,"tvdbId":5020935},
+            "2":{"title":{"ja":"其ノ壹","en":"Part 1 of 4","x-jat":"Yotsugi Doll Sono Ichi"},"runtime":25,"length":25,"tvdbId":5087117},
+            "3":{"title":{"ja":"其ノ貳","en":"Part 2 of 4","x-jat":"Yotsugi Doll Sono Ni"},"runtime":25,"length":25},
+            "4":{"title":{"ja":"其ノ參","en":"Part 3 of 4","x-jat":"Yotsugi Doll Sono San"},"runtime":25,"length":25},
+            "5":{"title":{"ja":"其ノ肆","en":"Part 4 of 4","x-jat":"Yotsugi Doll Sono Yon"},"length":35}
+        }}"#;
+        let mut found = parse_anizip(json.as_bytes()).unwrap();
+        assert!(found.drop_compilation(Some(4)));
+        assert_eq!(found.list.len(), 4);
+        assert_eq!(found.list[&1].title, "Yotsugi Doll Sono Ichi");
+        assert_eq!(found.list[&1].tvdb_eid, Some(5087117));
+        assert_eq!(found.list[&4].title, "Yotsugi Doll Sono Yon");
+        assert_eq!(found.list[&4].minutes, Some(35));
+    }
+
+    #[test]
+    fn a_long_premiere_is_kept() {
+        let mut same_count = anizip_with_lengths(&[75, 25, 25, 25]);
+        assert!(!same_count.drop_compilation(Some(4)));
+        assert_eq!(same_count.list.len(), 4);
+
+        let mut extra_entry =
+            anizip_with_lengths(&[85, 25, 25, 25, 25, 25, 25, 25, 25, 25, 25, 25]);
+        assert!(!extra_entry.drop_compilation(Some(11)));
+        assert_eq!(extra_entry.list[&1].title, "E0");
+    }
+
+    #[test]
+    fn an_unknown_count_or_length_keeps_every_entry() {
+        assert!(!anizip_with_lengths(&[100, 25, 25, 25, 25]).drop_compilation(None));
+        let json = r#"{"episodes":{"1":{"length":100},"2":{"length":50},"3":{}}}"#;
+        assert!(
+            !parse_anizip(json.as_bytes())
+                .unwrap()
+                .drop_compilation(Some(2))
+        );
+    }
+
+    #[test]
+    fn only_numbered_parts_give_way_to_romaji() {
+        assert!(numbered_part("Part 1 of 4"));
+        assert!(!numbered_part("Part of Your World"));
+        assert!(!numbered_part("Part Two of Three"));
+    }
+}

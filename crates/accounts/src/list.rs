@@ -122,11 +122,7 @@ impl List {
     }
 
     pub fn load(store: &dyn Store, account: &Account) -> Option<Self> {
-        let bytes = store
-            .blob(&Self::blob_name(account.provider))
-            .ok()
-            .flatten()?;
-        let list: List = serde_json::from_slice(&bytes).ok()?;
+        let list: List = mio_http::blob::load_json(store, &Self::blob_name(account.provider))?;
         (list.user_id == account.user_id).then_some(list)
     }
 

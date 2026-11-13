@@ -1,12 +1,13 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use mio_http::blob::fnv64;
 use mio_store::Store;
 use serde::{Deserialize, Serialize};
 
 use crate::api::Filter;
 use crate::model::Show;
-use crate::{hash, load, save};
+use crate::{load, save};
 
 const SEARCH_TTL: i64 = 80 * 60;
 const CATALOG_TTL: i64 = 3 * 3600;
@@ -74,7 +75,7 @@ impl Key {
     }
 
     fn blob(&self) -> String {
-        format!("al-b-{:016x}", hash(&self.text))
+        format!("al-b-{:016x}", fnv64(&self.text))
     }
 
     fn ttl(&self, empty: bool, borrowed: bool) -> i64 {
@@ -90,7 +91,7 @@ impl Key {
         } else {
             base
         };
-        base + base / 4 * (hash(&self.text) % 97) as i64 / 96
+        base + base / 4 * (fnv64(&self.text) % 97) as i64 / 96
     }
 }
 

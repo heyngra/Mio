@@ -6,7 +6,7 @@ use serde_json::json;
 use crate::account::{Account, Profile, Provider};
 use crate::http::{Error, Http};
 
-pub const SIGNIN_BASE: &str = "https://api.heyn.live/mio";
+const SIGNIN_BASE: &str = "https://api.heyn.live/mio";
 const WAIT: u32 = 25;
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -81,7 +81,7 @@ impl SignIn {
         Self::with_base(std::env::var("MIO_SIGNIN_URL").unwrap_or_else(|_| SIGNIN_BASE.into()))
     }
 
-    pub fn with_base(base: impl Into<String>) -> Self {
+    pub(crate) fn with_base(base: impl Into<String>) -> Self {
         Self {
             http: Http::new(Duration::from_secs(u64::from(WAIT) + 15)),
             base: base.into().trim_end_matches('/').to_string(),

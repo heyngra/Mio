@@ -1,0 +1,11 @@
+{"pagination": {"last_visible_page": 1, "has_next_page": false},
+ "data": [
+  {"mal_id": 52991, "title": "Sousou no Frieren", "title_english": "Frieren: Beyond Journey's End",
+   "title_japanese": "葬送のフリーレン", "title_synonyms": ["Frieren at the Funeral"],
+   "titles": [{"type": "Default", "title": "Sousou no Frieren"}, {"type": "Synonym", "title": "Frieren at the Funeral"}, {"type": "French", "title": "Frieren"}],
+   "type": "TV", "episodes": 28, "year": 2023,
+   "images": {"jpg": {"image_url": "a.jpg"}}},
+  {"mal_id": 40, "title": "Old Show", "type": "Movie", "episodes": 1,
+   "aired": {"from": "1999-04-01T00:00:00+00:00", "to": null, "prop": {"from": {"day": 1, "month": 4, "year": 1999}}},
+   "images": {}}
+ ]}

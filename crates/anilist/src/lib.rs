@@ -1,10 +1,18 @@
-pub mod api;
-pub mod art;
-pub mod jikan;
+mod api;
+mod art;
+mod art_queue;
+mod cache;
+mod episodes;
+mod gate;
+mod http;
+mod jikan;
 pub mod matching;
-pub mod model;
+mod model;
 pub mod pace;
-pub mod pages;
+mod pages;
+mod scheduler;
+#[cfg(test)]
+mod tests;
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -12,20 +20,26 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use mio_http::blob::{fnv64, load_json as load, save_json as save};
 use mio_store::Store;
 use serde::{Deserialize, Serialize};
 
-pub use api::{Airing, Filter, anilist_limited, pace_anilist};
+pub use api::{Airing, Filter};
 pub use art::{ArtKind, Picture};
+pub use http::{anilist_limited, pace_anilist};
 pub use matching::{Query, match_key, queries};
 pub use model::{
     Character, EpisodeInfo, Related, Show, relation_label, romaji_titles, set_romaji_titles,
 };
 
-use api::{Http, is_offline};
+use art_queue::*;
+use cache::*;
+use gate::*;
+use http::{Http, is_offline};
 use jikan::Jikan;
 use pace::Priority;
 use pages::Pages;
+use scheduler::*;
 
 const WEEK_TTL: i64 = 6 * 3600;
 const OFFLINE_FIRST: Duration = Duration::from_secs(3);
@@ -35,7 +49,7 @@ const NOT_FOUND_TTL: i64 = 3 * 86_400;
 const FINISHED_TTL: i64 = 30 * 86_400;
 const AIRING_TTL: i64 = 86_400;
 const SEARCH_CHUNK: usize = 6;
-const ART_THREADS: usize = 6;
+const ART_THREADS: usize = 2;
 const RETRY_LATER: Duration = Duration::from_secs(5 * 60);
 const RETRY_FLOOR: Duration = Duration::from_secs(1);
 const BROWSE_RETRY: Duration = Duration::from_secs(8);
@@ -115,62 +129,6 @@ pub enum Ask {
 
 type Deliver = Arc<dyn Fn(Event) + Send + Sync>;
 
-#[derive(Default)]
-struct Gate(Mutex<GateState>);
-
-#[derive(Default)]
-struct GateState {
-    until: Option<Instant>,
-    generation: u64,
-    streak: u32,
-}
-
-impl Gate {
-    fn lock(&self) -> MutexGuard<'_, GateState> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn generation(&self) -> u64 {
-        self.lock().generation
-    }
-
-    fn offline(&self) -> bool {
-        self.reopens().is_some()
-    }
-
-    fn reopens(&self) -> Option<Instant> {
-        self.lock().until.filter(|u| Instant::now() < *u)
-    }
-
-    fn fail(&self, generation: u64) -> Option<bool> {
-        let mut state = self.lock();
-        if state.generation != generation {
-            return None;
-        }
-        let now = Instant::now();
-        if state.until.is_some_and(|u| now < u) {
-            return Some(false);
-        }
-        let pause = OFFLINE_FIRST
-            .saturating_mul(1 << state.streak.min(8))
-            .min(OFFLINE_BACKOFF);
-        state.until = Some(now + pause);
-        state.streak = state.streak.saturating_add(1);
-        Some(true)
-    }
-
-    fn ok(&self) {
-        self.lock().streak = 0;
-    }
-
-    fn clear(&self) {
-        let mut state = self.lock();
-        state.until = None;
-        state.streak = 0;
-        state.generation += 1;
-    }
-}
-
 pub struct Service {
     lookups: Sender<Vec<Query>>,
     asks: Sender<Option<Ask>>,
@@ -194,43 +152,28 @@ impl Service {
         let deliver: Deliver = Arc::new(deliver);
         let gate = Arc::new(Gate::default());
         let browsed = Arc::new(Pages::default());
+        let agent = http::agent();
         let (lookups, lookup_rx) = channel::<Vec<Query>>();
         let (pages, page_rx) = channel::<Option<i64>>();
         {
-            let (store, deliver, gate, browsed) = (
+            let (store, deliver, gate, browsed, agent) = (
                 store.clone(),
                 deliver.clone(),
                 gate.clone(),
                 browsed.clone(),
+                agent.clone(),
             );
             spawn("anilist-page", move || {
-                let mut worker = Worker::new(store, deliver, gate.clone(), browsed);
+                let mut worker = Worker::new(store, deliver, gate.clone(), browsed, agent);
                 let mut owed: Vec<(Instant, i64)> = Vec::new();
                 let mut generation = gate.generation();
-                loop {
-                    let next = owed.iter().map(|(at, _)| *at).min();
-                    let first = match next {
-                        Some(at) => match page_rx
-                            .recv_timeout(at.saturating_duration_since(Instant::now()))
-                        {
-                            Ok(id) => id,
-                            Err(RecvTimeoutError::Timeout) => None,
-                            Err(RecvTimeoutError::Disconnected) => break,
-                        },
-                        None => match page_rx.recv() {
-                            Ok(id) => id,
-                            Err(_) => break,
-                        },
-                    };
-                    let mut ids: Vec<i64> = first.into_iter().collect();
+                while let Ok(first) = wait_for(&page_rx, &owed) {
+                    let mut ids: Vec<i64> = first.flatten().into_iter().collect();
                     ids.extend(page_rx.try_iter().flatten());
                     ids.reverse();
                     let time = Instant::now();
                     wake_owed(&mut owed, &gate, &mut generation, time);
-                    let (due, waiting): (Vec<_>, Vec<_>) =
-                        owed.into_iter().partition(|(at, _)| *at <= time);
-                    owed = waiting;
-                    ids.extend(due.into_iter().map(|(_, id)| id));
+                    ids.extend(take_due(&mut owed, time));
                     let mut seen = HashSet::new();
                     ids.retain(|id| seen.insert(*id));
                     if ids.is_empty() {
@@ -246,41 +189,25 @@ impl Service {
         }
         let cancelled = Arc::new(Mutex::new(HashSet::new()));
         {
-            let (store, deliver, gate, browsed) = (
+            let (store, deliver, gate, browsed, agent) = (
                 store.clone(),
                 deliver.clone(),
                 gate.clone(),
                 browsed.clone(),
+                agent.clone(),
             );
             spawn("anilist", move || {
-                let mut worker = Worker::new(store, deliver, gate.clone(), browsed);
+                let mut worker = Worker::new(store, deliver, gate.clone(), browsed, agent);
                 let mut owed: Vec<(Instant, Vec<Query>)> = Vec::new();
                 let mut generation = gate.generation();
-                loop {
-                    let next = owed.iter().map(|(at, _)| *at).min();
-                    let received = match next {
-                        Some(at) => match lookup_rx
-                            .recv_timeout(at.saturating_duration_since(Instant::now()))
-                        {
-                            Ok(batch) => Some(batch),
-                            Err(RecvTimeoutError::Timeout) => None,
-                            Err(RecvTimeoutError::Disconnected) => break,
-                        },
-                        None => match lookup_rx.recv() {
-                            Ok(batch) => Some(batch),
-                            Err(_) => break,
-                        },
-                    };
+                while let Ok(received) = wait_for(&lookup_rx, &owed) {
                     let mut batch = received.unwrap_or_default();
                     while let Ok(more) = lookup_rx.try_recv() {
                         batch.extend(more);
                     }
                     let time = Instant::now();
                     wake_owed(&mut owed, &gate, &mut generation, time);
-                    let (due, waiting): (Vec<_>, Vec<_>) =
-                        owed.into_iter().partition(|(at, _)| *at <= time);
-                    owed = waiting;
-                    batch.extend(due.into_iter().flat_map(|(_, queries)| queries));
+                    batch.extend(take_due(&mut owed, time).into_iter().flatten());
                     let mut seen = HashSet::new();
                     batch.retain(|q| seen.insert(q.key.clone()));
                     if batch.is_empty() {
@@ -296,30 +223,32 @@ impl Service {
         let (asks, ask_rx) = channel::<Option<Ask>>();
         let (searches, search_rx) = channel::<Option<Ask>>();
         for (name, rx) in [("anilist-ask", ask_rx), ("anilist-search", search_rx)] {
-            let (store, deliver, gate, cancelled, browsed) = (
+            let (store, deliver, gate, cancelled, browsed, agent) = (
                 store.clone(),
                 deliver.clone(),
                 gate.clone(),
                 cancelled.clone(),
                 browsed.clone(),
+                agent.clone(),
             );
             spawn(name, move || {
-                let worker = Worker::new(store, deliver, gate.clone(), browsed);
+                let worker = Worker::new(store, deliver, gate.clone(), browsed, agent);
                 ask_loop(rx, worker, &gate, &cancelled)
             });
         }
         let art = Arc::new(ArtQueue::default());
         let saved = Arc::new(AtomicU32::new(0));
         for n in 0..ART_THREADS {
-            let (store, deliver, gate, art, saved) = (
+            let (store, deliver, gate, art, saved, agent) = (
                 store.clone(),
                 deliver.clone(),
                 gate.clone(),
                 art.clone(),
                 saved.clone(),
+                agent.clone(),
             );
             spawn(&format!("anilist-art-{n}"), move || {
-                art_worker(&*store, &deliver, &gate, &art, &saved)
+                art_worker(&*store, &deliver, &gate, &art, &saved, agent)
             });
         }
         spawn("anilist-trim", move || {
@@ -399,175 +328,6 @@ impl Service {
     }
 }
 
-fn ask_loop(
-    rx: Receiver<Option<Ask>>,
-    mut worker: Worker,
-    gate: &Gate,
-    cancelled: &Mutex<HashSet<u64>>,
-) {
-    let mut owed: Vec<(Instant, Ask)> = Vec::new();
-    let mut browse_tries = 0;
-    let mut generation = gate.generation();
-    loop {
-        let next = owed.iter().map(|(at, _)| *at).min();
-        let first = match next {
-            Some(at) => match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
-                Ok(ask) => ask,
-                Err(RecvTimeoutError::Timeout) => None,
-                Err(RecvTimeoutError::Disconnected) => break,
-            },
-            None => match rx.recv() {
-                Ok(ask) => ask,
-                Err(_) => break,
-            },
-        };
-        if matches!(first, Some(Ask::Details(_))) {
-            std::thread::sleep(COALESCE);
-        }
-        let mut fresh: Vec<Ask> = first.into_iter().collect();
-        fresh.extend(rx.try_iter().flatten());
-        let time = Instant::now();
-        wake_owed(&mut owed, gate, &mut generation, time);
-        if fresh.iter().any(|a| matches!(a, Ask::Browse { .. })) {
-            browse_tries = 0;
-            owed.retain(|(_, ask)| !matches!(ask, Ask::Browse { .. }));
-        }
-        drop_cancelled(
-            &mut owed,
-            &cancelled.lock().unwrap_or_else(PoisonError::into_inner),
-        );
-        let (due, waiting): (Vec<_>, Vec<_>) = owed.into_iter().partition(|(at, _)| *at <= time);
-        owed = waiting;
-        let mut asks: Vec<Ask> = due.into_iter().map(|(_, ask)| ask).collect();
-        asks.extend(fresh);
-        let (shows, asks): (Vec<Ask>, Vec<Ask>) = latest(asks)
-            .into_iter()
-            .partition(|a| matches!(a, Ask::Show(_) | Ask::Details(_)));
-        let opened = shows.iter().any(|a| matches!(a, Ask::Show(_)));
-        if opened {
-            worker.shows(&show_ids(&shows), Priority::Page);
-            owe(&mut owed, &mut worker, &shows, time + RETRY_FLOOR);
-        }
-        for ask in asks {
-            worker.ask(ask.clone());
-            let at = worker.later.take();
-            if kept(&ask) {
-                if let Some(at) = at {
-                    owed.push((at.max(time + RETRY_FLOOR), ask));
-                }
-            } else if worker.failed && browse_tries < BROWSE_TRIES {
-                browse_tries += 1;
-                let at = at.map_or(time + BROWSE_RETRY, |at| at.min(time + BROWSE_RETRY));
-                owed.push((at.max(time + RETRY_FLOOR), ask));
-            } else if !worker.failed {
-                browse_tries = 0;
-            }
-        }
-        if !opened && !shows.is_empty() {
-            worker.shows(&show_ids(&shows), Priority::Visible);
-            owe(&mut owed, &mut worker, &shows, time + RETRY_FLOOR);
-        }
-    }
-}
-
-fn latest(asks: Vec<Ask>) -> Vec<Ask> {
-    let mut out: Vec<Ask> = Vec::new();
-    for ask in asks.into_iter().rev() {
-        let seen = out.iter().any(|o| match (o, &ask) {
-            (Ask::Browse { .. }, Ask::Browse { .. })
-            | (Ask::Schedule { .. }, Ask::Schedule { .. }) => true,
-            (Ask::Shelves { key: a, .. }, Ask::Shelves { key: b, .. }) => a == b,
-            (Ask::Show(a) | Ask::Details(a), Ask::Show(b) | Ask::Details(b)) => a == b,
-            _ => false,
-        });
-        if !seen {
-            out.push(ask);
-        } else if let Ask::Show(id) = ask
-            && let Some(slot) = out.iter_mut().find(|o| **o == Ask::Details(id))
-        {
-            *slot = Ask::Show(id);
-        }
-    }
-    out.sort_by_key(|a| match a {
-        Ask::Show(_) => 0,
-        Ask::Browse { .. } => 1,
-        Ask::Schedule { .. } => 2,
-        Ask::Shelves { .. } => 3,
-        Ask::Details(_) => 4,
-    });
-    out
-}
-
-fn show_ids(asks: &[Ask]) -> Vec<i64> {
-    asks.iter()
-        .filter_map(|a| match a {
-            Ask::Show(id) | Ask::Details(id) => Some(*id),
-            _ => None,
-        })
-        .collect()
-}
-
-fn owe(owed: &mut Vec<(Instant, Ask)>, worker: &mut Worker, asks: &[Ask], floor: Instant) {
-    if let Some(at) = worker.later.take() {
-        owed.extend(asks.iter().map(|ask| (at.max(floor), ask.clone())));
-    }
-}
-
-fn joined(
-    handle: std::thread::ScopedJoinHandle<'_, anyhow::Result<api::Episodes>>,
-) -> anyhow::Result<api::Episodes> {
-    handle
-        .join()
-        .unwrap_or_else(|_| Err(anyhow::anyhow!("the episode lookup crashed")))
-}
-
-fn wake_owed<T>(owed: &mut [(Instant, T)], gate: &Gate, generation: &mut u64, time: Instant) {
-    let now_generation = gate.generation();
-    if now_generation != *generation {
-        *generation = now_generation;
-        for (at, _) in owed.iter_mut() {
-            *at = (*at).min(time);
-        }
-    }
-}
-
-fn trim_cache(store: &dyn Store) {
-    for (prefix, limit) in CACHE_LIMITS {
-        match store.trim_blobs(prefix, limit) {
-            Ok(0) => {}
-            Ok(freed) => eprintln!("mio: dropped {} KB of old {prefix} cache", freed >> 10),
-            Err(e) => eprintln!("mio: cannot trim the {prefix} cache: {e:#}"),
-        }
-    }
-}
-
-fn kept(ask: &Ask) -> bool {
-    !matches!(ask, Ask::Browse { .. })
-}
-
-fn page_token(ask: &Ask) -> Option<u64> {
-    match ask {
-        Ask::Browse { token, .. } | Ask::Schedule { token, .. } => Some(*token),
-        Ask::Show(_) | Ask::Details(_) | Ask::Shelves { .. } => None,
-    }
-}
-
-const CANCELLED_KEPT: usize = 64;
-
-fn remember_cancelled(cancelled: &mut HashSet<u64>, token: u64) {
-    cancelled.insert(token);
-    while cancelled.len() > CANCELLED_KEPT {
-        let Some(oldest) = cancelled.iter().min().copied() else {
-            break;
-        };
-        cancelled.remove(&oldest);
-    }
-}
-
-fn drop_cancelled(owed: &mut Vec<(Instant, Ask)>, cancelled: &HashSet<u64>) {
-    owed.retain(|(_, ask)| !page_token(ask).is_some_and(|token| cancelled.contains(&token)));
-}
-
 fn spawn(name: &str, f: impl FnOnce() + Send + 'static) {
     if let Err(e) = std::thread::Builder::new().name(name.into()).spawn(f) {
         eprintln!("mio: cannot start the {name} thread: {e}");
@@ -578,139 +338,6 @@ pub fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64)
-}
-
-fn hash(text: &str) -> u64 {
-    let mut h = 0xcbf2_9ce4_8422_2325u64;
-    for b in text.bytes() {
-        h ^= b as u64;
-        h = h.wrapping_mul(0x0100_0000_01b3);
-    }
-    h
-}
-
-#[derive(Serialize, Deserialize)]
-struct Found {
-    id: Option<i64>,
-    at: i64,
-    #[serde(default)]
-    fallback: bool,
-}
-
-fn found_blob(key: &str) -> String {
-    format!("al-q-{:016x}", hash(key))
-}
-
-fn show_blob(id: i64) -> String {
-    format!("al-s-{id}")
-}
-
-#[derive(Serialize, Deserialize)]
-struct Week {
-    at: i64,
-    airings: Vec<Airing>,
-}
-
-const SHELVES_TTL: i64 = 3 * 3600;
-const SHELF_LEN: u32 = 20;
-
-#[derive(Serialize, Deserialize)]
-struct Shelves {
-    at: i64,
-    filters: Vec<Filter>,
-    lists: Vec<Vec<Show>>,
-}
-
-fn shelves_blob(key: &str) -> String {
-    format!("al-h-{key}")
-}
-
-fn week_blob(from: i64) -> String {
-    format!("al-w-{from}")
-}
-
-fn art_blob(url: &str, kind: ArtKind) -> String {
-    format!("al-a{}-{:016x}", kind as u8, hash(url))
-}
-
-fn load<T: for<'de> Deserialize<'de>>(store: &dyn Store, name: &str) -> Option<T> {
-    let bytes = store.blob(name).ok().flatten()?;
-    serde_json::from_slice(&bytes).ok()
-}
-
-fn save<T: Serialize>(store: &dyn Store, name: &str, value: &T) {
-    if let Ok(bytes) = serde_json::to_vec(value)
-        && let Err(e) = store.set_blob(name, &bytes)
-    {
-        eprintln!("mio: cannot cache {name}: {e:#}");
-    }
-}
-
-fn ttl(show: &Show) -> i64 {
-    let base = if show.airing() {
-        AIRING_TTL
-    } else {
-        FINISHED_TTL
-    };
-    base + base / 4 * (show.id.unsigned_abs() % 97) as i64 / 96
-}
-
-fn aired_since(show: &Show, at: i64, grace: i64, now: i64) -> bool {
-    show.next_airing
-        .is_some_and(|next| now >= next + grace && at < next + grace)
-}
-
-fn stale(show: &Show, now: i64) -> bool {
-    show.fallback
-        || !show.full
-        || now - show.fetched_at > ttl(show)
-        || aired_since(show, show.fetched_at, AIRED_GRACE, now)
-}
-
-fn episodes_stale(show: &Show, now: i64) -> bool {
-    show.episodes_at == 0
-        || now - show.episodes_at > ttl(show)
-        || (!show.kitsu_checked && !api::lacking(&show.episode_info).is_empty())
-        || aired_since(show, show.episodes_at, EPISODES_GRACE, now)
-}
-
-fn fill_from_kitsu(episodes: &mut BTreeMap<u32, EpisodeInfo>, kitsu: BTreeMap<u32, EpisodeInfo>) {
-    let owners: HashMap<String, u32> = kitsu
-        .iter()
-        .filter(|(_, k)| !k.synopsis.is_empty())
-        .map(|(n, k)| (api::synopsis_key(&k.synopsis), *n))
-        .collect();
-    for (number, found) in kitsu {
-        let Some(info) = episodes.get_mut(&number) else {
-            continue;
-        };
-        if info.image.is_empty() {
-            info.image = found.image;
-        }
-        let borrowed = owners
-            .get(&api::synopsis_key(&info.synopsis))
-            .is_some_and(|owner| *owner != number);
-        if !found.synopsis.is_empty() && (info.synopsis.is_empty() || borrowed) {
-            info.synopsis = found.synopsis;
-        }
-    }
-}
-
-fn carry_over(show: &mut Show, old: Show) {
-    if show.banner.is_empty() {
-        show.banner = old.banner;
-    }
-    if show.cover.is_empty() {
-        show.cover = old.cover;
-    }
-    for (number, info) in old.episode_info {
-        show.episode_info.insert(number, info);
-    }
-    show.episodes_at = old.episodes_at;
-    show.kitsu_checked = old.kitsu_checked;
-    if show.mappings.is_empty() {
-        show.mappings = old.mappings;
-    }
 }
 
 struct Worker {
@@ -743,13 +370,19 @@ impl From<anyhow::Error> for Stop {
 }
 
 impl Worker {
-    fn new(store: Arc<dyn Store>, deliver: Deliver, gate: Arc<Gate>, browsed: Arc<Pages>) -> Self {
+    fn new(
+        store: Arc<dyn Store>,
+        deliver: Deliver,
+        gate: Arc<Gate>,
+        browsed: Arc<Pages>,
+        agent: mio_http::ureq::Agent,
+    ) -> Self {
         Self {
             store,
             deliver,
             gate,
-            http: Http::new(),
-            jikan: Jikan::default(),
+            http: Http::new(agent.clone()),
+            jikan: Jikan::new(agent),
             browsed,
             fallback: false,
             later: None,
@@ -777,9 +410,9 @@ impl Worker {
     }
 
     fn later_after_failure(&mut self, error: &anyhow::Error) {
-        let soon = api::is_transient(error) || self.http.priority == Priority::Page;
+        let soon = http::is_transient(error) || self.http.priority == Priority::Page;
         let wait = if soon { PAGE_RETRY } else { RETRY_LATER };
-        let at = api::limited_until(error).unwrap_or_else(|| Instant::now() + wait);
+        let at = http::limited_until(error).unwrap_or_else(|| Instant::now() + wait);
         self.later_at(Some(at));
     }
 
@@ -920,7 +553,7 @@ impl Worker {
         &mut self,
         shows: Vec<Show>,
         now: i64,
-        mut ready: HashMap<i64, anyhow::Result<api::Episodes>>,
+        mut ready: HashMap<i64, anyhow::Result<episodes::Episodes>>,
     ) -> Result<(), Stop> {
         let mut rest = Vec::new();
         for show in shows {
@@ -933,13 +566,13 @@ impl Worker {
             }
         }
         for group in rest.chunks(EPISODE_THREADS) {
-            let answers: Vec<anyhow::Result<api::Episodes>> = std::thread::scope(|scope| {
+            let answers: Vec<anyhow::Result<episodes::Episodes>> = std::thread::scope(|scope| {
                 let asked: Vec<_> = group
                     .iter()
                     .map(|show| {
                         let mut http = self.http.clone();
                         let id = show.id;
-                        scope.spawn(move || api::episodes(&mut http, id))
+                        scope.spawn(move || episodes::episodes(&mut http, id))
                     })
                     .collect();
                 asked.into_iter().map(joined).collect()
@@ -955,7 +588,7 @@ impl Worker {
     fn merge_episodes(
         &mut self,
         mut show: Show,
-        answer: anyhow::Result<api::Episodes>,
+        answer: anyhow::Result<episodes::Episodes>,
         now: i64,
     ) -> Result<Show, Stop> {
         match answer {
@@ -1041,7 +674,7 @@ impl Worker {
             _ => None,
         };
         if let (Some(token), Some((page, hit))) = (token, &cached_page)
-            && (hit.fresh(now) || (jikan::anilist_resting() && hit.recent(now)))
+            && (hit.fresh(now) || (gate::anilist_resting() && hit.recent(now)))
         {
             (self.deliver)(Event::Browsed {
                 token,
@@ -1184,7 +817,7 @@ impl Worker {
                 .iter()
                 .map(|&id| {
                     let mut http = http.clone();
-                    (id, scope.spawn(move || api::episodes(&mut http, id)))
+                    (id, scope.spawn(move || episodes::episodes(&mut http, id)))
                 })
                 .collect();
             let mut outcome = Ok(());
@@ -1205,7 +838,7 @@ impl Worker {
                     }
                 }
             }
-            let ready: HashMap<i64, anyhow::Result<api::Episodes>> = asked
+            let ready: HashMap<i64, anyhow::Result<episodes::Episodes>> = asked
                 .into_iter()
                 .map(|(id, handle)| (id, joined(handle)))
                 .collect();
@@ -1316,22 +949,22 @@ impl Worker {
             }
         };
         let page = self.http.priority == Priority::Page;
-        if jikan::anilist_resting() && !page {
+        if gate::anilist_resting() && !page {
             match jikan(self) {
                 Ok(value) => {
                     self.fallback = true;
-                    self.later_at(jikan::anilist_rest_until());
+                    self.later_at(gate::anilist_rest_until());
                     Ok(value)
                 }
                 Err(j) => {
                     eprintln!("mio: Jikan refused ({j:#}), asking AniList");
                     match anilist(self) {
                         Ok(value) => {
-                            jikan::anilist_back();
+                            gate::anilist_back();
                             Ok(value)
                         }
                         Err(a) => {
-                            self.later_at(jikan::anilist_rest_until());
+                            self.later_at(gate::anilist_rest_until());
                             Err(worse(a, j))
                         }
                     }
@@ -1343,13 +976,13 @@ impl Worker {
                 Err(a) if is_offline(&a) => Err(Stop::Offline),
                 Err(a) => {
                     eprintln!("mio: AniList refused ({a:#}), asking Jikan");
-                    jikan::anilist_refused(api::limited_until(&a));
+                    gate::anilist_refused(http::limited_until(&a));
                     if page {
                         let soon =
-                            api::limited_until(&a).unwrap_or_else(|| Instant::now() + PAGE_RETRY);
+                            http::limited_until(&a).unwrap_or_else(|| Instant::now() + PAGE_RETRY);
                         self.later_at(Some(soon));
                     } else {
-                        self.later_at(jikan::anilist_rest_until());
+                        self.later_at(gate::anilist_rest_until());
                     }
                     match jikan(self) {
                         Ok(value) => {
@@ -1415,7 +1048,7 @@ impl Worker {
             }
             let mal = match old.and_then(|s| s.id_mal) {
                 Some(mal) => Some(mal),
-                None => api::mal_id(&mut self.http, id)?,
+                None => episodes::mal_id(&mut self.http, id)?,
             };
             let Some(mal) = mal else { continue };
             for mut show in self.jikan.details(&[mal], now)? {
@@ -1502,903 +1135,5 @@ impl Worker {
             picks[i] = Some(id);
         }
         Ok(picks)
-    }
-}
-
-enum ArtTry {
-    Got(Picture),
-    Missing,
-    Wait(Instant),
-    Again(Duration),
-}
-
-struct ArtJob {
-    url: String,
-    kind: ArtKind,
-    tries: u32,
-    asked: Instant,
-}
-
-#[derive(Default)]
-struct ArtQueue {
-    state: Mutex<ArtState>,
-    ready: Condvar,
-}
-
-#[derive(Default)]
-struct ArtState {
-    asked: VecDeque<ArtJob>,
-    owed: Vec<(Instant, ArtJob)>,
-    closed: bool,
-}
-
-impl ArtState {
-    fn newest_first(&mut self) -> Option<ArtJob> {
-        let newest = self.asked.iter().map(|job| job.asked).max()?;
-        let index = self
-            .asked
-            .iter()
-            .position(|job| job.asked + ART_BURST >= newest)?;
-        self.asked.remove(index)
-    }
-}
-
-impl ArtQueue {
-    fn lock(&self) -> MutexGuard<'_, ArtState> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn ask(&self, url: String, kind: ArtKind) {
-        self.lock().asked.push_back(ArtJob {
-            url,
-            kind,
-            tries: 0,
-            asked: Instant::now(),
-        });
-        self.ready.notify_one();
-    }
-
-    fn again(&self, job: ArtJob, at: Instant) {
-        self.lock().owed.push((at, job));
-        self.ready.notify_all();
-    }
-
-    fn close(&self) {
-        self.lock().closed = true;
-        self.ready.notify_all();
-    }
-
-    fn next(&self) -> Option<ArtJob> {
-        let mut state = self.lock();
-        loop {
-            let time = Instant::now();
-            let owed = std::mem::take(&mut state.owed);
-            for (at, job) in owed {
-                if at <= time {
-                    state.asked.push_back(job);
-                } else {
-                    state.owed.push((at, job));
-                }
-            }
-            if let Some(job) = state.newest_first() {
-                return Some(job);
-            }
-            if state.closed {
-                return None;
-            }
-            let until_due = state
-                .owed
-                .iter()
-                .map(|(at, _)| at.saturating_duration_since(time))
-                .min();
-            state = match until_due {
-                Some(wait) => {
-                    self.ready
-                        .wait_timeout(state, wait)
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .0
-                }
-                None => self
-                    .ready
-                    .wait(state)
-                    .unwrap_or_else(PoisonError::into_inner),
-            };
-        }
-    }
-}
-
-fn art_worker(
-    store: &dyn Store,
-    deliver: &Deliver,
-    gate: &Gate,
-    queue: &ArtQueue,
-    saved: &AtomicU32,
-) {
-    let mut http = Http::new();
-    while let Some(job) = queue.next() {
-        let (picture, missing) =
-            match fetch_art(store, &mut http, gate, deliver, &job.url, job.kind) {
-                ArtTry::Got(picture) => (Some(picture), false),
-                ArtTry::Missing => (None, true),
-                ArtTry::Wait(at) => {
-                    queue.again(job, at.max(Instant::now() + ART_BURST));
-                    continue;
-                }
-                ArtTry::Again(wait) if job.tries + 1 < ART_TRIES => {
-                    let at = Instant::now() + wait.max(RETRY_FLOOR);
-                    queue.again(
-                        ArtJob {
-                            tries: job.tries + 1,
-                            ..job
-                        },
-                        at,
-                    );
-                    continue;
-                }
-                ArtTry::Again(_) => (None, false),
-            };
-        if picture.is_some() && saved.fetch_add(1, Ordering::Relaxed) % TRIM_EVERY == TRIM_EVERY - 1
-        {
-            trim_cache(store);
-        }
-        deliver(Event::Art {
-            url: job.url,
-            kind: job.kind,
-            picture,
-            missing,
-        });
-    }
-}
-
-fn fetch_art(
-    store: &dyn Store,
-    http: &mut Http,
-    gate: &Gate,
-    deliver: &Deliver,
-    url: &str,
-    kind: ArtKind,
-) -> ArtTry {
-    let name = art_blob(url, kind);
-    if let Some(bytes) = store.blob(&name).ok().flatten()
-        && let Ok((picture, _)) = art::decode(&bytes, kind)
-    {
-        return ArtTry::Got(picture);
-    }
-    if let Some(at) = gate.reopens() {
-        return ArtTry::Wait(at);
-    }
-    let generation = gate.generation();
-    match http.image(url) {
-        Ok(Some(bytes)) => match art::decode(&bytes, kind) {
-            Ok((picture, cached)) => {
-                gate.ok();
-                if let Err(e) = store.set_blob(&name, &cached) {
-                    eprintln!("mio: cannot cache artwork: {e:#}");
-                }
-                ArtTry::Got(picture)
-            }
-            Err(e) => {
-                eprintln!("mio: {url}: {e:#}");
-                ArtTry::Missing
-            }
-        },
-        Ok(None) => ArtTry::Missing,
-        Err(e) if is_offline(&e) => {
-            if gate.fail(generation) == Some(true) {
-                deliver(Event::Offline);
-            }
-            ArtTry::Wait(gate.reopens().unwrap_or_else(Instant::now))
-        }
-        Err(e) => {
-            let wait = api::limited_until(&e).map_or(ART_RETRY, |until| {
-                until.saturating_duration_since(Instant::now())
-            });
-            eprintln!("mio: {url}: {e:#}");
-            ArtTry::Again(wait)
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::sync::mpsc;
-
-    use mio_store::SqliteStore;
-
-    use super::*;
-
-    fn query(key: &str) -> Query {
-        Query {
-            key: key.into(),
-            title: "Show".into(),
-            season: 1,
-            year: None,
-            files: 12,
-            max_episode: Some(12),
-            signals: true,
-        }
-    }
-
-    fn worker(store: Arc<dyn Store>) -> (Worker, mpsc::Receiver<Event>) {
-        let (tx, rx) = mpsc::channel();
-        let tx = Mutex::new(tx);
-        let gate = Arc::new(Gate::default());
-        gate.fail(0);
-        let deliver: Deliver = Arc::new(move |e| {
-            let _ = tx.lock().unwrap().send(e);
-        });
-        (Worker::new(store, deliver, gate, Arc::default()), rx)
-    }
-
-    #[test]
-    fn offline_lookups_answer_from_the_cache_and_say_the_rest_must_wait() {
-        let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
-        let show = Show {
-            id: 7,
-            romaji: "Show".into(),
-            fetched_at: now(),
-            episodes_at: now(),
-            ..Show::default()
-        };
-        save(&*store, &show_blob(7), &show);
-        save(
-            &*store,
-            &found_blob("show#1"),
-            &Found {
-                id: Some(7),
-                at: now(),
-                fallback: false,
-            },
-        );
-        save(
-            &*store,
-            &found_blob("nothing#1"),
-            &Found {
-                id: None,
-                at: now(),
-                fallback: false,
-            },
-        );
-        let (mut worker, events) = worker(store);
-        worker.resolve(vec![query("show#1"), query("nothing#1"), query("new#1")]);
-        match events.try_recv().unwrap() {
-            Event::Matched(list) => {
-                assert_eq!(list.len(), 2);
-                assert_eq!(list[0].0, "show#1");
-                assert_eq!(list[0].1.as_ref().unwrap().id, 7);
-                assert_eq!(list[1], ("nothing#1".to_string(), None));
-            }
-            other => panic!("{other:?}"),
-        }
-        assert!(matches!(events.try_recv().unwrap(), Event::Offline));
-        assert!(events.try_recv().is_err());
-    }
-
-    #[test]
-    fn kitsu_fills_gaps_and_replaces_descriptions_of_other_episodes() {
-        let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
-        let (mut worker, _events) = worker(store);
-        let info = |image: &str, synopsis: &str| EpisodeInfo {
-            title: "Part".into(),
-            image: image.into(),
-            synopsis: synopsis.into(),
-            ..EpisodeInfo::default()
-        };
-        let mut found = api::Episodes::default();
-        found.list = BTreeMap::from([
-            (1, info("https://tvdb/1", "Yotsugi watches Tsukihi.")),
-            (2, info("", "")),
-            (3, info("https://tvdb/3", "Nadeko doesn't go to school.")),
-            (4, info("https://tvdb/4", "Shinobu meets her first minion.")),
-        ]);
-        found.kitsu = BTreeMap::from([
-            (
-                1,
-                info("https://kitsu/1", "Yotsugi keeps an eye on Tsukihi."),
-            ),
-            (2, info("https://kitsu/2", "Nadeko doesn`t go to school!")),
-            (3, info("https://kitsu/3", "Koyomi visits the hospital.")),
-            (4, info("", "Koyomi goes to Heaven.")),
-            (5, info("https://kitsu/5", "Not an episode here.")),
-        ]);
-        let show = Show {
-            id: 7,
-            ..Show::default()
-        };
-        let Ok(show) = worker.merge_episodes(show, Ok(found), now()) else {
-            panic!("the merge stopped");
-        };
-        let episode = |n| show.episode(n).unwrap();
-        assert_eq!(episode(1).image, "https://tvdb/1");
-        assert_eq!(episode(1).synopsis, "Yotsugi watches Tsukihi.");
-        assert_eq!(episode(2).image, "https://kitsu/2");
-        assert_eq!(episode(2).synopsis, "Nadeko doesn`t go to school!");
-        assert_eq!(episode(3).image, "https://tvdb/3");
-        assert_eq!(episode(3).synopsis, "Koyomi visits the hospital.");
-        assert_eq!(episode(4).synopsis, "Shinobu meets her first minion.");
-        assert!(show.episode(5).is_none());
-        assert!(show.kitsu_checked);
-        assert!(!episodes_stale(&show, now()));
-    }
-
-    #[test]
-    fn a_fully_cached_library_needs_no_network() {
-        let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
-        let show = Show {
-            id: 7,
-            fetched_at: now(),
-            episodes_at: now(),
-            full: true,
-            ..Show::default()
-        };
-        save(&*store, &show_blob(7), &show);
-        save(
-            &*store,
-            &found_blob("show#1"),
-            &Found {
-                id: Some(7),
-                at: now(),
-                fallback: false,
-            },
-        );
-        let (mut worker, events) = worker(store);
-        worker.resolve(vec![query("show#1")]);
-        assert!(matches!(events.try_recv().unwrap(), Event::Matched(_)));
-        assert!(events.try_recv().is_err());
-    }
-
-    #[test]
-    fn only_the_newest_page_and_schedule_are_answered() {
-        let browse = |token| Ask::Browse {
-            token,
-            filter: Filter::default(),
-            page: 1,
-        };
-        let week = |token| Ask::Schedule {
-            token,
-            from: 0,
-            to: 1,
-        };
-        let asks = vec![
-            browse(1),
-            week(2),
-            Ask::Show(5),
-            browse(3),
-            Ask::Show(5),
-            week(4),
-            Ask::Show(6),
-        ];
-        assert_eq!(
-            latest(asks),
-            vec![Ask::Show(6), Ask::Show(5), browse(3), week(4)]
-        );
-    }
-
-    #[test]
-    fn a_page_whose_screen_was_left_is_not_asked_again() {
-        let browse = |token| Ask::Browse {
-            token,
-            filter: Filter::default(),
-            page: 1,
-        };
-        let week = |token| Ask::Schedule {
-            token,
-            from: 0,
-            to: 1,
-        };
-        let now = Instant::now();
-        let mut owed = vec![
-            (now, browse(3)),
-            (now, browse(4)),
-            (now, week(6)),
-            (now, Ask::Show(5)),
-        ];
-        drop_cancelled(&mut owed, &HashSet::from([3, 6]));
-        let left: Vec<Ask> = owed.into_iter().map(|(_, ask)| ask).collect();
-        assert_eq!(left, vec![browse(4), Ask::Show(5)]);
-    }
-
-    #[test]
-    fn the_cancelled_tokens_do_not_grow_past_64() {
-        let mut cancelled = HashSet::new();
-        for token in 1..=200 {
-            remember_cancelled(&mut cancelled, token);
-        }
-        assert_eq!(cancelled.len(), 64);
-        assert!(cancelled.contains(&200) && cancelled.contains(&137));
-        assert!(!cancelled.contains(&136));
-    }
-
-    #[test]
-    fn offline_schedules_come_from_the_cache() {
-        let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
-        let airing = Airing {
-            episode: 3,
-            at: 100,
-            show: Show::default(),
-        };
-        save(
-            &*store,
-            &week_blob(50),
-            &Week {
-                at: 0,
-                airings: vec![airing.clone()],
-            },
-        );
-        let (mut worker, events) = worker(store);
-        worker.ask(Ask::Schedule {
-            token: 9,
-            from: 50,
-            to: 60,
-        });
-        assert!(matches!(events.try_recv().unwrap(), Event::Offline));
-        match events.try_recv().unwrap() {
-            Event::Schedule {
-                token,
-                airings,
-                stale,
-                ..
-            } => {
-                assert_eq!((token, stale), (9, true));
-                assert_eq!(airings, vec![airing]);
-            }
-            other => panic!("{other:?}"),
-        }
-        worker.ask(Ask::Browse {
-            token: 10,
-            filter: Filter::default(),
-            page: 1,
-        });
-        assert!(matches!(events.try_recv().unwrap(), Event::Offline));
-        assert!(matches!(
-            events.try_recv().unwrap(),
-            Event::Failed { token: 10 }
-        ));
-    }
-
-    #[test]
-    fn a_refusal_of_one_source_asks_the_other() {
-        let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
-        let (mut worker, _events) = worker(store);
-        let refused = |_: &mut Worker| -> anyhow::Result<i32> { Err(anyhow::anyhow!("HTTP 503")) };
-        let offline = |_: &mut Worker| -> anyhow::Result<i32> {
-            Err(anyhow::anyhow!("no route").context(api::Offline))
-        };
-        assert!(matches!(
-            worker.either(offline, |_| -> anyhow::Result<i32> {
-                panic!("offline is not a refusal")
-            }),
-            Err(Stop::Offline)
-        ));
-        assert!(!jikan::anilist_resting());
-        assert!(matches!(worker.either(refused, |_| Ok(2)), Ok(2)));
-        assert!(jikan::anilist_resting());
-        assert!(matches!(worker.either(|_| Ok(1), |_| Ok(2)), Ok(2)));
-        assert!(matches!(worker.either(|_| Ok(1), refused), Ok(1)));
-        assert!(!jikan::anilist_resting());
-        assert!(matches!(
-            worker.either(offline, offline),
-            Err(Stop::Offline)
-        ));
-        assert!(matches!(
-            worker.either(refused, offline),
-            Err(Stop::Failed(_))
-        ));
-        jikan::anilist_back();
-    }
-
-    #[test]
-    fn a_match_made_while_anilist_was_away_is_checked_again() {
-        let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
-        let show = Show {
-            id: -7,
-            full: true,
-            fetched_at: now(),
-            episodes_at: now(),
-            ..Show::default()
-        };
-        save(&*store, &show_blob(-7), &show);
-        save(
-            &*store,
-            &found_blob("show#1"),
-            &Found {
-                id: Some(-7),
-                at: now(),
-                fallback: true,
-            },
-        );
-        let (mut worker, events) = worker(store);
-        worker.resolve(vec![query("show#1")]);
-        match events.try_recv().unwrap() {
-            Event::Matched(list) => assert_eq!(list[0].1.as_ref().unwrap().id, -7),
-            other => panic!("{other:?}"),
-        }
-        assert!(matches!(events.try_recv().unwrap(), Event::Offline));
-    }
-
-    #[test]
-    fn a_miss_made_while_anilist_was_away_is_not_kept() {
-        let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
-        save(
-            &*store,
-            &found_blob("new#1"),
-            &Found {
-                id: None,
-                at: now(),
-                fallback: true,
-            },
-        );
-        let (mut worker, events) = worker(store);
-        worker.resolve(vec![query("new#1")]);
-        assert!(matches!(events.try_recv().unwrap(), Event::Offline));
-        assert!(events.try_recv().is_err());
-    }
-
-    #[test]
-    fn a_show_from_jikan_is_stale_at_once() {
-        let now = now();
-        let show = Show {
-            id: 7,
-            full: true,
-            fetched_at: now,
-            episodes_at: now,
-            fallback: true,
-            ..Show::default()
-        };
-        assert!(stale(&show, now));
-        assert!(!stale(
-            &Show {
-                fallback: false,
-                ..show
-            },
-            now
-        ));
-    }
-
-    #[test]
-    fn offline_art_comes_from_the_cache_only() {
-        let store = SqliteStore::open_in_memory().unwrap();
-        let gate = Gate::default();
-        gate.fail(0);
-        let mut http = Http::new();
-        let deliver: Deliver = Arc::new(|_| panic!("nothing to tell while offline"));
-        assert!(matches!(
-            fetch_art(
-                &store,
-                &mut http,
-                &gate,
-                &deliver,
-                "https://x/a.jpg",
-                ArtKind::Cover
-            ),
-            ArtTry::Wait(_)
-        ));
-        let image = image::RgbImage::from_pixel(4, 6, image::Rgb([1, 2, 3]));
-        let mut png = Vec::new();
-        image
-            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-            .unwrap();
-        store
-            .set_blob(&art_blob("https://x/a.jpg", ArtKind::Cover), &png)
-            .unwrap();
-        let ArtTry::Got(picture) = fetch_art(
-            &store,
-            &mut http,
-            &gate,
-            &deliver,
-            "https://x/a.jpg",
-            ArtKind::Cover,
-        ) else {
-            panic!("the cached picture");
-        };
-        assert_eq!((picture.width, picture.height), (4, 6));
-    }
-
-    #[test]
-    fn an_opened_show_outranks_the_same_show_wanted_in_the_background() {
-        let browse = Ask::Browse {
-            token: 1,
-            filter: Filter::default(),
-            page: 1,
-        };
-        let asks = vec![
-            Ask::Details(3),
-            Ask::Show(4),
-            Ask::Details(4),
-            browse.clone(),
-        ];
-        assert_eq!(latest(asks), vec![Ask::Show(4), browse, Ask::Details(3)]);
-        assert_eq!(
-            latest(vec![Ask::Show(4), Ask::Details(4)]),
-            vec![Ask::Show(4)]
-        );
-        assert_eq!(show_ids(&[Ask::Show(4), Ask::Details(3)]), vec![4, 3]);
-    }
-
-    #[test]
-    fn known_shows_answer_from_the_cache_and_only_stale_ones_go_out() {
-        let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
-        let fresh = Show {
-            id: 7,
-            full: true,
-            fetched_at: now(),
-            episodes_at: now(),
-            ..Show::default()
-        };
-        save(&*store, &show_blob(7), &fresh);
-        let (mut worker, events) = worker(store.clone());
-        worker.shows(&[7], Priority::Page);
-        assert!(matches!(events.try_recv().unwrap(), Event::Updated(s) if s.id == 7));
-        assert!(events.try_recv().is_err());
-        save(
-            &*store,
-            &show_blob(8),
-            &Show {
-                id: 8,
-                fetched_at: 1,
-                ..fresh.clone()
-            },
-        );
-        worker.shows(&[7, 8, 9], Priority::Visible);
-        let updated: Vec<i64> = std::iter::from_fn(|| events.try_recv().ok())
-            .map(|e| match e {
-                Event::Updated(s) => s.id,
-                Event::Offline => 0,
-                other => panic!("{other:?}"),
-            })
-            .collect();
-        assert_eq!(updated, vec![7, 8, 0]);
-    }
-
-    #[test]
-    fn cached_shelves_that_cannot_be_refreshed_still_report_the_failure() {
-        let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
-        save(
-            &*store,
-            &shelves_blob("home"),
-            &Shelves {
-                at: 0,
-                filters: vec![Filter::default()],
-                lists: vec![vec![Show::default()]],
-            },
-        );
-        let (mut worker, events) = worker(store);
-        worker.ask(Ask::Shelves {
-            token: 4,
-            key: "home".into(),
-            filters: vec![Filter::default()],
-        });
-        assert!(matches!(
-            events.try_recv().unwrap(),
-            Event::Shelves { fresh: false, .. }
-        ));
-        assert!(matches!(events.try_recv().unwrap(), Event::Offline));
-        assert!(matches!(
-            events.try_recv().unwrap(),
-            Event::Failed { token: 4 }
-        ));
-        assert!(!worker.failed);
-    }
-
-    #[test]
-    fn a_show_is_stale_once_its_next_episode_has_aired() {
-        let now = 1_000_000;
-        let show = Show {
-            id: 7,
-            full: true,
-            status: "RELEASING".into(),
-            fetched_at: now - 3600,
-            episodes_at: now - 3600,
-            next_airing: Some(now - 1800),
-            ..Show::default()
-        };
-        assert!(stale(&show, now));
-        assert!(!episodes_stale(&show, now));
-        assert!(episodes_stale(&show, now + EPISODES_GRACE));
-        let refreshed = Show {
-            fetched_at: now,
-            ..show.clone()
-        };
-        assert!(!stale(&refreshed, now + 60));
-        let later = Show {
-            next_airing: Some(now + 3600),
-            ..show
-        };
-        assert!(!stale(&later, now));
-    }
-
-    #[test]
-    fn refreshes_spread_over_a_quarter_of_the_lifetime() {
-        let airing = |id| Show {
-            id,
-            status: "RELEASING".into(),
-            ..Show::default()
-        };
-        let spread: HashSet<i64> = (1..200).map(|id| ttl(&airing(id))).collect();
-        assert!(spread.len() > 50);
-        assert!(
-            spread
-                .iter()
-                .all(|t| (AIRING_TTL..=AIRING_TTL * 5 / 4).contains(t))
-        );
-    }
-
-    #[test]
-    fn the_newest_screen_of_art_loads_first() {
-        let queue = ArtQueue::default();
-        queue.ask("old-1".into(), ArtKind::Cover);
-        queue.ask("old-2".into(), ArtKind::Cover);
-        std::thread::sleep(ART_BURST * 2);
-        queue.ask("new-1".into(), ArtKind::Cover);
-        queue.ask("new-2".into(), ArtKind::Cover);
-        let order: Vec<String> = (0..4).map(|_| queue.next().unwrap().url).collect();
-        assert_eq!(order, ["new-1", "new-2", "old-1", "old-2"]);
-    }
-
-    #[test]
-    fn going_offline_is_told_once() {
-        let gate = Gate::default();
-        assert_eq!(gate.fail(0), Some(true));
-        assert_eq!(gate.fail(0), Some(false));
-        assert!(gate.offline());
-        gate.clear();
-        assert!(!gate.offline());
-        assert_eq!(gate.fail(1), Some(true));
-    }
-
-    #[test]
-    fn work_put_off_while_offline_runs_once_the_network_is_back() {
-        let gate = Gate::default();
-        let mut generation = gate.generation();
-        let time = Instant::now();
-        let later = time + OFFLINE_BACKOFF;
-        let mut owed = vec![(later, 1), (later, 2)];
-        wake_owed(&mut owed, &gate, &mut generation, time);
-        assert!(owed.iter().all(|(at, _)| *at == later));
-        gate.clear();
-        wake_owed(&mut owed, &gate, &mut generation, time);
-        assert!(owed.iter().all(|(at, _)| *at == time));
-    }
-
-    #[test]
-    fn an_opened_show_is_answered_on_the_page_thread() {
-        let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
-        let cached = Show {
-            id: 9,
-            full: true,
-            fetched_at: now(),
-            episodes_at: now(),
-            ..Show::default()
-        };
-        save(&*store, &show_blob(9), &cached);
-        let (tx, rx) = mpsc::channel();
-        let tx = Mutex::new(tx);
-        let service = Service::start(store, move |e| {
-            let _ = tx.lock().unwrap().send(e);
-        });
-        let _ = service.pages.send(Some(9));
-        let got = rx.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert!(matches!(got, Event::Updated(show) if show.id == 9));
-    }
-
-    #[test]
-    fn a_cached_page_needs_no_network_and_an_expired_one_stands_in_while_offline() {
-        let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
-        let (mut worker, events) = worker(store.clone());
-        let filter = Filter {
-            search: "frieren".into(),
-            ..Filter::default()
-        };
-        let found = vec![Arc::new(Show {
-            id: 7,
-            ..Show::default()
-        })];
-        let browse = |token| Ask::Browse {
-            token,
-            filter: filter.clone(),
-            page: 1,
-        };
-        worker
-            .browsed
-            .put(&*store, &filter, 1, &found, true, now(), false);
-        worker.ask(browse(1));
-        match events.try_recv().unwrap() {
-            Event::Browsed {
-                token: 1,
-                stale: false,
-                shows,
-                more: true,
-                ..
-            } => assert_eq!(shows[0].id, 7),
-            other => panic!("{other:?}"),
-        }
-        assert!(events.try_recv().is_err());
-        worker
-            .browsed
-            .put(&*store, &filter, 1, &found, true, now() - 3 * 86_400, false);
-        worker.ask(browse(2));
-        assert!(matches!(events.try_recv().unwrap(), Event::Offline));
-        assert!(matches!(
-            events.try_recv().unwrap(),
-            Event::Browsed {
-                token: 2,
-                stale: true,
-                ..
-            }
-        ));
-        assert!(events.try_recv().is_err());
-        assert!(!worker.failed);
-    }
-
-    #[test]
-    fn a_page_still_in_memory_is_answered_without_waiting_in_the_queue() {
-        let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
-        let (tx, rx) = mpsc::channel();
-        let tx = Mutex::new(tx);
-        let service = Service::start(store.clone(), move |e| {
-            let _ = tx.lock().unwrap().send(e);
-        });
-        let filter = Filter {
-            search: "frieren".into(),
-            ..Filter::default()
-        };
-        assert!(!service.browse_cached(&filter, 1));
-        service
-            .browsed
-            .put(&*store, &filter, 1, &[], false, now(), false);
-        assert!(service.browse_cached(&filter, 1));
-        service.ask(Ask::Browse {
-            token: 5,
-            filter,
-            page: 1,
-        });
-        assert!(matches!(
-            rx.try_recv().unwrap(),
-            Event::Browsed { token: 5, .. }
-        ));
-    }
-
-    #[test]
-    fn a_failure_from_before_the_network_came_back_keeps_the_gate_open() {
-        let gate = Gate::default();
-        let started = gate.generation();
-        gate.clear();
-        assert_eq!(gate.fail(started), None);
-        assert!(!gate.offline());
-    }
-
-    #[test]
-    fn the_offline_pause_starts_short_and_grows() {
-        let gate = Gate::default();
-        let pause = |gate: &Gate| {
-            gate.lock().until = None;
-            gate.fail(gate.generation());
-            gate.reopens()
-                .unwrap()
-                .saturating_duration_since(Instant::now())
-        };
-        let first = pause(&gate);
-        assert!(first <= OFFLINE_FIRST && first > OFFLINE_FIRST / 2);
-        assert!(pause(&gate) > OFFLINE_FIRST);
-        for _ in 0..10 {
-            pause(&gate);
-        }
-        assert!(pause(&gate) <= OFFLINE_BACKOFF);
-        gate.ok();
-        assert!(pause(&gate) <= OFFLINE_FIRST);
-    }
-
-    #[test]
-    fn a_show_asked_while_offline_is_kept_until_the_gate_reopens() {
-        let store: Arc<dyn Store> = Arc::new(SqliteStore::open_in_memory().unwrap());
-        let (mut worker, rx) = worker(store);
-        let reopens = worker.gate.reopens().unwrap();
-        worker.shows(&[42], Priority::Page);
-        assert_eq!(worker.later, Some(reopens));
-        assert!(matches!(rx.try_recv(), Ok(Event::Offline)));
-        assert!(
-            worker.gate.reopens().unwrap() <= reopens,
-            "asking must not push the pause out"
-        );
     }
 }

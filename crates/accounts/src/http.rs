@@ -1,6 +1,8 @@
 use std::fmt;
+use std::sync::OnceLock;
 use std::time::Duration;
 
+use mio_http::{Reach, Timeouts, percent_encode, reach, read_body, retry_after};
 use serde::de::DeserializeOwned;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,19 +28,6 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-fn encode(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for b in text.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(b as char)
-            }
-            _ => out.push_str(&format!("%{b:02X}")),
-        }
-    }
-    out
-}
-
 pub(crate) struct Reply {
     pub status: u16,
     pub retry_after: Option<u64>,
@@ -61,22 +50,20 @@ impl Reply {
     }
 }
 
+static AGENT: OnceLock<mio_http::ureq::Agent> = OnceLock::new();
+
 #[derive(Clone)]
 pub(crate) struct Http {
-    agent: ureq::Agent,
+    agent: mio_http::ureq::Agent,
+    global: Duration,
 }
 
 impl Http {
     pub fn new(global: Duration) -> Self {
-        let agent = ureq::Agent::config_builder()
-            .timeout_resolve(Some(Duration::from_secs(4)))
-            .timeout_connect(Some(Duration::from_secs(5)))
-            .timeout_global(Some(global))
-            .http_status_as_error(false)
-            .user_agent(concat!("Mio/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .into();
-        Self { agent }
+        let agent = AGENT
+            .get_or_init(|| mio_http::agent(Timeouts::new(4, 5, 60)))
+            .clone();
+        Self { agent, global }
     }
 
     pub fn post_json(
@@ -88,6 +75,9 @@ impl Http {
         let mut request = self
             .agent
             .post(url)
+            .config()
+            .timeout_global(Some(self.global))
+            .build()
             .header("accept", "application/json")
             .header("content-type", "application/json");
         if let Some(token) = bearer {
@@ -104,12 +94,15 @@ impl Http {
     ) -> Result<Reply, Error> {
         let body = form
             .iter()
-            .map(|(k, v)| format!("{}={}", encode(k), encode(v)))
+            .map(|(k, v)| format!("{}={}", percent_encode(k), percent_encode(v)))
             .collect::<Vec<_>>()
             .join("&");
         let request = self
             .agent
             .patch(url)
+            .config()
+            .timeout_global(Some(self.global))
+            .build()
             .header("accept", "application/json")
             .header("content-type", "application/x-www-form-urlencoded")
             .header("authorization", &format!("Bearer {bearer}"));
@@ -120,41 +113,36 @@ impl Http {
         let request = self
             .agent
             .delete(url)
+            .config()
+            .timeout_global(Some(self.global))
+            .build()
             .header("accept", "application/json")
             .header("authorization", &format!("Bearer {bearer}"));
         Self::finish(request.call())
     }
 
     pub fn get(&self, url: &str, bearer: Option<&str>) -> Result<Reply, Error> {
-        let mut request = self.agent.get(url).header("accept", "application/json");
+        let mut request = self
+            .agent
+            .get(url)
+            .config()
+            .timeout_global(Some(self.global))
+            .build()
+            .header("accept", "application/json");
         if let Some(token) = bearer {
             request = request.header("authorization", &format!("Bearer {token}"));
         }
         Self::finish(request.call())
     }
 
-    fn finish(
-        result: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
-    ) -> Result<Reply, Error> {
-        let mut response = result.map_err(|e| match e {
-            ureq::Error::HostNotFound
-            | ureq::Error::ConnectionFailed
-            | ureq::Error::Timeout(_)
-            | ureq::Error::Io(_) => Error::Unreachable,
-            other => Error::Unexpected(other.to_string()),
+    fn finish(result: Result<mio_http::Response, mio_http::ureq::Error>) -> Result<Reply, Error> {
+        let mut response = result.map_err(|e| match reach(&e) {
+            Reach::Other => Error::Unexpected(e.to_string()),
+            _ => Error::Unreachable,
         })?;
         let status = response.status().as_u16();
-        let retry_after = response
-            .headers()
-            .get("retry-after")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.trim().parse().ok());
-        let body = response
-            .body_mut()
-            .with_config()
-            .limit(16 << 20)
-            .read_to_vec()
-            .map_err(|_| Error::Unreachable)?;
+        let retry_after = retry_after(&response).map(|wait| wait.as_secs());
+        let body = read_body(&mut response, 16 << 20).map_err(|_| Error::Unreachable)?;
         Ok(Reply {
             status,
             retry_after,
