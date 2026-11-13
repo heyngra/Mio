@@ -1,7 +1,5 @@
-use std::collections::BTreeMap;
-use std::collections::hash_map::DefaultHasher;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -19,7 +17,6 @@ const SEALED_FILE: &str = "store.bin";
 const PLAIN_FILE: &str = "store.json";
 const BLOB_DIR: &str = "cache";
 const MARK_USED_AFTER: Duration = Duration::from_secs(86_400);
-const BLOB_STRIPES: usize = 16;
 const WRITE_DELAY: Duration = Duration::from_millis(250);
 
 #[derive(Deserialize, Default)]
@@ -91,6 +88,9 @@ struct Queue {
     requested: u64,
     written: u64,
     urgent: usize,
+    snapshot_dirty: bool,
+    blobs: HashMap<String, Vec<u8>>,
+    inflight: Option<Arc<HashMap<String, Vec<u8>>>>,
     shutdown: bool,
     dead: bool,
 }
@@ -103,7 +103,6 @@ struct Shared {
     full: AtomicBool,
     on_detach: Mutex<Option<DetachHook>>,
     writing: Mutex<()>,
-    blob_writing: [Mutex<()>; BLOB_STRIPES],
     queue: Mutex<Queue>,
     wake: Condvar,
     done: Condvar,
@@ -159,7 +158,6 @@ impl FileStore {
             full: AtomicBool::new(false),
             on_detach: Mutex::new(None),
             writing: Mutex::new(()),
-            blob_writing: std::array::from_fn(|_| Mutex::new(())),
             queue: Mutex::new(Queue::default()),
             wake: Condvar::new(),
             done: Condvar::new(),
@@ -251,8 +249,28 @@ impl Shared {
         if !self.attached.load(Ordering::Acquire) {
             return;
         }
-        self.queue().requested += 1;
+        let mut queue = self.queue();
+        queue.requested += 1;
+        queue.snapshot_dirty = true;
+        drop(queue);
         self.wake.notify_one();
+    }
+
+    fn request_blob(&self, name: &str, bytes: &[u8]) {
+        let mut queue = self.queue();
+        queue.requested += 1;
+        queue.blobs.insert(name.to_owned(), bytes.to_vec());
+        drop(queue);
+        self.wake.notify_one();
+    }
+
+    fn pending_blob(&self, name: &str) -> Option<Vec<u8>> {
+        let queue = self.queue();
+        queue
+            .blobs
+            .get(name)
+            .or_else(|| queue.inflight.as_ref().and_then(|map| map.get(name)))
+            .cloned()
     }
 
     fn flush(&self) -> Result<()> {
@@ -298,44 +316,78 @@ impl Shared {
                     .0;
             }
             let target = queue.requested;
+            let dirty = std::mem::take(&mut queue.snapshot_dirty);
+            let blobs = std::mem::take(&mut queue.blobs);
+            queue.inflight = (!blobs.is_empty()).then(|| Arc::new(blobs));
             drop(queue);
-            self.write_snapshot();
+            self.write_round(dirty);
             let mut queue = self.queue();
+            queue.inflight = None;
             queue.written = queue.written.max(target);
             self.done.notify_all();
         }
     }
 
-    fn write_snapshot(&self) {
-        if !self.attached.load(Ordering::Acquire) {
-            return;
+    fn write_blobs(&self) -> Result<()> {
+        let Some(blobs) = self.queue().inflight.clone() else {
+            return Ok(());
+        };
+        let mut first = None;
+        for (name, bytes) in blobs.iter() {
+            let result = self.lock.seal(bytes).and_then(|sealed| {
+                crypt::write_atomic(&self.dir.join(BLOB_DIR).join(name), &sealed)
+            });
+            if let Err(e) = result
+                && first.is_none()
+            {
+                first = Some(e);
+            }
         }
+        first.map_or(Ok(()), Err)
+    }
+
+    fn write_snapshot(&self) -> Result<()> {
         let _writing = self.writing.lock().unwrap_or_else(|p| p.into_inner());
         let result = snapshot_json(&self.mem)
             .and_then(|plain| self.lock.seal(&plain))
             .and_then(|sealed| crypt::write_atomic(&self.file(), &sealed));
         self.writes.fetch_add(1, Ordering::AcqRel);
-        match result {
-            Ok(()) => {
+        result
+    }
+
+    fn write_round(&self, dirty: bool) {
+        if !self.attached.load(Ordering::Acquire) {
+            return;
+        }
+        let blob_error = self.write_blobs().err();
+        let snapshot_error = if dirty {
+            self.write_snapshot().err()
+        } else {
+            None
+        };
+        match snapshot_error.as_ref().or(blob_error.as_ref()) {
+            None => {
                 self.set_last_error(None);
                 if self.full.swap(false, Ordering::AcqRel) {
                     self.notify();
                 }
             }
-            Err(e) if out_of_space(&e) => {
+            Some(e) if out_of_space(e) => {
                 eprintln!("mio: cannot save to the stick, it is full: {e:#}");
                 self.set_last_error(Some(format!("{e:#}")));
                 if !self.full.swap(true, Ordering::AcqRel) {
                     self.notify();
                 }
             }
-            Err(e) => {
+            Some(e) => {
                 eprintln!("mio: cannot save to the stick: {e:#}");
                 self.set_last_error(Some(format!("{e:#}")));
-                if matches!(self.lock, Lock::Plain) {
-                    self.notify();
-                } else {
-                    self.detach();
+                if snapshot_error.is_some() {
+                    if matches!(self.lock, Lock::Plain) {
+                        self.notify();
+                    } else {
+                        self.detach();
+                    }
                 }
             }
         }
@@ -494,6 +546,9 @@ impl Store for FileStore {
 
     fn blob(&self, name: &str) -> Result<Option<Vec<u8>>> {
         check_blob_name(name)?;
+        if let Some(bytes) = self.shared.pending_blob(name) {
+            return Ok(Some(bytes));
+        }
         let path = self.shared.dir.join(BLOB_DIR).join(name);
         match fs::read(&path) {
             Ok(bytes) => {
@@ -512,6 +567,7 @@ impl Store for FileStore {
         if !self.shared.attached.load(Ordering::Acquire) {
             return Ok(0);
         }
+        let _ = self.shared.flush();
         let dir = self.shared.dir.join(BLOB_DIR);
         let entries = match fs::read_dir(&dir) {
             Ok(entries) => entries,
@@ -560,13 +616,8 @@ impl Store for FileStore {
         if !self.shared.attached.load(Ordering::Acquire) {
             return Ok(());
         }
-        let sealed = self.shared.lock.seal(bytes)?;
-        let mut hasher = DefaultHasher::new();
-        name.hash(&mut hasher);
-        let _writing = self.shared.blob_writing[hasher.finish() as usize % BLOB_STRIPES]
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
-        crypt::write_atomic(&self.shared.dir.join(BLOB_DIR).join(name), &sealed)
+        self.shared.request_blob(name, bytes);
+        Ok(())
     }
 
     fn detach(&self) {
@@ -593,6 +644,8 @@ impl Store for FileStore {
         {
             let mut queue = shared.queue();
             queue.written = queue.requested;
+            queue.snapshot_dirty = false;
+            queue.blobs.clear();
         }
         shared.done.notify_all();
         if shared.attached.load(Ordering::Acquire) {
@@ -661,6 +714,7 @@ mod tests {
         let store = FileStore::open(&dir.0, &keys(3)).unwrap();
         crate::tests::blobs_contract(&store);
         store.set_blob("show-1", b"Sousou no Frieren").unwrap();
+        store.flush().unwrap();
         let raw = fs::read(dir.0.join(BLOB_DIR).join("show-1")).unwrap();
         assert!(!String::from_utf8_lossy(&raw).contains("Frieren"));
         let other = FileStore::open(&dir.0, &keys(4)).unwrap();
@@ -668,6 +722,38 @@ mod tests {
         store.detach();
         store.set_blob("later", b"x").unwrap();
         assert_eq!(store.blob("later").unwrap(), None);
+    }
+
+    #[test]
+    fn a_queued_blob_reads_back_at_once_and_the_newest_write_wins() {
+        let dir = TempDir::new("blob-queue");
+        let store =
+            FileStore::open_with(&dir.0, Lock::Sealed(keys(6).key), Duration::from_secs(3600))
+                .unwrap();
+        store.set_blob("show-1", b"one").unwrap();
+        store.set_blob("show-1", b"two").unwrap();
+        assert_eq!(store.blob("show-1").unwrap().as_deref(), Some(&b"two"[..]));
+        assert!(!dir.0.join(BLOB_DIR).join("show-1").exists());
+        store.flush().unwrap();
+        assert_eq!(store.blob("show-1").unwrap().as_deref(), Some(&b"two"[..]));
+        let other = FileStore::open(&dir.0, &keys(6)).unwrap();
+        assert_eq!(other.blob("show-1").unwrap().as_deref(), Some(&b"two"[..]));
+    }
+
+    #[test]
+    fn dropping_the_store_writes_the_queued_blobs() {
+        let dir = TempDir::new("blob-drop");
+        {
+            let store =
+                FileStore::open_with(&dir.0, Lock::Sealed(keys(7).key), Duration::from_secs(3600))
+                    .unwrap();
+            store.set_blob("art-1", b"picture").unwrap();
+        }
+        let store = FileStore::open(&dir.0, &keys(7)).unwrap();
+        assert_eq!(
+            store.blob("art-1").unwrap().as_deref(),
+            Some(&b"picture"[..])
+        );
     }
 
     #[test]
@@ -704,6 +790,7 @@ mod tests {
         };
         for (name, days) in [("art-old", 9), ("art-used", 8), ("art-new", 1)] {
             store.set_blob(name, &[7; 1000]).unwrap();
+            store.flush().unwrap();
             age(name, days);
         }
         store.set_blob("show-1", &[1; 5000]).unwrap();

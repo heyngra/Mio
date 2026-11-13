@@ -31,14 +31,14 @@ use crate::theme;
 use crate::video::Video;
 use anyhow::Result;
 use mio_core::library::Library;
-use mio_player::{NativeDisplay, Player, State};
+use mio_player::{NativeDisplay, Player};
 use mio_store::Store;
 use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 use slint::{ComponentHandle, Timer};
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub struct ScaleState {
@@ -114,7 +114,6 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     mio_player::hwdec::start();
     let player = Player::new(config, wake)?;
     let counters = Arc::new(Counters::default());
-    let shared = Arc::new(Mutex::new(Arc::new(State::default())));
     let display_hz = Arc::new(AtomicU64::new(f64::NAN.to_bits()));
 
     let scale_override = std::env::var("MIO_SCALE")
@@ -159,7 +158,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         ui: ui.as_weak(),
         view: PlayerView::new(),
         modals: Default::default(),
-        live: PlayerLive::new(shared.clone(), display_hz.clone(), tune, thumbs),
+        live: PlayerLive::new(display_hz.clone(), tune, thumbs),
         net: system::NetUi::new(),
         meta: metaui::MetaUi::new(meta),
         find: findui::FindUi::new(decoded),
@@ -237,7 +236,6 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     on_ready(Remote {
         player,
         counters,
-        state: shared,
         display_hz,
     });
 

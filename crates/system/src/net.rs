@@ -38,7 +38,7 @@ pub struct RouteWatcher(crate::netlink::Socket);
 
 #[cfg(target_os = "linux")]
 impl RouteWatcher {
-    const GROUPS: u32 = 0x40 | 0x400;
+    const GROUPS: u32 = 0x1 | 0x40 | 0x400;
 
     pub fn open() -> std::io::Result<Self> {
         crate::netlink::Socket::open(libc::NETLINK_ROUTE, Self::GROUPS).map(Self)

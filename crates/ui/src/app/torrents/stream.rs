@@ -14,7 +14,7 @@ use mio_core::media::MediaKey;
 use mio_core::parse::parse_filename;
 use mio_core::subs::{self, SubMatch};
 use mio_store::Store;
-use mio_torrent::{Config, Engine, Link, Meta, State, Stats};
+use mio_torrent::{Config, Engine, Link, Meta, Stats};
 use slint::ComponentHandle;
 
 pub(super) const MAX_SUBTITLE: u64 = 4 << 20;
@@ -200,6 +200,7 @@ impl App {
         self.torrents.stats = Stats::default();
         let subtitles = subtitle_files(&current);
         let (hash, key) = (current.info_hash.clone(), current.key.clone());
+        self.torrents.paused = false;
         self.torrents.current = Some(current);
         self.torrents.reset_sheet_keep_current();
         self.torrents.subs = Some(SubsDue {
@@ -298,12 +299,14 @@ impl App {
         if self.torrents.current.is_none() {
             return;
         }
-        if self.torrents.stats.state == State::Paused {
+        if self.torrents.paused {
             engine.resume();
         } else {
             engine.pause();
         }
+        self.torrents.paused = !self.torrents.paused;
         self.torrent_tick();
+        self.retime_torrents();
     }
 
     pub(crate) fn torrent_stop(&mut self) {
@@ -311,6 +314,7 @@ impl App {
             engine.stop();
         }
         self.torrents.current = None;
+        self.torrents.paused = false;
         self.torrents.stream += 1;
         self.torrents.stats = Stats::default();
         self.torrents.samples.clear();

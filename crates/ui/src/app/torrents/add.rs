@@ -173,16 +173,20 @@ impl App {
     }
 
     pub(crate) fn torrent_file_picked(&mut self, path: std::path::PathBuf) {
-        let bytes = std::fs::metadata(&path)
-            .ok()
-            .filter(|m| m.len() <= MAX_TORRENT_FILE)
-            .and_then(|_| std::fs::read(&path).ok())
-            .filter(|b| Link::File(b.clone()).info_hash().is_some());
-        let Some(bytes) = bytes else {
+        std::thread::spawn(move || {
+            let read = read_torrent_file(&path);
+            post(move |app| app.torrent_file_read(path, read));
+        });
+    }
+
+    fn torrent_file_read(&mut self, path: std::path::PathBuf, read: Option<(Vec<u8>, String)>) {
+        if self.browser.is_none() {
+            return;
+        }
+        let Some((bytes, hash)) = read else {
             self.push_toast(Toast::new(Kind::Warn, "file", "This is not a torrent file"));
             return;
         };
-        let hash = Link::File(bytes.clone()).info_hash().unwrap_or_default();
         let name = path.file_stem().map_or_else(String::new, |n| {
             n.to_string_lossy().replace(['&', '#', ' '], "+")
         });
@@ -493,4 +497,32 @@ pub(super) fn key_moves(
         }
     }
     moves
+}
+
+fn read_torrent_file(path: &std::path::Path) -> Option<(Vec<u8>, String)> {
+    std::fs::metadata(path)
+        .ok()
+        .filter(|m| m.len() <= MAX_TORRENT_FILE)?;
+    let link = Link::File(std::fs::read(path).ok()?);
+    let hash = link.info_hash()?;
+    let Link::File(bytes) = link else {
+        return None;
+    };
+    Some((bytes, hash))
+}
+
+#[cfg(test)]
+mod pick_tests {
+    use super::read_torrent_file;
+
+    #[test]
+    fn a_missing_or_foreign_file_is_not_a_torrent() {
+        let dir = std::env::temp_dir().join(format!("mio-pick-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let text = dir.join("notes.torrent");
+        std::fs::write(&text, b"not bencode").unwrap();
+        assert!(read_torrent_file(&text).is_none());
+        assert!(read_torrent_file(&dir.join("missing.torrent")).is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

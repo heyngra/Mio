@@ -190,8 +190,25 @@ struct Inner {
     base_up: u64,
 }
 
+struct Rt(Option<Runtime>);
+
+impl std::ops::Deref for Rt {
+    type Target = Runtime;
+    fn deref(&self) -> &Runtime {
+        self.0.as_ref().expect("runtime alive")
+    }
+}
+
+impl Drop for Rt {
+    fn drop(&mut self) {
+        if let Some(rt) = self.0.take() {
+            rt.shutdown_background();
+        }
+    }
+}
+
 struct Shared {
-    rt: Runtime,
+    rt: Rt,
     core: OnceCell<Arc<Core>>,
     cfg: Config,
     budget: AtomicU64,
@@ -321,7 +338,7 @@ impl Engine {
             .build()
             .expect("tokio runtime");
         let shared = Arc::new(Shared {
-            rt,
+            rt: Rt(Some(rt)),
             core: OnceCell::new(),
             limits: Limits::with_keep_behind(cfg.budget_bytes, cfg.keep_behind_bytes),
             budget: AtomicU64::new(cfg.budget_bytes),
@@ -924,6 +941,23 @@ mod tests {
             .expect("the open gives up");
         assert!(result.is_err_and(|e| e.contains("no metadata")));
         assert!(started.elapsed() >= limit);
+    }
+
+    #[test]
+    fn dropping_the_engine_does_not_wait_for_work_in_flight() {
+        let engine = Engine::start(Config {
+            dht: false,
+            ..Config::default()
+        });
+        let link = Link::parse(
+            "magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c&tr=http%3A%2F%2F127.0.0.1%3A9%2Fannounce",
+        )
+        .unwrap();
+        let open = engine.open_within(link, Duration::from_secs(60), |_| {});
+        let started = std::time::Instant::now();
+        drop(open);
+        drop(engine);
+        assert!(started.elapsed() < Duration::from_secs(5));
     }
 
     #[test]

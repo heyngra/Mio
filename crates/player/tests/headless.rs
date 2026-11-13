@@ -43,7 +43,7 @@ fn poll_until(player: &Player, timeout: Duration, done: impl Fn(&State) -> bool)
     loop {
         let state = player.pump();
         if done(&state) || Instant::now() >= deadline {
-            return state;
+            return State::clone(&state);
         }
         std::thread::sleep(Duration::from_millis(20));
     }

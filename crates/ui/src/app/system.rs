@@ -4,7 +4,7 @@ use std::time::Duration;
 use mio_system::stick::Stick;
 use mio_system::wifi::{self, IWD_DIR, Network, Wifi};
 use mio_system::{Backlight, LAYOUTS, current_layout, request_layout, routed, wired_up};
-use slint::{Timer, TimerMode};
+use slint::TimerMode;
 
 use super::{App, post, with_app};
 use crate::onboarding::{self, Step};
@@ -33,6 +33,8 @@ pub(super) struct NetUi {
     pub(super) client: Option<mio_system::wifi::Wifi>,
     pub(super) refreshing: bool,
     pub(super) timer: slint::Timer,
+    first: slint::Timer,
+    pub(super) wired: bool,
     pub(super) password_for: Option<mio_system::wifi::Network>,
     pub(super) status: String,
     pub(super) off: bool,
@@ -48,6 +50,8 @@ impl NetUi {
             client: None,
             refreshing: false,
             timer: slint::Timer::default(),
+            first: slint::Timer::default(),
+            wired: wired_up(),
             password_for: None,
             status: String::new(),
             off: false,
@@ -244,9 +248,11 @@ impl App {
         self.search.query.clear();
         self.show_screen();
         self.wifi_refresh();
-        Timer::single_shot(FIRST_RESULTS, || {
-            with_app(App::wifi_refresh);
-        });
+        self.net
+            .first
+            .start(TimerMode::SingleShot, FIRST_RESULTS, || {
+                with_app(App::wifi_refresh);
+            });
         self.net.timer.start(TimerMode::Repeated, WIFI_REFRESH, || {
             with_app(App::wifi_refresh);
         });
@@ -254,6 +260,7 @@ impl App {
 
     pub(super) fn leave_wifi(&mut self) {
         self.net.timer.stop();
+        self.net.first.stop();
         self.net.password_for = None;
         self.search.typing = false;
         self.search.osk = false;
@@ -744,7 +751,7 @@ impl App {
     }
 
     pub(super) fn wifi_needed(&self) -> bool {
-        cfg!(target_os = "linux") && !wired_up()
+        cfg!(target_os = "linux") && !self.net.wired
     }
 
     pub(super) fn remember_step(&self, step: Option<Step>) {
@@ -861,7 +868,13 @@ fn watch_routes() {
     }
     let started = std::thread::Builder::new().name("routes".into()).spawn(|| {
         let mut was: Option<bool> = None;
+        let mut wired: Option<bool> = None;
         let mut check = || {
+            let link = wired_up();
+            if wired != Some(link) {
+                wired = Some(link);
+                post(move |app| app.net.wired = link);
+            }
             let now = routed();
             if now && was == Some(false) {
                 post(App::network_up);
