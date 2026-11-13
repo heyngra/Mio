@@ -1,6 +1,12 @@
 name: CI
 
 on:
+  push:
+    branches: [master]
+    paths-ignore:
+      - "**.md"
+      - "design/**"
+      - "LICENSE"
   pull_request:
     types: [labeled, synchronize, reopened]
     paths-ignore:
@@ -23,7 +29,7 @@ env:
   TESTS: --workspace --exclude spike-slint-mpv --lib --bins --tests --locked
 
 jobs:
-  lint:
+  check:
     if: ${{ github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'ci') && (github.event.action != 'labeled' || github.event.label.name == 'ci')) }}
     runs-on: ubuntu-24.04
     steps:
@@ -31,26 +37,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
-      - run: cargo fmt --all --check
-      - run: |
-          sudo rm -f /var/lib/man-db/auto-update
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends libfontconfig-dev libpipewire-0.3-dev libclang-dev
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: lint
-          save-if: true
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-
-  test:
-    if: ${{ github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'ci') && (github.event.action != 'labeled' || github.event.label.name == 'ci')) }}
-    runs-on: ubuntu-24.04
-    env:
-      CARGO_BUILD_JOBS: "1"
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
       - uses: taiki-e/install-action@nextest
+      - run: cargo fmt --all --check
       - name: Install build headers, and libmpv2 in the background
         run: |
           sudo rm -f /var/lib/man-db/auto-update
@@ -59,9 +47,12 @@ jobs:
           setsid sh -c 'sudo apt-get install -y -qq --no-install-recommends libmpv2 > /tmp/libmpv.log 2>&1; echo $? > /tmp/libmpv.done' < /dev/null > /dev/null 2>&1 &
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: test
-          save-if: true
+          shared-key: ci
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - run: cargo clippy --workspace --exclude spike-slint-mpv --all-targets --locked -- -D warnings
       - run: cargo nextest run $TESTS --no-run
+        env:
+          CARGO_BUILD_JOBS: "1"
       - name: Wait for libmpv2
         run: |
           until [ -f /tmp/libmpv.done ]; do sleep 1; done

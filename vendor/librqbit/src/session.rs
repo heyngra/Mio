@@ -703,6 +703,9 @@ impl Session {
                 .client_name_and_version
                 .unwrap_or_else(|| crate::client_name_and_version().to_owned());
 
+            #[cfg(feature = "rust-tls")]
+            let _ = rustls::crypto::ring::default_provider().install_default();
+
             let reqwest_client = {
                 let builder = if let Some(proxy_url) = proxy_url {
                     let proxy = reqwest::Proxy::all(proxy_url)

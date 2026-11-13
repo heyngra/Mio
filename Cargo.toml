@@ -15,6 +15,7 @@ members = [
     "crates/extensions",
     "crates/update",
     "crates/dev",
+    "crates/util",
     "crates/devd",
     "xtask",
 ]
@@ -40,10 +41,12 @@ mio-torrent = { path = "crates/torrent" }
 mio-extensions = { path = "crates/extensions" }
 mio-update = { path = "crates/update" }
 mio-dev = { path = "crates/dev" }
+mio-util = { path = "crates/util" }
 
 [patch.crates-io]
 librqbit = { path = "vendor/librqbit" }
 librqbit-utp = { path = "vendor/librqbit-utp" }
+librqbit-sha1-wrapper = { path = "vendor/librqbit-sha1-wrapper" }
 i-slint-core = { path = "vendor/i-slint-core" }
 
 [profile.release]
