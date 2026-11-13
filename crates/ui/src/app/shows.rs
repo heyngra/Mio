@@ -49,12 +49,12 @@ impl App {
     }
 
     fn shows_ask(&mut self, page: u32) {
-        let token = self.meta.token();
+        let token = self.meta.data.token();
         let Some(state) = &mut self.shows else { return };
         state.token = token;
         state.failed = false;
         let filter = state.filter.clone();
-        self.meta.ask(Ask::Browse {
+        self.meta.data.ask(Ask::Browse {
             token,
             filter,
             page,
@@ -67,7 +67,7 @@ impl App {
 
     pub(super) fn shows_browsed(&mut self, page: u32, shows: Vec<Arc<Show>>, more: bool) {
         for show in &shows {
-            self.meta.keep(show.clone());
+            self.meta.data.keep(show.clone());
         }
         let Some(state) = &mut self.shows else { return };
         state.token = 0;
@@ -246,23 +246,25 @@ pub(super) fn home_lists(now: i64, offset: i64) -> Vec<(&'static str, String, Fi
 impl App {
     pub(super) fn ask_home_lists(&mut self) {
         let failed_lately = self
-            .home_lists_failed
+            .meta
+            .lists_failed
             .is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(60));
-        if self.home_lists_token != 0
+        if self.meta.lists_token != 0
             || failed_lately
             || self
-                .home_lists_at
+                .meta
+                .lists_at
                 .is_some_and(|at| at.elapsed() < HOME_REFRESH)
         {
             return;
         }
-        let token = self.meta.token();
-        self.home_lists_token = token;
+        let token = self.meta.data.token();
+        self.meta.lists_token = token;
         let filters = home_lists(mio_anilist::now(), crate::calendar::local_offset())
             .into_iter()
             .map(|(_, _, f)| f)
             .collect();
-        self.meta.ask(Ask::Shelves {
+        self.meta.data.ask(Ask::Shelves {
             token,
             key: "home".into(),
             filters,
@@ -271,13 +273,13 @@ impl App {
 
     pub(super) fn home_lists_loaded(&mut self, lists: Vec<Vec<Arc<Show>>>, fresh: bool) {
         if fresh {
-            self.home_lists_token = 0;
-            self.home_lists_at = Some(std::time::Instant::now());
+            self.meta.lists_token = 0;
+            self.meta.lists_at = Some(std::time::Instant::now());
         }
         for show in lists.iter().flatten() {
-            self.meta.keep(show.clone());
+            self.meta.data.keep(show.clone());
         }
-        self.home_lists = lists;
+        self.meta.lists = lists;
         if self.screen == Screen::Home {
             self.rebuild_home();
             self.sync_home();
@@ -285,15 +287,15 @@ impl App {
     }
 
     pub(super) fn home_lists_failed(&mut self) {
-        self.home_lists_token = 0;
-        self.home_lists_failed = Some(std::time::Instant::now());
+        self.meta.lists_token = 0;
+        self.meta.lists_failed = Some(std::time::Instant::now());
     }
 
     pub(super) fn airing_heroes(&self) -> Vec<crate::home::Hero> {
         let mut heroes: Vec<crate::home::Hero> = Vec::new();
         let lists = [1, 0]
             .into_iter()
-            .filter_map(|list| self.home_lists.get(list))
+            .filter_map(|list| self.meta.lists.get(list))
             .flatten();
         for show in lists.filter(|s| s.status == "RELEASING") {
             if heroes.len() == crate::home::HERO_SLIDES {
@@ -323,7 +325,7 @@ impl App {
         let lists = home_lists(mio_anilist::now(), crate::calendar::local_offset());
         lists
             .iter()
-            .zip(&self.home_lists)
+            .zip(&self.meta.lists)
             .filter(|(_, shows)| !shows.is_empty())
             .map(|((title, _, _), shows)| {
                 shows_shelf(self, title, shows.iter().map(|s| &**s), "More")
@@ -334,7 +336,7 @@ impl App {
     pub(super) fn sequels_shelf(&mut self) -> Option<crate::home::Shelf> {
         let mut sequels: Vec<Show> = Vec::new();
         for series in &self.library.series {
-            let Some(show) = self.meta.series(series) else {
+            let Some(show) = self.meta.data.series(series) else {
                 continue;
             };
             for related in show.related.iter().filter(|r| r.relation == "SEQUEL") {
@@ -346,12 +348,12 @@ impl App {
                 }
             }
         }
-        sequels.retain(|s| self.meta.local_series(&self.library, s.id).is_none());
+        sequels.retain(|s| self.meta.data.local_series(&self.library, s.id).is_none());
         if sequels.is_empty() {
             return None;
         }
         for s in &sequels {
-            self.meta.keep(Arc::new(s.clone()));
+            self.meta.data.keep(Arc::new(s.clone()));
         }
         Some(shows_shelf(self, "Sequels you missed", sequels.iter(), ""))
     }
@@ -392,7 +394,7 @@ fn shows_shelf<'a>(
             .map(|s| crate::home::Card {
                 title: s.title().to_string(),
                 meta: app.show_line(s),
-                source: if app.meta.local_series(&app.library, s.id).is_some() {
+                source: if app.meta.data.local_series(&app.library, s.id).is_some() {
                     "hard-drive"
                 } else {
                     ""

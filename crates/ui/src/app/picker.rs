@@ -24,7 +24,7 @@ pub(super) struct PickerState {
 pub(super) fn wire(ui: &crate::AppWindow) {
     let g = ui.global::<Picker>();
     g.on_picked(|i| {
-        with_app(|app| app.picker_picked(i as usize));
+        with_app(move |app| app.picker_picked(i as usize));
     });
     g.on_close(|| {
         with_app(App::close_picker);
@@ -41,7 +41,7 @@ impl App {
     ) {
         let mut nav = ListNav::new(items.len());
         nav.select(start);
-        self.picker = Some(PickerState { pick, items, nav });
+        self.modals.picker = Some(PickerState { pick, items, nav });
         if let Some(ui) = self.ui() {
             let g = ui.global::<Picker>();
             g.set_title(title.into());
@@ -66,7 +66,7 @@ impl App {
     fn sync_picker(&self) {
         let Some(ui) = self.ui() else { return };
         let g = ui.global::<Picker>();
-        let Some(picker) = &self.picker else {
+        let Some(picker) = &self.modals.picker else {
             g.set_open(false);
             return;
         };
@@ -82,12 +82,12 @@ impl App {
     }
 
     pub(super) fn close_picker(&mut self) {
-        self.picker = None;
+        self.modals.picker = None;
         self.sync_picker();
     }
 
     fn picker_picked(&mut self, index: usize) {
-        let Some(picker) = self.picker.take() else {
+        let Some(picker) = self.modals.picker.take() else {
             return;
         };
         self.sync_picker();
@@ -105,7 +105,7 @@ impl App {
     }
 
     pub(super) fn input_picker(&mut self, input: Input) -> bool {
-        let Some(picker) = &mut self.picker else {
+        let Some(picker) = &mut self.modals.picker else {
             return false;
         };
         match input.key {

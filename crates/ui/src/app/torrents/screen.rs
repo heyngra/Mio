@@ -113,7 +113,7 @@ impl App {
         match self.screen {
             Screen::Player => {
                 self.view.overlay_shown
-                    || self.pstate.buffering
+                    || self.live.state.buffering
                     || (self.upnext.wants_stats() && self.next_card().is_some())
             }
             _ => true,
@@ -172,12 +172,12 @@ impl App {
 
     pub(super) fn torrent_cover(&self, current: &Current) -> Image {
         let show = (current.show != 0)
-            .then(|| self.meta.by_id(current.show))
+            .then(|| self.meta.data.by_id(current.show))
             .flatten()
-            .or_else(|| self.meta.file_show(&current.title))
-            .or_else(|| self.meta.file_show(&current.file_name));
+            .or_else(|| self.meta.data.file_show(&current.title))
+            .or_else(|| self.meta.data.file_show(&current.file_name));
         show.map_or_else(Image::default, |s| {
-            self.meta.image(&s.cover, mio_anilist::ArtKind::Cover)
+            self.meta.data.image(&s.cover, mio_anilist::ArtKind::Cover)
         })
     }
 
@@ -325,12 +325,12 @@ impl App {
         if mio_system::wired_up() {
             "Wired".into()
         } else if matches!(
-            self.net_status.as_str(),
+            self.net.status.as_str(),
             "" | "Not connected" | "No Wi-Fi" | "Wi-Fi off"
         ) {
             String::new()
         } else {
-            format!("Wi-Fi · {}", self.net_status)
+            format!("Wi-Fi · {}", self.net.status)
         }
     }
 

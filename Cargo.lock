@@ -3651,6 +3651,7 @@ dependencies = [
  "anyhow",
  "mio-http",
  "mio-store",
+ "mio-util",
  "serde",
  "serde_json",
 ]
@@ -3664,6 +3665,7 @@ dependencies = [
  "mio-core",
  "mio-http",
  "mio-store",
+ "mio-util",
  "serde",
  "serde_json",
 ]
@@ -3712,6 +3714,7 @@ dependencies = [
  "mio-http",
  "mio-store",
  "mio-torrent",
+ "mio-util",
  "regex",
  "rquickjs",
  "serde",
@@ -3724,9 +3727,6 @@ dependencies = [
 name = "mio-http"
 version = "0.0.0"
 dependencies = [
- "mio-store",
- "serde",
- "serde_json",
  "ureq",
 ]
 

@@ -259,7 +259,7 @@ impl App {
                 self.updates
                     .timer
                     .start(TimerMode::SingleShot, Duration::from_secs(2), || {
-                        with_app(|app| app.handle(Action::Power(Power::Reboot)));
+                        with_app(move |app| app.handle(Action::Power(Power::Reboot)));
                     });
             }
             Err(e) => {

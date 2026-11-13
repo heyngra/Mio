@@ -1,12 +1,11 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use mio_core::batch::{Wanted, pick_episode};
 use mio_extensions::{Release, SearchOutcome};
 use mio_torrent::Link;
-use slint::{Timer, TimerMode};
 
 use super::torrents::{Target, batch_files};
-use super::{App, Next, post, with_app};
+use super::{App, Next, post};
 use crate::screen::Screen;
 use crate::stream::{Step, has_next_episode, next_step, prebuffer_status, release_label};
 use mio_sources::drives::human_size;
@@ -39,8 +38,7 @@ pub(super) struct UpNext {
     found: Option<Found>,
     pre: Pre,
     ready: Option<(u64, u64)>,
-    timer: Timer,
-    at: Option<Instant>,
+    rearm: super::playerui::Rearm,
 }
 
 impl UpNext {
@@ -52,8 +50,7 @@ impl UpNext {
             found: None,
             pre: Pre::Idle,
             ready: None,
-            timer: Timer::default(),
-            at: None,
+            rearm: Default::default(),
         }
     }
 
@@ -65,8 +62,7 @@ impl UpNext {
         self.found = None;
         self.pre = Pre::Idle;
         self.ready = None;
-        self.timer.stop();
-        self.at = None;
+        self.rearm.stop();
         held
     }
 
@@ -118,7 +114,11 @@ impl App {
         if !self.has_sources() {
             return None;
         }
-        let info = self.meta.full(show).filter(|s| s.full && !s.is_movie())?;
+        let info = self
+            .meta
+            .data
+            .full(show)
+            .filter(|s| s.full && !s.is_movie())?;
         has_next_episode(info.aired(), episode).then_some(Next::Find {
             show,
             episode: episode + 1,
@@ -132,7 +132,7 @@ impl App {
         let until = self.player.buffered_until();
         crate::stream::buffered_fraction(
             position,
-            self.pstate.duration,
+            self.live.state.duration,
             held.file_size,
             held.ahead,
             until,
@@ -140,11 +140,11 @@ impl App {
     }
 
     pub(super) fn upnext_arm(&mut self) {
-        let next = self.playing.as_ref().and_then(|p| p.next.clone());
+        let next = self.live.playing.as_ref().and_then(|p| p.next.clone());
         let usable = self.screen == Screen::Player
-            && self.pstate.loaded
-            && !self.pstate.ended
-            && self.pstate.duration > 0.0
+            && self.live.state.loaded
+            && !self.live.state.ended
+            && self.live.state.duration > 0.0
             && !self.view.next_cancelled;
         let (search, holds) = match &next {
             Some(Next::Find { .. }) => (true, true),
@@ -152,8 +152,7 @@ impl App {
             _ => (false, false),
         };
         if !usable || !holds {
-            self.upnext.timer.stop();
-            self.upnext.at = None;
+            self.upnext.rearm.stop();
             return;
         }
         let position = self.player.position().unwrap_or(0.0);
@@ -165,8 +164,8 @@ impl App {
             self.upnext.searched,
             prebuffered,
             position,
-            self.pstate.duration,
-            &self.pstate.chapters,
+            self.live.state.duration,
+            &self.live.state.chapters,
         ) {
             Step::Prebuffer if !self.rest_held(position) => Step::Wait(HELD_RECHECK),
             step => step,
@@ -175,25 +174,17 @@ impl App {
             Step::Search => self.upnext_search(next),
             Step::Prebuffer => self.upnext_prebuffer(next),
             Step::Done => {
-                self.upnext.timer.stop();
-                self.upnext.at = None;
+                self.upnext.rearm.stop();
             }
             Step::Wait(seconds) => {
-                if self.pstate.paused {
-                    self.upnext.timer.stop();
-                    self.upnext.at = None;
+                if self.live.state.paused {
+                    self.upnext.rearm.stop();
                     return;
                 }
                 let wait = Duration::from_secs_f64(seconds.max(0.25)).min(LOOK_AGAIN);
-                if !super::playerui::rearm_due(&mut self.upnext.at, wait) {
-                    return;
-                }
-                self.upnext.timer.start(TimerMode::SingleShot, wait, || {
-                    with_app(|app| {
-                        app.upnext.at = None;
-                        app.upnext_arm();
-                    });
-                });
+                self.upnext
+                    .rearm
+                    .arm(wait, |app| &mut app.upnext.rearm, |app| app.upnext_arm());
             }
         }
     }
@@ -203,12 +194,13 @@ impl App {
             return;
         };
         let Some((request, wanted)) = self.search_request(show, episode) else {
-            self.meta.full(show);
+            self.meta.data.full(show);
             return;
         };
         self.upnext.searched = true;
         let title = self
             .meta
+            .data
             .by_id(show)
             .map_or_else(String::new, |s| s.title().to_owned());
         let token = self.upnext.token;
@@ -316,7 +308,9 @@ impl App {
     }
 
     pub(super) fn upnext_show_arrived(&mut self, id: i64) {
-        let Some(playing) = &self.playing else { return };
+        let Some(playing) = &self.live.playing else {
+            return;
+        };
         let key = playing.key.clone();
         let refresh = playing.stream
             && playing.next.is_none()
@@ -324,7 +318,7 @@ impl App {
         let waits = matches!(&playing.next, Some(Next::Find { show, .. }) if *show == id)
             && !self.upnext.searched;
         if refresh && let Some(next) = self.stream_next_find(&key) {
-            if let Some(playing) = &mut self.playing {
+            if let Some(playing) = &mut self.live.playing {
                 playing.next = Some(next);
             }
         } else if !waits {
@@ -364,7 +358,7 @@ impl App {
 
     pub(super) fn next_change(&mut self) {
         if let Some(Next::Find { show, episode }) =
-            self.playing.as_ref().and_then(|p| p.next.clone())
+            self.live.playing.as_ref().and_then(|p| p.next.clone())
         {
             self.open_find(show, episode, false);
         }

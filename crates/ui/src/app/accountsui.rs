@@ -85,7 +85,7 @@ impl Gate for Paced {
 
 fn post(generation: u64, step: Step) {
     let _ = slint::invoke_from_event_loop(move || {
-        with_app(|app| app.sign_in_step(generation, step));
+        with_app(move |app| app.sign_in_step(generation, step));
     });
 }
 
@@ -217,14 +217,14 @@ fn check(jobs: Vec<(Account, Option<List>)>, full: bool) {
     }
     if full {
         let _ = slint::invoke_from_event_loop(|| {
-            with_app(|app| app.accounts.checking = false);
+            with_app(move |app| app.accounts.checking = false);
         });
     }
 }
 
 fn send(checked: Checked) {
     let _ = slint::invoke_from_event_loop(move || {
-        with_app(|app| app.account_checked(checked));
+        with_app(move |app| app.account_checked(checked));
     });
 }
 
@@ -470,7 +470,7 @@ impl App {
             .series
             .as_ref()
             .and_then(|s| self.library.series.get(s.index))
-            .and_then(|s| self.meta.series(s))
+            .and_then(|s| self.meta.data.series(s))
             .map(|s| s.id)
         {
             self.ask_favourite(show);
@@ -488,7 +488,7 @@ impl App {
             .filter(|p| !self.accounts.list.is_signed_out(*p))
             .and_then(|p| self.accounts.lists.get(&p));
         if let Some(list) = list {
-            let meta = &self.meta;
+            let meta = &self.meta.data;
             state.apply_list(
                 series,
                 |e| super::listwrite::list_key(meta, series, e),
@@ -522,7 +522,7 @@ impl App {
             return;
         };
         let adult = self.show_adult();
-        let (library, meta) = (&self.library, &self.meta);
+        let (library, meta) = (&self.library, &self.meta.data);
         let local: HashMap<usize, i64> = library
             .series
             .iter()
@@ -787,7 +787,7 @@ pub(super) fn wire(ui: &crate::AppWindow) {
         with_app(App::sign_in_retry);
     });
     ui.global::<Settings>().on_account_action(|i| {
-        with_app(|app| app.account_action(i.max(0) as usize));
+        with_app(move |app| app.account_action(i.max(0) as usize));
     });
 }
 

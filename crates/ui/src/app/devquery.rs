@@ -27,7 +27,7 @@ impl App {
     }
 
     fn display_hz_now(&self) -> Option<f64> {
-        Some(f64::from_bits(self.display_hz.load(Ordering::Acquire))).filter(|v| !v.is_nan())
+        Some(f64::from_bits(self.live.display_hz.load(Ordering::Acquire))).filter(|v| !v.is_nan())
     }
 
     fn ui_tree(&self) -> Value {
@@ -97,8 +97,8 @@ impl App {
                 "focus": self.overlays.modal_focus,
             })
         });
-        let playing = self.playing.as_ref().map(|p| {
-            let st = self.shared.lock().unwrap();
+        let playing = self.live.playing.as_ref().map(|p| {
+            let st = self.live.shared.lock().unwrap();
             json!({
                 "title": p.title,
                 "stream": p.stream,
@@ -137,13 +137,13 @@ impl App {
                 };
                 self.start(std::path::PathBuf::from(path), None);
             }
-            "pause" | "resume" | "toggle" if self.playing.is_none() => {
+            "pause" | "resume" | "toggle" if self.live.playing.is_none() => {
                 return json!({ "error": "nothing is playing" });
             }
             "pause" => self.player.set_pause(true),
             "resume" => self.player.set_pause(false),
             "toggle" => {
-                let paused = self.shared.lock().unwrap().paused;
+                let paused = self.live.shared.lock().unwrap().paused;
                 self.player.set_pause(!paused);
             }
             "seek" => {

@@ -3,7 +3,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use crate::library::is_video_file;
-use crate::parse::{Kind, parse_filename};
+use crate::parse::{Kind, parse_filename, re};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BatchFile {
@@ -19,10 +19,6 @@ pub struct Wanted {
     pub season: Option<u32>,
     pub episode_count: Option<u32>,
     pub movie: bool,
-}
-
-fn re(pattern: &str) -> Regex {
-    Regex::new(pattern).expect("static regex is valid")
 }
 
 static EXTRA: LazyLock<Regex> = LazyLock::new(|| {

@@ -58,6 +58,32 @@ pub enum BatteryStep {
 
 pub(super) const SCHEDULE_AVAILABLE: bool = true;
 
+pub(super) struct Energy {
+    pub(super) keep_awake: Option<std::process::Child>,
+    pub(super) dim_timer: slint::Timer,
+    pub(super) dimmed_from: Option<u8>,
+    pub(super) last_active: Option<Instant>,
+    pub(super) battery: Option<Battery>,
+    pub(super) stages: BatteryStages,
+    pub(super) backlight: Option<mio_system::Backlight>,
+    pub(super) clock_timer: slint::Timer,
+}
+
+impl Energy {
+    pub(super) fn new(backlight: Option<mio_system::Backlight>) -> Self {
+        Self {
+            keep_awake: None,
+            dim_timer: slint::Timer::default(),
+            dimmed_from: None,
+            last_active: None,
+            battery: None,
+            stages: BatteryStages::default(),
+            backlight,
+            clock_timer: slint::Timer::default(),
+        }
+    }
+}
+
 impl App {
     fn open_page(&mut self, screen: Screen) {
         self.leave_screen();
@@ -67,13 +93,13 @@ impl App {
 
     pub(super) fn init_shell(&mut self) {
         self.apply_saved_timezone();
-        self.battery = battery();
+        self.energy.battery = battery();
         self.sync_status();
         self.arm_clock();
     }
 
     fn arm_clock(&self) {
-        self.clock_timer.start(
+        self.energy.clock_timer.start(
             TimerMode::SingleShot,
             Duration::from_millis(millis_to_next_minute() + 50),
             || {
@@ -84,9 +110,9 @@ impl App {
 
     fn clock_tick(&mut self) {
         self.arm_clock();
-        self.battery = battery();
-        if let Some(reading) = self.battery {
-            match self.battery_stages.next(reading) {
+        self.energy.battery = battery();
+        if let Some(reading) = self.energy.battery {
+            match self.energy.stages.next(reading) {
                 Some(BatteryStep::Warn) => {
                     self.push_toast(
                         Toast::new(
@@ -128,7 +154,7 @@ impl App {
 
     pub(super) fn status_info(&self) -> Status {
         let offline = matches!(
-            self.net_status.as_str(),
+            self.net.status.as_str(),
             "" | "Not connected" | "No Wi-Fi" | "Wi-Fi off"
         );
         Status {
@@ -141,7 +167,7 @@ impl App {
             } else {
                 Link::Wifi
             },
-            battery: self.battery,
+            battery: self.energy.battery,
             not_saving: !self.data.saving(),
             torrent_speed: self.torrents.speed(),
             time: local_hm(),

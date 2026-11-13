@@ -14,9 +14,10 @@ impl App {
     pub(super) fn gesture_context(&self) -> Context {
         Context {
             position: self.player.position().unwrap_or(0.0),
-            duration: self.pstate.duration,
+            duration: self.live.state.duration,
             volume: self.prefs.volume as f32 / 100.0,
             brightness: self
+                .energy
                 .backlight
                 .as_ref()
                 .and_then(|b| b.percent())
@@ -81,7 +82,7 @@ impl App {
             Outcome::LevelDone => self.schedule_hud_hide(),
             Outcome::HoldEnded => {
                 self.player
-                    .set_property("speed", self.tune.speed_value().to_string());
+                    .set_property("speed", self.live.tune.speed_value().to_string());
                 if let Some(ui) = self.ui() {
                     ui.global::<Player>().set_hold(false);
                 }
@@ -95,7 +96,7 @@ impl App {
         self.view.gesture.cancel();
         if was_held {
             self.player
-                .set_property("speed", self.tune.speed_value().to_string());
+                .set_property("speed", self.live.tune.speed_value().to_string());
         }
         self.hide_scrub();
         if let Some(ui) = self.ui() {
@@ -133,7 +134,7 @@ impl App {
             ToggleEffect::CloseSheet => self.close_menu(),
             ToggleEffect::Hide => {
                 self.view.overlay_shown = false;
-                self.overlay_timer.stop();
+                self.live.overlay_timer.stop();
                 self.sync_player();
                 self.retime();
             }
@@ -167,7 +168,7 @@ impl App {
                 self.save_prefs_soon();
             }
             Level::Brightness => {
-                if let Some(b) = &self.backlight {
+                if let Some(b) = &self.energy.backlight {
                     let _ = b.set_percent((value * 100.0).round() as u8);
                 }
             }
@@ -207,15 +208,15 @@ impl App {
     }
 
     pub(crate) fn follow_seek(&mut self, started: bool) {
-        if !self.pstate.seeking {
+        if !self.live.state.seeking {
             self.view.seek_timer.stop();
             self.view.seek_slow = false;
         } else if started {
             self.view
                 .seek_timer
                 .start(TimerMode::SingleShot, SLOW_SEEK, || {
-                    with_app(|app| {
-                        app.view.seek_slow = app.pstate.seeking;
+                    with_app(move |app| {
+                        app.view.seek_slow = app.live.state.seeking;
                         app.sync_player();
                     });
                 });
@@ -224,7 +225,7 @@ impl App {
 
     pub(crate) fn show_scrub(&mut self, target: f64, preview: Option<Preview>) {
         let Some(ui) = self.ui() else { return };
-        let duration = self.pstate.duration.max(1.0);
+        let duration = self.live.state.duration.max(1.0);
         let position = self.player.position().unwrap_or(0.0);
         let p = ui.global::<Player>();
         p.set_scrub_pos((target / duration).clamp(0.0, 1.0) as f32);
@@ -232,19 +233,20 @@ impl App {
         p.set_scrub_time(fmt::time(target).into());
         p.set_scrub_delta(fmt::signed_time(target - position).into());
         p.set_scrub_chapter(
-            chapter_at(&self.pstate.chapters, target)
+            chapter_at(&self.live.state.chapters, target)
                 .map(|c| c.title.clone())
                 .unwrap_or_default()
                 .into(),
         );
-        if let Some(thumbs) = &self.thumbs {
+        if let Some(thumbs) = &self.live.thumbs {
             thumbs.request(target);
         }
         p.set_scrub_fine(preview.is_some_and(|p| p.fine));
         p.set_scrub_cancel(preview.is_some_and(|p| p.cancel));
         p.set_scrub_open(true);
         self.view.last_poke = Instant::now();
-        self.overlay_timer
+        self.live
+            .overlay_timer
             .start(TimerMode::SingleShot, OVERLAY_TIMEOUT, || {
                 with_app(App::hide_overlay);
             });
@@ -280,23 +282,23 @@ impl App {
             return;
         }
         self.view.scrub = Some(fraction);
-        self.show_scrub(fraction as f64 * self.pstate.duration, None);
+        self.show_scrub(fraction as f64 * self.live.state.duration, None);
         self.sync_player();
     }
 
     pub(crate) fn seek_commit(&mut self, fraction: f32) {
         self.hide_scrub();
-        if self.view.scrub.take().is_some() && self.pstate.duration > 0.0 {
+        if self.view.scrub.take().is_some() && self.live.state.duration > 0.0 {
             self.player
-                .seek_absolute(fraction as f64 * self.pstate.duration);
+                .seek_absolute(fraction as f64 * self.live.state.duration);
         }
         self.poke_overlay(true);
     }
 
     pub(crate) fn cycle_speed(&mut self) {
-        self.tune.cycle_speed();
+        self.live.tune.cycle_speed();
         self.player
-            .set_property("speed", self.tune.speed_value().to_string());
+            .set_property("speed", self.live.tune.speed_value().to_string());
         self.poke_overlay(true);
     }
 }

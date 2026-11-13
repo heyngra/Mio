@@ -100,6 +100,7 @@ struct Shared {
     full: AtomicBool,
     on_detach: Mutex<Option<DetachHook>>,
     writing: Mutex<()>,
+    blob_writing: Mutex<()>,
     queue: Mutex<Queue>,
     wake: Condvar,
     done: Condvar,
@@ -155,6 +156,7 @@ impl FileStore {
             full: AtomicBool::new(false),
             on_detach: Mutex::new(None),
             writing: Mutex::new(()),
+            blob_writing: Mutex::new(()),
             queue: Mutex::new(Queue::default()),
             wake: Condvar::new(),
             done: Condvar::new(),
@@ -552,6 +554,11 @@ impl Store for FileStore {
             return Ok(());
         }
         let sealed = self.shared.lock.seal(bytes)?;
+        let _writing = self
+            .shared
+            .blob_writing
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
         crypt::write_atomic(&self.shared.dir.join(BLOB_DIR).join(name), &sealed)
     }
 

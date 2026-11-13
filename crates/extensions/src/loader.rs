@@ -2,8 +2,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, LazyLock};
 
 use anyhow::{Result, anyhow, bail};
-use mio_http::blob::{fnv64, load_json, save_json};
 use mio_store::Store;
+use mio_store::{load_json, save_json};
+use mio_util::hash::fnv64;
 use regex::Regex;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};

@@ -93,8 +93,8 @@ impl App {
             .iter()
             .filter(|e| e.show != 0)
             .map(|e| {
-                let show = self.meta.full(e.show);
-                let local = self.meta.local_series(&self.library, e.show);
+                let show = self.meta.data.full(e.show);
+                let local = self.meta.data.local_series(&self.library, e.show);
                 let episodes = if local.is_none() {
                     show.and_then(|s| s.aired()).unwrap_or(0)
                 } else {
@@ -136,7 +136,7 @@ impl App {
     }
 
     pub(crate) fn annotate_library(&mut self) {
-        let (library, meta) = (&self.library, &self.meta);
+        let (library, meta) = (&self.library, &self.meta.data);
         self.library_view.annotate(|i| {
             library
                 .series

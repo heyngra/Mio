@@ -153,7 +153,7 @@ impl App {
             size: f.size,
         });
         if let Some(series) = build_library(files).series.first() {
-            self.meta.lookup_extra(series);
+            self.meta.data.lookup_extra(series);
         }
     }
 
@@ -172,7 +172,7 @@ impl App {
                     .map(|f| (c.info_hash.clone(), f.index, f.path.clone())),
             );
         }
-        let moves = key_moves(&self.meta, files);
+        let moves = key_moves(&self.meta.data, files);
         if moves.is_empty() {
             return;
         }
@@ -196,7 +196,7 @@ impl App {
                 c.key = new.clone();
                 c.show = show;
             }
-            if let Some(p) = &mut self.playing
+            if let Some(p) = &mut self.live.playing
                 && p.stream
                 && p.key == *old
             {

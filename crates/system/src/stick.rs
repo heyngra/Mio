@@ -194,11 +194,7 @@ mod linux {
     }
 
     fn disk_of(partition: &str) -> Option<String> {
-        let real = fs::canonicalize(Path::new("/sys/class/block").join(partition)).ok()?;
-        if real.join("partition").exists() {
-            return real.parent()?.file_name()?.to_str().map(str::to_owned);
-        }
-        Some(partition.to_owned())
+        Some(mio_util::block::parent_disk(partition).unwrap_or_else(|| partition.to_owned()))
     }
 }
 

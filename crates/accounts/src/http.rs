@@ -2,7 +2,8 @@ use std::fmt;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use mio_http::{Reach, Timeouts, percent_encode, reach, read_body, retry_after};
+use mio_http::{Reach, Timeouts, reach, read_body, retry_after};
+use mio_util::percent;
 use serde::de::DeserializeOwned;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,7 +95,7 @@ impl Http {
     ) -> Result<Reply, Error> {
         let body = form
             .iter()
-            .map(|(k, v)| format!("{}={}", percent_encode(k), percent_encode(v)))
+            .map(|(k, v)| format!("{}={}", percent::encode(k), percent::encode(v)))
             .collect::<Vec<_>>()
             .join("&");
         let request = self
