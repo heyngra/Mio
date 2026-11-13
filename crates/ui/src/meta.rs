@@ -116,23 +116,23 @@ impl Meta {
     pub fn apply(&mut self, event: Event) -> bool {
         match event {
             Event::Matched(list) => {
+                let mut changed = false;
                 for (key, show) in list {
                     self.asked.remove(&key);
                     let id = show.map(|show| {
                         let id = show.id;
-                        self.keep(show);
+                        changed |= self.keep(show);
                         id
                     });
-                    self.matches.insert(key, id);
+                    changed |= self.matches.insert(key, id) != Some(id);
                 }
-                true
+                changed
             }
             Event::Updated(show) => {
                 if show.full {
                     self.full_asked.borrow_mut().remove(&show.id);
                 }
-                self.keep(show);
-                true
+                self.keep(show)
             }
             Event::Art {
                 url,
@@ -148,15 +148,16 @@ impl Meta {
         }
     }
 
-    pub fn keep(&mut self, show: Arc<Show>) {
+    pub fn keep(&mut self, show: Arc<Show>) -> bool {
         let merged = match self.shows.get(&show.id) {
             Some(old) if !show.supersedes(old) => match old.with_news(&show) {
                 Some(merged) => Arc::new(merged),
-                None => return,
+                None => return false,
             },
             _ => show,
         };
         self.shows.insert(merged.id, merged);
+        true
     }
 
     pub fn by_id(&self, id: i64) -> Option<&Show> {

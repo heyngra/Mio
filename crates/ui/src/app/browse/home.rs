@@ -7,7 +7,7 @@ use crate::input::{Input, Key};
 use crate::screen::{Action, Screen};
 use crate::{Browse, HeroData, ShelfData};
 use mio_anilist::{ArtKind, Show};
-use slint::{ComponentHandle, Image, ModelRc, VecModel};
+use slint::{ComponentHandle, Image};
 
 pub(super) const HERO_TURN: std::time::Duration = std::time::Duration::from_secs(8);
 
@@ -61,7 +61,7 @@ impl App {
                 b.set_hero(self.hero_data(h));
                 let slides: Vec<HeroData> =
                     self.home.slides.iter().map(|h| self.hero_data(h)).collect();
-                b.set_hero_slides(ModelRc::new(VecModel::from(slides)));
+                crate::models::sync(b.get_hero_slides(), slides, |m| b.set_hero_slides(m));
             }
             None => b.set_has_hero(false),
         }

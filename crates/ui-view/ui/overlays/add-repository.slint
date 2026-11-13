@@ -1,4 +1,5 @@
 import { Theme } from "../theme.slint";
+import { DialogCard } from "../components/dialog.slint";
 import { Button } from "../components/button.slint";
 import { Icons } from "../icons.slint";
 import { FocusRing } from "../components/focus-ring.slint";
@@ -33,18 +34,11 @@ export component AddRepositoryModal inherits Rectangle {
             }
         }
     }
-    Rectangle {
+    DialogCard {
         x: (parent.width - self.width) / 2;
         y: root.osk ? 64px : (parent.height - self.height) / 2;
         width: 720px;
         height: root.sub != "" ? 283.6px : 256px;
-        border-radius: 28px;
-        background: Theme.surface;
-        border-width: 0.8px;
-        border-color: Theme.line;
-        drop-shadow-color: Theme.shadow;
-        drop-shadow-blur: 80px;
-        drop-shadow-offset-y: 30px;
         TouchArea { }
         Text {
             x: 32.8px;

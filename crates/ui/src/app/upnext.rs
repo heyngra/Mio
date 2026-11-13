@@ -7,9 +7,9 @@ use slint::{Timer, TimerMode};
 
 use super::torrents::{Target, batch_files};
 use super::{App, Next, post, with_app};
-use crate::browser::human_size;
 use crate::screen::Screen;
 use crate::stream::{Step, has_next_episode, next_step, prebuffer_status, release_label};
+use mio_sources::drives::human_size;
 
 const HELD_RECHECK: f64 = 2.0;
 const LOOK_AGAIN: Duration = Duration::from_secs(20);
@@ -185,14 +185,9 @@ impl App {
                     return;
                 }
                 let wait = Duration::from_secs_f64(seconds.max(0.25)).min(LOOK_AGAIN);
-                let at = Instant::now() + wait;
-                if self.upnext.at.is_some_and(|old| {
-                    at.saturating_duration_since(old) < Duration::from_millis(500)
-                        && old.saturating_duration_since(at) < Duration::from_millis(500)
-                }) {
+                if !super::playerui::rearm_due(&mut self.upnext.at, wait) {
                     return;
                 }
-                self.upnext.at = Some(at);
                 self.upnext.timer.start(TimerMode::SingleShot, wait, || {
                     with_app(|app| {
                         app.upnext.at = None;

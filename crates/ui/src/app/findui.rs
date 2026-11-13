@@ -774,7 +774,7 @@ impl App {
         g.set_picker_title(format!("{} · Episode {}", find.title, find.episode).into());
         g.set_picker_art(cover);
         g.set_picker_summary(summary.into());
-        g.set_releases(ModelRc::new(VecModel::from(rows)));
+        crate::models::sync(g.get_releases(), rows, |m| g.set_releases(m));
         g.set_picker_play(play.into());
         g.set_picker_free(self.ram_free_text().into());
         g.set_picker_state(state);
@@ -790,7 +790,7 @@ impl App {
         g.set_picker_stop(find.stop.unwrap_or(-1));
         g.set_picker_empty_title(empty_title.into());
         g.set_picker_empty_hint(empty_hint.into());
-        g.set_picker_sources(ModelRc::new(VecModel::from(sources)));
+        crate::models::sync(g.get_picker_sources(), sources, |m| g.set_picker_sources(m));
     }
 
     pub(super) fn open_extensions_settings(&mut self) {

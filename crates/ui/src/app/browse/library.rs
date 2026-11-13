@@ -6,7 +6,7 @@ use crate::library::{Filter as LibFilter, Focus, Sort, Streamed};
 use crate::overlays::Kind;
 use crate::screen::{Action, Screen};
 use crate::{Browse, FilterItem};
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, SharedString};
 
 impl App {
     pub(crate) fn sync_library(&self) {
@@ -59,8 +59,12 @@ impl App {
             })
             .collect();
         let split = chips.len().saturating_sub(2);
-        b.set_lib_chips(ModelRc::new(VecModel::from(chips[..split].to_vec())));
-        b.set_lib_chips2(ModelRc::new(VecModel::from(chips[split..].to_vec())));
+        crate::models::sync(b.get_lib_chips(), chips[..split].to_vec(), |m| {
+            b.set_lib_chips(m)
+        });
+        crate::models::sync(b.get_lib_chips2(), chips[split..].to_vec(), |m| {
+            b.set_lib_chips2(m)
+        });
         b.set_lib_sort(FilterItem {
             label: view.sort_label().into(),
             icon: icon("arrow-up-down"),

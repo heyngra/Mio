@@ -6,7 +6,7 @@ import { Rail } from "shell/rail.slint";
 import { Status } from "shell/status.slint";
 import { Toast } from "overlays/toast.slint";
 import { Modal } from "overlays/modal.slint";
-import { ToastData, ModalData, StatusData, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData, FilterItem, HistoryData, TorrentFileData } from "types.slint";
+import { ScreenView, ToastData, ModalData, StatusData, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData, FilterItem, HistoryData, TorrentFileData } from "types.slint";
 import { Osk } from "osk.slint";
 import { PlayerScreen } from "player/player.slint";
 import { Player } from "player/state.slint";
@@ -44,7 +44,7 @@ import { ListMenu, ListMenuSheet } from "overlays/list-menu.slint";
 import { EditSheet, EditSheetView, EditTab } from "overlays/edit-sheet.slint";
 import { Icons } from "icons.slint";
 
-export { RowData, Palette, Theme, Icons, ToastData, ModalData, StatusData, Focus, Player, Browse, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData, FilterItem, Settings, Onboarding, Choice, TimezoneMap, MapDot, CardMenu, MenuItem, LibraryMenu, Picker, StatusFacet, FacetChip, ListMenu, EditSheet, EditTab, Overlay, TileData, SettingsRowData, SettingsGroupData, SettingsSliders, AccountData, HistoryData, TorrentFileData }
+export { ScreenView, RowData, Palette, Theme, Icons, ToastData, ModalData, StatusData, Focus, Player, Browse, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData, FilterItem, Settings, Onboarding, Choice, TimezoneMap, MapDot, CardMenu, MenuItem, LibraryMenu, Picker, StatusFacet, FacetChip, ListMenu, EditSheet, EditTab, Overlay, TileData, SettingsRowData, SettingsGroupData, SettingsSliders, AccountData, HistoryData, TorrentFileData }
 
 export component AppWindow inherits Window {
     title: "Mio";
@@ -57,7 +57,7 @@ export component AppWindow inherits Window {
     background: root.player-screen ? #000000 : Theme.bg;
 
     in property <bool> player-screen: false;
-    in property <int> view: 0;
+    in property <ScreenView> view: ScreenView.list;
 
     in property <bool> rail-visible: true;
     in property <int> rail-active: 0;
@@ -85,7 +85,6 @@ export component AppWindow inherits Window {
     in property <int> selected: 0;
     in property <string> note;
     in property <string> warn;
-    in property <bool> cannot-save: false;
     in property <string> banner;
     in property <bool> search-visible: false;
     in property <string> input-hint: @tr("Search anime");
@@ -135,7 +134,7 @@ export component AppWindow inherits Window {
                 x: root.rail-visible ? 92px : 0px;
                 width: parent.width - self.x;
                 height: parent.height;
-                if root.view == 1: HomeScreen {
+                if root.view == ScreenView.home: HomeScreen {
                     width: parent.width;
                     height: parent.height;
                     has-hero: Browse.has-hero;
@@ -169,7 +168,7 @@ export component AppWindow inherits Window {
                         Browse.shelf-more(i);
                     }
                 }
-                if root.view == 2: LibraryScreen {
+                if root.view == ScreenView.library: LibraryScreen {
                     width: parent.width;
                     height: parent.height;
                     chips: Browse.lib-chips;
@@ -196,7 +195,7 @@ export component AppWindow inherits Window {
                         Browse.grid-cols-changed(n);
                     }
                 }
-                if root.view == 5: SeriesScreen {
+                if root.view == ScreenView.series: SeriesScreen {
                     width: parent.width;
                     height: parent.height;
                     data: Browse.series;
@@ -232,7 +231,7 @@ export component AppWindow inherits Window {
                         Browse.series-related-picked(i);
                     }
                 }
-                if root.view == 6: SearchScreen {
+                if root.view == ScreenView.search: SearchScreen {
                     width: parent.width;
                     height: parent.height;
                     text: Browse.search-text;
@@ -268,7 +267,7 @@ export component AppWindow inherits Window {
                         Browse.search-more(s);
                     }
                 }
-                if root.view == 7: FilesScreen {
+                if root.view == ScreenView.files: FilesScreen {
                     width: parent.width;
                     height: parent.height;
                     drives: Browse.files.drives;
@@ -293,11 +292,11 @@ export component AppWindow inherits Window {
                         Browse.files-refresh();
                     }
                 }
-                if root.view == 4: SettingsScreen {
+                if root.view == ScreenView.settings: SettingsScreen {
                     width: parent.width;
                     height: parent.height;
                 }
-                if root.view == 14: ExtensionSourceScreen {
+                if root.view == ScreenView.extension-source: ExtensionSourceScreen {
                     width: parent.width;
                     height: parent.height;
                     name: Settings.source-name;
@@ -323,7 +322,7 @@ export component AppWindow inherits Window {
                         Settings.source-back();
                     }
                 }
-                if root.view == 9: ScheduleScreen {
+                if root.view == ScreenView.schedule: ScheduleScreen {
                     width: parent.width;
                     height: parent.height;
                     days: Browse.schedule-days;
@@ -366,7 +365,7 @@ export component AppWindow inherits Window {
                         Browse.schedule-show(d, i);
                     }
                 }
-                if root.view == 13: ShowsScreen {
+                if root.view == ScreenView.shows: ShowsScreen {
                     width: parent.width;
                     height: parent.height;
                     title: Browse.shows-title;
@@ -385,7 +384,7 @@ export component AppWindow inherits Window {
                         Browse.shows-seen(n);
                     }
                 }
-                if root.view == 10: TorrentsScreen {
+                if root.view == ScreenView.torrents: TorrentsScreen {
                     width: parent.width;
                     height: parent.height;
                     title: Browse.torrent-title;
@@ -426,19 +425,19 @@ export component AppWindow inherits Window {
                         Browse.torrent-resume(i);
                     }
                 }
-                if root.view == 11: ChoicePage {
+                if root.view == ScreenView.choice: ChoicePage {
                     width: parent.width;
                     height: parent.height;
                 }
-                if root.view == 12: TimezonePage {
+                if root.view == ScreenView.timezone: TimezonePage {
                     width: parent.width;
                     height: parent.height;
                 }
-                if root.view == 8: OnboardingScreen {
+                if root.view == ScreenView.onboarding: OnboardingScreen {
                     width: parent.width;
                     height: parent.height;
                 }
-                if root.view == 0: VerticalLayout {
+                if root.view == ScreenView.list: VerticalLayout {
                     width: parent.width;
                     height: parent.height;
                     padding-left: 40px;
@@ -521,7 +520,7 @@ export component AppWindow inherits Window {
                 }
                 }
                 if root.osk-visible: Osk {
-                    go-label: root.view == 8 ? (Onboarding.kind == 0 ? "Done" : "Join") : @tr("Search");
+                    go-label: root.view == ScreenView.onboarding ? (Onboarding.kind == 0 ? "Done" : "Join") : @tr("Search");
                     layout: root.osk-layout;
                     y: parent.height - self.height;
                     width: parent.width;

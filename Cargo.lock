@@ -3830,6 +3830,7 @@ dependencies = [
  "mio-torrent",
  "mio-ui-view",
  "mio-update",
+ "mio-util",
  "qrcodegen",
  "raw-window-handle",
  "serde_json",

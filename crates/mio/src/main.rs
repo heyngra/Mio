@@ -101,7 +101,7 @@ fn main() -> anyhow::Result<ExitCode> {
     let deps = Deps {
         store,
         player_config,
-        open: if args.selftest || args.snapshots.is_some() {
+        open: if args.selftest {
             None
         } else {
             args.input.clone()
@@ -112,13 +112,6 @@ fn main() -> anyhow::Result<ExitCode> {
         stick,
         data,
         profile,
-        snapshots: args.snapshots.clone(),
-        snapshot_repo: args.torrent_repo.clone(),
-        snapshot_clip: args
-            .snapshots
-            .is_some()
-            .then(|| args.input.clone())
-            .flatten(),
     };
     let selftest_input = args.selftest.then(|| args.input.clone()).flatten();
     mio_ui::run(deps, |remote| {

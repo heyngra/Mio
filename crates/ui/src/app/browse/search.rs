@@ -40,6 +40,17 @@ pub(super) const SEASONS: [&str; 4] = ["WINTER", "SPRING", "SUMMER", "FALL"];
 
 pub(super) const SEARCH_DELAY_MS: u64 = 450;
 
+fn contains_lower(hay: &str, needle: &str) -> bool {
+    if hay.is_ascii() && needle.is_ascii() {
+        let (hay, needle) = (hay.as_bytes(), needle.as_bytes());
+        return needle.is_empty()
+            || hay
+                .windows(needle.len())
+                .any(|w| w.eq_ignore_ascii_case(needle));
+    }
+    hay.to_lowercase().contains(needle)
+}
+
 impl App {
     pub(super) fn search_entries(&self) -> Vec<usize> {
         let needle = self.search.query.trim().to_lowercase();
@@ -55,11 +66,11 @@ impl App {
                     .get(e.series)
                     .and_then(|s| self.meta.series(s));
                 let text = needle.is_empty()
-                    || e.title.to_lowercase().contains(&needle)
+                    || contains_lower(&e.title, &needle)
                     || show.is_some_and(|s| {
                         [&s.english, &s.romaji, &s.native]
                             .iter()
-                            .any(|t| t.to_lowercase().contains(&needle))
+                            .any(|t| contains_lower(t, &needle))
                     });
                 let format = facets.format.is_none_or(|f| match show {
                     Some(s) => s.format_label() == f,
@@ -93,13 +104,6 @@ impl App {
             .collect()
     }
 
-    pub(crate) fn search_cards(&self) -> Vec<Card> {
-        self.search_entries()
-            .into_iter()
-            .map(|i| self.library_view.entries[i].card.clone())
-            .collect()
-    }
-
     pub(super) fn anilist_filter(&self) -> Option<Filter> {
         let facets = &self.search.facets;
         if facets.list.is_some() && self.primary_list().is_none() {
@@ -125,8 +129,12 @@ impl App {
     }
 
     pub(super) fn search_kinds(&self) -> Vec<ShelfKind> {
+        self.search_kinds_for(self.search.scope != 2 && !self.search_entries().is_empty())
+    }
+
+    fn search_kinds_for(&self, local: bool) -> Vec<ShelfKind> {
         let mut kinds = Vec::new();
-        if self.search.scope != 2 && !self.search_entries().is_empty() {
+        if local {
             kinds.push(ShelfKind::Local);
         }
         if self.search.scope != 1
@@ -323,7 +331,8 @@ impl App {
         }
         let Some(ui) = self.ui() else { return };
         let b = ui.global::<Browse>();
-        let kinds = self.search_kinds();
+        let entries = self.search_entries();
+        let kinds = self.search_kinds_for(self.search.scope != 2 && !entries.is_empty());
         b.set_search_text(self.search.query.clone().into());
         b.set_search_caret(self.search.typing);
         let scope = |label: &str, glyph: &str, i: usize, disabled: bool| FilterItem {
@@ -338,24 +347,32 @@ impl App {
             disabled,
             dot: 0,
         };
-        b.set_search_scope(ModelRc::new(VecModel::from(vec![
-            scope("All", "", 0, false),
-            scope("This PC", "hard-drive", 1, false),
-            scope("AniList", "globe", 2, false),
-        ])));
+        crate::models::sync(
+            b.get_search_scope(),
+            vec![
+                scope("All", "", 0, false),
+                scope("This PC", "hard-drive", 1, false),
+                scope("AniList", "globe", 2, false),
+            ],
+            |m| b.set_search_scope(m),
+        );
         b.set_search_scope_index(self.search.scope as i32);
-        b.set_search_chips(ModelRc::new(VecModel::from(self.search_chips())));
+        crate::models::sync(b.get_search_chips(), self.search_chips(), |m| {
+            b.set_search_chips(m)
+        });
         b.set_search_filters(self.search.filters);
         let browsing = self.search.query.trim().is_empty() && self.search.facets.is_empty();
         let shelves: Vec<ShelfData> = kinds
             .iter()
             .map(|kind| match kind {
                 ShelfKind::Local => {
-                    let cards = self.search_cards();
-                    let cells: Vec<Cell> = self
-                        .search_entries()
-                        .into_iter()
-                        .map(|i| Cell::Series(self.library_view.entries[i].series))
+                    let cards: Vec<Card> = entries
+                        .iter()
+                        .map(|&i| self.library_view.entries[i].card.clone())
+                        .collect();
+                    let cells: Vec<Cell> = entries
+                        .iter()
+                        .map(|&i| Cell::Series(self.library_view.entries[i].series))
                         .collect();
                     ShelfData {
                         title: "On this PC".into(),

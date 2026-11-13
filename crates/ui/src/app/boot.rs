@@ -81,9 +81,6 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     slint::Timer::single_shot(Duration::ZERO, || {
         with_app(App::user_active);
     });
-    let snapshots = deps.snapshots.clone();
-    let clip = deps.snapshot_clip.clone();
-    let snapshot_repo = deps.snapshot_repo.clone();
     let prefs = Prefs::load(&*deps.store);
     let (boost, evener) = (prefs.boost, prefs.evener);
     let torrent_prefs = crate::torrent_prefs::TorrentPrefs::load(&*deps.store);
@@ -272,13 +269,6 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     }
     APP.with(|a| *a.borrow_mut() = Some(Rc::new(RefCell::new(app))));
     wire_callbacks(&ui);
-    if let Some(dir) = snapshots {
-        let steps = match snapshot_repo {
-            Some(repo) => crate::snapshot::torrent_script(repo),
-            None => crate::snapshot::script(clip),
-        };
-        crate::snapshot::start(&ui, dir, steps);
-    }
     with_app(App::on_wake);
     slint::Timer::single_shot(std::time::Duration::ZERO, || {
         with_app(App::restore_extensions);

@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use mio_core::chapters::{Chapter, Skip, skip};
 
@@ -11,6 +11,18 @@ const HUD_TIME: Duration = Duration::from_millis(800);
 const WATCH_EVERY: Duration = Duration::from_secs(1);
 const STALL_AFTER: f64 = 2.0;
 const STILLS_AROUND: u32 = 12;
+
+pub(crate) fn rearm_due(slot: &mut Option<Instant>, wait: Duration) -> bool {
+    let at = Instant::now() + wait;
+    let close = Duration::from_millis(500);
+    if slot.is_some_and(|old| {
+        at.saturating_duration_since(old) < close && old.saturating_duration_since(at) < close
+    }) {
+        return false;
+    }
+    *slot = Some(at);
+    true
+}
 
 pub fn chapter_at(chapters: &[Chapter], position: f64) -> Option<&Chapter> {
     chapters

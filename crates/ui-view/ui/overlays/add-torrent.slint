@@ -1,4 +1,5 @@
 import { Theme } from "../theme.slint";
+import { DialogCard, Scrim } from "../components/dialog.slint";
 import { Button } from "../components/button.slint";
 import { Icon } from "../components/icon.slint";
 import { Icons } from "../icons.slint";
@@ -16,26 +17,18 @@ export component AddTorrentModal inherits Rectangle {
     callback cancel();
     callback play();
 
-    Rectangle {
+    Scrim {
         x: 0px;
         y: 0px;
         width: parent.width;
         height: parent.height;
-        background: Theme.scrim;
-        TouchArea { }
     }
-    Rectangle {
+    DialogCard {
         x: (parent.width - self.width) / 2;
         y: root.osk ? max(16px, parent.height - Theme.osk-h - self.height - 16px) : (parent.height - self.height) / 2;
         width: 640px;
         height: 395.2px;
-        border-radius: 28px;
-        background: Theme.surface;
         border-width: 1px;
-        border-color: Theme.line;
-        drop-shadow-color: Theme.shadow;
-        drop-shadow-blur: 80px;
-        drop-shadow-offset-y: 30px;
         Text {
             x: 32px;
             y: 32.8px;

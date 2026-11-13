@@ -66,10 +66,14 @@ impl Status {
     }
 
     pub fn speed_text(&self) -> String {
-        match self.torrent_speed {
-            Some(bps) if bps > 0 => format_speed(bps),
-            _ => String::new(),
-        }
+        torrent_speed_text(self.torrent_speed)
+    }
+}
+
+pub fn torrent_speed_text(speed: Option<u64>) -> String {
+    match speed {
+        Some(bps) if bps > 0 => format_speed(bps),
+        _ => String::new(),
     }
 }
 

@@ -1,4 +1,5 @@
 import { Theme } from "../theme.slint";
+import { DialogCard } from "../components/dialog.slint";
 import { OutputData } from "../types.slint";
 import { Icon } from "../components/icon.slint";
 import { Slider } from "../components/slider.slint";
@@ -6,7 +7,7 @@ import { Toggle } from "../components/toggle.slint";
 import { Icons } from "../icons.slint";
 import { FocusRing } from "../components/focus-ring.slint";
 
-export component Mixer inherits Rectangle {
+export component Mixer inherits DialogCard {
     in property <float> volume;
     in property <string> volume-text;
     in property <image> volume-icon: Icons.volume-2;
@@ -32,11 +33,6 @@ export component Mixer inherits Rectangle {
     private property <length> boost-h: root.boost-on ? 48px : 0px;
     width: 440px;
     height: root.player-options ? root.player-y + 172.4px + root.boost-h : root.player-y + (root.outputs.length > 0 ? 6.8px : 0.8px);
-    border-radius: 28px;
-    background: Theme.surface;
-    border-width: 0.8px;
-    border-color: Theme.line;
-    drop-shadow-color: Theme.shadow;
     drop-shadow-blur: 60px;
     drop-shadow-offset-y: 24px;
 

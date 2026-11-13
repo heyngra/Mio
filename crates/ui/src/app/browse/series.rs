@@ -17,6 +17,46 @@ use mio_core::resume::ResumeState;
 use mio_sources::local::{DirEntry, EntryKind};
 use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
 
+pub(crate) struct SeriesParts<'a> {
+    pub show: Option<&'a Show>,
+    pub title: &'a str,
+    pub art_title: &'a str,
+    pub banner: Image,
+    pub cover: Image,
+    pub facts: Vec<String>,
+    pub primary: SharedString,
+    pub progress: SharedString,
+    pub sources: Vec<SourceData>,
+    pub tabs: ModelRc<FilterItem>,
+    pub files: ModelRc<FileData>,
+    pub ranges: Vec<FilterItem>,
+    pub range: usize,
+    pub range_shown: bool,
+    pub episodes: Vec<EpisodeData>,
+    pub local: bool,
+    pub play: bool,
+    pub tab: usize,
+    pub note: SharedString,
+}
+
+pub(crate) fn range_items(pages: usize, on: usize, total: usize) -> Vec<FilterItem> {
+    (0..pages)
+        .map(|page| FilterItem {
+            label: format!(
+                "{}–{}",
+                page * PER_PAGE + 1,
+                ((page + 1) * PER_PAGE).min(total)
+            )
+            .into(),
+            icon: Image::default(),
+            count: SharedString::new(),
+            on: page == on,
+            disabled: false,
+            dot: 0,
+        })
+        .collect()
+}
+
 impl App {
     pub(crate) fn sync_series(&self) {
         let Some(ui) = self.ui() else { return };
@@ -76,7 +116,6 @@ impl App {
     pub(super) fn series_data(&self) -> Option<SeriesData> {
         let state = self.series.as_ref()?;
         let series = self.library.series.get(state.index)?;
-        let (c1, c2) = art::colors(&series.title);
         let total = series.episodes.len();
         let watched = state.watched();
         let current = state.current();
@@ -100,21 +139,7 @@ impl App {
             ],
         };
         let sources = self.series_sources(series);
-        let pages = state.pages();
-        let ranges: Vec<FilterItem> = (0..pages)
-            .map(|page| {
-                let start = page * PER_PAGE + 1;
-                let end = ((page + 1) * PER_PAGE).min(state.rows.len());
-                FilterItem {
-                    label: format!("{start}–{end}").into(),
-                    icon: slint::Image::default(),
-                    count: SharedString::new(),
-                    on: page == state.range,
-                    disabled: false,
-                    dot: 0,
-                }
-            })
-            .collect();
+        let ranges = range_items(state.pages(), state.range, state.rows.len());
         self.ask_series_details(series);
         let episodes: Vec<EpisodeData> = (first..last)
             .map(|i| {
@@ -175,10 +200,63 @@ impl App {
             })
             .collect();
 
+        let (title, art_title) = (
+            show.map_or(series.title.as_str(), Show::title),
+            series.title.as_str(),
+        );
+        Some(
+            self.series_view(SeriesParts {
+                show,
+                title,
+                art_title,
+                banner,
+                cover,
+                facts,
+                primary: match state.rows.get(current) {
+                    None => SharedString::from("Continue"),
+                    Some(Row::Local(at)) => format!(
+                        "Continue episode {}",
+                        episode_number(&series.episodes[*at], *at)
+                    )
+                    .into(),
+                    Some(Row::Remote { episode, .. }) => {
+                        format!("Continue episode {episode}").into()
+                    }
+                },
+                progress: format!("Watching · {watched} / {}", state.rows.len()).into(),
+                sources,
+                tabs: self.tab_items(state.tab, show, Some(series.episodes.len())),
+                files: ModelRc::new(VecModel::from(
+                    series
+                        .episodes
+                        .iter()
+                        .map(|e| self.series_file(e))
+                        .collect::<Vec<FileData>>(),
+                )),
+                ranges,
+                range: state.range,
+                range_shown: state.range_shown(),
+                episodes,
+                local: true,
+                play: false,
+                tab: state.tab,
+                note: match state.tab {
+                    1 => self.tab_note(1, show, show.map_or(0, |s| s.related.len())),
+                    2 => self.tab_note(2, show, show.map_or(0, |s| s.characters.len())),
+                    _ => "",
+                }
+                .into(),
+            }),
+        )
+    }
+
+    pub(crate) fn series_view(&self, p: SeriesParts) -> SeriesData {
+        let show = p.show;
+        let (c1, c2) = art::colors(p.art_title);
         let (list_status, list_line, my_score) =
             self.list_summary(show.map(|s| s.id), show.and_then(|s| s.episodes));
         let account = show.is_some() && !self.list_accounts().is_empty();
-        Some(SeriesData {
+        SeriesData {
             list_status,
             list_line: if account && list_status == 0 {
                 "Add to list".into()
@@ -188,59 +266,40 @@ impl App {
             my_score,
             account,
             favourite: show.map_or(0, |s| self.favourite_state(s.id)),
-            title: show.map_or(series.title.as_str(), Show::title).into(),
-            banner,
-            cover,
+            title: p.title.into(),
+            banner: p.banner,
+            cover: p.cover,
             native: show.map_or_else(String::new, Show::alt_titles).into(),
             score: show.map_or_else(String::new, Show::score_label).into(),
-            facts: strings(facts),
+            facts: strings(p.facts),
             genres: strings(
                 show.into_iter()
                     .flat_map(|s| s.genres.iter().take(3).cloned()),
             ),
             synopsis: show.map_or("", |s| s.description.as_str()).into(),
-            primary: match state.rows.get(current) {
-                None => SharedString::from("Continue"),
-                Some(Row::Local(at)) => format!(
-                    "Continue episode {}",
-                    episode_number(&series.episodes[*at], *at)
-                )
-                .into(),
-                Some(Row::Remote { episode, .. }) => format!("Continue episode {episode}").into(),
-            },
-            progress: format!("Watching · {watched} / {}", state.rows.len()).into(),
+            primary: p.primary,
+            progress: p.progress,
             c1: art::color(c1),
             c2: art::color(c2),
-            initials: art::initials(&series.title).into(),
-            sources: ModelRc::new(VecModel::from(sources)),
-            tabs: self.tab_items(state.tab, show, Some(series.episodes.len())),
-            files: ModelRc::new(VecModel::from(
-                series
-                    .episodes
-                    .iter()
-                    .map(|e| self.series_file(e))
-                    .collect::<Vec<FileData>>(),
-            )),
-            ranges: ModelRc::new(VecModel::from(ranges)),
-            range: state.range as i32,
-            range_shown: state.range_shown(),
-            episodes: ModelRc::new(VecModel::from(episodes)),
-            local: true,
-            play: false,
-            tab: state.tab as i32,
+            initials: art::initials(p.art_title).into(),
+            sources: ModelRc::new(VecModel::from(p.sources)),
+            tabs: p.tabs,
+            files: p.files,
+            ranges: ModelRc::new(VecModel::from(p.ranges)),
+            range: p.range as i32,
+            range_shown: p.range_shown,
+            episodes: ModelRc::new(VecModel::from(p.episodes)),
+            local: p.local,
+            play: p.play,
+            tab: p.tab as i32,
             related: ModelRc::new(VecModel::from(
                 show.map_or_else(Vec::new, |s| self.related_cards(s)),
             )),
             characters: ModelRc::new(VecModel::from(
                 show.map_or_else(Vec::new, |s| self.character_data(s)),
             )),
-            note: match state.tab {
-                1 => self.tab_note(1, show, show.map_or(0, |s| s.related.len())),
-                2 => self.tab_note(2, show, show.map_or(0, |s| s.characters.len())),
-                _ => "",
-            }
-            .into(),
-        })
+            note: p.note,
+        }
     }
 
     pub(crate) fn series_tab_picked(&mut self, tab: usize) {
@@ -642,9 +701,7 @@ impl App {
         let Some(series) = self.library.series.get(index) else {
             return;
         };
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs() as i64);
+        let now = mio_util::time::unix_now();
         for episode in &series.episodes {
             let key = episode.file.key();
             let known = self
