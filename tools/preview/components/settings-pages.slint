@@ -1,0 +1,66 @@
+import { Theme, ThemeSwatch } from "../../../crates/ui-view/ui/theme.slint";
+import { ThemeCards } from "../../../crates/ui-view/ui/components/theme-cards.slint";
+import { SettingsFrame, SettingsHeading } from "../../../crates/ui-view/ui/settings/frame.slint";
+import { ExtensionsHeader } from "../../../crates/ui-view/ui/settings/extensions.slint";
+import { AccountsHeader, AccountData } from "../../../crates/ui-view/ui/settings/accounts.slint";
+
+export component AppearanceScreen inherits SettingsFrame {
+    in property <[ThemeSwatch]> swatches;
+    in property <bool> cards: true;
+    callback theme-picked(int);
+    active: 0;
+    if root.cards: ThemeCards {
+        swatches: root.swatches;
+        focused: root.key-stop == 0;
+        picked(i) => {
+            root.theme-picked(i);
+        }
+    }
+}
+
+export component TorrentsScreen inherits SettingsFrame {
+    active: 5;
+    SettingsHeading {
+        text: "Torrents";
+    }
+}
+
+export component UpdatesScreen inherits SettingsFrame {
+    active: 10;
+}
+
+export component ExtensionsScreen inherits SettingsFrame {
+    in property <bool> checking: false;
+    callback check-updates();
+    callback add-repository();
+    active: 6;
+    switch-separate: true;
+    ExtensionsHeader {
+        key-stop: root.key-stop;
+        empty: root.groups.length == 0;
+        checking: root.checking;
+        check-updates => {
+            root.check-updates();
+        }
+        add-repository => {
+            root.add-repository();
+        }
+    }
+}
+
+export component AccountsScreen inherits SettingsFrame {
+    in property <AccountData> anilist;
+    in property <AccountData> mal;
+    in property <bool> actions: false;
+    callback account-action(int);
+    active: 7;
+    AccountsHeader {
+        key-stop: root.key-stop;
+        anilist: root.anilist;
+        mal: root.mal;
+        actions: root.actions;
+        account-action(i) => {
+            root.account-action(i);
+        }
+    }
+}

@@ -1,167 +1,116 @@
-import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Icon } from "../components/icon.slint";
 import { Button } from "../components/button.slint";
 import { Tag } from "../components/tag.slint";
-import { SettingsGroup, SettingsGroupData } from "parts.slint";
-import { SettingsNav } from "nav.slint";
+import { SettingsFrame } from "frame.slint";
 
-export component ExtensionSourceScreen inherits Rectangle {
-    in property <[SettingsGroupData]> groups;
-    in property <int> key-stop: -1;
-    in property <bool> nav-focused: false;
-    in property <string> updates-badge;
+export component ExtensionSourceScreen inherits SettingsFrame {
     in property <string> name;
     in property <string> sub;
     in property <string> accuracy;
     in property <string> accuracy-kind: "normal";
     in property <string> speed;
     in property <bool> unregulated: false;
-    callback nav-picked(int);
-    callback row-picked(int);
-    callback row-switched(int, bool);
     callback back();
-
-    SettingsNav {
-        x: 40px;
-        y: 28px;
-        height: root.height - 28px;
-        active: 6;
-        updates-badge: root.updates-badge;
-        focused: root.nav-focused;
-        picked(i) => {
-            root.nav-picked(i);
+    active: 6;
+    switch-separate: true;
+    HorizontalLayout {
+        height: 44px;
+        alignment: start;
+        Button {
+            text: "Back";
+            icon: Icons.chevron-left;
+            small: true;
+            clicked => {
+                root.back();
+            }
         }
     }
-    scroll := ScrollView {
-        x: 334px;
-        y: 28px;
-        width: min(980px, root.width - 334px);
-        height: root.height - 28px;
+    Rectangle {
+        height: 22px;
+    }
+    HorizontalLayout {
+        height: 64px;
+        spacing: 20px;
+        Rectangle {
+            width: 64px;
+            height: 64px;
+            border-radius: 20px;
+            background: Theme.accent-soft;
+            Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                source: Icons.puzzle;
+                tint: Theme.accent;
+                size: 28px;
+            }
+        }
         VerticalLayout {
-            width: min(980px, root.width - 334px - 24px);
-            padding-top: 74px;
-            padding-bottom: 24px;
-            HorizontalLayout {
-                height: 44px;
-                alignment: start;
-                Button {
-                    text: "Back";
-                    icon: Icons.chevron-left;
-                    small: true;
-                    clicked => {
-                        root.back();
-                    }
-                }
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.name;
+                color: Theme.text;
+                font-size: 26px;
+                font-weight: 700;
+                letter-spacing: -0.2px;
+                overflow: elide;
+                height: 35.1px;
+                vertical-alignment: center;
             }
-            Rectangle {
-                height: 22px;
-            }
-            HorizontalLayout {
-                height: 64px;
-                spacing: 20px;
-                Rectangle {
-                    width: 64px;
-                    height: 64px;
-                    border-radius: 20px;
-                    background: Theme.accent-soft;
-                    Icon {
-                        x: (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                        source: Icons.puzzle;
-                        tint: Theme.accent;
-                        size: 28px;
-                    }
-                }
-                VerticalLayout {
-                    alignment: center;
-                    spacing: 2px;
-                    Text {
-                        text: root.name;
-                        color: Theme.text;
-                        font-size: 26px;
-                        font-weight: 700;
-                        letter-spacing: -0.2px;
-                        overflow: elide;
-                        height: 35.1px;
-                        vertical-alignment: center;
-                    }
-                    Text {
-                        text: root.sub;
-                        color: Theme.dim;
-                        font-size: Theme.font;
-                        overflow: elide;
-                        height: 21.6px;
-                        vertical-alignment: center;
-                    }
-                }
-            }
-            Rectangle {
-                height: 18px;
-            }
-            HorizontalLayout {
-                height: 24px;
-                spacing: 8px;
-                alignment: start;
-                if root.accuracy != "": Tag {
-                    text: root.accuracy;
-                    kind: root.accuracy-kind;
-                }
-                if root.speed != "": Tag {
-                    text: root.speed;
-                }
-                if root.unregulated: Tag {
-                    text: "Unregulated";
-                    kind: "warn";
-                    icon: Icons.triangle-alert;
-                }
-            }
-            if root.unregulated: VerticalLayout {
-                height: 32.5px;
-                Rectangle {
-                    height: 12px;
-                }
-                HorizontalLayout {
-                    height: 20.5px;
-                    spacing: 12px;
-                    Icon {
-                        y: 2px;
-                        source: Icons.triangle-alert;
-                        tint: Theme.warn;
-                        size: 16px;
-                    }
-                    Text {
-                        horizontal-stretch: 1;
-                        text: "Anyone can upload to this source without an account. Releases may be mislabelled.";
-                        color: Theme.dim;
-                        font-size: Theme.font-small;
-                        overflow: elide;
-                        vertical-alignment: center;
-                    }
-                }
-            }
-            for group in root.groups: SettingsGroup {
-                data: group;
-                key-stop: root.key-stop;
-                picked(id) => {
-                    root.row-picked(id);
-                }
-                switched(id, on) => {
-                    root.row-switched(id, on);
-                }
-                at-focus(y, h) => {
-                    root.reveal(y, h);
-                }
+            Text {
+                text: root.sub;
+                color: Theme.dim;
+                font-size: Theme.font;
+                overflow: elide;
+                height: 21.6px;
+                vertical-alignment: center;
             }
         }
     }
-
-    function reveal(y: length, h: length) {
-        if (y - scroll.absolute-position.y < 0) {
-            scroll.content-y = scroll.content-y - (y - scroll.absolute-position.y);
-        } else if (y - scroll.absolute-position.y + h > scroll.visible-height) {
-            scroll.content-y = scroll.content-y - (y - scroll.absolute-position.y + h - scroll.visible-height);
+    Rectangle {
+        height: 18px;
+    }
+    HorizontalLayout {
+        height: 24px;
+        spacing: 8px;
+        alignment: start;
+        if root.accuracy != "": Tag {
+            text: root.accuracy;
+            kind: root.accuracy-kind;
+        }
+        if root.speed != "": Tag {
+            text: root.speed;
+        }
+        if root.unregulated: Tag {
+            text: "Unregulated";
+            kind: "warn";
+            icon: Icons.triangle-alert;
+        }
+    }
+    if root.unregulated: VerticalLayout {
+        height: 32.5px;
+        Rectangle {
+            height: 12px;
+        }
+        HorizontalLayout {
+            height: 20.5px;
+            spacing: 12px;
+            Icon {
+                y: 2px;
+                source: Icons.triangle-alert;
+                tint: Theme.warn;
+                size: 16px;
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: "Anyone can upload to this source without an account. Releases may be mislabelled.";
+                color: Theme.dim;
+                font-size: Theme.font-small;
+                overflow: elide;
+                vertical-alignment: center;
+            }
         }
     }
 }

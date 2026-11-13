@@ -1,5 +1,4 @@
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use mio_core::resume::{Progress, ResumeState, classify};
 use mio_store::WatchRecord;
@@ -204,9 +203,7 @@ impl App {
         };
         let (path, series, record) = (menu.path.clone(), menu.series, menu.record.clone());
         self.close_card_menu();
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs() as i64);
+        let now = mio_util::time::unix_now();
         let action = match item {
             Item::Play => Some(Action::Play { path, series }),
             Item::StartOver => {

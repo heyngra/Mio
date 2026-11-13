@@ -291,21 +291,6 @@ impl App {
         self.retime();
     }
 
-    pub(super) fn preview_next(&mut self) {
-        let Some(path) = self.playing.as_ref().map(|p| PathBuf::from(&p.key.0)) else {
-            return;
-        };
-        if let Some(playing) = &mut self.playing {
-            playing.next = Some(Next::File(path));
-        }
-        let duration = self.pstate.duration;
-        if duration > 0.0 {
-            self.player.seek_absolute((duration - 12.0).max(0.0));
-        }
-        self.hide_overlay();
-        self.sync_player();
-    }
-
     pub(super) fn next_shown(&self) -> bool {
         self.next_card().is_some() && !self.overlay_visible()
     }

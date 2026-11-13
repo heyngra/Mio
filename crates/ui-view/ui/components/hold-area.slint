@@ -1,0 +1,33 @@
+export component HoldArea inherits Rectangle {
+    in property <string> label;
+    in property <bool> holdable: true;
+    callback clicked();
+    callback held();
+    private property <bool> was-held;
+    area := TouchArea {
+        accessible-role: button;
+        accessible-label: root.label;
+        pointer-event(e) => {
+            if root.holdable && e.kind == PointerEventKind.down {
+                root.was-held = false;
+                if e.button == PointerEventButton.right {
+                    root.was-held = true;
+                    root.held();
+                }
+            }
+        }
+        clicked => {
+            if !root.was-held {
+                root.clicked();
+            }
+        }
+    }
+    Timer {
+        interval: 500ms;
+        running: root.holdable && area.pressed && !root.was-held && abs(area.mouse-x - area.pressed-x) + abs(area.mouse-y - area.pressed-y) < 12px;
+        triggered => {
+            root.was-held = true;
+            root.held();
+        }
+    }
+}

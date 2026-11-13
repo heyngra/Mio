@@ -1,4 +1,6 @@
+use std::cell::OnceCell;
 use std::collections::VecDeque;
+use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use mio_core::batch::{BatchFile, Wanted};
@@ -6,6 +8,8 @@ use mio_core::media::MediaKey;
 use mio_core::subs::SubMatch;
 use mio_store::torrent_history::Entry as HistoryEntry;
 use mio_torrent::{Budget, Engine, FileMeta, Link, Meta, OpenHandle, Stats};
+
+use slint::VecModel;
 
 use crate::screen::Screen;
 
@@ -72,6 +76,8 @@ pub(super) struct Torrents {
     samples: VecDeque<u64>,
     timer: slint::Timer,
     pushed_speed: String,
+    pieces: OnceCell<Rc<VecModel<i32>>>,
+    history_rows: Option<Vec<(String, String)>>,
     stop: i32,
     pub(super) history: Vec<HistoryEntry>,
     pub(super) history_loaded: bool,
@@ -121,6 +127,8 @@ impl Torrents {
             samples: VecDeque::new(),
             timer: slint::Timer::default(),
             pushed_speed: String::new(),
+            pieces: OnceCell::new(),
+            history_rows: None,
             stop: 0,
             history: Vec::new(),
             history_loaded: false,

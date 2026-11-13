@@ -1,3 +1,4 @@
+pub use mio_util::fmt::human_size;
 use std::path::{Path, PathBuf};
 
 use mio_core::media::MediaKey;
@@ -297,21 +298,6 @@ pub fn video_meta(entry: &DirEntry, info: Option<&MediaInfo>) -> String {
     parts.join(" · ")
 }
 
-pub fn human_size(bytes: u64) -> String {
-    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
-    let mut value = bytes as f64;
-    let mut unit = 0;
-    while value >= 1024.0 && unit < UNITS.len() - 1 {
-        value /= 1024.0;
-        unit += 1;
-    }
-    if unit == 0 {
-        format!("{bytes} B")
-    } else {
-        format!("{value:.1} {}", UNITS[unit])
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -325,13 +311,6 @@ mod tests {
             detail: String::new(),
             used: None,
         }
-    }
-
-    #[test]
-    fn sizes_are_human_readable() {
-        assert_eq!(human_size(12), "12 B");
-        assert_eq!(human_size(2048), "2.0 KB");
-        assert_eq!(human_size(5 * 1024 * 1024 * 1024), "5.0 GB");
     }
 
     #[test]

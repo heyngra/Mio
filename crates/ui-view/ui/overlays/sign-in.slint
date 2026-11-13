@@ -1,10 +1,11 @@
 import { Theme } from "../theme.slint";
+import { DialogCard, Scrim } from "../components/dialog.slint";
 import { TrackerGlyph } from "../components/tracker-glyph.slint";
 import { Icons } from "../icons.slint";
-import { Icon } from "../components/icon.slint";
+import { Icon, SpinIcon } from "../components/icon.slint";
 import { Button } from "../components/button.slint";
 
-export component SignInDialog inherits Rectangle {
+export component SignInDialog inherits Scrim {
     in property <color> logo-color;
     in property <string> logo-text;
     in property <string> title;
@@ -18,20 +19,11 @@ export component SignInDialog inherits Rectangle {
     callback retry();
     property <length> cell: 225px / max(root.size, 1);
     property <bool> trouble: root.phase >= 3;
-    background: Theme.scrim;
-    TouchArea { }
-    Rectangle {
+    DialogCard {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         width: min(560px, parent.width - 2 * Theme.pad);
         height: box.preferred-height;
-        border-radius: 28px;
-        background: Theme.surface;
-        border-width: 0.8px;
-        border-color: Theme.line;
-        drop-shadow-color: Theme.shadow;
-        drop-shadow-blur: 80px;
-        drop-shadow-offset-y: 30px;
         box := VerticalLayout {
             padding: 32.8px;
             spacing: 0px;
@@ -150,7 +142,7 @@ export component SignInDialog inherits Rectangle {
                         Rectangle {
                             width: 20px;
                             height: parent.height;
-                            Icon {
+                            SpinIcon {
                                 y: (parent.height - self.height) / 2;
                                 source: Icons.loader;
                                 tint: Theme.dim;

@@ -1,6 +1,6 @@
 import { Theme, Focus } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { Icon } from "../components/icon.slint";
+import { Icon, SpinIcon } from "../components/icon.slint";
 import { Toggle } from "../components/toggle.slint";
 import { Tag } from "../components/tag.slint";
 import { Button } from "../components/button.slint";
@@ -154,7 +154,7 @@ export component SettingsRow inherits Rectangle {
         if root.trailing-icon.width > 0: Rectangle {
             width: 16px;
             height: parent.height;
-            Icon {
+            SpinIcon {
                 y: (parent.height - self.height) / 2;
                 source: root.trailing-icon;
                 tint: Theme.text;

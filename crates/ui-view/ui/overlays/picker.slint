@@ -1,4 +1,5 @@
 import { Theme, Focus } from "../theme.slint";
+import { DialogCard } from "../components/dialog.slint";
 import { Icon } from "../components/icon.slint";
 import { Icons } from "../icons.slint";
 
@@ -20,18 +21,11 @@ export component PickerSheet inherits Rectangle {
             Picker.close();
         }
     }
-    box := Rectangle {
+    box := DialogCard {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         width: min(420px, parent.width - 2 * Theme.pad);
         height: min(parent.height - 80px, 72px + Picker.items.length * root.row-h + 16px);
-        border-radius: 28px;
-        background: Theme.surface;
-        border-width: 0.8px;
-        border-color: Theme.line;
-        drop-shadow-color: Theme.shadow;
-        drop-shadow-blur: 80px;
-        drop-shadow-offset-y: 30px;
         clip: true;
         TouchArea { }
         Text {

@@ -2,17 +2,18 @@ use super::super::{App, with_app};
 use super::Current;
 use super::now;
 use super::stream::episode_number;
-use crate::browser::human_size;
 use crate::icons::icon;
 use crate::input::{Input, Key};
 use crate::screen::{Action, Screen};
 use crate::status::format_speed;
 use crate::{Browse, HistoryData};
+use mio_sources::drives::human_size;
 use mio_torrent::State;
 use mio_torrent::stats::{MAP_AHEAD, MAP_BEHIND, MAP_PLAYHEAD};
-use slint::{ComponentHandle, Image, ModelRc, SharedString, TimerMode, VecModel};
+use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, TimerMode, VecModel};
 use std::collections::VecDeque;
 use std::fmt::Write as _;
+use std::rc::Rc;
 use std::time::Duration;
 
 pub(super) const STATS_EVERY: Duration = Duration::from_secs(1);
@@ -151,7 +152,7 @@ impl App {
         } else if self.screen == Screen::Player {
             self.sync_player();
         }
-        let speed = self.status_info().speed_text();
+        let speed = crate::status::torrent_speed_text(self.torrents.speed());
         if speed != self.torrents.pushed_speed {
             self.torrents.pushed_speed = speed;
             self.sync_status();
@@ -186,24 +187,36 @@ impl App {
         let b = ui.global::<Browse>();
         let now = now();
         let open_hash = self.torrents.current.as_ref().map(|c| c.info_hash.clone());
-        let history: Vec<HistoryData> = self
+        let history: Vec<(String, String)> = self
             .torrents
             .history
             .iter()
             .filter(|e| Some(&e.hash) != open_hash.as_ref())
-            .map(|e| HistoryData {
-                title: e.title.clone().into(),
-                meta: format!("{} · {}", ago(e.date, now), human_size(e.size)).into(),
+            .map(|e| {
+                (
+                    e.title.clone(),
+                    format!("{} · {}", ago(e.date, now), human_size(e.size)),
+                )
             })
             .collect();
-        b.set_torrent_history(ModelRc::new(VecModel::from(history)));
+        if self.torrents.history_rows.as_ref() != Some(&history) {
+            let rows: Vec<HistoryData> = history
+                .iter()
+                .map(|(title, meta)| HistoryData {
+                    title: title.as_str().into(),
+                    meta: meta.as_str().into(),
+                })
+                .collect();
+            b.set_torrent_history(ModelRc::new(VecModel::from(rows)));
+            self.torrents.history_rows = Some(history);
+        }
         let stop = self.torrents.stop;
         b.set_torrent_focused(stop);
         let t = &self.torrents;
         let Some(current) = &t.current else {
             b.set_torrent_active(false);
             b.set_torrent_title(SharedString::new());
-            b.set_torrent_pieces(ModelRc::new(VecModel::from(Vec::<i32>::new())));
+            self.torrents.set_pieces(&b, &[]);
             let (line, area) = chart_paths(&VecDeque::new());
             b.set_torrent_chart_line(line.into());
             b.set_torrent_chart_area(area.into());
@@ -285,7 +298,7 @@ impl App {
         };
         b.set_torrent_peers(format!("{peers} · {seeds}").into());
         b.set_torrent_memory(ram_text(s.ram_used, s.ram_budget.max(1)).into());
-        b.set_torrent_pieces(ModelRc::new(VecModel::from(pieces)));
+        self.torrents.set_pieces(&b, &pieces);
         b.set_torrent_playhead(playhead.into());
         b.set_torrent_duration(
             if duration > 0.0 {
@@ -358,5 +371,24 @@ impl App {
         }
         self.sync_torrents();
         None
+    }
+}
+
+impl super::Torrents {
+    pub(super) fn set_pieces(&self, browse: &crate::Browse<'_>, pieces: &[i32]) {
+        let model = self.pieces.get_or_init(|| {
+            let model = Rc::new(VecModel::default());
+            browse.set_torrent_pieces(slint::ModelRc::from(model.clone()));
+            model
+        });
+        if model.row_count() != pieces.len() {
+            model.set_vec(pieces.to_vec());
+            return;
+        }
+        for (i, piece) in pieces.iter().enumerate() {
+            if model.row_data(i) != Some(*piece) {
+                model.set_row_data(i, *piece);
+            }
+        }
     }
 }

@@ -1,5 +1,5 @@
 import { Theme } from "../theme.slint";
-import { Icon } from "icon.slint";
+import { Icon, SpinIcon } from "icon.slint";
 import { FocusRing } from "focus-ring.slint";
 
 export component Button inherits Rectangle {
@@ -39,7 +39,7 @@ export component Button inherits Rectangle {
         if root.icon.width > 0 && !root.icon-end: Rectangle {
             width: 20px;
             height: parent.height;
-            Icon {
+            SpinIcon {
                 x: 0px;
                 y: (parent.height - self.height) / 2;
                 source: root.icon;
@@ -58,7 +58,7 @@ export component Button inherits Rectangle {
         if root.icon.width > 0 && root.icon-end: Rectangle {
             width: 20px;
             height: parent.height;
-            Icon {
+            SpinIcon {
                 x: 0px;
                 y: (parent.height - self.height) / 2;
                 source: root.icon;

@@ -74,14 +74,8 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
     p.on_seek_commit(|f| {
         with_app(|a| a.seek_commit(f));
     });
-    p.on_volume_set(|f| {
-        with_app(|a| a.set_volume_fraction(f));
-    });
     p.on_toggle_pause(|| {
         with_app(App::toggle_pause);
-    });
-    p.on_toggle_mute(|| {
-        with_app(App::toggle_mute);
     });
     p.on_jump(|d| {
         with_app(|a| a.jump(d));
@@ -91,9 +85,6 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
     });
     p.on_open_sheet(|i| {
         with_app(|a| a.toggle_menu(Menu::from_tab(i)));
-    });
-    p.on_close_sheet(|| {
-        with_app(App::close_menu);
     });
     p.on_sheet_pick(|i| {
         with_app(|a| a.pick(i as usize));

@@ -259,16 +259,12 @@ impl App {
             self.view.next_timer.stop();
             return;
         };
-        let at = Instant::now() + wait;
-        if self.view.next_at.is_some_and(|old| {
-            at.saturating_duration_since(old) < Duration::from_millis(500)
-                && old.saturating_duration_since(at) < Duration::from_millis(500)
-        }) {
+        if !super::rearm_due(&mut self.view.next_at, wait) {
             return;
         }
-        self.view.next_at = Some(at);
         self.view.next_timer.start(TimerMode::SingleShot, wait, || {
             with_app(|app| {
+                app.view.next_at = None;
                 app.sync_player();
                 app.retime();
             });

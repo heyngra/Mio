@@ -1,20 +1,17 @@
 import { Theme } from "../theme.slint";
+import { DialogCard } from "../components/dialog.slint";
 import { ToastData } from "../types.slint";
 import { Icon } from "../components/icon.slint";
 import { Icons } from "../icons.slint";
 import { Button } from "../components/button.slint";
 
-export component Toast inherits Rectangle {
+export component Toast inherits DialogCard {
     in property <ToastData> data;
     callback action();
     callback dismiss();
     in property <float> timer: -1;
     private property <color> tone: data.kind == "warn" ? Theme.warn : data.kind == "ok" ? Theme.ok : data.kind == "danger" ? Theme.danger : Theme.accent;
     border-radius: 18px;
-    background: Theme.surface;
-    border-width: 0.8px;
-    border-color: Theme.line;
-    drop-shadow-color: Theme.shadow;
     drop-shadow-blur: 34px;
     drop-shadow-offset-y: 12px;
     box := HorizontalLayout {

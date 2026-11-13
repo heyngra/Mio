@@ -21,6 +21,7 @@ mio-anilist.workspace = true
 mio-accounts.workspace = true
 qrcodegen = "1.8"
 mio-system.workspace = true
+mio-util.workspace = true
 mio-torrent.workspace = true
 mio-update.workspace = true
 mio-dev.workspace = true
