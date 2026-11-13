@@ -1,0 +1,603 @@
+use super::SettingsState;
+use super::items::Category;
+use super::items::Item;
+use super::items::Page;
+use super::items::PageGroup;
+use super::items::PageRow;
+use super::items::SettingsView;
+use crate::ext_page;
+use crate::nav::ListNav;
+use crate::prefs::scale_text;
+
+pub(super) fn groups_of(
+    category: Category,
+    has_backlight: bool,
+    stick_attached: bool,
+    (networks, wifi): (usize, bool),
+    has_ethernet: bool,
+    extensions: (usize, usize),
+    (outputs, bt, dev): (usize, Option<(usize, usize)>, Option<usize>),
+) -> Vec<(&'static str, Vec<Item>)> {
+    match category {
+        Category::Appearance => {
+            let mut display = vec![Item::Scale];
+            if has_backlight {
+                display.push(Item::Brightness);
+            }
+            display.push(Item::ReduceMotion);
+            display.push(Item::TitleLanguage);
+            if has_backlight {
+                display.push(Item::DimIdle);
+            }
+            vec![
+                ("", vec![Item::Theme]),
+                ("DISPLAY", display),
+                ("DATE AND TIME", vec![Item::Timezone]),
+            ]
+        }
+        Category::Subtitles => vec![("", vec![Item::Subtitles])],
+        Category::Sound => vec![
+            ("", vec![Item::Volume]),
+            ("Output", (0..outputs).map(Item::Output).collect()),
+            (
+                "Bluetooth",
+                bt.map_or_else(Vec::new, |_| vec![Item::BtRadio]),
+            ),
+            (
+                "PAIRED",
+                bt.map_or_else(Vec::new, |(p, _)| (0..p).map(Item::BtPaired).collect()),
+            ),
+            (
+                "AVAILABLE",
+                bt.map_or_else(Vec::new, |(_, f)| (0..f).map(Item::BtFound).collect()),
+            ),
+            ("PLAYBACK", vec![Item::PauseOnDisconnect]),
+        ],
+        Category::Network => vec![
+            (
+                "",
+                wifi.then_some(Item::WifiRadio)
+                    .into_iter()
+                    .chain((0..networks).map(Item::Network))
+                    .collect(),
+            ),
+            (
+                "ETHERNET",
+                if has_ethernet {
+                    vec![Item::Wired]
+                } else {
+                    Vec::new()
+                },
+            ),
+        ],
+        Category::Storage => {
+            let mut rows = vec![Item::Folders, Item::Data];
+            if stick_attached {
+                rows.push(Item::Eject);
+            }
+            rows.push(Item::Forget);
+            vec![("", rows)]
+        }
+        Category::Input => vec![("", vec![Item::Keyboard])],
+        Category::About => vec![
+            ("", vec![Item::Version, Item::Screen]),
+            (
+                "",
+                if dev.is_some() {
+                    vec![Item::Developer, Item::DevControl]
+                } else {
+                    vec![Item::Developer]
+                },
+            ),
+            (
+                "PAIRED",
+                (0..dev.unwrap_or(0)).map(Item::DevPaired).collect(),
+            ),
+        ],
+        Category::Extensions => vec![
+            ("", vec![Item::CheckUpdates, Item::AddRepository]),
+            (
+                "TORRENT SOURCES · SHIRU AND HAYASE FORMAT",
+                (0..extensions.0).map(Item::Extension).collect(),
+            ),
+            (
+                "REPOSITORIES",
+                (0..extensions.1).map(Item::Repository).collect(),
+            ),
+        ],
+        Category::Torrents => vec![
+            ("MEMORY", vec![Item::TorrentMemory, Item::TorrentKeepBack]),
+            (
+                "UPLOAD",
+                vec![Item::TorrentUpload, Item::TorrentUploadLimit],
+            ),
+            ("HISTORY", vec![Item::TorrentHistory, Item::TorrentClear]),
+        ],
+        Category::Accounts => vec![
+            ("", vec![Item::Account(0), Item::Account(1)]),
+            (
+                "SYNC",
+                vec![
+                    Item::SyncPrimary,
+                    Item::MarkWatched,
+                    Item::PrivateMode,
+                    Item::EpisodeAlerts,
+                ],
+            ),
+        ],
+        Category::Player => vec![(
+            "",
+            vec![Item::DefaultSpeed, Item::AutoSkip, Item::AutoplayNext],
+        )],
+        Category::Updates => vec![("THIS STICK", vec![Item::Version])],
+    }
+}
+
+impl SettingsState {
+    pub fn new(has_backlight: bool, stick_attached: bool) -> Self {
+        let mut state = Self {
+            nav: ListNav::default(),
+            cat: ListNav::new(Category::ALL.len()),
+            in_page: false,
+            items: Vec::new(),
+            confirm_forget: false,
+            has_backlight,
+            stick_attached,
+            networks: 0,
+            wifi_adapter: false,
+            has_ethernet: mio_system::wired_present(),
+            extensions: 0,
+            repositories: 0,
+            outputs: 0,
+            bt: None,
+            dev: None,
+        };
+        state.lay_out();
+        state.nav = ListNav::new(state.items.len());
+        state
+    }
+
+    pub fn category(&self) -> Category {
+        Category::ALL[self.cat.index()]
+    }
+
+    pub fn select_category(&mut self, index: usize) {
+        self.cat.select(index);
+        self.confirm_forget = false;
+        self.lay_out();
+        self.nav = ListNav::new(self.items.len());
+    }
+
+    pub(super) fn groups(&self) -> Vec<(&'static str, Vec<Item>)> {
+        groups_of(
+            self.category(),
+            self.has_backlight,
+            self.stick_attached,
+            (self.networks, self.wifi_adapter),
+            self.has_ethernet,
+            (self.extensions, self.repositories),
+            (self.outputs, self.bt, self.dev),
+        )
+        .into_iter()
+        .filter(|(_, items)| !items.is_empty())
+        .collect()
+    }
+
+    pub(super) fn lay_out(&mut self) {
+        self.items = self
+            .groups()
+            .into_iter()
+            .flat_map(|(_, items)| items)
+            .collect();
+    }
+
+    pub fn page(&mut self, view: &SettingsView) -> Page {
+        self.networks = view.networks.len();
+        self.wifi_adapter = view.wifi_radio.is_some();
+        self.extensions = view.extensions.len();
+        self.repositories = view.repositories.len();
+        self.outputs = view.outputs.len();
+        self.bt = view
+            .bluetooth
+            .present
+            .then_some((view.bluetooth.paired.len(), view.bluetooth.found.len()));
+        self.dev = view.developer.then_some(view.dev_paired.len());
+        self.lay_out();
+        self.nav.resize(self.items.len());
+        let mut page = Page {
+            note: view.wifi_note.to_owned(),
+            checking: view.checking,
+            ..Page::default()
+        };
+        let mut id = 0;
+        for (title, items) in self.groups() {
+            let mut rows = Vec::new();
+            let mut header = None;
+            for item in items {
+                match item {
+                    Item::Theme => page.cards = true,
+                    Item::CheckUpdates | Item::AddRepository | Item::Account(_) => {}
+                    Item::BtRadio | Item::WifiRadio => header = Some(self.row(id, item, view)),
+                    _ => rows.push(self.row(id, item, view)),
+                }
+                id += 1;
+            }
+            let last = rows.len().saturating_sub(1);
+            for (i, row) in rows.iter_mut().enumerate() {
+                row.divider = i < last;
+            }
+            if !rows.is_empty() || header.is_some() {
+                page.groups.push(PageGroup {
+                    title: title.to_owned(),
+                    detail: header.as_ref().map_or_else(String::new, |r| r.sub.clone()),
+                    switch: header.and_then(|r| Some((r.id, r.switch?))),
+                    rows,
+                });
+            }
+        }
+        page
+    }
+
+    pub fn item_at(&self, id: usize) -> Option<Item> {
+        self.items.get(id).copied()
+    }
+
+    pub(super) fn row(&self, id: usize, item: Item, view: &SettingsView) -> PageRow {
+        let row = PageRow {
+            id,
+            ..PageRow::default()
+        };
+        match item {
+            Item::Theme | Item::Account(_) => row,
+            Item::Scale => PageRow {
+                icon: "scaling",
+                title: "Interface size".into(),
+                sub: view.panel.into(),
+                value: scale_text(view.prefs.scale, view.scale),
+                chevron: true,
+                ..row
+            },
+            Item::Brightness => PageRow {
+                icon: "sun",
+                title: "Screen brightness".into(),
+                value: view.brightness.map_or(String::new(), |b| format!("{b}%")),
+                slider: view.brightness.map(|b| f32::from(b) / 100.0),
+                ..row
+            },
+            Item::Timezone => PageRow {
+                icon: "globe",
+                title: "Time zone".into(),
+                value: view.timezone.into(),
+                chevron: true,
+                ..row
+            },
+            Item::TitleLanguage => PageRow {
+                icon: "languages",
+                title: "Show titles in".into(),
+                value: if view.prefs.romaji_titles {
+                    "Romaji"
+                } else {
+                    "English"
+                }
+                .into(),
+                chevron: true,
+                ..row
+            },
+            Item::DimIdle => PageRow {
+                icon: "moon",
+                title: "Dim when idle".into(),
+                switch: Some(view.prefs.dim_idle),
+                ..row
+            },
+            Item::ReduceMotion => PageRow {
+                icon: "sparkles",
+                title: "Reduce motion".into(),
+                switch: Some(view.prefs.reduce_motion),
+                ..row
+            },
+            Item::Subtitles => PageRow {
+                icon: "captions",
+                title: "Show subtitles by default".into(),
+                switch: Some(view.prefs.subtitles),
+                ..row
+            },
+            Item::Volume => {
+                let value = if view.prefs.muted {
+                    "Muted".to_string()
+                } else {
+                    format!("{}%", view.prefs.volume)
+                };
+                PageRow {
+                    icon: "volume-2",
+                    title: "Volume".into(),
+                    value,
+                    slider: Some(if view.prefs.muted {
+                        0.0
+                    } else {
+                        f32::from(view.prefs.volume) / 100.0
+                    }),
+                    ..row
+                }
+            }
+            Item::Output(i) => {
+                let Some(o) = view.outputs.get(i) else {
+                    return row;
+                };
+                PageRow {
+                    icon: view.output_extra.get(i).map_or("speaker", |e| e.icon),
+                    accent: o.selected,
+                    title: o.title.clone(),
+                    sub: o.sub.clone(),
+                    value: view
+                        .output_extra
+                        .get(i)
+                        .map_or_else(String::new, |e| e.value.clone()),
+                    action_icon: if view.output_extra.get(i).is_some_and(|e| e.forget) {
+                        "trash-2"
+                    } else {
+                        ""
+                    },
+                    trailing_icon: if o.selected { "circle-check" } else { "" },
+                    ..row
+                }
+            }
+            Item::BtRadio => PageRow {
+                icon: "bluetooth",
+                title: "Bluetooth".into(),
+                switch: Some(view.bluetooth.powered),
+                ..row
+            },
+            Item::WifiRadio => PageRow {
+                icon: "wifi",
+                title: "Wi-Fi".into(),
+                switch: view.wifi_radio,
+                ..row
+            },
+            Item::BtPaired(i) => {
+                let Some(d) = view.bluetooth.paired.get(i) else {
+                    return row;
+                };
+                PageRow {
+                    icon: d.icon,
+                    title: d.name.clone(),
+                    sub: d.sub.clone(),
+                    trailing_icon: if d.busy { "loader-circle" } else { "" },
+                    action_icon: "trash-2",
+                    ..row
+                }
+            }
+            Item::BtFound(i) => {
+                let Some(d) = view.bluetooth.found.get(i) else {
+                    return row;
+                };
+                PageRow {
+                    icon: d.icon,
+                    accent: d.busy,
+                    title: d.name.clone(),
+                    sub: d.sub.clone(),
+                    trailing_icon: if d.busy { "loader-circle" } else { "" },
+                    chevron: !d.busy,
+                    ..row
+                }
+            }
+            Item::SyncPrimary => PageRow {
+                icon: "list",
+                title: "Lists and scores from".into(),
+                value: view.primary.to_owned(),
+                chevron: true,
+                ..row
+            },
+            Item::MarkWatched => PageRow {
+                icon: "list-checks",
+                title: "Mark watched at".into(),
+                value: format!("{}%", view.prefs.mark_watched),
+                chevron: true,
+                ..row
+            },
+            Item::PrivateMode => PageRow {
+                icon: "eye-off",
+                title: "Private mode".into(),
+                switch: Some(view.prefs.private_mode),
+                ..row
+            },
+            Item::EpisodeAlerts => PageRow {
+                icon: "bell",
+                title: "New episode notifications".into(),
+                switch: Some(view.prefs.episode_alerts),
+                ..row
+            },
+            Item::PauseOnDisconnect => PageRow {
+                icon: "circle-pause",
+                title: "Pause when output disconnects".into(),
+                switch: Some(view.pause_on_disconnect),
+                ..row
+            },
+            Item::Developer => PageRow {
+                icon: "code",
+                title: "Developer mode".into(),
+                sub: if view.developer {
+                    "mio.local:7878".into()
+                } else {
+                    String::new()
+                },
+                switch: Some(view.developer),
+                ..row
+            },
+            Item::DevControl => PageRow {
+                icon: "code",
+                title: "Remote control".into(),
+                switch: Some(view.remote_control),
+                ..row
+            },
+            Item::DevPaired(i) => PageRow {
+                icon: "link",
+                title: view.dev_paired.get(i).cloned().unwrap_or_default(),
+                action_icon: "trash-2",
+                ..row
+            },
+            Item::Network(i) => {
+                let Some(network) = view.networks.get(i) else {
+                    return row;
+                };
+                let sub = if network.connected {
+                    ""
+                } else if network.known {
+                    "Saved"
+                } else if network.secured {
+                    "Secured"
+                } else {
+                    "Open network"
+                };
+                PageRow {
+                    icon: if network.bars < 2 { "wifi-low" } else { "wifi" },
+                    accent: network.connected,
+                    title: network.ssid.clone(),
+                    sub: sub.into(),
+                    tag: if network.connected { "Connected" } else { "" }.into(),
+                    tag_kind: "ok",
+                    trailing_icon: if network.secured { "lock" } else { "" },
+                    ..row
+                }
+            }
+            Item::Wired => PageRow {
+                icon: "cable",
+                title: "Wired".into(),
+                sub: if view.wired {
+                    "Connected"
+                } else {
+                    "Cable not connected"
+                }
+                .into(),
+                ..row
+            },
+            Item::Keyboard => PageRow {
+                icon: "keyboard",
+                title: "Keyboard layout".into(),
+                value: view.layout.into(),
+                chevron: true,
+                ..row
+            },
+            Item::Folders => PageRow {
+                icon: "folder",
+                title: "Library folders".into(),
+                value: view.folders.to_string(),
+                chevron: true,
+                ..row
+            },
+            Item::Data => PageRow {
+                icon: "hard-drive",
+                title: "Saved data".into(),
+                sub: view.data.summary().into(),
+                ..row
+            },
+            Item::Eject => PageRow {
+                icon: "usb",
+                title: "Eject the stick".into(),
+                chevron: true,
+                ..row
+            },
+            Item::Forget => {
+                if view.confirm_forget {
+                    PageRow {
+                        icon: "trash-2",
+                        accent: true,
+                        title: "Press again to forget this device".into(),
+                        sub: "History, settings and Wi-Fi passwords".into(),
+                        ..row
+                    }
+                } else {
+                    PageRow {
+                        icon: "trash-2",
+                        title: "Forget this device".into(),
+                        ..row
+                    }
+                }
+            }
+            Item::Version => PageRow {
+                icon: "info",
+                title: "Mio".into(),
+                value: env!("CARGO_PKG_VERSION").into(),
+                ..row
+            },
+            Item::DefaultSpeed => PageRow {
+                icon: "gauge",
+                title: "Default speed".into(),
+                value: crate::tune::speed_text(crate::tune::SPEEDS[view.prefs.default_speed]),
+                chevron: true,
+                ..row
+            },
+            Item::AutoSkip => PageRow {
+                icon: "skip-forward",
+                title: "Skip openings and endings".into(),
+                switch: Some(view.prefs.auto_skip),
+                ..row
+            },
+            Item::AutoplayNext => PageRow {
+                icon: "list-video",
+                title: "Play next episode automatically".into(),
+                switch: Some(view.prefs.autoplay_next),
+                ..row
+            },
+            Item::Screen => PageRow {
+                icon: "tv",
+                title: "Screen".into(),
+                value: view.screen.into(),
+                ..row
+            },
+            Item::CheckUpdates | Item::AddRepository => row,
+            Item::Extension(i) => match view.extensions.get(i) {
+                Some(source) => {
+                    let same = view.extensions[..i]
+                        .iter()
+                        .any(|s| s.repository == source.repository);
+                    ext_page::source_row(id, source, same)
+                }
+                None => row,
+            },
+            Item::Repository(i) => match view.repositories.get(i) {
+                Some(repo) => ext_page::repository_row(id, repo),
+                None => row,
+            },
+            Item::TorrentMemory => PageRow {
+                icon: "memory-stick",
+                title: "Memory for torrents".into(),
+                value: view.torrents.memory.clone(),
+                chevron: true,
+                ..row
+            },
+            Item::TorrentKeepBack => PageRow {
+                icon: "rewind",
+                title: "Keep for seeking back".into(),
+                value: view.torrents.keep_back.clone(),
+                chevron: true,
+                ..row
+            },
+            Item::TorrentUpload => PageRow {
+                icon: "upload",
+                title: "Upload while watching".into(),
+                switch: Some(view.torrents.upload),
+                ..row
+            },
+            Item::TorrentUploadLimit => PageRow {
+                icon: "gauge",
+                title: "Upload limit".into(),
+                value: view.torrents.upload_limit.clone(),
+                chevron: true,
+                ..row
+            },
+            Item::TorrentHistory => PageRow {
+                icon: "history",
+                title: "Torrent history".into(),
+                value: format!("Last {} shows", mio_store::torrent_history::MAX_SHOWS),
+                chevron: true,
+                ..row
+            },
+            Item::TorrentClear => PageRow {
+                icon: "trash-2",
+                title: "Clear torrent history".into(),
+                danger: true,
+                ..row
+            },
+        }
+    }
+}
