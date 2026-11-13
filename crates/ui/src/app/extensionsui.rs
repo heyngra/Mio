@@ -17,9 +17,7 @@ use crate::nav::ListNav;
 use crate::overlays::{Kind, Toast};
 use crate::screen::{Action, Screen};
 use crate::settings::Item;
-use crate::{Choice, Overlay, Settings};
-
-pub(super) const REPO: i32 = 7;
+use crate::{Choice, Overlay, OverlayKind, Settings};
 
 const FIELD: i32 = 0;
 const CANCEL: i32 = 2;
@@ -472,7 +470,7 @@ impl App {
             ..Sheet::new(target, text)
         };
         if let Some(ui) = self.ui() {
-            ui.global::<Overlay>().set_open(REPO);
+            ui.global::<Overlay>().set_open(OverlayKind::Repository);
         }
         self.sync_extension_sheet();
     }
@@ -567,7 +565,7 @@ impl App {
     }
 
     pub(super) fn extension_osk_typed(&mut self, text: &str) {
-        if self.ignore_input || self.sheet() != REPO {
+        if self.ignore_input || self.sheet() != OverlayKind::Repository {
             return;
         }
         let Some(input) = input::parse(text, false) else {
@@ -626,14 +624,14 @@ impl App {
         match result {
             Ok(_) => {
                 self.refresh_extensions();
-                if current && self.sheet() == REPO {
+                if current && self.sheet() == OverlayKind::Repository {
                     self.close_sheet();
                 }
             }
             Err(_) if current => {
                 self.ext.sheet.busy = false;
                 self.ext.sheet.error = true;
-                if self.sheet() == REPO {
+                if self.sheet() == OverlayKind::Repository {
                     self.sync_extension_sheet();
                 }
             }

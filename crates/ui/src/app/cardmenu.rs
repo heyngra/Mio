@@ -2,15 +2,15 @@ use std::path::PathBuf;
 
 use mio_core::resume::{Progress, ResumeState, classify};
 use mio_store::WatchRecord;
-use slint::{ComponentHandle, Image, ModelRc, VecModel};
+use slint::{ComponentHandle, Image};
 
+use super::menu::{MenuKey, menu_items, menu_key};
 use super::{App, with_app};
 use crate::art;
 use crate::home::Cell;
-use crate::icons::icon;
-use crate::input::{Input, Key};
+use crate::input::Input;
 use crate::screen::{Action, Screen};
-use crate::{Browse, CardMenu, MenuItem};
+use crate::{Browse, CardMenu};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Item {
@@ -134,25 +134,17 @@ impl App {
             return;
         };
         let going = menu.record.as_ref().is_some_and(unfinished);
-        let items: Vec<MenuItem> = menu
-            .items
-            .iter()
-            .map(|item| {
-                let (label, glyph) = match item {
-                    Item::Play if going => ("Resume", "play"),
-                    Item::Play => ("Play", "play"),
-                    Item::StartOver => ("Start over", "rotate-ccw"),
-                    Item::Episodes => ("Episodes", "list-video"),
-                    Item::Watched => ("Mark as watched", "circle-check"),
-                    Item::Remove => ("Remove from history", "trash-2"),
-                };
-                MenuItem {
-                    label: label.into(),
-                    icon: icon(glyph),
-                    danger: *item == Item::Remove,
-                }
-            })
-            .collect();
+        let items = menu_items(menu.items.iter().map(|item| {
+            let (label, glyph) = match item {
+                Item::Play if going => ("Resume", "play"),
+                Item::Play => ("Play", "play"),
+                Item::StartOver => ("Start over", "rotate-ccw"),
+                Item::Episodes => ("Episodes", "list-video"),
+                Item::Watched => ("Mark as watched", "circle-check"),
+                Item::Remove => ("Remove from history", "trash-2"),
+            };
+            (label, glyph, *item == Item::Remove)
+        }));
         let (c1, c2) = art::colors(&menu.title);
         g.set_title(menu.title.as_str().into());
         g.set_meta(menu.meta.as_str().into());
@@ -165,7 +157,7 @@ impl App {
         g.set_c1(art::color(c1));
         g.set_c2(art::color(c2));
         g.set_initials(art::initials(&menu.title).into());
-        g.set_items(ModelRc::new(VecModel::from(items)));
+        g.set_items(items);
         g.set_focused(menu.focus as i32);
         g.set_open(true);
     }
@@ -255,22 +247,11 @@ impl App {
         let Some(menu) = &mut self.modals.card_menu else {
             return false;
         };
-        let last = menu.items.len().saturating_sub(1);
-        match input.key {
-            Key::Up => menu.focus = menu.focus.saturating_sub(1),
-            Key::Down => menu.focus = (menu.focus + 1).min(last),
-            Key::Enter | Key::Space => {
-                let focus = menu.focus;
-                self.card_menu_pick(focus);
-                return true;
-            }
-            Key::Escape | Key::Backspace => {
-                self.close_card_menu();
-                return true;
-            }
-            _ => {}
+        match menu_key(&mut menu.focus, menu.items.len(), false, input) {
+            MenuKey::Pick(index) => self.card_menu_pick(index),
+            MenuKey::Close => self.close_card_menu(),
+            MenuKey::Moved => self.sync_card_menu(),
         }
-        self.sync_card_menu();
         true
     }
 }

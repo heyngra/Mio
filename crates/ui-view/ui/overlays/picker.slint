@@ -1,5 +1,5 @@
 import { Theme, Focus } from "../theme.slint";
-import { DialogCard } from "../components/dialog.slint";
+import { PopupSheet } from "../components/popup.slint";
 import { Icon } from "../components/icon.slint";
 import { Icons } from "../icons.slint";
 
@@ -13,63 +13,55 @@ export global Picker {
     callback close();
 }
 
-export component PickerSheet inherits Rectangle {
+export component PickerSheet inherits PopupSheet {
     private property <length> row-h: 52px;
-    background: Theme.scrim;
-    TouchArea {
-        clicked => {
-            Picker.close();
-        }
+    card-w: min(420px, root.width - 2 * Theme.pad);
+    card-h: min(root.height - 80px, 72px + Picker.items.length * root.row-h + 16px);
+    card-clip: true;
+    dismiss => {
+        Picker.close();
     }
-    box := DialogCard {
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        width: min(420px, parent.width - 2 * Theme.pad);
-        height: min(parent.height - 80px, 72px + Picker.items.length * root.row-h + 16px);
-        clip: true;
-        TouchArea { }
-        Text {
-            x: 24px;
-            y: 0px;
-            height: 68px;
-            text: Picker.title;
-            color: Theme.text;
-            font-size: 20px;
-            font-weight: 700;
-            vertical-alignment: center;
-        }
-        list := Flickable {
-            x: 8px;
-            y: 68px;
-            width: parent.width - 16px;
-            height: parent.height - 76px;
-            content-height: Picker.items.length * root.row-h;
-            for item[i] in Picker.items: Rectangle {
-                y: i * root.row-h;
-                height: root.row-h;
-                border-radius: 14px;
-                background: i == Picker.focused && Focus.visible ? Theme.accent-soft : transparent;
-                Text {
-                    x: 16px;
-                    width: parent.width - 64px;
-                    text: item;
-                    color: i == Picker.current ? Theme.accent : Theme.text;
-                    font-size: 16px;
-                    font-weight: i == Picker.current ? 700 : 500;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
-                if i == Picker.current: Icon {
-                    x: parent.width - 40px;
-                    y: (parent.height - self.height) / 2;
-                    source: Icons.check;
-                    tint: Theme.accent;
-                    size: 20px;
-                }
-                TouchArea {
-                    clicked => {
-                        Picker.picked(i);
-                    }
+    Text {
+        x: 24px;
+        y: 0px;
+        height: 68px;
+        text: Picker.title;
+        color: Theme.text;
+        font-size: 20px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+    list := Flickable {
+        x: 8px;
+        y: 68px;
+        width: parent.width - 16px;
+        height: parent.height - 76px;
+        content-height: Picker.items.length * root.row-h;
+        for item[i] in Picker.items: Rectangle {
+            y: i * root.row-h;
+            height: root.row-h;
+            border-radius: 14px;
+            background: i == Picker.focused && Focus.visible ? Theme.accent-soft : transparent;
+            Text {
+                x: 16px;
+                width: parent.width - 64px;
+                text: item;
+                color: i == Picker.current ? Theme.accent : Theme.text;
+                font-size: 16px;
+                font-weight: i == Picker.current ? 700 : 500;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            if i == Picker.current: Icon {
+                x: parent.width - 40px;
+                y: (parent.height - self.height) / 2;
+                source: Icons.check;
+                tint: Theme.accent;
+                size: 20px;
+            }
+            TouchArea {
+                clicked => {
+                    Picker.picked(i);
                 }
             }
         }

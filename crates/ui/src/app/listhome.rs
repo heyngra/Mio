@@ -11,6 +11,7 @@ use mio_store::WatchRecord;
 use super::accountsui::Paced;
 use super::listwrite::list_key;
 use super::{App, with_app};
+use crate::RailItem;
 use crate::home::{Card, Cell, NextUp, Shelf, find_series};
 use crate::overlays::{Kind as ToastKind, Toast};
 
@@ -458,7 +459,7 @@ impl App {
     }
 
     pub(super) fn open_library_planning(&mut self) {
-        self.navigate(2);
+        self.navigate(RailItem::Library);
         self.library_view.show_only(ListStatus::Planning);
         self.sync_library();
     }

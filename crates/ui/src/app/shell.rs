@@ -10,7 +10,7 @@ use crate::overlays::{Kind, Modal, Toast};
 use crate::screen::{Action, Screen};
 use crate::settings::DataState;
 use crate::status::{BATTERY_WARN, Link, Status};
-use crate::{ModalData, StatusData, ToastData};
+use crate::{ModalData, RailItem, StatusData, ToastData};
 
 const BATTERY_ASK: u8 = 7;
 const BATTERY_SUSPEND: u8 = 3;
@@ -341,24 +341,24 @@ impl App {
         self.sync_status();
     }
 
-    pub(super) fn rail_index(&self) -> i32 {
+    pub(super) fn rail_item(&self) -> RailItem {
         match self.screen {
-            Screen::Home => 0,
-            Screen::Search => 1,
-            Screen::Library => 2,
-            Screen::Schedule => 3,
-            Screen::Torrents => 5,
+            Screen::Home => RailItem::Home,
+            Screen::Search => RailItem::Search,
+            Screen::Library => RailItem::Library,
+            Screen::Schedule => RailItem::Schedule,
+            Screen::Torrents => RailItem::Torrents,
             Screen::Series => self.series_back_rail(),
             Screen::Preview => match self.preview.as_ref().map(|p| p.back) {
-                Some(Screen::Search) => 1,
-                Some(Screen::Library) => 2,
-                Some(Screen::Schedule) => 3,
+                Some(Screen::Search) => RailItem::Search,
+                Some(Screen::Library) => RailItem::Library,
+                Some(Screen::Schedule) => RailItem::Schedule,
                 Some(Screen::Series) => self.series_back_rail(),
                 Some(Screen::Shows) => self.shows_rail(),
-                _ => 0,
+                _ => RailItem::Home,
             },
             Screen::Shows => self.shows_rail(),
-            Screen::Browser => 4,
+            Screen::Browser => RailItem::Files,
             Screen::Settings
             | Screen::Folders
             | Screen::Wifi
@@ -367,32 +367,32 @@ impl App {
             | Screen::SignInStep
             | Screen::Timezone
             | Screen::ExtensionSource
-            | Screen::ExtensionChoice => 6,
-            Screen::Player => 0,
+            | Screen::ExtensionChoice => RailItem::Settings,
+            Screen::Player => RailItem::Home,
         }
     }
 
-    fn series_back_rail(&self) -> i32 {
+    fn series_back_rail(&self) -> RailItem {
         match self.view.series_back {
-            Screen::Library => 2,
-            Screen::Search => 1,
-            Screen::Schedule => 3,
+            Screen::Library => RailItem::Library,
+            Screen::Search => RailItem::Search,
+            Screen::Schedule => RailItem::Schedule,
             Screen::Preview => match self.preview.as_ref().map(|p| p.back) {
-                Some(Screen::Search) => 1,
-                Some(Screen::Library) => 2,
-                Some(Screen::Schedule) => 3,
+                Some(Screen::Search) => RailItem::Search,
+                Some(Screen::Library) => RailItem::Library,
+                Some(Screen::Schedule) => RailItem::Schedule,
                 Some(Screen::Shows) => self.shows_rail(),
-                _ => 0,
+                _ => RailItem::Home,
             },
             Screen::Shows => self.shows_rail(),
-            _ => 0,
+            _ => RailItem::Home,
         }
     }
 
-    fn shows_rail(&self) -> i32 {
+    fn shows_rail(&self) -> RailItem {
         match self.shows.as_ref().map(|s| s.back) {
-            Some(Screen::Search) => 1,
-            _ => 0,
+            Some(Screen::Search) => RailItem::Search,
+            _ => RailItem::Home,
         }
     }
 
@@ -404,13 +404,13 @@ impl App {
         }
     }
 
-    pub(super) fn navigate(&mut self, id: i32) {
+    pub(super) fn navigate(&mut self, id: RailItem) {
         use crate::screen::BrowseMode;
         if self.ignore_input || self.onboarding.is_some() {
             return;
         }
         match id {
-            0 => {
+            RailItem::Home => {
                 if self.screen == Screen::Home {
                     self.toggle_history(false);
                 } else {
@@ -421,7 +421,7 @@ impl App {
                     self.show_screen();
                 }
             }
-            2 => {
+            RailItem::Library => {
                 if self.screen != Screen::Library {
                     self.leave_screen();
                     self.screen = Screen::Library;
@@ -429,7 +429,7 @@ impl App {
                     self.show_screen();
                 }
             }
-            1 => {
+            RailItem::Search => {
                 self.leave_screen();
                 if self.screen != Screen::Search {
                     self.screen = Screen::Search;
@@ -439,10 +439,10 @@ impl App {
                 self.search.typing = true;
                 self.show_screen();
             }
-            4 => self.handle(Action::OpenBrowser(BrowseMode::Play)),
-            3 if SCHEDULE_AVAILABLE => self.open_page(Screen::Schedule),
-            5 => self.open_page(Screen::Torrents),
-            6 => self.handle(Action::OpenSettings),
+            RailItem::Files => self.handle(Action::OpenBrowser(BrowseMode::Play)),
+            RailItem::Schedule if SCHEDULE_AVAILABLE => self.open_page(Screen::Schedule),
+            RailItem::Torrents => self.open_page(Screen::Torrents),
+            RailItem::Settings => self.handle(Action::OpenSettings),
             _ => {}
         }
     }

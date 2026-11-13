@@ -53,6 +53,7 @@ mod libmenu;
 mod listhome;
 mod listui;
 mod listwrite;
+mod menu;
 mod metaui;
 mod modal;
 mod onboardingui;
@@ -838,7 +839,7 @@ impl App {
         };
         ui.set_list_title(title.into());
         ui.set_rail_visible(self.onboarding.is_none());
-        ui.set_rail_active(self.rail_index());
+        ui.set_rail_active(self.rail_item());
         ui.set_rail_schedule(shell::SCHEDULE_AVAILABLE);
         ui.set_rail_torrents(true);
         ui.set_torrent_count(i32::from(self.torrents.is_open()));
