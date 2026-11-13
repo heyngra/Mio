@@ -220,7 +220,7 @@ fn watch(conn: Connection, on_event: Arc<OnEvent>) {
     };
     for msg in iter {
         if msg.is_err() {
-            continue;
+            return;
         }
         if dirty_tx.send(()).is_err() {
             return;

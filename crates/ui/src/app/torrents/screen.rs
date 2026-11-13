@@ -5,8 +5,8 @@ use crate::icons::icon;
 use crate::input::{Input, Key};
 use crate::screen::{Action, Screen};
 use crate::{Browse, HistoryData};
-use mio_torrent::State;
 use mio_torrent::stats::{MAP_AHEAD, MAP_BEHIND, MAP_PLAYHEAD};
+use mio_torrent::{State, Stats};
 use mio_util::fmt::human_rate;
 use mio_util::fmt::human_size;
 use mio_util::time::unix_now;
@@ -17,6 +17,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 pub(super) const STATS_EVERY: Duration = Duration::from_secs(1);
+const ENGINE_IDLE: Duration = Duration::from_secs(90);
 
 pub(super) const SAMPLES: usize = 120;
 
@@ -121,7 +122,10 @@ impl App {
     }
 
     pub(crate) fn retime_torrents(&mut self) {
-        let want = (self.torrents.is_open() || self.upnext.holds()) && self.torrent_data_visible();
+        let paused = self.torrents.paused && !self.upnext.holds();
+        let want = (self.torrents.is_open() || self.upnext.holds())
+            && self.torrent_data_visible()
+            && !paused;
         let running = self.torrents.timer.running();
         if want && !running {
             self.torrents
@@ -133,6 +137,33 @@ impl App {
         } else if !want && running {
             self.torrents.timer.stop();
         }
+        self.arm_engine_release();
+    }
+
+    fn engine_idle(&self) -> bool {
+        self.torrents.engine.is_some() && self.torrents.quiet() && !self.upnext.holds()
+    }
+
+    fn arm_engine_release(&mut self) {
+        if self.engine_idle() {
+            if !self.torrents.idle_timer.running() {
+                self.torrents
+                    .idle_timer
+                    .start(TimerMode::SingleShot, ENGINE_IDLE, || {
+                        with_app(App::release_engine);
+                    });
+            }
+        } else if self.torrents.idle_timer.running() {
+            self.torrents.idle_timer.stop();
+        }
+    }
+
+    fn release_engine(&mut self) {
+        if self.engine_idle() {
+            self.torrents.engine = None;
+            self.torrents.stats = Stats::default();
+            self.torrents.samples.clear();
+        }
     }
 
     pub(super) fn torrent_tick(&mut self) {
@@ -140,7 +171,10 @@ impl App {
         let Some(engine) = &self.torrents.engine else {
             return;
         };
-        let stats = engine.stats();
+        let mut stats = engine.stats();
+        if self.torrents.paused {
+            stats.state = State::Paused;
+        }
         self.torrents.samples.push_back(stats.down_bps);
         while self.torrents.samples.len() > SAMPLES {
             self.torrents.samples.pop_front();
@@ -150,7 +184,11 @@ impl App {
         if self.screen == Screen::Torrents {
             self.sync_torrents();
         } else if self.screen == Screen::Player {
-            self.sync_player();
+            if self.upnext.wants_stats() {
+                self.sync_player();
+            } else {
+                self.sync_player_fast();
+            }
         }
         let speed = crate::status::torrent_speed_text(self.torrents.speed());
         if speed != self.torrents.pushed_speed {
@@ -322,7 +360,7 @@ impl App {
     }
 
     pub(super) fn torrent_link_text(&self) -> String {
-        if mio_system::wired_up() {
+        if self.net.wired {
             "Wired".into()
         } else if matches!(
             self.net.status.as_str(),

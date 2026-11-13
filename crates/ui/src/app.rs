@@ -1,8 +1,8 @@
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use mio_core::chapters::skip_target;
@@ -154,7 +154,6 @@ fn post(f: impl FnOnce(&mut App) + Send + 'static) {
 pub struct Remote {
     pub player: Player,
     pub counters: Arc<Counters>,
-    pub state: Arc<Mutex<Arc<State>>>,
     display_hz: Arc<AtomicU64>,
 }
 
@@ -342,7 +341,6 @@ struct PlayerView {
 
 struct PlayerLive {
     state: Arc<State>,
-    shared: Arc<Mutex<Arc<State>>>,
     display_hz: Arc<AtomicU64>,
     tune: crate::tune::Tune,
     playing: Option<Playing>,
@@ -353,14 +351,12 @@ struct PlayerLive {
 
 impl PlayerLive {
     fn new(
-        shared: Arc<Mutex<Arc<State>>>,
         display_hz: Arc<AtomicU64>,
         tune: crate::tune::Tune,
         thumbs: Option<mio_player::Thumbnailer>,
     ) -> Self {
         Self {
             state: Arc::default(),
-            shared,
             display_hz,
             tune,
             playing: None,
@@ -503,23 +499,21 @@ impl App {
         }
     }
 
-    fn apply_state(&mut self, state: State) {
+    fn apply_state(&mut self, state: Arc<State>) {
         let seek_started = state.seeking && !self.live.state.seeking;
         let tracks_changed = state.sub_tracks != self.live.state.sub_tracks
             || state.audio_tracks != self.live.state.audio_tracks
             || state.sub_id != self.live.state.sub_id
             || state.audio_id != self.live.state.audio_id;
-        self.live.state = Arc::new(state);
+        self.live.state = state;
         self.follow_seek(seek_started);
-        if let Ok(mut shared) = self.live.shared.lock() {
-            *shared = Arc::clone(&self.live.state);
-        }
         self.after_state();
         self.torrent_subtitles_next();
         if self.screen == Screen::Player {
             if tracks_changed {
                 self.tracks_changed();
             }
+            self.auto_skip_now();
             self.sync_player();
             self.retime();
         }

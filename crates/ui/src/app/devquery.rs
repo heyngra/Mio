@@ -39,7 +39,7 @@ impl App {
             })
         });
         let playing = self.live.playing.as_ref().map(|p| {
-            let st = self.live.shared.lock().unwrap();
+            let st = &self.live.state;
             json!({
                 "title": p.title,
                 "stream": p.stream,
@@ -84,7 +84,7 @@ impl App {
             "pause" => self.player.set_pause(true),
             "resume" => self.player.set_pause(false),
             "toggle" => {
-                let paused = self.live.shared.lock().unwrap().paused;
+                let paused = self.live.state.paused;
                 self.player.set_pause(!paused);
             }
             "seek" => {

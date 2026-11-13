@@ -347,7 +347,8 @@ impl App {
             self.save_progress(false);
         }
         self.feed_torrent_position();
-        self.sync_player();
+        self.auto_skip_now();
+        self.sync_player_fast();
     }
 
     pub(super) fn stats_text(&mut self) -> String {
