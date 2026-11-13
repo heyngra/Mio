@@ -1,5 +1,5 @@
 import { Theme } from "../../../crates/ui-view/ui/theme.slint";
-import { Rail } from "../../../crates/ui-view/ui/shell/rail.slint";
+import { Rail, RailItem } from "../../../crates/ui-view/ui/shell/rail.slint";
 import { TimezonePage } from "../../../crates/ui-view/ui/settings/timezone.slint";
 
 export component Preview inherits Window {
@@ -11,7 +11,7 @@ export component Preview inherits Window {
         y: 0px;
         width: 92px;
         height: 864px;
-        active: 6;
+        active: RailItem.settings;
         show-schedule: true;
         show-torrents: true;
     }

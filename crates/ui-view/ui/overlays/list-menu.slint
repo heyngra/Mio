@@ -1,5 +1,5 @@
 import { Theme, Focus } from "../theme.slint";
-import { DialogCard } from "../components/dialog.slint";
+import { PopupSheet } from "../components/popup.slint";
 import { Icon } from "../components/icon.slint";
 import { Icons } from "../icons.slint";
 import { ListDot } from "../browse/card.slint";
@@ -16,91 +16,86 @@ export global ListMenu {
     callback close();
 }
 
-export component ListMenuSheet inherits Rectangle {
+export component ListMenuSheet inherits PopupSheet {
     private property <length> row-h: 48px;
     private property <bool> anchored: ListMenu.anchor-x >= 0px;
     private property <int> count: ListMenu.items.length + (ListMenu.removable ? 1 : 0);
-    background: root.anchored ? transparent : Theme.scrim;
-    TouchArea {
-        clicked => {
-            ListMenu.close();
+    scrim: !root.anchored;
+    card-w: 280px;
+    card-h: 16px + ListMenu.items.length * root.row-h + (ListMenu.removable ? 13px + root.row-h : 0px);
+    card-x: root.anchored ? min(ListMenu.anchor-x, root.width - root.card-w - 16px) : (root.width - root.card-w) / 2;
+    card-y: root.anchored ? max(16px, ListMenu.anchor-y - root.card-h - 14px) : (root.height - root.card-h) / 2;
+    card-radius: 20px;
+    card-blur: 60px;
+    card-offset-y: 24px;
+    dismiss => {
+        ListMenu.close();
+    }
+    for item[i] in ListMenu.items: Rectangle {
+        x: 8px;
+        y: 8px + i * root.row-h;
+        width: parent.width - 16px;
+        height: root.row-h;
+        border-radius: 14px;
+        background: item.on || (i == ListMenu.focused && Focus.visible) ? Theme.accent-soft : transparent;
+        ListDot {
+            x: 18px;
+            y: (parent.height - self.height) / 2;
+            status: item.dot;
+        }
+        Text {
+            x: 44px;
+            text: item.label;
+            color: Theme.text;
+            font-size: 16px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        if item.on: Icon {
+            x: parent.width - 42px;
+            y: (parent.height - self.height) / 2;
+            source: Icons.check;
+            tint: Theme.accent;
+            size: 20px;
+        }
+        TouchArea {
+            clicked => {
+                ListMenu.picked(i);
+            }
         }
     }
-    DialogCard {
-        x: root.anchored ? min(ListMenu.anchor-x, parent.width - self.width - 16px) : (parent.width - self.width) / 2;
-        y: root.anchored ? max(16px, ListMenu.anchor-y - self.height - 14px) : (parent.height - self.height) / 2;
-        width: 280px;
-        height: 16px + ListMenu.items.length * root.row-h + (ListMenu.removable ? 13px + root.row-h : 0px);
-        border-radius: 20px;
-        drop-shadow-blur: 60px;
-        drop-shadow-offset-y: 24px;
-        TouchArea { }
-        for item[i] in ListMenu.items: Rectangle {
-            x: 8px;
-            y: 8px + i * root.row-h;
-            width: parent.width - 16px;
-            height: root.row-h;
-            border-radius: 14px;
-            background: item.on || (i == ListMenu.focused && Focus.visible) ? Theme.accent-soft : transparent;
-            ListDot {
-                x: 18px;
-                y: (parent.height - self.height) / 2;
-                status: item.dot;
-            }
-            Text {
-                x: 44px;
-                text: item.label;
-                color: Theme.text;
-                font-size: 16px;
-                font-weight: 600;
-                vertical-alignment: center;
-            }
-            if item.on: Icon {
-                x: parent.width - 42px;
-                y: (parent.height - self.height) / 2;
-                source: Icons.check;
-                tint: Theme.accent;
-                size: 20px;
-            }
-            TouchArea {
-                clicked => {
-                    ListMenu.picked(i);
-                }
-            }
+    if ListMenu.removable: Rectangle {
+        x: 20px;
+        y: 8px + ListMenu.items.length * root.row-h + 6px;
+        width: parent.width - 40px;
+        height: 1px;
+        background: Theme.line;
+    }
+    if ListMenu.removable: Rectangle {
+        x: 8px;
+        y: 8px + ListMenu.items.length * root.row-h + 13px;
+        width: parent.width - 16px;
+        height: root.row-h;
+        border-radius: 14px;
+        background: ListMenu.focused == ListMenu.items.length && Focus.visible ? Theme.danger.with-alpha(0.14) : transparent;
+        Icon {
+            x: 14px;
+            y: (parent.height - self.height) / 2;
+            source: Icons.trash-2;
+            tint: Theme.danger;
+            size: 20px;
         }
-        if ListMenu.removable: Rectangle {
-            x: 20px;
-            y: 8px + ListMenu.items.length * root.row-h + 6px;
-            width: parent.width - 40px;
-            height: 1px;
-            background: Theme.line;
+        Text {
+            x: 44px;
+            text: "Remove from list";
+            color: Theme.danger;
+            font-size: 16px;
+            font-weight: 600;
+            vertical-alignment: center;
         }
-        if ListMenu.removable: Rectangle {
-            x: 8px;
-            y: 8px + ListMenu.items.length * root.row-h + 13px;
-            width: parent.width - 16px;
-            height: root.row-h;
-            border-radius: 14px;
-            background: ListMenu.focused == ListMenu.items.length && Focus.visible ? Theme.danger.with-alpha(0.14) : transparent;
-            Icon {
-                x: 14px;
-                y: (parent.height - self.height) / 2;
-                source: Icons.trash-2;
-                tint: Theme.danger;
-                size: 20px;
-            }
-            Text {
-                x: 44px;
-                text: "Remove from list";
-                color: Theme.danger;
-                font-size: 16px;
-                font-weight: 600;
-                vertical-alignment: center;
-            }
-            TouchArea {
-                clicked => {
-                    ListMenu.picked(ListMenu.items.length);
-                }
+        TouchArea {
+            clicked => {
+                ListMenu.picked(ListMenu.items.length);
             }
         }
     }

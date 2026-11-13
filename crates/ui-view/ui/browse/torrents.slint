@@ -6,6 +6,53 @@ import { Icons } from "../icons.slint";
 import { FocusRing } from "../components/focus-ring.slint";
 import { HistoryData } from "../types.slint";
 
+component Stat inherits HorizontalLayout {
+    in property <image> icon;
+    in property <color> tint: Theme.dim;
+    in property <string> value;
+    width: self.preferred-width;
+    spacing: 8px;
+    Icon {
+        source: root.icon;
+        tint: root.tint;
+        size: 20px;
+    }
+    Text {
+        text: root.value;
+        color: root.tint;
+        font-size: 16px;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+}
+
+component Legend inherits HorizontalLayout {
+    in property <color> swatch;
+    in property <string> text;
+    width: self.preferred-width;
+    spacing: 8px;
+    Rectangle {
+        width: 12px;
+        height: 18.9px;
+        Rectangle {
+            x: 0px;
+            y: 3.45px;
+            width: 12px;
+            height: 12px;
+            border-radius: 3px;
+            background: root.swatch;
+        }
+    }
+    Text {
+        text: root.text;
+        color: Theme.dim;
+        font-size: 14px;
+        font-weight: 600;
+        height: 18.9px;
+        vertical-alignment: center;
+    }
+}
+
 component RecentRow inherits Rectangle {
     in property <string> title;
     in property <string> meta;
@@ -246,69 +293,22 @@ export component TorrentsScreen inherits Rectangle {
                         height: 21.6px;
                         spacing: 24px;
                         alignment: start;
-                        stats-down := HorizontalLayout {
-                            width: self.preferred-width;
-                            spacing: 8px;
-                            Icon {
-                                source: Icons.arrow-down;
-                                tint: Theme.text;
-                                size: 20px;
-                            }
-                            Text {
-                                text: root.down;
-                                color: Theme.text;
-                                font-size: 16px;
-                                font-weight: 600;
-                                vertical-alignment: center;
-                            }
+                        Stat {
+                            icon: Icons.arrow-down;
+                            tint: Theme.text;
+                            value: root.down;
                         }
-                        HorizontalLayout {
-                            width: self.preferred-width;
-                            spacing: 8px;
-                            Icon {
-                                source: Icons.arrow-up;
-                                tint: Theme.dim;
-                                size: 20px;
-                            }
-                            Text {
-                                text: root.up;
-                                color: Theme.dim;
-                                font-size: 16px;
-                                font-weight: 600;
-                                vertical-alignment: center;
-                            }
+                        Stat {
+                            icon: Icons.arrow-up;
+                            value: root.up;
                         }
-                        HorizontalLayout {
-                            width: self.preferred-width;
-                            spacing: 8px;
-                            Icon {
-                                source: Icons.users;
-                                tint: Theme.dim;
-                                size: 20px;
-                            }
-                            Text {
-                                text: root.peers;
-                                color: Theme.dim;
-                                font-size: 16px;
-                                font-weight: 600;
-                                vertical-alignment: center;
-                            }
+                        Stat {
+                            icon: Icons.users;
+                            value: root.peers;
                         }
-                        HorizontalLayout {
-                            width: self.preferred-width;
-                            spacing: 8px;
-                            Icon {
-                                source: Icons.memory-stick;
-                                tint: Theme.dim;
-                                size: 20px;
-                            }
-                            Text {
-                                text: root.memory;
-                                color: Theme.dim;
-                                font-size: 16px;
-                                font-weight: 600;
-                                vertical-alignment: center;
-                            }
+                        Stat {
+                            icon: Icons.memory-stick;
+                            value: root.memory;
                         }
                     }
                 }
@@ -356,77 +356,17 @@ export component TorrentsScreen inherits Rectangle {
             Rectangle {
                 horizontal-stretch: 1;
             }
-            HorizontalLayout {
-                width: self.preferred-width;
-                spacing: 8px;
-                Rectangle {
-                    width: 12px;
-                    height: 18.9px;
-                    Rectangle {
-                        x: 0px;
-                        y: 3.45px;
-                        width: 12px;
-                        height: 12px;
-                        border-radius: 3px;
-                        background: Theme.accent.with-alpha(0.45);
-                    }
-                }
-                Text {
-                    text: @tr("Kept for seeking back");
-                    color: Theme.dim;
-                    font-size: 14px;
-                    font-weight: 600;
-                    height: 18.9px;
-                    vertical-alignment: center;
-                }
+            Legend {
+                swatch: Theme.accent.with-alpha(0.45);
+                text: @tr("Kept for seeking back");
             }
-            HorizontalLayout {
-                width: self.preferred-width;
-                spacing: 8px;
-                Rectangle {
-                    width: 12px;
-                    height: 18.9px;
-                    Rectangle {
-                        x: 0px;
-                        y: 3.45px;
-                        width: 12px;
-                        height: 12px;
-                        border-radius: 3px;
-                        background: Theme.accent;
-                    }
-                }
-                Text {
-                    text: @tr("Buffered ahead");
-                    color: Theme.dim;
-                    font-size: 14px;
-                    font-weight: 600;
-                    height: 18.9px;
-                    vertical-alignment: center;
-                }
+            Legend {
+                swatch: Theme.accent;
+                text: @tr("Buffered ahead");
             }
-            HorizontalLayout {
-                width: self.preferred-width;
-                spacing: 8px;
-                Rectangle {
-                    width: 12px;
-                    height: 18.9px;
-                    Rectangle {
-                        x: 0px;
-                        y: 3.45px;
-                        width: 12px;
-                        height: 12px;
-                        border-radius: 3px;
-                        background: Theme.surface-3;
-                    }
-                }
-                Text {
-                    text: @tr("Not in RAM");
-                    color: Theme.dim;
-                    font-size: 14px;
-                    font-weight: 600;
-                    height: 18.9px;
-                    vertical-alignment: center;
-                }
+            Legend {
+                swatch: Theme.surface-3;
+                text: @tr("Not in RAM");
             }
         }
         HorizontalLayout {

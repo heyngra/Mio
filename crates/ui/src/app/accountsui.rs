@@ -14,9 +14,8 @@ use slint::{Color, ComponentHandle, ModelRc, SharedString, VecModel};
 use super::{App, with_app};
 use crate::overlays::{Kind, Toast};
 use crate::screen::{Action, Screen};
-use crate::{AccountData, Overlay, Settings};
+use crate::{AccountData, Overlay, OverlayKind, Settings};
 
-pub(super) const SIGN_IN: i32 = 5;
 const STARTING: i32 = 0;
 const WAITING: i32 = 1;
 const SCANNED: i32 = 2;
@@ -608,7 +607,7 @@ impl App {
             .spawn(move || work(provider, generation, stop))
             .ok();
         if let Some(ui) = self.ui() {
-            ui.global::<Overlay>().set_open(SIGN_IN);
+            ui.global::<Overlay>().set_open(OverlayKind::SignIn);
         }
         self.sync_sign_in();
     }
@@ -643,7 +642,7 @@ impl App {
                 self.save_accounts();
                 self.pull_account(provider);
                 if let Some(ui) = self.ui() {
-                    ui.global::<Overlay>().set_open(0);
+                    ui.global::<Overlay>().set_open(OverlayKind::None);
                 }
                 self.sync_overlays();
                 self.push_toast(Toast::new(
@@ -680,7 +679,7 @@ impl App {
     pub(super) fn sign_in_cancel(&mut self) {
         self.sign_in_closed();
         if let Some(ui) = self.ui() {
-            ui.global::<Overlay>().set_open(0);
+            ui.global::<Overlay>().set_open(OverlayKind::None);
         }
         self.sync_overlays();
     }

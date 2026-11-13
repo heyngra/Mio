@@ -8,10 +8,7 @@ use crate::icons::icon;
 use crate::input::{Input, Key};
 use crate::screen::{Action, Screen};
 use crate::settings::Category;
-use crate::{OutputData, Overlay, TileData, ToastData};
-
-const QUICK: i32 = 1;
-const SOUND: i32 = 2;
+use crate::{OutputData, Overlay, OverlayKind, TileData, ToastData};
 
 const WIFI_TILE: i32 = 0;
 const BT_TILE: i32 = 1;
@@ -30,11 +27,12 @@ const BT_DEVICES: i32 = 3;
 const SLIDER_STEP: i32 = 5;
 
 impl App {
-    pub(super) fn sheet(&self) -> i32 {
-        self.ui().map_or(0, |ui| ui.global::<Overlay>().get_open())
+    pub(super) fn sheet(&self) -> OverlayKind {
+        self.ui()
+            .map_or(OverlayKind::None, |ui| ui.global::<Overlay>().get_open())
     }
 
-    pub(super) fn open_status_sheet(&mut self, which: i32) {
+    pub(super) fn open_status_sheet(&mut self, which: OverlayKind) {
         if self.ignore_input || self.onboarding.is_some() {
             return;
         }
@@ -50,33 +48,36 @@ impl App {
     }
 
     pub(super) fn close_sheet(&mut self) {
-        if matches!(self.sheet(), super::torrents::ADD | super::torrents::FILES) {
+        if matches!(
+            self.sheet(),
+            OverlayKind::AddTorrent | OverlayKind::TorrentFiles
+        ) {
             self.torrent_sheet_closed();
         }
-        if self.sheet() == super::findui::FIND {
+        if self.sheet() == OverlayKind::Find {
             self.find_closed();
         }
-        if self.sheet() == super::accountsui::SIGN_IN {
+        if self.sheet() == OverlayKind::SignIn {
             self.sign_in_closed();
         }
         if let Some(ui) = self.ui() {
-            ui.global::<Overlay>().set_open(0);
+            ui.global::<Overlay>().set_open(OverlayKind::None);
         }
         self.sync_overlays();
     }
 
     pub(super) fn sheet_osk_typed(&mut self, text: &str) {
         match self.sheet() {
-            super::torrents::ADD => self.torrent_osk_typed(text),
-            super::extensionsui::REPO => self.extension_osk_typed(text),
+            OverlayKind::AddTorrent => self.torrent_osk_typed(text),
+            OverlayKind::Repository => self.extension_osk_typed(text),
             _ => {}
         }
     }
 
     pub(super) fn sheet_osk_close(&mut self) {
         match self.sheet() {
-            super::torrents::ADD => self.torrent_osk_close(),
-            super::extensionsui::REPO => self.extension_osk_close(),
+            OverlayKind::AddTorrent => self.torrent_osk_close(),
+            OverlayKind::Repository => self.extension_osk_close(),
             _ => {}
         }
     }
@@ -119,12 +120,12 @@ impl App {
 
     fn sheet_stop(&self) -> i32 {
         match self.sheet() {
-            QUICK => self
+            OverlayKind::Quick => self
                 .quick_stops()
                 .get(self.modals.sheet_focus)
                 .copied()
                 .unwrap_or(-1),
-            SOUND => self
+            OverlayKind::Sound => self
                 .sound_stops()
                 .get(self.modals.sheet_focus)
                 .copied()
@@ -136,7 +137,8 @@ impl App {
     pub(super) fn sync_sheet(&mut self) {
         let Some(ui) = self.ui() else { return };
         let open = self.sheet();
-        if open == 0 || open == super::extensionsui::REPO || open == super::findui::FIND {
+        if open == OverlayKind::None || open == OverlayKind::Repository || open == OverlayKind::Find
+        {
             return;
         }
         let status = self.status_info();
@@ -279,22 +281,22 @@ impl App {
 
     pub(super) fn input_sheet(&mut self, input: Input) -> bool {
         let open = self.sheet();
-        if open == 0 {
+        if open == OverlayKind::None {
             return false;
         }
-        if matches!(open, super::torrents::ADD | super::torrents::FILES) {
+        if matches!(open, OverlayKind::AddTorrent | OverlayKind::TorrentFiles) {
             return self.input_torrent_sheet(open, input);
         }
-        if open == super::extensionsui::REPO {
+        if open == OverlayKind::Repository {
             return self.input_extension_sheet(input);
         }
-        if open == super::findui::FIND {
+        if open == OverlayKind::Find {
             return self.input_find(input);
         }
         match input.key {
             Key::Escape | Key::Backspace => self.close_sheet(),
-            Key::Up | Key::Down if open == QUICK || open == SOUND => {
-                let stops = if open == QUICK {
+            Key::Up | Key::Down if open == OverlayKind::Quick || open == OverlayKind::Sound => {
+                let stops = if open == OverlayKind::Quick {
                     self.quick_stops().len()
                 } else {
                     self.sound_stops().len()
@@ -317,15 +319,17 @@ impl App {
                 if stop == BRIGHTNESS {
                     self.step_brightness(delta);
                     self.sync_sheet();
-                } else if stop == 0 && open == SOUND || stop == VOLUME {
+                } else if stop == 0 && open == OverlayKind::Sound || stop == VOLUME {
                     self.step_volume_by(delta);
-                } else if stop == 1 && open == SOUND {
+                } else if stop == 1 && open == OverlayKind::Sound {
                     self.live.tune.step_boost(delta.signum());
                     self.boost_changed();
                 }
             }
-            Key::Enter | Key::Space if open == QUICK => self.activate_stop(self.sheet_stop()),
-            Key::Enter | Key::Space if open == SOUND => {
+            Key::Enter | Key::Space if open == OverlayKind::Quick => {
+                self.activate_stop(self.sheet_stop())
+            }
+            Key::Enter | Key::Space if open == OverlayKind::Sound => {
                 let stop = self.sheet_stop();
                 if stop == 1 {
                     self.live.tune.boost = if self.live.tune.boost_on() {

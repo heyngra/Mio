@@ -1,7 +1,7 @@
 import { Theme } from "../../../crates/ui-view/ui/theme.slint";
 import { HeroData, ShelfData, CardData } from "../../../crates/ui-view/ui/types.slint";
 import { Icons } from "../../../crates/ui-view/ui/icons.slint";
-import { Rail } from "../../../crates/ui-view/ui/shell/rail.slint";
+import { Rail, RailItem } from "../../../crates/ui-view/ui/shell/rail.slint";
 import { Status } from "../../../crates/ui-view/ui/shell/status.slint";
 import { HomeScreen } from "../../../crates/ui-view/ui/browse/home.slint";
 import { Toast } from "../../../crates/ui-view/ui/overlays/toast.slint";
@@ -15,7 +15,7 @@ export component Preview inherits Window {
         y: 0px;
         width: 92px;
         height: 864px;
-        active: 0;
+        active: RailItem.home;
         torrents: 1;
         show-schedule: true;
         show-torrents: true;

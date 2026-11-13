@@ -1,6 +1,6 @@
 import { Theme } from "../../../crates/ui-view/ui/theme.slint";
 import { Icons } from "../../../crates/ui-view/ui/icons.slint";
-import { Rail } from "../../../crates/ui-view/ui/shell/rail.slint";
+import { Rail, RailItem } from "../../../crates/ui-view/ui/shell/rail.slint";
 import { Status } from "../../../crates/ui-view/ui/shell/status.slint";
 import { TorrentsScreen } from "../components/settings-pages.slint";
 
@@ -13,7 +13,7 @@ export component Preview inherits Window {
         y: 0px;
         width: 92px;
         height: 864px;
-        active: 6;
+        active: RailItem.settings;
         torrents: 1;
         show-schedule: true;
         show-torrents: true;

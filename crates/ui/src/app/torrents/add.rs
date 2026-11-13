@@ -7,17 +7,13 @@ use super::watch_key;
 use crate::input::{self, Input, Key};
 use crate::overlays::{Kind, Toast};
 use crate::screen::{Action, BrowseMode};
-use crate::{Browse, Overlay, TorrentFileData};
+use crate::{Browse, Overlay, OverlayKind, TorrentFileData};
 use mio_core::batch::{Wanted, pick_episode};
 use mio_core::media::MediaKey;
 use mio_core::resume::{Progress, ResumeState, classify};
 use mio_torrent::{FileMeta, Link, Meta};
 use mio_util::fmt::human_size;
 use slint::{ComponentHandle, ModelRc, VecModel};
-
-pub(crate) const ADD: i32 = 3;
-
-pub(crate) const FILES: i32 = 6;
 
 pub(super) const MAX_TORRENT_FILE: u64 = 16 << 20;
 
@@ -48,7 +44,7 @@ impl App {
 
     pub(super) fn show_add_sheet(&mut self) {
         if let Some(ui) = self.ui() {
-            ui.global::<Overlay>().set_open(ADD);
+            ui.global::<Overlay>().set_open(OverlayKind::AddTorrent);
         }
         self.sync_add_sheet();
     }
@@ -153,7 +149,7 @@ impl App {
                 }
             }
         }
-        if self.sheet() == ADD {
+        if self.sheet() == OverlayKind::AddTorrent {
             self.sync_add_sheet();
         }
     }
@@ -167,7 +163,7 @@ impl App {
     pub(crate) fn torrent_pick_file(&mut self) {
         self.torrents.return_to = self.screen;
         if let Some(ui) = self.ui() {
-            ui.global::<Overlay>().set_open(0);
+            ui.global::<Overlay>().set_open(OverlayKind::None);
         }
         self.handle(Action::OpenBrowser(BrowseMode::PickTorrent));
     }
@@ -230,7 +226,7 @@ impl App {
                 self.torrents.videos = videos;
                 self.torrents.chosen = chosen;
                 if let Some(ui) = self.ui() {
-                    ui.global::<Overlay>().set_open(FILES);
+                    ui.global::<Overlay>().set_open(OverlayKind::TorrentFiles);
                 }
                 self.sync_files_sheet();
             }
@@ -282,8 +278,8 @@ impl App {
         g.set_files_play(self.files_play_label().into());
     }
 
-    pub(crate) fn input_torrent_sheet(&mut self, open: i32, input: Input) -> bool {
-        if open == FILES {
+    pub(crate) fn input_torrent_sheet(&mut self, open: OverlayKind, input: Input) -> bool {
+        if open == OverlayKind::TorrentFiles {
             let last = self.torrents.videos.len().saturating_sub(1);
             match input.key {
                 Key::Escape | Key::Backspace => self.close_sheet(),
@@ -360,7 +356,7 @@ impl App {
     }
 
     pub(crate) fn torrent_osk_typed(&mut self, text: &str) {
-        if self.ignore_input || self.sheet() != ADD {
+        if self.ignore_input || self.sheet() != OverlayKind::AddTorrent {
             return;
         }
         let Some(input) = input::parse(text, false) else {

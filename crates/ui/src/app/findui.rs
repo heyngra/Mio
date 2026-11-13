@@ -15,15 +15,13 @@ use crate::input::{Input, Key};
 use crate::overlays::{Kind, Toast};
 use crate::screen::{Action, Screen};
 use crate::series::Row;
-use crate::{Overlay, PickerSourceData, ReleaseData};
+use crate::{Overlay, OverlayKind, PickerSourceData, ReleaseData};
 use mio_util::fmt::human_size;
 
 use crate::find::{
     DECODED, age_label, count_label, decode_key, layout_rows, may_stutter, quality_label, settle,
 };
 pub(crate) use crate::find::{Sort, choice_of, choose_up_next, load_decoded};
-
-pub(super) const FIND: i32 = 4;
 
 const RESOLUTION: &str = "1080";
 const ROW: usize = 5;
@@ -261,7 +259,7 @@ impl App {
             stop: None,
         });
         if !auto && let Some(ui) = self.ui() {
-            ui.global::<Overlay>().set_open(FIND);
+            ui.global::<Overlay>().set_open(OverlayKind::Find);
         }
         if auto {
             self.push_toast(
@@ -436,7 +434,7 @@ impl App {
             self.find_auto_play();
             return;
         }
-        if self.sheet() == FIND {
+        if self.sheet() == OverlayKind::Find {
             self.sync_find();
         }
     }
@@ -457,7 +455,7 @@ impl App {
                 if let Some(find) = &mut self.find.current {
                     find.auto = false;
                     if let Some(ui) = self.ui() {
-                        ui.global::<Overlay>().set_open(FIND);
+                        ui.global::<Overlay>().set_open(OverlayKind::Find);
                     }
                 }
                 self.sync_find();
@@ -502,7 +500,7 @@ impl App {
             source,
         };
         if let Some(ui) = self.ui() {
-            ui.global::<Overlay>().set_open(0);
+            ui.global::<Overlay>().set_open(OverlayKind::None);
         }
         self.find.current = None;
         self.find_cancel();
@@ -667,7 +665,7 @@ impl App {
             (Some(stop), Key::Enter | Key::Space) => self.find_stop_activate(stop),
             _ => {}
         }
-        if self.sheet() == FIND {
+        if self.sheet() == OverlayKind::Find {
             self.sync_find();
         }
         true

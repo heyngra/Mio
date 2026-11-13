@@ -1,5 +1,5 @@
 import { Theme } from "../theme.slint";
-import { Settings } from "state.slint";
+import { Settings, SettingsPageKind } from "state.slint";
 import { NetworkScreen } from "network.slint";
 import { ThemeCards } from "../components/theme-cards.slint";
 import { SettingsFrame, SettingsHeading } from "frame.slint";
@@ -7,7 +7,7 @@ import { ExtensionsHeader } from "extensions.slint";
 import { AccountsHeader } from "accounts.slint";
 
 export component SettingsScreen inherits Rectangle {
-    if Settings.page == 4: NetworkScreen {
+    if Settings.kind == SettingsPageKind.network: NetworkScreen {
         width: parent.width;
         height: parent.height;
         wifi-switch: Settings.wifi-switch;
@@ -27,7 +27,7 @@ export component SettingsScreen inherits Rectangle {
             Settings.row-picked(i);
         }
     }
-    if Settings.page != 4: SettingsFrame {
+    if Settings.kind != SettingsPageKind.network: SettingsFrame {
         width: parent.width;
         height: parent.height;
         active: Settings.page;
@@ -35,7 +35,7 @@ export component SettingsScreen inherits Rectangle {
         key-stop: Settings.key-stop;
         nav-focused: Settings.nav-focused;
         updates-badge: Settings.updates-badge;
-        switch-separate: Settings.page == 6;
+        switch-separate: Settings.kind == SettingsPageKind.extensions;
         nav-picked(i) => {
             Settings.nav-picked(i);
         }
@@ -48,17 +48,17 @@ export component SettingsScreen inherits Rectangle {
         row-action(i) => {
             Settings.row-action(i);
         }
-        if Settings.page == 0 && Settings.cards: ThemeCards {
+        if Settings.kind == SettingsPageKind.appearance && Settings.cards: ThemeCards {
             swatches: Theme.swatches;
             focused: Settings.key-stop == 0;
             picked(i) => {
                 Settings.theme-picked(i);
             }
         }
-        if Settings.page == 5: SettingsHeading {
+        if Settings.kind == SettingsPageKind.torrents: SettingsHeading {
             text: "Torrents";
         }
-        if Settings.page == 6: ExtensionsHeader {
+        if Settings.kind == SettingsPageKind.extensions: ExtensionsHeader {
             key-stop: Settings.key-stop;
             empty: Settings.groups.length == 0;
             checking: Settings.checking;
@@ -69,7 +69,7 @@ export component SettingsScreen inherits Rectangle {
                 Settings.row-picked(1);
             }
         }
-        if Settings.page == 7: AccountsHeader {
+        if Settings.kind == SettingsPageKind.accounts: AccountsHeader {
             key-stop: Settings.key-stop;
             anilist: Settings.anilist;
             mal: Settings.mal;
@@ -78,10 +78,10 @@ export component SettingsScreen inherits Rectangle {
                 Settings.account-action(i);
             }
         }
-        if Settings.page != 0 && Settings.page != 4 && Settings.page != 5 && Settings.page != 6 && Settings.page != 7 && Settings.page != 10: SettingsHeading {
+        if Settings.page != 0 && Settings.kind != SettingsPageKind.network && Settings.page != 5 && Settings.page != 6 && Settings.page != 7 && Settings.page != 10: SettingsHeading {
             text: Settings.heading;
         }
-        if Settings.page != 0 && Settings.page != 4 && Settings.page != 5 && Settings.page != 6 && Settings.page != 7 && Settings.page != 10: Rectangle {
+        if Settings.page != 0 && Settings.kind != SettingsPageKind.network && Settings.page != 5 && Settings.page != 6 && Settings.page != 7 && Settings.page != 10: Rectangle {
             height: 16px;
         }
     }

@@ -2,11 +2,11 @@ import { Theme, RowData, Palette, Focus } from "theme.slint";
 import { ItemList } from "components/list-row.slint";
 import { Button } from "components/button.slint";
 import { Slider } from "components/slider.slint";
-import { Rail } from "shell/rail.slint";
+import { Rail, RailItem } from "shell/rail.slint";
 import { Status } from "shell/status.slint";
 import { Toast } from "overlays/toast.slint";
 import { Modal } from "overlays/modal.slint";
-import { ScreenView, ToastData, ModalData, StatusData, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData, FilterItem, HistoryData, TorrentFileData } from "types.slint";
+import { ScreenView, OverlayKind, ToastData, ModalData, StatusData, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData, FilterItem, HistoryData, TorrentFileData } from "types.slint";
 import { Osk } from "osk.slint";
 import { PlayerScreen } from "player/player.slint";
 import { Player } from "player/state.slint";
@@ -21,7 +21,7 @@ import { TorrentsScreen } from "browse/torrents.slint";
 import { ShowsScreen } from "browse/shows.slint";
 import { SettingsScreen } from "settings/screen.slint";
 import { ExtensionSourceScreen } from "settings/source.slint";
-import { Settings } from "settings/state.slint";
+import { Settings, SettingsPageKind } from "settings/state.slint";
 import { OnboardingScreen } from "onboarding/screen.slint";
 import { ChoicePage, Choice } from "settings/choice.slint";
 import { TimezonePage, TimezoneMap, MapDot } from "settings/timezone.slint";
@@ -44,7 +44,7 @@ import { ListMenu, ListMenuSheet } from "overlays/list-menu.slint";
 import { EditSheet, EditSheetView, EditTab } from "overlays/edit-sheet.slint";
 import { Icons } from "icons.slint";
 
-export { ScreenView, RowData, Palette, Theme, Icons, ToastData, ModalData, StatusData, Focus, Player, Browse, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData, FilterItem, Settings, Onboarding, Choice, TimezoneMap, MapDot, CardMenu, MenuItem, LibraryMenu, Picker, StatusFacet, FacetChip, ListMenu, EditSheet, EditTab, Overlay, TileData, SettingsRowData, SettingsGroupData, SettingsSliders, AccountData, HistoryData, TorrentFileData }
+export { ScreenView, RailItem, OverlayKind, RowData, Palette, Theme, Icons, ToastData, ModalData, StatusData, Focus, Player, Browse, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData, FilterItem, Settings, SettingsPageKind, Onboarding, Choice, TimezoneMap, MapDot, CardMenu, MenuItem, LibraryMenu, Picker, StatusFacet, FacetChip, ListMenu, EditSheet, EditTab, Overlay, TileData, SettingsRowData, SettingsGroupData, SettingsSliders, AccountData, HistoryData, TorrentFileData }
 
 export component AppWindow inherits Window {
     title: "Mio";
@@ -60,7 +60,7 @@ export component AppWindow inherits Window {
     in property <ScreenView> view: ScreenView.list;
 
     in property <bool> rail-visible: true;
-    in property <int> rail-active: 0;
+    in property <RailItem> rail-active: RailItem.home;
     in property <bool> rail-schedule: false;
     in property <bool> rail-torrents: false;
     in property <int> torrent-count: 0;
@@ -71,7 +71,7 @@ export component AppWindow inherits Window {
     in property <ModalData> modal;
     in property <int> modal-focused: 0;
     out property <length> status-width: 330px;
-    callback navigate(int);
+    callback navigate(RailItem);
     callback open-quick();
     callback open-mixer();
     callback toast-action(int);
@@ -560,7 +560,7 @@ export component AppWindow inherits Window {
             }
         }
 
-        if Overlay.open != 1: VerticalLayout {
+        if Overlay.open != OverlayKind.quick: VerticalLayout {
             x: parent.width - 400px - 20px;
             y: 72px;
             width: 400px;
@@ -576,12 +576,12 @@ export component AppWindow inherits Window {
                 }
             }
         }
-        if Overlay.open == 1 || Overlay.open == 2: TouchArea {
+        if Overlay.open == OverlayKind.quick || Overlay.open == OverlayKind.sound: TouchArea {
             clicked => {
                 Overlay.close();
             }
         }
-        if Overlay.open == 1: QuickSettings {
+        if Overlay.open == OverlayKind.quick: QuickSettings {
             x: parent.width - self.width - 20px;
             y: 72px;
             clock: Overlay.clock;
@@ -631,7 +631,7 @@ export component AppWindow inherits Window {
                 root.note-dismiss(id);
             }
         }
-        if Overlay.open == 2: Mixer {
+        if Overlay.open == OverlayKind.sound: Mixer {
             x: parent.width - self.width - 20px;
             y: 72px;
             volume: Overlay.volume;
@@ -664,7 +664,7 @@ export component AppWindow inherits Window {
                 Overlay.evener-toggled(v);
             }
         }
-        if Overlay.open == 3: AddTorrentModal {
+        if Overlay.open == OverlayKind.add-torrent: AddTorrentModal {
             width: parent.width;
             height: parent.height;
             link: Overlay.link;
@@ -686,7 +686,7 @@ export component AppWindow inherits Window {
                 Overlay.play-link();
             }
         }
-        if Overlay.open == 7: AddRepositoryModal {
+        if Overlay.open == OverlayKind.repository: AddRepositoryModal {
             width: parent.width;
             height: parent.height;
             title: Overlay.repo-title;
@@ -708,12 +708,12 @@ export component AppWindow inherits Window {
                 Overlay.repo-primary();
             }
         }
-        if (Overlay.open == 3 && Overlay.link-osk) || (Overlay.open == 7 && Overlay.repo-osk): Osk {
-            go-label: Overlay.open == 7 ? Overlay.repo-action : @tr("Done");
+        if (Overlay.open == OverlayKind.add-torrent && Overlay.link-osk) || (Overlay.open == OverlayKind.repository && Overlay.repo-osk): Osk {
+            go-label: Overlay.open == OverlayKind.repository ? Overlay.repo-action : @tr("Done");
             layout: root.osk-layout;
             y: parent.height - self.height;
             width: parent.width;
-            dim: Overlay.open == 7;
+            dim: Overlay.open == OverlayKind.repository;
             typed(text) => {
                 Overlay.osk-typed(text);
             }
@@ -721,7 +721,7 @@ export component AppWindow inherits Window {
                 Overlay.osk-close();
             }
         }
-        if Overlay.open == 6: TorrentFilesModal {
+        if Overlay.open == OverlayKind.torrent-files: TorrentFilesModal {
             width: parent.width;
             height: parent.height;
             name: Overlay.files-name;
@@ -740,7 +740,7 @@ export component AppWindow inherits Window {
                 Overlay.play-file();
             }
         }
-        if Overlay.open == 4: TorrentPicker {
+        if Overlay.open == OverlayKind.find: TorrentPicker {
             width: parent.width;
             height: parent.height;
             title: Overlay.picker-title;
@@ -797,7 +797,7 @@ export component AppWindow inherits Window {
                 Overlay.picker-wifi();
             }
         }
-        if Overlay.open == 5: SignInDialog {
+        if Overlay.open == OverlayKind.sign-in: SignInDialog {
             width: parent.width;
             height: parent.height;
             logo-color: Overlay.sign-in-color;

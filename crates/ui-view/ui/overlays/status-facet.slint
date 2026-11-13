@@ -1,5 +1,5 @@
 import { Theme } from "../theme.slint";
-import { DialogCard } from "../components/dialog.slint";
+import { PopupSheet } from "../components/popup.slint";
 import { Icon } from "../components/icon.slint";
 import { Icons } from "../icons.slint";
 import { Button } from "../components/button.slint";
@@ -71,127 +71,119 @@ component FacetPill inherits Rectangle {
     }
 }
 
-export component StatusFacetSheet inherits Rectangle {
+export component StatusFacetSheet inherits PopupSheet {
     private property <int> top-at: StatusFacet.airing.length;
     private property <int> bottom-at: root.top-at + StatusFacet.list-top.length;
     private property <int> clear-at: root.bottom-at + StatusFacet.list-bottom.length;
-    background: Theme.scrim;
-    TouchArea {
-        clicked => {
-            StatusFacet.close();
-        }
+    card-w: min(800px, root.width - 2 * Theme.pad);
+    card-h: box.preferred-height;
+    dismiss => {
+        StatusFacet.close();
     }
-    DialogCard {
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        width: min(800px, parent.width - 2 * Theme.pad);
-        height: box.preferred-height;
-        TouchArea { }
-        box := VerticalLayout {
-            padding: 40px;
-            padding-top: 36px;
-            spacing: 0px;
-            Text {
-                text: "Status";
-                color: Theme.text;
-                font-size: 30px;
-                font-weight: 800;
-                height: 48px;
-                vertical-alignment: center;
+    box := VerticalLayout {
+        padding: 40px;
+        padding-top: 36px;
+        spacing: 0px;
+        Text {
+            text: "Status";
+            color: Theme.text;
+            font-size: 30px;
+            font-weight: 800;
+            height: 48px;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            height: 20px;
+        }
+        Text {
+            text: "AIRING";
+            color: Theme.dim;
+            font-size: 15px;
+            font-weight: 700;
+            letter-spacing: 0.4px;
+            height: 22px;
+            x: 4px;
+        }
+        Rectangle {
+            height: 12px;
+        }
+        HorizontalLayout {
+            height: 48px;
+            spacing: 10px;
+            alignment: start;
+            for chip[i] in StatusFacet.airing: FacetPill {
+                data: chip;
+                focused: StatusFacet.focused == i;
+                clicked => {
+                    StatusFacet.tapped(i);
+                }
             }
-            Rectangle {
-                height: 20px;
+        }
+        Rectangle {
+            height: 28px;
+        }
+        Text {
+            text: StatusFacet.list-title;
+            color: Theme.dim;
+            font-size: 15px;
+            font-weight: 700;
+            letter-spacing: 0.4px;
+            height: 22px;
+            x: 4px;
+        }
+        Rectangle {
+            height: 12px;
+        }
+        HorizontalLayout {
+            height: 48px;
+            spacing: 10px;
+            alignment: start;
+            for chip[i] in StatusFacet.list-top: FacetPill {
+                data: chip;
+                focused: StatusFacet.focused == root.top-at + i;
+                clicked => {
+                    StatusFacet.tapped(root.top-at + i);
+                }
             }
-            Text {
-                text: "AIRING";
-                color: Theme.dim;
-                font-size: 15px;
-                font-weight: 700;
-                letter-spacing: 0.4px;
-                height: 22px;
-                x: 4px;
+        }
+        if StatusFacet.list-bottom.length > 0: Rectangle {
+            height: 12px;
+        }
+        if StatusFacet.list-bottom.length > 0: HorizontalLayout {
+            height: 48px;
+            spacing: 10px;
+            alignment: start;
+            for chip[i] in StatusFacet.list-bottom: FacetPill {
+                data: chip;
+                focused: StatusFacet.focused == root.bottom-at + i;
+                clicked => {
+                    StatusFacet.tapped(root.bottom-at + i);
+                }
             }
-            Rectangle {
-                height: 12px;
-            }
-            HorizontalLayout {
-                height: 48px;
-                spacing: 10px;
-                alignment: start;
-                for chip[i] in StatusFacet.airing: FacetPill {
-                    data: chip;
-                    focused: StatusFacet.focused == i;
-                    clicked => {
-                        StatusFacet.tapped(i);
-                    }
+        }
+        Rectangle {
+            height: 36px;
+        }
+        HorizontalLayout {
+            height: 64px;
+            spacing: 12px;
+            Button {
+                text: "Clear";
+                kind: "ghost";
+                focused: StatusFacet.focused == root.clear-at;
+                clicked => {
+                    StatusFacet.clear();
                 }
             }
             Rectangle {
-                height: 28px;
+                horizontal-stretch: 1;
             }
-            Text {
-                text: StatusFacet.list-title;
-                color: Theme.dim;
-                font-size: 15px;
-                font-weight: 700;
-                letter-spacing: 0.4px;
-                height: 22px;
-                x: 4px;
-            }
-            Rectangle {
-                height: 12px;
-            }
-            HorizontalLayout {
-                height: 48px;
-                spacing: 10px;
-                alignment: start;
-                for chip[i] in StatusFacet.list-top: FacetPill {
-                    data: chip;
-                    focused: StatusFacet.focused == root.top-at + i;
-                    clicked => {
-                        StatusFacet.tapped(root.top-at + i);
-                    }
-                }
-            }
-            if StatusFacet.list-bottom.length > 0: Rectangle {
-                height: 12px;
-            }
-            if StatusFacet.list-bottom.length > 0: HorizontalLayout {
-                height: 48px;
-                spacing: 10px;
-                alignment: start;
-                for chip[i] in StatusFacet.list-bottom: FacetPill {
-                    data: chip;
-                    focused: StatusFacet.focused == root.bottom-at + i;
-                    clicked => {
-                        StatusFacet.tapped(root.bottom-at + i);
-                    }
-                }
-            }
-            Rectangle {
-                height: 36px;
-            }
-            HorizontalLayout {
-                height: 64px;
-                spacing: 12px;
-                Button {
-                    text: "Clear";
-                    kind: "ghost";
-                    focused: StatusFacet.focused == root.clear-at;
-                    clicked => {
-                        StatusFacet.clear();
-                    }
-                }
-                Rectangle {
-                    horizontal-stretch: 1;
-                }
-                Button {
-                    text: StatusFacet.show-label;
-                    kind: "primary";
-                    focused: StatusFacet.focused == root.clear-at + 1;
-                    clicked => {
-                        StatusFacet.done();
-                    }
+            Button {
+                text: StatusFacet.show-label;
+                kind: "primary";
+                focused: StatusFacet.focused == root.clear-at + 1;
+                clicked => {
+                    StatusFacet.done();
                 }
             }
         }

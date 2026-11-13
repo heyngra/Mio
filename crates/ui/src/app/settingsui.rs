@@ -7,10 +7,10 @@ use super::{App, with_app};
 use crate::icons;
 use crate::input::{Input, Key};
 use crate::screen::{Action, Screen};
-use crate::settings::{Adjusted, PageGroup, PageRow, SettingsView};
+use crate::settings::{Adjusted, Category, PageGroup, PageRow, SettingsView};
 use crate::theme::Theme;
 use crate::wifi_screen::{Adapter, NetAction};
-use crate::{Settings, SettingsGroupData, SettingsRowData};
+use crate::{Settings, SettingsGroupData, SettingsPageKind, SettingsRowData};
 
 impl App {
     pub(super) fn settings_slider(&mut self, id: usize, fraction: f32) {
@@ -254,6 +254,7 @@ impl App {
         };
         let settings = ui.global::<Settings>();
         settings.set_page(self.settings.cat.index() as i32);
+        settings.set_kind(page_kind(self.settings.category()));
         settings.set_heading(self.settings.category().title().into());
         settings.set_cards(page.cards);
         settings.set_note(page.note.as_str().into());
@@ -330,6 +331,18 @@ pub(super) fn to_group(group: &PageGroup) -> SettingsGroupData {
         },
         switch_id: group.switch.map_or(-1, |(id, _)| id as i32),
         rows: ModelRc::new(VecModel::from(rows)),
+    }
+}
+
+fn page_kind(cat: Category) -> SettingsPageKind {
+    match cat {
+        Category::Appearance => SettingsPageKind::Appearance,
+        Category::Network => SettingsPageKind::Network,
+        Category::Torrents => SettingsPageKind::Torrents,
+        Category::Extensions => SettingsPageKind::Extensions,
+        Category::Accounts => SettingsPageKind::Accounts,
+        Category::Updates => SettingsPageKind::Updates,
+        _ => SettingsPageKind::Generic,
     }
 }
 

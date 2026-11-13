@@ -1,7 +1,7 @@
 import { Theme } from "../../../crates/ui-view/ui/theme.slint";
 import { CardData, FilterItem } from "../../../crates/ui-view/ui/types.slint";
 import { Icons } from "../../../crates/ui-view/ui/icons.slint";
-import { Rail } from "../../../crates/ui-view/ui/shell/rail.slint";
+import { Rail, RailItem } from "../../../crates/ui-view/ui/shell/rail.slint";
 import { Status } from "../../../crates/ui-view/ui/shell/status.slint";
 import { LibraryScreen } from "../../../crates/ui-view/ui/browse/library.slint";
 
@@ -14,7 +14,7 @@ export component Preview inherits Window {
         y: 0px;
         width: 92px;
         height: 864px;
-        active: 2;
+        active: RailItem.library;
         torrents: 1;
         show-schedule: true;
         show-torrents: true;

@@ -17,7 +17,7 @@ use super::with_app_now;
 use crate::rows::{Marker, Row};
 use crate::screen::{Action, Screen};
 use crate::tracks::Menu;
-use crate::{AppWindow, RowData};
+use crate::{AppWindow, OverlayKind, RailItem, RowData};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 pub(super) fn wire_callbacks(ui: &AppWindow) {
@@ -279,7 +279,7 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
                 shelf.more == "Library",
             );
             if schedule {
-                a.navigate(3);
+                a.navigate(RailItem::Schedule);
             } else if planning {
                 a.open_library_planning();
             } else if a.open_home_list(&title) {
@@ -308,10 +308,10 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
         with_app(move |a| a.navigate(i));
     });
     ui.on_open_quick(|| {
-        with_app(move |a| a.open_status_sheet(1));
+        with_app(move |a| a.open_status_sheet(OverlayKind::Quick));
     });
     ui.on_open_mixer(|| {
-        with_app(move |a| a.open_status_sheet(2));
+        with_app(move |a| a.open_status_sheet(OverlayKind::Sound));
     });
     ui.on_toast_action(|id| {
         with_app(move |a| a.toast_action(id));
