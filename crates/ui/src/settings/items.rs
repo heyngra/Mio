@@ -1,0 +1,226 @@
+use crate::data_state::DataState;
+use crate::prefs::Prefs;
+use crate::screen::Action;
+use mio_extensions::{RepositoryInfo, SourceInfo};
+use mio_system::audio::Output;
+use mio_system::wifi::Network;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Category {
+    Appearance,
+    Player,
+    Subtitles,
+    Sound,
+    Network,
+    Torrents,
+    Extensions,
+    Accounts,
+    Storage,
+    Input,
+    Updates,
+    About,
+}
+
+impl Category {
+    pub const ALL: [Category; 12] = [
+        Category::Appearance,
+        Category::Player,
+        Category::Subtitles,
+        Category::Sound,
+        Category::Network,
+        Category::Torrents,
+        Category::Extensions,
+        Category::Accounts,
+        Category::Storage,
+        Category::Input,
+        Category::Updates,
+        Category::About,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Category::Appearance => "Appearance",
+            Category::Player => "Player",
+            Category::Subtitles => "Subtitles",
+            Category::Sound => "Sound",
+            Category::Network => "Network",
+            Category::Torrents => "Torrents",
+            Category::Extensions => "Extensions",
+            Category::Accounts => "Accounts",
+            Category::Storage => "Storage & stick",
+            Category::Input => "Input & gamepad",
+            Category::Updates => "Updates",
+            Category::About => "About this PC",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Item {
+    Theme,
+    Scale,
+    Brightness,
+    Timezone,
+    ReduceMotion,
+    TitleLanguage,
+    DimIdle,
+    Subtitles,
+    Volume,
+    Output(usize),
+    PauseOnDisconnect,
+    Developer,
+    DevControl,
+    DevPaired(usize),
+    BtRadio,
+    WifiRadio,
+    BtPaired(usize),
+    BtFound(usize),
+    Network(usize),
+    Wired,
+    Keyboard,
+    Folders,
+    Data,
+    Eject,
+    Forget,
+    Version,
+    Screen,
+    CheckUpdates,
+    AddRepository,
+    Extension(usize),
+    Repository(usize),
+    TorrentMemory,
+    TorrentKeepBack,
+    TorrentUpload,
+    TorrentUploadLimit,
+    TorrentHistory,
+    TorrentClear,
+    Account(usize),
+    SyncPrimary,
+    MarkWatched,
+    PrivateMode,
+    EpisodeAlerts,
+    DefaultSpeed,
+    AutoSkip,
+    AutoplayNext,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Outcome {
+    PrefsChanged,
+    Action(Action),
+    Network(usize),
+    Output(usize),
+    Bluetooth(BtPick),
+    WifiRadio,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BtPick {
+    Radio,
+    Paired(usize),
+    Found(usize),
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct OutputExtra {
+    pub icon: &'static str,
+    pub value: String,
+    pub forget: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct BtRow {
+    pub icon: &'static str,
+    pub name: String,
+    pub sub: String,
+    pub busy: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct BtView {
+    pub present: bool,
+    pub powered: bool,
+    pub searching: bool,
+    pub paired: Vec<BtRow>,
+    pub found: Vec<BtRow>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Adjusted {
+    Nothing,
+    Prefs,
+    Brightness(i32),
+}
+
+pub struct SettingsView<'a> {
+    pub prefs: &'a Prefs,
+    pub folders: usize,
+    pub data: DataState,
+    pub brightness: Option<u8>,
+    pub confirm_forget: bool,
+    pub layout: &'a str,
+    pub timezone: &'a str,
+    pub screen: &'a str,
+    pub panel: &'a str,
+    pub scale: f32,
+    pub networks: &'a [Network],
+    pub wifi_note: &'a str,
+    pub wired: bool,
+    pub extensions: &'a [SourceInfo],
+    pub repositories: &'a [RepositoryInfo],
+    pub checking: bool,
+    pub torrents: TorrentsView,
+    pub outputs: &'a [Output],
+    pub output_extra: &'a [OutputExtra],
+    pub bluetooth: &'a BtView,
+    pub wifi_radio: Option<bool>,
+    pub pause_on_disconnect: bool,
+    pub developer: bool,
+    pub dev_paired: &'a [String],
+    pub remote_control: bool,
+    pub primary: &'a str,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TorrentsView {
+    pub memory: String,
+    pub keep_back: String,
+    pub upload: bool,
+    pub upload_limit: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PageRow {
+    pub id: usize,
+    pub icon: &'static str,
+    pub accent: bool,
+    pub title: String,
+    pub sub: String,
+    pub tag: String,
+    pub tag_kind: &'static str,
+    pub value: String,
+    pub trailing_icon: &'static str,
+    pub chevron: bool,
+    pub switch: Option<bool>,
+    pub slider: Option<f32>,
+    pub divider: bool,
+    pub action_icon: &'static str,
+    pub locked: bool,
+    pub danger: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PageGroup {
+    pub title: String,
+    pub detail: String,
+    pub switch: Option<(usize, bool)>,
+    pub rows: Vec<PageRow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Page {
+    pub cards: bool,
+    pub groups: Vec<PageGroup>,
+    pub note: String,
+    pub checking: bool,
+}

@@ -3,17 +3,16 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::art_cache::ArtCache;
 use mio_anilist::matching::{self, Candidate};
-use mio_anilist::{
-    ArtKind, Ask, EpisodeInfo, Event, Picture, Query, Service, Show, match_key, queries,
-};
+use mio_anilist::{ArtKind, Ask, EpisodeInfo, Event, Query, Service, Show, match_key, queries};
 use mio_core::library::{Episode, Library, Series, series_key};
 use mio_core::parse::{Kind, parse_filename};
 use mio_store::WatchRecord;
-use slint::{Image, Rgb8Pixel, SharedPixelBuffer};
+use slint::Image;
 
-const ART_BUDGET: usize = 64 << 20;
-const ART_IN_VIEW: Duration = Duration::from_secs(10);
+pub(crate) const ART_BUDGET: usize = 64 << 20;
+pub(crate) const ART_IN_VIEW: Duration = Duration::from_secs(10);
 const ART_AGAIN: Duration = Duration::from_secs(60);
 const PREQUEL_STEPS: usize = 8;
 
@@ -30,14 +29,6 @@ pub struct Meta {
     art: RefCell<ArtCache>,
     tokens: Cell<u64>,
     full_asked: RefCell<HashSet<i64>>,
-}
-
-#[derive(Default)]
-struct ArtCache {
-    images: HashMap<(String, ArtKind), (Image, usize, Instant)>,
-    bytes: usize,
-    wanted: HashSet<(String, ArtKind)>,
-    failed: HashMap<(String, ArtKind), Option<Instant>>,
 }
 
 impl Meta {
@@ -423,49 +414,11 @@ fn candidate_of(show: &Show) -> Candidate {
     }
 }
 
-impl ArtCache {
-    fn arrived(&mut self, key: (String, ArtKind), picture: Option<Picture>, missing: bool) -> bool {
-        self.wanted.remove(&key);
-        let Some(picture) = picture else {
-            self.failed.insert(key, (!missing).then(Instant::now));
-            return false;
-        };
-        let size = picture.rgb.len();
-        let buffer = SharedPixelBuffer::<Rgb8Pixel>::clone_from_slice(
-            &picture.rgb,
-            picture.width,
-            picture.height,
-        );
-        let now = Instant::now();
-        if let Some((_, old, _)) = self
-            .images
-            .insert(key, (Image::from_rgb8(buffer), size, now))
-        {
-            self.bytes -= old;
-        }
-        self.bytes += size;
-        while self.bytes > ART_BUDGET {
-            let Some(oldest) = self
-                .images
-                .iter()
-                .filter(|(_, (_, _, used))| now.duration_since(*used) > ART_IN_VIEW)
-                .min_by_key(|(_, (_, _, used))| *used)
-                .map(|(key, _)| key.clone())
-            else {
-                break;
-            };
-            if let Some((_, size, _)) = self.images.remove(&oldest) {
-                self.bytes -= size;
-            }
-        }
-        true
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
 
+    use mio_anilist::Picture;
     use mio_core::library::build_library;
     use mio_core::media::FileEntry;
 
