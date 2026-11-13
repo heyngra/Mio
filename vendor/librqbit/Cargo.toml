@@ -43,6 +43,8 @@ default-tls = [
 disable-upload = []
 http-api = [
     "axum",
+    "axum-extra",
+    "librqbit-dualstack-sockets/axum",
     "tower-http",
 ]
 http-api-client = []
@@ -53,7 +55,8 @@ postgres = [
 ]
 prometheus = ["metrics-exporter-prometheus"]
 rust-tls = [
-    "reqwest/rustls",
+    "reqwest/rustls-no-provider",
+    "dep:rustls",
     "dep:webpki-root-certs",
     "sha1w/sha1-ring",
     "librqbit-core/sha1-ring",
@@ -122,6 +125,7 @@ optional = true
 [dependencies.axum-extra]
 version = "0.12"
 features = ["query"]
+optional = true
 
 [dependencies.backon]
 version = "1.5"
@@ -191,7 +195,6 @@ default-features = false
 
 [dependencies.librqbit-dualstack-sockets]
 version = "0.7"
-features = ["axum"]
 
 [dependencies.librqbit-lsd]
 version = "9.0.1"
@@ -249,6 +252,16 @@ features = [
     "socks",
     "stream",
 ]
+default-features = false
+
+[dependencies.rustls]
+version = "0.23"
+features = [
+    "ring",
+    "std",
+    "tls12",
+]
+optional = true
 default-features = false
 
 [dependencies.webpki-root-certs]
