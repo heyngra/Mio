@@ -249,25 +249,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn scales_match_the_design_examples() {
+    fn scales_match_the_design_examples_and_edge_cases() {
         assert_eq!(auto_scale(1920, 1080, 294, 165), 1.25);
         assert_eq!(auto_scale(1366, 768, 344, 194), 1.0);
         assert_eq!(auto_scale(1920, 1080, 531, 299), 1.0);
         assert_eq!(auto_scale(3840, 2160, 344, 194), 2.0);
-    }
-
-    #[test]
-    fn unknown_size_is_1() {
         assert_eq!(auto_scale(1920, 1080, 0, 0), 1.0);
-    }
-
-    #[test]
-    fn a_big_hdmi_panel_starts_at_1_5() {
         assert_eq!(auto_scale(3840, 2160, 1209, 680), 1.5);
-    }
-
-    #[test]
-    fn keeps_720_logical_pixels() {
         assert_eq!(auto_scale(1366, 768, 100, 56), 1.0);
     }
 

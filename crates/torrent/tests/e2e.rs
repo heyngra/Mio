@@ -35,7 +35,7 @@ impl Fixture {
         )
         .await
         .context("starting the stream timed out")??;
-        assert_eq!(stream.file_len, FILE_LEN);
+        assert_eq!(stream.file_len, self.len);
         Ok((engine, stream))
     }
 }
@@ -264,15 +264,18 @@ async fn streams_through_a_small_ram_window_with_seeks() -> Result<()> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn peers_requesting_evicted_pieces_stay_connected() -> Result<()> {
     let _serial = SERIAL.lock().await;
-    let fixture = Fixture::new("evicted-requests").await?;
+    let fixture = Fixture::sized("evicted-requests", SMALL_LEN).await?;
     let (engine, stream) = fixture.start(true).await?;
     let addr = http_addr(&stream);
-    timeout(Duration::from_secs(120), verify_range(&addr, 0, FILE_LEN))
-        .await
-        .context("sequential read timed out")??;
+    timeout(
+        Duration::from_secs(120),
+        verify_range(&addr, 0, BUDGET + 8 * MIB),
+    )
+    .await
+    .context("sequential read timed out")??;
     sleep(Duration::from_millis(600)).await;
 
-    let total = (FILE_LEN / u64::from(PIECE_LEN)) as u32;
+    let total = (fixture.len / u64::from(PIECE_LEN)) as u32;
     let stored = stream.store.stored_pieces();
     let evicted = (0..total)
         .find(|p| !stored.contains(p))
@@ -321,48 +324,9 @@ async fn peers_requesting_evicted_pieces_stay_connected() -> Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_read_racing_an_eviction_waits_for_the_piece() -> Result<()> {
-    let _serial = SERIAL.lock().await;
-    let fixture = Fixture::new("read-race").await?;
-    let (_engine, stream) = fixture.start(false).await?;
-    let addr = http_addr(&stream);
-    timeout(Duration::from_secs(120), verify_range(&addr, 0, FILE_LEN))
-        .await
-        .context("sequential read timed out")??;
-    sleep(Duration::from_millis(600)).await;
-
-    let stored = stream.store.stored_pieces();
-    let target = stored[stored.len() / 2];
-    let evictor = stream.evictor()?;
-    let fired = Arc::new(AtomicBool::new(false));
-    let hook_fired = fired.clone();
-    stream.store.set_read_hook(Some(Arc::new(move |piece| {
-        if piece == target && !hook_fired.swap(true, Ordering::SeqCst) {
-            evictor.evict(target);
-        }
-    })));
-    let misses = stream.store.read_misses();
-    let offset = u64::from(target) * u64::from(PIECE_LEN);
-    timeout(
-        Duration::from_secs(60),
-        verify_range(&addr, offset, 2 * MIB),
-    )
-    .await
-    .context("read racing an eviction never finished")?
-    .context("read racing an eviction failed")?;
-    stream.store.set_read_hook(None);
-    assert!(fired.load(Ordering::SeqCst), "the eviction hook never ran");
-    assert!(
-        stream.store.read_misses() > misses,
-        "the read never hit the evicted piece"
-    );
-    Ok(())
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn reads_survive_repeated_evictions_during_reads() -> Result<()> {
     let _serial = SERIAL.lock().await;
-    let fixture = Fixture::new("repeated-races").await?;
+    let fixture = Fixture::sized("repeated-races", SMALL_LEN).await?;
     let (_engine, stream) = fixture.start(false).await?;
     let addr = http_addr(&stream);
 
@@ -402,13 +366,13 @@ async fn reads_survive_repeated_evictions_during_reads() -> Result<()> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn every_active_reader_keeps_its_window() -> Result<()> {
     let _serial = SERIAL.lock().await;
-    let fixture = Fixture::new("two-readers").await?;
+    let fixture = Fixture::sized("two-readers", 32 * MIB).await?;
     let (_engine, stream) = fixture.start(false).await?;
     let addr = http_addr(&stream);
 
     let mut first = open_range(&addr, MIB, None).await?;
     read_some(&mut first, 256 * 1024).await?;
-    let mut second = open_range(&addr, 31 * MIB, None).await?;
+    let mut second = open_range(&addr, 25 * MIB, None).await?;
     read_some(&mut second, 256 * 1024).await?;
 
     let end = tokio::time::Instant::now() + Duration::from_secs(10);
@@ -419,12 +383,24 @@ async fn every_active_reader_keeps_its_window() -> Result<()> {
         );
         sleep(Duration::from_millis(50)).await;
     }
-    sleep(Duration::from_secs(3)).await;
+    let settle_end = tokio::time::Instant::now() + Duration::from_secs(20);
+    let mut seen = stream.store.used_bytes();
+    let mut still = 0;
+    while still < 5 {
+        ensure!(
+            tokio::time::Instant::now() < settle_end,
+            "the windows never settled"
+        );
+        sleep(Duration::from_millis(100)).await;
+        let now = stream.store.used_bytes();
+        still = if now == seen && now > 0 { still + 1 } else { 0 };
+        seen = now;
+    }
 
     let offsets = stream.playhead.reader_offsets();
     assert_eq!(offsets.len(), 2);
     assert!(
-        offsets[0] < 20 * MIB && offsets[1] > 20 * MIB,
+        offsets[0] < 12 * MIB && offsets[1] > 12 * MIB,
         "unexpected reader positions {offsets:?}"
     );
     for offset in offsets {

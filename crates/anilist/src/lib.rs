@@ -57,7 +57,11 @@ const BROWSE_RETRY: Duration = Duration::from_secs(8);
 const BROWSE_TRIES: u32 = 20;
 const ART_TRIES: u32 = 4;
 const ART_RETRY: Duration = Duration::from_secs(10);
-const ART_BURST: Duration = Duration::from_millis(250);
+const ART_BURST: Duration = if cfg!(test) {
+    Duration::from_millis(40)
+} else {
+    Duration::from_millis(250)
+};
 const AIRED_GRACE: i64 = 15 * 60;
 const EPISODES_GRACE: i64 = 3 * 3600;
 const COALESCE: Duration = Duration::from_millis(30);

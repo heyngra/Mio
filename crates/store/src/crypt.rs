@@ -175,16 +175,11 @@ mod tests {
     }
 
     #[test]
-    fn seal_and_open_round_trip() {
+    fn seal_and_open_round_trip_and_two_seals_differ() {
         let key = [7u8; 32];
         let sealed = seal(&key, "hello 日本語".as_bytes()).unwrap();
         assert_ne!(&sealed[HEADER_LEN..], "hello 日本語".as_bytes());
         assert_eq!(open(&key, &sealed).unwrap(), "hello 日本語".as_bytes());
-    }
-
-    #[test]
-    fn two_seals_of_the_same_text_differ() {
-        let key = [7u8; 32];
         assert_ne!(seal(&key, b"same").unwrap(), seal(&key, b"same").unwrap());
     }
 

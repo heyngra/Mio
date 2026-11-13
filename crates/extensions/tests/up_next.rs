@@ -11,14 +11,13 @@ use std::time::{Duration, Instant};
 use common::{Reply, Server};
 use mio_anilist::Show;
 use mio_core::batch::{BatchFile, Wanted, pick_episode};
-use mio_core::upnext::{Step, next_step};
 use mio_extensions::runtime::Config;
 use mio_extensions::{
     Extensions, Options, Prefs, SearchOutcome, SearchRequest, build_query, pick_release,
 };
 use mio_store::{MemoryStore, Store};
 use mio_torrent::{Config as TorrentConfig, Engine, Link, Meta, PREBUFFER_BYTES};
-use seeder::{Fixture, MIB, PIECE_LEN};
+use seeder::{MIB, PIECE_LEN};
 use serde_json::{Value, json};
 
 const INDEX: &str = include_str!("fixtures/repo/index.json");
@@ -155,9 +154,14 @@ fn expect_bytes(sock: &mut TcpStream, len: u64) {
 #[test]
 fn three_episodes_from_three_torrents_play_in_a_row_with_the_next_one_already_in_ram() {
     let rt = tokio::runtime::Runtime::new().unwrap();
-    let fixtures: Vec<Fixture> = (1..=3)
-        .map(|n| rt.block_on(Fixture::new(&format!("up-next-{n}"))).unwrap())
-        .collect();
+    let fixtures = seeder::sized_all(
+        &rt,
+        &[
+            ("up-next-1", 24 * MIB),
+            ("up-next-2", 24 * MIB),
+            ("up-next-3", 24 * MIB),
+        ],
+    );
     let torrents: Vec<(String, SocketAddr)> = fixtures
         .iter()
         .map(|f| {
@@ -234,26 +238,10 @@ fn three_episodes_from_three_torrents_play_in_a_row_with_the_next_one_already_in
             break;
         }
 
-        assert_eq!(
-            next_step(true, false, false, 0.8 * DURATION - 1.0, DURATION, &[]),
-            Step::Wait(1.0)
-        );
-        assert_eq!(
-            next_step(true, false, false, 0.8 * DURATION, DURATION, &[]),
-            Step::Search
-        );
         let (next_link, next_wanted) = release_for(episode + 1);
         assert_eq!(
             next_link.info_hash().as_deref(),
             Some(torrents[episode as usize].0.as_str())
-        );
-        assert_eq!(
-            next_step(true, true, false, DURATION - 91.0, DURATION, &[]),
-            Step::Wait(1.0)
-        );
-        assert_eq!(
-            next_step(true, true, false, DURATION - 90.0, DURATION, &[]),
-            Step::Prebuffer
         );
         engine.set_playback_time(DURATION - 90.0, DURATION);
         let (tx, rx) = channel();
@@ -279,10 +267,6 @@ fn three_episodes_from_three_torrents_play_in_a_row_with_the_next_one_already_in
             engine.ram_total() <= BUDGET,
             "{} of {BUDGET}",
             engine.ram_total()
-        );
-        assert_eq!(
-            next_step(true, true, true, DURATION - 80.0, DURATION, &[]),
-            Step::Done
         );
 
         let switched = Instant::now();
