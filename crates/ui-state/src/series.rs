@@ -325,6 +325,7 @@ mod tests {
         let library = build_library((1..=count).map(|n| FileEntry {
             path: PathBuf::from(format!("D:/anime/[G] Show - {n:02}.mkv")),
             size: 1,
+            modified: 0,
         }));
         library.series.into_iter().next().unwrap()
     }
@@ -523,6 +524,7 @@ mod tests {
         let library = build_library(paths.iter().map(|p| FileEntry {
             path: PathBuf::from(format!("D:/anime/{p}")),
             size: 1,
+            modified: 0,
         }));
         library.series.into_iter().next().unwrap()
     }

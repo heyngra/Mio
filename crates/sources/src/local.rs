@@ -92,6 +92,13 @@ pub fn list_dir(dir: &Path) -> Result<Vec<DirEntry>> {
     Ok(entries)
 }
 
+fn modified_secs(meta: &fs::Metadata) -> i64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
 pub fn scan_videos(root: &Path, max_depth: usize) -> Vec<FileEntry> {
     let mut found = Vec::new();
     let mut stack = vec![(root.to_path_buf(), 0usize)];
@@ -124,6 +131,7 @@ pub fn scan_videos(root: &Path, max_depth: usize) -> Vec<FileEntry> {
                 found.push(FileEntry {
                     path,
                     size: meta.len(),
+                    modified: modified_secs(&meta),
                 });
             }
         }

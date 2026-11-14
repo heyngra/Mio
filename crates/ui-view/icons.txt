@@ -114,6 +114,7 @@ chevron-up
 sliders-vertical
 maximize
 undo-2
+unlink
 eye
 key-round
 list-filter

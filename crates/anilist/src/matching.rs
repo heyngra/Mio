@@ -275,6 +275,7 @@ mod tests {
         build_library(names.iter().map(|n| FileEntry {
             path: PathBuf::from(n),
             size: 1,
+            modified: 0,
         }))
         .series
     }

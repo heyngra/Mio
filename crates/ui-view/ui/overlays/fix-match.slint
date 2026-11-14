@@ -1,0 +1,316 @@
+import { Theme, Focus } from "../theme.slint";
+import { DialogCard } from "../components/dialog.slint";
+import { Button } from "../components/button.slint";
+import { Tag } from "../components/tag.slint";
+import { Icon } from "../components/icon.slint";
+import { Icons } from "../icons.slint";
+import { FocusRing } from "../components/focus-ring.slint";
+
+export struct MatchRow {
+    title: string,
+    romaji: string,
+    cover: image,
+    c1: color,
+    c2: color,
+    initials: string,
+    tags: [string],
+    fits: string,
+    current: bool,
+}
+
+export global FixMatch {
+    in property <bool> open;
+    in property <string> title;
+    in property <string> place;
+    in property <string> query;
+    in property <string> note;
+    in property <bool> osk;
+    in property <[MatchRow]> rows;
+    in property <int> part: 0;
+    in property <int> selected: -1;
+    callback field-tapped();
+    callback row-picked(int);
+    callback use-picked(int);
+    callback plain();
+    callback cancel();
+    callback osk-typed(string);
+    callback osk-close();
+}
+
+export component FixMatchSheet inherits Rectangle {
+    private property <length> pad: 28px;
+    private property <length> row-step: 104px;
+    private property <length> list-y: 208px;
+    private property <length> bottom: FixMatch.osk ? Theme.osk-h + 16px : 60px;
+
+    Rectangle {
+        background: Theme.scrim;
+        TouchArea {
+            clicked => {
+                FixMatch.cancel();
+            }
+        }
+    }
+    card := DialogCard {
+        x: (parent.width - self.width) / 2;
+        y: FixMatch.osk ? 24px : 60px;
+        width: min(820px, parent.width - 32px);
+        height: parent.height - self.y - root.bottom;
+        TouchArea { }
+        Text {
+            x: root.pad;
+            y: root.pad;
+            height: 21.6px;
+            text: @tr("Fix match");
+            color: Theme.dim;
+            font-size: 16px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        Text {
+            x: root.pad;
+            y: root.pad + 25px;
+            width: parent.width - 2 * root.pad - 64px;
+            height: 35px;
+            text: FixMatch.title;
+            color: Theme.text;
+            font-size: 26px;
+            font-weight: 700;
+            letter-spacing: -0.2px;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        HorizontalLayout {
+            x: root.pad;
+            y: root.pad + 66px;
+            width: parent.width - 2 * root.pad - 64px;
+            height: 20px;
+            spacing: 8px;
+            alignment: start;
+            Icon {
+                y: 2px;
+                source: Icons.hard-drive;
+                tint: Theme.dim;
+                size: 16px;
+            }
+            Text {
+                text: FixMatch.place;
+                color: Theme.dim;
+                font-size: 14px;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+        }
+        Rectangle {
+            x: parent.width - root.pad - self.width;
+            y: root.pad + 18px;
+            width: 52px;
+            height: 52px;
+            border-radius: 26px;
+            background: close-area.pressed ? Theme.surface-3 : Theme.surface-2;
+            border-width: 1px;
+            border-color: Theme.line;
+            Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                source: Icons.x;
+                tint: Theme.text;
+                size: 22px;
+            }
+            close-area := TouchArea {
+                accessible-role: button;
+                accessible-label: "Close";
+                clicked => {
+                    FixMatch.cancel();
+                }
+            }
+        }
+        Rectangle {
+            x: root.pad;
+            y: root.pad + 107px;
+            width: parent.width - 2 * root.pad;
+            height: 56px;
+            border-radius: 16px;
+            background: Theme.surface;
+            border-width: 1.6px;
+            border-color: FixMatch.part == 0 ? Theme.accent : Theme.line;
+            Icon {
+                x: 20px;
+                y: (parent.height - self.height) / 2;
+                source: Icons.search;
+                tint: Theme.dim;
+                size: 20px;
+            }
+            query := Text {
+                x: 52px;
+                y: 0px;
+                width: min(self.preferred-width, parent.width - 52px - hint.preferred-width - 40px);
+                height: parent.height;
+                text: FixMatch.query;
+                color: Theme.text;
+                font-size: 18px;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            if FixMatch.part == 0: Rectangle {
+                x: query.x + query.width + 2px;
+                y: (parent.height - self.height) / 2;
+                width: 2px;
+                height: 24px;
+                background: Theme.accent;
+            }
+            hint := Text {
+                x: parent.width - self.width - 20px;
+                y: 0px;
+                width: self.preferred-width;
+                height: parent.height;
+                text: @tr("or an AniList link");
+                color: Theme.faint;
+                font-size: 14px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            TouchArea {
+                clicked => {
+                    FixMatch.field-tapped();
+                }
+            }
+        }
+        if FixMatch.note != "": Text {
+            x: root.pad;
+            y: root.list-y + 16px;
+            width: parent.width - 2 * root.pad;
+            height: 24px;
+            text: FixMatch.note;
+            color: Theme.dim;
+            font-size: 16px;
+            horizontal-alignment: center;
+        }
+        list := Flickable {
+            x: root.pad;
+            y: root.list-y;
+            width: parent.width - 2 * root.pad;
+            height: parent.height - root.list-y - 100px;
+            content-height: FixMatch.rows.length * root.row-step;
+            for row[i] in FixMatch.rows: Rectangle {
+                x: 0px;
+                y: i * root.row-step;
+                width: parent.width;
+                height: root.row-step - 4px;
+                border-radius: 16px;
+                background: i == FixMatch.selected && FixMatch.part == 1 ? Theme.accent-soft : row-area.has-hover ? Theme.surface-2 : transparent;
+                border-width: 1px;
+                border-color: i == FixMatch.selected && FixMatch.part == 1 ? Theme.accent.with-alpha(0.45) : transparent;
+                row-area := TouchArea {
+                    clicked => {
+                        FixMatch.row-picked(i);
+                    }
+                }
+                Rectangle {
+                    x: 14px;
+                    y: (parent.height - self.height) / 2;
+                    width: 54px;
+                    height: 76px;
+                    border-radius: 9px;
+                    clip: true;
+                    background: @linear-gradient(135deg, row.c1 0%, row.c2 100%);
+                    if row.cover.width > 0: Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: row.cover;
+                        image-fit: cover;
+                    }
+                    if row.cover.width <= 0: Text {
+                        text: row.initials;
+                        color: #ffffff60;
+                        font-size: 18px;
+                        font-weight: 800;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                VerticalLayout {
+                    x: 84px;
+                    width: parent.width - 84px - 160px;
+                    alignment: center;
+                    spacing: 3px;
+                    Text {
+                        text: row.title;
+                        color: Theme.text;
+                        font-size: 17px;
+                        font-weight: 700;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: row.romaji;
+                        color: Theme.dim;
+                        font-size: 14px;
+                        overflow: elide;
+                    }
+                    HorizontalLayout {
+                        padding-top: 5px;
+                        spacing: 8px;
+                        alignment: start;
+                        for tag in row.tags: Tag {
+                            text: tag;
+                        }
+                        if row.fits != "": Tag {
+                            text: row.fits;
+                            kind: "ok";
+                        }
+                    }
+                }
+                if row.current && !(i == FixMatch.selected && FixMatch.part == 1): Tag {
+                    x: parent.width - self.width - 18px;
+                    y: (parent.height - self.height) / 2;
+                    text: @tr("Current match");
+                    kind: "accent";
+                }
+                if i == FixMatch.selected && FixMatch.part == 1: Button {
+                    x: parent.width - self.width - 18px;
+                    y: (parent.height - self.height) / 2;
+                    text: @tr("Use this");
+                    kind: "primary";
+                    clicked => {
+                        FixMatch.use-picked(i);
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            x: root.pad;
+            y: parent.height - 24px - 52px;
+            width: parent.width - 2 * root.pad;
+            height: 52px;
+            spacing: 12px;
+            Button {
+                text: @tr("Show as plain files");
+                icon: Icons.unlink;
+                focused: FixMatch.part == 2;
+                clicked => {
+                    FixMatch.plain();
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+            Button {
+                text: @tr("Cancel");
+                kind: "ghost";
+                focused: FixMatch.part == 3;
+                clicked => {
+                    FixMatch.cancel();
+                }
+            }
+        }
+    }
+    private property <length> ring-top: FixMatch.selected * root.row-step;
+    changed selected => {
+        if root.ring-top < -list.content-y {
+            list.content-y = -root.ring-top;
+        } else if root.ring-top + root.row-step > -list.content-y + list.height {
+            list.content-y = -(root.ring-top + root.row-step - list.height);
+        }
+    }
+    private property <int> selected: FixMatch.selected;
+}

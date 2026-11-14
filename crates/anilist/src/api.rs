@@ -9,6 +9,7 @@ use crate::matching::Candidate;
 use crate::model::{Character, EpisodeInfo, Related, Show, plain_description};
 
 const WEEK: i64 = 7 * 86_400;
+const RECOMMENDED: u32 = 12;
 const SEARCH_FIELDS: &str =
     "id format episodes seasonYear title { romaji english native } synonyms";
 const CARD_FIELDS: &str = "id idMal format status episodes duration season seasonYear averageScore popularity favourites genres isAdult
@@ -18,7 +19,7 @@ const DETAIL_FIELDS: &str = "id idMal format status episodes duration season sea
     title { romaji english native } description(asHtml: false) coverImage { large } bannerImage
     studios(isMain: true) { nodes { name } } nextAiringEpisode { episode airingAt }
     streamingEpisodes { title thumbnail }
-    relations { edges { relationType node { id type format status episodes seasonYear
+    relations { edges { relationType node { id type format status episodes season seasonYear
         title { romaji english native } coverImage { large } } } }
     characters(sort: [ROLE, RELEVANCE], perPage: 18) { edges { role node { name { full } image { medium } }
         voiceActors(language: JAPANESE, sort: RELEVANCE) { name { full } } } }";
@@ -170,6 +171,26 @@ fn fill_last_aired(http: &mut Http, shows: &mut [Show], now: i64) {
             .zip(aired["airingAt"].as_i64())
             .map(|(episode, time)| (episode as u32, time));
     }
+}
+
+pub fn recommended(http: &mut Http, id: i64, now: i64) -> Result<Vec<Show>> {
+    let query = format!(
+        "query ($id: Int) {{ Media(id: $id, type: ANIME) {{ recommendations(sort: [RATING_DESC], perPage: {RECOMMENDED}) {{
+        nodes {{ mediaRecommendation {{ {CARD_FIELDS} }} }} }} }} }}"
+    );
+    let data = http.anilist(&query, json!({ "id": id }))?;
+    Ok(recommended_shows(&data, now))
+}
+
+fn recommended_shows(data: &Value, now: i64) -> Vec<Show> {
+    data["Media"]["recommendations"]["nodes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|n| &n["mediaRecommendation"])
+        .filter(|m| m["id"].as_i64().is_some() && !m["isAdult"].as_bool().unwrap_or(false))
+        .map(|m| show(m, now))
+        .collect()
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, serde::Serialize, Deserialize)]
@@ -436,6 +457,20 @@ mod tests {
         );
         assert_eq!(streaming_title("Episode 12"), Some((12, "")));
         assert_eq!(streaming_title("Special"), None);
+    }
+
+    #[test]
+    fn recommendations_skip_missing_and_adult_entries() {
+        let data = json!({ "Media": { "recommendations": { "nodes": [
+            { "mediaRecommendation": { "id": 108465, "format": "TV", "episodes": 11,
+                "title": { "romaji": "Mushoku Tensei" } } },
+            { "mediaRecommendation": null },
+            { "mediaRecommendation": { "id": 9, "isAdult": true, "title": { "romaji": "X" } } }
+        ] } } });
+        let shows = recommended_shows(&data, 3);
+        assert_eq!(shows.len(), 1);
+        assert_eq!(shows[0].id, 108465);
+        assert_eq!(shows[0].episodes, Some(11));
     }
 
     #[test]

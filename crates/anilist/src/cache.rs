@@ -46,6 +46,18 @@ pub(crate) fn shelves_blob(key: &str) -> String {
     format!("al-h-{key}")
 }
 
+pub(crate) const RECOMMENDED_TTL: i64 = 7 * 86_400;
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct Recommended {
+    pub(crate) at: i64,
+    pub(crate) shows: Vec<Show>,
+}
+
+pub(crate) fn recommended_blob(id: i64) -> String {
+    format!("al-r-{id}")
+}
+
 pub(crate) fn week_blob(from: i64) -> String {
     format!("al-w-{from}")
 }

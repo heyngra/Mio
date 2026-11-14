@@ -244,7 +244,11 @@ impl App {
                 play: false,
                 tab: state.tab,
                 note: match state.tab {
-                    1 => self.tab_note(1, show, show.map_or(0, |s| s.related.len())),
+                    1 => self.tab_note(
+                        1,
+                        show,
+                        show.map_or(0, |s| self.related_rows(s).iter().sum()),
+                    ),
                     2 => self.tab_note(2, show, show.map_or(0, |s| s.characters.len())),
                     _ => "",
                 }
@@ -298,6 +302,13 @@ impl App {
             related: ModelRc::new(VecModel::from(
                 show.map_or_else(Vec::new, |s| self.related_cards(s)),
             )),
+            related_hl: show
+                .and_then(|s| s.related.iter().position(|r| r.relation == "SEQUEL"))
+                .map_or(-1, |i| i as i32),
+            recommended: ModelRc::new(VecModel::from(
+                show.filter(|_| p.tab == 1)
+                    .map_or_else(Vec::new, |s| self.recommended_cards(s.id)),
+            )),
             characters: ModelRc::new(VecModel::from(
                 show.map_or_else(Vec::new, |s| self.character_data(s)),
             )),
@@ -326,7 +337,7 @@ impl App {
             .and_then(|s| self.library.series.get(s.index))
             .and_then(|s| self.meta.data.series(s));
         match tab {
-            1 => show.map_or(0, |s| s.related.len()),
+            1 => show.map_or(0, |s| self.related_rows(s).iter().sum()),
             2 => show.map_or(0, |s| s.characters.len()),
             3 => self
                 .series
@@ -393,8 +404,7 @@ impl App {
             .as_ref()
             .and_then(|s| self.library.series.get(s.index))
             .and_then(|s| self.meta.data.series(s))
-            .and_then(|s| s.related.get(index))
-            .map(|r| r.show.id);
+            .and_then(|s| self.related_id(s, index));
         if let Some(state) = self.series.as_mut() {
             state.focus = SeriesFocus::Episodes;
             state.other.select(index);
@@ -420,6 +430,14 @@ impl App {
             let state = self.series.as_ref()?;
             (state.tab, self.series_tab_len(state.tab))
         };
+        let rows = self
+            .series
+            .as_ref()
+            .filter(|_| tab == 1)
+            .and_then(|s| self.library.series.get(s.index))
+            .and_then(|s| self.meta.data.series(s))
+            .map(|s| self.related_rows(s))
+            .unwrap_or_default();
         let cols = if tab == 3 {
             1
         } else {
@@ -434,6 +452,10 @@ impl App {
                 return None;
             }
             Key::Escape | Key::Backspace => return Some(Action::Back),
+            key if tab == 1 => match crate::grid::rows_step(state.other.index(), &rows, key) {
+                Some(next) => state.other.select(next),
+                None => state.focus = SeriesFocus::Tabs,
+            },
             key => match crate::grid::grid_step(state.other.index(), len, cols, key) {
                 Some(next) => state.other.select(next),
                 None => state.focus = SeriesFocus::Tabs,
@@ -461,6 +483,7 @@ impl App {
                 })
                 .unwrap_or_else(|| "This PC".to_string());
             out.push(SourceData {
+                local: true,
                 title: name.into(),
                 subtitle: format!(
                     "{} · {} {}",
@@ -475,26 +498,53 @@ impl App {
                 .into(),
             });
         }
-        if self.has_sources() {
-            let show = self.meta.data.series(series);
-            let names = show
-                .and_then(|s| self.find.answered.get(&s.id))
-                .cloned()
-                .unwrap_or_else(|| self.enabled_source_names());
-            let episodes = show
-                .and_then(|s| s.episodes)
-                .unwrap_or(series.episodes.len() as u32);
-            out.push(SourceData {
-                title: "Torrent sources".into(),
-                subtitle: format!("{} · {episodes} episodes", names.join(", ")).into(),
-            });
-        } else {
-            out.push(SourceData {
+        let show = self.meta.data.series(series);
+        out.push(
+            self.torrent_source(
+                show.map(|s| s.id),
+                show.and_then(|s| s.episodes)
+                    .unwrap_or(series.episodes.len() as u32),
+            ),
+        );
+        out
+    }
+
+    pub(crate) fn torrent_source(&self, show: Option<i64>, episodes: u32) -> SourceData {
+        if !self.has_sources() {
+            return SourceData {
                 title: "No torrent sources".into(),
                 subtitle: "Add one in Settings → Extensions".into(),
-            });
+                local: false,
+            };
         }
-        out
+        let names = show
+            .and_then(|id| self.find.answered.get(&id))
+            .cloned()
+            .unwrap_or_else(|| self.enabled_source_names());
+        SourceData {
+            title: "Torrent sources".into(),
+            subtitle: format!("{} · {episodes} episodes", names.join(", ")).into(),
+            local: false,
+        }
+    }
+
+    pub(crate) fn action_order(&self, show: Option<i64>, local: bool) -> Vec<usize> {
+        let account = show.is_some() && !self.list_accounts().is_empty();
+        let mut order = Vec::new();
+        if local {
+            order.push(0);
+        }
+        if local || account {
+            order.push(1);
+        }
+        if show.is_some_and(|id| account && self.list_entry(id).is_some()) {
+            order.push(4);
+        }
+        if show.is_some_and(|id| self.favourite_state(id) > 0) {
+            order.push(5);
+        }
+        order.extend([2, 3]);
+        order
     }
 
     pub(crate) fn series_source_picked(&mut self, index: usize) {
@@ -519,15 +569,7 @@ impl App {
             .and_then(|s| self.library.series.get(s.index))
             .and_then(|s| self.meta.data.series(s))
             .map(|s| s.id);
-        let mut order = vec![0, 1];
-        if show.is_some_and(|id| !self.list_accounts().is_empty() && self.list_entry(id).is_some())
-        {
-            order.push(4);
-        }
-        if show.is_some_and(|id| self.favourite_state(id) > 0) {
-            order.push(5);
-        }
-        order.push(3);
+        let order = self.action_order(show, true);
         let key = {
             let Some(state) = self.series.as_mut() else {
                 return Some(Action::Back);
@@ -614,11 +656,7 @@ impl App {
                     self.open_extensions_settings();
                 }
             }
-            3 => {
-                let title = series.title.clone();
-                let index = state.index;
-                self.open_mark_watched(&title, index);
-            }
+            3 => self.open_series_menu(),
             _ => {
                 self.sync_series();
             }
@@ -678,19 +716,53 @@ impl App {
         self.handle(Action::Back);
     }
 
-    pub(super) fn open_mark_watched(&mut self, title: &str, index: usize) {
+    pub(crate) fn open_mark_watched(&mut self, title: &str, action: Action) {
         self.overlays.push_modal(
             Modal::new(
                 Kind::Info,
                 "circle-check",
                 format!("Mark {title} as watched?"),
                 "Mark all watched",
-                Some(Action::MarkSeriesWatched(index)),
+                Some(action),
             )
             .secondary("Cancel", None)
             .key("mark-watched"),
         );
         self.sync_overlays();
+    }
+
+    pub(crate) fn mark_show_watched(&mut self, show: i64) {
+        let Some((count, title)) = self.meta.data.by_id(show).map(|s| {
+            (
+                super::super::preview::episode_count(s),
+                s.title().to_owned(),
+            )
+        }) else {
+            return;
+        };
+        let now = mio_util::time::unix_now();
+        for episode in 1..=count as u32 {
+            let key = mio_core::media::MediaKey::al(show, episode);
+            let duration = self
+                .store
+                .watch(&key)
+                .ok()
+                .flatten()
+                .map_or(0.0, |r| r.duration)
+                .max(1.0);
+            let record = mio_store::WatchRecord {
+                key,
+                title: title.clone(),
+                position: duration,
+                duration,
+                updated_at: now,
+            };
+            if self.store.save_watch(&record).is_err() {
+                self.save_failed = true;
+            }
+        }
+        self.rebuild_home();
+        self.show_screen();
     }
 
     pub(crate) fn mark_series_watched(&mut self, index: usize) {
@@ -744,7 +816,7 @@ pub(super) enum SeriesKey {
     Episode,
 }
 
-pub(super) fn next_action(from: usize, forward: bool, order: &[usize]) -> usize {
+pub(crate) fn next_action(from: usize, forward: bool, order: &[usize]) -> usize {
     let at = order.iter().position(|a| *a == from).unwrap_or(0);
     let len = order.len();
     order[if forward {
@@ -876,6 +948,7 @@ mod tests {
         let library = build_library((1..=3).map(|n| FileEntry {
             path: PathBuf::from(format!("D:/anime/[G] Show - {n:02}.mkv")),
             size: 1,
+            modified: 0,
         }));
         library.series.into_iter().next().unwrap()
     }

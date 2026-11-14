@@ -375,6 +375,7 @@ pub(crate) const ICONS: &[(&str, &[u8], bool)] = &[
     ),
     ("tv", include_bytes!("../ui/icons/tv.svg"), false),
     ("undo-2", include_bytes!("../ui/icons/undo-2.svg"), false),
+    ("unlink", include_bytes!("../ui/icons/unlink.svg"), false),
     ("upload", include_bytes!("../ui/icons/upload.svg"), false),
     ("usb", include_bytes!("../ui/icons/usb.svg"), false),
     (

@@ -49,6 +49,7 @@ mod editui;
 mod extensionsui;
 mod field;
 mod findui;
+mod fixmatch;
 mod latest;
 mod libmenu;
 mod listhome;
@@ -569,6 +570,11 @@ impl App {
         self.rebuild_library();
         self.rebuild_home();
         self.show_screen();
+        self.meta.data.set_overrides(crate::rematch::overrides(
+            self.store
+                .settings_with_prefix(crate::rematch::PREFIX)
+                .unwrap_or_default(),
+        ));
         self.meta.data.lookup(&self.library);
         self.refresh_keys();
         self.keep_meta_fresh();
@@ -1499,6 +1505,7 @@ impl App {
         match action {
             Action::Play { path, series } => self.start(path, series),
             Action::MarkSeriesWatched(index) => self.mark_series_watched(index),
+            Action::MarkShowWatched(id) => self.mark_show_watched(id),
             Action::OpenShow(id) => self.open_show(id),
             Action::Find {
                 show,
@@ -1563,6 +1570,7 @@ impl App {
             | Action::Find { .. }
             | Action::OpenShow(..)
             | Action::MarkSeriesWatched(..)
+            | Action::MarkShowWatched(..)
             | Action::OpenBrowser(..)
             | Action::LoadSubtitle(..)
             | Action::SelectLayout(..)

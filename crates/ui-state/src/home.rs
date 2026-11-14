@@ -9,12 +9,14 @@ use crate::screen::Action;
 
 mod cards;
 use self::cards::{
-    day_group, folder_shelves, hero_for, library_hero, record_card, record_title, stream_label,
+    day_group, folder_shelves, hero_for, library_hero, recently_added, record_card, record_title,
+    stream_label,
 };
 pub use self::cards::{find_series, watching};
 pub use self::cards::{format_of, series_card};
 
 const CONTINUE_LIMIT: usize = 12;
+const RECENT_LIMIT: usize = 20;
 const HERO_BUTTONS: usize = 2;
 pub const HERO_SLIDES: usize = 6;
 
@@ -290,6 +292,7 @@ impl HomeState {
         }
         let all: Vec<usize> = (0..library.series.len()).collect();
         shelves.extend(folder_shelves(library, folders, &all));
+        shelves.extend(recently_added(library));
         let slide = previous
             .filter(|p| p.slides.len() == slides.len())
             .map_or(0, |p| p.slide);
@@ -569,6 +572,7 @@ mod tests {
             .map(|n| FileEntry {
                 path: PathBuf::from(format!("D:/anime/{n}")),
                 size: 1,
+                modified: 0,
             }),
         )
     }
@@ -673,6 +677,7 @@ mod tests {
                 .map(|p| FileEntry {
                     path: PathBuf::from(p),
                     size: 1,
+                    modified: 0,
                 }),
         );
         let folders = vec![PathBuf::from("D:/a"), PathBuf::from("E:/b")];
@@ -680,6 +685,36 @@ mod tests {
         let titles: Vec<&str> = two.shelves.iter().map(|s| s.title.as_str()).collect();
         assert_eq!(titles, ["a", "b"]);
         assert_eq!(two.shelves[0].tag, "Read-only");
+    }
+
+    #[test]
+    fn recently_added_lists_shows_by_their_newest_file() {
+        let file = |name: &str, modified: i64| FileEntry {
+            path: PathBuf::from(format!("D:/anime/{name}")),
+            size: 1,
+            modified,
+        };
+        let lib = build_library([
+            file("[G] Alpha - 01.mkv", 50),
+            file("[G] Alpha - 02.mkv", 300),
+            file("[G] Beta - 01.mkv", 200),
+            file("[G] Gamma - 01.mkv", 0),
+        ]);
+        let state = build(&[], &lib);
+        let recent = state.shelves.last().unwrap();
+        assert_eq!(recent.title, "Recently added");
+        let titles: Vec<&str> = recent.cards.iter().map(|c| c.title.as_str()).collect();
+        assert_eq!(titles, ["Alpha", "Beta"]);
+        assert_eq!(recent.cells, [Cell::Series(0), Cell::Series(1)]);
+
+        let many =
+            build_library((0..25).map(|n| file(&format!("[G] Show {n:02} - 01.mkv"), n + 1)));
+        let recent = build(&[], &many).shelves.pop().unwrap();
+        assert_eq!(recent.cells.len(), 20);
+        assert_eq!(recent.cards[0].title, "Show 24");
+
+        let unknown = build(&[], &library());
+        assert!(unknown.shelves.iter().all(|s| s.title != "Recently added"));
     }
 
     #[test]

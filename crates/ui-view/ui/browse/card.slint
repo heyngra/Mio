@@ -91,6 +91,7 @@ export component Poster inherits Rectangle {
     in property <bool> outline;
     in property <length> card-width: 178px;
     in property <bool> holdable: false;
+    in property <bool> accent-meta: false;
     callback clicked();
     callback held();
     width: root.card-width;
@@ -231,9 +232,9 @@ export component Poster inherits Rectangle {
         width: parent.width;
         height: 17.6px;
         text: root.data.meta;
-        color: Theme.dim;
+        color: root.accent-meta ? Theme.accent : Theme.dim;
         font-size: 13px;
-        font-weight: 400;
+        font-weight: root.accent-meta ? 700 : 400;
         overflow: elide;
         vertical-alignment: center;
     }

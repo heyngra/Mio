@@ -41,10 +41,11 @@ import { Picker, PickerSheet } from "overlays/picker.slint";
 import { LibraryMenu, LibraryMenuSheet } from "overlays/library-menu.slint";
 import { StatusFacet, StatusFacetSheet, FacetChip } from "overlays/status-facet.slint";
 import { ListMenu, ListMenuSheet } from "overlays/list-menu.slint";
+import { FixMatch, FixMatchSheet, MatchRow } from "overlays/fix-match.slint";
 import { EditSheet, EditSheetView, EditTab } from "overlays/edit-sheet.slint";
 import { Icons } from "icons.slint";
 
-export { ScreenView, RailItem, OverlayKind, RowData, Palette, Theme, Icons, ToastData, ModalData, StatusData, Focus, Player, Browse, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData, FilterItem, Settings, SettingsPageKind, Onboarding, Choice, TimezoneMap, MapDot, CardMenu, MenuItem, LibraryMenu, Picker, StatusFacet, FacetChip, ListMenu, EditSheet, EditTab, Overlay, TileData, SettingsRowData, SettingsGroupData, SettingsSliders, AccountData, HistoryData, TorrentFileData, SleepRow }
+export { ScreenView, RailItem, OverlayKind, RowData, Palette, Theme, Icons, ToastData, ModalData, StatusData, Focus, Player, Browse, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData, FilterItem, Settings, SettingsPageKind, Onboarding, Choice, TimezoneMap, MapDot, CardMenu, MenuItem, LibraryMenu, FixMatch, MatchRow, Picker, StatusFacet, FacetChip, ListMenu, EditSheet, EditTab, Overlay, TileData, SettingsRowData, SettingsGroupData, SettingsSliders, AccountData, HistoryData, TorrentFileData, SleepRow }
 
 export component AppWindow inherits Window {
     title: "Mio";
@@ -850,6 +851,22 @@ export component AppWindow inherits Window {
         if ListMenu.open: ListMenuSheet {
             width: parent.width;
             height: parent.height;
+        }
+        if FixMatch.open: FixMatchSheet {
+            width: parent.width;
+            height: parent.height;
+        }
+        if FixMatch.open && FixMatch.osk: Osk {
+            go-label: @tr("Done");
+            layout: root.osk-layout;
+            y: parent.height - self.height;
+            width: parent.width;
+            typed(text) => {
+                FixMatch.osk-typed(text);
+            }
+            close => {
+                FixMatch.osk-close();
+            }
         }
         if root.modal-open: Modal {
             width: parent.width;

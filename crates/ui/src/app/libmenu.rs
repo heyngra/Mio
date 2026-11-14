@@ -12,9 +12,18 @@ use crate::screen::{Action, Screen};
 const OPEN: &str = "Open";
 const ADD: &str = "Add to list";
 const DELETE: &str = "Delete";
+const WATCHED: &str = "Mark all watched";
+const FIX: &str = "Fix match";
+
+#[derive(Clone, Copy)]
+enum Target {
+    Card(usize),
+    Series(usize),
+    Preview(i64),
+}
 
 pub(super) struct MenuState {
-    card: usize,
+    target: Target,
     items: Vec<&'static str>,
     focus: usize,
 }
@@ -31,6 +40,8 @@ impl App {
             let glyph = match *label {
                 OPEN => "play",
                 ADD => "list-plus",
+                WATCHED => "circle-check",
+                FIX => "search",
                 _ => "trash-2",
             };
             (*label, glyph, *label == DELETE)
@@ -50,8 +61,13 @@ impl App {
             return;
         };
         self.sync_library_menu();
-        if let Some(choice) = menu.items.get(index) {
-            self.library_card_picked(menu.card, choice);
+        let Some(choice) = menu.items.get(index).copied() else {
+            return;
+        };
+        match menu.target {
+            Target::Card(card) => self.library_card_picked(card, choice),
+            Target::Series(series) => self.series_menu_picked(series, choice),
+            Target::Preview(show) => self.preview_menu_picked(show, choice),
         }
     }
 
@@ -102,11 +118,57 @@ impl App {
         }
         self.sync_library();
         self.modals.library_menu = Some(MenuState {
-            card: index,
+            target: Target::Card(index),
             items,
             focus: 0,
         });
         self.sync_library_menu();
+    }
+
+    pub(super) fn open_series_menu(&mut self) {
+        let target = match self.screen {
+            Screen::Series => match &self.series {
+                Some(state) => Target::Series(state.index),
+                None => return,
+            },
+            Screen::Preview => match &self.preview {
+                Some(preview) => Target::Preview(preview.id),
+                None => return,
+            },
+            _ => return,
+        };
+        let items = match target {
+            Target::Series(_) => vec![WATCHED, FIX],
+            _ => vec![WATCHED],
+        };
+        self.modals.library_menu = Some(MenuState {
+            target,
+            items,
+            focus: 0,
+        });
+        self.sync_library_menu();
+    }
+
+    fn series_menu_picked(&mut self, index: usize, choice: &str) {
+        if choice == FIX {
+            self.open_fix_match(index);
+            return;
+        }
+        if let Some(title) = self.library.series.get(index).map(|s| s.title.clone()) {
+            self.open_mark_watched(&title, Action::MarkSeriesWatched(index));
+        }
+    }
+
+    fn preview_menu_picked(&mut self, show: i64, choice: &str) {
+        if choice != WATCHED {
+            return;
+        }
+        let title = self
+            .meta
+            .data
+            .by_id(show)
+            .map_or_else(String::new, |s| s.title().to_owned());
+        self.open_mark_watched(&title, Action::MarkShowWatched(show));
     }
 
     fn library_card_picked(&mut self, index: usize, choice: &str) {
