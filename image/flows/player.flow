@@ -31,6 +31,32 @@ tap 1798 1032
 until "text:Volume boost"
 key esc
 until "!text:Volume boost"
+pad select
+until text:Faster
+pad down left left left left left a
+pad b
+until !text:Faster text:1×
+key p
+until text:Faster
+key right
+key esc
+until !text:Faster text:1.05×
+pad select
+until text:Faster
+pad down left left left left left a
+pad select
+until !text:Faster "text:SLEEP TIMER" text:1×
+pad down a
+until "!text:SLEEP TIMER" "text:15 min"
+pad select
+pad select
+until "text:SLEEP TIMER"
+pad up a
+until "!text:SLEEP TIMER" "!text:15 min"
+pad select
+pad select
+pad select
+until "!text:SLEEP TIMER" !text:Faster
 player seek 12
 until playing.position>11
 player seek -6

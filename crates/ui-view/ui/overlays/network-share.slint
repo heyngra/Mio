@@ -103,9 +103,30 @@ export component NetworkShareModal inherits Rectangle {
     private property <length> error-y: root.chips-y + 40px + 16px;
     private property <length> buttons-y: root.trust ? 198.8px : root.error != "" ? root.error-y + 24px + 28px : root.chips-y + 40px + 28px;
     private property <length> card-h: root.buttons-y + 52px + root.pad;
-    private property <length> focus-bottom: root.focused <= 1 ? root.rows-y + root.row-step - 16px : root.focused <= 3 ? root.rows-y + 2 * root.row-step - 16px : root.chips-y - 16px;
-    private property <length> centered: (root.height - root.card-h) / 2;
+    private property <bool> above: root.osk && !root.trust;
+    private property <length> shown-h: root.above ? min(root.card-h, root.height - Theme.osk-h - 32px) : root.card-h;
+    private property <length> body-h: root.shown-h - (root.card-h - root.buttons-y + 28px) - root.rows-y;
+    private property <int> focus-row: root.focused <= 1 ? 0 : root.focused <= 3 ? 1 : root.focused == 4 ? 2 : root.focused <= 6 ? 3 : -1;
     private property <image> no-icon;
+
+    function reveal() {
+        if (root.focus-row < 0) {
+            return;
+        }
+        let top = root.focus-row * root.row-step;
+        let bottom = top + (root.focus-row == 3 ? 44px : 81.6px);
+        if (top < -body.content-y) {
+            body.content-y = -top;
+        } else if (bottom > -body.content-y + body.height) {
+            body.content-y = -(bottom - body.height);
+        }
+    }
+    changed focused => {
+        root.reveal();
+    }
+    changed body-h => {
+        root.reveal();
+    }
 
     Rectangle {
         x: 0px;
@@ -121,9 +142,9 @@ export component NetworkShareModal inherits Rectangle {
     }
     DialogCard {
         x: (parent.width - self.width) / 2;
-        y: root.osk && !root.trust ? max(16px, min(root.centered, root.height - 412.8px - 16px - root.focus-bottom)) : root.centered;
+        y: root.above ? min((root.height - root.shown-h) / 2, root.height - Theme.osk-h - 16px - root.shown-h) : (root.height - root.card-h) / 2;
         width: 720px;
-        height: root.card-h;
+        height: root.shown-h;
         TouchArea { }
         Text {
             x: root.pad;
@@ -175,133 +196,142 @@ export component NetworkShareModal inherits Rectangle {
                 vertical-alignment: center;
             }
         }
-        if !root.trust: ShareField {
-            x: root.pad;
+        body := Flickable {
+            x: 0px;
             y: root.rows-y;
-            width: parent.width - 2 * root.pad - 110px - 12.8px;
-            height: 81.6px;
-            label: @tr("ADDRESS");
-            text: root.address;
-            icon: Icons.server;
-            focused: root.focused == 0;
-            tapped => {
-                root.field-tapped(0);
-            }
-        }
-        if !root.trust: ShareField {
-            x: parent.width - root.pad - 110px;
-            y: root.rows-y;
-            width: 110px;
-            height: 81.6px;
-            label: @tr("PORT");
-            text: root.port;
-            focused: root.focused == 1;
-            tapped => {
-                root.field-tapped(1);
-            }
-        }
-        if !root.trust: ShareField {
-            x: root.pad;
-            y: root.rows-y + root.row-step;
-            width: (parent.width - 2 * root.pad - 12.8px) / 2;
-            height: 81.6px;
-            label: @tr("USER");
-            text: root.user;
-            icon: Icons.user-round;
-            focused: root.focused == 2;
-            tapped => {
-                root.field-tapped(2);
-            }
-        }
-        if !root.trust: ShareField {
-            x: root.pad + (parent.width - 2 * root.pad + 12.8px) / 2;
-            y: root.rows-y + root.row-step;
-            width: (parent.width - 2 * root.pad - 12.8px) / 2;
-            height: 81.6px;
-            label: root.key-name != "" ? @tr("PASSPHRASE") : @tr("PASSWORD");
-            text: root.password;
-            icon: Icons.lock;
-            secret: true;
-            focused: root.focused == 3;
-            tapped => {
-                root.field-tapped(3);
-            }
-        }
-        if !root.trust: ShareField {
-            x: root.pad;
-            y: root.rows-y + 2 * root.row-step;
-            width: parent.width - 2 * root.pad;
-            height: 81.6px;
-            label: @tr("FOLDER");
-            text: root.folder;
-            placeholder: @tr("Home folder");
-            icon: Icons.folder;
-            focused: root.focused == 4;
-            tapped => {
-                root.field-tapped(4);
-            }
-        }
-        if !root.trust: HorizontalLayout {
-            x: root.pad;
-            y: root.chips-y;
-            width: parent.width - 2 * root.pad;
-            height: 40px;
-            spacing: 12.8px;
-            alignment: start;
-            Chip {
-                text: root.key-name != "" ? root.key-name : @tr("Use a key file from a drive");
-                icon: Icons.key-round;
-                icon-size: 16px;
-                on: root.key-name != "";
-                FocusRing {
-                    active: root.focused == 5;
-                    radius: 20px;
-                }
-                clicked => {
-                    root.key-chip();
+            width: parent.width;
+            height: root.trust ? 0px : root.body-h;
+            visible: !root.trust;
+            interactive: root.body-h < self.content-height;
+            content-height: root.buttons-y - 28px - root.rows-y;
+            if !root.trust: ShareField {
+                x: root.pad;
+                y: 0px;
+                width: parent.width - 2 * root.pad - 110px - 12.8px;
+                height: 81.6px;
+                label: @tr("ADDRESS");
+                text: root.address;
+                icon: Icons.server;
+                focused: root.focused == 0;
+                tapped => {
+                    root.field-tapped(0);
                 }
             }
-            Chip {
-                text: @tr("Remember on this stick");
-                icon: Icons.usb;
-                icon-size: 16px;
-                on: root.remember;
-                FocusRing {
-                    active: root.focused == 6;
-                    radius: 20px;
-                }
-                clicked => {
-                    root.remember-chip();
-                }
-            }
-        }
-        if !root.trust && root.error != "": HorizontalLayout {
-            x: root.pad + 2px;
-            y: root.error-y;
-            width: parent.width - 2 * root.pad;
-            height: 24px;
-            spacing: 8px;
-            alignment: start;
-            Rectangle {
-                width: 20px;
-                Icon {
-                    y: (parent.height - self.height) / 2;
-                    source: Icons.triangle-alert;
-                    tint: Theme.danger;
-                    size: 20px;
+            if !root.trust: ShareField {
+                x: parent.width - root.pad - 110px;
+                y: 0px;
+                width: 110px;
+                height: 81.6px;
+                label: @tr("PORT");
+                text: root.port;
+                focused: root.focused == 1;
+                tapped => {
+                    root.field-tapped(1);
                 }
             }
-            Text {
-                text: root.error;
-                color: Theme.danger;
-                font-size: 16px;
-                font-weight: 600;
-                vertical-alignment: center;
+            if !root.trust: ShareField {
+                x: root.pad;
+                y: root.row-step;
+                width: (parent.width - 2 * root.pad - 12.8px) / 2;
+                height: 81.6px;
+                label: @tr("USER");
+                text: root.user;
+                icon: Icons.user-round;
+                focused: root.focused == 2;
+                tapped => {
+                    root.field-tapped(2);
+                }
+            }
+            if !root.trust: ShareField {
+                x: root.pad + (parent.width - 2 * root.pad + 12.8px) / 2;
+                y: root.row-step;
+                width: (parent.width - 2 * root.pad - 12.8px) / 2;
+                height: 81.6px;
+                label: root.key-name != "" ? @tr("PASSPHRASE") : @tr("PASSWORD");
+                text: root.password;
+                icon: Icons.lock;
+                secret: true;
+                focused: root.focused == 3;
+                tapped => {
+                    root.field-tapped(3);
+                }
+            }
+            if !root.trust: ShareField {
+                x: root.pad;
+                y: 2 * root.row-step;
+                width: parent.width - 2 * root.pad;
+                height: 81.6px;
+                label: @tr("FOLDER");
+                text: root.folder;
+                placeholder: @tr("Home folder");
+                icon: Icons.folder;
+                focused: root.focused == 4;
+                tapped => {
+                    root.field-tapped(4);
+                }
+            }
+            if !root.trust: HorizontalLayout {
+                x: root.pad;
+                y: root.chips-y - root.rows-y;
+                width: parent.width - 2 * root.pad;
+                height: 40px;
+                spacing: 12.8px;
+                alignment: start;
+                Chip {
+                    text: root.key-name != "" ? root.key-name : @tr("Use a key file from a drive");
+                    icon: Icons.key-round;
+                    icon-size: 16px;
+                    on: root.key-name != "";
+                    FocusRing {
+                        active: root.focused == 5;
+                        radius: 20px;
+                    }
+                    clicked => {
+                        root.key-chip();
+                    }
+                }
+                Chip {
+                    text: @tr("Remember on this stick");
+                    icon: Icons.usb;
+                    icon-size: 16px;
+                    on: root.remember;
+                    FocusRing {
+                        active: root.focused == 6;
+                        radius: 20px;
+                    }
+                    clicked => {
+                        root.remember-chip();
+                    }
+                }
+            }
+            if !root.trust && root.error != "": HorizontalLayout {
+                x: root.pad + 2px;
+                y: root.error-y - root.rows-y;
+                width: parent.width - 2 * root.pad;
+                height: 24px;
+                spacing: 8px;
+                alignment: start;
+                Rectangle {
+                    width: 20px;
+                    Icon {
+                        y: (parent.height - self.height) / 2;
+                        source: Icons.triangle-alert;
+                        tint: Theme.danger;
+                        size: 20px;
+                    }
+                }
+                Text {
+                    text: root.error;
+                    color: Theme.danger;
+                    font-size: 16px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
             }
         }
         HorizontalLayout {
             x: root.pad;
-            y: root.buttons-y;
+            y: root.shown-h - 52px - root.pad;
             width: parent.width - 2 * root.pad;
             height: 52px;
             spacing: 12px;

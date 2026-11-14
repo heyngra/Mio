@@ -97,7 +97,18 @@ export global Theme {
     out property <length> touch: 48px;
     out property <length> button-h: 52px;
     out property <length> row-h: 64px;
-    out property <length> osk-h: 4 * 56px + 3 * 6px + 2 * gap;
+    in-out property <length> window-h: 1080px;
+    out property <length> osk-key: window-h < 900px ? 48px : 60px;
+    out property <length> osk-h: 72px + 5 * (osk-key + 8px);
+
+    public pure function above-osk(area: length, card: length, focus-bottom: length) -> length {
+        let centered = (area - card) / 2;
+        let whole = area - osk-h - 16px - card;
+        if (whole >= 0px) {
+            return min(centered, whole);
+        }
+        return min(centered, area - osk-h - 16px - focus-bottom);
+    }
 
     in-out property <bool> reduce-motion: false;
     out property <duration> press: reduce-motion ? 0ms : 120ms;

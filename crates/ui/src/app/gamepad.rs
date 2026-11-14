@@ -1,9 +1,10 @@
 use mio_system::pad::{Family, PadButton, PadEvent, PadInfo};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
-use super::App;
+use super::{App, playerui};
 use crate::pad::{
-    HintScene, OskCursor, PadAction, browse_action, family_name, glyph, hints, player_action,
+    BarPopup, HintScene, OskCursor, PadAction, browse_action, family_name, glyph, hints,
+    player_action, view_cycle,
 };
 use crate::screen::Screen;
 use crate::tracks::Menu;
@@ -104,6 +105,7 @@ impl App {
             player_menu: self.view.menu.is_some()
                 || self.view.popup.is_some()
                 || self.live.sleep.card_open(),
+            speed_menu: matches!(self.view.popup, Some(playerui::Popup::Speed(_))),
         };
         let family = self.pads.family;
         if self.pads.shown == Some((scene, family)) {
@@ -187,6 +189,19 @@ impl App {
             Some(PadAction::Episodes) => {
                 self.poke_overlay(false);
                 self.toggle_menu(Menu::Episodes);
+            }
+            Some(PadAction::Speed) => {
+                self.poke_overlay(false);
+                let open = match self.view.popup {
+                    Some(playerui::Popup::Speed(_)) => Some(BarPopup::Speed),
+                    Some(playerui::Popup::Sleep(_)) => Some(BarPopup::Sleep),
+                    None => None,
+                };
+                match view_cycle(open) {
+                    Some(BarPopup::Speed) => self.toggle_speed_menu(),
+                    Some(BarPopup::Sleep) => self.toggle_sleep_menu(),
+                    None => self.close_popup(),
+                }
             }
         }
     }

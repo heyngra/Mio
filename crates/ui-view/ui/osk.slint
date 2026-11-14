@@ -12,13 +12,13 @@ component Key inherits Rectangle {
     in property <bool> on: false;
     in property <bool> cursor: false;
     callback pressed();
-    height: 60px;
+    height: Theme.osk-key;
     border-radius: 14px;
     border-width: root.cursor ? 3px : 0px;
     border-color: Theme.accent;
     Rectangle {
         x: 0px;
-        y: 58px;
+        y: parent.height - 2px;
         width: parent.width;
         height: 2px;
         border-bottom-left-radius: 14px;
@@ -84,7 +84,7 @@ export component Osk inherits Rectangle {
     private property <bool> extra-on: root.extra && root.has-extra && !root.symbols;
     private property <[string]> keys: root.symbols ? root.syms : root.extra-on ? (root.shift ? root.polish-up : root.polish-low) : root.shift ? root.letters-up : root.letters-low;
     private property <[string]> digits: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
-    height: 412.8px;
+    height: Theme.osk-h;
     shift-timer := Timer {
         interval: 350ms;
         running: root.shift-armed;
@@ -209,7 +209,7 @@ export component Osk inherits Rectangle {
             }
         }
         HorizontalLayout {
-            height: 60px;
+            height: Theme.osk-key;
             spacing: 8px;
             alignment: center;
             for d[i] in root.digits: Key {
@@ -223,7 +223,7 @@ export component Osk inherits Rectangle {
             }
         }
         HorizontalLayout {
-            height: 60px;
+            height: Theme.osk-key;
             spacing: 8px;
             alignment: center;
             for i in 10: Key {
@@ -245,7 +245,7 @@ export component Osk inherits Rectangle {
             }
         }
         HorizontalLayout {
-            height: 60px;
+            height: Theme.osk-key;
             spacing: 8px;
             alignment: center;
             Key {
@@ -277,7 +277,7 @@ export component Osk inherits Rectangle {
             }
         }
         HorizontalLayout {
-            height: 60px;
+            height: Theme.osk-key;
             spacing: 8px;
             alignment: center;
             Key {
@@ -325,7 +325,7 @@ export component Osk inherits Rectangle {
             }
         }
         HorizontalLayout {
-            height: 60px;
+            height: Theme.osk-key;
             spacing: 8px;
             alignment: center;
             Key {

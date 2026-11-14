@@ -1,0 +1,58 @@
+import { Theme, Focus } from "../../../crates/ui-view/ui/theme.slint";
+import { Icons } from "../../../crates/ui-view/ui/icons.slint";
+import { Status } from "../../../crates/ui-view/ui/shell/status.slint";
+import { SourcesStep } from "../../../crates/ui-view/ui/onboarding/sources.slint";
+
+import { Osk } from "../../../crates/ui-view/ui/osk.slint";
+
+export component Preview inherits Window {
+    background: Theme.bg;
+    default-font-family: Theme.font-family;
+    changed height => {
+        Theme.window-h = self.height;
+    }
+    init => {
+        Theme.window-h = self.height;
+    }
+
+    SourcesStep {
+        osk: true;
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        labels: ["Keyboard", "Wi-Fi", "Time and titles", "Theme", "Accounts", "Sources", "Library", "Player"];
+        step: 5;
+        value: "https://";
+        stop: 0;
+        rows: [];
+    }
+
+    Rectangle {
+        x: 0px;
+        y: 16px;
+        width: root.width;
+        height: 44px;
+        Status {
+            x: root.width - self.pill-width - 20px;
+            y: 0px;
+            data: {
+                speed: "",
+                not-saving: false,
+                volume-icon: Icons.volume-2,
+                wifi-icon: Icons.wifi,
+                battery-icon: Icons.battery-full,
+                battery-text: "78%",
+                battery-low: false,
+                time: "21:42",
+            };
+        }
+    }
+
+    Osk {
+        x: 0px;
+        y: root.height - self.height;
+        width: root.width;
+        go-label: "Add";
+    }
+}

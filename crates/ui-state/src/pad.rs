@@ -13,6 +13,7 @@ pub enum PadAction {
     Episode(bool),
     Subtitles,
     Episodes,
+    Speed,
 }
 
 fn key(key: Key) -> Option<PadAction> {
@@ -63,7 +64,22 @@ pub fn player_action(button: PadButton) -> Option<PadAction> {
         PadButton::Lt => long(Key::Left),
         PadButton::Rt => long(Key::Right),
         PadButton::Start => Some(PadAction::Quick),
+        PadButton::Select => Some(PadAction::Speed),
         _ => None,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BarPopup {
+    Speed,
+    Sleep,
+}
+
+pub fn view_cycle(open: Option<BarPopup>) -> Option<BarPopup> {
+    match open {
+        None => Some(BarPopup::Speed),
+        Some(BarPopup::Speed) => Some(BarPopup::Sleep),
+        Some(BarPopup::Sleep) => None,
     }
 }
 
@@ -125,6 +141,7 @@ pub struct HintScene {
     pub modal: bool,
     pub keyboard: bool,
     pub player_menu: bool,
+    pub speed_menu: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -157,6 +174,11 @@ pub fn hints(scene: HintScene) -> Vec<Hint> {
         ];
     }
     match scene.screen {
+        Screen::Player if scene.speed_menu => vec![
+            hint(&[PadButton::South], "Select"),
+            hint(&[PadButton::East], "Close"),
+            hint(&[PadButton::Select], "Sleep timer"),
+        ],
         Screen::Player if scene.player_menu => vec![
             hint(&[PadButton::South], "Select"),
             hint(&[PadButton::East], "Close"),
@@ -167,6 +189,7 @@ pub fn hints(scene: HintScene) -> Vec<Hint> {
             hint(&[PadButton::West], "Subtitles"),
             hint(&[PadButton::North], "Episodes"),
             hint(&[PadButton::Lb, PadButton::Rb], "Episode"),
+            hint(&[PadButton::Select], "Speed"),
         ],
         Screen::Home => vec![
             hint(&[PadButton::South], "Play"),
@@ -310,7 +333,7 @@ mod tests {
             Some(PadAction::Episode(false))
         );
         assert_eq!(player_action(PadButton::North), Some(PadAction::Episodes));
-        assert_eq!(player_action(PadButton::Select), None);
+        assert_eq!(player_action(PadButton::Select), Some(PadAction::Speed));
     }
 
     #[test]
@@ -350,6 +373,7 @@ mod tests {
             modal: false,
             keyboard: false,
             player_menu: false,
+            speed_menu: false,
         }
     }
 
@@ -386,6 +410,19 @@ mod tests {
             ..scene(Screen::Player)
         };
         assert_eq!(labels(menu), ["Select", "Close"]);
+        let speed = HintScene {
+            speed_menu: true,
+            ..menu
+        };
+        assert_eq!(labels(speed), ["Select", "Close", "Sleep timer"]);
+        assert_eq!(hints(speed)[2].buttons, [PadButton::Select]);
+    }
+
+    #[test]
+    fn view_opens_speed_then_the_sleep_timer_then_closes() {
+        assert_eq!(view_cycle(None), Some(BarPopup::Speed));
+        assert_eq!(view_cycle(Some(BarPopup::Speed)), Some(BarPopup::Sleep));
+        assert_eq!(view_cycle(Some(BarPopup::Sleep)), None);
     }
 
     #[test]

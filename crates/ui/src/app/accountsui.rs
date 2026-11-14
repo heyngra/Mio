@@ -658,6 +658,17 @@ impl App {
         self.sync_sign_in();
     }
 
+    pub(super) fn sign_in_enter(&mut self) {
+        if self
+            .accounts
+            .run
+            .as_ref()
+            .is_some_and(|r| r.phase >= FAILED)
+        {
+            self.sign_in_retry();
+        }
+    }
+
     pub(super) fn sign_in_retry(&mut self) {
         if let Some(provider) = self.accounts.run.as_ref().map(|r| r.provider) {
             self.start_sign_in(provider);

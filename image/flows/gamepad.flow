@@ -11,6 +11,27 @@ pad lb
 until screen=Settings
 pad select
 until screen=Home
+tap Files
+until screen=Browser "text:Demo Show - 01"
+pad up
+expect "text:Demo Show - 01" "text:Add folder to library"
+pad up
+until "!text:Demo Show - 01" "text:Add network share" "text:Refresh drives" "!text:Add folder to library"
+pad right down
+expect "!text:Demo Show - 01"
+pad down
+expect "!text:Demo Show - 01" "text:Refresh drives"
+pad a
+expect screen=Browser "!text:Demo Show - 01"
+pad up left down down
+until "text:Demo Show - 01"
+key up up
+until "!text:Demo Show - 01"
+key down down
+until "text:Demo Show - 01"
+key up
+key ret
+until screen=Home
 player play /usr/share/mio/testclip-1080p30.mp4
 until screen=Player playing.position>0.2 --timeout 30
 pad a

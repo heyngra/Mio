@@ -1,0 +1,40 @@
+import { Theme } from "../../../crates/ui-view/ui/theme.slint";
+import { Osk } from "../../../crates/ui-view/ui/osk.slint";
+import { NetworkShareModal } from "../../../crates/ui-view/ui/overlays/network-share.slint";
+
+export component Preview inherits Window {
+    background: Theme.bg;
+    default-font-family: Theme.font-family;
+    init => {
+        Theme.window-h = self.height;
+    }
+    changed height => {
+        Theme.window-h = self.height;
+    }
+
+    NetworkShareModal {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        title: "Add network share";
+        address: "seedbox.example.net";
+        port: "22";
+        user: "heyn";
+        folder: "/home/heyn/anime";
+        remember: true;
+        ready: true;
+        focused: 4;
+        osk: true;
+        key-name: "id_ed25519";
+        password: "";
+    }
+
+    Osk {
+        x: 0px;
+        y: root.height - self.height;
+        width: root.width;
+        go-label: "Connect";
+        dim: true;
+    }
+}

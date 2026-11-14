@@ -27,7 +27,8 @@ export component UnlockDriveModal inherits Rectangle {
     callback unlock();
 
     private property <length> pad: 32px;
-    private property <length> field-y: 274px;
+    private property <length> lift: root.osk ? 136px : 0px;
+    private property <length> field-y: 274px - root.lift;
     private property <length> chip-y: root.field-y + 56px + 16px;
     private property <length> error-y: root.chip-y + 40px + 16px;
     private property <length> buttons-y: root.error != "" ? root.error-y + 24px + 24px : root.chip-y + 40px + 28px;
@@ -49,11 +50,11 @@ export component UnlockDriveModal inherits Rectangle {
     }
     DialogCard {
         x: (parent.width - self.width) / 2;
-        y: root.osk ? max(16px, min(root.centered, root.height - 412.8px - 16px - root.chip-y)) : root.centered;
+        y: root.osk ? Theme.above-osk(root.height, root.card-h, root.card-h) : root.centered;
         width: 720px;
         height: root.card-h;
         TouchArea { }
-        Rectangle {
+        if !root.osk: Rectangle {
             x: root.pad;
             y: root.pad;
             width: 72px;
@@ -70,7 +71,7 @@ export component UnlockDriveModal inherits Rectangle {
         }
         Text {
             x: root.pad;
-            y: 124px;
+            y: root.osk ? 24px : 124px;
             width: parent.width - 2 * root.pad;
             height: 32.4px;
             text: root.title;
@@ -81,7 +82,7 @@ export component UnlockDriveModal inherits Rectangle {
             overflow: elide;
             vertical-alignment: center;
         }
-        Text {
+        if !root.osk: Text {
             x: root.pad;
             y: 162px;
             width: parent.width - 2 * root.pad;
@@ -94,7 +95,7 @@ export component UnlockDriveModal inherits Rectangle {
         }
         FilterSeg {
             x: root.pad;
-            y: 206px;
+            y: 206px - root.lift;
             items: [{ label: @tr("Password") }, { label: @tr("Recovery key") }];
             current: root.recovery ? 1 : 0;
             focused: root.focused == 0 ? (root.recovery ? 1 : 0) : -1;
