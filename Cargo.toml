@@ -103,6 +103,12 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.mio-update]
+opt-level = 1
+
 [profile.release.package.mio-ui-view]
 codegen-units = 16
 opt-level = 2

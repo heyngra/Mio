@@ -7,12 +7,16 @@ on:
       - "**.md"
       - "design/**"
       - "LICENSE"
+      - "image/**"
+      - "tools/preview/previews/**"
   pull_request:
     types: [labeled, synchronize, reopened]
     paths-ignore:
       - "**.md"
       - "design/**"
       - "LICENSE"
+      - "image/**"
+      - "tools/preview/previews/**"
   workflow_dispatch:
 
 concurrency:
@@ -26,6 +30,9 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_BUILD_JOBS: "1"
+  RUSTC_WORKSPACE_WRAPPER: clippy-driver
+  CLIPPY_ARGS: -D__CLIPPY_HACKERY__warnings__CLIPPY_HACKERY__
   TESTS: --workspace --exclude mio-preview --lib --bins --tests --locked
 
 jobs:
@@ -49,10 +56,8 @@ jobs:
         with:
           shared-key: ci
           save-if: ${{ github.ref == 'refs/heads/master' }}
-      - run: cargo clippy --workspace --exclude mio-preview --all-targets --locked -- -D warnings
+      - run: cargo build --workspace --exclude mio-preview --lib --bins --examples --locked
       - run: cargo nextest run $TESTS --no-run
-        env:
-          CARGO_BUILD_JOBS: "1"
       - name: Wait for libmpv2
         run: |
           until [ -f /tmp/libmpv.done ]; do sleep 1; done
