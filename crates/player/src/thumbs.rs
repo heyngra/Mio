@@ -25,6 +25,7 @@ struct Want {
     file: Option<String>,
     generation: u64,
     time: Option<f64>,
+    paused: bool,
 }
 
 struct Shared {
@@ -80,6 +81,17 @@ impl Thumbnailer {
         want.time = Some(seconds);
         self.shared.changed.notify_one();
     }
+
+    pub fn set_paused(&self, paused: bool) {
+        let mut want = self.shared.want.lock().unwrap();
+        if want.paused != paused {
+            want.paused = paused;
+            if paused {
+                want.time = None;
+            }
+            self.shared.changed.notify_one();
+        }
+    }
 }
 
 impl Drop for Thumbnailer {
@@ -127,8 +139,7 @@ fn run(shared: &Shared, dir: &Path, ready: &dyn Fn(Frame)) -> Result<()> {
         let (file, time) = {
             let mut want = shared.want.lock().unwrap();
             while !shared.quit.load(Ordering::SeqCst)
-                && want.generation == generation
-                && want.time.is_none()
+                && (want.paused || (want.generation == generation && want.time.is_none()))
             {
                 want = shared.changed.wait(want).unwrap();
             }

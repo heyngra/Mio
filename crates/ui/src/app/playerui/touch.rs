@@ -81,8 +81,7 @@ impl App {
             Outcome::Cancelled => self.hide_scrub(),
             Outcome::LevelDone => self.schedule_hud_hide(),
             Outcome::HoldEnded => {
-                self.player
-                    .set_property("speed", self.live.tune.speed_value().to_string());
+                self.apply_speed();
                 if let Some(ui) = self.ui() {
                     ui.global::<Player>().set_hold(false);
                 }
@@ -95,8 +94,7 @@ impl App {
         let was_held = self.view.gesture.pressed();
         self.view.gesture.cancel();
         if was_held {
-            self.player
-                .set_property("speed", self.live.tune.speed_value().to_string());
+            self.apply_speed();
         }
         self.hide_scrub();
         if let Some(ui) = self.ui() {
@@ -238,7 +236,11 @@ impl App {
                 .unwrap_or_default()
                 .into(),
         );
-        if let Some(thumbs) = &self.live.thumbs {
+        if self.previews_paused() {
+            if let Some(image) = self.live.thumb_cache.nearest(target) {
+                p.set_scrub_image(image.clone());
+            }
+        } else if let Some(thumbs) = &self.live.thumbs {
             thumbs.request(target);
         }
         p.set_scrub_fine(preview.is_some_and(|p| p.fine));
@@ -273,7 +275,18 @@ impl App {
         let Some(ui) = self.ui() else { return };
         let p = ui.global::<Player>();
         if p.get_scrub_open() {
-            p.set_scrub_image(image);
+            p.set_scrub_image(image.clone());
+            self.live.thumb_cache.insert(frame.time, image);
+        }
+    }
+
+    pub(crate) fn previews_paused(&self) -> bool {
+        crate::thumbs::previews_paused(self.energy.battery, self.prefs.thumbs_on_low_battery)
+    }
+
+    pub(crate) fn sync_previews_power(&self) {
+        if let Some(thumbs) = &self.live.thumbs {
+            thumbs.set_paused(self.previews_paused());
         }
     }
 
@@ -292,13 +305,6 @@ impl App {
             self.player
                 .seek_absolute(fraction as f64 * self.live.state.duration);
         }
-        self.poke_overlay(true);
-    }
-
-    pub(crate) fn cycle_speed(&mut self) {
-        self.live.tune.cycle_speed();
-        self.player
-            .set_property("speed", self.live.tune.speed_value().to_string());
         self.poke_overlay(true);
     }
 }

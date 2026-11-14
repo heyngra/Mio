@@ -1,5 +1,5 @@
 import { RowData } from "../theme.slint";
-import { Seg, StepData, OptionData, SwitchData } from "../types.slint";
+import { Seg, StepData, OptionData, SwitchData, SleepRow } from "../types.slint";
 
 export global Player {
     in property <image> video;
@@ -19,6 +19,27 @@ export global Player {
     in property <string> time-total;
     in property <string> chapter;
     in property <string> speed;
+    in property <bool> speed-normal: true;
+    in property <bool> speed-open;
+    in property <float> speed-fraction;
+    in property <float> speed-tick;
+    in property <[string]> speed-presets;
+    in property <string> speed-low;
+    in property <string> speed-high;
+    in property <int> speed-preset: -1;
+    in property <int> speed-row;
+    in property <int> speed-focus;
+    in-out property <length> speed-anchor: -1px;
+    in property <bool> sleep-on;
+    in property <bool> sleep-open;
+    in property <[SleepRow]> sleep-rows;
+    in property <int> sleep-focus;
+    in-out property <length> sleep-anchor: -1px;
+    in property <bool> sleep-card;
+    in property <string> sleep-note;
+    in property <int> sleep-seconds;
+    in property <float> sleep-fraction;
+    in property <int> sleep-card-focus: 1;
 
     in property <float> volume;
     in property <bool> muted;
@@ -87,7 +108,16 @@ export global Player {
     callback jump(int);
     callback back();
     callback next();
-    callback cycle-speed();
+    callback speed-menu();
+    callback speed-scrub(float);
+    callback speed-commit(float);
+    callback speed-step(int);
+    callback speed-pick(int);
+    callback popup-close();
+    callback sleep-menu();
+    callback sleep-pick(int);
+    callback sleep-now();
+    callback keep-watching();
     callback open-sheet(int);
     callback sheet-pick(int);
     callback sheet-step(int, int);

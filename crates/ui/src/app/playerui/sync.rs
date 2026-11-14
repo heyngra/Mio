@@ -54,7 +54,8 @@ impl App {
         p.set_loading(!self.live.state.loaded);
         p.set_error(self.live.state.error.clone().unwrap_or_default().into());
         p.set_controls(controls);
-        p.set_speed(self.live.tune.speed_label().into());
+        self.sync_speed(&p);
+        self.sync_sleep(&p);
         p.set_volume(self.prefs.volume as f32 / 100.0);
         p.set_muted(self.prefs.muted);
         p.set_volume_icon(icon(volume_icon(self.prefs.muted, self.prefs.volume)));
@@ -241,6 +242,7 @@ impl App {
             self.view.watch_timer.stop();
         }
         self.wake_for_next();
+        self.arm_sleep_label();
         self.upnext_arm();
         self.retime_torrents();
     }

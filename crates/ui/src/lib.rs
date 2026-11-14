@@ -2,8 +2,8 @@ pub(crate) use mio_ui_view::*;
 
 pub(crate) use mio_ui_state::{
     browser, calendar, ext_page, find, fmt, gesture, grid, home, library, nav, onboarding,
-    overlays, rows, screen, series, settings, status, stream, torrent_prefs, tracks, tune,
-    wifi_screen,
+    overlays, rows, screen, series, settings, sleep, speed, status, stream, thumbs, torrent_prefs,
+    tracks, tune, wifi_screen,
 };
 
 mod app;
