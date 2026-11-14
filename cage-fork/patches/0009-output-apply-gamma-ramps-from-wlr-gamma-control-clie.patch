@@ -1,0 +1,141 @@
+From a895838fc3c6670e4ea07ba3a23f2c702739a5eb Mon Sep 17 00:00:00 2001
+From: heyngra <heyngra.wspolpraca@gmail.com>
+Date: Sat, 14 Nov 2026 23:00:00 +0100
+Subject: [PATCH] output: apply gamma ramps from wlr-gamma-control clients
+
+---
+ cage.c   |  5 ++++-
+ output.c | 47 ++++++++++++++++++++++++++++++++++++++++++++++-
+ output.h |  3 +++
+ server.h |  3 +++
+ 4 files changed, 56 insertions(+), 2 deletions(-)
+
+diff --git a/cage.c b/cage.c
+index 0a278f5..b95911e 100644
+--- a/cage.c
++++ b/cage.c
+@@ -506,11 +506,14 @@ main(int argc, char *argv[])
+ 	server.output_manager_test.notify = handle_output_manager_test;
+ 	wl_signal_add(&server.output_manager_v1->events.test, &server.output_manager_test);
+ 
+-	if (!wlr_gamma_control_manager_v1_create(server.wl_display)) {
++	server.gamma_control_manager_v1 = wlr_gamma_control_manager_v1_create(server.wl_display);
++	if (!server.gamma_control_manager_v1) {
+ 		wlr_log(WLR_ERROR, "Unable to create the gamma control manager");
+ 		ret = 1;
+ 		goto end;
+ 	}
++	server.gamma_control_set_gamma.notify = handle_gamma_control_set_gamma;
++	wl_signal_add(&server.gamma_control_manager_v1->events.set_gamma, &server.gamma_control_set_gamma);
+ 
+ 	struct wlr_virtual_keyboard_manager_v1 *virtual_keyboard =
+ 		wlr_virtual_keyboard_manager_v1_create(server.wl_display);
+diff --git a/output.c b/output.c
+index 3079018..00cbe7c 100644
+--- a/output.c
++++ b/output.c
+@@ -24,6 +24,7 @@
+ #include <wlr/render/wlr_renderer.h>
+ #include <wlr/types/wlr_compositor.h>
+ #include <wlr/types/wlr_data_device.h>
++#include <wlr/types/wlr_gamma_control_v1.h>
+ #include <wlr/types/wlr_matrix.h>
+ #include <wlr/types/wlr_output.h>
+ #include <wlr/types/wlr_output_layout.h>
+@@ -157,6 +158,45 @@ output_apply_config(struct cg_output *output, struct wlr_output_configuration_he
+ 	return true;
+ }
+ 
++static void
++output_commit_with_gamma(struct cg_output *output)
++{
++	struct wlr_gamma_control_v1 *control =
++		wlr_gamma_control_manager_v1_get_control(output->server->gamma_control_manager_v1, output->wlr_output);
++	struct wlr_output_state state;
++	wlr_output_state_init(&state);
++	if (!wlr_scene_output_build_state(output->scene_output, &state, NULL)) {
++		wlr_output_state_finish(&state);
++		return;
++	}
++	if (!wlr_gamma_control_v1_apply(control, &state) || !wlr_output_test_state(output->wlr_output, &state)) {
++		wlr_log(WLR_ERROR, "Output %s rejected the gamma ramp", output->wlr_output->name);
++		if (control) {
++			wlr_gamma_control_v1_send_failed_and_destroy(control);
++		}
++		wlr_output_state_finish(&state);
++		wlr_scene_output_commit(output->scene_output, NULL);
++		return;
++	}
++	wlr_output_commit_state(output->wlr_output, &state);
++	wlr_output_state_finish(&state);
++}
++
++void
++handle_gamma_control_set_gamma(struct wl_listener *listener, void *data)
++{
++	const struct wlr_gamma_control_manager_v1_set_gamma_event *event = data;
++	struct cg_server *server = wl_container_of(listener, server, gamma_control_set_gamma);
++	struct cg_output *output;
++	wl_list_for_each (output, &server->outputs, link) {
++		if (output->wlr_output == event->output) {
++			output->gamma_lut_changed = true;
++			wlr_output_schedule_frame(output->wlr_output);
++			return;
++		}
++	}
++}
++
+ static void
+ handle_output_frame(struct wl_listener *listener, void *data)
+ {
+@@ -166,7 +206,12 @@ handle_output_frame(struct wl_listener *listener, void *data)
+ 		return;
+ 	}
+ 
+-	wlr_scene_output_commit(output->scene_output, NULL);
++	if (output->gamma_lut_changed) {
++		output->gamma_lut_changed = false;
++		output_commit_with_gamma(output);
++	} else {
++		wlr_scene_output_commit(output->scene_output, NULL);
++	}
+ 
+ 	struct timespec now = {0};
+ 	clock_gettime(CLOCK_MONOTONIC, &now);
+diff --git a/output.h b/output.h
+index fa72545..7074b49 100644
+--- a/output.h
++++ b/output.h
+@@ -17,6 +17,8 @@ struct cg_output {
+ 	struct wl_listener destroy;
+ 	struct wl_listener frame;
+ 
++	bool gamma_lut_changed;
++
+ 	struct wl_list link; // cg_server::outputs
+ };
+ 
+@@ -25,5 +27,6 @@ void handle_output_manager_test(struct wl_listener *listener, void *data);
+ void handle_output_layout_change(struct wl_listener *listener, void *data);
+ void handle_new_output(struct wl_listener *listener, void *data);
+ void output_set_window_title(struct cg_output *output, const char *title);
++void handle_gamma_control_set_gamma(struct wl_listener *listener, void *data);
+ 
+ #endif
+diff --git a/server.h b/server.h
+index f7d70d7..d3ca436 100644
+--- a/server.h
++++ b/server.h
+@@ -57,6 +57,9 @@ struct cg_server {
+ 	struct wl_listener output_manager_apply;
+ 	struct wl_listener output_manager_test;
+ 
++	struct wlr_gamma_control_manager_v1 *gamma_control_manager_v1;
++	struct wl_listener gamma_control_set_gamma;
++
+ 	struct wlr_relative_pointer_manager_v1 *relative_pointer_manager;
+ 
+ 	bool xdg_decoration;
+-- 
+2.47.3
+

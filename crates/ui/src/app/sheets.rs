@@ -15,6 +15,7 @@ const WIFI_TILE: i32 = 0;
 const BT_TILE: i32 = 1;
 const VPN_TILE: i32 = 2;
 const KEEP_AWAKE: i32 = 110;
+const NIGHT_LIGHT: i32 = 111;
 const DIM_AFTER: Duration = Duration::from_secs(120);
 const DIMMED_SHARE: u16 = 35;
 const BRIGHTNESS: i32 = 100;
@@ -103,7 +104,7 @@ impl App {
         if self.bt_tile().is_some() {
             stops.push(BT_TILE);
         }
-        stops.push(KEEP_AWAKE);
+        stops.extend([KEEP_AWAKE, NIGHT_LIGHT]);
         if self.energy.backlight.is_some() {
             stops.push(BRIGHTNESS);
         }
@@ -209,6 +210,13 @@ impl App {
             }
             .into(),
             on: self.energy.keep_awake.is_some(),
+        });
+        tiles.push(TileData {
+            id: NIGHT_LIGHT,
+            icon: icon("sun-moon"),
+            title: "Night light".into(),
+            sub: self.prefs.night.tile_sub(super::night::minute_now()).into(),
+            on: self.prefs.night.on,
         });
         let now = Instant::now();
         let notes: Vec<ToastData> = self
@@ -391,6 +399,7 @@ impl App {
         match stop {
             BT_TILE => self.bt_pick(crate::settings::BtPick::Radio),
             KEEP_AWAKE => self.toggle_keep_awake(),
+            NIGHT_LIGHT => self.toggle_night_light(),
             VPN_TILE => self.vpn_toggle(),
             WIFI_TILE => self.open_settings_at(Category::Network),
             EJECT => {

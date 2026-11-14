@@ -10,6 +10,7 @@ mod app;
 mod art;
 mod art_cache;
 mod display;
+mod gamma;
 mod input;
 mod meta;
 mod metrics;

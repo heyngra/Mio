@@ -14,6 +14,7 @@ pub mod library;
 pub mod library_data;
 pub mod library_pick;
 pub mod nav;
+pub mod nightlight;
 pub mod onboarding;
 pub mod overlays;
 pub mod pad;

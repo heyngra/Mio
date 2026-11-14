@@ -4,6 +4,7 @@ use super::items::BtPick;
 use super::items::DevicePick;
 use super::items::Item;
 use super::items::Outcome;
+use crate::nightlight::WARMTH_STEP;
 use crate::prefs::Prefs;
 use crate::screen::Action;
 use crate::updates::UpdateAction;
@@ -44,6 +45,11 @@ impl SettingsState {
                 prefs.dim_idle = !prefs.dim_idle;
                 Some(Outcome::PrefsChanged)
             }
+            Item::NightLight => {
+                prefs.night.on = !prefs.night.on;
+                Some(Outcome::PrefsChanged)
+            }
+            Item::NightWarmth => None,
             Item::DevButtons => Some(Outcome::Device(DevicePick::Buttons)),
             Item::DevButton(i) => Some(Outcome::Device(DevicePick::Button(i))),
             Item::DevDelay => Some(Outcome::Device(DevicePick::Delay)),
@@ -76,7 +82,10 @@ impl SettingsState {
             | Item::SubtitleLanguage
             | Item::SubBackground
             | Item::VolumeStep
-            | Item::VolumeBoost => Some(Outcome::Choose(item)),
+            | Item::VolumeBoost
+            | Item::NightSchedule
+            | Item::NightFrom
+            | Item::NightTo => Some(Outcome::Choose(item)),
             Item::AudioEvener => {
                 prefs.evener = !prefs.evener;
                 Some(Outcome::PrefsChanged)
@@ -209,6 +218,14 @@ impl SettingsState {
                 Adjusted::Prefs
             }
             Some(Item::Brightness) => Adjusted::Brightness(delta * 10),
+            Some(Item::NightLight) => {
+                prefs.night.on = delta > 0;
+                Adjusted::Prefs
+            }
+            Some(Item::NightWarmth) => {
+                prefs.night.step_warmth(delta * WARMTH_STEP);
+                Adjusted::Prefs
+            }
             Some(Item::SubSize) => {
                 prefs.step_sub_size(delta);
                 Adjusted::Prefs

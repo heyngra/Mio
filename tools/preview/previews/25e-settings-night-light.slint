@@ -1,0 +1,78 @@
+import { Theme } from "../../../crates/ui-view/ui/theme.slint";
+import { Icons } from "../../../crates/ui-view/ui/icons.slint";
+import { Rail, RailItem } from "../../../crates/ui-view/ui/shell/rail.slint";
+import { Status } from "../../../crates/ui-view/ui/shell/status.slint";
+import { AppearanceScreen } from "../components/settings-pages.slint";
+
+export component Preview inherits Window {
+    background: Theme.bg;
+    default-font-family: Theme.font-family;
+
+    Rail {
+        x: 0px;
+        y: 0px;
+        width: 92px;
+        height: 864px;
+        active: RailItem.settings;
+        torrents: 1;
+        show-schedule: true;
+        show-torrents: true;
+    }
+
+    AppearanceScreen {
+        x: 92px;
+        y: 0px;
+        width: 1444px;
+        height: 864px;
+        swatches: [
+            { name: "Dusk", bg: #0e0f14, surface: #171920, surface-2: #1f222b, accent: #8aa4ff, on-accent: #0b1020, on: true },
+            { name: "Midnight", bg: #04060b, surface: #0b101c, surface-2: #111828, accent: #4cc2ff, on-accent: #001523, on: false },
+            { name: "Amethyst", bg: #120d1b, surface: #1e1730, surface-2: #241b34, accent: #b994ff, on-accent: #1a0d33, on: false },
+            { name: "Sakura", bg: #170e13, surface: #26171f, surface-2: #2c1b25, accent: #ff8fb8, on-accent: #33081a, on: false },
+            { name: "Daylight", bg: #f3f4f8, surface: #ffffff, surface-2: #eceef4, accent: #3f5ff0, on-accent: #ffffff, on: false },
+            { name: "Pastel", bg: #f7f3fa, surface: #fffdfd, surface-2: #f0e9f5, accent: #8f7cf0, on-accent: #ffffff, on: false },
+        ];
+        updates-badge: "1";
+        cards: false;
+        key-stop: 6;
+        groups: [
+            { title: "DISPLAY", rows: [
+                { id: 1, title: "Interface size", icon: Icons.scaling, sub: "13.3 in · 1920 × 1080", value: "Auto · 125%", chevron: true, divider: true },
+                { id: 2, title: "Screen brightness", icon: Icons.sun, value: "70%", slider-on: true, slider: 0.7, divider: true },
+                { id: 3, title: "Reduce motion", icon: Icons.sparkles, switch-state: 1, divider: true },
+                { id: 4, title: "Dim when idle", icon: Icons.moon, switch-state: 2, divider: false }
+            ] },
+            { title: "NIGHT LIGHT", rows: [
+                { id: 5, title: "Night light", icon: Icons.sun-moon, switch-state: 2, divider: true },
+                { id: 6, title: "Warmth", icon: Icons.thermometer, value: "50%", slider-on: true, slider: 0.5, divider: true },
+                { id: 7, title: "Schedule", icon: Icons.clock, value: "Custom hours", chevron: true, divider: true },
+                { id: 8, title: "From", icon: Icons.moon, value: "21:00", chevron: true, divider: true },
+                { id: 9, title: "To", icon: Icons.sun, value: "07:00", chevron: true, divider: false }
+            ] },
+            { title: "DATE AND TIME", rows: [
+                { id: 10, title: "Time zone", icon: Icons.globe, value: "Europe/Warsaw", chevron: true, divider: false }
+            ] },
+        ];
+    }
+
+    status-bar := Rectangle {
+        x: 0px;
+        y: 16px;
+        width: 1536px;
+        height: 44px;
+        Status {
+            x: 1536px - self.pill-width - 20px;
+            y: 0px;
+            data: {
+                speed: "",
+                not-saving: false,
+                volume-icon: Icons.volume-2,
+                wifi-icon: Icons.wifi,
+                battery-icon: Icons.battery-full,
+                battery-text: "78%",
+                battery-low: false,
+                time: "21:42",
+            };
+        }
+    }
+}

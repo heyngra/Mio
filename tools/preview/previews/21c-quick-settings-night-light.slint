@@ -1,0 +1,40 @@
+import { Theme } from "../../../crates/ui-view/ui/theme.slint";
+import { Icons } from "../../../crates/ui-view/ui/icons.slint";
+import { QuickSettings } from "../../../crates/ui-view/ui/overlays/quick-settings.slint";
+
+export component Preview inherits Window {
+    background: Theme.bg;
+    default-font-family: Theme.font-family;
+    width: 1366px;
+    height: 768px;
+
+    Rectangle {
+        background: Theme.scrim.with-alpha(0.397);
+    }
+
+    QuickSettings {
+        x: 1366px - 440px - 20px;
+        y: 72px;
+        room: 768px - 72px - 20px;
+        clock: "21:42";
+        date: "Wednesday, 30 September";
+        battery-icon: Icons.battery-medium;
+        battery-text: "64%";
+        battery-left: "1 h 45 min until full";
+        tiles: [
+            { id: 0, icon: Icons.wifi, title: "Wi-Fi", sub: "HomeNet", on: true },
+            { id: 1, icon: Icons.bluetooth, title: "Bluetooth", sub: "Off", on: false },
+            { id: 110, icon: Icons.coffee, title: "Keep awake", sub: "Off", on: false },
+            { id: 111, icon: Icons.sun-moon, title: "Night light", sub: "Until 07:00", on: true },
+        ];
+        focused: 111;
+        brightness: 0.7;
+        brightness-text: "70%";
+        volume: 0.55;
+        output-name: "Speakers";
+        stick-state: "Saving";
+        toasts: [
+            { id: 1, kind: "ok", icon: Icons.tv, title: "Frieren: Beyond Journey's End episode 28 is out", body: "2 hours ago", action: "" },
+        ];
+    }
+}

@@ -21,6 +21,7 @@ pub struct SettingsState {
     pub confirm_forget: bool,
     pub device: Option<String>,
     has_backlight: bool,
+    night_hours: bool,
     stick_attached: bool,
     networks: usize,
     wifi_radio: Option<bool>,
@@ -532,6 +533,13 @@ mod tests {
             guess_chapters: true,
             update_check: false,
             update_download: false,
+            night: crate::nightlight::NightLight {
+                on: true,
+                warmth: 70,
+                schedule: crate::nightlight::Schedule::Hours,
+                start: 20 * 60,
+                end: 6 * 60 + 30,
+            },
         };
         assert!(prefs.save(&store));
         assert_eq!(Prefs::load(&store), prefs);
@@ -724,7 +732,7 @@ mod tests {
         let mut state = SettingsState::new(false, false);
         let page = state.page(&view(&prefs, &[]));
         assert!(page.cards);
-        assert_eq!(page.groups.len(), 2);
+        assert_eq!(page.groups.len(), 3);
         assert_eq!(page.groups[0].title, "DISPLAY");
         let ids: Vec<usize> = page.groups[0].rows.iter().map(|r| r.id).collect();
         assert_eq!(ids, vec![1, 2, 3]);
@@ -736,9 +744,75 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![true, true, false]
         );
-        assert_eq!(page.groups[1].title, "DATE AND TIME");
-        assert_eq!(page.groups[1].rows[0].id, 4);
+        assert_eq!(page.groups[1].title, "NIGHT LIGHT");
+        assert_eq!(page.groups[2].title, "DATE AND TIME");
+        assert_eq!(page.groups[2].rows[0].id, 7);
         assert_eq!(state.nav.index(), 0);
+    }
+
+    #[test]
+    fn night_light_shows_its_hours_only_on_a_custom_schedule() {
+        let mut prefs = Prefs::default();
+        let mut state = SettingsState::new(false, false);
+        let page = state.page(&view(&prefs, &[]));
+        let night = &page.groups[1];
+        let titles: Vec<&str> = night.rows.iter().map(|r| r.title.as_str()).collect();
+        assert_eq!(titles, ["Night light", "Warmth", "Schedule"]);
+        assert_eq!(night.rows[0].switch, Some(false));
+        assert_eq!(night.rows[1].value, "50%");
+        assert_eq!(night.rows[2].value, "Off");
+        let schedule = at(&mut state, Item::NightSchedule, &[]);
+        assert_eq!(
+            state.activate(schedule, &mut prefs),
+            Some(Outcome::Choose(Item::NightSchedule))
+        );
+        choose(Item::NightSchedule, 1, &mut prefs);
+        let page = state.page(&view(&prefs, &[]));
+        let rows = &page.groups[1].rows;
+        assert_eq!(rows[2].value, "Custom hours");
+        assert_eq!(
+            rows[3..]
+                .iter()
+                .map(|r| (r.title.as_str(), r.value.as_str()))
+                .collect::<Vec<_>>(),
+            [("From", "21:00"), ("To", "07:00")]
+        );
+        assert_eq!(state.items.len(), 10);
+        assert_eq!(state.nav.len(), 10);
+        let from = state
+            .items
+            .iter()
+            .position(|i| *i == Item::NightFrom)
+            .unwrap();
+        assert_eq!(
+            state.activate(from, &mut prefs),
+            Some(Outcome::Choose(Item::NightFrom))
+        );
+        choose(Item::NightFrom, 45, &mut prefs);
+        assert_eq!(prefs.night.start, 22 * 60 + 30);
+    }
+
+    #[test]
+    fn night_light_switches_and_warms_from_the_keys() {
+        let mut prefs = Prefs::default();
+        let mut state = SettingsState::new(false, false);
+        state.page(&view(&prefs, &[]));
+        let switch = at(&mut state, Item::NightLight, &[]);
+        assert_eq!(
+            state.activate(switch, &mut prefs),
+            Some(Outcome::PrefsChanged)
+        );
+        assert!(prefs.night.on);
+        assert_eq!(state.adjust(switch, -1, &mut prefs), Adjusted::Prefs);
+        assert!(!prefs.night.on);
+        let warmth = at(&mut state, Item::NightWarmth, &[]);
+        assert_eq!(state.activate(warmth, &mut prefs), None);
+        assert_eq!(state.adjust(warmth, 1, &mut prefs), Adjusted::Prefs);
+        assert_eq!(prefs.night.warmth, 60);
+        assert_eq!(
+            state.page(&view(&prefs, &[])).groups[1].rows[1].slider,
+            Some(0.6)
+        );
     }
 
     #[test]
