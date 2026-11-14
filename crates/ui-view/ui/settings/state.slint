@@ -46,6 +46,10 @@ export global Settings {
     callback row-switched(int, bool);
     callback row-action(int);
     callback account-action(int);
+    in property <string> device-name;
+    in property <bool> device-connected;
+    in property <string> device-battery;
     callback source-back();
+    callback device-back();
     callback theme-picked(int);
 }

@@ -134,3 +134,7 @@ circle-pause
 code
 cloud-off
 smartphone
+audio-waveform
+mouse-pointer-click
+unplug
+plug

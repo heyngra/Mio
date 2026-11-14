@@ -12,6 +12,7 @@ pub struct Prefs {
     pub muted: bool,
     pub boost: i32,
     pub evener: bool,
+    pub volume_step: u8,
     pub brightness: Option<u8>,
     pub theme: Theme,
     pub scale: Option<f32>,
@@ -79,6 +80,7 @@ impl Default for Prefs {
             muted: false,
             boost: 100,
             evener: false,
+            volume_step: 5,
             brightness: None,
             theme: Theme::default(),
             scale: None,
@@ -129,6 +131,8 @@ flags![
     ("aniskip", aniskip),
     ("guess_chapters", guess_chapters),
 ];
+
+pub const VOLUME_STEPS: [u8; 3] = [2, 5, 10];
 
 pub const MARK_WATCHED: [u8; 6] = [70, 75, 80, 85, 90, 95];
 
@@ -233,6 +237,10 @@ impl Prefs {
                 } else {
                     TitleLanguage::English
                 }),
+            volume_step: get("volume_step")
+                .and_then(|v| v.parse::<u8>().ok())
+                .filter(|v| VOLUME_STEPS.contains(v))
+                .unwrap_or(defaults.volume_step),
             audio_language: get("audio_language"),
             subtitle_language: get("subtitle_language"),
             open_episode: get("open_episode")
@@ -273,6 +281,7 @@ impl Prefs {
         let mut put = |name: &str, value: String| ok &= store.set_setting(name, &value).is_ok();
         put("volume", self.volume.to_string());
         put("boost", self.boost.to_string());
+        put("volume_step", self.volume_step.to_string());
         if let Some(b) = self.brightness {
             put("brightness", b.to_string());
         }

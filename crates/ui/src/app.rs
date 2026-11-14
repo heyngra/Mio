@@ -92,7 +92,7 @@ const POKE_THROTTLE: Duration = Duration::from_millis(200);
 const PREFS_SAVE_DELAY: Duration = Duration::from_secs(1);
 const SEEK_STEP: f64 = 5.0;
 const SEEK_STEP_LONG: f64 = 30.0;
-const VOLUME_STEP: i32 = 5;
+const BUTTON_SEEK: f64 = 10.0;
 const THUMBS_KEPT: usize = 32;
 
 pub struct Deps {
@@ -1047,7 +1047,13 @@ impl App {
                     None
                 }
                 Outcome::Output(index) => {
-                    self.pick_output_at(index);
+                    if !self.open_output_device(index) {
+                        self.pick_output_at(index);
+                    }
+                    None
+                }
+                Outcome::Device(pick) => {
+                    self.bt_device_pick(pick);
                     None
                 }
                 Outcome::Bluetooth(pick) => {

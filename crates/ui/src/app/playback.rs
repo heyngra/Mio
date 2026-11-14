@@ -378,6 +378,44 @@ impl App {
         self.poke_overlay(true);
     }
 
+    pub(super) fn play_previous(&mut self) {
+        if let Some((id, current, _)) = self.stream_show() {
+            if current > 1 && !self.torrent_play_episode(current - 1) {
+                self.open_find(id, current - 1, false);
+            }
+            return;
+        }
+        let target = self.live.playing.as_ref().and_then(|p| {
+            let series = p.series?;
+            let episodes = &self.library.series.get(series)?.episodes;
+            let at = episodes.iter().position(|e| e.file.is_key(&p.key))?;
+            Some((series, episodes.get(at.checked_sub(1)?)?.file.path.clone()))
+        });
+        if let Some((series, path)) = target {
+            self.start(path, Some(series));
+        }
+    }
+
+    pub(super) fn button_action(&mut self, action: crate::buttons::ButtonAction) {
+        use crate::buttons::ButtonAction;
+        match action {
+            ButtonAction::PlayPause => self.toggle_pause(),
+            ButtonAction::NextEpisode => self.play_next(),
+            ButtonAction::PreviousEpisode => self.play_previous(),
+            ButtonAction::Forward | ButtonAction::Back => {
+                self.poke_overlay(false);
+                let step = if action == ButtonAction::Forward {
+                    BUTTON_SEEK
+                } else {
+                    -BUTTON_SEEK
+                };
+                self.player.seek_relative(step);
+            }
+            ButtonAction::SkipOpening => self.skip(),
+            ButtonAction::Nothing => {}
+        }
+    }
+
     pub(super) fn overlay_visible(&self) -> bool {
         self.view.menu.is_some() || self.view.popup.is_some() || self.view.overlay_shown
     }
@@ -479,6 +517,11 @@ impl App {
     }
 
     pub(super) fn apply_prefs_to_player(&mut self) {
+        let t = &mut self.live.tune;
+        if (t.boost, t.evener) != (self.prefs.boost, self.prefs.evener) {
+            (t.boost, t.evener) = (self.prefs.boost, self.prefs.evener);
+            t.apply_boost(&self.player);
+        }
         self.apply_player_volume();
         if self.sound.has_sink() {
             self.sink_volume_changed();
@@ -545,8 +588,8 @@ impl App {
             }
             Key::Left => self.player.seek_relative(-step),
             Key::Right => self.player.seek_relative(step),
-            Key::Up => self.step_volume(VOLUME_STEP),
-            Key::Down => self.step_volume(-VOLUME_STEP),
+            Key::Up => self.step_volume(i32::from(self.prefs.volume_step)),
+            Key::Down => self.step_volume(-i32::from(self.prefs.volume_step)),
             Key::Escape | Key::Backspace => {
                 if self.next_shown() {
                     self.cancel_next();
