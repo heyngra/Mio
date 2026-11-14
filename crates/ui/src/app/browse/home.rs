@@ -173,8 +173,9 @@ impl App {
     }
 
     pub(crate) fn arm_hero_timer(&self, restart: bool) {
-        let turning =
-            self.screen == Screen::Home && !self.home.history && self.home.slides.len() > 1;
+        let turning = self.screen == Screen::Home
+            && !self.home.history
+            && self.hero_turns.keep_turning(self.home.slides.len());
         if !turning {
             self.hero_timer.stop();
         } else if restart || !self.hero_timer.running() {
@@ -189,6 +190,7 @@ impl App {
         if self.screen != Screen::Home || self.ignore_input || self.modals.card_menu.is_some() {
             return;
         }
+        self.hero_turns.turned();
         self.request_turn(1);
     }
 

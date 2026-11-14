@@ -489,6 +489,7 @@ pub struct App {
     toast_timer: Timer,
     search_timer: Timer,
     hero_timer: Timer,
+    hero_turns: crate::home::HeroTurns,
     preview: Option<preview::Preview>,
     shows: Option<shows::ShowsState>,
     schedule: schedule::ScheduleState,

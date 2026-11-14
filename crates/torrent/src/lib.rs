@@ -72,6 +72,20 @@ impl Link {
         }
     }
 
+    pub fn peer_hints(&self) -> Vec<&str> {
+        let Link::Magnet(magnet) = self else {
+            return Vec::new();
+        };
+        let mut hints: Vec<&str> = magnet
+            .split_once('?')
+            .map_or("", |(_, query)| query)
+            .split('&')
+            .filter(|kv| kv.starts_with("x.pe=") || kv.starts_with("tr="))
+            .collect();
+        hints.sort_unstable();
+        hints
+    }
+
     fn add(&self) -> AddTorrent<'static> {
         match self {
             Link::Magnet(m) => AddTorrent::from_url(m.clone()),
@@ -885,6 +899,27 @@ async fn start_prebuffer(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_magnet_that_gains_a_peer_or_tracker_has_new_hints() {
+        let hash = "dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c";
+        let bare = Link::parse(&format!("magnet:?xt=urn:btih:{hash}&dn=Show")).unwrap();
+        let peer = Link::parse(&format!(
+            "magnet:?xt=urn:btih:{hash}&dn=Show&x.pe=10.0.2.2:8791&tr=udp://t.example:80"
+        ))
+        .unwrap();
+        let reordered = Link::parse(&format!(
+            "magnet:?tr=udp://t.example:80&xt=urn:btih:{hash}&x.pe=10.0.2.2:8791"
+        ))
+        .unwrap();
+        assert!(bare.peer_hints().is_empty());
+        assert_eq!(
+            peer.peer_hints(),
+            vec!["tr=udp://t.example:80", "x.pe=10.0.2.2:8791"]
+        );
+        assert_eq!(peer.peer_hints(), reordered.peer_hints());
+        assert_eq!(bare.info_hash(), peer.info_hash());
+    }
 
     #[test]
     fn parses_magnets_and_hashes() {
