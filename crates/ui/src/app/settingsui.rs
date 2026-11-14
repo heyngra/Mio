@@ -21,6 +21,7 @@ impl App {
                 self.set_volume_fraction(fraction);
             }
             Some(crate::settings::Item::Brightness) => self.set_brightness_fraction(fraction),
+            Some(Item::DevVolume) => self.set_bt_device_volume(fraction),
             Some(Item::SubSize) => {
                 self.prefs.set_sub_size_fraction(fraction);
                 self.sub_defaults_changed();
@@ -30,6 +31,14 @@ impl App {
                 self.sub_defaults_changed();
             }
             _ => {}
+        }
+    }
+
+    fn leave_settings_page(&mut self) {
+        if self.settings.device.is_some() {
+            self.close_bt_device();
+        } else {
+            self.settings.in_page = false;
         }
     }
 
@@ -193,16 +202,17 @@ impl App {
                         self.save_prefs();
                     }
                     Adjusted::Brightness(step) => self.step_brightness(step),
+                    Adjusted::Device(pick, delta) => self.bt_device_adjust(pick, delta),
                     Adjusted::Nothing => {
                         if input.key == Key::Left {
-                            self.settings.in_page = false;
+                            self.leave_settings_page();
                         }
                     }
                 }
                 None
             }
             Key::Escape | Key::Backspace => {
-                self.settings.in_page = false;
+                self.leave_settings_page();
                 None
             }
             _ => None,
@@ -293,6 +303,9 @@ impl App {
                 }
             })
             .collect();
+        if self.settings.category() == Category::Sound {
+            self.check_bt_firmware();
+        }
         let bluetooth = self.bt_view();
         let dev_paired: Vec<String> = self.devlink.paired.iter().map(|p| p.name.clone()).collect();
         let view = SettingsView {
@@ -336,6 +349,14 @@ impl App {
         settings.set_page(self.settings.cat.index() as i32);
         settings.set_kind(page_kind(self.settings.category()));
         settings.set_heading(self.settings.category().title().into());
+        let device = page.device.as_ref();
+        settings.set_device_name(device.map_or_else(Default::default, |d| d.name.as_str().into()));
+        settings.set_device_connected(device.is_some_and(|d| d.connected));
+        settings.set_device_battery(
+            device
+                .and_then(|d| d.battery)
+                .map_or_else(Default::default, |b| format!("{b}%").into()),
+        );
         settings.set_cards(page.cards);
         settings.set_note(page.note.as_str().into());
         let wifi = page
@@ -495,6 +516,7 @@ pub(super) fn choice(
         bar: 0.0,
         divider: true,
         danger: false,
+        disabled: false,
     }
 }
 
@@ -538,6 +560,7 @@ pub(super) fn to_row(row: &PageRow) -> SettingsRowData {
         },
         divider: row.divider,
         danger: row.danger,
+        disabled: row.locked && row.switch.is_none(),
     }
 }
 

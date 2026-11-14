@@ -2,13 +2,17 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use mio_system::bluetooth::{self, Bluetooth, Device, DeviceKind, Event, KEYS_DIR, Snapshot};
+use mio_system::keys::KeySource;
 
+use super::picker::Pick;
 use super::{App, post};
+use crate::buttons::{self, Button, ButtonAction, DeviceButtons};
 use crate::overlays::{Kind as ToastKind, Toast};
 use crate::screen::Screen;
-use crate::settings::{BtPick, BtRow, BtView, Category};
+use crate::settings::{BtDevice, BtPick, BtRow, BtView, Category, DevicePick, Item};
 
 const RADIO: &str = "bluetooth_radio";
+const DELAY_STEP: i32 = 50;
 
 #[derive(Default)]
 pub(super) struct BtState {
@@ -23,6 +27,8 @@ pub(super) struct BtState {
     saved: HashMap<String, String>,
     held: Vec<Device>,
     reconnected: bool,
+    buttons: HashMap<String, DeviceButtons>,
+    firmware_missing: Option<String>,
 }
 
 fn icon(kind: DeviceKind) -> &'static str {
@@ -32,6 +38,10 @@ fn icon(kind: DeviceKind) -> &'static str {
         DeviceKind::Speaker => "speaker",
         DeviceKind::Other => "bluetooth",
     }
+}
+
+fn delays() -> impl Iterator<Item = i32> {
+    (-6..=10).map(|i| i * DELAY_STEP)
 }
 
 pub(super) fn address_of_output(id: &str) -> Option<String> {
@@ -80,6 +90,7 @@ fn restore_keys(saved: Vec<(String, String)>) -> bool {
 
 impl App {
     pub(super) fn init_bluetooth(&mut self) {
+        self.btstate.buttons = buttons::load(&*self.store);
         if !cfg!(target_os = "linux") || !bluetooth::adapter_present() {
             return;
         }
@@ -155,6 +166,9 @@ impl App {
                     }
                 }
                 self.btstate.snap = snap;
+                if self.settings.device.is_some() && self.open_device().is_none() {
+                    self.close_bt_device();
+                }
                 self.bt_reconnect();
                 self.save_bt_keys();
                 self.bt_discovery();
@@ -237,6 +251,7 @@ impl App {
         self.screen == Screen::Settings
             && self.settings.in_page
             && self.settings.category() == Category::Sound
+            && self.settings.device.is_none()
     }
 
     pub(super) fn bt_discovery(&mut self) {
@@ -247,6 +262,21 @@ impl App {
             bt.discover(want);
             self.btstate.scanning = want;
         }
+    }
+
+    pub(super) fn check_bt_firmware(&mut self) {
+        if self.btstate.firmware_missing.is_some() {
+            return;
+        }
+        self.btstate.firmware_missing = Some(String::new());
+        std::thread::spawn(|| {
+            if let Some(adapter) = bluetooth::firmware_missing() {
+                post(move |app| {
+                    app.btstate.firmware_missing = Some(adapter);
+                    app.sync_bt_ui();
+                });
+            }
+        });
     }
 
     pub(super) fn bt_view(&self) -> BtView {
@@ -299,6 +329,17 @@ impl App {
             searching: s.snap.discovering,
             paired,
             found,
+            firmware_missing: s.firmware_missing.clone().unwrap_or_default(),
+            device: self.open_device().map(|d| BtDevice {
+                name: d.name.clone(),
+                connected: d.connected,
+                busy: s.connecting.as_deref() == Some(d.address.as_str()),
+                battery: d.battery,
+                buttons: self.device_buttons(&d.address),
+                delay_ms: self.sound.device_delay(&d.address),
+                latency_ms: self.sound.device_latency(&d.address),
+                volume: self.bt_device_volume(&d.address),
+            }),
         }
     }
 
@@ -370,11 +411,7 @@ impl App {
             }
             BtPick::Paired(i) => {
                 if let Some(address) = self.bt_devices(true).get(i).map(|d| d.address.clone()) {
-                    self.btstate.failed_connect.remove(&address);
-                    self.btstate.connecting = Some(address.clone());
-                    if let Some(bt) = &self.btstate.bt {
-                        bt.connect(&address);
-                    }
+                    self.open_bt_device(address);
                 }
             }
             BtPick::Found(i) => {
@@ -421,6 +458,241 @@ impl App {
                 format!("Forgot {name}"),
             ));
         }
+    }
+
+    fn button_device(&self, source: &KeySource) -> Option<&Device> {
+        self.btstate
+            .snap
+            .devices
+            .iter()
+            .filter(|d| d.audio)
+            .find(|d| match &source.address {
+                Some(address) => d.address.eq_ignore_ascii_case(address),
+                None => source.bluetooth && d.name == source.name,
+            })
+    }
+
+    pub(super) fn device_buttons(&self, address: &str) -> DeviceButtons {
+        self.btstate
+            .buttons
+            .get(&address.to_ascii_uppercase())
+            .copied()
+            .unwrap_or_default()
+    }
+
+    pub(super) fn media_button(&mut self, button: Button, source: &KeySource) {
+        let device = self
+            .button_device(source)
+            .map(|d| self.device_buttons(&d.address));
+        let action = buttons::action_for(device.as_ref(), button);
+        eprintln!(
+            "mio: media button {button:?} from {:?} ({}): {action:?}",
+            source.name,
+            source.address.as_deref().unwrap_or("no address")
+        );
+        if self.screen == Screen::Player {
+            self.button_action(action);
+        }
+    }
+
+    fn open_device(&self) -> Option<&Device> {
+        let address = self.settings.device.as_deref()?;
+        self.btstate
+            .snap
+            .devices
+            .iter()
+            .find(|d| d.paired && d.address.eq_ignore_ascii_case(address))
+    }
+
+    fn open_bt_device(&mut self, address: String) {
+        self.settings.open_device(Some(address));
+        self.bt_discovery();
+        self.sync_settings();
+    }
+
+    pub(super) fn close_bt_device(&mut self) {
+        let Some(address) = self.settings.device.clone() else {
+            return;
+        };
+        self.settings.open_device(None);
+        self.sync_settings();
+        let paired = self
+            .bt_devices(true)
+            .iter()
+            .position(|d| d.address == address)
+            .map(Item::BtPaired);
+        let output = self
+            .sound
+            .visible()
+            .iter()
+            .position(|o| address_of_output(&o.id).is_some_and(|a| a == address))
+            .map(Item::Output);
+        if let Some(stop) = paired
+            .or(output)
+            .and_then(|item| self.settings.items.iter().position(|i| *i == item))
+        {
+            self.settings.nav.select(stop);
+        }
+        self.bt_discovery();
+        self.sync_settings();
+    }
+
+    pub(super) fn open_output_device(&mut self, index: usize) -> bool {
+        let address = self
+            .sound
+            .visible()
+            .get(index)
+            .filter(|o| o.selected)
+            .and_then(|o| address_of_output(&o.id));
+        let Some(address) = address else {
+            return false;
+        };
+        self.open_bt_device(address);
+        true
+    }
+
+    fn bt_device_volume(&self, address: &str) -> u8 {
+        if self.sound.plays_on(address) {
+            self.prefs.volume
+        } else {
+            self.sound
+                .device_volume(address)
+                .unwrap_or(self.prefs.volume)
+        }
+    }
+
+    pub(super) fn set_bt_device_volume(&mut self, fraction: f32) {
+        let Some(address) = self.settings.device.clone() else {
+            return;
+        };
+        if self.sound.plays_on(&address) {
+            self.set_volume_fraction(fraction);
+            return;
+        }
+        let volume = (fraction * 100.0).round().clamp(0.0, 100.0) as u8;
+        self.sound.set_device_volume(&address, volume);
+        self.save_sound();
+        self.sync_settings();
+    }
+
+    fn set_bt_device_delay(&mut self, address: &str, ms: i32) {
+        let ms = ms.clamp(-10_000, 10_000);
+        self.sound.set_device_delay(address, ms);
+        if self.sound.plays_on(address) {
+            self.live.tune.audio_delay = ms;
+        }
+        self.save_sound();
+        self.sync_settings();
+    }
+
+    fn set_device_buttons(&mut self, address: &str, buttons: DeviceButtons) {
+        self.btstate
+            .buttons
+            .insert(address.to_ascii_uppercase(), buttons);
+        if !buttons::save(&*self.store, address, &buttons) {
+            self.save_failed = true;
+        }
+        self.sync_settings();
+    }
+
+    pub(super) fn bt_device_pick(&mut self, pick: DevicePick) {
+        let Some(device) = self.open_device().cloned() else {
+            return;
+        };
+        let address = device.address;
+        let mut buttons = self.device_buttons(&address);
+        match pick {
+            DevicePick::Buttons => {
+                buttons.enabled = !buttons.enabled;
+                self.set_device_buttons(&address, buttons);
+            }
+            DevicePick::Button(i) if buttons.enabled => {
+                let labels = ButtonAction::ALL.map(|a| a.title().to_owned()).to_vec();
+                let current = ButtonAction::ALL
+                    .iter()
+                    .position(|a| *a == buttons.actions[i])
+                    .unwrap_or(0);
+                self.open_picker_at(
+                    Pick::DeviceButton(i),
+                    Button::ALL[i].title(),
+                    labels,
+                    current,
+                );
+            }
+            DevicePick::Button(_) | DevicePick::Volume => {}
+            DevicePick::Delay => {
+                let delay = self.sound.device_delay(&address);
+                let labels = delays().map(|ms| format!("{ms} ms")).collect();
+                let current = delays().position(|ms| ms >= delay).unwrap_or(0);
+                self.open_picker_at(Pick::DeviceDelay, "Audio delay", labels, current);
+            }
+            DevicePick::Connect => {
+                let Some(bt) = &self.btstate.bt else { return };
+                if device.connected {
+                    bt.disconnect(&address);
+                } else {
+                    bt.connect(&address);
+                    self.btstate.failed_connect.remove(&address);
+                    self.btstate.connecting = Some(address);
+                }
+                self.sync_settings();
+            }
+            DevicePick::Forget => {
+                self.bt_forget(&address);
+                self.close_bt_device();
+            }
+        }
+    }
+
+    pub(super) fn bt_device_adjust(&mut self, pick: DevicePick, delta: i32) {
+        let Some(address) = self.open_device().map(|d| d.address.clone()) else {
+            return;
+        };
+        let mut buttons = self.device_buttons(&address);
+        match pick {
+            DevicePick::Buttons => {
+                buttons.enabled = delta > 0;
+                self.set_device_buttons(&address, buttons);
+            }
+            DevicePick::Button(i) if buttons.enabled => {
+                let at = ButtonAction::ALL
+                    .iter()
+                    .position(|a| *a == buttons.actions[i])
+                    .unwrap_or(0);
+                let n = ButtonAction::ALL.len() as i32;
+                buttons.actions[i] = ButtonAction::ALL[(at as i32 + delta).rem_euclid(n) as usize];
+                self.set_device_buttons(&address, buttons);
+            }
+            DevicePick::Delay => {
+                let ms = self.sound.device_delay(&address) + delta * DELAY_STEP;
+                self.set_bt_device_delay(&address, ms);
+            }
+            DevicePick::Volume => {
+                let step = delta * i32::from(self.prefs.volume_step);
+                let volume = (i32::from(self.bt_device_volume(&address)) + step).clamp(0, 100);
+                self.set_bt_device_volume(volume as f32 / 100.0);
+            }
+            DevicePick::Button(_) | DevicePick::Connect | DevicePick::Forget => {}
+        }
+    }
+
+    pub(super) fn bt_device_button_chosen(&mut self, button: usize, index: usize) {
+        let (Some(address), Some(action)) =
+            (self.settings.device.clone(), ButtonAction::ALL.get(index))
+        else {
+            return;
+        };
+        let mut buttons = self.device_buttons(&address);
+        buttons.actions[button] = *action;
+        self.set_device_buttons(&address, buttons);
+    }
+
+    pub(super) fn bt_device_delay_chosen(&mut self, index: usize) {
+        let (Some(address), Some(step)) = (self.settings.device.clone(), delays().nth(index))
+        else {
+            return;
+        };
+        self.set_bt_device_delay(&address, step);
     }
 
     pub(super) fn bt_battery(&self, address: &str) -> Option<u8> {

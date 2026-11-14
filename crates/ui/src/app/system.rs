@@ -119,7 +119,10 @@ impl App {
             self.player.set_log_level("v");
             self.dev_link(true);
         }
-        if let Err(e) = mio_system::keys::watch(|key| post(move |app| app.media_key(key))) {
+        if let Err(e) = mio_system::keys::watch(|key, source| {
+            let source = source.clone();
+            post(move |app| app.media_key(key, &source))
+        }) {
             eprintln!("mio: media keys unavailable: {e:#}");
         }
         if self.data == DataState::Stick
@@ -853,14 +856,18 @@ impl App {
         }
     }
 
-    fn media_key(&mut self, key: mio_system::keys::MediaKey) {
+    fn media_key(&mut self, key: mio_system::keys::MediaKey, source: &mio_system::keys::KeySource) {
+        use crate::buttons::Button;
         use mio_system::keys::MediaKey::*;
         match key {
             BrightnessUp => self.step_brightness(5),
             BrightnessDown => self.step_brightness(-5),
-            VolumeUp => self.step_volume(5),
-            VolumeDown => self.step_volume(-5),
+            VolumeUp => self.step_volume(i32::from(self.prefs.volume_step)),
+            VolumeDown => self.step_volume(-i32::from(self.prefs.volume_step)),
             Mute => self.toggle_mute(),
+            PlayPause => self.media_button(Button::PlayPause, source),
+            Next => self.media_button(Button::Next, source),
+            Previous => self.media_button(Button::Previous, source),
         }
         if matches!(key, BrightnessUp | BrightnessDown) {
             self.show_screen();

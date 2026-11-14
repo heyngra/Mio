@@ -10,6 +10,9 @@ anyhow.workspace = true
 mio-http.workspace = true
 mio-util.workspace = true
 
+[dev-dependencies]
+tempfile.workspace = true
+
 [target.'cfg(target_os = "linux")'.dependencies]
 libc.workspace = true
 pipewire = "0.10"

@@ -1,4 +1,5 @@
 pub mod browser;
+pub mod buttons;
 pub mod calendar;
 pub mod data_state;
 pub mod ext_page;

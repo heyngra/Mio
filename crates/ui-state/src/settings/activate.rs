@@ -1,6 +1,7 @@
 use super::SettingsState;
 use super::items::Adjusted;
 use super::items::BtPick;
+use super::items::DevicePick;
 use super::items::Item;
 use super::items::Outcome;
 use crate::prefs::Prefs;
@@ -9,7 +10,7 @@ use crate::screen::Action;
 impl SettingsState {
     pub fn activate(&mut self, index: usize, prefs: &mut Prefs) -> Option<Outcome> {
         let item = *self.items.get(index)?;
-        if item != Item::Forget {
+        if !matches!(item, Item::Forget | Item::DevForget) {
             self.confirm_forget = false;
         }
         match item {
@@ -41,7 +42,17 @@ impl SettingsState {
                 prefs.dim_idle = !prefs.dim_idle;
                 Some(Outcome::PrefsChanged)
             }
-            Item::Version
+            Item::DevButtons => Some(Outcome::Device(DevicePick::Buttons)),
+            Item::DevButton(i) => Some(Outcome::Device(DevicePick::Button(i))),
+            Item::DevDelay => Some(Outcome::Device(DevicePick::Delay)),
+            Item::DevConnect => Some(Outcome::Device(DevicePick::Connect)),
+            Item::DevForget => {
+                self.confirm_forget = !self.confirm_forget;
+                (!self.confirm_forget).then_some(Outcome::Device(DevicePick::Forget))
+            }
+            Item::DevVolume
+            | Item::BtMissing
+            | Item::Version
             | Item::Screen
             | Item::Wired
             | Item::Brightness
@@ -59,7 +70,13 @@ impl SettingsState {
             | Item::Countdown
             | Item::AudioLanguage
             | Item::SubtitleLanguage
-            | Item::SubBackground => Some(Outcome::Choose(item)),
+            | Item::SubBackground
+            | Item::VolumeStep
+            | Item::VolumeBoost => Some(Outcome::Choose(item)),
+            Item::AudioEvener => {
+                prefs.evener = !prefs.evener;
+                Some(Outcome::PrefsChanged)
+            }
             Item::SubSize | Item::SubPosition => None,
             Item::SubColor => {
                 prefs.step_sub_color(1);
@@ -162,7 +179,7 @@ impl SettingsState {
                 Adjusted::Prefs
             }
             Some(Item::Volume) => {
-                prefs.step_volume(delta * 5);
+                prefs.step_volume(delta * i32::from(prefs.volume_step));
                 Adjusted::Prefs
             }
             Some(Item::Subtitles) => {
@@ -194,6 +211,10 @@ impl SettingsState {
                 prefs.episode_alerts = delta > 0;
                 Adjusted::Prefs
             }
+            Some(Item::DevButtons) => Adjusted::Device(DevicePick::Buttons, delta),
+            Some(Item::DevButton(i)) => Adjusted::Device(DevicePick::Button(*i), delta),
+            Some(Item::DevDelay) => Adjusted::Device(DevicePick::Delay, delta),
+            Some(Item::DevVolume) => Adjusted::Device(DevicePick::Volume, delta),
             _ => Adjusted::Nothing,
         }
     }

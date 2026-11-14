@@ -31,6 +31,7 @@ export struct SettingsRowData {
     bar: float,
     divider: bool,
     danger: bool,
+    disabled: bool,
 }
 
 export global SettingsSliders {
@@ -77,11 +78,13 @@ export component SettingsRow inherits Rectangle {
     callback swatch-picked(int);
     in property <bool> divider: true;
     in property <bool> danger: false;
+    in property <bool> disabled: false;
     callback clicked();
     callback switched(bool);
     callback action();
     callback button-clicked();
     height: 64px;
+    opacity: root.disabled ? 0.45 : 1.0;
     if root.divider: Rectangle {
         y: 63.2px;
         width: parent.width;
@@ -89,6 +92,7 @@ export component SettingsRow inherits Rectangle {
         background: Theme.line;
     }
     TouchArea {
+        enabled: !root.disabled;
         clicked => {
             root.clicked();
         }
@@ -391,6 +395,7 @@ export component SettingsGroup inherits Rectangle {
                 bar: row.bar;
                 divider: row.divider;
                 danger: row.danger;
+                disabled: row.disabled;
                 focused: row.id == root.key-stop;
                 clicked => {
                     root.picked(row.id);
