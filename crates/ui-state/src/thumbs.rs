@@ -48,7 +48,11 @@ mod tests {
     use super::*;
 
     fn bat(percent: u8, charging: bool) -> Option<Battery> {
-        Some(Battery { percent, charging })
+        Some(Battery {
+            percent,
+            charging,
+            flow: None,
+        })
     }
 
     #[test]

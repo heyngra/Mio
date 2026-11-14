@@ -585,6 +585,7 @@ export component AppWindow inherits Window {
         if Overlay.open == OverlayKind.quick: QuickSettings {
             x: parent.width - self.width - 20px;
             y: 72px;
+            room: parent.height - self.y - 20px;
             clock: Overlay.clock;
             date: Overlay.date;
             battery-icon: Overlay.battery-icon;

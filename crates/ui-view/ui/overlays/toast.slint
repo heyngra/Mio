@@ -10,6 +10,7 @@ export component Toast inherits DialogCard {
     callback action();
     callback dismiss();
     in property <float> timer: -1;
+    in property <bool> clamped;
     private property <color> tone: data.kind == "warn" ? Theme.warn : data.kind == "ok" ? Theme.ok : data.kind == "danger" ? Theme.danger : Theme.accent;
     border-radius: 18px;
     drop-shadow-blur: 34px;
@@ -41,18 +42,22 @@ export component Toast inherits DialogCard {
                 font-size: 15px;
                 font-weight: 700;
                 wrap: word-wrap;
+                overflow: elide;
                 min-width: 0px;
-                min-height: max(20.3px, self.preferred-height);
-                vertical-alignment: center;
+                min-height: min(max(20.3px, self.preferred-height), self.max-height);
+                max-height: root.clamped ? 2 * 20.3px : 100000px;
+                vertical-alignment: root.clamped ? top : center;
             }
             if root.data.body != "": Text {
                 text: root.data.body;
                 color: Theme.dim;
                 font-size: Theme.font-small;
                 wrap: word-wrap;
+                overflow: elide;
                 min-width: 0px;
-                min-height: max(19.6px, self.preferred-height);
-                vertical-alignment: center;
+                min-height: min(max(19.6px, self.preferred-height), self.max-height);
+                max-height: root.clamped ? 3 * 19.6px : 100000px;
+                vertical-alignment: root.clamped ? top : center;
             }
             if root.timer >= 0: Rectangle {
                 height: 11px;

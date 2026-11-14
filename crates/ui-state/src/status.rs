@@ -78,6 +78,68 @@ pub fn torrent_speed_text(speed: Option<u64>) -> String {
     }
 }
 
+const SMOOTHING: f64 = 0.3;
+const LONGEST_MINUTES: f64 = 48.0 * 60.0;
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct BatteryEta {
+    rate: Option<f64>,
+    charging: bool,
+}
+
+impl BatteryEta {
+    pub fn update(&mut self, battery: Option<Battery>) {
+        let Some((charging, flow)) = battery.and_then(|b| Some((b.charging, b.flow?))) else {
+            *self = Self::default();
+            return;
+        };
+        if flow.rate == 0 || charging != self.charging {
+            *self = Self {
+                rate: None,
+                charging,
+            };
+        }
+        if flow.rate == 0 {
+            return;
+        }
+        let sample = flow.rate as f64;
+        self.rate = Some(match self.rate {
+            Some(rate) => rate + SMOOTHING * (sample - rate),
+            None => sample,
+        });
+    }
+
+    pub fn text(&self, battery: Option<Battery>) -> String {
+        let Some(minutes) = self.minutes(battery) else {
+            return String::new();
+        };
+        let span = match (minutes / 60, minutes % 60) {
+            (0, m) => format!("{m} min"),
+            (h, 0) => format!("{h} h"),
+            (h, m) => format!("{h} h {m} min"),
+        };
+        if self.charging {
+            format!("{span} until full")
+        } else {
+            format!("{span} left")
+        }
+    }
+
+    fn minutes(&self, battery: Option<Battery>) -> Option<u32> {
+        let rate = self.rate?;
+        let flow = battery?.flow?;
+        let amount = if self.charging {
+            flow.full.checked_sub(flow.now).filter(|&n| n > 0)?
+        } else {
+            flow.now
+        };
+        let minutes = (amount as f64 / rate * 60.0).round();
+        (1.0..=LONGEST_MINUTES)
+            .contains(&minutes)
+            .then_some(minutes as u32)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -90,6 +152,7 @@ mod tests {
             battery: Some(Battery {
                 percent: 78,
                 charging: false,
+                flow: None,
             }),
             not_saving: false,
             torrent_speed: None,
@@ -122,22 +185,81 @@ mod tests {
         s.battery = Some(Battery {
             percent: 40,
             charging: false,
+            flow: None,
         });
         assert_eq!(s.battery_icon(), "battery-medium");
         s.battery = Some(Battery {
             percent: 12,
             charging: false,
+            flow: None,
         });
         assert_eq!(s.battery_icon(), "battery-low");
         assert!(s.battery_low());
         s.battery = Some(Battery {
             percent: 12,
             charging: true,
+            flow: None,
         });
         assert_eq!(s.battery_icon(), "battery-charging");
         assert!(!s.battery_low());
         s.battery = None;
         assert_eq!(s.battery_text(), "");
+    }
+
+    fn draining(now: u64, rate: u64, charging: bool) -> Option<Battery> {
+        Some(Battery {
+            percent: 50,
+            charging,
+            flow: Some(mio_system::Flow {
+                now,
+                full: 50_000_000,
+                rate,
+            }),
+        })
+    }
+
+    #[test]
+    fn battery_time_reads_as_hours_and_minutes() {
+        let mut eta = BatteryEta::default();
+        let b = draining(19_000_000, 6_000_000, false);
+        eta.update(b);
+        assert_eq!(eta.text(b), "3 h 10 min left");
+        let b = draining(6_000_000, 6_000_000, false);
+        assert_eq!(eta.text(b), "1 h left");
+        let b = draining(45_500_000, 6_000_000, true);
+        eta.update(b);
+        assert_eq!(eta.text(b), "45 min until full");
+    }
+
+    #[test]
+    fn battery_time_is_hidden_when_unknown() {
+        let mut eta = BatteryEta::default();
+        assert_eq!(eta.text(None), "");
+        let b = draining(19_000_000, 0, false);
+        eta.update(b);
+        assert_eq!(eta.text(b), "");
+        let full = draining(50_000_000, 1_000_000, true);
+        eta.update(full);
+        assert_eq!(eta.text(full), "");
+        let mut no_flow = draining(1, 1, false);
+        no_flow.as_mut().unwrap().flow = None;
+        eta.update(no_flow);
+        assert_eq!(eta.text(draining(19_000_000, 6_000_000, false)), "");
+        let idle = draining(49_000_000, 10_000, false);
+        eta.update(idle);
+        assert_eq!(eta.text(idle), "");
+    }
+
+    #[test]
+    fn battery_time_smooths_spikes_and_resets_on_plug() {
+        let mut eta = BatteryEta::default();
+        eta.update(draining(20_000_000, 10_000_000, false));
+        let spike = draining(20_000_000, 40_000_000, false);
+        eta.update(spike);
+        assert_eq!(eta.text(spike), "1 h 3 min left");
+        let plugged = draining(20_000_000, 30_000_000, true);
+        eta.update(plugged);
+        assert_eq!(eta.text(plugged), "1 h until full");
     }
 
     #[test]

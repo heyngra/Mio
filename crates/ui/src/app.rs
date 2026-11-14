@@ -453,6 +453,10 @@ pub struct App {
     net: system::NetUi,
     meta: metaui::MetaUi,
     energy: shell::Energy,
+    system_info: (
+        Option<crate::settings::Category>,
+        crate::settings::SystemInfo,
+    ),
     find: findui::FindUi,
     files: browse::files::FilesUi,
     choices: choiceui::Choices,
@@ -926,7 +930,8 @@ impl App {
             ui.set_input_hint("Search anime".into());
             ui.set_search_text(self.search.query.clone().into());
         }
-        let typing_screen = password || self.screen == Screen::Search;
+        let typing_screen =
+            password || self.screen == Screen::Search || self.screen == Screen::Timezone;
 
         ui.set_osk_visible(
             typing_screen && self.search.typing && self.search.osk
@@ -1060,6 +1065,7 @@ impl App {
                 match self.net.list.activate(item)? {
                     NetAction::Connect(network) => self.connect_network(network, None),
                     NetAction::Disconnect => self.disconnect_network(),
+                    NetAction::Unsupported(network) => self.network_unsupported(&network),
                     NetAction::AskPassword(network) => {
                         self.net.password_for = Some(network);
                         self.net.pw_caret = 0;
@@ -1157,6 +1163,9 @@ impl App {
             return None;
         }
         if self.password_card() && !self.search.typing {
+            if self.net.hidden.is_some() {
+                self.input_hidden_security(input);
+            }
             return None;
         }
         match self.screen {
@@ -1330,7 +1339,9 @@ impl App {
                 }
                 return;
             }
-            let action = if self.net.password_for.is_some() {
+            let action = if self.screen == Screen::Timezone {
+                self.input_timezone(input)
+            } else if self.net.password_for.is_some() {
                 self.input_search(input)
             } else {
                 self.input_search_screen(input)
@@ -1603,6 +1614,9 @@ impl App {
             | Action::ConfirmRemoteControl
             | Action::ForgetDevice
             | Action::RescanWifi
+            | Action::JoinHiddenNetwork
+            | Action::OpenLicences
+            | Action::ClearCache
             | Action::ForgetNetwork
             | Action::OnboardingNext
             | Action::RefreshDrives

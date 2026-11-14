@@ -3797,6 +3797,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "libc",
+ "mio-http",
  "mio-util",
  "pipewire",
  "windows-sys 0.61.2",

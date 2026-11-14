@@ -9,7 +9,7 @@ use crate::input::{Input, Key};
 use crate::overlays::{Kind, Modal, Toast};
 use crate::screen::{Action, Screen};
 use crate::settings::DataState;
-use crate::status::{BATTERY_WARN, Link, Status};
+use crate::status::{BATTERY_WARN, BatteryEta, Link, Status};
 use crate::{ModalData, RailItem, StatusData, ToastData};
 
 const BATTERY_ASK: u8 = 7;
@@ -62,6 +62,7 @@ pub(super) struct Energy {
     pub(super) dimmed_from: Option<u8>,
     pub(super) last_active: Option<Instant>,
     pub(super) battery: Option<Battery>,
+    pub(super) eta: BatteryEta,
     pub(super) stages: BatteryStages,
     pub(super) backlight: Option<mio_system::Backlight>,
     pub(super) clock_timer: slint::Timer,
@@ -75,6 +76,7 @@ impl Energy {
             dimmed_from: None,
             last_active: None,
             battery: None,
+            eta: BatteryEta::default(),
             stages: BatteryStages::default(),
             backlight,
             clock_timer: slint::Timer::default(),
@@ -91,7 +93,7 @@ impl App {
 
     pub(super) fn init_shell(&mut self) {
         self.apply_saved_timezone();
-        self.energy.battery = battery();
+        self.read_battery();
         self.sync_previews_power();
         self.sync_status();
         self.arm_clock();
@@ -107,6 +109,11 @@ impl App {
         );
     }
 
+    pub(super) fn read_battery(&mut self) {
+        self.energy.battery = battery();
+        self.energy.eta.update(self.energy.battery);
+    }
+
     fn clock_tick(&mut self) {
         self.arm_clock();
         if self.onboarding == Some(crate::onboarding::Step::Time)
@@ -114,7 +121,7 @@ impl App {
         {
             self.sync_onboarding();
         }
-        self.energy.battery = battery();
+        self.read_battery();
         self.sync_previews_power();
         if let Some(reading) = self.energy.battery {
             match self.energy.stages.next(reading) {
@@ -470,7 +477,11 @@ mod tests {
     use super::*;
 
     fn bat(percent: u8, charging: bool) -> Battery {
-        Battery { percent, charging }
+        Battery {
+            percent,
+            charging,
+            flow: None,
+        }
     }
 
     #[test]

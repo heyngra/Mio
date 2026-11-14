@@ -141,6 +141,34 @@ pub fn offset_minutes() -> i64 {
     0
 }
 
+pub const GEO_URL: &str = "https://ipapi.co/timezone/";
+
+pub fn guess() -> Option<String> {
+    let agent = mio_http::agent(mio_http::Timeouts::new(4, 5, 10));
+    let mut reply = agent.get(GEO_URL).call().ok()?;
+    if !reply.status().is_success() {
+        return None;
+    }
+    let body = mio_http::read_body(&mut reply, 256).ok()?;
+    zone_from_reply(&String::from_utf8_lossy(&body), |name| {
+        std::path::Path::new("/usr/share/zoneinfo")
+            .join(name)
+            .is_file()
+    })
+}
+
+pub fn zone_from_reply(body: &str, known: impl Fn(&str) -> bool) -> Option<String> {
+    let name = body.trim();
+    let plain = !name.is_empty()
+        && name.len() <= 64
+        && !name.contains("..")
+        && !name.starts_with('/')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"/_+-".contains(&b));
+    (plain && known(name)).then(|| name.to_string())
+}
+
 pub fn zones() -> Vec<Zone> {
     let text = std::fs::read_to_string("/usr/share/zoneinfo/zone1970.tab").unwrap_or_default();
     let countries = std::fs::read_to_string("/usr/share/zoneinfo/iso3166.tab").unwrap_or_default();
@@ -209,6 +237,23 @@ mod tests {
         );
         assert!(zones.iter().any(|z| z.name == "UTC"));
         assert_eq!(parse_zones("", "")[0].name, "UTC");
+    }
+
+    #[test]
+    fn the_guess_accepts_only_a_known_zone_name() {
+        let known = |name: &str| ["Europe/Warsaw", "UTC"].contains(&name);
+        assert_eq!(
+            zone_from_reply("Europe/Warsaw\n", known).as_deref(),
+            Some("Europe/Warsaw")
+        );
+        assert_eq!(zone_from_reply("UTC", known).as_deref(), Some("UTC"));
+        assert_eq!(zone_from_reply("Mars/Olympus", known), None);
+        assert_eq!(zone_from_reply("", known), None);
+        assert_eq!(zone_from_reply("../../etc/passwd", |_| true), None);
+        assert_eq!(
+            zone_from_reply("{\"error\": true, \"reason\": \"RateLimited\"}", |_| true),
+            None
+        );
     }
 
     #[test]

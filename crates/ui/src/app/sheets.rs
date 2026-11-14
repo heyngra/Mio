@@ -4,6 +4,7 @@ use mio_system::Power;
 use slint::{ComponentHandle, Image, ModelRc, VecModel};
 
 use super::{App, with_app};
+use crate::calendar;
 use crate::icons::icon;
 use crate::input::{Input, Key};
 use crate::screen::{Action, Screen};
@@ -43,6 +44,9 @@ impl App {
         self.modals.sheet_focus = 0;
         if let Some(ui) = self.ui() {
             ui.global::<Overlay>().set_open(which);
+        }
+        if which == OverlayKind::Quick {
+            self.read_battery();
         }
         self.sync_sheet();
     }
@@ -193,7 +197,6 @@ impl App {
             .overlays
             .notes()
             .iter()
-            .take(3)
             .map(|n| ToastData {
                 id: n.id as i32,
                 kind: n.toast.kind.name().into(),
@@ -215,6 +218,14 @@ impl App {
             None => Image::default(),
         });
         g.set_battery_text(status.battery_text().into());
+        g.set_battery_left(self.energy.eta.text(self.energy.battery).into());
+        g.set_date(
+            calendar::date_label(calendar::day_of(
+                mio_util::time::unix_now(),
+                calendar::local_offset(),
+            ))
+            .into(),
+        );
         g.set_tiles(ModelRc::new(VecModel::from(tiles)));
         let brightness = self.brightness_now();
         g.set_show_brightness(brightness.is_some());
