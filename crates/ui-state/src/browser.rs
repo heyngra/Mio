@@ -9,6 +9,7 @@ use mio_sources::local::{self, DirEntry, EntryKind};
 use mio_store::Store;
 use mio_util::fmt::human_size;
 
+use crate::input::{Input, Key};
 use crate::nav::ListNav;
 use crate::screen::{Action, BrowseMode};
 
@@ -16,6 +17,14 @@ use crate::screen::{Action, BrowseMode};
 pub enum Location {
     Places,
     Dir(PathBuf),
+}
+
+const PLACE_COLUMNS: usize = 3;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tool {
+    AddFolder,
+    Refresh,
 }
 
 pub struct BrowserState {
@@ -28,6 +37,8 @@ pub struct BrowserState {
     pub mounting: bool,
     pub untouched: bool,
     pub extra: usize,
+    left: Option<PathBuf>,
+    on_tool: bool,
 }
 
 impl BrowserState {
@@ -42,6 +53,8 @@ impl BrowserState {
             mounting: false,
             untouched: false,
             extra: 0,
+            left: None,
+            on_tool: false,
         };
         state.refresh_nav();
         state
@@ -66,6 +79,7 @@ impl BrowserState {
     pub fn leave(&mut self, root: &Path) {
         if self.current_dir().is_some_and(|dir| dir.starts_with(root)) {
             self.location = Location::Places;
+            self.on_tool = false;
             self.entries.clear();
             self.error = None;
             self.refresh_nav();
@@ -103,6 +117,8 @@ impl BrowserState {
 
     pub fn enter_dir(&mut self, dir: PathBuf) {
         self.untouched = false;
+        self.left = None;
+        self.on_tool = false;
         match local::list_dir(&dir) {
             Ok(mut entries) => {
                 if self.mode == BrowseMode::PickSubtitle {
@@ -123,6 +139,131 @@ impl BrowserState {
         self.nav = ListNav::new(self.row_count());
     }
 
+    pub fn leave_to_places(&mut self) -> bool {
+        let Location::Dir(dir) = &self.location else {
+            return false;
+        };
+        let Some(at) = self
+            .places
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| dir.starts_with(&p.path))
+            .max_by_key(|(_, p)| p.path.as_os_str().len())
+            .map(|(i, _)| i)
+        else {
+            return false;
+        };
+        self.left = Some(dir.clone());
+        self.location = Location::Places;
+        self.on_tool = false;
+        self.error = None;
+        self.nav = ListNav::new(self.row_count());
+        self.nav.select(at);
+        true
+    }
+
+    pub fn picking(&self) -> bool {
+        matches!(
+            self.mode,
+            BrowseMode::PickTorrent | BrowseMode::PickKey | BrowseMode::PickVpn
+        )
+    }
+
+    fn tool_here(&self) -> Option<Tool> {
+        match self.location {
+            Location::Places => Some(Tool::Refresh),
+            Location::Dir(_) if !self.picking() => Some(Tool::AddFolder),
+            Location::Dir(_) => None,
+        }
+    }
+
+    pub fn tool(&self) -> Option<Tool> {
+        self.on_tool.then(|| self.tool_here()).flatten()
+    }
+
+    pub fn select(&mut self, index: usize) {
+        self.on_tool = false;
+        self.nav.select(index);
+    }
+
+    pub fn step(&mut self, input: Input) -> bool {
+        if self.on_tool {
+            return self.step_from_tool(input.key);
+        }
+        let places = self.location == Location::Places;
+        match input.key {
+            Key::Left | Key::Right | Key::Up | Key::Down if places => {
+                self.move_in_places(input.key)
+            }
+            Key::Up if self.nav.index() == 0 => match self.tool_here() {
+                Some(_) => {
+                    self.on_tool = true;
+                    true
+                }
+                None => self.leave_to_places(),
+            },
+            _ => self.nav.apply(input),
+        }
+    }
+
+    fn step_from_tool(&mut self, key: Key) -> bool {
+        let places = self.location == Location::Places;
+        match key {
+            Key::Up if places => {
+                self.on_tool = false;
+                true
+            }
+            Key::Up => self.leave_to_places(),
+            Key::Down if places => self.return_to_left(),
+            Key::Down => {
+                self.on_tool = false;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn move_in_places(&mut self, key: Key) -> bool {
+        let index = self.nav.index();
+        let last = self.row_count().saturating_sub(1);
+        match key {
+            Key::Left => self.nav.up(),
+            Key::Right => self.nav.down(),
+            Key::Up if index >= PLACE_COLUMNS => {
+                self.nav.select(index - PLACE_COLUMNS);
+                true
+            }
+            Key::Down if index / PLACE_COLUMNS < last / PLACE_COLUMNS => {
+                self.nav.select((index + PLACE_COLUMNS).min(last));
+                true
+            }
+            Key::Down => {
+                self.on_tool = true;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn return_to_left(&mut self) -> bool {
+        let index = self.nav.index();
+        match self.left.take() {
+            Some(dir)
+                if self
+                    .places
+                    .get(index)
+                    .is_some_and(|p| dir.starts_with(&p.path)) =>
+            {
+                self.enter_dir(dir);
+                true
+            }
+            left => {
+                self.left = left;
+                false
+            }
+        }
+    }
+
     pub fn go_up(&mut self) -> bool {
         self.untouched = false;
         let parent = match &self.location {
@@ -133,6 +274,7 @@ impl BrowserState {
             Some(p) => self.enter_dir(p),
             None => {
                 self.location = Location::Places;
+                self.on_tool = false;
                 self.error = None;
                 self.refresh_nav();
             }
@@ -373,6 +515,93 @@ mod tests {
         state.leave(Path::new("/mnt/disk"));
         assert_eq!(state.location, Location::Places);
         assert_eq!(state.row_count(), 3);
+    }
+
+    #[test]
+    fn up_from_a_list_reaches_its_drive_and_down_returns_to_the_same_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        std::fs::create_dir_all(root.join("show")).unwrap();
+        let places = vec![
+            place("A", "/mnt/a"),
+            place("Here", root.to_str().unwrap()),
+            place("B", "/mnt/b"),
+            place("C", "/mnt/c"),
+        ];
+        let mut state = BrowserState::new(BrowseMode::Play, places);
+        state.enter_dir(root.join("show"));
+        assert!(state.step(key(Key::Up)));
+        assert_eq!(state.tool(), Some(Tool::AddFolder));
+        assert!(state.step(key(Key::Up)));
+        assert_eq!(state.location, Location::Places);
+        assert_eq!(state.tool(), None);
+        assert_eq!(state.nav.index(), 1);
+        assert!(!state.step(key(Key::Up)));
+        assert!(state.step(key(Key::Down)));
+        assert_eq!(state.nav.index(), 3);
+        assert!(state.step(key(Key::Down)));
+        assert_eq!(state.tool(), Some(Tool::Refresh));
+        assert!(state.step(key(Key::Up)));
+        assert_eq!(state.tool(), None);
+        assert!(state.step(key(Key::Up)));
+        assert_eq!(state.nav.index(), 0);
+    }
+
+    fn key(key: Key) -> Input {
+        Input::plain(key)
+    }
+
+    #[test]
+    fn the_toolbar_sits_between_the_drives_and_the_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        std::fs::create_dir_all(root.join("show")).unwrap();
+        let places = vec![place("Here", root.to_str().unwrap())];
+        let mut state = BrowserState::new(BrowseMode::Play, places);
+        state.enter_dir(root.clone());
+        assert!(state.step(key(Key::Up)));
+        assert_eq!(state.tool(), Some(Tool::AddFolder));
+        assert!(!state.step(key(Key::Left)));
+        assert!(state.step(key(Key::Down)));
+        assert_eq!(state.tool(), None);
+        assert_eq!(state.nav.index(), 0);
+        assert!(state.step(key(Key::Up)));
+        state.select(0);
+        assert_eq!(state.tool(), None);
+    }
+
+    #[test]
+    fn picking_skips_the_toolbar_in_a_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        let places = vec![place("Here", root.to_str().unwrap())];
+        let mut state = BrowserState::new(BrowseMode::PickKey, places);
+        state.enter_dir(root.clone());
+        assert!(state.step(key(Key::Up)));
+        assert_eq!(state.location, Location::Places);
+        assert!(state.step(key(Key::Down)));
+        assert_eq!(state.tool(), Some(Tool::Refresh));
+        assert!(state.step(key(Key::Down)));
+        assert_eq!(state.current_dir(), Some(root.as_path()));
+    }
+
+    #[test]
+    fn down_from_the_drive_row_reopens_the_folder_that_was_left() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        std::fs::create_dir_all(root.join("show")).unwrap();
+        let places = vec![place("Here", root.to_str().unwrap()), place("B", "/mnt/b")];
+        let mut state = BrowserState::new(BrowseMode::Play, places);
+        state.enter_dir(root.join("show"));
+        assert!(state.leave_to_places());
+        assert!(state.step(key(Key::Right)));
+        assert!(state.step(key(Key::Down)));
+        assert!(!state.step(key(Key::Down)));
+        assert!(state.step(key(Key::Up)));
+        assert!(state.step(key(Key::Left)));
+        assert!(state.step(key(Key::Down)));
+        assert!(state.step(key(Key::Down)));
+        assert_eq!(state.current_dir(), Some(root.join("show").as_path()));
     }
 
     #[test]

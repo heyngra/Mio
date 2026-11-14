@@ -410,6 +410,13 @@ export component QuickSettings inherits DialogCard {
                 root.clear-all();
             }
         }
+        FocusRing {
+            x: 336.2px;
+            width: 68.2px;
+            height: 23px;
+            active: root.focused == 106;
+            radius: 8px;
+        }
     }
 
     Flickable {

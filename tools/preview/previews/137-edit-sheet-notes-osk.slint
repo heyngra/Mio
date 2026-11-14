@@ -1,0 +1,40 @@
+import { Theme, Focus } from "../../../crates/ui-view/ui/theme.slint";
+import { Osk } from "../../../crates/ui-view/ui/osk.slint";
+import { EditSheet, EditSheetView } from "../../../crates/ui-view/ui/overlays/edit-sheet.slint";
+
+export component Preview inherits Window {
+    background: Theme.bg;
+    default-font-family: Theme.font-family;
+    init => {
+        Theme.window-h = self.height;
+        Focus.visible = true;
+        EditSheet.open = true;
+        EditSheet.osk = true;
+        EditSheet.title = "Sousou no Frieren";
+        EditSheet.meta = "TV · 28 episodes · 2023";
+        EditSheet.status = 1;
+        EditSheet.status-label = "Watching";
+        EditSheet.progress = "12 / 28";
+        EditSheet.score-label = "8.5";
+        EditSheet.repeat = "0";
+        EditSheet.notes = "Rewatch the Aura arc";
+        EditSheet.focused = 6;
+        EditSheet.removable = true;
+    }
+    changed height => {
+        Theme.window-h = self.height;
+    }
+
+    EditSheetView {
+        width: root.width;
+        height: root.height;
+    }
+
+    Osk {
+        x: 0px;
+        y: root.height - self.height;
+        width: root.width;
+        go-label: "Done";
+        dim: true;
+    }
+}

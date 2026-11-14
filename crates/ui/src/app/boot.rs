@@ -185,6 +185,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         search: Search::new(),
         rows: Vec::new(),
         toolbar: Vec::new(),
+        toolbar_at: None,
         notice: String::new(),
         save_failed: false,
         developer: false,

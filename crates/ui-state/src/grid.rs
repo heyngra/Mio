@@ -182,6 +182,17 @@ mod tests {
     }
 
     #[test]
+    fn a_two_column_tile_grid_over_single_rows_and_a_button_row() {
+        let rows = [2, 1, 1, 3];
+        assert_eq!(rows_step(0, &rows, Key::Right), Some(1));
+        assert_eq!(rows_step(1, &rows, Key::Down), Some(2));
+        assert_eq!(rows_step(2, &rows, Key::Right), Some(2));
+        assert_eq!(rows_step(3, &rows, Key::Down), Some(4));
+        assert_eq!(rows_step(6, &rows, Key::Up), Some(3));
+        assert_eq!(rows_step(2, &rows, Key::Up), Some(0));
+    }
+
+    #[test]
     fn moving_between_rows_keeps_the_column_as_far_as_it_reaches() {
         let mut nav = GridNav::new(vec![5, 2, 4]);
         nav.select(0, 4);

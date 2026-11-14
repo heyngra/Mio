@@ -1,0 +1,66 @@
+import { Theme } from "../../../crates/ui-view/ui/theme.slint";
+import { Rail, RailItem } from "../../../crates/ui-view/ui/shell/rail.slint";
+import { TimezonePage } from "../../../crates/ui-view/ui/settings/timezone.slint";
+
+import { Osk } from "../../../crates/ui-view/ui/osk.slint";
+
+export component Preview inherits Window {
+    background: Theme.bg;
+    default-font-family: Theme.font-family;
+    init => {
+        Theme.window-h = self.height;
+    }
+    changed height => {
+        Theme.window-h = self.height;
+    }
+
+    Rail {
+        x: 0px;
+        y: 0px;
+        width: 92px;
+        height: root.height;
+        active: RailItem.settings;
+        show-schedule: true;
+        show-torrents: true;
+    }
+
+    TimezonePage {
+        query: "sa";
+        searching: true;
+        osk: true;
+        result: 5;
+        results: [
+            { id: 0, icon: @image-url("../../../crates/ui-view/ui/icons/locate-fixed.svg"), title: "Automatic", sub: "Europe/Warsaw", accent: true, checked: true, divider: true },
+            { id: 1, icon: @image-url("../../../crates/ui-view/ui/icons/globe.svg"), title: "Sao Paulo", sub: "Brazil (southeast: GO, DF, MG, ES, RJ, SP, PR, SC, RS)", divider: true },
+            { id: 2, icon: @image-url("../../../crates/ui-view/ui/icons/globe.svg"), title: "Samarkand", sub: "Uzbekistan (west)", divider: true },
+            { id: 3, icon: @image-url("../../../crates/ui-view/ui/icons/globe.svg"), title: "Santiago", sub: "Chile (most areas)", divider: true },
+            { id: 4, icon: @image-url("../../../crates/ui-view/ui/icons/globe.svg"), title: "Sarajevo", sub: "Bosnia & Herzegovina", divider: true },
+            { id: 5, icon: @image-url("../../../crates/ui-view/ui/icons/globe.svg"), title: "Samara", sub: "Zone", divider: true },
+            { id: 6, icon: @image-url("../../../crates/ui-view/ui/icons/globe.svg"), title: "San Juan", sub: "Zone", divider: true },
+            { id: 7, icon: @image-url("../../../crates/ui-view/ui/icons/globe.svg"), title: "Santo Domingo", sub: "Zone", divider: true },
+            { id: 8, icon: @image-url("../../../crates/ui-view/ui/icons/globe.svg"), title: "Sakhalin", sub: "Zone", divider: true },
+        ];
+        x: 92px;
+        y: 0px;
+        width: root.width - 92px;
+        height: root.height;
+        dots: [
+            { x: 0.5583, y: 0.2232 }, { x: 0.4996, y: 0.2289 }, { x: 0.2944, y: 0.3049 }, { x: 0.1715, y: 0.3521 },
+            { x: 0.3708, y: 0.7570 }, { x: 0.8880, y: 0.3415 }, { x: 0.9198, y: 0.8310 }, { x: 0.5778, y: 0.7556 },
+            { x: 0.7469, y: 0.4296 }, { x: 0.6043, y: 0.1972 }, { x: 0.5868, y: 0.3873 }, { x: 0.7884, y: 0.5824 },
+        ];
+        picked-x: 0.5583;
+        picked-y: 0.2232;
+        city: "Warsaw";
+        place: "PL · Europe/Warsaw";
+        time: "21:43";
+        offset: "UTC+01:00";
+    }
+
+    Osk {
+        x: 92px;
+        y: root.height - self.height;
+        width: root.width - 92px;
+        go-label: "Search";
+    }
+}

@@ -43,6 +43,7 @@ export component TimezonePage inherits Rectangle {
     in property <bool> searching: TimezoneMap.searching;
     in property <[SettingsRowData]> results: TimezoneMap.results;
     in property <int> result: TimezoneMap.result;
+    in property <bool> osk;
     private property <float> aspect: 1440 / 568;
     private property <length> map-w: min(root.width - 80px, (root.height - 150px - 170px) * aspect);
     private property <length> map-h: root.map-w / root.aspect;
@@ -143,7 +144,7 @@ export component TimezonePage inherits Rectangle {
         x: (root.width - root.map-w) / 2;
         y: 150px;
         width: root.map-w;
-        max-rows: max(1, floor(root.map-h / 64px));
+        max-rows: max(1, floor((root.osk ? min(root.map-h, root.height - Theme.osk-h - 16px - 150px) : root.map-h) / 64px));
         rows: root.results;
         selected: root.result;
         picked(i) => {
