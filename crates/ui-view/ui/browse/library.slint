@@ -248,6 +248,7 @@ export component LibraryScreen inherits Rectangle {
             ];
             names: ["Grid", "List"];
             current: root.view;
+            focused: root.focus-row == 1 && root.focus-index == root.chips.length + root.chips2.length + 1 ? root.view : -1;
             picked(i) => {
                 root.view-picked(i);
             }

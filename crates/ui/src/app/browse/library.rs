@@ -208,11 +208,13 @@ impl App {
 
     pub(super) fn input_library_header(&mut self, input: Input) {
         let view = &mut self.library_view;
-        let count = view.filters().len() + 1;
+        let count = view.filters().len() + 2;
         match input.key {
+            Key::Enter | Key::Space if view.chip == count - 1 => self.library_toggle_view(),
             Key::Left => view.chip = (view.chip + count - 1) % count,
             Key::Right => view.chip = (view.chip + 1) % count,
-            Key::Down => view.focus = Focus::Grid,
+            Key::Up => view.chip_up(),
+            Key::Down => view.chip_down(),
             Key::Enter | Key::Space if view.is_genre(view.chip) => self.library_genre_chip(),
             Key::Enter | Key::Space => {
                 let chip = view.chip;
@@ -221,6 +223,12 @@ impl App {
             Key::Escape | Key::Backspace => view.focus = Focus::Grid,
             _ => {}
         }
+    }
+
+    fn library_toggle_view(&self) {
+        let Some(ui) = self.ui() else { return };
+        let b = ui.global::<Browse>();
+        b.set_lib_view(1 - b.get_lib_view());
     }
 
     pub(crate) fn grid_clicked(&mut self, index: usize) {

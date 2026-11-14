@@ -549,6 +549,14 @@ impl HomeState {
         }
     }
 
+    pub fn details(&self, row: usize, col: usize) -> Option<Action> {
+        match self.cell_at(row, col)? {
+            Cell::Series(i) => Some(Action::OpenSeries(i)),
+            Cell::Show(id) | Cell::NextUp { show: id, .. } => Some(Action::OpenShow(id)),
+            _ => None,
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.shelves.is_empty() && self.hero.is_none()
     }
@@ -727,6 +735,16 @@ mod tests {
         assert!(matches!(state.activate(1, 0), Some(Action::Play { .. })));
         assert_eq!(state.activate(2, 1), Some(Action::OpenSeries(1)));
         assert_eq!(state.activate(9, 0), None);
+    }
+
+    #[test]
+    fn details_open_pages_but_leave_continue_cards_to_their_menu() {
+        let lib = library();
+        let hist = vec![record("D:/anime/[G] Show A - 01.mkv", 300.0, 1400.0)];
+        let state = build(&hist, &lib);
+        assert_eq!(state.details(1, 0), None);
+        assert_eq!(state.details(2, 1), Some(Action::OpenSeries(1)));
+        assert_eq!(state.details(9, 0), None);
     }
 
     fn airing(id: i64) -> Hero {

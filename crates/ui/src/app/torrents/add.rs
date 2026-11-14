@@ -392,6 +392,14 @@ impl App {
         self.sync_add_sheet();
     }
 
+    pub(crate) fn torrent_pad_osk(&mut self) -> bool {
+        if self.torrents.focus != FIELD || self.torrents.osk {
+            return false;
+        }
+        self.torrent_field_tapped();
+        true
+    }
+
     pub(crate) fn torrent_field_tapped(&mut self) {
         self.torrents.focus = FIELD;
         self.torrents.osk = true;

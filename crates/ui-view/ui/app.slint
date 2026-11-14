@@ -932,7 +932,7 @@ export component AppWindow inherits Window {
         }
         if Pad.active && Pad.hints.length > 0: ControllerHints {
             x: root.rail-visible && !root.player-screen ? 92px : 0px;
-            y: parent.height - self.height - (Pad.keyboard ? 412.8px : 0px);
+            y: parent.height - self.height - (Pad.keyboard ? 412.8px : root.player-screen && Player.controls ? 148.9px : 0px);
             width: parent.width - self.x;
             hints: Pad.hints;
             controller: Pad.controller;

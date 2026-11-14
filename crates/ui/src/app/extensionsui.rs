@@ -593,6 +593,14 @@ impl App {
         self.sync_extension_sheet();
     }
 
+    pub(super) fn extension_pad_osk(&mut self) -> bool {
+        if self.ext.sheet.focus != FIELD || self.ext.sheet.osk {
+            return false;
+        }
+        self.extension_field_tapped();
+        true
+    }
+
     fn extension_field_tapped(&mut self) {
         self.ext.sheet.focus = FIELD;
         self.ext.sheet.osk = true;
