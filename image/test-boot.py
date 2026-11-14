@@ -39,6 +39,19 @@ def esp_env(image, tmp, *assignments):
         subprocess.run(["mcopy", "-o", "-i", f"{image}@@1M", env, "::EFI/debian/grubenv"], check=True)
     return dict(l.split("=", 1) for l in open(env).read().splitlines() if "=" in l and not l.startswith("#"))
 
+def make_sd_card(image, tmp):
+    k = esp_env(image, tmp)["a_k"]
+    kernel, initrd, cfg = (os.path.join(tmp, n) for n in ("vmlinuz", "initrd.img", "grub.cfg"))
+    for src, dst in ((f"::k/{k}/vmlinuz", kernel), (f"::k/{k}/initrd.img", initrd), ("::EFI/debian/grub.cfg", cfg)):
+        subprocess.run(["mcopy", "-n", "-o", "-i", f"{image}@@1M", src, dst], check=True)
+    entry = open(cfg).read().split("player test", 1)[1]
+    line = re.search(r"linux /k/\$\{k\}/vmlinuz (.*)", entry).group(1)
+    append = " ".join(line.replace("${slot}", "a").replace("${root_arg}", "").replace("${slot_args}", "").split())
+    size = 1 << (os.path.getsize(image) - 1).bit_length()
+    card = os.path.join(tmp, "sd.qcow2")
+    subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-b", os.path.abspath(image), "-F", "raw", card, str(size)], check=True)
+    return card, ["-kernel", kernel, "-initrd", initrd, "-append", append]
+
 def make_trial_copy(image, tmp, good):
     out = os.path.join(tmp, "trial.img")
     shutil.copyfile(image, out)
@@ -141,7 +154,8 @@ def run_suite(image):
             ("damaged root image, no trailer", ["--corrupt", "end-no-trailer", "--cpus", corrupt_cpus]),
             ("trial slot", ["--trial", "good", "--cpus", corrupt_cpus]),
             ("trial slot, secure boot", ["--trial", "good", "--secure-boot", "--cpus", corrupt_cpus]),
-            ("trial slot that fails, fallback", ["--trial", "fail", "--cpus", corrupt_cpus])]
+            ("trial slot that fails, fallback", ["--trial", "fail", "--cpus", corrupt_cpus]),
+            ("boot from an SD card", ["--sd", "--cpus", corrupt_cpus])]
     procs = [(name, subprocess.Popen([sys.executable, me, image, *extra], stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, text=True)) for name, extra in runs]
     failed = []
@@ -168,6 +182,7 @@ def main():
                     help="on a copy with root-b and a pending trial of slot b in grubenv: 'good' boots b and counts a try down, "
                          "'fail' leaves root-b empty and expects three tries of b, then slot a")
     ap.add_argument("--secure-boot", action="store_true", help="with --trial: Secure Boot firmware with the Microsoft keys")
+    ap.add_argument("--sd", action="store_true", help="attach the image as an SD card on an SDHCI controller and boot its kernel directly")
     ap.add_argument("--suite", action="store_true", help="run the normal boot, both --corrupt checks and both --trial checks in parallel")
     args = ap.parse_args()
     if args.suite:
@@ -181,6 +196,12 @@ def main():
     if args.corrupt:
         overlay = make_corrupt_copy(args.image, tmp, wipe_trailer=(args.corrupt == "end-no-trailer"))
         stick = f"if=none,id=stick,format=qcow2,file={overlay}"
+        args.no_pull = True
+    attach = ["-device", "usb-storage,bus=xhci.0,drive=stick,id=stickdev,bootindex=0"]
+    if args.sd:
+        card, direct = make_sd_card(args.image, tmp)
+        stick = f"if=none,id=stick,format=qcow2,file={card}"
+        attach = ["-device", "sdhci-pci", "-device", "sd-card,drive=stick", *direct]
         args.no_pull = True
     qmp_sock = os.path.join(tmp, "qmp.sock")
     code = f"{OVMF_DIR}/OVMF_CODE_4M.fd"
@@ -197,7 +218,7 @@ def main():
         "-drive", f"if=pflash,format=raw,unit=1,file={vars_copy}",
         "-device", "qemu-xhci,id=xhci",
         "-drive", stick,
-        "-device", "usb-storage,bus=xhci.0,drive=stick,id=stickdev,bootindex=0",
+        *attach,
         "-device", gpu,
         "-device", "usb-tablet",
         "-audiodev", "none,id=snd0", "-device", "intel-hda", "-device", "hda-duplex,audiodev=snd0",
@@ -277,6 +298,8 @@ def main():
     for line in re.findall(r"MIO: .*", text):
         print("   ", line)
     check("booted to userspace", "BOOT_OK" in results)
+    if args.sd:
+        check("root found on the SD card (mmcblk0p2)", re.search(r"mmcblk0: p1 p2", text) is not None)
     check("root image copied to RAM", results.get("BOOT_MODE") == "ram", results.get("BOOT_MODE", ""))
     check("console login possible (login binary, PAM, root unlocked)", results.get("LOGIN", "") == "bin=ok pam=ok root_pw=unlockable", results.get("LOGIN", ""))
     check("device firmware installed (iwlwifi, i915)", "iwlwifi=ok i915=ok" in results.get("FIRMWARE", ""), results.get("FIRMWARE", ""))

@@ -157,16 +157,7 @@ mod linux {
         let id = stick.id.clone().ok_or("only a real stick can be shrunk")?;
         lock_volumes(stick)?;
         let sectors = new_last - target.first + 1;
-        let part = format!(
-            "{}{}{}",
-            device_path(&id),
-            if id.ends_with(|c: char| c.is_ascii_digit()) {
-                "p"
-            } else {
-                ""
-            },
-            target.index + 1
-        );
+        let part = mio_util::block::partition_path(&device_path(&id), target.index + 1);
         let fail = |e: String| format!("could not shrink {} ({part}): {e}", target.name);
         match target.fs {
             Fs::Ntfs => {

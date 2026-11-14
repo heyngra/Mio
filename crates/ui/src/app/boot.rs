@@ -215,6 +215,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         schedule: schedule::ScheduleState::default(),
         ext,
         shares: Default::default(),
+        bitlocker: Default::default(),
         accounts: Default::default(),
         vpn: Default::default(),
         pads: Default::default(),
@@ -236,6 +237,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     app.rebuild_home();
     app.start_scan();
     app.restore_shares();
+    app.restore_bitlocker_keys();
     if std::env::var_os("MIO_AUTOMOUNT").is_some() {
         app.refresh_drives();
     }

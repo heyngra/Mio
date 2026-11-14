@@ -7,7 +7,7 @@ esac
 
 for moddir in "${DESTDIR}"/usr/lib/modules/*/kernel "${DESTDIR}"/lib/modules/*/kernel; do
 	[ -d "$moddir" ] || continue
-	for d in drivers/gpu drivers/media drivers/bluetooth drivers/infiniband drivers/staging 		drivers/net/wireless drivers/net/ethernet drivers/net/phy drivers/accessibility 		drivers/video drivers/iio drivers/comedi drivers/misc/cardreader sound net/bluetooth net/wireless net/mac80211; do
+	for d in drivers/gpu drivers/media drivers/bluetooth drivers/infiniband drivers/staging 		drivers/net/wireless drivers/net/ethernet drivers/net/phy drivers/accessibility 		drivers/video drivers/iio drivers/comedi sound net/bluetooth net/wireless net/mac80211; do
 		rm -rf "$moddir/$d"
 	done
 done

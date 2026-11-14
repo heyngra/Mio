@@ -4,7 +4,7 @@ tap Settings
 until screen=Settings
 tap 267 132
 until text:Midnight "text:Time zone"
-tap 916 602
+tap 916 850
 until screen=Timezone
 type sao
 until "text:Sao Paulo" text:Automatic

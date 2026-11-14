@@ -60,6 +60,11 @@ fn open_stick_store(mount: &Path) -> Opened {
             store.set_on_detach(mio_ui::refresh);
             (Arc::new(store), DataState::Stick, Some(stick), Some(dir))
         }
+        Err(e) if !stick.is_present() => {
+            eprintln!("mio: the stick is gone, so nothing is saved: {e:#}");
+            stick.cleanup();
+            ram(DataState::Removed)
+        }
         Err(e) => {
             eprintln!("mio: cannot open the saved data on the stick: {e:#}");
             ram(DataState::Failed)

@@ -88,6 +88,22 @@ export global Overlay {
     callback share-connect();
     callback share-trusted();
 
+    in property <string> unlock-title;
+    in property <string> unlock-detail;
+    in property <bool> unlock-recovery;
+    in property <string> unlock-text;
+    in property <string> unlock-counter;
+    in property <bool> unlock-remember;
+    in property <string> unlock-error;
+    in property <bool> unlock-busy;
+    in property <bool> unlock-ready;
+    in property <bool> unlock-osk;
+    callback unlock-mode(int);
+    callback unlock-tapped();
+    callback unlock-remember-chip();
+    callback unlock-cancel();
+    callback unlock-submit();
+
     in property <string> files-name;
     in property <string> files-summary;
     in property <[TorrentFileData]> files;
