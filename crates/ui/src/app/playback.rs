@@ -1,4 +1,9 @@
 use super::*;
+use crate::overlays::{Kind, Modal};
+use crate::tracks::{language, mpv_languages, track_in};
+use mio_ui_state::prefs::OpenEpisode;
+
+const RESUME_MODAL: &str = "resume";
 
 impl App {
     pub(super) fn start(&mut self, path: PathBuf, series: Option<usize>) {
@@ -24,15 +29,22 @@ impl App {
             Some(s) => s.key.clone(),
             None => MediaKey::from_path(&path),
         };
-        let start = match self.store.watch(&key) {
-            Ok(Some(r)) => resume_position(Some(Progress {
+        let start = match (self.prefs.open_episode, self.store.watch(&key)) {
+            (OpenEpisode::Start, _) => 0.0,
+            (_, Ok(Some(r))) => resume_position(Some(Progress {
                 position: r.position,
                 duration: r.duration,
             })),
             _ => 0.0,
         };
+        let ask = self.prefs.open_episode == OpenEpisode::Ask && start > 0.0;
+        self.overlays.close_modal(RESUME_MODAL);
         self.player.set_sub_visibility(self.prefs.subtitles);
         self.live.thumb_cache.clear();
+        self.apply_languages();
+        if ask {
+            self.player.set_pause(true);
+        }
         if let Some(thumbs) = &self.live.thumbs {
             if stream.is_some() {
                 let ram = self.torrents.thumbnail_url();
@@ -116,12 +128,60 @@ impl App {
             speed: crate::tune::SPEEDS[self.prefs.default_speed],
             boost: self.live.tune.boost,
             evener: self.live.tune.evener,
-            ..crate::tune::Tune::default()
+            ..self.prefs.tune()
         };
         self.apply_tune();
         self.sync_menu();
         self.sync_player();
         self.poke_overlay(true);
+        if ask {
+            self.ask_resume(start);
+        }
+    }
+
+    fn ask_resume(&mut self, start: f64) {
+        self.overlays.push_modal(
+            Modal::new(
+                Kind::Info,
+                "history",
+                format!("Resume from {}?", fmt::time(start)),
+                "Resume",
+                Some(Action::ResumeHere),
+            )
+            .secondary("Start from the beginning", Some(Action::StartOver))
+            .key(RESUME_MODAL),
+        );
+        self.sync_overlays();
+    }
+
+    fn apply_languages(&self) {
+        let p = &self.prefs;
+        self.player
+            .set_property("alang", mpv_languages(p.audio_language.as_deref()));
+        self.player
+            .set_property("slang", mpv_languages(p.subtitle_language.as_deref()));
+    }
+
+    pub(super) fn follow_languages(&self) {
+        let s = &self.live.state;
+        if let Some(id) = self
+            .prefs
+            .audio_language
+            .as_deref()
+            .and_then(language)
+            .and_then(|l| track_in(&s.audio_tracks, s.audio_id, l))
+        {
+            self.player.set_audio_track(Some(id));
+        }
+        if let Some(id) = self
+            .prefs
+            .subtitle_language
+            .as_deref()
+            .and_then(language)
+            .and_then(|l| track_in(&s.sub_tracks, s.sub_id, l))
+        {
+            self.player.set_sub_track(Some(id));
+        }
     }
 
     pub(super) fn header_for(&self, path: &Path, series: Option<usize>) -> (String, String) {
@@ -163,6 +223,9 @@ impl App {
             );
         }
         self.player.stop();
+        if self.overlays.close_modal(RESUME_MODAL) {
+            self.sync_overlays();
+        }
         if let Some(thumbs) = &self.live.thumbs {
             thumbs.open(None);
         }
@@ -271,7 +334,7 @@ impl App {
             self.save_progress(true);
             if self.live.sleep.ends_with_episode() {
                 self.go_to_sleep();
-            } else if has_next && !self.view.next_cancelled && self.prefs.autoplay_next {
+            } else if has_next && !self.view.next_cancelled && self.prefs.plays_next() {
                 self.play_next();
             }
         } else if loaded && due {
@@ -305,7 +368,7 @@ impl App {
 
     pub(super) fn skip(&mut self) {
         let position = self.player.position().unwrap_or(0.0);
-        if let Some(to) = skip_target(&self.live.state.chapters, position) {
+        if let Some(to) = skip_target(&self.view.skips, position) {
             self.player.seek_absolute(to);
         }
     }

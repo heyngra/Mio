@@ -68,6 +68,7 @@ mod settingsui;
 mod sheets;
 mod shell;
 mod shows;
+mod skiptimes;
 mod sound;
 mod statusfacet;
 mod stops;
@@ -341,6 +342,9 @@ struct PlayerView {
     next_cancelled: bool,
     next: timers::Rearm,
     auto_skipped: Option<u64>,
+    skips: Vec<mio_core::chapters::Chapter>,
+    fetched: Vec<mio_core::chapters::Chapter>,
+    skips_asked: bool,
     stats_window: (Instant, u64, f64),
     watch_timer: Timer,
     watch: (u64, f64, Option<Instant>),
@@ -409,6 +413,9 @@ impl PlayerView {
             next_cancelled: false,
             next: Default::default(),
             auto_skipped: None,
+            skips: Vec::new(),
+            fetched: Vec::new(),
+            skips_asked: false,
             stats_window: (Instant::now(), 0, 0.0),
             watch_timer: Timer::default(),
             watch: (0, 0.0, None),
@@ -422,6 +429,7 @@ pub struct App {
     player: Player,
     torrents: torrents::Torrents,
     upnext: upnext::UpNext,
+    skip_times: skiptimes::SkipTimes,
     counters: Arc<Counters>,
     prefs: Prefs,
     scale: Arc<ScaleState>,
@@ -521,15 +529,21 @@ impl App {
 
     fn apply_state(&mut self, state: Arc<State>) {
         let seek_started = state.seeking && !self.live.state.seeking;
+        let tracks_added = state.sub_tracks.len() > self.live.state.sub_tracks.len()
+            || state.audio_tracks.len() > self.live.state.audio_tracks.len();
         let tracks_changed = state.sub_tracks != self.live.state.sub_tracks
             || state.audio_tracks != self.live.state.audio_tracks
             || state.sub_id != self.live.state.sub_id
             || state.audio_id != self.live.state.audio_id;
         self.live.state = state;
         self.follow_seek(seek_started);
+        self.refresh_skips();
         self.after_state();
         self.torrent_subtitles_next();
         if self.screen == Screen::Player {
+            if tracks_added {
+                self.follow_languages();
+            }
             if tracks_changed {
                 self.tracks_changed();
             }
@@ -1013,6 +1027,10 @@ impl App {
                         self.rebuild_home();
                     }
                     self.user_active();
+                    None
+                }
+                Outcome::Choose(item) => {
+                    self.open_setting_choices(item);
                     None
                 }
                 Outcome::WifiRadio => {
@@ -1541,6 +1559,11 @@ impl App {
             | Action::ClearTorrentHistory
             | Action::ConfirmClearTorrentHistory => self.handle_torrent_settings(action),
             Action::UndoDeleteShow => self.undo_delete_streamed(),
+            Action::ResumeHere => self.player.set_pause(false),
+            Action::StartOver => {
+                self.player.seek_absolute(0.0);
+                self.player.set_pause(false);
+            }
             _ => return Some(action),
         }
         None
@@ -1564,6 +1587,8 @@ impl App {
             | Action::ClearTorrentHistory
             | Action::ConfirmClearTorrentHistory
             | Action::UndoDeleteShow
+            | Action::ResumeHere
+            | Action::StartOver
             | Action::EjectStick
             | Action::PauseOnDisconnect
             | Action::DeveloperMode

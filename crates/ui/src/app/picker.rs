@@ -13,6 +13,7 @@ pub(super) enum Pick {
     TorrentMemory,
     TorrentKeepBack,
     TorrentUploadLimit,
+    Setting(crate::settings::Item),
 }
 
 pub(super) struct PickerState {
@@ -101,6 +102,7 @@ impl App {
             Pick::TorrentMemory | Pick::TorrentKeepBack | Pick::TorrentUploadLimit => {
                 self.torrent_setting_picked(picker.pick, index);
             }
+            Pick::Setting(item) => self.setting_chosen(item, index),
         }
     }
 

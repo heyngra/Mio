@@ -4,7 +4,6 @@ pub fn search_point(duration: f64) -> f64 {
     duration * 4.0 / 5.0
 }
 pub const PREBUFFER_LAST: f64 = 90.0;
-pub const CARD_LEAD: f64 = 30.0;
 pub const CARD_CUE: f64 = 10.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -19,16 +18,17 @@ fn cue(chapters: &[Chapter]) -> Option<(f64, f64)> {
     (end > ending.start).then_some((ending.start, end))
 }
 
-pub fn card_at(position: f64, duration: f64, chapters: &[Chapter]) -> Option<Card> {
+pub fn card_at(position: f64, duration: f64, chapters: &[Chapter], lead: f64) -> Option<Card> {
     if duration <= 0.0 {
         return None;
     }
     let left = (duration - position).max(0.0);
-    let lead = CARD_LEAD.min(duration / 2.0);
+    let lead = lead.min(duration / 2.0);
     if left <= lead {
+        let fraction = if lead > 0.0 { 1.0 - left / lead } else { 1.0 };
         return Some(Card {
             left,
-            fraction: (1.0 - left / lead).clamp(0.0, 1.0),
+            fraction: fraction.clamp(0.0, 1.0),
         });
     }
     let (start, end) = cue(chapters)?;
@@ -38,11 +38,11 @@ pub fn card_at(position: f64, duration: f64, chapters: &[Chapter]) -> Option<Car
     })
 }
 
-pub fn card_change(position: f64, duration: f64, chapters: &[Chapter]) -> Option<f64> {
+pub fn card_change(position: f64, duration: f64, chapters: &[Chapter], lead: f64) -> Option<f64> {
     if duration <= 0.0 {
         return None;
     }
-    let mut at = vec![duration - CARD_LEAD.min(duration / 2.0)];
+    let mut at = vec![duration - lead.min(duration / 2.0)];
     if let Some((start, end)) = cue(chapters) {
         at.extend([start, end]);
     }
@@ -159,36 +159,55 @@ mod tests {
     #[test]
     fn the_card_shows_at_the_ending_for_ten_seconds_and_in_the_final_thirty() {
         let chapters = [ch("Part A", 0.0, 1300.0), ch("Ending", 1300.0, 1390.0)];
-        assert_eq!(card_at(1299.0, 1440.0, &chapters), None);
-        let at_start = card_at(1300.0, 1440.0, &chapters).unwrap();
+        assert_eq!(card_at(1299.0, 1440.0, &chapters, 30.0), None);
+        let at_start = card_at(1300.0, 1440.0, &chapters, 30.0).unwrap();
         assert_eq!(at_start.left, 140.0);
         assert_eq!(at_start.fraction, 0.0);
-        assert!(card_at(1309.0, 1440.0, &chapters).is_some());
-        assert_eq!(card_at(1310.0, 1440.0, &chapters), None);
-        assert_eq!(card_at(1385.0, 1440.0, &chapters), None);
-        let last = card_at(1410.0, 1440.0, &chapters).unwrap();
+        assert!(card_at(1309.0, 1440.0, &chapters, 30.0).is_some());
+        assert_eq!(card_at(1310.0, 1440.0, &chapters, 30.0), None);
+        assert_eq!(card_at(1385.0, 1440.0, &chapters, 30.0), None);
+        let last = card_at(1410.0, 1440.0, &chapters, 30.0).unwrap();
         assert_eq!(last.left, 30.0);
         assert_eq!(last.fraction, 0.0);
-        assert_eq!(card_at(1440.0, 1440.0, &chapters).unwrap().left, 0.0);
-        assert_eq!(card_at(1440.0, 1440.0, &chapters).unwrap().fraction, 1.0);
+        assert_eq!(card_at(1440.0, 1440.0, &chapters, 30.0).unwrap().left, 0.0);
+        assert_eq!(
+            card_at(1440.0, 1440.0, &chapters, 30.0).unwrap().fraction,
+            1.0
+        );
     }
 
     #[test]
     fn without_an_ending_the_card_shows_only_in_the_final_thirty_seconds() {
-        assert_eq!(card_at(1409.0, 1440.0, &[]), None);
-        assert!(card_at(1410.0, 1440.0, &[]).is_some());
-        assert_eq!(card_at(10.0, 0.0, &[]), None);
+        assert_eq!(card_at(1409.0, 1440.0, &[], 30.0), None);
+        assert!(card_at(1410.0, 1440.0, &[], 30.0).is_some());
+        assert_eq!(card_at(10.0, 0.0, &[], 30.0), None);
+    }
+
+    #[test]
+    fn the_lead_sets_how_long_the_card_counts_down() {
+        assert_eq!(card_at(1429.0, 1440.0, &[], 10.0), None);
+        let card = card_at(1435.0, 1440.0, &[], 10.0).unwrap();
+        assert_eq!((card.left, card.fraction), (5.0, 0.5));
+        assert_eq!(card_change(1400.0, 1440.0, &[], 10.0), Some(30.0));
+    }
+
+    #[test]
+    fn without_a_lead_the_card_waits_at_the_end() {
+        assert_eq!(card_at(1439.0, 1440.0, &[], 0.0), None);
+        let card = card_at(1440.0, 1440.0, &[], 0.0).unwrap();
+        assert_eq!((card.left, card.fraction), (0.0, 1.0));
+        assert_eq!(card_change(1439.0, 1440.0, &[], 0.0), Some(1.0));
     }
 
     #[test]
     fn the_card_wakes_at_its_next_change_only() {
         let chapters = [ch("Part A", 0.0, 1300.0), ch("Ending", 1300.0, 1390.0)];
-        assert_eq!(card_change(1000.0, 1440.0, &chapters), Some(300.0));
-        assert_eq!(card_change(1300.0, 1440.0, &chapters), Some(10.0));
-        assert_eq!(card_change(1310.0, 1440.0, &chapters), Some(100.0));
-        assert_eq!(card_change(1410.0, 1440.0, &chapters), None);
-        assert_eq!(card_change(1000.0, 1440.0, &[]), Some(410.0));
-        assert_eq!(card_change(1420.0, 1440.0, &[]), None);
+        assert_eq!(card_change(1000.0, 1440.0, &chapters, 30.0), Some(300.0));
+        assert_eq!(card_change(1300.0, 1440.0, &chapters, 30.0), Some(10.0));
+        assert_eq!(card_change(1310.0, 1440.0, &chapters, 30.0), Some(100.0));
+        assert_eq!(card_change(1410.0, 1440.0, &chapters, 30.0), None);
+        assert_eq!(card_change(1000.0, 1440.0, &[], 30.0), Some(410.0));
+        assert_eq!(card_change(1420.0, 1440.0, &[], 30.0), None);
     }
 
     #[test]

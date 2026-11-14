@@ -336,7 +336,7 @@ impl App {
                     id,
                     icon,
                     title: title.into(),
-                    value: onboarding::language_name(code.as_deref()).into(),
+                    value: crate::tracks::language_name(code.as_deref()).into(),
                     chevron: true,
                     divider: true,
                     ..PageRow::default()

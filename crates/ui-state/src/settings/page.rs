@@ -7,7 +7,9 @@ use super::items::PageRow;
 use super::items::SettingsView;
 use crate::ext_page;
 use crate::nav::ListNav;
-use crate::prefs::scale_text;
+use crate::prefs::{countdown_text, scale_text};
+use crate::tracks::language_name;
+use crate::tune::SUB_COLORS;
 
 pub(super) fn groups_of(
     category: Category,
@@ -35,7 +37,17 @@ pub(super) fn groups_of(
                 ("DATE AND TIME", vec![Item::Timezone]),
             ]
         }
-        Category::Subtitles => vec![("", vec![Item::Subtitles])],
+        Category::Subtitles => vec![(
+            "DEFAULTS",
+            vec![
+                Item::Subtitles,
+                Item::SubSize,
+                Item::SubPosition,
+                Item::SubColor,
+                Item::SubBackground,
+                Item::KeepStyling,
+            ],
+        )],
         Category::Sound => vec![
             ("", vec![Item::Volume]),
             ("Output", (0..outputs).map(Item::Output).collect()),
@@ -125,10 +137,26 @@ pub(super) fn groups_of(
                 ],
             ),
         ],
-        Category::Player => vec![(
-            "",
-            vec![Item::DefaultSpeed, Item::AutoSkip, Item::AutoplayNext],
-        )],
+        Category::Player => vec![
+            (
+                "PLAYBACK",
+                vec![
+                    Item::DefaultSpeed,
+                    Item::OpenEpisode,
+                    Item::AutoplayNext,
+                    Item::Countdown,
+                ],
+            ),
+            (
+                "LANGUAGE",
+                vec![Item::AudioLanguage, Item::SubtitleLanguage],
+            ),
+            (
+                "SKIPPING",
+                vec![Item::AutoSkip, Item::AniSkip, Item::GuessChapters],
+            ),
+            ("BATTERY", vec![Item::LowBatteryThumbs]),
+        ],
         Category::Updates => vec![("THIS STICK", vec![Item::Version])],
     }
 }
@@ -294,6 +322,50 @@ impl SettingsState {
                 icon: "captions",
                 title: "Show subtitles by default".into(),
                 switch: Some(view.prefs.subtitles),
+                ..row
+            },
+            Item::SubSize => PageRow {
+                icon: "scaling",
+                title: "Size".into(),
+                slider: Some(view.prefs.sub_size_fraction()),
+                ..row
+            },
+            Item::SubPosition => PageRow {
+                icon: "move-vertical",
+                title: "Position".into(),
+                slider: Some(view.prefs.sub_pos_fraction()),
+                ..row
+            },
+            Item::SubColor => PageRow {
+                icon: "palette",
+                title: "Colour".into(),
+                swatches: &SUB_COLORS,
+                swatch: view.prefs.sub_color,
+                ..row
+            },
+            Item::SubBackground => PageRow {
+                icon: "layers",
+                title: "Background".into(),
+                value: view.prefs.sub_back.label().into(),
+                chevron: true,
+                ..row
+            },
+            Item::AniSkip => PageRow {
+                icon: "download",
+                title: "Skip times from AniSkip".into(),
+                switch: Some(view.prefs.aniskip),
+                ..row
+            },
+            Item::GuessChapters => PageRow {
+                icon: "sparkles",
+                title: "Guess from unnamed chapters".into(),
+                switch: Some(view.prefs.guess_chapters),
+                ..row
+            },
+            Item::KeepStyling => PageRow {
+                icon: "sparkles",
+                title: "Keep the release's own styling".into(),
+                switch: Some(view.prefs.sub_keep_styling),
                 ..row
             },
             Item::Volume => {
@@ -521,14 +593,48 @@ impl SettingsState {
                 chevron: true,
                 ..row
             },
+            Item::OpenEpisode => PageRow {
+                icon: "history",
+                title: "When opening an episode".into(),
+                value: view.prefs.open_episode.label().into(),
+                chevron: true,
+                ..row
+            },
+            Item::Countdown => PageRow {
+                icon: "timer",
+                title: "Up next countdown".into(),
+                value: countdown_text(view.prefs.countdown),
+                chevron: true,
+                ..row
+            },
+            Item::AudioLanguage => PageRow {
+                icon: "audio-lines",
+                title: "Audio language".into(),
+                value: language_name(view.prefs.audio_language.as_deref()).into(),
+                chevron: true,
+                ..row
+            },
+            Item::SubtitleLanguage => PageRow {
+                icon: "captions",
+                title: "Subtitle language".into(),
+                value: language_name(view.prefs.subtitle_language.as_deref()).into(),
+                chevron: true,
+                ..row
+            },
+            Item::LowBatteryThumbs => PageRow {
+                icon: "battery-low",
+                title: "Seek previews on low battery".into(),
+                switch: Some(view.prefs.thumbs_on_low_battery),
+                ..row
+            },
             Item::AutoSkip => PageRow {
-                icon: "skip-forward",
+                icon: "chevrons-right",
                 title: "Skip openings and endings".into(),
                 switch: Some(view.prefs.auto_skip),
                 ..row
             },
             Item::AutoplayNext => PageRow {
-                icon: "list-video",
+                icon: "skip-forward",
                 title: "Play next episode automatically".into(),
                 switch: Some(view.prefs.autoplay_next),
                 ..row

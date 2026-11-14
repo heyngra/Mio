@@ -7,6 +7,8 @@ const OPENING_MIN_LEN: f64 = 15.0;
 const OPENING_MAX_LEN: f64 = 300.0;
 const SKIP_LEAD_IN: f64 = 1.0;
 const ADJACENT_GAP: f64 = 1.0;
+const GUESS_MIN_LEN: f64 = 85.0;
+const GUESS_MAX_LEN: f64 = 95.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Chapter {
@@ -113,6 +115,68 @@ pub fn skip(chapters: &[Chapter], position: f64) -> Option<(f64, Skip)> {
 
 pub fn skip_target(chapters: &[Chapter], position: f64) -> Option<f64> {
     skip(chapters, position).map(|(at, _)| at)
+}
+
+pub fn names_skips(chapters: &[Chapter]) -> bool {
+    opening(chapters).is_some() || ending(chapters).is_some()
+}
+
+pub fn skip_chapters(
+    chapters: &[Chapter],
+    fetched: &[Chapter],
+    guess: bool,
+    duration: f64,
+) -> Vec<Chapter> {
+    if names_skips(chapters) {
+        return chapters.to_vec();
+    }
+    if !fetched.is_empty() {
+        return fetched.to_vec();
+    }
+    let guessed = if guess {
+        guessed(chapters, duration)
+    } else {
+        Vec::new()
+    };
+    if guessed.is_empty() {
+        chapters.to_vec()
+    } else {
+        guessed
+    }
+}
+
+fn unnamed(title: &str) -> bool {
+    let title = title.trim().to_lowercase();
+    let rest = title
+        .strip_prefix("chapter")
+        .or_else(|| title.strip_prefix("ch"))
+        .unwrap_or(&title);
+    rest.chars()
+        .all(|c| c.is_ascii_digit() || c.is_whitespace() || c.is_ascii_punctuation())
+}
+
+pub fn guessed(chapters: &[Chapter], duration: f64) -> Vec<Chapter> {
+    if duration <= 0.0 || !chapters.iter().all(|c| unnamed(&c.title)) {
+        return Vec::new();
+    }
+    let song = |c: &&Chapter| (GUESS_MIN_LEN..=GUESS_MAX_LEN).contains(&(c.end - c.start));
+    let opening = chapters
+        .iter()
+        .filter(song)
+        .find(|c| c.start < duration * 0.25);
+    let ending = chapters
+        .iter()
+        .filter(song)
+        .find(|c| c.start >= duration * 0.75);
+    [(opening, "Opening"), (ending, "Ending")]
+        .into_iter()
+        .filter_map(|(c, title)| {
+            c.map(|c| Chapter {
+                title: title.into(),
+                ..c.clone()
+            })
+        })
+        .collect()
 }
 
 pub fn chapter_at(chapters: &[Chapter], position: f64) -> Option<&Chapter> {
@@ -377,6 +441,70 @@ mod tests {
     fn skip_target_without_opening() {
         let chapters = [ch("Part A", 0.0, 600.0)];
         assert_eq!(skip_target(&chapters, 30.0), None);
+    }
+
+    #[test]
+    fn named_chapters_win_over_fetched_skip_times() {
+        let fetched = [ch("Opening", 30.0, 120.0), ch("Ending", 1300.0, 1390.0)];
+        let named = [ch("Part A", 0.0, 60.0), ch("OP", 60.0, 150.0)];
+        assert_eq!(skip_chapters(&named, &fetched, true, 1400.0), named);
+        let plain = [ch("Chapter 1", 0.0, 700.0), ch("Chapter 2", 700.0, 1400.0)];
+        assert_eq!(skip_chapters(&plain, &fetched, true, 1400.0), fetched);
+        assert_eq!(
+            skip_target(&skip_chapters(&plain, &fetched, false, 1400.0), 50.0),
+            Some(120.0)
+        );
+        assert_eq!(skip_chapters(&plain, &[], true, 1400.0), plain);
+        assert_eq!(skip_chapters(&[], &fetched, false, 1400.0), fetched);
+    }
+
+    fn unnamed_episode() -> [Chapter; 5] {
+        [
+            ch("", 0.0, 120.0),
+            ch("", 120.0, 210.0),
+            ch("", 210.0, 1300.0),
+            ch("", 1300.0, 1389.5),
+            ch("", 1389.5, 1420.0),
+        ]
+    }
+
+    #[test]
+    fn a_ninety_second_chapter_early_is_the_opening_and_late_is_the_ending() {
+        let guessed = guessed(&unnamed_episode(), 1420.0);
+        assert_eq!(
+            guessed,
+            [ch("Opening", 120.0, 210.0), ch("Ending", 1300.0, 1389.5)]
+        );
+        assert_eq!(skip(&guessed, 150.0), Some((210.0, Skip::Opening)));
+        assert_eq!(skip(&guessed, 1320.0), Some((1389.5, Skip::Ending)));
+    }
+
+    #[test]
+    fn the_guess_needs_the_length_the_place_and_no_names() {
+        let middle = [
+            ch("", 0.0, 600.0),
+            ch("", 600.0, 690.0),
+            ch("", 690.0, 1400.0),
+        ];
+        assert!(guessed(&middle, 1400.0).is_empty());
+        let short = [ch("", 0.0, 84.0), ch("", 84.0, 1400.0)];
+        assert!(guessed(&short, 1400.0).is_empty());
+        let long = [ch("", 0.0, 96.0), ch("", 96.0, 1400.0)];
+        assert!(guessed(&long, 1400.0).is_empty());
+        let numbered = [ch("Chapter 01", 0.0, 90.0), ch("Chapter 02", 90.0, 1400.0)];
+        assert_eq!(guessed(&numbered, 1400.0).len(), 1);
+        let titled = [ch("Prologue", 0.0, 90.0), ch("Part A", 90.0, 1400.0)];
+        assert!(guessed(&titled, 1400.0).is_empty());
+        assert!(guessed(&unnamed_episode(), 0.0).is_empty());
+    }
+
+    #[test]
+    fn named_chapters_then_fetched_times_then_the_guess() {
+        let fetched = [ch("Opening", 30.0, 120.0)];
+        let episode = unnamed_episode();
+        assert_eq!(skip_chapters(&episode, &fetched, true, 1420.0), fetched);
+        assert_eq!(skip_chapters(&episode, &[], true, 1420.0).len(), 2);
+        assert_eq!(skip_chapters(&episode, &[], false, 1420.0), episode);
     }
 
     #[test]

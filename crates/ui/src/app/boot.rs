@@ -168,6 +168,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         player: player.clone(),
         torrents: torrents::Torrents::new(torrent_prefs),
         upnext: upnext::UpNext::new(),
+        skip_times: Default::default(),
         counters: counters.clone(),
         prefs,
         scale,

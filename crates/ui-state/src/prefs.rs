@@ -1,4 +1,7 @@
 use crate::theme::{self, Theme};
+use crate::tune::{
+    SUB_COLOR_IDS, SUB_POS_HIGHEST, SUB_POS_LOWEST, SUB_SIZE_MAX, SUB_SIZE_MIN, SubBack, Tune,
+};
 use mio_anilist::TitleLanguage;
 use mio_store::Store;
 
@@ -21,9 +24,51 @@ pub struct Prefs {
     pub autoplay_next: bool,
     pub titles: TitleLanguage,
     pub dim_idle: bool,
+    pub open_episode: OpenEpisode,
+    pub countdown: Option<u8>,
     pub thumbs_on_low_battery: bool,
     pub audio_language: Option<String>,
     pub subtitle_language: Option<String>,
+    pub sub_size: i32,
+    pub sub_pos: i32,
+    pub sub_color: usize,
+    pub sub_back: SubBack,
+    pub sub_keep_styling: bool,
+    pub aniskip: bool,
+    pub guess_chapters: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenEpisode {
+    Resume,
+    Ask,
+    Start,
+}
+
+impl OpenEpisode {
+    pub const ALL: [OpenEpisode; 3] = [OpenEpisode::Resume, OpenEpisode::Ask, OpenEpisode::Start];
+
+    fn id(self) -> &'static str {
+        match self {
+            OpenEpisode::Resume => "resume",
+            OpenEpisode::Ask => "ask",
+            OpenEpisode::Start => "start",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            OpenEpisode::Resume => "Resume where I stopped",
+            OpenEpisode::Ask => "Ask",
+            OpenEpisode::Start => "Start from the beginning",
+        }
+    }
+}
+
+pub const COUNTDOWNS: [Option<u8>; 5] = [Some(5), Some(10), Some(15), Some(30), None];
+
+pub fn countdown_text(countdown: Option<u8>) -> String {
+    countdown.map_or_else(|| "Off".into(), |s| format!("{s} seconds"))
 }
 
 impl Default for Prefs {
@@ -46,9 +91,18 @@ impl Default for Prefs {
             autoplay_next: true,
             titles: TitleLanguage::English,
             dim_idle: true,
+            open_episode: OpenEpisode::Resume,
+            countdown: Some(10),
             thumbs_on_low_battery: false,
             audio_language: None,
             subtitle_language: None,
+            sub_size: 100,
+            sub_pos: SUB_POS_LOWEST,
+            sub_color: 0,
+            sub_back: SubBack::Outline,
+            sub_keep_styling: true,
+            aniskip: true,
+            guess_chapters: false,
         }
     }
 }
@@ -71,6 +125,9 @@ flags![
     ("auto_skip", auto_skip),
     ("autoplay_next", autoplay_next),
     ("thumbs_on_low_battery", thumbs_on_low_battery),
+    ("sub_keep_styling", sub_keep_styling),
+    ("aniskip", aniskip),
+    ("guess_chapters", guess_chapters),
 ];
 
 pub const MARK_WATCHED: [u8; 6] = [70, 75, 80, 85, 90, 95];
@@ -90,6 +147,57 @@ pub(super) fn cycle<T: Copy>(list: &[T], at: usize, delta: i32) -> T {
 }
 
 impl Prefs {
+    pub fn card_lead(&self) -> f64 {
+        self.countdown.map_or(0.0, f64::from)
+    }
+
+    pub fn tune(&self) -> Tune {
+        Tune {
+            sub_size: self.sub_size,
+            sub_base: self.sub_pos,
+            sub_color: self.sub_color,
+            sub_back: self.sub_back,
+            override_styling: !self.sub_keep_styling,
+            ..Tune::default()
+        }
+    }
+
+    pub fn sub_size_fraction(&self) -> f32 {
+        (self.sub_size - SUB_SIZE_MIN) as f32 / (SUB_SIZE_MAX - SUB_SIZE_MIN) as f32
+    }
+
+    pub fn set_sub_size_fraction(&mut self, fraction: f32) {
+        let span = (SUB_SIZE_MAX - SUB_SIZE_MIN) as f32;
+        let raw = SUB_SIZE_MIN as f32 + fraction.clamp(0.0, 1.0) * span;
+        self.sub_size = (raw / 10.0).round() as i32 * 10;
+    }
+
+    pub fn step_sub_size(&mut self, delta: i32) {
+        self.sub_size = (self.sub_size + delta * 10).clamp(SUB_SIZE_MIN, SUB_SIZE_MAX);
+    }
+
+    pub fn sub_pos_fraction(&self) -> f32 {
+        (SUB_POS_LOWEST - self.sub_pos) as f32 / (SUB_POS_LOWEST - SUB_POS_HIGHEST) as f32
+    }
+
+    pub fn set_sub_pos_fraction(&mut self, fraction: f32) {
+        let span = (SUB_POS_LOWEST - SUB_POS_HIGHEST) as f32;
+        self.sub_pos = SUB_POS_LOWEST - (fraction.clamp(0.0, 1.0) * span).round() as i32;
+    }
+
+    pub fn step_sub_pos(&mut self, delta: i32) {
+        self.sub_pos = (self.sub_pos - delta * 2).clamp(SUB_POS_HIGHEST, SUB_POS_LOWEST);
+    }
+
+    pub fn step_sub_color(&mut self, delta: i32) {
+        self.sub_color =
+            (self.sub_color as i32 + delta).rem_euclid(SUB_COLOR_IDS.len() as i32) as usize;
+    }
+
+    pub fn plays_next(&self) -> bool {
+        self.autoplay_next && self.countdown.is_some()
+    }
+
     pub fn load(store: &dyn Store) -> Self {
         let get = |name: &str| store.setting(name).ok().flatten();
         let mut prefs = Self::default();
@@ -127,6 +235,32 @@ impl Prefs {
                 }),
             audio_language: get("audio_language"),
             subtitle_language: get("subtitle_language"),
+            open_episode: get("open_episode")
+                .and_then(|v| OpenEpisode::ALL.into_iter().find(|o| o.id() == v))
+                .unwrap_or(defaults.open_episode),
+            countdown: get("upnext_countdown").map_or(defaults.countdown, |v| {
+                if v == "off" {
+                    return None;
+                }
+                v.parse::<u8>()
+                    .ok()
+                    .filter(|s| COUNTDOWNS.contains(&Some(*s)))
+                    .or(defaults.countdown)
+            }),
+            sub_size: get("sub_size")
+                .and_then(|v| v.parse::<i32>().ok())
+                .map_or(defaults.sub_size, |v| v.clamp(SUB_SIZE_MIN, SUB_SIZE_MAX)),
+            sub_pos: get("sub_pos")
+                .and_then(|v| v.parse::<i32>().ok())
+                .map_or(defaults.sub_pos, |v| {
+                    v.clamp(SUB_POS_HIGHEST, SUB_POS_LOWEST)
+                }),
+            sub_color: get("sub_color")
+                .and_then(|v| SUB_COLOR_IDS.iter().position(|id| *id == v))
+                .unwrap_or(defaults.sub_color),
+            sub_back: get("sub_back")
+                .and_then(|v| SubBack::ALL.into_iter().find(|b| b.id() == v))
+                .unwrap_or(defaults.sub_back),
             ..prefs
         }
     }
@@ -150,6 +284,15 @@ impl Prefs {
         put("mark_watched", self.mark_watched.to_string());
         put("default_speed", self.default_speed.to_string());
         put("title_language", self.titles.id().to_owned());
+        put("sub_size", self.sub_size.to_string());
+        put("sub_pos", self.sub_pos.to_string());
+        put("sub_color", SUB_COLOR_IDS[self.sub_color].to_owned());
+        put("sub_back", self.sub_back.id().to_owned());
+        put("open_episode", self.open_episode.id().to_owned());
+        put(
+            "upnext_countdown",
+            self.countdown.map_or("off".into(), |s| s.to_string()),
+        );
         for (name, code) in [
             ("audio_language", &self.audio_language),
             ("subtitle_language", &self.subtitle_language),

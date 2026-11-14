@@ -5,6 +5,7 @@ import { ThemeCards } from "../components/theme-cards.slint";
 import { SettingsFrame, SettingsHeading } from "frame.slint";
 import { ExtensionsHeader } from "extensions.slint";
 import { AccountsHeader } from "accounts.slint";
+import { SubtitlePreview } from "subtitles.slint";
 
 export component SettingsScreen inherits Rectangle {
     if Settings.kind == SettingsPageKind.network: NetworkScreen {
@@ -55,6 +56,9 @@ export component SettingsScreen inherits Rectangle {
                 Settings.theme-picked(i);
             }
         }
+        if Settings.kind == SettingsPageKind.subtitles: SubtitlePreview {
+            look: Settings.sub-look;
+        }
         if Settings.kind == SettingsPageKind.torrents: SettingsHeading {
             text: "Torrents";
         }
@@ -78,10 +82,10 @@ export component SettingsScreen inherits Rectangle {
                 Settings.account-action(i);
             }
         }
-        if Settings.page != 0 && Settings.kind != SettingsPageKind.network && Settings.page != 5 && Settings.page != 6 && Settings.page != 7 && Settings.page != 10: SettingsHeading {
+        if Settings.page != 0 && Settings.page != 1 && Settings.page != 2 && Settings.kind != SettingsPageKind.network && Settings.page != 5 && Settings.page != 6 && Settings.page != 7 && Settings.page != 10: SettingsHeading {
             text: Settings.heading;
         }
-        if Settings.page != 0 && Settings.kind != SettingsPageKind.network && Settings.page != 5 && Settings.page != 6 && Settings.page != 7 && Settings.page != 10: Rectangle {
+        if Settings.page != 0 && Settings.page != 1 && Settings.page != 2 && Settings.kind != SettingsPageKind.network && Settings.page != 5 && Settings.page != 6 && Settings.page != 7 && Settings.page != 10: Rectangle {
             height: 16px;
         }
     }

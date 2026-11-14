@@ -3,12 +3,14 @@ use std::sync::atomic::Ordering;
 use mio_system::timezone;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, TimerMode, VecModel};
 
+use super::picker::Pick;
 use super::{App, with_app};
 use crate::icons;
 use crate::input::{Input, Key};
 use crate::screen::{Action, Screen};
-use crate::settings::{Adjusted, Category, PageGroup, PageRow, SettingsView};
+use crate::settings::{Adjusted, Category, Item, PageGroup, PageRow, SettingsView};
 use crate::theme::Theme;
+use crate::tune::{SUB_COLORS, SubBack};
 use crate::wifi_screen::{Adapter, NetAction};
 use crate::{Settings, SettingsGroupData, SettingsPageKind, SettingsRowData};
 
@@ -19,8 +21,42 @@ impl App {
                 self.set_volume_fraction(fraction);
             }
             Some(crate::settings::Item::Brightness) => self.set_brightness_fraction(fraction),
+            Some(Item::SubSize) => {
+                self.prefs.set_sub_size_fraction(fraction);
+                self.sub_defaults_changed();
+            }
+            Some(Item::SubPosition) => {
+                self.prefs.set_sub_pos_fraction(fraction);
+                self.sub_defaults_changed();
+            }
             _ => {}
         }
+    }
+
+    pub(super) fn settings_swatch(&mut self, id: usize, index: usize) {
+        if self.settings.item_at(id) == Some(Item::SubColor) && index < SUB_COLORS.len() {
+            self.select(id);
+            self.prefs.sub_color = index;
+            self.sub_defaults_changed();
+        }
+    }
+
+    fn sub_defaults_changed(&mut self) {
+        self.save_prefs_soon();
+        self.sync_settings();
+    }
+
+    pub(super) fn open_setting_choices(&mut self, item: Item) {
+        if let Some(c) = crate::settings::choices(item, &self.prefs) {
+            self.open_picker_at(Pick::Setting(item), c.title, c.labels, c.current);
+        }
+    }
+
+    pub(super) fn setting_chosen(&mut self, item: Item, index: usize) {
+        crate::settings::choose(item, index, &mut self.prefs);
+        self.apply_prefs_to_player();
+        self.save_prefs();
+        self.sync_settings();
     }
 
     pub(super) fn apply_look(&mut self) {
@@ -271,6 +307,7 @@ impl App {
         settings.set_key_stop(key_stop);
         settings.set_nav_focused(!self.settings.in_page);
         settings.set_checking(page.checking);
+        settings.set_sub_look(sub_look(&self.prefs));
         settings.set_anilist(self.account_data(mio_accounts::Provider::Anilist));
         settings.set_mal(self.account_data(mio_accounts::Provider::Mal));
         if self.wifi_live() && !self.net.timer.running() {
@@ -342,6 +379,7 @@ fn page_kind(cat: Category) -> SettingsPageKind {
         Category::Extensions => SettingsPageKind::Extensions,
         Category::Accounts => SettingsPageKind::Accounts,
         Category::Updates => SettingsPageKind::Updates,
+        Category::Subtitles => SettingsPageKind::Subtitles,
         _ => SettingsPageKind::Generic,
     }
 }
@@ -377,6 +415,8 @@ pub(super) fn choice(
         switch_state: 0,
         slider_on: false,
         slider: 0.0,
+        swatches: ModelRc::default(),
+        swatch: 0,
         divider: true,
         danger: false,
     }
@@ -408,6 +448,10 @@ pub(super) fn to_row(row: &PageRow) -> SettingsRowData {
         button_opacity: 1.0,
         slider_on: row.slider.is_some(),
         slider: row.slider.unwrap_or(0.0),
+        swatches: ModelRc::new(VecModel::from(
+            row.swatches.iter().map(|c| rgb(*c)).collect::<Vec<_>>(),
+        )),
+        swatch: row.swatch as i32,
         switch_state: match row.switch {
             None => 0,
             Some(_) if row.locked => 3,
@@ -416,6 +460,22 @@ pub(super) fn to_row(row: &PageRow) -> SettingsRowData {
         },
         divider: row.divider,
         danger: row.danger,
+    }
+}
+
+fn rgb(c: u32) -> slint::Color {
+    slint::Color::from_rgb_u8((c >> 16) as u8, (c >> 8) as u8, c as u8)
+}
+
+fn sub_look(prefs: &crate::settings::Prefs) -> crate::SubtitleLook {
+    crate::SubtitleLook {
+        color: rgb(SUB_COLORS[prefs.sub_color]),
+        size: prefs.sub_size_fraction(),
+        raise: prefs.sub_pos_fraction(),
+        back: SubBack::ALL
+            .iter()
+            .position(|b| *b == prefs.sub_back)
+            .unwrap_or(0) as i32,
     }
 }
 
