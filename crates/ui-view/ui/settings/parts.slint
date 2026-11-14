@@ -86,217 +86,221 @@ export component SettingsRow inherits Rectangle {
     callback action();
     callback button-clicked();
     height: 64px;
-    opacity: root.disabled ? 0.45 : 1.0;
-    if root.divider: Rectangle {
-        y: 63.2px;
-        width: parent.width;
-        height: 0.8px;
-        background: Theme.line;
-    }
-    TouchArea {
-        enabled: !root.disabled;
-        clicked => {
-            root.clicked();
-        }
-    }
-    Rectangle {
-        x: 18px;
-        y: 12px;
-        width: 40px;
-        height: 40px;
-        border-radius: Theme.r-small;
-        background: root.accent ? Theme.accent-soft : Theme.surface-2;
-        Icon {
-            x: 10px;
-            y: 10px;
-            source: root.icon;
-            tint: root.accent ? Theme.accent : Theme.dim;
-            size: 20px;
-        }
-    }
-    HorizontalLayout {
-        x: 74px;
-        width: parent.width - 92px;
-        height: parent.height;
-        spacing: 16px;
-        VerticalLayout {
-            horizontal-stretch: 1;
-            alignment: center;
-            spacing: 2px;
-            Text {
-                text: root.title;
-                color: root.danger ? Theme.danger : Theme.text;
-                font-size: Theme.font;
-                font-weight: 600;
-                overflow: elide;
-                height: 21.6px;
-                vertical-alignment: center;
-            }
-            if root.sub != "": Text {
-                text: root.sub;
-                color: Theme.dim;
-                font-size: Theme.font-small;
-                overflow: elide;
-                height: 18.9px;
-                vertical-alignment: center;
-            }
-        }
-        if root.tag != "": Rectangle {
-            width: tag-item.width;
-            height: parent.height;
-            tag-item := Tag {
-                y: (parent.height - self.height) / 2;
-                text: root.tag;
-                kind: root.tag-kind;
-            }
-        }
-        if root.slider-on: Rectangle {
-            width: 240px;
-            height: parent.height;
-            Slider {
-                y: (parent.height - self.height) / 2;
-                width: parent.width;
-                value: root.slider;
-                label: root.title;
-                scrub(v) => {
-                    root.slider-moved(v);
-                }
-            }
-        }
-        if root.swatches.length > 0: Rectangle {
-            width: root.swatches.length * 48px - 12px;
-            height: parent.height;
-            HorizontalLayout {
-            y: (parent.height - 36px) / 2;
-            height: 36px;
-            spacing: 12px;
-            for c[i] in root.swatches: Rectangle {
-                width: 36px;
-                border-radius: 18px;
-                border-width: i == root.swatch ? 2px : 0px;
-                border-color: Theme.accent;
-                Rectangle {
-                    x: 3px;
-                    y: 3px;
-                    width: 30px;
-                    height: 30px;
-                    border-radius: 15px;
-                    background: c;
-                }
-                TouchArea {
-                    clicked => {
-                        root.swatch-picked(i);
-                    }
-                }
-            }
-        }
-        }
-        if root.bar-on: Rectangle {
-            width: 160px;
-            height: parent.height;
-            Rectangle {
-                y: (parent.height - self.height) / 2;
-                height: 8px;
-                border-radius: 4px;
-                background: Theme.surface-3;
-                Rectangle {
-                    x: 0px;
-                    width: parent.width * clamp(root.bar, 0.0, 1.0);
-                    border-radius: 4px;
-                    background: Theme.accent;
-                }
-            }
-        }
-        if root.value != "": Text {
-            text: root.value;
-            color: Theme.dim;
-            font-size: Theme.font;
-            font-weight: 600;
-            vertical-alignment: center;
-        }
-        if root.trailing-icon.width > 0: Rectangle {
-            width: 16px;
-            height: parent.height;
-            SpinIcon {
-                y: (parent.height - self.height) / 2;
-                source: root.trailing-icon;
-                tint: Theme.text;
-                size: 16px;
-                spin: root.trailing-icon-spin;
-            }
-        }
-        if root.chevron: Rectangle {
-            width: 20px;
-            Icon {
-                y: 18.9px;
-                source: Icons.chevron-right;
-                tint: Theme.faint;
-                size: 20px;
-            }
-        }
-        if root.checked: Rectangle {
-            width: 20px;
-            Icon {
-                y: 18.9px;
-                source: Icons.check;
-                tint: Theme.accent;
-                size: 20px;
-            }
-        }
-        if root.action-icon.width > 0: Rectangle {
-            width: 44px;
-            height: parent.height;
-            Button {
-                y: (parent.height - self.height) / 2;
-                kind: "ghost";
-                small: true;
-                icon: root.action-icon;
-                clicked => {
-                    root.action();
-                }
-            }
-        }
-        if root.button-text != "": Rectangle {
-            width: text-button.width;
-            height: parent.height;
-            opacity: root.button-opacity;
-            text-button := Button {
-                y: (parent.height - self.height) / 2;
-                text: root.button-text;
-                icon: root.button-icon;
-                small: true;
-                clicked => {
-                    root.button-clicked();
-                }
-            }
-        }
-        if root.switch-state > 0: Rectangle {
-            width: 52px;
-            Toggle {
-                y: 16px;
-                on: root.switch-state == 2;
-                label: root.title;
-                enabled: root.switch-state != 3;
-                toggled(v) => {
-                    root.switched(v);
-                }
-            }
-        }
-    }
     callback at-focus(length, length);
     changed focused => {
         if root.focused {
             root.at-focus(self.absolute-position.y, self.height);
         }
     }
-    if root.focused && Focus.visible: Rectangle {
-        x: 3px;
-        y: 3px;
-        width: parent.width - 6px;
-        height: parent.height - 6px;
-        border-radius: 15px;
-        border-width: 2px;
-        border-color: Theme.accent;
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        opacity: root.disabled ? 0.45 : 1.0;
+        if root.divider: Rectangle {
+            y: 63.2px;
+            width: parent.width;
+            height: 0.8px;
+            background: Theme.line;
+        }
+        TouchArea {
+            enabled: !root.disabled;
+            clicked => {
+                root.clicked();
+            }
+        }
+        Rectangle {
+            x: 18px;
+            y: 12px;
+            width: 40px;
+            height: 40px;
+            border-radius: Theme.r-small;
+            background: root.accent ? Theme.accent-soft : Theme.surface-2;
+            Icon {
+                x: 10px;
+                y: 10px;
+                source: root.icon;
+                tint: root.accent ? Theme.accent : Theme.dim;
+                size: 20px;
+            }
+        }
+        HorizontalLayout {
+            x: 74px;
+            width: parent.width - 92px;
+            height: parent.height;
+            spacing: 16px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Text {
+                    text: root.title;
+                    color: root.danger ? Theme.danger : Theme.text;
+                    font-size: Theme.font;
+                    font-weight: 600;
+                    overflow: elide;
+                    height: 21.6px;
+                    vertical-alignment: center;
+                }
+                if root.sub != "": Text {
+                    text: root.sub;
+                    color: Theme.dim;
+                    font-size: Theme.font-small;
+                    overflow: elide;
+                    height: 18.9px;
+                    vertical-alignment: center;
+                }
+            }
+            if root.tag != "": Rectangle {
+                width: tag-item.width;
+                height: parent.height;
+                tag-item := Tag {
+                    y: (parent.height - self.height) / 2;
+                    text: root.tag;
+                    kind: root.tag-kind;
+                }
+            }
+            if root.slider-on: Rectangle {
+                width: 240px;
+                height: parent.height;
+                Slider {
+                    y: (parent.height - self.height) / 2;
+                    width: parent.width;
+                    value: root.slider;
+                    label: root.title;
+                    scrub(v) => {
+                        root.slider-moved(v);
+                    }
+                }
+            }
+            if root.swatches.length > 0: Rectangle {
+                width: root.swatches.length * 48px - 12px;
+                height: parent.height;
+                HorizontalLayout {
+                y: (parent.height - 36px) / 2;
+                height: 36px;
+                spacing: 12px;
+                for c[i] in root.swatches: Rectangle {
+                    width: 36px;
+                    border-radius: 18px;
+                    border-width: i == root.swatch ? 2px : 0px;
+                    border-color: Theme.accent;
+                    Rectangle {
+                        x: 3px;
+                        y: 3px;
+                        width: 30px;
+                        height: 30px;
+                        border-radius: 15px;
+                        background: c;
+                    }
+                    TouchArea {
+                        clicked => {
+                            root.swatch-picked(i);
+                        }
+                    }
+                }
+            }
+            }
+            if root.bar-on: Rectangle {
+                width: 160px;
+                height: parent.height;
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    height: 8px;
+                    border-radius: 4px;
+                    background: Theme.surface-3;
+                    Rectangle {
+                        x: 0px;
+                        width: parent.width * clamp(root.bar, 0.0, 1.0);
+                        border-radius: 4px;
+                        background: Theme.accent;
+                    }
+                }
+            }
+            if root.value != "": Text {
+                text: root.value;
+                color: Theme.dim;
+                font-size: Theme.font;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            if root.trailing-icon.width > 0: Rectangle {
+                width: 16px;
+                height: parent.height;
+                SpinIcon {
+                    y: (parent.height - self.height) / 2;
+                    source: root.trailing-icon;
+                    tint: Theme.text;
+                    size: 16px;
+                    spin: root.trailing-icon-spin;
+                }
+            }
+            if root.chevron: Rectangle {
+                width: 20px;
+                Icon {
+                    y: 18.9px;
+                    source: Icons.chevron-right;
+                    tint: Theme.faint;
+                    size: 20px;
+                }
+            }
+            if root.checked: Rectangle {
+                width: 20px;
+                Icon {
+                    y: 18.9px;
+                    source: Icons.check;
+                    tint: Theme.accent;
+                    size: 20px;
+                }
+            }
+            if root.action-icon.width > 0: Rectangle {
+                width: 44px;
+                height: parent.height;
+                Button {
+                    y: (parent.height - self.height) / 2;
+                    kind: "ghost";
+                    small: true;
+                    icon: root.action-icon;
+                    clicked => {
+                        root.action();
+                    }
+                }
+            }
+            if root.button-text != "": Rectangle {
+                width: text-button.width;
+                height: parent.height;
+                opacity: root.button-opacity;
+                text-button := Button {
+                    y: (parent.height - self.height) / 2;
+                    text: root.button-text;
+                    icon: root.button-icon;
+                    small: true;
+                    clicked => {
+                        root.button-clicked();
+                    }
+                }
+            }
+            if root.switch-state > 0: Rectangle {
+                width: 52px;
+                Toggle {
+                    y: 16px;
+                    on: root.switch-state == 2;
+                    label: root.title;
+                    enabled: root.switch-state != 3;
+                    toggled(v) => {
+                        root.switched(v);
+                    }
+                }
+            }
+        }
+        if root.focused && Focus.visible: Rectangle {
+            x: 3px;
+            y: 3px;
+            width: parent.width - 6px;
+            height: parent.height - 6px;
+            border-radius: 15px;
+            border-width: 2px;
+            border-color: Theme.accent;
+        }
     }
 }
 
