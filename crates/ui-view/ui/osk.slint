@@ -85,7 +85,6 @@ export component Osk inherits Rectangle {
     private property <[string]> keys: root.symbols ? root.syms : root.extra-on ? (root.shift ? root.polish-up : root.polish-low) : root.shift ? root.letters-up : root.letters-low;
     private property <[string]> digits: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
     height: 412.8px;
-    background: Theme.surface;
     shift-timer := Timer {
         interval: 350ms;
         running: root.shift-armed;
@@ -163,9 +162,14 @@ export component Osk inherits Rectangle {
             root.typed("\n");
         }
     }
-    drop-shadow-color: Theme.shadow;
-    drop-shadow-blur: 40px;
-    drop-shadow-offset-y: -12px;
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: Theme.surface;
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-blur: 40px;
+        drop-shadow-offset-y: -12px;
+    }
     Rectangle {
         x: 0px;
         y: 0px;
