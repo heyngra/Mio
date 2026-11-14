@@ -17,6 +17,7 @@ fn main() {
     let files = args.into_iter().map(|name| FileEntry {
         path: PathBuf::from(name),
         size: 1,
+        modified: 0,
     });
     let library = build_library(files);
     let queries: Vec<_> = library.series.iter().flat_map(queries).collect();

@@ -605,6 +605,7 @@ mod tests {
             .map(|n| FileEntry {
                 path: PathBuf::from(format!("D:/anime/{n}")),
                 size: 1,
+                modified: 0,
             }),
         )
     }

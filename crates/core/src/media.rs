@@ -31,6 +31,7 @@ impl MediaKey {
 pub struct FileEntry {
     pub path: PathBuf,
     pub size: u64,
+    pub modified: i64,
 }
 
 impl FileEntry {
@@ -79,6 +80,7 @@ mod tests {
         let entry = FileEntry {
             path: PathBuf::from("D:\\anime\\a.mkv"),
             size: 1,
+            modified: 0,
         };
         assert!(entry.is_key(&entry.key()));
         assert!(entry.is_key(&MediaKey("D:/anime/a.mkv".into())));

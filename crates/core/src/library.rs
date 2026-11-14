@@ -218,6 +218,7 @@ mod tests {
         FileEntry {
             path: PathBuf::from(path),
             size: 1,
+            modified: 0,
         }
     }
 

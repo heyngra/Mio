@@ -21,6 +21,31 @@ pub fn grid_step(index: usize, len: usize, cols: usize, key: Key) -> Option<usiz
     })
 }
 
+pub fn rows_step(index: usize, rows: &[usize], key: Key) -> Option<usize> {
+    let starts: Vec<usize> = rows
+        .iter()
+        .scan(0, |at, len| {
+            let start = *at;
+            *at += len;
+            Some(start)
+        })
+        .collect();
+    let row = (0..rows.len())
+        .rev()
+        .find(|&r| rows[r] > 0 && index >= starts[r])?;
+    let col = index - starts[row];
+    let land = |r: usize| starts[r] + col.min(rows[r] - 1);
+    Some(match key {
+        Key::Left => index - usize::from(col > 0),
+        Key::Right => index + usize::from(col + 1 < rows[row]),
+        Key::Up => land((0..row).rev().find(|&r| rows[r] > 0)?),
+        Key::Down => (row + 1..rows.len())
+            .find(|&r| rows[r] > 0)
+            .map_or(index, land),
+        _ => index,
+    })
+}
+
 impl GridNav {
     pub fn new(rows: Vec<usize>) -> Self {
         let mut nav = Self {
@@ -140,6 +165,20 @@ mod tests {
 
     fn key(k: Key) -> Input {
         Input::plain(k)
+    }
+
+    #[test]
+    fn rows_step_moves_along_a_row_and_lands_in_the_next_one() {
+        let rows = [4, 0, 7];
+        assert_eq!(rows_step(0, &rows, Key::Left), Some(0));
+        assert_eq!(rows_step(2, &rows, Key::Right), Some(3));
+        assert_eq!(rows_step(3, &rows, Key::Right), Some(3));
+        assert_eq!(rows_step(3, &rows, Key::Down), Some(7));
+        assert_eq!(rows_step(10, &rows, Key::Up), Some(3));
+        assert_eq!(rows_step(5, &rows, Key::Up), Some(1));
+        assert_eq!(rows_step(1, &rows, Key::Up), None);
+        assert_eq!(rows_step(9, &rows, Key::Down), Some(9));
+        assert_eq!(rows_step(0, &[0, 3], Key::Up), None);
     }
 
     #[test]

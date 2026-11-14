@@ -2,6 +2,7 @@ use super::Card;
 use super::Cell;
 use super::Hero;
 use super::More;
+use super::RECENT_LIMIT;
 use super::Shelf;
 use super::ShelfKind;
 use crate::fmt;
@@ -145,6 +146,35 @@ pub(super) fn folder_shelves(
             cells: list.into_iter().map(Cell::Series).collect(),
         })
         .collect()
+}
+
+pub(super) fn recently_added(library: &Library) -> Option<Shelf> {
+    let mut added: Vec<(i64, usize)> = library
+        .series
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| Some((s.episodes.iter().map(|e| e.file.modified).max()?, i)))
+        .filter(|(at, _)| *at > 0)
+        .collect();
+    if added.is_empty() {
+        return None;
+    }
+    added.sort_by_key(|&(at, i)| (std::cmp::Reverse(at), i));
+    added.truncate(RECENT_LIMIT);
+    Some(Shelf {
+        kind: ShelfKind::Other,
+        title: "Recently added".into(),
+        wide: false,
+        tag: "",
+        tag_icon: "",
+        tag_accent: false,
+        more: More::None,
+        cards: added
+            .iter()
+            .map(|&(_, i)| series_card(&library.series[i], ""))
+            .collect(),
+        cells: added.into_iter().map(|(_, i)| Cell::Series(i)).collect(),
+    })
 }
 
 pub(super) fn hero_for(record: &WatchRecord, library: &Library) -> Hero {

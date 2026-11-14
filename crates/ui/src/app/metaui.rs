@@ -60,6 +60,8 @@ impl App {
                     self.shows_browsed(page, shows, more);
                 } else if token == self.schedule.season_token() {
                     self.schedule_season_loaded(page, shows, more);
+                } else if token == self.fix_token() {
+                    self.fix_browsed(shows);
                 }
                 return;
             }
@@ -90,6 +92,8 @@ impl App {
                     self.shows_failed();
                 } else if token == self.meta.lists_token {
                     self.home_lists_failed();
+                } else if token == self.fix_token() {
+                    self.fix_failed();
                 } else {
                     self.schedule_failed(token);
                 }
@@ -216,6 +220,7 @@ impl App {
                 _ => {}
             }
         }
+        self.sync_fix();
         if self.screen == Screen::Player {
             self.episodes_changed();
         } else {
