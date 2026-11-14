@@ -1,6 +1,7 @@
 import { Theme } from "../theme.slint";
 import { Button } from "../components/button.slint";
 import { Tag } from "../components/tag.slint";
+import { Chip } from "../components/chip.slint";
 import { Icon } from "../components/icon.slint";
 import { Icons } from "../icons.slint";
 import { FocusRing } from "../components/focus-ring.slint";
@@ -148,6 +149,8 @@ export component TorrentsScreen inherits Rectangle {
     in property <string> chart-area;
     in property <[HistoryData]> history;
     in property <string> ram-label;
+    in property <string> vpn;
+    in property <bool> vpn-on;
     in property <bool> paused;
     in property <bool> active;
     in property <int> focused: -1;
@@ -175,6 +178,15 @@ export component TorrentsScreen inherits Rectangle {
         }
         Rectangle {
             horizontal-stretch: 1;
+        }
+        if root.vpn != "": VerticalLayout {
+            alignment: center;
+            Chip {
+                text: root.vpn;
+                icon: Icons.shield-check;
+                icon-size: 16px;
+                on: root.vpn-on;
+            }
         }
         VerticalLayout {
             alignment: center;

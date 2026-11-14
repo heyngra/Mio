@@ -70,8 +70,10 @@ impl App {
                 budget_bytes: budget.torrent_bytes,
                 keep_behind_bytes: prefs.keep_behind_bytes(budget),
                 upload_bps: prefs.upload_limit,
+                bind_interface: self.vpn_bind().map(|_| mio_vpn::IFACE.to_owned()),
                 ..Config::default()
             };
+            self.torrents.bound = self.vpn_bind();
             let engine = Engine::start(cfg);
             engine.set_upload(prefs.upload, prefs.upload_limit);
             self.torrents.engine = Some(engine);
@@ -80,6 +82,33 @@ impl App {
             .engine
             .clone()
             .expect("engine was just started")
+    }
+
+    pub(crate) fn torrent_active(&self) -> bool {
+        self.torrents.current.is_some()
+    }
+
+    pub(crate) fn torrents_follow_vpn(&mut self) {
+        let Some(engine) = self.torrents.engine.clone() else {
+            return;
+        };
+        if self.torrents.bound != self.vpn_bind() {
+            if self.torrent_active() {
+                self.torrent_stop();
+                self.push_toast(
+                    Toast::new(Kind::Info, "shield-check", "Torrent stopped").body("VPN changed"),
+                );
+            }
+            self.torrents.resolving = None;
+            self.torrents.waiting = false;
+            self.torrents.engine = None;
+            return;
+        }
+        if self.vpn_blocked() {
+            engine.pause();
+        } else if !self.torrents.paused {
+            engine.resume();
+        }
     }
 
     pub(crate) fn torrent_play(&mut self, file_index: usize) {

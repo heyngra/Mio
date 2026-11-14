@@ -108,6 +108,9 @@ impl BrowserState {
                 if self.mode == BrowseMode::PickSubtitle {
                     entries.retain(|e| e.kind == EntryKind::Dir || is_subtitle_file(&e.path));
                 }
+                if self.mode == BrowseMode::PickVpn {
+                    entries.retain(|e| e.kind == EntryKind::Dir || is_wireguard_file(&e.path));
+                }
                 self.entries = entries;
                 self.error = None;
             }
@@ -200,6 +203,11 @@ impl BrowserState {
                     {
                         Some(Action::PickTorrent(entry.path))
                     }
+                    EntryKind::Other
+                        if self.mode == BrowseMode::PickVpn && is_wireguard_file(&entry.path) =>
+                    {
+                        Some(Action::Vpn(crate::vpn::VpnAction::File(entry.path)))
+                    }
                     EntryKind::Other if self.mode == BrowseMode::PickSubtitle => {
                         Some(Action::LoadSubtitle(entry.path))
                     }
@@ -216,6 +224,11 @@ impl BrowserState {
 fn is_torrent_file(path: &Path) -> bool {
     path.extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("torrent"))
+}
+
+fn is_wireguard_file(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("conf"))
 }
 
 fn parent_of(dir: &Path, places: &[Place]) -> Option<PathBuf> {
@@ -450,6 +463,25 @@ mod tests {
             Some(Action::LoadSubtitle(dir.join("episode.ASS")))
         );
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_vpn_picker_lists_only_folders_and_wireguard_files() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("vpn")).unwrap();
+        std::fs::write(dir.path().join("Mullvad NL.conf"), b"x").unwrap();
+        std::fs::write(dir.path().join("episode.mkv"), b"x").unwrap();
+        std::fs::write(dir.path().join("notes.txt"), b"x").unwrap();
+        let mut state = BrowserState::new(BrowseMode::PickVpn, Vec::new());
+        state.enter_dir(dir.path().to_path_buf());
+        let names: Vec<&str> = state.entries.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, ["vpn", "Mullvad NL.conf"]);
+        assert_eq!(
+            state.activate(1),
+            Some(Action::Vpn(crate::vpn::VpnAction::File(
+                dir.path().join("Mullvad NL.conf")
+            )))
+        );
     }
 
     #[test]

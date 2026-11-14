@@ -13,6 +13,7 @@ use crate::{OutputData, Overlay, OverlayKind, TileData, ToastData};
 
 const WIFI_TILE: i32 = 0;
 const BT_TILE: i32 = 1;
+const VPN_TILE: i32 = 2;
 const KEEP_AWAKE: i32 = 110;
 const DIM_AFTER: Duration = Duration::from_secs(120);
 const DIMMED_SHARE: u16 = 35;
@@ -96,6 +97,9 @@ impl App {
         if self.has_wifi_tile() {
             stops.push(WIFI_TILE);
         }
+        if self.vpn.profiles.active().is_some() {
+            stops.push(VPN_TILE);
+        }
         if self.bt_tile().is_some() {
             stops.push(BT_TILE);
         }
@@ -172,6 +176,15 @@ impl App {
             Vec::new()
         };
         let mut tiles = tiles;
+        if let Some((on, sub)) = mio_ui_state::vpn::tile_sub(&self.vpn.profiles) {
+            tiles.push(TileData {
+                id: VPN_TILE,
+                icon: icon("shield-check"),
+                title: "VPN".into(),
+                sub: sub.into(),
+                on,
+            });
+        }
         if let Some((on, sub)) = self.bt_tile() {
             tiles.push(TileData {
                 id: BT_TILE,
@@ -378,6 +391,7 @@ impl App {
         match stop {
             BT_TILE => self.bt_pick(crate::settings::BtPick::Radio),
             KEEP_AWAKE => self.toggle_keep_awake(),
+            VPN_TILE => self.vpn_toggle(),
             WIFI_TILE => self.open_settings_at(Category::Network),
             EJECT => {
                 self.close_sheet();
@@ -390,7 +404,7 @@ impl App {
         }
     }
 
-    fn open_settings_at(&mut self, category: Category) {
+    pub(super) fn open_settings_at(&mut self, category: Category) {
         self.close_sheet();
         self.handle(Action::OpenSettings);
         if let Some(at) = Category::ALL.iter().position(|c| *c == category) {

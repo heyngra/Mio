@@ -124,7 +124,9 @@ impl App {
             places: browser.location == Location::Places,
             picking: matches!(
                 browser.mode,
-                crate::screen::BrowseMode::PickTorrent | crate::screen::BrowseMode::PickKey
+                crate::screen::BrowseMode::PickTorrent
+                    | crate::screen::BrowseMode::PickKey
+                    | crate::screen::BrowseMode::PickVpn
             ),
         });
     }

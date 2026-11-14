@@ -80,6 +80,7 @@ mod torrents;
 mod torrentset;
 mod updateui;
 mod upnext;
+mod vpn;
 
 mod boot;
 mod wire;
@@ -492,6 +493,7 @@ pub struct App {
     shares: sharesui::SharesUi,
     aliases: Arc<mio_store::AliasStore>,
     accounts: accountsui::AccountsState,
+    vpn: vpn::VpnUi,
 }
 
 fn log_ui() -> bool {
@@ -1232,10 +1234,12 @@ impl App {
             }
             (Screen::Browser, Key::Char(c))
                 if c.eq_ignore_ascii_case(&'a')
-                    && self
-                        .browser
-                        .as_ref()
-                        .is_some_and(|b| b.mode != BrowseMode::PickTorrent) =>
+                    && self.browser.as_ref().is_some_and(|b| {
+                        !matches!(
+                            b.mode,
+                            BrowseMode::PickTorrent | BrowseMode::PickKey | BrowseMode::PickVpn
+                        )
+                    }) =>
             {
                 self.browser
                     .as_ref()
@@ -1513,6 +1517,14 @@ impl App {
                     self.torrent_pick_cancelled();
                 }
                 Screen::Browser if self.picking_share_key() => self.share_pick_done(),
+                Screen::Browser
+                    if self
+                        .browser
+                        .as_ref()
+                        .is_some_and(|b| b.mode == BrowseMode::PickVpn) =>
+                {
+                    self.vpn_pick_cancelled();
+                }
                 Screen::ExtensionSource => self.close_extension_source(),
                 Screen::ExtensionChoice => self.close_extension_choice(),
                 Screen::SignInStep | Screen::Onboarding => self.onboarding_back(),
@@ -1652,6 +1664,7 @@ impl App {
             | Action::AddFolder(..)
             | Action::PickTorrent(..)
             | Action::PickKey(..)
+            | Action::Vpn(..)
             | Action::RemoveFolder(..)
             | Action::Power(..) => {}
         }

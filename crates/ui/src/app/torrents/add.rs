@@ -141,7 +141,11 @@ impl App {
                     self.push_toast(Toast::new(
                         Kind::Warn,
                         "magnet",
-                        "Could not reach this torrent",
+                        if self.vpn_blocked() {
+                            "VPN not connected"
+                        } else {
+                            "Could not reach this torrent"
+                        },
                     ));
                 }
                 if let Some(target) = wanted {

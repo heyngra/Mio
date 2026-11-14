@@ -24,6 +24,7 @@ pub struct SettingsState {
     stick_attached: bool,
     networks: usize,
     wifi_radio: Option<bool>,
+    vpn: usize,
     has_ethernet: bool,
     extensions: usize,
     repositories: usize,
@@ -81,6 +82,8 @@ mod tests {
 
     static NO_UPDATES: std::sync::LazyLock<crate::updates::UpdatesView> =
         std::sync::LazyLock::new(Default::default);
+    static NO_VPN: std::sync::LazyLock<crate::vpn::VpnView> =
+        std::sync::LazyLock::new(Default::default);
 
     fn view<'a>(prefs: &'a Prefs, networks: &'a [Network]) -> SettingsView<'a> {
         SettingsView {
@@ -113,6 +116,64 @@ mod tests {
             primary: "AniList",
             system: &NO_SYSTEM,
             updates: &NO_UPDATES,
+            vpn: &NO_VPN,
+        }
+    }
+
+    #[test]
+    fn the_vpn_group_lists_profiles_then_its_options() {
+        use crate::vpn::{VpnAction, VpnView};
+        let prefs = Prefs::default();
+        let mut state = SettingsState::new(false, false);
+        state.select_category(4);
+        let page = state.page(&view(&prefs, &[]));
+        let vpn = page.groups.iter().find(|g| g.title == "VPN").unwrap();
+        let titles: Vec<&str> = vpn.rows.iter().map(|r| r.title.as_str()).collect();
+        assert_eq!(titles, ["Import configuration"]);
+        let live = VpnView {
+            names: vec!["Mullvad NL".into(), "home".into()],
+            active: 0,
+            on: true,
+            status: "Connected 42 min \u{b7} 185.65.134.82".into(),
+            scope: "Torrents only",
+            kill_switch: true,
+        };
+        let page = state.page(&SettingsView {
+            vpn: &live,
+            ..view(&prefs, &[])
+        });
+        let vpn = page.groups.iter().find(|g| g.title == "VPN").unwrap();
+        let rows: Vec<(&str, &str, &str, Option<bool>)> = vpn
+            .rows
+            .iter()
+            .map(|r| (r.title.as_str(), r.sub.as_str(), r.value.as_str(), r.switch))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (
+                    "WireGuard \u{b7} Mullvad NL",
+                    "Connected 42 min \u{b7} 185.65.134.82",
+                    "",
+                    Some(true)
+                ),
+                ("WireGuard \u{b7} home", "", "", None),
+                ("Use VPN for", "", "Torrents only", None),
+                ("Kill switch", "", "", Some(true)),
+                ("Import configuration", "", "", None),
+            ]
+        );
+        for (item, action) in [
+            (Item::VpnProfile(1), VpnAction::Profile(1)),
+            (Item::VpnScope, VpnAction::Scope),
+            (Item::VpnKillSwitch, VpnAction::KillSwitch),
+            (Item::VpnImport, VpnAction::Import),
+        ] {
+            let at = state.items.iter().position(|i| *i == item).unwrap();
+            assert_eq!(
+                state.activate(at, &mut Prefs::default()),
+                Some(Outcome::Action(Action::Vpn(action)))
+            );
         }
     }
 
@@ -665,20 +726,21 @@ mod tests {
         state.has_ethernet = true;
         state.select_category(4);
         let page = state.page(&view(&prefs, &networks));
-        assert_eq!(page.groups.len(), 2);
+        assert_eq!(page.groups.len(), 3);
         let first = &page.groups[0].rows;
         assert_eq!(first[0].title, "HomeNet");
         assert!(first[0].accent && first[0].tag == "Connected" && first[0].trailing_icon == "lock");
         assert_eq!(first[1].sub, "Open network");
         assert!(first[1].trailing_icon.is_empty());
-        assert_eq!(page.groups[1].title, "ETHERNET");
-        assert_eq!(page.groups[1].rows[0].sub, "Cable not connected");
-        assert_eq!(state.items.len(), 3);
+        assert_eq!(page.groups[1].title, "VPN");
+        assert_eq!(page.groups[2].title, "ETHERNET");
+        assert_eq!(page.groups[2].rows[0].sub, "Cable not connected");
+        assert_eq!(state.items.len(), 4);
         assert_eq!(
             state.activate(1, &mut Prefs::default()),
             Some(Outcome::Network(1))
         );
-        assert_eq!(state.activate(2, &mut Prefs::default()), None);
+        assert_eq!(state.activate(3, &mut Prefs::default()), None);
     }
 
     #[test]
@@ -790,19 +852,21 @@ mod tests {
         state.has_ethernet = false;
         state.select_category(4);
         let page = state.page(&view(&prefs, &[network("HomeNet")]));
-        assert_eq!(page.groups.len(), 1);
+        assert_eq!(page.groups.len(), 2);
+        assert_eq!(page.groups[1].title, "VPN");
         assert_eq!(page.groups[0].rows[0].title, "HomeNet");
     }
 
     #[test]
-    fn an_empty_scan_leaves_only_the_cable() {
+    fn an_empty_scan_leaves_the_vpn_and_the_cable() {
         let prefs = Prefs::default();
         let mut state = SettingsState::new(false, false);
         state.has_ethernet = true;
         state.select_category(4);
         let page = state.page(&view(&prefs, &[]));
-        assert_eq!(page.groups.len(), 1);
-        assert_eq!(page.groups[0].title, "ETHERNET");
+        assert_eq!(page.groups.len(), 2);
+        assert_eq!(page.groups[0].title, "VPN");
+        assert_eq!(page.groups[1].title, "ETHERNET");
     }
 
     #[test]
@@ -814,10 +878,10 @@ mod tests {
         let many = vec![network("a"), network("b"), network("c")];
         state.page(&view(&prefs, &many));
         state.nav.end();
-        assert_eq!(state.nav.index(), 3);
+        assert_eq!(state.nav.index(), 4);
         state.page(&view(&prefs, &many[..1]));
-        assert_eq!(state.nav.index(), 1);
-        assert_eq!(state.items.len(), 2);
+        assert_eq!(state.nav.index(), 2);
+        assert_eq!(state.items.len(), 3);
     }
 
     #[test]

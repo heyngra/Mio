@@ -7,6 +7,7 @@ use super::items::Outcome;
 use crate::prefs::Prefs;
 use crate::screen::Action;
 use crate::updates::UpdateAction;
+use crate::vpn::VpnAction;
 
 impl SettingsState {
     pub fn activate(&mut self, index: usize, prefs: &mut Prefs) -> Option<Outcome> {
@@ -128,6 +129,10 @@ impl SettingsState {
             Item::Network(i) => Some(Outcome::Network(i)),
             Item::WifiRadio => Some(Outcome::WifiRadio),
             Item::JoinHidden => Some(Outcome::Action(Action::JoinHiddenNetwork)),
+            Item::VpnProfile(i) => Some(Outcome::Action(Action::Vpn(VpnAction::Profile(i)))),
+            Item::VpnScope => Some(Outcome::Action(Action::Vpn(VpnAction::Scope))),
+            Item::VpnKillSwitch => Some(Outcome::Action(Action::Vpn(VpnAction::KillSwitch))),
+            Item::VpnImport => Some(Outcome::Action(Action::Vpn(VpnAction::Import))),
             Item::Output(i) => Some(Outcome::Output(i)),
             Item::PauseOnDisconnect => Some(Outcome::Action(Action::PauseOnDisconnect)),
             Item::Developer => Some(Outcome::Action(Action::DeveloperMode)),

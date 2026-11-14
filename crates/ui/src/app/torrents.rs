@@ -85,6 +85,7 @@ pub(super) struct Torrents {
     pub(super) history: Vec<HistoryEntry>,
     pub(super) history_loaded: bool,
     subs: Option<SubsDue>,
+    bound: Option<u64>,
 }
 
 struct SubsDue {
@@ -140,6 +141,7 @@ impl Torrents {
             history: Vec::new(),
             history_loaded: false,
             subs: None,
+            bound: None,
         }
     }
 

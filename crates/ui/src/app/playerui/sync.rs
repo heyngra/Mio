@@ -127,10 +127,16 @@ impl App {
         );
         p.set_skip_visible(skip(&self.view.skips, position).is_some() && !self.prefs.auto_skip);
         p.set_skip_label(skip_label(&self.view.skips, position).into());
-        let (speed, peers) =
-            stream.map_or_else(Default::default, |s| buffer_pill(s.down_bps, s.peers));
+        let (speed, peers) = stream
+            .as_ref()
+            .map_or_else(Default::default, |s| buffer_pill(s.down_bps, s.peers));
         p.set_buffer_speed(speed.into());
         p.set_buffer_peers(peers.into());
+        p.set_buffer_vpn(
+            stream
+                .map_or("", |_| mio_ui_state::vpn::buffer_chip(self.vpn_route()))
+                .into(),
+        );
         let stats = if self.show_stats {
             self.stats_text()
         } else {

@@ -183,6 +183,7 @@ impl App {
         self.refresh_net_status();
         self.guess_timezone_once();
         self.releases_online();
+        self.vpn_online();
         self.sync_status();
     }
 

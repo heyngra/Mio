@@ -106,6 +106,7 @@ impl App {
         watch_routes();
         self.check_boot();
         self.init_releases();
+        self.init_vpn();
         self.init_sound();
         self.init_bluetooth();
         self.load_pairings();
@@ -1037,6 +1038,7 @@ impl App {
             Action::ConfirmRemoteControl => self.set_control(true, true),
             Action::ForgetDevice => self.forget_device(),
             Action::JoinHiddenNetwork => self.join_hidden(),
+            Action::Vpn(action) => self.vpn_action(action),
             Action::OpenLicences => {
                 self.settings.open_licences();
                 self.show_screen();
