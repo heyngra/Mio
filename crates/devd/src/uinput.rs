@@ -160,6 +160,7 @@ impl Device {
 
 pub struct Devices {
     keyboard: Device,
+    pad: Option<Device>,
     pointer: Device,
     touch: Device,
     width: i32,
@@ -215,6 +216,7 @@ impl Devices {
         sleep(Duration::from_millis(800));
         Ok(Self {
             keyboard,
+            pad: None,
             pointer,
             touch,
             width,
@@ -226,6 +228,19 @@ impl Devices {
     pub fn key(&mut self, code: u16, down: bool) -> io::Result<()> {
         self.keyboard.emit(EV_KEY, code, i32::from(down))?;
         self.keyboard.sync()
+    }
+
+    pub fn pad(&mut self, code: u16, down: bool) -> io::Result<()> {
+        if self.pad.is_none() {
+            let pad = Device::open()?;
+            pad.enable(UI_SET_EVBIT, [EV_KEY])?;
+            pad.enable(UI_SET_KEYBIT, PAD_BUTTONS.iter().map(|(_, code)| *code))?;
+            self.pad = Some(pad.create("Mio remote pad", 4)?);
+            sleep(Duration::from_millis(800));
+        }
+        let pad = self.pad.as_mut().expect("created above");
+        pad.emit(EV_KEY, code, i32::from(down))?;
+        pad.sync()
     }
 
     fn scale(&self, x: f64, y: f64) -> (i32, i32) {
@@ -296,6 +311,30 @@ impl Devices {
         t.emit(EV_KEY, BTN_TOOL_FINGER, 0)?;
         t.sync()
     }
+}
+
+const PAD_BUTTONS: [(&str, u16); 14] = [
+    ("a", 0x130),
+    ("b", 0x131),
+    ("y", 0x133),
+    ("x", 0x134),
+    ("lb", 0x136),
+    ("rb", 0x137),
+    ("lt", 0x138),
+    ("rt", 0x139),
+    ("select", 0x13a),
+    ("start", 0x13b),
+    ("up", 0x220),
+    ("down", 0x221),
+    ("left", 0x222),
+    ("right", 0x223),
+];
+
+pub fn pad_code(name: &str) -> Option<u16> {
+    PAD_BUTTONS
+        .iter()
+        .find(|(n, _)| n.eq_ignore_ascii_case(name))
+        .map(|(_, code)| *code)
 }
 
 pub fn key_code(name: &str) -> Option<u16> {

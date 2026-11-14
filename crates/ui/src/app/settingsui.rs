@@ -310,6 +310,7 @@ impl App {
         let dev_paired: Vec<String> = self.devlink.paired.iter().map(|p| p.name.clone()).collect();
         let updates = self.updates_view();
         let vpn = self.vpn_view();
+        let gamepads = self.gamepad_rows();
         let view = SettingsView {
             prefs: &self.prefs,
             folders,
@@ -342,6 +343,7 @@ impl App {
             system: &self.system_info.1,
             updates: &updates,
             vpn: &vpn,
+            gamepads: &gamepads,
         };
         let page = self.settings.page(&view);
         let key_stop = if self.settings.in_page {

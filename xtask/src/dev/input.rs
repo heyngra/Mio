@@ -95,6 +95,19 @@ pub(super) fn key(host: Option<String>, opts: &[&str]) -> Result<(), String> {
     steps(host, list)
 }
 
+pub(super) fn pad(host: Option<String>, buttons: &[&str]) -> Result<(), String> {
+    if buttons.is_empty() {
+        return Err("pad needs a button, e.g. a, b, down or start".into());
+    }
+    steps(
+        host,
+        buttons
+            .iter()
+            .map(|b| serde_json::json!({ "pad": b }))
+            .collect(),
+    )
+}
+
 pub(super) fn number(s: &str) -> Option<f64> {
     s.parse().ok()
 }

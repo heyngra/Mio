@@ -119,6 +119,7 @@ pub(crate) const ICONS: &[(&str, &[u8], bool)] = &[
         include_bytes!("../ui/icons/chevrons-right.svg"),
         false,
     ),
+    ("circle", include_bytes!("../ui/icons/circle.svg"), false),
     (
         "circle-check",
         include_bytes!("../ui/icons/circle-check.svg"),
@@ -377,6 +378,7 @@ pub(crate) const ICONS: &[(&str, &[u8], bool)] = &[
         false,
     ),
     ("speaker", include_bytes!("../ui/icons/speaker.svg"), false),
+    ("square", include_bytes!("../ui/icons/square.svg"), false),
     ("star", include_bytes!("../ui/icons/star.svg"), false),
     ("sun", include_bytes!("../ui/icons/sun.svg"), false),
     ("tag", include_bytes!("../ui/icons/tag.svg"), false),
@@ -387,6 +389,11 @@ pub(crate) const ICONS: &[(&str, &[u8], bool)] = &[
         false,
     ),
     ("trash-2", include_bytes!("../ui/icons/trash-2.svg"), false),
+    (
+        "triangle",
+        include_bytes!("../ui/icons/triangle.svg"),
+        false,
+    ),
     (
         "triangle-alert",
         include_bytes!("../ui/icons/triangle-alert.svg"),

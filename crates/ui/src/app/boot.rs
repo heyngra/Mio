@@ -216,6 +216,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         shares: Default::default(),
         accounts: Default::default(),
         vpn: Default::default(),
+        pads: Default::default(),
         energy: shell::Energy::new(hardware.backlight),
         system_info: Default::default(),
     };
@@ -422,9 +423,7 @@ pub(super) fn watch_pointer(ui: &AppWindow) {
                 with_app(move |a| {
                     a.user_active();
                     a.choices.osk_kept = false;
-                    if let Some(ui) = a.ui() {
-                        ui.global::<crate::Focus>().set_visible(false);
-                    }
+                    a.hide_focus();
                     if a.developer {
                         eprintln!(
                             "mio: press at {:.0},{:.0} on {:?}",
