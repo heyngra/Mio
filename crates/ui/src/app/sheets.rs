@@ -506,6 +506,8 @@ impl App {
 
     pub(super) fn user_active(&mut self) {
         self.tonight_active();
+        self.hero_turns.reset();
+        self.arm_hero_timer(false);
         if let Some(percent) = self.energy.dimmed_from.take()
             && let Some(backlight) = &self.energy.backlight
         {

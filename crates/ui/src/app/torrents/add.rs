@@ -82,7 +82,9 @@ impl App {
             None => Link::parse(&self.torrents.text),
         };
         let hash = link.as_ref().and_then(Link::info_hash);
-        if hash.is_some() && hash == self.torrents.hash {
+        let same_hints = link.as_ref().map(Link::peer_hints)
+            == self.torrents.link.as_ref().map(Link::peer_hints);
+        if hash.is_some() && hash == self.torrents.hash && same_hints {
             self.torrents.link = link;
             return;
         }

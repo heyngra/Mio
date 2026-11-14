@@ -209,6 +209,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         toast_timer: Timer::default(),
         search_timer: Timer::default(),
         hero_timer: Timer::default(),
+        hero_turns: crate::home::HeroTurns::default(),
         preview: None,
         shows: None,
         schedule: schedule::ScheduleState::default(),
@@ -243,6 +244,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     }
     APP.with(|a| *a.borrow_mut() = Some(Rc::new(RefCell::new(app))));
     wire_callbacks(&ui);
+    with_app(App::show_screen);
     with_app(App::on_wake);
     slint::Timer::single_shot(std::time::Duration::ZERO, || {
         with_app(App::restore_extensions);
