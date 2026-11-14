@@ -245,6 +245,40 @@ mod tests {
     }
 
     #[test]
+    fn focus_stays_on_its_row_when_the_update_card_gains_buttons() {
+        use crate::updates::{Card, UpdatesView};
+        let prefs = Prefs::default();
+        let mut state = SettingsState::new(false, false);
+        state.select_category(10);
+        let idle = UpdatesView {
+            updatable: true,
+            ..UpdatesView::default()
+        };
+        state.page(&SettingsView {
+            updates: &idle,
+            developer: true,
+            ..view(&prefs, &[])
+        });
+        state.nav.select(3);
+        assert_eq!(state.items[state.nav.index()], Item::UpdateFeed);
+        let found = UpdatesView {
+            card: Card {
+                main: "Download",
+                notes: true,
+                ..Card::default()
+            },
+            updatable: true,
+            ..UpdatesView::default()
+        };
+        state.page(&SettingsView {
+            updates: &found,
+            developer: true,
+            ..view(&prefs, &[])
+        });
+        assert_eq!(state.items[state.nav.index()], Item::UpdateFeed);
+    }
+
+    #[test]
     fn extensions_has_its_header_stops_then_the_sources_then_the_repositories() {
         let prefs = Prefs::default();
         let mut state = SettingsState::new(false, false);

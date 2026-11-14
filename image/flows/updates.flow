@@ -1,0 +1,13 @@
+# Settings > Updates: the stick rows are there and the feed dialog opens and cancels; no feed needed (dev VM, developer mode on): cargo x dev --host vm run image/flows/updates.flow
+expect up screen=Home !modal
+tap Settings
+until screen=Settings
+tap 267 692
+until "text:THIS STICK" "text:Mio version" "text:Update feed"
+tap "Update feed"
+until text:Save
+key esc
+until !text:Save screen=Settings
+tap Home
+until screen=Home
+logs --since last --errors
