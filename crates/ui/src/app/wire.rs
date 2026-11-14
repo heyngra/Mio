@@ -10,6 +10,7 @@ use super::libmenu;
 use super::listui;
 use super::onboardingui;
 use super::picker;
+use super::releases;
 use super::sheets;
 use super::statusfacet;
 use super::torrents;
@@ -42,6 +43,7 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
     extensionsui::wire(ui);
     sheets::wire(ui);
     picker::wire(ui);
+    releases::wire(ui);
     statusfacet::wire(ui);
     listui::wire(ui);
     editui::wire(ui);

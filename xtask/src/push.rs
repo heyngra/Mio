@@ -1,6 +1,6 @@
 use crate::dev::PushOpts;
 use std::fs::File;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::sync::Arc;
@@ -26,20 +26,47 @@ pub fn run(args: &[String]) -> Result<(), String> {
 }
 
 pub(crate) fn serve(bundle: &Path, served: Arc<AtomicU64>) -> Result<u16, String> {
+    serve_on("0.0.0.0:0", bundle, served, None)
+}
+
+pub(crate) fn serve_on(
+    addr: &str,
+    bundle: &Path,
+    served: Arc<AtomicU64>,
+    feed: Option<Arc<crate::feed::Release>>,
+) -> Result<u16, String> {
     let listener =
-        TcpListener::bind("0.0.0.0:0").map_err(|e| format!("cannot serve the bundle: {e}"))?;
+        TcpListener::bind(addr).map_err(|e| format!("cannot serve the bundle on {addr}: {e}"))?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let bundle = bundle.to_path_buf();
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            let (bundle, served) = (bundle.clone(), served.clone());
-            std::thread::spawn(move || send_file(stream, &bundle, &served));
+            let (bundle, served, feed) = (bundle.clone(), served.clone(), feed.clone());
+            std::thread::spawn(move || send_file(stream, &bundle, &served, feed.as_deref()));
         }
     });
     Ok(port)
 }
 
-fn send_file(mut stream: TcpStream, bundle: &Path, served: &AtomicU64) {
+fn reply(stream: &mut TcpStream, status: &str, extra: &str, body: &[u8]) {
+    let _ = write!(
+        stream,
+        "HTTP/1.1 {status}
+Content-Length: {}
+{extra}Connection: close
+
+",
+        body.len()
+    );
+    let _ = stream.write_all(body);
+}
+
+fn send_file(
+    mut stream: TcpStream,
+    bundle: &Path,
+    served: &AtomicU64,
+    feed: Option<&crate::feed::Release>,
+) {
     let mut line = String::new();
     let mut reader = BufReader::new(match stream.try_clone() {
         Ok(s) => s,
@@ -48,10 +75,24 @@ fn send_file(mut stream: TcpStream, bundle: &Path, served: &AtomicU64) {
     if reader.read_line(&mut line).is_err() {
         return;
     }
+    let mut host = String::new();
+    let mut from = 0u64;
     loop {
         let mut h = String::new();
         if reader.read_line(&mut h).unwrap_or(0) == 0 || h.trim().is_empty() {
             break;
+        }
+        let (key, value) = h.split_once(':').unwrap_or_default();
+        match key.trim().to_ascii_lowercase().as_str() {
+            "host" => host = value.trim().to_owned(),
+            "range" => {
+                from = value
+                    .trim()
+                    .strip_prefix("bytes=")
+                    .and_then(|r| r.trim_end_matches('-').parse().ok())
+                    .unwrap_or(0);
+            }
+            _ => {}
         }
     }
     let name = line
@@ -59,22 +100,60 @@ fn send_file(mut stream: TcpStream, bundle: &Path, served: &AtomicU64) {
         .nth(1)
         .unwrap_or("")
         .trim_start_matches('/');
+    if let Some(feed) = feed {
+        match name {
+            "releases/latest" => {
+                let json = feed.json(&format!("http://{host}"));
+                return reply(
+                    &mut stream,
+                    "200 OK",
+                    "Content-Type: application/json
+",
+                    json.as_bytes(),
+                );
+            }
+            "manifest.json" => {
+                return reply(
+                    &mut stream,
+                    "200 OK",
+                    "Content-Type: application/json
+",
+                    &feed.manifest,
+                );
+            }
+            _ => {}
+        }
+    }
     let file = FILES
         .contains(&name)
         .then(|| File::open(bundle.join(name)).ok())
         .flatten();
     let Some(mut file) = file else {
-        let _ = stream
-            .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-        return;
+        return reply(&mut stream, "404 Not Found", "", b"");
     };
     let len = file.metadata().map(|m| m.len()).unwrap_or(0);
-    if write!(
-        stream,
-        "HTTP/1.1 200 OK\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n"
-    )
-    .is_err()
-    {
+    let from = from.min(len);
+    let head = if from > 0 && file.seek(SeekFrom::Start(from)).is_ok() {
+        format!(
+            "HTTP/1.1 206 Partial Content
+Content-Length: {}
+Content-Range: bytes {from}-{}/{len}
+Connection: close
+
+",
+            len - from,
+            len.saturating_sub(1)
+        )
+    } else {
+        format!(
+            "HTTP/1.1 200 OK
+Content-Length: {len}
+Connection: close
+
+"
+        )
+    };
+    if stream.write_all(head.as_bytes()).is_err() {
         return;
     }
     let mut buf = vec![0u8; 1 << 20];

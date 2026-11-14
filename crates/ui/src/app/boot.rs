@@ -189,6 +189,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         save_failed: false,
         developer: false,
         updates: Default::default(),
+        releases: Default::default(),
         devlink: Default::default(),
         show_stats: deps.show_stats,
         esc_quits: deps.esc_quits,

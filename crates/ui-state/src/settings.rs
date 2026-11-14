@@ -31,6 +31,7 @@ pub struct SettingsState {
     bt: Option<(usize, usize)>,
     bt_missing: bool,
     dev: Option<usize>,
+    updates: crate::updates::Shape,
     pub licences: bool,
 }
 
@@ -78,6 +79,9 @@ mod tests {
         cache: String::new(),
     };
 
+    static NO_UPDATES: std::sync::LazyLock<crate::updates::UpdatesView> =
+        std::sync::LazyLock::new(Default::default);
+
     fn view<'a>(prefs: &'a Prefs, networks: &'a [Network]) -> SettingsView<'a> {
         SettingsView {
             prefs,
@@ -108,7 +112,73 @@ mod tests {
             remote_control: false,
             primary: "AniList",
             system: &NO_SYSTEM,
+            updates: &NO_UPDATES,
         }
+    }
+
+    #[test]
+    fn updates_has_the_card_buttons_then_the_stick_rows() {
+        use crate::updates::{Button, Card, UpdateAction, UpdatesView};
+        let mut prefs = Prefs::default();
+        let mut state = SettingsState::new(false, false);
+        state.select_category(10);
+        let updates = UpdatesView {
+            card: Card {
+                main: "Restart to update",
+                later: true,
+                notes: true,
+                ..Card::default()
+            },
+            running: "0.4.2".into(),
+            checked: "Checked just now".into(),
+            updatable: true,
+            previous: None,
+            ..UpdatesView::default()
+        };
+        let page = state.page(&SettingsView {
+            updates: &updates,
+            developer: true,
+            ..view(&prefs, &[])
+        });
+        assert_eq!(
+            state.items,
+            [
+                Item::Update(Button::Later),
+                Item::Update(Button::Main),
+                Item::Update(Button::Notes),
+                Item::UpdateVersion,
+                Item::UpdateCheck,
+                Item::UpdateDownload,
+                Item::UpdateFeed,
+            ]
+        );
+        let header = page.update.unwrap();
+        assert_eq!(
+            (header.later, header.main, header.notes),
+            (Some(0), Some(1), Some(2))
+        );
+        let rows = &page.groups[0].rows;
+        assert_eq!(rows[0].title, "Mio version");
+        assert_eq!(rows[0].value, "0.4.2");
+        assert_eq!(rows[0].button, "Check now");
+        assert_eq!(
+            state.activate(1, &mut prefs),
+            Some(Outcome::Action(Action::Update(UpdateAction::Button(
+                Button::Main
+            ))))
+        );
+        assert_eq!(state.activate(4, &mut prefs), Some(Outcome::PrefsChanged));
+        assert!(!prefs.update_check);
+
+        let single = UpdatesView {
+            running: "0.4.2".into(),
+            ..UpdatesView::default()
+        };
+        state.page(&SettingsView {
+            updates: &single,
+            ..view(&prefs, &[])
+        });
+        assert_eq!(state.items, [Item::UpdateVersion]);
     }
 
     #[test]
@@ -363,6 +433,8 @@ mod tests {
             sub_keep_styling: false,
             aniskip: false,
             guess_chapters: true,
+            update_check: false,
+            update_download: false,
         };
         assert!(prefs.save(&store));
         assert_eq!(Prefs::load(&store), prefs);
@@ -650,6 +722,7 @@ mod tests {
         };
         let page = state.page(&SettingsView {
             system: &info,
+            updates: &NO_UPDATES,
             ..view(&prefs, &[])
         });
         let rows: Vec<(&str, &str)> = page.groups[0]
@@ -689,6 +762,7 @@ mod tests {
         };
         let page = state.page(&SettingsView {
             system: &info,
+            updates: &NO_UPDATES,
             ..view(&prefs, &[])
         });
         let rows = &page.groups[0].rows;

@@ -1,5 +1,6 @@
 import { SettingsGroupData } from "parts.slint";
 import { AccountData } from "accounts.slint";
+import { UpdateCard } from "updates.slint";
 
 export enum SettingsPageKind {
     generic,
@@ -35,6 +36,7 @@ export global Settings {
     in property <AccountData> anilist;
     in property <AccountData> mal;
     in property <bool> checking;
+    in property <UpdateCard> update-card;
     in property <string> source-name;
     in property <string> source-sub;
     in property <string> source-accuracy;

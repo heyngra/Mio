@@ -31,5 +31,6 @@ pub mod thumbs;
 pub mod torrent_prefs;
 pub mod tracks;
 pub mod tune;
+pub mod updates;
 pub mod wifi_screen;
 pub mod zone_search;

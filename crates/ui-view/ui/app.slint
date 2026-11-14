@@ -22,6 +22,7 @@ import { ShowsScreen } from "browse/shows.slint";
 import { SettingsScreen } from "settings/screen.slint";
 import { ExtensionSourceScreen } from "settings/source.slint";
 import { Settings, SettingsPageKind, SubtitleLook } from "settings/state.slint";
+import { UpdateCard } from "settings/updates.slint";
 import { OnboardingScreen } from "onboarding/screen.slint";
 import { ChoicePage, Choice } from "settings/choice.slint";
 import { TimezonePage, TimezoneMap, MapDot } from "settings/timezone.slint";
@@ -37,7 +38,7 @@ import { TorrentPicker } from "overlays/torrent-picker.slint";
 import { TorrentFilesModal } from "overlays/torrent-files.slint";
 import { SignInDialog } from "overlays/sign-in.slint";
 import { CardMenu, CardMenuSheet, MenuItem } from "overlays/card-menu.slint";
-import { Picker, PickerSheet } from "overlays/picker.slint";
+import { Picker, PickerSheet, Notes, NotesSheet } from "overlays/picker.slint";
 import { LibraryMenu, LibraryMenuSheet } from "overlays/library-menu.slint";
 import { StatusFacet, StatusFacetSheet, FacetChip } from "overlays/status-facet.slint";
 import { ListMenu, ListMenuSheet } from "overlays/list-menu.slint";
@@ -45,7 +46,7 @@ import { FixMatch, FixMatchSheet, MatchRow } from "overlays/fix-match.slint";
 import { EditSheet, EditSheetView, EditTab } from "overlays/edit-sheet.slint";
 import { Icons } from "icons.slint";
 
-export { ScreenView, RailItem, OverlayKind, RowData, Palette, Theme, Icons, ToastData, ModalData, StatusData, Focus, Player, Browse, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData, FilterItem, Settings, SettingsPageKind, Onboarding, LibraryRowData, Choice, TimezoneMap, MapDot, CardMenu, MenuItem, LibraryMenu, FixMatch, MatchRow, Picker, StatusFacet, FacetChip, ListMenu, EditSheet, EditTab, Overlay, TileData, SettingsRowData, SettingsGroupData, SettingsSliders, SettingsSwatches, SubtitleLook, AccountData, HistoryData, TorrentFileData, SleepRow }
+export { ScreenView, RailItem, OverlayKind, RowData, Palette, Theme, Icons, ToastData, ModalData, StatusData, Focus, Player, Browse, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData, FilterItem, Settings, SettingsPageKind, Onboarding, LibraryRowData, Choice, TimezoneMap, MapDot, CardMenu, MenuItem, LibraryMenu, FixMatch, MatchRow, Picker, StatusFacet, FacetChip, ListMenu, EditSheet, EditTab, Overlay, TileData, SettingsRowData, SettingsGroupData, SettingsSliders, SettingsSwatches, SubtitleLook, AccountData, UpdateCard, Notes, HistoryData, TorrentFileData, SleepRow }
 
 export component AppWindow inherits Window {
     title: "Mio";
@@ -822,6 +823,10 @@ export component AppWindow inherits Window {
             height: parent.height;
         }
         if Picker.open: PickerSheet {
+            width: parent.width;
+            height: parent.height;
+        }
+        if Notes.open: NotesSheet {
             width: parent.width;
             height: parent.height;
         }

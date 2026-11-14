@@ -26,6 +26,7 @@ const PRIMARY: i32 = 3;
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Target {
     Repository,
+    UpdateFeed,
     Setting {
         source: String,
         key: String,
@@ -468,6 +469,10 @@ impl App {
         self.open_text_sheet(Target::Repository, String::new());
     }
 
+    pub(super) fn open_update_feed(&mut self, text: String) {
+        self.open_text_sheet(Target::UpdateFeed, text);
+    }
+
     fn open_text_sheet(&mut self, target: Target, text: String) {
         let token = self.ext.sheet.token + 1;
         self.ext.sheet = Sheet {
@@ -490,6 +495,7 @@ impl App {
                 "Add",
             ),
             Target::Setting { label, .. } => (label.as_str(), "", "Save"),
+            Target::UpdateFeed => ("Update feed", "", "Save"),
         };
         let g = ui.global::<Overlay>();
         g.set_repo_title(title.into());
@@ -507,7 +513,8 @@ impl App {
         let s = &self.ext.sheet;
         !s.busy
             && !s.error
-            && (matches!(s.target, Target::Setting { .. }) || !s.text.trim().is_empty())
+            && (matches!(s.target, Target::Setting { .. } | Target::UpdateFeed)
+                || !s.text.trim().is_empty())
     }
 
     pub(super) fn input_extension_sheet(&mut self, input: Input) -> bool {
@@ -617,6 +624,11 @@ impl App {
         }
         match self.ext.sheet.target.clone() {
             Target::Repository => self.add_repository_from_sheet(),
+            Target::UpdateFeed => {
+                let text = self.ext.sheet.text.clone();
+                self.close_sheet();
+                self.update_feed_saved(&text);
+            }
             Target::Setting {
                 source,
                 key,
