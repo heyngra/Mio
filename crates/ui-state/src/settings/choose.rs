@@ -1,4 +1,5 @@
 use super::items::Item;
+use crate::nightlight::{Schedule, hours, hours_text};
 use crate::prefs::{COUNTDOWNS, OpenEpisode, Prefs, VOLUME_STEPS, countdown_text};
 use crate::tracks::{LANGUAGES, language};
 use crate::tune::{BOOSTS, SPEEDS, SubBack, boost_text, speed_text};
@@ -25,6 +26,14 @@ fn speed_order() -> Vec<usize> {
     let mut order: Vec<usize> = (0..SPEEDS.len()).collect();
     order.sort_by(|a, b| SPEEDS[*a].total_cmp(&SPEEDS[*b]));
     order
+}
+
+fn hour_choices(title: &'static str, current: u16) -> Choices {
+    Choices {
+        title,
+        labels: hours().map(hours_text).collect(),
+        current: hours().position(|m| m >= current).unwrap_or(0),
+    }
 }
 
 pub fn choices(item: Item, prefs: &Prefs) -> Option<Choices> {
@@ -79,6 +88,16 @@ pub fn choices(item: Item, prefs: &Prefs) -> Option<Choices> {
                 .position(|s| *s == prefs.volume_step)
                 .unwrap_or(1),
         },
+        Item::NightSchedule => Choices {
+            title: "Schedule",
+            labels: Schedule::ALL.iter().map(|s| s.label().to_owned()).collect(),
+            current: Schedule::ALL
+                .iter()
+                .position(|s| *s == prefs.night.schedule)
+                .unwrap_or(0),
+        },
+        Item::NightFrom => hour_choices("From", prefs.night.start),
+        Item::NightTo => hour_choices("To", prefs.night.end),
         Item::VolumeBoost => Choices {
             title: "Volume boost",
             labels: BOOSTS.map(boost_text).to_vec(),
@@ -126,6 +145,21 @@ pub fn choose(item: Item, index: usize, prefs: &mut Prefs) {
                 prefs.boost = *b;
             }
         }
+        Item::NightSchedule => {
+            if let Some(s) = Schedule::ALL.get(index) {
+                prefs.night.schedule = *s;
+            }
+        }
+        Item::NightFrom => {
+            if let Some(m) = hours().nth(index) {
+                prefs.night.start = m;
+            }
+        }
+        Item::NightTo => {
+            if let Some(m) = hours().nth(index) {
+                prefs.night.end = m;
+            }
+        }
         _ => {}
     }
 }
@@ -146,6 +180,9 @@ mod tests {
             Item::SubBackground,
             Item::VolumeStep,
             Item::VolumeBoost,
+            Item::NightSchedule,
+            Item::NightFrom,
+            Item::NightTo,
         ] {
             let offered = choices(item, &prefs).unwrap();
             let last = offered.labels.len() - 1;

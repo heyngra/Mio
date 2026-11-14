@@ -59,6 +59,7 @@ mod listwrite;
 mod menu;
 mod metaui;
 mod modal;
+mod night;
 mod onboardingui;
 mod picker;
 mod playback;
@@ -457,6 +458,7 @@ pub struct App {
     net: system::NetUi,
     meta: metaui::MetaUi,
     energy: shell::Energy,
+    night: night::Night,
     system_info: (
         Option<crate::settings::Category>,
         crate::settings::SystemInfo,
@@ -1035,6 +1037,7 @@ impl App {
                     let titles_changed = mio_anilist::title_language() != self.prefs.titles;
                     self.apply_prefs_to_player();
                     self.apply_look();
+                    self.apply_night_light(true);
                     self.save_prefs();
                     if titles_changed {
                         self.rebuild_library();

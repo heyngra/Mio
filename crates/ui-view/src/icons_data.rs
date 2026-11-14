@@ -140,6 +140,7 @@ pub(crate) const ICONS: &[(&str, &[u8], bool)] = &[
         include_bytes!("../ui/icons/circle-x.svg"),
         false,
     ),
+    ("clock", include_bytes!("../ui/icons/clock.svg"), false),
     (
         "cloud-off",
         include_bytes!("../ui/icons/cloud-off.svg"),
@@ -381,7 +382,17 @@ pub(crate) const ICONS: &[(&str, &[u8], bool)] = &[
     ("square", include_bytes!("../ui/icons/square.svg"), false),
     ("star", include_bytes!("../ui/icons/star.svg"), false),
     ("sun", include_bytes!("../ui/icons/sun.svg"), false),
+    (
+        "sun-moon",
+        include_bytes!("../ui/icons/sun-moon.svg"),
+        false,
+    ),
     ("tag", include_bytes!("../ui/icons/tag.svg"), false),
+    (
+        "thermometer",
+        include_bytes!("../ui/icons/thermometer.svg"),
+        false,
+    ),
     ("timer", include_bytes!("../ui/icons/timer.svg"), false),
     (
         "toggle-right",

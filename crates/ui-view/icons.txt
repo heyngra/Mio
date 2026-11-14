@@ -141,3 +141,6 @@ plug
 circle
 square
 triangle
+clock
+sun-moon
+thermometer

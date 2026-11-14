@@ -218,11 +218,18 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         vpn: Default::default(),
         pads: Default::default(),
         energy: shell::Energy::new(hardware.backlight),
+        night: Default::default(),
         system_info: Default::default(),
     };
     app.apply_prefs_to_player();
     app.init_system();
     app.init_shell();
+    app.apply_night_light(true);
+    mio_system::watch_resume(|| {
+        let _ = slint::invoke_from_event_loop(|| {
+            with_app(App::night_light_resumed);
+        });
+    });
     app.load_accounts();
     app.apply_look();
     app.rebuild_home();

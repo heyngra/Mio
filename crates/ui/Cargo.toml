@@ -35,3 +35,5 @@ serde_json.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 wayland-client = { version = "0.31", features = ["system", "dlopen"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+libc.workspace = true
