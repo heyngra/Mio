@@ -25,12 +25,18 @@ export struct SettingsRowData {
     switch-state: int,
     slider-on: bool,
     slider: float,
+    swatches: [color],
+    swatch: int,
     divider: bool,
     danger: bool,
 }
 
 export global SettingsSliders {
     callback changed(int, float);
+}
+
+export global SettingsSwatches {
+    callback picked(int, int);
 }
 
 export struct SettingsGroupData {
@@ -61,7 +67,10 @@ export component SettingsRow inherits Rectangle {
     in property <int> switch-state;
     in property <bool> slider-on: false;
     in property <float> slider: 0.0;
+    in property <[color]> swatches;
+    in property <int> swatch;
     callback slider-moved(float);
+    callback swatch-picked(int);
     in property <bool> divider: true;
     in property <bool> danger: false;
     callback clicked();
@@ -143,6 +152,34 @@ export component SettingsRow inherits Rectangle {
                     root.slider-moved(v);
                 }
             }
+        }
+        if root.swatches.length > 0: Rectangle {
+            width: root.swatches.length * 48px - 12px;
+            height: parent.height;
+            HorizontalLayout {
+            y: (parent.height - 36px) / 2;
+            height: 36px;
+            spacing: 12px;
+            for c[i] in root.swatches: Rectangle {
+                width: 36px;
+                border-radius: 18px;
+                border-width: i == root.swatch ? 2px : 0px;
+                border-color: Theme.accent;
+                Rectangle {
+                    x: 3px;
+                    y: 3px;
+                    width: 30px;
+                    height: 30px;
+                    border-radius: 15px;
+                    background: c;
+                }
+                TouchArea {
+                    clicked => {
+                        root.swatch-picked(i);
+                    }
+                }
+            }
+        }
         }
         if root.value != "": Text {
             text: root.value;
@@ -328,6 +365,8 @@ export component SettingsGroup inherits Rectangle {
                 switch-state: row.switch-state;
                 slider-on: row.slider-on;
                 slider: row.slider;
+                swatches: row.swatches;
+                swatch: row.swatch;
                 divider: row.divider;
                 danger: row.danger;
                 focused: row.id == root.key-stop;
@@ -345,6 +384,9 @@ export component SettingsGroup inherits Rectangle {
                 }
                 slider-moved(v) => {
                     SettingsSliders.changed(row.id, v);
+                }
+                swatch-picked(i) => {
+                    SettingsSwatches.picked(row.id, i);
                 }
                 at-focus(y, h) => {
                     root.at-focus(y, h);

@@ -1,8 +1,10 @@
 use crate::nav::ListNav;
 
 mod activate;
+mod choose;
 mod items;
 mod page;
+pub use self::choose::{Choices, choices, choose};
 pub use self::items::{
     Adjusted, BtPick, BtRow, BtView, Category, Item, Outcome, OutputExtra, Page, PageGroup,
     PageRow, SettingsView, TorrentsView,
@@ -156,6 +158,69 @@ mod tests {
         assert_eq!(state.items, [Item::CheckUpdates, Item::AddRepository]);
     }
 
+    #[test]
+    fn the_player_page_groups_playback_language_skipping_and_battery() {
+        let mut prefs = Prefs::default();
+        let mut state = SettingsState::new(false, false);
+        state.select_category(1);
+        let page = state.page(&view(&prefs, &[]));
+        let titles: Vec<&str> = page.groups.iter().map(|g| g.title.as_str()).collect();
+        assert_eq!(titles, ["PLAYBACK", "LANGUAGE", "SKIPPING", "BATTERY"]);
+        let rows: Vec<&PageRow> = page.groups.iter().flat_map(|g| &g.rows).collect();
+        assert_eq!(rows[1].value, "Resume where I stopped");
+        assert_eq!(rows[3].value, "10 seconds");
+        assert_eq!(rows[4].value, "File default");
+        let speed = state
+            .items
+            .iter()
+            .position(|i| *i == Item::DefaultSpeed)
+            .unwrap();
+        assert_eq!(
+            state.activate(speed, &mut prefs),
+            Some(Outcome::Choose(Item::DefaultSpeed))
+        );
+        let battery = state
+            .items
+            .iter()
+            .position(|i| *i == Item::LowBatteryThumbs)
+            .unwrap();
+        assert_eq!(
+            state.activate(battery, &mut prefs),
+            Some(Outcome::PrefsChanged)
+        );
+        assert!(prefs.thumbs_on_low_battery);
+    }
+
+    #[test]
+    fn the_subtitle_defaults_move_with_sliders_keys_and_swatches() {
+        let mut prefs = Prefs::default();
+        let mut state = SettingsState::new(false, false);
+        state.select_category(2);
+        let page = state.page(&view(&prefs, &[]));
+        assert_eq!(page.groups[0].title, "DEFAULTS");
+        let index = |item| state.items.iter().position(|i| *i == item).unwrap();
+        let (size, position, colour) = (
+            index(Item::SubSize),
+            index(Item::SubPosition),
+            index(Item::SubColor),
+        );
+        assert_eq!(state.adjust(size, 1, &mut prefs), Adjusted::Prefs);
+        assert_eq!(prefs.sub_size, 110);
+        prefs.set_sub_size_fraction(1.0);
+        assert_eq!(prefs.sub_size, 200);
+        state.adjust(position, 1, &mut prefs);
+        assert_eq!(prefs.sub_pos, 98);
+        prefs.set_sub_pos_fraction(1.0);
+        assert_eq!((prefs.sub_pos, prefs.sub_pos_fraction()), (70, 1.0));
+        state.adjust(colour, -1, &mut prefs);
+        assert_eq!(prefs.sub_color, 3);
+        let page = state.page(&view(&prefs, &[]));
+        assert_eq!(page.groups[0].rows[colour].swatch, 3);
+        let tune = prefs.tune();
+        assert_eq!((tune.sub_size, tune.sub_base), (200, 70));
+        assert!(!tune.override_styling);
+    }
+
     fn at(state: &mut SettingsState, item: Item, networks: &[Network]) -> usize {
         let prefs = Prefs::default();
         for c in 0..Category::ALL.len() {
@@ -190,9 +255,18 @@ mod tests {
             autoplay_next: true,
             titles: mio_anilist::TitleLanguage::Native,
             dim_idle: true,
+            open_episode: crate::prefs::OpenEpisode::Ask,
+            countdown: None,
             thumbs_on_low_battery: true,
             audio_language: Some("ja".into()),
             subtitle_language: None,
+            sub_size: 140,
+            sub_pos: 84,
+            sub_color: 2,
+            sub_back: crate::tune::SubBack::Box,
+            sub_keep_styling: false,
+            aniskip: false,
+            guess_chapters: true,
         };
         assert!(prefs.save(&store));
         assert_eq!(Prefs::load(&store), prefs);
@@ -210,6 +284,11 @@ mod tests {
         let prefs = Prefs::load(&store);
         assert_eq!((prefs.volume, prefs.brightness), (100, Some(5)));
         assert_eq!(prefs.boost, crate::tune::BOOST_MAX);
+        store.set_setting("upnext_countdown", "7").unwrap();
+        store.set_setting("open_episode", "later").unwrap();
+        let prefs = Prefs::load(&store);
+        assert_eq!(prefs.countdown, Prefs::default().countdown);
+        assert_eq!(prefs.open_episode, crate::prefs::OpenEpisode::Resume);
     }
 
     #[test]

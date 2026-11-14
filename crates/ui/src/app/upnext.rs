@@ -165,7 +165,7 @@ impl App {
             prebuffered,
             position,
             self.live.state.duration,
-            &self.live.state.chapters,
+            &self.view.skips,
         ) {
             Step::Prebuffer if !self.rest_held(position) => Step::Wait(HELD_RECHECK),
             step => step,

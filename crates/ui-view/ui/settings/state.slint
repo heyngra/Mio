@@ -9,6 +9,14 @@ export enum SettingsPageKind {
     extensions,
     accounts,
     updates,
+    subtitles,
+}
+
+export struct SubtitleLook {
+    color: color,
+    size: float,
+    raise: float,
+    back: int,
 }
 
 export global Settings {
@@ -23,6 +31,7 @@ export global Settings {
     in property <bool> cards;
     in property <string> note;
     in property <[SettingsGroupData]> groups;
+    in property <SubtitleLook> sub-look;
     in property <AccountData> anilist;
     in property <AccountData> mal;
     in property <bool> checking;

@@ -67,6 +67,8 @@ pub enum Action {
     ClearTorrentHistory,
     ConfirmClearTorrentHistory,
     UndoDeleteShow,
+    ResumeHere,
+    StartOver,
     SelectLayout(&'static str),
     EjectStick,
     SelectOutput(String),

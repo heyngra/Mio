@@ -1,4 +1,5 @@
 use crate::input::Key;
+use crate::tracks::{LANGUAGES, language};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
@@ -191,32 +192,9 @@ pub fn saved_name(step: Step) -> &'static str {
     }
 }
 
-pub const LANGUAGES: [(&str, &str); 12] = [
-    ("ja", "Japanese"),
-    ("en", "English"),
-    ("es", "Spanish"),
-    ("pt", "Portuguese"),
-    ("fr", "French"),
-    ("de", "German"),
-    ("it", "Italian"),
-    ("ru", "Russian"),
-    ("ko", "Korean"),
-    ("zh", "Chinese"),
-    ("ar", "Arabic"),
-    ("pl", "Polish"),
-];
-
-pub fn language_name(code: Option<&str>) -> &'static str {
-    LANGUAGES
-        .iter()
-        .find(|(c, _)| Some(*c) == code)
-        .map_or("File default", |(_, name)| name)
-}
-
 pub fn next_language(code: Option<&str>) -> Option<String> {
-    let at = LANGUAGES.iter().position(|(c, _)| Some(*c) == code);
-    let next = at.map_or(0, |i| i + 1);
-    LANGUAGES.get(next).map(|(c, _)| (*c).to_owned())
+    let next = code.and_then(language).map_or(0, |i| i + 1);
+    LANGUAGES.get(next).map(|l| l.codes[0].to_owned())
 }
 
 #[cfg(test)]
@@ -316,9 +294,7 @@ mod tests {
     fn languages_cycle_through_the_list_and_back_to_the_file_default() {
         assert_eq!(next_language(None).as_deref(), Some("ja"));
         assert_eq!(next_language(Some("ja")).as_deref(), Some("en"));
-        assert_eq!(next_language(Some("pl")), None);
-        assert_eq!(language_name(None), "File default");
-        assert_eq!(language_name(Some("en")), "English");
+        assert_eq!(next_language(Some("tr")), None);
     }
 
     #[test]
