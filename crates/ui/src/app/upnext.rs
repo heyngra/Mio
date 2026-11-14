@@ -32,19 +32,19 @@ pub(super) struct Found {
 }
 
 pub(super) struct UpNext {
-    token: u64,
+    token: super::latest::Latest,
     searched: bool,
     searching: bool,
     found: Option<Found>,
     pre: Pre,
     ready: Option<(u64, u64)>,
-    rearm: super::playerui::Rearm,
+    rearm: super::timers::Rearm,
 }
 
 impl UpNext {
     pub(super) fn new() -> Self {
         Self {
-            token: 0,
+            token: Default::default(),
             searched: false,
             searching: false,
             found: None,
@@ -56,7 +56,7 @@ impl UpNext {
 
     pub(super) fn leave(&mut self) -> bool {
         let held = self.pre != Pre::Idle;
-        self.token += 1;
+        self.token.bump();
         self.searched = false;
         self.searching = false;
         self.found = None;
@@ -89,7 +89,7 @@ impl UpNext {
     }
 
     fn arrived(&mut self, token: u64, found: Option<Found>) -> bool {
-        if token != self.token {
+        if !self.token.is(token) {
             return false;
         }
         self.searching = false;
@@ -203,7 +203,7 @@ impl App {
             .data
             .by_id(show)
             .map_or_else(String::new, |s| s.title().to_owned());
-        let token = self.upnext.token;
+        let token = self.upnext.token.current();
         self.upnext.searching = true;
         self.ext.engine.search(request, move |outcome| {
             post(move |app| app.upnext_found(token, show, episode, title, wanted, outcome));
@@ -248,7 +248,7 @@ impl App {
     }
 
     fn upnext_prebuffer(&mut self, next: Option<Next>) {
-        let token = self.upnext.token;
+        let token = self.upnext.token.current();
         let done = move |result: Result<mio_torrent::Prebuffered, String>| {
             post(move |app| app.upnext_prebuffered(token, result.map(|_| ())));
         };
@@ -279,7 +279,7 @@ impl App {
     }
 
     fn upnext_prebuffered(&mut self, token: u64, result: Result<(), String>) {
-        if token != self.upnext.token {
+        if !self.upnext.token.is(token) {
             return;
         }
         match result {
@@ -412,7 +412,7 @@ mod tests {
     #[test]
     fn leaving_drops_the_result_and_the_pre_buffer_and_ignores_late_answers() {
         let mut up = UpNext::new();
-        let token = up.token;
+        let token = up.token.current();
         up.searched = true;
         up.found = Some(found(true));
         up.pre = Pre::Held;

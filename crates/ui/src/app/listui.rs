@@ -14,6 +14,27 @@ pub(super) struct ListTarget {
     pub episodes: Option<u32>,
 }
 
+impl ListTarget {
+    pub(super) fn of(show: &mio_anilist::Show) -> Self {
+        Self {
+            show: show.id,
+            mal: show.id_mal,
+            episodes: show.episodes,
+        }
+    }
+
+    pub(super) fn find(show: Option<&mio_anilist::Show>, id: i64) -> Self {
+        show.map_or(
+            Self {
+                show: id,
+                mal: None,
+                episodes: None,
+            },
+            Self::of,
+        )
+    }
+}
+
 pub(super) struct MenuState {
     target: ListTarget,
     focus: usize,
@@ -242,11 +263,9 @@ impl App {
             .spawn(move || {
                 let gate = super::accountsui::Paced(mio_anilist::pace::Priority::Account);
                 if let Ok(on) = mio_accounts::Writer::new(&account, &gate).favourite(show) {
-                    let _ = slint::invoke_from_event_loop(move || {
-                        with_app(move |app| {
-                            app.accounts.favourites.insert(show, on);
-                            app.show_screen();
-                        });
+                    super::post(move |app| {
+                        app.accounts.favourites.insert(show, on);
+                        app.show_screen();
                     });
                 }
             })

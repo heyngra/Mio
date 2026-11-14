@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use mio_accounts::ListStatus;
 use mio_core::library::Library;
@@ -30,6 +30,26 @@ impl Filter {
             Self::Airing => "Airing",
             Self::Movies => "Movies",
             Self::Genre => "Genre",
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct Tally {
+    on_pc: usize,
+    streamed: usize,
+    airing: usize,
+    lists: HashMap<ListStatus, usize>,
+}
+
+impl Tally {
+    pub fn of(&self, filter: Filter) -> usize {
+        match filter {
+            Filter::OnPc => self.on_pc,
+            Filter::Streamed => self.streamed,
+            Filter::List(status) => self.lists.get(&status).copied().unwrap_or(0),
+            Filter::Airing => self.airing,
+            Filter::Movies | Filter::Genre => 0,
         }
     }
 }
@@ -275,6 +295,27 @@ impl LibraryState {
         }
     }
 
+    fn status_map(&self) -> HashMap<i64, Option<ListStatus>> {
+        let mut map = HashMap::new();
+        for listed in &self.listed {
+            if let Some(show) = listed.show {
+                map.entry(show).or_insert(listed.list);
+            }
+        }
+        map
+    }
+
+    fn status_with(
+        &self,
+        map: &HashMap<i64, Option<ListStatus>>,
+        item: Item,
+    ) -> Option<ListStatus> {
+        match item {
+            Item::Remote(i) => map.get(&self.remote[i].show?).copied().flatten(),
+            _ => self.entry(item).list,
+        }
+    }
+
     fn pool(&self) -> Vec<Item> {
         let remote = self.remote_shows();
         (0..self.entries.len())
@@ -298,18 +339,24 @@ impl LibraryState {
         }
     }
 
-    pub fn count(&self, filter: Filter) -> usize {
+    pub fn tally(&self) -> Tally {
         let local_streamed = self.streamed_local();
-        self.pool()
-            .into_iter()
-            .filter(|&item| match filter {
-                Filter::OnPc => self.sources(item, &local_streamed).0,
-                Filter::Streamed => self.sources(item, &local_streamed).1,
-                Filter::List(status) => self.status_of(item) == Some(status),
-                Filter::Airing => self.entry(item).airing,
-                Filter::Movies | Filter::Genre => false,
-            })
-            .count()
+        let statuses = self.status_map();
+        let mut tally = Tally::default();
+        for item in self.pool() {
+            let (on_pc, streamed) = self.sources(item, &local_streamed);
+            tally.on_pc += usize::from(on_pc);
+            tally.streamed += usize::from(streamed);
+            tally.airing += usize::from(self.entry(item).airing);
+            if let Some(status) = self.status_with(&statuses, item) {
+                *tally.lists.entry(status).or_default() += 1;
+            }
+        }
+        tally
+    }
+
+    pub fn count(&self, filter: Filter) -> usize {
+        self.tally().of(filter)
     }
 
     pub fn entry(&self, item: Item) -> &Entry {
@@ -475,6 +522,7 @@ impl LibraryState {
                 })
         };
         let by_source = self.pc || self.stream;
+        let statuses = self.status_map();
         let mut visible: Vec<Item> = self
             .pool()
             .into_iter()
@@ -485,7 +533,7 @@ impl LibraryState {
             .filter(|&item| {
                 self.statuses.is_empty()
                     || self
-                        .status_of(item)
+                        .status_with(&statuses, item)
                         .is_some_and(|s| self.statuses.contains(&s))
             })
             .filter(|&item| {
@@ -498,20 +546,17 @@ impl LibraryState {
             })
             .collect();
         match sort {
-            Sort::LastWatched => visible.sort_by(|&ia, &ib| {
-                let (a, b) = (self.entry(ia), self.entry(ib));
-                b.last
-                    .cmp(&a.last)
-                    .then_with(|| {
-                        let rank = |i| rank(i).unwrap_or(usize::MAX);
-                        rank(ia).cmp(&rank(ib))
-                    })
-                    .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+            Sort::LastWatched => visible.sort_by_cached_key(|&item| {
+                let entry = self.entry(item);
+                (
+                    std::cmp::Reverse(entry.last),
+                    rank(item).unwrap_or(usize::MAX),
+                    entry.title.to_lowercase(),
+                )
             }),
-            Sort::Title => visible.sort_by(|&a, &b| {
-                let (a, b) = (self.entry(a), self.entry(b));
-                a.title.to_lowercase().cmp(&b.title.to_lowercase())
-            }),
+            Sort::Title => {
+                visible.sort_by_cached_key(|&item| self.entry(item).title.to_lowercase())
+            }
         }
         self.cards = visible
             .iter()

@@ -1,7 +1,9 @@
 use super::Card;
 use super::Cell;
 use super::Hero;
+use super::More;
 use super::Shelf;
+use super::ShelfKind;
 use crate::fmt;
 use mio_core::library::{Library, Series};
 use mio_core::resume::{Progress, ResumeState, classify};
@@ -18,7 +20,7 @@ pub(super) fn record_card(record: &WatchRecord, library: &Library) -> (Cell, Car
             library.series[i]
                 .episodes
                 .iter()
-                .find(|e| e.file.key() == record.key)
+                .find(|e| e.file.is_key(&record.key))
         })
         .and_then(|e| fmt::episode_label(&e.parsed))
         .or_else(|| stream_label(record));
@@ -50,7 +52,7 @@ pub(super) fn record_card(record: &WatchRecord, library: &Library) -> (Cell, Car
 }
 
 pub(super) fn day_group(updated_at: i64, today: i64) -> &'static str {
-    pub(super) const DAY: i64 = 86_400;
+    const DAY: i64 = 86_400;
     if updated_at >= today {
         "Today"
     } else if updated_at >= today - DAY {
@@ -106,10 +108,7 @@ pub(super) fn record_title(record: &WatchRecord) -> String {
 }
 
 pub fn find_series(library: &Library, record: &WatchRecord) -> Option<usize> {
-    library
-        .series
-        .iter()
-        .position(|s| s.episodes.iter().any(|e| e.file.key() == record.key))
+    library.series_of(&record.key)
 }
 
 pub(super) fn folder_shelves(
@@ -132,12 +131,13 @@ pub(super) fn folder_shelves(
     groups
         .into_iter()
         .map(|(title, list)| Shelf {
+            kind: ShelfKind::Other,
             title: if single { "Library".into() } else { title },
             wide: false,
             tag: if single { "" } else { "Read-only" },
             tag_icon: if single { "" } else { "hard-drive" },
             tag_accent: false,
-            more: "",
+            more: More::None,
             cards: list
                 .iter()
                 .map(|&i| series_card(&library.series[i], if single { "" } else { "hard-drive" }))
@@ -157,7 +157,7 @@ pub(super) fn hero_for(record: &WatchRecord, library: &Library) -> Hero {
             library.series[i]
                 .episodes
                 .iter()
-                .find(|e| e.file.key() == record.key)
+                .find(|e| e.file.is_key(&record.key))
                 .and_then(|e| fmt::episode_label(&e.parsed))
         })
         .or_else(|| stream_label(record));
@@ -196,10 +196,7 @@ pub(super) fn hero_for(record: &WatchRecord, library: &Library) -> Hero {
 pub(super) fn facts_for(episodes: usize) -> Vec<String> {
     vec![
         format_of(episodes).to_string(),
-        match episodes {
-            1 => "1 episode".to_string(),
-            n => format!("{n} episodes"),
-        },
+        crate::fmt::count(episodes, "episode"),
     ]
 }
 

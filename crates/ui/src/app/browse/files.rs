@@ -18,7 +18,7 @@ pub(in crate::app) struct FilesUi {
     pub(in crate::app) details_timer: slint::Timer,
     pub(in crate::app) stick_usage: Option<(u64, Option<f32>)>,
     pub(in crate::app) places_cache: Option<Vec<Place>>,
-    pub(in crate::app) places_gen: u64,
+    pub(in crate::app) places_gen: crate::app::latest::Latest,
     pub(in crate::app) places_scanning: bool,
     pub(in crate::app) prober: Option<mio_player::Prober>,
 }
@@ -31,7 +31,7 @@ impl FilesUi {
             details_timer: slint::Timer::default(),
             stick_usage: None,
             places_cache: None,
-            places_gen: 0,
+            places_gen: Default::default(),
             places_scanning: false,
             prober,
         }
@@ -346,18 +346,12 @@ impl App {
             return;
         }
         self.files.places_scanning = true;
-        self.files.places_gen += 1;
-        let generation = self.files.places_gen;
-        std::thread::spawn(move || {
-            let places = drives::places();
-            super::super::post(move |app| app.places_ready(generation, places));
-        });
+        self.files
+            .places_gen
+            .spawn("places", drives::places, Self::places_ready);
     }
 
-    fn places_ready(&mut self, generation: u64, places: Vec<Place>) {
-        if generation != self.files.places_gen {
-            return;
-        }
+    fn places_ready(&mut self, places: Vec<Place>) {
         self.files.places_scanning = false;
         self.files.places_cache = Some(places);
         let places = self.cached_places();

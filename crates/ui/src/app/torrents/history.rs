@@ -137,7 +137,7 @@ impl App {
         self.torrents.link = Some(link.clone());
         self.torrents.hash = link.info_hash();
         self.torrents.waiting = true;
-        let token = self.torrents.token;
+        let token = self.torrents.token.current();
         self.torrents.reopen = target.is_none().then_some((token, entry.file));
         self.torrents.target = target;
         let handle = engine.open(link, move |result| {

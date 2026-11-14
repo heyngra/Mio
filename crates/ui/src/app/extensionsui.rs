@@ -9,7 +9,7 @@ use mio_store::Store;
 use serde_json::Value;
 use slint::{ComponentHandle, ModelRc, VecModel};
 
-use super::onboardingui::{choice, close};
+use super::settingsui::{choice, close};
 use super::{App, field, post, with_app};
 use crate::ext_page;
 use crate::input::{self, Input, Key};

@@ -103,7 +103,7 @@ impl Find {
 
 pub(super) struct FindUi {
     pub(super) current: Option<Find>,
-    pub(super) tokens: u64,
+    pub(super) tokens: super::latest::Latest,
     pub(super) wait: slint::Timer,
     pub(super) answered: std::collections::HashMap<i64, Vec<String>>,
     pub(super) decoded: std::collections::HashMap<String, bool>,
@@ -113,7 +113,7 @@ impl FindUi {
     pub(super) fn new(decoded: std::collections::HashMap<String, bool>) -> Self {
         Self {
             current: None,
-            tokens: 0,
+            tokens: Default::default(),
             wait: slint::Timer::default(),
             answered: std::collections::HashMap::new(),
             decoded,
@@ -338,8 +338,7 @@ impl App {
     }
 
     fn find_token(&mut self) -> u64 {
-        self.find.tokens += 1;
-        self.find.tokens
+        self.find.tokens.bump()
     }
 
     fn find_cancel(&mut self) {
@@ -744,11 +743,7 @@ impl App {
         } else {
             find.asked.len()
         };
-        let extensions = if n == 1 {
-            "1 extension".to_owned()
-        } else {
-            format!("{n} extensions")
-        };
+        let extensions = crate::fmt::count(n, "extension");
         let summary = if state == 2 {
             "No internet connection".to_owned()
         } else {

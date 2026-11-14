@@ -52,10 +52,7 @@ pub fn source_row(id: usize, source: &SourceInfo, same: bool) -> PageRow {
 }
 
 pub fn repository_row(id: usize, repo: &RepositoryInfo) -> PageRow {
-    let count = match repo.sources {
-        1 => "1 extension".to_owned(),
-        n => format!("{n} extensions"),
-    };
+    let count = crate::fmt::count(repo.sources, "extension");
     PageRow {
         id,
         icon: "link",

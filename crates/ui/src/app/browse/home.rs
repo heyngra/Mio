@@ -75,7 +75,7 @@ impl App {
                 tag: s.tag.into(),
                 tag_icon: icon(s.tag_icon),
                 tag_accent: s.tag_accent,
-                more: s.more.into(),
+                more: s.more.label().into(),
                 wide: s.wide,
                 cards: self.cards_model(&s.cards, &s.cells, s.wide),
             })

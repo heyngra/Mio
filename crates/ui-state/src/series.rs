@@ -105,7 +105,7 @@ fn rows_of(series: &Series, remotes: &[Remote]) -> Vec<Row> {
 
 pub fn next_row(series: &Series, remotes: &[Remote], path: &Path) -> Option<Row> {
     let key = MediaKey::from_path(path);
-    let at = series.episodes.iter().position(|e| e.file.key() == key)?;
+    let at = series.episodes.iter().position(|e| e.file.is_key(&key))?;
     let rows = rows_of(series, remotes);
     let place = rows.iter().position(|r| *r == Row::Local(at))?;
     rows.get(place + 1).copied()
