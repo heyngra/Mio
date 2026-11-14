@@ -1,5 +1,5 @@
 use super::App;
-use super::{cardmenu, libmenu, picker};
+use super::{cardmenu, fixmatch, libmenu, picker};
 use crate::input::Input;
 
 #[derive(Default)]
@@ -9,6 +9,8 @@ pub(super) struct Modals {
     pub(super) picker: Option<picker::PickerState>,
     pub(super) status_facet: Option<usize>,
     pub(super) sheet_focus: usize,
+    pub(super) fix: Option<fixmatch::FixState>,
+    pub(super) fix_timer: slint::Timer,
 }
 
 #[derive(Clone, Copy)]
@@ -20,10 +22,11 @@ enum Layer {
     Edit,
     CardMenu,
     LibraryMenu,
+    Fix,
     Sheet,
 }
 
-const PRIORITY: [Layer; 8] = [
+const PRIORITY: [Layer; 9] = [
     Layer::Dialog,
     Layer::Picker,
     Layer::StatusFacet,
@@ -31,6 +34,7 @@ const PRIORITY: [Layer; 8] = [
     Layer::Edit,
     Layer::CardMenu,
     Layer::LibraryMenu,
+    Layer::Fix,
     Layer::Sheet,
 ];
 
@@ -44,6 +48,7 @@ impl App {
             Layer::Edit => self.input_edit(input),
             Layer::CardMenu => self.input_card_menu(input),
             Layer::LibraryMenu => self.input_library_menu(input),
+            Layer::Fix => self.input_fix(input),
             Layer::Sheet => self.input_sheet(input),
         })
     }

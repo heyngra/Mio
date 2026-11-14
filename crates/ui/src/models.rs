@@ -45,6 +45,7 @@ pub fn series(old: &SeriesData, mut new: SeriesData) -> SeriesData {
     reuse(&old.ranges, &mut new.ranges);
     reuse(&old.episodes, &mut new.episodes);
     reuse(&old.related, &mut new.related);
+    reuse(&old.recommended, &mut new.recommended);
     reuse(&old.characters, &mut new.characters);
     new
 }

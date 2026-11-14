@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::art_cache::ArtCache;
+use crate::rematch::{self, Choice};
 use mio_anilist::matching::{self, Candidate};
 use mio_anilist::{ArtKind, Ask, EpisodeInfo, Event, Query, Service, Show, match_key, queries};
 use mio_core::library::{Episode, Library, Series, series_key};
@@ -29,6 +30,9 @@ pub struct Meta {
     art: RefCell<ArtCache>,
     tokens: Cell<u64>,
     full_asked: RefCell<HashSet<i64>>,
+    overrides: HashMap<String, Choice>,
+    recommended: HashMap<i64, Vec<Arc<Show>>>,
+    recommended_asked: RefCell<HashSet<i64>>,
 }
 
 impl Meta {
@@ -43,6 +47,10 @@ impl Meta {
         self.seasons.clear();
         let mut wanted = Vec::new();
         for series in &library.series {
+            if let Some(choice) = self.override_of(series) {
+                self.pin(series, choice);
+                continue;
+            }
             let list = queries(series);
             self.seasons.insert(
                 series.key.clone(),
@@ -59,6 +67,44 @@ impl Meta {
         if let Some(service) = &self.service {
             service.resolve(wanted);
         }
+    }
+
+    pub fn set_overrides(&mut self, overrides: HashMap<String, Choice>) {
+        self.overrides = overrides;
+    }
+
+    pub fn set_override(&mut self, series: &Series, choice: Choice) {
+        let folder = rematch::folder_key(&rematch::series_folder(series));
+        self.overrides.insert(folder, choice);
+        self.pin(series, choice);
+    }
+
+    fn override_of(&self, series: &Series) -> Option<Choice> {
+        if self.overrides.is_empty() {
+            return None;
+        }
+        let folder = rematch::folder_key(&rematch::series_folder(series));
+        self.overrides.get(&folder).copied()
+    }
+
+    fn pin(&mut self, series: &Series, choice: Choice) {
+        let key = format!(
+            "manual:{}",
+            rematch::folder_key(&rematch::series_folder(series))
+        );
+        self.seasons
+            .insert(series.key.clone(), vec![(1, key.clone())]);
+        self.matches.insert(key, choice.show());
+        if let Some(id) = choice.show() {
+            self.full(id);
+        }
+    }
+
+    pub fn recommended(&self, id: i64) -> &[Arc<Show>] {
+        if self.recommended_asked.borrow_mut().insert(id) {
+            self.ask(Ask::Recommended(id));
+        }
+        self.recommended.get(&id).map_or(&[], Vec::as_slice)
     }
 
     pub fn lookup_extra(&mut self, series: &Series) {
@@ -145,6 +191,13 @@ impl Meta {
             | Event::Schedule { .. }
             | Event::Shelves { .. }
             | Event::Failed { .. } => false,
+            Event::Recommended { id, shows } => {
+                for show in &shows {
+                    self.keep(show.clone());
+                }
+                self.recommended.insert(id, shows);
+                true
+            }
         }
     }
 
@@ -417,7 +470,7 @@ fn candidate_of(show: &Show) -> Candidate {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use mio_anilist::Picture;
     use mio_core::library::build_library;
@@ -436,6 +489,7 @@ mod tests {
             .map(|n| FileEntry {
                 path: PathBuf::from(format!("D:/anime/{n}")),
                 size: 1,
+                modified: 0,
             }),
         )
     }
@@ -485,6 +539,32 @@ mod tests {
     }
 
     #[test]
+    fn a_fixed_match_outlives_rescans_and_automatic_matches() {
+        let library = library();
+        let series = &library.series[0];
+        let mut meta = Meta::default();
+        meta.set_overrides([(rematch::folder_key(Path::new("D:/anime")), Choice::Show(9))].into());
+        meta.keep(show(9, "Other"));
+        meta.lookup(&library);
+        assert!(meta.asked.is_empty());
+        assert_eq!(meta.series(series).unwrap().id, 9);
+        meta.apply(Event::Matched(vec![(
+            "show#1".into(),
+            Some(show(1, "Show")),
+        )]));
+        meta.lookup(&library);
+        assert_eq!(meta.series(series).unwrap().id, 9);
+        assert_eq!(meta.local_series(&library, 9), Some(0));
+        assert_eq!(
+            meta.episode_key(series, &series.episodes[0]),
+            Some(mio_core::media::MediaKey::al(9, 1))
+        );
+        meta.set_override(series, Choice::Plain);
+        assert!(meta.series(series).is_none());
+        assert_eq!(meta.episode_key(series, &series.episodes[0]), None);
+    }
+
+    #[test]
     fn a_season_above_one_has_no_key_until_its_own_entry_is_known() {
         let library = library();
         let mut meta = Meta::default();
@@ -530,6 +610,7 @@ mod tests {
                 .map(|n| FileEntry {
                     path: PathBuf::from(format!("bt/{n}")),
                     size: 1,
+                    modified: 0,
                 }),
         );
         let mut meta = Meta::default();
@@ -689,6 +770,7 @@ mod tests {
         let torrent = build_library(std::iter::once(FileEntry {
             path: PathBuf::from("bt/[G] Other - 03.mkv"),
             size: 1,
+            modified: 0,
         }));
         let mut meta = Meta::default();
         meta.lookup_extra(&torrent.series[0]);

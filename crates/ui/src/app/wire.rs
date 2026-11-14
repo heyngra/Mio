@@ -5,6 +5,7 @@ use super::choiceui;
 use super::editui;
 use super::extensionsui;
 use super::findui;
+use super::fixmatch;
 use super::libmenu;
 use super::listui;
 use super::onboardingui;
@@ -46,6 +47,7 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
     editui::wire(ui);
     cardmenu::wire(ui);
     libmenu::wire(ui);
+    fixmatch::wire(ui);
     ui.on_key(|text, shift| with_app_now(move |a| a.key(text.as_str(), shift)).unwrap_or(false));
     torrents::wire(ui);
     findui::wire(ui);
@@ -174,9 +176,10 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
     b.on_series_back(|| {
         with_app(App::series_back);
     });
-    b.on_series_source_picked(|i| {
-        with_app(move |a| a.series_source_picked(i as usize));
-    });
+    b.on_series_source_picked(by_screen(
+        App::preview_source_picked,
+        App::series_source_picked,
+    ));
     b.on_series_action_picked(by_screen(App::preview_action, App::series_action));
     b.on_series_range_picked(by_screen(
         App::preview_range_picked,

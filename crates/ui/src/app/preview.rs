@@ -3,7 +3,7 @@ use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
 use mio_anilist::{ArtKind, Show, relation_label};
 
 use super::App;
-use super::browse::{SeriesParts, range_items, series_facts};
+use super::browse::{SeriesParts, next_action, range_items, series_facts};
 use crate::calendar;
 use crate::input::{Input, Key};
 use crate::nav::ListNav;
@@ -17,6 +17,7 @@ const PERSON_STEP: f32 = 320.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Part {
+    Actions,
     Tabs,
     Range,
     List,
@@ -26,6 +27,7 @@ pub(super) enum Part {
 impl Part {
     pub(super) fn ui(self) -> i32 {
         match self {
+            Part::Actions => 0,
             Part::Tabs => 3,
             Part::Range => 1,
             Part::List => 2,
@@ -40,6 +42,7 @@ pub(super) struct Preview {
     pub back: Screen,
     pub tab: usize,
     pub part: Part,
+    pub action: usize,
     pub nav: ListNav,
     pub synopsis_open: bool,
     placed: bool,
@@ -53,6 +56,7 @@ impl Preview {
             back,
             tab: 0,
             part: Part::List,
+            action: 2,
             nav: ListNav::new(0),
             synopsis_open: false,
             placed: false,
@@ -60,7 +64,7 @@ impl Preview {
     }
 }
 
-fn episode_count(show: &Show) -> usize {
+pub(super) fn episode_count(show: &Show) -> usize {
     let known = show.episode_info.keys().next_back().copied().unwrap_or(0);
     show.aired().unwrap_or(known) as usize
 }
@@ -96,14 +100,32 @@ impl App {
         let Some(id) = self.preview.as_ref().map(|p| p.id) else {
             return;
         };
+        if let Some(preview) = &mut self.preview {
+            preview.action = index;
+        }
         let show = self.meta.data.by_id(id);
         let target = super::listui::ListTarget::find(show, id);
         match index {
             1 => self.open_list_menu(target),
+            2 => self.preview_find(id),
+            3 => self.open_series_menu(),
             4 => self.open_edit(target),
             5 => self.toggle_favourite(id),
             _ => {}
         }
+        self.sync_preview();
+    }
+
+    fn preview_find(&mut self, id: i64) {
+        let count = self.meta.data.by_id(id).map_or(0, episode_count) as u32;
+        let episode = (1..=count)
+            .find(|n| !self.episode_watched(id, *n))
+            .unwrap_or(1);
+        self.open_find(id, episode, false);
+    }
+
+    pub(super) fn preview_source_picked(&mut self, _: usize) {
+        self.preview_action(2);
     }
 
     pub(super) fn preview_back(&mut self) {
@@ -139,17 +161,44 @@ impl App {
         show.related
             .iter()
             .map(|r| {
-                let facts = crate::fmt::dots(
-                    [
-                        relation_label(&r.relation),
-                        r.show.format_label().to_string(),
-                    ]
-                    .into_iter()
-                    .chain(r.show.year.map(|y| y.to_string())),
-                );
-                self.show_card(&r.show, facts)
+                let s = &r.show;
+                let when = match (s.season.is_empty(), s.year, s.episodes) {
+                    (false, Some(year), _) => calendar::season_label(&s.season, i64::from(year)),
+                    (_, _, Some(n)) if n > 1 => format!("{n} eps"),
+                    (_, Some(year), _) => year.to_string(),
+                    _ => s.format_label().to_string(),
+                };
+                self.show_card(s, crate::fmt::dots([relation_label(&r.relation), when]))
             })
             .collect()
+    }
+
+    pub(super) fn recommended_cards(&self, id: i64) -> Vec<CardData> {
+        self.meta
+            .data
+            .recommended(id)
+            .iter()
+            .map(|s| {
+                let facts = [s.format_label().to_string()]
+                    .into_iter()
+                    .chain(s.episodes.map(|n| format!("{n} eps")));
+                self.show_card(s, crate::fmt::dots(facts))
+            })
+            .collect()
+    }
+
+    pub(super) fn related_rows(&self, show: &Show) -> [usize; 2] {
+        [
+            show.related.len(),
+            self.meta.data.recommended(show.id).len(),
+        ]
+    }
+
+    pub(super) fn related_id(&self, show: &Show, index: usize) -> Option<i64> {
+        match index.checked_sub(show.related.len()) {
+            None => show.related.get(index).map(|r| r.show.id),
+            Some(at) => self.meta.data.recommended(show.id).get(at).map(|s| s.id),
+        }
     }
 
     pub(super) fn character_data(&self, show: &Show) -> Vec<CharacterData> {
@@ -255,7 +304,7 @@ impl App {
         });
         let count = show.map_or(0, episode_count);
         let len = match preview.tab {
-            1 => show.map_or(0, |s| s.related.len()),
+            1 => show.map_or(0, |s| self.related_rows(s).iter().sum()),
             2 => show.map_or(0, |s| s.characters.len()),
             _ => count,
         };
@@ -335,7 +384,10 @@ impl App {
             facts: show.map_or_else(Vec::new, |s| series_facts(s, count)),
             primary: SharedString::new(),
             progress: SharedString::new(),
-            sources: Vec::new(),
+            sources: vec![self.torrent_source(
+                Some(preview.id),
+                show.and_then(|s| s.episodes).unwrap_or(count as u32),
+            )],
             tabs: self.tab_items(preview.tab, show, None),
             files: Default::default(),
             ranges,
@@ -353,6 +405,7 @@ impl App {
             preview.nav.index()
         };
         let part = preview.part.ui();
+        let action = preview.action;
         let synopsis_open = preview.synopsis_open;
         if let Some(preview) = &mut self.preview
             && preview.nav.len() != len
@@ -364,6 +417,7 @@ impl App {
         let b = ui.global::<Browse>();
         b.set_series(crate::models::series(&b.get_series(), data));
         b.set_series_focus(part);
+        b.set_series_action(action as i32);
         b.set_series_synopsis_open(synopsis_open);
         b.set_series_episode(selected as i32);
     }
@@ -405,13 +459,15 @@ impl App {
                 .meta
                 .data
                 .by_id(id)
-                .and_then(|s| s.related.get(index))
-                .map(|r| r.show.id);
+                .and_then(|s| self.related_id(s, index));
             if let Some(related) = related {
                 self.open_show(related);
                 return;
             }
         }
+        let Some(preview) = &mut self.preview else {
+            return;
+        };
         let base = if tab == 0 {
             preview.nav.index() / PER_PAGE * PER_PAGE
         } else {
@@ -440,15 +496,36 @@ impl App {
             .as_ref()
             .and_then(|p| self.meta.data.by_id(p.id))
             .map_or(0, episode_count);
+        let rows = self
+            .preview
+            .as_ref()
+            .filter(|p| p.tab == 1)
+            .and_then(|p| self.meta.data.by_id(p.id))
+            .map(|s| self.related_rows(s))
+            .unwrap_or_default();
         let long = self.synopsis_long();
+        let order = self.action_order(self.preview.as_ref().map(|p| p.id), false);
         let Some(preview) = &mut self.preview else {
             return None;
         };
         match preview.part {
+            Part::Actions => match input.key {
+                Key::Left | Key::Right => {
+                    preview.action = next_action(preview.action, input.key == Key::Right, &order);
+                }
+                Key::Up if long => preview.part = Part::Synopsis,
+                Key::Down => preview.part = Part::Tabs,
+                Key::Enter | Key::Space => {
+                    let action = preview.action;
+                    self.preview_action(action);
+                    return None;
+                }
+                _ => return None,
+            },
             Part::Tabs => match input.key {
                 Key::Left => preview.tab = preview.tab.saturating_sub(1),
                 Key::Right => preview.tab = (preview.tab + 1).min(TABS.len() - 1),
-                Key::Up if long => preview.part = Part::Synopsis,
+                Key::Up => preview.part = Part::Actions,
                 Key::Down => {
                     preview.part = if preview.tab == 0 && count > PER_PAGE {
                         Part::Range
@@ -460,7 +537,7 @@ impl App {
             },
             Part::Synopsis => match input.key {
                 Key::Enter | Key::Space => preview.synopsis_open = !preview.synopsis_open,
-                Key::Down => preview.part = Part::Tabs,
+                Key::Down => preview.part = Part::Actions,
                 _ => return None,
             },
             Part::Range => {
@@ -492,7 +569,12 @@ impl App {
                 } else {
                     index < cols
                 };
-                if input.key == Key::Up && up_leaves {
+                if preview.tab == 1 {
+                    match crate::grid::rows_step(index, &rows, input.key) {
+                        Some(next) => preview.nav.select(next),
+                        None => preview.part = Part::Tabs,
+                    }
+                } else if input.key == Key::Up && up_leaves {
                     preview.part = if preview.tab == 0 && count > PER_PAGE {
                         Part::Range
                     } else {

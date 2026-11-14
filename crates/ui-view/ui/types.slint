@@ -142,6 +142,7 @@ export struct EpisodeData {
 export struct SourceData {
     title: string,
     subtitle: string,
+    local: bool,
 }
 
 export struct ReleaseData {
@@ -239,6 +240,8 @@ export struct SeriesData {
     play: bool,
     tab: int,
     related: [CardData],
+    related-hl: int,
+    recommended: [CardData],
     characters: [CharacterData],
     note: string,
     files: [FileData],

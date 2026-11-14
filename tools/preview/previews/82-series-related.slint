@@ -1,0 +1,175 @@
+import { Theme } from "../../../crates/ui-view/ui/theme.slint";
+import { SeriesData, EpisodeData } from "../../../crates/ui-view/ui/types.slint";
+import { Icons } from "../../../crates/ui-view/ui/icons.slint";
+import { Rail, RailItem } from "../../../crates/ui-view/ui/shell/rail.slint";
+import { Status } from "../../../crates/ui-view/ui/shell/status.slint";
+import { SeriesScreen } from "../../../crates/ui-view/ui/browse/series.slint";
+
+export component Preview inherits Window {
+    background: Theme.bg;
+    default-font-family: Theme.font-family;
+
+    Rail {
+        x: 0px;
+        y: 0px;
+        width: 92px;
+        height: 864px;
+        active: RailItem.library;
+        torrents: 1;
+        show-schedule: true;
+        show-torrents: true;
+    }
+
+    SeriesScreen {
+        x: 92px;
+        y: 0px;
+        width: 1444px;
+        height: 864px;
+        focus-part: 2;
+        action: 0;
+        episode: 5;
+        sort-label: "Oldest first";
+        data: {
+            title: "Frieren: Beyond Journey's End",
+            banner: @image-url("../../../.local/mockup-assets/art/154587-banner.jpg"),
+            cover: @image-url("../../../.local/mockup-assets/art/154587-cover.jpg"),
+            native: "葬送のフリーレン · Sousou no Frieren",
+            score: "9.1",
+            facts: ["TV · Fall 2023", "28 episodes · 24 min", "MADHOUSE"],
+            genres: ["Adventure", "Drama", "Fantasy"],
+            synopsis: "The adventure is over but life goes on for an elf mage just beginning to learn what living is all about. Elf mage Frieren and her courageous fellow adventurers have defeated the Demon King and brought peace to the land. But Frieren will long outlive the rest of her former party. How will she come to understand what life means to the people around her?",
+            local: true,
+            primary: "Continue episode 5",
+            progress: "Watching · 4 / 28",
+            c1: #3b4a6b,
+            c2: #1b2236,
+            initials: "FB",
+            sources: [
+                { title: "Samsung T7", subtitle: "Anime/Frieren · 10 files", local: true },
+                { title: "Torrent sources", subtitle: "Nyaa, SubsPlease · 28 episodes" },
+            ],
+            tabs: [
+                { label: "Episodes", count: "", on: false, disabled: false },
+                { label: "Related", count: "4", on: true, disabled: false },
+                { label: "Characters", count: "", on: false, disabled: false },
+                { label: "Files", count: "", on: false, disabled: false },
+            ],
+            ranges: [
+                { label: "1–12", count: "", on: true, disabled: false },
+                { label: "13–28", count: "", on: false, disabled: false },
+            ],
+            range: 0,
+            range-shown: false,
+            tab: 1,
+            related: [
+                { title: "Frieren: Beyond Journey's End Season 2", meta: "Sequel · Winter 2026", art: @image-url("../../../.local/mockup-assets/art/154587-cover.jpg"), c1: #3b4a6b, c2: #1b2236, list-status: 0, list-progress: "" },
+                { title: "Violet Evergarden", meta: "Side story · 11 eps", art: @image-url("../../../.local/mockup-assets/art/21827-cover.png"), c1: #3b4a6b, c2: #1b2236, list-status: 0, list-progress: "" },
+                { title: "Your Name.", meta: "Movie · 2025", art: @image-url("../../../.local/mockup-assets/art/21507-cover.jpg"), c1: #3b4a6b, c2: #1b2236, list-status: 0, list-progress: "" },
+                { title: "Made in Abyss", meta: "Spin off · 13 eps", art: @image-url("../../../.local/mockup-assets/art/97986-cover.jpg"), c1: #3b4a6b, c2: #1b2236, list-status: 0, list-progress: "" }
+            ],
+            related-hl: 0,
+            recommended: [
+                { title: "Mushoku Tensei", meta: "TV · 23 eps", art: @image-url("../../../.local/mockup-assets/art/108465-cover.jpg"), c1: #3b4a6b, c2: #1b2236, list-status: 3, list-progress: "" },
+                { title: "Vinland Saga", meta: "TV · 24 eps", art: @image-url("../../../.local/mockup-assets/art/101348-cover.jpg"), c1: #3b4a6b, c2: #1b2236, list-status: 0, list-progress: "" },
+                { title: "The Apothecary Diaries", meta: "TV · 24 eps", art: @image-url("../../../.local/mockup-assets/art/161645-cover.jpg"), c1: #3b4a6b, c2: #1b2236, list-status: 1, list-progress: "7" },
+                { title: "Mob Psycho 100", meta: "TV · 12 eps", art: @image-url("../../../.local/mockup-assets/art/21507-cover.jpg"), c1: #3b4a6b, c2: #1b2236, list-status: 0, list-progress: "" },
+                { title: "Spy x Family", meta: "TV · 25 eps", art: @image-url("../../../.local/mockup-assets/art/140960-cover.jpg"), c1: #3b4a6b, c2: #1b2236, list-status: 0, list-progress: "" },
+                { title: "Bocchi the Rock!", meta: "TV · 12 eps", art: @image-url("../../../.local/mockup-assets/art/130003-cover.jpg"), c1: #3b4a6b, c2: #1b2236, list-status: 0, list-progress: "" },
+                { title: "Steins;Gate", meta: "TV · 24 eps", art: @image-url("../../../.local/mockup-assets/art/9253-cover.jpg"), c1: #3b4a6b, c2: #1b2236, list-status: 0, list-progress: "" }
+            ],
+            episodes: [
+                {
+                    number: "3",
+                    thumb: @image-url("../../../.local/mockup-assets/art/154587-ep3.jpg"),
+                    warn: "",
+                    label: "Killing Magic",
+                    synopsis: "The party reaches a frozen pass where an old acquaintance of Frieren has been waiting for decades.",
+                    minutes: "24 min",
+                    quality: "1080p · HEVC",
+                    audio: "JA · EN subs",
+                    left: "",
+                    watched: true,
+                    current: false,
+                    progress: -1,
+                },
+                {
+                    number: "4",
+                    thumb: @image-url("../../../.local/mockup-assets/art/154587-ep4.jpg"),
+                    warn: "",
+                    label: "The Land Where Souls Rest",
+                    synopsis: "Frieren and Fern head north. A village asks the mage for a spell to remove a curse that has lasted eighty years.",
+                    minutes: "24 min",
+                    quality: "1080p · HEVC",
+                    audio: "JA · EN subs",
+                    left: "",
+                    watched: true,
+                    current: false,
+                    progress: -1,
+                },
+                {
+                    number: "5",
+                    thumb: @image-url("../../../.local/mockup-assets/art/154587-ep5.jpg"),
+                    warn: "",
+                    label: "Phantoms of the Dead",
+                    synopsis: "Stark is introduced, a warrior who trained under Eisen, but he refuses to fight the dragon that threatens his village.",
+                    minutes: "24 min",
+                    quality: "1080p · HEVC",
+                    audio: "JA · EN subs",
+                    left: "12 min left",
+                    watched: false,
+                    current: true,
+                    progress: 0.48,
+                },
+                {
+                    number: "6",
+                    thumb: @image-url("../../../.local/mockup-assets/art/154587-ep6.jpg"),
+                    warn: "Filler",
+                    label: "The Hero of the Village",
+                    synopsis: "A town honours a statue of the hero Himmel. Frieren repairs it and recalls a promise she once made to him.",
+                    minutes: "24 min",
+                    quality: "1080p · HEVC",
+                    audio: "JA · EN subs",
+                    left: "",
+                    watched: false,
+                    current: false,
+                    progress: -1,
+                },
+                {
+                    number: "7",
+                    thumb: @image-url("../../../.local/mockup-assets/art/154587-ep7.jpg"),
+                    warn: "",
+                    label: "Like a Fairy Tale",
+                    synopsis: "The party reaches a frozen pass where an old acquaintance of Frieren has been waiting for decades.",
+                    minutes: "24 min",
+                    quality: "1080p · HEVC",
+                    audio: "JA · EN subs",
+                    left: "",
+                    watched: false,
+                    current: false,
+                    progress: -1,
+                },
+            ],
+        };
+    }
+
+    status-bar := Rectangle {
+        x: 0px;
+        y: 16px;
+        width: 1536px;
+        height: 44px;
+        Status {
+            x: 1536px - self.pill-width - 20px;
+            y: 0px;
+            data: {
+                speed: "",
+                not-saving: false,
+                volume-icon: Icons.volume-2,
+                wifi-icon: Icons.wifi,
+                battery-icon: Icons.battery-full,
+                battery-text: "78%",
+                battery-low: false,
+                time: "21:42",
+            };
+        }
+    }
+}

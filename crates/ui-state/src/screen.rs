@@ -47,6 +47,7 @@ pub enum Action {
     },
     OpenShow(i64),
     MarkSeriesWatched(usize),
+    MarkShowWatched(i64),
     OpenBrowser(BrowseMode),
     LoadSubtitle(std::path::PathBuf),
     OpenSettings,

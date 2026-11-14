@@ -71,12 +71,13 @@ const DETAILS_CHUNK: usize = 50;
 const EPISODE_THREADS: usize = 4;
 const TRIM_EVERY: u32 = 256;
 const TRIM_DELAY: Duration = Duration::from_secs(90);
-const CACHE_LIMITS: [(&str, u64); 5] = [
+const CACHE_LIMITS: [(&str, u64); 6] = [
     ("al-a", 48 << 20),
     ("al-s", 16 << 20),
     ("al-w", 4 << 20),
     ("al-q", 2 << 20),
     ("al-b", 4 << 20),
+    ("al-r", 2 << 20),
 ];
 
 #[derive(Debug)]
@@ -111,6 +112,10 @@ pub enum Event {
     Failed {
         token: u64,
     },
+    Recommended {
+        id: i64,
+        shows: Vec<Arc<Show>>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -132,6 +137,7 @@ pub enum Ask {
         filters: Vec<Filter>,
     },
     Details(i64),
+    Recommended(i64),
 }
 
 type Deliver = Arc<dyn Fn(Event) + Send + Sync>;
@@ -642,7 +648,7 @@ impl Worker {
             Ask::Browse { token, .. }
             | Ask::Schedule { token, .. }
             | Ask::Shelves { token, .. } => Some(*token),
-            Ask::Show(_) | Ask::Details(_) => None,
+            Ask::Show(_) | Ask::Details(_) | Ask::Recommended(_) => None,
         };
         let mut have_shelves = false;
         if let Ask::Shelves {
@@ -667,6 +673,10 @@ impl Worker {
                 return;
             }
             have_shelves = true;
+        }
+        if let Ask::Recommended(id) = ask {
+            self.recommended(id, now);
+            return;
         }
         let cached_page = match &ask {
             Ask::Browse { filter, page, .. } => self
@@ -934,8 +944,44 @@ impl Worker {
             Ask::Show(id) | Ask::Details(id) => {
                 self.refresh_shows(&[id], Vec::new(), &[id], now)?
             }
+            Ask::Recommended(_) => {}
         }
         Ok(())
+    }
+
+    fn recommended(&mut self, id: i64, now: i64) {
+        let cached = load::<Recommended>(&*self.store, &recommended_blob(id));
+        if let Some(found) = &cached {
+            (self.deliver)(Event::Recommended {
+                id,
+                shows: found.shows.iter().cloned().map(Arc::new).collect(),
+            });
+            if now - found.at < RECOMMENDED_TTL {
+                return;
+            }
+        }
+        if id <= 0 {
+            return;
+        }
+        if self.gate.offline() {
+            self.stopped(Stop::Gated, "AniList recommendations");
+            return;
+        }
+        match api::recommended(&mut self.http, id, now) {
+            Ok(shows) => {
+                self.gate.ok();
+                (self.deliver)(Event::Recommended {
+                    id,
+                    shows: shows.iter().cloned().map(Arc::new).collect(),
+                });
+                save(
+                    &*self.store,
+                    &recommended_blob(id),
+                    &Recommended { at: now, shows },
+                );
+            }
+            Err(e) => self.stopped(e.into(), "AniList recommendations"),
+        }
     }
 
     fn either<T>(

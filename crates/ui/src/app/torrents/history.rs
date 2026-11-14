@@ -151,6 +151,7 @@ impl App {
         let files = meta.videos().map(|f| FileEntry {
             path: PathBuf::from(&f.path),
             size: f.size,
+            modified: 0,
         });
         if let Some(series) = build_library(files).series.first() {
             self.meta.data.lookup_extra(series);

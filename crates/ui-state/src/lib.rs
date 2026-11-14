@@ -15,6 +15,7 @@ pub mod nav;
 pub mod onboarding;
 pub mod overlays;
 pub mod prefs;
+pub mod rematch;
 pub mod rows;
 pub mod screen;
 pub mod series;

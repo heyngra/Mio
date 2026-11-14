@@ -66,6 +66,7 @@ pub(crate) fn latest(asks: Vec<Ask>) -> Vec<Ask> {
             | (Ask::Schedule { .. }, Ask::Schedule { .. }) => true,
             (Ask::Shelves { key: a, .. }, Ask::Shelves { key: b, .. }) => a == b,
             (Ask::Show(a) | Ask::Details(a), Ask::Show(b) | Ask::Details(b)) => a == b,
+            (Ask::Recommended(a), Ask::Recommended(b)) => a == b,
             _ => false,
         });
         if !seen {
@@ -81,7 +82,8 @@ pub(crate) fn latest(asks: Vec<Ask>) -> Vec<Ask> {
         Ask::Browse { .. } => 1,
         Ask::Schedule { .. } => 2,
         Ask::Shelves { .. } => 3,
-        Ask::Details(_) => 4,
+        Ask::Recommended(_) => 4,
+        Ask::Details(_) => 5,
     });
     out
 }
@@ -121,7 +123,7 @@ pub(crate) fn kept(ask: &Ask) -> bool {
 pub(crate) fn page_token(ask: &Ask) -> Option<u64> {
     match ask {
         Ask::Browse { token, .. } | Ask::Schedule { token, .. } => Some(*token),
-        Ask::Show(_) | Ask::Details(_) | Ask::Shelves { .. } => None,
+        Ask::Show(_) | Ask::Details(_) | Ask::Shelves { .. } | Ask::Recommended(_) => None,
     }
 }
 
