@@ -3839,6 +3839,7 @@ dependencies = [
  "mio-ui-view",
  "mio-update",
  "mio-util",
+ "mio-vpn",
  "qrcodegen",
  "raw-window-handle",
  "serde_json",
@@ -3861,6 +3862,7 @@ dependencies = [
  "mio-torrent",
  "mio-update",
  "mio-util",
+ "mio-vpn",
  "serde_json",
  "tempfile",
 ]
@@ -3893,6 +3895,16 @@ name = "mio-util"
 version = "0.0.0"
 dependencies = [
  "getrandom 0.4.3",
+]
+
+[[package]]
+name = "mio-vpn"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "mio-store",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -272,6 +272,9 @@ impl App {
             b.set_torrent_history(ModelRc::new(VecModel::from(rows)));
             self.torrents.history_rows = Some(history);
         }
+        let (chip, chip_on) = mio_ui_state::vpn::torrent_chip(&self.vpn.profiles, self.vpn_route());
+        b.set_torrent_vpn(chip.into());
+        b.set_torrent_vpn_on(chip_on);
         let stop = self.torrents.stop;
         b.set_torrent_focused(stop);
         let t = &self.torrents;

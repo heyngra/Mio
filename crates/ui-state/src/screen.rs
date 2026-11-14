@@ -33,11 +33,13 @@ pub enum BrowseMode {
     PickTorrent,
     PickSubtitle,
     PickKey,
+    PickVpn,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
     Update(crate::updates::UpdateAction),
+    Vpn(crate::vpn::VpnAction),
     Play {
         path: PathBuf,
         series: Option<usize>,

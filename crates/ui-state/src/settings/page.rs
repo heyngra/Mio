@@ -19,7 +19,7 @@ pub(super) fn groups_of(
     category: Category,
     has_backlight: bool,
     stick_attached: bool,
-    (networks, wifi): (usize, Option<bool>),
+    (networks, wifi, vpn): (usize, Option<bool>, usize),
     has_ethernet: bool,
     extensions: (usize, usize),
     (outputs, bt, bt_missing, dev): (usize, Option<(usize, usize)>, bool, Option<usize>),
@@ -88,6 +88,18 @@ pub(super) fn groups_of(
                     .into_iter()
                     .chain((0..networks).map(Item::Network))
                     .chain((wifi == Some(true)).then_some(Item::JoinHidden))
+                    .collect(),
+            ),
+            (
+                "VPN",
+                (0..vpn)
+                    .map(Item::VpnProfile)
+                    .chain(
+                        [Item::VpnScope, Item::VpnKillSwitch]
+                            .into_iter()
+                            .filter(|_| vpn > 0),
+                    )
+                    .chain([Item::VpnImport])
                     .collect(),
             ),
             (
@@ -268,6 +280,7 @@ impl SettingsState {
             stick_attached,
             networks: 0,
             wifi_radio: None,
+            vpn: 0,
             has_ethernet: mio_system::wired_present(),
             extensions: 0,
             repositories: 0,
@@ -345,7 +358,7 @@ impl SettingsState {
             self.category(),
             self.has_backlight,
             self.stick_attached,
-            (self.networks, self.wifi_radio),
+            (self.networks, self.wifi_radio, self.vpn),
             self.has_ethernet,
             (self.extensions, self.repositories),
             (self.outputs, self.bt, self.bt_missing, self.dev),
@@ -391,6 +404,7 @@ impl SettingsState {
     pub fn page(&mut self, view: &SettingsView) -> Page {
         self.networks = view.networks.len();
         self.wifi_radio = view.wifi_radio;
+        self.vpn = view.vpn.names.len();
         self.extensions = view.extensions.len();
         self.repositories = view.repositories.len();
         self.outputs = view.outputs.len();
@@ -759,6 +773,43 @@ impl SettingsState {
             Item::JoinHidden => PageRow {
                 icon: "plus",
                 title: "Join hidden network".into(),
+                chevron: true,
+                ..row
+            },
+            Item::VpnProfile(i) => {
+                let active = i == view.vpn.active;
+                PageRow {
+                    icon: "shield-check",
+                    accent: active,
+                    title: format!(
+                        "WireGuard \u{b7} {}",
+                        view.vpn.names.get(i).map_or("", String::as_str)
+                    ),
+                    sub: if active {
+                        view.vpn.status.clone()
+                    } else {
+                        String::new()
+                    },
+                    switch: active.then_some(view.vpn.on),
+                    ..row
+                }
+            }
+            Item::VpnScope => PageRow {
+                icon: "route",
+                title: "Use VPN for".into(),
+                value: view.vpn.scope.into(),
+                chevron: true,
+                ..row
+            },
+            Item::VpnKillSwitch => PageRow {
+                icon: "octagon-pause",
+                title: "Kill switch".into(),
+                switch: Some(view.vpn.kill_switch),
+                ..row
+            },
+            Item::VpnImport => PageRow {
+                icon: "file-plus",
+                title: "Import configuration".into(),
                 chevron: true,
                 ..row
             },
