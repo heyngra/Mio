@@ -6,8 +6,8 @@ mod items;
 mod page;
 pub use self::choose::{Choices, choices, choose};
 pub use self::items::{
-    Adjusted, BtPick, BtRow, BtView, Category, Item, Outcome, OutputExtra, Page, PageGroup,
-    PageRow, SettingsView, TorrentsView,
+    Adjusted, BtPick, BtRow, BtView, Category, Item, LICENCES, Outcome, OutputExtra, Page,
+    PageGroup, PageRow, SettingsView, SystemInfo, TorrentsView,
 };
 pub use crate::data_state::DataState;
 pub use crate::folders::FoldersState;
@@ -22,13 +22,14 @@ pub struct SettingsState {
     has_backlight: bool,
     stick_attached: bool,
     networks: usize,
-    wifi_adapter: bool,
+    wifi_radio: Option<bool>,
     has_ethernet: bool,
     extensions: usize,
     repositories: usize,
     outputs: usize,
     bt: Option<(usize, usize)>,
     dev: Option<usize>,
+    pub licences: bool,
 }
 
 #[cfg(test)]
@@ -47,6 +48,7 @@ mod tests {
         Network {
             ssid: ssid.into(),
             secured: true,
+            enterprise: false,
             bars: 3,
             known: false,
             connected: false,
@@ -62,6 +64,16 @@ mod tests {
         found: Vec::new(),
     };
 
+    static NO_SYSTEM: SystemInfo = SystemInfo {
+        model: String::new(),
+        processor: String::new(),
+        memory: String::new(),
+        graphics: String::new(),
+        stick: None,
+        saved: String::new(),
+        cache: String::new(),
+    };
+
     fn view<'a>(prefs: &'a Prefs, networks: &'a [Network]) -> SettingsView<'a> {
         SettingsView {
             prefs,
@@ -75,6 +87,7 @@ mod tests {
             scale: 1.25,
             networks,
             wifi_note: "",
+            wifi_link: "",
             wired: false,
             timezone: "UTC",
             extensions: &[],
@@ -90,6 +103,7 @@ mod tests {
             dev_paired: &[],
             remote_control: false,
             primary: "AniList",
+            system: &NO_SYSTEM,
         }
     }
 
@@ -511,6 +525,106 @@ mod tests {
             Some(Outcome::Network(1))
         );
         assert_eq!(state.activate(2, &mut Prefs::default()), None);
+    }
+
+    #[test]
+    fn the_connected_network_shows_its_link_and_hidden_networks_can_be_joined() {
+        let prefs = Prefs::default();
+        let mut networks = vec![network("HomeNet"), network("Office")];
+        networks[0].connected = true;
+        networks[1].enterprise = true;
+        let mut state = SettingsState::new(false, false);
+        state.has_ethernet = false;
+        state.select_category(4);
+        let page = state.page(&SettingsView {
+            wifi_radio: Some(true),
+            wifi_link: "Connected \u{b7} 5 GHz",
+            ..view(&prefs, &networks)
+        });
+        let rows = &page.groups[0].rows;
+        assert_eq!(rows[0].sub, "Connected \u{b7} 5 GHz");
+        assert_eq!(rows[1].sub, "Not supported");
+        assert_eq!(rows[2].title, "Join hidden network");
+        assert_eq!(
+            state.activate(3, &mut Prefs::default()),
+            Some(Outcome::Action(Action::JoinHiddenNetwork))
+        );
+        let page = state.page(&SettingsView {
+            wifi_radio: Some(false),
+            ..view(&prefs, &[])
+        });
+        assert!(page.groups[0].rows.is_empty());
+    }
+
+    #[test]
+    fn about_lists_the_hardware_and_opens_the_licences() {
+        let prefs = Prefs::default();
+        let mut state = SettingsState::new(false, false);
+        state.select_category(11);
+        let info = SystemInfo {
+            model: "LENOVO ThinkPad T14".into(),
+            memory: "15.4 GB".into(),
+            ..SystemInfo::default()
+        };
+        let page = state.page(&SettingsView {
+            system: &info,
+            ..view(&prefs, &[])
+        });
+        let rows: Vec<(&str, &str)> = page.groups[0]
+            .rows
+            .iter()
+            .map(|r| (r.title.as_str(), r.value.as_str()))
+            .collect();
+        assert!(rows.contains(&("Model", "LENOVO ThinkPad T14")));
+        assert!(rows.contains(&("Memory", "15.4 GB")));
+        let licences = state
+            .items
+            .iter()
+            .position(|i| *i == Item::Licences)
+            .unwrap();
+        assert_eq!(
+            state.activate(licences, &mut Prefs::default()),
+            Some(Outcome::Action(Action::OpenLicences))
+        );
+        state.open_licences();
+        let page = state.page(&view(&prefs, &[]));
+        assert_eq!(page.groups[0].rows.len(), LICENCES.len());
+        assert_eq!(page.groups[0].rows[0].value, "GPL-3.0");
+        assert!(state.close_licences());
+        assert!(!state.close_licences());
+    }
+
+    #[test]
+    fn storage_shows_the_stick_space_and_clears_the_cache() {
+        let prefs = Prefs::default();
+        let mut state = SettingsState::new(false, true);
+        state.select_category(8);
+        let info = SystemInfo {
+            stick: Some(("3.1 GB free of 7.2 GB".into(), 0.57)),
+            saved: "42.0 MB".into(),
+            cache: "38.5 MB".into(),
+            ..SystemInfo::default()
+        };
+        let page = state.page(&SettingsView {
+            system: &info,
+            ..view(&prefs, &[])
+        });
+        let rows = &page.groups[0].rows;
+        assert_eq!(rows[0].value, "3.1 GB free of 7.2 GB");
+        assert_eq!(rows[0].bar, Some(0.57));
+        assert!(
+            rows.iter()
+                .any(|r| r.title == "Saved data" && r.value == "42.0 MB")
+        );
+        let clear = state
+            .items
+            .iter()
+            .position(|i| *i == Item::ClearCache)
+            .unwrap();
+        assert_eq!(
+            state.activate(clear, &mut Prefs::default()),
+            Some(Outcome::Action(Action::ClearCache))
+        );
     }
 
     #[test]

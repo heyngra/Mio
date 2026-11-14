@@ -1,6 +1,7 @@
 use super::SettingsState;
 use super::items::Category;
 use super::items::Item;
+use super::items::LICENCES;
 use super::items::Page;
 use super::items::PageGroup;
 use super::items::PageRow;
@@ -15,7 +16,7 @@ pub(super) fn groups_of(
     category: Category,
     has_backlight: bool,
     stick_attached: bool,
-    (networks, wifi): (usize, bool),
+    (networks, wifi): (usize, Option<bool>),
     has_ethernet: bool,
     extensions: (usize, usize),
     (outputs, bt, dev): (usize, Option<(usize, usize)>, Option<usize>),
@@ -68,9 +69,10 @@ pub(super) fn groups_of(
         Category::Network => vec![
             (
                 "",
-                wifi.then_some(Item::WifiRadio)
+                wifi.map(|_| Item::WifiRadio)
                     .into_iter()
                     .chain((0..networks).map(Item::Network))
+                    .chain((wifi == Some(true)).then_some(Item::JoinHidden))
                     .collect(),
             ),
             (
@@ -83,7 +85,11 @@ pub(super) fn groups_of(
             ),
         ],
         Category::Storage => {
-            let mut rows = vec![Item::Folders, Item::Data];
+            let mut rows = Vec::new();
+            if stick_attached {
+                rows.push(Item::StickSpace);
+            }
+            rows.extend([Item::Folders, Item::Data, Item::ClearCache]);
             if stick_attached {
                 rows.push(Item::Eject);
             }
@@ -92,7 +98,18 @@ pub(super) fn groups_of(
         }
         Category::Input => vec![("", vec![Item::Keyboard])],
         Category::About => vec![
-            ("", vec![Item::Version, Item::Screen]),
+            (
+                "",
+                vec![
+                    Item::Version,
+                    Item::Model,
+                    Item::Processor,
+                    Item::Memory,
+                    Item::Graphics,
+                    Item::Screen,
+                ],
+            ),
+            ("", vec![Item::Licences]),
             (
                 "",
                 if dev.is_some() {
@@ -172,13 +189,14 @@ impl SettingsState {
             has_backlight,
             stick_attached,
             networks: 0,
-            wifi_adapter: false,
+            wifi_radio: None,
             has_ethernet: mio_system::wired_present(),
             extensions: 0,
             repositories: 0,
             outputs: 0,
             bt: None,
             dev: None,
+            licences: false,
         };
         state.lay_out();
         state.nav = ListNav::new(state.items.len());
@@ -192,16 +210,39 @@ impl SettingsState {
     pub fn select_category(&mut self, index: usize) {
         self.cat.select(index);
         self.confirm_forget = false;
+        self.licences = false;
         self.lay_out();
         self.nav = ListNav::new(self.items.len());
     }
 
+    pub fn open_licences(&mut self) {
+        self.licences = true;
+        self.lay_out();
+        self.nav = ListNav::new(self.items.len());
+    }
+
+    pub fn close_licences(&mut self) -> bool {
+        if !self.licences {
+            return false;
+        }
+        self.licences = false;
+        self.lay_out();
+        self.nav = ListNav::new(self.items.len());
+        if let Some(at) = self.items.iter().position(|i| *i == Item::Licences) {
+            self.nav.select(at);
+        }
+        true
+    }
+
     pub(super) fn groups(&self) -> Vec<(&'static str, Vec<Item>)> {
+        if self.licences && self.category() == Category::About {
+            return vec![("LICENCES", (0..LICENCES.len()).map(Item::Licence).collect())];
+        }
         groups_of(
             self.category(),
             self.has_backlight,
             self.stick_attached,
-            (self.networks, self.wifi_adapter),
+            (self.networks, self.wifi_radio),
             self.has_ethernet,
             (self.extensions, self.repositories),
             (self.outputs, self.bt, self.dev),
@@ -221,7 +262,7 @@ impl SettingsState {
 
     pub fn page(&mut self, view: &SettingsView) -> Page {
         self.networks = view.networks.len();
-        self.wifi_adapter = view.wifi_radio.is_some();
+        self.wifi_radio = view.wifi_radio;
         self.extensions = view.extensions.len();
         self.repositories = view.repositories.len();
         self.outputs = view.outputs.len();
@@ -507,7 +548,9 @@ impl SettingsState {
                     return row;
                 };
                 let sub = if network.connected {
-                    ""
+                    view.wifi_link
+                } else if network.enterprise {
+                    crate::wifi_screen::NOT_SUPPORTED
                 } else if network.known {
                     "Saved"
                 } else if network.secured {
@@ -526,6 +569,12 @@ impl SettingsState {
                     ..row
                 }
             }
+            Item::JoinHidden => PageRow {
+                icon: "plus",
+                title: "Join hidden network".into(),
+                chevron: true,
+                ..row
+            },
             Item::Wired => PageRow {
                 icon: "cable",
                 title: "Wired".into(),
@@ -555,6 +604,60 @@ impl SettingsState {
                 icon: "hard-drive",
                 title: "Saved data".into(),
                 sub: view.data.summary().into(),
+                value: view.system.saved.clone(),
+                ..row
+            },
+            Item::StickSpace => PageRow {
+                icon: "usb",
+                title: "Mio stick".into(),
+                value: view
+                    .system
+                    .stick
+                    .as_ref()
+                    .map_or_else(String::new, |s| s.0.clone()),
+                bar: view.system.stick.as_ref().map(|s| s.1),
+                ..row
+            },
+            Item::ClearCache => PageRow {
+                icon: "trash-2",
+                title: "Clear cache".into(),
+                value: view.system.cache.clone(),
+                ..row
+            },
+            Item::Model => PageRow {
+                icon: "laptop",
+                title: "Model".into(),
+                value: view.system.model.clone(),
+                ..row
+            },
+            Item::Processor => PageRow {
+                icon: "cpu",
+                title: "Processor".into(),
+                value: view.system.processor.clone(),
+                ..row
+            },
+            Item::Memory => PageRow {
+                icon: "memory-stick",
+                title: "Memory".into(),
+                value: view.system.memory.clone(),
+                ..row
+            },
+            Item::Graphics => PageRow {
+                icon: "monitor",
+                title: "Graphics".into(),
+                value: view.system.graphics.clone(),
+                ..row
+            },
+            Item::Licences => PageRow {
+                icon: "scroll",
+                title: "Licences".into(),
+                chevron: true,
+                ..row
+            },
+            Item::Licence(i) => PageRow {
+                icon: "scroll",
+                title: LICENCES[i].0.into(),
+                value: LICENCES[i].1.into(),
                 ..row
             },
             Item::Eject => PageRow {

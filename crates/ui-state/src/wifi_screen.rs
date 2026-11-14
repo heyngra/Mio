@@ -1,5 +1,5 @@
 use mio_system::LAYOUTS;
-use mio_system::wifi::Network;
+use mio_system::wifi::{Link, Network, valid_passphrase};
 
 use crate::nav::ListNav;
 use crate::rows::{Marker, Row};
@@ -9,6 +9,132 @@ pub enum NetAction {
     Connect(Network),
     Disconnect,
     AskPassword(Network),
+    Unsupported(Network),
+}
+
+pub const PASSWORD_RULE: &str = "A Wi-Fi password has 8 to 63 characters, with no accents.";
+pub const NAME_RULE: &str = "A network name has 1 to 32 characters.";
+pub const NOT_SUPPORTED: &str = "Not supported";
+
+pub fn link_text(link: &Link) -> String {
+    let band = link.frequency.and_then(|mhz| match mhz {
+        2400..=2500 => Some("2.4 GHz"),
+        4900..=5899 => Some("5 GHz"),
+        5925..=7125 => Some("6 GHz"),
+        _ => None,
+    });
+    let mut text = String::from("Connected");
+    for part in band
+        .map(str::to_string)
+        .into_iter()
+        .chain(link.ipv4.map(|ip| ip.to_string()))
+    {
+        text.push_str(" \u{b7} ");
+        text.push_str(&part);
+    }
+    text
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HiddenStep {
+    #[default]
+    Name,
+    Security,
+    Password,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct HiddenJoin {
+    pub step: HiddenStep,
+    pub name: String,
+    pub secured: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HiddenNext {
+    Ask,
+    Invalid(&'static str),
+    Connect {
+        ssid: String,
+        passphrase: Option<String>,
+    },
+}
+
+impl HiddenJoin {
+    pub fn new() -> Self {
+        Self {
+            secured: true,
+            ..Self::default()
+        }
+    }
+
+    pub fn submit(&mut self, typed: &str) -> HiddenNext {
+        match self.step {
+            HiddenStep::Name => {
+                let name = typed.trim();
+                if name.is_empty() || name.len() > 32 {
+                    return HiddenNext::Invalid(NAME_RULE);
+                }
+                self.name = name.to_string();
+                self.step = HiddenStep::Security;
+                HiddenNext::Ask
+            }
+            HiddenStep::Security if self.secured => {
+                self.step = HiddenStep::Password;
+                HiddenNext::Ask
+            }
+            HiddenStep::Security => HiddenNext::Connect {
+                ssid: self.name.clone(),
+                passphrase: None,
+            },
+            HiddenStep::Password if !valid_passphrase(typed) => HiddenNext::Invalid(PASSWORD_RULE),
+            HiddenStep::Password => HiddenNext::Connect {
+                ssid: self.name.clone(),
+                passphrase: Some(typed.to_string()),
+            },
+        }
+    }
+
+    pub fn back(&mut self) -> bool {
+        self.step = match self.step {
+            HiddenStep::Name => return false,
+            HiddenStep::Security => HiddenStep::Name,
+            HiddenStep::Password => HiddenStep::Security,
+        };
+        true
+    }
+
+    pub fn typing(&self) -> bool {
+        self.step != HiddenStep::Security
+    }
+
+    pub fn title(&self) -> &str {
+        if self.step == HiddenStep::Name {
+            "hidden network"
+        } else {
+            &self.name
+        }
+    }
+
+    pub fn detail(&self) -> &'static str {
+        match self.step {
+            HiddenStep::Name => "Network name",
+            HiddenStep::Security => "Security",
+            HiddenStep::Password => "Password",
+        }
+    }
+
+    pub fn network(&self) -> Network {
+        Network {
+            ssid: self.name.clone(),
+            secured: self.secured,
+            enterprise: false,
+            bars: 0,
+            known: false,
+            connected: false,
+            path: String::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -69,6 +195,8 @@ impl WifiState {
             .map(|(i, n)| {
                 let state = if n.connected {
                     "Connected"
+                } else if n.enterprise {
+                    NOT_SUPPORTED
                 } else if n.known {
                     "Saved"
                 } else if n.secured {
@@ -95,6 +223,8 @@ impl WifiState {
         let n = self.networks.get(index)?;
         Some(if n.connected {
             NetAction::Disconnect
+        } else if n.enterprise {
+            NetAction::Unsupported(n.clone())
         } else if n.known || !n.secured {
             NetAction::Connect(n.clone())
         } else {
@@ -138,6 +268,7 @@ mod tests {
         Network {
             ssid: ssid.into(),
             secured,
+            enterprise: false,
             bars: 3,
             known,
             connected,
@@ -165,6 +296,68 @@ mod tests {
         assert!(matches!(s.activate(2), Some(NetAction::AskPassword(n)) if n.ssid == "Neighbour"));
         assert!(matches!(s.activate(3), Some(NetAction::Connect(n)) if n.ssid == "Saved"));
         assert_eq!(s.activate(9), None);
+    }
+
+    #[test]
+    fn enterprise_networks_are_not_supported() {
+        let mut s = state();
+        let mut office = net("Office", true, false, false);
+        office.enterprise = true;
+        s.set_networks(vec![office]);
+        assert!(matches!(s.activate(0), Some(NetAction::Unsupported(n)) if n.ssid == "Office"));
+        assert_eq!(s.rows()[0].trailing, NOT_SUPPORTED);
+    }
+
+    #[test]
+    fn the_connected_detail_leaves_out_what_is_unknown() {
+        let mut link = Link::default();
+        assert_eq!(link_text(&link), "Connected");
+        link.frequency = Some(5180);
+        assert_eq!(link_text(&link), "Connected \u{b7} 5 GHz");
+        link.ipv4 = Some([192, 168, 1, 42].into());
+        assert_eq!(
+            link_text(&link),
+            "Connected \u{b7} 5 GHz \u{b7} 192.168.1.42"
+        );
+        link.frequency = Some(2437);
+        assert!(link_text(&link).contains("2.4 GHz"));
+        link.frequency = Some(6115);
+        assert!(link_text(&link).contains("6 GHz"));
+        link.frequency = Some(60_000);
+        assert_eq!(link_text(&link), "Connected \u{b7} 192.168.1.42");
+    }
+
+    #[test]
+    fn a_hidden_network_asks_name_security_then_password() {
+        let mut join = HiddenJoin::new();
+        assert_eq!(join.submit("   "), HiddenNext::Invalid(NAME_RULE));
+        assert_eq!(join.submit(&"x".repeat(33)), HiddenNext::Invalid(NAME_RULE));
+        assert_eq!(join.submit(" Attic "), HiddenNext::Ask);
+        assert_eq!(join.step, HiddenStep::Security);
+        assert!(!join.typing());
+        assert_eq!(join.title(), "Attic");
+        assert_eq!(join.submit(""), HiddenNext::Ask);
+        assert_eq!(join.step, HiddenStep::Password);
+        assert_eq!(join.submit("short"), HiddenNext::Invalid(PASSWORD_RULE));
+        assert_eq!(
+            join.submit("hunter2hunter2"),
+            HiddenNext::Connect {
+                ssid: "Attic".into(),
+                passphrase: Some("hunter2hunter2".into())
+            }
+        );
+        assert!(join.back());
+        join.secured = false;
+        assert_eq!(
+            join.submit(""),
+            HiddenNext::Connect {
+                ssid: "Attic".into(),
+                passphrase: None
+            }
+        );
+        assert!(join.back());
+        assert_eq!(join.step, HiddenStep::Name);
+        assert!(!join.back());
     }
 
     #[test]

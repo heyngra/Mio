@@ -1,3 +1,4 @@
+use std::net::Ipv4Addr;
 use std::path::Path;
 
 pub const IWD_DIR: &str = "/var/lib/iwd";
@@ -6,10 +7,17 @@ pub const IWD_DIR: &str = "/var/lib/iwd";
 pub struct Network {
     pub ssid: String,
     pub secured: bool,
+    pub enterprise: bool,
     pub bars: u8,
     pub known: bool,
     pub connected: bool,
     pub path: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Link {
+    pub frequency: Option<u32>,
+    pub ipv4: Option<Ipv4Addr>,
 }
 
 pub fn bars(centi_dbm: i16) -> u8 {
@@ -44,6 +52,10 @@ pub fn setting_name(ssid: &str) -> String {
     format!("wifi.{hex}")
 }
 
+pub fn hidden_setting_name(ssid: &str) -> String {
+    format!("wifi-hidden.{}", &setting_name(ssid)["wifi.".len()..])
+}
+
 pub fn ssid_from_setting(name: &str) -> Option<String> {
     let hex = name.strip_prefix("wifi.")?;
     if hex.is_empty() || hex.len() % 2 != 0 {
@@ -56,17 +68,31 @@ pub fn ssid_from_setting(name: &str) -> Option<String> {
     String::from_utf8(bytes?).ok()
 }
 
-pub fn profile_text(passphrase: &str) -> String {
-    format!("[Security]\nPassphrase={passphrase}\n")
+pub fn profile_text(passphrase: &str, hidden: bool) -> String {
+    let mut text = if passphrase.is_empty() {
+        "[Settings]\nAutoConnect=true\n".to_string()
+    } else {
+        format!("[Security]\nPassphrase={passphrase}\n")
+    };
+    if hidden {
+        text.push_str(if passphrase.is_empty() {
+            "Hidden=true\n"
+        } else {
+            "[Settings]\nHidden=true\n"
+        });
+    }
+    text
 }
 
-pub fn write_profile(dir: &Path, ssid: &str, passphrase: &str) -> std::io::Result<()> {
+pub fn write_profile(
+    dir: &Path,
+    ssid: &str,
+    passphrase: &str,
+    hidden: bool,
+) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
-    let (kind, text) = if passphrase.is_empty() {
-        ("open", "[Settings]\nAutoConnect=true\n".to_string())
-    } else {
-        ("psk", profile_text(passphrase))
-    };
+    let kind = if passphrase.is_empty() { "open" } else { "psk" };
+    let text = profile_text(passphrase, hidden);
     let path = dir.join(profile_file_name(ssid, kind));
     std::fs::write(&path, text)?;
     #[cfg(unix)]
@@ -102,13 +128,14 @@ pub use other::Wifi;
 
 #[cfg(target_os = "linux")]
 mod iwd {
+    use std::collections::HashMap;
     use std::time::Duration;
 
     use anyhow::{Context, Result, anyhow, bail};
     use zbus::blocking::{Connection, Proxy};
-    use zbus::zvariant::OwnedObjectPath;
+    use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 
-    use super::{Network, bars};
+    use super::{Link, Network, bars};
     use crate::Cancel;
     use crate::dbus::{Managed, flag, string};
 
@@ -117,6 +144,7 @@ mod iwd {
     const STATION: &str = "net.connman.iwd.Station";
     const NETWORK: &str = "net.connman.iwd.Network";
     const KNOWN: &str = "net.connman.iwd.KnownNetwork";
+    const DIAGNOSTIC: &str = "net.connman.iwd.StationDiagnostic";
 
     #[derive(Clone)]
     pub struct Wifi {
@@ -219,7 +247,7 @@ mod iwd {
                     continue;
                 };
                 let kind = string(props, "Type").unwrap_or_default();
-                if kind != "open" && kind != "psk" {
+                if !matches!(kind.as_str(), "open" | "psk" | "8021x") {
                     continue;
                 }
                 let Some(ssid) = string(props, "Name").filter(|n| !n.is_empty()) else {
@@ -230,7 +258,8 @@ mod iwd {
                 }
                 out.push(Network {
                     ssid,
-                    secured: kind == "psk",
+                    secured: kind != "open",
+                    enterprise: kind == "8021x",
                     bars: bars(signal),
                     known: props.contains_key("KnownNetwork"),
                     connected: flag(props, "Connected"),
@@ -247,6 +276,27 @@ mod iwd {
                 .call_method("Connect", &())
                 .map(|_| ())
                 .map_err(|e| anyhow!("{}", friendly(&e.to_string())))
+        }
+
+        pub fn connect_hidden(&self, ssid: &str) -> Result<()> {
+            self.station()?
+                .call_method("ConnectHiddenNetwork", &(ssid,))
+                .map(|_| ())
+                .map_err(|e| anyhow!("{}", friendly(&e.to_string())))
+        }
+
+        pub fn link(&self) -> Result<Link> {
+            let frequency = Proxy::new(&self.conn, SERVICE, self.station.clone(), DIAGNOSTIC)?
+                .call::<_, _, HashMap<String, OwnedValue>>("GetDiagnostics", &())
+                .ok()
+                .and_then(|d| u32::try_from(d.get("Frequency")?.clone()).ok());
+            let managed = managed(&self.conn)?;
+            let ipv4 = managed
+                .get(&self.station)
+                .and_then(|i| i.get(DEVICE))
+                .and_then(|p| string(p, "Name"))
+                .and_then(|name| crate::net::ipv4_of(&name));
+            Ok(Link { frequency, ipv4 })
         }
 
         pub fn disconnect(&self) -> Result<()> {
@@ -294,7 +344,11 @@ mod iwd {
     fn friendly(error: &str) -> &'static str {
         if error.contains("Aborted") {
             "the connection was cancelled"
-        } else if error.contains("NotConfigured") || error.contains("InvalidFormat") {
+        } else if error.contains("NotConfigured") || error.contains("NotSupported") {
+            "not supported"
+        } else if error.contains("NotFound") {
+            "network not found"
+        } else if error.contains("InvalidFormat") {
             "iwd has no settings for this network"
         } else if error.contains("Failed") || error.contains("OperationFailed") {
             "could not connect: wrong password, or the network is out of reach"
@@ -310,7 +364,7 @@ mod iwd {
 mod other {
     use anyhow::{Result, bail};
 
-    use super::Network;
+    use super::{Link, Network};
 
     #[derive(Clone)]
     pub struct Wifi;
@@ -338,6 +392,14 @@ mod other {
 
         pub fn connect(&self, _network: &Network) -> Result<()> {
             bail!("Wi-Fi is only available on the Mio image")
+        }
+
+        pub fn connect_hidden(&self, _ssid: &str) -> Result<()> {
+            bail!("Wi-Fi is only available on the Mio image")
+        }
+
+        pub fn link(&self) -> Result<Link> {
+            Ok(Link::default())
         }
 
         pub fn disconnect(&self) -> Result<()> {
@@ -386,6 +448,8 @@ mod tests {
         assert_eq!(ssid_from_setting("wifi."), None);
         assert_eq!(ssid_from_setting("wifi.zz"), None);
         assert_eq!(ssid_from_setting("volume"), None);
+        assert_eq!(hidden_setting_name("ab"), "wifi-hidden.6162");
+        assert_eq!(ssid_from_setting(&hidden_setting_name("ab")), None);
     }
 
     #[test]
@@ -401,11 +465,20 @@ mod tests {
     fn profiles_are_written_and_removed() {
         let dir = std::env::temp_dir().join(format!("mio-iwd-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        write_profile(&dir, "Home", "hunter2hunter2").unwrap();
+        write_profile(&dir, "Home", "hunter2hunter2", false).unwrap();
         let text = std::fs::read_to_string(dir.join("Home.psk")).unwrap();
         assert_eq!(text, "[Security]\nPassphrase=hunter2hunter2\n");
         remove_profile(&dir, "Home");
         assert!(!dir.join("Home.psk").exists());
+        write_profile(&dir, "Attic", "hunter2hunter2", true).unwrap();
+        let text = std::fs::read_to_string(dir.join("Attic.psk")).unwrap();
+        assert_eq!(
+            text,
+            "[Security]\nPassphrase=hunter2hunter2\n[Settings]\nHidden=true\n"
+        );
+        write_profile(&dir, "Shed", "", true).unwrap();
+        let text = std::fs::read_to_string(dir.join("Shed.open")).unwrap();
+        assert_eq!(text, "[Settings]\nAutoConnect=true\nHidden=true\n");
         std::fs::remove_dir_all(&dir).ok();
     }
 }

@@ -4,6 +4,29 @@ pub fn local_offset() -> i64 {
     mio_system::timezone::offset_minutes() * 60
 }
 const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const WEEKDAY_NAMES: [&str; 7] = [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+];
+const MONTH_NAMES: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
 
 pub fn day_of(t: i64, offset: i64) -> i64 {
     mio_util::time::local_day(t, offset)
@@ -36,6 +59,15 @@ pub fn civil(day: i64) -> (i64, u32, u32) {
 
 pub fn day_label(day: i64) -> String {
     format!("{} {}", WEEKDAYS[weekday(day)], civil(day).2)
+}
+
+pub fn date_label(day: i64) -> String {
+    let (_, month, date) = civil(day);
+    format!(
+        "{}, {date} {}",
+        WEEKDAY_NAMES[weekday(day)],
+        MONTH_NAMES[month as usize - 1]
+    )
 }
 
 pub fn iso_week(day: i64) -> u32 {
@@ -121,6 +153,8 @@ mod tests {
         assert_eq!(weekday(day), 2);
         assert_eq!(civil(monday_of(day)), (2026, 10, 26));
         assert_eq!(day_label(monday_of(day)), "Mon 26");
+        assert_eq!(date_label(monday_of(day)), "Monday, 26 October");
+        assert_eq!(date_label(days_from_civil(2027, 1, 3)), "Sunday, 3 January");
         assert_eq!(iso_week(day), 44);
         assert_eq!(iso_week(days_from_civil(2027, 1, 1)), 53);
         assert_eq!(days_from_civil(2026, 10, 28), day);

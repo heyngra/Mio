@@ -21,6 +21,7 @@ pub(super) struct Setup {
     pick: Pick,
     picked: bool,
 }
+use crate::wifi_screen::HiddenStep;
 
 impl App {
     pub(super) fn first_run_view(&self) -> bool {
@@ -87,8 +88,29 @@ impl App {
             g.set_kind(3);
             g.set_step_index(at as i32);
             g.set_labels(ModelRc::new(VecModel::from(labels)));
-            g.set_network(network.ssid.as_str().into());
-            g.set_detail(format!("Secured \u{b7} {signal}").into());
+            let hidden = self.net.hidden.as_ref();
+            let security = hidden.is_some_and(|h| h.step == HiddenStep::Security);
+            let secured = hidden.is_none_or(|h| h.secured);
+            g.set_plain(hidden.is_some_and(|h| h.step == HiddenStep::Name));
+            g.set_options(ModelRc::new(VecModel::from(if security {
+                close(vec![
+                    choice(0, "wifi", "Open", "", !secured, false),
+                    choice(1, "lock", "Password", "", secured, false),
+                ])
+            } else {
+                Vec::new()
+            })));
+            g.set_option(i32::from(secured));
+            match hidden {
+                Some(h) => {
+                    g.set_network(h.title().into());
+                    g.set_detail(h.detail().into());
+                }
+                None => {
+                    g.set_network(network.ssid.as_str().into());
+                    g.set_detail(format!("Secured \u{b7} {signal}").into());
+                }
+            }
             g.set_value(value.into());
             g.set_after(after.into());
             g.set_revealed(self.net.show_password);
@@ -96,6 +118,10 @@ impl App {
             g.set_join(
                 if self.net.list.busy.is_some() {
                     "Joining..."
+                } else if hidden.is_some_and(|h| {
+                    h.step == HiddenStep::Name || h.step == HiddenStep::Security && h.secured
+                }) {
+                    "Next"
                 } else {
                     "Join"
                 }
@@ -681,6 +707,9 @@ impl App {
 
 pub(super) fn wire(ui: &crate::AppWindow) {
     let g = ui.global::<Onboarding>();
+    g.on_option_picked(|i| {
+        with_app(move |a| a.pick_hidden_security(i == 1));
+    });
     g.on_row_picked(|i| {
         with_app(move |a| a.onboarding_row(i as usize));
     });

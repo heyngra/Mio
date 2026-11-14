@@ -1,6 +1,9 @@
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Button } from "../components/button.slint";
+import { Icon } from "../components/icon.slint";
+import { ChoiceList } from "../onboarding/frame.slint";
+import { SettingsRowData } from "parts.slint";
 import { WorldLand } from "world.slint";
 
 export struct MapDot {
@@ -16,6 +19,12 @@ export global TimezoneMap {
     in property <string> place;
     in property <string> time;
     in property <string> offset;
+    in property <string> query;
+    in property <bool> searching;
+    in property <[SettingsRowData]> results;
+    in property <int> result: -1;
+    callback search-tapped();
+    callback result-picked(int);
     callback tapped(float, float, bool);
     callback step(int);
     callback utc();
@@ -30,6 +39,10 @@ export component TimezonePage inherits Rectangle {
     in property <string> place: TimezoneMap.place;
     in property <string> time: TimezoneMap.time;
     in property <string> offset: TimezoneMap.offset;
+    in property <string> query: TimezoneMap.query;
+    in property <bool> searching: TimezoneMap.searching;
+    in property <[SettingsRowData]> results: TimezoneMap.results;
+    in property <int> result: TimezoneMap.result;
     private property <float> aspect: 1440 / 568;
     private property <length> map-w: min(root.width - 80px, (root.height - 150px - 170px) * aspect);
     private property <length> map-h: root.map-w / root.aspect;
@@ -89,7 +102,56 @@ export component TimezonePage inherits Rectangle {
         letter-spacing: -0.6px;
         vertical-alignment: center;
     }
+    Rectangle {
+        x: root.width - self.width - 40px;
+        y: 86px;
+        width: min(320px, root.width - 280px);
+        height: 44px;
+        border-radius: 16px;
+        background: Theme.surface-2;
+        border-width: root.searching ? 1.6px : 0.8px;
+        border-color: root.searching ? Theme.accent : Theme.line;
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 10px;
+            Rectangle {
+                width: 18px;
+                Icon {
+                    y: (parent.height - self.height) / 2;
+                    source: Icons.search;
+                    tint: Theme.dim;
+                    size: 18px;
+                }
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: root.query != "" ? root.query : "Search";
+                color: root.query != "" ? Theme.text : Theme.dim;
+                font-size: Theme.font;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+        }
+        TouchArea {
+            clicked => {
+                TimezoneMap.search-tapped();
+            }
+        }
+    }
+    if root.searching: ChoiceList {
+        x: (root.width - root.map-w) / 2;
+        y: 150px;
+        width: root.map-w;
+        max-rows: max(1, floor(root.map-h / 64px));
+        rows: root.results;
+        selected: root.result;
+        picked(i) => {
+            TimezoneMap.result-picked(i);
+        }
+    }
     map := Rectangle {
+        visible: !root.searching;
         x: (root.width - root.map-w) / 2;
         y: 150px;
         width: root.map-w;

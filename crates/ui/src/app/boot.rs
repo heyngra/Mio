@@ -214,6 +214,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         ext,
         accounts: Default::default(),
         energy: shell::Energy::new(hardware.backlight),
+        system_info: Default::default(),
     };
     app.apply_prefs_to_player();
     app.init_system();

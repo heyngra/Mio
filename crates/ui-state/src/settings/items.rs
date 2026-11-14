@@ -76,6 +76,7 @@ pub enum Item {
     BtPaired(usize),
     BtFound(usize),
     Network(usize),
+    JoinHidden,
     Wired,
     Keyboard,
     Folders,
@@ -84,6 +85,14 @@ pub enum Item {
     Forget,
     Version,
     Screen,
+    Model,
+    Processor,
+    Memory,
+    Graphics,
+    Licences,
+    Licence(usize),
+    StickSpace,
+    ClearCache,
     CheckUpdates,
     AddRepository,
     Extension(usize),
@@ -178,6 +187,7 @@ pub struct SettingsView<'a> {
     pub scale: f32,
     pub networks: &'a [Network],
     pub wifi_note: &'a str,
+    pub wifi_link: &'a str,
     pub wired: bool,
     pub extensions: &'a [SourceInfo],
     pub repositories: &'a [RepositoryInfo],
@@ -192,7 +202,32 @@ pub struct SettingsView<'a> {
     pub dev_paired: &'a [String],
     pub remote_control: bool,
     pub primary: &'a str,
+    pub system: &'a SystemInfo,
 }
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SystemInfo {
+    pub model: String,
+    pub processor: String,
+    pub memory: String,
+    pub graphics: String,
+    pub stick: Option<(String, f32)>,
+    pub saved: String,
+    pub cache: String,
+}
+
+pub const LICENCES: [(&str, &str); 10] = [
+    ("Mio", "GPL-3.0"),
+    ("Slint", "GPL-3.0"),
+    ("mpv and libmpv", "GPL-2.0 or later"),
+    ("FFmpeg", "GPL-2.0 or later"),
+    ("librqbit", "Apache-2.0"),
+    ("wlroots", "MIT"),
+    ("cage", "MIT"),
+    ("Debian", "Free software licences (DFSG)"),
+    ("Inter", "SIL Open Font License 1.1"),
+    ("Lucide icons", "ISC"),
+];
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TorrentsView {
@@ -218,6 +253,7 @@ pub struct PageRow {
     pub slider: Option<f32>,
     pub swatches: &'static [u32],
     pub swatch: usize,
+    pub bar: Option<f32>,
     pub divider: bool,
     pub action_icon: &'static str,
     pub locked: bool,

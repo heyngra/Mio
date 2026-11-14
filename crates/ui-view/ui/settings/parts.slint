@@ -27,6 +27,8 @@ export struct SettingsRowData {
     slider: float,
     swatches: [color],
     swatch: int,
+    bar-on: bool,
+    bar: float,
     divider: bool,
     danger: bool,
 }
@@ -69,6 +71,8 @@ export component SettingsRow inherits Rectangle {
     in property <float> slider: 0.0;
     in property <[color]> swatches;
     in property <int> swatch;
+    in property <bool> bar-on: false;
+    in property <float> bar: 0.0;
     callback slider-moved(float);
     callback swatch-picked(int);
     in property <bool> divider: true;
@@ -180,6 +184,22 @@ export component SettingsRow inherits Rectangle {
                 }
             }
         }
+        }
+        if root.bar-on: Rectangle {
+            width: 160px;
+            height: parent.height;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                height: 8px;
+                border-radius: 4px;
+                background: Theme.surface-3;
+                Rectangle {
+                    x: 0px;
+                    width: parent.width * clamp(root.bar, 0.0, 1.0);
+                    border-radius: 4px;
+                    background: Theme.accent;
+                }
+            }
         }
         if root.value != "": Text {
             text: root.value;
@@ -367,6 +387,8 @@ export component SettingsGroup inherits Rectangle {
                 slider: row.slider;
                 swatches: row.swatches;
                 swatch: row.swatch;
+                bar-on: row.bar-on;
+                bar: row.bar;
                 divider: row.divider;
                 danger: row.danger;
                 focused: row.id == root.key-stop;

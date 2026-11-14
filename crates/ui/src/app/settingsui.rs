@@ -105,6 +105,40 @@ impl App {
         format!("{} × {}", size.width, size.height)
     }
 
+    fn load_system_info(&mut self) {
+        let category = self.settings.category();
+        if !matches!(category, Category::About | Category::Storage) {
+            self.system_info.0 = None;
+            return;
+        }
+        if self.system_info.0 == Some(category) {
+            return;
+        }
+        self.system_info.0 = Some(category);
+        let data = self.store.data_dir();
+        let stick = self.stick.as_ref().map(|s| s.mount.clone());
+        std::thread::spawn(move || {
+            let info = read_system_info(data.as_deref(), stick.as_deref());
+            super::post(move |app| {
+                if app.system_info.0 == Some(category) && app.system_info.1 != info {
+                    app.system_info.1 = info;
+                    app.show_screen();
+                }
+            });
+        });
+    }
+
+    pub(super) fn clear_cache(&mut self) {
+        let store = self.store.clone();
+        std::thread::spawn(move || {
+            mio_anilist::clear_cache(store.as_ref());
+            super::post(|app| {
+                app.system_info.0 = None;
+                app.show_screen();
+            });
+        });
+    }
+
     pub(super) fn input_settings(&mut self, input: Input) -> Option<Action> {
         if !self.settings.in_page {
             return match input.key {
@@ -122,6 +156,11 @@ impl App {
                 Key::Escape | Key::Backspace | Key::Left => Some(Action::Back),
                 _ => None,
             };
+        }
+        if matches!(input.key, Key::Escape | Key::Backspace | Key::Left)
+            && self.settings.close_licences()
+        {
+            return None;
         }
         if self.settings.nav.apply(input) {
             self.settings.confirm_forget = false;
@@ -225,7 +264,10 @@ impl App {
         let layout = self.layout_name();
         let screen_info = self.screen_info();
         let panel_info = self.panel_info();
-        let wifi_note = if self.net.off
+        let wifi_link = crate::wifi_screen::link_text(&self.net.link);
+        let wifi_note = if let Some(error) = &self.net.list.error {
+            error.clone()
+        } else if self.net.off
             || (self.net.list.adapter == Adapter::Ready
                 && self.net.list.busy.is_none()
                 && !self.net.list.networks.is_empty())
@@ -266,6 +308,7 @@ impl App {
             scale: self.scale.effective(),
             networks: &self.net.list.networks,
             wifi_note: &wifi_note,
+            wifi_link: &wifi_link,
             wired: self.net.wired,
             extensions: &self.ext.sources,
             repositories: &self.ext.repositories,
@@ -281,6 +324,7 @@ impl App {
             dev_paired: &dev_paired,
             remote_control: self.devlink.control,
             primary: &self.accounts_primary_name(),
+            system: &self.system_info.1,
         };
         let page = self.settings.page(&view);
         let key_stop = if self.settings.in_page {
@@ -310,6 +354,7 @@ impl App {
         settings.set_sub_look(sub_look(&self.prefs));
         settings.set_anilist(self.account_data(mio_accounts::Provider::Anilist));
         settings.set_mal(self.account_data(mio_accounts::Provider::Mal));
+        self.load_system_info();
         if self.wifi_live() && !self.net.timer.running() {
             self.wifi_refresh();
             self.net
@@ -339,6 +384,7 @@ impl App {
         match self.net.list.activate(index) {
             Some(NetAction::Connect(network)) => self.connect_network(network, None),
             Some(NetAction::Disconnect) => self.disconnect_network(),
+            Some(NetAction::Unsupported(network)) => self.network_unsupported(&network),
             Some(NetAction::AskPassword(network)) => {
                 self.screen = Screen::Wifi;
                 self.net.password_for = Some(network);
@@ -352,6 +398,34 @@ impl App {
             }
             None => {}
         }
+    }
+}
+
+fn read_system_info(
+    data: Option<&std::path::Path>,
+    stick: Option<&std::path::Path>,
+) -> crate::settings::SystemInfo {
+    use mio_system::machine;
+    use mio_util::fmt::human_size;
+    let m = machine::machine();
+    crate::settings::SystemInfo {
+        model: m.model.unwrap_or_default(),
+        processor: m.processor.unwrap_or_default(),
+        memory: m.memory.map_or_else(String::new, human_size),
+        graphics: m.graphics.unwrap_or_default(),
+        stick: stick
+            .and_then(machine::space)
+            .filter(|s| s.total > 0)
+            .map(|s| {
+                (
+                    format!("{} free of {}", human_size(s.free), human_size(s.total)),
+                    1.0 - s.free as f32 / s.total as f32,
+                )
+            }),
+        saved: data.map_or_else(String::new, |d| human_size(machine::dir_size(d, ""))),
+        cache: data.map_or_else(String::new, |d| {
+            human_size(machine::dir_size(&d.join("cache"), "al-"))
+        }),
     }
 }
 
@@ -417,6 +491,8 @@ pub(super) fn choice(
         slider: 0.0,
         swatches: ModelRc::default(),
         swatch: 0,
+        bar_on: false,
+        bar: 0.0,
         divider: true,
         danger: false,
     }
@@ -452,6 +528,8 @@ pub(super) fn to_row(row: &PageRow) -> SettingsRowData {
             row.swatches.iter().map(|c| rgb(*c)).collect::<Vec<_>>(),
         )),
         swatch: row.swatch as i32,
+        bar_on: row.bar.is_some(),
+        bar: row.bar.unwrap_or(0.0),
         switch_state: match row.switch {
             None => 0,
             Some(_) if row.locked => 3,
