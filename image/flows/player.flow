@@ -1,0 +1,40 @@
+# Player: speed and sleep menus, sheets, seek, exit (1920x1080): cargo x dev run image/flows/player.flow
+expect up screen=Home !modal
+player play /usr/share/mio/testclip-1080p30.mp4
+until screen=Player playing.position>0.2 --timeout 30
+player seek 1
+player pause
+until playing.paused
+tap 1674 1032
+until text:Faster text:1.75×
+tap 1.5×
+key esc
+until !text:Faster text:1.5×
+tap 1674 1032
+until text:Faster
+tap 1528 918
+key esc
+until !text:Faster
+tap 1736 1032
+until "text:SLEEP TIMER" "text:End of this episode"
+tap "15 minutes"
+until "!text:SLEEP TIMER" "text:15 min"
+tap 1736 1032
+until "text:SLEEP TIMER"
+tap 1736 690
+until "!text:SLEEP TIMER" "!text:15 min"
+tap 1860 1032
+until text:Deband
+key esc
+until !text:Deband
+tap 1798 1032
+until "text:Volume boost"
+key esc
+until "!text:Volume boost"
+player seek 12
+until playing.position>11
+player seek -6
+until playing.position<8
+key esc
+until screen=Home !playing
+logs --since last --errors

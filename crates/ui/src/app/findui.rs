@@ -19,8 +19,8 @@ use crate::{Overlay, OverlayKind, PickerSourceData, ReleaseData};
 use mio_util::fmt::human_size;
 
 use crate::find::{
-    DECODED, Scope, age_label, batch_range, count_label, decode_key, layout_rows, may_stutter,
-    quality_label, settle,
+    DECODED, Scope, age_label, batch_misses, batch_range, count_label, decode_key, layout_rows,
+    may_stutter, quality_label, settle,
 };
 pub(crate) use crate::find::{Sort, choice_of, choose_up_next, load_decoded};
 
@@ -406,7 +406,16 @@ impl App {
         );
     }
 
-    fn find_update(&mut self, token: u64, outcome: SearchOutcome, done: bool) {
+    fn find_update(&mut self, token: u64, mut outcome: SearchOutcome, done: bool) {
+        if let Some(find) = &self.find.current {
+            let wanted: Vec<u32> = [find.wanted.episode]
+                .into_iter()
+                .chain(find.wanted.absolute)
+                .collect();
+            outcome
+                .releases
+                .retain(|r| !is_batch(r) || !batch_misses(&r.title, &wanted));
+        }
         let warns: Vec<bool> = outcome
             .releases
             .iter()

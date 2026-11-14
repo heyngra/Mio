@@ -732,24 +732,35 @@ impl App {
     }
 
     pub(crate) fn mark_show_watched(&mut self, show: i64) {
-        let Some((count, title)) = self.meta.data.by_id(show).map(|s| {
-            (
-                super::super::preview::episode_count(s),
-                s.title().to_owned(),
-            )
-        }) else {
+        let Some(count) = self
+            .meta
+            .data
+            .by_id(show)
+            .map(super::super::preview::episode_count)
+        else {
             return;
         };
+        self.save_show_watched(show, count as u32);
+        self.rebuild_home();
+        self.show_screen();
+    }
+
+    fn save_show_watched(&mut self, show: i64, count: u32) {
+        let title = self
+            .meta
+            .data
+            .by_id(show)
+            .map_or_else(String::new, |s| s.title().to_owned());
         let now = mio_util::time::unix_now();
-        for episode in 1..=count as u32 {
+        for episode in 1..=count {
             let key = mio_core::media::MediaKey::al(show, episode);
             let duration = self
                 .store
                 .watch(&key)
                 .ok()
                 .flatten()
-                .map_or(0.0, |r| r.duration)
-                .max(1.0);
+                .map_or(0.0, |r| r.duration);
+            let duration = mio_core::resume::watched_duration(duration);
             let record = mio_store::WatchRecord {
                 key,
                 title: title.clone(),
@@ -761,8 +772,6 @@ impl App {
                 self.save_failed = true;
             }
         }
-        self.rebuild_home();
-        self.show_screen();
     }
 
     pub(crate) fn mark_series_watched(&mut self, index: usize) {
@@ -778,7 +787,7 @@ impl App {
                 .ok()
                 .flatten()
                 .map_or(0.0, |r| r.duration);
-            let duration = known.max(1.0);
+            let duration = mio_core::resume::watched_duration(known);
             let record = mio_store::WatchRecord {
                 key,
                 title: crate::fmt::display_title(&episode.file.path),
@@ -796,6 +805,9 @@ impl App {
             .get(index)
             .map(|s| self.series_remote(s))
             .unwrap_or_default();
+        for r in &remote {
+            self.save_show_watched(r.show, r.count);
+        }
         if let (Some(state), Some(series)) = (&mut self.series, self.library.series.get(index)) {
             let nav = state.nav.index();
             *state = SeriesState::open(index, series, &*self.store, remote);

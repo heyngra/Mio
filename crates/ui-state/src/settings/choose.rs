@@ -21,12 +21,24 @@ fn languages(title: &'static str, current: Option<&str>) -> Choices {
     }
 }
 
+fn speed_order() -> Vec<usize> {
+    let mut order: Vec<usize> = (0..SPEEDS.len()).collect();
+    order.sort_by(|a, b| SPEEDS[*a].total_cmp(&SPEEDS[*b]));
+    order
+}
+
 pub fn choices(item: Item, prefs: &Prefs) -> Option<Choices> {
     Some(match item {
         Item::DefaultSpeed => Choices {
             title: "Default speed",
-            labels: SPEEDS.iter().map(|s| speed_text(*s)).collect(),
-            current: prefs.default_speed,
+            labels: speed_order()
+                .into_iter()
+                .map(|i| speed_text(SPEEDS[i]))
+                .collect(),
+            current: speed_order()
+                .iter()
+                .position(|i| *i == prefs.default_speed)
+                .unwrap_or(0),
         },
         Item::OpenEpisode => Choices {
             title: "When opening an episode",
@@ -82,7 +94,11 @@ pub fn choose(item: Item, index: usize, prefs: &mut Prefs) {
         .and_then(|i| LANGUAGES.get(i))
         .map(|l| l.codes[0].to_owned());
     match item {
-        Item::DefaultSpeed if index < SPEEDS.len() => prefs.default_speed = index,
+        Item::DefaultSpeed => {
+            if let Some(i) = speed_order().get(index) {
+                prefs.default_speed = *i;
+            }
+        }
         Item::OpenEpisode => {
             if let Some(o) = OpenEpisode::ALL.get(index) {
                 prefs.open_episode = *o;
@@ -153,6 +169,19 @@ mod tests {
         assert_eq!(prefs.audio_language.as_deref(), Some("ja"));
         choose(Item::AudioLanguage, 0, &mut prefs);
         assert_eq!(prefs.audio_language, None);
+    }
+
+    #[test]
+    fn speeds_are_offered_slowest_first() {
+        let mut prefs = Prefs::default();
+        let offered = choices(Item::DefaultSpeed, &prefs).unwrap();
+        assert_eq!(
+            offered.labels,
+            ["0.5×", "0.75×", "1×", "1.25×", "1.5×", "2×"]
+        );
+        assert_eq!(offered.current, 2);
+        choose(Item::DefaultSpeed, 0, &mut prefs);
+        assert_eq!(SPEEDS[prefs.default_speed], 0.5);
     }
 
     #[test]

@@ -178,7 +178,7 @@ export component FixMatchSheet inherits Rectangle {
         }
         if FixMatch.note != "": Text {
             x: root.pad;
-            y: root.list-y + 16px;
+            y: root.list-y + FixMatch.rows.length * root.row-step + 16px;
             width: parent.width - 2 * root.pad;
             height: 24px;
             text: FixMatch.note;

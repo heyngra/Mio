@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Developer mode end to end: boot IMAGE with vm-shell --dev and drive the app with the
 Linux build of `cargo x dev`: pair, remote control on, the smoke flow (tap Settings, a
-full-screen screenshot, back, restart, idle), a crash that devd records, and a fault."""
+full-screen screenshot, back, restart, idle), the screen, overlay, settings, player and
+onboarding flows, a crash that devd records, and a fault."""
 import argparse
 import json
 import os
@@ -14,6 +15,7 @@ REPO = os.path.dirname(HERE)
 WORK = os.environ.get("WORK", "/var/tmp/mio-build")
 PORT = int(os.environ.get("MIO_DEV_PORT", "17878"))
 CLIENT = f"{WORK}/target/debug/xtask"
+FLOWS = ("screens", "overlays", "settings", "player", "onboarding")
 
 
 def build_client():
@@ -36,6 +38,8 @@ def client(out):
     dev("pair", "pair")
     dev("control", "control", "on")
     dev("flow", "run", f"{HERE}/flows/smoke.flow", "--var", f"OUT={out}")
+    for name in FLOWS:
+        dev(name, "run", f"{HERE}/flows/{name}.flow")
     dev("crash", "exec", "pkill -ABRT -x mio")
     dev("crash_seen", "events", "--no-logs", "--until", "crash", "--timeout", "30", timeout=60)
     dev("back", "until", "up", "screen=Home", "--timeout", "60", timeout=90)
@@ -72,7 +76,7 @@ def main():
     build_client()
     out = tempfile.mkdtemp(prefix="mio-test-dev-")
     script = f"host python3 {HERE}/test-dev.py --client {out}; sleep 6; keys left ret; sleep 6; keys left ret; wait-host"
-    vm = subprocess.run([sys.executable, f"{HERE}/vm-shell.py", "--image", args.image, "--dev", *(["--app"] if args.app else []), "-q", "--timeout", "300", "--script", script, "true"], capture_output=True, text=True)
+    vm = subprocess.run([sys.executable, f"{HERE}/vm-shell.py", "--image", args.image, "--dev", *(["--app"] if args.app else []), "-q", "--timeout", "600", "--script", script, "true"], capture_output=True, text=True)
     try:
         with open(os.path.join(out, "results.json")) as f:
             r = json.load(f)
@@ -86,6 +90,7 @@ def main():
         ("pairs after the code is confirmed", ok("pair")),
         ("remote control is switched on remotely", ok("control")),
         ("the smoke flow passes", ok("flow")),
+        *((f"the {name} flow passes", ok(name)) for name in FLOWS),
         ("the screenshot fills the 1920x1080 screen", png_size(os.path.join(out, "shot.png")) == (1920, 1080)),
         ("a crash shows up as an event", ok("crash_seen") and "CRASH" in r["crash_seen"]["out"]),
         ("the app comes back after the crash", ok("back")),

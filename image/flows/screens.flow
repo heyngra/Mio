@@ -1,0 +1,32 @@
+# Screens: search, library, schedule, files and torrents open and return home: cargo x dev run image/flows/screens.flow
+expect up screen=Home !modal
+tap Search
+until screen=Search text:Filters
+type zzqx
+until text:zzqx
+key esc
+key esc
+until screen=Home
+tap Library
+until screen=Library "text:On this PC"
+tap Streamed
+key esc
+key esc
+until screen=Home
+tap Schedule
+until screen=Schedule
+key esc
+until screen=Home
+tap Files
+until screen=Browser "text:Demo clips"
+tap "Demo clips"
+until "text:Demo Show - 01"
+key esc
+until screen=Browser "!text:Demo Show - 01"
+key esc
+until screen=Home
+tap Torrents
+until screen=Torrents
+key esc
+until screen=Home
+logs --since last --errors
