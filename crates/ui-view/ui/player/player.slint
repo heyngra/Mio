@@ -9,6 +9,7 @@ import { StatusData, Seg, StepData, OptionData, SwitchData } from "../types.slin
 import { Player } from "state.slint";
 import { SeekBar } from "seekbar.slint";
 import { Sheet } from "sheet.slint";
+import { SpeedPopup, SleepPopup, SleepCard } from "popups.slint";
 
 component PBtn inherits Rectangle {
     in property <image> icon;
@@ -16,6 +17,7 @@ component PBtn inherits Rectangle {
     in property <length> glyph: 28px;
     in property <bool> filled: false;
     in property <string> label;
+    in property <bool> on: false;
     callback clicked();
     width: root.label != "" ? max(root.size, tag.preferred-width + 24px) : root.size;
     height: root.size;
@@ -32,14 +34,15 @@ component PBtn inherits Rectangle {
         height: 32px;
         border-radius: 10px;
         border-width: 2px;
-        border-color: #ffffffd0;
+        border-color: root.on ? #ffffff : #ffffffd0;
+        background: root.on ? #ffffff : transparent;
         tag := Text {
             x: 0px;
             y: 0px;
             width: parent.width;
             height: parent.height;
             text: root.label;
-            color: #ffffff;
+            color: root.on ? #000000 : #ffffff;
             font-size: 14px;
             font-weight: 800;
             horizontal-alignment: center;
@@ -798,8 +801,24 @@ export component PlayerScreen inherits Rectangle {
             }
             if !root.scrub-open: PBtn {
                 label: root.speed;
+                on: !Player.speed-normal;
+                init => {
+                    Player.speed-anchor = self.absolute-position.x - root.absolute-position.x + self.width / 2;
+                }
                 clicked => {
-                    Player.cycle-speed();
+                    Player.speed-anchor = self.absolute-position.x - root.absolute-position.x + self.width / 2;
+                    Player.speed-menu();
+                }
+            }
+            if !root.scrub-open: PBtn {
+                icon: Icons.moon;
+                filled: Player.sleep-on;
+                init => {
+                    Player.sleep-anchor = self.absolute-position.x - root.absolute-position.x + self.width / 2;
+                }
+                clicked => {
+                    Player.sleep-anchor = self.absolute-position.x - root.absolute-position.x + self.width / 2;
+                    Player.sleep-menu();
                 }
             }
             if !root.scrub-open && Player.has-subs: PBtn {
@@ -915,7 +934,7 @@ export component PlayerScreen inherits Rectangle {
         }
     }
 
-    if root.skip-visible && !root.next-open && !root.sheet-open: SkipButton {
+    if root.skip-visible && !root.next-open && !root.sheet-open && !Player.speed-open && !Player.sleep-open: SkipButton {
         x: root.avail - self.width - 32px;
         y: parent.height - self.height - (root.chrome ? 190px : 150px);
         label: root.skip-label;
@@ -1090,6 +1109,19 @@ export component PlayerScreen inherits Rectangle {
                 }
             }
         }
+    }
+
+    if Player.speed-open: SpeedPopup {
+        width: parent.width;
+        height: parent.height;
+    }
+    if Player.sleep-open: SleepPopup {
+        width: parent.width;
+        height: parent.height;
+    }
+    if Player.sleep-card: SleepCard {
+        width: parent.width;
+        height: parent.height;
     }
 
     if root.sheet-open: Sheet {

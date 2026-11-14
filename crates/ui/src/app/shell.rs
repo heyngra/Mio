@@ -92,6 +92,7 @@ impl App {
     pub(super) fn init_shell(&mut self) {
         self.apply_saved_timezone();
         self.energy.battery = battery();
+        self.sync_previews_power();
         self.sync_status();
         self.arm_clock();
     }
@@ -109,6 +110,7 @@ impl App {
     fn clock_tick(&mut self) {
         self.arm_clock();
         self.energy.battery = battery();
+        self.sync_previews_power();
         if let Some(reading) = self.energy.battery {
             match self.energy.stages.next(reading) {
                 Some(BatteryStep::Warn) => {
@@ -184,6 +186,7 @@ impl App {
             battery_icon: icon(s.battery_icon()),
             battery_text: s.battery_text().into(),
             battery_low: s.battery_low(),
+            sleep: self.sleep_label().into(),
             time: s.time_text().into(),
         });
     }

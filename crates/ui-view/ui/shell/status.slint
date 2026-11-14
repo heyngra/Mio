@@ -121,6 +121,11 @@ export component Status inherits Rectangle {
                 root.open-quick();
             }
         }
+        if root.data.sleep != "": Part {
+            icon: Icons.moon;
+            text: root.data.sleep;
+            kind: "hl";
+        }
         Rectangle {
             width: max(root.on-video ? 69.7px : 63.9px, clock.preferred-width + 21px);
             height: 36px;

@@ -8,6 +8,12 @@ export struct ToastData {
     dismiss: string,
 }
 
+export struct SleepRow {
+    label: string,
+    trailing: string,
+    on: bool,
+}
+
 export struct ModalData {
     kind: string,
     icon: image,
@@ -36,6 +42,7 @@ export struct StatusData {
     battery-icon: image,
     battery-text: string,
     battery-low: bool,
+    sleep: string,
     time: string,
 }
 

@@ -91,6 +91,7 @@ const PREFS_SAVE_DELAY: Duration = Duration::from_secs(1);
 const SEEK_STEP: f64 = 5.0;
 const SEEK_STEP_LONG: f64 = 30.0;
 const VOLUME_STEP: i32 = 5;
+const THUMBS_KEPT: usize = 32;
 
 pub struct Deps {
     pub store: Arc<dyn Store>,
@@ -322,6 +323,8 @@ struct PlayerView {
     overlay_shown: bool,
     last_poke: Instant,
     menu: Option<(Menu, ListNav)>,
+    popup: Option<playerui::Popup>,
+    speed_timer: Timer,
     sub_files: Option<BrowserState>,
     file_dir: Option<PathBuf>,
     gesture: Gesture,
@@ -348,8 +351,13 @@ struct PlayerLive {
     tune: crate::tune::Tune,
     playing: Option<Playing>,
     thumbs: Option<mio_player::Thumbnailer>,
+    thumb_cache: crate::thumbs::NearCache<slint::Image>,
     tick_timer: Timer,
     overlay_timer: Timer,
+    sleep: crate::sleep::SleepTimer,
+    sleep_timer: Timer,
+    sleep_label_timer: Timer,
+    sleep_card_timer: Timer,
 }
 
 impl PlayerLive {
@@ -364,8 +372,13 @@ impl PlayerLive {
             tune,
             playing: None,
             thumbs,
+            thumb_cache: crate::thumbs::NearCache::new(THUMBS_KEPT),
             tick_timer: Timer::default(),
             overlay_timer: Timer::default(),
+            sleep: Default::default(),
+            sleep_timer: Timer::default(),
+            sleep_label_timer: Timer::default(),
+            sleep_card_timer: Timer::default(),
         }
     }
 }
@@ -378,6 +391,8 @@ impl PlayerView {
             overlay_shown: false,
             last_poke: Instant::now(),
             menu: None,
+            popup: None,
+            speed_timer: Timer::default(),
             sub_files: None,
             file_dir: None,
             gesture: Gesture::default(),

@@ -3,8 +3,17 @@ use std::time::Duration;
 use mio_core::chapters::{Chapter, Skip, skip};
 
 mod sheet;
+mod sleep;
+mod speed;
 mod sync;
 mod touch;
+
+pub(super) use speed::speed_key;
+
+pub(super) enum Popup {
+    Speed(crate::speed::SpeedMenu),
+    Sleep(crate::nav::ListNav),
+}
 
 const SLOW_SEEK: Duration = Duration::from_millis(400);
 const HUD_TIME: Duration = Duration::from_millis(800);

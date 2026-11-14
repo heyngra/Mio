@@ -13,7 +13,7 @@ const LIMITER: &str = "alimiter=limit=0.95:level=disabled";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tune {
-    pub speed: usize,
+    pub speed: f64,
     pub sub_delay: i32,
     pub audio_delay: i32,
     pub sub_size: i32,
@@ -30,7 +30,7 @@ pub struct Tune {
 impl Default for Tune {
     fn default() -> Self {
         Self {
-            speed: 0,
+            speed: 1.0,
             sub_delay: 0,
             audio_delay: 0,
             sub_size: 100,
@@ -47,11 +47,8 @@ impl Default for Tune {
 }
 
 pub fn speed_text(speed: f64) -> String {
-    if speed.fract() == 0.0 {
-        format!("{speed:.0}×")
-    } else {
-        format!("{speed}×")
-    }
+    let text = format!("{speed:.2}");
+    format!("{}×", text.trim_end_matches('0').trim_end_matches('.'))
 }
 
 pub fn delay_text(ms: i32) -> String {
@@ -59,18 +56,6 @@ pub fn delay_text(ms: i32) -> String {
 }
 
 impl Tune {
-    pub fn speed_value(&self) -> f64 {
-        SPEEDS[self.speed % SPEEDS.len()]
-    }
-
-    pub fn speed_label(&self) -> String {
-        speed_text(self.speed_value())
-    }
-
-    pub fn cycle_speed(&mut self) {
-        self.speed = (self.speed + 1) % SPEEDS.len();
-    }
-
     pub fn step_sub_delay(&mut self, direction: i32) {
         self.sub_delay = (self.sub_delay + direction * 100).clamp(-10_000, 10_000);
     }
@@ -156,7 +141,7 @@ impl Tune {
     }
 
     pub fn apply(&self, player: &Player, controls: bool) {
-        player.set_property("speed", self.speed_value().to_string());
+        player.set_property("speed", self.speed.to_string());
         player.set_property("sub-delay", (self.sub_delay as f64 / 1000.0).to_string());
         player.set_property(
             "audio-delay",
@@ -204,15 +189,12 @@ mod tests {
     }
 
     #[test]
-    fn speeds_cycle_and_label() {
-        let mut t = Tune::default();
-        assert_eq!(t.speed_label(), "1×");
-        t.cycle_speed();
-        assert_eq!(t.speed_label(), "1.25×");
-        for _ in 0..5 {
-            t.cycle_speed();
-        }
-        assert_eq!(t.speed_label(), "1×");
+    fn speed_labels_drop_trailing_zeros() {
+        assert_eq!(speed_text(1.0), "1×");
+        assert_eq!(speed_text(1.25), "1.25×");
+        assert_eq!(speed_text(1.1), "1.1×");
+        assert_eq!(speed_text(crate::speed::step(1.0, 1)), "1.05×");
+        assert_eq!(speed_text(0.5), "0.5×");
     }
 
     #[test]
