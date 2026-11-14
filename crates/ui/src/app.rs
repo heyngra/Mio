@@ -462,6 +462,7 @@ pub struct App {
     sound: sound::Sound,
     btstate: bluetooth::BtState,
     onboarding: Option<onboarding::Step>,
+    setup: onboardingui::Setup,
     ejecting: bool,
     deleted: Option<mio_store::torrent_history::Removed>,
     home_history: bool,
@@ -914,7 +915,9 @@ impl App {
         let typing_screen = password || self.screen == Screen::Search;
 
         ui.set_osk_visible(
-            typing_screen && self.search.typing && self.search.osk || self.layout_osk(),
+            typing_screen && self.search.typing && self.search.osk
+                || self.layout_osk()
+                || self.sources_osk(),
         );
         ui.set_osk_layout(self.current_layout_code().into());
         self.retime_torrents();
@@ -1001,7 +1004,7 @@ impl App {
             Screen::Settings => match self.settings.activate(item, &mut self.prefs)? {
                 Outcome::Action(action) => Some(action),
                 Outcome::PrefsChanged => {
-                    let titles_changed = mio_anilist::romaji_titles() != self.prefs.romaji_titles;
+                    let titles_changed = mio_anilist::title_language() != self.prefs.titles;
                     self.apply_prefs_to_player();
                     self.apply_look();
                     self.save_prefs();
@@ -1060,6 +1063,7 @@ impl App {
                 None
             }
             Screen::SignInStep => Some(Action::AccountButton(item)),
+            Screen::Onboarding => None,
             Screen::Timezone => None,
             Screen::Player => None,
         }
@@ -1091,6 +1095,7 @@ impl App {
             Screen::Keyboard => Some(&mut self.choices.layouts),
             Screen::Theme => Some(&mut self.choices.theme_nav),
             Screen::SignInStep => Some(&mut self.accounts.nav),
+            Screen::Onboarding => None,
             Screen::Timezone => Some(&mut self.choices.tz_nav),
             Screen::Player => None,
         }
@@ -1140,6 +1145,7 @@ impl App {
             Screen::Settings => return self.input_settings(input),
             Screen::Theme => return self.input_theme(input),
             Screen::SignInStep => return self.input_sign_in_step(input),
+            Screen::Onboarding => return self.input_onboarding(input),
             Screen::Home => return self.input_home(input),
             Screen::Search => return self.input_search_screen(input),
             Screen::Library => return self.input_library(input),
@@ -1294,6 +1300,10 @@ impl App {
             return;
         }
         if let Some(input) = input::parse(text, false) {
+            if self.sources_osk() {
+                self.sources_osk_typed(input);
+                return;
+            }
             if self.layout_osk() {
                 if input.key == Key::Enter {
                     self.close_osk();
@@ -1328,6 +1338,10 @@ impl App {
     }
 
     fn close_osk(&mut self) {
+        if self.sources_osk() {
+            self.close_sources_osk();
+            return;
+        }
         if self.choices.kb_osk {
             self.choices.kb_osk = false;
             self.show_screen();
@@ -1461,7 +1475,12 @@ impl App {
                 }
                 Screen::ExtensionSource => self.close_extension_source(),
                 Screen::ExtensionChoice => self.close_extension_choice(),
-                Screen::SignInStep => self.onboarding_back(),
+                Screen::SignInStep | Screen::Onboarding => self.onboarding_back(),
+                Screen::Timezone if self.onboarding.is_some() => {
+                    if let Some(step) = self.onboarding {
+                        self.begin_onboarding(step);
+                    }
+                }
                 Screen::Folders | Screen::Keyboard | Screen::Theme | Screen::Timezone => {
                     self.screen = Screen::Settings;
                     self.show_screen();

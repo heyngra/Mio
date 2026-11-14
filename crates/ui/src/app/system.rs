@@ -680,7 +680,7 @@ impl App {
                 self.prefs = crate::settings::Prefs::default();
                 self.apply_prefs_to_player();
                 self.rebuild_home();
-                self.begin_onboarding(Step::Layout);
+                self.begin_onboarding(Step::Welcome);
             }
             Err(e) => {
                 self.notice = format!("Could not forget this device: {e:#}");
@@ -782,7 +782,12 @@ impl App {
 
     pub(super) fn begin_onboarding(&mut self, step: Step) {
         self.onboarding = Some(step);
+        self.setup.focus = onboarding::first_stop(step);
         match step {
+            Step::Welcome => {
+                self.screen = Screen::Onboarding;
+                self.show_screen();
+            }
             Step::Layout => {
                 let current = self
                     .store
@@ -811,6 +816,9 @@ impl App {
                 self.accounts.nav = crate::nav::ListNav::new(2);
                 self.screen = Screen::SignInStep;
                 self.show_screen();
+            }
+            Step::Time | Step::Sources | Step::Library | Step::Player => {
+                self.begin_setup_step(step)
             }
         }
     }

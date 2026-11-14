@@ -79,6 +79,7 @@ component AccountRow inherits Rectangle {
 export component AccountsStep inherits OnboardingFrame {
     callback sign-in-clicked(int);
     callback back-clicked();
+    callback skip-clicked();
     callback next-clicked();
     in property <[string]> lines;
     in property <[bool]> done;
@@ -87,7 +88,7 @@ export component AccountsStep inherits OnboardingFrame {
     step: 4;
     panel-height: 360.5px;
     Text {
-        text: "Sign in";
+        text: "Accounts";
         color: Theme.text;
         font-size: 30px;
         font-weight: 800;
@@ -138,12 +139,12 @@ export component AccountsStep inherits OnboardingFrame {
         height: 26px;
     }
     StepNav {
-        skip: false;
-        next: "Done";
-        next-chevron: false;
         back: root.can-back;
         back-clicked => {
             root.back-clicked();
+        }
+        skip-clicked => {
+            root.skip-clicked();
         }
         next-clicked => {
             root.next-clicked();

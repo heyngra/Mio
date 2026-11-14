@@ -24,7 +24,7 @@ impl App {
     }
 
     pub(super) fn apply_look(&mut self) {
-        mio_anilist::set_romaji_titles(self.prefs.romaji_titles);
+        mio_anilist::set_title_language(self.prefs.titles);
         let Some(ui) = self.ui() else { return };
         let theme = ui.global::<crate::Theme>();
         theme.set_palette(crate::theme::palette(self.prefs.theme));
@@ -389,7 +389,7 @@ pub(super) fn close(mut rows: Vec<SettingsRowData>) -> Vec<SettingsRowData> {
     rows
 }
 
-fn to_row(row: &PageRow) -> SettingsRowData {
+pub(super) fn to_row(row: &PageRow) -> SettingsRowData {
     SettingsRowData {
         id: row.id as i32,
         icon: icons::icon(row.icon),

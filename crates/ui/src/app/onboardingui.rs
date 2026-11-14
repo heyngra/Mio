@@ -1,19 +1,36 @@
+use mio_anilist::TitleLanguage;
+use mio_sources::drives;
+use mio_system::{local_hm, timezone};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use super::settingsui::{choice, close};
-use super::{App, with_app};
-use crate::Onboarding;
+use super::settingsui::{choice, close, to_row};
+use super::{App, post, with_app};
 use crate::input::{Input, Key};
-use crate::onboarding::{self, Step};
-use crate::screen::Screen;
+use crate::library_pick::{self, Drive, Pick, TreeRow};
+use crate::onboarding::{self, Step, Stop};
+use crate::screen::{Action, Screen};
+use crate::settings::{FoldersState, PageRow};
+use crate::{LibraryRowData, Onboarding, ext_page, fmt};
+
+#[derive(Default)]
+pub(super) struct Setup {
+    pub(super) focus: Option<Stop>,
+    osk: bool,
+    drives: Option<Vec<Drive>>,
+    scanning: bool,
+    pick: Pick,
+    picked: bool,
+}
 
 impl App {
     pub(super) fn first_run_view(&self) -> bool {
         match self.screen {
             Screen::Wifi if self.net.password_for.is_some() => true,
-            Screen::Keyboard | Screen::Theme | Screen::Wifi | Screen::SignInStep => {
-                self.onboarding.is_some()
-            }
+            Screen::Keyboard
+            | Screen::Theme
+            | Screen::Wifi
+            | Screen::SignInStep
+            | Screen::Onboarding => self.onboarding.is_some(),
             _ => false,
         }
     }
@@ -90,6 +107,7 @@ impl App {
         let mut selected: i32 = 0;
         let mut note = String::new();
         let kind = match step {
+            Step::Welcome => 5,
             Step::Layout => {
                 let current = self
                     .store
@@ -159,6 +177,10 @@ impl App {
                 selected = self.accounts.nav.index() as i32;
                 4
             }
+            Step::Time => 6,
+            Step::Sources => 7,
+            Step::Library => 8,
+            Step::Player => 9,
         };
         let g = ui.global::<Onboarding>();
         g.set_kind(kind);
@@ -169,7 +191,13 @@ impl App {
         g.set_typed(self.choices.kb_test.as_str().into());
         g.set_osk(self.layout_osk());
         g.set_note(note.into());
-        g.set_can_back(at > 0);
+        g.set_can_back(onboarding::previous(step, self.wifi_needed()).is_some());
+        g.set_layout(self.layout_name().into());
+        let (stop, nav) = self.setup_focus(step);
+        g.set_stop(stop);
+        g.set_nav_stop(nav);
+        g.set_last(onboarding::is_last(step));
+        self.sync_setup(&g, step);
         let (lines, done) = self.sign_in_lines();
         g.set_account_lines(ModelRc::new(VecModel::from(lines)));
         g.set_account_done(ModelRc::new(VecModel::from(done)));
@@ -240,6 +268,400 @@ impl App {
         }
     }
 
+    fn setup_stops(&self, step: Step) -> Vec<Stop> {
+        let items = match step {
+            Step::Sources => self.ext.repositories.len(),
+            Step::Library if !self.setup.pick.everything => self
+                .setup
+                .drives
+                .as_deref()
+                .map_or(0, |d| library_pick::tree(d).len()),
+            _ => 0,
+        };
+        onboarding::stops(step, items)
+    }
+
+    fn setup_focus(&self, step: Step) -> (i32, i32) {
+        let stops = self.setup_stops(step);
+        let Some(at) = stops.iter().position(|s| Some(*s) == self.setup.focus) else {
+            return (-1, -1);
+        };
+        match stops[at] {
+            Stop::Back => (-1, 0),
+            Stop::Skip => (-1, 1),
+            Stop::Next => (-1, 2),
+            _ => (at as i32, -1),
+        }
+    }
+
+    fn sync_setup(&self, g: &Onboarding<'_>, step: Step) {
+        match step {
+            Step::Time => {
+                let (h, m) = local_hm();
+                g.set_zone(format!("{} · {h:02}:{m:02}", timezone::current()).into());
+                let titles = TitleLanguage::ALL
+                    .iter()
+                    .position(|t| *t == self.prefs.titles)
+                    .unwrap_or(0);
+                g.set_titles(titles as i32);
+            }
+            Step::Sources => {
+                let sheet = &self.ext.sheet;
+                let (before, after) = super::field::split_at_caret(&sheet.text, sheet.caret);
+                g.set_value(before.into());
+                g.set_after(after.into());
+                g.set_field_error(sheet.error);
+                g.set_field_busy(sheet.busy);
+                g.set_field_ready(self.sheet_ready());
+                g.set_osk(self.sources_osk());
+                let rows = self
+                    .ext
+                    .repositories
+                    .iter()
+                    .enumerate()
+                    .map(|(i, r)| to_row(&ext_page::repository_row(i, r)))
+                    .collect();
+                g.set_rows(ModelRc::new(VecModel::from(close(rows))));
+            }
+            Step::Library => self.sync_library_step(g),
+            Step::Player => {
+                let p = &self.prefs;
+                let rows = [
+                    ("audio-lines", "Audio language", &p.audio_language),
+                    ("captions", "Subtitle language", &p.subtitle_language),
+                ]
+                .into_iter()
+                .enumerate()
+                .map(|(id, (icon, title, code))| PageRow {
+                    id,
+                    icon,
+                    title: title.into(),
+                    value: onboarding::language_name(code.as_deref()).into(),
+                    chevron: true,
+                    divider: true,
+                    ..PageRow::default()
+                })
+                .chain(
+                    [
+                        ("chevrons-right", "Skip openings and endings", p.auto_skip),
+                        (
+                            "skip-forward",
+                            "Play next episode automatically",
+                            p.autoplay_next,
+                        ),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, (icon, title, on))| PageRow {
+                        id: i + 2,
+                        icon,
+                        title: title.into(),
+                        switch: Some(on),
+                        divider: true,
+                        ..PageRow::default()
+                    }),
+                )
+                .map(|row| to_row(&row))
+                .collect();
+                g.set_rows(ModelRc::new(VecModel::from(close(rows))));
+            }
+            _ => {}
+        }
+    }
+
+    fn sync_library_step(&self, g: &Onboarding<'_>) {
+        let pick = &self.setup.pick;
+        g.set_everything(pick.everything);
+        let Some(drives) = self.setup.drives.as_deref() else {
+            g.set_library_count("Looking for drives...".into());
+            g.set_library_rows(ModelRc::default());
+            return;
+        };
+        let folders = if pick.everything {
+            drives.iter().filter(|d| !d.locked).count()
+        } else {
+            pick.chosen.len()
+        };
+        let unit = if pick.everything { "drive" } else { "folder" };
+        g.set_library_count(
+            format!(
+                "{} in {}",
+                fmt::count(pick.videos(drives), "video"),
+                fmt::count(folders, unit)
+            )
+            .into(),
+        );
+        let rows: Vec<LibraryRowData> = library_pick::tree(drives)
+            .into_iter()
+            .map(|row| match row {
+                TreeRow::Drive(d) => {
+                    let drive = &drives[d];
+                    let state = if drive.locked {
+                        "locked".to_owned()
+                    } else {
+                        let n = drive.folders.len();
+                        format!("{n} folder{} with video", if n == 1 { "" } else { "s" })
+                    };
+                    LibraryRowData {
+                        folder: false,
+                        title: drive.name.as_str().into(),
+                        sub: fmt::dots([drive.detail.as_str(), state.as_str()]).into(),
+                        checked: pick.chosen.contains(&drive.path),
+                        locked: drive.locked,
+                    }
+                }
+                TreeRow::Folder(d, f) => {
+                    let (drive, folder) = (&drives[d], &drives[d].folders[f]);
+                    let videos = fmt::count(folder.videos, "video");
+                    let sub = if folder.shows < folder.videos {
+                        fmt::dots([videos, fmt::count(folder.shows, "show")])
+                    } else {
+                        videos
+                    };
+                    LibraryRowData {
+                        folder: true,
+                        title: folder.name.as_str().into(),
+                        sub: sub.into(),
+                        checked: pick.checked(&folder.path, drive),
+                        locked: false,
+                    }
+                }
+            })
+            .collect();
+        g.set_library_rows(ModelRc::new(VecModel::from(rows)));
+    }
+
+    pub(super) fn sources_osk(&self) -> bool {
+        self.setup.osk
+            && self.onboarding == Some(Step::Sources)
+            && self.screen == Screen::Onboarding
+    }
+
+    fn setup_picked(&mut self, index: usize) {
+        let Some(step) = self.onboarding else { return };
+        let Some(stop) = self
+            .setup_stops(step)
+            .into_iter()
+            .filter(|s| !s.is_nav())
+            .nth(index)
+        else {
+            return;
+        };
+        self.setup.focus = Some(stop);
+        self.setup_activate(stop);
+    }
+
+    pub(super) fn setup_next(&mut self) {
+        if self.onboarding == Some(Step::Library) {
+            self.commit_library();
+        }
+        self.onboarding_next();
+    }
+
+    fn setup_activate(&mut self, stop: Stop) {
+        match stop {
+            Stop::Start => self.onboarding_next(),
+            Stop::Layout => {
+                self.remember_step(Some(Step::Layout));
+                self.begin_onboarding(Step::Layout);
+            }
+            Stop::Zone => self.open_timezones(),
+            Stop::Titles(i) => {
+                if let Some(titles) = TitleLanguage::ALL.get(i) {
+                    self.prefs.titles = *titles;
+                    self.apply_look();
+                    self.save_prefs();
+                    self.rebuild_library();
+                    self.rebuild_home();
+                }
+                self.show_screen();
+            }
+            Stop::Field => {
+                self.setup.osk = true;
+                self.choices.osk_kept = true;
+                self.show_screen();
+            }
+            Stop::Add => self.submit_repository_field(),
+            Stop::Repo(i) => self.remove_repository_at(i),
+            Stop::Everything | Stop::Chosen => {
+                self.setup.pick.everything = stop == Stop::Everything;
+                self.setup.picked = true;
+                self.show_screen();
+            }
+            Stop::Row(i) => {
+                if let Some(drives) = self.setup.drives.as_deref()
+                    && let Some(row) = library_pick::tree(drives).get(i)
+                {
+                    self.setup.pick.toggle(drives, *row);
+                    self.setup.picked = true;
+                }
+                self.show_screen();
+            }
+            Stop::Option(i) => {
+                let p = &mut self.prefs;
+                match i {
+                    0 => p.audio_language = onboarding::next_language(p.audio_language.as_deref()),
+                    1 => {
+                        p.subtitle_language =
+                            onboarding::next_language(p.subtitle_language.as_deref())
+                    }
+                    2 => p.auto_skip = !p.auto_skip,
+                    _ => p.autoplay_next = !p.autoplay_next,
+                }
+                self.apply_prefs_to_player();
+                self.save_prefs();
+                self.show_screen();
+            }
+            Stop::Back => self.onboarding_back(),
+            Stop::Skip => self.onboarding_next(),
+            Stop::Next => self.setup_next(),
+        }
+    }
+
+    pub(super) fn begin_setup_step(&mut self, step: Step) {
+        match step {
+            Step::Sources => {
+                self.setup.osk = false;
+                self.reset_repository_field();
+            }
+            Step::Library => {
+                if !self.setup.picked {
+                    let folders = self.store.folders().unwrap_or_default();
+                    let drives = self.setup.drives.as_deref().unwrap_or_default();
+                    self.setup.pick = Pick::new(folders, drives);
+                }
+                self.scan_setup_drives();
+            }
+            _ => {}
+        }
+        self.screen = Screen::Onboarding;
+        self.show_screen();
+    }
+
+    fn scan_setup_drives(&mut self) {
+        if self.setup.drives.is_some() || self.setup.scanning {
+            return;
+        }
+        self.setup.scanning = true;
+        std::thread::spawn(|| {
+            if let Err(e) = drives::mount_host_drives_readonly() {
+                eprintln!("mio: mounting drives failed: {e:#}");
+            }
+            let found: Vec<Drive> = drives::places()
+                .into_iter()
+                .map(|place| library_pick::scan(place, super::SCAN_DEPTH))
+                .collect();
+            post(move |app| app.setup_drives_found(found));
+        });
+    }
+
+    fn setup_drives_found(&mut self, drives: Vec<Drive>) {
+        self.setup.scanning = false;
+        if !self.setup.picked {
+            self.setup.pick = Pick::new(self.store.folders().unwrap_or_default(), &drives);
+        }
+        self.setup.drives = Some(drives);
+        if self.onboarding == Some(Step::Library) && self.screen == Screen::Onboarding {
+            self.show_screen();
+        }
+    }
+
+    fn commit_library(&mut self) {
+        let Some(drives) = self.setup.drives.as_deref() else {
+            return;
+        };
+        let wanted = self.setup.pick.folders(drives);
+        let current = self.store.folders().unwrap_or_default();
+        if wanted == current {
+            return;
+        }
+        for old in current.iter().filter(|f| !wanted.contains(f)) {
+            let result = self.store.remove_folder(old);
+            self.persisted("folder", result);
+        }
+        for new in wanted.iter().filter(|f| !current.contains(f)) {
+            let result = self.store.add_folder(new.clone());
+            self.persisted("folder", result);
+        }
+        self.folders = FoldersState::new(self.store.folders().unwrap_or_default());
+        self.start_scan();
+    }
+
+    pub(super) fn input_onboarding(&mut self, input: Input) -> Option<Action> {
+        let step = self.onboarding?;
+        if step == Step::Sources {
+            if self.input_sources_field(input) {
+                return None;
+            }
+            if matches!(input.key, Key::Up | Key::Down | Key::Left | Key::Right) {
+                let stops = self.setup_stops(step);
+                self.setup.focus = onboarding::move_sources(&stops, self.setup.focus, input.key);
+                self.sync_onboarding();
+                return None;
+            }
+        }
+        let delta = match input.key {
+            Key::Up | Key::Left => -1,
+            Key::Down | Key::Right => 1,
+            Key::Enter | Key::Space => {
+                if let Some(stop) = self.setup.focus {
+                    self.setup_activate(stop);
+                }
+                return None;
+            }
+            Key::Escape | Key::Backspace => {
+                self.onboarding_back();
+                return None;
+            }
+            _ => return None,
+        };
+        self.setup.focus = onboarding::move_focus(&self.setup_stops(step), self.setup.focus, delta);
+        self.sync_onboarding();
+        None
+    }
+
+    fn input_sources_field(&mut self, input: Input) -> bool {
+        let typing = self.setup.focus == Some(Stop::Field);
+        match input.key {
+            Key::Escape if self.setup.osk => {
+                self.setup.osk = false;
+                self.show_screen();
+            }
+            Key::Enter if typing => self.submit_repository_field(),
+            Key::Backspace if typing => self.type_repository_field(input.key),
+            Key::Space if typing => self.type_repository_field(input.key),
+            Key::Home | Key::End if typing => self.type_repository_field(input.key),
+            Key::Left if typing && self.ext.sheet.caret > 0 => {
+                self.type_repository_field(input.key)
+            }
+            Key::Right if typing && self.ext.sheet.caret < self.ext.sheet.text.chars().count() => {
+                self.type_repository_field(input.key)
+            }
+            Key::Char(_) => {
+                self.setup.focus = Some(Stop::Field);
+                self.type_repository_field(input.key);
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    pub(super) fn sources_osk_typed(&mut self, input: Input) {
+        match input.key {
+            Key::Enter => self.submit_repository_field(),
+            Key::Escape => {}
+            key => {
+                self.setup.focus = Some(Stop::Field);
+                self.type_repository_field(key);
+            }
+        }
+    }
+
+    pub(super) fn close_sources_osk(&mut self) {
+        self.setup.osk = false;
+        self.show_screen();
+    }
+
     pub(super) fn input_layout_test(&mut self, input: Input) -> bool {
         if self.onboarding != Some(Step::Layout) || self.screen != Screen::Keyboard {
             return false;
@@ -283,6 +705,12 @@ pub(super) fn wire(ui: &crate::AppWindow) {
             a.account_action(i as usize);
         });
     });
+    g.on_start(|| {
+        with_app(move |a| a.setup_activate(Stop::Start));
+    });
+    g.on_change_layout(|| {
+        with_app(move |a| a.setup_activate(Stop::Layout));
+    });
     g.on_step_picked(|i| {
         with_app(move |a| a.onboarding_goto(i as usize));
     });
@@ -291,6 +719,9 @@ pub(super) fn wire(ui: &crate::AppWindow) {
     });
     g.on_skip(|| {
         with_app(App::onboarding_next);
+    });
+    g.on_stop_picked(|i| {
+        with_app(move |a| a.setup_picked(i as usize));
     });
     g.on_next(|| {
         with_app(move |a| {
@@ -301,7 +732,7 @@ pub(super) fn wire(ui: &crate::AppWindow) {
                 let action = a.activate(i);
                 a.after_action(action);
             } else {
-                a.onboarding_next();
+                a.setup_next();
             }
         });
     });

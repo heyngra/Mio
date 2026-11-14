@@ -188,9 +188,11 @@ mod tests {
             default_speed: 0,
             auto_skip: false,
             autoplay_next: true,
-            romaji_titles: false,
+            titles: mio_anilist::TitleLanguage::Native,
             dim_idle: true,
             thumbs_on_low_battery: true,
+            audio_language: Some("ja".into()),
+            subtitle_language: None,
         };
         assert!(prefs.save(&store));
         assert_eq!(Prefs::load(&store), prefs);

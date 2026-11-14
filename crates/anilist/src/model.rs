@@ -1,14 +1,54 @@
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 
-static ROMAJI_TITLES: AtomicBool = AtomicBool::new(false);
-
-pub fn set_romaji_titles(on: bool) {
-    ROMAJI_TITLES.store(on, Ordering::Relaxed);
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TitleLanguage {
+    #[default]
+    English,
+    Romaji,
+    Native,
 }
 
-pub fn romaji_titles() -> bool {
-    ROMAJI_TITLES.load(Ordering::Relaxed)
+impl TitleLanguage {
+    pub const ALL: [TitleLanguage; 3] = [
+        TitleLanguage::Romaji,
+        TitleLanguage::English,
+        TitleLanguage::Native,
+    ];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            TitleLanguage::English => "english",
+            TitleLanguage::Romaji => "romaji",
+            TitleLanguage::Native => "native",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|t| t.id() == id)
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            TitleLanguage::English => "English",
+            TitleLanguage::Romaji => "Romaji",
+            TitleLanguage::Native => "Native",
+        }
+    }
+}
+
+static TITLES: AtomicU8 = AtomicU8::new(0);
+
+pub fn set_title_language(language: TitleLanguage) {
+    TITLES.store(language as u8, Ordering::Relaxed);
+}
+
+pub fn title_language() -> TitleLanguage {
+    match TITLES.load(Ordering::Relaxed) {
+        1 => TitleLanguage::Romaji,
+        2 => TitleLanguage::Native,
+        _ => TitleLanguage::English,
+    }
 }
 
 use serde::{Deserialize, Serialize};
@@ -90,8 +130,11 @@ pub struct EpisodeInfo {
 
 impl Show {
     pub fn title(&self) -> &str {
-        if ROMAJI_TITLES.load(Ordering::Relaxed) && !self.romaji.is_empty() {
+        let language = title_language();
+        if language == TitleLanguage::Romaji && !self.romaji.is_empty() {
             &self.romaji
+        } else if language == TitleLanguage::Native && !self.native.is_empty() {
+            &self.native
         } else if !self.english.is_empty() {
             &self.english
         } else if !self.romaji.is_empty() {
