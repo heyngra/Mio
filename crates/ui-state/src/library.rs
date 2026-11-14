@@ -274,6 +274,27 @@ impl LibraryState {
         self.filters().get(index) == Some(&Filter::Genre)
     }
 
+    pub fn chip_up(&mut self) {
+        if self.chip < self.side_count() {
+            self.chip = self.chip.saturating_sub(1);
+        }
+    }
+
+    pub fn chip_down(&mut self) {
+        if self.chip + 1 < self.side_count() {
+            self.chip += 1;
+        } else {
+            self.focus = Focus::Grid;
+        }
+    }
+
+    fn side_count(&self) -> usize {
+        self.filters()
+            .iter()
+            .filter(|f| !matches!(f, Filter::Movies | Filter::Genre))
+            .count()
+    }
+
     fn streamed_local(&self) -> HashSet<usize> {
         self.streamed.iter().filter_map(|s| s.local).collect()
     }
@@ -645,6 +666,28 @@ mod tests {
         let state = LibraryState::new(&library(), &store, 4);
         assert_eq!(titles(&state), ["Alpha", "Beta", "Gamma"]);
         assert_eq!(state.count(Filter::OnPc), 3);
+    }
+
+    #[test]
+    fn up_and_down_walk_the_side_filters_and_leave_for_the_grid() {
+        let store = store();
+        let mut state = LibraryState::new(&library(), &store, 4);
+        state.focus = Focus::Chips;
+        state.chip_up();
+        assert_eq!(state.chip, 0);
+        state.chip_down();
+        state.chip_down();
+        assert_eq!(
+            (state.filters()[state.chip], state.focus),
+            (Filter::Airing, Focus::Chips)
+        );
+        state.chip_up();
+        assert_eq!(state.filters()[state.chip], Filter::Streamed);
+        state.chip = state.sort_index();
+        state.chip_up();
+        assert_eq!(state.chip, state.sort_index());
+        state.chip_down();
+        assert_eq!(state.focus, Focus::Grid);
     }
 
     #[test]
