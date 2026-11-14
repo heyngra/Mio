@@ -3,7 +3,7 @@ use slint::ComponentHandle;
 
 use super::listui::ListTarget;
 use super::menu::{MenuKey, menu_items, menu_key};
-use super::{App, sharesui, with_app};
+use super::{App, bitlockerui, sharesui, with_app};
 use crate::LibraryMenu;
 use crate::input::Input;
 use crate::overlays::{Kind, Toast};
@@ -20,6 +20,7 @@ enum Target {
     Series(usize),
     Preview(i64),
     Share(String),
+    Drive(std::path::PathBuf),
 }
 
 pub(super) struct MenuState {
@@ -45,12 +46,13 @@ impl App {
                 sharesui::DISCONNECT => "unplug",
                 sharesui::RETRY => "refresh-cw",
                 sharesui::EDIT => "pencil",
+                bitlockerui::LOCK => "lock",
                 _ => "trash-2",
             };
             (
                 *label,
                 glyph,
-                *label == DELETE || *label == sharesui::FORGET,
+                *label == DELETE || *label == sharesui::FORGET || *label == bitlockerui::FORGET_KEY,
             )
         }));
         g.set_items(items);
@@ -76,6 +78,7 @@ impl App {
             Target::Series(series) => self.series_menu_picked(series, choice),
             Target::Preview(show) => self.preview_menu_picked(show, choice),
             Target::Share(id) => self.share_menu_picked(&id, choice),
+            Target::Drive(path) => self.drive_menu_picked(path, choice),
         }
     }
 
@@ -142,6 +145,18 @@ impl App {
         };
         self.modals.library_menu = Some(MenuState {
             target: Target::Share(id),
+            items,
+            focus: 0,
+        });
+        self.sync_library_menu();
+    }
+
+    pub(super) fn open_drive_menu(&mut self, path: std::path::PathBuf, items: Vec<&'static str>) {
+        if self.modals.library_menu.is_some() {
+            return;
+        }
+        self.modals.library_menu = Some(MenuState {
+            target: Target::Drive(path),
             items,
             focus: 0,
         });

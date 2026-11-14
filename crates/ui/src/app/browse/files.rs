@@ -2,7 +2,6 @@ use super::super::App;
 use crate::browser::{BrowserState, Location, folder_meta, video_meta};
 use crate::icons::icon;
 use crate::input::{Input, Key};
-use crate::overlays::Kind;
 use crate::screen::{Action, Screen};
 use crate::{Browse, DriveData, FileData, FilesData};
 use mio_sources::drives::{self, Place};
@@ -284,7 +283,7 @@ impl App {
                         .get(index)
                         .is_some_and(|p| p.locked) =>
             {
-                self.locked_drive_toast();
+                self.files_drive(index);
                 None
             }
             Key::Enter | Key::Space => self.browser.as_mut()?.activate(index),
@@ -317,12 +316,13 @@ impl App {
             }
             return;
         };
-        let (path, locked) = (place.path.clone(), place.locked);
-        if self.share_card(&path) {
+        if place.locked {
+            let place = place.clone();
+            self.open_unlock(&place);
             return;
         }
-        if locked {
-            self.locked_drive_toast();
+        let path = place.path.clone();
+        if self.share_card(&path) {
             return;
         }
         if let Some(browser) = &mut self.browser {
@@ -350,9 +350,13 @@ impl App {
         else {
             return;
         };
-        if self.share_at(&path).is_none() {
+        let drive_menu = if self.share_at(&path).is_some() {
+            None
+        } else if let Some(items) = self.drive_menu(&path) {
+            Some(items)
+        } else {
             return;
-        }
+        };
         if let Some(browser) = self
             .browser
             .as_mut()
@@ -361,7 +365,10 @@ impl App {
             browser.nav.select(index);
         }
         self.sync_files();
-        self.open_share_menu(&path);
+        match drive_menu {
+            Some(items) => self.open_drive_menu(path, items),
+            None => self.open_share_menu(&path),
+        }
     }
 
     pub(in crate::app) fn places_changed(&mut self) {
@@ -384,14 +391,6 @@ impl App {
             self.settings.select_category(storage);
             self.show_screen();
         }
-    }
-
-    pub(super) fn locked_drive_toast(&mut self) {
-        self.push_toast(
-            crate::overlays::Toast::new(Kind::Info, "lock", "This drive is encrypted").body(
-                "Windows encrypted it with BitLocker or Device encryption, so Mio cannot read it. Turn encryption off in Windows to play from it here.",
-            ),
-        );
     }
 
     pub(crate) fn files_row(&mut self, index: usize) {

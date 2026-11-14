@@ -35,6 +35,7 @@ import { Mixer } from "overlays/mixer.slint";
 import { AddTorrentModal } from "overlays/add-torrent.slint";
 import { AddRepositoryModal } from "overlays/add-repository.slint";
 import { NetworkShareModal } from "overlays/network-share.slint";
+import { UnlockDriveModal } from "overlays/unlock-drive.slint";
 import { TorrentPicker } from "overlays/torrent-picker.slint";
 import { TorrentFilesModal } from "overlays/torrent-files.slint";
 import { SignInDialog } from "overlays/sign-in.slint";
@@ -758,12 +759,42 @@ export component AppWindow inherits Window {
                 Overlay.share-trusted();
             }
         }
-        if (Overlay.open == OverlayKind.add-torrent && Overlay.link-osk) || (Overlay.open == OverlayKind.repository && Overlay.repo-osk) || (Overlay.open == OverlayKind.network-share && Overlay.share-osk && !Overlay.share-trust): Osk {
-            go-label: Overlay.open == OverlayKind.repository ? Overlay.repo-action : Overlay.open == OverlayKind.network-share ? @tr("Connect") : @tr("Done");
+        if Overlay.open == OverlayKind.unlock-drive: UnlockDriveModal {
+            width: parent.width;
+            height: parent.height;
+            title: Overlay.unlock-title;
+            detail: Overlay.unlock-detail;
+            recovery: Overlay.unlock-recovery;
+            text: Overlay.unlock-text;
+            counter: Overlay.unlock-counter;
+            remember: Overlay.unlock-remember;
+            error: Overlay.unlock-error;
+            busy: Overlay.unlock-busy;
+            ready: Overlay.unlock-ready;
+            osk: Overlay.unlock-osk;
+            focused: Overlay.focused;
+            mode-picked(i) => {
+                Overlay.unlock-mode(i);
+            }
+            field-tapped => {
+                Overlay.unlock-tapped();
+            }
+            remember-chip => {
+                Overlay.unlock-remember-chip();
+            }
+            cancel => {
+                Overlay.unlock-cancel();
+            }
+            unlock => {
+                Overlay.unlock-submit();
+            }
+        }
+        if (Overlay.open == OverlayKind.add-torrent && Overlay.link-osk) || (Overlay.open == OverlayKind.repository && Overlay.repo-osk) || (Overlay.open == OverlayKind.network-share && Overlay.share-osk && !Overlay.share-trust) || (Overlay.open == OverlayKind.unlock-drive && Overlay.unlock-osk): Osk {
+            go-label: Overlay.open == OverlayKind.repository ? Overlay.repo-action : Overlay.open == OverlayKind.network-share ? @tr("Connect") : Overlay.open == OverlayKind.unlock-drive ? @tr("Unlock") : @tr("Done");
             layout: root.osk-layout;
             y: parent.height - self.height;
             width: parent.width;
-            dim: Overlay.open == OverlayKind.repository || Overlay.open == OverlayKind.network-share;
+            dim: Overlay.open == OverlayKind.repository || Overlay.open == OverlayKind.network-share || Overlay.open == OverlayKind.unlock-drive;
             typed(text) => {
                 Overlay.osk-typed(text);
             }

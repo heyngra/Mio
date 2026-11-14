@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 
 use super::lsblk::BlockDev;
-use super::{IMG_MOUNT, Place};
+use super::{IMG_MOUNT, Place, UnlockError};
 use mio_util::fmt::human_size;
 
 pub(super) fn is_app_partition(dev: &BlockDev) -> bool {
@@ -133,6 +133,14 @@ pub(super) fn boot_sector(sector: &[u8]) -> BootSector {
         Some(b"NTFS    ") => BootSector::Ntfs,
         Some(b"-FVE-FS-") => BootSector::BitLocker,
         _ => BootSector::Other,
+    }
+}
+
+pub(super) fn open_failure(code: Option<i32>, is_bitlocker: impl FnOnce() -> bool) -> UnlockError {
+    match code {
+        Some(2) => UnlockError::WrongKey,
+        Some(1) if is_bitlocker() => UnlockError::WrongKey,
+        _ => UnlockError::Unreadable,
     }
 }
 
@@ -276,6 +284,15 @@ mod tests {
         assert_eq!(boot_sector(&bde), BootSector::BitLocker);
         assert_eq!(boot_sector(&[0u8; 512]), BootSector::Other);
         assert_eq!(boot_sector(&[0u8; 4]), BootSector::Other);
+    }
+
+    #[test]
+    fn cryptsetup_exit_codes_tell_a_wrong_key_from_an_unreadable_drive() {
+        assert_eq!(open_failure(Some(2), || false), UnlockError::WrongKey);
+        assert_eq!(open_failure(Some(1), || true), UnlockError::WrongKey);
+        assert_eq!(open_failure(Some(1), || false), UnlockError::Unreadable);
+        assert_eq!(open_failure(Some(4), || true), UnlockError::Unreadable);
+        assert_eq!(open_failure(None, || true), UnlockError::Unreadable);
     }
 
     #[test]
