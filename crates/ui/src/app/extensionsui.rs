@@ -753,4 +753,7 @@ pub(super) fn wire(ui: &crate::AppWindow) {
     s.on_source_back(|| {
         with_app(App::close_extension_source);
     });
+    s.on_device_back(|| {
+        with_app(App::close_bt_device);
+    });
 }

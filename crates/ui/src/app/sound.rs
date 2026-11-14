@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 use mio_store::Store;
 use mio_system::audio::{self, Audio, Kind, Output, Reaction};
 
+use super::bluetooth::address_of_output;
 use super::{App, post};
 use crate::overlays::{Kind as ToastKind, Toast};
 use crate::screen::{Action, Screen};
@@ -52,10 +53,61 @@ impl Sound {
     }
 
     pub(super) fn delay_now(&self) -> i32 {
-        self.current()
-            .and_then(|o| self.delays.get(&o.id))
-            .copied()
-            .unwrap_or(0)
+        self.current().map_or(0, |o| {
+            self.delays
+                .get(&o.id)
+                .copied()
+                .unwrap_or_else(|| address_of_output(&o.id).map_or(0, |a| self.device_delay(&a)))
+        })
+    }
+
+    fn device_key(&self, address: &str) -> String {
+        self.outputs()
+            .iter()
+            .map(|o| &o.id)
+            .chain(self.delays.keys())
+            .chain(self.volumes.keys())
+            .find(|id| of_device(id, address))
+            .cloned()
+            .unwrap_or_else(|| format!("bluez_output.{}", address.replace(':', "_")))
+    }
+
+    pub(super) fn plays_on(&self, address: &str) -> bool {
+        self.current().is_some_and(|o| of_device(&o.id, address))
+    }
+
+    pub(super) fn device_delay(&self, address: &str) -> i32 {
+        self.delays
+            .iter()
+            .find(|(id, _)| of_device(id, address))
+            .map_or(0, |(_, v)| *v)
+    }
+
+    pub(super) fn device_latency(&self, address: &str) -> Option<u32> {
+        self.outputs()
+            .iter()
+            .find(|o| of_device(&o.id, address))
+            .and_then(|o| o.latency_ms)
+            .filter(|ms| *ms > 0)
+    }
+
+    pub(super) fn set_device_delay(&mut self, address: &str, ms: i32) {
+        let key = self.device_key(address);
+        self.delays.retain(|id, _| !of_device(id, address));
+        self.delays.insert(key, ms);
+    }
+
+    pub(super) fn device_volume(&self, address: &str) -> Option<u8> {
+        self.volumes
+            .iter()
+            .find(|(id, _)| of_device(id, address))
+            .map(|(_, v)| *v)
+    }
+
+    pub(super) fn set_device_volume(&mut self, address: &str, volume: u8) {
+        let key = self.device_key(address);
+        self.volumes.retain(|id, _| !of_device(id, address));
+        self.volumes.insert(key, volume);
     }
 
     pub(super) fn pause_on_disconnect(&self) -> bool {
@@ -107,6 +159,10 @@ impl Sound {
         ok &= store.set_flag(PAUSE, !self.pause_off).is_ok();
         ok
     }
+}
+
+fn of_device(id: &str, address: &str) -> bool {
+    address_of_output(id).is_some_and(|a| a.eq_ignore_ascii_case(address))
 }
 
 pub(super) fn output_icon(o: &Output) -> &'static str {
@@ -290,8 +346,10 @@ impl App {
             .volumes
             .get(&current)
             .or_else(|| self.sound.volumes.get(node))
+            .copied()
+            .or_else(|| address_of_output(&current).and_then(|a| self.sound.device_volume(&a)))
         {
-            Some(v) => Some(*v),
+            Some(v) => Some(v),
             None if self.sound.volumes.is_empty() => Some(self.prefs.volume),
             None => None,
         };
@@ -385,6 +443,49 @@ impl App {
 mod tests {
     use super::*;
     use mio_store::MemoryStore;
+
+    #[test]
+    fn a_device_keeps_one_delay_and_volume_until_its_output_appears() {
+        let mut sound = Sound::default();
+        sound.set_device_delay("AA:BB:CC:DD:EE:FF", 180);
+        sound.set_device_volume("AA:BB:CC:DD:EE:FF", 40);
+        assert_eq!(sound.device_delay("aa:bb:cc:dd:ee:ff"), 180);
+        sound
+            .delays
+            .insert("bluez_output.AA_BB_CC_DD_EE_FF.1".into(), 300);
+        sound.set_device_delay("AA:BB:CC:DD:EE:FF", 100);
+        assert_eq!(sound.delays.len(), 1);
+        assert_eq!(sound.device_delay("AA:BB:CC:DD:EE:FF"), 100);
+        assert_eq!(sound.device_volume("AA:BB:CC:DD:EE:FF"), Some(40));
+        assert_eq!(sound.device_volume("11:22:33:44:55:66"), None);
+    }
+
+    #[test]
+    fn a_device_reports_the_latency_of_its_output() {
+        let output = |id: &str, latency_ms| Output {
+            id: id.into(),
+            title: String::new(),
+            sub: String::new(),
+            kind: Kind::Headphones,
+            bluetooth: true,
+            codec: None,
+            available: true,
+            selected: false,
+            volume: 1.0,
+            mute: false,
+            latency_ms,
+        };
+        let sound = Sound {
+            outputs: Some(vec![
+                output("bluez_output.AA_BB_CC_DD_EE_FF.1", Some(180)),
+                output("bluez_output.11_22_33_44_55_66.1", Some(0)),
+            ]),
+            ..Sound::default()
+        };
+        assert_eq!(sound.device_latency("aa:bb:cc:dd:ee:ff"), Some(180));
+        assert_eq!(sound.device_latency("11:22:33:44:55:66"), None);
+        assert_eq!(sound.device_latency("01:02:03:04:05:06"), None);
+    }
 
     #[test]
     fn delays_are_kept_per_output() {

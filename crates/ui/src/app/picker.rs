@@ -13,6 +13,8 @@ pub(super) enum Pick {
     TorrentMemory,
     TorrentKeepBack,
     TorrentUploadLimit,
+    DeviceButton(usize),
+    DeviceDelay,
     Setting(crate::settings::Item),
 }
 
@@ -103,6 +105,8 @@ impl App {
                 self.torrent_setting_picked(picker.pick, index);
             }
             Pick::Setting(item) => self.setting_chosen(item, index),
+            Pick::DeviceButton(button) => self.bt_device_button_chosen(button, index),
+            Pick::DeviceDelay => self.bt_device_delay_chosen(index),
         }
     }
 

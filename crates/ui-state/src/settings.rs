@@ -6,8 +6,8 @@ mod items;
 mod page;
 pub use self::choose::{Choices, choices, choose};
 pub use self::items::{
-    Adjusted, BtPick, BtRow, BtView, Category, Item, LICENCES, Outcome, OutputExtra, Page,
-    PageGroup, PageRow, SettingsView, SystemInfo, TorrentsView,
+    Adjusted, BtDevice, BtPick, BtRow, BtView, Category, DevicePick, Item, LICENCES, Outcome,
+    OutputExtra, Page, PageGroup, PageRow, SettingsView, SystemInfo, TorrentsView,
 };
 pub use crate::data_state::DataState;
 pub use crate::folders::FoldersState;
@@ -19,6 +19,7 @@ pub struct SettingsState {
     pub in_page: bool,
     pub items: Vec<Item>,
     pub confirm_forget: bool,
+    pub device: Option<String>,
     has_backlight: bool,
     stick_attached: bool,
     networks: usize,
@@ -28,6 +29,7 @@ pub struct SettingsState {
     repositories: usize,
     outputs: usize,
     bt: Option<(usize, usize)>,
+    bt_missing: bool,
     dev: Option<usize>,
     pub licences: bool,
 }
@@ -62,6 +64,8 @@ mod tests {
         searching: false,
         paired: Vec::new(),
         found: Vec::new(),
+        firmware_missing: String::new(),
+        device: None,
     };
 
     static NO_SYSTEM: SystemInfo = SystemInfo {
@@ -248,6 +252,83 @@ mod tests {
     }
 
     #[test]
+    fn an_adapter_without_firmware_keeps_the_bluetooth_group() {
+        let prefs = Prefs::default();
+        let mut state = SettingsState::new(false, false);
+        let sound = Category::ALL
+            .iter()
+            .position(|c| *c == Category::Sound)
+            .unwrap();
+        state.select_category(sound);
+        let bluetooth = BtView {
+            firmware_missing: "BCM4350 · 0a5c:6412".into(),
+            ..NO_BT.clone()
+        };
+        let page = state.page(&SettingsView {
+            bluetooth: &bluetooth,
+            ..view(&prefs, &[])
+        });
+        let group = page.groups.iter().find(|g| g.title == "Bluetooth").unwrap();
+        assert_eq!(group.rows[0].sub, "BCM4350 · 0a5c:6412");
+        assert!(state.items.contains(&Item::BtMissing));
+        let page = state.page(&view(&prefs, &[]));
+        assert!(page.groups.iter().all(|g| g.title != "Bluetooth"));
+    }
+
+    #[test]
+    fn a_paired_device_page_lists_its_buttons_sound_and_actions() {
+        let mut prefs = Prefs::default();
+        let mut state = SettingsState::new(false, false);
+        let sound = Category::ALL
+            .iter()
+            .position(|c| *c == Category::Sound)
+            .unwrap();
+        state.select_category(sound);
+        state.open_device(Some("AA:BB:CC:DD:EE:FF".into()));
+        let bluetooth = BtView {
+            present: true,
+            device: Some(BtDevice {
+                name: "Buds".into(),
+                connected: true,
+                buttons: crate::buttons::DeviceButtons {
+                    enabled: false,
+                    ..Default::default()
+                },
+                delay_ms: 180,
+                latency_ms: Some(150),
+                volume: 55,
+                ..BtDevice::default()
+            }),
+            ..NO_BT.clone()
+        };
+        let page = state.page(&SettingsView {
+            bluetooth: &bluetooth,
+            ..view(&prefs, &[])
+        });
+        assert_eq!(page.device.as_ref().map(|d| d.name.as_str()), Some("Buds"));
+        let titles: Vec<&str> = page.groups.iter().map(|g| g.title.as_str()).collect();
+        assert_eq!(titles, ["BUTTONS", "SOUND", "DEVICE"]);
+        let buttons = &page.groups[0].rows;
+        assert_eq!(buttons[3].value, "Back 10 seconds");
+        assert!(buttons[1].locked && !buttons[0].locked);
+        assert_eq!(page.groups[1].rows[0].value, "180 ms");
+        assert_eq!(page.groups[1].rows[0].sub, "Detected 150 ms · compensated");
+        assert_eq!(page.groups[2].rows[0].title, "Disconnect");
+        assert_eq!(
+            state.adjust(5, 1, &mut prefs),
+            Adjusted::Device(DevicePick::Volume, 1)
+        );
+        assert_eq!(state.activate(7, &mut prefs), None);
+        assert!(state.confirm_forget);
+        assert_eq!(
+            state.activate(7, &mut prefs),
+            Some(Outcome::Device(DevicePick::Forget))
+        );
+        state.select_category(sound);
+        assert_eq!(state.device, None);
+    }
+
+    #[test]
     fn prefs_round_trip_through_the_store() {
         let store = MemoryStore::new();
         assert_eq!(Prefs::load(&store), Prefs::default());
@@ -257,6 +338,7 @@ mod tests {
             muted: true,
             boost: 250,
             evener: true,
+            volume_step: 2,
             brightness: Some(60),
             theme: Theme::Sakura,
             scale: Some(1.5),

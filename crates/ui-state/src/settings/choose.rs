@@ -1,7 +1,7 @@
 use super::items::Item;
-use crate::prefs::{COUNTDOWNS, OpenEpisode, Prefs, countdown_text};
+use crate::prefs::{COUNTDOWNS, OpenEpisode, Prefs, VOLUME_STEPS, countdown_text};
 use crate::tracks::{LANGUAGES, language};
-use crate::tune::{SPEEDS, SubBack, speed_text};
+use crate::tune::{BOOSTS, SPEEDS, SubBack, boost_text, speed_text};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Choices {
@@ -59,6 +59,19 @@ pub fn choices(item: Item, prefs: &Prefs) -> Option<Choices> {
                 .position(|b| *b == prefs.sub_back)
                 .unwrap_or(0),
         },
+        Item::VolumeStep => Choices {
+            title: "Volume step",
+            labels: VOLUME_STEPS.iter().map(|s| format!("{s} %")).collect(),
+            current: VOLUME_STEPS
+                .iter()
+                .position(|s| *s == prefs.volume_step)
+                .unwrap_or(1),
+        },
+        Item::VolumeBoost => Choices {
+            title: "Volume boost",
+            labels: BOOSTS.map(boost_text).to_vec(),
+            current: BOOSTS.iter().position(|b| *b >= prefs.boost).unwrap_or(0),
+        },
         _ => return None,
     })
 }
@@ -87,6 +100,16 @@ pub fn choose(item: Item, index: usize, prefs: &mut Prefs) {
                 prefs.sub_back = *b;
             }
         }
+        Item::VolumeStep => {
+            if let Some(s) = VOLUME_STEPS.get(index) {
+                prefs.volume_step = *s;
+            }
+        }
+        Item::VolumeBoost => {
+            if let Some(b) = BOOSTS.get(index) {
+                prefs.boost = *b;
+            }
+        }
         _ => {}
     }
 }
@@ -105,6 +128,8 @@ mod tests {
             Item::AudioLanguage,
             Item::SubtitleLanguage,
             Item::SubBackground,
+            Item::VolumeStep,
+            Item::VolumeBoost,
         ] {
             let offered = choices(item, &prefs).unwrap();
             let last = offered.labels.len() - 1;
@@ -114,6 +139,7 @@ mod tests {
         assert_eq!(prefs.open_episode, OpenEpisode::Start);
         assert_eq!(prefs.countdown, None);
         assert_eq!(prefs.subtitle_language.as_deref(), Some("tr"));
+        assert_eq!((prefs.volume_step, prefs.boost), (10, 300));
     }
 
     #[test]

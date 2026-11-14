@@ -49,6 +49,7 @@ const RAISE: i32 = 12;
 pub const BOOST_MAX: i32 = 300;
 pub const BOOST_ON: i32 = 200;
 const BOOST_STEP: i32 = 25;
+pub const BOOSTS: [i32; 9] = [100, 125, 150, 175, 200, 225, 250, 275, 300];
 const EVENER: &str = "acompressor=threshold=0.03:ratio=6:attack=5:release=300:knee=4:makeup=5";
 const LIMITER: &str = "alimiter=limit=0.95:level=disabled";
 
@@ -93,6 +94,14 @@ impl Default for Tune {
     }
 }
 
+pub fn boost_text(boost: i32) -> String {
+    if boost > 100 {
+        format!("{boost}%")
+    } else {
+        "Off".into()
+    }
+}
+
 pub fn speed_text(speed: f64) -> String {
     let text = format!("{speed:.2}");
     format!("{}×", text.trim_end_matches('0').trim_end_matches('.'))
@@ -134,11 +143,7 @@ impl Tune {
     }
 
     pub fn boost_text(&self) -> String {
-        if self.boost_on() {
-            format!("{}%", self.boost)
-        } else {
-            "Off".into()
-        }
+        boost_text(self.boost)
     }
 
     pub fn apply_boost(&self, player: &Player) {

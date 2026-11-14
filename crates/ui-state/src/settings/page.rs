@@ -1,4 +1,5 @@
 use super::SettingsState;
+use super::items::BtDevice;
 use super::items::Category;
 use super::items::Item;
 use super::items::LICENCES;
@@ -6,6 +7,7 @@ use super::items::Page;
 use super::items::PageGroup;
 use super::items::PageRow;
 use super::items::SettingsView;
+use crate::buttons::Button;
 use crate::ext_page;
 use crate::nav::ListNav;
 use crate::prefs::{countdown_text, scale_text};
@@ -19,7 +21,7 @@ pub(super) fn groups_of(
     (networks, wifi): (usize, Option<bool>),
     has_ethernet: bool,
     extensions: (usize, usize),
-    (outputs, bt, dev): (usize, Option<(usize, usize)>, Option<usize>),
+    (outputs, bt, bt_missing, dev): (usize, Option<(usize, usize)>, bool, Option<usize>),
 ) -> Vec<(&'static str, Vec<Item>)> {
     match category {
         Category::Appearance => {
@@ -54,7 +56,11 @@ pub(super) fn groups_of(
             ("Output", (0..outputs).map(Item::Output).collect()),
             (
                 "Bluetooth",
-                bt.map_or_else(Vec::new, |_| vec![Item::BtRadio]),
+                match (bt, bt_missing) {
+                    (Some(_), _) => vec![Item::BtRadio],
+                    (None, true) => vec![Item::BtMissing],
+                    (None, false) => Vec::new(),
+                },
             ),
             (
                 "PAIRED",
@@ -64,7 +70,15 @@ pub(super) fn groups_of(
                 "AVAILABLE",
                 bt.map_or_else(Vec::new, |(_, f)| (0..f).map(Item::BtFound).collect()),
             ),
-            ("PLAYBACK", vec![Item::PauseOnDisconnect]),
+            (
+                "PLAYBACK",
+                vec![
+                    Item::PauseOnDisconnect,
+                    Item::VolumeStep,
+                    Item::VolumeBoost,
+                    Item::AudioEvener,
+                ],
+            ),
         ],
         Category::Network => vec![
             (
@@ -178,6 +192,68 @@ pub(super) fn groups_of(
     }
 }
 
+fn device_row(row: PageRow, item: Item, device: &BtDevice, confirm: bool) -> PageRow {
+    match item {
+        Item::DevButtons => PageRow {
+            icon: "mouse-pointer-click",
+            accent: true,
+            title: "Use its buttons".into(),
+            switch: Some(device.buttons.enabled),
+            ..row
+        },
+        Item::DevButton(i) => {
+            let button = Button::ALL[i];
+            PageRow {
+                icon: button.icon(),
+                title: button.title().into(),
+                value: device.buttons.actions[i].title().into(),
+                chevron: true,
+                locked: !device.buttons.enabled,
+                ..row
+            }
+        }
+        Item::DevDelay => PageRow {
+            icon: "timer",
+            title: "Audio delay".into(),
+            sub: device
+                .latency_ms
+                .map_or_else(String::new, |ms| format!("Detected {ms} ms · compensated")),
+            value: format!("{} ms", device.delay_ms),
+            chevron: true,
+            ..row
+        },
+        Item::DevVolume => PageRow {
+            icon: "volume-2",
+            title: "Volume".into(),
+            slider: Some(f32::from(device.volume) / 100.0),
+            ..row
+        },
+        Item::DevConnect => PageRow {
+            icon: if device.connected { "unplug" } else { "plug" },
+            title: if device.connected {
+                "Disconnect"
+            } else {
+                "Connect"
+            }
+            .into(),
+            trailing_icon: if device.busy { "loader-circle" } else { "" },
+            ..row
+        },
+        Item::DevForget => PageRow {
+            icon: "trash-2",
+            title: if confirm {
+                "Press again to forget this device"
+            } else {
+                "Forget device"
+            }
+            .into(),
+            danger: true,
+            ..row
+        },
+        _ => row,
+    }
+}
+
 impl SettingsState {
     pub fn new(has_backlight: bool, stick_attached: bool) -> Self {
         let mut state = Self {
@@ -186,6 +262,7 @@ impl SettingsState {
             in_page: false,
             items: Vec::new(),
             confirm_forget: false,
+            device: None,
             has_backlight,
             stick_attached,
             networks: 0,
@@ -195,6 +272,7 @@ impl SettingsState {
             repositories: 0,
             outputs: 0,
             bt: None,
+            bt_missing: false,
             dev: None,
             licences: false,
         };
@@ -211,6 +289,14 @@ impl SettingsState {
         self.cat.select(index);
         self.confirm_forget = false;
         self.licences = false;
+        self.device = None;
+        self.lay_out();
+        self.nav = ListNav::new(self.items.len());
+    }
+
+    pub fn open_device(&mut self, address: Option<String>) {
+        self.device = address;
+        self.confirm_forget = false;
         self.lay_out();
         self.nav = ListNav::new(self.items.len());
     }
@@ -238,6 +324,18 @@ impl SettingsState {
         if self.licences && self.category() == Category::About {
             return vec![("LICENCES", (0..LICENCES.len()).map(Item::Licence).collect())];
         }
+        if self.device.is_some() && self.category() == Category::Sound {
+            return vec![
+                (
+                    "BUTTONS",
+                    std::iter::once(Item::DevButtons)
+                        .chain((0..3).map(Item::DevButton))
+                        .collect(),
+                ),
+                ("SOUND", vec![Item::DevDelay, Item::DevVolume]),
+                ("DEVICE", vec![Item::DevConnect, Item::DevForget]),
+            ];
+        }
         groups_of(
             self.category(),
             self.has_backlight,
@@ -245,7 +343,7 @@ impl SettingsState {
             (self.networks, self.wifi_radio),
             self.has_ethernet,
             (self.extensions, self.repositories),
-            (self.outputs, self.bt, self.dev),
+            (self.outputs, self.bt, self.bt_missing, self.dev),
         )
         .into_iter()
         .filter(|(_, items)| !items.is_empty())
@@ -270,10 +368,16 @@ impl SettingsState {
             .bluetooth
             .present
             .then_some((view.bluetooth.paired.len(), view.bluetooth.found.len()));
+        self.bt_missing = !view.bluetooth.firmware_missing.is_empty();
         self.dev = view.developer.then_some(view.dev_paired.len());
         self.lay_out();
         self.nav.resize(self.items.len());
         let mut page = Page {
+            device: view
+                .bluetooth
+                .device
+                .clone()
+                .filter(|_| self.device.is_some()),
             note: view.wifi_note.to_owned(),
             checking: view.checking,
             ..Page::default()
@@ -455,6 +559,21 @@ impl SettingsState {
                 switch: Some(view.bluetooth.powered),
                 ..row
             },
+            Item::BtMissing => PageRow {
+                icon: "bluetooth-off",
+                title: "Bluetooth firmware missing for this adapter".into(),
+                sub: view.bluetooth.firmware_missing.clone(),
+                ..row
+            },
+            Item::DevButtons
+            | Item::DevButton(_)
+            | Item::DevDelay
+            | Item::DevVolume
+            | Item::DevConnect
+            | Item::DevForget => match &view.bluetooth.device {
+                Some(device) => device_row(row, item, device, view.confirm_forget),
+                None => row,
+            },
             Item::WifiRadio => PageRow {
                 icon: "wifi",
                 title: "Wi-Fi".into(),
@@ -518,6 +637,26 @@ impl SettingsState {
                 icon: "circle-pause",
                 title: "Pause when output disconnects".into(),
                 switch: Some(view.pause_on_disconnect),
+                ..row
+            },
+            Item::VolumeStep => PageRow {
+                icon: "volume-1",
+                title: "Volume step".into(),
+                value: format!("{} %", view.prefs.volume_step),
+                chevron: true,
+                ..row
+            },
+            Item::VolumeBoost => PageRow {
+                icon: "volume-x",
+                title: "Volume boost".into(),
+                value: crate::tune::boost_text(view.prefs.boost),
+                chevron: true,
+                ..row
+            },
+            Item::AudioEvener => PageRow {
+                icon: "audio-waveform",
+                title: "Audio evener".into(),
+                switch: Some(view.prefs.evener),
                 ..row
             },
             Item::Developer => PageRow {

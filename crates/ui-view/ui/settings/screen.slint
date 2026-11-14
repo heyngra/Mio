@@ -5,6 +5,7 @@ import { ThemeCards } from "../components/theme-cards.slint";
 import { SettingsFrame, SettingsHeading } from "frame.slint";
 import { ExtensionsHeader } from "extensions.slint";
 import { AccountsHeader } from "accounts.slint";
+import { DeviceHeader } from "device.slint";
 import { SubtitlePreview } from "subtitles.slint";
 
 export component SettingsScreen inherits Rectangle {
@@ -82,7 +83,15 @@ export component SettingsScreen inherits Rectangle {
                 Settings.account-action(i);
             }
         }
-        if Settings.page != 0 && Settings.page != 1 && Settings.page != 2 && Settings.kind != SettingsPageKind.network && Settings.page != 5 && Settings.page != 6 && Settings.page != 7 && Settings.page != 10: SettingsHeading {
+        if Settings.device-name != "": DeviceHeader {
+            name: Settings.device-name;
+            connected: Settings.device-connected;
+            battery: Settings.device-battery;
+            back => {
+                Settings.device-back();
+            }
+        }
+        if Settings.device-name == "" && Settings.page != 0 && Settings.page != 1 && Settings.page != 2 && Settings.kind != SettingsPageKind.network && Settings.page != 5 && Settings.page != 6 && Settings.page != 7 && Settings.page != 10: SettingsHeading {
             text: Settings.heading;
         }
         if Settings.page != 0 && Settings.page != 1 && Settings.page != 2 && Settings.kind != SettingsPageKind.network && Settings.page != 5 && Settings.page != 6 && Settings.page != 7 && Settings.page != 10: Rectangle {

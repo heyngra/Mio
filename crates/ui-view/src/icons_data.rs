@@ -24,6 +24,11 @@ pub(crate) const ICONS: &[(&str, &[u8], bool)] = &[
         include_bytes!("../ui/icons/audio-lines.svg"),
         false,
     ),
+    (
+        "audio-waveform",
+        include_bytes!("../ui/icons/audio-waveform.svg"),
+        false,
+    ),
     ("badge", include_bytes!("../ui/icons/badge.svg"), false),
     ("battery", include_bytes!("../ui/icons/battery.svg"), false),
     (
@@ -279,6 +284,11 @@ pub(crate) const ICONS: &[(&str, &[u8], bool)] = &[
     ),
     ("moon", include_bytes!("../ui/icons/moon.svg"), false),
     (
+        "mouse-pointer-click",
+        include_bytes!("../ui/icons/mouse-pointer-click.svg"),
+        false,
+    ),
+    (
         "move-vertical",
         include_bytes!("../ui/icons/move-vertical.svg"),
         false,
@@ -293,6 +303,7 @@ pub(crate) const ICONS: &[(&str, &[u8], bool)] = &[
     ("pencil", include_bytes!("../ui/icons/pencil.svg"), false),
     ("pill", include_bytes!("../ui/icons/pill.svg"), false),
     ("play", include_bytes!("../ui/icons/play.svg"), false),
+    ("plug", include_bytes!("../ui/icons/plug.svg"), false),
     ("plus", include_bytes!("../ui/icons/plus.svg"), false),
     ("power", include_bytes!("../ui/icons/power.svg"), false),
     ("puzzle", include_bytes!("../ui/icons/puzzle.svg"), false),
@@ -384,6 +395,7 @@ pub(crate) const ICONS: &[(&str, &[u8], bool)] = &[
     ("tv", include_bytes!("../ui/icons/tv.svg"), false),
     ("undo-2", include_bytes!("../ui/icons/undo-2.svg"), false),
     ("unlink", include_bytes!("../ui/icons/unlink.svg"), false),
+    ("unplug", include_bytes!("../ui/icons/unplug.svg"), false),
     ("upload", include_bytes!("../ui/icons/upload.svg"), false),
     ("usb", include_bytes!("../ui/icons/usb.svg"), false),
     (

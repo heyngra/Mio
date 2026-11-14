@@ -3800,6 +3800,7 @@ dependencies = [
  "mio-http",
  "mio-util",
  "pipewire",
+ "tempfile",
  "windows-sys 0.61.2",
  "zbus",
 ]

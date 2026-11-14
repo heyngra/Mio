@@ -55,7 +55,7 @@ impl App {
         model
     }
 
-    pub(super) fn stream_show(&self) -> Option<(i64, u32, &mio_anilist::Show)> {
+    pub(crate) fn stream_show(&self) -> Option<(i64, u32, &mio_anilist::Show)> {
         let playing = self.live.playing.as_ref().filter(|p| p.stream)?;
         let (id, episode) = playing.key.parse_al()?;
         let show = self.meta.data.by_id(id)?;

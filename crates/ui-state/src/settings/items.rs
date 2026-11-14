@@ -1,3 +1,4 @@
+use crate::buttons::DeviceButtons;
 use crate::data_state::DataState;
 use crate::prefs::Prefs;
 use crate::screen::Action;
@@ -68,10 +69,20 @@ pub enum Item {
     Volume,
     Output(usize),
     PauseOnDisconnect,
+    VolumeStep,
+    VolumeBoost,
+    AudioEvener,
     Developer,
     DevControl,
     DevPaired(usize),
     BtRadio,
+    BtMissing,
+    DevButtons,
+    DevButton(usize),
+    DevDelay,
+    DevVolume,
+    DevConnect,
+    DevForget,
     WifiRadio,
     BtPaired(usize),
     BtFound(usize),
@@ -129,6 +140,7 @@ pub enum Item {
 pub enum Outcome {
     PrefsChanged,
     Choose(Item),
+    Device(DevicePick),
     Action(Action),
     Network(usize),
     Output(usize),
@@ -165,6 +177,8 @@ pub struct BtView {
     pub searching: bool,
     pub paired: Vec<BtRow>,
     pub found: Vec<BtRow>,
+    pub firmware_missing: String,
+    pub device: Option<BtDevice>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -172,6 +186,29 @@ pub enum Adjusted {
     Nothing,
     Prefs,
     Brightness(i32),
+    Device(DevicePick, i32),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DevicePick {
+    Buttons,
+    Button(usize),
+    Delay,
+    Volume,
+    Connect,
+    Forget,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct BtDevice {
+    pub name: String,
+    pub connected: bool,
+    pub busy: bool,
+    pub battery: Option<u8>,
+    pub buttons: DeviceButtons,
+    pub delay_ms: i32,
+    pub latency_ms: Option<u32>,
+    pub volume: u8,
 }
 
 pub struct SettingsView<'a> {
@@ -270,6 +307,7 @@ pub struct PageGroup {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Page {
+    pub device: Option<BtDevice>,
     pub cards: bool,
     pub groups: Vec<PageGroup>,
     pub note: String,

@@ -3,6 +3,7 @@ import { ThemeCards } from "../../../crates/ui-view/ui/components/theme-cards.sl
 import { SettingsFrame, SettingsHeading } from "../../../crates/ui-view/ui/settings/frame.slint";
 import { ExtensionsHeader } from "../../../crates/ui-view/ui/settings/extensions.slint";
 import { AccountsHeader, AccountData } from "../../../crates/ui-view/ui/settings/accounts.slint";
+import { DeviceHeader } from "../../../crates/ui-view/ui/settings/device.slint";
 
 export component AppearanceScreen inherits SettingsFrame {
     in property <[ThemeSwatch]> swatches;
@@ -62,5 +63,20 @@ export component AccountsScreen inherits SettingsFrame {
         account-action(i) => {
             root.account-action(i);
         }
+    }
+}
+
+export component SoundDeviceScreen inherits SettingsFrame {
+    in property <string> name;
+    in property <bool> connected;
+    in property <string> battery;
+    active: 3;
+    DeviceHeader {
+        name: root.name;
+        connected: root.connected;
+        battery: root.battery;
+    }
+    Rectangle {
+        height: 16px;
     }
 }

@@ -14,6 +14,48 @@ pub fn adapter_present() -> bool {
     std::fs::read_dir("/sys/class/bluetooth").is_ok_and(|mut d| d.next().is_some())
 }
 
+pub fn firmware_missing() -> Option<String> {
+    if adapter_present() {
+        return None;
+    }
+    usb_adapter(std::path::Path::new("/sys/bus/usb/devices"))
+}
+
+fn usb_adapter(devices: &std::path::Path) -> Option<String> {
+    let read = |path: std::path::PathBuf| {
+        std::fs::read_to_string(path)
+            .map(|s| s.trim().to_owned())
+            .unwrap_or_default()
+    };
+    std::fs::read_dir(devices)
+        .ok()?
+        .flatten()
+        .find_map(|entry| {
+            let interface = entry.path();
+            let class = [
+                "bInterfaceClass",
+                "bInterfaceSubClass",
+                "bInterfaceProtocol",
+            ]
+            .map(|f| read(interface.join(f)));
+            if class != ["e0", "01", "01"] {
+                return None;
+            }
+            let device = interface.join("..");
+            let product = read(device.join("product"));
+            let name = if product.is_empty() {
+                "Bluetooth adapter".to_owned()
+            } else {
+                product
+            };
+            Some(format!(
+                "{name} · {}:{}",
+                read(device.join("idVendor")),
+                read(device.join("idProduct"))
+            ))
+        })
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeviceKind {
     Headphones,
@@ -183,6 +225,57 @@ mod tests {
         assert_eq!(kind_of(None, "audio-headset"), DeviceKind::Headset);
         assert_eq!(kind_of(Some(0x240418), ""), DeviceKind::Headphones);
         assert_eq!(kind_of(Some(0x240414), ""), DeviceKind::Speaker);
+    }
+
+    #[test]
+    fn a_bluetooth_usb_interface_names_its_adapter() {
+        let dir = tempfile::tempdir().unwrap();
+        let device = dir.path().join("1-7");
+        let interface = device.join("1-7.1.0");
+        std::fs::create_dir_all(&interface).unwrap();
+        for (file, value) in [
+            (
+                "bInterfaceClass",
+                "e0
+",
+            ),
+            (
+                "bInterfaceSubClass",
+                "01
+",
+            ),
+            (
+                "bInterfaceProtocol",
+                "01
+",
+            ),
+        ] {
+            std::fs::write(interface.join(file), value).unwrap();
+        }
+        std::fs::write(
+            device.join("idVendor"),
+            "0a5c
+",
+        )
+        .unwrap();
+        std::fs::write(
+            device.join("idProduct"),
+            "6412
+",
+        )
+        .unwrap();
+        assert_eq!(
+            usb_adapter(&device).as_deref(),
+            Some("Bluetooth adapter · 0a5c:6412")
+        );
+        std::fs::write(
+            device.join("product"),
+            "BCM4350
+",
+        )
+        .unwrap();
+        assert_eq!(usb_adapter(&device).as_deref(), Some("BCM4350 · 0a5c:6412"));
+        assert_eq!(usb_adapter(&interface), None);
     }
 
     #[test]
