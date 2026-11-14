@@ -24,7 +24,7 @@ until text:Shadow
 key esc
 until !text:Shadow
 tap 267 300
-until "text:Pause when output disconnects"
+until "text:Pause when output disconnects" "text:Volume step" "text:Audio evener"
 tap 1361 300
 tap 1361 300
 tap 267 356
