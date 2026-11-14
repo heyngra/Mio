@@ -35,6 +35,7 @@ use crate::wifi_screen::{self, NetAction};
 use crate::{AppWindow, ScreenView};
 
 mod accountsui;
+mod bitlockerui;
 mod bluetooth;
 mod browse;
 mod cardmenu;
@@ -495,6 +496,7 @@ pub struct App {
     schedule: schedule::ScheduleState,
     ext: extensionsui::ExtState,
     shares: sharesui::SharesUi,
+    bitlocker: bitlockerui::BitlockerUi,
     aliases: Arc<mio_store::AliasStore>,
     accounts: accountsui::AccountsState,
     vpn: vpn::VpnUi,
@@ -617,10 +619,12 @@ impl App {
         let data_dir = self.store.data_dir().filter(|_| self.data.on_stick());
         self.files.places_scanning = true;
         let generation = self.files.places_gen.bump();
+        let keys = self.saved_bitlocker_keys();
         std::thread::spawn(move || {
             if let Err(e) = drives::mount_host_drives_readonly() {
                 eprintln!("mio: mounting drives failed: {e:#}");
             }
+            bitlockerui::unlock_remembered(&keys);
             let places = drives::places();
             let usage = data_dir.as_deref().map(drives::saved_data_usage);
             post(move |app| {

@@ -1,0 +1,228 @@
+import { Theme } from "../theme.slint";
+import { DialogCard } from "../components/dialog.slint";
+import { Button } from "../components/button.slint";
+import { Chip } from "../components/chip.slint";
+import { Icon } from "../components/icon.slint";
+import { FocusRing } from "../components/focus-ring.slint";
+import { FilterSeg } from "../components/seg.slint";
+import { FilterItem } from "../types.slint";
+import { Icons } from "../icons.slint";
+
+export component UnlockDriveModal inherits Rectangle {
+    in property <string> title;
+    in property <string> detail;
+    in property <bool> recovery;
+    in property <string> text;
+    in property <string> counter;
+    in property <bool> remember;
+    in property <string> error;
+    in property <bool> busy;
+    in property <bool> ready;
+    in property <bool> osk;
+    in property <int> focused: -1;
+    callback mode-picked(int);
+    callback field-tapped();
+    callback remember-chip();
+    callback cancel();
+    callback unlock();
+
+    private property <length> pad: 32px;
+    private property <length> field-y: 274px;
+    private property <length> chip-y: root.field-y + 56px + 16px;
+    private property <length> error-y: root.chip-y + 40px + 16px;
+    private property <length> buttons-y: root.error != "" ? root.error-y + 24px + 24px : root.chip-y + 40px + 28px;
+    private property <length> card-h: root.buttons-y + 52px + root.pad;
+    private property <length> centered: (root.height - root.card-h) / 2;
+    private property <image> no-icon;
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: Theme.scrim;
+        TouchArea {
+            clicked => {
+                root.cancel();
+            }
+        }
+    }
+    DialogCard {
+        x: (parent.width - self.width) / 2;
+        y: root.osk ? max(16px, min(root.centered, root.height - 412.8px - 16px - root.chip-y)) : root.centered;
+        width: 720px;
+        height: root.card-h;
+        TouchArea { }
+        Rectangle {
+            x: root.pad;
+            y: root.pad;
+            width: 72px;
+            height: 72px;
+            border-radius: 18px;
+            background: Theme.warn.with-alpha(0.18);
+            Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                source: Icons.lock;
+                tint: Theme.warn;
+                size: 32px;
+            }
+        }
+        Text {
+            x: root.pad;
+            y: 124px;
+            width: parent.width - 2 * root.pad;
+            height: 32.4px;
+            text: root.title;
+            color: Theme.text;
+            font-size: 24px;
+            font-weight: 700;
+            letter-spacing: -0.2px;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            x: root.pad;
+            y: 162px;
+            width: parent.width - 2 * root.pad;
+            height: 21.6px;
+            text: root.detail;
+            color: Theme.dim;
+            font-size: Theme.font;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        FilterSeg {
+            x: root.pad;
+            y: 206px;
+            items: [{ label: @tr("Password") }, { label: @tr("Recovery key") }];
+            current: root.recovery ? 1 : 0;
+            focused: root.focused == 0 ? (root.recovery ? 1 : 0) : -1;
+            picked(i) => {
+                root.mode-picked(i);
+            }
+        }
+        box := Rectangle {
+            x: root.pad;
+            y: root.field-y;
+            width: parent.width - 2 * root.pad;
+            height: 56px;
+            border-radius: 16px;
+            background: root.focused == 1 ? Theme.surface : Theme.surface-2;
+            border-width: root.focused == 1 ? 2px : 1px;
+            border-color: root.error != "" ? Theme.danger : root.focused == 1 ? Theme.accent : Theme.line;
+            private property <length> lead: 18px + 20px + 12px;
+            Icon {
+                x: 18px;
+                y: (parent.height - self.height) / 2;
+                source: root.recovery ? Icons.key-round : Icons.lock;
+                tint: Theme.dim;
+                size: 20px;
+            }
+            count := Text {
+                x: parent.width - self.width - 18px;
+                width: self.preferred-width;
+                height: parent.height;
+                text: root.counter;
+                color: Theme.dim;
+                font-size: 15px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            value := Text {
+                x: box.lead;
+                width: count.x - box.lead - 12px;
+                height: parent.height;
+                text: root.text != "" ? root.text : root.recovery ? @tr("Recovery key") : @tr("Password");
+                color: root.text != "" ? Theme.text : Theme.faint;
+                font-size: root.recovery && root.text != "" ? 15px : 17px;
+                letter-spacing: root.text != "" && !root.recovery ? 2px : 0px;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            if root.focused == 1: Rectangle {
+                x: box.lead + (root.text != "" ? min(value.preferred-width, value.width) + 2px : 0px);
+                y: (parent.height - self.height) / 2;
+                width: 2px;
+                height: 24px;
+                background: Theme.accent;
+            }
+            TouchArea {
+                clicked => {
+                    root.field-tapped();
+                }
+            }
+        }
+        HorizontalLayout {
+            x: root.pad;
+            y: root.chip-y;
+            width: parent.width - 2 * root.pad;
+            height: 40px;
+            alignment: start;
+            Chip {
+                text: @tr("Remember on this stick");
+                icon: Icons.usb;
+                icon-size: 16px;
+                on: root.remember;
+                FocusRing {
+                    active: root.focused == 2;
+                    radius: 20px;
+                }
+                clicked => {
+                    root.remember-chip();
+                }
+            }
+        }
+        if root.error != "": HorizontalLayout {
+            x: root.pad + 2px;
+            y: root.error-y;
+            width: parent.width - 2 * root.pad;
+            height: 24px;
+            spacing: 8px;
+            alignment: start;
+            Rectangle {
+                width: 20px;
+                Icon {
+                    y: (parent.height - self.height) / 2;
+                    source: Icons.triangle-alert;
+                    tint: Theme.danger;
+                    size: 20px;
+                }
+            }
+            Text {
+                text: root.error;
+                color: Theme.danger;
+                font-size: 16px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+        }
+        HorizontalLayout {
+            x: root.pad;
+            y: root.buttons-y;
+            width: parent.width - 2 * root.pad;
+            height: 52px;
+            spacing: 12px;
+            alignment: end;
+            Button {
+                text: @tr("Cancel");
+                kind: "ghost";
+                focused: root.focused == 3;
+                clicked => {
+                    root.cancel();
+                }
+            }
+            Button {
+                text: @tr("Unlock");
+                icon: root.busy ? Icons.loader : root.no-icon;
+                icon-spin: root.busy;
+                kind: "primary";
+                enabled: root.ready || root.busy;
+                focused: root.focused == 4;
+                clicked => {
+                    root.unlock();
+                }
+            }
+        }
+    }
+}

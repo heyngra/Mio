@@ -138,6 +138,59 @@ pub fn saved_data_usage(dir: &Path) -> (u64, Option<f32>) {
     (used, share)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnlockError {
+    WrongKey,
+    Unreadable,
+}
+
+pub fn unlock(device: &Path, key: &str) -> Result<(), UnlockError> {
+    #[cfg(target_os = "linux")]
+    {
+        linux::unlock(device, key)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (device, key);
+        Err(UnlockError::Unreadable)
+    }
+}
+
+pub fn lock(mount: &Path) -> Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        linux::lock(mount)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        anyhow::bail!("{} is not an opened BitLocker drive", mount.display())
+    }
+}
+
+pub fn bitlocker_volume(mount: &Path) -> Option<PathBuf> {
+    #[cfg(target_os = "linux")]
+    {
+        linux::bitlocker_volume(mount)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = mount;
+        None
+    }
+}
+
+pub fn volume_id(device: &Path) -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        linux::volume_id(device)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = device;
+        None
+    }
+}
+
 pub fn mount_host_drives_readonly() -> Result<Vec<Place>> {
     #[cfg(target_os = "linux")]
     {

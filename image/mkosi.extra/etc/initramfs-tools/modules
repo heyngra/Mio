@@ -7,3 +7,8 @@ nls_ascii
 usb_storage
 uas
 xhci_pci
+mmc_block
+sdhci_pci
+sdhci_acpi
+rtsx_pci_sdmmc
+rtsx_usb_sdmmc

@@ -1,7 +1,8 @@
 use std::collections::HashSet;
 use std::fs;
-use std::path::Path;
-use std::process::Command;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 
@@ -11,12 +12,14 @@ use mio_util::mountinfo::Mount;
 use super::lsblk::{self, BlockDev};
 use super::select::{
     BootSector, MountSpec, boot_sector, holds_windows, is_host_efi_partition,
-    is_recovery_partition, locked_place, mount_spec, select_locked, select_mountable,
+    is_recovery_partition, locked_place, mount_spec, open_failure, select_locked, select_mountable,
     unique_dir_name,
 };
-use super::{MOUNT_ROOT, Place, filesystem_name};
+use super::{MOUNT_ROOT, Place, UnlockError, filesystem_name};
 
-const BITLOCKER_ROOT: &str = "/run/mio/bitlocker";
+const MAPPER_DIR: &str = "/dev/mapper/";
+const MAPPER_PREFIX: &str = "mio-bitlk-";
+const CLEAR_KEY_PROBE: &str = "\n";
 
 fn read_boot_sector(device: &str) -> BootSector {
     use std::io::Read;
@@ -27,39 +30,124 @@ fn read_boot_sector(device: &str) -> BootSector {
     }
 }
 
-fn opened_bitlocker(dev: &BlockDev) -> std::path::PathBuf {
-    Path::new(BITLOCKER_ROOT)
-        .join(&dev.name)
-        .join("dislocker-file")
+fn cryptsetup(args: &[&str]) -> bool {
+    Command::new("cryptsetup")
+        .args(args)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
 }
 
-fn open_clear_key(dev: &BlockDev) -> Result<std::path::PathBuf> {
-    let image = opened_bitlocker(dev);
-    if image.exists() {
-        return Ok(image);
-    }
-    let dir = image
-        .parent()
-        .context("no directory for the BitLocker image")?;
-    fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
-    let output = Command::new("dislocker-fuse")
-        .args(["--readonly", "--clearkey", "-V"])
-        .arg(&dev.path)
-        .arg("--")
-        .arg(dir)
+fn has_clear_key(device: &str) -> bool {
+    Command::new("cryptsetup")
+        .args(["bitlkDump", device])
         .output()
-        .context("cannot run dislocker")?;
-    if !output.status.success() || !image.exists() {
-        let _ = fs::remove_dir(dir);
-        bail!(
-            "no clear key: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("clear key"))
+}
+
+fn mapper_name(device: &Path) -> Option<String> {
+    Some(format!("{MAPPER_PREFIX}{}", device.file_name()?.to_str()?))
+}
+
+fn open_bitlocker(device: &Path, key: &str) -> Result<(), UnlockError> {
+    let path = device.to_str().ok_or(UnlockError::Unreadable)?;
+    let name = mapper_name(device).ok_or(UnlockError::Unreadable)?;
+    let mut child = Command::new("cryptsetup")
+        .args([
+            "open",
+            "--type",
+            "bitlk",
+            "--readonly",
+            "--key-file=-",
+            path,
+            &name,
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|_| UnlockError::Unreadable)?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(key.as_bytes());
     }
-    Ok(image)
+    let output = child
+        .wait_with_output()
+        .map_err(|_| UnlockError::Unreadable)?;
+    if output.status.success() {
+        return Ok(());
+    }
+    eprintln!(
+        "mio-sources: cannot open {path}: {}",
+        String::from_utf8_lossy(&output.stderr).trim()
+    );
+    Err(open_failure(output.status.code(), || {
+        cryptsetup(&["isBitlk", path])
+    }))
+}
+
+fn mapper_of(mount: &Path) -> Option<String> {
+    mio_util::mountinfo::read()
+        .into_iter()
+        .find(|m| Path::new(&m.point) == mount)
+        .map(|m| m.source)
+        .and_then(|source| Some(source.strip_prefix(MAPPER_DIR)?.to_owned()))
+        .filter(|name| name.starts_with(MAPPER_PREFIX))
+}
+
+pub(super) fn bitlocker_volume(mount: &Path) -> Option<PathBuf> {
+    let mapper = mapper_of(mount)?;
+    Some(Path::new("/dev").join(mapper.strip_prefix(MAPPER_PREFIX)?))
+}
+
+pub(super) fn volume_id(device: &Path) -> Option<String> {
+    fs::read_dir("/dev/disk/by-partuuid")
+        .ok()?
+        .flatten()
+        .find(|e| fs::canonicalize(e.path()).ok().as_deref() == Some(device))
+        .and_then(|e| e.file_name().to_str().map(str::to_ascii_lowercase))
+}
+
+pub(super) fn unlock(device: &Path, key: &str) -> Result<(), UnlockError> {
+    let mapper = mapper_name(device).ok_or(UnlockError::Unreadable)?;
+    open_bitlocker(device, key)?;
+    let _ = mount_all();
+    let source = format!("{MAPPER_DIR}{mapper}");
+    if mio_util::mountinfo::read()
+        .iter()
+        .any(|m| m.source == source)
+    {
+        return Ok(());
+    }
+    cryptsetup(&["close", &mapper]);
+    Err(UnlockError::Unreadable)
+}
+
+pub(super) fn lock(mount: &Path) -> Result<()> {
+    let mapper = mapper_of(mount).context("not an opened BitLocker drive")?;
+    let status = Command::new("umount")
+        .arg(mount)
+        .status()
+        .context("cannot run umount")?;
+    if !status.success() {
+        bail!("cannot unmount {}", mount.display());
+    }
+    let _ = fs::remove_dir(mount);
+    if !cryptsetup(&["close", &mapper]) {
+        bail!("cannot close {mapper}");
+    }
+    Ok(())
 }
 
 pub(super) fn mount_all() -> Result<Vec<Place>> {
+    for dev in select_locked(&lsblk::read()?) {
+        if read_boot_sector(&dev.path) == BootSector::Ntfs || !has_clear_key(&dev.path) {
+            continue;
+        }
+        if open_bitlocker(Path::new(&dev.path), CLEAR_KEY_PROBE).is_err() {
+            eprintln!("mio-sources: {} stays locked", dev.path);
+        }
+    }
     let devs = lsblk::read()?;
 
     let mut used: HashSet<String> = mio_util::mountinfo::read()
@@ -75,40 +163,13 @@ pub(super) fn mount_all() -> Result<Vec<Place>> {
     fs::create_dir_all(MOUNT_ROOT).with_context(|| format!("cannot create {MOUNT_ROOT}"))?;
 
     let mut mountable = select_mountable(&devs);
-    let mut images = Vec::new();
-    for dev in select_locked(&devs) {
-        match read_boot_sector(&dev.path) {
-            BootSector::Ntfs => mountable.extend(mount_spec("ntfs").map(|spec| (dev, spec))),
-            BootSector::BitLocker | BootSector::Other => match open_clear_key(dev) {
-                Ok(image) => images.push((dev, image)),
-                Err(e) => eprintln!("mio-sources: {} stays locked: {e}", dev.path),
-            },
-        }
-    }
+    mountable.extend(
+        select_locked(&devs)
+            .into_iter()
+            .filter(|dev| read_boot_sector(&dev.path) == BootSector::Ntfs)
+            .filter_map(|dev| Some((dev, mount_spec("ntfs")?))),
+    );
     let mut places = Vec::new();
-    for (dev, image) in images {
-        let dir_name = unique_dir_name(dev, &used);
-        let dir = Path::new(MOUNT_ROOT).join(&dir_name);
-        if fs::create_dir_all(&dir).is_err() {
-            continue;
-        }
-        let Some(spec) = mount_spec("ntfs") else {
-            continue;
-        };
-        match mount_readonly(&image.to_string_lossy(), &dir, &spec) {
-            Ok(()) => {
-                used.insert(dir_name.to_lowercase());
-                places.push(mounted_place(dev, dir_name, dir));
-            }
-            Err(e) => {
-                eprintln!(
-                    "mio-sources: cannot mount the opened BitLocker {}: {e}",
-                    dev.path
-                );
-                let _ = fs::remove_dir(&dir);
-            }
-        }
-    }
     for (dev, spec) in mountable {
         let dir_name = unique_dir_name(dev, &used);
         let dir = Path::new(MOUNT_ROOT).join(&dir_name);
@@ -219,7 +280,7 @@ pub(super) fn describe(places: &mut Vec<Place>, mounts: &[Mount], devs: &[BlockD
 pub(super) fn locked(devs: &[BlockDev]) -> Vec<Place> {
     select_locked(devs)
         .into_iter()
-        .filter(|d| !opened_bitlocker(d).exists() && read_boot_sector(&d.path) != BootSector::Ntfs)
+        .filter(|d| read_boot_sector(&d.path) != BootSector::Ntfs)
         .map(|d| locked_place(d, holds_windows(d, devs)))
         .collect()
 }

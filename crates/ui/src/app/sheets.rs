@@ -69,6 +69,9 @@ impl App {
         if self.sheet() == OverlayKind::NetworkShare {
             self.share_form_closed();
         }
+        if self.sheet() == OverlayKind::UnlockDrive {
+            self.unlock_form_closed();
+        }
         if let Some(ui) = self.ui() {
             ui.global::<Overlay>().set_open(OverlayKind::None);
         }
@@ -80,6 +83,7 @@ impl App {
             OverlayKind::AddTorrent => self.torrent_osk_typed(text),
             OverlayKind::Repository => self.extension_osk_typed(text),
             OverlayKind::NetworkShare => self.share_osk_typed(text),
+            OverlayKind::UnlockDrive => self.unlock_osk_typed(text),
             _ => {}
         }
     }
@@ -89,6 +93,7 @@ impl App {
             OverlayKind::AddTorrent => self.torrent_osk_close(),
             OverlayKind::Repository => self.extension_osk_close(),
             OverlayKind::NetworkShare => self.share_osk_close(),
+            OverlayKind::UnlockDrive => self.unlock_osk_close(),
             _ => {}
         }
     }
@@ -329,6 +334,9 @@ impl App {
         }
         if open == OverlayKind::NetworkShare {
             return self.input_share_form(input);
+        }
+        if open == OverlayKind::UnlockDrive {
+            return self.input_unlock_form(input);
         }
         if open == OverlayKind::Find {
             return self.input_find(input);
