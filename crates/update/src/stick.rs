@@ -35,6 +35,11 @@ fn partuuid(dev: &Path) -> Option<String> {
         })
 }
 
+pub fn has_slot_b() -> bool {
+    let disk = |label| by_label(label).and_then(|dev| disk_of(&dev));
+    disk("root-a").is_some_and(|a| disk("root-b") == Some(a))
+}
+
 fn wipe_start(dev: &Path) -> Result<()> {
     let mut f = OpenOptions::new().write(true).open(dev)?;
     f.write_all(&vec![0u8; 1 << 20])?;

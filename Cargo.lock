@@ -3856,6 +3856,7 @@ dependencies = [
  "mio-store",
  "mio-system",
  "mio-torrent",
+ "mio-update",
  "mio-util",
  "serde_json",
 ]

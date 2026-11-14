@@ -1,0 +1,66 @@
+import { Theme } from "../../../crates/ui-view/ui/theme.slint";
+import { Icons } from "../../../crates/ui-view/ui/icons.slint";
+import { Rail, RailItem } from "../../../crates/ui-view/ui/shell/rail.slint";
+import { Status } from "../../../crates/ui-view/ui/shell/status.slint";
+import { UpdatesScreen } from "../components/settings-pages.slint";
+
+export component Preview inherits Window {
+    background: Theme.bg;
+    default-font-family: Theme.font-family;
+
+    Rail {
+        x: 0px;
+        y: 0px;
+        width: 92px;
+        height: 864px;
+        active: RailItem.settings;
+        torrents: 1;
+        show-schedule: true;
+        show-torrents: true;
+    }
+
+    UpdatesScreen {
+        x: 92px;
+        y: 0px;
+        width: 1444px;
+        height: 864px;
+        updates-badge: "1";
+        key-stop: 1;
+        nav-focused: false;
+        card: {
+            look: "new", icon: Icons.download, eyebrow: "New version", title: "Mio 0.5.0",
+            sub: "412 MB · released 12 Nov 2026", bar: 2, fraction: 1,
+            status: "Downloaded and checked", bullets: ["Speed menu and sleep timer in the player", "SFTP shares in Files", "Gamepad support"],
+            main: "Restart to update", main-icon: Icons.rotate-cw, main-primary: true, main-id: 1, later-id: 0, notes-id: 2,
+        };
+        groups: [
+            { title: "THIS STICK", rows: [
+                { id: 3, title: "Mio version", icon: Icons.info, sub: "Checked 5 minutes ago", value: "0.4.2", button-text: "Check now", button-icon: Icons.refresh-cw, button-opacity: 1, divider: true },
+                { id: 4, title: "Check automatically", icon: Icons.refresh-cw, switch-state: 2, divider: true },
+                { id: 5, title: "Download automatically", icon: Icons.download, switch-state: 2, divider: true },
+                { id: 6, title: "Previous version", icon: Icons.history, sub: "0.4.1 · installed 2 Nov 2026", button-text: "Roll back", button-opacity: 1, divider: false }
+            ] },
+        ];
+    }
+
+    status-bar := Rectangle {
+        x: 0px;
+        y: 16px;
+        width: 1536px;
+        height: 44px;
+        Status {
+            x: 1536px - self.pill-width - 20px;
+            y: 0px;
+            data: {
+                speed: "",
+                not-saving: false,
+                volume-icon: Icons.volume-2,
+                wifi-icon: Icons.wifi,
+                battery-icon: Icons.battery-full,
+                battery-text: "78%",
+                battery-low: false,
+                time: "21:42",
+            };
+        }
+    }
+}

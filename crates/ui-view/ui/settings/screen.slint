@@ -7,6 +7,7 @@ import { ExtensionsHeader } from "extensions.slint";
 import { AccountsHeader } from "accounts.slint";
 import { DeviceHeader } from "device.slint";
 import { SubtitlePreview } from "subtitles.slint";
+import { UpdatesHeader } from "updates.slint";
 
 export component SettingsScreen inherits Rectangle {
     if Settings.kind == SettingsPageKind.network: NetworkScreen {
@@ -72,6 +73,13 @@ export component SettingsScreen inherits Rectangle {
             }
             add-repository => {
                 Settings.row-picked(1);
+            }
+        }
+        if Settings.kind == SettingsPageKind.updates: UpdatesHeader {
+            card: Settings.update-card;
+            key-stop: Settings.key-stop;
+            picked(id) => {
+                Settings.row-picked(id);
             }
         }
         if Settings.kind == SettingsPageKind.accounts: AccountsHeader {

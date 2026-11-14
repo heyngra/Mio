@@ -36,6 +36,7 @@ pub enum BrowseMode {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
+    Update(crate::updates::UpdateAction),
     Play {
         path: PathBuf,
         series: Option<usize>,

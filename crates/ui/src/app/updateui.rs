@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::time::Duration;
 
 use mio_system::Power;
@@ -40,6 +41,20 @@ fn mib(bytes: u64) -> u64 {
     bytes.div_ceil(1 << 20)
 }
 
+pub(super) fn backup_before_update(mount: Option<PathBuf>) -> anyhow::Result<()> {
+    let Some(m) = mount else {
+        return Ok(());
+    };
+    match mio_update::backup_data(&m) {
+        Err(e) if mio_update::is_out_of_space(&e) => {
+            eprintln!("mio: no room for a backup of the saved data, updating without one: {e:#}");
+            mio_update::drop_backup(&m);
+            Ok(())
+        }
+        other => other,
+    }
+}
+
 impl App {
     pub(super) fn check_boot(&mut self) {
         if !cfg!(target_os = "linux") {
@@ -64,6 +79,7 @@ impl App {
 
     fn trial_started(&mut self) {
         self.update_status(RemoteState::Trial);
+        self.releases_trial(true);
         self.updates
             .trial_timer
             .start(TimerMode::SingleShot, GOOD_AFTER, || {
@@ -88,6 +104,7 @@ impl App {
             Ok(()) => {
                 status.set(RemoteState::Kept);
                 eprintln!("mio: this update is kept");
+                post(|app| app.releases_trial(false));
             }
             Err(e) => eprintln!("mio: cannot keep this update: {e:#}"),
         });
@@ -173,37 +190,46 @@ impl App {
         let Some(request) = self.updates.request.take() else {
             return;
         };
+        let mount = self.update_backup_mount();
+        self.before_install();
+        self.begin_install();
         let status = self.updates.status.clone();
-        status.set(RemoteState::Installing(0));
-        self.save_before_power();
-        let mount = (self.data == DataState::Stick)
+        std::thread::spawn(move || {
+            let result = backup_before_update(mount).and_then(|()| {
+                let mut last = 0;
+                mio_update::install_on_stick(&request.url, &request.manifest, &mut |p| {
+                    let pct = overall(p);
+                    if pct != last {
+                        last = pct;
+                        status.set(RemoteState::Installing(pct));
+                        post(move |app| app.update_progress(pct));
+                    }
+                })
+            });
+            post(move |app| app.update_finished(result.map_err(|e| format!("{e:#}"))));
+        });
+    }
+
+    pub(super) fn updates_busy(&self) -> bool {
+        self.updates.status.get().busy() || self.updates.request.is_some()
+    }
+
+    pub(super) fn update_backup_mount(&self) -> Option<PathBuf> {
+        (self.data == DataState::Stick)
             .then(|| self.stick.as_ref().map(|s| s.mount.clone()))
-            .flatten();
+            .flatten()
+    }
+
+    pub(super) fn begin_install(&mut self) {
+        self.update_status(RemoteState::Installing(0));
+        self.save_before_power();
         self.updates.hidden = false;
         self.update_progress(0);
-        std::thread::spawn(move || {
-            let result = mount
-                .map_or(Ok(()), |m| match mio_update::backup_data(&m) {
-                    Err(e) if mio_update::is_out_of_space(&e) => {
-                        eprintln!("mio: no room for a backup of the saved data, updating without one: {e:#}");
-                        mio_update::drop_backup(&m);
-                        Ok(())
-                    }
-                    other => other,
-                })
-                .and_then(|()| {
-                    let mut last = 0;
-                    mio_update::install_on_stick(&request.url, &request.manifest, &mut |p| {
-                        let pct = overall(p);
-                        if pct != last {
-                            last = pct;
-                            status.set(RemoteState::Installing(pct));
-                            post(move |app| app.update_progress(pct));
-                        }
-                    })
-                });
-            post(move |app| app.update_finished(result.map(|_| ()).map_err(|e| format!("{e:#}"))));
-        });
+    }
+
+    pub(super) fn install_progress(&mut self, pct: u8) {
+        self.update_status(RemoteState::Installing(pct));
+        self.update_progress(pct);
     }
 
     fn update_progress(&mut self, pct: u8) {
@@ -239,7 +265,7 @@ impl App {
         self.updates.hidden = true;
     }
 
-    fn update_finished(&mut self, result: Result<(), String>) {
+    pub(super) fn update_finished(&mut self, result: Result<(), String>) {
         self.updates.percent = None;
         self.overlays.close_modal(PROGRESS);
         match result {
@@ -285,7 +311,7 @@ impl App {
         if !url.starts_with("http://") && !url.starts_with("https://") {
             return serde_json::json!({ "error": "the url must be http or https" });
         }
-        if self.updates.status.get().busy() || self.updates.request.is_some() {
+        if self.updates_busy() || self.releases_downloading() {
             return serde_json::json!({ "error": "another update is waiting or running" });
         }
         self.updates.status.set(RemoteState::Waiting);

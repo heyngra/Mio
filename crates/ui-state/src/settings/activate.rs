@@ -6,6 +6,7 @@ use super::items::Item;
 use super::items::Outcome;
 use crate::prefs::Prefs;
 use crate::screen::Action;
+use crate::updates::UpdateAction;
 
 impl SettingsState {
     pub fn activate(&mut self, index: usize, prefs: &mut Prefs) -> Option<Outcome> {
@@ -107,6 +108,20 @@ impl SettingsState {
                 Some(Outcome::PrefsChanged)
             }
             Item::CheckUpdates => Some(Outcome::Action(Action::CheckExtensionUpdates)),
+            Item::Update(button) => Some(Outcome::Action(Action::Update(UpdateAction::Button(
+                button,
+            )))),
+            Item::UpdateVersion => Some(Outcome::Action(Action::Update(UpdateAction::Check))),
+            Item::UpdatePrevious => Some(Outcome::Action(Action::Update(UpdateAction::RollBack))),
+            Item::UpdateFeed => Some(Outcome::Action(Action::Update(UpdateAction::Feed))),
+            Item::UpdateCheck => {
+                prefs.update_check = !prefs.update_check;
+                Some(Outcome::PrefsChanged)
+            }
+            Item::UpdateDownload => {
+                prefs.update_download = !prefs.update_download;
+                Some(Outcome::PrefsChanged)
+            }
             Item::AddRepository => Some(Outcome::Action(Action::AddRepository)),
             Item::Extension(i) => Some(Outcome::Action(Action::OpenExtension(i))),
             Item::Repository(i) => Some(Outcome::Action(Action::RemoveRepository(i))),
@@ -209,6 +224,14 @@ impl SettingsState {
             }
             Some(Item::EpisodeAlerts) => {
                 prefs.episode_alerts = delta > 0;
+                Adjusted::Prefs
+            }
+            Some(Item::UpdateCheck) => {
+                prefs.update_check = delta > 0;
+                Adjusted::Prefs
+            }
+            Some(Item::UpdateDownload) => {
+                prefs.update_download = delta > 0;
                 Adjusted::Prefs
             }
             Some(Item::DevButtons) => Adjusted::Device(DevicePick::Buttons, delta),

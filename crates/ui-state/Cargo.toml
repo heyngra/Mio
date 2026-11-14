@@ -16,4 +16,5 @@ mio-accounts.workspace = true
 mio-system.workspace = true
 mio-util.workspace = true
 mio-torrent.workspace = true
+mio-update.workspace = true
 serde_json.workspace = true

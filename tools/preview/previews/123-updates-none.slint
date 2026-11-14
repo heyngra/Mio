@@ -1,0 +1,63 @@
+import { Theme } from "../../../crates/ui-view/ui/theme.slint";
+import { Icons } from "../../../crates/ui-view/ui/icons.slint";
+import { Rail, RailItem } from "../../../crates/ui-view/ui/shell/rail.slint";
+import { Status } from "../../../crates/ui-view/ui/shell/status.slint";
+import { UpdatesScreen } from "../components/settings-pages.slint";
+
+export component Preview inherits Window {
+    background: Theme.bg;
+    default-font-family: Theme.font-family;
+
+    Rail {
+        x: 0px;
+        y: 0px;
+        width: 92px;
+        height: 864px;
+        active: RailItem.settings;
+        torrents: 1;
+        show-schedule: true;
+        show-torrents: true;
+    }
+
+    UpdatesScreen {
+        x: 92px;
+        y: 0px;
+        width: 1444px;
+        height: 864px;
+        updates-badge: "";
+        key-stop: -1;
+        nav-focused: false;
+        card: {
+            look: "ok", icon: Icons.circle-check, title: "Mio is up to date",
+            sub: "0.5.0 · released 12 Nov 2026", main: "What's new", main-id: 0, later-id: -1, notes-id: -1,
+        };
+        groups: [
+            { title: "THIS STICK", rows: [
+                { id: 1, title: "Mio version", icon: Icons.info, sub: "Checked just now", value: "0.5.0", button-text: "Check now", button-icon: Icons.refresh-cw, button-opacity: 1, divider: true },
+                { id: 2, title: "Check automatically", icon: Icons.refresh-cw, switch-state: 2, divider: true },
+                { id: 3, title: "Download automatically", icon: Icons.download, switch-state: 2, divider: false },
+            ] },
+        ];
+    }
+
+    status-bar := Rectangle {
+        x: 0px;
+        y: 16px;
+        width: 1536px;
+        height: 44px;
+        Status {
+            x: 1536px - self.pill-width - 20px;
+            y: 0px;
+            data: {
+                speed: "",
+                not-saving: false,
+                volume-icon: Icons.volume-2,
+                wifi-icon: Icons.wifi,
+                battery-icon: Icons.battery-full,
+                battery-text: "78%",
+                battery-low: false,
+                time: "21:42",
+            };
+        }
+    }
+}

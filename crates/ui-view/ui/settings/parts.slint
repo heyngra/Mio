@@ -21,6 +21,7 @@ export struct SettingsRowData {
     checked: bool,
     action-icon: image,
     button-text: string,
+    button-icon: image,
     button-opacity: float,
     switch-state: int,
     slider-on: bool,
@@ -66,6 +67,7 @@ export component SettingsRow inherits Rectangle {
     in property <bool> checked;
     in property <image> action-icon;
     in property <string> button-text;
+    in property <image> button-icon;
     in property <float> button-opacity: 1.0;
     in property <int> switch-state;
     in property <bool> slider-on: false;
@@ -261,6 +263,7 @@ export component SettingsRow inherits Rectangle {
             text-button := Button {
                 y: (parent.height - self.height) / 2;
                 text: root.button-text;
+                icon: root.button-icon;
                 small: true;
                 clicked => {
                     root.button-clicked();
@@ -385,6 +388,7 @@ export component SettingsGroup inherits Rectangle {
                 checked: row.checked;
                 action-icon: row.action-icon;
                 button-text: row.button-text;
+                button-icon: row.button-icon;
                 button-opacity: row.button-opacity;
                 switch-state: row.switch-state;
                 slider-on: row.slider-on;

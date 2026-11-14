@@ -181,6 +181,7 @@ impl App {
         self.accounts_online();
         self.refresh_net_status();
         self.guess_timezone_once();
+        self.releases_online();
         self.sync_status();
     }
 

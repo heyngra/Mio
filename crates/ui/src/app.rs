@@ -63,6 +63,7 @@ mod picker;
 mod playback;
 mod playerui;
 mod preview;
+mod releases;
 mod schedule;
 mod settingsui;
 mod sheets;
@@ -463,6 +464,7 @@ pub struct App {
     save_failed: bool,
     developer: bool,
     updates: updateui::Updates,
+    releases: releases::Releases,
     devlink: devlink::DevLink,
     show_stats: bool,
     esc_quits: bool,
@@ -1609,6 +1611,7 @@ impl App {
             | Action::EjectStick
             | Action::PauseOnDisconnect
             | Action::DeveloperMode
+            | Action::Update(..)
             | Action::InstallUpdate
             | Action::DeclineUpdate
             | Action::HideUpdateProgress

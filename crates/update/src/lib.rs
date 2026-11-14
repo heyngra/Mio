@@ -1,3 +1,4 @@
+pub mod feed;
 pub mod gpt;
 pub mod grubenv;
 pub mod remote;
@@ -7,9 +8,10 @@ mod stick;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result, bail};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 pub use grubenv::Env;
@@ -19,13 +21,13 @@ pub use stick::{Stick, booted_slot};
 const MIB: usize = 1 << 20;
 pub const TRIES: &str = "3";
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 pub struct FileInfo {
     pub size: u64,
     pub sha256: String,
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 pub struct Manifest {
     pub version: String,
     pub kernel: String,
@@ -115,6 +117,95 @@ pub fn fetch_manifest(base: &str, sha256: Option<&str>) -> Result<Manifest> {
     Ok(manifest)
 }
 
+struct Get<'a> {
+    agent: &'a ureq::Agent,
+    url: String,
+    want: &'a FileInfo,
+    step: Step,
+}
+
+impl Get<'_> {
+    fn open(&self, from: u64) -> Result<impl Read + use<>> {
+        let url = &self.url;
+        let mut request = self.agent.get(url);
+        if from > 0 {
+            request = request.header("Range", format!("bytes={from}-"));
+        }
+        let response = request
+            .call()
+            .with_context(|| format!("cannot download {url}"))?;
+        let partial = response.status().as_u16() == 206;
+        let left = if partial {
+            self.want.size - from
+        } else {
+            self.want.size
+        };
+        let mut reader = answered(response)
+            .with_context(|| format!("cannot download {url}"))?
+            .into_with_config()
+            .limit(left + 1)
+            .reader();
+        if !partial && from > 0 {
+            let skipped = std::io::copy(&mut (&mut reader).take(from), &mut std::io::sink())
+                .with_context(|| format!("the download of {url} broke off"))?;
+            if skipped != from {
+                bail!("{url} ended after {skipped} bytes");
+            }
+        }
+        Ok(reader)
+    }
+
+    fn run(
+        &self,
+        from: u64,
+        mut hasher: Sha256,
+        stop: Option<&AtomicBool>,
+        progress: &mut dyn FnMut(Progress),
+        sink: &mut dyn FnMut(&[u8]) -> Result<()>,
+    ) -> Result<bool> {
+        let (url, want) = (&self.url, self.want);
+        let mut reader = self.open(from)?;
+        let mut buf = vec![0u8; MIB];
+        let mut done = from;
+        let mut reported = from;
+        loop {
+            if stop.is_some_and(|s| s.load(Ordering::Relaxed)) {
+                return Ok(false);
+            }
+            let n = reader
+                .read(&mut buf)
+                .with_context(|| format!("the download of {url} broke off"))?;
+            if n == 0 {
+                break;
+            }
+            done += n as u64;
+            if done > want.size {
+                bail!(
+                    "{url} is bigger than the manifest says ({} bytes)",
+                    want.size
+                );
+            }
+            hasher.update(&buf[..n]);
+            sink(&buf[..n])?;
+            if done - reported >= 8 * MIB as u64 || done == want.size {
+                reported = done;
+                progress(Progress {
+                    step: self.step,
+                    done,
+                    total: want.size,
+                });
+            }
+        }
+        if done != want.size {
+            bail!("{url} ended after {done} of {} bytes", want.size);
+        }
+        if mio_util::hex::to_hex(&hasher.finalize()) != want.sha256 {
+            bail!("{url} does not match its checksum");
+        }
+        Ok(true)
+    }
+}
+
 fn download(
     agent: &ureq::Agent,
     url: &str,
@@ -123,51 +214,13 @@ fn download(
     progress: &mut dyn FnMut(Progress),
     sink: &mut dyn FnMut(&[u8]) -> Result<()>,
 ) -> Result<()> {
-    let mut reader = answered(
-        agent
-            .get(url)
-            .call()
-            .with_context(|| format!("cannot download {url}"))?,
-    )
-    .with_context(|| format!("cannot download {url}"))?
-    .into_with_config()
-    .limit(want.size + 1)
-    .reader();
-    let mut hasher = Sha256::new();
-    let mut buf = vec![0u8; MIB];
-    let mut done = 0u64;
-    let mut reported = 0u64;
-    loop {
-        let n = reader
-            .read(&mut buf)
-            .with_context(|| format!("the download of {url} broke off"))?;
-        if n == 0 {
-            break;
-        }
-        done += n as u64;
-        if done > want.size {
-            bail!(
-                "{url} is bigger than the manifest says ({} bytes)",
-                want.size
-            );
-        }
-        hasher.update(&buf[..n]);
-        sink(&buf[..n])?;
-        if done - reported >= 8 * MIB as u64 || done == want.size {
-            reported = done;
-            progress(Progress {
-                step,
-                done,
-                total: want.size,
-            });
-        }
+    Get {
+        agent,
+        url: url.to_owned(),
+        want,
+        step,
     }
-    if done != want.size {
-        bail!("{url} ended after {done} of {} bytes", want.size);
-    }
-    if mio_util::hex::to_hex(&hasher.finalize()) != want.sha256 {
-        bail!("{url} does not match its checksum");
-    }
+    .run(0, Sha256::new(), None, progress, sink)?;
     Ok(())
 }
 
@@ -271,13 +324,21 @@ fn drop_cache(f: &File) {
 #[cfg(not(target_os = "linux"))]
 fn drop_cache(_f: &File) {}
 
-fn install_root(
-    agent: &ureq::Agent,
-    base: &str,
-    want: &FileInfo,
-    root_b: &Path,
-    progress: &mut dyn FnMut(Progress),
-) -> Result<()> {
+pub struct Control<'a> {
+    pub progress: &'a mut dyn FnMut(Progress),
+    pub saved: &'a mut dyn FnMut(u64),
+    pub stop: &'a AtomicBool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Staged {
+    Done,
+    Paused,
+}
+
+const SAVE_EVERY: u64 = 32 * MIB as u64;
+
+fn open_slot(root_b: &Path, want: &FileInfo) -> Result<(File, u64)> {
     let mut dev = OpenOptions::new()
         .read(true)
         .write(true)
@@ -291,37 +352,25 @@ fn install_root(
             room / MIB as u64
         );
     }
-    dev.write_all(&vec![0u8; MIB.min(room as usize)])?;
-    dev.sync_all()?;
-    let mut head = Vec::with_capacity(MIB);
-    let mut at = 0u64;
-    download(
-        agent,
-        &url(base, "root.img"),
-        want,
-        Step::Root,
-        progress,
-        &mut |mut chunk| {
-            if head.len() < MIB {
-                let n = (MIB - head.len()).min(chunk.len());
-                head.extend_from_slice(&chunk[..n]);
-                at += n as u64;
-                chunk = &chunk[n..];
-                if chunk.is_empty() {
-                    return Ok(());
-                }
-                dev.seek(SeekFrom::Start(at))?;
-            }
-            dev.write_all(chunk).context("cannot write to root-b")?;
-            at += chunk.len() as u64;
-            Ok(())
-        },
-    )?;
-    dev.sync_all()?;
-    dev.seek(SeekFrom::Start(0))?;
-    dev.write_all(&head).context("cannot write to root-b")?;
-    dev.sync_all()?;
-    drop_cache(&dev);
+    Ok((dev, room))
+}
+
+fn hash_prefix(dev: &mut File, hasher: &mut Sha256, from: u64, to: u64) -> Result<()> {
+    dev.seek(SeekFrom::Start(from))?;
+    let mut buf = vec![0u8; MIB];
+    let mut left = to - from;
+    while left > 0 {
+        let n = (left as usize).min(MIB);
+        dev.read_exact(&mut buf[..n])
+            .context("cannot read root-b back")?;
+        hasher.update(&buf[..n]);
+        left -= n as u64;
+    }
+    Ok(())
+}
+
+fn read_back(dev: &mut File, want: &FileInfo, progress: &mut dyn FnMut(Progress)) -> Result<()> {
+    drop_cache(dev);
     dev.seek(SeekFrom::Start(0))?;
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; MIB];
@@ -346,6 +395,92 @@ fn install_root(
     Ok(())
 }
 
+fn install_root(
+    agent: &ureq::Agent,
+    base: &str,
+    want: &FileInfo,
+    root_b: &Path,
+    from: u64,
+    ctl: &mut Control,
+) -> Result<Staged> {
+    let (mut dev, room) = open_slot(root_b, want)?;
+    let get = Get {
+        agent,
+        url: url(base, "root.img"),
+        want,
+        step: Step::Root,
+    };
+    let from = if from > MIB as u64 && from < want.size {
+        from
+    } else {
+        0
+    };
+    let mut hasher = Sha256::new();
+    let mut head = Vec::with_capacity(MIB);
+    if from == 0 {
+        dev.write_all(&vec![0u8; MIB.min(room as usize)])?;
+        dev.sync_all()?;
+    } else {
+        head.resize(MIB, 0);
+        get.open(0)?
+            .read_exact(&mut head)
+            .context("cannot download the start of the new system")?;
+        hasher.update(&head);
+        hash_prefix(&mut dev, &mut hasher, MIB as u64, from)?;
+    }
+    let mut at = from;
+    let mut last_saved = from;
+    let saved = &mut *ctl.saved;
+    let result = get.run(
+        from,
+        hasher,
+        Some(ctl.stop),
+        ctl.progress,
+        &mut |mut chunk| {
+            if head.len() < MIB {
+                let n = (MIB - head.len()).min(chunk.len());
+                head.extend_from_slice(&chunk[..n]);
+                at += n as u64;
+                chunk = &chunk[n..];
+                if chunk.is_empty() {
+                    return Ok(());
+                }
+                dev.seek(SeekFrom::Start(at))?;
+            }
+            dev.write_all(chunk).context("cannot write to root-b")?;
+            at += chunk.len() as u64;
+            if at - last_saved >= SAVE_EVERY {
+                dev.sync_data()?;
+                saved(at);
+                last_saved = at;
+            }
+            Ok(())
+        },
+    );
+    let finished = match result {
+        Ok(finished) => finished,
+        Err(e) => {
+            if dev.sync_data().is_ok() && at < want.size && head.len() == MIB {
+                saved(at);
+            } else {
+                saved(0);
+            }
+            return Err(e);
+        }
+    };
+    dev.sync_all()?;
+    if !finished {
+        saved(if head.len() == MIB { at } else { 0 });
+        return Ok(Staged::Paused);
+    }
+    dev.seek(SeekFrom::Start(0))?;
+    dev.write_all(&head).context("cannot write to root-b")?;
+    dev.sync_all()?;
+    read_back(&mut dev, want, ctl.progress)?;
+    saved(want.size);
+    Ok(Staged::Done)
+}
+
 pub fn install(
     base: &str,
     target: &Target,
@@ -356,13 +491,14 @@ pub fn install(
     Ok(manifest)
 }
 
-pub fn install_with(
+pub fn stage_with(
     base: &str,
     manifest: &Manifest,
     target: &Target,
+    from: u64,
     make_room: &mut dyn FnMut(u64) -> Result<()>,
-    progress: &mut dyn FnMut(Progress),
-) -> Result<()> {
+    ctl: &mut Control,
+) -> Result<Staged> {
     let env_path = target.env_path();
     let mut env = Env::read(&env_path)?;
     let a_k = env.get("a_k").unwrap_or_default().to_owned();
@@ -379,13 +515,60 @@ pub fn install_with(
     remove_unused_kernels(&target.esp, &[&a_k, &manifest.kernel]);
     make_room(manifest.root.size)?;
     let agent = agent();
-    install_kernel(&agent, base, manifest, &target.esp, progress)?;
-    install_root(&agent, base, &manifest.root, &target.root_b, progress)?;
+    install_kernel(&agent, base, manifest, &target.esp, ctl.progress)?;
+    install_root(&agent, base, &manifest.root, &target.root_b, from, ctl)
+}
+
+fn kernel_ready(manifest: &Manifest, esp: &Path) -> bool {
+    let dir = esp.join("k").join(&manifest.kernel);
+    file_matches(&dir.join("vmlinuz"), &manifest.vmlinuz)
+        && file_matches(&dir.join("initrd.img"), &manifest.initrd)
+}
+
+pub fn verify_staged(
+    manifest: &Manifest,
+    target: &Target,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<()> {
+    if !kernel_ready(manifest, &target.esp) {
+        bail!("the new kernel on the ESP is missing or changed");
+    }
+    let (mut dev, _) = open_slot(&target.root_b, &manifest.root)?;
+    read_back(&mut dev, &manifest.root, progress)
+}
+
+pub fn arm(manifest: &Manifest, target: &Target) -> Result<()> {
+    if !kernel_ready(manifest, &target.esp) {
+        bail!("the new kernel on the ESP is missing or changed");
+    }
+    let env_path = target.env_path();
+    let mut env = Env::read(&env_path)?;
+    if let Some(uuid) = &target.root_b_uuid
+        && env.get("a_root") == Some(uuid.as_str())
+    {
+        bail!("root-b is the running system; restart once and try again");
+    }
     env.set("b_k", &manifest.kernel);
     env.set("b_root", target.root_b_uuid.as_deref().unwrap_or_default());
     env.set("trial", "b");
     env.set("tries", TRIES);
     env.write(&env_path)
+}
+
+pub fn install_with(
+    base: &str,
+    manifest: &Manifest,
+    target: &Target,
+    make_room: &mut dyn FnMut(u64) -> Result<()>,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<()> {
+    let mut ctl = Control {
+        progress,
+        saved: &mut |_| {},
+        stop: &AtomicBool::new(false),
+    };
+    stage_with(base, manifest, target, 0, make_room, &mut ctl)?;
+    arm(manifest, target)
 }
 
 #[cfg(target_os = "linux")]
@@ -404,13 +587,66 @@ pub fn install_on_stick(
     )
 }
 
+#[cfg(target_os = "linux")]
+pub fn stage_on_stick(
+    base: &str,
+    manifest: &Manifest,
+    from: u64,
+    ctl: &mut Control,
+) -> Result<Staged> {
+    let stick = Stick::open()?;
+    stage_with(
+        base,
+        manifest,
+        &stick.target,
+        from,
+        &mut |need| stick.make_room(need),
+        ctl,
+    )
+}
+
+#[cfg(target_os = "linux")]
+pub fn arm_on_stick(manifest: &Manifest, progress: &mut dyn FnMut(Progress)) -> Result<()> {
+    let stick = Stick::open()?;
+    verify_staged(manifest, &stick.target, progress)?;
+    arm(manifest, &stick.target)
+}
+
+#[cfg(not(target_os = "linux"))]
+const OFF_STICK: &str = "updates run only on the Mio stick";
+
 #[cfg(not(target_os = "linux"))]
 pub fn install_on_stick(
     _base: &str,
     _manifest: &Manifest,
     _progress: &mut dyn FnMut(Progress),
 ) -> Result<()> {
-    bail!("updates run only on the Mio stick")
+    bail!(OFF_STICK)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn stage_on_stick(
+    _base: &str,
+    _manifest: &Manifest,
+    _from: u64,
+    _ctl: &mut Control,
+) -> Result<Staged> {
+    bail!(OFF_STICK)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn arm_on_stick(_manifest: &Manifest, _progress: &mut dyn FnMut(Progress)) -> Result<()> {
+    bail!(OFF_STICK)
+}
+
+#[cfg(target_os = "linux")]
+pub fn has_slot_b() -> bool {
+    stick::has_slot_b()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn has_slot_b() -> bool {
+    false
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
