@@ -4,7 +4,6 @@ use mio_anilist::{ArtKind, Show, relation_label};
 
 use super::App;
 use super::browse::{SeriesParts, range_items, series_facts};
-use crate::art;
 use crate::calendar;
 use crate::input::{Input, Key};
 use crate::nav::ListNav;
@@ -66,20 +65,6 @@ fn episode_count(show: &Show) -> usize {
     show.aired().unwrap_or(known) as usize
 }
 
-pub(super) fn grid_step(index: usize, len: usize, cols: usize, key: Key) -> Option<usize> {
-    let cols = cols.max(1);
-    let last = len.saturating_sub(1);
-    Some(match key {
-        Key::Left => index.saturating_sub(1),
-        Key::Right => (index + 1).min(last),
-        Key::Up if index < cols => return None,
-        Key::Up => index - cols,
-        Key::Down if index + cols <= last => index + cols,
-        Key::Down => index,
-        _ => index,
-    })
-}
-
 impl App {
     pub(super) fn open_show(&mut self, id: i64) {
         if let Some(index) = self.meta.data.local_series(&self.library, id) {
@@ -112,11 +97,7 @@ impl App {
             return;
         };
         let show = self.meta.data.by_id(id);
-        let target = super::listui::ListTarget {
-            show: id,
-            mal: show.and_then(|s| s.id_mal),
-            episodes: show.and_then(|s| s.episodes),
-        };
+        let target = super::listui::ListTarget::find(show, id);
         match index {
             1 => self.open_list_menu(target),
             4 => self.open_edit(target),
@@ -158,43 +139,15 @@ impl App {
         show.related
             .iter()
             .map(|r| {
-                let title = r.show.title().to_string();
-                let (c1, c2) = art::colors(&title);
-                let facts: Vec<String> = [
-                    relation_label(&r.relation),
-                    r.show.format_label().to_string(),
-                ]
-                .into_iter()
-                .chain(r.show.year.map(|y| y.to_string()))
-                .filter(|f| !f.is_empty())
-                .collect();
-                let badge = self.list_badge(Some(r.show.id));
-                CardData {
-                    title: title.as_str().into(),
-                    meta: facts.join(" · ").into(),
-                    sub: SharedString::new(),
-                    on_art: SharedString::new(),
-                    count: 0,
-                    fresh: false,
-                    progress: -1.0,
-                    source: if self
-                        .meta
-                        .data
-                        .local_series(&self.library, r.show.id)
-                        .is_some()
-                    {
-                        crate::icons::icon("hard-drive")
-                    } else {
-                        Image::default()
-                    },
-                    folder: false,
-                    art: self.meta.data.image(&r.show.cover, ArtKind::Cover),
-                    c1: art::color(c1),
-                    c2: art::color(c2),
-                    initials: art::initials(&title).into(),
-                    list_status: badge.0,
-                    list_progress: badge.1,
-                }
+                let facts = crate::fmt::dots(
+                    [
+                        relation_label(&r.relation),
+                        r.show.format_label().to_string(),
+                    ]
+                    .into_iter()
+                    .chain(r.show.year.map(|y| y.to_string())),
+                );
+                self.show_card(&r.show, facts)
             })
             .collect()
     }
@@ -546,9 +499,12 @@ impl App {
                         Part::Tabs
                     };
                 } else {
-                    preview
-                        .nav
-                        .select(grid_step(index, preview.nav.len(), cols, input.key)?);
+                    preview.nav.select(crate::grid::grid_step(
+                        index,
+                        preview.nav.len(),
+                        cols,
+                        input.key,
+                    )?);
                 }
             }
         }
@@ -560,16 +516,6 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn grid_steps_move_by_rows_and_stop_at_the_edges() {
-        assert_eq!(grid_step(0, 10, 4, Key::Right), Some(1));
-        assert_eq!(grid_step(9, 10, 4, Key::Right), Some(9));
-        assert_eq!(grid_step(1, 10, 4, Key::Down), Some(5));
-        assert_eq!(grid_step(7, 10, 4, Key::Down), Some(7));
-        assert_eq!(grid_step(5, 10, 4, Key::Up), Some(1));
-        assert_eq!(grid_step(2, 10, 4, Key::Up), None);
-    }
 
     #[test]
     fn airing_shows_list_the_aired_episodes() {

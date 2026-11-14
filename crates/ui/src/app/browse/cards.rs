@@ -1,6 +1,7 @@
 use super::super::App;
 use crate::CardData;
 use crate::art;
+use crate::fmt::{count, dots};
 use crate::home::{Card, Cell};
 use crate::icons::icon;
 use crate::screen::Screen;
@@ -49,20 +50,12 @@ pub(super) fn card_data(
 }
 
 pub(crate) fn series_facts(show: &Show, files: usize) -> Vec<String> {
-    let head = [show.format_label().to_string(), show.season_label()]
-        .into_iter()
-        .filter(|f| !f.is_empty())
-        .collect::<Vec<_>>()
-        .join(" · ");
-    let length = [
+    let head = dots([show.format_label().to_string(), show.season_label()]);
+    let length = dots([
         episode_count(show, files),
         show.duration
             .map_or_else(String::new, |m| format!("{m} min")),
-    ]
-    .into_iter()
-    .filter(|f| !f.is_empty())
-    .collect::<Vec<_>>()
-    .join(" · ");
+    ]);
     [head, length, show.studio.clone()]
         .into_iter()
         .filter(|f| !f.is_empty())
@@ -84,8 +77,7 @@ pub(super) fn show_facts(show: &Show, episodes: usize) -> Vec<String> {
 pub(super) fn episode_count(show: &Show, files: usize) -> String {
     match (show.is_movie(), show.episodes.map_or(files, |n| n as usize)) {
         (true, _) | (_, 0) => String::new(),
-        (_, 1) => "1 episode".to_string(),
-        (_, n) => format!("{n} episodes"),
+        (_, n) => count(n, "episode"),
     }
 }
 

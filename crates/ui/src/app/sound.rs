@@ -83,7 +83,7 @@ impl Sound {
                 Some((id.to_owned(), v.parse::<i32>().ok()?.clamp(-10_000, 10_000)))
             })
             .collect();
-        self.pause_off = get(PAUSE) == "off";
+        self.pause_off = !store.flag(PAUSE, true);
     }
 
     fn save(&self, store: &dyn Store) -> bool {
@@ -104,9 +104,7 @@ impl Sound {
         ok &= store.set_setting(DELAYS, &delays.join("\n")).is_ok();
         ok &= store.set_setting(ORDER, &self.order.join("\n")).is_ok();
         ok &= store.set_setting(VOLUMES, &volumes.join("\n")).is_ok();
-        ok &= store
-            .set_setting(PAUSE, if self.pause_off { "off" } else { "on" })
-            .is_ok();
+        ok &= store.set_flag(PAUSE, !self.pause_off).is_ok();
         ok
     }
 }

@@ -8,9 +8,9 @@ use mio_anilist::Show;
 use mio_anilist::pace::Priority;
 use mio_store::WatchRecord;
 
+use super::App;
 use super::accountsui::Paced;
 use super::listwrite::list_key;
-use super::{App, with_app};
 use crate::RailItem;
 use crate::home::{Card, Cell, NextUp, Shelf, find_series};
 use crate::overlays::{Kind as ToastKind, Toast};
@@ -238,7 +238,8 @@ impl App {
                 .map(|(show, episode)| format!("{show}:{episode}"))
                 .collect::<Vec<_>>()
                 .join(",");
-            let _ = self.store.set_setting("announced_episodes", &text);
+            let result = self.store.set_setting("announced_episodes", &text);
+            self.persisted("announced episodes", result);
         }
         for toast in toasts {
             self.push_toast(toast);
@@ -300,12 +301,13 @@ impl App {
             .map(|(_, id, card)| (Cell::Show(id), card))
             .unzip();
         Some(Shelf {
+            kind: crate::home::ShelfKind::NewEpisodes,
             title: "New episodes".into(),
             wide: false,
             tag: "From your list",
             tag_icon: "",
             tag_accent: true,
-            more: "Schedule",
+            more: crate::home::More::Schedule,
             cells,
             cards,
         })
@@ -349,12 +351,13 @@ impl App {
             })
             .collect();
         Some(Shelf {
+            kind: crate::home::ShelfKind::Other,
             title: "Planning".into(),
             wide: false,
             tag: "",
             tag_icon: "",
             tag_accent: false,
-            more: "Library",
+            more: crate::home::More::Library,
             cells: planning.iter().map(|e| Cell::Show(e.media)).collect(),
             cards,
         })
@@ -438,12 +441,13 @@ impl App {
             self.meta.data.keep(Arc::new(sequel));
         }
         Some(Shelf {
+            kind: crate::home::ShelfKind::Other,
             title: "Sequels you missed".into(),
             wide: false,
             tag: "",
             tag_icon: "",
             tag_accent: false,
-            more: "",
+            more: crate::home::More::None,
             cells,
             cards,
         })
@@ -505,9 +509,7 @@ impl App {
                 let gate = Paced(Priority::Account);
                 if let Ok(remote) = Writer::new(&account, &gate).fetch(Target { media: show, mal })
                 {
-                    let _ = slint::invoke_from_event_loop(move || {
-                        with_app(move |app| app.entry_refetched(provider, show, remote.entry));
-                    });
+                    super::post(move |app| app.entry_refetched(provider, show, remote.entry));
                 }
             })
             .ok();

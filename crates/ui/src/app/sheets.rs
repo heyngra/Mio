@@ -104,7 +104,7 @@ impl App {
 
     fn sound_stops(&self) -> Vec<i32> {
         let mut stops = vec![0];
-        stops.extend((0..self.sound.visible().len() as i32).map(|i| 10 + i));
+        stops.extend((0..self.sound.visible().len()).map(super::stops::row));
         if self.bt_tile().is_some() {
             stops.push(BT_DEVICES);
         }
@@ -144,14 +144,14 @@ impl App {
         let status = self.status_info();
         let g = ui.global::<Overlay>();
         let tiles = if self.has_wifi_tile() {
-            let sub = if mio_system::wired_up() {
+            let sub = if self.net.wired {
                 "Wired".to_string()
             } else if self.net.status.is_empty() {
                 "Not connected".to_string()
             } else {
                 self.net.status.clone()
             };
-            let on = !matches!(sub.as_str(), "Not connected" | "No Wi-Fi" | "Wi-Fi off");
+            let on = !super::shell::status_offline(&sub);
             vec![TileData {
                 id: WIFI_TILE,
                 icon: icon(status.link_icon()),
@@ -301,12 +301,8 @@ impl App {
                 } else {
                     self.sound_stops().len()
                 };
-                let last = stops.saturating_sub(1);
-                self.modals.sheet_focus = if input.key == Key::Down {
-                    (self.modals.sheet_focus + 1).min(last)
-                } else {
-                    self.modals.sheet_focus.saturating_sub(1)
-                };
+                self.modals.sheet_focus =
+                    super::stops::step(self.modals.sheet_focus, stops, input.key == Key::Down);
                 self.sync_sheet();
             }
             Key::Left | Key::Right => {
@@ -343,8 +339,8 @@ impl App {
                 } else if stop == 2 {
                     self.live.tune.evener = !self.live.tune.evener;
                     self.boost_changed();
-                } else if stop >= 10 {
-                    self.pick_output_at((stop - 10) as usize);
+                } else if let Some(row) = super::stops::row_of(stop) {
+                    self.pick_output_at(row);
                 }
             }
             _ => {}

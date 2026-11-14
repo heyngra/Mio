@@ -62,7 +62,7 @@ impl App {
             "developer": self.developer,
             "scale": self.scale.effective(),
             "display_hz": self.display_hz_now(),
-            "save_failed": self.save_failed,
+            "save_failed": self.save_failed || self.store.last_error().is_some(),
             "ui_passes": self.counters.ui_passes.load(Ordering::Relaxed),
         })
     }

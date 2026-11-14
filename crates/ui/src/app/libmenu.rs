@@ -128,12 +128,7 @@ impl App {
                         .map(|s| s.id)
                 });
                 let Some(show) = show else { return };
-                let episodes = self.meta.data.by_id(show).and_then(|s| s.episodes);
-                self.open_list_menu(ListTarget {
-                    show,
-                    mal: self.meta.data.by_id(show).and_then(|s| s.id_mal),
-                    episodes,
-                });
+                self.open_list_menu(ListTarget::find(self.meta.data.by_id(show), show));
             }
             DELETE => {
                 if let Some(show) = self.library_view.removable(index) {

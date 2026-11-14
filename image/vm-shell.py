@@ -114,7 +114,7 @@ def build_app():
         folder = os.path.dirname(prebuilt)
         return {"mio": open(prebuilt, "rb").read(), "mio-devd": open(os.path.join(folder, "mio-devd"), "rb").read()}
     env = dict(os.environ, CARGO_TARGET_DIR=f"{WORK}/target", PATH=os.path.expanduser("~/.cargo/bin") + ":" + os.environ["PATH"])
-    subprocess.run(["cargo", "build", "--release", "--manifest-path", f"{REPO}/Cargo.toml", "-p", "mio-os", "-p", "mio-devd"], env=env, check=True)
+    subprocess.run([sys.executable, f"{REPO}/image/cargo-build.py", "--release", "--manifest-path", f"{REPO}/Cargo.toml", "-p", "mio-os", "-p", "mio-devd"], env=env, check=True)
     return {name: open(f"{WORK}/target/release/{name}", "rb").read() for name in ("mio", "mio-devd")}
 
 

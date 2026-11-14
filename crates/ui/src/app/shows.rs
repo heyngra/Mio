@@ -4,8 +4,8 @@ use mio_anilist::{Ask, Filter, Show};
 use slint::ComponentHandle;
 
 use super::App;
-use super::preview::grid_step;
 use crate::Browse;
+use crate::grid::grid_step;
 use crate::input::{Input, Key};
 use crate::screen::{Action, Screen};
 
@@ -328,7 +328,12 @@ impl App {
             .zip(&self.meta.lists)
             .filter(|(_, shows)| !shows.is_empty())
             .map(|((title, _, _), shows)| {
-                shows_shelf(self, title, shows.iter().map(|s| &**s), "More")
+                shows_shelf(
+                    self,
+                    title,
+                    shows.iter().map(|s| &**s),
+                    crate::home::More::List,
+                )
             })
             .collect()
     }
@@ -355,7 +360,12 @@ impl App {
         for s in &sequels {
             self.meta.data.keep(Arc::new(s.clone()));
         }
-        Some(shows_shelf(self, "Sequels you missed", sequels.iter(), ""))
+        Some(shows_shelf(
+            self,
+            "Sequels you missed",
+            sequels.iter(),
+            crate::home::More::None,
+        ))
     }
 
     pub(super) fn open_home_list(&mut self, title: &str) -> bool {
@@ -375,10 +385,11 @@ fn shows_shelf<'a>(
     app: &App,
     title: &str,
     shows: impl Iterator<Item = &'a Show>,
-    more: &'static str,
+    more: crate::home::More,
 ) -> crate::home::Shelf {
     let shows: Vec<&Show> = shows.collect();
     crate::home::Shelf {
+        kind: crate::home::ShelfKind::Other,
         title: title.to_string(),
         wide: false,
         tag: "",

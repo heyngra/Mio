@@ -15,7 +15,7 @@ use mio_sources::local;
 use mio_store::{Store, WatchRecord};
 use mio_system::stick::Stick;
 
-use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, SharedString, Timer, TimerMode};
 
 use crate::browser::BrowserState;
 use crate::fmt;
@@ -49,6 +49,7 @@ mod editui;
 mod extensionsui;
 mod field;
 mod findui;
+mod latest;
 mod libmenu;
 mod listhome;
 mod listui;
@@ -68,7 +69,9 @@ mod shell;
 mod shows;
 mod sound;
 mod statusfacet;
+mod stops;
 mod system;
+mod timers;
 mod torrents;
 mod torrentset;
 mod updateui;
@@ -78,7 +81,6 @@ mod boot;
 mod wire;
 use self::boot::set_scale;
 pub use self::boot::{ScaleState, run};
-use self::wire::to_model;
 
 const SCAN_DEPTH: usize = 8;
 const HISTORY_LIMIT: usize = 50;
@@ -333,7 +335,7 @@ struct PlayerView {
     raised: Option<bool>,
     scrub: Option<f32>,
     next_cancelled: bool,
-    next: playerui::Rearm,
+    next: timers::Rearm,
     auto_skipped: Option<u64>,
     stats_window: (Instant, u64, f64),
     watch_timer: Timer,
@@ -409,7 +411,7 @@ pub struct App {
     scale: Arc<ScaleState>,
     library: Library,
     scanning: bool,
-    scan: u64,
+    scan: latest::Latest,
     screen: Screen,
     home: HomeState,
     library_view: LibraryState,
@@ -521,27 +523,25 @@ impl App {
     }
 
     fn start_scan(&mut self) {
-        self.scan += 1;
         let roots = self.store.folders().unwrap_or_default();
         if roots.is_empty() {
             self.library = Library::default();
             self.scanning = false;
+            self.scan.bump();
             self.rebuild_home();
             return;
         }
         self.scanning = true;
-        let scan = self.scan;
-        std::thread::spawn(move || {
-            let files = roots
-                .iter()
-                .flat_map(|root| local::scan_videos(root, SCAN_DEPTH));
-            let library = build_library(files);
-            post(move |app| {
-                if scan == app.scan {
-                    app.finish_scan(library);
-                }
-            });
-        });
+        self.scan.spawn(
+            "scan",
+            move || {
+                let files = roots
+                    .iter()
+                    .flat_map(|root| local::scan_videos(root, SCAN_DEPTH));
+                build_library(files)
+            },
+            App::finish_scan,
+        );
     }
 
     fn finish_scan(&mut self, library: Library) {
@@ -565,8 +565,7 @@ impl App {
         }
         let data_dir = self.store.data_dir().filter(|_| self.data.on_stick());
         self.files.places_scanning = true;
-        self.files.places_gen += 1;
-        let generation = self.files.places_gen;
+        let generation = self.files.places_gen.bump();
         std::thread::spawn(move || {
             if let Err(e) = drives::mount_host_drives_readonly() {
                 eprintln!("mio: mounting drives failed: {e:#}");
@@ -582,7 +581,7 @@ impl App {
     }
 
     fn finish_mount(&mut self, generation: u64, places: Vec<Place>) {
-        if generation == self.files.places_gen {
+        if self.files.places_gen.is(generation) {
             self.files.places_scanning = false;
         }
         self.files.places_cache = Some(places);
@@ -598,11 +597,7 @@ impl App {
     }
 
     fn find_series(&self, path: &Path) -> Option<usize> {
-        let key = MediaKey::from_path(path);
-        self.library
-            .series
-            .iter()
-            .position(|s| s.episodes.iter().any(|e| e.file.key() == key))
+        self.library.series_of(&MediaKey::from_path(path))
     }
 
     fn rebuild_home(&mut self) {
@@ -675,7 +670,7 @@ impl App {
                 _ => 0,
             });
             self.announce_new_episodes();
-            self.home.drop_shelf("New episodes");
+            self.home.drop_shelf(crate::home::ShelfKind::NewEpisodes);
             if let Some(shelf) = self.new_episodes_shelf() {
                 self.home.add_shelf(shelf);
             }
@@ -734,12 +729,13 @@ impl App {
             })
             .collect();
         Some(crate::home::Shelf {
+            kind: crate::home::ShelfKind::Other,
             title: "Airing this week".into(),
             wide: false,
             tag: "On this PC",
             tag_icon: "hard-drive",
             tag_accent: true,
-            more: "Schedule",
+            more: crate::home::More::Schedule,
             cells: airing
                 .iter()
                 .map(|&(_, i, _)| crate::home::Cell::Series(i))
@@ -840,17 +836,17 @@ impl App {
         ui.set_list_title(title.into());
         ui.set_rail_visible(self.onboarding.is_none());
         ui.set_rail_active(self.rail_item());
-        ui.set_rail_schedule(shell::SCHEDULE_AVAILABLE);
-        ui.set_rail_torrents(true);
-        ui.set_torrent_count(i32::from(self.torrents.is_open()));
-        ui.set_toolbar(ModelRc::new(VecModel::from(
+        self.sync_rail_torrents();
+        crate::models::sync(
+            ui.get_toolbar(),
             toolbar
                 .iter()
                 .map(|(label, _)| SharedString::from(*label))
-                .collect::<Vec<_>>(),
-        )));
+                .collect(),
+            |m| ui.set_toolbar(m),
+        );
         self.toolbar = toolbar.into_iter().map(|(_, action)| action).collect();
-        ui.set_rows(to_model(&rows));
+        crate::models::sync(ui.get_rows(), wire::row_data(&rows), |m| ui.set_rows(m));
         ui.set_selected(selected as i32);
         self.rows = rows;
         ui.set_note(note.into());
@@ -959,37 +955,11 @@ impl App {
     }
 
     fn select(&mut self, item: usize) {
-        match self.screen {
-            Screen::Home
-            | Screen::Library
-            | Screen::Search
-            | Screen::Schedule
-            | Screen::Torrents
-            | Screen::Preview
-            | Screen::Shows => {}
-            Screen::Series => {
-                if let Some(s) = &mut self.series {
-                    s.nav.select(item);
-                }
-            }
-            Screen::Browser => {
-                if let Some(b) = &mut self.browser {
-                    b.nav.select(item);
-                }
-            }
-            Screen::Settings => {
-                self.settings.nav.select(item);
-                self.settings.in_page = true;
-            }
-            Screen::ExtensionSource => self.ext.source_nav.select(item),
-            Screen::ExtensionChoice => self.ext.choice_nav.select(item),
-            Screen::Folders => self.folders.nav.select(item),
-            Screen::Wifi => self.net.list.nav.select(item),
-            Screen::Keyboard => self.choices.layouts.select(item),
-            Screen::Theme => self.choices.theme_nav.select(item),
-            Screen::SignInStep => self.accounts.nav.select(item),
-            Screen::Timezone => self.choices.tz_nav.select(item),
-            Screen::Player => {}
+        if let Some(nav) = self.nav_mut() {
+            nav.select(item);
+        }
+        if self.screen == Screen::Settings {
+            self.settings.in_page = true;
         }
     }
 
@@ -1429,19 +1399,15 @@ impl App {
                 self.show_screen();
             }
             Action::AddFolder(path) => {
-                if let Err(e) = self.store.add_folder(path) {
-                    eprintln!("mio: cannot add folder: {e:#}");
-                    self.save_failed = true;
-                }
+                let result = self.store.add_folder(path);
+                self.persisted("folder", result);
                 self.screen = Screen::Home;
                 self.start_scan();
                 self.show_screen();
             }
             Action::RemoveFolder(path) => {
-                if let Err(e) = self.store.remove_folder(&path) {
-                    eprintln!("mio: cannot remove folder: {e:#}");
-                    self.save_failed = true;
-                }
+                let result = self.store.remove_folder(&path);
+                self.persisted("folder", result);
                 let selected = self.folders.nav.index();
                 self.folders = FoldersState::new(self.store.folders().unwrap_or_default());
                 self.folders.nav.select(selected);
@@ -1450,12 +1416,7 @@ impl App {
             }
             Action::RefreshDrives => self.refresh_drives(),
             Action::Search => {
-                if self.screen != Screen::Search {
-                    self.screen = Screen::Search;
-                    self.rebuild_library();
-                    self.refresh_search();
-                }
-                self.search.typing = true;
+                self.enter_search();
                 self.search.osk = true;
                 self.choices.osk_kept = true;
                 self.show_screen();
@@ -1507,9 +1468,7 @@ impl App {
                 | Screen::Torrents => {
                     self.search.typing = false;
                     self.search.osk = false;
-                    self.screen = Screen::Home;
-                    self.rebuild_home();
-                    self.show_screen();
+                    self.go_home();
                 }
                 Screen::Home => {}
             },
@@ -1610,8 +1569,18 @@ impl App {
     }
 
     pub(super) fn flush_store(&mut self) {
-        if self.store.flush().is_err() {
-            self.save_failed = true;
+        let result = self.store.flush();
+        self.persisted("data", result);
+    }
+
+    pub(super) fn persisted<T>(&mut self, what: &str, result: anyhow::Result<T>) -> bool {
+        match result {
+            Ok(_) => true,
+            Err(e) => {
+                eprintln!("mio: cannot save {what}: {e:#}");
+                self.save_failed = true;
+                false
+            }
         }
     }
 }

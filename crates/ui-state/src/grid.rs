@@ -7,6 +7,20 @@ pub struct GridNav {
     col: usize,
 }
 
+pub fn grid_step(index: usize, len: usize, cols: usize, key: Key) -> Option<usize> {
+    let cols = cols.max(1);
+    let last = len.saturating_sub(1);
+    Some(match key {
+        Key::Left => index.saturating_sub(1),
+        Key::Right => (index + 1).min(last),
+        Key::Up if index < cols => return None,
+        Key::Up => index - cols,
+        Key::Down if index + cols <= last => index + cols,
+        Key::Down => index,
+        _ => index,
+    })
+}
+
 impl GridNav {
     pub fn new(rows: Vec<usize>) -> Self {
         let mut nav = Self {
@@ -185,5 +199,15 @@ mod tests {
         let mut nav = GridNav::new(vec![2, 2]);
         nav.select(9, 9);
         assert_eq!((nav.row(), nav.col()), (1, 1));
+    }
+
+    #[test]
+    fn grid_steps_move_by_rows_and_stop_at_the_edges() {
+        assert_eq!(grid_step(0, 10, 4, Key::Right), Some(1));
+        assert_eq!(grid_step(9, 10, 4, Key::Right), Some(9));
+        assert_eq!(grid_step(1, 10, 4, Key::Down), Some(5));
+        assert_eq!(grid_step(7, 10, 4, Key::Down), Some(7));
+        assert_eq!(grid_step(5, 10, 4, Key::Up), Some(1));
+        assert_eq!(grid_step(2, 10, 4, Key::Up), None);
     }
 }

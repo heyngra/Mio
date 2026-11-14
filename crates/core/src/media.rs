@@ -37,6 +37,14 @@ impl FileEntry {
     pub fn key(&self) -> MediaKey {
         MediaKey::from_path(&self.path)
     }
+
+    pub fn is_key(&self, key: &MediaKey) -> bool {
+        self.path
+            .to_string_lossy()
+            .chars()
+            .map(|c| if c == '\\' { '/' } else { c })
+            .eq(key.0.chars())
+    }
 }
 
 #[cfg(test)]
@@ -64,6 +72,18 @@ mod tests {
             None
         );
         assert_eq!(MediaKey::al(1, 2).parse_torrent(), None);
+    }
+
+    #[test]
+    fn is_key_matches_the_allocated_key() {
+        let entry = FileEntry {
+            path: PathBuf::from("D:\\anime\\a.mkv"),
+            size: 1,
+        };
+        assert!(entry.is_key(&entry.key()));
+        assert!(entry.is_key(&MediaKey("D:/anime/a.mkv".into())));
+        assert!(!entry.is_key(&MediaKey("D:/anime/b.mkv".into())));
+        assert!(!entry.is_key(&MediaKey("D:/anime/a.mkv2".into())));
     }
 
     #[test]

@@ -1,4 +1,5 @@
-use super::super::{App, to_model};
+use super::super::App;
+use super::super::wire::to_model;
 use super::STILLS_AROUND;
 use crate::browser::{BrowserState, Location};
 use crate::fmt;
@@ -327,7 +328,7 @@ impl App {
                     .map(|(i, e)| {
                         let label = fmt::episode_label(&e.parsed).unwrap_or_else(|| "File".into());
                         let row = Row::new(i, label).subtitle(fmt::file_name(&e.file.path));
-                        if Some(&e.file.key()) == current {
+                        if current.is_some_and(|k| e.file.is_key(k)) {
                             row.marker(Marker::Accent)
                                 .icon("audio-lines")
                                 .trailing("Playing")

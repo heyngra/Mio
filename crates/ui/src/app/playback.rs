@@ -128,7 +128,7 @@ impl App {
             .and_then(|i| self.library.series.get(i))
             .and_then(|s| {
                 let key = MediaKey::from_path(path);
-                s.episodes.iter().find(|e| e.file.key() == key).map(|e| {
+                s.episodes.iter().find(|e| e.file.is_key(&key)).map(|e| {
                     let label = fmt::episode_label(&e.parsed);
                     match self.meta.data.episode(s, e) {
                         Some((show, info)) => {
@@ -226,10 +226,8 @@ impl App {
             duration,
             updated_at: mio_util::time::unix_now(),
         };
-        if let Err(e) = self.store.save_watch(&record) {
-            eprintln!("mio: cannot save progress: {e:#}");
-            self.save_failed = true;
-        }
+        let result = self.store.save_watch(&record);
+        self.persisted("progress", result);
         self.watched_point(position, duration);
     }
 

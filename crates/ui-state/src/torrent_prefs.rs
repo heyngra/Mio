@@ -43,7 +43,7 @@ impl TorrentPrefs {
             keep_back: get(KEEP_BACK)
                 .and_then(|v| v.parse::<u32>().ok())
                 .map_or(defaults.keep_back, |v| v.min(50)),
-            upload: get(UPLOAD).map_or(defaults.upload, |v| v != "off"),
+            upload: store.flag(UPLOAD, defaults.upload),
             upload_limit: get(UPLOAD_LIMIT)
                 .and_then(|v| v.parse::<u32>().ok())
                 .filter(|&v| v > 0),
@@ -58,12 +58,12 @@ impl TorrentPrefs {
             self.memory.map_or("auto".to_owned(), |v| v.to_string()),
         );
         put(KEEP_BACK, self.keep_back.to_string());
-        put(UPLOAD, if self.upload { "on" } else { "off" }.to_owned());
         put(
             UPLOAD_LIMIT,
             self.upload_limit
                 .map_or("none".to_owned(), |v| v.to_string()),
         );
+        ok &= store.set_flag(UPLOAD, self.upload).is_ok();
         ok
     }
 

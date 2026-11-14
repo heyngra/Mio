@@ -23,7 +23,7 @@ pub(super) fn exec(host: Option<String>, cmd: &str) -> Result<(), String> {
 pub(super) fn build_linux(package: &str, bin: &str) -> Result<PathBuf, String> {
     crate::linux(&format!(
         "export PATH=$HOME/.cargo/bin:$PATH CARGO_TARGET_DIR=/var/tmp/mio-build/target; \
-         cargo build --release -p {package}; mkdir -p .local/dev; \
+         python3 image/cargo-build.py --release -p {package}; mkdir -p .local/dev; \
          cp /var/tmp/mio-build/target/release/{bin} .local/dev/{bin}"
     ))?;
     Ok(crate::root().join(".local").join("dev").join(bin))

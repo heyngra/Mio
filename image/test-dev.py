@@ -18,7 +18,7 @@ CLIENT = f"{WORK}/target/debug/xtask"
 
 def build_client():
     env = dict(os.environ, CARGO_TARGET_DIR=f"{WORK}/target", PATH=os.path.expanduser("~/.cargo/bin") + ":" + os.environ["PATH"])
-    subprocess.run(["cargo", "build", "-q", "--manifest-path", f"{REPO}/Cargo.toml", "-p", "xtask"], env=env, check=True)
+    subprocess.run([sys.executable, f"{HERE}/cargo-build.py", "-q", "--manifest-path", f"{REPO}/Cargo.toml", "-p", "xtask"], env=env, check=True)
 
 
 def client(out):

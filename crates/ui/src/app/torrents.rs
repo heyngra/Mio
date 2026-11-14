@@ -59,7 +59,7 @@ pub(super) struct Torrents {
     hash: Option<String>,
     osk: bool,
     focus: i32,
-    token: u64,
+    token: super::latest::Latest,
     stream: u64,
     resolving: Option<OpenHandle>,
     waiting: bool,
@@ -112,7 +112,7 @@ impl Torrents {
             hash: None,
             osk: false,
             focus: FIELD,
-            token: 0,
+            token: Default::default(),
             stream: 0,
             resolving: None,
             waiting: false,
@@ -182,7 +182,7 @@ impl Torrents {
     }
 
     fn clear_sheet(&mut self) {
-        self.token += 1;
+        self.token.bump();
         self.text.clear();
         self.file = None;
         self.link = None;

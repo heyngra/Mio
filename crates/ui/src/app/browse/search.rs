@@ -53,13 +53,17 @@ fn contains_lower(hay: &str, needle: &str) -> bool {
 
 impl App {
     pub(super) fn search_entries(&self) -> Vec<usize> {
+        self.search_matches().collect()
+    }
+
+    fn search_matches(&self) -> impl Iterator<Item = usize> + '_ {
         let needle = self.search.query.trim().to_lowercase();
         let facets = &self.search.facets;
         self.library_view
             .entries
             .iter()
             .enumerate()
-            .filter(|(_, e)| {
+            .filter(move |(_, e)| {
                 let show = self
                     .library
                     .series
@@ -101,7 +105,6 @@ impl App {
                 text && format && genre && year && season && status && list
             })
             .map(|(i, _)| i)
-            .collect()
     }
 
     pub(super) fn anilist_filter(&self) -> Option<Filter> {
@@ -123,7 +126,7 @@ impl App {
     }
 
     pub(super) fn search_kinds(&self) -> Vec<ShelfKind> {
-        self.search_kinds_for(self.search.scope != 2 && !self.search_entries().is_empty())
+        self.search_kinds_for(self.search.scope != 2 && self.search_matches().next().is_some())
     }
 
     fn search_kinds_for(&self, local: bool) -> Vec<ShelfKind> {
@@ -142,7 +145,7 @@ impl App {
 
     pub(super) fn shelf_len(&self, kind: ShelfKind) -> usize {
         match kind {
-            ShelfKind::Local => self.search_entries().len(),
+            ShelfKind::Local => self.search_matches().count(),
             ShelfKind::AniList => self.search.anilist.shows.len(),
         }
     }
@@ -283,11 +286,7 @@ impl App {
         if self.meta.data.local_series(&self.library, s.id).is_some() {
             facts.push("On this PC".into());
         }
-        facts
-            .into_iter()
-            .filter(|f| !f.is_empty())
-            .collect::<Vec<_>>()
-            .join(" · ")
+        crate::fmt::dots(facts)
     }
 
     pub(crate) fn show_card(&self, s: &Show, meta: String) -> CardData {
@@ -592,7 +591,7 @@ impl App {
         self.search.nav.select(index);
         match kind {
             ShelfKind::Local => {
-                let entry = self.search_entries().get(index).copied();
+                let entry = self.search_matches().nth(index);
                 if let Some(series) = entry.map(|e| self.library_view.entries[e].series) {
                     self.view.series_back = Screen::Search;
                     self.after_action(Some(Action::OpenSeries(series)));

@@ -52,7 +52,7 @@ build_app() {
     if [ -z "$bin" ]; then
         local target="${MIO_TARGET_DIR:-$WORK/target}"
         PATH="$HOME/.cargo/bin:$PATH" CARGO_TARGET_DIR="$target" \
-            cargo build --release --locked --manifest-path "$REPO/Cargo.toml" -p mio-os -p mio-devd
+            python3 "$HERE/cargo-build.py" --release --locked --manifest-path "$REPO/Cargo.toml" -p mio-os -p mio-devd
         bin="$target/release/mio"
     fi
     install -m 755 "$bin" "$WORK/app-root/usr/bin/mio"

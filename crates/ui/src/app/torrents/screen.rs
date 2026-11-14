@@ -22,8 +22,7 @@ const ENGINE_IDLE: Duration = Duration::from_secs(90);
 pub(super) const SAMPLES: usize = 120;
 
 pub(super) fn ram_text(used: u64, budget: u64) -> String {
-    pub(super) const UNITS: [(&str, f64); 3] =
-        [("GB", 1_073_741_824.0), ("MB", 1_048_576.0), ("KB", 1024.0)];
+    const UNITS: [(&str, f64); 3] = [("GB", 1_073_741_824.0), ("MB", 1_048_576.0), ("KB", 1024.0)];
     let (unit, size) = UNITS
         .iter()
         .find(|(_, size)| budget as f64 >= *size)
@@ -55,11 +54,11 @@ pub(super) fn ago(date: i64, now: i64) -> String {
 }
 
 pub(super) fn chart_paths(samples: &VecDeque<u64>) -> (String, String) {
-    pub(super) const W: f32 = 884.0;
-    pub(super) const H: f32 = 120.0;
-    pub(super) const THICK: f32 = 2.5;
-    pub(super) const TOP: f32 = 22.0;
-    pub(super) const BOTTOM: f32 = 118.0;
+    const W: f32 = 884.0;
+    const H: f32 = 120.0;
+    const THICK: f32 = 2.5;
+    const TOP: f32 = 22.0;
+    const BOTTOM: f32 = 118.0;
     let n = samples.len();
     let smooth: Vec<f32> = (0..n)
         .map(|i| {
@@ -324,16 +323,8 @@ impl App {
         );
         b.set_torrent_down(speed_text(s.down_bps).into());
         b.set_torrent_up(speed_text(s.up_bps).into());
-        let peers = if s.peers == 1 {
-            "1 peer".to_string()
-        } else {
-            format!("{} peers", s.peers)
-        };
-        let seeds = if s.seeds == 1 {
-            "1 seed".to_string()
-        } else {
-            format!("{} seeds", s.seeds)
-        };
+        let peers = crate::fmt::count(s.peers as usize, "peer");
+        let seeds = crate::fmt::count(s.seeds as usize, "seed");
         b.set_torrent_peers(format!("{peers} · {seeds}").into());
         b.set_torrent_memory(ram_text(s.ram_used, s.ram_budget.max(1)).into());
         self.torrents.set_pieces(&b, &pieces);
@@ -362,10 +353,7 @@ impl App {
     pub(super) fn torrent_link_text(&self) -> String {
         if self.net.wired {
             "Wired".into()
-        } else if matches!(
-            self.net.status.as_str(),
-            "" | "Not connected" | "No Wi-Fi" | "Wi-Fi off"
-        ) {
+        } else if super::super::shell::status_offline(&self.net.status) {
             String::new()
         } else {
             format!("Wi-Fi · {}", self.net.status)
@@ -384,7 +372,7 @@ impl App {
         if self.torrents.is_open() {
             stops.extend([1, 2]);
         }
-        stops.extend((0..rows as i32).map(|i| 10 + i));
+        stops.extend((0..rows).map(super::super::stops::row));
         stops
     }
 
@@ -396,14 +384,21 @@ impl App {
             .unwrap_or(0);
         match input.key {
             Key::Escape | Key::Backspace => return Some(Action::Back),
-            Key::Up | Key::Left => self.torrents.stop = stops[at.saturating_sub(1)],
-            Key::Down | Key::Right => self.torrents.stop = stops[(at + 1).min(stops.len() - 1)],
+            Key::Up | Key::Left => {
+                self.torrents.stop = stops[super::super::stops::step(at, stops.len(), false)]
+            }
+            Key::Down | Key::Right => {
+                self.torrents.stop = stops[super::super::stops::step(at, stops.len(), true)]
+            }
             Key::Enter | Key::Space => match self.torrents.stop {
                 0 => self.open_add_sheet(),
                 1 => self.torrent_toggle_pause(),
                 2 => self.torrent_stop(),
-                n if n >= 10 => self.torrent_resume((n - 10) as usize),
-                _ => {}
+                n => {
+                    if let Some(row) = super::super::stops::row_of(n) {
+                        self.torrent_resume(row);
+                    }
+                }
             },
             _ => return None,
         }
