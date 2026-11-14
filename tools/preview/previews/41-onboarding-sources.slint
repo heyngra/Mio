@@ -1,0 +1,42 @@
+import { Theme, Focus } from "../../../crates/ui-view/ui/theme.slint";
+import { Icons } from "../../../crates/ui-view/ui/icons.slint";
+import { Status } from "../../../crates/ui-view/ui/shell/status.slint";
+import { SourcesStep } from "../../../crates/ui-view/ui/onboarding/sources.slint";
+
+export component Preview inherits Window {
+    background: Theme.bg;
+    default-font-family: Theme.font-family;
+
+    SourcesStep {
+        x: 0px;
+        y: 0px;
+        width: 1536px;
+        height: 864px;
+        labels: ["Keyboard", "Wi-Fi", "Time and titles", "Theme", "Accounts", "Sources", "Library", "Player"];
+        step: 5;
+        value: "https://";
+        stop: 0;
+        rows: [];
+    }
+
+    Rectangle {
+        x: 0px;
+        y: 16px;
+        width: 1536px;
+        height: 44px;
+        Status {
+            x: 1536px - self.pill-width - 20px;
+            y: 0px;
+            data: {
+                speed: "",
+                not-saving: false,
+                volume-icon: Icons.volume-2,
+                wifi-icon: Icons.wifi,
+                battery-icon: Icons.battery-full,
+                battery-text: "78%",
+                battery-low: false,
+                time: "21:42",
+            };
+        }
+    }
+}

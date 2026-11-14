@@ -19,7 +19,8 @@ use crate::{Overlay, OverlayKind, PickerSourceData, ReleaseData};
 use mio_util::fmt::human_size;
 
 use crate::find::{
-    DECODED, age_label, count_label, decode_key, layout_rows, may_stutter, quality_label, settle,
+    DECODED, Scope, age_label, batch_range, count_label, decode_key, layout_rows, may_stutter,
+    quality_label, settle,
 };
 pub(crate) use crate::find::{Sort, choice_of, choose_up_next, load_decoded};
 
@@ -27,15 +28,16 @@ const RESOLUTION: &str = "1080";
 const ROW: usize = 5;
 const DETAILS_WAIT: Duration = Duration::from_secs(10);
 
-const STOP_EPISODE: i32 = 0;
-const STOP_BATCH: i32 = 1;
-const STOP_1080: i32 = 2;
-const STOP_720: i32 = 3;
-const STOP_4K: i32 = 4;
-const STOP_DUAL: i32 = 5;
-const STOP_FLOOR: i32 = 6;
-const STOP_SORT: i32 = 7;
-const STOP_AUTO: i32 = 8;
+const STOP_ALL: i32 = 0;
+const STOP_EPISODE: i32 = 1;
+const STOP_BATCH: i32 = 2;
+const STOP_1080: i32 = 3;
+const STOP_720: i32 = 4;
+const STOP_4K: i32 = 5;
+const STOP_DUAL: i32 = 6;
+const STOP_FLOOR: i32 = 7;
+const STOP_SORT: i32 = 8;
+const STOP_AUTO: i32 = 9;
 
 pub(super) struct Find {
     show: i64,
@@ -44,7 +46,7 @@ pub(super) struct Find {
     episode: u32,
     wanted: Wanted,
     auto: bool,
-    batch: bool,
+    scope: Scope,
     res: u8,
     dual: bool,
     floor: bool,
@@ -64,10 +66,6 @@ pub(super) struct Find {
 }
 
 impl Find {
-    fn scope_matches(&self, r: &Release) -> bool {
-        is_batch(r) == self.batch
-    }
-
     fn waited_out(&mut self, token: u64) -> bool {
         if self.token != token || !self.waiting {
             return false;
@@ -87,7 +85,7 @@ impl Find {
         let rows = layout_rows(
             &self.outcome.releases,
             warns,
-            self.batch,
+            self.scope,
             self.res,
             self.dual,
             self.floor,
@@ -230,6 +228,12 @@ impl App {
         self.find_cancel();
         let token = self.find_token();
         let last = self.last_choice(show);
+        let scope = self
+            .store
+            .setting(Scope::SETTING)
+            .ok()
+            .flatten()
+            .map_or_else(Scope::default, |id| Scope::from_id(&id));
         self.find.current = Some(Find {
             show,
             title,
@@ -240,7 +244,7 @@ impl App {
                 ..Wanted::default()
             },
             auto,
-            batch: false,
+            scope,
             res: 1,
             dual: false,
             floor: false,
@@ -426,7 +430,7 @@ impl App {
             if !answered.is_empty() {
                 self.find.answered.insert(find.show, answered);
             }
-            (find.batch, find.res) = settle(&find.outcome.releases, find.batch, find.res);
+            (find.scope, find.res) = settle(&find.outcome.releases, find.scope, find.res);
         }
         find.lay_out(&warns);
         if find.auto && done {
@@ -518,10 +522,13 @@ impl App {
         self.open_wifi();
     }
 
-    pub(super) fn find_set_scope(&mut self, batch: bool) {
+    pub(super) fn find_set_scope(&mut self, scope: Scope) {
         if let Some(find) = &mut self.find.current {
-            find.batch = batch;
+            find.scope = scope;
             find.selected = 0;
+        }
+        if let Err(e) = self.store.set_setting(Scope::SETTING, scope.id()) {
+            eprintln!("mio: cannot save the picker tab: {e:#}");
         }
         self.find_relayout();
     }
@@ -622,8 +629,9 @@ impl App {
 
     fn find_stop_activate(&mut self, stop: i32) {
         match stop {
-            STOP_EPISODE => self.find_set_scope(false),
-            STOP_BATCH => self.find_set_scope(true),
+            STOP_ALL => self.find_set_scope(Scope::All),
+            STOP_EPISODE => self.find_set_scope(Scope::Episode),
+            STOP_BATCH => self.find_set_scope(Scope::Batch),
             STOP_1080 => self.find_set_res(1),
             STOP_720 => self.find_set_res(2),
             STOP_4K => self.find_set_res(3),
@@ -729,15 +737,20 @@ impl App {
                     best,
                     last,
                     warn,
+                    batch: if find.scope == Scope::All && is_batch(r) {
+                        batch_tag(r, find.wanted.episode_count).into()
+                    } else {
+                        SharedString::new()
+                    },
                 })
             })
             .collect();
-        let in_scope = find
-            .outcome
-            .releases
-            .iter()
-            .filter(|r| find.scope_matches(r))
-            .count();
+        let batches = find.outcome.releases.iter().filter(|r| is_batch(r)).count();
+        let in_scope = match find.scope {
+            Scope::All => find.outcome.releases.len(),
+            Scope::Episode => find.outcome.releases.len() - batches,
+            Scope::Batch => batches,
+        };
         let n = if find.searching || find.waiting {
             find.outcome.answered.len() + find.outcome.failures.len()
         } else {
@@ -751,6 +764,15 @@ impl App {
                 0 if !(find.searching || find.waiting) => {
                     format!("{extensions} searched · no releases")
                 }
+                m if find.scope == Scope::All => format!(
+                    "{extensions} searched · {} · {}",
+                    crate::fmt::count(m - batches, "episode release"),
+                    if batches == 1 {
+                        "1 batch".to_owned()
+                    } else {
+                        format!("{batches} batches")
+                    }
+                ),
                 1 => format!("{extensions} searched · 1 release"),
                 m => format!("{extensions} searched · {m} releases"),
             }
@@ -761,7 +783,7 @@ impl App {
                 "Connect to Wi-Fi to search for torrents".to_owned(),
             )
         } else {
-            let what = if find.batch {
+            let what = if find.scope == Scope::Batch {
                 "batches".to_owned()
             } else {
                 format!("episode {}", find.episode)
@@ -814,7 +836,7 @@ impl App {
         g.set_picker_play(play.into());
         g.set_picker_free(self.ram_free_text().into());
         g.set_picker_state(state);
-        g.set_picker_scope(i32::from(find.batch));
+        g.set_picker_scope(find.scope.index());
         g.set_picker_scope_label(format!("Episode {}", find.episode).into());
         g.set_picker_res(i32::from(find.res));
         g.set_picker_dual(find.dual);
@@ -842,6 +864,13 @@ impl App {
     }
 }
 
+fn batch_tag(release: &Release, episodes: Option<u32>) -> String {
+    match batch_range(&release.title).or(episodes.map(|n| (1, n))) {
+        Some((from, to)) => format!("Batch · {from}–{to}"),
+        None => "Batch".to_owned(),
+    }
+}
+
 pub(super) fn wire(ui: &crate::AppWindow) {
     use super::with_app;
     let g = ui.global::<Overlay>();
@@ -858,7 +887,7 @@ pub(super) fn wire(ui: &crate::AppWindow) {
         with_app(App::find_toggle_auto);
     });
     g.on_picker_scope_set(|i| {
-        with_app(move |a| a.find_set_scope(i == 1));
+        with_app(move |a| a.find_set_scope(Scope::from_index(i)));
     });
     g.on_picker_res_set(|i| {
         with_app(move |a| a.find_set_res(i as u8));
@@ -1026,7 +1055,7 @@ mod tests {
             episode: 1,
             wanted: Wanted::default(),
             auto: false,
-            batch: false,
+            scope: Scope::All,
             res: 1,
             dual: false,
             floor: false,
@@ -1097,11 +1126,15 @@ mod tests {
     #[test]
     fn a_search_with_only_batches_ends_on_the_batch_scope() {
         let only = vec![batch("A", 1080, 40), batch("B", 720, 900)];
-        assert_eq!(settle(&only, false, 1), (true, 1));
-        assert_eq!(settle(&[batch("B", 720, 900)], false, 1), (true, 0));
+        assert_eq!(settle(&only, Scope::Episode, 1), (Scope::Batch, 1));
+        assert_eq!(
+            settle(&[batch("B", 720, 900)], Scope::Episode, 1),
+            (Scope::Batch, 0)
+        );
         let episodes = vec![release("A", 1080, 40), batch("B", 720, 900)];
-        assert_eq!(settle(&episodes, false, 1), (false, 1));
-        assert_eq!(settle(&[], false, 1), (false, 1));
+        assert_eq!(settle(&episodes, Scope::Episode, 1), (Scope::Episode, 1));
+        assert_eq!(settle(&[], Scope::Episode, 1), (Scope::Episode, 1));
+        assert_eq!(settle(&only, Scope::All, 1), (Scope::All, 1));
     }
 
     #[test]
@@ -1109,8 +1142,8 @@ mod tests {
         let mut unknown = release("C", 0, 9);
         unknown.resolution = None;
         let list = vec![release("A", 720, 40), unknown];
-        let (batch_scope, res) = settle(&list, false, 1);
-        assert_eq!((batch_scope, res), (false, 0));
+        let (scope, res) = settle(&list, Scope::Episode, 1);
+        assert_eq!((scope, res), (Scope::Episode, 0));
         assert!(list.iter().all(|r| chip_fits(res, r)));
     }
 
@@ -1124,16 +1157,117 @@ mod tests {
         ];
         let warns = vec![false; list.len()];
         let last = Some(("mtbb", Some(1080)));
-        let rows = layout_rows(&list, &warns, false, 1, false, false, Sort::Seeders, last);
+        let rows = layout_rows(
+            &list,
+            &warns,
+            Scope::Episode,
+            1,
+            false,
+            false,
+            Sort::Seeders,
+            last,
+        );
         assert_eq!(rows.shown, vec![2, 0, 1]);
         assert_eq!((rows.best, rows.last), (Some(0), Some(2)));
-        let rows = layout_rows(&list, &warns, false, 0, false, false, Sort::Seeders, None);
+        let rows = layout_rows(
+            &list,
+            &warns,
+            Scope::Episode,
+            0,
+            false,
+            false,
+            Sort::Seeders,
+            None,
+        );
         assert_eq!(rows.shown[0], 0);
         assert_eq!(rows.last, None);
         let warns = vec![false, false, true, true];
-        let rows = layout_rows(&list, &warns, false, 0, false, false, Sort::Seeders, last);
+        let rows = layout_rows(
+            &list,
+            &warns,
+            Scope::Episode,
+            0,
+            false,
+            false,
+            Sort::Seeders,
+            last,
+        );
         assert_eq!(rows.shown[0], 0);
         assert_eq!(rows.last, None);
+    }
+
+    #[test]
+    fn the_all_tab_lists_episodes_and_batches_together_with_an_episode_as_best() {
+        let list = vec![
+            batch("Judas", 1080, 1400),
+            release("SubsPlease", 1080, 2100),
+            release("Erai", 1080, 640),
+            batch("Dead", 1080, 0),
+        ];
+        let warns = vec![false; list.len()];
+        let rows = layout_rows(
+            &list,
+            &warns,
+            Scope::All,
+            0,
+            false,
+            false,
+            Sort::Seeders,
+            None,
+        );
+        assert_eq!(rows.shown, vec![1, 0, 2, 3]);
+        assert_eq!(rows.best, Some(1));
+        let rows = layout_rows(&list, &warns, Scope::All, 0, false, false, Sort::Size, None);
+        assert_eq!(rows.shown[0], 1);
+        let episodes = layout_rows(
+            &list,
+            &warns,
+            Scope::Episode,
+            0,
+            false,
+            false,
+            Sort::Seeders,
+            None,
+        );
+        assert_eq!(episodes.shown, vec![1, 2]);
+        let batches = layout_rows(
+            &list,
+            &warns,
+            Scope::Batch,
+            0,
+            false,
+            false,
+            Sort::Seeders,
+            None,
+        );
+        assert_eq!(batches.shown, vec![0, 3]);
+    }
+
+    #[test]
+    fn the_all_tab_falls_back_to_a_batch_as_best_when_no_episode_release_is_healthy() {
+        let list = vec![release("E", 1080, 1), batch("B", 1080, 900)];
+        let warns = vec![false; list.len()];
+        let rows = layout_rows(
+            &list,
+            &warns,
+            Scope::All,
+            0,
+            false,
+            false,
+            Sort::Seeders,
+            None,
+        );
+        assert_eq!((rows.shown.clone(), rows.best), (vec![1, 0], Some(1)));
+    }
+
+    #[test]
+    fn a_batch_tag_shows_the_episode_range() {
+        let mut judas = batch("Judas", 1080, 9);
+        judas.title = "[Judas] Dandadan (Season 1) [1080p][HEVC x265 10bit]".into();
+        assert_eq!(batch_tag(&judas, Some(12)), "Batch · 1–12");
+        assert_eq!(batch_tag(&judas, None), "Batch");
+        judas.title = "[MTBB] Dandadan - 01-12 (1080p) [Batch]".into();
+        assert_eq!(batch_tag(&judas, Some(24)), "Batch · 1–12");
     }
 
     #[test]

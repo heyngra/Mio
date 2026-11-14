@@ -11,6 +11,7 @@ use super::choiceui;
 use super::extensionsui;
 use super::findui;
 use super::metaui;
+use super::onboardingui;
 use super::post;
 use super::schedule;
 use super::shell;
@@ -198,6 +199,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         sound: sound::Sound::default(),
         btstate: bluetooth::BtState::default(),
         onboarding: None,
+        setup: onboardingui::Setup::default(),
         ejecting: false,
         deleted: None,
         home_history: false,

@@ -1,6 +1,5 @@
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { Icon } from "../components/icon.slint";
 import { Button } from "../components/button.slint";
 import { SettingsRow, SettingsRowData } from "../settings/parts.slint";
 
@@ -64,6 +63,7 @@ export component StepNav inherits Rectangle {
     in property <bool> skip: true;
     in property <bool> next-chevron: true;
     in property <string> next: "Next";
+    in property <int> nav-stop: -1;
     callback back-clicked();
     callback skip-clicked();
     callback next-clicked();
@@ -75,6 +75,7 @@ export component StepNav inherits Rectangle {
             text: "Back";
             icon: Icons.chevron-left;
             kind: "ghost";
+            focused: root.nav-stop == 0;
             clicked => {
                 root.back-clicked();
             }
@@ -84,6 +85,7 @@ export component StepNav inherits Rectangle {
         }
         if root.skip: Button {
             text: "Skip";
+            focused: root.nav-stop == 1;
             clicked => {
                 root.skip-clicked();
             }
@@ -93,6 +95,7 @@ export component StepNav inherits Rectangle {
             icon: Icons.chevron-right;
             icon-end: true;
             kind: "primary";
+            focused: root.nav-stop == 2;
             clicked => {
                 root.next-clicked();
             }
@@ -100,6 +103,7 @@ export component StepNav inherits Rectangle {
         if !root.next-chevron: Button {
             text: root.next;
             kind: "primary";
+            focused: root.nav-stop == 2;
             clicked => {
                 root.next-clicked();
             }
@@ -122,67 +126,31 @@ export component OnboardingFrame inherits Rectangle {
     }
     VerticalLayout {
         x: (parent.width - 760px) / 2;
-        y: root.raised ? 20px : (parent.height - (root.panel-height + 56px)) / 2;
+        y: root.raised ? 20px : (parent.height - (root.panel-height + 28px)) / 2;
         width: 760px;
-        spacing: 28px;
-        HorizontalLayout {
-            height: 28px;
-            alignment: center;
-            spacing: 8px;
-            for label[i] in root.labels: HorizontalLayout {
+        spacing: 20px;
+        VerticalLayout {
+            height: 8px;
+            HorizontalLayout {
+                height: 8px;
+                alignment: center;
                 spacing: 8px;
-                Rectangle {
-                  width: step-row.preferred-width;
-                  step-row := HorizontalLayout {
-                    spacing: 8px;
-                    Rectangle {
-                        width: 28px;
-                        height: parent.height;
-                        border-radius: 14px;
-                        background: i < root.step ? Theme.accent : i == root.step ? Theme.accent-soft : Theme.surface-2;
-                        if i < root.step: Icon {
-                            x: 6px;
-                            y: 6px;
-                            source: Icons.check;
-                            tint: Theme.on-accent;
-                            size: 16px;
+                for label[i] in root.labels: Rectangle {
+                    width: i == root.step ? 36px : 8px;
+                    height: 8px;
+                    border-radius: 4px;
+                    background: i <= root.step ? Theme.accent : Theme.surface-3;
+                    opacity: i < root.step ? 0.55 : 1.0;
+                    TouchArea {
+                        x: -6px;
+                        y: -16px;
+                        width: parent.width + 12px;
+                        height: 40px;
+                        accessible-role: button;
+                        accessible-label: label;
+                        clicked => {
+                            root.step-picked(i);
                         }
-                        if i >= root.step: Text {
-                            x: 0px;
-                            y: 0px;
-                            width: parent.width;
-                            height: parent.height;
-                            text: "\{i + 1}";
-                            color: i == root.step ? Theme.accent : Theme.faint;
-                            font-size: 13px;
-                            font-weight: 800;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                    }
-                    Text {
-                        text: label;
-                        color: i <= root.step ? Theme.text : Theme.faint;
-                        font-size: Theme.font-small;
-                        font-weight: 600;
-                        vertical-alignment: center;
-                    }
-                  }
-                  TouchArea {
-                      clicked => {
-                          root.step-picked(i);
-                      }
-                  }
-                }
-                if i < root.labels.length - 1: Rectangle {
-                    width: 36px;
-                    height: parent.height;
-                    Rectangle {
-                        x: 0px;
-                        y: 13px;
-                        width: 36px;
-                        height: 2px;
-                        background: Theme.surface-3;
                     }
                 }
             }

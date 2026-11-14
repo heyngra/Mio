@@ -38,6 +38,7 @@ pub(super) enum Target {
 pub(super) struct Sheet {
     pub target: Target,
     pub text: String,
+    pub caret: usize,
     pub focus: i32,
     pub osk: bool,
     pub error: bool,
@@ -49,6 +50,7 @@ impl Sheet {
     fn new(target: Target, text: String) -> Self {
         Self {
             target,
+            caret: text.chars().count(),
             text,
             focus: FIELD,
             osk: false,
@@ -100,7 +102,10 @@ impl App {
         self.ext.repositories = self.ext.engine.repository_info();
         if matches!(
             self.screen,
-            Screen::Settings | Screen::ExtensionSource | Screen::ExtensionChoice
+            Screen::Settings
+                | Screen::ExtensionSource
+                | Screen::ExtensionChoice
+                | Screen::Onboarding
         ) {
             self.show_screen();
         }
@@ -498,7 +503,7 @@ impl App {
         g.set_focused(s.focus);
     }
 
-    fn sheet_ready(&self) -> bool {
+    pub(super) fn sheet_ready(&self) -> bool {
         let s = &self.ext.sheet;
         !s.busy
             && !s.error
@@ -546,13 +551,36 @@ impl App {
         }
     }
 
+    pub(super) fn reset_repository_field(&mut self) {
+        let token = self.ext.sheet.token + 1;
+        self.ext.sheet = Sheet {
+            token,
+            ..Sheet::new(Target::Repository, String::new())
+        };
+    }
+
+    pub(super) fn type_repository_field(&mut self, key: Key) {
+        let s = &mut self.ext.sheet;
+        if !s.busy && field::typed_at(&mut s.text, &mut s.caret, key) {
+            s.error = false;
+        }
+        self.show_screen();
+    }
+
+    pub(super) fn submit_repository_field(&mut self) {
+        if self.sheet_ready() {
+            self.add_repository_from_sheet();
+            self.show_screen();
+        }
+    }
+
     fn type_into_field(&mut self, key: Key) {
         let s = &mut self.ext.sheet;
         if s.busy {
             return;
         }
         s.focus = FIELD;
-        if field::typed(&mut s.text, key) {
+        if field::typed_at(&mut s.text, &mut s.caret, key) {
             s.error = false;
         }
         self.sync_extension_sheet();
@@ -608,7 +636,11 @@ impl App {
             .iter()
             .any(|r| loader::normalize_spec(&r.link) == spec)
         {
-            self.close_sheet();
+            if self.sheet() == OverlayKind::Repository {
+                self.close_sheet();
+            } else {
+                self.reset_repository_field();
+            }
             return;
         }
         let token = self.ext.sheet.token;
@@ -623,16 +655,20 @@ impl App {
         let current = token == self.ext.sheet.token;
         match result {
             Ok(_) => {
-                self.refresh_extensions();
                 if current && self.sheet() == OverlayKind::Repository {
                     self.close_sheet();
+                } else if current {
+                    self.reset_repository_field();
                 }
+                self.refresh_extensions();
             }
             Err(_) if current => {
                 self.ext.sheet.busy = false;
                 self.ext.sheet.error = true;
                 if self.sheet() == OverlayKind::Repository {
                     self.sync_extension_sheet();
+                } else if self.screen == Screen::Onboarding {
+                    self.show_screen();
                 }
             }
             Err(_) => {}

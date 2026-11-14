@@ -1,6 +1,7 @@
 import { Theme } from "../theme.slint";
 import { Icon } from "../components/icon.slint";
 import { Icons } from "../icons.slint";
+import { MioLogo } from "../components/logo.slint";
 
 export enum RailItem {
     home,
@@ -102,26 +103,9 @@ export component Rail inherits Rectangle {
         spacing: 4px;
         Rectangle {
             height: 58px;
-            Rectangle {
+            MioLogo {
                 x: (parent.width - self.width) / 2;
                 y: 0px;
-                width: 44px;
-                height: 44px;
-                border-radius: 14px;
-                background: @linear-gradient(135deg, Theme.accent, Theme.accent.mix(#ff7ab6, 0.4));
-                Text {
-                    x: 0px;
-                    y: 0px;
-                    width: parent.width;
-                    height: parent.height;
-                    text: "澪";
-                    color: Theme.on-accent;
-                    font-size: 17px;
-                    font-weight: 800;
-                    letter-spacing: -0.5px;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
                 TouchArea {
                     clicked => {
                         root.navigate(RailItem.home);

@@ -31,7 +31,8 @@ pub use art::{ArtKind, Picture};
 pub use http::{anilist_limited, pace_anilist};
 pub use matching::{Query, match_key, queries};
 pub use model::{
-    Character, EpisodeInfo, Related, Show, relation_label, romaji_titles, set_romaji_titles,
+    Character, EpisodeInfo, Related, Show, TitleLanguage, relation_label, set_title_language,
+    title_language,
 };
 
 use art_queue::*;

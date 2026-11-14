@@ -4,6 +4,7 @@ use super::stream::episode_number;
 use crate::icons::icon;
 use crate::input::{Input, Key};
 use crate::screen::{Action, Screen};
+use crate::stream::{IdleStep, StreamUse};
 use crate::{Browse, HistoryData};
 use mio_torrent::stats::{MAP_AHEAD, MAP_BEHIND, MAP_PLAYHEAD};
 use mio_torrent::{State, Stats};
@@ -14,7 +15,7 @@ use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, TimerMode, Vec
 use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub(super) const STATS_EVERY: Duration = Duration::from_secs(1);
 const ENGINE_IDLE: Duration = Duration::from_secs(90);
@@ -137,6 +138,30 @@ impl App {
             self.torrents.timer.stop();
         }
         self.arm_engine_release();
+        self.arm_idle_pause();
+    }
+
+    fn arm_idle_pause(&mut self) {
+        let stream = StreamUse {
+            open: self.torrents.is_open(),
+            in_player: self.torrent_playing(),
+            prebuffering: self.upnext.holds(),
+            paused: self.torrents.paused,
+        };
+        match self.torrents.idle.step(Instant::now(), stream) {
+            IdleStep::Wait(left) => {
+                if !self.torrents.pause_timer.running() {
+                    self.torrents
+                        .pause_timer
+                        .start(TimerMode::SingleShot, left, || {
+                            with_app(App::retime_torrents);
+                        });
+                }
+            }
+            IdleStep::Pause => self.set_torrent_paused(true),
+            IdleStep::Resume => self.set_torrent_paused(false),
+            IdleStep::Nothing => self.torrents.pause_timer.stop(),
+        }
     }
 
     fn engine_idle(&self) -> bool {

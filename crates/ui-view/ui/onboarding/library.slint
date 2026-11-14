@@ -1,0 +1,203 @@
+import { Theme, Focus } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Icon } from "../components/icon.slint";
+import { FilterSeg } from "../components/seg.slint";
+import { LibraryRowData } from "state.slint";
+import { OnboardingFrame, StepNav } from "frame.slint";
+
+component LibraryRow inherits Rectangle {
+    in property <LibraryRowData> data;
+    in property <bool> divider: true;
+    in property <bool> focused;
+    callback toggled();
+    height: 64px;
+    if root.divider: Rectangle {
+        y: 63.2px;
+        width: parent.width;
+        height: 0.8px;
+        background: Theme.line;
+    }
+    TouchArea {
+        enabled: !root.data.locked;
+        accessible-role: checkbox;
+        accessible-label: root.data.title;
+        accessible-checkable: true;
+        accessible-checked: root.data.checked;
+        clicked => {
+            root.toggled();
+        }
+    }
+    Rectangle {
+        x: root.data.folder ? 52px : 18px;
+        y: 12px;
+        width: 40px;
+        height: 40px;
+        border-radius: Theme.r-small;
+        background: root.data.checked ? Theme.accent-soft : transparent;
+        Icon {
+            x: 10px;
+            y: 10px;
+            source: root.data.folder ? Icons.folder : Icons.hard-drive;
+            tint: root.data.checked ? Theme.accent : Theme.dim;
+            size: 20px;
+        }
+    }
+    VerticalLayout {
+        x: root.data.folder ? 108px : 74px;
+        width: parent.width - self.x - 76px;
+        height: parent.height;
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: root.data.title;
+            color: Theme.text;
+            font-size: Theme.font;
+            font-weight: 600;
+            overflow: elide;
+            height: 21.6px;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.data.sub;
+            color: Theme.dim;
+            font-size: Theme.font-small;
+            overflow: elide;
+            height: 18.9px;
+            vertical-alignment: center;
+        }
+    }
+    Rectangle {
+        x: parent.width - 58px;
+        y: 18px;
+        width: 28px;
+        height: 28px;
+        border-radius: 9px;
+        background: root.data.checked ? Theme.accent : transparent;
+        border-width: root.data.checked ? 0px : 2px;
+        border-color: Theme.faint;
+        opacity: root.data.locked ? 0.4 : 1.0;
+        if root.data.checked: Icon {
+            x: 6px;
+            y: 6px;
+            source: Icons.check;
+            tint: Theme.on-accent;
+            size: 16px;
+        }
+    }
+    if root.focused && Focus.visible: Rectangle {
+        x: 3px;
+        y: 3px;
+        width: parent.width - 6px;
+        height: parent.height - 6px;
+        border-radius: 15px;
+        border-width: 2px;
+        border-color: Theme.accent;
+    }
+}
+
+export component LibraryStep inherits OnboardingFrame {
+    in property <bool> everything;
+    in property <string> count;
+    in property <[LibraryRowData]> rows;
+    in property <int> stop: -1;
+    in property <int> nav-stop: -1;
+    in property <bool> can-back: true;
+    callback stop-picked(int);
+    callback back-clicked();
+    callback skip-clicked();
+    callback next-clicked();
+    private property <int> room: max(2, floor((root.height - 470px) / 64px));
+    private property <int> shown: root.everything ? 0 : min(root.rows.length, root.room);
+    private property <length> list-h: root.shown > 0 ? root.shown * 64px + 1.6px + 14px : 0px;
+    panel-height: 40.5px + 20px + 49.6px + root.list-h + 26px + 52px + 73.6px;
+    Text {
+        text: @tr("Library");
+        color: Theme.text;
+        font-size: 30px;
+        font-weight: 800;
+        letter-spacing: -0.6px;
+        height: 40.5px;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        height: 20px;
+    }
+    HorizontalLayout {
+        height: 49.6px;
+        spacing: 12px;
+        FilterSeg {
+            items: [
+                { label: @tr("Everything"), count: "", on: root.everything, disabled: false },
+                { label: @tr("Chosen folders"), count: "", on: !root.everything, disabled: false },
+            ];
+            current: root.everything ? 0 : 1;
+            focused: root.stop >= 0 && root.stop <= 1 ? root.stop : -1;
+            picked(i) => {
+                root.stop-picked(i);
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+        Text {
+            text: root.count;
+            color: Theme.dim;
+            font-size: Theme.font-small;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+    if root.shown > 0: VerticalLayout {
+        height: root.list-h;
+        padding-top: 14px;
+        Rectangle {
+            background: Theme.surface-2;
+            border-radius: 18px;
+            border-width: 0.8px;
+            border-color: Theme.line;
+            clip: true;
+            list := Flickable {
+                x: 0.8px;
+                y: 0.8px;
+                width: parent.width - 1.6px;
+                height: parent.height - 1.6px;
+                content-height: root.rows.length * 64px;
+                for row[i] in root.rows: LibraryRow {
+                    y: i * 64px;
+                    width: parent.width;
+                    data: row;
+                    divider: i < root.rows.length - 1;
+                    focused: root.stop == i + 2;
+                    changed focused => {
+                        if (self.focused) {
+                            if (i * 64px < -list.content-y) {
+                                list.content-y = -i * 64px;
+                            } else if ((i + 1) * 64px > -list.content-y + list.height) {
+                                list.content-y = -((i + 1) * 64px - list.height);
+                            }
+                        }
+                    }
+                    toggled => {
+                        root.stop-picked(i + 2);
+                    }
+                }
+            }
+        }
+    }
+    Rectangle {
+        height: 26px;
+    }
+    StepNav {
+        back: root.can-back;
+        nav-stop: root.nav-stop;
+        back-clicked => {
+            root.back-clicked();
+        }
+        skip-clicked => {
+            root.skip-clicked();
+        }
+        next-clicked => {
+            root.next-clicked();
+        }
+    }
+}

@@ -1,0 +1,45 @@
+import { Theme, Focus } from "../../../crates/ui-view/ui/theme.slint";
+import { Icons } from "../../../crates/ui-view/ui/icons.slint";
+import { Status } from "../../../crates/ui-view/ui/shell/status.slint";
+import { PlayerStep } from "../../../crates/ui-view/ui/onboarding/player.slint";
+
+export component Preview inherits Window {
+    background: Theme.bg;
+    default-font-family: Theme.font-family;
+
+    PlayerStep {
+        x: 0px;
+        y: 0px;
+        width: 1536px;
+        height: 864px;
+        labels: ["Keyboard", "Wi-Fi", "Time and titles", "Theme", "Accounts", "Sources", "Library", "Player"];
+        step: 7;
+        rows: [
+            { id: 0, icon: Icons.audio-lines, title: "Audio language", value: "Japanese", chevron: true, divider: true },
+            { id: 1, icon: Icons.captions, title: "Subtitle language", value: "English", chevron: true, divider: true },
+            { id: 2, icon: Icons.chevrons-right, title: "Skip openings and endings", switch-state: 1, divider: true },
+            { id: 3, icon: Icons.skip-forward, title: "Play next episode automatically", switch-state: 2, divider: false }
+        ];
+    }
+
+    Rectangle {
+        x: 0px;
+        y: 16px;
+        width: 1536px;
+        height: 44px;
+        Status {
+            x: 1536px - self.pill-width - 20px;
+            y: 0px;
+            data: {
+                speed: "",
+                not-saving: false,
+                volume-icon: Icons.volume-2,
+                wifi-icon: Icons.wifi,
+                battery-icon: Icons.battery-full,
+                battery-text: "78%",
+                battery-low: false,
+                time: "21:42",
+            };
+        }
+    }
+}

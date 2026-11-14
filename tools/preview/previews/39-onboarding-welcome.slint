@@ -1,0 +1,19 @@
+import { Theme, Focus } from "../../../crates/ui-view/ui/theme.slint";
+import { WelcomeStep } from "../../../crates/ui-view/ui/onboarding/welcome.slint";
+
+export component Preview inherits Window {
+    background: Theme.bg;
+    default-font-family: Theme.font-family;
+    init => {
+        Focus.visible = true;
+    }
+
+    WelcomeStep {
+        x: 0px;
+        y: 0px;
+        width: 1536px;
+        height: 864px;
+        layout: "English (US)";
+        stop: 0;
+    }
+}

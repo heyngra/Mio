@@ -289,18 +289,22 @@ impl App {
     }
 
     pub(crate) fn torrent_toggle_pause(&mut self) {
+        self.set_torrent_paused(!self.torrents.paused);
+    }
+
+    pub(super) fn set_torrent_paused(&mut self, paused: bool) {
         let Some(engine) = &self.torrents.engine else {
             return;
         };
-        if self.torrents.current.is_none() {
+        if self.torrents.current.is_none() || self.torrents.paused == paused {
             return;
         }
-        if self.torrents.paused {
-            engine.resume();
-        } else {
+        if paused {
             engine.pause();
+        } else {
+            engine.resume();
         }
-        self.torrents.paused = !self.torrents.paused;
+        self.torrents.paused = paused;
         self.torrent_tick();
         self.retime_torrents();
     }

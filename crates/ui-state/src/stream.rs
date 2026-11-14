@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 pub use mio_core::upnext::{Step, next_step};
 
 pub fn buffered_fraction(
@@ -65,9 +67,147 @@ pub fn has_next_episode(aired: Option<u32>, episode: u32) -> bool {
     aired.is_some_and(|aired| episode < aired)
 }
 
+pub const IDLE_PAUSE: Duration = Duration::from_secs(300);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StreamUse {
+    pub open: bool,
+    pub in_player: bool,
+    pub prebuffering: bool,
+    pub paused: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IdleStep {
+    Nothing,
+    Wait(Duration),
+    Pause,
+    Resume,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct IdlePause {
+    left_at: Option<Instant>,
+    auto: bool,
+}
+
+impl IdlePause {
+    pub fn step(&mut self, now: Instant, stream: StreamUse) -> IdleStep {
+        if !stream.paused {
+            self.auto = false;
+        }
+        if !stream.open || stream.in_player || stream.prebuffering {
+            self.left_at = None;
+            if stream.open && stream.in_player && self.auto {
+                self.auto = false;
+                return IdleStep::Resume;
+            }
+            return IdleStep::Nothing;
+        }
+        let left_at = *self.left_at.get_or_insert(now);
+        if stream.paused {
+            return IdleStep::Nothing;
+        }
+        match IDLE_PAUSE.saturating_sub(now.saturating_duration_since(left_at)) {
+            Duration::ZERO => {
+                self.auto = true;
+                IdleStep::Pause
+            }
+            left => IdleStep::Wait(left),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const LEFT: StreamUse = StreamUse {
+        open: true,
+        in_player: false,
+        prebuffering: false,
+        paused: false,
+    };
+
+    #[test]
+    fn a_stream_left_alone_pauses_after_five_minutes() {
+        let start = Instant::now();
+        let mut idle = IdlePause::default();
+        assert_eq!(idle.step(start, LEFT), IdleStep::Wait(IDLE_PAUSE));
+        let later = start + Duration::from_secs(120);
+        assert_eq!(
+            idle.step(later, LEFT),
+            IdleStep::Wait(Duration::from_secs(180))
+        );
+        assert_eq!(idle.step(start + IDLE_PAUSE, LEFT), IdleStep::Pause);
+        let paused = StreamUse {
+            paused: true,
+            ..LEFT
+        };
+        assert_eq!(idle.step(start + IDLE_PAUSE * 2, paused), IdleStep::Nothing);
+    }
+
+    #[test]
+    fn a_stream_in_the_player_or_prebuffering_never_pauses_and_restarts_the_clock() {
+        let start = Instant::now();
+        let mut idle = IdlePause::default();
+        idle.step(start, LEFT);
+        let in_player = StreamUse {
+            in_player: true,
+            ..LEFT
+        };
+        let paused_in_player = StreamUse {
+            paused: true,
+            ..in_player
+        };
+        let prebuffering = StreamUse {
+            prebuffering: true,
+            ..LEFT
+        };
+        for using in [in_player, paused_in_player, prebuffering] {
+            assert_eq!(idle.step(start + IDLE_PAUSE * 2, using), IdleStep::Nothing);
+        }
+        let back = start + IDLE_PAUSE * 3;
+        assert_eq!(idle.step(back, LEFT), IdleStep::Wait(IDLE_PAUSE));
+    }
+
+    #[test]
+    fn playing_again_resumes_only_an_automatic_pause() {
+        let start = Instant::now();
+        let mut idle = IdlePause::default();
+        idle.step(start, LEFT);
+        assert_eq!(idle.step(start + IDLE_PAUSE, LEFT), IdleStep::Pause);
+        let back = StreamUse {
+            in_player: true,
+            paused: true,
+            ..LEFT
+        };
+        assert_eq!(idle.step(start + IDLE_PAUSE, back), IdleStep::Resume);
+        let mut manual = IdlePause::default();
+        assert_eq!(manual.step(start, back), IdleStep::Nothing);
+        let left_paused = StreamUse {
+            paused: true,
+            ..LEFT
+        };
+        assert_eq!(manual.step(start, left_paused), IdleStep::Nothing);
+        assert_eq!(manual.step(start + IDLE_PAUSE, back), IdleStep::Nothing);
+    }
+
+    #[test]
+    fn a_closed_stream_forgets_the_clock() {
+        let start = Instant::now();
+        let mut idle = IdlePause::default();
+        idle.step(start, LEFT);
+        let closed = StreamUse {
+            open: false,
+            ..LEFT
+        };
+        assert_eq!(idle.step(start + IDLE_PAUSE, closed), IdleStep::Nothing);
+        assert_eq!(
+            idle.step(start + IDLE_PAUSE, LEFT),
+            IdleStep::Wait(IDLE_PAUSE)
+        );
+    }
 
     #[test]
     fn the_bar_shows_what_the_torrent_holds_ahead_of_the_playhead() {

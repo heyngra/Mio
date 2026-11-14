@@ -109,6 +109,11 @@ impl App {
 
     fn clock_tick(&mut self) {
         self.arm_clock();
+        if self.onboarding == Some(crate::onboarding::Step::Time)
+            && self.screen == Screen::Onboarding
+        {
+            self.sync_onboarding();
+        }
         self.energy.battery = battery();
         self.sync_previews_power();
         if let Some(reading) = self.energy.battery {
@@ -374,6 +379,7 @@ impl App {
             | Screen::Keyboard
             | Screen::Theme
             | Screen::SignInStep
+            | Screen::Onboarding
             | Screen::Timezone
             | Screen::ExtensionSource
             | Screen::ExtensionChoice => RailItem::Settings,
