@@ -1,0 +1,68 @@
+import { SubtitleLook } from "state.slint";
+
+component SubtitleLine inherits Rectangle {
+    in property <string> text;
+    in property <SubtitleLook> look;
+    in property <length> font-size;
+    height: line.preferred-height + (root.look.back == 3 ? 8px : 0px);
+    width: line.preferred-width + (root.look.back == 3 ? 20px : 0px);
+    background: root.look.back == 3 ? #000000b0 : transparent;
+    border-radius: 4px;
+    if root.look.back == 2: Text {
+        x: line.x + 2px;
+        y: line.y + 2px;
+        text: root.text;
+        color: #000000c0;
+        font-size: root.font-size;
+        font-weight: 700;
+    }
+    line := Text {
+        x: (parent.width - self.preferred-width) / 2;
+        y: (parent.height - self.preferred-height) / 2;
+        text: root.text;
+        color: root.look.color;
+        font-size: root.font-size;
+        font-weight: 700;
+        stroke: #000000;
+        stroke-width: root.look.back == 1 ? 3px : 0px;
+        stroke-style: outside;
+    }
+}
+
+export component SubtitlePreview inherits Rectangle {
+    in property <SubtitleLook> look;
+    private property <length> font-size: 30px * (0.5 + root.look.size * 1.5);
+    height: 236px;
+    border-radius: 18px;
+    clip: true;
+    background: @linear-gradient(135deg, #3b5d4a 0%, #26443a 45%, #18263a 100%);
+    Rectangle {
+        y: parent.height * 0.55;
+        height: parent.height * 0.45;
+        background: @linear-gradient(180deg, #00000000 0%, #00000059 100%);
+    }
+    lines := VerticalLayout {
+        x: 0px;
+        width: parent.width;
+        height: self.preferred-height;
+        y: parent.height - self.preferred-height - 16px - root.look.raise * (parent.height * 0.4);
+        spacing: 2px;
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            SubtitleLine {
+                text: @tr("Even if I find a spell to fix it,");
+                look: root.look;
+                font-size: root.font-size;
+            }
+        }
+        HorizontalLayout {
+            alignment: center;
+            SubtitleLine {
+                text: @tr("it won't bring back the time I lost.");
+                look: root.look;
+                font-size: root.font-size;
+            }
+        }
+    }
+}

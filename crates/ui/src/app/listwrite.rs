@@ -185,7 +185,7 @@ impl App {
             return;
         }
         let share = f64::from(self.prefs.mark_watched) / 100.0;
-        let ending = mio_core::chapters::ending(&self.live.state.chapters)
+        let ending = mio_core::chapters::ending(&self.view.skips)
             .map(|c| c.start)
             .filter(|s| *s > duration * 0.5);
         if position < duration * share && ending.is_none_or(|start| position < start) {

@@ -20,7 +20,7 @@ impl App {
         if !self.prefs.auto_skip || self.live.state.paused {
             return;
         }
-        let Some(to) = skip_target(&self.live.state.chapters, position) else {
+        let Some(to) = skip_target(&self.view.skips, position) else {
             return;
         };
         if self.view.auto_skipped != Some(to.to_bits()) {
@@ -125,10 +125,8 @@ impl App {
                 .unwrap_or_default()
                 .into(),
         );
-        p.set_skip_visible(
-            skip(&self.live.state.chapters, position).is_some() && !self.prefs.auto_skip,
-        );
-        p.set_skip_label(skip_label(&self.live.state.chapters, position).into());
+        p.set_skip_visible(skip(&self.view.skips, position).is_some() && !self.prefs.auto_skip);
+        p.set_skip_label(skip_label(&self.view.skips, position).into());
         let (speed, peers) =
             stream.map_or_else(Default::default, |s| buffer_pill(s.down_bps, s.peers));
         p.set_buffer_speed(speed.into());
@@ -187,7 +185,8 @@ impl App {
         card_at(
             position,
             self.live.state.duration,
-            &self.live.state.chapters,
+            &self.view.skips,
+            self.prefs.card_lead(),
         )
         .map(|card| (card.left as f32, card.fraction as f32))
     }
@@ -205,7 +204,8 @@ impl App {
         card_change(
             position,
             self.live.state.duration,
-            &self.live.state.chapters,
+            &self.view.skips,
+            self.prefs.card_lead(),
         )
         .map(Duration::from_secs_f64)
     }
@@ -218,7 +218,7 @@ impl App {
                 || (playing
                     && (self.overlay_visible()
                         || self.show_stats
-                        || opening(&self.live.state.chapters).is_some())));
+                        || opening(&self.view.skips).is_some())));
         if needed && !self.live.tick_timer.running() {
             self.live.tick_timer.start(TimerMode::Repeated, TICK, || {
                 with_app(App::tick);

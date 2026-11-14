@@ -42,8 +42,31 @@ impl SettingsState {
                 Some(Outcome::PrefsChanged)
             }
             Item::Version | Item::Screen | Item::Wired | Item::Brightness | Item::Data => None,
-            Item::DefaultSpeed => {
-                prefs.default_speed = (prefs.default_speed + 1) % crate::tune::SPEEDS.len();
+            Item::DefaultSpeed
+            | Item::OpenEpisode
+            | Item::Countdown
+            | Item::AudioLanguage
+            | Item::SubtitleLanguage
+            | Item::SubBackground => Some(Outcome::Choose(item)),
+            Item::SubSize | Item::SubPosition => None,
+            Item::SubColor => {
+                prefs.step_sub_color(1);
+                Some(Outcome::PrefsChanged)
+            }
+            Item::AniSkip => {
+                prefs.aniskip = !prefs.aniskip;
+                Some(Outcome::PrefsChanged)
+            }
+            Item::GuessChapters => {
+                prefs.guess_chapters = !prefs.guess_chapters;
+                Some(Outcome::PrefsChanged)
+            }
+            Item::KeepStyling => {
+                prefs.sub_keep_styling = !prefs.sub_keep_styling;
+                Some(Outcome::PrefsChanged)
+            }
+            Item::LowBatteryThumbs => {
+                prefs.thumbs_on_low_battery = !prefs.thumbs_on_low_battery;
                 Some(Outcome::PrefsChanged)
             }
             Item::AutoSkip => {
@@ -134,6 +157,18 @@ impl SettingsState {
                 Adjusted::Prefs
             }
             Some(Item::Brightness) => Adjusted::Brightness(delta * 10),
+            Some(Item::SubSize) => {
+                prefs.step_sub_size(delta);
+                Adjusted::Prefs
+            }
+            Some(Item::SubPosition) => {
+                prefs.step_sub_pos(delta);
+                Adjusted::Prefs
+            }
+            Some(Item::SubColor) => {
+                prefs.step_sub_color(delta);
+                Adjusted::Prefs
+            }
             Some(Item::MarkWatched) => {
                 prefs.step_mark_watched(delta);
                 Adjusted::Prefs

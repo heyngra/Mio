@@ -3,7 +3,48 @@ use mio_player::Player;
 pub const SPEEDS: [f64; 6] = [1.0, 1.25, 1.5, 2.0, 0.5, 0.75];
 pub const SUB_POSITIONS: [&str; 3] = ["Lower", "Default", "Higher"];
 pub const ASPECTS: [&str; 4] = ["Auto", "16:9", "4:3", "Fill"];
-const SUB_POS_VALUES: [i32; 3] = [104, 100, 92];
+const SUB_POS_OFFSETS: [i32; 3] = [4, 0, -8];
+pub const SUB_POS_LOWEST: i32 = 100;
+pub const SUB_POS_HIGHEST: i32 = 70;
+pub const SUB_SIZE_MIN: i32 = 50;
+pub const SUB_SIZE_MAX: i32 = 200;
+pub const SUB_COLORS: [u32; 4] = [0xffffff, 0xffe066, 0x8fa8ff, 0x8fe3a5];
+pub const SUB_COLOR_IDS: [&str; 4] = ["white", "yellow", "blue", "green"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SubBack {
+    None,
+    Outline,
+    Shadow,
+    Box,
+}
+
+impl SubBack {
+    pub const ALL: [SubBack; 4] = [
+        SubBack::None,
+        SubBack::Outline,
+        SubBack::Shadow,
+        SubBack::Box,
+    ];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            SubBack::None => "none",
+            SubBack::Outline => "outline",
+            SubBack::Shadow => "shadow",
+            SubBack::Box => "box",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SubBack::None => "None",
+            SubBack::Outline => "Outline",
+            SubBack::Shadow => "Shadow",
+            SubBack::Box => "Box",
+        }
+    }
+}
 const RAISE: i32 = 12;
 pub const BOOST_MAX: i32 = 300;
 pub const BOOST_ON: i32 = 200;
@@ -18,6 +59,9 @@ pub struct Tune {
     pub audio_delay: i32,
     pub sub_size: i32,
     pub sub_pos: usize,
+    pub sub_base: i32,
+    pub sub_color: usize,
+    pub sub_back: SubBack,
     pub override_styling: bool,
     pub boost: i32,
     pub evener: bool,
@@ -35,6 +79,9 @@ impl Default for Tune {
             audio_delay: 0,
             sub_size: 100,
             sub_pos: 1,
+            sub_base: SUB_POS_LOWEST,
+            sub_color: 0,
+            sub_back: SubBack::Outline,
             override_styling: false,
             boost: 100,
             evener: false,
@@ -65,7 +112,7 @@ impl Tune {
     }
 
     pub fn step_sub_size(&mut self, direction: i32) {
-        self.sub_size = (self.sub_size + direction * 10).clamp(50, 200);
+        self.sub_size = (self.sub_size + direction * 10).clamp(SUB_SIZE_MIN, SUB_SIZE_MAX);
     }
 
     pub fn step_boost(&mut self, direction: i32) {
@@ -120,8 +167,28 @@ impl Tune {
     }
 
     pub fn sub_pos_value(&self, controls: bool) -> i32 {
-        let base = SUB_POS_VALUES[self.sub_pos.min(2)];
+        let base = self.sub_base + SUB_POS_OFFSETS[self.sub_pos.min(2)];
         if controls { base - RAISE } else { base }
+    }
+
+    fn sub_style(&self) -> [(&'static str, String); 6] {
+        let (border, outline, shadow) = match self.sub_back {
+            SubBack::None => ("outline-and-shadow", 0.0, 0.0),
+            SubBack::Outline => ("outline-and-shadow", 3.0, 0.0),
+            SubBack::Shadow => ("outline-and-shadow", 0.0, 2.5),
+            SubBack::Box => ("background-box", 2.0, 0.0),
+        };
+        [
+            (
+                "sub-color",
+                format!("#{:06X}", SUB_COLORS[self.sub_color.min(3)]),
+            ),
+            ("sub-border-style", border.into()),
+            ("sub-outline-size", outline.to_string()),
+            ("sub-shadow-offset", shadow.to_string()),
+            ("sub-shadow-color", "#C0000000".into()),
+            ("sub-back-color", "#B0000000".into()),
+        ]
     }
 
     fn aspect_value(&self) -> &'static str {
@@ -157,6 +224,9 @@ impl Tune {
                 "scale"
             },
         );
+        for (name, value) in self.sub_style() {
+            player.set_property(name, value);
+        }
         self.apply_boost(player);
         player.set_property("video-aspect-override", self.aspect_value());
         player.set_property("panscan", self.panscan());
@@ -217,6 +287,29 @@ mod tests {
         assert_eq!(t.sub_pos_value(true), 88);
         t.sub_pos = 2;
         assert_eq!(t.sub_pos_value(false), 92);
+        t.sub_base = 80;
+        assert_eq!(t.sub_pos_value(false), 72);
+        t.sub_pos = 0;
+        assert_eq!(t.sub_pos_value(true), 72);
+    }
+
+    #[test]
+    fn the_background_picks_the_border_style() {
+        let style = |sub_back| {
+            Tune {
+                sub_back,
+                sub_color: 1,
+                ..Tune::default()
+            }
+            .sub_style()
+        };
+        let boxed = style(SubBack::Box);
+        assert_eq!(boxed[0], ("sub-color", "#FFE066".to_string()));
+        assert_eq!(boxed[1].1, "background-box");
+        let shadow = style(SubBack::Shadow);
+        assert_eq!((shadow[2].1.as_str(), shadow[3].1.as_str()), ("0", "2.5"));
+        assert_eq!(style(SubBack::Outline)[2].1, "3");
+        assert_eq!(style(SubBack::None)[2].1, "0");
     }
 
     #[test]

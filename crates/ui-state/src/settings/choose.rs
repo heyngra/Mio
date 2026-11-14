@@ -1,0 +1,136 @@
+use super::items::Item;
+use crate::prefs::{COUNTDOWNS, OpenEpisode, Prefs, countdown_text};
+use crate::tracks::{LANGUAGES, language};
+use crate::tune::{SPEEDS, SubBack, speed_text};
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Choices {
+    pub title: &'static str,
+    pub labels: Vec<String>,
+    pub current: usize,
+}
+
+fn languages(title: &'static str, current: Option<&str>) -> Choices {
+    Choices {
+        title,
+        labels: std::iter::once("File default")
+            .chain(LANGUAGES.iter().map(|l| l.name))
+            .map(str::to_owned)
+            .collect(),
+        current: current.and_then(language).map_or(0, |i| i + 1),
+    }
+}
+
+pub fn choices(item: Item, prefs: &Prefs) -> Option<Choices> {
+    Some(match item {
+        Item::DefaultSpeed => Choices {
+            title: "Default speed",
+            labels: SPEEDS.iter().map(|s| speed_text(*s)).collect(),
+            current: prefs.default_speed,
+        },
+        Item::OpenEpisode => Choices {
+            title: "When opening an episode",
+            labels: OpenEpisode::ALL
+                .iter()
+                .map(|o| o.label().to_owned())
+                .collect(),
+            current: OpenEpisode::ALL
+                .iter()
+                .position(|o| *o == prefs.open_episode)
+                .unwrap_or(0),
+        },
+        Item::Countdown => Choices {
+            title: "Up next countdown",
+            labels: COUNTDOWNS.iter().map(|c| countdown_text(*c)).collect(),
+            current: COUNTDOWNS
+                .iter()
+                .position(|c| *c == prefs.countdown)
+                .unwrap_or(0),
+        },
+        Item::AudioLanguage => languages("Audio language", prefs.audio_language.as_deref()),
+        Item::SubtitleLanguage => {
+            languages("Subtitle language", prefs.subtitle_language.as_deref())
+        }
+        Item::SubBackground => Choices {
+            title: "Background",
+            labels: SubBack::ALL.iter().map(|b| b.label().to_owned()).collect(),
+            current: SubBack::ALL
+                .iter()
+                .position(|b| *b == prefs.sub_back)
+                .unwrap_or(0),
+        },
+        _ => return None,
+    })
+}
+
+pub fn choose(item: Item, index: usize, prefs: &mut Prefs) {
+    let code = index
+        .checked_sub(1)
+        .and_then(|i| LANGUAGES.get(i))
+        .map(|l| l.codes[0].to_owned());
+    match item {
+        Item::DefaultSpeed if index < SPEEDS.len() => prefs.default_speed = index,
+        Item::OpenEpisode => {
+            if let Some(o) = OpenEpisode::ALL.get(index) {
+                prefs.open_episode = *o;
+            }
+        }
+        Item::Countdown => {
+            if let Some(c) = COUNTDOWNS.get(index) {
+                prefs.countdown = *c;
+            }
+        }
+        Item::AudioLanguage => prefs.audio_language = code,
+        Item::SubtitleLanguage => prefs.subtitle_language = code,
+        Item::SubBackground => {
+            if let Some(b) = SubBack::ALL.get(index) {
+                prefs.sub_back = *b;
+            }
+        }
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pick_lands_on_the_row_it_was_offered_for() {
+        let mut prefs = Prefs::default();
+        for item in [
+            Item::DefaultSpeed,
+            Item::OpenEpisode,
+            Item::Countdown,
+            Item::AudioLanguage,
+            Item::SubtitleLanguage,
+            Item::SubBackground,
+        ] {
+            let offered = choices(item, &prefs).unwrap();
+            let last = offered.labels.len() - 1;
+            choose(item, last, &mut prefs);
+            assert_eq!(choices(item, &prefs).unwrap().current, last, "{item:?}");
+        }
+        assert_eq!(prefs.open_episode, OpenEpisode::Start);
+        assert_eq!(prefs.countdown, None);
+        assert_eq!(prefs.subtitle_language.as_deref(), Some("tr"));
+    }
+
+    #[test]
+    fn languages_start_with_the_file_default() {
+        let mut prefs = Prefs::default();
+        let offered = choices(Item::AudioLanguage, &prefs).unwrap();
+        assert_eq!(offered.labels[0], "File default");
+        assert_eq!(offered.current, 0);
+        let japanese = offered.labels.iter().position(|l| l == "Japanese").unwrap();
+        choose(Item::AudioLanguage, japanese, &mut prefs);
+        assert_eq!(prefs.audio_language.as_deref(), Some("ja"));
+        choose(Item::AudioLanguage, 0, &mut prefs);
+        assert_eq!(prefs.audio_language, None);
+    }
+
+    #[test]
+    fn switches_and_actions_offer_no_list() {
+        assert_eq!(choices(Item::AutoSkip, &Prefs::default()), None);
+    }
+}

@@ -1,0 +1,65 @@
+import { Theme } from "../../../crates/ui-view/ui/theme.slint";
+import { Icons } from "../../../crates/ui-view/ui/icons.slint";
+import { Rail, RailItem } from "../../../crates/ui-view/ui/shell/rail.slint";
+import { Status } from "../../../crates/ui-view/ui/shell/status.slint";
+import { SettingsFrame } from "../../../crates/ui-view/ui/settings/frame.slint";
+import { SubtitlePreview } from "../../../crates/ui-view/ui/settings/subtitles.slint";
+
+export component Preview inherits Window {
+    background: Theme.bg;
+    default-font-family: Theme.font-family;
+
+    Rail {
+        x: 0px;
+        y: 0px;
+        width: 92px;
+        height: 864px;
+        active: RailItem.settings;
+        torrents: 1;
+        show-schedule: true;
+        show-torrents: true;
+    }
+
+    SettingsFrame {
+        x: 92px;
+        y: 0px;
+        width: 1444px;
+        height: 864px;
+        active: 2;
+        updates-badge: "1";
+        SubtitlePreview {
+            look: { color: #ffe066, size: 0.6, raise: 0.7, back: 3 };
+        }
+        groups: [
+            { title: "DEFAULTS", rows: [
+                { id: 0, title: "Show subtitles by default", icon: Icons.captions, switch-state: 2, divider: true },
+                { id: 1, title: "Size", icon: Icons.scaling, slider-on: true, slider: 0.333, divider: true },
+                { id: 2, title: "Position", icon: Icons.move-vertical, slider-on: true, slider: 0.0, divider: true },
+                { id: 3, title: "Colour", icon: Icons.palette, swatches: [#ffffff, #ffe066, #8fa8ff, #8fe3a5], swatch: 1, divider: true },
+                { id: 4, title: "Background", icon: Icons.layers, value: "Box", chevron: true, divider: true },
+                { id: 5, title: "Keep the release's own styling", icon: Icons.sparkles, switch-state: 2, divider: false }
+            ] },
+        ];
+    }
+
+    status-bar := Rectangle {
+        x: 0px;
+        y: 16px;
+        width: 1536px;
+        height: 44px;
+        Status {
+            x: 1536px - self.pill-width - 20px;
+            y: 0px;
+            data: {
+                speed: "",
+                not-saving: false,
+                volume-icon: Icons.volume-2,
+                wifi-icon: Icons.wifi,
+                battery-icon: Icons.battery-full,
+                battery-text: "78%",
+                battery-low: false,
+                time: "21:42",
+            };
+        }
+    }
+}

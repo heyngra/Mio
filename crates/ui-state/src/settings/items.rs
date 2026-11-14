@@ -102,11 +102,24 @@ pub enum Item {
     DefaultSpeed,
     AutoSkip,
     AutoplayNext,
+    OpenEpisode,
+    Countdown,
+    AudioLanguage,
+    SubtitleLanguage,
+    LowBatteryThumbs,
+    SubSize,
+    SubPosition,
+    SubColor,
+    SubBackground,
+    KeepStyling,
+    AniSkip,
+    GuessChapters,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
     PrefsChanged,
+    Choose(Item),
     Action(Action),
     Network(usize),
     Output(usize),
@@ -203,6 +216,8 @@ pub struct PageRow {
     pub chevron: bool,
     pub switch: Option<bool>,
     pub slider: Option<f32>,
+    pub swatches: &'static [u32],
+    pub swatch: usize,
     pub divider: bool,
     pub action_icon: &'static str,
     pub locked: bool,

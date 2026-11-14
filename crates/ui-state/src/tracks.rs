@@ -115,45 +115,115 @@ pub fn index_of(tracks: &[Track], id: Option<i64>) -> Option<usize> {
     id.and_then(|id| tracks.iter().position(|t| t.id == id))
 }
 
-fn language_name(code: &str) -> Option<&'static str> {
-    Some(match code.to_ascii_lowercase().as_str() {
-        "en" | "eng" => "English",
-        "ja" | "jpn" => "Japanese",
-        "es" | "spa" => "Spanish",
-        "fr" | "fre" | "fra" => "French",
-        "de" | "ger" | "deu" => "German",
-        "it" | "ita" => "Italian",
-        "pt" | "por" => "Portuguese",
-        "ru" | "rus" => "Russian",
-        "pl" | "pol" => "Polish",
-        "ko" | "kor" => "Korean",
-        "zh" | "chi" | "zho" => "Chinese",
-        "ar" | "ara" => "Arabic",
-        _ => return None,
-    })
+pub struct Language {
+    pub name: &'static str,
+    pub codes: &'static [&'static str],
+}
+
+pub const LANGUAGES: [Language; 16] = [
+    Language {
+        name: "Japanese",
+        codes: &["ja", "jpn"],
+    },
+    Language {
+        name: "English",
+        codes: &["en", "eng"],
+    },
+    Language {
+        name: "Spanish",
+        codes: &["es", "spa"],
+    },
+    Language {
+        name: "Portuguese",
+        codes: &["pt", "por"],
+    },
+    Language {
+        name: "French",
+        codes: &["fr", "fre", "fra"],
+    },
+    Language {
+        name: "German",
+        codes: &["de", "ger", "deu"],
+    },
+    Language {
+        name: "Italian",
+        codes: &["it", "ita"],
+    },
+    Language {
+        name: "Russian",
+        codes: &["ru", "rus"],
+    },
+    Language {
+        name: "Korean",
+        codes: &["ko", "kor"],
+    },
+    Language {
+        name: "Chinese",
+        codes: &["zh", "chi", "zho"],
+    },
+    Language {
+        name: "Arabic",
+        codes: &["ar", "ara"],
+    },
+    Language {
+        name: "Polish",
+        codes: &["pl", "pol"],
+    },
+    Language {
+        name: "Indonesian",
+        codes: &["id", "ind"],
+    },
+    Language {
+        name: "Thai",
+        codes: &["th", "tha"],
+    },
+    Language {
+        name: "Vietnamese",
+        codes: &["vi", "vie"],
+    },
+    Language {
+        name: "Turkish",
+        codes: &["tr", "tur"],
+    },
+];
+
+pub fn language(code: &str) -> Option<usize> {
+    let code = code.to_ascii_lowercase();
+    let base = code.split(['-', '_']).next().unwrap_or_default();
+    LANGUAGES
+        .iter()
+        .position(|l| l.codes.contains(&code.as_str()) || l.codes.contains(&base))
+}
+
+pub fn language_name(code: Option<&str>) -> &'static str {
+    code.and_then(language)
+        .map_or("File default", |i| LANGUAGES[i].name)
+}
+
+pub fn mpv_languages(code: Option<&str>) -> String {
+    match code {
+        Some(code) => {
+            language(code).map_or_else(|| code.to_owned(), |i| LANGUAGES[i].codes.join(","))
+        }
+        None => String::new(),
+    }
 }
 
 pub fn language_short(code: &str) -> Option<String> {
-    let code = code.to_ascii_lowercase();
-    if code == "und" || code.is_empty() {
+    if code.is_empty() || code.eq_ignore_ascii_case("und") {
         return None;
     }
-    let short = match code.as_str() {
-        "eng" => "en",
-        "jpn" => "ja",
-        "spa" => "es",
-        "fre" | "fra" => "fr",
-        "ger" | "deu" => "de",
-        "ita" => "it",
-        "por" => "pt",
-        "rus" => "ru",
-        "pol" => "pl",
-        "kor" => "ko",
-        "chi" | "zho" => "zh",
-        "ara" => "ar",
-        other => other,
-    };
+    let short = language(code).map_or(code, |i| LANGUAGES[i].codes[0]);
     Some(short.to_ascii_uppercase())
+}
+
+pub fn track_in(tracks: &[Track], current: Option<i64>, language: usize) -> Option<i64> {
+    let speaks = |t: &&Track| t.lang.as_deref().and_then(self::language) == Some(language);
+    let current = index_of(tracks, current).map(|i| &tracks[i]);
+    if current.is_some_and(|t| speaks(&t)) {
+        return None;
+    }
+    tracks.iter().find(speaks).map(|t| t.id)
 }
 
 pub fn video_codec_name(codec: &str) -> String {
@@ -211,10 +281,12 @@ fn codec_name(codec: &str) -> String {
 }
 
 pub fn track_label(t: &Track) -> String {
-    let language = t
-        .lang
-        .as_deref()
-        .map(|code| language_name(code).map_or_else(|| code.to_ascii_uppercase(), str::to_string));
+    let language = t.lang.as_deref().map(|code| {
+        language(code).map_or_else(
+            || code.to_ascii_uppercase(),
+            |i| LANGUAGES[i].name.to_string(),
+        )
+    });
     match (language, t.title.as_deref().filter(|s| !s.is_empty())) {
         (Some(language), Some(title)) => match title_without_language(title, &language) {
             Some(rest) if rest.is_empty() => language,
@@ -326,6 +398,34 @@ mod tests {
         assert_eq!(language_short("jpn").as_deref(), Some("JA"));
         assert_eq!(language_short("en").as_deref(), Some("EN"));
         assert_eq!(language_short("und"), None);
+        assert_eq!(language_short("pt-BR").as_deref(), Some("PT"));
+        assert_eq!(language_short("xx").as_deref(), Some("XX"));
+    }
+
+    fn spoken(id: i64, lang: &str) -> Track {
+        Track {
+            lang: Some(lang.into()),
+            ..track(id)
+        }
+    }
+
+    #[test]
+    fn the_preferred_language_is_picked_only_when_the_current_track_is_another() {
+        let english = language("en").unwrap();
+        let tracks = vec![spoken(1, "spa"), spoken(2, "eng"), spoken(3, "en-US")];
+        assert_eq!(track_in(&tracks, Some(1), english), Some(2));
+        assert_eq!(track_in(&tracks, None, english), Some(2));
+        assert_eq!(track_in(&tracks, Some(3), english), None);
+        assert_eq!(track_in(&tracks, Some(1), language("ja").unwrap()), None);
+    }
+
+    #[test]
+    fn a_language_code_names_itself_and_lists_every_code_for_mpv() {
+        assert_eq!(language_name(Some("ja")), "Japanese");
+        assert_eq!(language_name(None), "File default");
+        assert_eq!(mpv_languages(Some("fr")), "fr,fre,fra");
+        assert_eq!(mpv_languages(Some("tlh")), "tlh");
+        assert_eq!(mpv_languages(None), "");
     }
 
     #[test]

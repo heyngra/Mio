@@ -308,6 +308,9 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
     ui.global::<crate::SettingsSliders>().on_changed(|id, v| {
         with_app(move |a| a.settings_slider(id as usize, v));
     });
+    ui.global::<crate::SettingsSwatches>().on_picked(|id, i| {
+        with_app(move |a| a.settings_swatch(id as usize, i as usize));
+    });
     settings.on_theme_picked(|i| {
         with_app(move |a| a.pick_theme(i as usize));
     });
