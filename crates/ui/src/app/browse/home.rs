@@ -110,6 +110,15 @@ impl App {
         }
         match input.key {
             Key::Enter | Key::Space => self.home.activate(self.home.nav.row(), self.home.nav.col()),
+            Key::Menu => {
+                let (row, col) = (self.home.nav.row(), self.home.nav.col());
+                if self.home.shelf_of(row).is_none() {
+                    self.hero_more();
+                } else {
+                    self.card_held(row, col);
+                }
+                None
+            }
             Key::Escape | Key::Backspace => {
                 if self.home.history {
                     self.toggle_history(false);

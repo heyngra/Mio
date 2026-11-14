@@ -64,6 +64,8 @@ impl SettingsState {
             | Item::Memory
             | Item::Graphics
             | Item::Licence(_)
+            | Item::Gamepad(_)
+            | Item::NoGamepad
             | Item::StickSpace => None,
             Item::Licences => Some(Outcome::Action(Action::OpenLicences)),
             Item::ClearCache => Some(Outcome::Action(Action::ClearCache)),

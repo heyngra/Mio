@@ -121,10 +121,13 @@ impl App {
             self.player.set_log_level("v");
             self.dev_link(true);
         }
-        if let Err(e) = mio_system::keys::watch(|key, source| {
-            let source = source.clone();
-            post(move |app| app.media_key(key, &source))
-        }) {
+        if let Err(e) = mio_system::keys::watch(
+            |key, source| {
+                let source = source.clone();
+                post(move |app| app.media_key(key, &source))
+            },
+            |event| post(move |app| app.pad_event(event)),
+        ) {
             eprintln!("mio: media keys unavailable: {e:#}");
         }
         if self.data == DataState::Stick

@@ -1,0 +1,411 @@
+use mio_system::pad::{Family, PadButton};
+
+use crate::input::{Input, Key};
+use crate::screen::Screen;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PadAction {
+    Key(Input),
+    Search,
+    Section(bool),
+    Quick,
+    Home,
+    Episode(bool),
+    Subtitles,
+    Episodes,
+}
+
+fn key(key: Key) -> Option<PadAction> {
+    Some(PadAction::Key(Input::plain(key)))
+}
+
+fn direction(button: PadButton) -> Option<Key> {
+    match button {
+        PadButton::Up => Some(Key::Up),
+        PadButton::Down => Some(Key::Down),
+        PadButton::Left => Some(Key::Left),
+        PadButton::Right => Some(Key::Right),
+        _ => None,
+    }
+}
+
+pub fn browse_action(button: PadButton) -> Option<PadAction> {
+    if let Some(dir) = direction(button) {
+        return key(dir);
+    }
+    match button {
+        PadButton::South => key(Key::Enter),
+        PadButton::East => key(Key::Escape),
+        PadButton::West => key(Key::Menu),
+        PadButton::North => Some(PadAction::Search),
+        PadButton::Lb => Some(PadAction::Section(false)),
+        PadButton::Rb => Some(PadAction::Section(true)),
+        PadButton::Lt => key(Key::PageUp),
+        PadButton::Rt => key(Key::PageDown),
+        PadButton::Start => Some(PadAction::Quick),
+        PadButton::Select => Some(PadAction::Home),
+        _ => None,
+    }
+}
+
+pub fn player_action(button: PadButton) -> Option<PadAction> {
+    if let Some(dir) = direction(button) {
+        return key(dir);
+    }
+    let long = |key| Some(PadAction::Key(Input { key, shift: true }));
+    match button {
+        PadButton::South => key(Key::Enter),
+        PadButton::East => key(Key::Escape),
+        PadButton::West => Some(PadAction::Subtitles),
+        PadButton::North => Some(PadAction::Episodes),
+        PadButton::Lb => Some(PadAction::Episode(false)),
+        PadButton::Rb => Some(PadAction::Episode(true)),
+        PadButton::Lt => long(Key::Left),
+        PadButton::Rt => long(Key::Right),
+        PadButton::Start => Some(PadAction::Quick),
+        _ => None,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OskPress {
+    Key,
+    Backspace,
+    Space,
+    Close,
+    Enter,
+}
+
+impl OskPress {
+    pub fn code(self) -> i32 {
+        self as i32
+    }
+}
+
+const OSK_ROWS: [usize; 5] = [10, 11, 11, 11, 1];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct OskCursor {
+    pub row: usize,
+    pub col: usize,
+    wanted: usize,
+}
+
+impl OskCursor {
+    pub fn press(&mut self, button: PadButton) -> Option<OskPress> {
+        match button {
+            PadButton::Up if self.row > 0 => self.go_row(self.row - 1),
+            PadButton::Down if self.row + 1 < OSK_ROWS.len() => self.go_row(self.row + 1),
+            PadButton::Left => self.go_col(self.col.saturating_sub(1)),
+            PadButton::Right => self.go_col((self.col + 1).min(OSK_ROWS[self.row] - 1)),
+            PadButton::South => return Some(OskPress::Key),
+            PadButton::East => return Some(OskPress::Close),
+            PadButton::West => return Some(OskPress::Backspace),
+            PadButton::North => return Some(OskPress::Space),
+            PadButton::Start => return Some(OskPress::Enter),
+            _ => {}
+        }
+        None
+    }
+
+    fn go_row(&mut self, row: usize) {
+        self.row = row;
+        self.col = self.wanted.min(OSK_ROWS[row] - 1);
+    }
+
+    fn go_col(&mut self, col: usize) {
+        self.col = col;
+        self.wanted = col;
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HintScene {
+    pub screen: Screen,
+    pub modal: bool,
+    pub keyboard: bool,
+    pub player_menu: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hint {
+    pub buttons: &'static [PadButton],
+    pub label: &'static str,
+}
+
+const fn hint(buttons: &'static [PadButton], label: &'static str) -> Hint {
+    Hint { buttons, label }
+}
+
+const SECTION: Hint = hint(&[PadButton::Lb, PadButton::Rb], "Switch section");
+const SEARCH: Hint = hint(&[PadButton::North], "Search");
+const BACK: Hint = hint(&[PadButton::East], "Back");
+
+pub fn hints(scene: HintScene) -> Vec<Hint> {
+    if scene.keyboard {
+        return vec![
+            hint(&[PadButton::South], "Type"),
+            hint(&[PadButton::East], "Close"),
+            hint(&[PadButton::West], "Delete"),
+            hint(&[PadButton::North], "Space"),
+        ];
+    }
+    if scene.modal {
+        return vec![
+            hint(&[PadButton::South], "Select"),
+            hint(&[PadButton::East], "Cancel"),
+        ];
+    }
+    match scene.screen {
+        Screen::Player if scene.player_menu => vec![
+            hint(&[PadButton::South], "Select"),
+            hint(&[PadButton::East], "Close"),
+        ],
+        Screen::Player => vec![
+            hint(&[PadButton::South], "Pause"),
+            BACK,
+            hint(&[PadButton::West], "Subtitles"),
+            hint(&[PadButton::North], "Episodes"),
+            hint(&[PadButton::Lb, PadButton::Rb], "Episode"),
+        ],
+        Screen::Home => vec![
+            hint(&[PadButton::South], "Play"),
+            BACK,
+            SEARCH,
+            hint(&[PadButton::West], "Details"),
+            SECTION,
+        ],
+        Screen::Library => vec![
+            hint(&[PadButton::South], "Open"),
+            BACK,
+            SEARCH,
+            hint(&[PadButton::West], "Details"),
+            SECTION,
+        ],
+        Screen::Onboarding => vec![hint(&[PadButton::South], "Select"), BACK],
+        _ => vec![hint(&[PadButton::South], "Select"), BACK, SEARCH, SECTION],
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shape {
+    Text,
+    Cross,
+    Circle,
+    Square,
+    Triangle,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tone {
+    Plain,
+    Green,
+    Red,
+    Blue,
+    Yellow,
+    Pink,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Glyph {
+    pub text: &'static str,
+    pub shape: Shape,
+    pub tone: Tone,
+    pub face: bool,
+}
+
+const fn face(text: &'static str, shape: Shape, tone: Tone) -> Glyph {
+    Glyph {
+        text,
+        shape,
+        tone,
+        face: true,
+    }
+}
+
+const fn cap(text: &'static str) -> Glyph {
+    Glyph {
+        text,
+        shape: Shape::Text,
+        tone: Tone::Plain,
+        face: false,
+    }
+}
+
+pub fn glyph(family: Family, button: PadButton) -> Glyph {
+    use PadButton as B;
+    match (family, button) {
+        (Family::Xbox, B::South) => face("A", Shape::Text, Tone::Green),
+        (Family::Xbox, B::East) => face("B", Shape::Text, Tone::Red),
+        (Family::Xbox, B::West) => face("X", Shape::Text, Tone::Blue),
+        (Family::Xbox, B::North) => face("Y", Shape::Text, Tone::Yellow),
+        (Family::PlayStation, B::South) => face("", Shape::Cross, Tone::Blue),
+        (Family::PlayStation, B::East) => face("", Shape::Circle, Tone::Red),
+        (Family::PlayStation, B::West) => face("", Shape::Square, Tone::Pink),
+        (Family::PlayStation, B::North) => face("", Shape::Triangle, Tone::Green),
+        (Family::Nintendo, B::South) => face("B", Shape::Text, Tone::Plain),
+        (Family::Nintendo, B::East) => face("A", Shape::Text, Tone::Plain),
+        (Family::Nintendo, B::West) => face("Y", Shape::Text, Tone::Plain),
+        (Family::Nintendo, B::North) => face("X", Shape::Text, Tone::Plain),
+        (Family::Xbox, B::Lb) => cap("LB"),
+        (Family::Xbox, B::Rb) => cap("RB"),
+        (Family::Xbox, B::Lt) => cap("LT"),
+        (Family::Xbox, B::Rt) => cap("RT"),
+        (Family::Xbox, B::Start) => cap("Menu"),
+        (Family::Xbox, B::Select) => cap("View"),
+        (Family::PlayStation, B::Lb) => cap("L1"),
+        (Family::PlayStation, B::Rb) => cap("R1"),
+        (Family::PlayStation, B::Lt) => cap("L2"),
+        (Family::PlayStation, B::Rt) => cap("R2"),
+        (Family::PlayStation, B::Start) => cap("Options"),
+        (Family::PlayStation, B::Select) => cap("Create"),
+        (Family::Nintendo, B::Lb) => cap("L"),
+        (Family::Nintendo, B::Rb) => cap("R"),
+        (Family::Nintendo, B::Lt) => cap("ZL"),
+        (Family::Nintendo, B::Rt) => cap("ZR"),
+        (Family::Nintendo, B::Start) => cap("+"),
+        (Family::Nintendo, B::Select) => cap("\u{2212}"),
+        (_, B::Up) => cap("\u{2191}"),
+        (_, B::Down) => cap("\u{2193}"),
+        (_, B::Left) => cap("\u{2190}"),
+        (_, B::Right) => cap("\u{2192}"),
+    }
+}
+
+pub fn family_name(family: Family) -> &'static str {
+    match family {
+        Family::Xbox => "Xbox controller",
+        Family::PlayStation => "PlayStation controller",
+        Family::Nintendo => "Nintendo controller",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn face_buttons_match_the_keyboard_outside_the_player() {
+        assert_eq!(browse_action(PadButton::South), key(Key::Enter));
+        assert_eq!(browse_action(PadButton::East), key(Key::Escape));
+        assert_eq!(browse_action(PadButton::West), key(Key::Menu));
+        assert_eq!(browse_action(PadButton::Down), key(Key::Down));
+        assert_eq!(browse_action(PadButton::North), Some(PadAction::Search));
+        assert_eq!(browse_action(PadButton::Rb), Some(PadAction::Section(true)));
+        assert_eq!(browse_action(PadButton::Start), Some(PadAction::Quick));
+    }
+
+    #[test]
+    fn player_triggers_seek_long_and_bumpers_change_episode() {
+        assert_eq!(player_action(PadButton::South), key(Key::Enter));
+        assert_eq!(
+            player_action(PadButton::Lt),
+            Some(PadAction::Key(Input {
+                key: Key::Left,
+                shift: true
+            }))
+        );
+        assert_eq!(
+            player_action(PadButton::Lb),
+            Some(PadAction::Episode(false))
+        );
+        assert_eq!(player_action(PadButton::North), Some(PadAction::Episodes));
+        assert_eq!(player_action(PadButton::Select), None);
+    }
+
+    #[test]
+    fn osk_cursor_stays_on_the_keys_and_remembers_its_column() {
+        let mut c = OskCursor::default();
+        c.press(PadButton::Left);
+        c.press(PadButton::Up);
+        assert_eq!((c.row, c.col), (0, 0));
+        for _ in 0..12 {
+            c.press(PadButton::Right);
+        }
+        assert_eq!((c.row, c.col), (0, 9));
+        c.press(PadButton::Down);
+        c.press(PadButton::Right);
+        assert_eq!((c.row, c.col), (1, 10));
+        for _ in 0..5 {
+            c.press(PadButton::Down);
+        }
+        assert_eq!((c.row, c.col), (4, 0));
+        c.press(PadButton::Up);
+        assert_eq!((c.row, c.col), (3, 10));
+    }
+
+    #[test]
+    fn osk_face_buttons_type_delete_space_and_close() {
+        let mut c = OskCursor::default();
+        assert_eq!(c.press(PadButton::South), Some(OskPress::Key));
+        assert_eq!(c.press(PadButton::West), Some(OskPress::Backspace));
+        assert_eq!(c.press(PadButton::North), Some(OskPress::Space));
+        assert_eq!(c.press(PadButton::East), Some(OskPress::Close));
+        assert_eq!(c.press(PadButton::Down), None);
+    }
+
+    fn scene(screen: Screen) -> HintScene {
+        HintScene {
+            screen,
+            modal: false,
+            keyboard: false,
+            player_menu: false,
+        }
+    }
+
+    fn labels(scene: HintScene) -> Vec<&'static str> {
+        hints(scene).iter().map(|h| h.label).collect()
+    }
+
+    #[test]
+    fn home_hints_follow_the_mockup() {
+        assert_eq!(
+            labels(scene(Screen::Home)),
+            ["Play", "Back", "Search", "Details", "Switch section"]
+        );
+        assert_eq!(
+            hints(scene(Screen::Home))[4].buttons,
+            [PadButton::Lb, PadButton::Rb]
+        );
+    }
+
+    #[test]
+    fn overlays_take_over_the_hints() {
+        let modal = HintScene {
+            modal: true,
+            ..scene(Screen::Home)
+        };
+        assert_eq!(labels(modal), ["Select", "Cancel"]);
+        let keyboard = HintScene {
+            keyboard: true,
+            ..modal
+        };
+        assert_eq!(labels(keyboard), ["Type", "Close", "Delete", "Space"]);
+        let menu = HintScene {
+            player_menu: true,
+            ..scene(Screen::Player)
+        };
+        assert_eq!(labels(menu), ["Select", "Close"]);
+    }
+
+    #[test]
+    fn player_hints_name_pause_and_episodes() {
+        let player = labels(scene(Screen::Player));
+        assert_eq!(player[0], "Pause");
+        assert!(player.contains(&"Episode"));
+        assert!(!labels(scene(Screen::Settings)).contains(&"Details"));
+    }
+
+    #[test]
+    fn glyphs_follow_the_pad_family() {
+        assert_eq!(glyph(Family::Xbox, PadButton::South).text, "A");
+        assert_eq!(
+            glyph(Family::PlayStation, PadButton::South).shape,
+            Shape::Cross
+        );
+        assert_eq!(glyph(Family::Nintendo, PadButton::South).text, "B");
+        assert_eq!(glyph(Family::Nintendo, PadButton::East).text, "A");
+        assert!(!glyph(Family::PlayStation, PadButton::Rb).face);
+        assert_eq!(glyph(Family::PlayStation, PadButton::Rb).text, "R1");
+    }
+}

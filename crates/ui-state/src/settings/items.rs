@@ -94,6 +94,8 @@ pub enum Item {
     VpnImport,
     Wired,
     Keyboard,
+    Gamepad(usize),
+    NoGamepad,
     Folders,
     Data,
     Eject,
@@ -252,6 +254,7 @@ pub struct SettingsView<'a> {
     pub system: &'a SystemInfo,
     pub updates: &'a crate::updates::UpdatesView,
     pub vpn: &'a crate::vpn::VpnView,
+    pub gamepads: &'a [(String, &'static str)],
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]

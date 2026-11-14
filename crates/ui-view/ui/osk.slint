@@ -2,6 +2,7 @@ import { Theme } from "theme.slint";
 import { Icon } from "components/icon.slint";
 import { Chip } from "components/chip.slint";
 import { Icons } from "icons.slint";
+import { Pad } from "pad.slint";
 
 component Key inherits Rectangle {
     in property <string> label;
@@ -9,9 +10,12 @@ component Key inherits Rectangle {
     in property <bool> mod: false;
     in property <bool> go: false;
     in property <bool> on: false;
+    in property <bool> cursor: false;
     callback pressed();
     height: 60px;
     border-radius: 14px;
+    border-width: root.cursor ? 3px : 0px;
+    border-color: Theme.accent;
     Rectangle {
         x: 0px;
         y: 58px;
@@ -96,6 +100,69 @@ export component Osk inherits Rectangle {
             root.shift = false;
         }
     }
+    function shift-key() {
+        if (root.caps-lock) {
+            root.caps-lock = false;
+            root.shift = false;
+        } else if (root.shift-armed) {
+            root.caps-lock = true;
+            root.shift = true;
+            root.shift-armed = false;
+        } else {
+            root.shift = !root.shift;
+            root.shift-armed = root.shift;
+        }
+    }
+    function hit(row: int, col: int) {
+        if (row == 0) {
+            root.typed(root.digits[col]);
+        } else if (row == 1) {
+            if (col < 10) {
+                root.letter(root.keys[col]);
+            } else {
+                root.typed("\u{8}");
+            }
+        } else if (row == 2) {
+            if (col == 0) {
+                root.shift-key();
+            } else if (col < 10) {
+                root.letter(root.keys[9 + col]);
+            } else {
+                root.typed("\n");
+            }
+        } else if (row == 3) {
+            if (col == 0) {
+                root.symbols = !root.symbols;
+            } else if (col < 8) {
+                root.letter(root.keys[19 + col]);
+            } else if (col == 8) {
+                root.typed("-");
+            } else if (col == 9) {
+                root.typed(";");
+            } else {
+                root.extra = !root.extra && root.has-extra;
+            }
+        } else {
+            root.typed(" ");
+        }
+    }
+    function at(row: int, col: int) -> bool {
+        Pad.active && Pad.osk-row == row && Pad.osk-col == col
+    }
+    private property <int> fire: Pad.osk-fire;
+    changed fire => {
+        if (Pad.osk-press == 0) {
+            root.hit(Pad.osk-row, Pad.osk-col);
+        } else if (Pad.osk-press == 1) {
+            root.typed("\u{8}");
+        } else if (Pad.osk-press == 2) {
+            root.typed(" ");
+        } else if (Pad.osk-press == 3) {
+            root.close();
+        } else {
+            root.typed("\n");
+        }
+    }
     drop-shadow-color: Theme.shadow;
     drop-shadow-blur: 40px;
     drop-shadow-offset-y: -12px;
@@ -141,12 +208,13 @@ export component Osk inherits Rectangle {
             height: 60px;
             spacing: 8px;
             alignment: center;
-            for d in root.digits: Key {
+            for d[i] in root.digits: Key {
                 width: 94px;
                 mod: true;
                 label: d;
+                cursor: root.at(0, i);
                 pressed => {
-                    root.typed(d);
+                    root.hit(0, i);
                 }
             }
         }
@@ -157,16 +225,18 @@ export component Osk inherits Rectangle {
             for i in 10: Key {
                 width: 94px;
                 label: root.keys[i];
+                cursor: root.at(1, i);
                 pressed => {
-                    root.letter(root.keys[i]);
+                    root.hit(1, i);
                 }
             }
             Key {
                 width: 120px;
                 mod: true;
                 icon: Icons.delete;
+                cursor: root.at(1, 10);
                 pressed => {
-                    root.typed("\u{8}");
+                    root.hit(1, 10);
                 }
             }
         }
@@ -179,33 +249,26 @@ export component Osk inherits Rectangle {
                 mod: true;
                 icon: Icons.arrow-big-up;
                 on: root.shift;
+                cursor: root.at(2, 0);
                 pressed => {
-                    if (root.caps-lock) {
-                        root.caps-lock = false;
-                        root.shift = false;
-                    } else if (root.shift-armed) {
-                        root.caps-lock = true;
-                        root.shift = true;
-                        root.shift-armed = false;
-                    } else {
-                        root.shift = !root.shift;
-                        root.shift-armed = root.shift;
-                    }
+                    root.hit(2, 0);
                 }
             }
             for i in 9: Key {
                 width: 94px;
                 label: root.keys[10 + i];
+                cursor: root.at(2, i + 1);
                 pressed => {
-                    root.letter(root.keys[10 + i]);
+                    root.hit(2, i + 1);
                 }
             }
             Key {
                 width: 170px;
                 go: true;
                 label: root.go-label;
+                cursor: root.at(2, 10);
                 pressed => {
-                    root.typed("\n");
+                    root.hit(2, 10);
                 }
             }
         }
@@ -217,29 +280,33 @@ export component Osk inherits Rectangle {
                 width: 120px;
                 mod: true;
                 label: root.symbols ? "abc" : "?123";
+                cursor: root.at(3, 0);
                 pressed => {
-                    root.symbols = !root.symbols;
+                    root.hit(3, 0);
                 }
             }
             for i in 7: Key {
                 width: 94px;
                 label: root.keys[20 + i];
+                cursor: root.at(3, i + 1);
                 pressed => {
-                    root.letter(root.keys[20 + i]);
+                    root.hit(3, i + 1);
                 }
             }
             Key {
                 width: 94px;
                 label: "-";
+                cursor: root.at(3, 8);
                 pressed => {
-                    root.typed("-");
+                    root.hit(3, 8);
                 }
             }
             Key {
                 width: 94px;
                 label: ";";
+                cursor: root.at(3, 9);
                 pressed => {
-                    root.typed(";");
+                    root.hit(3, 9);
                 }
             }
             Key {
@@ -247,8 +314,9 @@ export component Osk inherits Rectangle {
                 mod: true;
                 icon: Icons.globe;
                 on: root.extra-on;
+                cursor: root.at(3, 10);
                 pressed => {
-                    root.extra = !root.extra && root.has-extra;
+                    root.hit(3, 10);
                 }
             }
         }
@@ -259,8 +327,9 @@ export component Osk inherits Rectangle {
             Key {
                 width: 640px;
                 label: "";
+                cursor: root.at(4, 0);
                 pressed => {
-                    root.typed(" ");
+                    root.hit(4, 0);
                 }
             }
         }
