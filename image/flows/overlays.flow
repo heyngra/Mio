@@ -1,0 +1,15 @@
+# Quick settings and the sound mixer open from the status pill and close with Esc: cargo x dev run image/flows/overlays.flow
+expect up screen=Home !modal
+tap 1860 38
+until "text:Keep awake" text:Restart "text:Power off"
+key esc
+until "!text:Keep awake"
+tap Network
+until "text:Keep awake"
+tap 1000 60
+until "!text:Keep awake" screen=Home
+tap Sound
+until text:Volume
+key esc
+until !text:Volume
+logs --since last --errors

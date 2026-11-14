@@ -34,7 +34,7 @@ export component ListMenuSheet inherits PopupSheet {
     for item[i] in ListMenu.items: Rectangle {
         x: 8px;
         y: 8px + i * root.row-h;
-        width: parent.width - 16px;
+        width: root.card-w - 16px;
         height: root.row-h;
         border-radius: 14px;
         background: item.on || (i == ListMenu.focused && Focus.visible) ? Theme.accent-soft : transparent;
@@ -67,14 +67,14 @@ export component ListMenuSheet inherits PopupSheet {
     if ListMenu.removable: Rectangle {
         x: 20px;
         y: 8px + ListMenu.items.length * root.row-h + 6px;
-        width: parent.width - 40px;
+        width: root.card-w - 40px;
         height: 1px;
         background: Theme.line;
     }
     if ListMenu.removable: Rectangle {
         x: 8px;
         y: 8px + ListMenu.items.length * root.row-h + 13px;
-        width: parent.width - 16px;
+        width: root.card-w - 16px;
         height: root.row-h;
         border-radius: 14px;
         background: ListMenu.focused == ListMenu.items.length && Focus.visible ? Theme.danger.with-alpha(0.14) : transparent;

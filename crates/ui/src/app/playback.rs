@@ -42,9 +42,7 @@ impl App {
         self.player.set_sub_visibility(self.prefs.subtitles);
         self.live.thumb_cache.clear();
         self.apply_languages();
-        if ask {
-            self.player.set_pause(true);
-        }
+        self.player.set_pause(ask);
         if let Some(thumbs) = &self.live.thumbs {
             if stream.is_some() {
                 let ram = self.torrents.thumbnail_url();
