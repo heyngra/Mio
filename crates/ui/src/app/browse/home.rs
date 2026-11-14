@@ -114,10 +114,13 @@ impl App {
                 let (row, col) = (self.home.nav.row(), self.home.nav.col());
                 if self.home.shelf_of(row).is_none() {
                     self.hero_more();
-                } else {
+                    return None;
+                }
+                let details = self.home.details(row, col);
+                if details.is_none() {
                     self.card_held(row, col);
                 }
-                None
+                details
             }
             Key::Escape | Key::Backspace => {
                 if self.home.history {

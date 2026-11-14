@@ -7,7 +7,9 @@ use crate::pad::{
 };
 use crate::screen::Screen;
 use crate::tracks::Menu;
-use crate::{EditSheet, FixMatch, Focus, Overlay, OverlayKind, Pad, PadGlyph, PadHint, RailItem};
+use crate::{
+    EditSheet, FixMatch, Focus, Overlay, OverlayKind, Pad, PadGlyph, PadHint, Player, RailItem,
+};
 
 const SECTIONS: [RailItem; 7] = [
     RailItem::Home,
@@ -140,7 +142,18 @@ impl App {
             self.pad_osk(button);
             return;
         }
+        if button == PadButton::South && self.pad_field_osk() {
+            return;
+        }
         let modal = self.modal_open();
+        if self.screen == Screen::Player
+            && !modal
+            && button == PadButton::South
+            && self.skip_shown()
+        {
+            self.skip();
+            return;
+        }
         let action = if self.screen == Screen::Player && !modal {
             player_action(button)
         } else {
@@ -175,6 +188,24 @@ impl App {
                 self.poke_overlay(false);
                 self.toggle_menu(Menu::Episodes);
             }
+        }
+    }
+
+    fn skip_shown(&self) -> bool {
+        self.view.menu.is_none()
+            && self.view.popup.is_none()
+            && !self.live.sleep.card_open()
+            && self
+                .ui()
+                .is_some_and(|ui| ui.global::<Player>().get_skip_visible())
+    }
+
+    fn pad_field_osk(&mut self) -> bool {
+        match self.sheet() {
+            OverlayKind::NetworkShare => self.share_pad_osk(),
+            OverlayKind::AddTorrent => self.torrent_pad_osk(),
+            OverlayKind::Repository => self.extension_pad_osk(),
+            _ => false,
         }
     }
 
@@ -213,6 +244,9 @@ impl App {
         ui.get_osk_visible()
             || overlay.get_open() == OverlayKind::AddTorrent && overlay.get_link_osk()
             || overlay.get_open() == OverlayKind::Repository && overlay.get_repo_osk()
+            || overlay.get_open() == OverlayKind::NetworkShare
+                && overlay.get_share_osk()
+                && !overlay.get_share_trust()
             || edit.get_open() && edit.get_osk()
             || fix.get_open() && fix.get_osk()
     }

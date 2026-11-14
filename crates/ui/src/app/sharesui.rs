@@ -391,6 +391,18 @@ impl App {
         }
     }
 
+    pub(super) fn share_pad_osk(&mut self) -> bool {
+        let Some(form) = &mut self.shares.form else {
+            return false;
+        };
+        if form.step != Step::Form || form.osk || !form.focus.is_text() {
+            return false;
+        }
+        form.osk = true;
+        self.sync_share_form();
+        true
+    }
+
     fn share_tapped(&mut self, index: usize) {
         let Some(form) = &mut self.shares.form else {
             return;

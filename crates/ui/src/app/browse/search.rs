@@ -664,7 +664,7 @@ impl App {
                 self.show_screen();
                 return None;
             }
-            Key::Enter | Key::Space => {
+            Key::Enter | Key::Space if self.search.bar.is_none() => {
                 let (shelf, index) = (self.search.shelf, self.search.nav.index());
                 self.search_result(shelf, index);
                 return None;
