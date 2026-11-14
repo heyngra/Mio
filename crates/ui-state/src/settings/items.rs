@@ -88,6 +88,10 @@ pub enum Item {
     BtFound(usize),
     Network(usize),
     JoinHidden,
+    VpnProfile(usize),
+    VpnScope,
+    VpnKillSwitch,
+    VpnImport,
     Wired,
     Keyboard,
     Folders,
@@ -247,6 +251,7 @@ pub struct SettingsView<'a> {
     pub primary: &'a str,
     pub system: &'a SystemInfo,
     pub updates: &'a crate::updates::UpdatesView,
+    pub vpn: &'a crate::vpn::VpnView,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]

@@ -1,0 +1,371 @@
+use std::io::Write;
+use std::net::{SocketAddr, ToSocketAddrs};
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+
+use anyhow::{Context, Result, anyhow, bail};
+
+use crate::conf::{Conf, Endpoint};
+use crate::plan::{self, Cmd, PRIORITIES};
+use crate::profiles::Scope;
+
+pub trait Runner: Send + 'static {
+    fn run(&mut self, cmd: &Cmd) -> Result<String>;
+    fn resolve(&mut self, endpoint: &Endpoint) -> Result<SocketAddr>;
+}
+
+pub struct System;
+
+impl Runner for System {
+    fn run(&mut self, cmd: &Cmd) -> Result<String> {
+        let mut child = Command::new(cmd.program)
+            .args(&cmd.args)
+            .stdin(if cmd.stdin.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .with_context(|| format!("{} is missing", cmd.program))?;
+        if let (Some(text), Some(mut stdin)) = (&cmd.stdin, child.stdin.take()) {
+            stdin.write_all(text.as_bytes())?;
+        }
+        let out = child.wait_with_output()?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr);
+            bail!(
+                "{} {}: {}",
+                cmd.program,
+                cmd.args.first().map_or("", String::as_str),
+                err.lines().next().unwrap_or("failed").trim()
+            );
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    fn resolve(&mut self, endpoint: &Endpoint) -> Result<SocketAddr> {
+        let mut found: Vec<SocketAddr> = (endpoint.host.as_str(), endpoint.port)
+            .to_socket_addrs()
+            .map_err(|_| anyhow!("Can't find {}", endpoint.host))?
+            .collect();
+        found.sort_by_key(SocketAddr::is_ipv6);
+        found
+            .into_iter()
+            .next()
+            .ok_or_else(|| anyhow!("Can't find {}", endpoint.host))
+    }
+}
+
+pub fn leftover() -> bool {
+    std::path::Path::new("/sys/class/net")
+        .join(plan::IFACE)
+        .exists()
+}
+
+pub struct Tunnel<R> {
+    runner: R,
+}
+
+impl<R: Runner> Tunnel<R> {
+    pub fn new(runner: R) -> Self {
+        Self { runner }
+    }
+
+    fn resolve(&mut self, conf: &Conf) -> Result<Vec<SocketAddr>> {
+        conf.peers
+            .iter()
+            .map(|p| self.runner.resolve(&p.endpoint))
+            .collect()
+    }
+
+    pub fn connect(&mut self, conf: &Conf, scope: Scope, kill_switch: bool) -> Result<()> {
+        let guarded = scope == Scope::All && kill_switch;
+        self.tear_down(guarded);
+        let endpoints = self.resolve(conf)?;
+        for cmd in plan::up(conf, &endpoints, scope, kill_switch) {
+            if let Err(e) = self.runner.run(&cmd) {
+                self.tear_down(guarded);
+                return Err(e);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn disconnect(&mut self) {
+        self.tear_down(false);
+    }
+
+    fn tear_down(&mut self, keep_firewall: bool) {
+        if !keep_firewall {
+            let _ = self.runner.run(&plan::nft_delete());
+        }
+        for v6 in [false, true] {
+            for priority in PRIORITIES {
+                for _ in 0..8 {
+                    if self.runner.run(&plan::rule_delete(v6, priority)).is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+        for cmd in plan::down_tail() {
+            let _ = self.runner.run(&cmd);
+        }
+    }
+
+    pub fn latest_handshake(&mut self) -> Result<Option<u64>> {
+        Ok(plan::latest_handshake(
+            &self.runner.run(&plan::handshakes())?,
+        ))
+    }
+
+    pub fn refresh_endpoints(&mut self, conf: &Conf) -> Result<()> {
+        let endpoints = self.resolve(conf)?;
+        for cmd in plan::set_endpoints(conf, &endpoints) {
+            self.runner.run(&cmd)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+pub enum Job {
+    Connect {
+        conf: Box<Conf>,
+        scope: Scope,
+        kill_switch: bool,
+    },
+    Check {
+        conf: Box<Conf>,
+        refresh: bool,
+    },
+    Disconnect,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Event {
+    Up,
+    Failed(String),
+    Down,
+    Handshake(Option<u64>),
+}
+
+pub fn spawn<R: Runner>(runner: R, on_event: impl Fn(Event) + Send + 'static) -> mpsc::Sender<Job> {
+    let (tx, rx) = mpsc::channel::<Job>();
+    std::thread::Builder::new()
+        .name("vpn".into())
+        .spawn(move || {
+            let mut tunnel = Tunnel::new(runner);
+            for job in rx {
+                on_event(tunnel.handle(job));
+            }
+        })
+        .expect("vpn thread");
+    tx
+}
+
+impl<R: Runner> Tunnel<R> {
+    pub fn handle(&mut self, job: Job) -> Event {
+        match job {
+            Job::Connect {
+                conf,
+                scope,
+                kill_switch,
+            } => match self.connect(&conf, scope, kill_switch) {
+                Ok(()) => Event::Up,
+                Err(e) => Event::Failed(format!("{e:#}")),
+            },
+            Job::Check { conf, refresh } => {
+                if refresh {
+                    let _ = self.refresh_endpoints(&conf);
+                }
+                match self.latest_handshake() {
+                    Ok(latest) => Event::Handshake(latest),
+                    Err(_) => Event::Failed("Reconnecting".to_owned()),
+                }
+            }
+            Job::Disconnect => {
+                self.disconnect();
+                Event::Down
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[derive(Default)]
+    pub struct Fake {
+        pub log: Vec<String>,
+        pub fail_on: Option<&'static str>,
+        pub rules: HashSet<String>,
+        pub dns_down: bool,
+        pub handshakes: String,
+    }
+
+    impl Runner for Fake {
+        fn run(&mut self, cmd: &Cmd) -> Result<String> {
+            let line = format!("{cmd:?}");
+            self.log.push(line.clone());
+            if self.fail_on.is_some_and(|f| line.starts_with(f)) {
+                bail!("{line}: failed");
+            }
+            if line.contains(" rule add ") {
+                let family = &cmd.args[0];
+                let priority = cmd.args.last().unwrap();
+                self.rules.insert(format!("{family} {priority}"));
+            }
+            if line.contains(" rule del ") {
+                let key = format!("{} {}", cmd.args[0], cmd.args.last().unwrap());
+                if !self.rules.remove(&key) {
+                    bail!("no such rule");
+                }
+            }
+            if line.starts_with("wg show") {
+                return Ok(self.handshakes.clone());
+            }
+            Ok(String::new())
+        }
+
+        fn resolve(&mut self, endpoint: &Endpoint) -> Result<SocketAddr> {
+            if self.dns_down {
+                bail!("Can't find {}", endpoint.host);
+            }
+            Ok("203.0.113.7:51820".parse()?)
+        }
+    }
+
+    pub fn conf() -> Conf {
+        Conf::parse(
+            "[Interface]\nPrivateKey = yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=\nAddress = 10.64.0.2/32, fd00::2/128\n\
+             [Peer]\nPublicKey = xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=\nEndpoint = vpn.example.org:51820\nAllowedIPs = 0.0.0.0/0, ::/0\n",
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_failed_step_tears_everything_down() {
+        let mut tunnel = Tunnel::new(Fake {
+            fail_on: Some("ip -4 rule add from"),
+            ..Fake::default()
+        });
+        let event = tunnel.handle(Job::Connect {
+            conf: Box::new(conf()),
+            scope: Scope::Torrents,
+            kill_switch: true,
+        });
+        assert!(matches!(event, Event::Failed(e) if e.contains("rule add from")));
+        assert!(tunnel.runner.rules.is_empty());
+        assert_eq!(tunnel.runner.log.last().unwrap(), "ip link del mio-wg");
+    }
+
+    #[test]
+    fn disconnect_removes_every_rule_it_added_and_the_interface_last() {
+        for scope in [Scope::Torrents, Scope::All] {
+            let mut tunnel = Tunnel::new(Fake::default());
+            assert_eq!(
+                tunnel.handle(Job::Connect {
+                    conf: Box::new(conf()),
+                    scope,
+                    kill_switch: true,
+                }),
+                Event::Up
+            );
+            assert!(!tunnel.runner.rules.is_empty());
+            tunnel.runner.log.clear();
+            assert_eq!(tunnel.handle(Job::Disconnect), Event::Down);
+            assert!(tunnel.runner.rules.is_empty(), "{scope:?}");
+            assert_eq!(tunnel.runner.log[0], "nft delete table inet mio_vpn");
+            assert_eq!(tunnel.runner.log.last().unwrap(), "ip link del mio-wg");
+        }
+    }
+
+    #[test]
+    fn a_failed_reconnect_keeps_the_all_traffic_kill_switch_up() {
+        let mut tunnel = Tunnel::new(Fake {
+            fail_on: Some("wg setconf"),
+            ..Fake::default()
+        });
+        let event = tunnel.handle(Job::Connect {
+            conf: Box::new(conf()),
+            scope: Scope::All,
+            kill_switch: true,
+        });
+        assert!(matches!(event, Event::Failed(_)));
+        assert!(tunnel.runner.log.iter().any(|l| l.starts_with("nft -f -")));
+        assert!(
+            !tunnel
+                .runner
+                .log
+                .iter()
+                .any(|l| l.starts_with("nft delete"))
+        );
+        assert_eq!(tunnel.runner.log.last().unwrap(), "ip link del mio-wg");
+        tunnel.handle(Job::Disconnect);
+        assert!(
+            tunnel
+                .runner
+                .log
+                .iter()
+                .any(|l| l.starts_with("nft delete"))
+        );
+    }
+
+    #[test]
+    fn an_unresolvable_endpoint_fails_before_touching_routes() {
+        let mut tunnel = Tunnel::new(Fake {
+            dns_down: true,
+            ..Fake::default()
+        });
+        let event = tunnel.handle(Job::Connect {
+            conf: Box::new(conf()),
+            scope: Scope::All,
+            kill_switch: true,
+        });
+        assert_eq!(
+            event,
+            Event::Failed("Can't find vpn.example.org".to_owned())
+        );
+        assert!(!tunnel.runner.log.iter().any(|l| l.contains("add")));
+    }
+
+    #[test]
+    fn a_check_reresolves_the_endpoint_only_when_asked() {
+        let mut tunnel = Tunnel::new(Fake {
+            handshakes: "k=\t1700000000\n".into(),
+            ..Fake::default()
+        });
+        let event = tunnel.handle(Job::Check {
+            conf: Box::new(conf()),
+            refresh: false,
+        });
+        assert_eq!(event, Event::Handshake(Some(1_700_000_000)));
+        assert_eq!(tunnel.runner.log, ["wg show mio-wg latest-handshakes"]);
+        tunnel.handle(Job::Check {
+            conf: Box::new(conf()),
+            refresh: true,
+        });
+        assert!(
+            tunnel.runner.log[1].starts_with("wg set mio-wg peer ")
+                && tunnel.runner.log[1].ends_with(" endpoint 203.0.113.7:51820")
+        );
+    }
+
+    #[test]
+    fn a_vanished_interface_fails_the_check_so_it_reconnects() {
+        let mut tunnel = Tunnel::new(Fake {
+            fail_on: Some("wg show"),
+            ..Fake::default()
+        });
+        let event = tunnel.handle(Job::Check {
+            conf: Box::new(conf()),
+            refresh: true,
+        });
+        assert_eq!(event, Event::Failed("Reconnecting".to_owned()));
+    }
+}

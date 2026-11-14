@@ -25,6 +25,7 @@ mio-system.workspace = true
 mio-util.workspace = true
 mio-torrent.workspace = true
 mio-update.workspace = true
+mio-vpn.workspace = true
 mio-dev.workspace = true
 anyhow.workspace = true
 i-slint-backend-testing = { version = "=1.18.1", optional = true }
