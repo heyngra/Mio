@@ -1076,8 +1076,10 @@ fn watch_routes() {
                 post(move |app| app.net.wired = link);
             }
             let now = routed();
-            if now && was == Some(false) {
-                post(App::network_up);
+            match (was, now) {
+                (Some(false), true) => post(App::network_up),
+                (None, true) => post(App::releases_online),
+                _ => {}
             }
             was = Some(now);
         };

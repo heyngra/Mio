@@ -73,7 +73,7 @@ pub fn choices(item: Item, prefs: &Prefs) -> Option<Choices> {
         },
         Item::VolumeStep => Choices {
             title: "Volume step",
-            labels: VOLUME_STEPS.iter().map(|s| format!("{s} %")).collect(),
+            labels: VOLUME_STEPS.iter().map(|s| format!("{s}%")).collect(),
             current: VOLUME_STEPS
                 .iter()
                 .position(|s| *s == prefs.volume_step)

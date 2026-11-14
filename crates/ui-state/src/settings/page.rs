@@ -443,8 +443,12 @@ impl SettingsState {
             updatable: view.updates.updatable,
             previous: view.updates.previous.is_some(),
         };
+        let focused = self.items.get(self.nav.index()).copied();
         self.lay_out();
         self.nav.resize(self.items.len());
+        if let Some(at) = focused.and_then(|f| self.items.iter().position(|i| *i == f)) {
+            self.nav.select(at);
+        }
         let mut page = Page {
             device: view
                 .bluetooth
@@ -728,7 +732,7 @@ impl SettingsState {
             Item::VolumeStep => PageRow {
                 icon: "volume-1",
                 title: "Volume step".into(),
-                value: format!("{} %", view.prefs.volume_step),
+                value: format!("{}%", view.prefs.volume_step),
                 chevron: true,
                 ..row
             },

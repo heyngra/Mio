@@ -1,0 +1,17 @@
+# Files: the Add network share form opens, takes typing, closes with Cancel and Esc; no server needed (dev VM): cargo x dev --host vm run image/flows/shares.flow
+expect up screen=Home !modal
+tap Files
+until screen=Browser "text:Add network share"
+tap "Add network share"
+until "text:Remember on this stick" "text:Use a key file from a drive"
+type 192.168.1.20
+until text:192.168.1.20
+tap Cancel
+until "!text:Remember on this stick"
+tap "Add network share"
+until "text:Remember on this stick" "!text:192.168.1.20"
+key esc
+until "!text:Remember on this stick" screen=Browser
+tap Home
+until screen=Home
+logs --since last --errors
