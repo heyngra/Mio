@@ -82,6 +82,13 @@ const CACHE_LIMITS: [(&str, u64); 6] = [
     ("al-r", 2 << 20),
 ];
 
+pub fn clear_cache(store: &dyn Store) -> u64 {
+    CACHE_LIMITS
+        .iter()
+        .filter_map(|(prefix, _)| store.trim_blobs(prefix, 0).ok())
+        .sum()
+}
+
 #[derive(Debug)]
 pub enum Event {
     Matched(Vec<(String, Option<Arc<Show>>)>),

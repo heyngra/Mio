@@ -41,7 +41,19 @@ impl SettingsState {
                 prefs.dim_idle = !prefs.dim_idle;
                 Some(Outcome::PrefsChanged)
             }
-            Item::Version | Item::Screen | Item::Wired | Item::Brightness | Item::Data => None,
+            Item::Version
+            | Item::Screen
+            | Item::Wired
+            | Item::Brightness
+            | Item::Data
+            | Item::Model
+            | Item::Processor
+            | Item::Memory
+            | Item::Graphics
+            | Item::Licence(_)
+            | Item::StickSpace => None,
+            Item::Licences => Some(Outcome::Action(Action::OpenLicences)),
+            Item::ClearCache => Some(Outcome::Action(Action::ClearCache)),
             Item::DefaultSpeed
             | Item::OpenEpisode
             | Item::Countdown
@@ -83,6 +95,7 @@ impl SettingsState {
             Item::Repository(i) => Some(Outcome::Action(Action::RemoveRepository(i))),
             Item::Network(i) => Some(Outcome::Network(i)),
             Item::WifiRadio => Some(Outcome::WifiRadio),
+            Item::JoinHidden => Some(Outcome::Action(Action::JoinHiddenNetwork)),
             Item::Output(i) => Some(Outcome::Output(i)),
             Item::PauseOnDisconnect => Some(Outcome::Action(Action::PauseOnDisconnect)),
             Item::Developer => Some(Outcome::Action(Action::DeveloperMode)),

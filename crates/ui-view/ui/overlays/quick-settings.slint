@@ -87,6 +87,7 @@ export component QuickSettings inherits DialogCard {
     in property <string> output-name;
     in property <string> stick-state;
     in property <[ToastData]> toasts;
+    in property <length> room: 100000px;
     callback tile-tapped(int);
     callback brightness-changed(float);
     callback volume-changed(float);
@@ -105,7 +106,8 @@ export component QuickSettings inherits DialogCard {
     private property <length> power-y: root.show-stick ? root.stick-y + 72px + 14px : root.stick-y;
     private property <length> notes-y: root.power-y + 44px + 22px;
     width: 440px;
-    height: root.toasts.length > 0 ? root.notes-y + 33px + toast-list.preferred-height + 20.8px : root.power-y + 44px + 20.8px;
+    private property <length> full-height: root.toasts.length > 0 ? root.notes-y + 33px + toast-list.preferred-height + 20.8px : root.power-y + 44px + 20.8px;
+    height: min(root.full-height, root.room);
     drop-shadow-blur: 60px;
     drop-shadow-offset-y: 24px;
 
@@ -128,7 +130,7 @@ export component QuickSettings inherits DialogCard {
         Text {
             x: 0px;
             y: 40.5px;
-            width: 294.4px;
+            width: 250px;
             height: 21.6px;
             text: root.date;
             color: Theme.dim;
@@ -157,9 +159,9 @@ export component QuickSettings inherits DialogCard {
             }
         }
         Text {
-            x: 306.4px;
+            x: 256.4px;
             y: 32.4px;
-            width: 92px;
+            width: 142px;
             height: 18.9px;
             text: root.battery-left;
             color: Theme.dim;
@@ -410,15 +412,21 @@ export component QuickSettings inherits DialogCard {
         }
     }
 
-    toast-list := VerticalLayout {
+    Flickable {
         x: 20.8px;
         y: root.notes-y + 33px;
         width: 398.4px;
-        spacing: 8px;
-        for t in root.toasts: Toast {
-            data: t;
-            dismiss => {
-                root.dismiss-toast(t.id);
+        height: max(0px, root.height - self.y - 20.8px);
+        content-height: toast-list.preferred-height;
+        toast-list := VerticalLayout {
+            width: parent.width;
+            spacing: 8px;
+            for t in root.toasts: Toast {
+                data: t;
+                clamped: true;
+                dismiss => {
+                    root.dismiss-toast(t.id);
+                }
             }
         }
     }

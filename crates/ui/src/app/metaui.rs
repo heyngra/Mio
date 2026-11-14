@@ -180,6 +180,7 @@ impl App {
         self.find_online();
         self.accounts_online();
         self.refresh_net_status();
+        self.guess_timezone_once();
         self.sync_status();
     }
 

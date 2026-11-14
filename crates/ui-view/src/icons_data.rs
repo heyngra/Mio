@@ -141,6 +141,7 @@ pub(crate) const ICONS: &[(&str, &[u8], bool)] = &[
     ),
     ("code", include_bytes!("../ui/icons/code.svg"), false),
     ("coffee", include_bytes!("../ui/icons/coffee.svg"), false),
+    ("cpu", include_bytes!("../ui/icons/cpu.svg"), false),
     ("delete", include_bytes!("../ui/icons/delete.svg"), false),
     ("dot", include_bytes!("../ui/icons/dot.svg"), false),
     (
@@ -208,6 +209,7 @@ pub(crate) const ICONS: &[(&str, &[u8], bool)] = &[
         include_bytes!("../ui/icons/languages.svg"),
         false,
     ),
+    ("laptop", include_bytes!("../ui/icons/laptop.svg"), false),
     ("layers", include_bytes!("../ui/icons/layers.svg"), false),
     (
         "layout-grid",
@@ -248,6 +250,11 @@ pub(crate) const ICONS: &[(&str, &[u8], bool)] = &[
         include_bytes!("../ui/icons/loader-circle.svg"),
         true,
     ),
+    (
+        "locate-fixed",
+        include_bytes!("../ui/icons/locate-fixed.svg"),
+        false,
+    ),
     ("lock", include_bytes!("../ui/icons/lock.svg"), false),
     ("log-in", include_bytes!("../ui/icons/log-in.svg"), false),
     ("log-out", include_bytes!("../ui/icons/log-out.svg"), false),
@@ -264,6 +271,7 @@ pub(crate) const ICONS: &[(&str, &[u8], bool)] = &[
         false,
     ),
     ("minus", include_bytes!("../ui/icons/minus.svg"), false),
+    ("monitor", include_bytes!("../ui/icons/monitor.svg"), false),
     (
         "monitor-speaker",
         include_bytes!("../ui/icons/monitor-speaker.svg"),

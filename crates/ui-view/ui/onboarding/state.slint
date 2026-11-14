@@ -23,6 +23,10 @@ export global Onboarding {
     in property <string> value;
     in property <string> after;
     in property <bool> revealed;
+    in property <bool> plain;
+    in property <[SettingsRowData]> options;
+    in property <int> option;
+    callback option-picked(int);
     in property <string> error;
     in property <string> join;
     in property <[string]> account-lines;

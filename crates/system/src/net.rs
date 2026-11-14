@@ -53,6 +53,32 @@ impl RouteWatcher {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub fn ipv4_of(iface: &str) -> Option<std::net::Ipv4Addr> {
+    let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
+    if unsafe { libc::getifaddrs(&mut list) } != 0 {
+        return None;
+    }
+    let mut found = None;
+    let mut at = list;
+    while let Some(entry) = unsafe { at.as_ref() } {
+        at = entry.ifa_next;
+        let addr = entry.ifa_addr;
+        if addr.is_null() || i32::from(unsafe { (*addr).sa_family }) != libc::AF_INET {
+            continue;
+        }
+        let name = unsafe { std::ffi::CStr::from_ptr(entry.ifa_name) };
+        if name.to_bytes() != iface.as_bytes() {
+            continue;
+        }
+        let v4 = unsafe { &*(addr as *const libc::sockaddr_in) };
+        found = Some(std::net::Ipv4Addr::from(u32::from_be(v4.sin_addr.s_addr)));
+        break;
+    }
+    unsafe { libc::freeifaddrs(list) };
+    found
+}
+
 pub fn routed() -> bool {
     fs::read_to_string("/proc/net/route").is_ok_and(|t| default_v4(&t))
         || fs::read_to_string("/proc/net/ipv6_route").is_ok_and(|t| default_v6(&t))
