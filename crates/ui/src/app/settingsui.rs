@@ -30,6 +30,10 @@ impl App {
                 self.prefs.set_sub_pos_fraction(fraction);
                 self.sub_defaults_changed();
             }
+            Some(Item::NightWarmth) => {
+                self.prefs.night.set_warmth_fraction(fraction);
+                self.night_light_changed(false);
+            }
             _ => {}
         }
     }
@@ -64,6 +68,7 @@ impl App {
     pub(super) fn setting_chosen(&mut self, item: Item, index: usize) {
         crate::settings::choose(item, index, &mut self.prefs);
         self.apply_prefs_to_player();
+        self.apply_night_light(true);
         self.save_prefs();
         self.sync_settings();
     }
@@ -199,6 +204,7 @@ impl App {
                     Adjusted::Prefs => {
                         self.apply_prefs_to_player();
                         self.apply_look();
+                        self.apply_night_light(true);
                         self.save_prefs();
                     }
                     Adjusted::Brightness(step) => self.step_brightness(step),

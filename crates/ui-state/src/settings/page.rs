@@ -10,6 +10,7 @@ use super::items::SettingsView;
 use crate::buttons::Button;
 use crate::ext_page;
 use crate::nav::ListNav;
+use crate::nightlight::{Schedule, hours_text};
 use crate::prefs::{countdown_text, scale_text};
 use crate::tracks::language_name;
 use crate::tune::SUB_COLORS;
@@ -17,7 +18,7 @@ use crate::updates::{Button as UpdateButton, Header, Shape};
 
 pub(super) fn groups_of(
     category: Category,
-    has_backlight: bool,
+    (has_backlight, night_hours): (bool, bool),
     stick_attached: bool,
     (networks, wifi, vpn): (usize, Option<bool>, usize),
     has_ethernet: bool,
@@ -41,9 +42,14 @@ pub(super) fn groups_of(
             if has_backlight {
                 display.push(Item::DimIdle);
             }
+            let mut night = vec![Item::NightLight, Item::NightWarmth, Item::NightSchedule];
+            if night_hours {
+                night.extend([Item::NightFrom, Item::NightTo]);
+            }
             vec![
                 ("", vec![Item::Theme]),
                 ("DISPLAY", display),
+                ("NIGHT LIGHT", night),
                 ("DATE AND TIME", vec![Item::Timezone]),
             ]
         }
@@ -293,6 +299,7 @@ impl SettingsState {
             confirm_forget: false,
             device: None,
             has_backlight,
+            night_hours: false,
             stick_attached,
             networks: 0,
             wifi_radio: None,
@@ -373,7 +380,7 @@ impl SettingsState {
         }
         groups_of(
             self.category(),
-            self.has_backlight,
+            (self.has_backlight, self.night_hours),
             self.stick_attached,
             (self.networks, self.wifi_radio, self.vpn),
             self.has_ethernet,
@@ -425,6 +432,7 @@ impl SettingsState {
     }
 
     pub fn page(&mut self, view: &SettingsView) -> Page {
+        self.night_hours = view.prefs.night.schedule == Schedule::Hours;
         self.networks = view.networks.len();
         self.wifi_radio = view.wifi_radio;
         self.vpn = view.vpn.names.len();
@@ -525,6 +533,40 @@ impl SettingsState {
                 title: "Screen brightness".into(),
                 value: view.brightness.map_or(String::new(), |b| format!("{b}%")),
                 slider: view.brightness.map(|b| f32::from(b) / 100.0),
+                ..row
+            },
+            Item::NightLight => PageRow {
+                icon: "sun-moon",
+                title: "Night light".into(),
+                switch: Some(view.prefs.night.on),
+                ..row
+            },
+            Item::NightWarmth => PageRow {
+                icon: "thermometer",
+                title: "Warmth".into(),
+                value: format!("{}%", view.prefs.night.warmth),
+                slider: Some(view.prefs.night.warmth_fraction()),
+                ..row
+            },
+            Item::NightSchedule => PageRow {
+                icon: "clock",
+                title: "Schedule".into(),
+                value: view.prefs.night.schedule.label().into(),
+                chevron: true,
+                ..row
+            },
+            Item::NightFrom => PageRow {
+                icon: "moon",
+                title: "From".into(),
+                value: hours_text(view.prefs.night.start),
+                chevron: true,
+                ..row
+            },
+            Item::NightTo => PageRow {
+                icon: "sun",
+                title: "To".into(),
+                value: hours_text(view.prefs.night.end),
+                chevron: true,
                 ..row
             },
             Item::Timezone => PageRow {

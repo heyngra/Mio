@@ -94,6 +94,7 @@ impl App {
         if self.choices.tz_nav.index() != index || timezone::current() != name {
             self.choices.tz_nav.select(index);
             timezone::apply(&name);
+            self.apply_night_light(true);
             self.sync_status();
             self.sync_timezone();
         }

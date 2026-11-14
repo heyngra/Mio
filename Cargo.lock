@@ -3825,6 +3825,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "i-slint-backend-testing",
+ "libc",
  "mio-accounts",
  "mio-anilist",
  "mio-core",
@@ -3845,6 +3846,7 @@ dependencies = [
  "serde_json",
  "slint",
  "wayland-client",
+ "wayland-protocols-wlr",
 ]
 
 [[package]]

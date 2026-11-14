@@ -1,3 +1,4 @@
+use crate::nightlight::NightLight;
 use crate::theme::{self, Theme};
 use crate::tune::{
     SUB_COLOR_IDS, SUB_POS_HIGHEST, SUB_POS_LOWEST, SUB_SIZE_MAX, SUB_SIZE_MIN, SubBack, Tune,
@@ -39,6 +40,7 @@ pub struct Prefs {
     pub guess_chapters: bool,
     pub update_check: bool,
     pub update_download: bool,
+    pub night: NightLight,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,6 +111,7 @@ impl Default for Prefs {
             guess_chapters: false,
             update_check: true,
             update_download: true,
+            night: NightLight::default(),
         }
     }
 }
@@ -227,6 +230,7 @@ impl Prefs {
                 .and_then(|v| v.parse::<u8>().ok())
                 .map(|v| v.clamp(5, 100)),
             theme: Theme::load(store),
+            night: NightLight::load(store),
             scale: theme::load_scale_override(store),
             mark_watched: get("mark_watched")
                 .and_then(|v| v.parse::<u8>().ok())
@@ -284,6 +288,7 @@ impl Prefs {
         for (name, get, _) in FLAGS {
             ok &= store.set_flag(name, get(self)).is_ok();
         }
+        ok &= self.night.save(store);
         let mut put = |name: &str, value: String| ok &= store.set_setting(name, &value).is_ok();
         put("volume", self.volume.to_string());
         put("boost", self.boost.to_string());
