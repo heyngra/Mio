@@ -1,12 +1,12 @@
 use super::super::{App, OVERLAY_TIMEOUT, POKE_THROTTLE, with_app};
 use super::HUD_TIME;
 use super::SLOW_SEEK;
-use super::chapter_at;
 use crate::Player;
 use crate::fmt;
 use crate::gesture::{self, Context, Level, Outcome, Preview, TapEffect, ToggleEffect, Update};
 use crate::icons::icon;
 use crate::status::volume_icon;
+use mio_core::chapters::chapter_at;
 use slint::{ComponentHandle, SharedString, TimerMode};
 use std::time::Instant;
 

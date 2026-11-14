@@ -263,12 +263,10 @@ fn short_languages(codes: &[String]) -> String {
 }
 
 pub fn folder_meta(entry: &DirEntry) -> String {
-    let count =
-        |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
     match (entry.files, entry.folders) {
         (0, 0) => "Empty".to_string(),
-        (0, folders) => count(folders, "folder", "folders"),
-        (files, _) => count(files, "file", "files"),
+        (0, folders) => crate::fmt::count(folders, "folder"),
+        (files, _) => crate::fmt::count(files, "file"),
     }
 }
 

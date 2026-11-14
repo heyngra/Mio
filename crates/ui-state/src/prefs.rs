@@ -46,6 +46,26 @@ impl Default for Prefs {
     }
 }
 
+macro_rules! flags {
+    ($(($name:literal, $field:ident)),* $(,)?) => {
+        const FLAGS: &[(&str, fn(&Prefs) -> bool, fn(&mut Prefs, bool))] =
+            &[$(($name, |p| p.$field, |p, on| p.$field = on)),*];
+    };
+}
+
+flags![
+    ("subtitles", subtitles),
+    ("muted", muted),
+    ("audio_evener", evener),
+    ("reduce_motion", reduce_motion),
+    ("private_mode", private_mode),
+    ("episode_alerts", episode_alerts),
+    ("romaji_titles", romaji_titles),
+    ("dim_idle", dim_idle),
+    ("auto_skip", auto_skip),
+    ("autoplay_next", autoplay_next),
+];
+
 pub const MARK_WATCHED: [u8; 6] = [70, 75, 80, 85, 90, 95];
 
 pub const SCALES: [Option<f32>; 5] = [None, Some(1.0), Some(1.25), Some(1.5), Some(2.0)];
@@ -65,54 +85,44 @@ pub(super) fn cycle<T: Copy>(list: &[T], at: usize, delta: i32) -> T {
 impl Prefs {
     pub fn load(store: &dyn Store) -> Self {
         let get = |name: &str| store.setting(name).ok().flatten();
+        let mut prefs = Self::default();
+        for (name, get, set) in FLAGS {
+            let on = store.flag(name, get(&prefs));
+            set(&mut prefs, on);
+        }
         let defaults = Self::default();
         Self {
-            subtitles: get("subtitles").map_or(defaults.subtitles, |v| v != "off"),
             volume: get("volume")
                 .and_then(|v| v.parse::<u8>().ok())
                 .map_or(defaults.volume, |v| v.min(100)),
-            muted: get("muted").is_some_and(|v| v == "on"),
             boost: get("boost")
                 .and_then(|v| v.parse::<i32>().ok())
                 .map_or(defaults.boost, |v| v.clamp(100, crate::tune::BOOST_MAX)),
-            evener: get("audio_evener").is_some_and(|v| v == "on"),
             brightness: get("brightness")
                 .and_then(|v| v.parse::<u8>().ok())
                 .map(|v| v.clamp(5, 100)),
             theme: Theme::load(store),
             scale: theme::load_scale_override(store),
-            reduce_motion: get("reduce_motion").is_some_and(|v| v == "on"),
             mark_watched: get("mark_watched")
                 .and_then(|v| v.parse::<u8>().ok())
                 .filter(|v| MARK_WATCHED.contains(v))
                 .unwrap_or(defaults.mark_watched),
-            private_mode: get("private_mode").is_some_and(|v| v == "on"),
-            episode_alerts: get("episode_alerts").map_or(defaults.episode_alerts, |v| v != "off"),
             default_speed: get("default_speed")
                 .and_then(|v| v.parse::<usize>().ok())
                 .filter(|v| *v < crate::tune::SPEEDS.len())
                 .unwrap_or(defaults.default_speed),
-            auto_skip: get("auto_skip").is_some_and(|v| v == "on"),
-            romaji_titles: get("romaji_titles").is_some_and(|v| v == "on"),
-            dim_idle: get("dim_idle").map_or(defaults.dim_idle, |v| v != "off"),
-            autoplay_next: get("autoplay_next").map_or(defaults.autoplay_next, |v| v != "off"),
+            ..prefs
         }
     }
 
     pub fn save(&self, store: &dyn Store) -> bool {
         let mut ok = true;
+        for (name, get, _) in FLAGS {
+            ok &= store.set_flag(name, get(self)).is_ok();
+        }
         let mut put = |name: &str, value: String| ok &= store.set_setting(name, &value).is_ok();
-        put(
-            "subtitles",
-            if self.subtitles { "on" } else { "off" }.to_owned(),
-        );
         put("volume", self.volume.to_string());
-        put("muted", if self.muted { "on" } else { "off" }.to_owned());
         put("boost", self.boost.to_string());
-        put(
-            "audio_evener",
-            if self.evener { "on" } else { "off" }.to_owned(),
-        );
         if let Some(b) = self.brightness {
             put("brightness", b.to_string());
         }
@@ -121,36 +131,8 @@ impl Prefs {
             "interface_scale",
             self.scale.map_or("auto".to_owned(), |v| v.to_string()),
         );
-        put(
-            "reduce_motion",
-            if self.reduce_motion { "on" } else { "off" }.to_owned(),
-        );
         put("mark_watched", self.mark_watched.to_string());
-        put(
-            "private_mode",
-            if self.private_mode { "on" } else { "off" }.to_owned(),
-        );
-        put(
-            "episode_alerts",
-            if self.episode_alerts { "on" } else { "off" }.to_owned(),
-        );
         put("default_speed", self.default_speed.to_string());
-        put(
-            "romaji_titles",
-            if self.romaji_titles { "on" } else { "off" }.to_owned(),
-        );
-        put(
-            "dim_idle",
-            if self.dim_idle { "on" } else { "off" }.to_owned(),
-        );
-        put(
-            "auto_skip",
-            if self.auto_skip { "on" } else { "off" }.to_owned(),
-        );
-        put(
-            "autoplay_next",
-            if self.autoplay_next { "on" } else { "off" }.to_owned(),
-        );
         ok
     }
 

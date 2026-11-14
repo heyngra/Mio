@@ -115,6 +115,39 @@ pub fn skip_target(chapters: &[Chapter], position: f64) -> Option<f64> {
     skip(chapters, position).map(|(at, _)| at)
 }
 
+pub fn chapter_at(chapters: &[Chapter], position: f64) -> Option<&Chapter> {
+    chapters
+        .iter()
+        .find(|c| position >= c.start && position < c.end)
+        .or_else(|| chapters.last().filter(|c| position >= c.start))
+}
+
+pub fn segments(chapters: &[Chapter], duration: f64) -> Vec<(f32, f32)> {
+    if duration <= 0.0 || chapters.is_empty() {
+        return vec![(0.0, 1.0)];
+    }
+    let mut out: Vec<(f32, f32)> = chapters
+        .iter()
+        .map(|c| {
+            (
+                (c.start / duration).clamp(0.0, 1.0) as f32,
+                (c.end / duration).clamp(0.0, 1.0) as f32,
+            )
+        })
+        .filter(|(a, b)| b > a)
+        .collect();
+    if let Some(first) = out.first_mut() {
+        first.0 = 0.0;
+    }
+    if let Some(last) = out.last_mut() {
+        last.1 = 1.0;
+    }
+    if out.is_empty() {
+        out.push((0.0, 1.0));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -344,5 +377,29 @@ mod tests {
     fn skip_target_without_opening() {
         let chapters = [ch("Part A", 0.0, 600.0)];
         assert_eq!(skip_target(&chapters, 30.0), None);
+    }
+
+    #[test]
+    fn segments_cover_the_whole_bar() {
+        let chapters = vec![ch("Opening", 10.0, 100.0), ch("Part A", 100.0, 900.0)];
+        let segs = segments(&chapters, 1000.0);
+        assert_eq!(segs.len(), 2);
+        assert_eq!(segs[0].0, 0.0);
+        assert_eq!(segs[1].1, 1.0);
+    }
+
+    #[test]
+    fn no_chapters_is_one_segment() {
+        assert_eq!(segments(&[], 1000.0), vec![(0.0, 1.0)]);
+        assert_eq!(segments(&[ch("a", 0.0, 1.0)], 0.0), vec![(0.0, 1.0)]);
+    }
+
+    #[test]
+    fn the_chapter_at_a_position() {
+        let chapters = vec![ch("A", 0.0, 10.0), ch("B", 10.0, 20.0)];
+        assert_eq!(chapter_at(&chapters, 5.0).unwrap().title, "A");
+        assert_eq!(chapter_at(&chapters, 10.0).unwrap().title, "B");
+        assert_eq!(chapter_at(&chapters, 25.0).unwrap().title, "B");
+        assert!(chapter_at(&[], 1.0).is_none());
     }
 }

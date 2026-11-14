@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use mio_system::{Battery, Power, battery, local_hm, millis_to_next_minute, wired_up};
+use mio_system::{Battery, Power, battery, local_hm, millis_to_next_minute};
 use slint::{ModelRc, SharedString, TimerMode, VecModel};
 
 use super::{App, with_app};
@@ -55,8 +55,6 @@ pub enum BatteryStep {
     Ask,
     Suspend,
 }
-
-pub(super) const SCHEDULE_AVAILABLE: bool = true;
 
 pub(super) struct Energy {
     pub(super) keep_awake: Option<std::process::Child>,
@@ -153,14 +151,11 @@ impl App {
     }
 
     pub(super) fn status_info(&self) -> Status {
-        let offline = matches!(
-            self.net.status.as_str(),
-            "" | "Not connected" | "No Wi-Fi" | "Wi-Fi off"
-        );
+        let offline = status_offline(&self.net.status);
         Status {
             volume: self.prefs.volume,
             muted: self.prefs.muted,
-            link: if wired_up() {
+            link: if self.net.wired {
                 Link::Wired
             } else if offline {
                 Link::Offline
@@ -342,23 +337,34 @@ impl App {
     }
 
     pub(super) fn rail_item(&self) -> RailItem {
-        match self.screen {
-            Screen::Home => RailItem::Home,
+        self.rail_of(self.screen, 0)
+    }
+
+    fn rail_of(&self, screen: Screen, depth: u8) -> RailItem {
+        let follow = |back: Option<Screen>| match back {
+            Some(
+                back @ (Screen::Search
+                | Screen::Library
+                | Screen::Schedule
+                | Screen::Shows
+                | Screen::Series
+                | Screen::Preview),
+            ) if depth < 3 => self.rail_of(back, depth + 1),
+            _ => RailItem::Home,
+        };
+        match screen {
+            Screen::Home | Screen::Player => RailItem::Home,
             Screen::Search => RailItem::Search,
             Screen::Library => RailItem::Library,
             Screen::Schedule => RailItem::Schedule,
             Screen::Torrents => RailItem::Torrents,
-            Screen::Series => self.series_back_rail(),
-            Screen::Preview => match self.preview.as_ref().map(|p| p.back) {
+            Screen::Browser => RailItem::Files,
+            Screen::Series => follow(Some(self.view.series_back)),
+            Screen::Preview => follow(self.preview.as_ref().map(|p| p.back)),
+            Screen::Shows => match self.shows.as_ref().map(|s| s.back) {
                 Some(Screen::Search) => RailItem::Search,
-                Some(Screen::Library) => RailItem::Library,
-                Some(Screen::Schedule) => RailItem::Schedule,
-                Some(Screen::Series) => self.series_back_rail(),
-                Some(Screen::Shows) => self.shows_rail(),
                 _ => RailItem::Home,
             },
-            Screen::Shows => self.shows_rail(),
-            Screen::Browser => RailItem::Files,
             Screen::Settings
             | Screen::Folders
             | Screen::Wifi
@@ -368,32 +374,22 @@ impl App {
             | Screen::Timezone
             | Screen::ExtensionSource
             | Screen::ExtensionChoice => RailItem::Settings,
-            Screen::Player => RailItem::Home,
         }
     }
 
-    fn series_back_rail(&self) -> RailItem {
-        match self.view.series_back {
-            Screen::Library => RailItem::Library,
-            Screen::Search => RailItem::Search,
-            Screen::Schedule => RailItem::Schedule,
-            Screen::Preview => match self.preview.as_ref().map(|p| p.back) {
-                Some(Screen::Search) => RailItem::Search,
-                Some(Screen::Library) => RailItem::Library,
-                Some(Screen::Schedule) => RailItem::Schedule,
-                Some(Screen::Shows) => self.shows_rail(),
-                _ => RailItem::Home,
-            },
-            Screen::Shows => self.shows_rail(),
-            _ => RailItem::Home,
-        }
+    pub(super) fn go_home(&mut self) {
+        self.screen = Screen::Home;
+        self.rebuild_home();
+        self.show_screen();
     }
 
-    fn shows_rail(&self) -> RailItem {
-        match self.shows.as_ref().map(|s| s.back) {
-            Some(Screen::Search) => RailItem::Search,
-            _ => RailItem::Home,
+    pub(super) fn enter_search(&mut self) {
+        if self.screen != Screen::Search {
+            self.screen = Screen::Search;
+            self.rebuild_library();
+            self.refresh_search();
         }
+        self.search.typing = true;
     }
 
     pub(super) fn leave_screen(&mut self) {
@@ -416,9 +412,7 @@ impl App {
                 } else {
                     self.home_history = false;
                     self.leave_screen();
-                    self.screen = Screen::Home;
-                    self.rebuild_home();
-                    self.show_screen();
+                    self.go_home();
                 }
             }
             RailItem::Library => {
@@ -431,21 +425,19 @@ impl App {
             }
             RailItem::Search => {
                 self.leave_screen();
-                if self.screen != Screen::Search {
-                    self.screen = Screen::Search;
-                    self.rebuild_library();
-                    self.refresh_search();
-                }
-                self.search.typing = true;
+                self.enter_search();
                 self.show_screen();
             }
             RailItem::Files => self.handle(Action::OpenBrowser(BrowseMode::Play)),
-            RailItem::Schedule if SCHEDULE_AVAILABLE => self.open_page(Screen::Schedule),
+            RailItem::Schedule => self.open_page(Screen::Schedule),
             RailItem::Torrents => self.open_page(Screen::Torrents),
             RailItem::Settings => self.handle(Action::OpenSettings),
-            _ => {}
         }
     }
+}
+
+pub(super) fn status_offline(status: &str) -> bool {
+    matches!(status, "" | "Not connected" | "No Wi-Fi" | "Wi-Fi off")
 }
 
 pub fn data_toast(state: DataState) -> Option<Toast> {

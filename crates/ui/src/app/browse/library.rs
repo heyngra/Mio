@@ -17,16 +17,17 @@ impl App {
         let grid = slint::Model::iter(&self.cards_model(&view.cards, &cells, false)).collect();
         crate::models::sync(b.get_grid(), grid, |m| b.set_grid(m));
         b.set_grid_selected(view.selected() as i32);
+        let tally = view.tally();
         let chips: Vec<FilterItem> = view
             .filters()
             .into_iter()
             .map(|f| {
                 let on = view.is_on(f);
                 let (glyph, count) = match f {
-                    LibFilter::OnPc => ("hard-drive", Some(view.count(f))),
-                    LibFilter::Streamed => ("magnet", Some(view.count(f))),
-                    LibFilter::List(_) => ("", Some(view.count(f))),
-                    LibFilter::Airing => ("calendar", Some(view.count(f))),
+                    LibFilter::OnPc => ("hard-drive", Some(tally.of(f))),
+                    LibFilter::Streamed => ("magnet", Some(tally.of(f))),
+                    LibFilter::List(_) => ("", Some(tally.of(f))),
+                    LibFilter::Airing => ("calendar", Some(tally.of(f))),
                     LibFilter::Movies => ("", None),
                     LibFilter::Genre => ("sliders-horizontal", None),
                 };

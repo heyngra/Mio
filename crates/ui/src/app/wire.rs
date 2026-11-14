@@ -20,7 +20,21 @@ use crate::tracks::Menu;
 use crate::{AppWindow, OverlayKind, RailItem, RowData};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
+fn by_screen(preview: fn(&mut App, usize), series: fn(&mut App, usize)) -> impl Fn(i32) + 'static {
+    move |i| {
+        with_app(move |a| {
+            if a.screen == Screen::Preview {
+                preview(a, i as usize);
+            } else {
+                series(a, i as usize);
+            }
+        });
+    }
+}
+
 pub(super) fn wire_callbacks(ui: &AppWindow) {
+    ui.set_rail_schedule(true);
+    ui.set_rail_torrents(true);
     onboardingui::wire(ui);
     accountsui::wire(ui);
     choiceui::wire(ui);
@@ -136,53 +150,22 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
     b.on_series_source_picked(|i| {
         with_app(move |a| a.series_source_picked(i as usize));
     });
-    b.on_series_action_picked(|i| {
-        with_app(move |a| {
-            if a.screen == Screen::Preview {
-                a.preview_action(i as usize);
-            } else {
-                a.series_action(i as usize);
-            }
-        });
-    });
-    b.on_series_range_picked(|i| {
-        with_app(move |a| {
-            if a.screen == Screen::Preview {
-                a.preview_range_picked(i as usize);
-            } else {
-                a.series_range_picked(i as usize);
-            }
-        });
-    });
-    b.on_series_episode_picked(|i| {
-        with_app(move |a| {
-            if a.screen == Screen::Preview {
-                a.preview_item_picked(i as usize);
-            } else {
-                a.series_episode_picked(i as usize);
-            }
-        });
-    });
-    b.on_series_tab_picked(|i| {
-        with_app(move |a| {
-            if a.screen == Screen::Preview {
-                a.preview_tab_picked(i as usize);
-            } else {
-                a.series_tab_picked(i as usize);
-            }
-        });
-    });
-    b.on_series_related_picked(|i| {
-        with_app(move |a| {
-            if a.screen == Screen::Preview {
-                a.preview_item_picked(i as usize);
-            } else {
-                a.series_related_picked(i as usize);
-            }
-        });
-    });
+    b.on_series_action_picked(by_screen(App::preview_action, App::series_action));
+    b.on_series_range_picked(by_screen(
+        App::preview_range_picked,
+        App::series_range_picked,
+    ));
+    b.on_series_episode_picked(by_screen(
+        App::preview_item_picked,
+        App::series_episode_picked,
+    ));
+    b.on_series_tab_picked(by_screen(App::preview_tab_picked, App::series_tab_picked));
+    b.on_series_related_picked(by_screen(
+        App::preview_item_picked,
+        App::series_related_picked,
+    ));
     b.on_series_synopsis_picked(|| {
-        with_app(move |a| {
+        with_app(|a| {
             if a.screen == Screen::Preview {
                 a.preview_synopsis_picked();
             } else {
@@ -273,18 +256,12 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
             let Some(shelf) = a.home.shelves.get(row as usize) else {
                 return;
             };
-            let (title, schedule, planning) = (
-                shelf.title.clone(),
-                shelf.more == "Schedule",
-                shelf.more == "Library",
-            );
-            if schedule {
-                a.navigate(RailItem::Schedule);
-            } else if planning {
-                a.open_library_planning();
-            } else if a.open_home_list(&title) {
-            } else {
-                a.toggle_history(!a.home_history);
+            let (title, more) = (shelf.title.clone(), shelf.more);
+            match more {
+                crate::home::More::Schedule => a.navigate(RailItem::Schedule),
+                crate::home::More::Library => a.open_library_planning(),
+                crate::home::More::List if a.open_home_list(&title) => {}
+                _ => a.toggle_history(!a.home_history),
             }
         });
     });
@@ -325,8 +302,11 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
 }
 
 pub(super) fn to_model(rows: &[Row]) -> ModelRc<RowData> {
-    let data: Vec<RowData> = rows
-        .iter()
+    ModelRc::new(VecModel::from(row_data(rows)))
+}
+
+pub(super) fn row_data(rows: &[Row]) -> Vec<RowData> {
+    rows.iter()
         .enumerate()
         .map(|(i, r)| RowData {
             kicker: r.kicker.clone().into(),
@@ -346,8 +326,7 @@ pub(super) fn to_model(rows: &[Row]) -> ModelRc<RowData> {
             corners: panel_corners(rows, i),
             icon: crate::icons::icon(&r.icon),
         })
-        .collect();
-    ModelRc::new(VecModel::from(data))
+        .collect()
 }
 
 pub(super) fn panel_corners(rows: &[Row], at: usize) -> i32 {

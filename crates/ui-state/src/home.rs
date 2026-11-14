@@ -83,14 +83,47 @@ pub struct Card {
     pub art: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ShelfKind {
+    Continue,
+    NewEpisodes,
+    #[default]
+    Other,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum More {
+    #[default]
+    None,
+    History,
+    Home,
+    Schedule,
+    Library,
+    List,
+}
+
+impl More {
+    pub fn label(self) -> &'static str {
+        match self {
+            More::None => "",
+            More::History => "History",
+            More::Home => "Home",
+            More::Schedule => "Schedule",
+            More::Library => "Library",
+            More::List => "More",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shelf {
+    pub kind: ShelfKind,
     pub title: String,
     pub wide: bool,
     pub tag: &'static str,
     pub tag_icon: &'static str,
     pub tag_accent: bool,
-    pub more: &'static str,
+    pub more: More,
     pub cells: Vec<Cell>,
     pub cards: Vec<Card>,
 }
@@ -170,7 +203,7 @@ impl HomeState {
                             library.series[i]
                                 .episodes
                                 .iter()
-                                .find(|e| e.file.key() == r.key)
+                                .find(|e| e.file.is_key(&r.key))
                         })
                         .and_then(|e| fmt::episode_label(&e.parsed))
                         .or_else(|| stream_label(r));
@@ -195,12 +228,13 @@ impl HomeState {
                 })
                 .unzip();
             shelves.push(Shelf {
+                kind: ShelfKind::Continue,
                 title: "Continue watching".into(),
                 wide: true,
                 tag: "",
                 tag_icon: "",
                 tag_accent: false,
-                more: "History",
+                more: More::History,
                 cells,
                 cards,
             });
@@ -219,8 +253,8 @@ impl HomeState {
                 let series = &library.series[i];
                 let unwatched: Vec<usize> = (0..series.episodes.len())
                     .filter(|&e| {
-                        let key = series.episodes[e].file.key();
-                        !history.iter().any(|r| r.key == key && !watching(r))
+                        let file = &series.episodes[e].file;
+                        !history.iter().any(|r| file.is_key(&r.key) && !watching(r))
                     })
                     .collect();
                 if unwatched.len() < series.episodes.len() {
@@ -229,22 +263,20 @@ impl HomeState {
             }
             if !fresh.is_empty() {
                 shelves.push(Shelf {
+                    kind: ShelfKind::NewEpisodes,
                     title: "New episodes".into(),
                     wide: false,
                     tag: "From your list",
                     tag_icon: "",
                     tag_accent: true,
-                    more: "",
+                    more: More::None,
                     cards: fresh
                         .iter()
                         .map(|(i, unwatched)| {
                             let series = &library.series[*i];
                             Card {
                                 title: series.title.clone(),
-                                meta: match unwatched.len() {
-                                    1 => "1 new episode".into(),
-                                    n => format!("{n} new episodes"),
-                                },
+                                meta: crate::fmt::count(unwatched.len(), "new episode"),
                                 count: unwatched.len(),
                                 fresh: true,
                                 art: series.title.clone(),
@@ -317,19 +349,20 @@ impl HomeState {
                     shelf.cards.push(card);
                 }
                 _ => shelves.push(Shelf {
+                    kind: ShelfKind::Other,
                     title: group.into(),
                     wide: true,
                     tag: "",
                     tag_icon: "",
                     tag_accent: false,
-                    more: "",
+                    more: More::None,
                     cells: vec![cell],
                     cards: vec![card],
                 }),
             }
         }
         if let Some(first) = shelves.first_mut() {
-            first.more = "Home";
+            first.more = More::Home;
         }
         let nav = GridNav::new(shelves.iter().map(|s| s.cells.len()).collect());
         Self {
@@ -346,13 +379,13 @@ impl HomeState {
         let at = self
             .shelves
             .iter()
-            .take_while(|s| s.title == "Continue watching" || s.title == "New episodes")
+            .take_while(|s| s.kind != ShelfKind::Other)
             .count();
         self.insert_shelf(at, shelf);
     }
 
-    pub fn drop_shelf(&mut self, title: &str) {
-        let Some(at) = self.shelves.iter().position(|s| s.title == title) else {
+    pub fn drop_shelf(&mut self, kind: ShelfKind) {
+        let Some(at) = self.shelves.iter().position(|s| s.kind == kind) else {
             return;
         };
         let offset = usize::from(self.hero.is_some());
@@ -367,7 +400,7 @@ impl HomeState {
         let Some(shelf) = self
             .shelves
             .iter_mut()
-            .find(|s| s.title == "Continue watching")
+            .find(|s| s.kind == ShelfKind::Continue)
         else {
             return;
         };
@@ -413,7 +446,7 @@ impl HomeState {
         match self
             .shelves
             .iter()
-            .position(|s| s.title == "Continue watching")
+            .position(|s| s.kind == ShelfKind::Continue)
         {
             Some(at) => {
                 let (row, col) = (self.nav.row(), self.nav.col());
@@ -427,12 +460,13 @@ impl HomeState {
             None => self.insert_shelf(
                 0,
                 Shelf {
+                    kind: ShelfKind::Continue,
                     title: "Continue watching".into(),
                     wide: true,
                     tag: "",
                     tag_icon: "",
                     tag_accent: false,
-                    more: "History",
+                    more: More::History,
                     cells,
                     cards,
                 },
@@ -562,7 +596,7 @@ mod tests {
         let state = HomeState::history(&[a, b, c], &lib, today);
         let titles: Vec<_> = state.shelves.iter().map(|s| s.title.as_str()).collect();
         assert_eq!(titles, ["Today", "Yesterday", "Earlier"]);
-        assert_eq!(state.shelves[0].more, "Home");
+        assert_eq!(state.shelves[0].more, More::Home);
         assert_eq!(state.shelves[0].cards[0].meta, "Watched");
         assert!(state.hero.is_none());
         assert!(matches!(state.activate(1, 0), Some(Action::Play { .. })));

@@ -138,9 +138,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     let ext = extensionsui::ExtState::start(deps.store.clone());
     let aliases = Arc::new(mio_store::AliasStore::new(deps.store));
     let thumbs = mio_player::Thumbnailer::new(|frame| {
-        let _ = slint::invoke_from_event_loop(move || {
-            with_app(move |a| a.thumb_ready(frame));
-        });
+        post(move |a| a.thumb_ready(frame));
     })
     .map_err(|e| eprintln!("mio: no seek previews: {e:#}"))
     .ok();
@@ -174,7 +172,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         scale,
         library: Library::default(),
         scanning: false,
-        scan: 0,
+        scan: Default::default(),
         screen: Screen::Home,
         home: HomeState::default(),
         library_view: LibraryState::default(),

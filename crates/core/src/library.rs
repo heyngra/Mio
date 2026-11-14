@@ -24,6 +24,14 @@ pub struct Library {
     pub series: Vec<Series>,
 }
 
+impl Library {
+    pub fn series_of(&self, key: &MediaKey) -> Option<usize> {
+        self.series
+            .iter()
+            .position(|s| s.episodes.iter().any(|e| e.file.is_key(key)))
+    }
+}
+
 pub fn is_video_file(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
@@ -195,7 +203,7 @@ fn common_title(episodes: &[Episode]) -> String {
 impl Series {
     pub fn next_after(&self, current: &Path) -> Option<&Episode> {
         let key = MediaKey::from_path(current);
-        let index = self.episodes.iter().position(|e| e.file.key() == key)?;
+        let index = self.episodes.iter().position(|e| e.file.is_key(&key))?;
         self.episodes.get(index + 1)
     }
 }

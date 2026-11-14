@@ -49,11 +49,7 @@ pub(super) fn episode_number(name: &str) -> Option<u32> {
 }
 
 pub(crate) fn buffer_pill(bps: u64, peers: u32) -> (String, String) {
-    let peers = if peers == 1 {
-        "1 peer".to_string()
-    } else {
-        format!("{peers} peers")
-    };
+    let peers = crate::fmt::count(peers as usize, "peer");
     (speed_text(bps), peers)
 }
 
@@ -151,7 +147,7 @@ impl App {
         self.torrents.link = Some(link.clone());
         self.torrents.target = Some(target);
         self.torrents.waiting = true;
-        let token = self.torrents.token;
+        let token = self.torrents.token.current();
         let handle = engine.open(link, move |result| {
             post(move |app| app.torrent_meta(token, result));
         });

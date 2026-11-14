@@ -137,7 +137,7 @@ impl App {
             return Some(found);
         }
         let series = self.library.series.get(series?)?;
-        let episode = series.episodes.iter().find(|e| &e.file.key() == key)?;
+        let episode = series.episodes.iter().find(|e| e.file.is_key(key))?;
         list_key(&self.meta.data, series, episode)
     }
 
@@ -457,18 +457,14 @@ impl App {
                     let writer = Writer::new(&account, &gate);
                     let outcome = run(&writer, &job, &day);
                     let stop = matches!(outcome, Outcome::Retry);
-                    let _ = slint::invoke_from_event_loop(move || {
-                        with_app(move |app| app.queue_settled(job, outcome));
-                    });
+                    super::post(move |app| app.queue_settled(job, outcome));
                     if stop {
                         break;
                     }
                 }
-                let _ = slint::invoke_from_event_loop(|| {
-                    with_app(move |app| {
-                        app.accounts.sending = false;
-                        app.drain_queue();
-                    });
+                super::post(|app| {
+                    app.accounts.sending = false;
+                    app.drain_queue();
                 });
             })
             .ok();

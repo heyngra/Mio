@@ -5,6 +5,23 @@ use mio_core::parse::{Kind, ParsedName, parse_filename};
 
 pub const SAVE_EVERY: Duration = Duration::from_secs(10);
 
+pub fn count(n: usize, noun: &str) -> String {
+    if n == 1 {
+        format!("1 {noun}")
+    } else {
+        format!("{n} {noun}s")
+    }
+}
+
+pub fn dots<S: AsRef<str>>(parts: impl IntoIterator<Item = S>) -> String {
+    parts
+        .into_iter()
+        .filter(|part| !part.as_ref().is_empty())
+        .map(|part| part.as_ref().to_owned())
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
 pub fn time(seconds: f64) -> String {
     let s = if seconds.is_finite() {
         seconds.max(0.0) as u64

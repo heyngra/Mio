@@ -1,7 +1,7 @@
 use mio_system::{local_hm, timezone};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
-use super::onboardingui::{choice, close};
+use super::settingsui::{choice, close};
 use super::{App, with_app};
 use crate::input::{Input, Key};
 use crate::nav::ListNav;

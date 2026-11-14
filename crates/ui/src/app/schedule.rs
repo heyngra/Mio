@@ -1,16 +1,15 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, ModelRc, VecModel};
 
 use mio_anilist::{Airing, ArtKind, Ask, Filter, Show};
 
 use super::App;
-use super::preview::grid_step;
-use crate::art;
 use crate::calendar::{
     self, day_label, day_of, monday_of, season_label, season_of, shift_season, start_of,
 };
+use crate::grid::grid_step;
 use crate::input::{Input, Key};
 use crate::screen::Action;
 use crate::{Browse, CardData, ScheduleDay, ScheduleShow};
@@ -330,17 +329,11 @@ impl App {
             .season_shows()
             .iter()
             .map(|s| {
-                let title = s.title().to_string();
-                let (c1, c2) = art::colors(&title);
                 let airs = match (s.next_episode, s.next_airing) {
                     (Some(n), Some(at)) => {
                         format!("E{n} {}", calendar::airs_label(at, now, offset))
                     }
-                    _ => [s.format_label().to_string(), s.studio.clone()]
-                        .into_iter()
-                        .filter(|f| !f.is_empty())
-                        .collect::<Vec<_>>()
-                        .join(" · "),
+                    _ => crate::fmt::dots([s.format_label().to_string(), s.studio.clone()]),
                 };
                 let by = match state_sort {
                     1 => s.score.map(|n| format!("{n}%")),
@@ -349,28 +342,7 @@ impl App {
                     _ => s.popularity.map(|n| format!("{} members", short_count(n))),
                 };
                 let meta = by.map_or(airs.clone(), |by| format!("{by} · {airs}"));
-                let badge = self.list_badge(Some(s.id));
-                CardData {
-                    title: title.as_str().into(),
-                    meta: meta.into(),
-                    sub: SharedString::new(),
-                    on_art: SharedString::new(),
-                    count: 0,
-                    fresh: false,
-                    progress: -1.0,
-                    source: if self.meta.data.local_series(&self.library, s.id).is_some() {
-                        crate::icons::icon("hard-drive")
-                    } else {
-                        Image::default()
-                    },
-                    folder: false,
-                    art: self.meta.data.image(&s.cover, ArtKind::Cover),
-                    c1: art::color(c1),
-                    c2: art::color(c2),
-                    initials: art::initials(&title).into(),
-                    list_status: badge.0,
-                    list_progress: badge.1,
-                }
+                self.show_card(s, meta)
             })
             .collect();
         let heading = if state.mode == 0 {

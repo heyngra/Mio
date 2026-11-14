@@ -1,7 +1,7 @@
 use std::sync::atomic::Ordering;
 
-use mio_system::{timezone, wired_up};
-use slint::{ComponentHandle, Model, ModelRc, SharedString, TimerMode, VecModel};
+use mio_system::timezone;
+use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, TimerMode, VecModel};
 
 use super::{App, with_app};
 use crate::icons;
@@ -230,7 +230,7 @@ impl App {
             scale: self.scale.effective(),
             networks: &self.net.list.networks,
             wifi_note: &wifi_note,
-            wired: wired_up(),
+            wired: self.net.wired,
             extensions: &self.ext.sources,
             repositories: &self.ext.repositories,
             checking: self.ext.checking,
@@ -344,6 +344,49 @@ fn page_kind(cat: Category) -> SettingsPageKind {
         Category::Updates => SettingsPageKind::Updates,
         _ => SettingsPageKind::Generic,
     }
+}
+
+pub(super) fn choice(
+    index: usize,
+    icon: &str,
+    title: &str,
+    sub: &str,
+    chosen: bool,
+    lock: bool,
+) -> SettingsRowData {
+    SettingsRowData {
+        id: index as i32,
+        icon: icons::icon(icon),
+        accent: chosen,
+        title: title.into(),
+        sub: sub.into(),
+        tag: SharedString::new(),
+        tag_kind: SharedString::new(),
+        value: SharedString::new(),
+        trailing_icon: if lock {
+            icons::icon("lock")
+        } else {
+            Image::default()
+        },
+        trailing_icon_spin: false,
+        chevron: false,
+        checked: chosen,
+        action_icon: Image::default(),
+        button_text: SharedString::new(),
+        button_opacity: 1.0,
+        switch_state: 0,
+        slider_on: false,
+        slider: 0.0,
+        divider: true,
+        danger: false,
+    }
+}
+
+pub(super) fn close(mut rows: Vec<SettingsRowData>) -> Vec<SettingsRowData> {
+    if let Some(last) = rows.last_mut() {
+        last.divider = false;
+    }
+    rows
 }
 
 fn to_row(row: &PageRow) -> SettingsRowData {

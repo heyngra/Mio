@@ -90,14 +90,14 @@ impl App {
             handle.cancel();
         }
         let t = &mut self.torrents;
-        t.token += 1;
+        t.token.bump();
         t.meta = None;
         t.failed = false;
         t.waiting = false;
         t.hash = hash;
         t.link = link.clone();
         let Some(link) = link else { return };
-        let token = self.torrents.token;
+        let token = self.torrents.token.current();
         self.torrents.waiting = true;
         let engine = self.torrent_engine();
         let handle = engine.open(link, move |result| {
@@ -107,7 +107,7 @@ impl App {
     }
 
     pub(super) fn torrent_meta(&mut self, token: u64, result: Result<Meta, String>) {
-        if token != self.torrents.token {
+        if !self.torrents.token.is(token) {
             return;
         }
         self.torrents.waiting = false;

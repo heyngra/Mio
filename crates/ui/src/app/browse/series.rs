@@ -136,10 +136,7 @@ impl App {
             Some(show) => series_facts(show, total),
             None => vec![
                 crate::home::format_of(total).to_string(),
-                match total {
-                    1 => "1 episode".to_string(),
-                    n => format!("{n} episodes"),
-                },
+                crate::fmt::count(total, "episode"),
             ],
         };
         let sources = self.series_sources(series);
@@ -437,7 +434,7 @@ impl App {
                 return None;
             }
             Key::Escape | Key::Backspace => return Some(Action::Back),
-            key => match super::super::preview::grid_step(state.other.index(), len, cols, key) {
+            key => match crate::grid::grid_step(state.other.index(), len, cols, key) {
                 Some(next) => state.other.select(next),
                 None => state.focus = SeriesFocus::Tabs,
             },
@@ -560,12 +557,16 @@ impl App {
         }
     }
 
-    pub(crate) fn series_action(&mut self, index: usize) -> Option<Action> {
+    pub(crate) fn series_action(&mut self, index: usize) {
         if self.ignore_input || self.screen != Screen::Series {
-            return None;
+            return;
         }
-        let state = self.series.as_mut()?;
-        let series = self.library.series.get(state.index)?;
+        let Some(state) = self.series.as_mut() else {
+            return;
+        };
+        let Some(series) = self.library.series.get(state.index) else {
+            return;
+        };
         state.action = index;
         match index {
             0 => {
@@ -573,18 +574,13 @@ impl App {
                 state.jump_to(current);
                 let action = state.activate(state.local(), series);
                 self.after_action(action);
-                None
             }
             1 => {
-                let show =
-                    self.meta
-                        .data
-                        .series(series)
-                        .map(|s| super::super::listui::ListTarget {
-                            show: s.id,
-                            mal: s.id_mal,
-                            episodes: s.episodes,
-                        });
+                let show = self
+                    .meta
+                    .data
+                    .series(series)
+                    .map(super::super::listui::ListTarget::of);
                 match show {
                     Some(target) if !self.list_accounts().is_empty() => self.open_list_menu(target),
                     _ => {
@@ -594,28 +590,21 @@ impl App {
                         self.sync_series();
                     }
                 }
-                None
             }
             4 => {
-                if let Some(target) =
-                    self.meta
-                        .data
-                        .series(series)
-                        .map(|s| super::super::listui::ListTarget {
-                            show: s.id,
-                            mal: s.id_mal,
-                            episodes: s.episodes,
-                        })
+                if let Some(target) = self
+                    .meta
+                    .data
+                    .series(series)
+                    .map(super::super::listui::ListTarget::of)
                 {
                     self.open_edit(target);
                 }
-                None
             }
             5 => {
                 if let Some(id) = self.meta.data.series(series).map(|s| s.id) {
                     self.toggle_favourite(id);
                 }
-                None
             }
             2 => {
                 let index = state.index;
@@ -624,17 +613,14 @@ impl App {
                 } else if !self.has_sources() {
                     self.open_extensions_settings();
                 }
-                None
             }
             3 => {
                 let title = series.title.clone();
                 let index = state.index;
                 self.open_mark_watched(&title, index);
-                None
             }
             _ => {
                 self.sync_series();
-                None
             }
         }
     }

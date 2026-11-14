@@ -41,6 +41,16 @@ pub trait Store: Send + Sync {
     fn setting(&self, name: &str) -> Result<Option<String>>;
     fn set_setting(&self, name: &str, value: &str) -> Result<()>;
     fn remove_setting(&self, name: &str) -> Result<()>;
+    fn flag(&self, name: &str, default: bool) -> bool {
+        match self.setting(name).ok().flatten() {
+            None => default,
+            Some(value) if default => value != "off",
+            Some(value) => value == "on",
+        }
+    }
+    fn set_flag(&self, name: &str, on: bool) -> Result<()> {
+        self.set_setting(name, if on { "on" } else { "off" })
+    }
     fn settings_with_prefix(&self, prefix: &str) -> Result<Vec<(String, String)>>;
     fn is_full(&self) -> bool {
         false

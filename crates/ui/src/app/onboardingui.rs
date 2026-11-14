@@ -1,54 +1,11 @@
-use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
+use super::settingsui::{choice, close};
 use super::{App, with_app};
-use crate::icons;
+use crate::Onboarding;
 use crate::input::{Input, Key};
 use crate::onboarding::{self, Step};
 use crate::screen::Screen;
-use crate::{Onboarding, SettingsRowData};
-
-pub(super) fn choice(
-    index: usize,
-    icon: &str,
-    title: &str,
-    sub: &str,
-    chosen: bool,
-    lock: bool,
-) -> SettingsRowData {
-    SettingsRowData {
-        id: index as i32,
-        icon: icons::icon(icon),
-        accent: chosen,
-        title: title.into(),
-        sub: sub.into(),
-        tag: SharedString::new(),
-        tag_kind: SharedString::new(),
-        value: SharedString::new(),
-        trailing_icon: if lock {
-            icons::icon("lock")
-        } else {
-            Image::default()
-        },
-        trailing_icon_spin: false,
-        chevron: false,
-        checked: chosen,
-        action_icon: Image::default(),
-        button_text: SharedString::new(),
-        button_opacity: 1.0,
-        switch_state: 0,
-        slider_on: false,
-        slider: 0.0,
-        divider: true,
-        danger: false,
-    }
-}
-
-pub(super) fn close(mut rows: Vec<SettingsRowData>) -> Vec<SettingsRowData> {
-    if let Some(last) = rows.last_mut() {
-        last.divider = false;
-    }
-    rows
-}
 
 impl App {
     pub(super) fn first_run_view(&self) -> bool {
