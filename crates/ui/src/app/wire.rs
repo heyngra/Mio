@@ -11,6 +11,7 @@ use super::listui;
 use super::onboardingui;
 use super::picker;
 use super::releases;
+use super::sharesui;
 use super::sheets;
 use super::statusfacet;
 use super::torrents;
@@ -41,6 +42,7 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
     accountsui::wire(ui);
     choiceui::wire(ui);
     extensionsui::wire(ui);
+    sharesui::wire(ui);
     sheets::wire(ui);
     picker::wire(ui);
     releases::wire(ui);
@@ -264,6 +266,9 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
     });
     b.on_files_drive(|i| {
         with_app(move |a| a.files_drive(i as usize));
+    });
+    b.on_files_drive_held(|i| {
+        with_app(move |a| a.files_drive_held(i as usize));
     });
     b.on_files_row(|i| {
         with_app(move |a| a.files_row(i as usize));

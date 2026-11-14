@@ -22,6 +22,7 @@ pub mod rows;
 pub mod screen;
 pub mod series;
 pub mod settings;
+pub mod shares;
 pub mod sleep;
 pub mod speed;
 pub mod status;

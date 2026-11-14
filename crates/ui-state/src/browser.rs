@@ -27,6 +27,7 @@ pub struct BrowserState {
     pub error: Option<String>,
     pub mounting: bool,
     pub untouched: bool,
+    pub extra: usize,
 }
 
 impl BrowserState {
@@ -40,6 +41,7 @@ impl BrowserState {
             error: None,
             mounting: false,
             untouched: false,
+            extra: 0,
         };
         state.refresh_nav();
         state
@@ -52,9 +54,27 @@ impl BrowserState {
         }
     }
 
+    pub fn set_extra(&mut self, extra: usize) {
+        if self.extra != extra {
+            self.extra = extra;
+            if self.location == Location::Places {
+                self.refresh_nav();
+            }
+        }
+    }
+
+    pub fn leave(&mut self, root: &Path) {
+        if self.current_dir().is_some_and(|dir| dir.starts_with(root)) {
+            self.location = Location::Places;
+            self.entries.clear();
+            self.error = None;
+            self.refresh_nav();
+        }
+    }
+
     pub fn row_count(&self) -> usize {
         match &self.location {
-            Location::Places => self.places.len(),
+            Location::Places => self.places.len() + self.extra,
             Location::Dir(_) => self.entries.len(),
         }
     }
@@ -182,6 +202,9 @@ impl BrowserState {
                     }
                     EntryKind::Other if self.mode == BrowseMode::PickSubtitle => {
                         Some(Action::LoadSubtitle(entry.path))
+                    }
+                    EntryKind::Other if self.mode == BrowseMode::PickKey => {
+                        Some(Action::PickKey(entry.path))
                     }
                     _ => None,
                 }
@@ -324,6 +347,31 @@ mod tests {
         state.set_places(vec![place("Disk", "/mnt/disk")]);
         state.open_first_place();
         assert_eq!(state.current_dir(), Some(Path::new("/mnt/disk")));
+    }
+
+    #[test]
+    fn extra_cards_join_the_places_row_and_leaving_a_share_returns_to_places() {
+        let mut state = BrowserState::new(BrowseMode::Play, vec![place("Disk", "/mnt/disk")]);
+        state.set_extra(2);
+        assert_eq!(state.row_count(), 3);
+        state.enter_dir(PathBuf::from("/mnt/disk/anime"));
+        state.leave(Path::new("/run/mio/net/a1"));
+        assert_eq!(state.current_dir(), Some(Path::new("/mnt/disk/anime")));
+        state.leave(Path::new("/mnt/disk"));
+        assert_eq!(state.location, Location::Places);
+        assert_eq!(state.row_count(), 3);
+    }
+
+    #[test]
+    fn picking_a_key_returns_any_plain_file() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("id_ed25519"), "KEY").unwrap();
+        let mut state = BrowserState::new(BrowseMode::PickKey, Vec::new());
+        state.enter_dir(dir.path().to_path_buf());
+        assert_eq!(
+            state.activate(0),
+            Some(Action::PickKey(dir.path().join("id_ed25519")))
+        );
     }
 
     #[test]

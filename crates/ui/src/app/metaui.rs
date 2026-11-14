@@ -175,6 +175,7 @@ impl App {
     pub(super) fn network_up(&mut self) {
         self.meta.data.retry(&self.library);
         self.network_back();
+        self.shares_network_back();
         self.meta.rebuild = true;
         self.meta_redraw();
         self.find_online();

@@ -3770,9 +3770,12 @@ name = "mio-sources"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "base64",
  "mio-core",
  "mio-util",
+ "serde",
  "serde_json",
+ "sha2",
  "tempfile",
 ]
 
@@ -3859,6 +3862,7 @@ dependencies = [
  "mio-update",
  "mio-util",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

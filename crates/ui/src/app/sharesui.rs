@@ -1,0 +1,623 @@
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use mio_sources::drives::Place;
+use mio_sources::sftp::{Auth, Failure, Outcome, Sftp, Share};
+use mio_ui_state::shares::{Entry, Field, Link, ShareForm, Shares, Step, read_key};
+use slint::{ComponentHandle, Timer, TimerMode};
+
+use super::latest::Latest;
+use super::{App, post, with_app};
+use crate::input::{self, Input, Key};
+use crate::screen::{BrowseMode, Screen};
+use crate::{Overlay, OverlayKind};
+
+#[derive(Default)]
+pub(super) struct SharesUi {
+    pub(super) list: Shares,
+    form: Option<ShareForm>,
+    form_gen: Latest,
+    retries: HashMap<String, Timer>,
+}
+
+pub(super) const DISCONNECT: &str = "Disconnect";
+pub(super) const RETRY: &str = "Retry";
+pub(super) const EDIT: &str = "Edit";
+pub(super) const FORGET: &str = "Forget";
+
+fn new_id() -> String {
+    mio_util::random::random_hex(4).unwrap_or_else(|_| {
+        format!(
+            "{:x}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        )
+    })
+}
+
+fn outcome_result(outcome: &Outcome) -> Result<(), Failure> {
+    match outcome {
+        Outcome::Mounted(_) => Ok(()),
+        Outcome::Failed(failure) => Err(*failure),
+        Outcome::Trust { .. } => Err(Failure::KeyChanged),
+    }
+}
+
+impl App {
+    pub(super) fn restore_shares(&mut self) {
+        if !cfg!(target_os = "linux") {
+            return;
+        }
+        self.shares.list = Shares::load(&*self.store);
+        let ids: Vec<String> = self
+            .shares
+            .list
+            .entries
+            .iter()
+            .map(|e| e.share.id.clone())
+            .collect();
+        for id in ids {
+            self.connect_share(&id);
+        }
+    }
+
+    pub(super) fn shares_network_back(&mut self) {
+        for id in self.shares.list.network_back() {
+            self.connect_share(&id);
+        }
+    }
+
+    pub(super) fn with_shares(&self, mut places: Vec<Place>) -> Vec<Place> {
+        places.extend(self.shares.list.entries.iter().map(|entry| Place {
+            name: entry.share.host.clone(),
+            path: Sftp::system().mount_dir(&entry.share.id),
+            locked: entry.link != Link::Connected,
+            detail: entry.share.summary(),
+            used: None,
+        }));
+        places
+    }
+
+    pub(super) fn share_at(&self, path: &Path) -> Option<&Entry> {
+        let sftp = Sftp::system();
+        self.shares
+            .list
+            .entries
+            .iter()
+            .find(|e| sftp.mount_dir(&e.share.id) == path)
+    }
+
+    fn connect_share(&mut self, id: &str) {
+        self.shares.retries.remove(id);
+        let Some(share) = self.shares.list.connecting(id) else {
+            return;
+        };
+        self.places_changed();
+        let id = id.to_string();
+        std::thread::spawn(move || {
+            let outcome = Sftp::system().connect(&share, false);
+            post(move |app| app.share_connected(id, outcome));
+        });
+    }
+
+    fn share_connected(&mut self, id: String, outcome: Outcome) {
+        let mounted = matches!(outcome, Outcome::Mounted(_));
+        if let Some(wait) = self.shares.list.finished(&id, outcome_result(&outcome)) {
+            let timer = Timer::default();
+            let again = id.clone();
+            timer.start(TimerMode::SingleShot, wait, move || {
+                let id = again.clone();
+                with_app(move |app| app.connect_share(&id));
+            });
+            self.shares.retries.insert(id.clone(), timer);
+        }
+        if !mounted {
+            self.places_changed();
+            return;
+        }
+        if self.shares.list.get(&id).is_none() {
+            self.release_share_dir(&id);
+            return;
+        }
+        self.share_mount_changed(&id);
+    }
+
+    fn share_mount_changed(&mut self, id: &str) {
+        let dir = self
+            .shares
+            .list
+            .get(id)
+            .map(|e| Sftp::system().mount_dir(&e.share.id));
+        match dir {
+            Some(dir) => self.share_dir_changed(&dir),
+            None => self.places_changed(),
+        }
+    }
+
+    fn share_dir_changed(&mut self, dir: &Path) {
+        self.places_changed();
+        let holds_library = self
+            .store
+            .folders()
+            .unwrap_or_default()
+            .iter()
+            .any(|folder| folder.starts_with(dir));
+        if holds_library {
+            self.start_scan();
+        }
+    }
+
+    fn release_share_dir(&self, id: &str) {
+        let id = id.to_string();
+        std::thread::spawn(move || Sftp::system().unmount(&id));
+    }
+
+    fn unmount_share(&mut self, id: &str) {
+        self.shares.retries.remove(id);
+        if self.shares.list.get(id).is_none() {
+            return;
+        }
+        let dir = Sftp::system().mount_dir(id);
+        if let Some(browser) = &mut self.browser {
+            browser.leave(&dir);
+        }
+        let id = id.to_string();
+        std::thread::spawn(move || {
+            Sftp::system().unmount(&id);
+            post(move |app| app.share_dir_changed(&dir));
+        });
+    }
+
+    pub(super) fn share_card(&mut self, path: &Path) -> bool {
+        let Some(entry) = self.share_at(path) else {
+            return false;
+        };
+        let id = entry.share.id.clone();
+        match entry.link {
+            Link::Connected => {
+                if let Some(browser) = &mut self.browser {
+                    browser.enter_dir(path.to_path_buf());
+                }
+                self.sync_files();
+            }
+            Link::Connecting => {}
+            Link::Offline(failure)
+                if matches!(
+                    failure,
+                    Failure::KeyChanged | Failure::WrongLogin | Failure::FolderNotFound
+                ) =>
+            {
+                let mut form = ShareForm::edit(entry);
+                form.failed(failure);
+                self.open_share_form(form);
+            }
+            Link::Offline(_) | Link::Disconnected => self.connect_share(&id),
+        }
+        true
+    }
+
+    pub(super) fn share_menu(&self, path: &Path) -> Option<(String, Vec<&'static str>)> {
+        let entry = self.share_at(path)?;
+        let first = if entry.link == Link::Connected {
+            DISCONNECT
+        } else {
+            RETRY
+        };
+        Some((entry.share.id.clone(), vec![first, EDIT, FORGET]))
+    }
+
+    pub(super) fn share_menu_picked(&mut self, id: &str, choice: &str) {
+        match choice {
+            DISCONNECT => {
+                self.unmount_share(id);
+                self.shares.list.set_link(id, Link::Disconnected);
+                self.places_changed();
+            }
+            RETRY => self.connect_share(id),
+            EDIT => {
+                if let Some(entry) = self.shares.list.get(id) {
+                    let form = ShareForm::edit(entry);
+                    self.open_share_form(form);
+                }
+            }
+            FORGET => {
+                self.unmount_share(id);
+                self.shares.list.remove(id);
+                self.shares.list.save(&*self.store);
+                self.places_changed();
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn open_new_share(&mut self) {
+        self.open_share_form(ShareForm::default());
+    }
+
+    fn open_share_form(&mut self, form: ShareForm) {
+        if self.ignore_input {
+            return;
+        }
+        self.shares.form_gen.bump();
+        self.shares.form = Some(form);
+        self.show_share_form();
+    }
+
+    fn show_share_form(&mut self) {
+        if let Some(ui) = self.ui() {
+            ui.global::<Overlay>().set_open(OverlayKind::NetworkShare);
+        }
+        self.sync_share_form();
+    }
+
+    pub(super) fn share_form_closed(&mut self) {
+        let picking = self
+            .browser
+            .as_ref()
+            .is_some_and(|b| b.mode == BrowseMode::PickKey);
+        if !picking {
+            self.shares.form = None;
+            self.shares.form_gen.bump();
+        }
+    }
+
+    fn share_cancel(&mut self) {
+        match &mut self.shares.form {
+            Some(form) if matches!(form.step, Step::Trust { .. }) => {
+                form.step = Step::Form;
+                self.sync_share_form();
+            }
+            _ => self.close_share_form(),
+        }
+    }
+
+    fn close_share_form(&mut self) {
+        self.shares.form = None;
+        self.shares.form_gen.bump();
+        self.close_sheet();
+    }
+
+    fn sync_share_form(&self) {
+        let Some(ui) = self.ui() else { return };
+        let Some(form) = &self.shares.form else {
+            return;
+        };
+        let g = ui.global::<Overlay>();
+        g.set_share_title(
+            if form.id.is_some() {
+                "Edit network share"
+            } else {
+                "Add network share"
+            }
+            .into(),
+        );
+        g.set_share_address(form.address.as_str().into());
+        g.set_share_port(form.port.as_str().into());
+        g.set_share_user(form.user.as_str().into());
+        g.set_share_password("\u{2022}".repeat(form.password.chars().count()).into());
+        g.set_share_folder(form.folder.as_str().into());
+        g.set_share_key(form.key.as_ref().map_or("", |k| k.name.as_str()).into());
+        g.set_share_remember(form.remember);
+        g.set_share_error(form.error.map_or("", Failure::message).into());
+        g.set_share_busy(form.step == Step::Busy);
+        g.set_share_ready(form.ready());
+        g.set_share_osk(form.osk);
+        g.set_share_host(format!("{}:{}", form.address.trim(), form.port).into());
+        match &form.step {
+            Step::Trust {
+                fingerprint,
+                changed,
+                ..
+            } => {
+                g.set_share_trust(true);
+                g.set_share_changed(*changed);
+                g.set_share_fingerprint(fingerprint.as_str().into());
+                g.set_focused(form.trust_focus as i32);
+            }
+            _ => {
+                g.set_share_trust(false);
+                g.set_share_changed(false);
+                g.set_focused(form.focus.index() as i32);
+            }
+        }
+    }
+
+    pub(super) fn input_share_form(&mut self, input: Input) -> bool {
+        let Some(form) = &mut self.shares.form else {
+            return false;
+        };
+        match &form.step {
+            Step::Trust { .. } => match input.key {
+                Key::Left | Key::Right | Key::Up | Key::Down | Key::Tab => {
+                    form.trust_focus = 1 - form.trust_focus;
+                }
+                Key::Enter | Key::Space if form.trust_focus == 1 => {
+                    self.share_trusted();
+                    return true;
+                }
+                Key::Enter | Key::Space | Key::Escape | Key::Backspace => form.step = Step::Form,
+                _ => {}
+            },
+            Step::Busy => {
+                if input.key == Key::Escape {
+                    self.close_share_form();
+                }
+                return true;
+            }
+            Step::Form => {
+                let focus = form.focus;
+                match input.key {
+                    Key::Escape if form.osk => form.osk = false,
+                    Key::Escape => {
+                        self.close_share_form();
+                        return true;
+                    }
+                    Key::Enter => {
+                        self.share_enter();
+                        return true;
+                    }
+                    Key::Space if !focus.is_text() => {
+                        self.share_enter();
+                        return true;
+                    }
+                    key @ (Key::Char(_) | Key::Space | Key::Backspace) => {
+                        form.type_key(key);
+                    }
+                    _ => {
+                        form.move_focus(input);
+                    }
+                }
+            }
+        }
+        self.sync_share_form();
+        true
+    }
+
+    fn share_enter(&mut self) {
+        let Some(form) = &mut self.shares.form else {
+            return;
+        };
+        match form.focus {
+            Field::KeyFile => self.share_key_chip(),
+            Field::Remember => self.share_remember_chip(),
+            Field::Cancel => self.close_share_form(),
+            Field::Connect => self.share_connect(),
+            _ if form.ready() => self.share_connect(),
+            _ => {
+                form.move_focus(Input::plain(Key::Tab));
+                self.sync_share_form();
+            }
+        }
+    }
+
+    fn share_tapped(&mut self, index: usize) {
+        let Some(form) = &mut self.shares.form else {
+            return;
+        };
+        let Some(field) = Field::ORDER.get(index).copied().filter(|f| f.is_text()) else {
+            return;
+        };
+        if form.step == Step::Form {
+            form.focus = field;
+            form.osk = true;
+        }
+        self.sync_share_form();
+    }
+
+    pub(super) fn share_osk_typed(&mut self, text: &str) {
+        if self.ignore_input || self.shares.form.is_none() {
+            return;
+        }
+        let Some(input) = input::parse(text, false) else {
+            return;
+        };
+        match input.key {
+            Key::Enter => self.share_enter(),
+            Key::Escape => {}
+            key => {
+                if let Some(form) = &mut self.shares.form {
+                    form.type_key(key);
+                }
+                self.sync_share_form();
+            }
+        }
+    }
+
+    pub(super) fn share_osk_close(&mut self) {
+        if let Some(form) = &mut self.shares.form {
+            form.osk = false;
+        }
+        self.sync_share_form();
+    }
+
+    fn share_key_chip(&mut self) {
+        let Some(form) = &mut self.shares.form else {
+            return;
+        };
+        if form.step != Step::Form {
+            return;
+        }
+        form.focus = Field::KeyFile;
+        if form.key.take().is_some() {
+            form.password.clear();
+            self.sync_share_form();
+            return;
+        }
+        let Some(browser) = &mut self.browser else {
+            return;
+        };
+        browser.mode = BrowseMode::PickKey;
+        if let Some(ui) = self.ui() {
+            ui.global::<Overlay>().set_open(OverlayKind::None);
+        }
+        self.show_screen();
+    }
+
+    pub(super) fn share_key_picked(&mut self, path: PathBuf) {
+        let key = read_key(&path);
+        self.share_pick_done();
+        let Some(form) = &mut self.shares.form else {
+            return;
+        };
+        match key {
+            Some(key) => {
+                form.key = Some(key);
+                form.password.clear();
+                form.focus = Field::Password;
+                form.error = None;
+            }
+            None => form.error = Some(Failure::Unknown),
+        }
+        self.sync_share_form();
+    }
+
+    pub(super) fn share_pick_done(&mut self) {
+        if let Some(browser) = &mut self.browser {
+            browser.mode = BrowseMode::Play;
+        }
+        self.show_screen();
+        if self.shares.form.is_some() {
+            self.show_share_form();
+        }
+    }
+
+    pub(super) fn picking_share_key(&self) -> bool {
+        self.screen == Screen::Browser
+            && self
+                .browser
+                .as_ref()
+                .is_some_and(|b| b.mode == BrowseMode::PickKey)
+    }
+
+    fn share_remember_chip(&mut self) {
+        if let Some(form) = &mut self.shares.form {
+            form.focus = Field::Remember;
+            form.remember = !form.remember;
+        }
+        self.sync_share_form();
+    }
+
+    fn share_connect(&mut self) {
+        let Some(form) = &mut self.shares.form else {
+            return;
+        };
+        if !form.ready() {
+            return;
+        }
+        form.step = Step::Busy;
+        form.osk = false;
+        form.error = None;
+        self.run_share_connect();
+    }
+
+    fn share_trusted(&mut self) {
+        let trusted = self.shares.form.as_mut().is_some_and(ShareForm::trusted);
+        if trusted {
+            self.run_share_connect();
+        }
+    }
+
+    fn run_share_connect(&mut self) {
+        let Some(form) = self.shares.form.clone() else {
+            return;
+        };
+        self.sync_share_form();
+        let token = self.shares.form_gen.bump();
+        let latest = self.shares.form_gen.clone();
+        let id = form.id.clone().unwrap_or_else(new_id);
+        std::thread::spawn(move || {
+            let sftp = Sftp::system();
+            let auth = match &form.key {
+                Some(key) => match sftp.unlock_key(&id, &key.pem, &form.password) {
+                    Ok(pem) => Auth::Key {
+                        name: key.name.clone(),
+                        pem,
+                    },
+                    Err(failure) => {
+                        post(move |app| app.share_form_failed(token, failure));
+                        return;
+                    }
+                },
+                None => Auth::Password(form.password.clone()),
+            };
+            let share = form.share(id, auth);
+            let outcome = sftp.connect(&share, true);
+            if !latest.is(token) {
+                if matches!(outcome, Outcome::Mounted(_)) {
+                    post(move |app| {
+                        if app.shares.list.get(&share.id).is_none() {
+                            app.release_share_dir(&share.id);
+                        }
+                    });
+                }
+                return;
+            }
+            post(move |app| app.share_form_done(token, share, outcome));
+        });
+    }
+
+    fn share_form_failed(&mut self, token: u64, failure: Failure) {
+        if !self.shares.form_gen.is(token) {
+            return;
+        }
+        if let Some(form) = &mut self.shares.form {
+            form.failed(failure);
+        }
+        self.sync_share_form();
+    }
+
+    fn share_form_done(&mut self, token: u64, share: Share, outcome: Outcome) {
+        if !self.shares.form_gen.is(token) {
+            return;
+        }
+        let Some(form) = &mut self.shares.form else {
+            return;
+        };
+        match outcome {
+            Outcome::Mounted(_) => {
+                let id = share.id.clone();
+                let remember = form.remember;
+                self.shares.retries.remove(&id);
+                self.shares.list.put(share, remember);
+                self.shares.list.save(&*self.store);
+                self.close_share_form();
+                self.share_mount_changed(&id);
+            }
+            Outcome::Trust {
+                keys,
+                fingerprint,
+                changed,
+            } => {
+                form.ask_trust(keys, fingerprint, changed);
+                self.sync_share_form();
+            }
+            Outcome::Failed(failure) => {
+                form.failed(failure);
+                self.sync_share_form();
+            }
+        }
+    }
+}
+
+pub(super) fn wire(ui: &crate::AppWindow) {
+    let g = ui.global::<Overlay>();
+    g.on_share_tapped(|i| {
+        with_app(move |a| a.share_tapped(i.max(0) as usize));
+    });
+    g.on_share_key_chip(|| {
+        with_app(App::share_key_chip);
+    });
+    g.on_share_remember_chip(|| {
+        with_app(App::share_remember_chip);
+    });
+    g.on_share_cancel(|| {
+        with_app(App::share_cancel);
+    });
+    g.on_share_connect(|| {
+        with_app(App::share_connect);
+    });
+    g.on_share_trusted(|| {
+        with_app(App::share_trusted);
+    });
+}
