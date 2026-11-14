@@ -65,6 +65,29 @@ export global Overlay {
     callback repo-cancel();
     callback repo-primary();
 
+    in property <string> share-title;
+    in property <string> share-address;
+    in property <string> share-port;
+    in property <string> share-user;
+    in property <string> share-password;
+    in property <string> share-folder;
+    in property <string> share-key;
+    in property <bool> share-remember;
+    in property <string> share-error;
+    in property <bool> share-busy;
+    in property <bool> share-ready;
+    in property <bool> share-osk;
+    in property <bool> share-trust;
+    in property <bool> share-changed;
+    in property <string> share-host;
+    in property <string> share-fingerprint;
+    callback share-tapped(int);
+    callback share-key-chip();
+    callback share-remember-chip();
+    callback share-cancel();
+    callback share-connect();
+    callback share-trusted();
+
     in property <string> files-name;
     in property <string> files-summary;
     in property <[TorrentFileData]> files;

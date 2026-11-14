@@ -44,11 +44,30 @@ impl App {
         let Some(browser) = &self.browser else { return };
         let b = ui.global::<Browse>();
         let here = browser.current_dir();
+        let focused = |i: usize| browser.location == Location::Places && i == browser.nav.index();
         let drives: Vec<DriveData> = browser
             .places
             .iter()
             .enumerate()
             .map(|(i, place)| {
+                let on = if browser.location == Location::Places {
+                    focused(i)
+                } else {
+                    here.is_some_and(|dir| dir.starts_with(&place.path))
+                };
+                if let Some(entry) = self.share_at(&place.path) {
+                    let (tag, kind) = entry.tag();
+                    return DriveData {
+                        name: place.name.clone().into(),
+                        subtitle: entry.subtitle().into(),
+                        progress: -1.0,
+                        tag: tag.into(),
+                        tag_kind: kind.into(),
+                        tag_icon: Default::default(),
+                        on,
+                        icon: icon("server"),
+                    };
+                }
                 let readonly = place.path.starts_with("/run/mio/mnt");
                 DriveData {
                     name: place.name.clone().into(),
@@ -75,15 +94,15 @@ impl App {
                     } else {
                         Default::default()
                     },
-                    on: if browser.location == Location::Places {
-                        i == browser.nav.index()
-                    } else {
-                        here.is_some_and(|dir| dir.starts_with(&place.path))
-                    },
+                    on,
                     icon: icon("hard-drive"),
                 }
             })
-            .chain(self.stick_card())
+            .chain(self.extra_cards().into_iter().enumerate().map(|(k, card)| {
+                let mut card = card;
+                card.on = focused(browser.places.len() + k);
+                card
+            }))
             .collect();
         let crumbs = browser
             .crumbs()
@@ -103,8 +122,32 @@ impl App {
             rows: ModelRc::new(VecModel::from(rows)),
             selected: browser.nav.index() as i32,
             places: browser.location == Location::Places,
-            picking: browser.mode == crate::screen::BrowseMode::PickTorrent,
+            picking: matches!(
+                browser.mode,
+                crate::screen::BrowseMode::PickTorrent | crate::screen::BrowseMode::PickKey
+            ),
         });
+    }
+
+    fn extra_cards(&self) -> Vec<DriveData> {
+        let add = cfg!(target_os = "linux").then(|| DriveData {
+            name: "Add network share".into(),
+            subtitle: "SFTP (SSH)".into(),
+            progress: -1.0,
+            tag: SharedString::new(),
+            tag_kind: SharedString::new(),
+            tag_icon: Default::default(),
+            on: false,
+            icon: icon("plus"),
+        });
+        self.stick_card().into_iter().chain(add).collect()
+    }
+
+    fn sync_extra_cards(&mut self) {
+        let extra = self.extra_cards().len();
+        if let Some(browser) = &mut self.browser {
+            browser.set_extra(extra);
+        }
     }
 
     pub(super) fn stick_card(&self) -> Option<DriveData> {
@@ -203,6 +246,7 @@ impl App {
     }
 
     pub(crate) fn input_files(&mut self, input: Input) -> Option<Action> {
+        self.sync_extra_cards();
         let places = self
             .browser
             .as_ref()
@@ -219,7 +263,16 @@ impl App {
             }
         }
         let index = self.browser.as_ref().map_or(0, |b| b.nav.index());
+        let count = self.browser.as_ref().map_or(0, |b| b.places.len());
         match input.key {
+            Key::Enter | Key::Space if places && (index >= count || self.share_index(index)) => {
+                self.files_drive(index);
+                None
+            }
+            Key::Menu if places => {
+                self.files_drive_held(index);
+                None
+            }
             Key::Enter | Key::Space
                 if places
                     && self
@@ -250,22 +303,74 @@ impl App {
         if self.ignore_input {
             return;
         }
-        let Some(browser) = &mut self.browser else {
+        let Some(browser) = &self.browser else {
             return;
         };
-        if index == browser.places.len() {
-            self.open_storage_settings();
+        let count = browser.places.len();
+        let Some(place) = browser.places.get(index) else {
+            match index - count {
+                0 if self.data.on_stick() => self.open_storage_settings(),
+                _ if cfg!(target_os = "linux") => self.open_new_share(),
+                _ => {}
+            }
+            return;
+        };
+        let (path, locked) = (place.path.clone(), place.locked);
+        if self.share_card(&path) {
             return;
         }
-        let Some(place) = browser.places.get(index) else {
-            return;
-        };
-        if place.locked {
+        if locked {
             self.locked_drive_toast();
             return;
         }
-        browser.enter_dir(place.path.clone());
+        if let Some(browser) = &mut self.browser {
+            browser.enter_dir(path);
+        }
         self.sync_files();
+    }
+
+    fn share_index(&self, index: usize) -> bool {
+        self.browser
+            .as_ref()
+            .and_then(|b| b.places.get(index))
+            .is_some_and(|p| self.share_at(&p.path).is_some())
+    }
+
+    pub(crate) fn files_drive_held(&mut self, index: usize) {
+        if self.ignore_input {
+            return;
+        }
+        let Some(path) = self
+            .browser
+            .as_ref()
+            .and_then(|b| b.places.get(index))
+            .map(|p| p.path.clone())
+        else {
+            return;
+        };
+        if self.share_at(&path).is_none() {
+            return;
+        }
+        if let Some(browser) = self
+            .browser
+            .as_mut()
+            .filter(|b| b.location == Location::Places)
+        {
+            browser.nav.select(index);
+        }
+        self.sync_files();
+        self.open_share_menu(&path);
+    }
+
+    pub(in crate::app) fn places_changed(&mut self) {
+        let places = self.cached_places();
+        if let Some(browser) = &mut self.browser {
+            browser.set_places(places);
+        }
+        self.sync_extra_cards();
+        if self.screen == Screen::Browser {
+            self.sync_files();
+        }
     }
 
     pub(super) fn open_storage_settings(&mut self) {
@@ -338,7 +443,7 @@ impl App {
     }
 
     pub(crate) fn cached_places(&self) -> Vec<Place> {
-        self.with_folders(self.files.places_cache.clone().unwrap_or_default())
+        self.with_folders(self.with_shares(self.files.places_cache.clone().unwrap_or_default()))
     }
 
     pub(crate) fn request_places(&mut self) {

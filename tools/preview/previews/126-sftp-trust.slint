@@ -1,0 +1,87 @@
+import { Theme } from "../../../crates/ui-view/ui/theme.slint";
+import { DriveData, FileData } from "../../../crates/ui-view/ui/types.slint";
+import { Icons } from "../../../crates/ui-view/ui/icons.slint";
+import { Rail, RailItem } from "../../../crates/ui-view/ui/shell/rail.slint";
+import { Status } from "../../../crates/ui-view/ui/shell/status.slint";
+import { FilesScreen } from "../../../crates/ui-view/ui/browse/files.slint";
+import { NetworkShareModal } from "../../../crates/ui-view/ui/overlays/network-share.slint";
+
+export component Preview inherits Window {
+    background: Theme.bg;
+    default-font-family: Theme.font-family;
+
+    Rail {
+        x: 0px;
+        y: 0px;
+        width: 92px;
+        height: 864px;
+        active: RailItem.files;
+        torrents: 1;
+        show-schedule: true;
+        show-torrents: true;
+    }
+
+    FilesScreen {
+        x: 92px;
+        y: 0px;
+        width: 1444px;
+        height: 864px;
+        places: false;
+        selected: -1;
+        drives: [
+            { name: "Samsung T7", subtitle: "exFAT · 1 TB · 412 GB free", tag: "Read-only", tag-kind: "normal", progress: 0.59, on: true, icon: Icons.hard-drive },
+            { name: "Windows (C:)", subtitle: "NTFS · 512 GB · BitLocker", tag: "Locked", tag-kind: "warn", tag-icon: Icons.lock, progress: -1, on: false, icon: Icons.hard-drive },
+            { name: "Home NAS", subtitle: "SFTP · nas.local/anime", tag: "Network", tag-kind: "normal", progress: 0.71, on: false, icon: Icons.server },
+            { name: "Mio stick", subtitle: "Settings and history · 18 MB used", tag: "Saving", tag-kind: "ok", progress: 0.07, on: false, icon: Icons.usb },
+            { name: "Add network share", subtitle: "SFTP (SSH)", tag: "", tag-kind: "normal", progress: -1, on: false, icon: Icons.plus },
+        ];
+        crumbs: ["Samsung T7", "Anime", "Sousou no Frieren"];
+        rows: [
+            { title: "Extras", meta: "3 files", kind: 0, accent: true, tag: "", tag-kind: "normal" },
+            { title: "[SubsPlease] Sousou no Frieren - 03 (1080p).mkv", meta: "E3 · 24:10 · 1.4 GB · HEVC · JA · EN subs", kind: 1, accent: false, tag: "Watched", tag-kind: "ok", tag-icon: Icons.check },
+            { title: "[SubsPlease] Sousou no Frieren - 04 (1080p).mkv", meta: "E4 · 24:10 · 1.4 GB · HEVC · JA · EN subs", kind: 1, accent: false, tag: "Watched", tag-kind: "ok", tag-icon: Icons.check },
+            { title: "[SubsPlease] Sousou no Frieren - 05 (1080p).mkv", meta: "E5 · 24:10 · 1.4 GB · HEVC · JA · EN subs", kind: 1, accent: true, tag: "12 min left", tag-kind: "accent" },
+            { title: "[SubsPlease] Sousou no Frieren - 06 (1080p).mkv", meta: "E6 · 24:10 · 1.4 GB · HEVC · JA · EN subs", kind: 1, accent: true, tag: "", tag-kind: "normal" },
+        ];
+    }
+
+    NetworkShareModal {
+        x: 0px;
+        y: 0px;
+        width: 1536px;
+        height: 864px;
+        title: "Add network share";
+        address: "seedbox.example.net";
+        port: "22";
+        user: "heyn";
+        password: "••••••••••";
+        folder: "/home/heyn/anime";
+        remember: true;
+        ready: true;
+        trust: true;
+        host: "seedbox.example.net:22";
+        fingerprint: "SHA256:NbKh1hUC8ey+o11h8NqJtAbnoG35bnkIq1oaDy/ZGDo";
+        focused: 1;
+    }
+
+    status-bar := Rectangle {
+        x: 0px;
+        y: 16px;
+        width: 1536px;
+        height: 44px;
+        Status {
+            x: 1536px - self.pill-width - 20px;
+            y: 0px;
+            data: {
+                speed: "",
+                not-saving: false,
+                volume-icon: Icons.volume-2,
+                wifi-icon: Icons.wifi,
+                battery-icon: Icons.battery-full,
+                battery-text: "78%",
+                battery-low: false,
+                time: "21:42",
+            };
+        }
+    }
+}

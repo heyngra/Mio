@@ -34,6 +34,7 @@ import { QuickSettings, TileData } from "overlays/quick-settings.slint";
 import { Mixer } from "overlays/mixer.slint";
 import { AddTorrentModal } from "overlays/add-torrent.slint";
 import { AddRepositoryModal } from "overlays/add-repository.slint";
+import { NetworkShareModal } from "overlays/network-share.slint";
 import { TorrentPicker } from "overlays/torrent-picker.slint";
 import { TorrentFilesModal } from "overlays/torrent-files.slint";
 import { SignInDialog } from "overlays/sign-in.slint";
@@ -280,6 +281,9 @@ export component AppWindow inherits Window {
                     picking: Browse.files.picking;
                     drive(i) => {
                         Browse.files-drive(i);
+                    }
+                    drive-held(i) => {
+                        Browse.files-drive-held(i);
                     }
                     row-clicked(i) => {
                         Browse.files-row(i);
@@ -711,12 +715,51 @@ export component AppWindow inherits Window {
                 Overlay.repo-primary();
             }
         }
-        if (Overlay.open == OverlayKind.add-torrent && Overlay.link-osk) || (Overlay.open == OverlayKind.repository && Overlay.repo-osk): Osk {
-            go-label: Overlay.open == OverlayKind.repository ? Overlay.repo-action : @tr("Done");
+        if Overlay.open == OverlayKind.network-share: NetworkShareModal {
+            width: parent.width;
+            height: parent.height;
+            title: Overlay.share-title;
+            address: Overlay.share-address;
+            port: Overlay.share-port;
+            user: Overlay.share-user;
+            password: Overlay.share-password;
+            folder: Overlay.share-folder;
+            key-name: Overlay.share-key;
+            remember: Overlay.share-remember;
+            error: Overlay.share-error;
+            busy: Overlay.share-busy;
+            ready: Overlay.share-ready;
+            osk: Overlay.share-osk;
+            trust: Overlay.share-trust;
+            changed: Overlay.share-changed;
+            host: Overlay.share-host;
+            fingerprint: Overlay.share-fingerprint;
+            focused: Overlay.focused;
+            field-tapped(i) => {
+                Overlay.share-tapped(i);
+            }
+            key-chip => {
+                Overlay.share-key-chip();
+            }
+            remember-chip => {
+                Overlay.share-remember-chip();
+            }
+            cancel => {
+                Overlay.share-cancel();
+            }
+            connect => {
+                Overlay.share-connect();
+            }
+            trusted => {
+                Overlay.share-trusted();
+            }
+        }
+        if (Overlay.open == OverlayKind.add-torrent && Overlay.link-osk) || (Overlay.open == OverlayKind.repository && Overlay.repo-osk) || (Overlay.open == OverlayKind.network-share && Overlay.share-osk && !Overlay.share-trust): Osk {
+            go-label: Overlay.open == OverlayKind.repository ? Overlay.repo-action : Overlay.open == OverlayKind.network-share ? @tr("Connect") : @tr("Done");
             layout: root.osk-layout;
             y: parent.height - self.height;
             width: parent.width;
-            dim: Overlay.open == OverlayKind.repository;
+            dim: Overlay.open == OverlayKind.repository || Overlay.open == OverlayKind.network-share;
             typed(text) => {
                 Overlay.osk-typed(text);
             }

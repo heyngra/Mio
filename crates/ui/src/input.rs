@@ -30,6 +30,13 @@ pub fn parse(text: &str, shift: bool) -> Option<Input> {
         '\n' | '\r' => Key::Enter,
         '\u{8}' => Key::Backspace,
         '\u{1b}' => Key::Escape,
+        '\t' => Key::Tab,
+        '\u{19}' => {
+            return Some(Input {
+                key: Key::Tab,
+                shift: true,
+            });
+        }
         ' ' => Key::Space,
         c if c.is_control() || is_private_use(c) => return None,
         c => Key::Char(c),

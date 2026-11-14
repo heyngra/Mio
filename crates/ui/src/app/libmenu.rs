@@ -3,7 +3,7 @@ use slint::ComponentHandle;
 
 use super::listui::ListTarget;
 use super::menu::{MenuKey, menu_items, menu_key};
-use super::{App, with_app};
+use super::{App, sharesui, with_app};
 use crate::LibraryMenu;
 use crate::input::Input;
 use crate::overlays::{Kind, Toast};
@@ -15,11 +15,11 @@ const DELETE: &str = "Delete";
 const WATCHED: &str = "Mark all watched";
 const FIX: &str = "Fix match";
 
-#[derive(Clone, Copy)]
 enum Target {
     Card(usize),
     Series(usize),
     Preview(i64),
+    Share(String),
 }
 
 pub(super) struct MenuState {
@@ -42,9 +42,16 @@ impl App {
                 ADD => "list-plus",
                 WATCHED => "circle-check",
                 FIX => "search",
+                sharesui::DISCONNECT => "unplug",
+                sharesui::RETRY => "refresh-cw",
+                sharesui::EDIT => "pencil",
                 _ => "trash-2",
             };
-            (*label, glyph, *label == DELETE)
+            (
+                *label,
+                glyph,
+                *label == DELETE || *label == sharesui::FORGET,
+            )
         }));
         g.set_items(items);
         g.set_focused(menu.focus as i32);
@@ -68,6 +75,7 @@ impl App {
             Target::Card(card) => self.library_card_picked(card, choice),
             Target::Series(series) => self.series_menu_picked(series, choice),
             Target::Preview(show) => self.preview_menu_picked(show, choice),
+            Target::Share(id) => self.share_menu_picked(&id, choice),
         }
     }
 
@@ -119,6 +127,21 @@ impl App {
         self.sync_library();
         self.modals.library_menu = Some(MenuState {
             target: Target::Card(index),
+            items,
+            focus: 0,
+        });
+        self.sync_library_menu();
+    }
+
+    pub(super) fn open_share_menu(&mut self, path: &std::path::Path) {
+        if self.modals.library_menu.is_some() {
+            return;
+        }
+        let Some((id, items)) = self.share_menu(path) else {
+            return;
+        };
+        self.modals.library_menu = Some(MenuState {
+            target: Target::Share(id),
             items,
             focus: 0,
         });
