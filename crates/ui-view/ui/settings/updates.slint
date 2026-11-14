@@ -1,0 +1,207 @@
+import { Theme, Focus } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Icon, SpinIcon } from "../components/icon.slint";
+import { Button } from "../components/button.slint";
+
+export struct UpdateCard {
+    look: string,
+    icon: image,
+    icon-spin: bool,
+    eyebrow: string,
+    title: string,
+    sub: string,
+    bar: int,
+    fraction: float,
+    status: string,
+    bullets: [string],
+    main: string,
+    main-icon: image,
+    main-primary: bool,
+    main-id: int,
+    later-id: int,
+    notes-id: int,
+}
+
+export component UpdatesHeader inherits VerticalLayout {
+    in property <UpdateCard> card;
+    in property <int> key-stop: -1;
+    callback picked(int);
+    private property <color> tone: root.card.look == "ok" ? Theme.ok : root.card.look == "danger" ? Theme.danger : root.card.look == "new" ? Theme.accent : Theme.dim;
+    private property <bool> big: root.card.eyebrow != "";
+    Rectangle {
+        background: Theme.surface;
+        border-radius: 18px;
+        border-width: 0.8px;
+        border-color: Theme.line;
+        VerticalLayout {
+            padding: 26.8px;
+            spacing: 0px;
+            HorizontalLayout {
+                spacing: 20px;
+                Rectangle {
+                    width: 64px;
+                    height: 64px;
+                    y: 0px;
+                    border-radius: 20px;
+                    background: root.card.look == "ok" ? Theme.ok.with-alpha(0.16) : root.card.look == "danger" ? Theme.danger.with-alpha(0.16) : Theme.surface-2;
+                    SpinIcon {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        source: root.card.icon;
+                        spin: root.card.icon-spin;
+                        tint: root.tone;
+                        size: 28px;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    if root.big: Text {
+                        text: root.card.eyebrow;
+                        color: Theme.dim;
+                        font-size: Theme.font;
+                        font-weight: 600;
+                        height: 21.6px;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: root.card.title;
+                        color: Theme.text;
+                        font-size: 26px;
+                        font-weight: 700;
+                        letter-spacing: -0.2px;
+                        height: 35.1px;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                    if root.card.sub != "": Text {
+                        text: root.card.sub;
+                        color: Theme.dim;
+                        font-size: Theme.font;
+                        height: 21.6px;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                }
+                if root.card.later-id >= 0: Rectangle {
+                    width: later.width;
+                    later := Button {
+                        y: (parent.height - self.height) / 2;
+                        text: "Tonight, after watching";
+                        focused: root.key-stop == root.card.later-id;
+                        clicked => {
+                            root.picked(root.card.later-id);
+                        }
+                    }
+                }
+                if root.card.main-id >= 0: Rectangle {
+                    width: main.width;
+                    main := Button {
+                        y: (parent.height - self.height) / 2;
+                        text: root.card.main;
+                        icon: root.card.main-icon;
+                        kind: root.card.main-primary ? "primary" : "normal";
+                        focused: root.key-stop == root.card.main-id;
+                        clicked => {
+                            root.picked(root.card.main-id);
+                        }
+                    }
+                }
+            }
+            if root.card.bar > 0: VerticalLayout {
+                padding-top: 22px;
+                Rectangle {
+                    height: 10px;
+                    border-radius: 5px;
+                    background: Theme.surface-3;
+                    Rectangle {
+                        x: 0px;
+                        width: parent.width * clamp(root.card.fraction, 0.0, 1.0);
+                        border-radius: 5px;
+                        background: root.card.bar == 2 ? Theme.ok : Theme.accent;
+                    }
+                }
+            }
+            if root.card.status != "": HorizontalLayout {
+                padding-top: root.card.bar > 0 ? 8px : 14px;
+                spacing: 8px;
+                alignment: start;
+                if root.card.bar == 2: Rectangle {
+                    width: 16px;
+                    Icon {
+                        y: (parent.height - self.height) / 2;
+                        source: Icons.circle-check;
+                        tint: Theme.ok;
+                        size: 16px;
+                    }
+                }
+                Text {
+                    text: root.card.status;
+                    color: root.card.bar == 2 ? Theme.ok : root.card.look == "danger" ? Theme.danger : Theme.text;
+                    font-size: Theme.font-small;
+                    font-weight: 600;
+                    height: 18.9px;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+            }
+            if root.card.bullets.length > 0: VerticalLayout {
+                padding-top: 20px;
+                for line in root.card.bullets: HorizontalLayout {
+                    height: 34px;
+                    spacing: 8px;
+                    Rectangle {
+                        width: 22px;
+                        Icon {
+                            y: (parent.height - self.height) / 2;
+                            source: Icons.dot;
+                            tint: Theme.dim;
+                            size: 16px;
+                        }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: line;
+                        color: Theme.dim;
+                        font-size: Theme.font;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            if root.card.notes-id >= 0: HorizontalLayout {
+                padding-top: 6px;
+                alignment: start;
+                notes := Rectangle {
+                    width: notes-row.preferred-width + 12px;
+                    height: 34px;
+                    border-radius: Theme.r-small;
+                    border-width: root.key-stop == root.card.notes-id && Focus.visible ? 2px : 0px;
+                    border-color: Theme.accent;
+                    notes-row := HorizontalLayout {
+                        x: 6px;
+                        spacing: 6px;
+                        Text {
+                            text: "All changes";
+                            color: Theme.accent;
+                            font-size: Theme.font;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                        Icon {
+                            y: (parent.height - self.height) / 2;
+                            source: Icons.chevron-right;
+                            tint: Theme.accent;
+                            size: 18px;
+                        }
+                    }
+                    TouchArea {
+                        clicked => {
+                            root.picked(root.card.notes-id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -17,6 +17,7 @@ pub(super) struct Modals {
 enum Layer {
     Dialog,
     Picker,
+    Notes,
     StatusFacet,
     ListMenu,
     Edit,
@@ -26,9 +27,10 @@ enum Layer {
     Sheet,
 }
 
-const PRIORITY: [Layer; 9] = [
+const PRIORITY: [Layer; 10] = [
     Layer::Dialog,
     Layer::Picker,
+    Layer::Notes,
     Layer::StatusFacet,
     Layer::ListMenu,
     Layer::Edit,
@@ -43,6 +45,7 @@ impl App {
         PRIORITY.into_iter().any(|layer| match layer {
             Layer::Dialog => self.input_modal(input),
             Layer::Picker => self.input_picker(input),
+            Layer::Notes => self.input_release_notes(input),
             Layer::StatusFacet => self.input_status_facet(input),
             Layer::ListMenu => self.input_list_menu(input),
             Layer::Edit => self.input_edit(input),

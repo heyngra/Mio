@@ -37,6 +37,8 @@ pub struct Prefs {
     pub sub_keep_styling: bool,
     pub aniskip: bool,
     pub guess_chapters: bool,
+    pub update_check: bool,
+    pub update_download: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -105,6 +107,8 @@ impl Default for Prefs {
             sub_keep_styling: true,
             aniskip: true,
             guess_chapters: false,
+            update_check: true,
+            update_download: true,
         }
     }
 }
@@ -130,6 +134,8 @@ flags![
     ("sub_keep_styling", sub_keep_styling),
     ("aniskip", aniskip),
     ("guess_chapters", guess_chapters),
+    ("update_check", update_check),
+    ("update_download", update_download),
 ];
 
 pub const VOLUME_STEPS: [u8; 3] = [2, 5, 10];

@@ -394,6 +394,9 @@ impl App {
 
     pub(super) fn power(&mut self, power: Power) {
         self.save_before_power();
+        if self.power_with_update(power) {
+            return;
+        }
         self.handle(Action::Power(power));
     }
 
@@ -471,6 +474,7 @@ impl App {
     }
 
     pub(super) fn user_active(&mut self) {
+        self.tonight_active();
         if let Some(percent) = self.energy.dimmed_from.take()
             && let Some(backlight) = &self.energy.backlight
         {

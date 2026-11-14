@@ -13,6 +13,7 @@ use crate::nav::ListNav;
 use crate::prefs::{countdown_text, scale_text};
 use crate::tracks::language_name;
 use crate::tune::SUB_COLORS;
+use crate::updates::{Button as UpdateButton, Header, Shape};
 
 pub(super) fn groups_of(
     category: Category,
@@ -188,7 +189,7 @@ pub(super) fn groups_of(
             ),
             ("BATTERY", vec![Item::LowBatteryThumbs]),
         ],
-        Category::Updates => vec![("THIS STICK", vec![Item::Version])],
+        Category::Updates => Vec::new(),
     }
 }
 
@@ -274,6 +275,7 @@ impl SettingsState {
             bt: None,
             bt_missing: false,
             dev: None,
+            updates: Shape::default(),
             licences: false,
         };
         state.lay_out();
@@ -324,6 +326,9 @@ impl SettingsState {
         if self.licences && self.category() == Category::About {
             return vec![("LICENCES", (0..LICENCES.len()).map(Item::Licence).collect())];
         }
+        if self.category() == Category::Updates {
+            return self.update_groups();
+        }
         if self.device.is_some() && self.category() == Category::Sound {
             return vec![
                 (
@@ -350,6 +355,31 @@ impl SettingsState {
         .collect()
     }
 
+    fn update_groups(&self) -> Vec<(&'static str, Vec<Item>)> {
+        let mut stick = vec![Item::UpdateVersion];
+        if self.updates.updatable {
+            stick.extend([Item::UpdateCheck, Item::UpdateDownload]);
+        }
+        if self.updates.previous {
+            stick.push(Item::UpdatePrevious);
+        }
+        if self.dev.is_some() {
+            stick.push(Item::UpdateFeed);
+        }
+        let buttons: Vec<Item> = self
+            .updates
+            .buttons
+            .iter()
+            .copied()
+            .map(Item::Update)
+            .collect();
+        if buttons.is_empty() {
+            vec![("THIS STICK", stick)]
+        } else {
+            vec![("", buttons), ("THIS STICK", stick)]
+        }
+    }
+
     pub(super) fn lay_out(&mut self) {
         self.items = self
             .groups()
@@ -370,6 +400,11 @@ impl SettingsState {
             .then_some((view.bluetooth.paired.len(), view.bluetooth.found.len()));
         self.bt_missing = !view.bluetooth.firmware_missing.is_empty();
         self.dev = view.developer.then_some(view.dev_paired.len());
+        self.updates = Shape {
+            buttons: view.updates.card.buttons(),
+            updatable: view.updates.updatable,
+            previous: view.updates.previous.is_some(),
+        };
         self.lay_out();
         self.nav.resize(self.items.len());
         let mut page = Page {
@@ -380,6 +415,10 @@ impl SettingsState {
                 .filter(|_| self.device.is_some()),
             note: view.wifi_note.to_owned(),
             checking: view.checking,
+            update: (self.category() == Category::Updates).then(|| Header {
+                card: view.updates.card.clone(),
+                ..Header::default()
+            }),
             ..Page::default()
         };
         let mut id = 0;
@@ -390,6 +429,15 @@ impl SettingsState {
                 match item {
                     Item::Theme => page.cards = true,
                     Item::CheckUpdates | Item::AddRepository | Item::Account(_) => {}
+                    Item::Update(button) => {
+                        if let Some(header) = page.update.as_mut() {
+                            *match button {
+                                UpdateButton::Later => &mut header.later,
+                                UpdateButton::Main => &mut header.main,
+                                UpdateButton::Notes => &mut header.notes,
+                            } = Some(id);
+                        }
+                    }
                     Item::BtRadio | Item::WifiRadio => header = Some(self.row(id, item, view)),
                     _ => rows.push(self.row(id, item, view)),
                 }
@@ -825,9 +873,53 @@ impl SettingsState {
             Item::Version => PageRow {
                 icon: "info",
                 title: "Mio".into(),
-                value: env!("CARGO_PKG_VERSION").into(),
+                value: view.updates.running.clone(),
                 ..row
             },
+            Item::UpdateVersion => PageRow {
+                icon: "info",
+                title: "Mio version".into(),
+                sub: view.updates.checked.clone(),
+                value: view.updates.running.clone(),
+                button: if view.updates.updatable {
+                    "Check now"
+                } else {
+                    ""
+                },
+                button_icon: if view.updates.checking {
+                    "loader-circle"
+                } else {
+                    "refresh-cw"
+                },
+                ..row
+            },
+            Item::UpdateCheck => PageRow {
+                icon: "refresh-cw",
+                title: "Check automatically".into(),
+                switch: Some(view.prefs.update_check),
+                ..row
+            },
+            Item::UpdateDownload => PageRow {
+                icon: "download",
+                title: "Download automatically".into(),
+                switch: Some(view.prefs.update_download),
+                ..row
+            },
+            Item::UpdatePrevious => PageRow {
+                icon: "history",
+                title: "Previous version".into(),
+                sub: view.updates.previous.clone().unwrap_or_default(),
+                button: "Roll back",
+                ..row
+            },
+            Item::UpdateFeed => PageRow {
+                icon: "server",
+                title: "Update feed".into(),
+                value: view.updates.feed.clone(),
+                chevron: true,
+                ..row
+            },
+            Item::Update(_) => row,
             Item::DefaultSpeed => PageRow {
                 icon: "gauge",
                 title: "Default speed".into(),

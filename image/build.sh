@@ -112,6 +112,8 @@ fi
 ROOT="$(ls -d "$WORK"/mkosi.output/mio* 2>/dev/null | head -n1)"
 [ -d "$ROOT" ] || { echo "mkosi did not produce a root tree in $WORK/mkosi.output" >&2; exit 1; }
 cp -a "$WORK/app-root/." "$ROOT/"
+sed -i '/^IMAGE_VERSION=/d' "$ROOT/usr/lib/os-release"
+echo "IMAGE_VERSION=$VERSION" >>"$ROOT/usr/lib/os-release"
 
 echo "== 4/6 root image"
 sed -i 's/^root:[^:]*:/root:x:/' "$ROOT/etc/passwd"

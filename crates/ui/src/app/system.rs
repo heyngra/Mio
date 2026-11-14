@@ -105,6 +105,7 @@ impl App {
         self.auto_join(saved);
         watch_routes();
         self.check_boot();
+        self.init_releases();
         self.init_sound();
         self.init_bluetooth();
         self.load_pairings();
@@ -1017,6 +1018,7 @@ impl App {
             Action::SelectOutput(id) => self.choose_output(&id),
             Action::PauseOnDisconnect => self.toggle_pause_on_disconnect(),
             Action::DeveloperMode => self.toggle_developer_mode(),
+            Action::Update(action) => self.update_action(action),
             Action::InstallUpdate => self.install_update(),
             Action::DeclineUpdate => self.decline_update(),
             Action::HideUpdateProgress => self.hide_update_progress(),

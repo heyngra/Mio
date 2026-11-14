@@ -75,3 +75,51 @@ export component PickerSheet inherits PopupSheet {
         }
     }
 }
+
+export global Notes {
+    in property <bool> open;
+    in property <string> title;
+    in property <string> text;
+    in property <int> scroll;
+    callback close();
+}
+
+export component NotesSheet inherits PopupSheet {
+    card-w: min(640px, root.width - 2 * Theme.pad);
+    card-h: min(root.height - 80px, 560px);
+    card-clip: true;
+    dismiss => {
+        Notes.close();
+    }
+    Text {
+        x: 24px;
+        y: 0px;
+        width: parent.width - 48px;
+        height: 68px;
+        text: Notes.title;
+        color: Theme.text;
+        font-size: 20px;
+        font-weight: 700;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    body := Flickable {
+        x: 24px;
+        y: 68px;
+        width: parent.width - 48px;
+        height: parent.height - 92px;
+        content-height: notes-text.preferred-height;
+        notes-text := Text {
+            width: parent.width;
+            height: self.preferred-height;
+            text: Notes.text;
+            color: Theme.dim;
+            font-size: Theme.font;
+            wrap: word-wrap;
+        }
+    }
+    private property <int> scroll: Notes.scroll;
+    changed scroll => {
+        body.content-y = max(min(0px, body.height - body.content-height), -self.scroll * 48px);
+    }
+}

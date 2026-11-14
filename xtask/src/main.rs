@@ -5,6 +5,7 @@ use std::process::{Command, ExitCode};
 mod assets;
 mod dev;
 mod elevate;
+mod feed;
 mod flash;
 mod gpt;
 mod push;
@@ -38,6 +39,11 @@ const TASKS: &[Task] = &[
         name: "push",
         help: "Update a paired machine from dist/update (built by `cargo x image`) over developer mode; it asks to confirm a code unless Remote control is on. Args: [host or IP[:port]] [--bundle DIR] [--advertise HOST the machine reaches this PC at]",
         run: push::run,
+    },
+    Task {
+        name: "feed",
+        help: "Serve dist/update as a GitHub-style release feed for Settings > Updates > Update feed (developer mode). Args: [--bundle DIR] [--version X, default the bundle's] [--port N, default 8090]",
+        run: feed::run,
     },
     Task {
         name: "dev",

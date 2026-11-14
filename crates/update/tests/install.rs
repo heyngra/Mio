@@ -4,6 +4,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use mio_update::{Env, Progress, Target, install};
 use sha2::{Digest, Sha256};
@@ -60,6 +61,15 @@ fn bundle(root_len: usize, break_root: bool, bad_sha: bool) -> Bundle {
 fn serve(files: HashMap<String, Vec<u8>>, full_len: HashMap<String, usize>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
+    serve_on(listener, files, full_len);
+    format!("http://{addr}/")
+}
+
+fn serve_on(
+    listener: TcpListener,
+    files: HashMap<String, Vec<u8>>,
+    full_len: HashMap<String, usize>,
+) {
     let files = Arc::new(files);
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
@@ -75,21 +85,30 @@ fn serve(files: HashMap<String, Vec<u8>>, full_len: HashMap<String, usize>) -> S
                     .unwrap_or("/")
                     .trim_start_matches('/')
                     .to_owned();
+                let mut from = None;
                 loop {
                     let mut h = String::new();
                     if reader.read_line(&mut h).unwrap() <= 2 {
                         break;
+                    }
+                    if let Some(range) = h.trim().strip_prefix("Range: bytes=") {
+                        from = range.trim_end_matches('-').parse::<usize>().ok();
                     }
                 }
                 let mut stream = stream;
                 match files.get(&name) {
                     Some(body) => {
                         let len = full_len.get(&name).copied().unwrap_or(body.len());
+                        let (status, at) = match from {
+                            Some(at) => ("206 Partial Content", at.min(body.len())),
+                            None => ("200 OK", 0),
+                        };
                         let _ = write!(
                             stream,
-                            "HTTP/1.1 200 OK\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n"
+                            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            len - at
                         );
-                        let _ = stream.write_all(body);
+                        let _ = stream.write_all(&body[at..]);
                     }
                     None => {
                         let _ = write!(
@@ -101,7 +120,6 @@ fn serve(files: HashMap<String, Vec<u8>>, full_len: HashMap<String, usize>) -> S
             });
         }
     });
-    format!("http://{addr}/")
 }
 
 fn stick(dir: &Path, root_b_len: usize) -> Target {
@@ -236,6 +254,171 @@ fn fetches_the_manifest_of_a_served_bundle() {
     assert!(mio_update::fetch_manifest(&base, Some(&sha)).is_ok());
     let err = mio_update::fetch_manifest(&base, Some(&"0".repeat(64))).unwrap_err();
     assert!(format!("{err:#}").contains("not the one"));
+}
+
+fn release_json(base: &str, b: &Bundle, tag: &str) -> Vec<u8> {
+    let assets: Vec<_> = ["manifest.json", "vmlinuz", "initrd.img", "root.img"]
+        .iter()
+        .map(|name| {
+            serde_json::json!({
+                "name": name,
+                "size": b.files[*name].len(),
+                "browser_download_url": format!("{base}dl/{name}"),
+            })
+        })
+        .collect();
+    serde_json::json!({
+        "tag_name": tag,
+        "body": "- Speed menu\n- SFTP shares",
+        "published_at": "2026-11-12T10:00:00Z",
+        "assets": assets,
+    })
+    .to_string()
+    .into_bytes()
+}
+
+fn serve_feed(b: &Bundle, tag: &str) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}/", listener.local_addr().unwrap());
+    let mut files: HashMap<String, Vec<u8>> = b
+        .files
+        .iter()
+        .map(|(k, v)| (format!("dl/{k}"), v.clone()))
+        .collect();
+    files.insert("releases/latest".into(), release_json(&base, b, tag));
+    serve_on(listener, files, HashMap::new());
+    base
+}
+
+#[test]
+fn the_feed_finds_the_latest_release_and_its_bundle() {
+    use mio_update::feed::{Feed, GitHub};
+    let b = bundle(1 << 20, false, false);
+    let base = serve_feed(&b, "v9.9.9");
+    let release = GitHub::new(Some(&base)).latest().unwrap();
+    assert_eq!(release.version, "9.9.9");
+    assert_eq!(release.published, "2026-11-12");
+    assert_eq!(release.notes, "- Speed menu\n- SFTP shares");
+    assert_eq!(release.base, format!("{base}dl"));
+    assert_eq!(
+        release.size,
+        (b.files["root.img"].len() + b.files["vmlinuz"].len() + b.files["initrd.img"].len()) as u64
+    );
+    let manifest = mio_update::fetch_manifest(&release.base, None).unwrap();
+    assert_eq!(manifest.version, "9.9.9");
+}
+
+#[test]
+fn a_release_without_the_whole_bundle_is_refused() {
+    let b = bundle(1 << 20, false, false);
+    let mut json: serde_json::Value =
+        serde_json::from_slice(&release_json("http://x/", &b, "1.0.0")).unwrap();
+    json["assets"].as_array_mut().unwrap().pop();
+    let err = mio_update::feed::parse_release(json.to_string().as_bytes()).unwrap_err();
+    assert!(format!("{err:#}").contains("root.img"), "{err:#}");
+}
+
+fn stage(
+    base: &str,
+    t: &Target,
+    from: u64,
+    pause_at: Option<u64>,
+) -> (anyhow::Result<mio_update::Staged>, Vec<u64>) {
+    let manifest = mio_update::fetch_manifest(base, None).unwrap();
+    let stop = AtomicBool::new(false);
+    let mut saved = Vec::new();
+    let result = mio_update::stage_with(
+        base,
+        &manifest,
+        t,
+        from,
+        &mut |_| Ok(()),
+        &mut mio_update::Control {
+            progress: &mut |p| {
+                if pause_at.is_some_and(|at| p.step == mio_update::Step::Root && p.done >= at) {
+                    stop.store(true, Ordering::Relaxed);
+                }
+            },
+            saved: &mut |at| saved.push(at),
+            stop: &stop,
+        },
+    );
+    (result, saved)
+}
+
+#[test]
+fn a_paused_download_resumes_where_it_stopped_and_is_armed_only_when_asked() {
+    let dir = tempfile::tempdir().unwrap();
+    let t = stick(dir.path(), 48 << 20);
+    let b = bundle(40 << 20, false, false);
+    let base = serve(b.files.clone(), HashMap::new());
+
+    let (result, saved) = stage(&base, &t, 0, Some(16 << 20));
+    assert_eq!(result.unwrap(), mio_update::Staged::Paused);
+    let at = *saved.last().unwrap();
+    assert!((16 << 20..40 << 20).contains(&at), "{at}");
+    assert_not_armed(&t);
+    assert!(
+        fs::read(&t.root_b).unwrap()[..1 << 20]
+            .iter()
+            .all(|&b| b == 0)
+    );
+
+    let (result, saved) = stage(&base, &t, at, None);
+    assert_eq!(result.unwrap(), mio_update::Staged::Done);
+    assert_eq!(saved.last(), Some(&(40 << 20)));
+    assert_not_armed(&t);
+    assert_eq!(&fs::read(&t.root_b).unwrap()[..b.root.len()], &b.root[..]);
+
+    let manifest = mio_update::fetch_manifest(&base, None).unwrap();
+    mio_update::verify_staged(&manifest, &t, &mut |_| {}).unwrap();
+    mio_update::arm(&manifest, &t).unwrap();
+    let env = env_of(&t);
+    assert_eq!(env.get("b_k"), Some(NEW_K));
+    assert_eq!(env.get("trial"), Some("b"));
+}
+
+#[test]
+fn a_resume_over_a_changed_slot_is_refused_and_starts_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let t = stick(dir.path(), 32 << 20);
+    let b = bundle(24 << 20, false, false);
+    let base = serve(b.files.clone(), HashMap::new());
+    let (_, saved) = stage(&base, &t, 0, Some(8 << 20));
+    let at = *saved.last().unwrap();
+    let mut disk = fs::read(&t.root_b).unwrap();
+    disk[2 << 20] ^= 0xff;
+    fs::write(&t.root_b, disk).unwrap();
+
+    let (result, saved) = stage(&base, &t, at, None);
+    assert!(format!("{:#}", result.unwrap_err()).contains("checksum"));
+    assert_eq!(saved.last(), Some(&0));
+    assert_not_armed(&t);
+    assert!(
+        fs::read(&t.root_b).unwrap()[..1 << 20]
+            .iter()
+            .all(|&b| b == 0)
+    );
+
+    let (result, _) = stage(&base, &t, 0, None);
+    assert_eq!(result.unwrap(), mio_update::Staged::Done);
+}
+
+#[test]
+fn a_staged_slot_that_changed_fails_its_check() {
+    let dir = tempfile::tempdir().unwrap();
+    let t = stick(dir.path(), 8 << 20);
+    let b = bundle(3 << 20, false, false);
+    let base = serve(b.files.clone(), HashMap::new());
+    assert_eq!(
+        stage(&base, &t, 0, None).0.unwrap(),
+        mio_update::Staged::Done
+    );
+    let manifest = mio_update::fetch_manifest(&base, None).unwrap();
+    let mut disk = fs::read(&t.root_b).unwrap();
+    disk[100] ^= 0xff;
+    fs::write(&t.root_b, disk).unwrap();
+    assert!(mio_update::verify_staged(&manifest, &t, &mut |_| {}).is_err());
 }
 
 fn sha256_hex(data: &[u8]) -> String {

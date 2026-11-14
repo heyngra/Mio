@@ -4,6 +4,7 @@ import { SettingsFrame, SettingsHeading } from "../../../crates/ui-view/ui/setti
 import { ExtensionsHeader } from "../../../crates/ui-view/ui/settings/extensions.slint";
 import { AccountsHeader, AccountData } from "../../../crates/ui-view/ui/settings/accounts.slint";
 import { DeviceHeader } from "../../../crates/ui-view/ui/settings/device.slint";
+import { UpdatesHeader, UpdateCard } from "../../../crates/ui-view/ui/settings/updates.slint";
 
 export component AppearanceScreen inherits SettingsFrame {
     in property <[ThemeSwatch]> swatches;
@@ -27,7 +28,12 @@ export component TorrentsScreen inherits SettingsFrame {
 }
 
 export component UpdatesScreen inherits SettingsFrame {
+    in property <UpdateCard> card;
     active: 10;
+    UpdatesHeader {
+        card: root.card;
+        key-stop: root.key-stop;
+    }
 }
 
 export component ExtensionsScreen inherits SettingsFrame {

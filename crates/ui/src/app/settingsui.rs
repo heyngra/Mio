@@ -308,6 +308,7 @@ impl App {
         }
         let bluetooth = self.bt_view();
         let dev_paired: Vec<String> = self.devlink.paired.iter().map(|p| p.name.clone()).collect();
+        let updates = self.updates_view();
         let view = SettingsView {
             prefs: &self.prefs,
             folders,
@@ -338,6 +339,7 @@ impl App {
             remote_control: self.devlink.control,
             primary: &self.accounts_primary_name(),
             system: &self.system_info.1,
+            updates: &updates,
         };
         let page = self.settings.page(&view);
         let key_stop = if self.settings.in_page {
@@ -372,6 +374,8 @@ impl App {
         settings.set_key_stop(key_stop);
         settings.set_nav_focused(!self.settings.in_page);
         settings.set_checking(page.checking);
+        self.set_update_card(page.update.as_ref());
+        self.sync_update_badge();
         settings.set_sub_look(sub_look(&self.prefs));
         settings.set_anilist(self.account_data(mio_accounts::Provider::Anilist));
         settings.set_mal(self.account_data(mio_accounts::Provider::Mal));
@@ -506,6 +510,7 @@ pub(super) fn choice(
         checked: chosen,
         action_icon: Image::default(),
         button_text: SharedString::new(),
+        button_icon: Image::default(),
         button_opacity: 1.0,
         switch_state: 0,
         slider_on: false,
@@ -542,7 +547,8 @@ pub(super) fn to_row(row: &PageRow) -> SettingsRowData {
         chevron: row.chevron,
         checked: false,
         action_icon: icons::icon(row.action_icon),
-        button_text: SharedString::new(),
+        button_text: row.button.into(),
+        button_icon: icons::icon(row.button_icon),
         button_opacity: 1.0,
         slider_on: row.slider.is_some(),
         slider: row.slider.unwrap_or(0.0),

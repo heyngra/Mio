@@ -134,6 +134,12 @@ pub enum Item {
     KeepStyling,
     AniSkip,
     GuessChapters,
+    Update(crate::updates::Button),
+    UpdateVersion,
+    UpdateCheck,
+    UpdateDownload,
+    UpdatePrevious,
+    UpdateFeed,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -240,6 +246,7 @@ pub struct SettingsView<'a> {
     pub remote_control: bool,
     pub primary: &'a str,
     pub system: &'a SystemInfo,
+    pub updates: &'a crate::updates::UpdatesView,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -295,6 +302,8 @@ pub struct PageRow {
     pub action_icon: &'static str,
     pub locked: bool,
     pub danger: bool,
+    pub button: &'static str,
+    pub button_icon: &'static str,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -312,4 +321,5 @@ pub struct Page {
     pub groups: Vec<PageGroup>,
     pub note: String,
     pub checking: bool,
+    pub update: Option<crate::updates::Header>,
 }
