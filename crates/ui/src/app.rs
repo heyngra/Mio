@@ -66,6 +66,7 @@ mod preview;
 mod releases;
 mod schedule;
 mod settingsui;
+mod sharesui;
 mod sheets;
 mod shell;
 mod shows;
@@ -488,6 +489,7 @@ pub struct App {
     shows: Option<shows::ShowsState>,
     schedule: schedule::ScheduleState,
     ext: extensionsui::ExtState,
+    shares: sharesui::SharesUi,
     aliases: Arc<mio_store::AliasStore>,
     accounts: accountsui::AccountsState,
 }
@@ -1510,6 +1512,7 @@ impl App {
                 {
                     self.torrent_pick_cancelled();
                 }
+                Screen::Browser if self.picking_share_key() => self.share_pick_done(),
                 Screen::ExtensionSource => self.close_extension_source(),
                 Screen::ExtensionChoice => self.close_extension_choice(),
                 Screen::SignInStep | Screen::Onboarding => self.onboarding_back(),
@@ -1569,6 +1572,7 @@ impl App {
                 auto,
             } => self.open_find(show, episode, auto),
             Action::PickTorrent(path) => self.torrent_file_picked(path),
+            Action::PickKey(path) => self.share_key_picked(path),
             Action::LoadSubtitle(path) => self.player.add_subtitle_file(&path),
             Action::TorrentMemory
             | Action::TorrentKeepBack
@@ -1647,6 +1651,7 @@ impl App {
             | Action::AccountButton(..)
             | Action::AddFolder(..)
             | Action::PickTorrent(..)
+            | Action::PickKey(..)
             | Action::RemoveFolder(..)
             | Action::Power(..) => {}
         }

@@ -4,6 +4,8 @@ import { Button } from "../components/button.slint";
 import { Tag } from "../components/tag.slint";
 import { Icon } from "../components/icon.slint";
 import { Icons } from "../icons.slint";
+import { HoldArea } from "../components/hold-area.slint";
+import { LibraryMenu } from "../overlays/library-menu.slint";
 
 export component FilesScreen inherits Rectangle {
     in property <[DriveData]> drives;
@@ -13,6 +15,7 @@ export component FilesScreen inherits Rectangle {
     in property <bool> places: true;
     in property <bool> picking;
     callback drive(int);
+    callback drive-held(int);
     callback row-clicked(int);
     callback crumb(int);
     callback add-folder();
@@ -24,6 +27,14 @@ export component FilesScreen inherits Rectangle {
     private property <length> card-w: (root.width - 2 * root.side - (root.drive-cols - 1) * root.card-gap) / root.drive-cols;
     private property <length> card-h: 99.5px;
     private property <int> drive-rows: max(1, ceil(root.drives.length / root.drive-cols));
+    private property <bool> menu-open: LibraryMenu.open;
+    changed menu-open => {
+        if (root.menu-open && root.places && root.selected >= 0 && root.selected < root.drives.length) {
+            LibraryMenu.card-x = root.absolute-position.x + root.side + mod(root.selected, root.drive-cols) * (root.card-w + root.card-gap);
+            LibraryMenu.card-y = root.absolute-position.y + 102px + floor(root.selected / root.drive-cols) * (root.card-h + root.card-gap);
+            LibraryMenu.card-w = root.card-w;
+        }
+    }
     private property <length> crumb-y: 102px + root.drive-rows * root.card-h + (root.drive-rows - 1) * root.card-gap + 30px;
 
     Text {
@@ -118,9 +129,16 @@ export component FilesScreen inherits Rectangle {
                 }
             }
         }
-        TouchArea {
+        HoldArea {
+            label: drive.name;
             clicked => {
                 root.drive(d);
+            }
+            held => {
+                LibraryMenu.card-x = root.absolute-position.x + parent.x;
+                LibraryMenu.card-y = root.absolute-position.y + parent.y;
+                LibraryMenu.card-w = parent.width;
+                root.drive-held(d);
             }
         }
     }

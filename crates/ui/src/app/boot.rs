@@ -213,6 +213,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         shows: None,
         schedule: schedule::ScheduleState::default(),
         ext,
+        shares: Default::default(),
         accounts: Default::default(),
         energy: shell::Energy::new(hardware.backlight),
         system_info: Default::default(),
@@ -224,6 +225,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     app.apply_look();
     app.rebuild_home();
     app.start_scan();
+    app.restore_shares();
     if std::env::var_os("MIO_AUTOMOUNT").is_some() {
         app.refresh_drives();
     }

@@ -12,6 +12,7 @@ pub enum Key {
     Escape,
     Backspace,
     Space,
+    Tab,
     F11,
     Menu,
     Char(char),

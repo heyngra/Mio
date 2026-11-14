@@ -32,6 +32,7 @@ pub enum BrowseMode {
     PickFolder,
     PickTorrent,
     PickSubtitle,
+    PickKey,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -98,6 +99,7 @@ pub enum Action {
     OnboardingNext,
     AddFolder(PathBuf),
     PickTorrent(PathBuf),
+    PickKey(PathBuf),
     RemoveFolder(PathBuf),
     RefreshDrives,
     Search,
