@@ -190,6 +190,7 @@ mod tests {
             autoplay_next: true,
             romaji_titles: false,
             dim_idle: true,
+            thumbs_on_low_battery: true,
         };
         assert!(prefs.save(&store));
         assert_eq!(Prefs::load(&store), prefs);

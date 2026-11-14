@@ -436,6 +436,7 @@ impl App {
     pub(crate) fn open_sheet(&mut self, menu: Menu) {
         let menu = self.available_menu(menu);
         self.view.sub_files = None;
+        self.view.popup = None;
         if menu == Menu::Episodes
             && let Some((id, ..)) = self.stream_show()
         {

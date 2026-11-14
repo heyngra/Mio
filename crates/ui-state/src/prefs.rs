@@ -20,6 +20,7 @@ pub struct Prefs {
     pub autoplay_next: bool,
     pub romaji_titles: bool,
     pub dim_idle: bool,
+    pub thumbs_on_low_battery: bool,
 }
 
 impl Default for Prefs {
@@ -42,6 +43,7 @@ impl Default for Prefs {
             autoplay_next: true,
             romaji_titles: false,
             dim_idle: true,
+            thumbs_on_low_battery: false,
         }
     }
 }
@@ -64,6 +66,7 @@ flags![
     ("dim_idle", dim_idle),
     ("auto_skip", auto_skip),
     ("autoplay_next", autoplay_next),
+    ("thumbs_on_low_battery", thumbs_on_low_battery),
 ];
 
 pub const MARK_WATCHED: [u8; 6] = [70, 75, 80, 85, 90, 95];

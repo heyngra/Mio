@@ -381,7 +381,7 @@ impl App {
         self.show_screen();
     }
 
-    fn power(&mut self, power: Power) {
+    pub(super) fn power(&mut self, power: Power) {
         self.save_before_power();
         self.handle(Action::Power(power));
     }

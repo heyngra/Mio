@@ -95,8 +95,35 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
     p.on_jump(|d| {
         with_app(move |a| a.jump(d));
     });
-    p.on_cycle_speed(|| {
-        with_app(App::cycle_speed);
+    p.on_speed_menu(|| {
+        with_app(App::toggle_speed_menu);
+    });
+    p.on_speed_scrub(|f| {
+        with_app(move |a| a.speed_scrub(f));
+    });
+    p.on_speed_commit(|f| {
+        with_app(move |a| a.speed_commit(f));
+    });
+    p.on_speed_step(|d| {
+        with_app(move |a| a.speed_step(d));
+    });
+    p.on_speed_pick(|i| {
+        with_app(move |a| a.speed_pick(i as usize));
+    });
+    p.on_popup_close(|| {
+        with_app(App::close_popup);
+    });
+    p.on_sleep_menu(|| {
+        with_app(App::toggle_sleep_menu);
+    });
+    p.on_sleep_pick(|i| {
+        with_app(move |a| a.sleep_pick(i as usize));
+    });
+    p.on_sleep_now(|| {
+        with_app(App::sleep_now);
+    });
+    p.on_keep_watching(|| {
+        with_app(App::keep_watching);
     });
     p.on_open_sheet(|i| {
         with_app(move |a| a.toggle_menu(Menu::from_tab(i)));

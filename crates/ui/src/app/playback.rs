@@ -32,6 +32,7 @@ impl App {
             _ => 0.0,
         };
         self.player.set_sub_visibility(self.prefs.subtitles);
+        self.live.thumb_cache.clear();
         if let Some(thumbs) = &self.live.thumbs {
             if stream.is_some() {
                 let ram = self.torrents.thumbnail_url();
@@ -112,7 +113,7 @@ impl App {
         self.view.auto_skipped = None;
         self.live.tune = crate::tune::Tune {
             audio_delay: self.sound.delay_now(),
-            speed: self.prefs.default_speed,
+            speed: crate::tune::SPEEDS[self.prefs.default_speed],
             boost: self.live.tune.boost,
             evener: self.live.tune.evener,
             ..crate::tune::Tune::default()
@@ -171,6 +172,8 @@ impl App {
         self.live.tick_timer.stop();
         self.view.watch_timer.stop();
         self.view.next.stop();
+        self.view.popup = None;
+        self.clear_sleep();
         self.screen = self.view.back_to;
         self.show_ask();
         if let Some(ui) = self.ui() {
@@ -180,7 +183,12 @@ impl App {
             p.set_next_open(false);
             p.set_scrub_open(false);
             p.set_hold(false);
+            p.set_speed_open(false);
+            p.set_sleep_open(false);
+            p.set_sleep_card(false);
+            p.set_sleep_on(false);
         }
+        self.sync_status();
         self.refresh_after_playback();
         self.show_screen();
     }
@@ -246,7 +254,7 @@ impl App {
         let pause_started = paused && !playing.was_paused;
         let resumed = !paused && playing.was_paused;
         playing.was_paused = paused;
-        if pause_started {
+        if pause_started && !self.live.sleep.card_open() {
             self.view.overlay_shown = true;
             self.sync_player();
         } else if resumed && self.view.overlay_shown {
@@ -261,7 +269,9 @@ impl App {
         let has_next = playing.next.is_some();
         if finished_now {
             self.save_progress(true);
-            if has_next && !self.view.next_cancelled && self.prefs.autoplay_next {
+            if self.live.sleep.ends_with_episode() {
+                self.go_to_sleep();
+            } else if has_next && !self.view.next_cancelled && self.prefs.autoplay_next {
                 self.play_next();
             }
         } else if loaded && due {
@@ -306,7 +316,7 @@ impl App {
     }
 
     pub(super) fn overlay_visible(&self) -> bool {
-        self.view.menu.is_some() || self.view.overlay_shown
+        self.view.menu.is_some() || self.view.popup.is_some() || self.view.overlay_shown
     }
 
     pub(super) fn poke_overlay(&mut self, force: bool) {
@@ -435,12 +445,25 @@ impl App {
             self.save_failed = true;
         }
         self.save_sound();
+        self.sync_previews_power();
         self.sync_status();
     }
 
     pub(super) fn input_player(&mut self, input: Input) -> Option<Action> {
+        if self.live.sleep.card_open() {
+            return self.input_sleep_card(input);
+        }
         if self.view.menu.is_some() {
             return self.input_menu(input);
+        }
+        match self.view.popup {
+            Some(playerui::Popup::Speed(_)) => return self.input_speed(input),
+            Some(playerui::Popup::Sleep(_)) => return self.input_sleep(input),
+            None => {}
+        }
+        if let Some(direction) = playerui::speed_key(input.key) {
+            self.speed_step(direction);
+            return None;
         }
         self.poke_overlay(false);
         let step = if input.shift {
@@ -477,6 +500,8 @@ impl App {
                 'e' => self.toggle_menu(Menu::Episodes),
                 's' => self.skip(),
                 'n' => self.play_next(),
+                'p' => self.toggle_speed_menu(),
+                'z' => self.toggle_sleep_menu(),
                 'f' => self.toggle_fullscreen(),
                 'i' => {
                     self.show_stats = !self.show_stats;

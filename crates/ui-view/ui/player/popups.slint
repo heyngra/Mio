@@ -1,0 +1,333 @@
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Icon } from "../components/icon.slint";
+import { Button } from "../components/button.slint";
+import { Slider } from "../components/slider.slint";
+import { FocusRing } from "../components/focus-ring.slint";
+import { PopupSheet } from "../components/popup.slint";
+import { Player } from "state.slint";
+
+component OnVideoPopup inherits PopupSheet {
+    in property <length> anchor;
+    scrim: false;
+    card-x: root.anchor < 0px ? root.width - root.card-w - 196px : clamp(root.anchor - root.card-w / 2, 16px, root.width - root.card-w - 16px);
+    card-y: root.height - root.card-h - 118px;
+    card-radius: 24px;
+    card-blur: 60px;
+    card-offset-y: 24px;
+    card-background: #101116f2;
+    card-border: #ffffff1f;
+    dismiss => {
+        Player.popup-close();
+    }
+}
+
+component PresetChip inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    in property <bool> focused;
+    callback clicked();
+    height: 44px;
+    border-radius: 14px;
+    background: root.on ? #ffffff : area.pressed ? #ffffff38 : area.has-hover ? #ffffff26 : #ffffff1a;
+    Text {
+        text: root.text;
+        color: root.on ? #000000 : #ffffff;
+        font-size: 15px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    area := TouchArea {
+        accessible-role: button;
+        accessible-label: root.text;
+        clicked => {
+            root.clicked();
+        }
+    }
+    FocusRing {
+        active: root.focused;
+        radius: 14px;
+    }
+}
+
+export component SpeedPopup inherits OnVideoPopup {
+    private property <length> pad: 22px;
+    private property <length> round: 44px;
+    private property <length> rail-x: root.pad + root.round + 12px;
+    anchor: Player.speed-anchor;
+    card-w: 400px;
+    card-h: 228px;
+    Text {
+        x: 0px;
+        y: root.pad;
+        width: root.card-w;
+        height: 46px;
+        text: Player.speed;
+        color: #ffffff;
+        font-size: 34px;
+        font-weight: 800;
+        letter-spacing: -0.5px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Button {
+        x: root.pad;
+        y: 84px;
+        icon: Icons.minus;
+        label: @tr("Slower");
+        small: true;
+        kind: "on-video";
+        clicked => {
+            Player.speed-step(-1);
+        }
+    }
+    Rectangle {
+        x: root.rail-x;
+        y: 84px;
+        width: root.card-w - 2 * root.rail-x;
+        height: root.round;
+        Slider {
+            width: parent.width;
+            height: parent.height;
+            value: Player.speed-fraction;
+            fill: #ffffff;
+            track: #ffffff2e;
+            label: @tr("Speed");
+            scrub(f) => {
+                Player.speed-scrub(f);
+            }
+            commit(f) => {
+                Player.speed-commit(f);
+            }
+        }
+        if !Player.speed-normal: Rectangle {
+            x: parent.width * Player.speed-tick - 1px;
+            y: 14px;
+            width: 2px;
+            height: 16px;
+            background: #ffffff70;
+        }
+        FocusRing {
+            active: Player.speed-row == 0;
+            radius: 18px;
+        }
+    }
+    Button {
+        x: root.card-w - root.pad - root.round;
+        y: 84px;
+        icon: Icons.plus;
+        label: @tr("Faster");
+        small: true;
+        kind: "on-video";
+        clicked => {
+            Player.speed-step(1);
+        }
+    }
+    Text {
+        x: root.rail-x + 2px;
+        y: 130px;
+        height: 16px;
+        text: Player.speed-low;
+        color: #ffffff80;
+        font-size: 12px;
+        font-weight: 600;
+    }
+    Text {
+        x: root.card-w - root.rail-x - 2px - self.width;
+        y: 130px;
+        width: self.preferred-width;
+        height: 16px;
+        text: Player.speed-high;
+        color: #ffffff80;
+        font-size: 12px;
+        font-weight: 600;
+    }
+    HorizontalLayout {
+        x: root.pad;
+        y: 162px;
+        width: root.card-w - 2 * root.pad;
+        height: 44px;
+        spacing: 8px;
+        for label[i] in Player.speed-presets: PresetChip {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            preferred-width: 0px;
+            text: label;
+            on: i == Player.speed-preset;
+            focused: Player.speed-row == 1 && i == Player.speed-focus;
+            clicked => {
+                Player.speed-pick(i);
+            }
+        }
+    }
+}
+
+export component SleepPopup inherits OnVideoPopup {
+    private property <length> row-h: 48px;
+    anchor: Player.sleep-anchor;
+    card-w: 300px;
+    card-h: 52px + Player.sleep-rows.length * root.row-h;
+    Text {
+        x: 22px;
+        y: 18px;
+        height: 18px;
+        text: @tr("SLEEP TIMER");
+        color: #ffffff90;
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 0.4px;
+        vertical-alignment: center;
+    }
+    for row[i] in Player.sleep-rows: Rectangle {
+        x: 8px;
+        y: 44px + i * root.row-h;
+        width: root.card-w - 16px;
+        height: root.row-h;
+        border-radius: 14px;
+        background: row.on ? #ffffff1f : area.has-hover ? #ffffff12 : transparent;
+        Text {
+            x: 14px;
+            text: row.label;
+            color: #ffffff;
+            font-size: 16px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        Text {
+            x: parent.width - self.width - (row.on ? 46px : 14px);
+            width: self.preferred-width;
+            text: row.trailing;
+            color: #ffffff90;
+            font-size: 14px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        if row.on: Icon {
+            x: parent.width - 34px;
+            y: (parent.height - self.height) / 2;
+            source: Icons.check;
+            tint: #ffffff;
+            size: 20px;
+        }
+        area := TouchArea {
+            accessible-role: button;
+            accessible-label: row.label;
+            clicked => {
+                Player.sleep-pick(i);
+            }
+        }
+        FocusRing {
+            active: i == Player.sleep-focus;
+            radius: 14px;
+        }
+    }
+}
+
+export component SleepCard inherits PopupSheet {
+    private property <length> pad: 30px;
+    card-w: 460px;
+    card-h: 341px;
+    card-radius: 24px;
+    card-blur: 60px;
+    card-offset-y: 24px;
+    card-background: #101116f2;
+    card-border: #ffffff1f;
+    background: #000000a8;
+    Rectangle {
+        x: (root.card-w - self.width) / 2;
+        y: root.pad;
+        width: 72px;
+        height: 72px;
+        border-radius: 24px;
+        background: #ffffff1a;
+        Icon {
+            source: Icons.moon;
+            tint: #ffffff;
+            size: 36px;
+        }
+    }
+    Text {
+        x: 0px;
+        y: 120px;
+        width: root.card-w;
+        height: 32px;
+        text: @tr("Going to sleep");
+        color: #ffffff;
+        font-size: 24px;
+        font-weight: 800;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Text {
+        x: root.pad;
+        y: 160px;
+        width: root.card-w - 2 * root.pad;
+        height: 22px;
+        text: Player.sleep-note;
+        color: #ffffffb0;
+        font-size: 16px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Rectangle {
+        x: root.pad;
+        y: 204px;
+        width: root.card-w - 2 * root.pad;
+        height: 6px;
+        border-radius: 3px;
+        background: #ffffff2e;
+        clip: true;
+        Rectangle {
+            x: 0px;
+            width: parent.width * clamp(Player.sleep-fraction, 0.0, 1.0);
+            background: #ffffff;
+        }
+    }
+    Text {
+        x: 0px;
+        y: 218px;
+        width: root.card-w;
+        height: 19px;
+        text: @tr("{} s", Player.sleep-seconds);
+        color: #ffffff90;
+        font-size: 14px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    HorizontalLayout {
+        x: root.pad;
+        y: 259px;
+        width: root.card-w - 2 * root.pad;
+        height: Theme.button-h;
+        spacing: 12px;
+        Rectangle {
+            horizontal-stretch: 1;
+            Button {
+                x: 0px;
+                width: parent.width;
+                text: @tr("Sleep now");
+                kind: "on-video";
+                focused: Player.sleep-card-focus == 0;
+                clicked => {
+                    Player.sleep-now();
+                }
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            Button {
+                x: 0px;
+                width: parent.width;
+                text: @tr("Keep watching");
+                kind: "primary";
+                focused: Player.sleep-card-focus == 1;
+                clicked => {
+                    Player.keep-watching();
+                }
+            }
+        }
+    }
+}
