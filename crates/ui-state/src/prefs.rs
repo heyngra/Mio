@@ -1,4 +1,5 @@
 use crate::theme::{self, Theme};
+use mio_anilist::TitleLanguage;
 use mio_store::Store;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -18,9 +19,11 @@ pub struct Prefs {
     pub default_speed: usize,
     pub auto_skip: bool,
     pub autoplay_next: bool,
-    pub romaji_titles: bool,
+    pub titles: TitleLanguage,
     pub dim_idle: bool,
     pub thumbs_on_low_battery: bool,
+    pub audio_language: Option<String>,
+    pub subtitle_language: Option<String>,
 }
 
 impl Default for Prefs {
@@ -41,9 +44,11 @@ impl Default for Prefs {
             default_speed: 0,
             auto_skip: false,
             autoplay_next: true,
-            romaji_titles: false,
+            titles: TitleLanguage::English,
             dim_idle: true,
             thumbs_on_low_battery: false,
+            audio_language: None,
+            subtitle_language: None,
         }
     }
 }
@@ -62,7 +67,6 @@ flags![
     ("reduce_motion", reduce_motion),
     ("private_mode", private_mode),
     ("episode_alerts", episode_alerts),
-    ("romaji_titles", romaji_titles),
     ("dim_idle", dim_idle),
     ("auto_skip", auto_skip),
     ("autoplay_next", autoplay_next),
@@ -114,6 +118,15 @@ impl Prefs {
                 .and_then(|v| v.parse::<usize>().ok())
                 .filter(|v| *v < crate::tune::SPEEDS.len())
                 .unwrap_or(defaults.default_speed),
+            titles: get("title_language")
+                .and_then(|id| TitleLanguage::from_id(&id))
+                .unwrap_or(if store.flag("romaji_titles", false) {
+                    TitleLanguage::Romaji
+                } else {
+                    TitleLanguage::English
+                }),
+            audio_language: get("audio_language"),
+            subtitle_language: get("subtitle_language"),
             ..prefs
         }
     }
@@ -136,6 +149,16 @@ impl Prefs {
         );
         put("mark_watched", self.mark_watched.to_string());
         put("default_speed", self.default_speed.to_string());
+        put("title_language", self.titles.id().to_owned());
+        for (name, code) in [
+            ("audio_language", &self.audio_language),
+            ("subtitle_language", &self.subtitle_language),
+        ] {
+            ok &= match code {
+                Some(code) => store.set_setting(name, code).is_ok(),
+                None => store.remove_setting(name).is_ok(),
+            };
+        }
         ok
     }
 

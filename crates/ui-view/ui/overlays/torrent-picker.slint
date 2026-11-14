@@ -146,11 +146,12 @@ export component TorrentPicker inherits Rectangle {
                 alignment: center;
                 FilterSeg {
                     items: [
-                        { label: root.scope-label, count: "", on: root.scope == 0, disabled: false },
-                        { label: "Batch", count: "", on: root.scope == 1, disabled: false },
+                        { label: @tr("All"), count: "", on: root.scope == 0, disabled: false },
+                        { label: root.scope-label, count: "", on: root.scope == 1, disabled: false },
+                        { label: @tr("Batch"), count: "", on: root.scope == 2, disabled: false },
                     ];
                     current: root.scope;
-                    focused: root.focus-stop >= 0 && root.focus-stop <= 1 ? root.focus-stop : -1;
+                    focused: root.focus-stop >= 0 && root.focus-stop <= 2 ? root.focus-stop : -1;
                     picked(i) => {
                         root.set-scope(i);
                     }
@@ -161,7 +162,7 @@ export component TorrentPicker inherits Rectangle {
                 Chip {
                     text: "1080p";
                     on: root.res == 1;
-                    focused: root.focus-stop == 2;
+                    focused: root.focus-stop == 3;
                     clicked => {
                         root.set-res(1);
                     }
@@ -172,7 +173,7 @@ export component TorrentPicker inherits Rectangle {
                 Chip {
                     text: "720p";
                     on: root.res == 2;
-                    focused: root.focus-stop == 3;
+                    focused: root.focus-stop == 4;
                     clicked => {
                         root.set-res(2);
                     }
@@ -183,7 +184,7 @@ export component TorrentPicker inherits Rectangle {
                 Chip {
                     text: "4K";
                     on: root.res == 3;
-                    focused: root.focus-stop == 4;
+                    focused: root.focus-stop == 5;
                     clicked => {
                         root.set-res(3);
                     }
@@ -194,7 +195,7 @@ export component TorrentPicker inherits Rectangle {
                 Chip {
                     text: @tr("Dual audio");
                     on: root.dual;
-                    focused: root.focus-stop == 5;
+                    focused: root.focus-stop == 6;
                     clicked => {
                         root.toggle-dual();
                     }
@@ -205,7 +206,7 @@ export component TorrentPicker inherits Rectangle {
                 Chip {
                     text: root.floor-label;
                     on: root.floor;
-                    focused: root.focus-stop == 6;
+                    focused: root.focus-stop == 7;
                     clicked => {
                         root.toggle-floor();
                     }
@@ -220,7 +221,7 @@ export component TorrentPicker inherits Rectangle {
                     text: root.sort-label;
                     icon: Icons.arrow-up-down;
                     icon-size: 16px;
-                    focused: root.focus-stop == 7;
+                    focused: root.focus-stop == 8;
                     clicked => {
                         root.cycle-sort();
                     }
@@ -365,6 +366,11 @@ export component TorrentPicker inherits Rectangle {
                             text: "Best";
                             icon: Icons.sparkles;
                             kind: "solid";
+                        }
+                        if release.batch != "": Tag {
+                            text: release.batch;
+                            icon: Icons.layers;
+                            kind: "accent";
                         }
                         Text {
                             width: self.preferred-width;
@@ -636,7 +642,7 @@ export component TorrentPicker inherits Rectangle {
                     icon: Icons.toggle-right;
                     icon-size: 16px;
                     on: root.auto;
-                    focused: root.focus-stop == 8;
+                    focused: root.focus-stop == 9;
                     clicked => {
                         root.auto-pick();
                     }

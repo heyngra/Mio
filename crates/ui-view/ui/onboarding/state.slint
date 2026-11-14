@@ -1,5 +1,13 @@
 import { SettingsRowData } from "../settings/parts.slint";
 
+export struct LibraryRowData {
+    folder: bool,
+    title: string,
+    sub: string,
+    checked: bool,
+    locked: bool,
+}
+
 export global Onboarding {
     in property <int> kind;
     in property <int> step-index;
@@ -19,6 +27,18 @@ export global Onboarding {
     in property <string> join;
     in property <[string]> account-lines;
     in property <[bool]> account-done;
+    in property <string> layout;
+    in property <int> stop: -1;
+    in property <int> nav-stop: -1;
+    in property <bool> last;
+    in property <string> zone;
+    in property <int> titles;
+    in property <bool> field-error;
+    in property <bool> field-busy;
+    in property <bool> field-ready;
+    in property <bool> everything;
+    in property <string> library-count;
+    in property <[LibraryRowData]> library-rows;
     callback account-tapped(int);
     callback row-picked(int);
     callback theme-picked(int);
@@ -29,4 +49,7 @@ export global Onboarding {
     callback reveal();
     callback field();
     callback blank();
+    callback start();
+    callback stop-picked(int);
+    callback change-layout();
 }

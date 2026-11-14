@@ -274,12 +274,7 @@ impl SettingsState {
             Item::TitleLanguage => PageRow {
                 icon: "languages",
                 title: "Show titles in".into(),
-                value: if view.prefs.romaji_titles {
-                    "Romaji"
-                } else {
-                    "English"
-                }
-                .into(),
+                value: view.prefs.titles.name().into(),
                 chevron: true,
                 ..row
             },

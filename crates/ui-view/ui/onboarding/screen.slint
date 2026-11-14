@@ -5,8 +5,25 @@ import { WifiStep } from "wifi.slint";
 import { LookStep } from "look.slint";
 import { WifiPasswordStep } from "password.slint";
 import { AccountsStep } from "accounts.slint";
+import { WelcomeStep } from "welcome.slint";
+import { TimeStep } from "time.slint";
+import { SourcesStep } from "sources.slint";
+import { LibraryStep } from "library.slint";
+import { PlayerStep } from "player.slint";
 
 export component OnboardingScreen inherits Rectangle {
+    if Onboarding.kind == 5: WelcomeStep {
+        width: parent.width;
+        height: parent.height;
+        layout: Onboarding.layout;
+        stop: Onboarding.stop;
+        start-clicked => {
+            Onboarding.start();
+        }
+        layout-clicked => {
+            Onboarding.change-layout();
+        }
+    }
     if Onboarding.kind == 0: KeyboardStep {
         width: parent.width;
         height: parent.height;
@@ -80,6 +97,9 @@ export component OnboardingScreen inherits Rectangle {
         back-clicked => {
             Onboarding.back();
         }
+        skip-clicked => {
+            Onboarding.skip();
+        }
         next-clicked => {
             Onboarding.next();
         }
@@ -101,6 +121,9 @@ export component OnboardingScreen inherits Rectangle {
         }
         back-clicked => {
             Onboarding.back();
+        }
+        skip-clicked => {
+            Onboarding.skip();
         }
         next-clicked => {
             Onboarding.next();
@@ -134,5 +157,111 @@ export component OnboardingScreen inherits Rectangle {
         field-clicked => {
             Onboarding.field();
         }
+    }
+    if Onboarding.kind == 6: TimeStep {
+        width: parent.width;
+        height: parent.height;
+        labels: Onboarding.labels;
+        step: Onboarding.step-index;
+        step-picked(i) => {
+            Onboarding.step-picked(i);
+        }
+        can-back: Onboarding.can-back;
+        stop: Onboarding.stop;
+        nav-stop: Onboarding.nav-stop;
+        stop-picked(i) => {
+            Onboarding.stop-picked(i);
+        }
+        back-clicked => {
+            Onboarding.back();
+        }
+        next-clicked => {
+            Onboarding.next();
+        }
+        zone: Onboarding.zone;
+        titles: Onboarding.titles;
+        skip-clicked => {
+            Onboarding.skip();
+        }
+    }
+    if Onboarding.kind == 7: SourcesStep {
+        width: parent.width;
+        height: parent.height;
+        labels: Onboarding.labels;
+        step: Onboarding.step-index;
+        step-picked(i) => {
+            Onboarding.step-picked(i);
+        }
+        can-back: Onboarding.can-back;
+        stop: Onboarding.stop;
+        nav-stop: Onboarding.nav-stop;
+        stop-picked(i) => {
+            Onboarding.stop-picked(i);
+        }
+        back-clicked => {
+            Onboarding.back();
+        }
+        next-clicked => {
+            Onboarding.next();
+        }
+        rows: Onboarding.rows;
+        value: Onboarding.value;
+        after: Onboarding.after;
+        error: Onboarding.field-error;
+        busy: Onboarding.field-busy;
+        ready: Onboarding.field-ready;
+        osk: Onboarding.osk;
+        skip-clicked => {
+            Onboarding.skip();
+        }
+    }
+    if Onboarding.kind == 8: LibraryStep {
+        width: parent.width;
+        height: parent.height;
+        labels: Onboarding.labels;
+        step: Onboarding.step-index;
+        step-picked(i) => {
+            Onboarding.step-picked(i);
+        }
+        can-back: Onboarding.can-back;
+        stop: Onboarding.stop;
+        nav-stop: Onboarding.nav-stop;
+        stop-picked(i) => {
+            Onboarding.stop-picked(i);
+        }
+        back-clicked => {
+            Onboarding.back();
+        }
+        next-clicked => {
+            Onboarding.next();
+        }
+        everything: Onboarding.everything;
+        count: Onboarding.library-count;
+        rows: Onboarding.library-rows;
+        skip-clicked => {
+            Onboarding.skip();
+        }
+    }
+    if Onboarding.kind == 9: PlayerStep {
+        width: parent.width;
+        height: parent.height;
+        labels: Onboarding.labels;
+        step: Onboarding.step-index;
+        step-picked(i) => {
+            Onboarding.step-picked(i);
+        }
+        can-back: Onboarding.can-back;
+        stop: Onboarding.stop;
+        nav-stop: Onboarding.nav-stop;
+        stop-picked(i) => {
+            Onboarding.stop-picked(i);
+        }
+        back-clicked => {
+            Onboarding.back();
+        }
+        next-clicked => {
+            Onboarding.next();
+        }
+        rows: Onboarding.rows;
     }
 }

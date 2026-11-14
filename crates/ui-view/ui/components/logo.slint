@@ -1,0 +1,23 @@
+import { Theme } from "../theme.slint";
+
+export component MioLogo inherits Rectangle {
+    in property <length> size: 44px;
+    width: root.size;
+    height: root.size;
+    border-radius: root.size * 14 / 44;
+    background: @linear-gradient(135deg, Theme.accent, Theme.accent.mix(#ff7ab6, 0.4));
+    Text {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        text: "澪";
+        color: Theme.on-accent;
+        font-size: root.size * 17 / 44;
+        font-weight: 800;
+        letter-spacing: -0.5px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    @children
+}

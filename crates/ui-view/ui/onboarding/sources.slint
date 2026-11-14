@@ -1,0 +1,192 @@
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Button } from "../components/button.slint";
+import { FocusRing } from "../components/focus-ring.slint";
+import { SettingsRow, SettingsRowData } from "../settings/parts.slint";
+import { OnboardingFrame, StepNav } from "frame.slint";
+
+export component SourcesStep inherits OnboardingFrame {
+    in property <[SettingsRowData]> rows;
+    in property <string> value;
+    in property <string> after;
+    in property <bool> error;
+    in property <bool> busy;
+    in property <bool> ready;
+    in property <bool> osk;
+    in property <int> stop: -1;
+    in property <int> nav-stop: -1;
+    in property <bool> can-back: true;
+    callback stop-picked(int);
+    callback back-clicked();
+    callback skip-clicked();
+    callback next-clicked();
+    private property <int> shown: max(1, min(root.rows.length, root.osk ? 1 : 3));
+    private property <image> no-icon;
+    raised: root.osk;
+    panel-height: 40.5px + 22px + 19px + 8px + 56px + 16px + root.shown * 64px + 1.6px + 26px + 52px + 73.6px;
+    Text {
+        text: @tr("Sources");
+        color: Theme.text;
+        font-size: 30px;
+        font-weight: 800;
+        letter-spacing: -0.6px;
+        height: 40.5px;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        height: 22px;
+    }
+    Text {
+        height: 19px;
+        x: 4px;
+        text: @tr("EXTENSION REPOSITORY");
+        color: Theme.dim;
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 0.4px;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        height: 8px;
+    }
+    HorizontalLayout {
+        height: 56px;
+        spacing: 12px;
+        Rectangle {
+            horizontal-stretch: 1;
+            border-radius: 16px;
+            background: Theme.surface;
+            border-width: 1.6px;
+            border-color: root.error ? Theme.danger : root.stop == 0 ? Theme.accent : Theme.line;
+            if root.stop != 0: Text {
+                x: 19.6px;
+                width: parent.width - 43.2px;
+                height: parent.height;
+                text: root.value + root.after;
+                color: Theme.text;
+                font-size: 17px;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            if root.stop == 0: Rectangle {
+                x: 19.6px;
+                width: parent.width - 43.2px;
+                height: parent.height;
+                clip: true;
+                before := Text {
+                    x: min(0px, parent.width - self.preferred-width - 4px);
+                    width: self.preferred-width;
+                    height: parent.height;
+                    text: root.value;
+                    color: Theme.text;
+                    font-size: 17px;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    x: before.x + before.width + 1px;
+                    y: (parent.height - self.height) / 2;
+                    width: 2px;
+                    height: 24px;
+                    background: Theme.accent;
+                }
+                Text {
+                    x: before.x + before.width + 4px;
+                    width: self.preferred-width;
+                    height: parent.height;
+                    text: root.after;
+                    color: Theme.text;
+                    font-size: 17px;
+                    vertical-alignment: center;
+                }
+            }
+            TouchArea {
+                accessible-role: text-input;
+                accessible-label: @tr("Extension repository");
+                accessible-value: root.value + root.after;
+                clicked => {
+                    root.stop-picked(0);
+                }
+            }
+            FocusRing {
+                active: root.stop == 0;
+                radius: 16px;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Button {
+                text: @tr("Add");
+                icon: root.busy ? Icons.loader : root.no-icon;
+                icon-spin: root.busy;
+                kind: "primary";
+                enabled: root.ready;
+                focused: root.stop == 1;
+                clicked => {
+                    root.stop-picked(1);
+                }
+            }
+        }
+    }
+    Rectangle {
+        height: 16px;
+    }
+    Rectangle {
+        height: root.shown * 64px + 1.6px;
+        background: Theme.surface-2;
+        border-radius: 18px;
+        border-width: 0.8px;
+        border-color: Theme.line;
+        clip: true;
+        if root.rows.length == 0: SettingsRow {
+            x: 0.8px;
+            y: 0.8px;
+            width: parent.width - 1.6px;
+            icon: Icons.puzzle;
+            title: @tr("No repositories yet");
+            divider: false;
+        }
+        list := Flickable {
+            x: 0.8px;
+            y: 0.8px;
+            width: parent.width - 1.6px;
+            height: parent.height - 1.6px;
+            content-height: root.rows.length * 64px;
+            for row[i] in root.rows: SettingsRow {
+                y: i * 64px;
+                width: parent.width;
+                icon: row.icon;
+                title: row.title;
+                sub: row.sub;
+                action-icon: row.action-icon;
+                divider: row.divider;
+                focused: root.stop == i + 2;
+                at-focus => {
+                    if (i * 64px < -list.content-y) {
+                        list.content-y = -i * 64px;
+                    } else if ((i + 1) * 64px > -list.content-y + list.height) {
+                        list.content-y = -((i + 1) * 64px - list.height);
+                    }
+                }
+                action => {
+                    root.stop-picked(i + 2);
+                }
+            }
+        }
+    }
+    Rectangle {
+        height: 26px;
+    }
+    StepNav {
+        back: root.can-back;
+        nav-stop: root.nav-stop;
+        back-clicked => {
+            root.back-clicked();
+        }
+        skip-clicked => {
+            root.skip-clicked();
+        }
+        next-clicked => {
+            root.next-clicked();
+        }
+    }
+}

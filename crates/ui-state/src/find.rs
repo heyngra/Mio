@@ -103,16 +103,95 @@ pub fn chip_fits(res: u8, release: &Release) -> bool {
     }
 }
 
-pub fn settle(releases: &[Release], batch: bool, res: u8) -> (bool, u8) {
-    let batch = batch || (!releases.is_empty() && releases.iter().all(is_batch));
-    let scope: Vec<&Release> = releases.iter().filter(|r| is_batch(r) == batch).collect();
-    let res = if res == 1 && !scope.is_empty() && !scope.iter().any(|r| r.resolution == Some(1080))
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Scope {
+    #[default]
+    All,
+    Episode,
+    Batch,
+}
+
+impl Scope {
+    pub const SETTING: &str = "picker_scope";
+
+    pub fn index(self) -> i32 {
+        match self {
+            Scope::All => 0,
+            Scope::Episode => 1,
+            Scope::Batch => 2,
+        }
+    }
+
+    pub fn from_index(index: i32) -> Self {
+        match index {
+            1 => Scope::Episode,
+            2 => Scope::Batch,
+            _ => Scope::All,
+        }
+    }
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Scope::All => "all",
+            Scope::Episode => "episode",
+            Scope::Batch => "batch",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Self {
+        match id {
+            "episode" => Scope::Episode,
+            "batch" => Scope::Batch,
+            _ => Scope::All,
+        }
+    }
+
+    pub fn holds(self, release: &Release) -> bool {
+        match self {
+            Scope::All => true,
+            Scope::Episode => !is_batch(release),
+            Scope::Batch => is_batch(release),
+        }
+    }
+}
+
+pub fn settle(releases: &[Release], scope: Scope, res: u8) -> (Scope, u8) {
+    let scope = if scope == Scope::Episode && !releases.is_empty() && releases.iter().all(is_batch)
     {
+        Scope::Batch
+    } else {
+        scope
+    };
+    let held: Vec<&Release> = releases.iter().filter(|r| scope.holds(r)).collect();
+    let res = if res == 1 && !held.is_empty() && !held.iter().any(|r| r.resolution == Some(1080)) {
         0
     } else {
         res
     };
-    (batch, res)
+    (scope, res)
+}
+
+pub fn batch_range(title: &str) -> Option<(u32, u32)> {
+    let mut runs = Vec::new();
+    let mut start = None;
+    for (i, c) in title.char_indices().chain([(title.len(), ' ')]) {
+        match (c.is_ascii_digit(), start) {
+            (true, None) => start = Some(i),
+            (false, Some(from)) => {
+                runs.push((from, i));
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    runs.windows(2).find_map(|w| {
+        let ((a0, a1), (b0, b1)) = (w[0], w[1]);
+        if !matches!(title[a1..b0].trim(), "-" | "~" | "\u{2013}") || a1 - a0 > 4 || b1 - b0 > 4 {
+            return None;
+        }
+        let (a, b) = (title[a0..a1].parse().ok()?, title[b0..b1].parse().ok()?);
+        (a < b && b < 2000).then_some((a, b))
+    })
 }
 
 pub struct Rows {
@@ -125,7 +204,7 @@ pub struct Rows {
 pub fn layout_rows(
     releases: &[Release],
     warns: &[bool],
-    batch: bool,
+    scope: Scope,
     res: u8,
     dual: bool,
     floor: bool,
@@ -135,7 +214,7 @@ pub fn layout_rows(
     let mut rows: Vec<usize> = (0..releases.len())
         .filter(|&i| {
             let r = &releases[i];
-            is_batch(r) == batch
+            scope.holds(r)
                 && chip_fits(res, r)
                 && (!dual || r.tags.iter().any(|t| t.eq_ignore_ascii_case("dual audio")))
                 && (!floor || r.seeders >= SEED_FLOOR)
@@ -149,9 +228,11 @@ pub fn layout_rows(
             Sort::Size => y.size.cmp(&x.size),
         })
     });
+    let healthy = |i: usize| !warns[i] && releases[i].seeders >= SEED_FLOOR;
     let best = rows
         .iter()
-        .position(|&i| !warns[i] && releases[i].seeders >= SEED_FLOOR)
+        .position(|&i| healthy(i) && !is_batch(&releases[i]))
+        .or_else(|| rows.iter().position(|&i| healthy(i)))
         .map(|at| {
             let best = rows.remove(at);
             rows.insert(0, best);
@@ -218,11 +299,11 @@ pub fn choose_up_next(
             change: true,
         });
     }
-    let (batch, res) = settle(releases, false, 1);
+    let (scope, res) = settle(releases, Scope::Episode, 1);
     let rows = layout_rows(
         releases,
         &warns,
-        batch,
+        scope,
         res,
         false,
         false,
@@ -257,4 +338,27 @@ pub fn same_source(
             let r = &releases[i];
             (!is_batch(r), r.resolution == resolution, r.seeders)
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_batch_range_is_read_from_the_title() {
+        assert_eq!(batch_range("[MTBB] Show - 01-12 (1080p)"), Some((1, 12)));
+        assert_eq!(batch_range("Show 13 ~ 24 [BD 1080p]"), Some((13, 24)));
+        assert_eq!(batch_range("Show (Season 1) [1080p][x265]"), None);
+        assert_eq!(batch_range("Show 2019-2020"), None);
+        assert_eq!(batch_range("Show 12-01"), None);
+    }
+
+    #[test]
+    fn the_picker_tab_survives_a_round_trip() {
+        for scope in [Scope::All, Scope::Episode, Scope::Batch] {
+            assert_eq!(Scope::from_id(scope.id()), scope);
+            assert_eq!(Scope::from_index(scope.index()), scope);
+        }
+        assert_eq!(Scope::from_id("garbage"), Scope::All);
+    }
 }

@@ -19,6 +19,7 @@ pub enum Screen {
     Keyboard,
     Theme,
     SignInStep,
+    Onboarding,
     Timezone,
     ExtensionSource,
     ExtensionChoice,

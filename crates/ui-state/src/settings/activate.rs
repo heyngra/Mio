@@ -27,7 +27,14 @@ impl SettingsState {
                 Some(Outcome::PrefsChanged)
             }
             Item::TitleLanguage => {
-                prefs.romaji_titles = !prefs.romaji_titles;
+                prefs.titles = crate::prefs::cycle(
+                    &mio_anilist::TitleLanguage::ALL,
+                    mio_anilist::TitleLanguage::ALL
+                        .iter()
+                        .position(|t| *t == prefs.titles)
+                        .unwrap_or(0),
+                    1,
+                );
                 Some(Outcome::PrefsChanged)
             }
             Item::DimIdle => {
