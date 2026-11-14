@@ -89,6 +89,10 @@ pub const COMMANDS: &[Command] = &[
         "key CHORD... [--repeat N]",
         "e.g. down, ret, esc, ctrl+a, playpause",
     ),
+    steer(
+        "pad BUTTON...",
+        "virtual gamepad: a b x y lb rb lt rt start select up down left right",
+    ),
     steer("type TEXT", "typed through the app, any layout"),
     steer(
         "click X Y|LABEL [--right] [--double]",

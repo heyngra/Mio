@@ -1,0 +1,84 @@
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Icon } from "icon.slint";
+import { PadGlyph, PadHint } from "../pad.slint";
+
+component Glyph inherits Rectangle {
+    in property <PadGlyph> glyph;
+    width: root.glyph.face ? 32px : max(32px, label.preferred-width + 16px);
+    height: 32px;
+    border-radius: root.glyph.face ? 16px : 8px;
+    background: root.glyph.tone == 1 ? #3fb950 : root.glyph.tone == 2 ? #f85149 : root.glyph.tone == 3 ? #388bfd : root.glyph.tone == 4 ? #d29922 : root.glyph.tone == 5 ? #db61a2 : Theme.surface-3;
+    label := Text {
+        text: root.glyph.text;
+        color: root.glyph.tone == 0 ? Theme.text : #ffffff;
+        font-size: 14px;
+        font-weight: 800;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        visible: root.glyph.shape == 0;
+    }
+    if root.glyph.shape > 0: Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        source: root.glyph.shape == 1 ? Icons.x : root.glyph.shape == 2 ? Icons.circle : root.glyph.shape == 3 ? Icons.square : Icons.triangle;
+        tint: #ffffff;
+        size: 16px;
+    }
+}
+
+export component ControllerHints inherits Rectangle {
+    in property <[PadHint]> hints;
+    in property <string> controller;
+    height: 64px;
+    background: Theme.bg.with-alpha(0.94);
+    TouchArea { }
+    Rectangle {
+        y: 0px;
+        height: 1px;
+        background: Theme.line;
+    }
+    HorizontalLayout {
+        padding-left: 40px;
+        padding-right: 32px;
+        spacing: 28px;
+        for hint in root.hints: HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            for g in hint.glyphs: VerticalLayout {
+                alignment: center;
+                Glyph {
+                    glyph: g;
+                }
+            }
+            Text {
+                text: hint.label;
+                color: Theme.dim;
+                font-size: Theme.font;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    source: Icons.gamepad-2;
+                    tint: Theme.dim;
+                    size: 20px;
+                }
+            }
+            Text {
+                text: root.controller;
+                color: Theme.dim;
+                font-size: Theme.font;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+        }
+    }
+}

@@ -2,7 +2,7 @@ pub(crate) use mio_ui_view::*;
 
 pub(crate) use mio_ui_state::{
     browser, buttons, calendar, ext_page, find, fmt, gesture, grid, home, library, library_pick,
-    nav, onboarding, overlays, rematch, rows, screen, series, settings, sleep, speed, status,
+    nav, onboarding, overlays, pad, rematch, rows, screen, series, settings, sleep, speed, status,
     stream, thumbs, torrent_prefs, tracks, tune, updates, wifi_screen, zone_search,
 };
 

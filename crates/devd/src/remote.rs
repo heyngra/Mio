@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use mio_dev::http::{Request, respond_error, respond_json};
 use serde_json::{Value, json};
 
-use crate::uinput::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Devices, key_code, output_size};
+use crate::uinput::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Devices, key_code, output_size, pad_code};
 use crate::{Daemon, Tls};
 
 const MAX_UPLOAD: usize = 512 << 20;
@@ -182,6 +182,18 @@ impl Daemon {
                         }
                         sleep(Duration::from_millis(40));
                     }
+                    Ok(())
+                })
+                .map_err(io);
+        }
+        if let Some(name) = step["pad"].as_str() {
+            let code = pad_code(name).ok_or(format!("unknown pad button {name}"))?;
+            return self
+                .devices(|d| {
+                    d.pad(code, true)?;
+                    sleep(Duration::from_millis(40));
+                    d.pad(code, false)?;
+                    sleep(Duration::from_millis(60));
                     Ok(())
                 })
                 .map_err(io);

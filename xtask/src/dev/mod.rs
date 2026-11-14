@@ -167,6 +167,7 @@ pub(crate) fn dispatch(ctx: &Ctx, words: &[&str]) -> Result<(), String> {
         ["faults", args @ ..] => watch::faults(ctx, args),
         ["control", what] => control(host, what),
         ["key", opts @ ..] => steered(ctx, key(host, opts)),
+        ["pad", buttons @ ..] => steered(ctx, pad(host, buttons)),
         ["type", text @ ..] => steered(
             ctx,
             steps(host, vec![serde_json::json!({ "type": text.join(" ") })]),

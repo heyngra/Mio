@@ -4,7 +4,7 @@ import { Icons } from "../../../crates/ui-view/ui/icons.slint";
 import { Rail, RailItem } from "../../../crates/ui-view/ui/shell/rail.slint";
 import { Status } from "../../../crates/ui-view/ui/shell/status.slint";
 import { HomeScreen } from "../../../crates/ui-view/ui/browse/home.slint";
-import { ControllerHints } from "../components/controller-hints.slint";
+import { ControllerHints } from "../../../crates/ui-view/ui/components/controller-hints.slint";
 
 export component Preview inherits Window {
     background: Theme.bg;
@@ -225,7 +225,14 @@ export component Preview inherits Window {
         x: 92px;
         y: 800px;
         width: 1444px;
-        height: 64px;
+        controller: "Xbox controller";
+        hints: [
+            { glyphs: [{ text: "A", tone: 1, face: true }], label: "Play" },
+            { glyphs: [{ text: "B", tone: 2, face: true }], label: "Back" },
+            { glyphs: [{ text: "Y", tone: 4, face: true }], label: "Search" },
+            { glyphs: [{ text: "X", tone: 3, face: true }], label: "Details" },
+            { glyphs: [{ text: "LB" }, { text: "RB" }], label: "Switch section" },
+        ];
     }
 
     status-bar := Rectangle {

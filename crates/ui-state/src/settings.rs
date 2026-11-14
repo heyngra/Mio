@@ -32,6 +32,7 @@ pub struct SettingsState {
     bt: Option<(usize, usize)>,
     bt_missing: bool,
     dev: Option<usize>,
+    gamepads: usize,
     updates: crate::updates::Shape,
     pub licences: bool,
 }
@@ -117,6 +118,7 @@ mod tests {
             system: &NO_SYSTEM,
             updates: &NO_UPDATES,
             vpn: &NO_VPN,
+            gamepads: &[],
         }
     }
 
@@ -1025,6 +1027,38 @@ mod tests {
         assert_eq!(
             state.activate(second, &mut prefs),
             Some(Outcome::Action(Action::ForgetPairing(1)))
+        );
+    }
+
+    #[test]
+    fn input_page_lists_connected_gamepads() {
+        let prefs = Prefs::default();
+        let mut state = SettingsState::new(false, false);
+        let input = Category::ALL
+            .iter()
+            .position(|c| *c == Category::Input)
+            .unwrap();
+        state.select_category(input);
+        let page = state.page(&view(&prefs, &[]));
+        assert_eq!(state.items, [Item::Keyboard, Item::NoGamepad]);
+        assert_eq!(page.groups[1].title, "GAMEPADS");
+        assert_eq!(page.groups[1].rows[0].title, "No gamepad connected");
+        let pads = [
+            ("Xbox Wireless Controller".to_owned(), "Xbox controller"),
+            ("DualSense".to_owned(), "PlayStation controller"),
+        ];
+        let page = state.page(&SettingsView {
+            gamepads: &pads,
+            ..view(&prefs, &[])
+        });
+        assert_eq!(
+            state.items,
+            [Item::Keyboard, Item::Gamepad(0), Item::Gamepad(1)]
+        );
+        let row = &page.groups[1].rows[1];
+        assert_eq!(
+            (row.title.as_str(), row.value.as_str()),
+            ("DualSense", "PlayStation controller")
         );
     }
 }

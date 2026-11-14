@@ -16,6 +16,7 @@ pub mod library_pick;
 pub mod nav;
 pub mod onboarding;
 pub mod overlays;
+pub mod pad;
 pub mod prefs;
 pub mod rematch;
 pub mod rows;

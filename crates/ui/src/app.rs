@@ -50,6 +50,7 @@ mod extensionsui;
 mod field;
 mod findui;
 mod fixmatch;
+mod gamepad;
 mod latest;
 mod libmenu;
 mod listhome;
@@ -494,6 +495,7 @@ pub struct App {
     aliases: Arc<mio_store::AliasStore>,
     accounts: accountsui::AccountsState,
     vpn: vpn::VpnUi,
+    pads: gamepad::Gamepads,
 }
 
 fn log_ui() -> bool {
@@ -801,6 +803,7 @@ impl App {
 
     fn show_screen(&mut self) {
         self.bt_discovery();
+        self.sync_hints();
         if !matches!(
             self.screen,
             Screen::Search | Screen::Shows | Screen::Schedule
@@ -1149,22 +1152,23 @@ impl App {
         if self.ignore_input {
             return true;
         }
-        if let Some(ui) = self.ui() {
-            ui.global::<crate::Focus>().set_visible(true);
-        }
+        self.show_focus(false);
+        self.dispatch(input);
+        true
+    }
+
+    fn dispatch(&mut self, input: Input) {
         if self.input_modals(input) {
-            return true;
+            return;
         }
         if self.screen == Screen::Player {
-            let action = self.input_player(input);
-            if let Some(action) = action {
+            if let Some(action) = self.input_player(input) {
                 self.handle(action);
             }
-            return true;
+            return;
         }
         let action = self.input_list(input);
         self.after_action(action);
-        true
     }
 
     fn input_list(&mut self, input: Input) -> Option<Action> {

@@ -1,3 +1,5 @@
+use slint::ComponentHandle;
+
 use super::App;
 use super::{cardmenu, fixmatch, libmenu, picker};
 use crate::input::Input;
@@ -41,6 +43,21 @@ const PRIORITY: [Layer; 10] = [
 ];
 
 impl App {
+    pub(super) fn modal_open(&self) -> bool {
+        self.overlays.has_modal()
+            || self.modals.picker.is_some()
+            || self
+                .ui()
+                .is_some_and(|ui| ui.global::<crate::Notes>().get_open())
+            || self.modals.status_facet.is_some()
+            || self.accounts.menu.is_some()
+            || self.accounts.edit.is_some()
+            || self.modals.card_menu.is_some()
+            || self.modals.library_menu.is_some()
+            || self.modals.fix.is_some()
+            || self.sheet() != crate::OverlayKind::None
+    }
+
     pub(super) fn input_modals(&mut self, input: Input) -> bool {
         PRIORITY.into_iter().any(|layer| match layer {
             Layer::Dialog => self.input_modal(input),

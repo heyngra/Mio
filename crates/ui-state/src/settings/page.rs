@@ -22,7 +22,13 @@ pub(super) fn groups_of(
     (networks, wifi, vpn): (usize, Option<bool>, usize),
     has_ethernet: bool,
     extensions: (usize, usize),
-    (outputs, bt, bt_missing, dev): (usize, Option<(usize, usize)>, bool, Option<usize>),
+    (outputs, bt, bt_missing, dev, gamepads): (
+        usize,
+        Option<(usize, usize)>,
+        bool,
+        Option<usize>,
+        usize,
+    ),
 ) -> Vec<(&'static str, Vec<Item>)> {
     match category {
         Category::Appearance => {
@@ -123,7 +129,17 @@ pub(super) fn groups_of(
             rows.push(Item::Forget);
             vec![("", rows)]
         }
-        Category::Input => vec![("", vec![Item::Keyboard])],
+        Category::Input => vec![
+            ("", vec![Item::Keyboard]),
+            (
+                "GAMEPADS",
+                if gamepads == 0 {
+                    vec![Item::NoGamepad]
+                } else {
+                    (0..gamepads).map(Item::Gamepad).collect()
+                },
+            ),
+        ],
         Category::About => vec![
             (
                 "",
@@ -288,6 +304,7 @@ impl SettingsState {
             bt: None,
             bt_missing: false,
             dev: None,
+            gamepads: 0,
             updates: Shape::default(),
             licences: false,
         };
@@ -361,7 +378,13 @@ impl SettingsState {
             (self.networks, self.wifi_radio, self.vpn),
             self.has_ethernet,
             (self.extensions, self.repositories),
-            (self.outputs, self.bt, self.bt_missing, self.dev),
+            (
+                self.outputs,
+                self.bt,
+                self.bt_missing,
+                self.dev,
+                self.gamepads,
+            ),
         )
         .into_iter()
         .filter(|(_, items)| !items.is_empty())
@@ -414,6 +437,7 @@ impl SettingsState {
             .then_some((view.bluetooth.paired.len(), view.bluetooth.found.len()));
         self.bt_missing = !view.bluetooth.firmware_missing.is_empty();
         self.dev = view.developer.then_some(view.dev_paired.len());
+        self.gamepads = view.gamepads.len();
         self.updates = Shape {
             buttons: view.updates.card.buttons(),
             updatable: view.updates.updatable,
@@ -829,6 +853,17 @@ impl SettingsState {
                 title: "Keyboard layout".into(),
                 value: view.layout.into(),
                 chevron: true,
+                ..row
+            },
+            Item::Gamepad(i) => PageRow {
+                icon: "gamepad-2",
+                title: view.gamepads[i].0.clone(),
+                value: view.gamepads[i].1.into(),
+                ..row
+            },
+            Item::NoGamepad => PageRow {
+                icon: "gamepad-2",
+                title: "No gamepad connected".into(),
                 ..row
             },
             Item::Folders => PageRow {

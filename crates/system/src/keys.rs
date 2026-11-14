@@ -1,3 +1,5 @@
+use crate::pad::PadEvent;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MediaKey {
     BrightnessUp,
@@ -67,11 +69,17 @@ mod evdev {
     use std::io::Read;
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::path::Path;
+    use std::sync::atomic::{AtomicU32, Ordering};
 
     use super::{KeySource, MediaKey, media_key, source_of};
+    use crate::pad::reader::{
+        ABS_RX, ABS_RZ, ABS_X, ABS_Y, ABS_Z, BTN_SOUTH, Range, Ranges, Reader,
+    };
+    use crate::pad::{Family, PadInfo};
 
     const EVENT: usize = 2 * std::mem::size_of::<libc::c_long>() + 8;
     const EV_KEY: u16 = 1;
+    const EV_ABS: u16 = 3;
     const DIR: &str = "/dev/input";
 
     fn ioc_read(nr: u64, size: usize) -> u64 {
@@ -94,25 +102,88 @@ mod evdev {
         String::from_utf8_lossy(&buf[..end]).into_owned()
     }
 
-    fn bus(file: &File) -> u16 {
+    fn id(file: &File) -> [u16; 4] {
         let mut id = [0u16; 4];
         let n = unsafe { libc::ioctl(file.as_raw_fd(), ioc_read(0x02, 8) as _, id.as_mut_ptr()) };
-        if n < 0 { 0 } else { id[0] }
+        if n < 0 { [0; 4] } else { id }
+    }
+
+    fn has_bit(file: &File, kind: u16, code: u16) -> bool {
+        let mut bits = [0u8; 96];
+        let n = unsafe {
+            libc::ioctl(
+                file.as_raw_fd(),
+                ioc_read(0x20 + u64::from(kind), bits.len()) as _,
+                bits.as_mut_ptr(),
+            )
+        };
+        let at = usize::from(code / 8);
+        n > 0 && at < bits.len() && bits[at] & (1 << (code % 8)) != 0
+    }
+
+    fn range(file: &File, code: u16) -> Option<Range> {
+        if !has_bit(file, EV_ABS, code) {
+            return None;
+        }
+        let mut info = [0i32; 6];
+        let n = unsafe {
+            libc::ioctl(
+                file.as_raw_fd(),
+                ioc_read(0x40 + u64::from(code), 24) as _,
+                info.as_mut_ptr(),
+            )
+        };
+        if n < 0 {
+            return None;
+        }
+        Range::new(info[1], info[2])
+    }
+
+    pub(super) struct Pad {
+        pub(super) info: PadInfo,
+        pub(super) reader: Reader,
     }
 
     pub(super) struct Device {
         pub(super) file: File,
         pub(super) path: String,
         pub(super) source: KeySource,
+        pub(super) pad: Option<Pad>,
+    }
+
+    fn pad(file: &File, name: &str, vendor: u16) -> Option<Pad> {
+        static NEXT: AtomicU32 = AtomicU32::new(1);
+        if !has_bit(file, EV_KEY, BTN_SOUTH) {
+            return None;
+        }
+        let analog_triggers = has_bit(file, EV_ABS, ABS_RX);
+        let trigger = |code| range(file, code).filter(|_| analog_triggers);
+        Some(Pad {
+            info: PadInfo {
+                id: NEXT.fetch_add(1, Ordering::Relaxed),
+                name: name.trim().to_owned(),
+                family: Family::of(vendor, name),
+            },
+            reader: Reader::new(Ranges {
+                x: range(file, ABS_X),
+                y: range(file, ABS_Y),
+                lt: trigger(ABS_Z),
+                rt: trigger(ABS_RZ),
+            }),
+        })
     }
 
     pub(super) fn open(path: &Path) -> Option<Device> {
         let file = File::open(path).ok()?;
-        let source = source_of(&string(&file, 0x06), &string(&file, 0x08), bus(&file));
+        let name = string(&file, 0x06);
+        let [bus, vendor, ..] = id(&file);
+        let source = source_of(&name, &string(&file, 0x08), bus);
+        let pad = pad(&file, &name, vendor);
         Some(Device {
             file,
             path: path.to_string_lossy().into_owned(),
             source,
+            pad,
         })
     }
 
@@ -164,9 +235,9 @@ mod evdev {
         names
     }
 
-    pub(super) fn read_keys(device: &Device, mut on_key: impl FnMut(MediaKey)) -> bool {
+    pub(super) fn read_events(file: &File, mut each: impl FnMut(u16, u16, i32)) -> bool {
         let mut buf = [0u8; EVENT * 32];
-        let Ok(len) = (&device.file).read(&mut buf) else {
+        let Ok(len) = (&*file).read(&mut buf) else {
             return false;
         };
         for event in buf[..len].as_chunks::<EVENT>().0 {
@@ -175,28 +246,40 @@ mod evdev {
             let code = u16::from_ne_bytes([event[at + 2], event[at + 3]]);
             let value =
                 i32::from_ne_bytes([event[at + 4], event[at + 5], event[at + 6], event[at + 7]]);
-            if kind != EV_KEY || value == 0 {
-                continue;
-            }
-            if let Some(key) = media_key(code)
-                && (value == 1 || key.repeats())
-            {
-                on_key(key);
-            }
+            each(kind, code, value);
         }
         true
+    }
+
+    pub(super) fn media(kind: u16, code: u16, value: i32) -> Option<MediaKey> {
+        if kind != EV_KEY || value == 0 {
+            return None;
+        }
+        media_key(code).filter(|key| value == 1 || key.repeats())
     }
 }
 
 #[cfg(target_os = "linux")]
-pub fn watch(on_key: impl Fn(MediaKey, &KeySource) + Send + 'static) -> anyhow::Result<()> {
+pub fn watch(
+    on_key: impl Fn(MediaKey, &KeySource) + Send + 'static,
+    on_pad: impl Fn(PadEvent) + Send + 'static,
+) -> anyhow::Result<()> {
     use std::os::fd::AsRawFd;
+    use std::time::Instant;
+
+    use crate::pad::reader::Repeat;
 
     let inotify = evdev::watch_dir()?;
     let mut devices = evdev::devices()?;
     std::thread::Builder::new()
         .name("mio-keys".into())
         .spawn(move || {
+            let mut repeat = Repeat::default();
+            for device in &devices {
+                if let Some(pad) = &device.pad {
+                    on_pad(PadEvent::Connected(pad.info.clone()));
+                }
+            }
             loop {
                 let mut fds: Vec<libc::pollfd> = std::iter::once(inotify.as_raw_fd())
                     .chain(devices.iter().map(|d| d.file.as_raw_fd()))
@@ -206,32 +289,51 @@ pub fn watch(on_key: impl Fn(MediaKey, &KeySource) + Send + 'static) -> anyhow::
                         revents: 0,
                     })
                     .collect();
-                let n = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, -1) };
+                let wait = repeat
+                    .wait(Instant::now())
+                    .map_or(-1, |d| i32::try_from(d.as_millis()).unwrap_or(i32::MAX));
+                let n = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, wait) };
                 if n < 0 {
                     if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
                         continue;
                     }
                     return;
                 }
+                let now = Instant::now();
+                if let Some((pad, family, button)) = repeat.due(now) {
+                    on_pad(PadEvent::Button {
+                        pad,
+                        family,
+                        button,
+                        pressed: true,
+                        repeat: true,
+                    });
+                }
                 let mut gone = Vec::new();
-                for (i, device) in devices.iter().enumerate() {
+                for (i, device) in devices.iter_mut().enumerate() {
                     let revents = fds[i + 1].revents;
                     let broken = revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0;
                     if broken
                         || (revents & libc::POLLIN != 0
-                            && !evdev::read_keys(device, |key| on_key(key, &device.source)))
+                            && !read_device(device, &mut repeat, now, &on_key, &on_pad))
                     {
                         gone.push(i);
                     }
                 }
                 for i in gone.into_iter().rev() {
-                    devices.swap_remove(i);
+                    if let Some(pad) = devices.swap_remove(i).pad {
+                        repeat.forget(pad.info.id);
+                        on_pad(PadEvent::Disconnected(pad.info.id));
+                    }
                 }
                 if fds[0].revents & libc::POLLIN != 0 {
                     for path in evdev::created(&inotify) {
                         if !devices.iter().any(|d| d.path == path)
                             && let Some(device) = evdev::open(std::path::Path::new(&path))
                         {
+                            if let Some(pad) = &device.pad {
+                                on_pad(PadEvent::Connected(pad.info.clone()));
+                            }
                             devices.push(device);
                         }
                     }
@@ -241,9 +343,41 @@ pub fn watch(on_key: impl Fn(MediaKey, &KeySource) + Send + 'static) -> anyhow::
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+fn read_device(
+    device: &mut evdev::Device,
+    repeat: &mut crate::pad::reader::Repeat,
+    now: std::time::Instant,
+    on_key: &impl Fn(MediaKey, &KeySource),
+    on_pad: &impl Fn(PadEvent),
+) -> bool {
+    let source = &device.source;
+    let pad = &mut device.pad;
+    evdev::read_events(&device.file, |kind, code, value| {
+        if let Some(key) = evdev::media(kind, code, value) {
+            on_key(key, source);
+        }
+        let Some(pad) = pad.as_mut() else { return };
+        let (id, family) = (pad.info.id, pad.info.family);
+        pad.reader.feed(kind, code, value, |button, pressed| {
+            repeat.press(id, family, button, pressed, now);
+            on_pad(PadEvent::Button {
+                pad: id,
+                family,
+                button,
+                pressed,
+                repeat: false,
+            });
+        });
+    })
+}
+
 #[cfg(not(target_os = "linux"))]
-pub fn watch(_on_key: impl Fn(MediaKey, &KeySource) + Send + 'static) -> anyhow::Result<()> {
-    anyhow::bail!("media keys are only read on Linux")
+pub fn watch(
+    _on_key: impl Fn(MediaKey, &KeySource) + Send + 'static,
+    _on_pad: impl Fn(PadEvent) + Send + 'static,
+) -> anyhow::Result<()> {
+    anyhow::bail!("input devices are only read on Linux")
 }
 
 #[cfg(test)]

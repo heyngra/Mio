@@ -12,6 +12,7 @@ pub mod machine;
 mod net;
 #[cfg(target_os = "linux")]
 mod netlink;
+pub mod pad;
 mod power;
 pub mod stick;
 pub mod timezone;
