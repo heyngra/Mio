@@ -2,6 +2,7 @@ import { Theme, Focus } from "../theme.slint";
 import { PopupSheet } from "../components/popup.slint";
 import { Icon } from "../components/icon.slint";
 import { Icons } from "../icons.slint";
+import { Pad } from "../pad.slint";
 
 export global Picker {
     in property <bool> open;
@@ -16,7 +17,7 @@ export global Picker {
 export component PickerSheet inherits PopupSheet {
     private property <length> row-h: 52px;
     card-w: min(420px, root.width - 2 * Theme.pad);
-    card-h: min(root.height - 80px, 72px + Picker.items.length * root.row-h + 16px);
+    card-h: min(root.height - (Pad.active ? 160px : 80px), 72px + Picker.items.length * root.row-h + 16px);
     card-clip: true;
     dismiss => {
         Picker.close();
@@ -67,12 +68,18 @@ export component PickerSheet inherits PopupSheet {
         }
     }
     private property <int> focused: Picker.focused;
-    changed focused => {
-        if self.focused * root.row-h < -list.content-y {
-            list.content-y = -self.focused * root.row-h;
-        } else if (self.focused + 1) * root.row-h > -list.content-y + list.height {
-            list.content-y = -((self.focused + 1) * root.row-h - list.height);
+    function reveal() {
+        if root.focused * root.row-h < -list.content-y {
+            list.content-y = -root.focused * root.row-h;
+        } else if (root.focused + 1) * root.row-h > -list.content-y + list.height {
+            list.content-y = -((root.focused + 1) * root.row-h - list.height);
         }
+    }
+    init => {
+        root.reveal();
+    }
+    changed focused => {
+        root.reveal();
     }
 }
 

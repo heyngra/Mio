@@ -1,5 +1,5 @@
 use super::super::App;
-use crate::browser::{BrowserState, Location, folder_meta, video_meta};
+use crate::browser::{BrowserState, Location, Tool, folder_meta, video_meta};
 use crate::icons::icon;
 use crate::input::{Input, Key};
 use crate::screen::{Action, Screen};
@@ -43,7 +43,10 @@ impl App {
         let Some(browser) = &self.browser else { return };
         let b = ui.global::<Browse>();
         let here = browser.current_dir();
-        let focused = |i: usize| browser.location == Location::Places && i == browser.nav.index();
+        let tool = browser.tool();
+        let focused = |i: usize| {
+            browser.location == Location::Places && tool.is_none() && i == browser.nav.index()
+        };
         let drives: Vec<DriveData> = browser
             .places
             .iter()
@@ -119,14 +122,10 @@ impl App {
             drives: ModelRc::new(VecModel::from(drives)),
             crumbs: ModelRc::new(VecModel::from(crumbs)),
             rows: ModelRc::new(VecModel::from(rows)),
-            selected: browser.nav.index() as i32,
+            selected: tool.map_or(browser.nav.index() as i32, |_| -1),
             places: browser.location == Location::Places,
-            picking: matches!(
-                browser.mode,
-                crate::screen::BrowseMode::PickTorrent
-                    | crate::screen::BrowseMode::PickKey
-                    | crate::screen::BrowseMode::PickVpn
-            ),
+            picking: browser.picking(),
+            tool: tool.is_some(),
         });
     }
 
@@ -253,14 +252,22 @@ impl App {
             .as_ref()
             .is_some_and(|b| b.location == Location::Places);
         if let Some(browser) = &mut self.browser {
-            let moved = match (places, input.key) {
-                (true, Key::Left) => browser.nav.up(),
-                (true, Key::Right) => browser.nav.down(),
-                _ => browser.nav.apply(input),
-            };
-            if moved {
+            if browser.step(input) {
                 self.sync_files();
                 return None;
+            }
+            if let Some(tool) = browser.tool() {
+                match input.key {
+                    Key::Enter | Key::Space => {
+                        match tool {
+                            Tool::AddFolder => self.files_add_folder(),
+                            Tool::Refresh => self.files_refresh(),
+                        }
+                        return None;
+                    }
+                    Key::Escape | Key::Backspace => {}
+                    _ => return None,
+                }
             }
         }
         let index = self.browser.as_ref().map_or(0, |b| b.nav.index());
@@ -362,7 +369,7 @@ impl App {
             .as_mut()
             .filter(|b| b.location == Location::Places)
         {
-            browser.nav.select(index);
+            browser.select(index);
         }
         self.sync_files();
         match drive_menu {
@@ -400,7 +407,7 @@ impl App {
         let Some(browser) = &mut self.browser else {
             return;
         };
-        browser.nav.select(index);
+        browser.select(index);
         let action = browser.activate(index);
         self.after_action(action);
     }

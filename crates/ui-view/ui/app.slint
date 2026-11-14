@@ -87,6 +87,7 @@ export component AppWindow inherits Window {
 
     in property <string> list-title;
     in property <[string]> toolbar;
+    in property <int> toolbar-focus: -1;
     in property <[RowData]> rows;
     in property <int> selected: 0;
     in property <string> note;
@@ -108,6 +109,10 @@ export component AppWindow inherits Window {
 
     init => {
         keys.focus();
+        Theme.window-h = self.height;
+    }
+    changed height => {
+        Theme.window-h = self.height;
     }
 
 
@@ -138,8 +143,9 @@ export component AppWindow inherits Window {
             }
             Rectangle {
                 x: root.rail-visible ? 92px : 0px;
+                y: 0px;
                 width: parent.width - self.x;
-                height: parent.height;
+                height: parent.height - (Pad.active && Pad.hints.length > 0 && !Pad.keyboard ? 64px : 0px);
                 if root.view == ScreenView.home: HomeScreen {
                     width: parent.width;
                     height: parent.height;
@@ -282,6 +288,7 @@ export component AppWindow inherits Window {
                     selected: Browse.files.selected;
                     places: Browse.files.places;
                     picking: Browse.files.picking;
+                    tool: Browse.files.tool;
                     drive(i) => {
                         Browse.files-drive(i);
                     }
@@ -443,6 +450,7 @@ export component AppWindow inherits Window {
                 if root.view == ScreenView.timezone: TimezonePage {
                     width: parent.width;
                     height: parent.height;
+                    osk: root.osk-visible;
                 }
                 if root.view == ScreenView.onboarding: OnboardingScreen {
                     width: parent.width;
@@ -462,6 +470,7 @@ export component AppWindow inherits Window {
                         spacing: Theme.gap;
                         for label[i] in root.toolbar: Button {
                             text: label;
+                            focused: i == root.toolbar-focus;
                             clicked => {
                                 root.toolbar-clicked(i);
                             }
@@ -963,7 +972,7 @@ export component AppWindow inherits Window {
         }
         if Pad.active && Pad.hints.length > 0: ControllerHints {
             x: root.rail-visible && !root.player-screen ? 92px : 0px;
-            y: parent.height - self.height - (Pad.keyboard ? 412.8px : root.player-screen && Player.controls ? 148.9px : 0px);
+            y: parent.height - self.height - (Pad.keyboard ? Theme.osk-h : root.player-screen && Player.controls && !Player.speed-open && !Player.sleep-open ? 148.9px : 0px);
             width: parent.width - self.x;
             hints: Pad.hints;
             controller: Pad.controller;

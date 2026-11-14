@@ -6,6 +6,21 @@ key esc
 until "!text:Keep awake"
 tap Network
 until "text:Keep awake"
+key right ret
+expect screen=Home "text:Keep awake"
+key ret left down up ret
+until screen=Settings !modal
+key esc
+key esc
+until screen=Home
+tap Network
+until "text:Keep awake"
+key down down ret
+until "text:Volume boost" "!text:Keep awake"
+key esc
+until "!text:Volume boost" !modal
+tap Network
+until "text:Keep awake"
 tap 1000 60
 until "!text:Keep awake" screen=Home
 tap Sound

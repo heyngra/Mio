@@ -1,0 +1,47 @@
+# Night light: settings rows with keys and the pad, custom hours, quick settings tile: cargo x dev run image/flows/nightlight.flow
+expect up screen=Home !modal
+tap Settings
+until screen=Settings
+tap Appearance
+until "text:Night light" text:Warmth text:Schedule
+key down down down down
+key ret
+pad a
+pad down
+pad left left left left left left left left left left
+until text:10%
+pad right
+until text:20%
+key right right right
+until text:50%
+pad down a
+until "text:Custom hours"
+pad down a
+until text:Back
+pad down
+until text:From text:Back
+pad a
+until text:Cancel
+pad down a
+until text:Back
+pad down
+until text:To
+pad a
+until text:Cancel
+pad b
+until text:Back
+pad up up a
+until "text:Custom hours"
+pad up a
+until "!text:From"
+pad start
+until "text:Keep awake"
+pad down a
+pad a
+pad b
+until screen=Settings !modal
+key esc
+key esc
+until screen=Home
+crashes
+logs --since last --errors

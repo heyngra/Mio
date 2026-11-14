@@ -25,7 +25,7 @@ export component AddTorrentModal inherits Rectangle {
     }
     DialogCard {
         x: (parent.width - self.width) / 2;
-        y: root.osk ? max(16px, parent.height - Theme.osk-h - self.height - 16px) : (parent.height - self.height) / 2;
+        y: root.osk ? Theme.above-osk(parent.height, self.height, self.height) : (parent.height - self.height) / 2;
         width: 640px;
         height: 395.2px;
         border-width: 1px;

@@ -118,6 +118,7 @@ export component OnboardingFrame inherits Rectangle {
     callback step-picked(int);
     callback blank-clicked();
     in property <[string]> labels: ["Language", "Keyboard", "Wi-Fi", "Theme", "Accounts"];
+    private property <bool> compact: root.raised && 20px + 28px + root.panel-height > root.height - Theme.osk-h;
     background: Theme.bg;
     TouchArea {
         clicked => {
@@ -126,10 +127,10 @@ export component OnboardingFrame inherits Rectangle {
     }
     VerticalLayout {
         x: (parent.width - 760px) / 2;
-        y: root.raised ? 20px : (parent.height - (root.panel-height + 28px)) / 2;
+        y: root.compact ? 16px : root.raised ? 20px : (parent.height - (root.panel-height + 28px)) / 2;
         width: 760px;
         spacing: 20px;
-        VerticalLayout {
+        if !root.compact: VerticalLayout {
             height: 8px;
             HorizontalLayout {
                 height: 8px;

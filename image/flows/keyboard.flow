@@ -1,0 +1,42 @@
+# On-screen keyboard: modal buttons stay above it at any screen size: cargo x dev run image/flows/keyboard.flow
+expect up screen=Home !modal
+tap Torrents
+until screen=Torrents
+tap "Add torrent"
+until "text:Magnet link"
+tap "Magnet link"
+until text:Hide text:Done
+tap Cancel
+until "!text:Magnet link" !modal
+tap Settings
+until screen=Settings
+tap Extensions
+tap "Add repository"
+until "text:Type the address"
+pad a
+until text:Hide
+tap Cancel
+until "!text:Type the address" !modal
+tap Files
+until screen=Browser
+tap "Add network share"
+until text:ADDRESS text:Connect
+pad a
+until text:Hide
+pad b
+until !text:Hide text:ADDRESS
+pad a
+until text:Hide
+tap Cancel
+until !text:ADDRESS !modal
+tap Settings
+until screen=Settings
+tap "Storage & stick"
+until "text:Library folders"
+tap "Library folders"
+until screen=Folders "text:Add folder"
+key up right ret
+until screen=Browser
+tap Home
+until screen=Home
+logs --since last --errors

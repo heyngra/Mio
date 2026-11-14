@@ -5,6 +5,7 @@ use slint::{ComponentHandle, Image, ModelRc, VecModel};
 
 use super::{App, with_app};
 use crate::calendar;
+use crate::grid::rows_step;
 use crate::icons::icon;
 use crate::input::{Input, Key};
 use crate::screen::{Action, Screen};
@@ -24,6 +25,7 @@ const EJECT: i32 = 102;
 const SLEEP: i32 = 103;
 const RESTART: i32 = 104;
 const POWER_OFF: i32 = 105;
+const CLEAR_NOTES: i32 = 106;
 
 const BT_DEVICES: i32 = 3;
 
@@ -98,27 +100,48 @@ impl App {
         }
     }
 
-    fn quick_stops(&self) -> Vec<i32> {
-        let mut stops = Vec::new();
+    fn quick_rows(&self) -> Vec<Vec<i32>> {
+        let mut tiles = Vec::new();
         if self.has_wifi_tile() {
-            stops.push(WIFI_TILE);
+            tiles.push(WIFI_TILE);
         }
         if self.vpn.profiles.active().is_some() {
-            stops.push(VPN_TILE);
+            tiles.push(VPN_TILE);
         }
         if self.bt_tile().is_some() {
-            stops.push(BT_TILE);
+            tiles.push(BT_TILE);
         }
-        stops.extend([KEEP_AWAKE, NIGHT_LIGHT]);
+        tiles.extend([KEEP_AWAKE, NIGHT_LIGHT]);
+        let mut rows: Vec<Vec<i32>> = tiles.chunks(2).map(<[i32]>::to_vec).collect();
         if self.energy.backlight.is_some() {
-            stops.push(BRIGHTNESS);
+            rows.push(vec![BRIGHTNESS]);
         }
-        stops.push(VOLUME);
+        rows.push(vec![VOLUME]);
         if self.data.on_stick() {
-            stops.push(EJECT);
+            rows.push(vec![EJECT]);
         }
-        stops.extend([SLEEP, RESTART, POWER_OFF]);
-        stops
+        rows.push(vec![SLEEP, RESTART, POWER_OFF]);
+        if !self.overlays.notes().is_empty() {
+            rows.push(vec![CLEAR_NOTES]);
+        }
+        rows
+    }
+
+    fn quick_stops(&self) -> Vec<i32> {
+        self.quick_rows().concat()
+    }
+
+    fn quick_step(&mut self, key: Key) -> bool {
+        let rows: Vec<usize> = self.quick_rows().iter().map(Vec::len).collect();
+        let at = self.modals.sheet_focus;
+        match rows_step(at, &rows, key) {
+            Some(next) if next != at => {
+                self.modals.sheet_focus = next;
+                self.sync_sheet();
+                true
+            }
+            _ => false,
+        }
     }
 
     fn sound_stops(&self) -> Vec<i32> {
@@ -343,16 +366,18 @@ impl App {
         }
         match input.key {
             Key::Escape | Key::Backspace => self.close_sheet(),
-            Key::Up | Key::Down if open == OverlayKind::Quick || open == OverlayKind::Sound => {
-                let stops = if open == OverlayKind::Quick {
-                    self.quick_stops().len()
-                } else {
-                    self.sound_stops().len()
-                };
-                self.modals.sheet_focus =
-                    super::stops::step(self.modals.sheet_focus, stops, input.key == Key::Down);
+            Key::Up | Key::Down if open == OverlayKind::Quick => {
+                self.quick_step(input.key);
+            }
+            Key::Up | Key::Down if open == OverlayKind::Sound => {
+                self.modals.sheet_focus = super::stops::step(
+                    self.modals.sheet_focus,
+                    self.sound_stops().len(),
+                    input.key == Key::Down,
+                );
                 self.sync_sheet();
             }
+            Key::Left | Key::Right if open == OverlayKind::Quick && self.quick_step(input.key) => {}
             Key::Left | Key::Right => {
                 let delta = if input.key == Key::Right {
                     SLIDER_STEP
@@ -370,6 +395,7 @@ impl App {
                     self.boost_changed();
                 }
             }
+            Key::Enter | Key::Space if open == OverlayKind::SignIn => self.sign_in_enter(),
             Key::Enter | Key::Space if open == OverlayKind::Quick => {
                 self.activate_stop(self.sheet_stop())
             }
@@ -410,6 +436,7 @@ impl App {
             NIGHT_LIGHT => self.toggle_night_light(),
             VPN_TILE => self.vpn_toggle(),
             WIFI_TILE => self.open_settings_at(Category::Network),
+            VOLUME => self.open_status_sheet(OverlayKind::Sound),
             EJECT => {
                 self.close_sheet();
                 self.eject_stick();
@@ -417,6 +444,11 @@ impl App {
             SLEEP => self.power(Power::Suspend),
             RESTART => self.power(Power::Reboot),
             POWER_OFF => self.power(Power::Off),
+            CLEAR_NOTES => {
+                self.overlays.forget_notes();
+                self.modals.sheet_focus = self.quick_stops().len() - 1;
+                self.sync_sheet();
+            }
             _ => {}
         }
     }

@@ -36,7 +36,7 @@ export component AddRepositoryModal inherits Rectangle {
     }
     DialogCard {
         x: (parent.width - self.width) / 2;
-        y: root.osk ? 64px : (parent.height - self.height) / 2;
+        y: root.osk ? Theme.above-osk(parent.height, self.height, self.height) : (parent.height - self.height) / 2;
         width: 720px;
         height: root.sub != "" ? 283.6px : 256px;
         TouchArea { }

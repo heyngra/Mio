@@ -189,7 +189,7 @@ component Field inherits Rectangle {
 export component EditSheetView inherits Scrim {
     DialogCard {
         x: (parent.width - self.width) / 2;
-        y: EditSheet.osk ? min((parent.height - self.height) / 2, parent.height - 412.8px - 662px) : (parent.height - self.height) / 2;
+        y: EditSheet.osk ? Theme.above-osk(parent.height, self.height, self.height) : (parent.height - self.height) / 2;
         width: min(860px, parent.width - 2 * Theme.pad);
         height: box.preferred-height;
         border-radius: 24px;
@@ -288,7 +288,7 @@ export component EditSheetView inherits Scrim {
             Rectangle {
                 height: 24px;
             }
-            HorizontalLayout {
+            if !EditSheet.osk: HorizontalLayout {
                 spacing: 24px;
                 VerticalLayout {
                     width: (parent.width - 24px) / 2;
@@ -539,10 +539,10 @@ export component EditSheetView inherits Scrim {
                     radius: 16px;
                 }
             }
-            if EditSheet.private-shown || EditSheet.tabs.length > 1: Rectangle {
+            if !EditSheet.osk && (EditSheet.private-shown || EditSheet.tabs.length > 1): Rectangle {
                 height: 18px;
             }
-            if EditSheet.private-shown || EditSheet.tabs.length > 1: HorizontalLayout {
+            if !EditSheet.osk && (EditSheet.private-shown || EditSheet.tabs.length > 1): HorizontalLayout {
                 height: 32px;
                 spacing: 24px;
                 if EditSheet.private-shown: HorizontalLayout {

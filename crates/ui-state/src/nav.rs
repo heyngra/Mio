@@ -69,6 +69,23 @@ impl ListNav {
 
 const PAGE_ROWS: isize = 8;
 
+pub fn toolbar_step(
+    at: Option<usize>,
+    len: usize,
+    list_top: bool,
+    key: Key,
+) -> Option<Option<usize>> {
+    match (at, key) {
+        (None, Key::Up) if list_top && len > 0 => Some(Some(0)),
+        (None, _) => None,
+        (Some(i), Key::Left) => Some(Some(i.saturating_sub(1))),
+        (Some(i), Key::Right) => Some(Some((i + 1).min(len.saturating_sub(1)))),
+        (Some(_), Key::Down) => Some(None),
+        (Some(i), Key::Up) => Some(Some(i)),
+        (Some(_), _) => None,
+    }
+}
+
 impl ListNav {
     pub fn apply(&mut self, input: Input) -> bool {
         match input.key {
@@ -115,6 +132,19 @@ mod tests {
         assert!(!nav.page(8));
         assert!(nav.home());
         assert_eq!(nav.index(), 0);
+    }
+
+    #[test]
+    fn up_from_the_top_row_reaches_the_toolbar_and_down_leaves_it() {
+        assert_eq!(toolbar_step(None, 2, true, Key::Up), Some(Some(0)));
+        assert_eq!(toolbar_step(None, 2, false, Key::Up), None);
+        assert_eq!(toolbar_step(None, 0, true, Key::Up), None);
+        assert_eq!(toolbar_step(Some(0), 2, true, Key::Right), Some(Some(1)));
+        assert_eq!(toolbar_step(Some(1), 2, true, Key::Right), Some(Some(1)));
+        assert_eq!(toolbar_step(Some(1), 2, true, Key::Left), Some(Some(0)));
+        assert_eq!(toolbar_step(Some(1), 2, true, Key::Up), Some(Some(1)));
+        assert_eq!(toolbar_step(Some(1), 2, true, Key::Down), Some(None));
+        assert_eq!(toolbar_step(Some(1), 2, true, Key::Enter), None);
     }
 
     #[test]

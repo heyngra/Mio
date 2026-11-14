@@ -24,7 +24,7 @@ use crate::home::HomeState;
 use crate::input::{self, Input, Key};
 use crate::library::LibraryState;
 use crate::metrics::Counters;
-use crate::nav::ListNav;
+use crate::nav::{ListNav, toolbar_step};
 use crate::onboarding;
 use crate::rows::{Row, model_index};
 use crate::screen::{Action, BrowseMode, Screen};
@@ -452,6 +452,7 @@ pub struct App {
     search: Search,
     rows: Vec<Row>,
     toolbar: Vec<Action>,
+    toolbar_at: Option<(Screen, usize)>,
     notice: String,
     view: PlayerView,
     modals: modal::Modals,
@@ -902,8 +903,10 @@ impl App {
             |m| ui.set_toolbar(m),
         );
         self.toolbar = toolbar.into_iter().map(|(_, action)| action).collect();
+        let tool = self.toolbar_focus();
+        ui.set_toolbar_focus(tool.map_or(-1, |i| i as i32));
         crate::models::sync(ui.get_rows(), wire::row_data(&rows), |m| ui.set_rows(m));
-        ui.set_selected(selected as i32);
+        ui.set_selected(if tool.is_some() { -1 } else { selected as i32 });
         self.rows = rows;
         ui.set_note(note.into());
         let first_run = self.first_run_view();
@@ -1002,6 +1005,33 @@ impl App {
         self.select(item);
         let action = self.activate(item);
         self.after_action(action);
+    }
+
+    fn toolbar_focus(&self) -> Option<usize> {
+        self.toolbar_at
+            .filter(|(screen, at)| *screen == self.screen && *at < self.toolbar.len())
+            .map(|(_, at)| at)
+    }
+
+    fn input_toolbar(&mut self, input: Input) -> Option<Option<Action>> {
+        let at = self.toolbar_focus();
+        let top = self.nav_mut().is_none_or(|n| n.index() == 0);
+        if let Some(next) = toolbar_step(at, self.toolbar.len(), top, input.key) {
+            self.toolbar_at = next.map(|i| (self.screen, i));
+            return Some(None);
+        }
+        let at = at?;
+        match input.key {
+            Key::Enter | Key::Space => {
+                self.toolbar_at = None;
+                Some(self.toolbar.get(at).cloned())
+            }
+            Key::Escape | Key::Backspace => {
+                self.toolbar_at = None;
+                None
+            }
+            _ => Some(None),
+        }
     }
 
     fn toolbar_clicked(&mut self, index: usize) {
@@ -1209,6 +1239,9 @@ impl App {
             Screen::Timezone => return self.input_timezone(input),
             _ => {}
         }
+        if let Some(action) = self.input_toolbar(input) {
+            return action;
+        }
         if let Some(nav) = self.nav_mut()
             && nav.apply(input)
         {
@@ -1246,12 +1279,7 @@ impl App {
             }
             (Screen::Browser, Key::Char(c))
                 if c.eq_ignore_ascii_case(&'a')
-                    && self.browser.as_ref().is_some_and(|b| {
-                        !matches!(
-                            b.mode,
-                            BrowseMode::PickTorrent | BrowseMode::PickKey | BrowseMode::PickVpn
-                        )
-                    }) =>
+                    && self.browser.as_ref().is_some_and(|b| !b.picking()) =>
             {
                 self.browser
                     .as_ref()
