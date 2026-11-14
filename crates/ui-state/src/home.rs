@@ -562,6 +562,23 @@ impl HomeState {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HeroTurns(usize);
+
+impl HeroTurns {
+    pub fn keep_turning(self, slides: usize) -> bool {
+        slides > 1 && self.0 < slides
+    }
+
+    pub fn turned(&mut self) {
+        self.0 += 1;
+    }
+
+    pub fn reset(&mut self) {
+        self.0 = 0;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::cards::facts_for;
@@ -593,6 +610,19 @@ mod tests {
             duration,
             updated_at: 1,
         }
+    }
+
+    #[test]
+    fn the_hero_stops_turning_after_one_loop_until_input() {
+        let mut turns = HeroTurns::default();
+        assert!(!turns.keep_turning(1));
+        for _ in 0..3 {
+            assert!(turns.keep_turning(3));
+            turns.turned();
+        }
+        assert!(!turns.keep_turning(3));
+        turns.reset();
+        assert!(turns.keep_turning(3));
     }
 
     #[test]
