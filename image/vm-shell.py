@@ -91,11 +91,11 @@ def changed_extra_files(since, everything):
 
 DEV_PORT = int(os.environ.get("MIO_DEV_PORT", "17878"))
 DEV_RUN = """#!/bin/sh
-export XDG_RUNTIME_DIR=/run/user/0 LIBSEAT_BACKEND=builtin WLR_DRM_NO_ATOMIC=1 MIO_SKIP_ONBOARDING=1
+export XDG_RUNTIME_DIR=/run/user/0 LIBSEAT_BACKEND=builtin WLR_DRM_NO_ATOMIC=1
 mkdir -p /run/user/0 /run/mio && chmod 700 /run/user/0
-(while :; do /usr/bin/cage -d -s -- /usr/bin/mio --data /root/d >> /run/mio/player.log 2>&1; rc=$?; echo "MIO: PLAYER_EXIT rc=$rc" >> /run/mio/player.log; [ "$rc" = 0 ] && break; sleep 1; done) &
+(while :; do if [ -e /root/onboarding ]; then unset MIO_SKIP_ONBOARDING; sed -i -E 's/"onboard(ed|ing_step)":"[^"]*",?//g; s/,}/}/g' /root/d/store.json; else export MIO_SKIP_ONBOARDING=1; fi; /usr/bin/cage -d -s -- /usr/bin/mio --data /root/d >> /run/mio/player.log 2>&1; rc=$?; echo "MIO: PLAYER_EXIT rc=$rc" >> /run/mio/player.log; [ "$rc" = 0 ] && break; sleep 1; done) &
 """
-def dev_files():
+def dev_files(onboarding):
     settings = {"developer_mode": "on"}
     seed = os.environ.get("MIO_DEV_SEED")
     if seed:
@@ -105,6 +105,7 @@ def dev_files():
     return {
         "root/run-app.sh": (DEV_RUN.encode(), 0o755),
         "root/d/store.json": (store, 0o644),
+        **({"root/onboarding": (b"", 0o644)} if onboarding else {}),
     }
 
 
@@ -254,6 +255,7 @@ def main():
     ap.add_argument("--boot-key", action="append", default=[], metavar="SECONDS:KEY", help="press this key this long after QEMU starts")
     ap.add_argument("--boot-unplug", type=float, metavar="SECONDS", help="unplug the USB stick this long after QEMU starts")
     ap.add_argument("--dev", action="store_true", help=f"developer mode: start the app with developer mode on, a wired network and this machine's port {DEV_PORT} forwarded to devd (MIO_DEV_PORT changes it); drive it with `cargo x dev --host 127.0.0.1:{DEV_PORT}` from --script host steps")
+    ap.add_argument("--onboarding", action="store_true", help="with --dev: start the app with onboarding from the welcome screen while /root/onboarding exists (touch or remove it, then restart)")
     ap.add_argument("--net", action="store_true", help="a wired network (QEMU user networking): the guest reaches this machine at 10.0.2.2")
     ap.add_argument("--forward", action="append", default=[], metavar="HOST:GUEST", help="with --net: forward this machine's TCP port HOST to the guest's port GUEST")
     ap.add_argument("--plug-disk", action="append", default=[], metavar="FILE", help="attach this raw image as a second USB disk, as the host's own drive")
@@ -294,7 +296,7 @@ def main():
     if args.dev:
         args.net = True
         args.forward.append(f"{DEV_PORT}:7878")
-        files.update(dev_files())
+        files.update(dev_files(args.onboarding))
     for spec in args.file:
         local, remote = spec.rsplit(":", 1)
         files[remote] = (open(local, "rb").read(), 0o755 if os.access(local, os.X_OK) or "/bin/" in remote else 0o644)

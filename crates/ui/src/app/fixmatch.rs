@@ -176,7 +176,7 @@ impl App {
             .collect();
         let rows = self.fix_rows();
         let asked = rematch::anilist_id(&fix.query);
-        let note = if !rows.is_empty() {
+        let note = if !fix.found.is_empty() || (asked.is_some() && !rows.is_empty()) {
             ""
         } else if fix.failed || (self.meta.offline && fix.loading) {
             "No connection to AniList."

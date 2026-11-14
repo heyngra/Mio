@@ -1,0 +1,25 @@
+# Onboarding walk on a dev VM (vm-shell --dev reads /root/onboarding at each app start): cargo x dev --host vm run image/flows/onboarding.flow
+expect up
+exec touch /root/onboarding
+restart
+until screen=Onboarding "text:Get started"
+exec rm /root/onboarding
+tap "Get started"
+until "text:Keyboard layout"
+tap Next
+until "text:Time zone" "!text:Keyboard layout"
+tap Next
+until screen=Theme text:Midnight
+tap Next
+until screen=SignInStep text:AniList
+tap Next
+until "text:EXTENSION REPOSITORY"
+tap Next
+until text:Everything "!text:EXTENSION REPOSITORY"
+tap Next
+until "text:Audio language" "!text:Everything"
+tap Done
+until screen=Home !modal
+restart
+expect screen=Home
+logs --since last --errors

@@ -34,8 +34,8 @@ export component PickerSheet inherits PopupSheet {
     list := Flickable {
         x: 8px;
         y: 68px;
-        width: parent.width - 16px;
-        height: parent.height - 76px;
+        width: root.card-w - 16px;
+        height: root.card-h - 76px;
         content-height: Picker.items.length * root.row-h;
         for item[i] in Picker.items: Rectangle {
             y: i * root.row-h;

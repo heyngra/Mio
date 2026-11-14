@@ -49,6 +49,10 @@ pub fn resume_position(progress: Option<Progress>) -> f64 {
     }
 }
 
+pub fn watched_duration(known: f64) -> f64 {
+    known.max(UNWATCHED_BELOW)
+}
+
 pub fn worth_saving(progress: Progress) -> bool {
     progress.position.is_finite()
         && progress.duration.is_finite()
@@ -62,6 +66,15 @@ mod tests {
 
     fn p(position: f64, duration: f64) -> Option<Progress> {
         Some(Progress { position, duration })
+    }
+
+    #[test]
+    fn a_marked_episode_counts_as_watched_without_a_known_duration() {
+        for known in [0.0, 1.0, 1440.0] {
+            let d = watched_duration(known);
+            assert_eq!(classify(p(d, d)), ResumeState::Watched, "{known}");
+        }
+        assert_eq!(watched_duration(1440.0), 1440.0);
     }
 
     #[test]

@@ -100,7 +100,7 @@ impl App {
                 .list_entry(show)
                 .is_some_and(|e| active(e.status) && episode <= e.progress)
             {
-                record.duration = record.duration.max(1.0);
+                record.duration = mio_core::resume::watched_duration(record.duration);
                 record.position = record.duration;
             }
         }

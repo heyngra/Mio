@@ -194,6 +194,10 @@ pub fn batch_range(title: &str) -> Option<(u32, u32)> {
     })
 }
 
+pub fn batch_misses(title: &str, episodes: &[u32]) -> bool {
+    batch_range(title).is_some_and(|(from, to)| !episodes.iter().any(|e| (from..=to).contains(e)))
+}
+
 pub struct Rows {
     pub shown: Vec<usize>,
     pub best: Option<usize>,
@@ -351,6 +355,14 @@ mod tests {
         assert_eq!(batch_range("Show (Season 1) [1080p][x265]"), None);
         assert_eq!(batch_range("Show 2019-2020"), None);
         assert_eq!(batch_range("Show 12-01"), None);
+    }
+
+    #[test]
+    fn a_batch_misses_an_episode_outside_its_range() {
+        assert!(batch_misses("[F] Show (01-03) (1080p) Batch", &[7]));
+        assert!(!batch_misses("[F] Show (01-03) (1080p) Batch", &[2]));
+        assert!(!batch_misses("[F] Show S2 01-12", &[19, 7]));
+        assert!(!batch_misses("[F] Show Season 1 Batch", &[7]));
     }
 
     #[test]
