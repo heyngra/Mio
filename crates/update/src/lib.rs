@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 
 pub use grubenv::Env;
 #[cfg(target_os = "linux")]
-pub use stick::{Stick, booted_slot};
+pub use stick::{Stick, booted_root, booted_slot};
 
 const MIB: usize = 1 << 20;
 pub const TRIES: &str = "3";
@@ -81,7 +81,11 @@ impl Target {
 }
 
 fn agent() -> ureq::Agent {
-    mio_http::agent(mio_http::Timeouts::new(10, 10, 30 * 60))
+    mio_http::agent(mio_http::Timeouts::new(10, 10, 30 * 60).per_read(30))
+}
+
+fn quick_agent() -> ureq::Agent {
+    mio_http::agent(mio_http::Timeouts::new(10, 10, 30).per_read(15))
 }
 
 fn answered(response: ureq::http::Response<ureq::Body>) -> Result<ureq::Body> {
@@ -98,7 +102,7 @@ fn url(base: &str, name: &str) -> String {
 
 pub fn fetch_manifest(base: &str, sha256: Option<&str>) -> Result<Manifest> {
     let body = answered(
-        agent()
+        quick_agent()
             .get(url(base, "manifest.json"))
             .call()
             .with_context(|| format!("cannot reach {base}"))?,
@@ -727,23 +731,111 @@ fn is_squashfs(dev: &Path) -> bool {
         && &magic == b"hsqs"
 }
 
+fn has_kernel(esp: &Path, id: &str) -> bool {
+    let dir = esp.join("k").join(id);
+    !id.is_empty() && dir.join("vmlinuz").is_file() && dir.join("initrd.img").is_file()
+}
+
 pub fn previous_in(target: &Target, booted: &str) -> Result<Option<Previous>> {
     let env = Env::read(&target.env_path())?;
     let Some(previous) = previous_of(&env, booted) else {
         return Ok(None);
     };
-    if previous.on_trial {
-        return Ok(Some(previous));
-    }
-    let k = target
-        .esp
-        .join("k")
-        .join(env.get("b_k").unwrap_or_default());
-    let bootable = env.get("b_root") == target.root_b_uuid.as_deref()
-        && k.join("vmlinuz").is_file()
-        && k.join("initrd.img").is_file()
-        && is_squashfs(&target.root_b);
+    let field = |k| env.get(k).unwrap_or_default();
+    let bootable = if previous.on_trial {
+        has_kernel(&target.esp, field("a_k"))
+    } else {
+        env.get("b_root") == target.root_b_uuid.as_deref()
+            && has_kernel(&target.esp, field("b_k"))
+            && is_squashfs(&target.root_b)
+    };
     Ok(bootable.then_some(previous))
+}
+
+pub fn running_version_of(env: &Env, root: &str) -> Option<String> {
+    if root.is_empty() {
+        return None;
+    }
+    ["a", "b"].into_iter().find_map(|slot| {
+        let field = |k: &str| env.get(&format!("{slot}_{k}")).unwrap_or_default();
+        (field("root") == root && !field("v").is_empty()).then(|| field("v").to_owned())
+    })
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Slots {
+    pub running: Option<String>,
+    pub previous: Option<Previous>,
+}
+
+pub fn slots_in(target: &Target, booted: &str, booted_root: Option<&str>) -> Result<Slots> {
+    let env = Env::read(&target.env_path())?;
+    Ok(Slots {
+        running: booted_root.and_then(|root| running_version_of(&env, root)),
+        previous: previous_in(target, booted)?,
+    })
+}
+
+pub fn keep_in(
+    target: &Target,
+    booted: &str,
+    (root_a, root_b): (&str, &str),
+) -> Result<Option<(String, String)>> {
+    let path = target.env_path();
+    let mut env = Env::read(&path)?;
+    if trial_of(&env, booted) != Trial::Running {
+        return Ok(None);
+    }
+    let new = env
+        .get("b_root")
+        .filter(|r| !r.is_empty())
+        .unwrap_or(root_b)
+        .to_owned();
+    let old = match new.as_str() {
+        r if r == root_a => root_b,
+        r if r == root_b => root_a,
+        r => bail!("the update on trial is on {r}, which is not a root partition of this stick"),
+    }
+    .to_owned();
+    promote(&mut env, &new, &old)?;
+    env.write(&path)?;
+    let field = |k| env.get(k).unwrap_or_default();
+    remove_unused_kernels(&target.esp, &[field("a_k"), field("b_k")]);
+    Ok(Some((new, old)))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Layout {
+    pub esp: String,
+    pub root_a: String,
+    pub root_b: String,
+}
+
+pub fn layout(parts: &[(String, String)], booted_root: Option<&str>) -> Result<Layout> {
+    let named = |label: &str| {
+        let mut found = parts.iter().filter(|(_, name)| name == label);
+        match (found.next(), found.next()) {
+            (Some((uuid, _)), None) => Ok(Some(uuid.to_ascii_lowercase())),
+            (None, _) => Ok(None),
+            _ => Err(anyhow::anyhow!(
+                "the stick has more than one {label} partition"
+            )),
+        }
+    };
+    let layout = Layout {
+        root_a: named("root-a")?.context("not booted from a Mio stick (no root-a partition)")?,
+        esp: named("ESP")?.context("the stick has no ESP partition")?,
+        root_b: named("root-b")?.context(
+            "the stick has no root-b partition, so it can only be updated by reflashing",
+        )?,
+    };
+    if let Some(root) = booted_root
+        && root != layout.root_a
+        && root != layout.root_b
+    {
+        bail!("the running system {root} is not a root partition of this stick");
+    }
+    Ok(layout)
 }
 
 pub fn roll_back_in(target: &Target, booted: &str) -> Result<()> {
@@ -801,14 +893,14 @@ pub fn reject_trial() -> Result<()> {
 }
 
 #[cfg(target_os = "linux")]
-pub fn previous() -> Result<Option<Previous>> {
+pub fn slots() -> Result<Slots> {
     let stick = Stick::find()?;
-    previous_in(&stick.target, &booted_slot())
+    slots_in(&stick.target, &booted_slot(), booted_root().as_deref())
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn previous() -> Result<Option<Previous>> {
-    Ok(None)
+pub fn slots() -> Result<Slots> {
+    Ok(Slots::default())
 }
 
 #[cfg(target_os = "linux")]

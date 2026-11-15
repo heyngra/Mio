@@ -7,13 +7,23 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 
 use crate::{
-    Env, REJECTED, Target, Trial, drop_trial, gpt, promote, remove_unused_kernels, trial_of,
+    Env, REJECTED, Target, Trial, drop_trial, gpt, keep_in, remove_unused_kernels, trial_of,
 };
 
 const LOCK: &str = "/run/mio/esp.lock";
 
 pub fn booted_slot() -> String {
     mio_util::cmdline::value("mio.slot").unwrap_or_else(|| "a".to_owned())
+}
+
+pub fn booted_root() -> Option<String> {
+    mio_util::cmdline::value("mio.root")?
+        .strip_prefix("PARTUUID=")
+        .map(str::to_ascii_lowercase)
+}
+
+fn by_uuid(uuid: &str) -> Option<PathBuf> {
+    fs::canonicalize(Path::new("/dev/disk/by-partuuid").join(uuid)).ok()
 }
 
 fn by_label(label: &str) -> Option<PathBuf> {
@@ -23,16 +33,6 @@ fn by_label(label: &str) -> Option<PathBuf> {
 fn disk_of(dev: &Path) -> Option<PathBuf> {
     let disk = mio_util::block::parent_disk(dev.file_name()?.to_str()?)?;
     Some(PathBuf::from("/dev").join(disk))
-}
-
-fn partuuid(dev: &Path) -> Option<String> {
-    fs::read_dir("/dev/disk/by-partuuid")
-        .ok()?
-        .flatten()
-        .find_map(|e| {
-            (fs::canonicalize(e.path()).ok()? == dev)
-                .then(|| e.file_name().to_str().map(str::to_ascii_lowercase))?
-        })
 }
 
 pub fn has_slot_b() -> bool {
@@ -50,6 +50,7 @@ fn wipe_start(dev: &Path) -> Result<()> {
 pub struct Stick {
     pub target: Target,
     root_a: PathBuf,
+    root_a_uuid: String,
     disk: PathBuf,
     _lock: File,
 }
@@ -69,15 +70,27 @@ fn lock() -> Result<File> {
 
 impl Stick {
     pub fn find() -> Result<Self> {
-        let root_a =
-            by_label("root-a").context("not booted from a Mio stick (no root-a partition)")?;
-        let disk = disk_of(&root_a).context("root-a is not a partition")?;
-        let on_stick =
-            |label: &str| by_label(label).filter(|dev| disk_of(dev).as_ref() == Some(&disk));
-        let esp = on_stick("ESP").context("the stick has no ESP partition")?;
-        let root_b = on_stick("root-b").context(
-            "the stick has no root-b partition, so it can only be updated by reflashing",
+        let booted = booted_root();
+        let anchor = match &booted {
+            Some(uuid) => by_uuid(uuid)
+                .with_context(|| format!("the Mio stick is not connected (no partition {uuid})"))?,
+            None => {
+                by_label("root-a").context("not booted from a Mio stick (no root-a partition)")?
+            }
+        };
+        let disk = disk_of(&anchor).context("the running system is not on a partition")?;
+        let parts = gpt::names(
+            &mut File::open(&disk).with_context(|| format!("cannot open {}", disk.display()))?,
         )?;
+        let layout = crate::layout(&parts, booted.as_deref())?;
+        let on_stick = |uuid: &str| {
+            by_uuid(uuid)
+                .filter(|dev| disk_of(dev).as_ref() == Some(&disk))
+                .with_context(|| format!("partition {uuid} of the Mio stick is not connected"))
+        };
+        let esp = on_stick(&layout.esp)?;
+        let root_a = on_stick(&layout.root_a)?;
+        let root_b = on_stick(&layout.root_b)?;
         let lock = lock()?;
         let mount = PathBuf::from(format!("/run/mio/esp-{}", std::process::id()));
         fs::create_dir_all(&mount)?;
@@ -93,11 +106,12 @@ impl Stick {
         }
         Ok(Self {
             target: Target {
-                root_b_uuid: partuuid(&root_b),
+                root_b_uuid: Some(layout.root_b),
                 root_b,
                 esp: mount,
             },
             root_a,
+            root_a_uuid: layout.root_a,
             disk,
             _lock: lock,
         })
@@ -192,14 +206,11 @@ impl Stick {
         Ok(())
     }
 
-    fn uuids(&self) -> Result<(String, String)> {
-        let a = partuuid(&self.root_a).context("root-a has no PARTUUID")?;
-        let b = self
-            .target
-            .root_b_uuid
-            .clone()
-            .context("root-b has no PARTUUID")?;
-        Ok((a, b))
+    fn uuids(&self) -> (&str, &str) {
+        (
+            &self.root_a_uuid,
+            self.target.root_b_uuid.as_deref().unwrap_or_default(),
+        )
     }
 
     pub fn check_boot(&self) -> Result<Trial> {
@@ -208,32 +219,18 @@ impl Stick {
         if booted == "a"
             && let Some(current) = env.get("a_root").filter(|r| !r.is_empty())
         {
-            let (a, b) = self.uuids()?;
+            let (a, b) = self.uuids();
             if current == b {
-                self.name_slots(&b, &a)?;
+                self.name_slots(b, a)?;
             }
         }
         Ok(trial_of(&env, &booted))
     }
 
     pub fn mark_good(&self) -> Result<()> {
-        let path = self.env_path();
-        let mut env = Env::read(&path)?;
-        if trial_of(&env, &booted_slot()) != Trial::Running {
-            return Ok(());
+        if let Some((new, old)) = keep_in(&self.target, &booted_slot(), self.uuids())? {
+            self.name_slots(&new, &old)?;
         }
-        let (a, b) = self.uuids()?;
-        let new = env
-            .get("b_root")
-            .filter(|r| !r.is_empty())
-            .unwrap_or(&b)
-            .to_owned();
-        let old = if new == a { b } else { a };
-        promote(&mut env, &new, &old)?;
-        env.write(&path)?;
-        self.name_slots(&new, &old)?;
-        let field = |k| env.get(k).unwrap_or_default();
-        remove_unused_kernels(&self.target.esp, &[field("a_k"), field("b_k")]);
         Ok(())
     }
 

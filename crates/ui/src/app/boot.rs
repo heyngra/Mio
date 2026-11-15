@@ -198,6 +198,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         stick: deps.stick,
         data: deps.data,
         sound: sound::Sound::default(),
+        typing: Default::default(),
         btstate: bluetooth::BtState::default(),
         onboarding: None,
         setup: onboardingui::Setup::default(),

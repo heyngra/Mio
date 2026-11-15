@@ -1,4 +1,16 @@
-use crate::input::Key;
+use slint::ComponentHandle;
+
+use super::App;
+use crate::OverlayKind;
+use crate::input::{Input, Key, TextField, field_keys};
+use crate::onboarding::{Step, Stop};
+use crate::screen::Screen;
+
+#[derive(Default)]
+pub(super) struct Typing {
+    all: Option<String>,
+    clipboard: String,
+}
 
 pub(super) fn typed(text: &mut String, key: Key) -> bool {
     match key {
@@ -42,6 +54,86 @@ pub(super) fn typed_at(text: &mut String, caret: &mut usize, key: Key) -> bool {
 pub(super) fn split_at_caret(text: &str, caret: usize) -> (&str, &str) {
     let i = text.char_indices().nth(caret).map_or(text.len(), |(i, _)| i);
     text.split_at(i)
+}
+
+impl App {
+    fn focused_field(&self) -> Option<TextField<'_>> {
+        let notes = self
+            .ui()
+            .is_some_and(|ui| ui.global::<crate::Notes>().get_open());
+        if self.overlays.has_modal()
+            || self.modals.picker.is_some()
+            || notes
+            || self.modals.status_facet.is_some()
+            || self.accounts.menu.is_some()
+        {
+            return None;
+        }
+        if self.accounts.edit.is_some() {
+            return self.edit_field();
+        }
+        if self.modals.card_menu.is_some() || self.modals.library_menu.is_some() {
+            return None;
+        }
+        if self.modals.fix.is_some() {
+            return self.fix_field();
+        }
+        match self.sheet() {
+            OverlayKind::None => {}
+            OverlayKind::Repository => return self.sheet_field(),
+            OverlayKind::AddTorrent => return self.add_field(),
+            OverlayKind::NetworkShare => return self.share_field(),
+            OverlayKind::UnlockDrive => return self.unlock_field(),
+            _ => return None,
+        }
+        let query = &self.search.query;
+        let password = self.net.password_for.is_some();
+        if self.search.typing && (self.screen == Screen::Home || password) {
+            return Some(TextField {
+                secret: password,
+                caret: password,
+                ..TextField::plain(query)
+            });
+        }
+        if self.onboarding == Some(Step::Layout) && self.screen == Screen::Keyboard {
+            return Some(TextField::plain(&self.choices.kb_test));
+        }
+        match self.screen {
+            Screen::Search if self.search.typing => Some(TextField::plain(query)),
+            Screen::Timezone if self.timezone_searching() => {
+                Some(TextField::plain(&self.choices.tz_search.query))
+            }
+            Screen::Onboarding
+                if self.onboarding == Some(Step::Sources)
+                    && self.setup.focus == Some(Stop::Field) =>
+            {
+                Some(TextField {
+                    caret: true,
+                    ..TextField::plain(&self.ext.sheet.text)
+                })
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn type_or_dispatch(&mut self, input: Input, ctrl: bool) {
+        let field = self.focused_field();
+        let text = field.map(|f| f.text.to_owned());
+        let selected = text.is_some() && self.typing.all == text;
+        let plan = field_keys(field, input, ctrl, selected, &self.typing.clipboard);
+        let Some(plan) = plan else {
+            self.typing.all = None;
+            self.dispatch(input);
+            return;
+        };
+        self.typing.all = text.filter(|_| plan.selected);
+        if let Some(copy) = plan.copy {
+            self.typing.clipboard = copy;
+        }
+        for key in plan.keys {
+            self.dispatch(Input::plain(key));
+        }
+    }
 }
 
 #[cfg(test)]

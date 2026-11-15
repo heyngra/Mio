@@ -481,6 +481,7 @@ pub struct App {
     stick: Option<Stick>,
     data: DataState,
     sound: sound::Sound,
+    typing: field::Typing,
     btstate: bluetooth::BtState,
     onboarding: Option<onboarding::Step>,
     setup: onboardingui::Setup,
@@ -1180,7 +1181,7 @@ impl App {
 
     fn key(&mut self, text: &str, shift: bool, ctrl: bool) -> bool {
         self.user_active();
-        let Some(input) = input::parse(text, shift) else {
+        let Some(input) = input::parse_chord(text, shift, ctrl) else {
             return false;
         };
         if input.key == Key::F11 {
@@ -1194,7 +1195,7 @@ impl App {
             return true;
         }
         self.show_focus(false);
-        self.dispatch(input);
+        self.type_or_dispatch(input, ctrl);
         true
     }
 
@@ -1545,7 +1546,24 @@ impl App {
             Action::Power(power) => {
                 self.flush_store();
                 if let Err(e) = mio_system::power(power) {
-                    self.notice = format!("{e:#}");
+                    eprintln!("mio: {e:#}");
+                    let title = match power {
+                        mio_system::Power::Off => "Cannot turn off",
+                        mio_system::Power::Reboot => "Cannot restart",
+                        mio_system::Power::Suspend => "",
+                    };
+                    if title.is_empty() {
+                        self.notice = format!("{e:#}");
+                    } else {
+                        self.push_toast(
+                            crate::overlays::Toast::new(
+                                crate::overlays::Kind::Danger,
+                                "triangle-alert",
+                                title,
+                            )
+                            .body(format!("{e:#}")),
+                        );
+                    }
                 }
                 self.show_screen();
             }

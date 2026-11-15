@@ -131,6 +131,71 @@ pub fn promote(order: &mut Vec<String>, id: &str) {
     order.truncate(32);
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Level {
+    pub volume: u8,
+    pub mute: bool,
+}
+
+impl Level {
+    pub fn of(o: &Output) -> Level {
+        Level {
+            volume: (o.volume * 100.0).round().clamp(0.0, 100.0) as u8,
+            mute: o.mute,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    Keep,
+    Send(Level),
+    Adopt(Level),
+}
+
+const VOLUME_TRIES: u8 = 3;
+
+#[derive(Debug, Default)]
+pub struct Keeper {
+    sink: Option<String>,
+    target: Option<Level>,
+    confirmed: bool,
+    misses: u8,
+}
+
+impl Keeper {
+    pub fn want(&mut self, sink: &str, level: Level) {
+        self.sink = Some(sink.to_owned());
+        self.target = Some(level);
+        self.confirmed = false;
+        self.misses = 0;
+    }
+
+    pub fn forget(&mut self) {
+        *self = Keeper::default();
+    }
+
+    pub fn observe(&mut self, sink: &str, seen: Level, device_sets_volume: bool) -> Step {
+        let Some(target) = self.target.filter(|_| self.sink.as_deref() == Some(sink)) else {
+            return Step::Keep;
+        };
+        if seen.mute == target.mute && seen.volume.abs_diff(target.volume) <= 1 {
+            self.confirmed = true;
+            self.misses = 0;
+            return Step::Keep;
+        }
+        let give_up = self.misses >= VOLUME_TRIES || (device_sets_volume && self.confirmed);
+        if seen.mute == target.mute && give_up {
+            self.target = Some(seen);
+            self.confirmed = true;
+            self.misses = 0;
+            return Step::Adopt(seen);
+        }
+        self.misses = self.misses.saturating_add(1);
+        Step::Send(target)
+    }
+}
+
 pub fn to_cubic(linear: f32) -> f32 {
     linear.max(0.0).cbrt()
 }
@@ -240,6 +305,86 @@ mod tests {
         let mut order = ids(&["a", "b", "c"]);
         promote(&mut order, "c");
         assert_eq!(order, ids(&["c", "a", "b"]));
+    }
+
+    fn level(volume: u8, mute: bool) -> Level {
+        Level { volume, mute }
+    }
+
+    #[test]
+    fn a_sink_that_comes_up_unmuted_is_muted_again_on_every_event() {
+        let mut k = Keeper::default();
+        let saved = level(30, true);
+        k.want("spk", saved);
+        for _ in 0..10 {
+            assert_eq!(k.observe("spk", level(70, false), false), Step::Send(saved));
+        }
+        assert_eq!(k.observe("spk", level(30, true), false), Step::Keep);
+        assert_eq!(k.observe("spk", level(70, false), false), Step::Send(saved));
+    }
+
+    #[test]
+    fn a_late_restore_by_the_session_manager_is_overridden() {
+        let mut k = Keeper::default();
+        let saved = level(30, true);
+        k.want("spk", saved);
+        assert_eq!(k.observe("spk", level(30, true), false), Step::Keep);
+        assert_eq!(k.observe("spk", level(70, false), false), Step::Send(saved));
+        assert_eq!(k.observe("spk", level(70, true), false), Step::Send(saved));
+        assert_eq!(k.observe("spk", level(31, true), false), Step::Keep);
+    }
+
+    #[test]
+    fn a_volume_the_sink_cannot_reach_is_adopted_but_mute_never() {
+        let mut k = Keeper::default();
+        k.want("hdmi", level(30, true));
+        for _ in 0..VOLUME_TRIES {
+            assert_eq!(
+                k.observe("hdmi", level(100, true), false),
+                Step::Send(level(30, true))
+            );
+        }
+        assert_eq!(
+            k.observe("hdmi", level(100, true), false),
+            Step::Adopt(level(100, true))
+        );
+        assert_eq!(k.observe("hdmi", level(100, true), false), Step::Keep);
+        assert_eq!(
+            k.observe("hdmi", level(100, false), false),
+            Step::Send(level(100, true))
+        );
+    }
+
+    #[test]
+    fn headphone_buttons_change_the_volume_once_restored() {
+        let mut k = Keeper::default();
+        k.want("bt", level(40, false));
+        assert_eq!(
+            k.observe("bt", level(80, false), true),
+            Step::Send(level(40, false))
+        );
+        assert_eq!(k.observe("bt", level(40, false), true), Step::Keep);
+        assert_eq!(
+            k.observe("bt", level(55, false), true),
+            Step::Adopt(level(55, false))
+        );
+    }
+
+    #[test]
+    fn events_for_another_or_a_forgotten_sink_change_nothing() {
+        let mut k = Keeper::default();
+        k.want("spk", level(30, true));
+        assert_eq!(k.observe("bt", level(70, false), true), Step::Keep);
+        k.forget();
+        assert_eq!(k.observe("spk", level(70, false), false), Step::Keep);
+    }
+
+    #[test]
+    fn level_of_rounds_the_cubic_volume() {
+        let mut o = out("spk", Kind::Speakers, true, true);
+        o.volume = to_cubic(to_linear(0.3));
+        o.mute = true;
+        assert_eq!(Level::of(&o), level(30, true));
     }
 
     #[test]

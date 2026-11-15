@@ -116,6 +116,11 @@ def labels_from(out):
     return dict(re.findall(r"^(root-[ab]) (\S+)$", out, re.M))
 
 
+def split_at(out, name):
+    cut = re.search(rf"^{name}=(\d+)", out, re.M)
+    return (out[:cut.start()], out[cut.start():]) if cut else (out, "")
+
+
 def run(kind, image, bundle, cpus):
     tmp = tempfile.mkdtemp(prefix=f"mio-update-{kind}-")
     overlay = os.path.join(tmp, "stick.qcow2")
@@ -205,6 +210,47 @@ def run(kind, image, bundle, cpus):
         cmdline = (re.search(r"Kernel command line: (.*)", text) or [None, ""])[1]
         check("GRUB then boots the second update from the old slot", "mio.slot=b" in cmdline.split()
               and f"mio.root=PARTUUID={again.get('b_root')}" in cmdline.split() and "MIO: BOOT_OK" in text, cmdline.strip())
+        second_root = again.get("b_root")
+        out = vm_shell(image, overlay, 0, cpus, [
+            "sleep 40", ENV, LABELS, "mio update --roll-back; echo back=$?", ENV,
+        ], append=f"mio.slot=b mio.root=PARTUUID={second_root}")
+        first, second = split_at(out, "back")
+        env, labels = env_from(first), labels_from(first)
+        check("after the second update is kept the first one is the previous system", env.get("a_root") == second_root
+              and env.get("b_root") == new_root and env.get("b_k") == new_k and labels.get("root-b") == new_root
+              and env.get("trial") == "", f"{env} {labels}")
+        back = env_from(second)
+        check("roll back arms the first update", second.startswith("back=0") and back.get("trial") == "b"
+              and back.get("tries") == "3" and back.get("b_root") == new_root, f"{second[:8]!r} {back}")
+        text = uefi_boot(overlay, tmp, cpus, 240)
+        cmdline = (re.search(r"Kernel command line: (.*)", text) or [None, ""])[1]
+        check("GRUB boots the first update again after the roll back", "mio.slot=b" in cmdline.split()
+              and f"mio.root=PARTUUID={new_root}" in cmdline.split() and "MIO: BOOT_OK" in text, cmdline.strip())
+        server = serve(bundle, 0)
+        port = server.server_address[1]
+        out = vm_shell(image, overlay, 0, cpus, [
+            "sleep 40", ENV, f"mio update http://10.0.2.2:{port}/ --no-reboot; echo third=$?", ENV,
+        ], append=f"mio.slot=b mio.root=PARTUUID={new_root}")
+        server.shutdown()
+        first, second = split_at(out, "third")
+        env = env_from(first)
+        check("the rolled-back system is kept with the second update as the previous one", env.get("a_root") == new_root
+              and env.get("b_root") == second_root and env.get("b_k") and env.get("trial") == "", str(env))
+        third = env_from(second)
+        check("an update after the roll back goes into the other slot", second.startswith("third=0")
+              and third.get("trial") == "b" and third.get("b_root") == second_root and third.get("a_root") == new_root,
+              f"{second[:9]!r} {third}")
+        text = uefi_boot(overlay, tmp, cpus, 240)
+        cmdline = (re.search(r"Kernel command line: (.*)", text) or [None, ""])[1]
+        check("GRUB boots the update after the roll back", "mio.slot=b" in cmdline.split()
+              and f"mio.root=PARTUUID={second_root}" in cmdline.split() and "MIO: BOOT_OK" in text, cmdline.strip())
+        out = vm_shell(image, overlay, 0, cpus, [
+            "sleep 40", ENV, f"head -c 4 /dev/disk/by-partuuid/{new_root} | sed 's/^/old_magic=/'; echo",
+        ], append=f"mio.slot=b mio.root=PARTUUID={second_root}")
+        env = env_from(out)
+        check("after that keep the rolled-back system is the previous one", env.get("a_root") == second_root
+              and env.get("b_root") == new_root and env.get("b_k") and env.get("trial") == ""
+              and "old_magic=hsqs" in out, str(env))
     if kind == "broken":
         failed = (re.search(r"UPDATE_FAILED.*", out) or [""])[0]
         check("mio update fails on the broken download", rc == "1" and "root.img" in failed, failed)

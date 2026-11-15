@@ -3,13 +3,14 @@ use std::time::Duration;
 
 use mio_system::Power;
 use mio_update::remote::{Request, State as RemoteState, Status};
-use mio_update::{Progress, Step, Trial};
+use mio_update::{Progress, Slots, Step, Trial};
 use slint::{Timer, TimerMode};
 
 use super::{App, post, with_app};
 use crate::overlays::{Kind, Modal, Toast};
 use crate::screen::Action;
 use crate::settings::DataState;
+use crate::updates::Boot;
 
 const ASK: &str = "update";
 const PROGRESS: &str = "update-progress";
@@ -55,21 +56,27 @@ pub(super) fn backup_before_update(mount: Option<PathBuf>) -> anyhow::Result<()>
     }
 }
 
-fn post_previous() {
-    match mio_update::previous() {
-        Ok(previous) => post(move |app| app.set_previous(previous)),
-        Err(e) => eprintln!("mio: cannot read the previous version: {e:#}"),
-    }
+pub(super) fn read_slots() -> Slots {
+    mio_update::slots().unwrap_or_else(|e| {
+        eprintln!("mio: cannot read the update slots: {e:#}");
+        Slots::default()
+    })
+}
+
+pub(super) fn post_slots() {
+    let slots = read_slots();
+    post(move |app| app.set_slots(slots));
 }
 
 impl App {
     pub(super) fn check_boot(&mut self) {
         if !cfg!(target_os = "linux") {
+            self.releases_boot(Boot::Settled);
             return;
         }
         std::thread::spawn(|| {
-            match mio_update::check_boot() {
-                Ok(Trial::Running) => post(App::trial_started),
+            let trial = mio_update::check_boot();
+            match &trial {
                 Ok(Trial::FellBack) => match mio_update::forget_failed_trial() {
                     Ok(()) => post(|app| {
                         app.push_toast(
@@ -80,16 +87,24 @@ impl App {
                     }),
                     Err(e) => eprintln!("mio: cannot clear the failed update: {e:#}"),
                 },
-                Ok(Trial::None | Trial::Rejected) => {}
+                Ok(_) => {}
                 Err(e) => eprintln!("mio: cannot check the boot slot: {e:#}"),
             }
-            post_previous();
+            let slots = read_slots();
+            post(move |app| {
+                app.set_slots(slots);
+                match trial {
+                    Ok(Trial::Running) => app.trial_started(),
+                    Ok(Trial::Rejected) => app.releases_boot(Boot::Trial),
+                    _ => app.releases_boot(Boot::Settled),
+                }
+            });
         });
     }
 
     fn trial_started(&mut self) {
         self.update_status(RemoteState::Trial);
-        self.releases_trial(true);
+        self.releases_boot(Boot::Trial);
         self.updates
             .trial_timer
             .start(TimerMode::SingleShot, GOOD_AFTER, || {
@@ -114,8 +129,11 @@ impl App {
             Ok(()) => {
                 status.set(RemoteState::Kept);
                 eprintln!("mio: this update is kept");
-                post(|app| app.releases_trial(false));
-                post_previous();
+                let slots = read_slots();
+                post(move |app| {
+                    app.set_slots(slots);
+                    app.releases_boot(Boot::Settled);
+                });
             }
             Err(e) => eprintln!("mio: cannot keep this update: {e:#}"),
         });

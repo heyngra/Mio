@@ -24,9 +24,24 @@ fn watchdog() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn roll_back() -> ExitCode {
+    match mio_update::roll_back() {
+        Ok(()) => {
+            println!("ROLL_BACK_ARMED");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            println!("ROLL_BACK_FAILED {e:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 pub fn run(args: &[String]) -> ExitCode {
-    if args.first().map(String::as_str) == Some("--watchdog") {
-        return watchdog();
+    match args.first().map(String::as_str) {
+        Some("--watchdog") => return watchdog(),
+        Some("--roll-back") => return roll_back(),
+        _ => {}
     }
     let mut url = None;
     let mut reboot = true;
@@ -37,7 +52,9 @@ pub fn run(args: &[String]) -> ExitCode {
         }
     }
     let Some(url) = url else {
-        eprintln!("usage: mio update <url> [--no-reboot] | mio update --watchdog");
+        eprintln!(
+            "usage: mio update <url> [--no-reboot] | mio update --roll-back | mio update --watchdog"
+        );
         return ExitCode::from(2);
     };
     let mut last = (Step::Kernel, u64::MAX);

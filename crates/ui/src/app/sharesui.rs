@@ -8,7 +8,7 @@ use slint::{ComponentHandle, Timer, TimerMode};
 
 use super::latest::Latest;
 use super::{App, post, with_app};
-use crate::input::{self, Input, Key};
+use crate::input::{self, Input, Key, TextField};
 use crate::screen::{BrowseMode, Screen};
 use crate::{Overlay, OverlayKind};
 
@@ -322,6 +322,14 @@ impl App {
                 g.set_focused(form.focus.index() as i32);
             }
         }
+    }
+
+    pub(super) fn share_field(&self) -> Option<TextField<'_>> {
+        let form = self.shares.form.as_ref()?;
+        (form.step == Step::Form && form.focus.is_text()).then(|| TextField {
+            secret: form.focus == Field::Password,
+            ..TextField::plain(form.text(form.focus))
+        })
     }
 
     pub(super) fn input_share_form(&mut self, input: Input) -> bool {
