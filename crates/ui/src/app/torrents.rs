@@ -14,6 +14,7 @@ use crate::screen::Screen;
 
 mod add;
 mod history;
+mod library;
 mod screen;
 mod stream;
 use self::add::FIELD;
@@ -69,6 +70,7 @@ pub(super) struct Torrents {
     chosen: usize,
     return_to: Screen,
     reopen: Option<(u64, usize)>,
+    library: Option<(String, Vec<(usize, MediaKey)>)>,
     pub(super) target: Option<Target>,
     current: Option<Current>,
     stats: Stats,
@@ -125,6 +127,7 @@ impl Torrents {
             chosen: 0,
             return_to: Screen::Home,
             reopen: None,
+            library: None,
             target: None,
             current: None,
             stats: Stats::default(),

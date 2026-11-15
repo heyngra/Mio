@@ -133,7 +133,7 @@ impl App {
         {
             self.meta.offline = false;
         }
-        let matched = matches!(event, Event::Matched(_));
+        let matched = matches!(event, Event::Matched(_) | Event::Parts { .. });
         let art = matches!(event, Event::Art { .. });
         let updated = match &event {
             Event::Updated(show) if show.full => Some(show.id),

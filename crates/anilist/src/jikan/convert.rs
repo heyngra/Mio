@@ -89,6 +89,7 @@ pub(super) fn candidate(anime: &Anime) -> Candidate {
         format: format(anime.kind.as_deref()),
         episodes: anime.episodes,
         year: year(anime),
+        ..Candidate::default()
     }
 }
 

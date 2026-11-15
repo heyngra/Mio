@@ -456,7 +456,9 @@ pub fn video_meta(entry: &DirEntry, info: Option<&MediaInfo>) -> String {
         &entry.name,
     )));
     parts.extend(info.and_then(|i| i.duration).map(crate::fmt::time));
-    parts.push(human_size(entry.size));
+    if entry.size > 0 {
+        parts.push(human_size(entry.size));
+    }
     if let Some(info) = info {
         parts.extend(info.video.as_deref().map(crate::tracks::video_codec_name));
         let audio = short_languages(&info.audio);

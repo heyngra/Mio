@@ -931,6 +931,10 @@ export component SeriesScreen inherits Rectangle {
                         padding-top: 4px;
                         spacing: 8px;
                         alignment: start;
+                        if ep.torrent: Tag {
+                            icon: Icons.magnet;
+                            text: @tr("Torrent");
+                        }
                         if ep.minutes != "": Tag {
                             text: ep.minutes;
                         }

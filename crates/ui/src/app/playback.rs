@@ -16,6 +16,10 @@ impl App {
             self.torrent_resume_key(&key);
             return;
         }
+        if mio_core::library::torrent_source(&path).is_some() {
+            self.play_library_torrent(path);
+            return;
+        }
         self.begin(Playable::File(path), series);
     }
 
@@ -60,10 +64,9 @@ impl App {
         if let Err(e) = loaded {
             eprintln!("mio: cannot load {}: {e:#}", path.display());
         }
-        let series = if stream.is_some() {
-            None
-        } else {
-            series.or_else(|| self.find_series(&path))
+        let series = match &stream {
+            Some(s) => self.library.series_of(&s.key),
+            None => series.or_else(|| self.find_series(&path)),
         };
         let next = series
             .and_then(|i| {

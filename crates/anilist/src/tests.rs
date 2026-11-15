@@ -48,6 +48,7 @@ fn offline_lookups_answer_from_the_cache_and_say_the_rest_must_wait() {
             id: Some(7),
             at: now(),
             fallback: false,
+            ..Found::default()
         },
     );
     save(
@@ -57,6 +58,7 @@ fn offline_lookups_answer_from_the_cache_and_say_the_rest_must_wait() {
             id: None,
             at: now(),
             fallback: false,
+            ..Found::default()
         },
     );
     let (mut worker, events) = worker(store);
@@ -139,6 +141,7 @@ fn a_fully_cached_library_needs_no_network() {
             id: Some(7),
             at: now(),
             fallback: false,
+            ..Found::default()
         },
     );
     let (mut worker, events) = worker(store);
@@ -304,6 +307,7 @@ fn a_match_made_while_anilist_was_away_is_checked_again() {
             id: Some(-7),
             at: now(),
             fallback: true,
+            ..Found::default()
         },
     );
     let (mut worker, events) = worker(store);
@@ -325,6 +329,7 @@ fn a_miss_made_while_anilist_was_away_is_not_kept() {
             id: None,
             at: now(),
             fallback: true,
+            ..Found::default()
         },
     );
     let (mut worker, events) = worker(store);
@@ -699,4 +704,112 @@ fn a_show_asked_while_offline_is_kept_until_the_gate_reopens() {
         worker.gate.reopens().unwrap() <= reopens,
         "asking must not push the pause out"
     );
+}
+
+fn fresh(id: i64, format: &str, episodes: u32) -> Show {
+    Show {
+        id,
+        format: format.into(),
+        episodes: Some(episodes),
+        fetched_at: now(),
+        episodes_at: now(),
+        full: true,
+        ..Show::default()
+    }
+}
+
+fn movies_query() -> Query {
+    Query {
+        files: 3,
+        max_episode: Some(3),
+        ..query("kizu#1")
+    }
+}
+
+#[test]
+fn a_cached_match_tells_its_parts_and_their_shows_before_the_match() {
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
+    for id in [1, 2, 3] {
+        save(&*store, &show_blob(id), &fresh(id, "MOVIE", 1));
+    }
+    save(
+        &*store,
+        &found_blob("kizu#1"),
+        &Found {
+            id: Some(1),
+            at: now(),
+            parts: vec![(2, 2), (3, 3)],
+            matcher: MATCHER,
+            ..Found::default()
+        },
+    );
+    let (mut worker, events) = worker(store);
+    worker.resolve(vec![movies_query()]);
+    match events.try_recv().unwrap() {
+        Event::Parts { parts, shows } => {
+            assert_eq!(parts, [("kizu#1".to_string(), vec![(2, 2), (3, 3)])]);
+            assert_eq!(shows.iter().map(|s| s.id).collect::<Vec<_>>(), [2, 3]);
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(
+        matches!(events.try_recv().unwrap(), Event::Matched(list) if list[0].1.as_ref().unwrap().id == 1)
+    );
+    assert!(events.try_recv().is_err());
+}
+
+#[test]
+fn a_match_from_the_old_matcher_whose_files_overflow_it_is_looked_up_again() {
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
+    save(&*store, &show_blob(4), &fresh(4, "MOVIE", 1));
+    let old = |matcher| Found {
+        id: Some(4),
+        at: now(),
+        matcher,
+        ..Found::default()
+    };
+    save(&*store, &found_blob("kizu#1"), &old(0));
+    let (mut first, events) = worker(store.clone());
+    first.resolve(vec![movies_query()]);
+    assert!(matches!(events.try_recv().unwrap(), Event::Matched(_)));
+    assert!(matches!(events.try_recv().unwrap(), Event::Offline));
+
+    save(&*store, &found_blob("kizu#1"), &old(MATCHER));
+    let (mut again, events) = worker(store);
+    again.resolve(vec![movies_query()]);
+    assert!(matches!(events.try_recv().unwrap(), Event::Matched(_)));
+    assert!(events.try_recv().is_err());
+}
+
+#[test]
+fn a_match_from_the_old_matcher_that_holds_its_files_is_kept() {
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
+    save(&*store, &show_blob(7), &fresh(7, "TV", 12));
+    save(
+        &*store,
+        &found_blob("show#1"),
+        &Found {
+            id: Some(7),
+            at: now(),
+            ..Found::default()
+        },
+    );
+    let (mut worker, events) = worker(store);
+    worker.resolve(vec![query("show#1")]);
+    assert!(matches!(events.try_recv().unwrap(), Event::Matched(_)));
+    assert!(events.try_recv().is_err());
+}
+
+#[test]
+fn a_match_saved_before_parts_existed_still_loads() {
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
+    store
+        .set_blob(
+            &found_blob("show#1"),
+            br#"{"id":7,"at":5,"fallback":false}"#,
+        )
+        .unwrap();
+    let found = load::<Found>(&*store, &found_blob("show#1")).unwrap();
+    assert_eq!((found.id, found.at, found.matcher), (Some(7), 5, 0));
+    assert!(found.parts.is_empty());
 }

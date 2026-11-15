@@ -93,6 +93,10 @@ pub fn clear_cache(store: &dyn Store) -> u64 {
 #[derive(Debug)]
 pub enum Event {
     Matched(Vec<(String, Option<Arc<Show>>)>),
+    Parts {
+        parts: Vec<(String, Vec<(u32, i64)>)>,
+        shows: Vec<Arc<Show>>,
+    },
     Updated(Arc<Show>),
     Art {
         url: String,
@@ -151,6 +155,7 @@ pub enum Ask {
 }
 
 type Deliver = Arc<dyn Fn(Event) + Send + Sync>;
+type Pick = (i64, Vec<(u32, i64)>);
 
 pub struct Service {
     lookups: Sender<Vec<Query>>,
@@ -441,18 +446,42 @@ impl Worker {
         let mut search = Vec::new();
         let mut refresh: BTreeMap<i64, Vec<String>> = BTreeMap::new();
         let mut known: Vec<Arc<Show>> = Vec::new();
+        let mut parts: HashMap<String, Vec<(u32, i64)>> = HashMap::new();
+        let mut part_shows: Vec<Arc<Show>> = Vec::new();
         for query in queries {
             match load::<Found>(&*self.store, &found_blob(&query.key)) {
                 Some(Found {
                     id: Some(id),
                     fallback,
+                    parts: found_parts,
+                    matcher,
                     ..
                 }) => match load::<Show>(&*self.store, &show_blob(id)) {
                     Some(show) => {
-                        if fallback {
+                        if fallback || (matcher < MATCHER && overflows(&query, &show)) {
                             search.push(query.clone());
-                        } else if stale(&show, now) {
-                            refresh.entry(id).or_default().push(query.key.clone());
+                        } else {
+                            if stale(&show, now) {
+                                refresh.entry(id).or_default().push(query.key.clone());
+                            }
+                            for &(_, part) in &found_parts {
+                                match load::<Show>(&*self.store, &show_blob(part)) {
+                                    Some(part_show) => {
+                                        if stale(&part_show, now) {
+                                            refresh.entry(part).or_default();
+                                        }
+                                        let part_show = Arc::new(part_show);
+                                        known.push(part_show.clone());
+                                        part_shows.push(part_show);
+                                    }
+                                    None => {
+                                        refresh.entry(part).or_default();
+                                    }
+                                }
+                            }
+                            if !found_parts.is_empty() {
+                                parts.insert(query.key.clone(), found_parts);
+                            }
                         }
                         let show = Arc::new(show);
                         known.push(show.clone());
@@ -465,9 +494,16 @@ impl Worker {
                     id: None,
                     at,
                     fallback: false,
+                    ..
                 }) if now - at < NOT_FOUND_TTL => cached.push((query.key, None)),
                 _ => search.push(query),
             }
+        }
+        if !parts.is_empty() {
+            (self.deliver)(Event::Parts {
+                parts: parts.iter().map(|(k, p)| (k.clone(), p.clone())).collect(),
+                shows: part_shows,
+            });
         }
         if !cached.is_empty() {
             (self.deliver)(Event::Matched(cached));
@@ -487,7 +523,7 @@ impl Worker {
         } else {
             Priority::Visible
         });
-        match self.fetch(search, refresh, known, now) {
+        match self.fetch(search, refresh, parts, known, now) {
             Ok(()) => self.gate.ok(),
             Err(stop) => self.stopped(stop, "AniList lookup failed"),
         }
@@ -497,6 +533,7 @@ impl Worker {
         &mut self,
         search: Vec<Query>,
         mut refresh: BTreeMap<i64, Vec<String>>,
+        mut parts: HashMap<String, Vec<(u32, i64)>>,
         known: Vec<Arc<Show>>,
         now: i64,
     ) -> Result<(), Stop> {
@@ -506,11 +543,25 @@ impl Worker {
             self.fallback = false;
             let picks = self.search(chunk)?;
             by_jikan |= self.fallback;
-            for (query, id) in chunk.iter().zip(picks) {
-                match id {
-                    Some(id) => refresh.entry(id).or_default().push(query.key.clone()),
+            let mut told = Vec::new();
+            for (query, pick) in chunk.iter().zip(picks) {
+                match pick {
+                    Some((id, found_parts)) => {
+                        refresh.entry(id).or_default().push(query.key.clone());
+                        for &(_, part) in &found_parts {
+                            refresh.entry(part).or_default();
+                        }
+                        told.push((query.key.clone(), found_parts.clone()));
+                        parts.insert(query.key.clone(), found_parts);
+                    }
                     None => misses.push(query.key.clone()),
                 }
+            }
+            if !told.is_empty() {
+                (self.deliver)(Event::Parts {
+                    parts: told,
+                    shows: Vec::new(),
+                });
             }
         }
         for key in &misses {
@@ -521,6 +572,7 @@ impl Worker {
                     id: None,
                     at: now,
                     fallback: by_jikan,
+                    ..Found::default()
                 },
             );
         }
@@ -536,7 +588,11 @@ impl Worker {
             let mut matched = Vec::new();
             for show in self.details(chunk, now)? {
                 let show = Arc::new(self.keep_details(show));
-                for key in refresh.get(&show.id).into_iter().flatten() {
+                let keys = refresh.get(&show.id).map_or(&[][..], Vec::as_slice);
+                if keys.is_empty() {
+                    (self.deliver)(Event::Updated(show.clone()));
+                }
+                for key in keys {
                     save(
                         &*self.store,
                         &found_blob(key),
@@ -544,6 +600,8 @@ impl Worker {
                             id: Some(show.id),
                             at: now,
                             fallback: by_jikan,
+                            parts: parts.get(key).cloned().unwrap_or_default(),
+                            matcher: MATCHER,
                         },
                     );
                     matched.push((key.clone(), Some(show.clone())));
@@ -1117,19 +1175,25 @@ impl Worker {
         Ok(shows)
     }
 
-    fn sequels(&mut self, ids: &[i64]) -> Result<BTreeMap<i64, i64>, Stop> {
+    fn sequels(&mut self, ids: &[i64]) -> Result<BTreeMap<i64, Vec<matching::Candidate>>, Stop> {
         let (anilist_ids, mal_ids): (Vec<i64>, Vec<i64>) = ids.iter().partition(|id| **id > 0);
         let mut next = api::sequels(&mut self.http, &anilist_ids)?;
         let mal_ids: Vec<i64> = mal_ids.iter().map(|id| -id).collect();
         if !mal_ids.is_empty() {
             for (id, sequel) in self.jikan.sequels(&mal_ids)? {
-                next.insert(-id, -sequel);
+                next.insert(
+                    -id,
+                    vec![matching::Candidate {
+                        id: -sequel,
+                        ..matching::Candidate::default()
+                    }],
+                );
             }
         }
         Ok(next)
     }
 
-    fn search(&mut self, chunk: &[Query]) -> Result<Vec<Option<i64>>, Stop> {
+    fn search(&mut self, chunk: &[Query]) -> Result<Vec<Option<Pick>>, Stop> {
         let mut titles = Vec::new();
         let mut slots = Vec::new();
         for query in chunk {
@@ -1144,6 +1208,7 @@ impl Worker {
             |w| api::search(&mut w.http, &titles),
             |w| w.jikan.search(&titles),
         )?;
+        let mut known: HashMap<i64, matching::Candidate> = HashMap::new();
         let mut picks = Vec::new();
         let mut walks: HashMap<usize, (i64, u32)> = HashMap::new();
         for (i, (query, slot)) in chunk.iter().zip(slots).enumerate() {
@@ -1162,6 +1227,7 @@ impl Worker {
             {
                 walks.insert(i, (id, query.season - 1));
             }
+            known.extend(candidates.into_iter().map(|c| (c.id, c)));
             picks.push(pick);
         }
         while walks.values().any(|(_, steps)| *steps > 0) {
@@ -1176,9 +1242,15 @@ impl Worker {
                 if *steps == 0 {
                     continue;
                 }
-                match next.get(id) {
+                let season = next
+                    .get(id)
+                    .into_iter()
+                    .flatten()
+                    .find(|c| c.format.is_empty() || matching::episodic(&c.format));
+                match season {
                     Some(sequel) => {
-                        *id = *sequel;
+                        *id = sequel.id;
+                        known.entry(sequel.id).or_insert_with(|| sequel.clone());
                         *steps -= 1;
                         moved = true;
                     }
@@ -1192,6 +1264,51 @@ impl Worker {
         for (i, (id, _)) in walks {
             picks[i] = Some(id);
         }
-        Ok(picks)
+        let parts = self.overflow(chunk, &picks, &known)?;
+        Ok(picks
+            .into_iter()
+            .zip(parts)
+            .map(|(pick, parts)| pick.map(|id| (id, parts)))
+            .collect())
+    }
+
+    fn overflow(
+        &mut self,
+        chunk: &[Query],
+        picks: &[Option<i64>],
+        known: &HashMap<i64, matching::Candidate>,
+    ) -> Result<Vec<Vec<(u32, i64)>>, Stop> {
+        let mut walks: Vec<Option<matching::Walk>> = chunk
+            .iter()
+            .zip(picks)
+            .map(|(query, pick)| {
+                let pick = known.get(&(*pick)?).filter(|c| c.id > 0)?;
+                matching::Walk::start(query, pick)
+            })
+            .collect();
+        loop {
+            let mut ids: Vec<i64> = walks
+                .iter()
+                .flatten()
+                .filter(|w| w.open())
+                .map(|w| w.at)
+                .collect();
+            if ids.is_empty() {
+                break;
+            }
+            ids.sort_unstable();
+            ids.dedup();
+            let next = api::sequels(&mut self.http, &ids)?;
+            for (query, walk) in chunk.iter().zip(&mut walks) {
+                if let Some(walk) = walk.as_mut().filter(|w| w.open()) {
+                    let at = walk.at;
+                    walk.step(query, next.get(&at).into_iter().flatten());
+                }
+            }
+        }
+        Ok(walks
+            .into_iter()
+            .map(|w| w.map(|w| w.parts).unwrap_or_default())
+            .collect())
     }
 }

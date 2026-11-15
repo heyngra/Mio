@@ -21,6 +21,7 @@ const PREQUEL_STEPS: usize = 8;
 pub struct Meta {
     service: Option<Service>,
     matches: HashMap<String, Option<i64>>,
+    parts: HashMap<String, Vec<(u32, i64)>>,
     shows: HashMap<i64, Arc<Show>>,
     seasons: HashMap<String, Vec<(u32, String)>>,
     extra: HashMap<String, Vec<(u32, String)>>,
@@ -174,6 +175,20 @@ impl Meta {
                 }
                 changed
             }
+            Event::Parts { parts, shows } => {
+                let mut changed = false;
+                for show in shows {
+                    changed |= self.keep(show);
+                }
+                for (key, list) in parts {
+                    changed |= if list.is_empty() {
+                        self.parts.remove(&key).is_some()
+                    } else {
+                        self.parts.insert(key, list.clone()) != Some(list)
+                    };
+                }
+                changed
+            }
             Event::Updated(show) => {
                 if show.full {
                     self.full_asked.borrow_mut().remove(&show.id);
@@ -256,10 +271,38 @@ impl Meta {
     pub fn local_series(&self, library: &Library, id: i64) -> Option<usize> {
         library.series.iter().position(|series| {
             self.seasons.get(&series.key).is_some_and(|keys| {
-                keys.iter()
-                    .any(|(_, key)| self.matches.get(key) == Some(&Some(id)))
+                keys.iter().any(|(_, key)| {
+                    self.matches.get(key) == Some(&Some(id))
+                        || self
+                            .parts
+                            .get(key)
+                            .is_some_and(|parts| parts.iter().any(|(_, part)| *part == id))
+                })
             })
         })
+    }
+
+    fn part(&self, series_key: &str, season: u32, number: u32) -> Option<(i64, u32)> {
+        let entries = self
+            .seasons
+            .get(series_key)
+            .or_else(|| self.extra.get(series_key))?;
+        let (_, key) = entries.iter().find(|(s, _)| *s == season)?;
+        let &(first, id) = self
+            .parts
+            .get(key)?
+            .iter()
+            .rev()
+            .find(|(first, _)| *first <= number)?;
+        Some((id, number - first + 1))
+    }
+
+    fn episode_part(&self, series: &Series, episode: &Episode) -> Option<(i64, u32)> {
+        let (Kind::Episode, Some(number)) = (&episode.parsed.kind, &episode.parsed.episode) else {
+            return None;
+        };
+        let season = episode.parsed.season.unwrap_or(1).max(1);
+        self.part(&series.key, season, number.number)
     }
 
     pub fn episode_key(
@@ -267,6 +310,9 @@ impl Meta {
         series: &Series,
         episode: &Episode,
     ) -> Option<mio_core::media::MediaKey> {
+        if let Some((id, number)) = self.episode_part(series, episode) {
+            return Some(mio_core::media::MediaKey::al(id, number));
+        }
         let (show, _) = self.episode(series, episode)?;
         let number = match (&episode.parsed.kind, &episode.parsed.episode) {
             (Kind::Episode, Some(n)) => n.number,
@@ -397,12 +443,14 @@ impl Meta {
     }
 
     pub fn torrent_file_key(&self, file_name: &str) -> Option<(mio_core::media::MediaKey, i64)> {
-        let show = self.file_show(file_name)?;
-        let number = parse_filename(file_name).episode?;
-        Some((
-            mio_core::media::MediaKey::al(show.id, number.number),
-            show.id,
-        ))
+        let parsed = parse_filename(file_name);
+        let number = parsed.episode.as_ref()?.number;
+        let season = parsed.season.unwrap_or(1).max(1);
+        let (id, number) = match self.part(&series_key(&parsed.title), season, number) {
+            Some(part) => part,
+            None => (self.file_show(file_name)?.id, number),
+        };
+        Some((mio_core::media::MediaKey::al(id, number), id))
     }
 
     pub fn episode(
@@ -410,6 +458,10 @@ impl Meta {
         series: &Series,
         episode: &Episode,
     ) -> Option<(&Show, Option<&EpisodeInfo>)> {
+        if let Some((id, number)) = self.episode_part(series, episode) {
+            let show = self.by_id(id)?;
+            return Some((show, show.episode(number)));
+        }
         let season = episode.parsed.season.unwrap_or(1).max(1);
         let show = self.season_show(&series.key, season)?;
         let info = match (&episode.parsed.kind, &episode.parsed.episode) {
@@ -465,6 +517,7 @@ fn candidate_of(show: &Show) -> Candidate {
         format: show.format.clone(),
         episodes: show.episodes,
         year: show.year,
+        ..Candidate::default()
     }
 }
 
@@ -905,5 +958,99 @@ mod tests {
         assert!(!meta.full_asked.borrow().contains(&5));
         meta.full(6);
         assert!(meta.full_asked.borrow().contains(&6));
+    }
+
+    fn movies() -> Library {
+        build_library(
+            [
+                "[MTBB] Kizumonogatari - 01 [1AA860BA].mkv",
+                "[MTBB] Kizumonogatari - 02 [6370AE37].mkv",
+                "[MTBB] Kizumonogatari - 03 [F4F480CC].mkv",
+            ]
+            .into_iter()
+            .map(|n| FileEntry {
+                path: PathBuf::from(format!("D:/Monogatari/02 - Kizumonogatari/{n}")),
+                size: 1,
+                modified: 0,
+            }),
+        )
+    }
+
+    fn split_movies(meta: &mut Meta, library: &Library) {
+        meta.lookup(library);
+        meta.apply(Event::Parts {
+            parts: vec![("kizumonogatari#1".into(), vec![(2, 2), (3, 3)])],
+            shows: vec![show(2, "Kizumonogatari II"), show(3, "Kizumonogatari III")],
+        });
+        meta.apply(Event::Matched(vec![(
+            "kizumonogatari#1".into(),
+            Some(show(1, "Kizumonogatari I")),
+        )]));
+    }
+
+    #[test]
+    fn files_past_the_end_of_their_entry_take_the_entries_it_was_split_into() {
+        let library = movies();
+        let series = &library.series[0];
+        let mut meta = Meta::default();
+        split_movies(&mut meta, &library);
+        let found: Vec<_> = series
+            .episodes
+            .iter()
+            .map(|e| {
+                let (show, info) = meta.episode(series, e).unwrap();
+                let key = meta.episode_key(series, e).unwrap();
+                (show.id, info.unwrap().title.clone(), key)
+            })
+            .collect();
+        let al = mio_core::media::MediaKey::al;
+        assert_eq!(
+            found,
+            [
+                (1, "Kizumonogatari I one".to_string(), al(1, 1)),
+                (2, "Kizumonogatari II one".to_string(), al(2, 1)),
+                (3, "Kizumonogatari III one".to_string(), al(3, 1)),
+            ]
+        );
+        assert_eq!(meta.series(series).unwrap().id, 1);
+        assert_eq!(meta.local_series(&library, 3), Some(0));
+        assert_eq!(
+            meta.torrent_file_key("[MTBB] Kizumonogatari - 03 [F4F480CC].mkv"),
+            Some((al(3, 1), 3))
+        );
+    }
+
+    #[test]
+    fn a_fixed_match_ignores_the_split() {
+        let library = movies();
+        let series = &library.series[0];
+        let mut meta = Meta::default();
+        split_movies(&mut meta, &library);
+        meta.keep(show(9, "Other"));
+        meta.set_override(series, Choice::Show(9));
+        let keys: Vec<_> = series
+            .episodes
+            .iter()
+            .map(|e| meta.episode_key(series, e).unwrap())
+            .collect();
+        let al = mio_core::media::MediaKey::al;
+        assert_eq!(keys, [al(9, 1), al(9, 2), al(9, 3)]);
+        assert_eq!(meta.episode(series, &series.episodes[1]).unwrap().0.id, 9);
+    }
+
+    #[test]
+    fn a_new_match_without_parts_drops_the_split() {
+        let library = movies();
+        let series = &library.series[0];
+        let mut meta = Meta::default();
+        split_movies(&mut meta, &library);
+        assert!(meta.apply(Event::Parts {
+            parts: vec![("kizumonogatari#1".into(), Vec::new())],
+            shows: Vec::new(),
+        }));
+        assert_eq!(
+            meta.episode_key(series, &series.episodes[2]),
+            Some(mio_core::media::MediaKey::al(1, 3))
+        );
     }
 }
