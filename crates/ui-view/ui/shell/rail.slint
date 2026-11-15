@@ -107,6 +107,8 @@ export component Rail inherits Rectangle {
                 x: (parent.width - self.width) / 2;
                 y: 0px;
                 TouchArea {
+                    accessible-role: button;
+                    accessible-label: "Mio";
                     clicked => {
                         root.navigate(RailItem.home);
                     }

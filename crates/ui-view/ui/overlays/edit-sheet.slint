@@ -69,6 +69,7 @@ component Label inherits Text {
 
 component Round inherits Rectangle {
     in property <image> icon;
+    in property <string> name;
     callback clicked();
     width: 44px;
     height: 44px;
@@ -84,6 +85,8 @@ component Round inherits Rectangle {
         size: 18px;
     }
     area := TouchArea {
+        accessible-role: button;
+        accessible-label: root.name;
         clicked => {
             root.clicked();
         }
@@ -100,6 +103,7 @@ component Stepper inherits HorizontalLayout {
         alignment: center;
         Round {
             icon: Icons.minus;
+            name: @tr("Decrease");
             clicked => {
                 root.step(-1);
             }
@@ -128,6 +132,7 @@ component Stepper inherits HorizontalLayout {
         alignment: center;
         Round {
             icon: Icons.plus;
+            name: @tr("Increase");
             clicked => {
                 root.step(1);
             }
@@ -404,6 +409,8 @@ export component EditSheetView inherits Scrim {
                                     size: 34px;
                                 }
                                 TouchArea {
+                                    accessible-role: button;
+                                    accessible-label: @tr("{} stars", n + 1);
                                     clicked => {
                                         EditSheet.score-set(EditSheet.score == n + 1 ? 0 : n + 1);
                                     }
@@ -435,6 +442,8 @@ export component EditSheetView inherits Scrim {
                                     size: 26px;
                                 }
                                 TouchArea {
+                                    accessible-role: button;
+                                    accessible-label: n == 0 ? @tr("Disliked") : n == 1 ? @tr("Neutral") : @tr("Liked");
                                     clicked => {
                                         EditSheet.score-set(EditSheet.score == n + 1 ? 0 : n + 1);
                                     }

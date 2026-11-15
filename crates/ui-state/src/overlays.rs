@@ -322,6 +322,10 @@ impl Overlays {
     pub fn take_action(&mut self, id: u32, now: Instant) -> Option<Action> {
         self.dismiss(id, now)?.action.map(|(_, action)| action)
     }
+
+    pub fn action_toast(&self) -> Option<&Shown> {
+        self.visible().filter(|s| s.toast.action.is_some()).last()
+    }
 }
 
 #[cfg(test)]
@@ -378,6 +382,34 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["Move?"]
         );
+    }
+
+    #[test]
+    fn the_newest_visible_toast_with_an_action_answers_the_shortcut() {
+        let t0 = Instant::now();
+        let mut o = Overlays::default();
+        assert!(o.action_toast().is_none());
+        o.toast(info("Saved"), t0, false);
+        assert!(o.action_toast().is_none());
+        let undo = o
+            .toast(info("Removed").action("Undo", Action::Back), t0, false)
+            .unwrap();
+        o.toast(info("Passing"), t0, false);
+        assert_eq!(o.action_toast().map(|s| s.id), Some(undo));
+        let question = o
+            .toast(
+                info("Move?")
+                    .action("Yes", Action::Quit)
+                    .dismiss_label("No"),
+                t0,
+                false,
+            )
+            .unwrap();
+        assert_eq!(o.visible().count(), 3);
+        assert_eq!(o.action_toast().map(|s| s.id), Some(undo));
+        assert_eq!(o.take_action(undo, t0), Some(Action::Back));
+        o.expire(t0 + TIMEOUT);
+        assert_eq!(o.action_toast().map(|s| s.id), Some(question));
     }
 
     #[test]

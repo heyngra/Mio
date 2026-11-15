@@ -262,6 +262,7 @@ impl App {
             ),
             None => self.toast_timer.stop(),
         }
+        self.sync_hints();
     }
 
     pub(super) fn toast_action(&mut self, id: i32) {
@@ -270,6 +271,14 @@ impl App {
         if let Some(action) = action {
             self.handle(action);
         }
+    }
+
+    pub(super) fn toast_shortcut(&mut self) -> bool {
+        let Some(id) = self.overlays.action_toast().map(|s| s.id) else {
+            return false;
+        };
+        self.toast_action(id as i32);
+        true
     }
 
     pub(super) fn toast_dismiss(&mut self, id: i32) {

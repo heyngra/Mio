@@ -1,0 +1,20 @@
+import { AppWindow, Icons, Pad, ScreenView } from "../../../crates/ui-view/ui/app.slint";
+
+export component Preview inherits AppWindow {
+    view: ScreenView.list;
+    list-title: "Library";
+    toasts: [
+        { id: 1, kind: "ok", icon: Icons.check, title: "Removed from Watching", action: "Undo" },
+    ];
+    modal-open: true;
+    modal: { kind: "warn", icon: Icons.check, title: "Stop the torrent?", primary: "Stop", secondary: "Keep" };
+    init => {
+        Pad.hints = [
+            { glyphs: [{ text: "A", tone: 1, face: true }], label: "Select" },
+            { glyphs: [{ text: "B", tone: 2, face: true }], label: "Cancel" },
+            { glyphs: [{ text: "View" }], label: "Undo" },
+        ];
+        Pad.controller = "Xbox controller";
+        Pad.active = true;
+    }
+}

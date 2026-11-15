@@ -64,6 +64,8 @@ export component SeekBar inherits Rectangle {
         drop-shadow-offset-y: 2px;
     }
     touch := TouchArea {
+        accessible-role: slider;
+        accessible-label: @tr("Seek");
         pointer-event(e) => {
             if e.kind == PointerEventKind.down {
                 root.scrub(clamp(touch.mouse-x / touch.width, 0.0, 1.0));

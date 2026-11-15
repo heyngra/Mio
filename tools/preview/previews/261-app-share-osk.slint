@@ -1,0 +1,14 @@
+import { AppWindow, Overlay, OverlayKind, ScreenView } from "../../../crates/ui-view/ui/app.slint";
+
+export component Preview inherits AppWindow {
+    view: ScreenView.list;
+    list-title: "Files";
+    init => {
+        Overlay.share-title = "Add network share";
+        Overlay.share-port = "22";
+        Overlay.share-user = "pi";
+        Overlay.share-osk = true;
+        Overlay.focused = 2;
+        Overlay.open = OverlayKind.network-share;
+    }
+}

@@ -17,6 +17,7 @@ component PBtn inherits Rectangle {
     in property <length> glyph: 28px;
     in property <bool> filled: false;
     in property <string> label;
+    in property <string> name;
     in property <bool> on: false;
     callback clicked();
     width: root.label != "" ? max(root.size, tag.preferred-width + 24px) : root.size;
@@ -50,6 +51,8 @@ component PBtn inherits Rectangle {
         }
     }
     area := TouchArea {
+        accessible-role: button;
+        accessible-label: root.name != "" ? root.name : root.label;
         clicked => {
             root.clicked();
         }
@@ -58,6 +61,7 @@ component PBtn inherits Rectangle {
 
 component Jump inherits Rectangle {
     in property <image> icon;
+    in property <string> name;
     callback clicked();
     width: 72px;
     height: 72px;
@@ -81,6 +85,8 @@ component Jump inherits Rectangle {
         vertical-alignment: center;
     }
     area := TouchArea {
+        accessible-role: button;
+        accessible-label: root.name;
         clicked => {
             root.clicked();
         }
@@ -601,6 +607,7 @@ export component PlayerScreen inherits Rectangle {
         spacing: 16px;
         PBtn {
             icon: Icons.chevron-left;
+            name: @tr("Back");
             glyph: 28px;
             filled: true;
             clicked => {
@@ -657,6 +664,7 @@ export component PlayerScreen inherits Rectangle {
         height: 96px;
         Jump {
             icon: Icons.rotate-ccw;
+            name: @tr("Back 10 seconds");
             y: (parent.height - self.height) / 2;
             clicked => {
                 Player.jump(-1);
@@ -686,6 +694,8 @@ export component PlayerScreen inherits Rectangle {
                 Rectangle { width: 12px; height: 44px; border-radius: 3px; background: #ffffff; }
             }
             play-area := TouchArea {
+                accessible-role: button;
+                accessible-label: root.paused ? @tr("Play") : @tr("Pause");
                 clicked => {
                     Player.toggle-pause();
                 }
@@ -693,6 +703,7 @@ export component PlayerScreen inherits Rectangle {
         }
         Jump {
             icon: Icons.rotate-cw;
+            name: @tr("Forward 10 seconds");
             y: (parent.height - self.height) / 2;
             clicked => {
                 Player.jump(1);
@@ -759,18 +770,21 @@ export component PlayerScreen inherits Rectangle {
             }
             if !root.scrub-open: PBtn {
                 icon: root.paused ? Icons.play : Icons.pause;
+                name: root.paused ? @tr("Play") : @tr("Pause");
                 clicked => {
                     Player.toggle-pause();
                 }
             }
             if !root.scrub-open && root.has-next: PBtn {
                 icon: Icons.skip-forward;
+                name: @tr("Next episode");
                 clicked => {
                     Player.next();
                 }
             }
             if !root.scrub-open: PBtn {
                 icon: root.volume-icon;
+                name: @tr("Volume");
                 clicked => {
                     root.open-mixer();
                 }
@@ -812,6 +826,7 @@ export component PlayerScreen inherits Rectangle {
             }
             if !root.scrub-open: PBtn {
                 icon: Icons.moon;
+                name: @tr("Sleep timer");
                 filled: Player.sleep-on;
                 init => {
                     Player.sleep-anchor = self.absolute-position.x - root.absolute-position.x + self.width / 2;
@@ -823,24 +838,28 @@ export component PlayerScreen inherits Rectangle {
             }
             if !root.scrub-open && Player.has-subs: PBtn {
                 icon: Icons.captions;
+                name: @tr("Subtitles");
                 clicked => {
                     Player.open-sheet(1);
                 }
             }
             if !root.scrub-open: PBtn {
                 icon: Icons.audio-lines;
+                name: @tr("Audio");
                 clicked => {
                     Player.open-sheet(2);
                 }
             }
             if !root.scrub-open && Player.has-episodes: PBtn {
                 icon: Icons.list-video;
+                name: @tr("Episodes");
                 clicked => {
                     Player.open-sheet(0);
                 }
             }
             if !root.scrub-open: PBtn {
                 icon: Icons.settings;
+                name: @tr("Settings");
                 clicked => {
                     Player.open-sheet(3);
                 }

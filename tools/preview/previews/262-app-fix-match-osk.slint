@@ -1,0 +1,20 @@
+import { AppWindow, FixMatch, Pad, PadHint, PadGlyph, ScreenView } from "../../../crates/ui-view/ui/app.slint";
+
+export component Preview inherits AppWindow {
+    view: ScreenView.list;
+    list-title: "Library";
+    init => {
+        FixMatch.title = "Fix match";
+        FixMatch.query = "frieren";
+        FixMatch.osk = true;
+        FixMatch.open = true;
+        Pad.hints = [
+            { glyphs: [{ text: "A", tone: 1, face: true }], label: "Type" },
+            { glyphs: [{ text: "B", tone: 2, face: true }], label: "Close" },
+            { glyphs: [{ text: "X", tone: 3, face: true }], label: "Delete" },
+            { glyphs: [{ text: "Y", tone: 4, face: true }], label: "Space" },
+        ];
+        Pad.controller = "Xbox controller";
+        Pad.active = true;
+    }
+}

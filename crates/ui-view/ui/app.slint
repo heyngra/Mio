@@ -98,8 +98,12 @@ export component AppWindow inherits Window {
     in property <string> search-text;
     in property <bool> osk-visible: false;
     in property <string> osk-layout: "us";
+    private property <bool> hints-shown: Pad.active && Pad.hints.length > 0;
+    private property <bool> layered: root.modal-open || Overlay.open != OverlayKind.none || CardMenu.open || Picker.open || Notes.open || LibraryMenu.open || StatusFacet.open || EditSheet.open || ListMenu.open || FixMatch.open;
+    private property <length> hints-lift: root.player-screen && Player.controls && !Player.speed-open && !Player.sleep-open ? 148.9px : 0px;
+    out property <bool> sheet-keyboard: FixMatch.open ? FixMatch.osk : EditSheet.open ? EditSheet.osk : (Overlay.open == OverlayKind.add-torrent && Overlay.link-osk) || (Overlay.open == OverlayKind.repository && Overlay.repo-osk) || (Overlay.open == OverlayKind.network-share && Overlay.share-osk && !Overlay.share-trust) || (Overlay.open == OverlayKind.unlock-drive && Overlay.unlock-osk);
 
-    callback key(string, bool) -> bool;
+    callback key(string, bool, bool) -> bool;
     callback row-clicked(int);
     callback theme-picked(int);
     callback toolbar-clicked(int);
@@ -120,7 +124,7 @@ export component AppWindow inherits Window {
         width: parent.width;
         height: parent.height;
         key-pressed(event) => {
-            if root.key(event.text, event.modifiers.shift) {
+            if root.key(event.text, event.modifiers.shift, event.modifiers.control) {
                 accept
             } else {
                 reject
@@ -145,7 +149,7 @@ export component AppWindow inherits Window {
                 x: root.rail-visible ? 92px : 0px;
                 y: 0px;
                 width: parent.width - self.x;
-                height: parent.height - (Pad.active && Pad.hints.length > 0 && !Pad.keyboard ? 64px : 0px);
+                height: parent.height - (root.hints-shown ? 64px : 0px);
                 if root.view == ScreenView.home: HomeScreen {
                     width: parent.width;
                     height: parent.height;
@@ -580,399 +584,391 @@ export component AppWindow inherits Window {
             }
         }
 
-        if Overlay.open != OverlayKind.quick: VerticalLayout {
-            x: parent.width - 400px - 20px;
-            y: 72px;
-            width: 400px;
-            spacing: 10px;
-            alignment: start;
-            for toast in root.toasts: Toast {
-                data: toast;
-                action => {
-                    root.toast-action(toast.id);
-                }
-                dismiss => {
-                    root.toast-dismiss(toast.id);
+        Rectangle {
+            y: 0px;
+            width: parent.width;
+            height: parent.height - (root.hints-shown && root.layered ? 64px + root.hints-lift : 0px);
+            if Overlay.open == OverlayKind.quick || Overlay.open == OverlayKind.sound: TouchArea {
+                clicked => {
+                    Overlay.close();
                 }
             }
-        }
-        if Overlay.open == OverlayKind.quick || Overlay.open == OverlayKind.sound: TouchArea {
-            clicked => {
-                Overlay.close();
+            if Overlay.open == OverlayKind.quick: QuickSettings {
+                x: parent.width - self.width - 20px;
+                y: 72px;
+                room: parent.height - self.y - 20px;
+                clock: Overlay.clock;
+                date: Overlay.date;
+                battery-icon: Overlay.battery-icon;
+                battery-text: Overlay.battery-text;
+                battery-left: Overlay.battery-left;
+                tiles: Overlay.tiles;
+                show-brightness: Overlay.show-brightness;
+                show-stick: Overlay.show-stick;
+                focused: Overlay.focused;
+                brightness: Overlay.brightness;
+                brightness-text: Overlay.brightness-text;
+                volume: Overlay.volume;
+                volume-icon: Overlay.volume-icon;
+                output-name: Overlay.output-name;
+                stick-state: Overlay.stick-state;
+                toasts: root.notes;
+                tile-tapped(id) => {
+                    Overlay.tile-tapped(id);
+                }
+                brightness-changed(v) => {
+                    Overlay.brightness-changed(v);
+                }
+                volume-changed(v) => {
+                    Overlay.volume-changed(v);
+                }
+                output-tapped => {
+                    root.open-mixer();
+                }
+                eject => {
+                    Overlay.eject();
+                }
+                sleep-now => {
+                    Overlay.sleep-now();
+                }
+                restart-now => {
+                    Overlay.restart-now();
+                }
+                power-off => {
+                    Overlay.power-off();
+                }
+                clear-all => {
+                    Overlay.clear-all();
+                }
+                dismiss-toast(id) => {
+                    root.note-dismiss(id);
+                }
+            }
+            if Overlay.open == OverlayKind.sound: Mixer {
+                x: parent.width - self.width - 20px;
+                y: 72px;
+                volume: Overlay.volume;
+                volume-icon: Overlay.volume-icon;
+                volume-text: Overlay.volume-text;
+                outputs: Overlay.outputs;
+                bt-devices: Overlay.bt-devices;
+                player-options: Overlay.player-options;
+                boost-on: Overlay.boost-on;
+                boost-level: Overlay.boost-level;
+                boost-text: Overlay.boost-text;
+                evener-on: Overlay.evener-on;
+                focused: Overlay.focused;
+                volume-changed(v) => {
+                    Overlay.volume-changed(v);
+                }
+                output-picked(i) => {
+                    Overlay.output-picked(i);
+                }
+                bt-devices-tapped => {
+                    Overlay.bt-devices-tapped();
+                }
+                boost-toggled(v) => {
+                    Overlay.boost-toggled(v);
+                }
+                boost-changed(v) => {
+                    Overlay.boost-changed(v);
+                }
+                evener-toggled(v) => {
+                    Overlay.evener-toggled(v);
+                }
+            }
+            if Overlay.open == OverlayKind.add-torrent: AddTorrentModal {
+                width: parent.width;
+                height: parent.height;
+                link: Overlay.link;
+                size: Overlay.link-size;
+                free: Overlay.link-free;
+                osk: Overlay.link-osk;
+                ready: Overlay.link-ready;
+                focused: Overlay.focused;
+                field-tapped => {
+                    Overlay.link-tapped();
+                }
+                pick-file => {
+                    Overlay.pick-file();
+                }
+                cancel => {
+                    Overlay.close();
+                }
+                play => {
+                    Overlay.play-link();
+                }
+            }
+            if Overlay.open == OverlayKind.repository: AddRepositoryModal {
+                width: parent.width;
+                height: parent.height;
+                title: Overlay.repo-title;
+                sub: Overlay.repo-sub;
+                text: Overlay.repo-text;
+                action: Overlay.repo-action;
+                osk: Overlay.repo-osk;
+                error: Overlay.repo-error;
+                ready: Overlay.repo-ready;
+                busy: Overlay.repo-busy;
+                focused: Overlay.focused;
+                field-tapped => {
+                    Overlay.repo-tapped();
+                }
+                cancel => {
+                    Overlay.repo-cancel();
+                }
+                primary => {
+                    Overlay.repo-primary();
+                }
+            }
+            if Overlay.open == OverlayKind.network-share: NetworkShareModal {
+                width: parent.width;
+                height: parent.height;
+                title: Overlay.share-title;
+                address: Overlay.share-address;
+                port: Overlay.share-port;
+                user: Overlay.share-user;
+                password: Overlay.share-password;
+                folder: Overlay.share-folder;
+                key-name: Overlay.share-key;
+                remember: Overlay.share-remember;
+                error: Overlay.share-error;
+                busy: Overlay.share-busy;
+                ready: Overlay.share-ready;
+                osk: Overlay.share-osk;
+                trust: Overlay.share-trust;
+                changed: Overlay.share-changed;
+                host: Overlay.share-host;
+                fingerprint: Overlay.share-fingerprint;
+                focused: Overlay.focused;
+                field-tapped(i) => {
+                    Overlay.share-tapped(i);
+                }
+                key-chip => {
+                    Overlay.share-key-chip();
+                }
+                remember-chip => {
+                    Overlay.share-remember-chip();
+                }
+                cancel => {
+                    Overlay.share-cancel();
+                }
+                connect => {
+                    Overlay.share-connect();
+                }
+                trusted => {
+                    Overlay.share-trusted();
+                }
+            }
+            if Overlay.open == OverlayKind.unlock-drive: UnlockDriveModal {
+                width: parent.width;
+                height: parent.height;
+                title: Overlay.unlock-title;
+                detail: Overlay.unlock-detail;
+                recovery: Overlay.unlock-recovery;
+                text: Overlay.unlock-text;
+                counter: Overlay.unlock-counter;
+                remember: Overlay.unlock-remember;
+                error: Overlay.unlock-error;
+                busy: Overlay.unlock-busy;
+                ready: Overlay.unlock-ready;
+                osk: Overlay.unlock-osk;
+                focused: Overlay.focused;
+                mode-picked(i) => {
+                    Overlay.unlock-mode(i);
+                }
+                field-tapped => {
+                    Overlay.unlock-tapped();
+                }
+                remember-chip => {
+                    Overlay.unlock-remember-chip();
+                }
+                cancel => {
+                    Overlay.unlock-cancel();
+                }
+                unlock => {
+                    Overlay.unlock-submit();
+                }
+            }
+            if Overlay.open == OverlayKind.torrent-files: TorrentFilesModal {
+                width: parent.width;
+                height: parent.height;
+                name: Overlay.files-name;
+                summary: Overlay.files-summary;
+                files: Overlay.files;
+                selected: Overlay.files-selected;
+                free: Overlay.files-free;
+                play-label: Overlay.files-play;
+                close => {
+                    Overlay.close();
+                }
+                picked(i) => {
+                    Overlay.file-picked(i);
+                }
+                play => {
+                    Overlay.play-file();
+                }
+            }
+            if Overlay.open == OverlayKind.find: TorrentPicker {
+                width: parent.width;
+                height: parent.height;
+                title: Overlay.picker-title;
+                cover-art: Overlay.picker-art;
+                summary: Overlay.picker-summary;
+                releases: Overlay.releases;
+                play: Overlay.picker-play;
+                free: Overlay.picker-free;
+                state: Overlay.picker-state;
+                scope: Overlay.picker-scope;
+                scope-label: Overlay.picker-scope-label;
+                res: Overlay.picker-res;
+                dual: Overlay.picker-dual;
+                floor: Overlay.picker-floor;
+                floor-label: Overlay.picker-floor-label;
+                sort-label: Overlay.picker-sort;
+                auto: Overlay.picker-auto;
+                selected: Overlay.picker-selected;
+                focus-stop: Overlay.picker-stop;
+                empty-title: Overlay.picker-empty-title;
+                empty-hint: Overlay.picker-empty-hint;
+                sources: Overlay.picker-sources;
+                close => {
+                    Overlay.close();
+                }
+                pick(i) => {
+                    Overlay.release-picked(i);
+                }
+                play-selected => {
+                    Overlay.play-selected();
+                }
+                auto-pick => {
+                    Overlay.auto-pick();
+                }
+                set-scope(i) => {
+                    Overlay.picker-scope-set(i);
+                }
+                set-res(i) => {
+                    Overlay.picker-res-set(i);
+                }
+                toggle-dual => {
+                    Overlay.picker-dual-toggle();
+                }
+                toggle-floor => {
+                    Overlay.picker-floor-toggle();
+                }
+                cycle-sort => {
+                    Overlay.picker-sort-cycle();
+                }
+                retry(i) => {
+                    Overlay.picker-retry(i);
+                }
+                wifi-settings => {
+                    Overlay.picker-wifi();
+                }
+            }
+            if Overlay.open == OverlayKind.sign-in: SignInDialog {
+                width: parent.width;
+                height: parent.height;
+                logo-color: Overlay.sign-in-color;
+                logo-text: Overlay.sign-in-logo;
+                title: Overlay.sign-in-title;
+                qr: Overlay.sign-in-qr;
+                size: Overlay.sign-in-size;
+                phase: Overlay.sign-in-phase;
+                code: Overlay.sign-in-code;
+                message: Overlay.sign-in-message;
+                cancelled => {
+                    Overlay.sign-in-cancel();
+                }
+                retry => {
+                    Overlay.sign-in-retry();
+                }
+            }
+            if CardMenu.open: CardMenuSheet {
+                width: parent.width;
+                height: parent.height;
+            }
+            if Picker.open: PickerSheet {
+                width: parent.width;
+                height: parent.height;
+            }
+            if Notes.open: NotesSheet {
+                width: parent.width;
+                height: parent.height;
+            }
+            if LibraryMenu.open: LibraryMenuSheet {
+                width: parent.width;
+                height: parent.height;
+            }
+            if StatusFacet.open: StatusFacetSheet {
+                width: parent.width;
+                height: parent.height;
+            }
+            if EditSheet.open: EditSheetView {
+                width: parent.width;
+                height: parent.height;
+            }
+            if ListMenu.open: ListMenuSheet {
+                width: parent.width;
+                height: parent.height;
+            }
+            if FixMatch.open: FixMatchSheet {
+                width: parent.width;
+                height: parent.height;
+            }
+            if root.sheet-keyboard: Osk {
+                go-label: FixMatch.open || EditSheet.open ? @tr("Done") : Overlay.open == OverlayKind.repository ? Overlay.repo-action : Overlay.open == OverlayKind.network-share ? @tr("Connect") : Overlay.open == OverlayKind.unlock-drive ? @tr("Unlock") : @tr("Done");
+                layout: root.osk-layout;
+                y: parent.height - self.height;
+                width: parent.width;
+                typed(text) => {
+                    if FixMatch.open {
+                        FixMatch.osk-typed(text);
+                    } else if EditSheet.open {
+                        EditSheet.osk-typed(text);
+                    } else {
+                        Overlay.osk-typed(text);
+                    }
+                }
+                close => {
+                    if FixMatch.open {
+                        FixMatch.osk-close();
+                    } else if EditSheet.open {
+                        EditSheet.osk-close();
+                    } else {
+                        Overlay.osk-close();
+                    }
+                }
+            }
+            if root.modal-open: Modal {
+                width: parent.width;
+                height: parent.height;
+                data: root.modal;
+                focused: root.modal-focused;
+                choose(i) => {
+                    root.modal-choice(i);
+                }
+            }
+            if Overlay.open != OverlayKind.quick && Overlay.open != OverlayKind.sound: VerticalLayout {
+                x: parent.width - 400px - 20px;
+                y: 72px;
+                width: 400px;
+                spacing: 10px;
+                alignment: start;
+                for toast in root.toasts: Toast {
+                    data: toast;
+                    action => {
+                        root.toast-action(toast.id);
+                    }
+                    dismiss => {
+                        root.toast-dismiss(toast.id);
+                    }
+                }
             }
         }
-        if Overlay.open == OverlayKind.quick: QuickSettings {
-            x: parent.width - self.width - 20px;
-            y: 72px;
-            room: parent.height - self.y - 20px;
-            clock: Overlay.clock;
-            date: Overlay.date;
-            battery-icon: Overlay.battery-icon;
-            battery-text: Overlay.battery-text;
-            battery-left: Overlay.battery-left;
-            tiles: Overlay.tiles;
-            show-brightness: Overlay.show-brightness;
-            show-stick: Overlay.show-stick;
-            focused: Overlay.focused;
-            brightness: Overlay.brightness;
-            brightness-text: Overlay.brightness-text;
-            volume: Overlay.volume;
-            volume-icon: Overlay.volume-icon;
-            output-name: Overlay.output-name;
-            stick-state: Overlay.stick-state;
-            toasts: root.notes;
-            tile-tapped(id) => {
-                Overlay.tile-tapped(id);
-            }
-            brightness-changed(v) => {
-                Overlay.brightness-changed(v);
-            }
-            volume-changed(v) => {
-                Overlay.volume-changed(v);
-            }
-            output-tapped => {
-                root.open-mixer();
-            }
-            eject => {
-                Overlay.eject();
-            }
-            sleep-now => {
-                Overlay.sleep-now();
-            }
-            restart-now => {
-                Overlay.restart-now();
-            }
-            power-off => {
-                Overlay.power-off();
-            }
-            clear-all => {
-                Overlay.clear-all();
-            }
-            dismiss-toast(id) => {
-                root.note-dismiss(id);
-            }
-        }
-        if Overlay.open == OverlayKind.sound: Mixer {
-            x: parent.width - self.width - 20px;
-            y: 72px;
-            volume: Overlay.volume;
-            volume-icon: Overlay.volume-icon;
-            volume-text: Overlay.volume-text;
-            outputs: Overlay.outputs;
-            bt-devices: Overlay.bt-devices;
-            player-options: Overlay.player-options;
-            boost-on: Overlay.boost-on;
-            boost-level: Overlay.boost-level;
-            boost-text: Overlay.boost-text;
-            evener-on: Overlay.evener-on;
-            focused: Overlay.focused;
-            volume-changed(v) => {
-                Overlay.volume-changed(v);
-            }
-            output-picked(i) => {
-                Overlay.output-picked(i);
-            }
-            bt-devices-tapped => {
-                Overlay.bt-devices-tapped();
-            }
-            boost-toggled(v) => {
-                Overlay.boost-toggled(v);
-            }
-            boost-changed(v) => {
-                Overlay.boost-changed(v);
-            }
-            evener-toggled(v) => {
-                Overlay.evener-toggled(v);
-            }
-        }
-        if Overlay.open == OverlayKind.add-torrent: AddTorrentModal {
-            width: parent.width;
-            height: parent.height;
-            link: Overlay.link;
-            size: Overlay.link-size;
-            free: Overlay.link-free;
-            osk: Overlay.link-osk;
-            ready: Overlay.link-ready;
-            focused: Overlay.focused;
-            field-tapped => {
-                Overlay.link-tapped();
-            }
-            pick-file => {
-                Overlay.pick-file();
-            }
-            cancel => {
-                Overlay.close();
-            }
-            play => {
-                Overlay.play-link();
-            }
-        }
-        if Overlay.open == OverlayKind.repository: AddRepositoryModal {
-            width: parent.width;
-            height: parent.height;
-            title: Overlay.repo-title;
-            sub: Overlay.repo-sub;
-            text: Overlay.repo-text;
-            action: Overlay.repo-action;
-            osk: Overlay.repo-osk;
-            error: Overlay.repo-error;
-            ready: Overlay.repo-ready;
-            busy: Overlay.repo-busy;
-            focused: Overlay.focused;
-            field-tapped => {
-                Overlay.repo-tapped();
-            }
-            cancel => {
-                Overlay.repo-cancel();
-            }
-            primary => {
-                Overlay.repo-primary();
-            }
-        }
-        if Overlay.open == OverlayKind.network-share: NetworkShareModal {
-            width: parent.width;
-            height: parent.height;
-            title: Overlay.share-title;
-            address: Overlay.share-address;
-            port: Overlay.share-port;
-            user: Overlay.share-user;
-            password: Overlay.share-password;
-            folder: Overlay.share-folder;
-            key-name: Overlay.share-key;
-            remember: Overlay.share-remember;
-            error: Overlay.share-error;
-            busy: Overlay.share-busy;
-            ready: Overlay.share-ready;
-            osk: Overlay.share-osk;
-            trust: Overlay.share-trust;
-            changed: Overlay.share-changed;
-            host: Overlay.share-host;
-            fingerprint: Overlay.share-fingerprint;
-            focused: Overlay.focused;
-            field-tapped(i) => {
-                Overlay.share-tapped(i);
-            }
-            key-chip => {
-                Overlay.share-key-chip();
-            }
-            remember-chip => {
-                Overlay.share-remember-chip();
-            }
-            cancel => {
-                Overlay.share-cancel();
-            }
-            connect => {
-                Overlay.share-connect();
-            }
-            trusted => {
-                Overlay.share-trusted();
-            }
-        }
-        if Overlay.open == OverlayKind.unlock-drive: UnlockDriveModal {
-            width: parent.width;
-            height: parent.height;
-            title: Overlay.unlock-title;
-            detail: Overlay.unlock-detail;
-            recovery: Overlay.unlock-recovery;
-            text: Overlay.unlock-text;
-            counter: Overlay.unlock-counter;
-            remember: Overlay.unlock-remember;
-            error: Overlay.unlock-error;
-            busy: Overlay.unlock-busy;
-            ready: Overlay.unlock-ready;
-            osk: Overlay.unlock-osk;
-            focused: Overlay.focused;
-            mode-picked(i) => {
-                Overlay.unlock-mode(i);
-            }
-            field-tapped => {
-                Overlay.unlock-tapped();
-            }
-            remember-chip => {
-                Overlay.unlock-remember-chip();
-            }
-            cancel => {
-                Overlay.unlock-cancel();
-            }
-            unlock => {
-                Overlay.unlock-submit();
-            }
-        }
-        if (Overlay.open == OverlayKind.add-torrent && Overlay.link-osk) || (Overlay.open == OverlayKind.repository && Overlay.repo-osk) || (Overlay.open == OverlayKind.network-share && Overlay.share-osk && !Overlay.share-trust) || (Overlay.open == OverlayKind.unlock-drive && Overlay.unlock-osk): Osk {
-            go-label: Overlay.open == OverlayKind.repository ? Overlay.repo-action : Overlay.open == OverlayKind.network-share ? @tr("Connect") : Overlay.open == OverlayKind.unlock-drive ? @tr("Unlock") : @tr("Done");
-            layout: root.osk-layout;
-            y: parent.height - self.height;
-            width: parent.width;
-            dim: Overlay.open == OverlayKind.repository || Overlay.open == OverlayKind.network-share || Overlay.open == OverlayKind.unlock-drive;
-            typed(text) => {
-                Overlay.osk-typed(text);
-            }
-            close => {
-                Overlay.osk-close();
-            }
-        }
-        if Overlay.open == OverlayKind.torrent-files: TorrentFilesModal {
-            width: parent.width;
-            height: parent.height;
-            name: Overlay.files-name;
-            summary: Overlay.files-summary;
-            files: Overlay.files;
-            selected: Overlay.files-selected;
-            free: Overlay.files-free;
-            play-label: Overlay.files-play;
-            close => {
-                Overlay.close();
-            }
-            picked(i) => {
-                Overlay.file-picked(i);
-            }
-            play => {
-                Overlay.play-file();
-            }
-        }
-        if Overlay.open == OverlayKind.find: TorrentPicker {
-            width: parent.width;
-            height: parent.height;
-            title: Overlay.picker-title;
-            cover-art: Overlay.picker-art;
-            summary: Overlay.picker-summary;
-            releases: Overlay.releases;
-            play: Overlay.picker-play;
-            free: Overlay.picker-free;
-            state: Overlay.picker-state;
-            scope: Overlay.picker-scope;
-            scope-label: Overlay.picker-scope-label;
-            res: Overlay.picker-res;
-            dual: Overlay.picker-dual;
-            floor: Overlay.picker-floor;
-            floor-label: Overlay.picker-floor-label;
-            sort-label: Overlay.picker-sort;
-            auto: Overlay.picker-auto;
-            selected: Overlay.picker-selected;
-            focus-stop: Overlay.picker-stop;
-            empty-title: Overlay.picker-empty-title;
-            empty-hint: Overlay.picker-empty-hint;
-            sources: Overlay.picker-sources;
-            close => {
-                Overlay.close();
-            }
-            pick(i) => {
-                Overlay.release-picked(i);
-            }
-            play-selected => {
-                Overlay.play-selected();
-            }
-            auto-pick => {
-                Overlay.auto-pick();
-            }
-            set-scope(i) => {
-                Overlay.picker-scope-set(i);
-            }
-            set-res(i) => {
-                Overlay.picker-res-set(i);
-            }
-            toggle-dual => {
-                Overlay.picker-dual-toggle();
-            }
-            toggle-floor => {
-                Overlay.picker-floor-toggle();
-            }
-            cycle-sort => {
-                Overlay.picker-sort-cycle();
-            }
-            retry(i) => {
-                Overlay.picker-retry(i);
-            }
-            wifi-settings => {
-                Overlay.picker-wifi();
-            }
-        }
-        if Overlay.open == OverlayKind.sign-in: SignInDialog {
-            width: parent.width;
-            height: parent.height;
-            logo-color: Overlay.sign-in-color;
-            logo-text: Overlay.sign-in-logo;
-            title: Overlay.sign-in-title;
-            qr: Overlay.sign-in-qr;
-            size: Overlay.sign-in-size;
-            phase: Overlay.sign-in-phase;
-            code: Overlay.sign-in-code;
-            message: Overlay.sign-in-message;
-            cancelled => {
-                Overlay.sign-in-cancel();
-            }
-            retry => {
-                Overlay.sign-in-retry();
-            }
-        }
-        if CardMenu.open: CardMenuSheet {
-            width: parent.width;
-            height: parent.height;
-        }
-        if Picker.open: PickerSheet {
-            width: parent.width;
-            height: parent.height;
-        }
-        if Notes.open: NotesSheet {
-            width: parent.width;
-            height: parent.height;
-        }
-        if LibraryMenu.open: LibraryMenuSheet {
-            width: parent.width;
-            height: parent.height;
-        }
-        if StatusFacet.open: StatusFacetSheet {
-            width: parent.width;
-            height: parent.height;
-        }
-        if EditSheet.open: EditSheetView {
-            width: parent.width;
-            height: parent.height;
-        }
-        if EditSheet.open && EditSheet.osk: Osk {
-            go-label: @tr("Done");
-            layout: root.osk-layout;
-            y: parent.height - self.height;
-            width: parent.width;
-            typed(text) => {
-                EditSheet.osk-typed(text);
-            }
-            close => {
-                EditSheet.osk-close();
-            }
-        }
-        if ListMenu.open: ListMenuSheet {
-            width: parent.width;
-            height: parent.height;
-        }
-        if FixMatch.open: FixMatchSheet {
-            width: parent.width;
-            height: parent.height;
-        }
-        if FixMatch.open && FixMatch.osk: Osk {
-            go-label: @tr("Done");
-            layout: root.osk-layout;
-            y: parent.height - self.height;
-            width: parent.width;
-            typed(text) => {
-                FixMatch.osk-typed(text);
-            }
-            close => {
-                FixMatch.osk-close();
-            }
-        }
-        if root.modal-open: Modal {
-            width: parent.width;
-            height: parent.height;
-            data: root.modal;
-            focused: root.modal-focused;
-            choose(i) => {
-                root.modal-choice(i);
-            }
-        }
-        if Pad.active && Pad.hints.length > 0: ControllerHints {
-            x: root.rail-visible && !root.player-screen ? 92px : 0px;
-            y: parent.height - self.height - (Pad.keyboard ? Theme.osk-h : root.player-screen && Player.controls && !Player.speed-open && !Player.sleep-open ? 148.9px : 0px);
+        if root.hints-shown: ControllerHints {
+            x: root.rail-visible && !root.player-screen && !root.layered ? 92px : 0px;
+            y: parent.height - self.height - root.hints-lift;
             width: parent.width - self.x;
             hints: Pad.hints;
             controller: Pad.controller;

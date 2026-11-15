@@ -26,6 +26,7 @@ use crate::library::LibraryState;
 use crate::metrics::Counters;
 use crate::nav::{ListNav, toolbar_step};
 use crate::onboarding;
+use crate::pad::toast_shortcut;
 use crate::rows::{Row, model_index};
 use crate::screen::{Action, BrowseMode, Screen};
 use crate::series::SeriesState;
@@ -1180,7 +1181,7 @@ impl App {
         }
     }
 
-    fn key(&mut self, text: &str, shift: bool) -> bool {
+    fn key(&mut self, text: &str, shift: bool, ctrl: bool) -> bool {
         self.user_active();
         let Some(input) = input::parse(text, shift) else {
             return false;
@@ -1190,6 +1191,9 @@ impl App {
             return true;
         }
         if self.ignore_input {
+            return true;
+        }
+        if toast_shortcut(input, ctrl) && self.toast_shortcut() {
             return true;
         }
         self.show_focus(false);
