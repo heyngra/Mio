@@ -14,6 +14,10 @@ pub(super) struct SkipTimes {
     job: Latest,
 }
 
+fn note_skips((mal, episode): (i64, u32), found: usize) {
+    eprintln!("mio: AniSkip found {found} skip times for MAL {mal} episode {episode}");
+}
+
 impl App {
     pub(super) fn refresh_skips(&mut self) {
         self.ask_skip_times();
@@ -27,33 +31,45 @@ impl App {
 
     fn ask_skip_times(&mut self) {
         let state = &self.live.state;
-        if self.view.skips_asked
-            || !self.prefs.aniskip
-            || !state.loaded
-            || state.duration <= 0.0
-            || names_skips(&state.chapters)
-        {
+        if self.view.skips_asked || !self.prefs.aniskip || !state.loaded || state.duration <= 0.0 {
             return;
         }
         let length = state.duration;
-        let Some(played) = self.played_now() else {
-            return;
-        };
-        let Some(mal) = played.mal.or((played.show < 0).then_some(-played.show)) else {
-            return;
-        };
         let Some(key) = self.live.playing.as_ref().map(|p| p.key.clone()) else {
             return;
         };
-        self.view.skips_asked = true;
-        let at = (mal, played.episode);
-        if let Some(times) = self.skip_times.cache.get(&at) {
-            self.view.fetched = aniskip::skip_chapters(times, length);
+        if names_skips(&state.chapters) {
+            self.view.skips_asked = true;
+            eprintln!(
+                "mio: AniSkip skipped for {}: its chapters name the skips",
+                key.0
+            );
             return;
         }
+        let played = self.played_now();
+        let found = played
+            .as_ref()
+            .and_then(|p| Some((p.mal.or((p.show < 0).then_some(-p.show))?, p.episode)));
+        let Some(at) = found else {
+            if let Some(p) = played.filter(|p| p.show > 0) {
+                self.meta.data.full(p.show);
+            }
+            if !self.view.skips_noted {
+                self.view.skips_noted = true;
+                eprintln!("mio: AniSkip skipped for {}: no MAL id", key.0);
+            }
+            return;
+        };
+        self.view.skips_asked = true;
+        if let Some(times) = self.skip_times.cache.get(&at) {
+            self.view.fetched = aniskip::skip_chapters(times, length);
+            note_skips(at, self.view.fetched.len());
+            return;
+        }
+        let (mal, episode) = at;
         self.skip_times.job.spawn(
             "aniskip",
-            move || aniskip::skip_times(mal, played.episode, length),
+            move || aniskip::skip_times(mal, episode, length),
             move |app, result| app.skip_times_arrived(&key, at, length, result),
         );
     }
@@ -69,13 +85,14 @@ impl App {
             Ok(times) => times,
             Err(e) => {
                 eprintln!(
-                    "mio: no skip times for MAL {} episode {}: {e:#}",
+                    "mio: AniSkip failed for MAL {} episode {}: {e:#}",
                     at.0, at.1
                 );
                 return;
             }
         };
         let fetched = aniskip::skip_chapters(&times, length);
+        note_skips(at, fetched.len());
         self.skip_times.cache.insert(at, times);
         if self.live.playing.as_ref().is_none_or(|p| p.key != *key) {
             return;

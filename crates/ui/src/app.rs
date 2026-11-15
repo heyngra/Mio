@@ -351,6 +351,7 @@ struct PlayerView {
     skips: Vec<mio_core::chapters::Chapter>,
     fetched: Vec<mio_core::chapters::Chapter>,
     skips_asked: bool,
+    skips_noted: bool,
     stats_window: (Instant, u64, f64),
     watch_timer: Timer,
     watch: (u64, f64, Option<Instant>),
@@ -422,6 +423,7 @@ impl PlayerView {
             skips: Vec::new(),
             fetched: Vec::new(),
             skips_asked: false,
+            skips_noted: false,
             stats_window: (Instant::now(), 0, 0.0),
             watch_timer: Timer::default(),
             watch: (0, 0.0, None),
@@ -679,11 +681,11 @@ impl App {
             self.ask_list_shows();
             self.mark_list_watched(&mut history);
         }
-        let folders = self.store.folders().unwrap_or_default();
+        let roots = self.library_roots();
         self.home = HomeState::build(
             &history,
             &self.library,
-            &folders,
+            &roots,
             Some(&self.home),
             self.airing_heroes(),
         );
