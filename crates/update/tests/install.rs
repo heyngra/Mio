@@ -580,16 +580,137 @@ fn trial_states_and_promotion() {
     assert_eq!(trial_of(&env, "b"), Trial::Rejected);
     assert_eq!(trial_of(&env, "a"), Trial::FellBack);
     env.set("trial", "b");
-    promote(&mut env, "bbbb").unwrap();
+    env.set("a_v", "0.4.0");
+    env.set("b_v", "0.5.0");
+    promote(&mut env, "bbbb", "aaaa").unwrap();
     assert_eq!(env.get("a_k"), Some(NEW_K));
     assert_eq!(env.get("a_root"), Some("bbbb"));
-    for key in ["b_k", "b_root", "trial"] {
-        assert_eq!(env.get(key), Some(""), "{key}");
-    }
+    assert_eq!(env.get("a_v"), Some("0.5.0"));
+    assert_eq!(env.get("b_k"), Some(A_K));
+    assert_eq!(env.get("b_root"), Some("aaaa"));
+    assert_eq!(env.get("b_v"), Some("0.4.0"));
+    assert_eq!(env.get("trial"), Some(""));
     assert_eq!(env.get("tries"), Some("0"));
     assert_eq!(trial_of(&env, "a"), Trial::None);
     assert!(
-        promote(&mut env, "bbbb").is_err(),
-        "nothing left to promote"
+        promote(&mut env, "aaaa", "bbbb").is_err(),
+        "a kept slot is not on trial"
     );
+}
+
+const OLD_ROOT: &str = "4c1b0d2e-0000-4000-8000-00000000000a";
+
+fn kept_stick(dir: &Path) -> Target {
+    let mut t = stick(dir, 1 << 20);
+    t.root_b_uuid = Some(OLD_ROOT.into());
+    let k = t.esp.join("k").join(A_K);
+    fs::write(k.join("initrd.img"), b"old").unwrap();
+    let mut root = b"hsqs".to_vec();
+    root.resize(1 << 20, 0x55);
+    fs::write(&t.root_b, root).unwrap();
+    let mut env = env_of(&t);
+    env.set("a_k", NEW_K);
+    env.set("a_root", "4c1b0d2e-0000-4000-8000-00000000000b");
+    env.set("a_v", "0.5.0");
+    env.set("b_k", A_K);
+    env.set("b_root", OLD_ROOT);
+    env.set("b_v", "0.4.0");
+    env.write(&t.esp.join("EFI/debian/grubenv")).unwrap();
+    t
+}
+
+#[test]
+fn the_previous_slot_stays_bootable_after_a_keep() {
+    use mio_update::{Previous, previous_in};
+    let dir = tempfile::tempdir().unwrap();
+    let t = kept_stick(dir.path());
+    let old = Some(Previous {
+        version: "0.4.0".into(),
+        on_trial: false,
+    });
+    assert_eq!(previous_in(&t, "a").unwrap(), old);
+    assert_eq!(previous_in(&t, "b").unwrap(), old, "before the restart");
+}
+
+#[test]
+fn no_previous_version_when_the_old_slot_is_gone() {
+    use mio_update::previous_in;
+    let dir = tempfile::tempdir().unwrap();
+    let wiped = kept_stick(dir.path());
+    fs::write(&wiped.root_b, vec![0u8; 1 << 20]).unwrap();
+    assert_eq!(previous_in(&wiped, "a").unwrap(), None);
+
+    let dir = tempfile::tempdir().unwrap();
+    let no_kernel = kept_stick(dir.path());
+    fs::remove_file(no_kernel.esp.join("k").join(A_K).join("initrd.img")).unwrap();
+    assert_eq!(previous_in(&no_kernel, "a").unwrap(), None);
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut moved = kept_stick(dir.path());
+    moved.root_b_uuid = Some("4c1b0d2e-0000-4000-8000-0000000000ff".into());
+    assert_eq!(previous_in(&moved, "a").unwrap(), None);
+
+    let dir = tempfile::tempdir().unwrap();
+    let fresh = stick(dir.path(), 1 << 20);
+    assert_eq!(previous_in(&fresh, "a").unwrap(), None);
+}
+
+#[test]
+fn rolling_back_arms_the_previous_slot_as_a_trial() {
+    use mio_update::{Trial, previous_in, roll_back_in, trial_of};
+    let dir = tempfile::tempdir().unwrap();
+    let t = kept_stick(dir.path());
+    roll_back_in(&t, "a").unwrap();
+    let env = env_of(&t);
+    assert_eq!(env.get("trial"), Some("b"));
+    assert_eq!(env.get("tries"), Some(mio_update::TRIES));
+    assert_eq!(env.get("b_k"), Some(A_K));
+    assert_eq!(trial_of(&env, "b"), Trial::Running);
+    assert_eq!(
+        previous_in(&t, "b")
+            .unwrap()
+            .map(|p| (p.version, p.on_trial)),
+        Some(("0.5.0".into(), true)),
+        "the rolled-back boot can go forward again"
+    );
+    assert!(roll_back_in(&t, "a").is_err(), "already armed");
+}
+
+#[test]
+fn rolling_back_during_a_trial_rejects_it() {
+    use mio_update::{Trial, roll_back_in, trial_of};
+    let dir = tempfile::tempdir().unwrap();
+    let t = stick(dir.path(), 1 << 20);
+    let mut env = env_of(&t);
+    env.set("a_v", "0.4.0");
+    env.set("b_k", NEW_K);
+    env.set("trial", "b");
+    env.set("tries", "2");
+    env.write(&t.esp.join("EFI/debian/grubenv")).unwrap();
+    assert_eq!(
+        mio_update::previous_in(&t, "b").unwrap().map(|p| p.version),
+        Some("0.4.0".into())
+    );
+    roll_back_in(&t, "b").unwrap();
+    assert_eq!(trial_of(&env_of(&t), "b"), Trial::Rejected);
+    assert_eq!(trial_of(&env_of(&t), "a"), Trial::FellBack);
+}
+
+#[test]
+fn a_new_download_drops_the_previous_slot() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut t = kept_stick(dir.path());
+    t.root_b = dir.path().join("root-b-big");
+    fs::write(&t.root_b, vec![0u8; 8 << 20]).unwrap();
+    let mut env = env_of(&t);
+    env.set("a_k", A_K);
+    env.set("b_k", "ffffffffffffffff");
+    env.write(&t.esp.join("EFI/debian/grubenv")).unwrap();
+    let b = bundle(1 << 20, false, false);
+    run(&b, &t, HashMap::new()).unwrap();
+    let env = env_of(&t);
+    assert_eq!(env.get("b_k"), Some(NEW_K));
+    assert_eq!(env.get("b_v"), Some("9.9.9"));
+    assert_eq!(env.get("a_v"), Some("0.5.0"));
+    assert!(!t.esp.join("k/ffffffffffffffff").exists());
 }

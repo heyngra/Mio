@@ -106,6 +106,7 @@ impl App {
         watch_routes();
         self.check_boot();
         self.init_releases();
+        self.restore_sleep();
         self.init_vpn();
         self.init_sound();
         self.init_bluetooth();

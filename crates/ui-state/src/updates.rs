@@ -174,6 +174,13 @@ pub fn previous_text(setting: &str) -> String {
     ])
 }
 
+pub fn previous_label(version: &str, setting: Option<&str>) -> String {
+    match setting {
+        Some(s) if version.is_empty() || s.split('|').next() == Some(version) => previous_text(s),
+        _ => version.to_owned(),
+    }
+}
+
 pub fn checked_text(seconds_ago: Option<u64>) -> String {
     match seconds_ago {
         None => String::new(),
@@ -459,6 +466,16 @@ mod tests {
             "0.4.1 · installed 2 Nov 2026"
         );
         assert!(previous_setting("0.4.1", 1_794_000_000).starts_with("0.4.1|2026-"));
+        assert_eq!(
+            previous_label("0.4.1", Some("0.4.1|2026-11-02")),
+            "0.4.1 · installed 2 Nov 2026"
+        );
+        assert_eq!(
+            previous_label("", Some("0.4.1|2026-11-02")),
+            "0.4.1 · installed 2 Nov 2026"
+        );
+        assert_eq!(previous_label("0.5.0", Some("0.4.1|2026-11-02")), "0.5.0");
+        assert_eq!(previous_label("0.4.1", None), "0.4.1");
     }
 
     #[test]

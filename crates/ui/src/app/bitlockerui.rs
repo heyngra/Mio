@@ -24,7 +24,10 @@ pub(super) fn unlock_remembered(keys: &SavedKeys) {
     if keys.is_empty() {
         return;
     }
-    for place in drives::places().into_iter().filter(|p| p.locked) {
+    for place in drives::places()
+        .into_iter()
+        .filter(|p| p.locked && !p.unsupported)
+    {
         let Some(key) =
             drives::volume_id(&place.path).and_then(|v| keys.get(&v).map(str::to_owned))
         else {

@@ -548,8 +548,12 @@ pub fn arm(manifest: &Manifest, target: &Target) -> Result<()> {
     {
         bail!("root-b is the running system; restart once and try again");
     }
+    if env.get("a_v").is_none_or(str::is_empty) {
+        env.set("a_v", &feed::running_version());
+    }
     env.set("b_k", &manifest.kernel);
     env.set("b_root", target.root_b_uuid.as_deref().unwrap_or_default());
+    env.set("b_v", &manifest.version);
     env.set("trial", "b");
     env.set("tries", TRIES);
     env.write(&env_path)
@@ -672,18 +676,88 @@ pub fn drop_trial(env: &mut Env) {
     env.set("trial", "");
     env.set("b_k", "");
     env.set("b_root", "");
+    env.set("b_v", "");
     env.set("tries", "0");
 }
 
-pub fn promote(env: &mut Env, new_root: &str) -> Result<()> {
-    let new_k = env.get("b_k").unwrap_or_default().to_owned();
-    if new_k.is_empty() || new_root.is_empty() {
+pub fn promote(env: &mut Env, new_root: &str, old_root: &str) -> Result<()> {
+    let field = |k| env.get(k).unwrap_or_default().to_owned();
+    let (new_k, new_v, old_k, old_v) = (field("b_k"), field("b_v"), field("a_k"), field("a_v"));
+    if env.get("trial") != Some("b") || new_k.is_empty() || new_root.is_empty() {
         bail!("grubenv has no trial slot to keep");
     }
     env.set("a_k", &new_k);
     env.set("a_root", new_root);
-    drop_trial(env);
+    env.set("a_v", &new_v);
+    env.set("b_k", &old_k);
+    env.set("b_root", old_root);
+    env.set("b_v", &old_v);
+    env.set("trial", "");
+    env.set("tries", "0");
     Ok(())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Previous {
+    pub version: String,
+    pub on_trial: bool,
+}
+
+pub fn previous_of(env: &Env, booted: &str) -> Option<Previous> {
+    let field = |k| env.get(k).unwrap_or_default();
+    if trial_of(env, booted) == Trial::Running {
+        return Some(Previous {
+            version: field("a_v").to_owned(),
+            on_trial: true,
+        });
+    }
+    (field("trial").is_empty() && !field("b_k").is_empty() && !field("b_root").is_empty()).then(
+        || Previous {
+            version: field("b_v").to_owned(),
+            on_trial: false,
+        },
+    )
+}
+
+fn is_squashfs(dev: &Path) -> bool {
+    let mut magic = [0u8; 4];
+    File::open(dev)
+        .and_then(|mut f| f.read_exact(&mut magic))
+        .is_ok()
+        && &magic == b"hsqs"
+}
+
+pub fn previous_in(target: &Target, booted: &str) -> Result<Option<Previous>> {
+    let env = Env::read(&target.env_path())?;
+    let Some(previous) = previous_of(&env, booted) else {
+        return Ok(None);
+    };
+    if previous.on_trial {
+        return Ok(Some(previous));
+    }
+    let k = target
+        .esp
+        .join("k")
+        .join(env.get("b_k").unwrap_or_default());
+    let bootable = env.get("b_root") == target.root_b_uuid.as_deref()
+        && k.join("vmlinuz").is_file()
+        && k.join("initrd.img").is_file()
+        && is_squashfs(&target.root_b);
+    Ok(bootable.then_some(previous))
+}
+
+pub fn roll_back_in(target: &Target, booted: &str) -> Result<()> {
+    let path = target.env_path();
+    let mut env = Env::read(&path)?;
+    match previous_in(target, booted)? {
+        None => bail!("there is no previous version to go back to"),
+        Some(p) if p.on_trial => env.set("trial", REJECTED),
+        Some(_) => {
+            env.set("trial", "b");
+            env.set("tries", TRIES);
+        }
+    }
+    env.write(&path)
 }
 
 #[cfg(target_os = "linux")]
@@ -723,6 +797,28 @@ pub fn reject_trial() -> Result<()> {
 
 #[cfg(not(target_os = "linux"))]
 pub fn reject_trial() -> Result<()> {
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+pub fn previous() -> Result<Option<Previous>> {
+    let stick = Stick::find()?;
+    previous_in(&stick.target, &booted_slot())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn previous() -> Result<Option<Previous>> {
+    Ok(None)
+}
+
+#[cfg(target_os = "linux")]
+pub fn roll_back() -> Result<()> {
+    let stick = Stick::find()?;
+    roll_back_in(&stick.target, &booted_slot())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn roll_back() -> Result<()> {
     Ok(())
 }
 
