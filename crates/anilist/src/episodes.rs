@@ -92,21 +92,41 @@ fn numbered_part(title: &str) -> bool {
         .is_some_and(|(part, total)| digits(part) && digits(total))
 }
 
-pub fn episodes(http: &mut Http, id: i64) -> Result<Episodes> {
+pub fn episodes(http: &mut Http, id: i64, count: Option<u32>) -> Result<Episodes> {
     let Some(bytes) = http.get(&anizip_url(id), MAX_JSON)? else {
         return Ok(Default::default());
     };
     let mut found = parse_anizip(&bytes)?;
-    let missing = lacking(&found.list);
     if let Some(kitsu) = found.mappings.get("kitsu_id").and_then(Value::as_i64)
-        && !missing.is_empty()
+        && let Some((first, last)) = kitsu_range(&found.list, count)
     {
-        match kitsu_episodes(http, kitsu, &missing) {
+        match kitsu_episodes(http, kitsu, first, last) {
             Ok(episodes) => found.kitsu = episodes,
             Err(e) => eprintln!("mio: no Kitsu episodes for Kitsu {kitsu}: {e:#}"),
         }
     }
     Ok(found)
+}
+
+fn kitsu_range(
+    list: &BTreeMap<u32, EpisodeInfo>,
+    count: Option<u32>,
+) -> Option<(u32, Option<u32>)> {
+    if list.is_empty() && count.is_none() {
+        return Some((1, None));
+    }
+    let absent = (1..=count.unwrap_or(0)).filter(|n| !list.contains_key(n));
+    let mut wanted = lacking(list);
+    wanted.extend(absent);
+    Some((*wanted.iter().min()?, Some(*wanted.iter().max()?)))
+}
+
+pub(crate) fn named(title: &str) -> Option<String> {
+    let title = title.trim();
+    let generic = title
+        .strip_prefix("Episode")
+        .is_some_and(|rest| rest.trim().parse::<u32>().is_ok());
+    (!title.is_empty() && !generic).then(|| fix_quotes(title))
 }
 
 pub fn lacking(list: &BTreeMap<u32, EpisodeInfo>) -> Vec<u32> {
@@ -135,11 +155,13 @@ pub fn synopsis_key(synopsis: &str) -> String {
         .collect()
 }
 
-fn kitsu_episodes(http: &mut Http, id: i64, missing: &[u32]) -> Result<BTreeMap<u32, EpisodeInfo>> {
+fn kitsu_episodes(
+    http: &mut Http,
+    id: i64,
+    first: u32,
+    last: Option<u32>,
+) -> Result<BTreeMap<u32, EpisodeInfo>> {
     let base = std::env::var("MIO_KITSU_URL").unwrap_or_else(|_| KITSU.into());
-    let (Some(&first), Some(&last)) = (missing.first(), missing.last()) else {
-        return Ok(BTreeMap::new());
-    };
     let mut episodes = BTreeMap::new();
     let mut offset = first.saturating_sub(1) / KITSU_PAGE * KITSU_PAGE;
     for _ in 0..KITSU_PAGES {
@@ -150,7 +172,9 @@ fn kitsu_episodes(http: &mut Http, id: i64, missing: &[u32]) -> Result<BTreeMap<
             break;
         };
         let (page, more) = parse_kitsu(&bytes)?;
-        let reached = page.last_key_value().is_some_and(|(n, _)| *n >= last);
+        let reached = page
+            .last_key_value()
+            .is_some_and(|(n, _)| last.is_some_and(|last| *n >= last));
         episodes.extend(page);
         if !more || reached {
             break;
@@ -180,10 +204,21 @@ fn parse_kitsu(bytes: &[u8]) -> Result<(BTreeMap<u32, EpisodeInfo>, bool)> {
                 .find_map(|key| attributes[*key].as_str().filter(|s| !s.trim().is_empty()))
                 .map(|s| plain_description(&fix_quotes(s)))
                 .unwrap_or_default();
-            if image.is_empty() && synopsis.is_empty() {
+            let titles = &attributes["titles"];
+            let title = [
+                &titles["en_us"],
+                &titles["en"],
+                &titles["en_jp"],
+                &attributes["canonicalTitle"],
+            ]
+            .iter()
+            .find_map(|t| t.as_str().and_then(named))
+            .unwrap_or_default();
+            if title.is_empty() && image.is_empty() && synopsis.is_empty() {
                 return None;
             }
             let info = EpisodeInfo {
+                title,
                 image: image.to_string(),
                 synopsis,
                 ..EpisodeInfo::default()
@@ -214,7 +249,8 @@ fn parse_anizip(bytes: &[u8]) -> Result<Episodes> {
                     .get(*k)
                     .cloned()
                     .flatten()
-                    .filter(|t| !t.trim().is_empty())
+                    .as_deref()
+                    .and_then(named)
             })
             .unwrap_or_default()
     };
@@ -237,7 +273,7 @@ fn parse_anizip(bytes: &[u8]) -> Result<Episodes> {
             Some((
                 number,
                 EpisodeInfo {
-                    title: fix_quotes(&pick(&e, order)),
+                    title: pick(&e, order),
                     synopsis,
                     image: e.image.clone().unwrap_or_default(),
                     minutes: e.runtime.or(e.length).filter(|m| *m > 0),
@@ -282,6 +318,52 @@ mod tests {
         assert!(more);
         let (_, more) = parse_kitsu(br#"{"data":[],"links":{}}"#).unwrap();
         assert!(!more);
+    }
+
+    #[test]
+    fn kitsu_episodes_without_a_title_still_or_description_are_dropped() {
+        let json = r#"{"data":[
+            {"id":"401234","type":"episodes","attributes":{"synopsis":null,"description":null,"titles":{},"canonicalTitle":null,"seasonNumber":1,"number":1,"relativeNumber":1,"airdate":"2019-05-18","length":24,"thumbnail":null}},
+            {"id":"401235","type":"episodes","attributes":{"synopsis":"","description":"","titles":{"en_jp":"Episode 2"},"canonicalTitle":"Episode 2","seasonNumber":1,"number":2,"relativeNumber":2,"airdate":null,"length":24,"thumbnail":null}},
+            {"id":"401236","type":"episodes","attributes":{"synopsis":null,"description":null,"titles":{"en_jp":"Koyomi Reverse Sono San","en_us":"Koyomi Reverse, Part 3"},"canonicalTitle":"Koyomi Reverse Sono San","number":3,"thumbnail":null}},
+            {"id":"401237","type":"episodes","attributes":{"synopsis":null,"titles":{"en_jp":"Koyomi Reverse Sono Yon"},"canonicalTitle":"Koyomi Reverse Sono Yon","number":4,"thumbnail":null}}
+        ],"meta":{"count":6},"links":{"first":"https://kitsu.app/api/edge/anime/42279/episodes?page%5Blimit%5D=20&page%5Boffset%5D=0"}}"#;
+        let (page, more) = parse_kitsu(json.as_bytes()).unwrap();
+        let titles: Vec<(u32, &str)> = page.iter().map(|(n, e)| (*n, e.title.as_str())).collect();
+        assert_eq!(
+            titles,
+            [
+                (3, "Koyomi Reverse, Part 3"),
+                (4, "Koyomi Reverse Sono Yon")
+            ]
+        );
+        assert!(!more);
+    }
+
+    #[test]
+    fn kitsu_is_asked_for_every_counted_episode_ani_zip_lacks() {
+        let info = |title: &str| EpisodeInfo {
+            title: title.into(),
+            image: "https://x/still.jpg".into(),
+            synopsis: format!("{title} happens."),
+            ..EpisodeInfo::default()
+        };
+        let empty = BTreeMap::new();
+        assert_eq!(kitsu_range(&empty, Some(6)), Some((1, Some(6))));
+        assert_eq!(kitsu_range(&empty, None), Some((1, None)));
+        let three = BTreeMap::from([(1, info("A")), (2, info("B")), (3, info("C"))]);
+        assert_eq!(kitsu_range(&three, Some(3)), None);
+        assert_eq!(kitsu_range(&three, None), None);
+        assert_eq!(kitsu_range(&three, Some(6)), Some((4, Some(6))));
+    }
+
+    #[test]
+    fn numbered_placeholders_are_not_titles() {
+        assert_eq!(named(" Episode 12 "), None);
+        assert_eq!(named("Episode12"), None);
+        assert_eq!(named(""), None);
+        assert_eq!(named("Episode 1: Start"), Some("Episode 1: Start".into()));
+        assert_eq!(named("Koyomi`s Reverse"), Some("Koyomi's Reverse".into()));
     }
 
     #[test]
