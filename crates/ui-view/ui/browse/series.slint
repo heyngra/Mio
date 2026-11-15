@@ -952,6 +952,7 @@ export component SeriesScreen inherits Rectangle {
                         width: 44px;
                         text: "";
                         icon: ep.watched ? Icons.rotate-ccw : Icons.play;
+                        label: ep.watched ? @tr("Watch {} again", ep.number) : @tr("Play {}", ep.number);
                         kind: "ghost";
                         small: true;
                         focused: root.focus-part == 2 && i == root.episode;

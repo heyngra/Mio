@@ -202,6 +202,7 @@ component HeroLayer inherits Rectangle {
             }
             if root.data.more: Button {
                 icon: Icons.ellipsis;
+                label: @tr("More");
                 clicked => {
                     root.more();
                 }

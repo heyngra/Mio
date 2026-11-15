@@ -130,6 +130,8 @@ export component TorrentPicker inherits Rectangle {
                     size: 24px;
                 }
                 TouchArea {
+                    accessible-role: button;
+                    accessible-label: @tr("Close");
                     clicked => {
                         root.close();
                     }
