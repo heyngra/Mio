@@ -7,6 +7,7 @@ use super::items::Page;
 use super::items::PageGroup;
 use super::items::PageRow;
 use super::items::SettingsView;
+use crate::bluetooth::PadScan;
 use crate::buttons::Button;
 use crate::ext_page;
 use crate::nav::ListNav;
@@ -16,6 +17,15 @@ use crate::tracks::language_name;
 use crate::tune::SUB_COLORS;
 use crate::updates::{Button as UpdateButton, Header, Shape};
 
+type Devices = (
+    usize,
+    Option<(usize, usize)>,
+    bool,
+    Option<usize>,
+    usize,
+    (usize, usize),
+);
+
 pub(super) fn groups_of(
     category: Category,
     (has_backlight, night_hours): (bool, bool),
@@ -23,14 +33,13 @@ pub(super) fn groups_of(
     (networks, wifi, vpn): (usize, Option<bool>, usize),
     has_ethernet: bool,
     extensions: (usize, usize),
-    (outputs, bt, bt_missing, dev, gamepads): (
-        usize,
-        Option<(usize, usize)>,
-        bool,
-        Option<usize>,
-        usize,
-    ),
+    (outputs, bt, bt_missing, dev, gamepads, pads): Devices,
 ) -> Vec<(&'static str, Vec<Item>)> {
+    let bt_header = match (bt, bt_missing) {
+        (Some(_), _) => vec![Item::BtRadio],
+        (None, true) => vec![Item::BtMissing],
+        (None, false) => Vec::new(),
+    };
     match category {
         Category::Appearance => {
             let mut display = vec![Item::Scale];
@@ -67,14 +76,7 @@ pub(super) fn groups_of(
         Category::Sound => vec![
             ("", vec![Item::Volume]),
             ("Output", (0..outputs).map(Item::Output).collect()),
-            (
-                "Bluetooth",
-                match (bt, bt_missing) {
-                    (Some(_), _) => vec![Item::BtRadio],
-                    (None, true) => vec![Item::BtMissing],
-                    (None, false) => Vec::new(),
-                },
-            ),
+            ("Bluetooth", bt_header),
             (
                 "PAIRED",
                 bt.map_or_else(Vec::new, |(p, _)| (0..p).map(Item::BtPaired).collect()),
@@ -145,6 +147,15 @@ pub(super) fn groups_of(
                     (0..gamepads).map(Item::Gamepad).collect()
                 },
             ),
+            (
+                "Bluetooth controllers",
+                bt_header
+                    .into_iter()
+                    .chain((0..pads.0).map(Item::PadPaired))
+                    .chain((bt.is_some() || !bt_missing).then_some(Item::PadScan))
+                    .collect(),
+            ),
+            ("AVAILABLE", (0..pads.1).map(Item::PadFound).collect()),
         ],
         Category::About => vec![
             (
@@ -312,6 +323,8 @@ impl SettingsState {
             bt_missing: false,
             dev: None,
             gamepads: 0,
+            pads: (0, 0),
+            pads_scan: PadScan::NoAdapter,
             updates: Shape::default(),
             licences: false,
         };
@@ -391,6 +404,7 @@ impl SettingsState {
                 self.bt_missing,
                 self.dev,
                 self.gamepads,
+                self.pads,
             ),
         )
         .into_iter()
@@ -446,6 +460,8 @@ impl SettingsState {
         self.bt_missing = !view.bluetooth.firmware_missing.is_empty();
         self.dev = view.developer.then_some(view.dev_paired.len());
         self.gamepads = view.gamepads.len();
+        self.pads = (view.pads.paired.len(), view.pads.found.len());
+        self.pads_scan = view.pads.scan;
         self.updates = Shape {
             buttons: view.updates.card.buttons(),
             updatable: view.updates.updatable,
@@ -903,9 +919,68 @@ impl SettingsState {
             },
             Item::Gamepad(i) => PageRow {
                 icon: "gamepad-2",
-                title: view.gamepads[i].0.clone(),
-                value: view.gamepads[i].1.into(),
+                title: view.gamepads[i].name.clone(),
+                sub: view.gamepads[i].sub.clone(),
+                value: view.gamepads[i].family.into(),
                 ..row
+            },
+            Item::PadPaired(i) => {
+                let Some(d) = view.pads.paired.get(i) else {
+                    return row;
+                };
+                PageRow {
+                    icon: d.icon,
+                    title: d.name.clone(),
+                    sub: d.sub.clone(),
+                    value: d.value.clone(),
+                    trailing_icon: if d.busy { "loader-circle" } else { "" },
+                    action_icon: "trash-2",
+                    ..row
+                }
+            }
+            Item::PadFound(i) => {
+                let Some(d) = view.pads.found.get(i) else {
+                    return row;
+                };
+                PageRow {
+                    icon: d.icon,
+                    accent: d.busy,
+                    title: d.name.clone(),
+                    sub: d.sub.clone(),
+                    trailing_icon: if d.busy { "loader-circle" } else { "" },
+                    chevron: !d.busy,
+                    ..row
+                }
+            }
+            Item::PadScan => match view.pads.scan {
+                PadScan::NoAdapter => PageRow {
+                    icon: "bluetooth-off",
+                    title: "Pair a controller".into(),
+                    sub: "No Bluetooth adapter".into(),
+                    locked: true,
+                    ..row
+                },
+                PadScan::Off => PageRow {
+                    icon: "plus",
+                    title: "Pair a controller".into(),
+                    sub: "Bluetooth is off".into(),
+                    chevron: true,
+                    ..row
+                },
+                PadScan::Ready => PageRow {
+                    icon: "plus",
+                    title: "Pair a controller".into(),
+                    chevron: true,
+                    ..row
+                },
+                PadScan::Searching => PageRow {
+                    icon: "bluetooth",
+                    accent: true,
+                    title: "Searching for controllers".into(),
+                    value: "Stop".into(),
+                    trailing_icon: "loader-circle",
+                    ..row
+                },
             },
             Item::NoGamepad => PageRow {
                 icon: "gamepad-2",

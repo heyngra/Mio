@@ -303,6 +303,7 @@ def main():
     check("root image copied to RAM", results.get("BOOT_MODE") == "ram", results.get("BOOT_MODE", ""))
     check("console login possible (login binary, PAM, root unlocked)", results.get("LOGIN", "") == "bin=ok pam=ok root_pw=unlockable", results.get("LOGIN", ""))
     check("device firmware installed (iwlwifi, i915)", "iwlwifi=ok i915=ok" in results.get("FIRMWARE", ""), results.get("FIRMWARE", ""))
+    check("Bluetooth gamepads: HID modules, BlueZ input plugin and config", results.get("BTPAD") == "ok", results.get("BTPAD", ""))
     check("root is an overlay", results.get("ROOT_FS", "").startswith("overlay"), results.get("ROOT_FS", ""))
     check("audio: PipeWire socket up", results.get("AUDIO_SOCKET") == "ok", results.get("AUDIO_SOCKET", ""))
     check("audio: PipeWire sees a sound card (sink)", int(results.get("AUDIO_SINKS", "0") or 0) >= 1, results.get("AUDIO_SINKS", ""))
