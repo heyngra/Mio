@@ -9,7 +9,7 @@ use crate::grid::rows_step;
 use crate::icons::icon;
 use crate::input::{Input, Key};
 use crate::screen::{Action, Screen};
-use crate::settings::Category;
+use crate::settings::{Category, Item};
 use crate::{OutputData, Overlay, OverlayKind, TileData, ToastData};
 
 const WIFI_TILE: i32 = 0;
@@ -402,6 +402,7 @@ impl App {
             Key::Enter | Key::Space if open == OverlayKind::Quick => {
                 self.activate_stop(self.sheet_stop())
             }
+            Key::Menu if open == OverlayKind::Quick => self.open_tile_page(self.sheet_stop()),
             Key::Enter | Key::Space if open == OverlayKind::Sound => {
                 let stop = self.sheet_stop();
                 if stop == 1 {
@@ -412,7 +413,7 @@ impl App {
                     };
                     self.boost_changed();
                 } else if stop == BT_DEVICES {
-                    self.open_settings_at(Category::Sound);
+                    self.open_settings_at(Category::Sound, None);
                 } else if stop == 2 {
                     self.live.tune.evener = !self.live.tune.evener;
                     self.boost_changed();
@@ -438,7 +439,7 @@ impl App {
             KEEP_AWAKE => self.toggle_keep_awake(),
             NIGHT_LIGHT => self.toggle_night_light(),
             VPN_TILE => self.vpn_toggle(),
-            WIFI_TILE => self.open_settings_at(Category::Network),
+            WIFI_TILE => self.open_tile_page(WIFI_TILE),
             VOLUME => self.open_status_sheet(OverlayKind::Sound),
             EJECT => {
                 self.close_sheet();
@@ -456,14 +457,35 @@ impl App {
         }
     }
 
-    pub(super) fn open_settings_at(&mut self, category: Category) {
+    pub(super) fn open_settings_at(&mut self, category: Category, item: Option<Item>) {
         self.close_sheet();
         self.handle(Action::OpenSettings);
-        if let Some(at) = Category::ALL.iter().position(|c| *c == category) {
-            self.settings.select_category(at);
-            self.settings.in_page = true;
-        }
+        self.settings.open_at(category, item);
         self.show_screen();
+    }
+
+    pub(super) fn focused_tile_has_page(&self) -> bool {
+        self.sheet() == OverlayKind::Quick && self.tile_page(self.sheet_stop()).is_some()
+    }
+
+    fn tile_page(&self, tile: i32) -> Option<(Category, Item)> {
+        Some(match tile {
+            WIFI_TILE => (Category::Network, Item::WifiRadio),
+            VPN_TILE => (
+                Category::Network,
+                Item::VpnProfile(self.vpn.profiles.active),
+            ),
+            BT_TILE => (Category::Sound, Item::BtRadio),
+            KEEP_AWAKE => (Category::Appearance, Item::DimIdle),
+            NIGHT_LIGHT => (Category::Appearance, Item::NightLight),
+            _ => return None,
+        })
+    }
+
+    fn open_tile_page(&mut self, tile: i32) {
+        if let Some((category, item)) = self.tile_page(tile) {
+            self.open_settings_at(category, Some(item));
+        }
     }
 
     pub(super) fn power(&mut self, power: Power) {
@@ -610,6 +632,9 @@ pub(super) fn wire(ui: &crate::AppWindow) {
     g.on_tile_tapped(|id| {
         with_app(move |a| a.activate_stop(id));
     });
+    g.on_tile_held(|id| {
+        with_app(move |a| a.open_tile_page(id));
+    });
     g.on_brightness_changed(|v| {
         with_app(move |a| a.set_brightness_fraction(v));
     });
@@ -645,7 +670,7 @@ pub(super) fn wire(ui: &crate::AppWindow) {
         with_app(move |a| a.pick_output_at(i.max(0) as usize));
     });
     g.on_bt_devices_tapped(|| {
-        with_app(move |a| a.open_settings_at(Category::Sound));
+        with_app(move |a| a.open_settings_at(Category::Sound, None));
     });
     g.on_eject(|| {
         with_app(move |a| a.activate_stop(EJECT));

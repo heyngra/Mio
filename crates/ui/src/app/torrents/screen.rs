@@ -144,7 +144,7 @@ impl App {
     fn arm_idle_pause(&mut self) {
         let stream = StreamUse {
             open: self.torrents.is_open(),
-            in_player: self.torrent_playing(),
+            in_player: self.torrent_playing() && self.screen == Screen::Player,
             prebuffering: self.upnext.holds(),
             paused: self.torrents.paused,
         };

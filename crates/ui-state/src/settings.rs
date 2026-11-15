@@ -38,6 +38,7 @@ pub struct SettingsState {
     pads_scan: crate::bluetooth::PadScan,
     updates: crate::updates::Shape,
     pub licences: bool,
+    want: Option<Item>,
 }
 
 #[cfg(test)]
@@ -127,6 +128,22 @@ mod tests {
             gamepads: &[],
             pads: &NO_PADS,
         }
+    }
+
+    #[test]
+    fn opening_at_an_item_focuses_it_once_the_page_lists_it() {
+        let prefs = Prefs::default();
+        let networks = [network("a"), network("b"), network("c")];
+        let mut state = SettingsState::new(false, false);
+        state.open_at(Category::Network, Some(Item::Network(1)));
+        assert!(state.in_page);
+        assert_eq!(state.category(), Category::Network);
+        assert!(!state.items.contains(&Item::Network(1)));
+        state.page(&view(&prefs, &networks));
+        assert_eq!(state.item_at(state.nav.index()), Some(Item::Network(1)));
+        state.nav.select(0);
+        state.page(&view(&prefs, &networks));
+        assert_eq!(state.nav.index(), 0);
     }
 
     #[test]

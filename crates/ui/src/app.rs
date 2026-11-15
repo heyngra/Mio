@@ -811,6 +811,7 @@ impl App {
     }
 
     fn show_screen(&mut self) {
+        self.end_parked_playback();
         self.bt_discovery();
         self.sync_hints();
         if !matches!(
@@ -1507,7 +1508,7 @@ impl App {
             }
             Action::OpenSettings => {
                 if self.screen == Screen::Player {
-                    self.stop();
+                    self.park(Screen::Settings);
                 }
                 self.settings =
                     SettingsState::new(self.energy.backlight.is_some(), self.data.on_stick());
@@ -1613,6 +1614,7 @@ impl App {
                 }
                 Screen::Preview => self.preview_back(),
                 Screen::Shows => self.leave_shows(),
+                Screen::Settings if self.parked() => self.unpark(),
                 Screen::Library
                 | Screen::Browser
                 | Screen::Settings

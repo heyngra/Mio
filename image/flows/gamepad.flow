@@ -65,7 +65,7 @@ until "playing.position>18" --timeout 8
 key esc
 tap Home
 until screen=Home "text:Continue watching"
-pad down
+pad up up up up up down
 pad x
 until "text:Start over"
 pad b

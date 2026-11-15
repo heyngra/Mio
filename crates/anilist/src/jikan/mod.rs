@@ -23,6 +23,7 @@ use wire::{Anime, CastEntry, Relation, Reply};
 
 const JIKAN: &str = "https://api.jikan.moe/v4";
 const MAX_JSON: u64 = 8 << 20;
+const PAGE_LIMIT: u32 = 25;
 static JIKAN_PACE: Pacer = Pacer::new(Duration::from_millis(1100), 3);
 
 const JIKAN_WAIT: Duration = if cfg!(test) {
@@ -174,12 +175,15 @@ impl Jikan {
     pub fn browse_many(
         &mut self,
         filters: &[Filter],
-        per_page: u32,
+        per_page: impl Fn(&Filter) -> u32,
         now: i64,
     ) -> Result<Vec<Vec<Show>>> {
         filters
             .iter()
-            .map(|f| self.browse(f, 1, per_page, now).map(|(s, _)| s))
+            .map(|f| {
+                self.browse(f, 1, per_page(f).min(PAGE_LIMIT), now)
+                    .map(|(s, _)| s)
+            })
             .collect()
     }
 

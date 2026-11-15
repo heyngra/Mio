@@ -33,7 +33,16 @@ pub(crate) struct Week {
 }
 
 pub(crate) const SHELVES_TTL: i64 = 3 * 3600;
-pub(crate) const SHELF_LEN: u32 = 20;
+pub const SHELF_LEN: u32 = 20;
+const GENRE_SHELF_LEN: u32 = 30;
+
+pub(crate) fn shelf_len(filter: &Filter) -> u32 {
+    if filter.genre.is_some() {
+        GENRE_SHELF_LEN
+    } else {
+        SHELF_LEN
+    }
+}
 
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Shelves {

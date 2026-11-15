@@ -279,7 +279,7 @@ pub fn browse(http: &mut Http, filter: &Filter, page: u32, now: i64) -> Result<(
 pub fn browse_many(
     http: &mut Http,
     filters: &[Filter],
-    per_page: u32,
+    per_page: impl Fn(&Filter) -> u32,
     now: i64,
 ) -> Result<Vec<Vec<Show>>> {
     if filters.is_empty() {
@@ -293,7 +293,8 @@ pub fn browse_many(
         .map(|(i, filter)| {
             let args = media_args(filter, &format!("l{i}_"), &mut params, &mut variables);
             format!(
-                "l{i}: Page(page: 1, perPage: {per_page}) {{ media({args}) {{ {CARD_FIELDS} }} }}"
+                "l{i}: Page(page: 1, perPage: {}) {{ media({args}) {{ {CARD_FIELDS} }} }}",
+                per_page(filter)
             )
         })
         .collect();
