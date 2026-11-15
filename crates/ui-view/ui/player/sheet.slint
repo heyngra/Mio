@@ -60,7 +60,7 @@ component TrackRow inherits Rectangle {
         Text {
             text: root.data.title;
             color: root.has-lead ? #ffffffc8 : #ffffff;
-            font-size: 16px;
+            font-size: Theme.font;
             font-weight: 600;
             overflow: elide;
         }
@@ -174,7 +174,7 @@ component SheetRow inherits Rectangle {
         height: 21.6px;
         text: root.data.title;
         color: #ffffff;
-        font-size: 16px;
+        font-size: Theme.font;
         font-weight: 600;
         overflow: elide;
         vertical-alignment: center;
@@ -197,7 +197,7 @@ component SheetRow inherits Rectangle {
         height: 20px;
         text: root.data.trailing;
         color: #ffffff90;
-        font-size: 14px;
+        font-size: Theme.font-small;
         vertical-alignment: center;
     }
     area := TouchArea {
@@ -329,7 +329,7 @@ export component Sheet inherits Rectangle {
                 height: 23px;
                 text: root.note;
                 color: #ffffffa0;
-                font-size: 14px;
+                font-size: Theme.font-small;
                 font-weight: 600;
                 vertical-alignment: center;
             }
@@ -374,7 +374,7 @@ export component Sheet inherits Rectangle {
             if root.note != "": Text {
                 text: root.note;
                 color: #ffffff90;
-                font-size: 16px;
+                font-size: Theme.font;
                 wrap: word-wrap;
                 width: parent.width;
             }
@@ -400,7 +400,7 @@ export component Sheet inherits Rectangle {
                     Text {
                         text: step.label;
                         color: #ffffff;
-                        font-size: 16px;
+                        font-size: Theme.font;
                         font-weight: 600;
                     }
                     if step.sub != "": Text {
@@ -429,7 +429,7 @@ export component Sheet inherits Rectangle {
                 Text {
                     text: step.value;
                     color: #ffffff;
-                    font-size: 16px;
+                    font-size: Theme.font;
                     font-weight: 700;
                     width: 84px;
                     horizontal-alignment: center;
@@ -450,7 +450,7 @@ export component Sheet inherits Rectangle {
                 Text {
                     text: opt.label;
                     color: #ffffff;
-                    font-size: 16px;
+                    font-size: Theme.font;
                     font-weight: 600;
                     vertical-alignment: center;
                     horizontal-stretch: 1;
@@ -494,7 +494,7 @@ export component Sheet inherits Rectangle {
                 Text {
                     text: sw.label;
                     color: #ffffff;
-                    font-size: 16px;
+                    font-size: Theme.font;
                     font-weight: 600;
                     vertical-alignment: center;
                     horizontal-stretch: 1;

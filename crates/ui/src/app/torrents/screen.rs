@@ -381,10 +381,10 @@ impl App {
     pub(super) fn torrent_link_text(&self) -> String {
         if self.net.wired {
             "Wired".into()
-        } else if super::super::shell::status_offline(&self.net.status) {
+        } else if self.net.status.offline() {
             String::new()
         } else {
-            format!("Wi-Fi · {}", self.net.status)
+            format!("Wi-Fi · {}", self.net.status.label())
         }
     }
 

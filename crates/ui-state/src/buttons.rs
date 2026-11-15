@@ -154,13 +154,13 @@ pub fn load(store: &dyn Store) -> HashMap<String, DeviceButtons> {
         .collect()
 }
 
-pub fn save(store: &dyn Store, address: &str, buttons: &DeviceButtons) -> bool {
+pub fn save(store: &dyn Store, address: &str, buttons: &DeviceButtons) {
     let key = format!("{PREFIX}{}", address.to_ascii_uppercase());
-    if *buttons == DeviceButtons::default() {
-        store.remove_setting(&key).is_ok()
+    let _ = if *buttons == DeviceButtons::default() {
+        store.remove_setting(&key)
     } else {
-        store.set_setting(&key, &buttons.encode()).is_ok()
-    }
+        store.set_setting(&key, &buttons.encode())
+    };
 }
 
 #[cfg(test)]
@@ -203,12 +203,12 @@ mod tests {
                 ButtonAction::Nothing,
             ],
         };
-        assert!(save(&store, "aa:bb:cc:dd:ee:ff", &mine));
-        assert!(save(&store, "11:22:33:44:55:66", &DeviceButtons::default()));
+        save(&store, "aa:bb:cc:dd:ee:ff", &mine);
+        save(&store, "11:22:33:44:55:66", &DeviceButtons::default());
         let back = load(&store);
         assert_eq!(back.get("AA:BB:CC:DD:EE:FF"), Some(&mine));
         assert_eq!(back.len(), 1);
-        assert!(save(&store, "AA:BB:CC:DD:EE:FF", &DeviceButtons::default()));
+        save(&store, "AA:BB:CC:DD:EE:FF", &DeviceButtons::default());
         assert!(load(&store).is_empty());
     }
 

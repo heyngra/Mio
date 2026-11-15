@@ -313,10 +313,7 @@ impl App {
             .map(|e| self.meta.data.episode_key(&series, e))
             .collect();
         let (name, value) = choice.setting(&fix.folder);
-        if let Err(e) = self.store.set_setting(&name, &value) {
-            eprintln!("mio: cannot save the match: {e:#}");
-            self.save_failed = true;
-        }
+        self.persisted("the match", self.store.set_setting(&name, &value));
         self.meta.data.set_override(&series, choice);
         let moves = rematch::rekey(
             series

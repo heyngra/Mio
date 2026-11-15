@@ -186,14 +186,16 @@ impl App {
         let status = self.status_info();
         let g = ui.global::<Overlay>();
         let tiles = if self.has_wifi_tile() {
-            let sub = if self.net.wired {
-                "Wired".to_string()
-            } else if self.net.status.is_empty() {
-                "Not connected".to_string()
+            let (sub, on) = if self.net.wired {
+                ("Wired".to_string(), true)
+            } else if self.net.status.label().is_empty() {
+                ("Not connected".to_string(), false)
             } else {
-                self.net.status.clone()
+                (
+                    self.net.status.label().to_string(),
+                    !self.net.status.offline(),
+                )
             };
-            let on = !super::shell::status_offline(&sub);
             vec![TileData {
                 id: WIFI_TILE,
                 icon: icon(status.link_icon()),

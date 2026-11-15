@@ -112,9 +112,7 @@ impl App {
 
     fn torrent_prefs_changed(&mut self) {
         let prefs = self.torrents.prefs;
-        if !prefs.save(&*self.store) {
-            self.save_failed = true;
-        }
+        prefs.save(&*self.store);
         self.torrents.budget = prefs.budget(self.torrents.automatic);
         if let Some(engine) = &self.torrents.engine {
             apply_to(engine, &prefs, self.torrents.budget);

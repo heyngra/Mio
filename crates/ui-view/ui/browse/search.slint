@@ -184,7 +184,7 @@ export component SearchScreen inherits Rectangle {
         height: 24px;
         text: root.note;
         color: Theme.dim;
-        font-size: 16px;
+        font-size: Theme.font;
     }
     if root.empty: Text {
         x: root.side;
@@ -193,6 +193,6 @@ export component SearchScreen inherits Rectangle {
         height: 24px;
         text: @tr("Nothing matches that.");
         color: Theme.dim;
-        font-size: 16px;
+        font-size: Theme.font;
     }
 }

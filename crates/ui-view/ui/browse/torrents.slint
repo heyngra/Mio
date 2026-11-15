@@ -21,7 +21,7 @@ component Stat inherits HorizontalLayout {
     Text {
         text: root.value;
         color: root.tint;
-        font-size: 16px;
+        font-size: Theme.font;
         font-weight: 600;
         vertical-alignment: center;
     }
@@ -47,7 +47,7 @@ component Legend inherits HorizontalLayout {
     Text {
         text: root.text;
         color: Theme.dim;
-        font-size: 14px;
+        font-size: Theme.font-small;
         font-weight: 600;
         height: 18.9px;
         vertical-alignment: center;
@@ -82,7 +82,7 @@ component RecentRow inherits Rectangle {
         height: 21.6px;
         text: root.title;
         color: Theme.text;
-        font-size: 16px;
+        font-size: Theme.font;
         font-weight: 600;
         overflow: elide;
         vertical-alignment: center;
@@ -94,7 +94,7 @@ component RecentRow inherits Rectangle {
         height: 18.9px;
         text: root.meta;
         color: Theme.dim;
-        font-size: 14px;
+        font-size: Theme.font-small;
         overflow: elide;
         vertical-alignment: center;
     }
@@ -170,7 +170,7 @@ export component TorrentsScreen inherits Rectangle {
         Text {
             text: @tr("Torrents");
             color: Theme.text;
-            font-size: 30px;
+            font-size: Theme.font-title;
             font-weight: 800;
             letter-spacing: -0.6px;
             height: 56px;
@@ -209,7 +209,7 @@ export component TorrentsScreen inherits Rectangle {
         height: 96px;
         text: @tr("No torrent open");
         color: Theme.dim;
-        font-size: 16px;
+        font-size: Theme.font;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -282,7 +282,7 @@ export component TorrentsScreen inherits Rectangle {
                         height: 28.4px;
                         text: root.title;
                         color: Theme.text;
-                        font-size: 21px;
+                        font-size: Theme.font-xl;
                         font-weight: 700;
                         letter-spacing: -0.2px;
                         overflow: elide;
@@ -295,7 +295,7 @@ export component TorrentsScreen inherits Rectangle {
                         height: 21.6px;
                         text: root.meta;
                         color: Theme.dim;
-                        font-size: 16px;
+                        font-size: Theme.font;
                         vertical-alignment: center;
                     }
                     HorizontalLayout {
@@ -360,7 +360,7 @@ export component TorrentsScreen inherits Rectangle {
             Text {
                 text: root.ram-label;
                 color: Theme.dim;
-                font-size: 14px;
+                font-size: Theme.font-small;
                 font-weight: 600;
                 height: 18.9px;
                 vertical-alignment: center;
@@ -470,7 +470,7 @@ export component TorrentsScreen inherits Rectangle {
             height: 23px;
             text: @tr("Last 2 minutes");
             color: Theme.dim;
-            font-size: 14px;
+            font-size: Theme.font-small;
             font-weight: 600;
             vertical-alignment: center;
         }
@@ -511,7 +511,7 @@ export component TorrentsScreen inherits Rectangle {
                 Text {
                     text: @tr("Session");
                     color: Theme.text;
-                    font-size: 14px;
+                    font-size: Theme.font-small;
                     font-weight: 600;
                     vertical-alignment: center;
                 }
@@ -523,7 +523,7 @@ export component TorrentsScreen inherits Rectangle {
                 Text {
                     text: root.session-down;
                     color: Theme.text;
-                    font-size: 14px;
+                    font-size: Theme.font-small;
                     font-weight: 600;
                     vertical-alignment: center;
                 }
@@ -539,7 +539,7 @@ export component TorrentsScreen inherits Rectangle {
                 Text {
                     text: root.session-up;
                     color: Theme.dim;
-                    font-size: 14px;
+                    font-size: Theme.font-small;
                     font-weight: 600;
                     vertical-alignment: center;
                 }
@@ -547,7 +547,7 @@ export component TorrentsScreen inherits Rectangle {
             Text {
                 text: root.link;
                 color: Theme.dim;
-                font-size: 14px;
+                font-size: Theme.font-small;
                 font-weight: 600;
                 height: 18.9px;
                 vertical-alignment: center;

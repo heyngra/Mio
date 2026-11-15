@@ -26,23 +26,16 @@ fn open_folder_store(dir: &Path) -> Arc<dyn Store> {
     }
 }
 
-type Opened = (Arc<dyn Store>, DataState, Option<Stick>, Option<PathBuf>);
+type Opened = (Arc<dyn Store>, DataState, Option<Stick>);
 
 fn open_stick_store(mount: &Path) -> Opened {
-    let ram = |state| {
-        (
-            Arc::new(MemoryStore::new()) as Arc<dyn Store>,
-            state,
-            None,
-            None,
-        )
-    };
+    let ram = |state| (Arc::new(MemoryStore::new()) as Arc<dyn Store>, state, None);
     let Some(mut stick) = Stick::find(mount) else {
         eprintln!("mio: no data partition on the stick, so nothing is saved");
         return ram(DataState::NoRoom);
     };
     let root = mount.join("mio");
-    let opened = (|| -> anyhow::Result<(FileStore, PathBuf)> {
+    let opened = (|| -> anyhow::Result<FileStore> {
         let salt = load_or_create_salt(&root.join("install-salt"))?;
         stick.id = Some(salt.to_vec());
         let machine = machine_id(&read_hardware_ids());
@@ -53,12 +46,12 @@ fn open_stick_store(mount: &Path) -> Opened {
         }
         let keys = derive(machine.as_ref(), &salt);
         let dir = root.join("machines").join(&keys.dir_name);
-        Ok((FileStore::open(&dir, &keys)?, dir))
+        FileStore::open(&dir, &keys)
     })();
     match opened {
-        Ok((store, dir)) => {
+        Ok(store) => {
             store.set_on_detach(mio_ui::refresh);
-            (Arc::new(store), DataState::Stick, Some(stick), Some(dir))
+            (Arc::new(store), DataState::Stick, Some(stick))
         }
         Err(e) if !stick.is_present() => {
             eprintln!("mio: the stick is gone, so nothing is saved: {e:#}");
@@ -79,7 +72,7 @@ fn open_store(args: &args::Args) -> Opened {
         return open_stick_store(&mount);
     }
     let dir = args::data_dir(args.data.clone());
-    (open_folder_store(&dir), DataState::Desktop, None, Some(dir))
+    (open_folder_store(&dir), DataState::Desktop, None)
 }
 
 #[cfg(unix)]
@@ -137,7 +130,7 @@ fn main() -> ExitCode {
         return update::run(&raw[1..]);
     }
     let args = args::parse(raw);
-    let (store, data, stick, profile) = open_store(&args);
+    let (store, data, stick) = open_store(&args);
     #[cfg(unix)]
     flush_on_sigterm(store.clone());
     let exit_store = store.clone();
@@ -171,7 +164,6 @@ fn main() -> ExitCode {
         ignore_input: args.selftest,
         stick,
         data,
-        profile,
     };
     let selftest_input = args.selftest.then(|| args.input.clone()).flatten();
     let ran = mio_ui::run(deps, |remote| {

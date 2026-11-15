@@ -111,7 +111,6 @@ pub struct Deps {
     pub ignore_input: bool,
     pub stick: Option<Stick>,
     pub data: DataState,
-    pub profile: Option<PathBuf>,
 }
 
 pub fn refresh() {
@@ -471,7 +470,6 @@ pub struct App {
     find: findui::FindUi,
     files: browse::files::FilesUi,
     choices: choiceui::Choices,
-    save_failed: bool,
     developer: bool,
     updates: updateui::Updates,
     releases: releases::Releases,
@@ -481,7 +479,6 @@ pub struct App {
     ignore_input: bool,
     prefs_timer: Timer,
     stick: Option<Stick>,
-    profile: Option<PathBuf>,
     data: DataState,
     sound: sound::Sound,
     btstate: bluetooth::BtState,
@@ -1727,14 +1724,9 @@ impl App {
         self.persisted("data", result);
     }
 
-    pub(super) fn persisted<T>(&mut self, what: &str, result: anyhow::Result<T>) -> bool {
-        match result {
-            Ok(_) => true,
-            Err(e) => {
-                eprintln!("mio: cannot save {what}: {e:#}");
-                self.save_failed = true;
-                false
-            }
+    pub(super) fn persisted<T>(&self, what: &str, result: anyhow::Result<T>) {
+        if let Err(e) = result {
+            eprintln!("mio: cannot save {what}: {e:#}");
         }
     }
 }

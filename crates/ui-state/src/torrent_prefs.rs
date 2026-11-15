@@ -50,9 +50,10 @@ impl TorrentPrefs {
         }
     }
 
-    pub fn save(&self, store: &dyn Store) -> bool {
-        let mut ok = true;
-        let mut put = |name: &str, value: String| ok &= store.set_setting(name, &value).is_ok();
+    pub fn save(&self, store: &dyn Store) {
+        let put = |name: &str, value: String| {
+            let _ = store.set_setting(name, &value);
+        };
         put(
             MEMORY,
             self.memory.map_or("auto".to_owned(), |v| v.to_string()),
@@ -63,8 +64,7 @@ impl TorrentPrefs {
             self.upload_limit
                 .map_or("none".to_owned(), |v| v.to_string()),
         );
-        ok &= store.set_flag(UPLOAD, self.upload).is_ok();
-        ok
+        let _ = store.set_flag(UPLOAD, self.upload);
     }
 
     pub fn budget(&self, automatic: Budget) -> Budget {
@@ -152,7 +152,7 @@ mod tests {
             upload: false,
             upload_limit: Some(500_000),
         };
-        assert!(p.save(&store));
+        p.save(&store);
         assert_eq!(TorrentPrefs::load(&store), p);
         store.set_setting(MEMORY, "lots").unwrap();
         store.set_setting(KEEP_BACK, "999").unwrap();

@@ -138,7 +138,7 @@ impl Sound {
         self.pause_off = !store.flag(PAUSE, true);
     }
 
-    fn save(&self, store: &dyn Store) -> bool {
+    fn save(&self, store: &dyn Store) {
         let mut volumes: Vec<String> = self
             .volumes
             .iter()
@@ -152,12 +152,10 @@ impl Sound {
             .map(|(id, v)| format!("{id}\t{v}"))
             .collect();
         delays.sort();
-        let mut ok = true;
-        ok &= store.set_setting(DELAYS, &delays.join("\n")).is_ok();
-        ok &= store.set_setting(ORDER, &self.order.join("\n")).is_ok();
-        ok &= store.set_setting(VOLUMES, &volumes.join("\n")).is_ok();
-        ok &= store.set_flag(PAUSE, !self.pause_off).is_ok();
-        ok
+        let _ = store.set_setting(DELAYS, &delays.join("\n"));
+        let _ = store.set_setting(ORDER, &self.order.join("\n"));
+        let _ = store.set_setting(VOLUMES, &volumes.join("\n"));
+        let _ = store.set_flag(PAUSE, !self.pause_off);
     }
 }
 
@@ -423,9 +421,7 @@ impl App {
     }
 
     pub(super) fn save_sound(&mut self) {
-        if !self.sound.save(&*self.store) {
-            self.save_failed = true;
-        }
+        self.sound.save(&*self.store);
     }
 
     fn sync_sound_ui(&mut self) {
@@ -493,7 +489,7 @@ mod tests {
         let mut sound = Sound::default();
         sound.delays.insert("bluez_output.AA".into(), 300);
         sound.delays.insert("alsa_output.pci".into(), 0);
-        assert!(sound.save(&store));
+        sound.save(&store);
         let mut back = Sound::default();
         back.load(&store);
         assert_eq!(back.delays.get("bluez_output.AA"), Some(&300));
