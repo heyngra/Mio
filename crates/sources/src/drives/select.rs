@@ -72,6 +72,15 @@ pub(super) fn mount_spec(fstype: &str) -> Option<MountSpec> {
     })
 }
 
+pub(super) fn looped(spec: MountSpec) -> MountSpec {
+    let with_loop = |options: String| format!("{options},loop");
+    MountSpec {
+        fs_type: spec.fs_type,
+        option_sets: spec.option_sets.into_iter().map(with_loop).collect(),
+        fallback: spec.fallback.map(|(fs_type, o)| (fs_type, with_loop(o))),
+    }
+}
+
 pub(super) fn is_virtual_dev(dev: &BlockDev) -> bool {
     matches!(dev.kind.as_str(), "loop" | "ram")
         || ["loop", "ram", "zram"]
@@ -450,6 +459,21 @@ mod tests {
         let btrfs = mount_spec("BTRFS").unwrap();
         assert!(btrfs.option_sets[0].contains("rescue=nologreplay"));
         assert_eq!(btrfs.option_sets[1], BASE_OPTIONS);
+    }
+
+    #[test]
+    fn decrypted_images_mount_read_only_through_a_loop_device() {
+        for fs in ["ntfs", "exfat", "vfat"] {
+            let spec = looped(mount_spec(fs).unwrap());
+            let fallback = spec.fallback.iter().map(|(_, o)| o);
+            for opts in spec.option_sets.iter().chain(fallback) {
+                let parts: Vec<_> = opts.split(',').collect();
+                assert_eq!(parts[0], "ro", "{fs}");
+                assert!(parts.contains(&"loop"), "{fs}");
+                assert!(!parts.contains(&"rw"), "{fs}");
+            }
+        }
+        assert_eq!(looped(mount_spec("ntfs").unwrap()).fs_type, "ntfs3");
     }
 
     #[test]

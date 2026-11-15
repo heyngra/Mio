@@ -1,5 +1,6 @@
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
+mod dislocker;
 #[cfg(target_os = "linux")]
 mod linux;
 mod lsblk;
@@ -169,6 +170,11 @@ pub fn lock(mount: &Path) -> Result<()> {
     {
         anyhow::bail!("{} is not an opened BitLocker drive", mount.display())
     }
+}
+
+pub fn close_all() {
+    #[cfg(target_os = "linux")]
+    linux::close_all();
 }
 
 pub fn bitlocker_volume(mount: &Path) -> Option<PathBuf> {
