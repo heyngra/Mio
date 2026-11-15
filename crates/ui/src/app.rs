@@ -443,6 +443,7 @@ pub struct App {
     scale: Arc<ScaleState>,
     library: Library,
     scanning: bool,
+    scanned_roots: Vec<PathBuf>,
     scan: latest::Latest,
     screen: Screen,
     home: HomeState,
@@ -585,6 +586,7 @@ impl App {
         self.scan.spawn(
             "scan",
             move || {
+                let reached = roots.iter().filter(|r| r.is_dir()).cloned().collect();
                 let (sources, videos): (Vec<_>, Vec<_>) = roots
                     .iter()
                     .flat_map(|root| {
@@ -594,14 +596,15 @@ impl App {
                     })
                     .partition(|f| is_torrent_source(&f.path));
                 let streamed = sources.iter().flat_map(mio_torrent::library::scan_entries);
-                build_library(videos.into_iter().chain(streamed))
+                (build_library(videos.into_iter().chain(streamed)), reached)
             },
             App::finish_scan,
         );
     }
 
-    fn finish_scan(&mut self, library: Library) {
+    fn finish_scan(&mut self, (library, reached): (Library, Vec<PathBuf>)) {
         self.library = library;
+        self.scanned_roots = reached;
         self.scanning = false;
         self.series = None;
         if self.screen == Screen::Series {
@@ -647,6 +650,7 @@ impl App {
         if self.files.places_gen.is(generation) {
             self.files.places_scanning = false;
         }
+        self.rescan_if_roots_appeared(&places);
         self.files.places_cache = Some(places);
         let places = self.cached_places();
         if let Some(b) = &mut self.browser {
@@ -657,6 +661,18 @@ impl App {
             }
         }
         self.show_screen();
+    }
+
+    fn rescan_if_roots_appeared(&mut self, places: &[Place]) {
+        let appeared = self.store.folders().unwrap_or_default().iter().any(|root| {
+            !self.scanned_roots.contains(root)
+                && places
+                    .iter()
+                    .any(|place| !place.locked && root.starts_with(&place.path))
+        });
+        if appeared {
+            self.start_scan();
+        }
     }
 
     fn find_series(&self, path: &Path) -> Option<usize> {

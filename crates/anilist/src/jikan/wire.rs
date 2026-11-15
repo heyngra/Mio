@@ -13,6 +13,15 @@ pub(super) struct Pagination {
     pub has_next_page: bool,
 }
 
+#[derive(Deserialize)]
+pub(super) struct EpisodeEntry {
+    pub mal_id: u32,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub title_romanji: Option<String>,
+}
+
 #[derive(Default, Deserialize)]
 pub(super) struct Named {
     #[serde(default)]

@@ -69,6 +69,7 @@ const ART_BURST: Duration = if cfg!(test) {
 };
 const AIRED_GRACE: i64 = 15 * 60;
 const EPISODES_GRACE: i64 = 3 * 3600;
+const TITLES_RETRY: i64 = 3600;
 const COALESCE: Duration = Duration::from_millis(30);
 const DETAILS_CHUNK: usize = 50;
 const EPISODE_THREADS: usize = 4;
@@ -632,13 +633,16 @@ impl Worker {
         mut ready: HashMap<i64, anyhow::Result<episodes::Episodes>>,
     ) -> Result<(), Stop> {
         let mut rest = Vec::new();
+        let mut merged = Vec::new();
         for show in shows {
             match ready.remove(&show.id) {
                 Some(answer) => {
                     let show = self.merge_episodes(show, answer, now)?;
-                    (self.deliver)(Event::Updated(Arc::new(show)));
+                    (self.deliver)(Event::Updated(Arc::new(show.clone())));
+                    merged.push(show);
                 }
-                None => rest.push(show),
+                None if episodes_due(&show, now) => rest.push(show),
+                None => merged.push(show),
             }
         }
         for group in rest.chunks(EPISODE_THREADS) {
@@ -647,18 +651,48 @@ impl Worker {
                     .iter()
                     .map(|show| {
                         let mut http = self.http.clone();
-                        let id = show.id;
-                        scope.spawn(move || episodes::episodes(&mut http, id))
+                        let (id, count) = (show.id, show.known_episodes());
+                        scope.spawn(move || episodes::episodes(&mut http, id, count))
                     })
                     .collect();
                 asked.into_iter().map(joined).collect()
             });
             for (show, answer) in group.iter().cloned().zip(answers) {
                 let show = self.merge_episodes(show, answer, now)?;
-                (self.deliver)(Event::Updated(Arc::new(show)));
+                (self.deliver)(Event::Updated(Arc::new(show.clone())));
+                merged.push(show);
+            }
+        }
+        for show in merged {
+            if let Some(mal) = show.mal_id().filter(|_| titles_owed(&show, now)) {
+                let answer = self.jikan.episode_titles(mal);
+                self.take_titles(show, answer, now);
             }
         }
         Ok(())
+    }
+
+    fn take_titles(
+        &mut self,
+        mut show: Show,
+        answer: anyhow::Result<BTreeMap<u32, String>>,
+        now: i64,
+    ) -> Show {
+        show.jikan_tried = now;
+        match answer {
+            Ok(titles) => {
+                let count = show.known_episodes();
+                fill_titles(&mut show.episode_info, titles, count);
+                show.jikan_checked = true;
+                (self.deliver)(Event::Updated(Arc::new(show.clone())));
+            }
+            Err(e) => eprintln!(
+                "mio: no Jikan episode titles for AniList {}: {e:#}",
+                show.id
+            ),
+        }
+        save(&*self.store, &show_blob(show.id), &show);
+        show
     }
 
     fn merge_episodes(
@@ -694,9 +728,11 @@ impl Worker {
                         },
                     );
                 }
-                fill_from_kitsu(&mut show.episode_info, found.kitsu);
+                let count = show.known_episodes();
+                fill_from_kitsu(&mut show.episode_info, found.kitsu, count);
                 show.episodes_at = now;
                 show.kitsu_checked = true;
+                show.jikan_checked = false;
             }
             Err(e) if is_offline(&e) => return Err(Stop::Offline),
             Err(e) => {
@@ -881,10 +917,17 @@ impl Worker {
         order: &[i64],
         now: i64,
     ) -> Result<(), Stop> {
-        let early: Vec<i64> = if self.http.priority == Priority::Page {
-            let mut early: Vec<i64> = episodes.iter().map(|show| show.id).collect();
-            early.extend(ids.iter().copied().filter(|id| {
-                load::<Show>(&*self.store, &show_blob(*id)).is_none_or(|s| episodes_stale(&s, now))
+        let early: Vec<(i64, Option<u32>)> = if self.http.priority == Priority::Page {
+            let mut early: Vec<(i64, Option<u32>)> = episodes
+                .iter()
+                .filter(|show| episodes_due(show, now))
+                .map(|show| (show.id, show.known_episodes()))
+                .collect();
+            early.extend(ids.iter().filter_map(|&id| {
+                match load::<Show>(&*self.store, &show_blob(id)) {
+                    Some(show) if !episodes_due(&show, now) => None,
+                    show => Some((id, show.and_then(|s| s.known_episodes()))),
+                }
             }));
             early.truncate(EPISODE_THREADS);
             early
@@ -895,9 +938,12 @@ impl Worker {
         let ready = std::thread::scope(|scope| {
             let asked: Vec<_> = early
                 .iter()
-                .map(|&id| {
+                .map(|&(id, count)| {
                     let mut http = http.clone();
-                    (id, scope.spawn(move || episodes::episodes(&mut http, id)))
+                    (
+                        id,
+                        scope.spawn(move || episodes::episodes(&mut http, id, count)),
+                    )
                 })
                 .collect();
             let mut outcome = Ok(());
