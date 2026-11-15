@@ -18,6 +18,7 @@ pub(super) enum Pick {
     Setting(crate::settings::Item),
     VpnProfile(usize),
     VpnScope,
+    BtPad(usize),
 }
 
 pub(super) struct PickerState {
@@ -111,6 +112,7 @@ impl App {
             Pick::DeviceDelay => self.bt_device_delay_chosen(index),
             Pick::VpnProfile(profile) => self.vpn_profile_picked(profile, index),
             Pick::VpnScope => self.vpn_scope_picked(index),
+            Pick::BtPad(pad) => self.bt_pad_picked(pad, index),
         }
     }
 

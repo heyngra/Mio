@@ -34,6 +34,8 @@ pub struct SettingsState {
     bt_missing: bool,
     dev: Option<usize>,
     gamepads: usize,
+    pads: (usize, usize),
+    pads_scan: crate::bluetooth::PadScan,
     updates: crate::updates::Shape,
     pub licences: bool,
 }
@@ -41,6 +43,7 @@ pub struct SettingsState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bluetooth::GamepadRow;
     use crate::ext_page;
     use crate::screen::Action;
     use crate::theme::Theme;
@@ -82,6 +85,8 @@ mod tests {
         cache: String::new(),
     };
 
+    static NO_PADS: std::sync::LazyLock<crate::bluetooth::PadsView> =
+        std::sync::LazyLock::new(Default::default);
     static NO_UPDATES: std::sync::LazyLock<crate::updates::UpdatesView> =
         std::sync::LazyLock::new(Default::default);
     static NO_VPN: std::sync::LazyLock<crate::vpn::VpnView> =
@@ -120,6 +125,7 @@ mod tests {
             updates: &NO_UPDATES,
             vpn: &NO_VPN,
             gamepads: &[],
+            pads: &NO_PADS,
         }
     }
 
@@ -1148,12 +1154,23 @@ mod tests {
             .unwrap();
         state.select_category(input);
         let page = state.page(&view(&prefs, &[]));
-        assert_eq!(state.items, [Item::Keyboard, Item::NoGamepad]);
+        assert_eq!(
+            state.items,
+            [Item::Keyboard, Item::NoGamepad, Item::PadScan]
+        );
         assert_eq!(page.groups[1].title, "GAMEPADS");
         assert_eq!(page.groups[1].rows[0].title, "No gamepad connected");
         let pads = [
-            ("Xbox Wireless Controller".to_owned(), "Xbox controller"),
-            ("DualSense".to_owned(), "PlayStation controller"),
+            GamepadRow {
+                name: "Xbox Wireless Controller".into(),
+                family: "Xbox controller",
+                sub: "Bluetooth · 60%".into(),
+            },
+            GamepadRow {
+                name: "DualSense".into(),
+                family: "PlayStation controller",
+                sub: String::new(),
+            },
         ];
         let page = state.page(&SettingsView {
             gamepads: &pads,
@@ -1161,12 +1178,138 @@ mod tests {
         });
         assert_eq!(
             state.items,
-            [Item::Keyboard, Item::Gamepad(0), Item::Gamepad(1)]
+            [
+                Item::Keyboard,
+                Item::Gamepad(0),
+                Item::Gamepad(1),
+                Item::PadScan
+            ]
         );
-        let row = &page.groups[1].rows[1];
+        let row = &page.groups[1].rows[0];
         assert_eq!(
-            (row.title.as_str(), row.value.as_str()),
-            ("DualSense", "PlayStation controller")
+            (row.title.as_str(), row.sub.as_str(), row.value.as_str()),
+            (
+                "Xbox Wireless Controller",
+                "Bluetooth · 60%",
+                "Xbox controller"
+            )
+        );
+    }
+
+    fn input_page(state: &mut SettingsState) {
+        let input = Category::ALL
+            .iter()
+            .position(|c| *c == Category::Input)
+            .unwrap();
+        state.select_category(input);
+    }
+
+    #[test]
+    fn without_an_adapter_the_controller_group_shows_a_locked_scan_row() {
+        let mut prefs = Prefs::default();
+        let mut state = SettingsState::new(false, false);
+        input_page(&mut state);
+        let page = state.page(&view(&prefs, &[]));
+        let group = &page.groups[2];
+        assert_eq!(group.title, "Bluetooth controllers");
+        assert_eq!(group.switch, None);
+        let scan = &group.rows[0];
+        assert_eq!(
+            (scan.title.as_str(), scan.sub.as_str(), scan.locked),
+            ("Pair a controller", "No Bluetooth adapter", true)
+        );
+        assert_eq!(state.activate(scan.id, &mut prefs), None);
+        let missing = BtView {
+            firmware_missing: "BCM4350 · 0a5c:6412".into(),
+            ..NO_BT.clone()
+        };
+        state.page(&SettingsView {
+            bluetooth: &missing,
+            ..view(&prefs, &[])
+        });
+        assert_eq!(
+            state.items,
+            [Item::Keyboard, Item::NoGamepad, Item::BtMissing]
+        );
+    }
+
+    #[test]
+    fn the_controller_group_lists_paired_pads_scan_and_found_pads() {
+        use crate::bluetooth::{PadScan, PadsView};
+        let mut prefs = Prefs::default();
+        let mut state = SettingsState::new(false, false);
+        input_page(&mut state);
+        let bluetooth = BtView {
+            present: true,
+            powered: true,
+            ..NO_BT.clone()
+        };
+        let pads = PadsView {
+            scan: PadScan::Searching,
+            paired: vec![BtRow {
+                icon: "gamepad-2",
+                name: "DualSense".into(),
+                sub: "Connected".into(),
+                value: "80%".into(),
+                busy: false,
+            }],
+            found: vec![BtRow {
+                icon: "gamepad-2",
+                name: "Xbox Wireless Controller".into(),
+                sub: "Pairing".into(),
+                busy: true,
+                ..BtRow::default()
+            }],
+        };
+        let page = state.page(&SettingsView {
+            bluetooth: &bluetooth,
+            pads: &pads,
+            ..view(&prefs, &[])
+        });
+        assert_eq!(
+            state.items,
+            [
+                Item::Keyboard,
+                Item::NoGamepad,
+                Item::BtRadio,
+                Item::PadPaired(0),
+                Item::PadScan,
+                Item::PadFound(0)
+            ]
+        );
+        let titles: Vec<&str> = page.groups.iter().map(|g| g.title.as_str()).collect();
+        assert_eq!(
+            titles,
+            ["", "GAMEPADS", "Bluetooth controllers", "AVAILABLE"]
+        );
+        let group = &page.groups[2];
+        assert_eq!(group.switch, Some((2, true)));
+        let paired = &group.rows[0];
+        assert_eq!(
+            (
+                paired.sub.as_str(),
+                paired.value.as_str(),
+                paired.action_icon
+            ),
+            ("Connected", "80%", "trash-2")
+        );
+        assert_eq!(group.rows[1].title, "Searching for controllers");
+        assert_eq!(page.groups[3].rows[0].trailing_icon, "loader-circle");
+        assert_eq!(
+            state.activate(2, &mut prefs),
+            Some(Outcome::Bluetooth(BtPick::Radio))
+        );
+        assert_eq!(
+            state.activate(3, &mut prefs),
+            Some(Outcome::Bluetooth(BtPick::Pad(0)))
+        );
+        assert_eq!(
+            state.activate(4, &mut prefs),
+            Some(Outcome::Bluetooth(BtPick::Scan))
+        );
+        assert_eq!(
+            state.activate(5, &mut prefs),
+            Some(Outcome::Bluetooth(BtPick::PadFound(0)))
         );
     }
 }

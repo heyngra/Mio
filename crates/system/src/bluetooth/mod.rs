@@ -73,6 +73,13 @@ pub struct Device {
     pub connected: bool,
     pub battery: Option<u8>,
     pub audio: bool,
+    pub pad: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scan {
+    Audio,
+    Pads,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -123,11 +130,11 @@ impl Bluetooth {
         let _ = on;
     }
 
-    pub fn discover(&self, on: bool) {
+    pub fn discover(&self, scan: Option<Scan>) {
         #[cfg(target_os = "linux")]
-        self.inner.discover(on);
+        self.inner.discover(scan);
         #[cfg(not(target_os = "linux"))]
-        let _ = on;
+        let _ = scan;
     }
 
     pub fn pair(&self, address: &str) {
@@ -181,6 +188,22 @@ pub fn is_audio(class: Option<u32>, icon: &str, uuids: &[String]) -> bool {
             .any(|u| AUDIO_UUIDS.contains(&u.to_ascii_lowercase().as_str()))
 }
 
+pub fn is_pad(class: Option<u32>, icon: &str, appearance: Option<u16>) -> bool {
+    icon == "input-gaming"
+        || matches!(appearance, Some(0x03c3 | 0x03c4))
+        || class.is_some_and(|c| (c >> 8) & 0x1f == 5 && matches!((c >> 2) & 0x0f, 1 | 2))
+}
+
+pub fn roles(
+    class: Option<u32>,
+    icon: &str,
+    appearance: Option<u16>,
+    uuids: &[String],
+) -> (bool, bool) {
+    let pad = is_pad(class, icon, appearance);
+    (!pad && is_audio(class, icon, uuids), pad)
+}
+
 pub fn kind_of(class: Option<u32>, icon: &str) -> DeviceKind {
     match icon {
         "audio-headphones" => return DeviceKind::Headphones,
@@ -218,6 +241,37 @@ mod tests {
             &["0000110B-0000-1000-8000-00805F9B34FB".into()]
         ));
         assert!(!is_audio(Some(0x002540), "input-keyboard", &[]));
+    }
+
+    #[test]
+    fn gamepads_are_recognised_by_icon_appearance_or_class() {
+        assert!(is_pad(None, "input-gaming", None));
+        assert!(is_pad(None, "", Some(0x03c4)));
+        assert!(is_pad(None, "", Some(0x03c3)));
+        assert!(is_pad(Some(0x002508), "", None));
+        assert!(is_pad(Some(0x000504), "", None));
+        assert!(!is_pad(Some(0x002540), "input-keyboard", None));
+        assert!(!is_pad(Some(0x002580), "input-mouse", None));
+        assert!(!is_pad(Some(0x240404), "audio-headset", Some(0x0941)));
+        assert!(!is_pad(None, "", Some(0x03c1)));
+    }
+
+    #[test]
+    fn a_device_is_listed_as_audio_or_as_a_gamepad_never_both() {
+        let a2dp = ["0000110b-0000-1000-8000-00805f9b34fb".to_owned()];
+        assert_eq!(
+            roles(Some(0x240404), "audio-headset", None, &a2dp),
+            (true, false)
+        );
+        assert_eq!(
+            roles(None, "input-gaming", Some(0x03c4), &a2dp),
+            (false, true)
+        );
+        assert_eq!(roles(Some(0x002508), "", None, &[]), (false, true));
+        assert_eq!(
+            roles(Some(0x002540), "input-keyboard", None, &[]),
+            (false, false)
+        );
     }
 
     #[test]

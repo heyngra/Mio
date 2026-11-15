@@ -73,7 +73,7 @@ mod evdev {
 
     use super::{KeySource, MediaKey, media_key, source_of};
     use crate::pad::reader::{
-        ABS_RX, ABS_RZ, ABS_X, ABS_Y, ABS_Z, BTN_SOUTH, Range, Ranges, Reader,
+        ABS_BRAKE, ABS_GAS, ABS_RX, ABS_RZ, ABS_X, ABS_Y, ABS_Z, BTN_SOUTH, Range, Ranges, Reader,
     };
     use crate::pad::{Family, PadInfo};
 
@@ -151,25 +151,38 @@ mod evdev {
         pub(super) pad: Option<Pad>,
     }
 
-    fn pad(file: &File, name: &str, vendor: u16) -> Option<Pad> {
+    fn pad(file: &File, name: &str, vendor: u16, source: &KeySource) -> Option<Pad> {
         static NEXT: AtomicU32 = AtomicU32::new(1);
         if !has_bit(file, EV_KEY, BTN_SOUTH) {
             return None;
         }
         let analog_triggers = has_bit(file, EV_ABS, ABS_RX);
-        let trigger = |code| range(file, code).filter(|_| analog_triggers);
+        let brake_gas =
+            !analog_triggers && has_bit(file, EV_ABS, ABS_BRAKE) && has_bit(file, EV_ABS, ABS_GAS);
+        let trigger = |code| range(file, code).filter(|_| analog_triggers || brake_gas);
+        let (lt, rt) = if brake_gas {
+            (ABS_BRAKE, ABS_GAS)
+        } else {
+            (ABS_Z, ABS_RZ)
+        };
+        let family = Family::of(vendor, name);
         Some(Pad {
             info: PadInfo {
                 id: NEXT.fetch_add(1, Ordering::Relaxed),
                 name: name.trim().to_owned(),
-                family: Family::of(vendor, name),
+                family,
+                address: source.address.clone().filter(|_| source.bluetooth),
             },
-            reader: Reader::new(Ranges {
-                x: range(file, ABS_X),
-                y: range(file, ABS_Y),
-                lt: trigger(ABS_Z),
-                rt: trigger(ABS_RZ),
-            }),
+            reader: Reader::new(
+                family,
+                Ranges {
+                    x: range(file, ABS_X),
+                    y: range(file, ABS_Y),
+                    lt: trigger(lt),
+                    rt: trigger(rt),
+                    brake_gas,
+                },
+            ),
         })
     }
 
@@ -178,7 +191,7 @@ mod evdev {
         let name = string(&file, 0x06);
         let [bus, vendor, ..] = id(&file);
         let source = source_of(&name, &string(&file, 0x08), bus);
-        let pad = pad(&file, &name, vendor);
+        let pad = pad(&file, &name, vendor, &source);
         Some(Device {
             file,
             path: path.to_string_lossy().into_owned(),

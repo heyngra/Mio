@@ -4,6 +4,7 @@ use super::items::BtPick;
 use super::items::DevicePick;
 use super::items::Item;
 use super::items::Outcome;
+use crate::bluetooth::PadScan;
 use crate::nightlight::WARMTH_STEP;
 use crate::prefs::Prefs;
 use crate::screen::Action;
@@ -152,6 +153,11 @@ impl SettingsState {
             Item::BtRadio => Some(Outcome::Bluetooth(BtPick::Radio)),
             Item::BtPaired(i) => Some(Outcome::Bluetooth(BtPick::Paired(i))),
             Item::BtFound(i) => Some(Outcome::Bluetooth(BtPick::Found(i))),
+            Item::PadPaired(i) => Some(Outcome::Bluetooth(BtPick::Pad(i))),
+            Item::PadFound(i) => Some(Outcome::Bluetooth(BtPick::PadFound(i))),
+            Item::PadScan => {
+                (self.pads_scan != PadScan::NoAdapter).then_some(Outcome::Bluetooth(BtPick::Scan))
+            }
             Item::Keyboard => Some(Outcome::Action(Action::OpenKeyboard)),
             Item::Account(i) => Some(Outcome::Action(Action::AccountButton(i))),
             Item::SyncPrimary => Some(Outcome::Action(Action::SwitchPrimary)),

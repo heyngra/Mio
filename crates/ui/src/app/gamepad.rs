@@ -2,6 +2,7 @@ use mio_system::pad::{Family, PadButton, PadEvent, PadInfo};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use super::{App, playerui};
+use crate::bluetooth::{GamepadRow, gamepad_rows};
 use crate::pad::{
     BarPopup, HintScene, OskCursor, PadAction, browse_action, family_name, glyph, hints,
     player_action, view_cycle,
@@ -59,12 +60,8 @@ impl App {
         }
     }
 
-    pub(super) fn gamepad_rows(&self) -> Vec<(String, &'static str)> {
-        self.pads
-            .connected
-            .iter()
-            .map(|p| (p.name.clone(), family_name(p.family)))
-            .collect()
+    pub(super) fn gamepad_rows(&self) -> Vec<GamepadRow> {
+        gamepad_rows(&self.pads.connected, self.bt_snapshot())
     }
 
     pub(super) fn show_focus(&mut self, pad: bool) {

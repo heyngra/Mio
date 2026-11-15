@@ -62,6 +62,7 @@ pub struct PadInfo {
     pub id: u32,
     pub name: String,
     pub family: Family,
+    pub address: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

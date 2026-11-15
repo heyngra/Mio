@@ -10,6 +10,16 @@ say "BOOT_MODE $(cat /run/mio/boot-mode 2>/dev/null || echo unknown)"
 say "ROOT_IMAGE_BYTES $(stat -c %s /run/mio/img/root.sfs 2>/dev/null || echo 0)"
 say "LOGIN bin=$([ -x /bin/login ] && echo ok || echo MISSING) pam=$([ -f /etc/pam.d/login ] && echo ok || echo MISSING) root_pw=$(awk -F: '$1=="root"{print ($2=="x"||$2=="")?"unlockable":"LOCKED"}' /etc/passwd)"
 say "FIRMWARE iwlwifi=$(ls /lib/firmware/iwlwifi-8265* >/dev/null 2>&1 && echo ok || echo MISSING) i915=$(ls /lib/firmware/i915/kbl_dmc* >/dev/null 2>&1 && echo ok || echo MISSING)"
+missing=""
+for m in hidp uhid hid-generic evdev joydev ff-memless hid-playstation hid-sony hid-nintendo hid-microsoft xpad hid-steam hid-logitech-hidpp; do
+	modinfo -n "$m" >/dev/null 2>&1 || missing="$missing,$m"
+done
+grep -qa input.conf /usr/libexec/bluetooth/bluetoothd || missing="$missing,bluez-input"
+grep -qx 'UserspaceHID=true' /etc/bluetooth/input.conf 2>/dev/null || missing="$missing,input.conf"
+grep -qx 'ClassicBondedOnly=true' /etc/bluetooth/input.conf 2>/dev/null || missing="$missing,bonded-only"
+grep -qx 'options bluetooth disable_ertm=1' /etc/modprobe.d/mio-bluetooth.conf 2>/dev/null || missing="$missing,ertm"
+grep -qx uhid /etc/modules-load.d/mio.conf 2>/dev/null || missing="$missing,uhid-load"
+say "BTPAD ${missing:+MISSING}${missing:-ok}"
 say "MEM $(grep -E 'MemTotal|MemAvailable' /proc/meminfo | tr -s ' ' | tr '\n' ' ')"
 
 grep -q 'mio.mode=player' /proc/cmdline || { systemctl start --no-block getty@tty1.service; exit 0; }

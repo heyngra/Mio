@@ -1,11 +1,12 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::Path;
 
-use mio_system::bluetooth::{self, Bluetooth, Device, DeviceKind, Event, KEYS_DIR, Snapshot};
+use mio_system::bluetooth::{self, Bluetooth, Device, DeviceKind, Event, KEYS_DIR, Scan, Snapshot};
 use mio_system::keys::KeySource;
 
 use super::picker::Pick;
 use super::{App, post};
+use crate::bluetooth::{PadsView, Pairing, pads_view, paired_pads};
 use crate::buttons::{self, Button, ButtonAction, DeviceButtons};
 use crate::overlays::{Kind as ToastKind, Toast};
 use crate::screen::Screen;
@@ -19,13 +20,10 @@ pub(super) struct BtState {
     bt: Option<Bluetooth>,
     snap: Snapshot,
     radio_on: bool,
-    pairing: Option<String>,
-    connecting: Option<String>,
-    failed_pair: HashSet<String>,
-    failed_connect: HashSet<String>,
-    scanning: bool,
+    links: Pairing,
+    pad_list: bool,
+    scanning: Option<Scan>,
     saved: HashMap<String, String>,
-    held: Vec<Device>,
     reconnected: bool,
     buttons: HashMap<String, DeviceButtons>,
     firmware_missing: Option<String>,
@@ -55,7 +53,10 @@ fn link_key(info: &str) -> &str {
     for line in info.lines() {
         let line = line.trim();
         if line.starts_with('[') {
-            in_section = line == "[LinkKey]";
+            in_section = matches!(
+                line,
+                "[LinkKey]" | "[LongTermKey]" | "[PeripheralLongTermKey]" | "[SlaveLongTermKey]"
+            );
         } else if in_section && let Some(key) = line.strip_prefix("Key=") {
             return key;
         }
@@ -149,6 +150,10 @@ impl App {
             }
             other => eprintln!("mio: bluetooth: {other:?}"),
         }
+        if let Event::Changed(snap) = &event {
+            self.btstate.snap = snap.clone();
+        }
+        self.btstate.links.event(&event, &self.btstate.snap);
         match event {
             Event::Changed(snap) => {
                 if snap.adapter.is_some()
@@ -157,15 +162,6 @@ impl App {
                 {
                     bt.power(self.btstate.radio_on);
                 }
-                for d in &snap.devices {
-                    if d.connected {
-                        self.btstate.failed_connect.remove(&d.address);
-                        if self.btstate.connecting.as_deref() == Some(d.address.as_str()) {
-                            self.btstate.connecting = None;
-                        }
-                    }
-                }
-                self.btstate.snap = snap;
                 if self.settings.device.is_some() && self.open_device().is_none() {
                     self.close_bt_device();
                 }
@@ -173,22 +169,8 @@ impl App {
                 self.save_bt_keys();
                 self.bt_discovery();
             }
-            Event::Paired(address) => {
-                self.btstate.pairing = None;
-                self.btstate.failed_pair.remove(&address);
-                self.btstate.connecting = Some(address);
-                self.save_bt_keys();
-            }
-            Event::PairFailed(address) => {
-                self.btstate.pairing = None;
-                self.btstate.failed_pair.insert(address);
-            }
-            Event::ConnectFailed(address) => {
-                if self.btstate.connecting.as_deref() == Some(address.as_str()) {
-                    self.btstate.connecting = None;
-                }
-                self.btstate.failed_connect.insert(address);
-            }
+            Event::Paired(_) => self.save_bt_keys(),
+            Event::PairFailed(_) | Event::ConnectFailed(_) => {}
         }
         self.sync_bt_ui();
     }
@@ -254,13 +236,89 @@ impl App {
             && self.settings.device.is_none()
     }
 
+    fn pads_page_open(&self) -> bool {
+        self.screen == Screen::Settings
+            && self.settings.in_page
+            && self.settings.category() == Category::Input
+    }
+
     pub(super) fn bt_discovery(&mut self) {
-        let want = self.bt_page_open() && self.btstate.snap.powered;
+        if !self.pads_page_open() {
+            self.btstate.pad_list = false;
+        }
+        let want = if !self.btstate.snap.powered {
+            None
+        } else if self.btstate.pad_list {
+            Some(Scan::Pads)
+        } else if self.bt_page_open() {
+            Some(Scan::Audio)
+        } else {
+            None
+        };
         if want != self.btstate.scanning
             && let Some(bt) = &self.btstate.bt
         {
             bt.discover(want);
             self.btstate.scanning = want;
+        }
+    }
+
+    pub(super) fn pads_view(&self) -> PadsView {
+        let s = &self.btstate;
+        pads_view(
+            &s.snap,
+            &s.links,
+            s.bt.is_some() && s.snap.adapter.is_some(),
+            s.pad_list,
+        )
+    }
+
+    fn pad_address(&self, index: usize) -> Option<String> {
+        paired_pads(&self.btstate.snap)
+            .get(index)
+            .map(|d| d.address.clone())
+    }
+
+    pub(super) fn bt_forget_pad(&mut self, index: usize) {
+        if let Some(address) = self.pad_address(index) {
+            self.bt_forget(&address);
+        }
+    }
+
+    pub(super) fn bt_pad_picked(&mut self, index: usize, choice: usize) {
+        let Some(address) = self.pad_address(index) else {
+            return;
+        };
+        if choice == 1 {
+            self.bt_forget(&address);
+            return;
+        }
+        let Some(bt) = &self.btstate.bt else { return };
+        let connected = self
+            .btstate
+            .snap
+            .devices
+            .iter()
+            .any(|d| d.connected && d.address == address);
+        if connected {
+            bt.disconnect(&address);
+        } else {
+            bt.connect(&address);
+            self.btstate.links.connect(&address);
+        }
+        self.sync_bt_ui();
+    }
+
+    fn set_radio(&mut self, on: bool) {
+        let Some(bt) = &self.btstate.bt else { return };
+        bt.power(on);
+        self.btstate.radio_on = on;
+        if self
+            .store
+            .set_setting(RADIO, if on { "on" } else { "off" })
+            .is_err()
+        {
+            self.save_failed = true;
         }
     }
 
@@ -289,17 +347,18 @@ impl App {
             .filter(audio)
             .filter(|d| d.paired && !self.bt_has_output(d))
             .map(|d| {
-                let busy = d.connected || s.connecting.as_deref() == Some(d.address.as_str());
+                let busy = d.connected || s.links.is_connecting(&d.address);
                 BtRow {
                     icon: icon(d.kind),
                     name: d.name.clone(),
                     sub: if busy {
                         "Connecting".into()
-                    } else if s.failed_connect.contains(&d.address) {
+                    } else if s.links.connect_failed(&d.address) {
                         "Couldn't connect · device off or out of range".into()
                     } else {
                         "Not connected".into()
                     },
+                    value: String::new(),
                     busy,
                 }
             })
@@ -308,17 +367,18 @@ impl App {
             .bt_devices(false)
             .into_iter()
             .map(|d| {
-                let busy = s.pairing.as_deref() == Some(d.address.as_str());
+                let busy = s.links.is_pairing(&d.address);
                 BtRow {
                     icon: icon(d.kind),
                     name: d.name.clone(),
                     sub: if busy {
                         "Pairing".into()
-                    } else if s.failed_pair.contains(&d.address) {
+                    } else if s.links.pair_failed(&d.address) {
                         "Pairing failed · put the device in pairing mode".into()
                     } else {
                         String::new()
                     },
+                    value: String::new(),
                     busy,
                 }
             })
@@ -333,7 +393,7 @@ impl App {
             device: self.open_device().map(|d| BtDevice {
                 name: d.name.clone(),
                 connected: d.connected,
-                busy: s.connecting.as_deref() == Some(d.address.as_str()),
+                busy: s.links.is_connecting(&d.address),
                 battery: d.battery,
                 buttons: self.device_buttons(&d.address),
                 delay_ms: self.sound.device_delay(&d.address),
@@ -345,46 +405,23 @@ impl App {
 
     fn bt_devices(&self, paired: bool) -> Vec<&Device> {
         let s = &self.btstate;
-        let mut list: Vec<&Device> = s
-            .snap
+        if !paired {
+            return s.links.found(&s.snap, |d| d.audio);
+        }
+        s.snap
             .devices
             .iter()
-            .filter(|d| d.audio)
-            .filter(|d| {
-                if paired {
-                    d.paired && !self.bt_has_output(d)
-                } else {
-                    !d.paired
-                }
-            })
-            .collect();
-        if !paired {
-            list.extend(s.held.iter().filter(|h| {
-                !s.snap
-                    .devices
-                    .iter()
-                    .any(|d| d.address.eq_ignore_ascii_case(&h.address))
-            }));
-        }
-        list
+            .filter(|d| d.audio && d.paired && !self.bt_has_output(d))
+            .collect()
     }
 
-    fn hold_found(&mut self) {
-        let s = &mut self.btstate;
-        let wanted = |a: &str| s.pairing.as_deref() == Some(a) || s.failed_pair.contains(a);
-        let mut held: Vec<Device> = s
-            .held
-            .iter()
-            .filter(|d| wanted(&d.address))
-            .cloned()
-            .collect();
-        for d in s.snap.devices.iter().filter(|d| d.audio && !d.paired) {
-            if wanted(&d.address) {
-                held.retain(|h| h.address != d.address);
-                held.push(d.clone());
-            }
+    fn pair(&mut self, address: Option<String>) {
+        let Some(address) = address else { return };
+        if self.btstate.links.pair(&address)
+            && let Some(bt) = &self.btstate.bt
+        {
+            bt.pair(&address);
         }
-        s.held = held;
     }
 
     fn bt_has_output(&self, d: &Device) -> bool {
@@ -395,36 +432,50 @@ impl App {
     }
 
     pub(super) fn bt_pick(&mut self, pick: BtPick) {
-        let Some(bt) = &self.btstate.bt else { return };
+        if self.btstate.bt.is_none() {
+            return;
+        }
         match pick {
-            BtPick::Radio => {
-                let on = !self.btstate.snap.powered;
-                bt.power(on);
-                self.btstate.radio_on = on;
-                if self
-                    .store
-                    .set_setting(RADIO, if on { "on" } else { "off" })
-                    .is_err()
-                {
-                    self.save_failed = true;
-                }
-            }
+            BtPick::Radio => self.set_radio(!self.btstate.snap.powered),
             BtPick::Paired(i) => {
                 if let Some(address) = self.bt_devices(true).get(i).map(|d| d.address.clone()) {
                     self.open_bt_device(address);
                 }
             }
             BtPick::Found(i) => {
-                if self.btstate.pairing.is_some() {
+                let address = self.bt_devices(false).get(i).map(|d| d.address.clone());
+                self.pair(address);
+            }
+            BtPick::Scan => {
+                if self.btstate.snap.powered {
+                    self.btstate.pad_list = !self.btstate.pad_list;
+                } else {
+                    self.set_radio(true);
+                    self.btstate.pad_list = true;
+                }
+                self.bt_discovery();
+            }
+            BtPick::Pad(i) => {
+                let Some(d) = paired_pads(&self.btstate.snap).get(i).copied() else {
                     return;
-                }
-                if let Some(address) = self.bt_devices(false).get(i).map(|d| d.address.clone()) {
-                    self.btstate.failed_pair.remove(&address);
-                    self.btstate.pairing = Some(address.clone());
-                    if let Some(bt) = &self.btstate.bt {
-                        bt.pair(&address);
-                    }
-                }
+                };
+                let first = if d.connected { "Disconnect" } else { "Connect" };
+                let name = d.name.clone();
+                self.open_picker(
+                    Pick::BtPad(i),
+                    &name,
+                    vec![first.to_owned(), "Forget".to_owned()],
+                    0,
+                );
+            }
+            BtPick::PadFound(i) => {
+                let s = &self.btstate;
+                let address = s
+                    .links
+                    .found(&s.snap, |d| d.pad)
+                    .get(i)
+                    .map(|d| d.address.clone());
+                self.pair(address);
             }
         }
         self.sync_bt_ui();
@@ -632,8 +683,7 @@ impl App {
                     bt.disconnect(&address);
                 } else {
                     bt.connect(&address);
-                    self.btstate.failed_connect.remove(&address);
-                    self.btstate.connecting = Some(address);
+                    self.btstate.links.connect(&address);
                 }
                 self.sync_settings();
             }
@@ -695,6 +745,10 @@ impl App {
         self.set_bt_device_delay(&address, step);
     }
 
+    pub(super) fn bt_snapshot(&self) -> &Snapshot {
+        &self.btstate.snap
+    }
+
     pub(super) fn bt_battery(&self, address: &str) -> Option<u8> {
         self.btstate
             .snap
@@ -719,7 +773,6 @@ impl App {
     }
 
     fn sync_bt_ui(&mut self) {
-        self.hold_found();
         self.sync_sheet();
         if self.screen == Screen::Settings {
             self.sync_settings();
@@ -742,6 +795,8 @@ Key=ABCDEF
 Type=4
 ";
         assert_eq!(link_key(info), "ABCDEF");
+        let le = "[IdentityResolvingKey]\nKey=1111\n\n[LongTermKey]\nKey=2222\nAuthenticated=0\n";
+        assert_eq!(link_key(le), "2222");
         assert_eq!(
             link_key(
                 "[General]
