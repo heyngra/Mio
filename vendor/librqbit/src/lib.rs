@@ -65,6 +65,7 @@ mod peer_connection;
 mod peer_info_reader;
 mod piece_tracker;
 mod read_buf;
+pub mod resolver;
 mod session;
 mod session_persistence;
 pub mod session_stats;
@@ -95,6 +96,7 @@ pub use session::{
     AddTorrent, AddTorrentOptions, AddTorrentResponse, DhtSessionConfig, ListOnlyResponse,
     SUPPORTED_SCHEMES, Session, SessionOptions, SessionPersistenceConfig,
 };
+pub use resolver::Resolver;
 pub use stream_connect::ConnectionOptions;
 pub use torrent_state::{
     FileStream, Lookahead,

@@ -766,8 +766,25 @@ impl App {
             find.asked.len()
         };
         let extensions = crate::fmt::count(n, "extension");
+        let unreachable = (state == 1 && find.outcome.unreachable.is_some()).then(|| {
+            if self.vpn_split() == mio_vpn::Route::Direct {
+                (
+                    "No site reached",
+                    "Couldn't reach any site",
+                    "Check the connection and try again",
+                )
+            } else {
+                (
+                    "VPN not connected",
+                    "VPN not connected",
+                    "Check the VPN in Settings and try again",
+                )
+            }
+        });
         let summary = if state == 2 {
             "No internet connection".to_owned()
+        } else if let Some((reason, _, _)) = unreachable {
+            format!("{extensions} searched · {reason}")
         } else {
             match in_scope {
                 0 if !(find.searching || find.waiting) => {
@@ -791,6 +808,8 @@ impl App {
                 "You're offline".to_owned(),
                 "Connect to Wi-Fi to search for torrents".to_owned(),
             )
+        } else if let Some((_, title, hint)) = unreachable {
+            (title.to_owned(), hint.to_owned())
         } else {
             let what = if find.scope == Scope::Batch {
                 "batches".to_owned()
@@ -808,7 +827,8 @@ impl App {
             .asked
             .iter()
             .map(|(id, name)| {
-                let failed = find.outcome.failures.iter().any(|f| &f.source == id);
+                let failed =
+                    unreachable.is_some() || find.outcome.failures.iter().any(|f| &f.source == id);
                 PickerSourceData {
                     name: name.as_str().into(),
                     note: if failed {

@@ -22,7 +22,7 @@ pub struct VpnView {
 }
 
 impl VpnView {
-    pub fn of(profiles: &Profiles, machine: &Machine, now: u64) -> VpnView {
+    pub fn of(profiles: &Profiles, machine: &Machine) -> VpnView {
         let host = profiles
             .active()
             .map_or("", |p| p.conf.first_endpoint().host.as_str());
@@ -31,7 +31,7 @@ impl VpnView {
             active: profiles.active,
             on: profiles.wants_tunnel(),
             status: if profiles.wants_tunnel() {
-                machine.status(now, host)
+                machine.status(host)
             } else {
                 String::new()
             },
@@ -41,12 +41,12 @@ impl VpnView {
     }
 }
 
-pub fn tile_sub(profiles: &Profiles) -> Option<(bool, String)> {
+pub fn tile_sub(profiles: &Profiles, machine: &Machine) -> Option<(bool, String)> {
     let active = profiles.active()?;
-    Some(if profiles.on {
-        (true, active.name.clone())
-    } else {
-        (false, "Off".to_owned())
+    Some(match (profiles.on, machine.is_connected()) {
+        (false, _) => (false, "Off".to_owned()),
+        (true, true) => (true, active.name.clone()),
+        (true, false) => (true, machine.status("")),
     })
 }
 
@@ -101,7 +101,7 @@ mod tests {
     fn the_view_shows_live_state_only_while_on() {
         let mut p = profiles();
         let mut m = Machine::default();
-        let off = VpnView::of(&p, &m, 0);
+        let off = VpnView::of(&p, &m);
         assert_eq!(off.names, ["Mullvad NL", "home"]);
         assert!(!off.on && off.status.is_empty());
         assert_eq!(off.scope, "Torrents only");
@@ -109,9 +109,11 @@ mod tests {
         p.scope = Scope::All;
         m.start(0);
         m.on_event(Event::Up, 0);
-        m.on_event(Event::Handshake(Some(0)), 0);
-        let on = VpnView::of(&p, &m, 42 * 60);
-        assert_eq!(on.status, "Connected 42 min \u{b7} 185.65.134.82");
+        m.on_event(Event::Handshake(Some(1_700_000_000)), 0);
+        let on = VpnView::of(&p, &m);
+        assert_eq!(on.status, "Connected \u{b7} 185.65.134.82");
+        m.on_event(Event::Handshake(Some(1_700_000_000)), 42 * 60);
+        assert_eq!(VpnView::of(&p, &m).status, "Reconnecting");
         assert_eq!(on.scope, "All traffic");
     }
 
@@ -133,17 +135,24 @@ mod tests {
     }
 
     #[test]
-    fn the_tile_appears_with_a_profile_and_shows_its_name_when_on() {
+    fn the_tile_shows_the_profile_name_only_while_connected() {
         let mut p = profiles();
-        assert_eq!(tile_sub(&p), Some((false, "Off".to_owned())));
+        let mut m = Machine::default();
+        assert_eq!(tile_sub(&p, &m), Some((false, "Off".to_owned())));
         p.on = true;
-        assert_eq!(tile_sub(&p), Some((true, "Mullvad NL".to_owned())));
-        assert_eq!(tile_sub(&Profiles::default()), None);
+        m.start(0);
+        assert_eq!(tile_sub(&p, &m), Some((true, "Connecting".to_owned())));
+        m.on_event(Event::Up, 0);
+        m.on_event(Event::Handshake(Some(1_700_000_000)), 1);
+        assert_eq!(tile_sub(&p, &m), Some((true, "Mullvad NL".to_owned())));
+        m.on_event(Event::Handshake(Some(1_700_000_000)), 600);
+        assert_eq!(tile_sub(&p, &m), Some((true, "Reconnecting".to_owned())));
+        assert_eq!(tile_sub(&Profiles::default(), &m), None);
     }
 
     #[test]
     fn the_profile_menu_uses_or_toggles() {
-        let mut view = VpnView::of(&profiles(), &Machine::default(), 0);
+        let mut view = VpnView::of(&profiles(), &Machine::default());
         assert_eq!(profile_menu(&view, 1), ["Use", "Delete"]);
         assert_eq!(profile_menu(&view, 0), ["Turn on", "Delete"]);
         view.on = true;

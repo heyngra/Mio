@@ -1,5 +1,8 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+mod dns;
+pub mod tunnel;
+
 pub use ureq;
 
 pub type Response = ureq::http::Response<ureq::Body>;
@@ -21,7 +24,7 @@ impl Timeouts {
     }
 }
 
-pub fn agent(timeouts: Timeouts) -> ureq::Agent {
+fn config(timeouts: Timeouts) -> ureq::config::Config {
     ureq::Agent::config_builder()
         .timeout_resolve(Some(timeouts.resolve))
         .timeout_connect(Some(timeouts.connect))
@@ -29,7 +32,10 @@ pub fn agent(timeouts: Timeouts) -> ureq::Agent {
         .http_status_as_error(false)
         .user_agent(concat!("Mio/", env!("CARGO_PKG_VERSION")))
         .build()
-        .into()
+}
+
+pub fn agent(timeouts: Timeouts) -> ureq::Agent {
+    config(timeouts).into()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

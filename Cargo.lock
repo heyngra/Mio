@@ -3727,6 +3727,8 @@ dependencies = [
 name = "mio-http"
 version = "0.0.0"
 dependencies = [
+ "mio-util",
+ "socket2",
  "ureq",
 ]
 
@@ -3816,7 +3818,9 @@ dependencies = [
  "librqbit",
  "librqbit-core",
  "mio-core",
+ "mio-http",
  "tokio",
+ "url",
 ]
 
 [[package]]
@@ -3831,6 +3835,7 @@ dependencies = [
  "mio-core",
  "mio-dev",
  "mio-extensions",
+ "mio-http",
  "mio-player",
  "mio-sources",
  "mio-store",

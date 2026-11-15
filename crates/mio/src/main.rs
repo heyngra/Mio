@@ -107,12 +107,12 @@ fn flush_on_sigterm(store: Arc<dyn Store>) {
     });
 }
 
-fn main() -> anyhow::Result<ExitCode> {
+fn main() -> ExitCode {
     #[cfg(unix)]
     block_sigterm();
     let raw: Vec<String> = std::env::args().skip(1).collect();
     if raw.first().map(String::as_str) == Some("update") {
-        return Ok(update::run(&raw[1..]));
+        return update::run(&raw[1..]);
     }
     let args = args::parse(raw);
     let (store, data, stick, profile) = open_store(&args);
@@ -159,8 +159,9 @@ fn main() -> anyhow::Result<ExitCode> {
         }
     });
     let _ = exit_store.flush();
-    ran?;
-    Ok(ExitCode::from(
-        selftest::EXIT_CODE.load(Ordering::SeqCst) as u8
-    ))
+    if let Err(e) = ran {
+        eprintln!("mio: exiting: {e:#}");
+        return ExitCode::FAILURE;
+    }
+    ExitCode::from(selftest::EXIT_CODE.load(Ordering::SeqCst) as u8)
 }
