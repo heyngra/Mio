@@ -249,11 +249,11 @@ impl App {
             }
             Err(what) => self.push_toast(Toast::new(Kind::Warn, "file", what)),
         }
-        self.open_settings_at(Category::Network);
+        self.open_settings_at(Category::Network, None);
     }
 
     pub(super) fn vpn_pick_cancelled(&mut self) {
-        self.open_settings_at(Category::Network);
+        self.open_settings_at(Category::Network, None);
     }
 
     pub(super) fn vpn_profile_picked(&mut self, index: usize, choice: usize) {

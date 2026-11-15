@@ -86,7 +86,7 @@ impl App {
             None => next,
         };
         self.upnext_reset(stream.is_none());
-        let back_to = if self.screen == Screen::Player {
+        let back_to = if self.live.playing.is_some() {
             self.view.back_to
         } else {
             self.screen
@@ -211,6 +211,56 @@ impl App {
     }
 
     pub(super) fn stop(&mut self) {
+        self.end_playback(self.view.back_to);
+        self.show_screen();
+    }
+
+    pub(super) fn parked(&self) -> bool {
+        self.live.playing.is_some() && self.screen != Screen::Player
+    }
+
+    pub(super) fn end_parked_playback(&mut self) {
+        let keeps = self.rail_item() == crate::RailItem::Settings
+            || self.screen == Screen::Browser
+                && self
+                    .browser
+                    .as_ref()
+                    .is_some_and(|b| b.mode != BrowseMode::Play);
+        if self.parked() && !keeps {
+            self.end_playback(self.screen);
+        }
+    }
+
+    pub(super) fn park(&mut self, to: Screen) {
+        self.save_progress(false);
+        self.player.set_pause(true);
+        self.view.popup = None;
+        self.view.menu = None;
+        self.view.sub_files = None;
+        self.view.hold_timer.stop();
+        self.live.overlay_timer.stop();
+        self.screen = to;
+        if let Some(ui) = self.ui() {
+            ui.set_player_screen(false);
+            let p = ui.global::<crate::Player>();
+            p.set_scrub_open(false);
+            p.set_hold(false);
+        }
+        self.sync_menu();
+        self.retime();
+    }
+
+    pub(super) fn unpark(&mut self) {
+        self.screen = Screen::Player;
+        if let Some(ui) = self.ui() {
+            ui.set_player_screen(true);
+        }
+        self.sync_status();
+        self.show_screen();
+        self.poke_overlay(true);
+    }
+
+    pub(super) fn end_playback(&mut self, to: Screen) {
         self.save_progress(false);
         if let Some(p) = &self.live.playing {
             eprintln!(
@@ -235,7 +285,7 @@ impl App {
         self.view.next.stop();
         self.view.popup = None;
         self.clear_sleep();
-        self.screen = self.view.back_to;
+        self.screen = to;
         self.show_ask();
         if let Some(ui) = self.ui() {
             ui.set_player_screen(false);
@@ -251,7 +301,6 @@ impl App {
         }
         self.sync_status();
         self.refresh_after_playback();
-        self.show_screen();
     }
 
     pub(super) fn refresh_after_playback(&mut self) {
@@ -315,9 +364,7 @@ impl App {
         let pause_started = paused && !playing.was_paused;
         let resumed = !paused && playing.was_paused;
         playing.was_paused = paused;
-        if (pause_started && !self.live.sleep.card_open())
-            || (resumed && self.view.overlay_shown)
-        {
+        if (pause_started && !self.live.sleep.card_open()) || (resumed && self.view.overlay_shown) {
             self.poke_overlay(true);
         }
         let Some(playing) = &mut self.live.playing else {

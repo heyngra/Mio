@@ -6,6 +6,7 @@ import { Button } from "../components/button.slint";
 import { Slider } from "../components/slider.slint";
 import { Icons } from "../icons.slint";
 import { FocusRing } from "../components/focus-ring.slint";
+import { HoldArea } from "../components/hold-area.slint";
 import { Toast } from "toast.slint";
 
 export struct TileData {
@@ -23,6 +24,7 @@ component Tile inherits Rectangle {
     in property <bool> on;
     in property <bool> focused;
     callback clicked();
+    callback held();
     width: 194.2px;
     height: 72px;
     border-radius: 20px;
@@ -59,9 +61,15 @@ component Tile inherits Rectangle {
         overflow: elide;
         vertical-alignment: center;
     }
-    TouchArea {
+    HoldArea {
+        width: parent.width;
+        height: parent.height;
+        label: root.title;
         clicked => {
             root.clicked();
+        }
+        held => {
+            root.held();
         }
     }
     FocusRing {
@@ -89,6 +97,7 @@ export component QuickSettings inherits DialogCard {
     in property <[ToastData]> toasts;
     in property <length> room: 100000px;
     callback tile-tapped(int);
+    callback tile-held(int);
     callback brightness-changed(float);
     callback volume-changed(float);
     callback output-tapped();
@@ -181,6 +190,9 @@ export component QuickSettings inherits DialogCard {
         focused: root.focused == t.id;
         clicked => {
             root.tile-tapped(t.id);
+        }
+        held => {
+            root.tile-held(t.id);
         }
     }
 

@@ -323,17 +323,13 @@ impl App {
 
     pub(super) fn anilist_shelves(&self) -> Vec<crate::home::Shelf> {
         let lists = home_lists(mio_util::time::unix_now(), crate::calendar::local_offset());
+        let rows = crate::home::shelf_rows(lists.iter().map(|(_, _, f)| f).zip(&self.meta.lists));
         lists
             .iter()
-            .zip(&self.meta.lists)
+            .zip(rows)
             .filter(|(_, shows)| !shows.is_empty())
             .map(|((title, _, _), shows)| {
-                shows_shelf(
-                    self,
-                    title,
-                    shows.iter().map(|s| &**s),
-                    crate::home::More::List,
-                )
+                shows_shelf(self, title, shows.into_iter(), crate::home::More::List)
             })
             .collect()
     }

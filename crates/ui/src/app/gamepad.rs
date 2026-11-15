@@ -139,6 +139,7 @@ impl App {
     fn hint_scene(&self) -> HintScene {
         let mut scene = HintScene::new(self.screen);
         scene.modal = self.modal_open();
+        scene.settings = self.focused_tile_has_page();
         scene.keyboard = self.osk_open();
         scene.player_menu = !self.player_bare();
         scene.toast = self

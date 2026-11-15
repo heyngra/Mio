@@ -52,6 +52,7 @@ const BOOST_STEP: i32 = 25;
 pub const BOOSTS: [i32; 9] = [100, 125, 150, 175, 200, 225, 250, 275, 300];
 const EVENER: &str = "acompressor=threshold=0.03:ratio=6:attack=5:release=300:knee=4:makeup=5";
 const LIMITER: &str = "alimiter=limit=0.95:level=disabled";
+const STRETCH: &str = "rubberband=engine=finer";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tune {
@@ -152,6 +153,7 @@ impl Tune {
     }
 
     fn audio_filters(&self) -> String {
+        let mut chain = Vec::new();
         let mut graph = Vec::new();
         if self.evener {
             graph.push(EVENER.to_owned());
@@ -160,11 +162,14 @@ impl Tune {
             let gain = 20.0 * (self.boost as f64 / 100.0).log10();
             graph.push(format!("volume={gain:.2}dB"));
         }
-        if graph.is_empty() {
-            return String::new();
+        if !graph.is_empty() {
+            graph.push(LIMITER.to_owned());
+            chain.push(format!("lavfi=[{}]", graph.join(",")));
         }
-        graph.push(LIMITER.to_owned());
-        format!("lavfi=[{}]", graph.join(","))
+        if !crate::speed::is_normal(self.speed) {
+            chain.push(STRETCH.to_owned());
+        }
+        chain.join(",")
     }
 
     pub fn step_zoom(&mut self, direction: i32) {
@@ -261,6 +266,22 @@ mod tests {
             t.audio_filters()
                 .ends_with(",alimiter=limit=0.95:level=disabled]")
         );
+    }
+
+    #[test]
+    fn slowed_or_sped_up_audio_is_stretched_after_the_lavfi_graph() {
+        let mut t = Tune {
+            speed: 0.5,
+            ..Tune::default()
+        };
+        assert_eq!(t.audio_filters(), "rubberband=engine=finer");
+        t.boost = 300;
+        assert_eq!(
+            t.audio_filters(),
+            "lavfi=[volume=9.54dB,alimiter=limit=0.95:level=disabled],rubberband=engine=finer"
+        );
+        t.speed = 1.0;
+        assert!(!t.audio_filters().contains("rubberband"));
     }
 
     #[test]
