@@ -5,7 +5,7 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 use super::listui::ListTarget;
 use super::listwrite::today;
 use super::{App, with_app};
-use crate::input::{Input, Key};
+use crate::input::{Input, Key, TextField};
 use crate::{EditSheet, EditTab};
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -567,6 +567,11 @@ impl App {
             _ => {}
         }
         true
+    }
+
+    pub(super) fn edit_field(&self) -> Option<TextField<'_>> {
+        let edit = self.accounts.edit.as_ref()?;
+        (edit.focus == Some(NOTES)).then(|| TextField::plain(&edit.drafts[edit.tab].notes))
     }
 
     fn edit_focus(&mut self, field: usize) {

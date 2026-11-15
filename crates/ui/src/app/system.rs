@@ -127,8 +127,8 @@ impl App {
         let saved = self.restore_wifi_profiles();
         self.auto_join(saved);
         watch_routes();
-        self.check_boot();
         self.init_releases();
+        self.check_boot();
         self.restore_sleep();
         self.init_vpn();
         self.init_sound();

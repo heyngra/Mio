@@ -15,14 +15,14 @@ until text:Faster
 tap 1528 918
 key esc
 until !text:Faster
-tap 1736 1032
-until "text:SLEEP TIMER" "text:End of this episode"
+tap "Sleep timer"
+until "text:End of this episode"
 tap "15 minutes"
-until "!text:SLEEP TIMER" "text:15 min"
-tap 1736 1032
-until "text:SLEEP TIMER"
+until "!text:End of this episode" "text:15 min"
+tap "Sleep timer"
+until "text:End of this episode"
 tap 1736 690
-until "!text:SLEEP TIMER" "!text:15 min"
+until "!text:End of this episode" "!text:15 min"
 tap 1860 1032
 until text:Deband
 key esc
@@ -45,18 +45,18 @@ pad select
 until text:Faster
 pad down left left left left left a
 pad select
-until !text:Faster "text:SLEEP TIMER" text:1×
+until !text:Faster "text:End of this episode" text:1×
 pad down a
-until "!text:SLEEP TIMER" "text:15 min"
+until "!text:End of this episode" "text:15 min"
 pad select
 pad select
-until "text:SLEEP TIMER"
+until "text:End of this episode"
 pad up a
-until "!text:SLEEP TIMER" "!text:15 min"
+until "!text:End of this episode" "!text:15 min"
 pad select
 pad select
 pad select
-until "!text:SLEEP TIMER" !text:Faster
+until "!text:End of this episode" !text:Faster
 player seek 12
 until playing.position>11
 player seek -6

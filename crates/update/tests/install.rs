@@ -31,12 +31,21 @@ struct Bundle {
 }
 
 fn bundle(root_len: usize, break_root: bool, bad_sha: bool) -> Bundle {
-    let root = pattern(root_len, 7);
+    build(pattern(root_len, 7), "9.9.9", NEW_K, break_root, bad_sha)
+}
+
+fn release(version: &str, kernel: &str, seed: u8) -> Bundle {
+    let mut root = b"hsqs".to_vec();
+    root.extend(pattern(1 << 20, seed));
+    build(root, version, kernel, false, false)
+}
+
+fn build(root: Vec<u8>, version: &str, kernel: &str, break_root: bool, bad_sha: bool) -> Bundle {
     let vmlinuz = pattern(300_000, 1);
     let initrd = pattern(500_000, 2);
     let root_sha = if bad_sha { "0".repeat(64) } else { sha(&root) };
     let manifest = format!(
-        r#"{{"version":"9.9.9","kernel":"{NEW_K}","root":{{"size":{},"sha256":"{root_sha}"}},"vmlinuz":{{"size":{},"sha256":"{}"}},"initrd":{{"size":{},"sha256":"{}"}}}}"#,
+        r#"{{"version":"{version}","kernel":"{kernel}","root":{{"size":{},"sha256":"{root_sha}"}},"vmlinuz":{{"size":{},"sha256":"{}"}},"initrd":{{"size":{},"sha256":"{}"}}}}"#,
         root.len(),
         vmlinuz.len(),
         sha(&vmlinuz),
@@ -128,6 +137,7 @@ fn stick(dir: &Path, root_b_len: usize) -> Target {
     for k in [A_K, "ffffffffffffffff"] {
         fs::create_dir_all(esp.join("k").join(k)).unwrap();
         fs::write(esp.join("k").join(k).join("vmlinuz"), b"old").unwrap();
+        fs::write(esp.join("k").join(k).join("initrd.img"), b"old").unwrap();
     }
     let mut env = Env::default();
     env.set("a_k", A_K);
@@ -603,8 +613,10 @@ const OLD_ROOT: &str = "4c1b0d2e-0000-4000-8000-00000000000a";
 fn kept_stick(dir: &Path) -> Target {
     let mut t = stick(dir, 1 << 20);
     t.root_b_uuid = Some(OLD_ROOT.into());
-    let k = t.esp.join("k").join(A_K);
-    fs::write(k.join("initrd.img"), b"old").unwrap();
+    let k = t.esp.join("k").join(NEW_K);
+    fs::create_dir_all(&k).unwrap();
+    fs::write(k.join("vmlinuz"), b"new").unwrap();
+    fs::write(k.join("initrd.img"), b"new").unwrap();
     let mut root = b"hsqs".to_vec();
     root.resize(1 << 20, 0x55);
     fs::write(&t.root_b, root).unwrap();
@@ -697,6 +709,48 @@ fn rolling_back_during_a_trial_rejects_it() {
 }
 
 #[test]
+fn both_slots_can_share_one_kernel_directory() {
+    use mio_update::{Previous, Trial, previous_in, roll_back_in, trial_of};
+    let dir = tempfile::tempdir().unwrap();
+    let t = kept_stick(dir.path());
+    fs::remove_dir_all(t.esp.join("k/ffffffffffffffff")).unwrap();
+    let mut env = env_of(&t);
+    env.set("a_k", A_K);
+    env.write(&t.esp.join("EFI/debian/grubenv")).unwrap();
+    assert_eq!(
+        previous_in(&t, "a").unwrap(),
+        Some(Previous {
+            version: "0.4.0".into(),
+            on_trial: false,
+        })
+    );
+    roll_back_in(&t, "a").unwrap();
+    let env = env_of(&t);
+    assert_eq!(trial_of(&env, "b"), Trial::Running);
+    assert_eq!((env.get("a_k"), env.get("b_k")), (Some(A_K), Some(A_K)));
+    assert!(t.esp.join("k").join(A_K).join("vmlinuz").is_file());
+    roll_back_in(&t, "b").unwrap();
+    assert_eq!(trial_of(&env_of(&t), "a"), Trial::FellBack);
+}
+
+#[test]
+fn a_trial_cannot_be_given_up_when_the_old_kernel_is_gone() {
+    use mio_update::{previous_in, roll_back_in};
+    let dir = tempfile::tempdir().unwrap();
+    let t = stick(dir.path(), 1 << 20);
+    let mut env = env_of(&t);
+    env.set("a_v", "0.4.0");
+    env.set("b_k", NEW_K);
+    env.set("trial", "b");
+    env.set("tries", "2");
+    env.write(&t.esp.join("EFI/debian/grubenv")).unwrap();
+    fs::remove_dir_all(t.esp.join("k").join(A_K)).unwrap();
+    assert_eq!(previous_in(&t, "b").unwrap(), None);
+    assert!(roll_back_in(&t, "b").is_err());
+    assert_eq!(env_of(&t).get("trial"), Some("b"));
+}
+
+#[test]
 fn a_new_download_drops_the_previous_slot() {
     let dir = tempfile::tempdir().unwrap();
     let mut t = kept_stick(dir.path());
@@ -713,4 +767,292 @@ fn a_new_download_drops_the_previous_slot() {
     assert_eq!(env.get("b_v"), Some("9.9.9"));
     assert_eq!(env.get("a_v"), Some("0.5.0"));
     assert!(!t.esp.join("k/ffffffffffffffff").exists());
+}
+
+const SHARED_K: &str = "e7b93086ebd6b48c";
+const P1: &str = "6182ac4e-5554-4134-a621-d463d2b99bbc";
+const P2: &str = "2daf30f6-411d-9581-8443-5a3e9f2abc01";
+
+struct FakeStick {
+    dir: tempfile::TempDir,
+    labels: (String, String),
+    slot: String,
+    root: String,
+}
+
+impl FakeStick {
+    fn flashed(first: &Bundle) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let k = dir.path().join("esp/k").join(SHARED_K);
+        fs::create_dir_all(&k).unwrap();
+        fs::create_dir_all(dir.path().join("esp/EFI/debian")).unwrap();
+        fs::write(k.join("vmlinuz"), &first.files["vmlinuz"]).unwrap();
+        fs::write(k.join("initrd.img"), &first.files["initrd.img"]).unwrap();
+        fs::write(dir.path().join(P1), &first.root).unwrap();
+        fs::write(dir.path().join(P2), vec![0u8; 4 << 20]).unwrap();
+        let mut env = Env::default();
+        for (k, v) in [
+            ("a_k", SHARED_K),
+            ("a_root", ""),
+            ("b_k", ""),
+            ("b_root", ""),
+            ("trial", ""),
+            ("tries", "0"),
+        ] {
+            env.set(k, v);
+        }
+        fs::write(
+            dir.path().join("esp/EFI/debian/grubenv"),
+            env.format().unwrap(),
+        )
+        .unwrap();
+        Self {
+            dir,
+            labels: (P1.into(), P2.into()),
+            slot: "a".into(),
+            root: P1.into(),
+        }
+    }
+
+    fn target(&self) -> Target {
+        Target {
+            root_b: self.dir.path().join(&self.labels.1),
+            root_b_uuid: Some(self.labels.1.clone()),
+            esp: self.dir.path().join("esp"),
+        }
+    }
+
+    fn env(&self) -> Env {
+        env_of(&self.target())
+    }
+
+    fn install(&self, b: &Bundle) {
+        run(b, &self.target(), HashMap::new()).unwrap();
+    }
+
+    fn restart(&mut self) {
+        let path = self.dir.path().join("esp/EFI/debian/grubenv");
+        let mut env = Env::read(&path).unwrap();
+        let field = |k: &str| env.get(k).unwrap_or_default().to_owned();
+        let (trial, tries, b_k, b_root, a_root) = (
+            field("trial"),
+            field("tries"),
+            field("b_k"),
+            field("b_root"),
+            field("a_root"),
+        );
+        if trial == "b" && !b_k.is_empty() && ["3", "2", "1"].contains(&tries.as_str()) {
+            let left = tries.parse::<u8>().unwrap() - 1;
+            env.set("tries", &left.to_string());
+            env.write(&path).unwrap();
+            self.slot = "b".into();
+            self.root = b_root;
+        } else {
+            self.slot = "a".into();
+            self.root = if a_root.is_empty() {
+                self.labels.0.clone()
+            } else {
+                a_root
+            };
+        }
+        assert!(
+            self.running().starts_with(b"hsqs"),
+            "slot {} boots a system",
+            self.slot
+        );
+    }
+
+    fn running(&self) -> Vec<u8> {
+        fs::read(self.dir.path().join(&self.root)).unwrap()
+    }
+
+    fn keep(&mut self) {
+        let labels = (self.labels.0.as_str(), self.labels.1.as_str());
+        let (new, old) = mio_update::keep_in(&self.target(), &self.slot, labels)
+            .unwrap()
+            .expect("the update was on trial");
+        assert_eq!(new, self.root, "the kept system is the running one");
+        self.labels = (new, old);
+    }
+
+    fn slots(&self) -> mio_update::Slots {
+        mio_update::slots_in(&self.target(), &self.slot, Some(&self.root)).unwrap()
+    }
+
+    fn previous(&self) -> Option<String> {
+        self.slots().previous.map(|p| p.version)
+    }
+
+    fn at(&self) -> (&str, &str) {
+        (&self.slot, &self.root)
+    }
+}
+
+#[test]
+fn every_kept_update_leaves_the_old_system_as_the_previous_one_with_a_shared_kernel() {
+    let n1 = release("0.0.1", SHARED_K, 11);
+    let n2 = release("0.0.2", SHARED_K, 22);
+    let mut stick = FakeStick::flashed(&n1);
+    stick.restart();
+
+    stick.install(&n1);
+    stick.restart();
+    assert_eq!(stick.at(), ("b", P2));
+    stick.keep();
+    assert_eq!(stick.slots().running.as_deref(), Some("0.0.1"));
+    assert!(
+        stick.previous().is_some(),
+        "the flashed system is the previous one"
+    );
+
+    mio_update::roll_back_in(&stick.target(), &stick.slot).unwrap();
+    stick.restart();
+    assert_eq!(stick.at(), ("b", P1));
+    stick.keep();
+    assert_eq!(stick.previous().as_deref(), Some("0.0.1"));
+
+    stick.install(&n2);
+    let env = stick.env();
+    assert_eq!(
+        (env.get("b_root"), env.get("b_k"), env.get("trial")),
+        (Some(P2), Some(SHARED_K), Some("b"))
+    );
+    stick.restart();
+    assert_eq!(stick.at(), ("b", P2));
+    assert!(stick.running().starts_with(&n2.root));
+    assert!(stick.slots().previous.is_some_and(|p| p.on_trial));
+    assert_eq!(
+        stick.slots().running.as_deref(),
+        Some("0.0.2"),
+        "a trial runs the version it installed"
+    );
+    stick.keep();
+
+    let env = stick.env();
+    assert_eq!(
+        (env.get("a_root"), env.get("a_k"), env.get("a_v")),
+        (Some(P2), Some(SHARED_K), Some("0.0.2"))
+    );
+    assert_eq!(
+        (env.get("b_root"), env.get("b_k"), env.get("trial")),
+        (Some(P1), Some(SHARED_K), Some(""))
+    );
+    assert!(
+        stick
+            .target()
+            .esp
+            .join("k")
+            .join(SHARED_K)
+            .join("vmlinuz")
+            .is_file()
+    );
+    let slots = stick.slots();
+    assert_eq!(slots.running.as_deref(), Some("0.0.2"));
+    assert!(slots.previous.is_some(), "roll back is offered");
+    assert!(
+        !mio_update::feed::is_newer("0.0.2", slots.running.as_deref().unwrap()),
+        "the release just kept is not downloaded again over the previous system"
+    );
+
+    mio_update::roll_back_in(&stick.target(), &stick.slot).unwrap();
+    stick.restart();
+    assert_eq!(stick.at(), ("b", P1));
+    stick.keep();
+    assert_eq!(stick.previous().as_deref(), Some("0.0.2"));
+}
+
+#[test]
+fn a_keep_from_a_view_of_another_stick_writes_nothing() {
+    let n1 = release("0.0.1", SHARED_K, 11);
+    let mut stick = FakeStick::flashed(&n1);
+    stick.restart();
+    stick.install(&n1);
+    stick.restart();
+    let before = stick.env();
+    let other = (
+        "11111111-0000-4000-8000-000000000001",
+        "11111111-0000-4000-8000-000000000002",
+    );
+    assert!(mio_update::keep_in(&stick.target(), "b", other).is_err());
+    assert_eq!(stick.env(), before);
+}
+
+#[test]
+fn a_stick_that_vanishes_mid_check_is_left_alone() {
+    let n1 = release("0.0.1", SHARED_K, 11);
+    let mut stick = FakeStick::flashed(&n1);
+    stick.restart();
+    stick.install(&n1);
+    stick.restart();
+    stick.keep();
+    let gone = Target {
+        root_b: stick.dir.path().join("gone/root-b"),
+        root_b_uuid: Some(stick.labels.1.clone()),
+        esp: stick.dir.path().join("gone/esp"),
+    };
+    assert!(mio_update::keep_in(&gone, "b", (P1, P2)).is_err());
+    assert!(mio_update::slots_in(&gone, "a", Some(P2)).is_err());
+    assert!(mio_update::roll_back_in(&gone, "a").is_err());
+
+    let before = stick.env();
+    let half = Target {
+        root_b: stick.dir.path().join("gone/root-b"),
+        ..stick.target()
+    };
+    assert_eq!(mio_update::previous_in(&half, "a").unwrap(), None);
+    assert!(mio_update::roll_back_in(&half, "a").is_err());
+    assert_eq!(stick.env(), before, "the environment is not rewritten");
+}
+
+#[test]
+fn the_stick_is_found_by_its_partition_names_and_must_hold_the_running_system() {
+    use mio_update::{Layout, layout};
+    let parts = |names: &[(&str, &str)]| -> Vec<(String, String)> {
+        names
+            .iter()
+            .map(|(u, n)| (u.to_string(), n.to_string()))
+            .collect()
+    };
+    let stick = parts(&[
+        ("E5000000-0000-4000-8000-000000000001", "ESP"),
+        (P2, "root-a"),
+        ("da7a0000-0000-4000-8000-000000000003", "data"),
+        (P1, "root-b"),
+    ]);
+    let want = Layout {
+        esp: "e5000000-0000-4000-8000-000000000001".into(),
+        root_a: P2.into(),
+        root_b: P1.into(),
+    };
+    assert_eq!(layout(&stick, Some(P2)).unwrap(), want);
+    assert_eq!(layout(&stick, Some(P1)).unwrap(), want);
+    assert_eq!(layout(&stick, None).unwrap(), want);
+    let err = layout(&stick, Some("99999999-0000-4000-8000-000000000009")).unwrap_err();
+    assert!(err.to_string().contains("not a root partition"), "{err}");
+
+    let no_b = parts(&[("e5", "ESP"), (P2, "root-a")]);
+    let err = layout(&no_b, Some(P2)).unwrap_err();
+    assert!(err.to_string().contains("reflashing"), "{err}");
+    let twice = parts(&[
+        ("e5", "ESP"),
+        (P2, "root-a"),
+        (P1, "root-a"),
+        ("x", "root-b"),
+    ]);
+    assert!(layout(&twice, Some(P2)).is_err());
+}
+
+#[test]
+fn the_running_version_is_the_one_recorded_for_the_booted_root() {
+    use mio_update::running_version_of;
+    let mut env = Env::default();
+    env.set("a_root", P2);
+    env.set("a_v", "0.0.2");
+    env.set("b_root", P1);
+    env.set("b_v", "0.0.1");
+    assert_eq!(running_version_of(&env, P2).as_deref(), Some("0.0.2"));
+    assert_eq!(running_version_of(&env, P1).as_deref(), Some("0.0.1"));
+    assert_eq!(running_version_of(&env, ""), None);
+    env.set("b_v", "");
+    assert_eq!(running_version_of(&env, P1), None);
 }

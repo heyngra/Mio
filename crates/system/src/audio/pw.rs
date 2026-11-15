@@ -10,7 +10,7 @@ use pw::metadata::{Metadata, MetadataListener};
 use pw::node::{Node, NodeChangeMask, NodeListener};
 use pw::spa;
 use pw::types::ObjectType;
-use spa::param::ParamType;
+use spa::param::{ParamInfo, ParamInfoFlags, ParamType};
 use spa::pod::deserialize::PodDeserializer;
 use spa::pod::serialize::PodSerializer;
 use spa::pod::{Object, Pod, Property, Value, ValueArray};
@@ -75,6 +75,7 @@ struct Dev {
     form_factor: String,
     routes: Vec<Route>,
     active: HashMap<i32, i32>,
+    levels: HashMap<i32, (Vec<f32>, bool)>,
     proxy: Device,
     _listener: Option<DeviceListener>,
 }
@@ -84,7 +85,7 @@ struct State {
     sinks: HashMap<u32, Sink>,
     devices: HashMap<u32, Dev>,
     default_sink: Option<String>,
-    metadata: Option<(Metadata, MetadataListener)>,
+    metadata: Option<(u32, Metadata, MetadataListener)>,
     last: Option<Vec<Output>>,
 }
 
@@ -173,6 +174,13 @@ fn session(
                     let listener = node
                         .add_listener_local()
                         .info(move |info| {
+                            if info.change_mask().contains(NodeChangeMask::PARAMS)
+                                && let Some(sink) = s1.borrow().sinks.get(&id)
+                            {
+                                for t in readable(info.params(), NODE_PARAMS) {
+                                    sink.proxy.enum_params(0, Some(t), 0, u32::MAX);
+                                }
+                            }
                             if !info.change_mask().contains(NodeChangeMask::PROPS) {
                                 return;
                             }
@@ -236,7 +244,6 @@ fn session(
                             e2();
                         })
                         .register();
-                    node.subscribe_params(&[ParamType::Props, ParamType::Latency]);
                     let name = props.and_then(|p| p.get("node.name")).unwrap_or_default();
                     st.borrow_mut().sinks.insert(
                         id,
@@ -267,6 +274,13 @@ fn session(
                     let listener = device
                         .add_listener_local()
                         .info(move |info| {
+                            if info.change_mask().contains(DeviceChangeMask::PARAMS)
+                                && let Some(d) = s1.borrow().devices.get(&id)
+                            {
+                                for t in readable(info.params(), DEVICE_PARAMS) {
+                                    d.proxy.enum_params(0, Some(t), 0, u32::MAX);
+                                }
+                            }
                             if !info.change_mask().contains(DeviceChangeMask::PROPS) {
                                 return;
                             }
@@ -306,8 +320,12 @@ fn session(
                                 }
                                 ParamType::Route => {
                                     if is_output(&o) {
+                                        let level = route_level(&o);
                                         for dev in route_devices(&o) {
                                             d.active.insert(dev, route.index);
+                                            if let Some(level) = &level {
+                                                d.levels.insert(dev, level.clone());
+                                            }
                                         }
                                     }
                                 }
@@ -317,7 +335,6 @@ fn session(
                             e2();
                         })
                         .register();
-                    device.subscribe_params(&[ParamType::EnumRoute, ParamType::Route]);
                     st.borrow_mut().devices.insert(
                         id,
                         Dev {
@@ -326,6 +343,7 @@ fn session(
                             form_factor: String::new(),
                             routes: Vec::new(),
                             active: HashMap::new(),
+                            levels: HashMap::new(),
                             proxy: device,
                             _listener: Some(listener),
                         },
@@ -349,7 +367,7 @@ fn session(
                             0
                         })
                         .register();
-                    st.borrow_mut().metadata = Some((meta, listener));
+                    st.borrow_mut().metadata = Some((obj.id, meta, listener));
                 }
                 _ => {}
             }
@@ -360,7 +378,12 @@ fn session(
             move |id| {
                 let removed = {
                     let mut s = st.borrow_mut();
-                    s.sinks.remove(&id).is_some() || s.devices.remove(&id).is_some()
+                    let meta = s.metadata.as_ref().is_some_and(|(m, _, _)| *m == id);
+                    if meta {
+                        s.metadata = None;
+                        s.default_sink = None;
+                    }
+                    s.sinks.remove(&id).is_some() || s.devices.remove(&id).is_some() || meta
                 };
                 if removed {
                     em();
@@ -374,6 +397,17 @@ fn session(
     main_loop.run();
     let rx = attached.deattach();
     Ok(rx)
+}
+
+const NODE_PARAMS: &[ParamType] = &[ParamType::Props, ParamType::Latency];
+const DEVICE_PARAMS: &[ParamType] = &[ParamType::EnumRoute, ParamType::Route];
+
+fn readable(params: &[ParamInfo], wanted: &[ParamType]) -> Vec<ParamType> {
+    params
+        .iter()
+        .filter(|p| wanted.contains(&p.id()) && p.flags().contains(ParamInfoFlags::READ))
+        .map(ParamInfo::id)
+        .collect()
 }
 
 fn parse(pod: &Pod) -> Option<Value> {
@@ -460,12 +494,27 @@ fn kind_of(text: &str) -> Kind {
     }
 }
 
-fn volume_of(sink: &Sink) -> f32 {
-    if sink.volumes.is_empty() {
-        return 1.0;
+fn volume_of(volumes: &[f32]) -> f32 {
+    to_cubic(volumes.iter().copied().fold(0.0, f32::max))
+}
+
+fn route_level(o: &Object) -> Option<(Vec<f32>, bool)> {
+    let props = o.properties.iter().find_map(|p| match (p.key, &p.value) {
+        (ss::SPA_PARAM_ROUTE_props, Value::Object(props)) => Some(props),
+        _ => None,
+    })?;
+    let mut volumes = None;
+    let mut mute = false;
+    for p in &props.properties {
+        match (p.key, &p.value) {
+            (ss::SPA_PROP_channelVolumes, Value::ValueArray(ValueArray::Float(v))) => {
+                volumes = Some(v.clone())
+            }
+            (ss::SPA_PROP_mute, Value::Bool(m)) => mute = *m,
+            _ => {}
+        }
     }
-    let max = sink.volumes.iter().copied().fold(0.0, f32::max);
-    to_cubic(max)
+    volumes.filter(|v| !v.is_empty()).map(|v| (v, mute))
 }
 
 fn outputs(s: &State) -> Vec<Output> {
@@ -473,12 +522,12 @@ fn outputs(s: &State) -> Vec<Output> {
     let mut sinks: Vec<&Sink> = s.sinks.values().collect();
     sinks.sort_by(|a, b| a.name.cmp(&b.name));
     for sink in sinks {
-        if sink.name.is_empty() {
+        if sink.name.is_empty() || sink.volumes.is_empty() {
             continue;
         }
         let is_default = s.default_sink.as_deref() == Some(sink.name.as_str());
         let dev = sink.device.and_then(|d| s.devices.get(&d));
-        let volume = volume_of(sink);
+        let volume = volume_of(&sink.volumes);
         if let Some(dev) = dev
             && dev.bus == "bluetooth"
         {
@@ -540,6 +589,10 @@ fn outputs(s: &State) -> Vec<Output> {
         let active = sink
             .profile_device
             .and_then(|pd| dev.active.get(&pd).copied());
+        let (volume, mute) = sink
+            .profile_device
+            .and_then(|pd| dev.levels.get(&pd))
+            .map_or((volume, sink.mute), |(v, m)| (volume_of(v), *m));
         for r in routes {
             let kind = kind_of(&format!("{} {} {}", r.port_type, r.name, r.description));
             let mut sub = dev.description.clone();
@@ -557,7 +610,7 @@ fn outputs(s: &State) -> Vec<Output> {
                 available: r.available,
                 selected: is_default && on,
                 volume: if on { volume } else { 0.0 },
-                mute: on && sink.mute,
+                mute: on && mute,
                 latency_ms: None,
             });
         }
@@ -653,7 +706,7 @@ fn command(s: &State, cmd: Cmd) {
             {
                 set_device_route(dev, &route_param(r.index, pd, None));
             }
-            if let Some((meta, _)) = &s.metadata {
+            if let Some((_, meta, _)) = &s.metadata {
                 let value = format!("{{\"name\":\"{}\"}}", node.replace('"', ""));
                 meta.set_property(
                     0,
@@ -751,6 +804,39 @@ mod tests {
             ("alsa_output.pci", Some("analog-output-speaker"))
         );
         assert_eq!(split_id("bluez_output.AA"), ("bluez_output.AA", None));
+    }
+
+    #[test]
+    fn reads_volume_and_mute_from_the_route_props() {
+        let route = |props: Vec<Property>| Object {
+            type_: ss::SPA_TYPE_OBJECT_ParamRoute,
+            id: ss::SPA_PARAM_Route,
+            properties: vec![
+                Property::new(ss::SPA_PARAM_ROUTE_index, Value::Int(1)),
+                Property::new(
+                    ss::SPA_PARAM_ROUTE_props,
+                    Value::Object(Object {
+                        type_: ss::SPA_TYPE_OBJECT_Props,
+                        id: ss::SPA_PARAM_Route,
+                        properties: props,
+                    }),
+                ),
+            ],
+        };
+        let set = props_value(2, 0.3, true);
+        let Value::Object(set) = set else {
+            unreachable!()
+        };
+        let (volumes, mute) = route_level(&route(set.properties)).unwrap();
+        assert!(mute);
+        assert!((volume_of(&volumes) - 0.3).abs() < 1e-4);
+        assert_eq!(
+            route_level(&route(vec![Property::new(
+                ss::SPA_PROP_mute,
+                Value::Bool(true)
+            )])),
+            None
+        );
     }
 
     #[test]

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use mio_store::Store;
-use mio_system::audio::{self, Audio, Kind, Output, Reaction};
+use mio_system::audio::{self, Audio, Keeper, Kind, Level, Output, Reaction, Step};
 
 use super::bluetooth::address_of_output;
 use super::{App, post};
@@ -14,7 +14,6 @@ const VOLUMES: &str = "sound_volumes";
 const PAUSE: &str = "pause_on_disconnect";
 const DELAYS: &str = "sound_delays";
 const SETTLE: Duration = Duration::from_secs(3);
-const HOLD: Duration = Duration::from_millis(1500);
 
 #[derive(Default)]
 pub(super) struct Sound {
@@ -27,17 +26,13 @@ pub(super) struct Sound {
     volume_for: Option<String>,
     pause_off: bool,
     since: Option<Instant>,
-    held_until: Option<Instant>,
+    keeper: Keeper,
     sink_mode: bool,
 }
 
 impl Sound {
     pub(super) fn has_sink(&self) -> bool {
         self.audio.is_some() && !self.outputs().is_empty()
-    }
-
-    fn held(&self, now: Instant) -> bool {
-        self.held_until.is_some_and(|t| now < t)
     }
 
     pub(super) fn outputs(&self) -> &[Output] {
@@ -255,6 +250,10 @@ impl App {
             }
             Reaction::Nothing => {}
         }
+        if self.sound.current().is_none() {
+            self.sound.volume_for = None;
+            self.sound.keeper.forget();
+        }
         if self.sound.current().map(|o| &o.id) != self.sound.volume_for.as_ref() {
             self.restore_output_volume();
         }
@@ -334,7 +333,8 @@ impl App {
     }
 
     fn restore_output_volume(&mut self) {
-        let Some(current) = self.sound.current().map(|o| o.id.clone()) else {
+        let Some((current, now)) = self.sound.current().map(|o| (o.id.clone(), Level::of(o)))
+        else {
             return;
         };
         self.sound.volume_for = Some(current.clone());
@@ -351,36 +351,51 @@ impl App {
             None if self.sound.volumes.is_empty() => Some(self.prefs.volume),
             None => None,
         };
-        if let Some(v) = saved {
-            self.sound.volumes.insert(current.clone(), v);
-            self.prefs.volume = v;
-            self.send_sink_volume(Some(current));
-        }
+        let v = saved.unwrap_or(now.volume);
+        self.sound.volumes.insert(current.clone(), v);
+        self.prefs.volume = v;
+        self.send_sink_volume(Some(current));
         self.save_sound();
         self.sync_sound_ui();
     }
 
     fn send_sink_volume(&mut self, id: Option<String>) {
+        let level = Level {
+            volume: self.prefs.volume,
+            mute: self.prefs.muted,
+        };
+        if let Some(id) = &id {
+            self.sound.keeper.want(id, level);
+        }
         if let Some(audio) = &self.sound.audio {
-            audio.set_volume(
-                id.as_deref(),
-                f32::from(self.prefs.volume) / 100.0,
-                self.prefs.muted,
-            );
-            self.sound.held_until = Some(Instant::now() + HOLD);
+            audio.set_volume(id.as_deref(), f32::from(level.volume) / 100.0, level.mute);
         }
     }
 
     fn read_sink_volume(&mut self) {
-        if !self.sound.held(Instant::now())
-            && let Some(c) = self.sound.current()
-        {
-            let v = (c.volume * 100.0).round().clamp(0.0, 100.0) as u8;
-            let (id, mute) = (c.id.clone(), c.mute);
-            if v != self.prefs.volume || mute != self.prefs.muted {
-                self.prefs.volume = v;
-                self.prefs.muted = mute;
-                self.sound.volumes.insert(id, v);
+        let Some(c) = self.sound.current() else {
+            self.sync_sound_ui();
+            return;
+        };
+        let (id, seen) = (c.id.clone(), Level::of(c));
+        match self.sound.keeper.observe(&id, seen, c.bluetooth) {
+            Step::Keep => {}
+            Step::Send(want) => {
+                eprintln!(
+                    "mio: audio: {id} is at {}%{}, applying {}%{}",
+                    seen.volume,
+                    if seen.mute { " muted" } else { "" },
+                    want.volume,
+                    if want.mute { " muted" } else { "" }
+                );
+                if let Some(audio) = &self.sound.audio {
+                    audio.set_volume(Some(&id), f32::from(want.volume) / 100.0, want.mute);
+                }
+            }
+            Step::Adopt(level) => {
+                self.prefs.volume = level.volume;
+                self.prefs.muted = level.mute;
+                self.sound.volumes.insert(id, level.volume);
                 self.save_sound();
             }
         }

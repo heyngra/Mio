@@ -17,6 +17,22 @@ pad a
 until text:Hide
 tap Cancel
 until "!text:Type the address" !modal
+tap "Add repository"
+until "text:Type the address"
+key q z
+until text:qz
+key ctrl+a ctrl+x
+until !text:qz "text:Type the address"
+key ctrl+v ctrl+v
+until text:qzqz
+key ctrl+a j k
+until text:jk !text:qz
+key ctrl+backspace
+until !text:jk
+key backspace --repeat 4
+expect "text:Type the address" screen=Settings
+key esc
+until "!text:Type the address" !modal
 tap Files
 until screen=Browser
 tap "Add network share"

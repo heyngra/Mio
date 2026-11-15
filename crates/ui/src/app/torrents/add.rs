@@ -4,7 +4,7 @@ use super::stream::batch_files;
 use super::stream::episode_number;
 use super::stream::file_name;
 use super::watch_key;
-use crate::input::{self, Input, Key};
+use crate::input::{self, Input, Key, TextField};
 use crate::overlays::{Kind, Toast};
 use crate::screen::{Action, BrowseMode};
 use crate::{Browse, Overlay, OverlayKind, TorrentFileData};
@@ -282,6 +282,11 @@ impl App {
         g.set_files_selected(self.torrents.chosen as i32);
         g.set_files_free(self.ram_free_text().into());
         g.set_files_play(self.files_play_label().into());
+    }
+
+    pub(crate) fn add_field(&self) -> Option<TextField<'_>> {
+        let t = &self.torrents;
+        (t.focus == FIELD).then(|| TextField::plain(&t.text))
     }
 
     pub(crate) fn input_torrent_sheet(&mut self, open: OverlayKind, input: Input) -> bool {

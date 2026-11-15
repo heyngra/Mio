@@ -6,7 +6,7 @@ use slint::ComponentHandle;
 
 use super::latest::Latest;
 use super::{App, post, with_app};
-use crate::input::{self, Input, Key};
+use crate::input::{self, Input, Key, TextField};
 use crate::overlays::{Kind, Toast};
 use crate::{Overlay, OverlayKind};
 
@@ -107,6 +107,18 @@ impl App {
     fn close_unlock_form(&mut self) {
         self.unlock_form_closed();
         self.close_sheet();
+    }
+
+    pub(super) fn unlock_field(&self) -> Option<TextField<'_>> {
+        let form = self.bitlocker.form.as_ref()?;
+        let text = match form.mode {
+            Mode::Password => &form.password,
+            Mode::RecoveryKey => &form.digits,
+        };
+        (form.focus == Field::Text).then(|| TextField {
+            secret: true,
+            ..TextField::plain(text)
+        })
     }
 
     pub(super) fn input_unlock_form(&mut self, input: Input) -> bool {

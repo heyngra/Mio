@@ -1,11 +1,13 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use mio_update::feed::{Release, first_lines};
+use mio_update::feed::{Release, first_lines, is_newer};
 use serde_json::json;
 
 pub const STAGE_SETTING: &str = "update_stage";
 pub const PREVIOUS_SETTING: &str = "update_previous";
 pub const NOTE_LINES: usize = 3;
+pub const CHECK_LIMIT: Duration = Duration::from_secs(45);
+pub const NO_ANSWER: &str = "The update server did not answer";
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub enum Phase {
@@ -36,6 +38,14 @@ pub struct Stage {
 }
 
 impl Stage {
+    fn phase(&self) -> Phase {
+        if self.ready {
+            Phase::Ready
+        } else {
+            Phase::Paused
+        }
+    }
+
     pub fn to_setting(&self) -> String {
         let r = &self.release;
         json!({
@@ -68,6 +78,147 @@ impl Stage {
             total: v["total"].as_u64().unwrap_or_default(),
             ready: v["ready"].as_bool().unwrap_or_default(),
         })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Boot {
+    #[default]
+    Unknown,
+    Trial,
+    Settled,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Updater {
+    pub phase: Phase,
+    pub release: Option<Release>,
+    pub stage: Option<Stage>,
+    pub running: String,
+    pub boot: Boot,
+    check: Option<(u64, Instant)>,
+    checks: u64,
+}
+
+impl Updater {
+    pub fn restore(running: String, stage: Option<Stage>) -> Self {
+        let mut up = Self {
+            running,
+            ..Self::default()
+        };
+        if let Some(stage) = stage {
+            up.phase = stage.phase();
+            up.release = Some(stage.release.clone());
+            up.stage = Some(stage);
+        }
+        up.reconcile();
+        up
+    }
+
+    pub fn offered(&self) -> bool {
+        self.release
+            .as_ref()
+            .is_some_and(|r| is_newer(&r.version, &self.running))
+    }
+
+    pub fn may_download(&self) -> bool {
+        self.boot == Boot::Settled && self.offered() && !self.phase.busy()
+    }
+
+    pub fn writing_over_previous(&self) -> bool {
+        self.phase == Phase::Downloading || (self.stage.is_some() && self.offered())
+    }
+
+    fn downloads_on_its_own(&self, auto: bool) -> bool {
+        auto && self.may_download() && matches!(self.phase, Phase::Found | Phase::Paused)
+    }
+
+    pub fn begin_check(&mut self, now: Instant) -> Option<u64> {
+        if self.phase == Phase::Downloading
+            || self
+                .check
+                .is_some_and(|(_, since)| now.duration_since(since) < CHECK_LIMIT)
+        {
+            return None;
+        }
+        self.checks += 1;
+        self.check = Some((self.checks, now));
+        if self.release.is_none() || matches!(self.phase, Phase::UpToDate | Phase::Failed(_)) {
+            self.phase = Phase::Checking;
+        }
+        Some(self.checks)
+    }
+
+    pub fn awaits(&self, id: u64) -> bool {
+        self.check.is_some_and(|(current, _)| current == id)
+    }
+
+    pub fn check_overdue(&mut self, id: u64) -> bool {
+        if !self.awaits(id) {
+            return false;
+        }
+        self.check = None;
+        if self.phase == Phase::Checking {
+            self.phase = Phase::Failed(NO_ANSWER.into());
+        }
+        true
+    }
+
+    pub fn forget_release(&mut self) {
+        self.release = None;
+        self.check = None;
+        self.phase = Phase::Unchecked;
+        self.reconcile();
+    }
+
+    pub fn checked(&mut self, result: Result<Release, String>, auto: bool) -> bool {
+        self.check = None;
+        let release = match result {
+            Ok(release) => release,
+            Err(e) => {
+                if self.phase == Phase::Checking {
+                    self.phase = Phase::Failed(e);
+                }
+                return false;
+            }
+        };
+        match &self.stage {
+            Some(stage) if stage.release.version == release.version => {
+                if self.phase == Phase::Checking {
+                    self.phase = stage.phase();
+                }
+            }
+            _ => {
+                self.stage = None;
+                self.phase = Phase::Found;
+            }
+        }
+        self.release = Some(release);
+        self.reconcile();
+        self.downloads_on_its_own(auto)
+    }
+
+    pub fn set_running(&mut self, running: Option<String>) {
+        if let Some(running) = running {
+            self.running = running;
+        }
+        self.reconcile();
+    }
+
+    pub fn set_boot(&mut self, boot: Boot, auto: bool) -> bool {
+        self.boot = boot;
+        self.reconcile();
+        self.downloads_on_its_own(auto)
+    }
+
+    pub fn reconcile(&mut self) {
+        if self.offered() {
+            return;
+        }
+        self.stage = None;
+        if self.release.is_some() && !self.phase.busy() {
+            self.phase = Phase::UpToDate;
+        }
     }
 }
 
@@ -526,6 +677,141 @@ mod tests {
             ..input(&Phase::Found, Some(&r))
         });
         assert!(single.buttons().is_empty());
+    }
+
+    fn release_of(version: &str) -> Release {
+        Release {
+            version: version.into(),
+            ..release()
+        }
+    }
+
+    fn stage_of(version: &str, ready: bool) -> Stage {
+        Stage {
+            release: release_of(version),
+            manifest: None,
+            done: 40 << 20,
+            total: 400 << 20,
+            ready,
+        }
+    }
+
+    #[test]
+    fn a_stage_left_for_the_version_now_running_is_dropped() {
+        let mut up = Updater::restore("0.0.0-spike".into(), Some(stage_of("0.0.3", true)));
+        assert_eq!(up.phase, Phase::Ready);
+        up.set_running(Some("0.0.3".into()));
+        assert_eq!(up.stage, None);
+        assert_eq!(up.phase, Phase::UpToDate);
+        assert!(!up.offered());
+
+        let up = Updater::restore("0.0.3".into(), Some(stage_of("0.0.3", false)));
+        assert_eq!(up.stage, None);
+        assert!(!up.offered());
+        let up = Updater::restore("0.0.2".into(), Some(stage_of("0.0.3", false)));
+        assert_eq!(up.phase, Phase::Paused);
+    }
+
+    #[test]
+    fn nothing_downloads_before_the_boot_is_known_or_while_on_trial() {
+        let mut up = Updater::restore("0.0.0-spike".into(), None);
+        assert!(
+            !up.checked(Ok(release_of("0.0.3")), true),
+            "boot not known yet"
+        );
+        assert!(!up.set_boot(Boot::Trial, true));
+        assert!(!up.may_download());
+        up.set_running(Some("0.0.3".into()));
+        assert_eq!(up.phase, Phase::UpToDate);
+        assert!(
+            !up.set_boot(Boot::Settled, true),
+            "the trial version is running"
+        );
+
+        let mut up = Updater::restore("0.0.2".into(), None);
+        up.set_boot(Boot::Trial, true);
+        assert!(!up.checked(Ok(release_of("0.0.4")), true));
+        assert_eq!(up.phase, Phase::Found);
+        assert!(up.set_boot(Boot::Settled, true), "downloads once kept");
+        assert!(
+            !up.set_boot(Boot::Settled, false),
+            "unless downloads are manual"
+        );
+    }
+
+    #[test]
+    fn a_release_equal_to_or_older_than_the_running_one_is_never_offered() {
+        let mut up = Updater::restore("0.0.3".into(), None);
+        up.set_boot(Boot::Settled, true);
+        assert!(!up.checked(Ok(release_of("0.0.3")), true));
+        assert_eq!(up.phase, Phase::UpToDate);
+        assert!(!up.checked(Ok(release_of("0.0.2")), true));
+        assert_eq!(up.phase, Phase::UpToDate);
+        assert!(!up.may_download());
+
+        let mut up = Updater::restore("0.0.0-spike".into(), None);
+        up.set_boot(Boot::Settled, false);
+        up.checked(Ok(release_of("0.0.3")), false);
+        up.phase = Phase::Failed("This update is still on trial; try again in a minute".into());
+        up.set_running(Some("0.0.3".into()));
+        assert_eq!(up.phase, Phase::UpToDate);
+    }
+
+    #[test]
+    fn the_previous_system_hides_only_while_a_newer_download_writes_over_it() {
+        let mut up = Updater::restore("0.0.0-spike".into(), Some(stage_of("0.0.3", false)));
+        assert!(up.writing_over_previous());
+        up.phase = Phase::Failed("This update is still on trial; try again in a minute".into());
+        up.set_running(Some("0.0.3".into()));
+        assert!(!up.writing_over_previous());
+
+        let mut up = Updater::restore("0.0.3".into(), None);
+        up.set_boot(Boot::Settled, false);
+        up.checked(Ok(release_of("0.0.4")), false);
+        assert!(!up.writing_over_previous(), "found but not started");
+        up.phase = Phase::Downloading;
+        assert!(up.writing_over_previous());
+    }
+
+    #[test]
+    fn a_stuck_check_fails_in_bounded_time_and_never_blocks_the_next_one() {
+        let start = Instant::now();
+        let mut up = Updater::restore("0.0.3".into(), None);
+        let first = up.begin_check(start).unwrap();
+        assert_eq!(up.phase, Phase::Checking);
+        assert_eq!(up.begin_check(start + Duration::from_secs(5)), None);
+        assert!(up.check_overdue(first));
+        assert_eq!(up.phase, Phase::Failed(NO_ANSWER.into()));
+        assert!(!up.check_overdue(first));
+
+        let second = up.begin_check(start + CHECK_LIMIT).unwrap();
+        assert!(
+            !up.awaits(first),
+            "a late answer to the stuck check is ignored"
+        );
+        assert!(up.awaits(second));
+        up.checked(Ok(release_of("0.0.3")), true);
+        assert_eq!(up.phase, Phase::UpToDate);
+        assert!(!up.check_overdue(second));
+
+        let hung = up.begin_check(start + CHECK_LIMIT * 2).unwrap();
+        let next = up.begin_check(start + CHECK_LIMIT * 3).unwrap();
+        assert!(next > hung && !up.awaits(hung));
+    }
+
+    #[test]
+    fn a_check_after_a_failed_download_resumes_the_stage() {
+        let mut up = Updater::restore("0.0.2".into(), Some(stage_of("0.0.3", false)));
+        up.set_boot(Boot::Settled, false);
+        up.phase = Phase::Failed("No connection".into());
+        up.begin_check(Instant::now());
+        assert_eq!(up.phase, Phase::Checking);
+        assert!(up.checked(Ok(release_of("0.0.3")), true));
+        assert_eq!(up.phase, Phase::Paused);
+        assert!(up.stage.is_some());
+        up.phase = Phase::Checking;
+        assert!(!up.checked(Err("No connection".into()), true));
+        assert_eq!(up.phase, Phase::Failed("No connection".into()));
     }
 
     #[test]

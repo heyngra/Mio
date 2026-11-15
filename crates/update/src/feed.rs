@@ -99,7 +99,7 @@ pub fn parse_release(json: &[u8]) -> Result<Release> {
 impl Feed for GitHub {
     fn latest(&self) -> Result<Release> {
         let url = format!("{}/releases/latest", self.base);
-        let response = crate::agent()
+        let response = crate::quick_agent()
             .get(&url)
             .header("Accept", "application/vnd.github+json")
             .call()
