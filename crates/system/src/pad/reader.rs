@@ -36,6 +36,8 @@ pub(crate) const ABS_Z: u16 = 0x02;
 #[cfg(target_os = "linux")]
 pub(crate) const ABS_RX: u16 = 0x03;
 pub(crate) const ABS_RZ: u16 = 0x05;
+pub(crate) const ABS_GAS: u16 = 0x09;
+pub(crate) const ABS_BRAKE: u16 = 0x0a;
 const ABS_HAT0X: u16 = 0x10;
 const ABS_HAT0Y: u16 = 0x11;
 
@@ -44,10 +46,13 @@ const STICK_RELEASE: f32 = 0.35;
 const TRIGGER_PRESS: f32 = 0.5;
 const TRIGGER_RELEASE: f32 = 0.3;
 
-fn button_of(code: u16) -> Option<PadButton> {
+fn button_of(code: u16, family: Family) -> Option<PadButton> {
+    let xbox = family == Family::Xbox;
     Some(match code {
         0x130 => PadButton::South,
         0x131 => PadButton::East,
+        0x133 if xbox => PadButton::West,
+        0x134 if xbox => PadButton::North,
         0x133 => PadButton::North,
         0x134 => PadButton::West,
         0x136 => PadButton::Lb,
@@ -91,6 +96,7 @@ pub(crate) struct Ranges {
     pub(crate) y: Option<Range>,
     pub(crate) lt: Option<Range>,
     pub(crate) rt: Option<Range>,
+    pub(crate) brake_gas: bool,
 }
 
 fn stick_dir(x: f32, y: f32, held: Option<PadButton>) -> Option<PadButton> {
@@ -120,6 +126,7 @@ fn stick_dir(x: f32, y: f32, held: Option<PadButton>) -> Option<PadButton> {
 
 #[derive(Debug, Default)]
 pub(crate) struct Reader {
+    family: Family,
     ranges: Ranges,
     keys: u16,
     hat: u16,
@@ -131,8 +138,9 @@ pub(crate) struct Reader {
 }
 
 impl Reader {
-    pub(crate) fn new(ranges: Ranges) -> Reader {
+    pub(crate) fn new(family: Family, ranges: Ranges) -> Reader {
         Reader {
+            family,
             ranges,
             ..Reader::default()
         }
@@ -151,7 +159,7 @@ impl Reader {
     ) {
         match kind {
             EV_KEY => {
-                if let Some(button) = button_of(code) {
+                if let Some(button) = button_of(code, self.family) {
                     set(&mut self.keys, button, value != 0);
                 }
             }
@@ -170,7 +178,30 @@ impl Reader {
         }
     }
 
+    fn trigger(&self, code: u16) -> Option<(Option<Range>, PadButton)> {
+        let (lt, rt) = if self.ranges.brake_gas {
+            (ABS_BRAKE, ABS_GAS)
+        } else {
+            (ABS_Z, ABS_RZ)
+        };
+        if code == lt {
+            Some((self.ranges.lt, PadButton::Lt))
+        } else if code == rt {
+            Some((self.ranges.rt, PadButton::Rt))
+        } else {
+            None
+        }
+    }
+
     fn axis(&mut self, code: u16, value: i32) {
+        if let Some((range, button)) = self.trigger(code) {
+            let Some(range) = range else { return };
+            let share = range.share(value);
+            let on = self.triggers & bit(button) != 0;
+            let limit = if on { TRIGGER_RELEASE } else { TRIGGER_PRESS };
+            set(&mut self.triggers, button, share >= limit);
+            return;
+        }
         match code {
             ABS_HAT0X => {
                 set(&mut self.hat, PadButton::Left, value < 0);
@@ -193,18 +224,6 @@ impl Reader {
                     self.y = range.centered(value);
                 }
                 self.stick = stick_dir(self.x, self.y, self.stick);
-            }
-            ABS_Z | ABS_RZ => {
-                let (range, button) = if code == ABS_Z {
-                    (self.ranges.lt, PadButton::Lt)
-                } else {
-                    (self.ranges.rt, PadButton::Rt)
-                };
-                let Some(range) = range else { return };
-                let share = range.share(value);
-                let on = self.triggers & bit(button) != 0;
-                let limit = if on { TRIGGER_RELEASE } else { TRIGGER_PRESS };
-                set(&mut self.triggers, button, share >= limit);
             }
             _ => {}
         }
@@ -280,6 +299,7 @@ mod tests {
             y: Range::new(-32768, 32767),
             lt: Range::new(0, 1023),
             rt: Range::new(0, 1023),
+            brake_gas: false,
         }
     }
 
@@ -297,7 +317,7 @@ mod tests {
 
     #[test]
     fn face_buttons_report_down_and_up_on_sync() {
-        let mut r = Reader::new(ranges());
+        let mut r = Reader::new(Family::Xbox, ranges());
         let out = run(
             &mut r,
             &[(EV_KEY, 0x130, 1), syn(), (EV_KEY, 0x130, 0), syn()],
@@ -307,8 +327,19 @@ mod tests {
     }
 
     #[test]
+    fn xbox_drivers_report_x_as_0x133_and_others_follow_the_compass_names() {
+        let first = |family| {
+            let mut r = Reader::new(family, ranges());
+            run(&mut r, &[(EV_KEY, 0x133, 1), syn()])
+        };
+        assert_eq!(first(Family::Xbox), [(PadButton::West, true)]);
+        assert_eq!(first(Family::PlayStation), [(PadButton::North, true)]);
+        assert_eq!(first(Family::Nintendo), [(PadButton::North, true)]);
+    }
+
+    #[test]
     fn hat_and_dpad_buttons_share_one_direction() {
-        let mut r = Reader::new(ranges());
+        let mut r = Reader::new(Family::Xbox, ranges());
         let out = run(
             &mut r,
             &[
@@ -327,7 +358,7 @@ mod tests {
 
     #[test]
     fn stick_has_a_dead_zone_and_hysteresis() {
-        let mut r = Reader::new(ranges());
+        let mut r = Reader::new(Family::Xbox, ranges());
         assert!(run(&mut r, &[(EV_ABS, ABS_X, 12000), syn()]).is_empty());
         let out = run(&mut r, &[(EV_ABS, ABS_X, 20000), syn()]);
         assert_eq!(out, [(PadButton::Right, true)]);
@@ -338,7 +369,7 @@ mod tests {
 
     #[test]
     fn diagonal_stick_picks_the_stronger_axis() {
-        let mut r = Reader::new(ranges());
+        let mut r = Reader::new(Family::Xbox, ranges());
         let out = run(
             &mut r,
             &[(EV_ABS, ABS_X, -30000), (EV_ABS, ABS_Y, 20000), syn()],
@@ -348,11 +379,14 @@ mod tests {
 
     #[test]
     fn generic_stick_on_zero_to_255() {
-        let mut r = Reader::new(Ranges {
-            x: Range::new(0, 255),
-            y: Range::new(0, 255),
-            ..Ranges::default()
-        });
+        let mut r = Reader::new(
+            Family::Xbox,
+            Ranges {
+                x: Range::new(0, 255),
+                y: Range::new(0, 255),
+                ..Ranges::default()
+            },
+        );
         let out = run(&mut r, &[(EV_ABS, ABS_Y, 0), syn()]);
         assert_eq!(out, [(PadButton::Up, true)]);
         assert!(run(&mut r, &[(EV_ABS, ABS_Z, 255), syn()]).is_empty());
@@ -360,13 +394,32 @@ mod tests {
 
     #[test]
     fn analog_triggers_press_past_half_and_release_below_a_third() {
-        let mut r = Reader::new(ranges());
+        let mut r = Reader::new(Family::Xbox, ranges());
         assert!(run(&mut r, &[(EV_ABS, ABS_RZ, 400), syn()]).is_empty());
         let out = run(&mut r, &[(EV_ABS, ABS_RZ, 700), syn()]);
         assert_eq!(out, [(PadButton::Rt, true)]);
         assert!(run(&mut r, &[(EV_ABS, ABS_RZ, 400), syn()]).is_empty());
         let out = run(&mut r, &[(EV_ABS, ABS_RZ, 100), syn()]);
         assert_eq!(out, [(PadButton::Rt, false)]);
+    }
+
+    #[test]
+    fn bluetooth_xbox_triggers_come_from_brake_and_gas() {
+        let mut r = Reader::new(
+            Family::Xbox,
+            Ranges {
+                brake_gas: true,
+                ..ranges()
+            },
+        );
+        assert!(run(&mut r, &[(EV_ABS, ABS_Z, 1023), syn()]).is_empty());
+        let out = run(&mut r, &[(EV_ABS, ABS_BRAKE, 900), syn()]);
+        assert_eq!(out, [(PadButton::Lt, true)]);
+        let out = run(
+            &mut r,
+            &[(EV_ABS, ABS_GAS, 900), (EV_ABS, ABS_BRAKE, 0), syn()],
+        );
+        assert_eq!(out, [(PadButton::Lt, false), (PadButton::Rt, true)]);
     }
 
     #[test]

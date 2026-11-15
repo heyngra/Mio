@@ -91,6 +91,9 @@ pub enum Item {
     WifiRadio,
     BtPaired(usize),
     BtFound(usize),
+    PadPaired(usize),
+    PadScan,
+    PadFound(usize),
     Network(usize),
     JoinHidden,
     VpnProfile(usize),
@@ -170,6 +173,9 @@ pub enum BtPick {
     Radio,
     Paired(usize),
     Found(usize),
+    Scan,
+    Pad(usize),
+    PadFound(usize),
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -184,6 +190,7 @@ pub struct BtRow {
     pub icon: &'static str,
     pub name: String,
     pub sub: String,
+    pub value: String,
     pub busy: bool,
 }
 
@@ -259,7 +266,8 @@ pub struct SettingsView<'a> {
     pub system: &'a SystemInfo,
     pub updates: &'a crate::updates::UpdatesView,
     pub vpn: &'a crate::vpn::VpnView,
-    pub gamepads: &'a [(String, &'static str)],
+    pub gamepads: &'a [crate::bluetooth::GamepadRow],
+    pub pads: &'a crate::bluetooth::PadsView,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]

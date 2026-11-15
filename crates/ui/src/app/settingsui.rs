@@ -309,10 +309,12 @@ impl App {
                 }
             })
             .collect();
-        if self.settings.category() == Category::Sound {
+        if matches!(self.settings.category(), Category::Sound | Category::Input) {
             self.check_bt_firmware();
         }
+        self.bt_discovery();
         let bluetooth = self.bt_view();
+        let pads = self.pads_view();
         let dev_paired: Vec<String> = self.devlink.paired.iter().map(|p| p.name.clone()).collect();
         let updates = self.updates_view();
         let vpn = self.vpn_view();
@@ -350,6 +352,7 @@ impl App {
             updates: &updates,
             vpn: &vpn,
             gamepads: &gamepads,
+            pads: &pads,
         };
         let page = self.settings.page(&view);
         let key_stop = if self.settings.in_page {

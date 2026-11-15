@@ -11,7 +11,7 @@ use zbus::{MatchRule, interface};
 use crate::Cancel;
 use crate::dbus::{self, Managed, flag, string};
 
-use super::{Device, Event, OnEvent, Snapshot, is_audio, kind_of};
+use super::{Device, Event, OnEvent, Scan, Snapshot, kind_of, roles};
 
 const SERVICE: &str = "org.bluez";
 const ADAPTER: &str = "org.bluez.Adapter1";
@@ -32,7 +32,7 @@ fn only_while_pairing() -> Result<(), AgentError> {
 pub struct Handle {
     conn: Connection,
     on_event: Arc<OnEvent>,
-    discovering: Arc<Mutex<bool>>,
+    discovering: Arc<Mutex<Option<Scan>>>,
     cancel: Cancel,
 }
 
@@ -51,7 +51,7 @@ impl Agent {
     fn release(&self) {}
 
     fn request_pin_code(&self, _device: OwnedObjectPath) -> Result<String, AgentError> {
-        Err(AgentError::Rejected("no input".into()))
+        only_while_pairing().map(|()| "0000".to_owned())
     }
 
     fn display_pin_code(&self, _device: OwnedObjectPath, _pincode: String) {}
@@ -111,7 +111,11 @@ fn snapshot(m: &Managed) -> Snapshot {
                 .get("UUIDs")
                 .and_then(|v| Vec::<String>::try_from(v.clone()).ok())
                 .unwrap_or_default();
+            let appearance = d
+                .get("Appearance")
+                .and_then(|v| u16::try_from(v.clone()).ok());
             let name = string(d, "Name")?;
+            let (audio, pad) = roles(class, &icon, appearance, &uuids);
             Some(Device {
                 address: string(d, "Address").unwrap_or_default(),
                 name,
@@ -122,7 +126,8 @@ fn snapshot(m: &Managed) -> Snapshot {
                     .get(BATTERY)
                     .and_then(|b| b.get("Percentage"))
                     .and_then(|v| u8::try_from(v.clone()).ok()),
-                audio: is_audio(class, &icon, &uuids),
+                audio,
+                pad,
             })
         })
         .collect();
@@ -304,7 +309,7 @@ impl Handle {
         Some(Handle {
             conn,
             on_event,
-            discovering: Arc::new(Mutex::new(false)),
+            discovering: Arc::new(Mutex::new(None)),
             cancel,
         })
     }
@@ -343,21 +348,26 @@ impl Handle {
         });
     }
 
-    pub fn discover(&self, on: bool) {
+    pub fn discover(&self, scan: Option<Scan>) {
         self.spawn(move |h| {
             let Some(a) = h.adapter() else { return };
             let mut active = h.discovering.lock().unwrap_or_else(|e| e.into_inner());
-            if *active == on {
+            if *active == scan {
                 return;
             }
-            if on {
-                let mut filter: HashMap<&str, Value> = HashMap::new();
-                filter.insert("Transport", Value::from("bredr"));
-                let _: zbus::Result<()> = a.call("SetDiscoveryFilter", &(filter,));
-                *active = a.call::<_, _, ()>("StartDiscovery", &()).is_ok();
-            } else {
+            if active.take().is_some() {
                 let _: zbus::Result<()> = a.call("StopDiscovery", &());
-                *active = false;
+            }
+            let Some(scan) = scan else { return };
+            let transport = match scan {
+                Scan::Audio => "bredr",
+                Scan::Pads => "auto",
+            };
+            let mut filter: HashMap<&str, Value> = HashMap::new();
+            filter.insert("Transport", Value::from(transport));
+            let _: zbus::Result<()> = a.call("SetDiscoveryFilter", &(filter,));
+            if a.call::<_, _, ()>("StartDiscovery", &()).is_ok() {
+                *active = Some(scan);
             }
         });
     }

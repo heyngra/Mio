@@ -1,4 +1,5 @@
 pub mod bitlocker;
+pub mod bluetooth;
 pub mod browser;
 pub mod buttons;
 pub mod calendar;
