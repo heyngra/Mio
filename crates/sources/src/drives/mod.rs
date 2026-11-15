@@ -24,7 +24,7 @@ pub struct Place {
 }
 
 impl Place {
-    fn plain(name: impl Into<String>, path: PathBuf) -> Self {
+    pub fn plain(name: impl Into<String>, path: PathBuf) -> Self {
         Self {
             name: name.into(),
             path,

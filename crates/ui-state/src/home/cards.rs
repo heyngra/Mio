@@ -8,6 +8,7 @@ use super::ShelfKind;
 use crate::fmt;
 use mio_core::library::{Library, Series};
 use mio_core::resume::{Progress, ResumeState, classify};
+use mio_sources::drives::Place;
 use mio_store::WatchRecord;
 use std::path::{Path, PathBuf};
 
@@ -114,15 +115,15 @@ pub fn find_series(library: &Library, record: &WatchRecord) -> Option<usize> {
 
 pub(super) fn folder_shelves(
     library: &Library,
-    folders: &[PathBuf],
+    folders: &[Place],
     matching: &[usize],
 ) -> Vec<Shelf> {
     let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
     for &i in matching {
         let first = library.series[i].episodes.first().map(|e| &e.file.path);
         let title = first
-            .and_then(|p| folders.iter().find(|f| p.starts_with(f)))
-            .map_or_else(|| "Library".to_string(), |f| fmt::file_name(f));
+            .and_then(|p| folders.iter().find(|f| p.starts_with(&f.path)))
+            .map_or_else(|| "Library".to_string(), |f| f.name.clone());
         match groups.iter_mut().find(|(t, _)| *t == title) {
             Some((_, list)) => list.push(i),
             None => groups.push((title, vec![i])),

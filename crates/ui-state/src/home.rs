@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use mio_core::library::Library;
+use mio_sources::drives::Place;
 use mio_store::WatchRecord;
 
 use crate::fmt;
@@ -165,7 +166,7 @@ impl HomeState {
     pub fn build(
         history: &[WatchRecord],
         library: &Library,
-        folders: &[PathBuf],
+        folders: &[Place],
         previous: Option<&HomeState>,
         fallback: Vec<Hero>,
     ) -> Self {
@@ -551,9 +552,15 @@ impl HomeState {
 
     pub fn details(&self, row: usize, col: usize) -> Option<Action> {
         match self.cell_at(row, col)? {
-            Cell::Series(i) => Some(Action::OpenSeries(i)),
+            Cell::Series(i)
+            | Cell::Continue {
+                series: Some(i), ..
+            } => Some(Action::OpenSeries(i)),
             Cell::Show(id) | Cell::NextUp { show: id, .. } => Some(Action::OpenShow(id)),
-            _ => None,
+            Cell::Continue { record, .. } => {
+                record.key.parse_al().map(|(id, _)| Action::OpenShow(id))
+            }
+            Cell::HeroPlay | Cell::HeroEpisodes => None,
         }
     }
 
@@ -706,7 +713,7 @@ mod tests {
     #[test]
     fn each_library_folder_gets_a_shelf() {
         let lib = library();
-        let folders = vec![PathBuf::from("D:/anime")];
+        let folders = vec![Place::plain("anime", PathBuf::from("D:/anime"))];
         let one = HomeState::build(&[], &lib, &folders, None, Vec::new());
         assert_eq!(one.shelves[0].title, "Library");
         let lib2 = build_library(
@@ -718,10 +725,13 @@ mod tests {
                     modified: 0,
                 }),
         );
-        let folders = vec![PathBuf::from("D:/a"), PathBuf::from("E:/b")];
+        let folders = vec![
+            Place::plain("a", PathBuf::from("D:/a")),
+            Place::plain("192.168.1.16", PathBuf::from("E:/b")),
+        ];
         let two = HomeState::build(&[], &lib2, &folders, None, Vec::new());
         let titles: Vec<&str> = two.shelves.iter().map(|s| s.title.as_str()).collect();
-        assert_eq!(titles, ["a", "b"]);
+        assert_eq!(titles, ["a", "192.168.1.16"]);
         assert_eq!(two.shelves[0].tag, "Read-only");
     }
 
@@ -768,13 +778,34 @@ mod tests {
     }
 
     #[test]
-    fn details_open_pages_but_leave_continue_cards_to_their_menu() {
+    fn details_open_the_page_of_every_home_card() {
         let lib = library();
         let hist = vec![record("D:/anime/[G] Show A - 01.mkv", 300.0, 1400.0)];
         let state = build(&hist, &lib);
-        assert_eq!(state.details(1, 0), None);
+        assert_eq!(state.details(0, 0), None);
+        assert_eq!(state.details(1, 0), Some(Action::OpenSeries(0)));
         assert_eq!(state.details(2, 1), Some(Action::OpenSeries(1)));
         assert_eq!(state.details(9, 0), None);
+
+        let mut streams = HomeState::build(
+            &[streamed(9, 4, 600.0), record("D:/gone.mkv", 300.0, 1400.0)],
+            &Library::default(),
+            &[],
+            None,
+            Vec::new(),
+        );
+        streams.add_next_up(vec![NextUp {
+            show: 7,
+            episode: 2,
+            title: "Show".into(),
+            name: String::new(),
+            file: None,
+            at: 0,
+        }]);
+        let row = usize::from(streams.hero.is_some());
+        assert_eq!(streams.details(row, 0), Some(Action::OpenShow(9)));
+        assert_eq!(streams.details(row, 1), None);
+        assert_eq!(streams.details(row, 2), Some(Action::OpenShow(7)));
     }
 
     fn airing(id: i64) -> Hero {

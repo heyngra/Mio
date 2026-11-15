@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use mio_core::library::Series;
 use mio_core::media::MediaKey;
+use mio_sources::drives::Place;
 
 use crate::fmt;
 
@@ -64,18 +65,20 @@ pub fn series_folder(series: &Series) -> PathBuf {
     })
 }
 
-pub fn place(folder: &Path, roots: &[PathBuf]) -> String {
-    let Some(root) = roots
+pub fn root_of<'a>(path: &Path, roots: &'a [Place]) -> Option<&'a Place> {
+    roots
         .iter()
-        .filter(|r| folder.starts_with(r))
-        .max_by_key(|r| r.components().count())
-    else {
+        .filter(|r| path.starts_with(&r.path))
+        .max_by_key(|r| r.path.components().count())
+}
+
+pub fn place(folder: &Path, roots: &[Place]) -> String {
+    let Some(root) = root_of(folder, roots) else {
         return folder_key(folder);
     };
-    let drive = fmt::file_name(root);
-    match folder.strip_prefix(root).map(folder_key) {
-        Ok(inner) if !inner.is_empty() => format!("{drive} · {inner}"),
-        _ => drive,
+    match folder.strip_prefix(&root.path).map(folder_key) {
+        Ok(inner) if !inner.is_empty() => format!("{} · {inner}", root.name),
+        _ => root.name.clone(),
     }
 }
 
@@ -160,9 +163,20 @@ mod tests {
             series_folder(&library.series[0]),
             PathBuf::from("/m/Anime/Show")
         );
-        let roots = [PathBuf::from("/m"), PathBuf::from("/m/Anime")];
+        let roots = [
+            Place::plain("m", PathBuf::from("/m")),
+            Place::plain("Anime", PathBuf::from("/m/Anime")),
+        ];
         assert_eq!(place(Path::new("/m/Anime/Show"), &roots), "Anime · Show");
         assert_eq!(place(Path::new("/m/Anime"), &roots), "Anime");
+        let share = [Place::plain(
+            "192.168.1.16",
+            PathBuf::from("/run/mio/net/c6bc7949"),
+        )];
+        assert_eq!(
+            place(Path::new("/run/mio/net/c6bc7949/Demo Show"), &share),
+            "192.168.1.16 · Demo Show"
+        );
     }
 
     #[test]

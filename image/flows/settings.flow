@@ -63,5 +63,5 @@ key esc
 until text:Processor "!text:librqbit"
 key esc
 key esc
-until screen=Home
+until screen=Home !modal
 logs --since last --errors

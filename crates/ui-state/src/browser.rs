@@ -182,11 +182,13 @@ impl BrowserState {
     }
 
     pub fn select(&mut self, index: usize) {
+        self.untouched = false;
         self.on_tool = false;
         self.nav.select(index);
     }
 
     pub fn step(&mut self, input: Input) -> bool {
+        self.untouched = false;
         if self.on_tool {
             return self.step_from_tool(input.key);
         }
@@ -546,6 +548,25 @@ mod tests {
         assert_eq!(state.tool(), None);
         assert!(state.step(key(Key::Up)));
         assert_eq!(state.nav.index(), 0);
+    }
+
+    #[test]
+    fn a_refresh_after_moving_up_to_the_drives_stays_on_the_drives() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        std::fs::create_dir_all(root.join("show")).unwrap();
+        let places = vec![place("Here", root.to_str().unwrap())];
+        let mut state = BrowserState::new(BrowseMode::Play, places.clone());
+        state.open_first_place();
+        assert!(state.step(key(Key::Up)));
+        assert!(state.step(key(Key::Up)));
+        assert_eq!(state.location, Location::Places);
+        assert!(state.step(key(Key::Down)));
+        assert_eq!(state.tool(), Some(Tool::Refresh));
+        state.set_places(places);
+        assert!(!state.untouched);
+        assert_eq!(state.location, Location::Places);
+        assert_eq!(state.tool(), Some(Tool::Refresh));
     }
 
     fn key(key: Key) -> Input {
