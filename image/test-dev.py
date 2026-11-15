@@ -15,7 +15,7 @@ REPO = os.path.dirname(HERE)
 WORK = os.environ.get("WORK", "/var/tmp/mio-build")
 PORT = int(os.environ.get("MIO_DEV_PORT", "17878"))
 CLIENT = f"{WORK}/target/debug/xtask"
-FLOWS = ("screens", "overlays", "settings", "player", "onboarding", "gamepad")
+FLOWS = ("screens", "overlays", "settings", "player", "onboarding", "gamepad", "bluetooth-pads")
 
 
 def build_client():
