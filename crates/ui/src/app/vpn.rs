@@ -1,9 +1,10 @@
 use std::path::Path;
+use std::sync::LazyLock;
 use std::sync::mpsc::Sender;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use mio_http::tunnel::{self, Via};
 use mio_ui_state::vpn::{VpnAction, VpnView, profile_menu};
-use mio_util::time::unix_now;
 use mio_vpn::{Event, Job, Machine, Profiles, Route, Scope, System};
 use slint::{Timer, TimerMode};
 
@@ -25,7 +26,8 @@ pub(super) struct VpnUi {
 }
 
 fn now() -> u64 {
-    unix_now().max(0) as u64
+    static START: LazyLock<Instant> = LazyLock::new(Instant::now);
+    START.elapsed().as_secs()
 }
 
 fn read_conf(path: &Path) -> Option<String> {
@@ -131,6 +133,13 @@ impl App {
                 None => self.vpn.timer.stop(),
             }
         }
+        let via = match self.vpn_split() {
+            Route::Direct => Via::Direct,
+            Route::Tunnel => Via::Tunnel(mio_vpn::IFACE),
+            Route::Blocked => Via::Blocked,
+        };
+        let dns = self.vpn.profiles.active().map(|p| p.conf.dns.as_slice());
+        tunnel::set_via(via, dns.unwrap_or_default());
         self.torrents_follow_vpn();
         if self.screen == Screen::Settings {
             self.sync_settings();
@@ -145,6 +154,10 @@ impl App {
         self.vpn.machine.route(&self.vpn.profiles)
     }
 
+    pub(super) fn vpn_split(&self) -> Route {
+        self.vpn.machine.split_route(&self.vpn.profiles)
+    }
+
     pub(super) fn vpn_blocked(&self) -> bool {
         self.vpn_route() == Route::Blocked
     }
@@ -154,7 +167,7 @@ impl App {
     }
 
     pub(super) fn vpn_view(&self) -> VpnView {
-        VpnView::of(&self.vpn.profiles, &self.vpn.machine, now())
+        VpnView::of(&self.vpn.profiles, &self.vpn.machine)
     }
 
     fn vpn_save(&self) {

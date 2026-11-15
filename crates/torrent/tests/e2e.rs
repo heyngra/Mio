@@ -20,6 +20,7 @@ impl Fixture {
         let engine = Engine::new(Config {
             upload_bps: None,
             bind_interface: None,
+            dns_interface: None,
             budget_bytes: BUDGET,
             keep_behind_bytes: KEEP_BEHIND,
             prebuffer_bytes: 0,

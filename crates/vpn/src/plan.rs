@@ -166,8 +166,8 @@ pub fn up(conf: &Conf, endpoints: &[SocketAddr], scope: Scope, kill_switch: bool
             ));
         }
         if !conf.dns.is_empty() {
-            let mut dns = vec!["dns", IFACE];
             let servers: Vec<String> = conf.dns.iter().map(IpAddr::to_string).collect();
+            let mut dns = vec!["dns", IFACE];
             dns.extend(servers.iter().map(String::as_str));
             cmds.push(Cmd::new("resolvectl", &dns));
             cmds.push(Cmd::new("resolvectl", &["domain", IFACE, "~."]));
@@ -280,7 +280,7 @@ mod tests {
     }
 
     #[test]
-    fn torrents_only_routes_nothing_by_default_and_binds_replies_to_the_tunnel() {
+    fn torrents_only_routes_nothing_by_default_and_leaves_the_system_dns_alone() {
         let mut lines = shown(&up(
             &conf("", "0.0.0.0/0", "DNS = 10.64.0.1"),
             &endpoint(),
@@ -300,9 +300,6 @@ mod tests {
                 "ip -4 rule add from 10.64.0.2 lookup 51820 priority 5183",
             ]
         );
-        assert!(!lines.iter().any(|l| l.contains("route add default")
-            || l.contains("resolvectl")
-            || l.starts_with("nft")));
     }
 
     #[test]

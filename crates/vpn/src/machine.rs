@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use crate::profiles::Profiles;
+use crate::profiles::{Profiles, Scope};
 use crate::tunnel::Event;
 
 pub const STALE_AFTER: u64 = 180;
@@ -15,9 +15,7 @@ pub enum Phase {
     Connecting {
         started: u64,
     },
-    Connected {
-        since: u64,
-    },
+    Connected,
     Stale,
     Failed(String),
 }
@@ -34,6 +32,7 @@ pub struct Machine {
     pub phase: Phase,
     pub generation: u64,
     up: bool,
+    handshake: Option<(u64, u64)>,
 }
 
 impl Machine {
@@ -59,10 +58,11 @@ impl Machine {
         if self.phase == Phase::Off {
             return false;
         }
-        let was_connected = matches!(self.phase, Phase::Connected { .. });
+        let was_connected = self.phase == Phase::Connected;
         match event {
             Event::Up => {
                 self.up = true;
+                self.handshake = None;
                 self.generation += 1;
                 self.phase = Phase::Connecting { started: now };
             }
@@ -75,10 +75,16 @@ impl Machine {
                 if !self.up {
                     return false;
                 }
-                let fresh = latest.is_some_and(|t| now.saturating_sub(t) <= STALE_AFTER);
+                if let Some(stamp) = latest
+                    && self.handshake.is_none_or(|(seen, _)| seen != stamp)
+                {
+                    self.handshake = Some((stamp, now));
+                }
+                let fresh = self
+                    .handshake
+                    .is_some_and(|(_, at)| now.saturating_sub(at) <= STALE_AFTER);
                 self.phase = match (&self.phase, fresh) {
-                    (Phase::Connected { since }, true) => Phase::Connected { since: *since },
-                    (_, true) => Phase::Connected { since: now },
+                    (_, true) => Phase::Connected,
                     (Phase::Connecting { started }, false)
                         if now.saturating_sub(*started) < FIRST_HANDSHAKE_WAIT =>
                     {
@@ -88,7 +94,7 @@ impl Machine {
                 };
             }
         }
-        was_connected && !matches!(self.phase, Phase::Connected { .. })
+        was_connected && self.phase != Phase::Connected
     }
 
     pub fn check_every(&self) -> Option<Duration> {
@@ -96,7 +102,7 @@ impl Machine {
             Phase::Off => None,
             Phase::Connecting { .. } if self.up => Some(CHECK_CONNECTING),
             Phase::Connecting { .. } => None,
-            Phase::Connected { .. } | Phase::Stale | Phase::Failed(_) => Some(CHECK_UP),
+            Phase::Connected | Phase::Stale | Phase::Failed(_) => Some(CHECK_UP),
         }
     }
 
@@ -113,26 +119,29 @@ impl Machine {
             return Route::Direct;
         }
         match self.phase {
-            Phase::Connected { .. } => Route::Tunnel,
+            Phase::Connected => Route::Tunnel,
             _ if profiles.kill_switch => Route::Blocked,
             _ => Route::Direct,
         }
     }
 
-    pub fn status(&self, now: u64, host: &str) -> String {
+    pub fn split_route(&self, profiles: &Profiles) -> Route {
+        if profiles.scope == Scope::All {
+            return Route::Direct;
+        }
+        self.route(profiles)
+    }
+
+    pub fn is_connected(&self) -> bool {
+        self.phase == Phase::Connected
+    }
+
+    pub fn status(&self, host: &str) -> String {
         match &self.phase {
             Phase::Off => "Off".to_owned(),
             Phase::Connecting { .. } => "Connecting".to_owned(),
-            Phase::Connected { since } => {
-                let minutes = now.saturating_sub(*since) / 60;
-                let age = match minutes {
-                    0 => String::new(),
-                    m if m < 60 => format!(" {m} min"),
-                    m => format!(" {} h {} min", m / 60, m % 60),
-                };
-                format!("Connected{age} \u{b7} {host}")
-            }
-            Phase::Stale => "No handshake".to_owned(),
+            Phase::Connected => format!("Connected \u{b7} {host}"),
+            Phase::Stale => "Reconnecting".to_owned(),
             Phase::Failed(error) => error.clone(),
         }
     }
@@ -150,38 +159,41 @@ mod tests {
     }
 
     #[test]
-    fn a_fresh_handshake_connects_and_keeps_the_first_time() {
+    fn a_new_handshake_connects() {
         let mut m = up_machine(1000);
         assert_eq!(m.generation, 1);
         assert_eq!(m.check_every(), Some(CHECK_CONNECTING));
         assert!(!m.on_event(Event::Handshake(None), 1002));
         assert_eq!(m.phase, Phase::Connecting { started: 1000 });
-        m.on_event(Event::Handshake(Some(1003)), 1004);
-        assert_eq!(m.phase, Phase::Connected { since: 1004 });
-        m.on_event(Event::Handshake(Some(1100)), 1200);
-        assert_eq!(m.phase, Phase::Connected { since: 1004 });
+        m.on_event(Event::Handshake(Some(1_700_000_000)), 1004);
+        assert!(m.is_connected());
         assert_eq!(m.check_every(), Some(CHECK_UP));
-        assert_eq!(
-            m.status(1004 + 42 * 60, "185.65.134.82"),
-            "Connected 42 min \u{b7} 185.65.134.82"
-        );
-        assert_eq!(
-            m.status(1004 + 125 * 60, "h"),
-            "Connected 2 h 5 min \u{b7} h"
-        );
-        assert_eq!(m.status(1010, "h"), "Connected \u{b7} h");
+        assert_eq!(m.status("185.65.134.82"), "Connected \u{b7} 185.65.134.82");
     }
 
     #[test]
-    fn a_stale_handshake_drops_the_link_and_asks_for_a_refresh() {
+    fn three_minutes_without_a_new_handshake_is_reconnecting() {
         let mut m = up_machine(0);
-        m.on_event(Event::Handshake(Some(10)), 10);
-        assert!(m.on_event(Event::Handshake(Some(10)), 10 + STALE_AFTER + 1));
+        m.on_event(Event::Handshake(Some(1_700_000_000)), 10);
+        assert!(!m.on_event(Event::Handshake(Some(1_700_000_000)), 10 + STALE_AFTER));
+        assert!(m.is_connected());
+        m.on_event(Event::Handshake(Some(1_700_000_120)), 130);
+        assert!(!m.on_event(Event::Handshake(Some(1_700_000_120)), 130 + STALE_AFTER));
+        assert!(m.on_event(Event::Handshake(Some(1_700_000_120)), 131 + STALE_AFTER));
         assert_eq!(m.phase, Phase::Stale);
         assert!(m.needs_refresh());
-        assert_eq!(m.status(0, "h"), "No handshake");
-        assert!(!m.on_event(Event::Handshake(Some(500)), 510));
-        assert_eq!(m.phase, Phase::Connected { since: 510 });
+        assert_eq!(m.status("h"), "Reconnecting");
+        assert!(!m.on_event(Event::Handshake(Some(1_700_000_500)), 400));
+        assert!(m.is_connected());
+    }
+
+    #[test]
+    fn handshake_stamps_from_another_clock_count_by_their_change() {
+        let mut m = up_machine(0);
+        m.on_event(Event::Handshake(Some(4_000_000_000)), 5);
+        assert!(m.is_connected());
+        m.on_event(Event::Handshake(Some(4_000_000_000)), 6 + STALE_AFTER);
+        assert_eq!(m.phase, Phase::Stale);
     }
 
     #[test]
@@ -199,7 +211,7 @@ mod tests {
         m.on_event(Event::Failed("Can't find vpn.example.org".into()), 1);
         assert!(m.needs_reconnect());
         assert_eq!(m.check_every(), Some(CHECK_UP));
-        assert_eq!(m.status(1, ""), "Can't find vpn.example.org");
+        assert_eq!(m.status(""), "Can't find vpn.example.org");
         m.on_event(Event::Handshake(Some(1)), 2);
         assert!(m.needs_reconnect());
     }
@@ -236,5 +248,37 @@ mod tests {
         assert_eq!(m.route(&profiles), Route::Blocked);
         profiles.kill_switch = false;
         assert_eq!(m.route(&profiles), Route::Direct);
+    }
+
+    #[test]
+    fn only_torrents_only_mode_routes_torrent_lookups_itself() {
+        let mut profiles = Profiles::default();
+        profiles
+            .import(
+                "p.conf",
+                "[Interface]
+PrivateKey = yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=
+Address = 10.0.0.2
+                 [Peer]
+PublicKey = xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=
+Endpoint = 1.2.3.4:5
+AllowedIPs = 0.0.0.0/0
+",
+            )
+            .unwrap();
+        let mut m = Machine::default();
+        assert_eq!(m.split_route(&profiles), Route::Direct);
+        profiles.on = true;
+        m.start(0);
+        assert_eq!(m.split_route(&profiles), Route::Blocked);
+        m.on_event(Event::Up, 0);
+        m.on_event(Event::Handshake(Some(0)), 1);
+        assert_eq!(m.split_route(&profiles), Route::Tunnel);
+        profiles.scope = Scope::All;
+        assert_eq!(m.route(&profiles), Route::Tunnel);
+        assert_eq!(m.split_route(&profiles), Route::Direct);
+        profiles.scope = Scope::Torrents;
+        m.on_event(Event::Failed("Reconnecting".into()), 2);
+        assert_eq!(m.split_route(&profiles), Route::Blocked);
     }
 }

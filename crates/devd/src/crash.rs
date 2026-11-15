@@ -44,7 +44,17 @@ pub fn reason(log: &[String], rc: Option<i64>) -> (String, String) {
             ("signal".into(), format!("killed by {name} (rc={rc})"))
         }
         Some(0) => ("exited".into(), "exited normally".into()),
-        Some(rc) => ("exited".into(), format!("exited with rc={rc}")),
+        Some(rc) => {
+            let why = log
+                .iter()
+                .rev()
+                .find_map(|l| l.split("mio: exiting: ").nth(1));
+            let summary = match why {
+                Some(why) => format!("exited with rc={rc}: {}", why.trim()),
+                None => format!("exited with rc={rc}"),
+            };
+            ("exited".into(), summary)
+        }
         None => ("unknown".into(), "the app went away".into()),
     }
 }
@@ -216,5 +226,14 @@ mod tests {
         assert!(summary.contains("index out of bounds"));
         assert_eq!(reason(&[], Some(139)).1, "killed by SIGSEGV (rc=139)");
         assert_eq!(reason(&[], None).0, "unknown");
+        let log = vec![
+            "[  40.1] app: mio: press at 10,10 on Home".to_owned(),
+            "[  45.9] app: mio: exiting: the window event loop failed: Error running winit event loop: Exit Failure: 1".to_owned(),
+        ];
+        assert_eq!(
+            reason(&log, Some(1)).1,
+            "exited with rc=1: the window event loop failed: Error running winit event loop: Exit Failure: 1"
+        );
+        assert_eq!(reason(&[], Some(1)).1, "exited with rc=1");
     }
 }

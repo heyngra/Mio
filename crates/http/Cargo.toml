@@ -7,3 +7,5 @@ publish.workspace = true
 
 [dependencies]
 ureq.workspace = true
+mio-util.workspace = true
+socket2.workspace = true

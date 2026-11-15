@@ -1,7 +1,9 @@
 use std::collections::HashMap;
-use std::net::SocketAddr;
+use std::future::Future;
+use std::net::{IpAddr, SocketAddr};
 use std::num::NonZeroU32;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
@@ -9,7 +11,8 @@ use anyhow::{Context, Result, bail};
 use librqbit::limits::LimitsConfig;
 use librqbit::{
     AddTorrent, AddTorrentOptions, AddTorrentResponse, DhtSessionConfig, FileStream, ListenerMode,
-    ListenerOptions, Lookahead, ManagedTorrent, Session, SessionOptions, TorrentStateLive,
+    ListenerOptions, Lookahead, ManagedTorrent, Resolver, Session, SessionOptions,
+    TorrentStateLive,
 };
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
@@ -71,6 +74,7 @@ pub struct Config {
     pub prebuffer_bytes: u64,
     pub upload_bps: Option<u32>,
     pub bind_interface: Option<String>,
+    pub dns_interface: Option<&'static str>,
     pub dht: bool,
     pub disable_trackers: bool,
     pub listen: Option<SocketAddr>,
@@ -85,6 +89,7 @@ impl Default for Config {
             prebuffer_bytes: PREBUFFER_BYTES,
             upload_bps: None,
             bind_interface: None,
+            dns_interface: None,
             dht: true,
             disable_trackers: false,
             listen: None,
@@ -337,6 +342,17 @@ fn magnet_peers(add: &AddTorrent<'_>) -> Vec<SocketAddr> {
         .collect()
 }
 
+fn tunnel_resolver(iface: &'static str) -> Resolver {
+    Arc::new(
+        move |host: String| -> Pin<Box<dyn Future<Output = Result<Vec<IpAddr>>> + Send>> {
+            Box::pin(async move {
+                let lookup = move || mio_http::tunnel::resolve(iface, &host);
+                Ok(tokio::task::spawn_blocking(lookup).await??)
+            })
+        },
+    )
+}
+
 impl Core {
     pub async fn new(cfg: Config) -> Result<Self> {
         let opts = SessionOptions {
@@ -349,6 +365,7 @@ impl Core {
             disable_trackers: cfg.disable_trackers,
             disable_local_service_discovery: true,
             bind_device_name: cfg.bind_interface.clone(),
+            resolver: cfg.dns_interface.map(tunnel_resolver),
             ratelimits: LimitsConfig {
                 upload_bps: cfg.upload_bps.and_then(NonZeroU32::new),
                 download_bps: None,
@@ -714,5 +731,93 @@ mod video_tests {
         assert!(file("Show/01.TS").is_video());
         assert!(file("Show/01.mkv").is_video());
         assert!(!file("Show/01.srt").is_video());
+    }
+}
+
+#[cfg(test)]
+mod resolver_tests {
+    use super::*;
+    use librqbit::resolver::{pin_bootstrap, pin_udp_trackers};
+
+    fn fake() -> Resolver {
+        Arc::new(
+            |host: String| -> Pin<Box<dyn Future<Output = Result<Vec<IpAddr>>> + Send>> {
+                Box::pin(async move {
+                    match host.as_str() {
+                        "tracker.example.org" => Ok(vec!["203.0.113.5".parse()?]),
+                        "dht.example.org" => {
+                            Ok(vec!["198.51.100.1".parse()?, "2001:db8::1".parse()?])
+                        }
+                        _ => bail!("no such host"),
+                    }
+                })
+            },
+        )
+    }
+
+    fn urls(list: &[&str]) -> Vec<url::Url> {
+        list.iter().map(|u| url::Url::parse(u).unwrap()).collect()
+    }
+
+    fn shown(list: Vec<url::Url>) -> Vec<String> {
+        list.into_iter().map(String::from).collect()
+    }
+
+    #[tokio::test]
+    async fn udp_trackers_are_pinned_to_tunnel_resolved_ips_and_unresolved_ones_dropped() {
+        let pinned = pin_udp_trackers(
+            &fake(),
+            urls(&[
+                "udp://tracker.example.org:1337/announce",
+                "udp://gone.example.org:80/announce",
+                "https://tracker.example.org/announce",
+                "udp://203.0.113.8:6969/announce",
+            ]),
+        )
+        .await;
+        assert_eq!(
+            shown(pinned),
+            [
+                "udp://203.0.113.5:1337/announce",
+                "https://tracker.example.org/announce",
+                "udp://203.0.113.8:6969/announce",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn dht_bootstrap_hosts_become_ip_addresses() {
+        let pinned = pin_bootstrap(
+            &fake(),
+            vec![
+                "dht.example.org:6881".into(),
+                "gone.example.org:6881".into(),
+            ],
+        )
+        .await;
+        assert_eq!(pinned, ["198.51.100.1:6881", "[2001:db8::1]:6881"]);
+    }
+
+    #[tokio::test]
+    async fn without_the_tunnel_names_resolve_to_nothing_instead_of_the_plain_dns() {
+        let resolver = tunnel_resolver("mio-test-absent");
+        let defaults = librqbit::dht::DHT_BOOTSTRAP
+            .iter()
+            .map(|a| a.to_string())
+            .chain(["203.0.113.9:25401".to_owned()])
+            .collect();
+        assert_eq!(
+            pin_bootstrap(&resolver, defaults).await,
+            ["203.0.113.9:25401"]
+        );
+        let pinned = pin_udp_trackers(
+            &resolver,
+            urls(&[
+                "udp://tracker.opentrackr.org:1337/announce",
+                "udp://203.0.113.8:6969/announce",
+            ]),
+        )
+        .await;
+        assert_eq!(shown(pinned), ["udp://203.0.113.8:6969/announce"]);
     }
 }

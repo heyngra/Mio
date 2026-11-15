@@ -101,6 +101,7 @@ pub struct SearchOutcome {
     pub releases: Vec<Release>,
     pub answered: Vec<String>,
     pub failures: Vec<Failure>,
+    pub unreachable: Option<String>,
 }
 
 struct Entry {
@@ -523,6 +524,29 @@ impl Extensions {
         );
     }
 
+    fn report(&self, outcome: &SearchOutcome, query_json: &str) {
+        for f in &outcome.failures {
+            mio_util::throttle::eprint(&format!(
+                "extensions: {} search failed: {}",
+                f.name, f.message
+            ));
+        }
+        let Some(reason) = &outcome.unreachable else {
+            return;
+        };
+        mio_util::throttle::eprint(&format!("extensions: the search reached no site: {reason}"));
+        let tail = format!(
+            "
+{query_json}"
+        );
+        self.shared
+            .state
+            .lock()
+            .unwrap()
+            .cache
+            .retain(|key, _| !key.ends_with(&tail));
+    }
+
     pub fn search(
         &self,
         request: SearchRequest,
@@ -631,9 +655,12 @@ impl Extensions {
             done: Some(Box::new(done)),
         }));
         let prefs = request.prefs.clone();
+        let before = http::reach();
 
         let finish = {
             let pending = pending.clone();
+            let this = self.clone();
+            let query_json = query_json.clone();
             move |id: String, method: String, result: Result<String, String>| {
                 let mut p = pending.lock().unwrap();
                 let mut source_done = false;
@@ -654,7 +681,11 @@ impl Extensions {
                     }
                     return;
                 }
-                let outcome = p.outcome(&order, &prefs);
+                let mut outcome = p.outcome(&order, &prefs);
+                if outcome.releases.is_empty() {
+                    outcome.unreachable = http::unreachable_since(before);
+                }
+                this.report(&outcome, &query_json);
                 if let Some(done) = p.done.take() {
                     drop(p);
                     done(outcome);

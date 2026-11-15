@@ -25,6 +25,7 @@ use crate::{
     merge_streams::merge_streams,
     peer_connection::PeerConnectionOptions,
     read_buf::ReadBuf,
+    resolver::{HttpResolver, Resolver, pin_bootstrap, pin_udp_trackers},
     session_persistence::{SessionPersistenceStore, json::JsonSessionPersistenceStore},
     session_stats::SessionStats,
     spawn_utils::BlockingSpawner,
@@ -120,6 +121,7 @@ pub struct Session {
     reqwest_client: reqwest::Client,
     udp_tracker_client: UdpTrackerClient,
     disable_trackers: bool,
+    resolver: Option<Resolver>,
 
     // Lifecycle management
     cancellation_token: CancellationToken,
@@ -424,6 +426,8 @@ pub struct SessionOptions {
     /// On OSX will use IP(V6)_BOUND_IF, on Linux will use SO_BINDTODEVICE.
     pub bind_device_name: Option<String>,
 
+    pub resolver: Option<Resolver>,
+
     /// Disable tracker communication
     pub disable_trackers: bool,
 
@@ -486,6 +490,7 @@ impl Default for SessionOptions {
         Self {
             dht: Some(DhtSessionConfig::default()),
             bind_device_name: None,
+            resolver: None,
             disable_trackers: false,
             fastresume: false,
             persistence: None,
@@ -603,7 +608,13 @@ impl Session {
                 None
             };
 
-            let dht = if let Some(dht_config) = opts.dht.take() {
+            let dht = if let Some(mut dht_config) = opts.dht.take() {
+                if let Some(resolver) = opts.resolver.as_ref() {
+                    let addrs = dht_config.bootstrap_addrs.take().unwrap_or_else(|| {
+                        dht::DHT_BOOTSTRAP.iter().map(|a| a.to_string()).collect()
+                    });
+                    dht_config.bootstrap_addrs = Some(pin_bootstrap(resolver, addrs).await);
+                }
                 let dht = if let Some(persistence_config) = dht_config.persistence {
                     PersistentDht::create(
                         persistence_config,
@@ -718,6 +729,9 @@ impl Session {
                     if let Some(bd) = opts.bind_device_name.as_ref() {
                         b = b.interface(bd);
                     }
+                    if let Some(resolver) = opts.resolver.clone() {
+                        b = b.dns_resolver(HttpResolver(resolver));
+                    }
                     b
                 };
 
@@ -815,6 +829,7 @@ impl Session {
                 ipv4_only: opts.ipv4_only,
                 trackers: opts.trackers,
                 disable_trackers: opts.disable_trackers,
+                resolver: opts.resolver,
                 peer_limit: opts.peer_limit,
                 client_name_and_version,
 
@@ -1579,16 +1594,33 @@ impl Session {
             info_hash,
             session: self.clone(),
         };
-        let tracker_rx = TrackerComms::start(
-            info_hash,
-            self.peer_id,
-            trackers.into_iter().collect(),
-            Box::new(tracker_rx_stats),
-            force_tracker_interval,
-            self.announce_port().unwrap_or(4240),
-            self.reqwest_client.clone(),
-            self.udp_tracker_client.clone(),
-        );
+        let peer_id = self.peer_id;
+        let announce_port = self.announce_port().unwrap_or(4240);
+        let reqwest_client = self.reqwest_client.clone();
+        let udp_tracker_client = self.udp_tracker_client.clone();
+        let start = move |trackers: Vec<url::Url>| {
+            TrackerComms::start(
+                info_hash,
+                peer_id,
+                trackers.into_iter().collect(),
+                Box::new(tracker_rx_stats),
+                force_tracker_interval,
+                announce_port,
+                reqwest_client,
+                udp_tracker_client,
+            )
+        };
+        let tracker_rx = match self.resolver.clone() {
+            None => start(trackers),
+            Some(resolver) => Some(
+                futures::stream::once(
+                    async move { start(pin_udp_trackers(&resolver, trackers).await) },
+                )
+                .filter_map(std::future::ready)
+                .flatten()
+                .boxed(),
+            ),
+        };
 
         let initial_peers_rx = if initial_peers.is_empty() {
             None
