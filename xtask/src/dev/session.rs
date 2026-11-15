@@ -6,7 +6,21 @@ pub(super) fn command_id() -> String {
         .clone()
 }
 
+const RESOLVE_RETRY: Duration = Duration::from_millis(500);
+
+fn system_lookup(name: &str, port: u16) -> std::io::Result<Vec<SocketAddr>> {
+    (name, port).to_socket_addrs().map(Iterator::collect)
+}
+
 pub(super) fn resolve(host: &str) -> Result<SocketAddr, String> {
+    resolve_within(host, Duration::ZERO, system_lookup)
+}
+
+fn resolve_within(
+    host: &str,
+    patience: Duration,
+    mut lookup: impl FnMut(&str, u16) -> std::io::Result<Vec<SocketAddr>>,
+) -> Result<SocketAddr, String> {
     let host = alias(host);
     let host = host.as_str();
     let (name, port) = match host.rsplit_once(':') {
@@ -16,15 +30,26 @@ pub(super) fn resolve(host: &str) -> Result<SocketAddr, String> {
         ),
         None => (host, mio_dev::PORT),
     };
-    (name, port)
-        .to_socket_addrs()
-        .map_err(|e| {
-            format!(
-                "cannot find {host}: {e}. Is developer mode on? Pass --host with the machine's IP"
-            )
-        })?
-        .find(SocketAddr::is_ipv4)
-        .ok_or_else(|| format!("{host} has no IPv4 address"))
+    let started = std::time::Instant::now();
+    loop {
+        let found = lookup(name, port)
+            .map_err(|e| {
+                format!(
+                    "cannot find {host}: {e}. Is developer mode on? Pass --host with the machine's IP"
+                )
+            })
+            .and_then(|addrs| {
+                addrs
+                    .into_iter()
+                    .find(SocketAddr::is_ipv4)
+                    .ok_or_else(|| format!("{host} has no IPv4 address"))
+            });
+        let left = patience.saturating_sub(started.elapsed());
+        if found.is_ok() || left.is_zero() {
+            return found;
+        }
+        std::thread::sleep(left.min(RESOLVE_RETRY));
+    }
 }
 
 pub(super) fn io_error(host: &str, e: std::io::Error) -> String {
@@ -51,13 +76,21 @@ pub(super) struct Session {
 
 impl Session {
     pub(super) fn open(host: Option<String>, timeout: Option<Duration>) -> Result<Self, String> {
+        Self::open_within(host, timeout, Duration::ZERO)
+    }
+
+    fn open_within(
+        host: Option<String>,
+        timeout: Option<Duration>,
+        patience: Duration,
+    ) -> Result<Self, String> {
         let machines = load();
         if machines.is_empty() {
             return Err("this PC is not paired yet: run `cargo x dev pair [--host HOST]`".into());
         }
         let host = alias(&host.unwrap_or_else(|| default_host(&machines)));
         let client = Client {
-            addr: resolve(&host)?,
+            addr: resolve_within(&host, patience, system_lookup)?,
             pin: Pin::only(machines.iter().map(|m| m.fingerprint.clone()).collect()),
             tokens: machines
                 .iter()
@@ -116,6 +149,14 @@ pub(super) fn session(host: Option<String>, secs: u64) -> Result<Session, String
     Session::open(host, Some(Duration::from_secs(secs)))
 }
 
+pub(super) fn session_after_restart(
+    host: Option<String>,
+    secs: u64,
+    patience: Duration,
+) -> Result<Session, String> {
+    Session::open_within(host, Some(Duration::from_secs(secs)), patience)
+}
+
 pub(super) fn send_json(
     host: Option<String>,
     method: &str,
@@ -129,4 +170,56 @@ pub(super) fn send_json(
         serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn v4() -> SocketAddr {
+        "192.168.1.20:7878".parse().unwrap()
+    }
+
+    fn v6() -> SocketAddr {
+        "[fe80::1]:7878".parse().unwrap()
+    }
+
+    #[test]
+    fn a_one_shot_lookup_fails_on_the_first_empty_answer() {
+        let mut calls = 0;
+        let err = resolve_within("mio.local", Duration::ZERO, |_, _| {
+            calls += 1;
+            Ok(vec![v6()])
+        })
+        .unwrap_err();
+        assert_eq!(err, "mio.local has no IPv4 address");
+        assert_eq!(calls, 1);
+    }
+
+    #[test]
+    fn a_waiting_lookup_retries_until_mdns_answers() {
+        let mut calls = 0;
+        let addr = resolve_within("mio.local", Duration::from_secs(10), |name, port| {
+            calls += 1;
+            assert_eq!((name, port), ("mio.local", mio_dev::PORT));
+            match calls {
+                1 => Err(std::io::Error::other("no such host")),
+                2 => Ok(Vec::new()),
+                _ => Ok(vec![v6(), v4()]),
+            }
+        })
+        .unwrap();
+        assert_eq!(addr, v4());
+        assert_eq!(calls, 3);
+    }
+
+    #[test]
+    fn a_waiting_lookup_gives_up_with_the_last_reason() {
+        let err = resolve_within("mio.local:9000", Duration::from_millis(600), |_, port| {
+            assert_eq!(port, 9000);
+            Ok(Vec::new())
+        })
+        .unwrap_err();
+        assert_eq!(err, "mio.local:9000 has no IPv4 address");
+    }
 }

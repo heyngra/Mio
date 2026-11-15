@@ -107,12 +107,15 @@ impl App {
         }
     }
 
+    pub(super) fn set_previous(&mut self, previous: Option<mio_update::Previous>) {
+        let setting = self.store.setting(PREVIOUS_SETTING).ok().flatten();
+        self.releases.previous =
+            previous.map(|p| crate::updates::previous_label(&p.version, setting.as_deref()));
+        self.refresh_releases();
+    }
+
     pub(super) fn releases_trial(&mut self, running: bool) {
         self.releases.trial = running;
-        self.releases.previous = running
-            .then(|| self.store.setting(PREVIOUS_SETTING).ok().flatten())
-            .flatten()
-            .map(|s| crate::updates::previous_text(&s));
         if !running && self.prefs.update_download && self.releases.phase == Phase::Found {
             self.start_download();
         }
@@ -230,6 +233,7 @@ impl App {
         }
         self.releases.stage = Some(stage);
         self.save_stage();
+        self.releases.previous = None;
         self.releases.phase = Phase::Downloading;
         self.releases.rate.reset();
         let stop = Arc::new(AtomicBool::new(false));
@@ -535,7 +539,7 @@ impl App {
     fn roll_back(&mut self) {
         self.save_before_power();
         std::thread::spawn(|| {
-            let result = mio_update::reject_trial();
+            let result = mio_update::roll_back();
             post(move |app| match result {
                 Ok(()) => app.handle(Action::Power(Power::Reboot)),
                 Err(e) => app.push_toast(

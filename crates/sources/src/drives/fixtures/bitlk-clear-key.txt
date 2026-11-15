@@ -1,0 +1,19 @@
+Info for BITLK device /dev/nvme0n1p3.
+Version:      	2
+GUID:         	5e2c8a1f-3d4b-4c9e-9a7f-0b1c2d3e4f50
+Sector size:  	512 [bytes]
+Volume size:  	254406885376 [bytes]
+Created:      	Tue Mar  4 09:12:44 2025
+Description:  	DESKTOP-7Q3K2LM C: 04.03.2025
+Cipher name:  	aes
+Cipher mode:  	xts-plain64
+Cipher key:   	128 bits
+
+Keyslots:
+ 0: VMK
+	GUID:       	0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+	Protection: 	VMK protected with clear key
+	Salt:       	00000000000000000000000000000000
+	Key data size:	44 [bytes]
+ 1: FVEK
+	Key data size:	44 [bytes]

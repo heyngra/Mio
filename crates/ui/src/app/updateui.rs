@@ -55,25 +55,35 @@ pub(super) fn backup_before_update(mount: Option<PathBuf>) -> anyhow::Result<()>
     }
 }
 
+fn post_previous() {
+    match mio_update::previous() {
+        Ok(previous) => post(move |app| app.set_previous(previous)),
+        Err(e) => eprintln!("mio: cannot read the previous version: {e:#}"),
+    }
+}
+
 impl App {
     pub(super) fn check_boot(&mut self) {
         if !cfg!(target_os = "linux") {
             return;
         }
-        std::thread::spawn(|| match mio_update::check_boot() {
-            Ok(Trial::Running) => post(App::trial_started),
-            Ok(Trial::FellBack) => match mio_update::forget_failed_trial() {
-                Ok(()) => post(|app| {
-                    app.push_toast(
-                        Toast::new(Kind::Warn, "rotate-ccw", "The update did not start")
-                            .body("Back on the previous version")
-                            .logged(),
-                    )
-                }),
-                Err(e) => eprintln!("mio: cannot clear the failed update: {e:#}"),
-            },
-            Ok(Trial::None | Trial::Rejected) => {}
-            Err(e) => eprintln!("mio: cannot check the boot slot: {e:#}"),
+        std::thread::spawn(|| {
+            match mio_update::check_boot() {
+                Ok(Trial::Running) => post(App::trial_started),
+                Ok(Trial::FellBack) => match mio_update::forget_failed_trial() {
+                    Ok(()) => post(|app| {
+                        app.push_toast(
+                            Toast::new(Kind::Warn, "rotate-ccw", "The update did not start")
+                                .body("Back on the previous version")
+                                .logged(),
+                        )
+                    }),
+                    Err(e) => eprintln!("mio: cannot clear the failed update: {e:#}"),
+                },
+                Ok(Trial::None | Trial::Rejected) => {}
+                Err(e) => eprintln!("mio: cannot check the boot slot: {e:#}"),
+            }
+            post_previous();
         });
     }
 
@@ -105,6 +115,7 @@ impl App {
                 status.set(RemoteState::Kept);
                 eprintln!("mio: this update is kept");
                 post(|app| app.releases_trial(false));
+                post_previous();
             }
             Err(e) => eprintln!("mio: cannot keep this update: {e:#}"),
         });

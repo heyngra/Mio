@@ -79,19 +79,21 @@ impl App {
                         place.detail.as_str().into()
                     },
                     progress: place.used.unwrap_or(-1.0),
-                    tag: if place.locked {
+                    tag: if place.unsupported {
+                        SharedString::from("Not supported")
+                    } else if place.locked {
                         SharedString::from("Locked")
                     } else if readonly {
                         SharedString::from("Read-only")
                     } else {
                         SharedString::new()
                     },
-                    tag_kind: if place.locked {
+                    tag_kind: if place.locked && !place.unsupported {
                         SharedString::from("warn")
                     } else {
                         SharedString::new()
                     },
-                    tag_icon: if place.locked {
+                    tag_icon: if place.locked && !place.unsupported {
                         icon("lock")
                     } else {
                         Default::default()
@@ -323,6 +325,9 @@ impl App {
             }
             return;
         };
+        if place.unsupported {
+            return;
+        }
         if place.locked {
             let place = place.clone();
             self.open_unlock(&place);
@@ -484,6 +489,7 @@ impl App {
                 name,
                 path: folder,
                 locked: false,
+                unsupported: false,
                 detail: String::new(),
                 used: None,
             });

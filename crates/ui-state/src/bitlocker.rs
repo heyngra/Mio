@@ -155,6 +155,8 @@ impl UnlockForm {
             (None, _) => "",
             (Some(UnlockError::WrongKey), Mode::Password) => "Wrong password",
             (Some(UnlockError::WrongKey), Mode::RecoveryKey) => "Wrong recovery key",
+            (Some(UnlockError::Unsupported), _) => "Not supported",
+            (Some(UnlockError::Unmountable), _) => "Cannot mount this drive",
             (Some(UnlockError::Unreadable), _) => "Cannot read this drive",
         }
     }
@@ -287,6 +289,10 @@ mod tests {
         assert_eq!(form.error_text(), "Wrong recovery key");
         form.failed(UnlockError::Unreadable);
         assert_eq!(form.error_text(), "Cannot read this drive");
+        form.failed(UnlockError::Unsupported);
+        assert_eq!(form.error_text(), "Not supported");
+        form.failed(UnlockError::Unmountable);
+        assert_eq!(form.error_text(), "Cannot mount this drive");
         form.type_key(Key::Char('1'));
         assert_eq!(form.error, None);
     }

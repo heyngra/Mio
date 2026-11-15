@@ -8,11 +8,16 @@ use super::Popup;
 use crate::input::{Input, Key};
 use crate::nav::ListNav;
 use crate::screen::{Action, Screen};
-use crate::sleep::{CHOICES, CardChoice};
+use crate::sleep::{CHOICES, CardChoice, SleepTimer};
 use crate::{Player, SleepRow, fmt};
 
 const CARD_TICK: Duration = Duration::from_secs(1);
 const LABEL_SLACK: Duration = Duration::from_millis(20);
+const SAVED: &str = "/run/mio/sleep-timer";
+
+fn unix_now() -> u64 {
+    mio_util::time::unix_now().max(0) as u64
+}
 
 impl App {
     fn episode_left(&self) -> Option<Duration> {
@@ -45,8 +50,30 @@ impl App {
         self.retime();
     }
 
+    pub(crate) fn restore_sleep(&mut self) {
+        let Ok(saved) = std::fs::read_to_string(SAVED) else {
+            return;
+        };
+        self.live.sleep = SleepTimer::restore(&saved, Instant::now(), unix_now());
+        self.arm_sleep();
+    }
+
+    fn save_sleep(&self) {
+        let _ = match self.live.sleep.saved(Instant::now(), unix_now()) {
+            Some(text) => std::fs::write(SAVED, text),
+            None => std::fs::remove_file(SAVED),
+        };
+    }
+
     pub(crate) fn sleep_pick(&mut self, choice: usize) {
         self.live.sleep.pick(choice, Instant::now());
+        self.arm_sleep();
+        self.sync_status();
+        self.close_popup();
+    }
+
+    fn arm_sleep(&mut self) {
+        self.save_sleep();
         match self.live.sleep.until_deadline(Instant::now()) {
             Some(wait) => self
                 .live
@@ -56,8 +83,6 @@ impl App {
                 }),
             None => self.live.sleep_timer.stop(),
         }
-        self.sync_status();
-        self.close_popup();
     }
 
     pub(crate) fn arm_sleep_label(&mut self) {
@@ -82,8 +107,13 @@ impl App {
     }
 
     fn sleep_due(&mut self) {
-        if self.live.sleep.active() && !self.live.sleep.ends_with_episode() {
+        if !self.live.sleep.active() || self.live.sleep.ends_with_episode() {
+            return;
+        }
+        if self.screen == Screen::Player {
             self.go_to_sleep();
+        } else {
+            self.sleep_now();
         }
     }
 
@@ -97,6 +127,7 @@ impl App {
         self.player.set_pause(true);
         self.save_progress(ended);
         self.live.sleep.start_card(Instant::now());
+        self.save_sleep();
         self.live.sleep_timer.stop();
         self.live.sleep_label_timer.stop();
         self.view.popup = None;
@@ -135,6 +166,7 @@ impl App {
 
     pub(crate) fn clear_sleep(&mut self) {
         self.live.sleep.clear();
+        self.save_sleep();
         self.live.sleep_timer.stop();
         self.live.sleep_label_timer.stop();
         self.live.sleep_card_timer.stop();

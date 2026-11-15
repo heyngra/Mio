@@ -18,6 +18,7 @@ pub struct Place {
     pub name: String,
     pub path: PathBuf,
     pub locked: bool,
+    pub unsupported: bool,
     pub detail: String,
     pub used: Option<f32>,
 }
@@ -28,6 +29,7 @@ impl Place {
             name: name.into(),
             path,
             locked: false,
+            unsupported: false,
             detail: String::new(),
             used: None,
         }
@@ -141,6 +143,8 @@ pub fn saved_data_usage(dir: &Path) -> (u64, Option<f32>) {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnlockError {
     WrongKey,
+    Unsupported,
+    Unmountable,
     Unreadable,
 }
 

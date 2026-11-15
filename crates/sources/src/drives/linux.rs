@@ -1,8 +1,9 @@
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 
 use anyhow::{Context, Result, bail};
 
@@ -12,14 +13,20 @@ use mio_util::mountinfo::Mount;
 use super::lsblk::{self, BlockDev};
 use super::select::{
     BootSector, MountSpec, boot_sector, holds_windows, is_host_efi_partition,
-    is_recovery_partition, locked_place, mount_spec, open_failure, select_locked, select_mountable,
-    unique_dir_name,
+    is_recovery_partition, locked_place, mount_spec, open_failure, protectors, select_locked,
+    select_mountable, unique_dir_name,
 };
 use super::{MOUNT_ROOT, Place, UnlockError, filesystem_name};
 
 const MAPPER_DIR: &str = "/dev/mapper/";
 const MAPPER_PREFIX: &str = "mio-bitlk-";
 const CLEAR_KEY_PROBE: &str = "\n";
+
+static UNSUPPORTED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+fn unsupported() -> std::sync::MutexGuard<'static, BTreeSet<String>> {
+    UNSUPPORTED.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 fn read_boot_sector(device: &str) -> BootSector {
     use std::io::Read;
@@ -39,11 +46,12 @@ fn cryptsetup(args: &[&str]) -> bool {
         .is_ok_and(|s| s.success())
 }
 
-fn has_clear_key(device: &str) -> bool {
+fn bitlk_dump(device: &str) -> String {
     Command::new("cryptsetup")
         .args(["bitlkDump", device])
         .output()
-        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("clear key"))
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default()
 }
 
 fn mapper_name(device: &Path) -> Option<String> {
@@ -77,13 +85,15 @@ fn open_bitlocker(device: &Path, key: &str) -> Result<(), UnlockError> {
     if output.status.success() {
         return Ok(());
     }
-    eprintln!(
-        "mio-sources: cannot open {path}: {}",
-        String::from_utf8_lossy(&output.stderr).trim()
-    );
-    Err(open_failure(output.status.code(), || {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    eprintln!("mio-sources: cannot open {path}: {}", stderr.trim());
+    let error = open_failure(output.status.code(), &stderr, || {
         cryptsetup(&["isBitlk", path])
-    }))
+    });
+    if error == UnlockError::Unsupported {
+        unsupported().insert(path.to_owned());
+    }
+    Err(error)
 }
 
 fn mapper_of(mount: &Path) -> Option<String> {
@@ -120,7 +130,7 @@ pub(super) fn unlock(device: &Path, key: &str) -> Result<(), UnlockError> {
         return Ok(());
     }
     cryptsetup(&["close", &mapper]);
-    Err(UnlockError::Unreadable)
+    Err(UnlockError::Unmountable)
 }
 
 pub(super) fn lock(mount: &Path) -> Result<()> {
@@ -140,11 +150,21 @@ pub(super) fn lock(mount: &Path) -> Result<()> {
 }
 
 pub(super) fn mount_all() -> Result<Vec<Place>> {
-    for dev in select_locked(&lsblk::read()?) {
-        if read_boot_sector(&dev.path) == BootSector::Ntfs || !has_clear_key(&dev.path) {
+    let devs = lsblk::read()?;
+    let locked: Vec<&BlockDev> = select_locked(&devs)
+        .into_iter()
+        .filter(|dev| read_boot_sector(&dev.path) != BootSector::Ntfs)
+        .collect();
+    unsupported().retain(|path| locked.iter().any(|d| &d.path == path));
+    for dev in locked {
+        let Some(keys) = protectors(&bitlk_dump(&dev.path)) else {
+            continue;
+        };
+        if !keys.clear_key && !keys.takes_key {
+            unsupported().insert(dev.path.clone());
             continue;
         }
-        if open_bitlocker(Path::new(&dev.path), CLEAR_KEY_PROBE).is_err() {
+        if keys.clear_key && open_bitlocker(Path::new(&dev.path), CLEAR_KEY_PROBE).is_err() {
             eprintln!("mio-sources: {} stays locked", dev.path);
         }
     }
@@ -223,6 +243,7 @@ fn mounted_place(dev: &BlockDev, dir_name: String, dir: std::path::PathBuf) -> P
         name,
         path: dir,
         locked: false,
+        unsupported: false,
         detail: parts.join(" · "),
         used: usage.map(|(size, free)| (1.0 - free as f32 / size as f32).clamp(0.0, 1.0)),
     }
@@ -278,9 +299,10 @@ pub(super) fn describe(places: &mut Vec<Place>, mounts: &[Mount], devs: &[BlockD
 }
 
 pub(super) fn locked(devs: &[BlockDev]) -> Vec<Place> {
+    let unsupported = unsupported();
     select_locked(devs)
         .into_iter()
         .filter(|d| read_boot_sector(&d.path) != BootSector::Ntfs)
-        .map(|d| locked_place(d, holds_windows(d, devs)))
+        .map(|d| locked_place(d, holds_windows(d, devs), unsupported.contains(&d.path)))
         .collect()
 }
