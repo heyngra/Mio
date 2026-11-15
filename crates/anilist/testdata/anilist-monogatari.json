@@ -1,0 +1,1347 @@
+{
+ "titles": [
+  "Bakemonogatari",
+  "Kizumonogatari",
+  "Nisemonogatari",
+  "Kabukimonogatari",
+  "Hanamonogatari",
+  "Otorimonogatari",
+  "Onimonogatari",
+  "Koimonogatari",
+  "Tsukimonogatari",
+  "Koyomimonogatari",
+  "Nekomonogatari",
+  "Owarimonogatari",
+  "Owarimonogatari season 2",
+  "Zoku Owarimonogatari",
+  "Monogatari Series",
+  "Nekomonogatari (Black)",
+  "Monogatari Series Second Season"
+ ],
+ "search": {
+  "data": {
+   "q0": {
+    "media": [
+     {
+      "id": 5081,
+      "format": "TV",
+      "episodes": 15,
+      "seasonYear": 2009,
+      "title": {
+       "romaji": "Bakemonogatari",
+       "english": "Bakemonogatari",
+       "native": "化物語"
+      },
+      "synonyms": [
+       "Monster Tale",
+       "化物语",
+       "ปกรณัมของเหล่าภูต",
+       "Monogatari"
+      ],
+      "relations": {
+       "edges": [
+        {
+         "relationType": "PREQUEL",
+         "node": {
+          "id": 15689,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "SEQUEL",
+         "node": {
+          "id": 11597,
+          "type": "ANIME"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "id": 143663,
+      "format": "SPECIAL",
+      "episodes": 1,
+      "seasonYear": null,
+      "title": {
+       "romaji": "Bakemonogatari PV",
+       "english": null,
+       "native": "化物語 PV"
+      },
+      "synonyms": [
+       "漫画 化物語 シャフト制作特別PV",
+       "Bakemonogatari Special PV"
+      ],
+      "relations": {
+       "edges": []
+      }
+     }
+    ]
+   },
+   "q1": {
+    "media": [
+     {
+      "id": 181970,
+      "format": "MOVIE",
+      "episodes": 1,
+      "seasonYear": 2024,
+      "title": {
+       "romaji": "Kizumonogatari: Koyomi Vamp",
+       "english": "KIZUMONOGATARI -Koyomi Vamp-",
+       "native": "傷物語 -こよみヴァンプ-"
+      },
+      "synonyms": [
+       "Wound Tale: Koyomi Vamp "
+      ],
+      "relations": {
+       "edges": [
+        {
+         "relationType": "PARENT",
+         "node": {
+          "id": 9260,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "PARENT",
+         "node": {
+          "id": 21399,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "PARENT",
+         "node": {
+          "id": 21400,
+          "type": "ANIME"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "id": 9260,
+      "format": "MOVIE",
+      "episodes": 1,
+      "seasonYear": 2016,
+      "title": {
+       "romaji": "Kizumonogatari I: Tekketsu-hen",
+       "english": "Kizumonogatari Part 1: Tekketsu",
+       "native": "傷物語〈Ⅰ鉄血篇〉"
+      },
+      "synonyms": [
+       "Wound Tale 1: Iron Blood"
+      ],
+      "relations": {
+       "edges": [
+        {
+         "relationType": "SEQUEL",
+         "node": {
+          "id": 21399,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "SUMMARY",
+         "node": {
+          "id": 181970,
+          "type": "ANIME"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "id": 21400,
+      "format": "MOVIE",
+      "episodes": 1,
+      "seasonYear": 2017,
+      "title": {
+       "romaji": "Kizumonogatari III: Reiketsu-hen",
+       "english": "Kizumonogatari Part 3: Reiketsu",
+       "native": "傷物語〈Ⅲ冷血篇〉"
+      },
+      "synonyms": [
+       "Wound Tale 3: Cold Blood"
+      ],
+      "relations": {
+       "edges": [
+        {
+         "relationType": "PREQUEL",
+         "node": {
+          "id": 21399,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "SEQUEL",
+         "node": {
+          "id": 15689,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "SUMMARY",
+         "node": {
+          "id": 181970,
+          "type": "ANIME"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "id": 21399,
+      "format": "MOVIE",
+      "episodes": 1,
+      "seasonYear": 2016,
+      "title": {
+       "romaji": "Kizumonogatari II: Nekketsu-hen",
+       "english": "Kizumonogatari Part 2: Nekketsu",
+       "native": "傷物語〈Ⅱ熱血篇〉"
+      },
+      "synonyms": [
+       "Wound Tale 2: Hot Blood"
+      ],
+      "relations": {
+       "edges": [
+        {
+         "relationType": "PREQUEL",
+         "node": {
+          "id": 9260,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "SEQUEL",
+         "node": {
+          "id": 21400,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "SUMMARY",
+         "node": {
+          "id": 181970,
+          "type": "ANIME"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "q2": {
+    "media": [
+     {
+      "id": 11597,
+      "format": "TV",
+      "episodes": 11,
+      "seasonYear": 2012,
+      "title": {
+       "romaji": "Nisemonogatari",
+       "english": "Nisemonogatari",
+       "native": "偽物語"
+      },
+      "synonyms": [
+       "Fake Tale",
+       "Истории подделок",
+       "ปกรณัมของเทียม"
+      ],
+      "relations": {
+       "edges": [
+        {
+         "relationType": "PREQUEL",
+         "node": {
+          "id": 5081,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "SEQUEL",
+         "node": {
+          "id": 17074,
+          "type": "ANIME"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "q3": {
+    "media": [
+     {
+      "id": 17074,
+      "format": "TV",
+      "episodes": 26,
+      "seasonYear": 2013,
+      "title": {
+       "romaji": "Monogatari Series: Second Season",
+       "english": "Monogatari Series Second Season",
+       "native": "〈物語〉シリーズ セカンドシーズン"
+      },
+      "synonyms": [
+       "Nekomonogatari White",
+       "Kabukimonogatari",
+       "Otorimonogatari",
+       "Onimonogatari",
+       "Koimonogatari"
+      ],
+      "relations": {
+       "edges": [
+        {
+         "relationType": "PREQUEL",
+         "node": {
+          "id": 11597,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "SEQUEL",
+         "node": {
+          "id": 21262,
+          "type": "ANIME"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "q4": {
+    "media": [
+     {
+      "id": 20593,
+      "format": "TV",
+      "episodes": 5,
+      "seasonYear": 2014,
+      "title": {
+       "romaji": "Hanamonogatari",
+       "english": "Hanamonogatari",
+       "native": "花物語"
+      },
+      "synonyms": [
+       "Monogatari Series Second Season +α",
+       "ปกรณัมแห่งบุปผา"
+      ],
+      "relations": {
+       "edges": [
+        {
+         "relationType": "PREQUEL",
+         "node": {
+          "id": 100815,
+          "type": "ANIME"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "q5": {
+    "media": [
+     {
+      "id": 17074,
+      "format": "TV",
+      "episodes": 26,
+      "seasonYear": 2013,
+      "title": {
+       "romaji": "Monogatari Series: Second Season",
+       "english": "Monogatari Series Second Season",
+       "native": "〈物語〉シリーズ セカンドシーズン"
+      },
+      "synonyms": [
+       "Nekomonogatari White",
+       "Kabukimonogatari",
+       "Otorimonogatari",
+       "Onimonogatari",
+       "Koimonogatari"
+      ],
+      "relations": {
+       "edges": [
+        {
+         "relationType": "PREQUEL",
+         "node": {
+          "id": 11597,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "SEQUEL",
+         "node": {
+          "id": 21262,
+          "type": "ANIME"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "q6": {
+    "media": [
+     {
+      "id": 17074,
+      "format": "TV",
+      "episodes": 26,
+      "seasonYear": 2013,
+      "title": {
+       "romaji": "Monogatari Series: Second Season",
+       "english": "Monogatari Series Second Season",
+       "native": "〈物語〉シリーズ セカンドシーズン"
+      },
+      "synonyms": [
+       "Nekomonogatari White",
+       "Kabukimonogatari",
+       "Otorimonogatari",
+       "Onimonogatari",
+       "Koimonogatari"
+      ],
+      "relations": {
+       "edges": [
+        {
+         "relationType": "PREQUEL",
+         "node": {
+          "id": 11597,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "SEQUEL",
+         "node": {
+          "id": 21262,
+          "type": "ANIME"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "q7": {
+    "media": [
+     {
+      "id": 17074,
+      "format": "TV",
+      "episodes": 26,
+      "seasonYear": 2013,
+      "title": {
+       "romaji": "Monogatari Series: Second Season",
+       "english": "Monogatari Series Second Season",
+       "native": "〈物語〉シリーズ セカンドシーズン"
+      },
+      "synonyms": [
+       "Nekomonogatari White",
+       "Kabukimonogatari",
+       "Otorimonogatari",
+       "Onimonogatari",
+       "Koimonogatari"
+      ],
+      "relations": {
+       "edges": [
+        {
+         "relationType": "PREQUEL",
+         "node": {
+          "id": 11597,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "SEQUEL",
+         "node": {
+          "id": 21262,
+          "type": "ANIME"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "id": 106495,
+      "format": "ONA",
+      "episodes": 1,
+      "seasonYear": 2015,
+      "title": {
+       "romaji": "Nisekoimonogatari",
+       "english": "Nisekoimonogatari",
+       "native": "ニセコイモノガタリ"
+      },
+      "synonyms": [],
+      "relations": {
+       "edges": [
+        {
+         "relationType": "PARENT",
+         "node": {
+          "id": 18897,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "PARENT",
+         "node": {
+          "id": 5081,
+          "type": "ANIME"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "q8": {
+    "media": [
+     {
+      "id": 20918,
+      "format": "TV",
+      "episodes": 4,
+      "seasonYear": 2014,
+      "title": {
+       "romaji": "Tsukimonogatari",
+       "english": "Tsukimonogatari",
+       "native": "憑物語"
+      },
+      "synonyms": [
+       "Possession Tale"
+      ],
+      "relations": {
+       "edges": [
+        {
+         "relationType": "SEQUEL",
+         "node": {
+          "id": 21745,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "PREQUEL",
+         "node": {
+          "id": 21262,
+          "type": "ANIME"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "q9": {
+    "media": [
+     {
+      "id": 21520,
+      "format": "ONA",
+      "episodes": 12,
+      "seasonYear": 2016,
+      "title": {
+       "romaji": "Koyomimonogatari",
+       "english": "Koyomimonogatari",
+       "native": "暦物語"
+      },
+      "synonyms": [
+       "Calendar Tale"
+      ],
+      "relations": {
+       "edges": [
+        {
+         "relationType": "PARENT",
+         "node": {
+          "id": 5081,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "PARENT",
+         "node": {
+          "id": 11597,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "PARENT",
+         "node": {
+          "id": 17074,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "PARENT",
+         "node": {
+          "id": 20918,
+          "type": "ANIME"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "q10": {
+    "media": [
+     {
+      "id": 17074,
+      "format": "TV",
+      "episodes": 26,
+      "seasonYear": 2013,
+      "title": {
+       "romaji": "Monogatari Series: Second Season",
+       "english": "Monogatari Series Second Season",
+       "native": "〈物語〉シリーズ セカンドシーズン"
+      },
+      "synonyms": [
+       "Nekomonogatari White",
+       "Kabukimonogatari",
+       "Otorimonogatari",
+       "Onimonogatari",
+       "Koimonogatari"
+      ],
+      "relations": {
+       "edges": [
+        {
+         "relationType": "PREQUEL",
+         "node": {
+          "id": 11597,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "SEQUEL",
+         "node": {
+          "id": 21262,
+          "type": "ANIME"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "id": 15689,
+      "format": "TV",
+      "episodes": 4,
+      "seasonYear": 2012,
+      "title": {
+       "romaji": "Nekomonogatari (Kuro)",
+       "english": "Nekomonogatari Black",
+       "native": "猫物語（黒）"
+      },
+      "synonyms": [],
+      "relations": {
+       "edges": [
+        {
+         "relationType": "SEQUEL",
+         "node": {
+          "id": 5081,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "PREQUEL",
+         "node": {
+          "id": 21400,
+          "type": "ANIME"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "q11": {
+    "media": [
+     {
+      "id": 21262,
+      "format": "TV",
+      "episodes": 12,
+      "seasonYear": 2015,
+      "title": {
+       "romaji": "Owarimonogatari",
+       "english": "Owarimonogatari",
+       "native": "終物語"
+      },
+      "synonyms": [
+       "End Tale"
+      ],
+      "relations": {
+       "edges": [
+        {
+         "relationType": "PREQUEL",
+         "node": {
+          "id": 17074,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "SEQUEL",
+         "node": {
+          "id": 20918,
+          "type": "ANIME"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "id": 21745,
+      "format": "TV",
+      "episodes": 7,
+      "seasonYear": 2017,
+      "title": {
+       "romaji": "Owarimonogatari (Ge)",
+       "english": "Owarimonogatari Second Season",
+       "native": "終物語（下）"
+      },
+      "synonyms": [
+       "Owarimonogatari 2",
+       "End Tale"
+      ],
+      "relations": {
+       "edges": [
+        {
+         "relationType": "SEQUEL",
+         "node": {
+          "id": 100815,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "PREQUEL",
+         "node": {
+          "id": 20918,
+          "type": "ANIME"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "id": 100815,
+      "format": "OVA",
+      "episodes": 6,
+      "seasonYear": 2019,
+      "title": {
+       "romaji": "Zoku Owarimonogatari",
+       "english": "Zoku Owarimonogatari",
+       "native": "続・終物語"
+      },
+      "synonyms": [
+       "Continued End Tale"
+      ],
+      "relations": {
+       "edges": [
+        {
+         "relationType": "SEQUEL",
+         "node": {
+          "id": 20593,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "PREQUEL",
+         "node": {
+          "id": 21745,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "SEQUEL",
+         "node": {
+          "id": 173533,
+          "type": "ANIME"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "q12": {
+    "media": [
+     {
+      "id": 21745,
+      "format": "TV",
+      "episodes": 7,
+      "seasonYear": 2017,
+      "title": {
+       "romaji": "Owarimonogatari (Ge)",
+       "english": "Owarimonogatari Second Season",
+       "native": "終物語（下）"
+      },
+      "synonyms": [
+       "Owarimonogatari 2",
+       "End Tale"
+      ],
+      "relations": {
+       "edges": [
+        {
+         "relationType": "SEQUEL",
+         "node": {
+          "id": 100815,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "PREQUEL",
+         "node": {
+          "id": 20918,
+          "type": "ANIME"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "q13": {
+    "media": [
+     {
+      "id": 100815,
+      "format": "OVA",
+      "episodes": 6,
+      "seasonYear": 2019,
+      "title": {
+       "romaji": "Zoku Owarimonogatari",
+       "english": "Zoku Owarimonogatari",
+       "native": "続・終物語"
+      },
+      "synonyms": [
+       "Continued End Tale"
+      ],
+      "relations": {
+       "edges": [
+        {
+         "relationType": "SEQUEL",
+         "node": {
+          "id": 20593,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "PREQUEL",
+         "node": {
+          "id": 21745,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "SEQUEL",
+         "node": {
+          "id": 173533,
+          "type": "ANIME"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "q14": {
+    "media": [
+     {
+      "id": 17074,
+      "format": "TV",
+      "episodes": 26,
+      "seasonYear": 2013,
+      "title": {
+       "romaji": "Monogatari Series: Second Season",
+       "english": "Monogatari Series Second Season",
+       "native": "〈物語〉シリーズ セカンドシーズン"
+      },
+      "synonyms": [
+       "Nekomonogatari White",
+       "Kabukimonogatari",
+       "Otorimonogatari",
+       "Onimonogatari",
+       "Koimonogatari"
+      ],
+      "relations": {
+       "edges": [
+        {
+         "relationType": "PREQUEL",
+         "node": {
+          "id": 11597,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "SEQUEL",
+         "node": {
+          "id": 21262,
+          "type": "ANIME"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "id": 20593,
+      "format": "TV",
+      "episodes": 5,
+      "seasonYear": 2014,
+      "title": {
+       "romaji": "Hanamonogatari",
+       "english": "Hanamonogatari",
+       "native": "花物語"
+      },
+      "synonyms": [
+       "Monogatari Series Second Season +α",
+       "ปกรณัมแห่งบุปผา"
+      ],
+      "relations": {
+       "edges": [
+        {
+         "relationType": "PREQUEL",
+         "node": {
+          "id": 100815,
+          "type": "ANIME"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "id": 173533,
+      "format": "ONA",
+      "episodes": 14,
+      "seasonYear": 2024,
+      "title": {
+       "romaji": "Monogatari Series: Off & Monster Season",
+       "english": "MONOGATARI Series: OFF & MONSTER Season",
+       "native": "〈物語〉シリーズ オフ&モンスターシーズン"
+      },
+      "synonyms": [
+       "Orokamonogatari",
+       "Nademonogatari",
+       "Wazamonogatari",
+       "Shinobumonogatari"
+      ],
+      "relations": {
+       "edges": [
+        {
+         "relationType": "PREQUEL",
+         "node": {
+          "id": 100815,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "SEQUEL",
+         "node": {
+          "id": 195448,
+          "type": "ANIME"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "id": 195448,
+      "format": null,
+      "episodes": null,
+      "seasonYear": null,
+      "title": {
+       "romaji": "MONOGATARI Series: OFF & MONSTER Season Wazamonogatari: Karen Ogre",
+       "english": null,
+       "native": "〈物語〉シリーズ オフ&モンスターシーズン 業物語 かれんオウガ"
+      },
+      "synonyms": [],
+      "relations": {
+       "edges": [
+        {
+         "relationType": "PREQUEL",
+         "node": {
+          "id": 173533,
+          "type": "ANIME"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "id": 180332,
+      "format": "SPECIAL",
+      "episodes": 1,
+      "seasonYear": 2024,
+      "title": {
+       "romaji": "Monogatari Series: Off & Monster Season - Zankoku Douwa: Utsukushi-hime",
+       "english": "MONOGATARI Series: OFF & MONSTER Season - A Cruel Fairy Tale: The Beautiful Princess",
+       "native": "〈物語〉シリーズ オフ&モンスターシーズン 残酷童話 うつくし姫"
+      },
+      "synonyms": [
+       "MONOGATARI Series: OFF & MONSTER Season Episode 6.5",
+       "〈物語〉シリーズ オフ&モンスターシーズン EX",
+       "Monogatari Series: Off & Monster Season - The Princess Beauty",
+       "Wazamonogatari"
+      ],
+      "relations": {
+       "edges": [
+        {
+         "relationType": "PARENT",
+         "node": {
+          "id": 173533,
+          "type": "ANIME"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "id": 5081,
+      "format": "TV",
+      "episodes": 15,
+      "seasonYear": 2009,
+      "title": {
+       "romaji": "Bakemonogatari",
+       "english": "Bakemonogatari",
+       "native": "化物語"
+      },
+      "synonyms": [
+       "Monster Tale",
+       "化物语",
+       "ปกรณัมของเหล่าภูต",
+       "Monogatari"
+      ],
+      "relations": {
+       "edges": [
+        {
+         "relationType": "PREQUEL",
+         "node": {
+          "id": 15689,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "SEQUEL",
+         "node": {
+          "id": 11597,
+          "type": "ANIME"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "id": 6129,
+      "format": "TV",
+      "episodes": 12,
+      "seasonYear": 2009,
+      "title": {
+       "romaji": "Umi Monogatari: Anata ga Ite Kureta Koto",
+       "english": "Umi Monogatari",
+       "native": "うみものがたり　～あなたがいてくれたコト～"
+      },
+      "synonyms": [
+       "Umimonogatari Anata ga Itekuretakoto",
+       "Sea Story"
+      ],
+      "relations": {
+       "edges": [
+        {
+         "relationType": "SEQUEL",
+         "node": {
+          "id": 6883,
+          "type": "ANIME"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "id": 10014,
+      "format": "TV",
+      "episodes": 13,
+      "seasonYear": 2011,
+      "title": {
+       "romaji": "Shouwa Monogatari",
+       "english": null,
+       "native": "昭和物語 TV"
+      },
+      "synonyms": [
+       "Showa Monogatari TV"
+      ],
+      "relations": {
+       "edges": [
+        {
+         "relationType": "SUMMARY",
+         "node": {
+          "id": 10013,
+          "type": "ANIME"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "q15": {
+    "media": [
+     {
+      "id": 15689,
+      "format": "TV",
+      "episodes": 4,
+      "seasonYear": 2012,
+      "title": {
+       "romaji": "Nekomonogatari (Kuro)",
+       "english": "Nekomonogatari Black",
+       "native": "猫物語（黒）"
+      },
+      "synonyms": [],
+      "relations": {
+       "edges": [
+        {
+         "relationType": "SEQUEL",
+         "node": {
+          "id": 5081,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "PREQUEL",
+         "node": {
+          "id": 21400,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "ADAPTATION",
+         "node": {
+          "id": 143704,
+          "type": "MANGA"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "q16": {
+    "media": [
+     {
+      "id": 17074,
+      "format": "TV",
+      "episodes": 26,
+      "seasonYear": 2013,
+      "title": {
+       "romaji": "Monogatari Series: Second Season",
+       "english": "Monogatari Series Second Season",
+       "native": "〈物語〉シリーズ セカンドシーズン"
+      },
+      "synonyms": [
+       "Nekomonogatari White",
+       "Kabukimonogatari",
+       "Otorimonogatari",
+       "Onimonogatari",
+       "Koimonogatari"
+      ],
+      "relations": {
+       "edges": [
+        {
+         "relationType": "PREQUEL",
+         "node": {
+          "id": 11597,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "ADAPTATION",
+         "node": {
+          "id": 53751,
+          "type": "MANGA"
+         }
+        },
+        {
+         "relationType": "SIDE_STORY",
+         "node": {
+          "id": 21520,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "SIDE_STORY",
+         "node": {
+          "id": 104434,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "SEQUEL",
+         "node": {
+          "id": 21262,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "ADAPTATION",
+         "node": {
+          "id": 143720,
+          "type": "MANGA"
+         }
+        },
+        {
+         "relationType": "ADAPTATION",
+         "node": {
+          "id": 143722,
+          "type": "MANGA"
+         }
+        },
+        {
+         "relationType": "ADAPTATION",
+         "node": {
+          "id": 143724,
+          "type": "MANGA"
+         }
+        },
+        {
+         "relationType": "ADAPTATION",
+         "node": {
+          "id": 143726,
+          "type": "MANGA"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "id": 20593,
+      "format": "TV",
+      "episodes": 5,
+      "seasonYear": 2014,
+      "title": {
+       "romaji": "Hanamonogatari",
+       "english": "Hanamonogatari",
+       "native": "花物語"
+      },
+      "synonyms": [
+       "Monogatari Series Second Season +α",
+       "ปกรณัมแห่งบุปผา"
+      ],
+      "relations": {
+       "edges": [
+        {
+         "relationType": "PREQUEL",
+         "node": {
+          "id": 100815,
+          "type": "ANIME"
+         }
+        },
+        {
+         "relationType": "ADAPTATION",
+         "node": {
+          "id": 143721,
+          "type": "MANGA"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   }
+  }
+ },
+ "sequels": {
+  "data": {
+   "Page": {
+    "media": [
+     {
+      "id": 9260,
+      "relations": {
+       "edges": [
+        {
+         "relationType": "SEQUEL",
+         "node": {
+          "id": 21399,
+          "type": "ANIME",
+          "format": "MOVIE",
+          "episodes": 1,
+          "seasonYear": 2016,
+          "title": {
+           "romaji": "Kizumonogatari II: Nekketsu-hen",
+           "english": "Kizumonogatari Part 2: Nekketsu",
+           "native": "傷物語〈Ⅱ熱血篇〉"
+          },
+          "synonyms": [
+           "Wound Tale 2: Hot Blood"
+          ]
+         }
+        }
+       ]
+      }
+     },
+     {
+      "id": 15689,
+      "relations": {
+       "edges": [
+        {
+         "relationType": "SEQUEL",
+         "node": {
+          "id": 5081,
+          "type": "ANIME",
+          "format": "TV",
+          "episodes": 15,
+          "seasonYear": 2009,
+          "title": {
+           "romaji": "Bakemonogatari",
+           "english": "Bakemonogatari",
+           "native": "化物語"
+          },
+          "synonyms": [
+           "Monster Tale",
+           "化物语",
+           "ปกรณัมของเหล่าภูต",
+           "Monogatari"
+          ]
+         }
+        }
+       ]
+      }
+     },
+     {
+      "id": 21399,
+      "relations": {
+       "edges": [
+        {
+         "relationType": "SEQUEL",
+         "node": {
+          "id": 21400,
+          "type": "ANIME",
+          "format": "MOVIE",
+          "episodes": 1,
+          "seasonYear": 2017,
+          "title": {
+           "romaji": "Kizumonogatari III: Reiketsu-hen",
+           "english": "Kizumonogatari Part 3: Reiketsu",
+           "native": "傷物語〈Ⅲ冷血篇〉"
+          },
+          "synonyms": [
+           "Wound Tale 3: Cold Blood"
+          ]
+         }
+        }
+       ]
+      }
+     },
+     {
+      "id": 21400,
+      "relations": {
+       "edges": [
+        {
+         "relationType": "SEQUEL",
+         "node": {
+          "id": 15689,
+          "type": "ANIME",
+          "format": "TV",
+          "episodes": 4,
+          "seasonYear": 2012,
+          "title": {
+           "romaji": "Nekomonogatari (Kuro)",
+           "english": "Nekomonogatari Black",
+           "native": "猫物語（黒）"
+          },
+          "synonyms": []
+         }
+        }
+       ]
+      }
+     }
+    ]
+   }
+  }
+ }
+}

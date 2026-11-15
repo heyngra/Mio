@@ -344,6 +344,7 @@ impl App {
                         watched: self.episode_watched(show.id, number),
                         current: false,
                         progress: -1.0,
+                        torrent: false,
                     }
                 })
                 .chain(
@@ -363,6 +364,7 @@ impl App {
                             watched: false,
                             current: false,
                             progress: -1.0,
+                            torrent: false,
                         }),
                 )
                 .collect(),

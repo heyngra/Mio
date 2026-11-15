@@ -365,7 +365,8 @@ impl App {
         file: usize,
         target: Option<&Target>,
     ) -> (MediaKey, i64) {
-        file_key(&self.meta.data, hash, path, file, target)
+        let (key, show) = file_key(&self.meta.data, hash, path, file, target);
+        (self.library_key(hash, file).unwrap_or(key), show)
     }
 
     pub(super) fn stream_header(&self, current: &Current) -> ((String, String), Option<usize>) {

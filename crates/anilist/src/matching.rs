@@ -18,6 +18,9 @@ pub struct Candidate {
     pub format: String,
     pub episodes: Option<u32>,
     pub year: Option<u32>,
+    pub sequels: Vec<i64>,
+    pub prequels: Vec<i64>,
+    pub summaries: Vec<i64>,
 }
 
 pub fn match_key(series_key: &str, season: u32) -> String {
@@ -163,10 +166,12 @@ pub struct Score {
     pub season_named: bool,
 }
 
-pub fn score(query: &Query, candidate: &Candidate, rank: usize) -> Score {
+const CHAIN_STEPS: u32 = 8;
+
+fn titled(query: &Query, candidate: &Candidate) -> Option<Score> {
     let whole = normalize(&query.title);
     let (wanted, _) = split_season(&whole);
-    let mut best = f32::MIN;
+    let mut best = None::<f32>;
     let mut season_named = false;
     for title in &candidate.titles {
         let normalized = normalize(title);
@@ -188,26 +193,150 @@ pub fn score(query: &Query, candidate: &Candidate, rank: usize) -> Score {
         if season == Some(query.season) && query.season > 1 && fit >= 0.6 {
             season_named = true;
         }
-        best = best.max(fit + adjust);
+        best = Some(best.map_or(fit + adjust, |b| b.max(fit + adjust)));
     }
-    if best == f32::MIN {
-        return Score {
-            value: 0.0,
-            season_named: false,
+    best.map(|value| Score {
+        value,
+        season_named,
+    })
+}
+
+fn follows(query: &Query, candidate: &Candidate) -> bool {
+    let (wanted, _) = split_season(&normalize(&query.title));
+    !wanted.is_empty()
+        && candidate.titles.iter().any(|title| {
+            let (base, _) = split_season(&normalize(title));
+            base.strip_prefix(wanted.as_str())
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+        })
+}
+
+pub fn episodic(format: &str) -> bool {
+    Group::of(format) == Group::Episodic
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Group {
+    Movie,
+    Episodic,
+    Other,
+}
+
+impl Group {
+    fn of(format: &str) -> Self {
+        match format {
+            "MOVIE" => Group::Movie,
+            "TV" | "TV_SHORT" | "ONA" => Group::Episodic,
+            _ => Group::Other,
+        }
+    }
+
+    fn count(self, candidate: &Candidate) -> Option<u32> {
+        if Group::of(&candidate.format) != self {
+            Some(0)
+        } else if self == Group::Movie {
+            Some(1)
+        } else {
+            candidate.episodes
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Walk {
+    pub at: i64,
+    pub parts: Vec<(u32, i64)>,
+    group: Group,
+    max: u32,
+    covered: u32,
+    steps: u32,
+    stuck: bool,
+}
+
+impl Walk {
+    pub fn start(query: &Query, pick: &Candidate) -> Option<Self> {
+        let group = Group::of(&pick.format);
+        Some(Walk {
+            at: pick.id,
+            parts: Vec::new(),
+            group,
+            max: query.max_episode?,
+            covered: group.count(pick)?,
+            steps: 0,
+            stuck: false,
+        })
+    }
+
+    pub fn open(&self) -> bool {
+        !self.stuck && self.covered < self.max && self.steps < CHAIN_STEPS
+    }
+
+    pub fn step<'a>(&mut self, query: &Query, sequels: impl IntoIterator<Item = &'a Candidate>) {
+        let next = sequels
+            .into_iter()
+            .filter(|s| follows(query, s))
+            .min_by_key(|s| Group::of(&s.format) != self.group);
+        let Some(next) = next else {
+            self.stuck = true;
+            return;
         };
+        self.at = next.id;
+        self.steps += 1;
+        match self.group.count(next) {
+            Some(0) => {}
+            Some(n) => {
+                self.parts.push((self.covered + 1, next.id));
+                self.covered += n;
+            }
+            None => {
+                self.parts.push((self.covered + 1, next.id));
+                self.stuck = true;
+            }
+        }
     }
-    let episodic = matches!(candidate.format.as_str(), "TV" | "TV_SHORT" | "ONA");
-    if query.files > 1 && episodic {
+}
+
+fn chain(query: &Query, candidate: &Candidate, candidates: &[Candidate]) -> Option<Walk> {
+    let mut walk = Walk::start(query, candidate)?;
+    while walk.open() {
+        let Some(at) = candidates.iter().find(|c| c.id == walk.at) else {
+            break;
+        };
+        walk.step(
+            query,
+            candidates.iter().filter(|c| at.sequels.contains(&c.id)),
+        );
+    }
+    Some(walk)
+}
+
+fn score(query: &Query, candidates: &[Candidate], index: usize, titled: Score) -> f32 {
+    let candidate = &candidates[index];
+    let group = Group::of(&candidate.format);
+    let chain = chain(query, candidate, candidates);
+    let chained = chain.as_ref().is_some_and(|w| !w.parts.is_empty());
+    let mut best = titled.value;
+    if query.files > 1 && group == Group::Episodic {
         best += 0.05;
     }
-    if query.files > 1 && candidate.format == "MOVIE" {
+    if query.files > 1 && group == Group::Movie && !chained {
         best -= 0.1;
     }
-    if query.files == 1 && query.max_episode.is_none() && candidate.format == "MOVIE" {
+    if query.files == 1 && query.max_episode.is_none() && group == Group::Movie {
         best += 0.05;
     }
-    if let (Some(max), Some(count)) = (query.max_episode, candidate.episodes)
-        && max > count
+    if chain.is_some_and(|w| w.covered < w.max) {
+        best -= 0.1;
+    }
+    if candidates
+        .iter()
+        .any(|c| candidate.prequels.contains(&c.id) && follows(query, c))
+    {
+        best -= 0.05;
+    }
+    if candidates
+        .iter()
+        .any(|c| c.summaries.contains(&candidate.id) && follows(query, c))
     {
         best -= 0.1;
     }
@@ -220,11 +349,7 @@ pub fn score(query: &Query, candidate: &Candidate, rank: usize) -> Score {
             0.0
         };
     }
-    best += 0.03 * (1.0 - (rank.min(8) as f32 / 8.0));
-    Score {
-        value: best,
-        season_named,
-    }
+    best + 0.03 * (1.0 - (index.min(8) as f32 / 8.0))
 }
 
 pub fn threshold(query: &Query) -> f32 {
@@ -235,7 +360,16 @@ pub fn best(query: &Query, candidates: &[Candidate]) -> Option<(usize, Score)> {
     candidates
         .iter()
         .enumerate()
-        .map(|(rank, c)| (rank, score(query, c, rank)))
+        .filter_map(|(index, c)| {
+            let titled = titled(query, c)?;
+            Some((
+                index,
+                Score {
+                    value: score(query, candidates, index, titled),
+                    ..titled
+                },
+            ))
+        })
         .filter(|(_, s)| s.value >= threshold(query))
         .max_by(|a, b| a.1.value.total_cmp(&b.1.value))
 }
@@ -267,7 +401,7 @@ mod tests {
             titles: titles.iter().map(|t| t.to_string()).collect(),
             format: format.into(),
             episodes,
-            year: None,
+            ..Candidate::default()
         }
     }
 
@@ -440,5 +574,103 @@ mod tests {
     fn titles_that_name_nothing_are_not_looked_up() {
         let series = library(&["Episode 01.mkv"]);
         assert!(queries(&series[0]).is_empty());
+    }
+
+    fn walked(query: &Query, pick: &Candidate, chain: &[Candidate]) -> Vec<(u32, i64)> {
+        let mut walk = Walk::start(query, pick).unwrap();
+        while walk.open() {
+            let at = chain
+                .iter()
+                .chain([pick])
+                .find(|c| c.id == walk.at)
+                .unwrap();
+            walk.step(query, chain.iter().filter(|c| at.sequels.contains(&c.id)));
+        }
+        walk.parts
+    }
+
+    fn linked(mut c: Candidate, sequels: &[i64], prequels: &[i64]) -> Candidate {
+        c.sequels = sequels.to_vec();
+        c.prequels = prequels.to_vec();
+        c
+    }
+
+    #[test]
+    fn a_movie_trilogy_beats_its_compilation_and_its_later_parts() {
+        let q = query("Kizumonogatari", 1, 3, Some(3));
+        let mut candidates = [
+            candidate(4, &["Kizumonogatari: Koyomi Vamp"], "MOVIE", Some(1)),
+            linked(
+                candidate(1, &["Kizumonogatari I: Tekketsu-hen"], "MOVIE", Some(1)),
+                &[2],
+                &[],
+            ),
+            linked(
+                candidate(3, &["Kizumonogatari III: Reiketsu-hen"], "MOVIE", Some(1)),
+                &[9],
+                &[2],
+            ),
+            linked(
+                candidate(2, &["Kizumonogatari II: Nekketsu-hen"], "MOVIE", Some(1)),
+                &[3],
+                &[1],
+            ),
+        ];
+        for c in &mut candidates[1..] {
+            c.summaries = vec![4];
+        }
+        let (i, _) = best(&q, &candidates).unwrap();
+        assert_eq!(candidates[i].id, 1);
+        assert_eq!(walked(&q, &candidates[i], &candidates), [(2, 2), (3, 3)]);
+    }
+
+    #[test]
+    fn absolute_numbers_run_on_into_the_next_season() {
+        let q = query("Shingeki no Kyojin", 1, 37, Some(37));
+        let first = linked(
+            candidate(1, &["Shingeki no Kyojin"], "TV", Some(25)),
+            &[2],
+            &[],
+        );
+        let chain = [
+            linked(
+                candidate(2, &["Shingeki no Kyojin: Kuinaki Sentaku"], "OVA", Some(2)),
+                &[3],
+                &[1],
+            ),
+            linked(
+                candidate(3, &["Shingeki no Kyojin Season 2"], "TV", Some(12)),
+                &[4],
+                &[2],
+            ),
+            linked(
+                candidate(4, &["Shingeki no Kyojin Season 3"], "TV", None),
+                &[],
+                &[3],
+            ),
+        ];
+        assert_eq!(
+            best(&q, std::slice::from_ref(&first)).map(|(i, _)| i),
+            Some(0)
+        );
+        assert_eq!(walked(&q, &first, &chain), [(26, 3)]);
+        let q = query("Shingeki no Kyojin", 1, 40, Some(40));
+        assert_eq!(walked(&q, &first, &chain), [(26, 3), (38, 4)]);
+    }
+
+    #[test]
+    fn episodes_that_fit_their_entry_walk_nowhere() {
+        let q = query("Sousou no Frieren", 1, 28, Some(28));
+        let walk = Walk::start(&q, &candidate(2, &["Sousou no Frieren"], "TV", Some(28))).unwrap();
+        assert!(!walk.open());
+        assert!(walk.parts.is_empty());
+    }
+
+    #[test]
+    fn a_chain_into_a_differently_named_show_stops() {
+        let q = query("Show", 1, 14, Some(14));
+        let first = linked(candidate(1, &["Show"], "TV", Some(12)), &[2], &[]);
+        let chain = [candidate(2, &["Other Story"], "TV", Some(12))];
+        assert!(walked(&q, &first, &chain).is_empty());
     }
 }

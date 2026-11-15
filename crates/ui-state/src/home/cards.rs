@@ -10,6 +10,7 @@ use mio_core::library::{Library, Series};
 use mio_core::resume::{Progress, ResumeState, classify};
 use mio_sources::drives::Place;
 use mio_store::WatchRecord;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 pub(super) fn record_card(record: &WatchRecord, library: &Library) -> (Cell, Card) {
@@ -231,9 +232,53 @@ pub(super) fn facts_for(episodes: usize) -> Vec<String> {
     ]
 }
 
-pub(super) fn library_hero(library: &Library) -> Option<Hero> {
-    let series = library.series.first()?;
-    let first = series.episodes.first()?;
+pub(super) fn library_hero(
+    library: &Library,
+    history: &[WatchRecord],
+    taken: &[Option<usize>],
+    finished: impl Fn(usize) -> bool,
+) -> Option<Hero> {
+    let seen: HashMap<&str, (bool, i64)> = history
+        .iter()
+        .map(|r| (r.key.0.as_str(), (watching(r), r.updated_at)))
+        .collect();
+    let mut best: Option<((bool, i64, i64), usize, usize)> = None;
+    for (i, series) in library.series.iter().enumerate() {
+        if taken.contains(&Some(i)) {
+            continue;
+        }
+        let mut next = None;
+        let mut touched = None;
+        for (e, episode) in series.episodes.iter().enumerate() {
+            let state = seen.get(episode.file.key().0.as_str());
+            if let Some(&(_, at)) = state {
+                touched = touched.max(Some(at));
+            }
+            if next.is_none() && state.is_none_or(|&(resumable, _)| resumable) {
+                next = Some(e);
+            }
+        }
+        let Some(next) = next else {
+            continue;
+        };
+        let added = series
+            .episodes
+            .iter()
+            .map(|e| e.file.modified)
+            .max()
+            .unwrap_or(0);
+        let rank = (touched.is_some(), touched.unwrap_or(added), added);
+        if best.as_ref().is_none_or(|(top, ..)| rank > *top) && !finished(i) {
+            best = Some((rank, i, next));
+        }
+    }
+    let ((started, ..), i, next) = best?;
+    let series = &library.series[i];
+    let episode = &series.episodes[next];
+    let play = started
+        .then(|| fmt::episode_label(&episode.parsed))
+        .flatten()
+        .unwrap_or_else(|| "Play".into());
     Some(Hero {
         kicker: "FROM YOUR LIBRARY",
         title: series.title.clone(),
@@ -241,9 +286,9 @@ pub(super) fn library_hero(library: &Library) -> Option<Hero> {
         facts: facts_for(series.episodes.len()),
         genres: Vec::new(),
         desc: String::new(),
-        play: "Play".into(),
-        series: Some(0),
-        path: first.file.path.clone(),
+        play,
+        series: Some(i),
+        path: episode.file.path.clone(),
         record: None,
         show: None,
     })

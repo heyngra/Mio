@@ -10,8 +10,11 @@ use crate::model::{Character, EpisodeInfo, Related, Show, plain_description};
 
 const WEEK: i64 = 7 * 86_400;
 const RECOMMENDED: u32 = 12;
-const SEARCH_FIELDS: &str =
-    "id format episodes seasonYear title { romaji english native } synonyms";
+const SEARCH_FIELDS: &str = "id format episodes seasonYear title { romaji english native } synonyms
+    relations { edges { relationType node { id type } } }";
+const SEQUEL_FIELDS: &str =
+    "id relations { edges { relationType node { id type format episodes seasonYear
+    title { romaji english native } synonyms } } }";
 const CARD_FIELDS: &str = "id idMal format status episodes duration season seasonYear averageScore popularity favourites genres isAdult
     title { romaji english native } description(asHtml: false) coverImage { large } bannerImage
     studios(isMain: true) { nodes { name } } nextAiringEpisode { episode airingAt }";
@@ -65,44 +68,55 @@ fn candidate(media: &Value) -> Candidate {
                 .filter_map(|s| s.as_str().map(str::to_string)),
         );
     }
+    let related = |kind: &str| -> Vec<i64> {
+        anime_edges(media, kind)
+            .filter_map(|e| e["node"]["id"].as_i64())
+            .collect()
+    };
     Candidate {
         id: media["id"].as_i64().unwrap_or_default(),
         titles,
         format: media["format"].as_str().unwrap_or_default().to_string(),
         episodes: media["episodes"].as_u64().map(|n| n as u32),
         year: media["seasonYear"].as_u64().map(|n| n as u32),
+        sequels: related("SEQUEL"),
+        prequels: related("PREQUEL"),
+        summaries: related("SUMMARY"),
     }
 }
 
-pub fn sequels(http: &mut Http, ids: &[i64]) -> Result<BTreeMap<i64, i64>> {
+fn anime_edges<'a>(media: &'a Value, kind: &'a str) -> impl Iterator<Item = &'a Value> {
+    media["relations"]["edges"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(move |e| e["relationType"] == kind && e["node"]["type"] == "ANIME")
+}
+
+pub fn sequels(http: &mut Http, ids: &[i64]) -> Result<BTreeMap<i64, Vec<Candidate>>> {
     if ids.is_empty() {
         return Ok(BTreeMap::new());
     }
-    let query = "query ($ids: [Int]) { Page(perPage: 50) { media(id_in: $ids, type: ANIME) {
-        id relations { edges { relationType node { id type format } } } } } }";
-    let data = http.anilist(query, json!({ "ids": ids }))?;
-    let mut out = BTreeMap::new();
-    for media in data["Page"]["media"].as_array().into_iter().flatten() {
-        let sequel = media["relations"]["edges"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|e| {
-                e["relationType"] == "SEQUEL"
-                    && e["node"]["type"] == "ANIME"
-                    && matches!(
-                        e["node"]["format"].as_str(),
-                        Some("TV" | "TV_SHORT" | "ONA")
-                    )
-            });
-        if let (Some(id), Some(next)) = (
-            media["id"].as_i64(),
-            sequel.and_then(|e| e["node"]["id"].as_i64()),
-        ) {
-            out.insert(id, next);
-        }
-    }
-    Ok(out)
+    let query = format!(
+        "query ($ids: [Int]) {{ Page(perPage: 50) {{ media(id_in: $ids, type: ANIME) {{ {SEQUEL_FIELDS} }} }} }}"
+    );
+    let data = http.anilist(&query, json!({ "ids": ids }))?;
+    Ok(sequels_of(&data))
+}
+
+fn sequels_of(data: &Value) -> BTreeMap<i64, Vec<Candidate>> {
+    data["Page"]["media"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|media| {
+            let sequels: Vec<Candidate> = anime_edges(media, "SEQUEL")
+                .map(|e| candidate(&e["node"]))
+                .collect();
+            Some((media["id"].as_i64()?, sequels))
+        })
+        .filter(|(_, sequels)| !sequels.is_empty())
+        .collect()
 }
 
 pub fn details(http: &mut Http, ids: &[i64], now: i64) -> Result<Vec<Show>> {
@@ -494,5 +508,157 @@ mod tests {
         );
         assert_eq!(show.episode(2).unwrap().image, "https://t2");
         assert_eq!(show.fetched_at, 5);
+    }
+
+    fn monogatari() -> Value {
+        serde_json::from_str(include_str!("../testdata/anilist-monogatari.json")).unwrap()
+    }
+
+    fn searched(fixture: &Value, title: &str) -> Vec<Candidate> {
+        let index = fixture["titles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .position(|t| t == title)
+            .unwrap_or_else(|| panic!("no recorded search for {title}"));
+        fixture["search"]["data"][format!("q{index}")]["media"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(candidate)
+            .collect()
+    }
+
+    fn mtbb_library() -> Vec<mio_core::library::Series> {
+        let second = "Monogatari Series Second Season";
+        let folders = [
+            ("01 - Bakemonogatari", "Bakemonogatari", 1..=15, ""),
+            ("02 - Kizumonogatari", "Kizumonogatari", 1..=3, ""),
+            ("03 - Nisemonogatari", "Nisemonogatari", 1..=11, ""),
+            (
+                "04 - Nekomonogatari (Black)",
+                "Nekomonogatari (Black)",
+                1..=4,
+                "v2",
+            ),
+            ("05 - Nekomonogatari (White)", second, 1..=5, ""),
+            ("06 - Kabukimonogatari", second, 6..=9, ""),
+            ("07 - Hanamonogatari aaa", "Hanamonogatari", 1..=5, ""),
+            ("08 - Otorimonogatari", second, 10..=13, ""),
+            ("09 - Onimonogatari", second, 14..=17, ""),
+            ("10 - Koimonogatari", second, 18..=23, ""),
+            ("11 - Tsukimonogatari", "Tsukimonogatari", 1..=4, ""),
+            ("12 - Koyomimonogatari", "Koyomimonogatari", 1..=12, ""),
+            ("13 - Owarimonogatari S1", "Owarimonogatari", 1..=12, ""),
+            ("14 - Owarimonogatari S2", "Owarimonogatari S2", 1..=7, ""),
+            (
+                "15 - Zoku Owarimonogatari",
+                "Zoku Owarimonogatari",
+                1..=6,
+                "",
+            ),
+        ];
+        let files = folders.into_iter().flat_map(|(folder, title, numbers, version)| {
+            numbers.map(move |n| mio_core::media::FileEntry {
+                path: format!(
+                    "D:/[MTBB] Monogatari Series (BD 1080p)/{folder}/[MTBB] {title} - {n:02}{version} [1AA860BA].mkv"
+                )
+                .into(),
+                size: 1,
+                modified: 0,
+            })
+        });
+        mio_core::library::build_library(files).series
+    }
+
+    fn picked(fixture: &Value, query: &crate::matching::Query) -> Option<Candidate> {
+        let mut candidates = searched(fixture, &query.title);
+        if query.season > 1 {
+            for c in searched(fixture, &format!("{} season {}", query.title, query.season)) {
+                if candidates.iter().all(|x| x.id != c.id) {
+                    candidates.push(c);
+                }
+            }
+        }
+        let (index, _) = crate::matching::best(query, &candidates)?;
+        Some(candidates.swap_remove(index))
+    }
+
+    #[test]
+    fn every_monogatari_folder_matches_its_entry_and_kizumonogatari_runs_through_its_three_movies()
+    {
+        let fixture = monogatari();
+        let sequels = sequels_of(&fixture["sequels"]["data"]);
+        let mut picks = Vec::new();
+        let mut split = Vec::new();
+        for series in mtbb_library() {
+            for query in crate::matching::queries(&series) {
+                let pick = picked(&fixture, &query).unwrap();
+                let mut walk = crate::matching::Walk::start(&query, &pick).unwrap();
+                while walk.open() {
+                    let at = walk.at;
+                    walk.step(&query, sequels.get(&at).into_iter().flatten());
+                }
+                if !walk.parts.is_empty() {
+                    split.push((query.key.clone(), walk.parts));
+                }
+                picks.push((query.key, pick.id));
+            }
+        }
+        let picks: Vec<(&str, i64)> = picks.iter().map(|(k, id)| (k.as_str(), *id)).collect();
+        assert_eq!(
+            picks,
+            [
+                ("bakemonogatari#1", 5081),
+                ("hanamonogatari#1", 20593),
+                ("kizumonogatari#1", 9260),
+                ("koyomimonogatari#1", 21520),
+                ("monogatari series second season#1", 17074),
+                ("nekomonogatari black#1", 15689),
+                ("nisemonogatari#1", 11597),
+                ("owarimonogatari#1", 21262),
+                ("owarimonogatari#2", 21745),
+                ("tsukimonogatari#1", 20918),
+                ("zoku owarimonogatari#1", 100815),
+            ]
+        );
+        assert_eq!(
+            split,
+            [("kizumonogatari#1".to_string(), vec![(2, 21399), (3, 21400)])]
+        );
+    }
+
+    #[test]
+    fn search_results_carry_their_sequels_prequels_and_summaries() {
+        let kizu = searched(&monogatari(), "Kizumonogatari");
+        let second = kizu.iter().find(|c| c.id == 21399).unwrap();
+        assert_eq!(second.format, "MOVIE");
+        assert_eq!(second.episodes, Some(1));
+        assert_eq!(second.sequels, [21400]);
+        assert_eq!(second.prequels, [9260]);
+        assert_eq!(second.summaries, [181970]);
+    }
+
+    #[test]
+    fn a_sequel_with_another_name_is_not_walked_into() {
+        let fixture = monogatari();
+        let sequels = sequels_of(&fixture["sequels"]["data"]);
+        let kuro = searched(&fixture, "Nekomonogatari")
+            .into_iter()
+            .find(|c| c.id == 15689)
+            .unwrap();
+        let query = crate::matching::Query {
+            key: "nekomonogatari#1".into(),
+            title: "Nekomonogatari".into(),
+            season: 1,
+            year: None,
+            files: 5,
+            max_episode: Some(5),
+            signals: true,
+        };
+        let mut walk = crate::matching::Walk::start(&query, &kuro).unwrap();
+        walk.step(&query, sequels.get(&15689).into_iter().flatten());
+        assert!(!walk.open());
+        assert!(walk.parts.is_empty());
     }
 }

@@ -10,12 +10,27 @@ pub(crate) fn trim_cache(store: &dyn Store) {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+pub(crate) const MATCHER: u32 = 1;
+
+#[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Found {
     pub(crate) id: Option<i64>,
     pub(crate) at: i64,
     #[serde(default)]
     pub(crate) fallback: bool,
+    #[serde(default)]
+    pub(crate) parts: Vec<(u32, i64)>,
+    #[serde(default)]
+    pub(crate) matcher: u32,
+}
+
+pub(crate) fn overflows(query: &Query, show: &Show) -> bool {
+    let count = if show.is_movie() {
+        Some(1)
+    } else {
+        show.episodes
+    };
+    matches!((query.max_episode, count), (Some(max), Some(count)) if max > count)
 }
 
 pub(crate) fn found_blob(key: &str) -> String {

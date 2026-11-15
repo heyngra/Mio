@@ -1,5 +1,6 @@
 pub mod engine;
 mod http;
+pub mod library;
 mod playhead;
 mod policy;
 mod ram;

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 use crate::media::{FileEntry, MediaKey};
@@ -36,6 +36,18 @@ pub fn is_video_file(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| VIDEO_EXTENSIONS.iter().any(|v| ext.eq_ignore_ascii_case(v)))
+}
+
+pub fn is_torrent_source(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            ext.eq_ignore_ascii_case("torrent") || ext.eq_ignore_ascii_case("magnet")
+        })
+}
+
+pub fn torrent_source(path: &Path) -> Option<&Path> {
+    path.ancestors().skip(1).find(|a| is_torrent_source(a))
 }
 
 pub fn is_subtitle_file(path: &Path) -> bool {
@@ -85,6 +97,7 @@ pub fn build_library(files: impl IntoIterator<Item = FileEntry>) -> Library {
     let mut series: Vec<Series> = groups
         .into_iter()
         .map(|(key, mut episodes)| {
+            drop_shadowed(&mut episodes);
             episodes.sort_by_cached_key(episode_order);
             let title = common_title(&episodes);
             Series {
@@ -160,6 +173,52 @@ fn title_from_folders(path: &Path, parsed: &mut ParsedName) {
         }
         return;
     }
+}
+
+fn slot(episode: &Episode) -> Option<(u32, String, u32)> {
+    let parsed = &episode.parsed;
+    let number = parsed.episode.as_ref().filter(|n| n.last.is_none())?;
+    let label = match &parsed.kind {
+        Kind::Episode => String::new(),
+        Kind::Special(label) => label.clone(),
+    };
+    Some((parsed.season.unwrap_or(1), label, number.number))
+}
+
+fn drop_shadowed(episodes: &mut Vec<Episode>) {
+    let streamed = |e: &Episode| torrent_source(&e.file.path).is_some();
+    let local: HashSet<_> = episodes
+        .iter()
+        .filter(|e| !streamed(e))
+        .filter_map(slot)
+        .collect();
+    let mut kept: HashMap<(u32, String, u32), (u64, usize)> = HashMap::new();
+    let mut dropped = vec![false; episodes.len()];
+    for (i, episode) in episodes.iter().enumerate() {
+        if !streamed(episode) {
+            continue;
+        }
+        let Some(slot) = slot(episode) else {
+            continue;
+        };
+        if local.contains(&slot) {
+            dropped[i] = true;
+            continue;
+        }
+        let size = episode.file.size;
+        match kept.get(&slot) {
+            Some(&(best, _)) if best >= size => dropped[i] = true,
+            Some(&(_, at)) => {
+                dropped[at] = true;
+                kept.insert(slot, (size, i));
+            }
+            None => {
+                kept.insert(slot, (size, i));
+            }
+        }
+    }
+    let mut flags = dropped.into_iter();
+    episodes.retain(|_| !flags.next().unwrap_or(false));
 }
 
 type EpisodeOrder = (bool, u32, String, u32, String, String);
@@ -354,6 +413,20 @@ mod tests {
             file("/m/Steins;Gate - 01.mkv"),
         ]);
         assert_eq!(lib.series.len(), 2);
+    }
+
+    #[test]
+    fn titles_told_apart_by_a_parenthetical_are_not_merged() {
+        let lib = build_library([
+            file("/m/04/[MTBB] Nekomonogatari (Black) - 01v2 [9AD4CBD1].mkv"),
+            file("/m/04/[MTBB] Nekomonogatari (Black) - 02v2 [1AA860BA].mkv"),
+            file("/m/05/[MTBB] Nekomonogatari (White) - 01 [2BB971CB].mkv"),
+            file("/m/06/[Other] Nekomonogatari (White) - 02 (1080p).mkv"),
+        ]);
+        let keys: Vec<_> = lib.series.iter().map(|s| s.key.as_str()).collect();
+        assert_eq!(keys, ["nekomonogatari black", "nekomonogatari white"]);
+        assert_eq!(lib.series[0].title, "Nekomonogatari (Black)");
+        assert_eq!(lib.series[1].episodes.len(), 2);
     }
 
     #[test]
@@ -556,6 +629,53 @@ mod tests {
         let library = build_library([file("/m/Season 2/[G] Show - 01.mkv")]);
         assert_eq!(library.series[0].title, "Show");
         assert_eq!(library.series[0].episodes[0].parsed.season, None);
+    }
+
+    #[test]
+    fn torrent_episodes_are_found_under_their_source_file() {
+        let inside = Path::new("D:/anime/Show.torrent/Show/[G] Show - 01.mkv");
+        assert_eq!(
+            torrent_source(inside),
+            Some(Path::new("D:/anime/Show.torrent"))
+        );
+        assert_eq!(
+            torrent_source(Path::new("D:/a/list.MAGNET/Show - 02")),
+            Some(Path::new("D:/a/list.MAGNET"))
+        );
+        assert_eq!(
+            torrent_source(Path::new("D:/anime/[G] Show - 01.mkv")),
+            None
+        );
+        assert!(is_torrent_source(Path::new("x.Torrent")));
+        assert!(!is_torrent_source(Path::new("x.txt")));
+    }
+
+    #[test]
+    fn a_file_on_disk_wins_over_the_same_episode_in_a_torrent() {
+        let sized = |path: &str, size: u64| FileEntry { size, ..file(path) };
+        let library = build_library([
+            file("D:/anime/[G] Show - 01.mkv"),
+            sized("D:/anime/a.torrent/[G] Show - 01.mkv", 5),
+            sized("D:/anime/a.torrent/[G] Show - 02.mkv", 5),
+            sized("D:/anime/b.torrent/[H] Show - 02.mkv", 9),
+            sized("D:/anime/b.torrent/[H] Show - 03.mkv", 9),
+            file("D:/anime/c.magnet/[G] Show (01-12)"),
+        ]);
+        let mut paths: Vec<String> = library.series[0]
+            .episodes
+            .iter()
+            .map(|e| e.file.key().0)
+            .collect();
+        paths.sort();
+        assert_eq!(
+            paths,
+            [
+                "D:/anime/[G] Show - 01.mkv",
+                "D:/anime/b.torrent/[H] Show - 02.mkv",
+                "D:/anime/b.torrent/[H] Show - 03.mkv",
+                "D:/anime/c.magnet/[G] Show (01-12)",
+            ]
+        );
     }
 
     #[test]

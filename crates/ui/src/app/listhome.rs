@@ -106,6 +106,20 @@ impl App {
         }
     }
 
+    pub(super) fn finished_on_list(&self, series: usize) -> bool {
+        let series = &self.library.series[series];
+        let Some((show, number)) = series
+            .episodes
+            .iter()
+            .rev()
+            .find_map(|e| list_key(&self.meta.data, series, e))
+        else {
+            return false;
+        };
+        self.list_entry(show)
+            .is_some_and(|e| e.status == ListStatus::Completed || e.progress >= number)
+    }
+
     fn local_next(&self, history: &[WatchRecord]) -> Vec<NextUp> {
         let mut seen = HashSet::new();
         let mut out = Vec::new();
