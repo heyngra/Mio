@@ -18,13 +18,14 @@ pub use self::cards::{format_of, series_card};
 
 const CONTINUE_LIMIT: usize = 12;
 const RECENT_LIMIT: usize = 20;
-const HERO_BUTTONS: usize = 2;
 pub const HERO_SLIDES: usize = 6;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Cell {
     HeroPlay,
     HeroEpisodes,
+    HeroMore,
+    ShelfMore(usize),
     Continue {
         record: WatchRecord,
         series: Option<usize>,
@@ -118,6 +119,10 @@ impl More {
     }
 }
 
+fn row_len(shelf: &Shelf) -> usize {
+    shelf.cells.len() + usize::from(shelf.more != More::None && !shelf.cells.is_empty())
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shelf {
     pub kind: ShelfKind,
@@ -147,8 +152,19 @@ pub struct Hero {
 }
 
 impl Hero {
+    pub fn cells(&self) -> Vec<Cell> {
+        let mut cells = vec![Cell::HeroPlay];
+        if self.series.is_some() {
+            cells.push(Cell::HeroEpisodes);
+        }
+        if self.show.is_none() {
+            cells.push(Cell::HeroMore);
+        }
+        cells
+    }
+
     fn buttons(&self) -> usize {
-        if self.show.is_some() { 1 } else { HERO_BUTTONS }
+        self.cells().len()
     }
 }
 
@@ -323,10 +339,12 @@ impl HomeState {
         self.hero = Some(hero.clone());
         let (row, col) = (self.nav.row(), self.nav.col());
         self.nav = self.grid();
-        self.nav.select(
-            row,
-            col.min(self.hero.as_ref().map_or(0, |h| h.buttons() - 1)),
-        );
+        let col = if row == 0 {
+            col.min(self.hero.as_ref().map_or(0, |h| h.buttons() - 1))
+        } else {
+            col
+        };
+        self.nav.select(row, col);
     }
 
     pub fn slide_dir(&self, key: crate::input::Key) -> Option<i32> {
@@ -368,7 +386,7 @@ impl HomeState {
         if let Some(first) = shelves.first_mut() {
             first.more = More::Home;
         }
-        let nav = GridNav::new(shelves.iter().map(|s| s.cells.len()).collect());
+        let nav = GridNav::new(shelves.iter().map(row_len).collect());
         Self {
             nav,
             hero: None,
@@ -492,7 +510,7 @@ impl HomeState {
         if let Some(hero) = &self.hero {
             rows.push(hero.buttons());
         }
-        rows.extend(self.shelves.iter().map(|s| s.cells.len()));
+        rows.extend(self.shelves.iter().map(row_len));
         GridNav::new(rows)
     }
 
@@ -503,14 +521,10 @@ impl HomeState {
 
     pub fn cell_at(&self, row: usize, col: usize) -> Option<Cell> {
         match self.shelf_of(row) {
-            Some(shelf) => shelf.cells.get(col).cloned(),
-            None if self.hero.is_some() && row == 0 => match col {
-                0 => Some(Cell::HeroPlay),
-                1 if self.hero.as_ref().is_some_and(|h| h.show.is_none()) => {
-                    Some(Cell::HeroEpisodes)
-                }
-                _ => None,
-            },
+            Some(shelf) if col < shelf.cells.len() => shelf.cells.get(col).cloned(),
+            Some(shelf) => (col < row_len(shelf))
+                .then(|| Cell::ShelfMore(row - usize::from(self.hero.is_some()))),
+            None if row == 0 => self.hero.as_ref().and_then(|h| h.cells().get(col).cloned()),
             None => None,
         }
     }
@@ -547,20 +561,36 @@ impl HomeState {
                 episode,
                 auto: true,
             }),
+            Cell::HeroMore | Cell::ShelfMore(_) => None,
         }
     }
 
-    pub fn details(&self, row: usize, col: usize) -> Option<Action> {
-        match self.cell_at(row, col)? {
-            Cell::Series(i)
-            | Cell::Continue {
-                series: Some(i), ..
-            } => Some(Action::OpenSeries(i)),
-            Cell::Show(id) | Cell::NextUp { show: id, .. } => Some(Action::OpenShow(id)),
-            Cell::Continue { record, .. } => {
-                record.key.parse_al().map(|(id, _)| Action::OpenShow(id))
+    pub fn has_options(&self, row: usize, col: usize) -> bool {
+        if row == 0
+            && let Some(hero) = &self.hero
+        {
+            return hero.show.is_none();
+        }
+        matches!(self.cell_at(row, col), Some(Cell::Continue { .. }))
+    }
+
+    pub fn select_label(&self, row: usize, col: usize) -> &'static str {
+        match self.cell_at(row, col) {
+            Some(Cell::HeroPlay)
+                if self
+                    .hero
+                    .as_ref()
+                    .is_some_and(|h| h.show.is_some() && h.record.is_none()) =>
+            {
+                "Open"
             }
-            Cell::HeroPlay | Cell::HeroEpisodes => None,
+            Some(Cell::HeroPlay | Cell::Continue { .. } | Cell::NextUp { file: Some(_), .. }) => {
+                "Play"
+            }
+            Some(Cell::HeroMore) => "Options",
+            Some(Cell::NextUp { file: None, .. }) => "Find",
+            Some(_) => "Open",
+            None => "Select",
         }
     }
 
@@ -778,14 +808,26 @@ mod tests {
     }
 
     #[test]
-    fn details_open_the_page_of_every_home_card() {
+    fn options_and_the_select_label_follow_the_focused_card() {
         let lib = library();
         let hist = vec![record("D:/anime/[G] Show A - 01.mkv", 300.0, 1400.0)];
         let state = build(&hist, &lib);
-        assert_eq!(state.details(0, 0), None);
-        assert_eq!(state.details(1, 0), Some(Action::OpenSeries(0)));
-        assert_eq!(state.details(2, 1), Some(Action::OpenSeries(1)));
-        assert_eq!(state.details(9, 0), None);
+        assert!(state.has_options(0, 0));
+        assert_eq!(state.select_label(0, 0), "Play");
+        let more = state.hero.as_ref().unwrap().cells().len() - 1;
+        assert_eq!(state.cell_at(0, more), Some(Cell::HeroMore));
+        assert_eq!(state.select_label(0, more), "Options");
+        assert!(state.has_options(1, 0));
+        assert_eq!(state.select_label(1, 0), "Play");
+        assert!(!state.has_options(2, 1));
+        assert_eq!(state.select_label(2, 1), "Open");
+        assert!(!state.has_options(9, 0));
+        let shelf = &state.shelves[0];
+        assert_ne!(shelf.more, More::None);
+        let end = shelf.cells.len();
+        assert_eq!(state.cell_at(1, end), Some(Cell::ShelfMore(0)));
+        assert_eq!(state.cell_at(1, end + 1), None);
+        assert_eq!(state.activate(1, end), None);
 
         let mut streams = HomeState::build(
             &[streamed(9, 4, 600.0), record("D:/gone.mkv", 300.0, 1400.0)],
@@ -803,9 +845,10 @@ mod tests {
             at: 0,
         }]);
         let row = usize::from(streams.hero.is_some());
-        assert_eq!(streams.details(row, 0), Some(Action::OpenShow(9)));
-        assert_eq!(streams.details(row, 1), None);
-        assert_eq!(streams.details(row, 2), Some(Action::OpenShow(7)));
+        assert!(streams.has_options(row, 0));
+        assert_eq!(streams.select_label(row, 0), "Play");
+        assert!(!streams.has_options(row, 2));
+        assert_eq!(streams.select_label(row, 2), "Find");
     }
 
     fn airing(id: i64) -> Hero {
@@ -842,6 +885,21 @@ mod tests {
         let state = HomeState::build(&hist, &library(), &[], None, vec![airing(1)]);
         assert_eq!(state.slides.len(), 1);
         assert_eq!(state.hero.unwrap().kicker, "CONTINUE WATCHING");
+    }
+
+    #[test]
+    fn turning_the_hero_keeps_the_column_on_a_shelf() {
+        let slides: Vec<Hero> = (1..=3).map(airing).collect();
+        let mut state = HomeState::build(&[], &library(), &[], None, slides);
+        let row = (1..=state.shelves.len())
+            .find(|&r| state.shelf_of(r).is_some_and(|s| s.cells.len() > 1))
+            .unwrap();
+        state.nav.select(row, 1);
+        state.goto_slide(1);
+        assert_eq!((state.nav.row(), state.nav.col()), (row, 1));
+        state.nav.select(0, 0);
+        state.goto_slide(2);
+        assert_eq!((state.nav.row(), state.nav.col()), (0, 0));
     }
 
     #[test]

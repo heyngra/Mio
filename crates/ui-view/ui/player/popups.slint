@@ -11,7 +11,7 @@ component OnVideoPopup inherits PopupSheet {
     in property <length> anchor;
     scrim: false;
     card-x: root.anchor < 0px ? root.width - root.card-w - 196px : clamp(root.anchor - root.card-w / 2, 16px, root.width - root.card-w - 16px);
-    card-y: root.height - root.card-h - 118px;
+    card-y: root.height - root.card-h - 118px - Player.hint-room;
     card-radius: 24px;
     card-blur: 60px;
     card-offset-y: 24px;

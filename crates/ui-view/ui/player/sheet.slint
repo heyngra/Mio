@@ -85,6 +85,7 @@ component TrackRow inherits Rectangle {
     }
     FocusRing {
         active: root.selected;
+        inset: true;
     }
 }
 
@@ -206,8 +207,11 @@ component SheetRow inherits Rectangle {
         }
     }
     FocusRing {
+        y: 0px;
+        height: 104.4px;
         active: root.selected;
         radius: 16px;
+        inset: true;
     }
 }
 component RoundButton inherits Rectangle {

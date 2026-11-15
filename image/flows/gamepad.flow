@@ -35,7 +35,17 @@ until screen=Home
 player play /usr/share/mio/testclip-1080p30.mp4
 until screen=Player playing.position>0.2 --timeout 30
 pad a
-until playing.paused text:Pause text:Episode
+until playing.paused text:Play text:Hide text:Volume
+pad down
+expect text:Select
+pad right right a
+until "text:Close"
+pad b
+until "!text:Close"
+pad up
+expect text:Play
+pad b
+until "!text:Hide"
 pad b
 until screen=Home
 expect !modal
@@ -57,8 +67,9 @@ tap Home
 until screen=Home "text:Continue watching"
 pad down
 pad x
-until screen=Series "text:Demo Show" --timeout 8
+until "text:Start over"
 pad b
+until screen=Home !modal
 until screen=Home
 tap Settings
 until screen=Settings

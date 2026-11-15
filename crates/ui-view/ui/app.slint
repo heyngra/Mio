@@ -98,7 +98,6 @@ export component AppWindow inherits Window {
     in property <string> osk-layout: "us";
     private property <bool> hints-shown: Pad.active && Pad.hints.length > 0;
     private property <bool> layered: root.modal-open || Overlay.open != OverlayKind.none || CardMenu.open || Picker.open || Notes.open || LibraryMenu.open || StatusFacet.open || EditSheet.open || ListMenu.open || FixMatch.open;
-    private property <length> hints-lift: root.player-screen && Player.controls && !Player.speed-open && !Player.sleep-open ? 148.9px : 0px;
     out property <bool> sheet-keyboard: FixMatch.open ? FixMatch.osk : EditSheet.open ? EditSheet.osk : (Overlay.open == OverlayKind.add-torrent && Overlay.link-osk) || (Overlay.open == OverlayKind.repository && Overlay.repo-osk) || (Overlay.open == OverlayKind.network-share && Overlay.share-osk && !Overlay.share-trust) || (Overlay.open == OverlayKind.unlock-drive && Overlay.unlock-osk);
 
     callback key(string, bool, bool) -> bool;
@@ -582,7 +581,7 @@ export component AppWindow inherits Window {
         Rectangle {
             y: 0px;
             width: parent.width;
-            height: parent.height - (root.hints-shown && root.layered ? 64px + root.hints-lift : 0px);
+            height: parent.height - (root.hints-shown && root.layered ? 64px : 0px);
             if Overlay.open == OverlayKind.quick || Overlay.open == OverlayKind.sound: TouchArea {
                 clicked => {
                     Overlay.close();
@@ -961,10 +960,11 @@ export component AppWindow inherits Window {
                 }
             }
         }
-        if root.hints-shown: ControllerHints {
+        if root.hints-shown && (!root.player-screen || Player.controls || root.layered): ControllerHints {
             x: root.rail-visible && !root.player-screen && !root.layered ? 92px : 0px;
-            y: parent.height - self.height - root.hints-lift;
-            width: parent.width - self.x;
+            y: parent.height - self.height;
+            plain: root.player-screen && !root.layered;
+            width: parent.width - self.x - (root.player-screen && Player.sheet-open ? 480px : 0px);
             hints: Pad.hints;
             controller: Pad.controller;
         }

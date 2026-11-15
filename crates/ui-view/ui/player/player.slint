@@ -4,6 +4,7 @@ import { Icons } from "../icons.slint";
 import { Button } from "../components/button.slint";
 import { Slider } from "../components/slider.slint";
 import { Ring } from "../components/ring.slint";
+import { FocusRing } from "../components/focus-ring.slint";
 import { Status } from "../shell/status.slint";
 import { StatusData, Seg, StepData, OptionData, SwitchData } from "../types.slint";
 import { Player } from "state.slint";
@@ -19,6 +20,7 @@ component PBtn inherits Rectangle {
     in property <string> label;
     in property <string> name;
     in property <bool> on: false;
+    in property <bool> focused: false;
     callback clicked();
     width: root.label != "" ? max(root.size, tag.preferred-width + 24px) : root.size;
     height: root.size;
@@ -56,6 +58,10 @@ component PBtn inherits Rectangle {
         clicked => {
             root.clicked();
         }
+    }
+    FocusRing {
+        active: root.focused;
+        radius: root.size / 2;
     }
 }
 
@@ -252,7 +258,7 @@ export component PlayerScreen inherits Rectangle {
         x: 0px;
         y: parent.height - self.height;
         width: parent.width;
-        height: 300px;
+        height: 300px + Player.hint-room;
         background: @linear-gradient(0deg, #000000e0 0%, #00000090 45%, #00000000 100%);
     }
 
@@ -713,7 +719,7 @@ export component PlayerScreen inherits Rectangle {
 
     if root.chrome || root.scrub-open: Rectangle {
         x: 32px;
-        y: parent.height - 140.9px;
+        y: parent.height - 140.9px - Player.hint-room;
         width: root.avail - 64px;
         height: 120.9px;
         Text {
@@ -770,6 +776,7 @@ export component PlayerScreen inherits Rectangle {
             }
             if !root.scrub-open: PBtn {
                 icon: root.paused ? Icons.play : Icons.pause;
+                focused: Player.bar-focus == 0;
                 name: root.paused ? @tr("Play") : @tr("Pause");
                 clicked => {
                     Player.toggle-pause();
@@ -777,6 +784,7 @@ export component PlayerScreen inherits Rectangle {
             }
             if !root.scrub-open && root.has-next: PBtn {
                 icon: Icons.skip-forward;
+                focused: Player.bar-focus == 1;
                 name: @tr("Next episode");
                 clicked => {
                     Player.next();
@@ -784,6 +792,7 @@ export component PlayerScreen inherits Rectangle {
             }
             if !root.scrub-open: PBtn {
                 icon: root.volume-icon;
+                focused: Player.bar-focus == 2;
                 name: @tr("Volume");
                 clicked => {
                     root.open-mixer();
@@ -815,6 +824,7 @@ export component PlayerScreen inherits Rectangle {
             }
             if !root.scrub-open: PBtn {
                 label: root.speed;
+                focused: Player.bar-focus == 3;
                 on: !Player.speed-normal;
                 init => {
                     Player.speed-anchor = self.absolute-position.x - root.absolute-position.x + self.width / 2;
@@ -826,6 +836,7 @@ export component PlayerScreen inherits Rectangle {
             }
             if !root.scrub-open: PBtn {
                 icon: Icons.moon;
+                focused: Player.bar-focus == 4;
                 name: @tr("Sleep timer");
                 filled: Player.sleep-on;
                 init => {
@@ -838,6 +849,7 @@ export component PlayerScreen inherits Rectangle {
             }
             if !root.scrub-open && Player.has-subs: PBtn {
                 icon: Icons.captions;
+                focused: Player.bar-focus == 5;
                 name: @tr("Subtitles");
                 clicked => {
                     Player.open-sheet(1);
@@ -845,6 +857,7 @@ export component PlayerScreen inherits Rectangle {
             }
             if !root.scrub-open: PBtn {
                 icon: Icons.audio-lines;
+                focused: Player.bar-focus == 6;
                 name: @tr("Audio");
                 clicked => {
                     Player.open-sheet(2);
@@ -852,6 +865,7 @@ export component PlayerScreen inherits Rectangle {
             }
             if !root.scrub-open && Player.has-episodes: PBtn {
                 icon: Icons.list-video;
+                focused: Player.bar-focus == 7;
                 name: @tr("Episodes");
                 clicked => {
                     Player.open-sheet(0);
@@ -859,6 +873,7 @@ export component PlayerScreen inherits Rectangle {
             }
             if !root.scrub-open: PBtn {
                 icon: Icons.settings;
+                focused: Player.bar-focus == 8;
                 name: @tr("Settings");
                 clicked => {
                     Player.open-sheet(3);
@@ -869,7 +884,7 @@ export component PlayerScreen inherits Rectangle {
 
     if root.scrub-open: VerticalLayout {
         x: clamp(32px + (root.avail - 64px) * root.scrub-pos - self.width / 2, 16px, root.avail - self.width - 16px);
-        y: parent.height - self.height - 132px;
+        y: parent.height - self.height - 132px - Player.hint-room;
         width: 400px;
         height: self.preferred-height;
         spacing: 0px;
@@ -955,7 +970,7 @@ export component PlayerScreen inherits Rectangle {
 
     if root.skip-visible && !root.next-open && !root.sheet-open && !Player.speed-open && !Player.sleep-open: SkipButton {
         x: root.avail - self.width - 32px;
-        y: parent.height - self.height - (root.chrome ? 190px : 150px);
+        y: parent.height - self.height - (root.chrome ? 190px : 150px) - Player.hint-room;
         label: root.skip-label;
         clicked => {
             Player.skip();
