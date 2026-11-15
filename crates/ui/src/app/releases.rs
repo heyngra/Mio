@@ -12,20 +12,19 @@ use crate::icons;
 use crate::overlays::{Kind, Modal, Toast};
 use crate::screen::{Action, Screen};
 use crate::updates::{
-    Bar, Button, CardInput, CardLook, Header, PREVIOUS_SETTING, Phase, Rate, STAGE_SETTING, Stage,
-    UpdateAction, UpdatesView,
+    Bar, Boot, Button, CHECK_LIMIT, CardInput, CardLook, Header, NO_ANSWER, PREVIOUS_SETTING,
+    Phase, Rate, STAGE_SETTING, Stage, UpdateAction, Updater, UpdatesView,
 };
 
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 const TONIGHT_IDLE: Duration = Duration::from_secs(10 * 60);
+const SLOTS_FRESH: Duration = Duration::from_secs(5);
 const ROLL_BACK: &str = "update-roll-back";
 const READY: &str = "update-ready";
 
 #[derive(Default)]
 pub(super) struct Releases {
-    phase: Phase,
-    release: Option<Release>,
-    stage: Option<Stage>,
+    up: Updater,
     checked: Option<Instant>,
     checked_online: bool,
     rate: Rate,
@@ -33,11 +32,11 @@ pub(super) struct Releases {
     stop: Arc<AtomicBool>,
     daily: Timer,
     idle: Timer,
+    check_timer: Timer,
     tonight: bool,
-    trial: bool,
-    running: String,
     updatable: bool,
     previous: Option<String>,
+    slots_read: Option<Instant>,
 }
 
 fn unix_now() -> i64 {
@@ -56,18 +55,16 @@ fn bundle_done(manifest: &Manifest, p: Progress) -> u64 {
 
 impl App {
     pub(super) fn init_releases(&mut self) {
-        let r = &mut self.releases;
-        r.running = feed::running_version();
-        r.updatable = mio_update::has_slot_b();
-        r.stage = self
+        let stage = self
             .store
             .setting(STAGE_SETTING)
             .ok()
             .flatten()
-            .and_then(|s| Stage::from_setting(&s))
-            .filter(|s| feed::is_newer(&s.release.version, &r.running));
-        if let Some(stage) = &r.stage {
-            r.release = Some(stage.release.clone());
+            .and_then(|s| Stage::from_setting(&s));
+        let r = &mut self.releases;
+        r.updatable = mio_update::has_slot_b();
+        r.up = Updater::restore(feed::running_version(), stage);
+        if let Some(stage) = &r.up.stage {
             r.shown = if stage.ready {
                 stage.total
             } else {
@@ -76,11 +73,6 @@ impl App {
                         .manifest
                         .as_ref()
                         .map_or(0, |m| m.vmlinuz.size + m.initrd.size)
-            };
-            r.phase = if stage.ready {
-                Phase::Ready
-            } else {
-                Phase::Paused
             };
         } else {
             let _ = self.store.remove_setting(STAGE_SETTING);
@@ -107,16 +99,41 @@ impl App {
         }
     }
 
-    pub(super) fn set_previous(&mut self, previous: Option<mio_update::Previous>) {
+    pub(super) fn set_slots(&mut self, slots: mio_update::Slots) {
         let setting = self.store.setting(PREVIOUS_SETTING).ok().flatten();
-        self.releases.previous =
-            previous.map(|p| crate::updates::previous_label(&p.version, setting.as_deref()));
-        self.refresh_releases();
+        self.releases.previous = slots
+            .previous
+            .map(|p| crate::updates::previous_label(&p.version, setting.as_deref()));
+        self.step(|up| {
+            up.set_running(slots.running);
+            false
+        });
     }
 
-    pub(super) fn releases_trial(&mut self, running: bool) {
-        self.releases.trial = running;
-        if !running && self.prefs.update_download && self.releases.phase == Phase::Found {
+    pub(super) fn releases_viewed(&mut self) {
+        let r = &mut self.releases;
+        if !r.updatable
+            || r.up.phase.busy()
+            || r.slots_read.is_some_and(|at| at.elapsed() < SLOTS_FRESH)
+        {
+            return;
+        }
+        r.slots_read = Some(Instant::now());
+        std::thread::spawn(super::updateui::post_slots);
+    }
+
+    pub(super) fn releases_boot(&mut self, boot: Boot) {
+        let auto = self.prefs.update_download;
+        self.step(|up| up.set_boot(boot, auto));
+    }
+
+    fn step(&mut self, change: impl FnOnce(&mut Updater) -> bool) {
+        let had = self.releases.up.stage.is_some();
+        let download = change(&mut self.releases.up);
+        if had && self.releases.up.stage.is_none() {
+            self.forget_stage();
+        }
+        if download {
             self.start_download();
         }
         self.refresh_releases();
@@ -127,96 +144,94 @@ impl App {
     }
 
     pub(super) fn check_release(&mut self) {
+        let feed = GitHub::new(self.feed_setting().as_deref());
         let r = &mut self.releases;
-        if !r.updatable || r.phase.busy() {
+        if !r.updatable {
             return;
         }
-        if r.release.is_none() || matches!(r.phase, Phase::UpToDate | Phase::Failed(_)) {
-            r.phase = Phase::Checking;
-        }
-        let feed = GitHub::new(self.feed_setting().as_deref());
+        let Some(id) = r.up.begin_check(Instant::now()) else {
+            return;
+        };
+        r.check_timer
+            .start(TimerMode::SingleShot, CHECK_LIMIT, move || {
+                with_app(move |app| app.check_overdue(id));
+            });
         std::thread::spawn(move || {
             let result = feed.latest().map_err(|e| reason(&e));
-            post(move |app| app.release_checked(result));
+            post(move |app| app.release_checked(id, result));
         });
         self.refresh_releases();
     }
 
-    fn release_checked(&mut self, result: Result<Release, String>) {
-        let r = &mut self.releases;
-        r.checked = Some(Instant::now());
-        match result {
-            Err(e) => {
-                eprintln!("mio: cannot check for updates: {e}");
-                if r.phase == Phase::Checking {
-                    r.phase = Phase::Failed(e);
-                }
-            }
-            Ok(release) if !feed::is_newer(&release.version, &r.running) => {
-                r.release = Some(release);
-                r.phase = Phase::UpToDate;
-                self.drop_stage();
-            }
-            Ok(release) => {
-                let same = r
-                    .stage
-                    .as_ref()
-                    .is_some_and(|s| s.release.version == release.version);
-                if !same {
-                    self.drop_stage();
-                    self.releases.phase = Phase::Found;
-                }
-                self.releases.release = Some(release);
-                if self.prefs.update_download
-                    && !self.releases.trial
-                    && matches!(self.releases.phase, Phase::Found | Phase::Paused)
-                {
-                    self.start_download();
-                }
-            }
+    fn check_overdue(&mut self, id: u64) {
+        if self.releases.up.check_overdue(id) {
+            eprintln!("mio: cannot check for updates: {NO_ANSWER}");
+            self.releases.checked = Some(Instant::now());
+            self.refresh_releases();
         }
-        self.refresh_releases();
+    }
+
+    fn release_checked(&mut self, id: u64, result: Result<Release, String>) {
+        if !self.releases.up.awaits(id) {
+            return;
+        }
+        self.releases.check_timer.stop();
+        self.releases.checked = Some(Instant::now());
+        if let Err(e) = &result {
+            eprintln!("mio: cannot check for updates: {e}");
+        }
+        let auto = self.prefs.update_download;
+        self.step(|up| up.checked(result, auto));
+        if !self.releases_downloading() {
+            self.releases.slots_read = Some(Instant::now());
+            std::thread::spawn(super::updateui::post_slots);
+        }
     }
 
     pub(super) fn releases_downloading(&self) -> bool {
-        self.releases.phase == Phase::Downloading
+        self.releases.up.phase == Phase::Downloading
     }
 
     fn record_previous(&self) {
-        let previous = crate::updates::previous_setting(&self.releases.running, unix_now());
+        let previous = crate::updates::previous_setting(&self.releases.up.running, unix_now());
         let _ = self.store.set_setting(PREVIOUS_SETTING, &previous);
     }
 
     pub(super) fn before_install(&mut self) {
         self.record_previous();
         self.drop_stage();
-        if matches!(self.releases.phase, Phase::Ready | Phase::Paused) {
-            self.releases.phase = Phase::Found;
+        if matches!(self.releases.up.phase, Phase::Ready | Phase::Paused) {
+            self.releases.up.phase = Phase::Found;
         }
     }
 
     fn drop_stage(&mut self) {
-        self.releases.stage = None;
+        self.releases.up.stage = None;
+        self.forget_stage();
+    }
+
+    fn forget_stage(&mut self) {
         self.releases.tonight = false;
         self.releases.idle.stop();
         let _ = self.store.remove_setting(STAGE_SETTING);
     }
 
     fn save_stage(&self) {
-        if let Some(stage) = &self.releases.stage {
+        if let Some(stage) = &self.releases.up.stage {
             let _ = self.store.set_setting(STAGE_SETTING, &stage.to_setting());
         }
     }
 
     fn start_download(&mut self) {
-        let Some(release) = self.releases.release.clone() else {
+        let Some(release) = self.releases.up.release.clone() else {
             return;
         };
-        if self.releases.phase.busy() || self.updates_busy() {
+        if !self.releases.up.may_download() || self.updates_busy() {
             return;
         }
         let stage = self
             .releases
+            .up
             .stage
             .take()
             .filter(|s| s.release.version == release.version)
@@ -231,10 +246,9 @@ impl App {
         if from == 0 {
             self.releases.shown = 0;
         }
-        self.releases.stage = Some(stage);
+        self.releases.up.stage = Some(stage);
         self.save_stage();
-        self.releases.previous = None;
-        self.releases.phase = Phase::Downloading;
+        self.releases.up.phase = Phase::Downloading;
         self.releases.rate.reset();
         let stop = Arc::new(AtomicBool::new(false));
         self.releases.stop = stop.clone();
@@ -270,7 +284,7 @@ impl App {
     }
 
     fn download_manifest(&mut self, manifest: Manifest) {
-        if let Some(stage) = self.releases.stage.as_mut() {
+        if let Some(stage) = self.releases.up.stage.as_mut() {
             stage.total = manifest.root.size + manifest.vmlinuz.size + manifest.initrd.size;
             stage.manifest = Some(manifest);
         }
@@ -286,7 +300,7 @@ impl App {
     }
 
     fn download_saved(&mut self, at: u64) {
-        let Some(stage) = self.releases.stage.as_mut() else {
+        let Some(stage) = self.releases.up.stage.as_mut() else {
             return;
         };
         stage.done = at;
@@ -296,14 +310,15 @@ impl App {
     fn download_finished(&mut self, result: Result<Staged, String>) {
         match result {
             Ok(Staged::Done) => {
-                self.releases.phase = Phase::Ready;
-                if let Some(stage) = self.releases.stage.as_mut() {
+                self.releases.up.phase = Phase::Ready;
+                if let Some(stage) = self.releases.up.stage.as_mut() {
                     stage.ready = true;
                     self.releases.shown = stage.total;
                 }
                 self.save_stage();
                 let version = self
                     .releases
+                    .up
                     .release
                     .as_ref()
                     .map_or_else(String::new, |r| format!("Mio {}", r.version));
@@ -315,13 +330,16 @@ impl App {
                         .logged(),
                 );
             }
-            Ok(Staged::Paused) => self.releases.phase = Phase::Paused,
+            Ok(Staged::Paused) => self.releases.up.phase = Phase::Paused,
             Err(e) => {
                 eprintln!("mio: the update download failed: {e}");
-                self.releases.phase = Phase::Failed(e);
+                self.releases.up.phase = Phase::Failed(e);
             }
         }
-        self.refresh_releases();
+        self.step(|up| {
+            up.reconcile();
+            false
+        });
     }
 
     fn refresh_releases(&mut self) {
@@ -335,24 +353,21 @@ impl App {
     pub(super) fn sync_update_badge(&self) {
         let Some(ui) = self.ui() else { return };
         let r = &self.releases;
-        let newer = r.updatable
-            && r.release
-                .as_ref()
-                .is_some_and(|x| feed::is_newer(&x.version, &r.running));
+        let newer = r.updatable && r.up.offered();
         ui.global::<crate::Settings>()
             .set_updates_badge(if newer { "1" } else { "" }.into());
     }
 
     pub(super) fn updates_view(&self) -> UpdatesView {
         let r = &self.releases;
-        let total = r
-            .stage
-            .as_ref()
-            .map_or(0, |s| if s.total > 0 { s.total } else { s.release.size });
+        let total =
+            r.up.stage
+                .as_ref()
+                .map_or(0, |s| if s.total > 0 { s.total } else { s.release.size });
         let card = crate::updates::card(&CardInput {
-            phase: &r.phase,
-            release: r.release.as_ref(),
-            running: &r.running,
+            phase: &r.up.phase,
+            release: r.up.release.as_ref(),
+            running: &r.up.running,
             done: r.shown,
             total,
             bytes_per_second: r.rate.bytes_per_second(),
@@ -362,10 +377,10 @@ impl App {
         });
         UpdatesView {
             card,
-            running: r.running.clone(),
+            running: r.up.running.clone(),
             checked: crate::updates::checked_text(r.checked.map(|at| at.elapsed().as_secs())),
-            checking: r.phase == Phase::Checking,
-            previous: r.previous.clone(),
+            checking: r.up.phase == Phase::Checking,
+            previous: r.previous.clone().filter(|_| !r.up.writing_over_previous()),
             feed: self.feed_setting().unwrap_or_else(|| "GitHub".into()),
             updatable: r.updatable,
         }
@@ -392,11 +407,11 @@ impl App {
     }
 
     fn update_main(&mut self) {
-        match self.releases.phase {
+        match self.releases.up.phase {
             Phase::Found | Phase::Paused => self.start_download(),
             Phase::Downloading => self.releases.stop.store(true, Ordering::Relaxed),
             Phase::Ready => self.install_staged(Power::Reboot),
-            Phase::Failed(_) if self.releases.release.is_some() => self.start_download(),
+            Phase::Failed(_) if self.releases.up.release.is_some() => self.start_download(),
             Phase::Failed(_) => self.check_release(),
             Phase::UpToDate => self.open_release_notes(),
             Phase::Unchecked | Phase::Checking => {}
@@ -404,7 +419,7 @@ impl App {
     }
 
     fn open_release_notes(&mut self) {
-        let Some(release) = &self.releases.release else {
+        let Some(release) = &self.releases.up.release else {
             return;
         };
         let Some(ui) = self.ui() else { return };
@@ -453,7 +468,7 @@ impl App {
     }
 
     fn tonight_idle(&mut self) {
-        if !self.releases.tonight || self.releases.phase != Phase::Ready {
+        if !self.releases.tonight || self.releases.up.phase != Phase::Ready {
             return;
         }
         if self.screen == Screen::Player {
@@ -465,7 +480,7 @@ impl App {
 
     pub(super) fn power_with_update(&mut self, power: Power) -> bool {
         if !self.releases.tonight
-            || self.releases.phase != Phase::Ready
+            || self.releases.up.phase != Phase::Ready
             || !matches!(power, Power::Reboot | Power::Off)
         {
             return false;
@@ -477,6 +492,7 @@ impl App {
     fn install_staged(&mut self, power: Power) {
         let Some(manifest) = self
             .releases
+            .up
             .stage
             .as_ref()
             .filter(|s| s.ready)
@@ -507,7 +523,7 @@ impl App {
             post(move |app| {
                 app.drop_stage();
                 if let Err(e) = &result {
-                    app.releases.phase = Phase::Failed(e.clone());
+                    app.releases.up.phase = Phase::Failed(e.clone());
                 }
                 if power == Power::Reboot || result.is_err() {
                     app.update_finished(result);
@@ -520,6 +536,23 @@ impl App {
     }
 
     fn ask_roll_back(&mut self) {
+        std::thread::spawn(|| {
+            let slots = mio_update::slots();
+            post(move |app| match slots {
+                Ok(slots) => {
+                    app.set_slots(slots);
+                    if app.releases.previous.is_some() && !app.releases.up.writing_over_previous() {
+                        app.show_roll_back();
+                    } else {
+                        app.roll_back_failed("there is no previous version to go back to");
+                    }
+                }
+                Err(e) => app.roll_back_failed(&format!("{e:#}")),
+            });
+        });
+    }
+
+    fn show_roll_back(&mut self) {
         let Some(previous) = self.releases.previous.clone() else {
             return;
         };
@@ -541,13 +574,19 @@ impl App {
         std::thread::spawn(|| {
             let result = mio_update::roll_back();
             post(move |app| match result {
-                Ok(()) => app.handle(Action::Power(Power::Reboot)),
-                Err(e) => app.push_toast(
-                    Toast::new(Kind::Danger, "triangle-alert", "Cannot roll back")
-                        .body(format!("{e:#}")),
-                ),
+                Ok(()) => {
+                    eprintln!("mio: rolling back, restarting");
+                    app.handle(Action::Power(Power::Reboot));
+                }
+                Err(e) => app.roll_back_failed(&format!("{e:#}")),
             });
         });
+    }
+
+    fn roll_back_failed(&mut self, why: &str) {
+        eprintln!("mio: cannot roll back: {why}");
+        self.push_toast(Toast::new(Kind::Danger, "triangle-alert", "Cannot roll back").body(why));
+        std::thread::spawn(super::updateui::post_slots);
     }
 
     pub(super) fn update_feed_saved(&mut self, text: &str) {
@@ -557,9 +596,8 @@ impl App {
         } else {
             self.store.set_setting(FEED_SETTING, text)
         };
-        if !self.releases.phase.busy() {
-            self.releases.release = None;
-            self.releases.phase = Phase::Unchecked;
+        if !self.releases_downloading() {
+            self.releases.up.forget_release();
             self.check_release();
         }
     }

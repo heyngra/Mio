@@ -7,7 +7,7 @@ use mio_core::parse::Kind as NameKind;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::{App, with_app};
-use crate::input::{Input, Key};
+use crate::input::{Input, Key, TextField};
 use crate::rematch::{self, Choice};
 use crate::screen::Screen;
 use crate::{FixMatch, MatchRow, art, calendar};
@@ -333,6 +333,11 @@ impl App {
             self.series_rows_changed();
         }
         self.show_screen();
+    }
+
+    pub(super) fn fix_field(&self) -> Option<TextField<'_>> {
+        let fix = self.modals.fix.as_ref()?;
+        (fix.part == Part::Field).then(|| TextField::plain(&fix.query))
     }
 
     pub(super) fn input_fix(&mut self, input: Input) -> bool {

@@ -1,6 +1,6 @@
 use slint::platform::Key as SlintKey;
 
-pub use mio_ui_state::input::{Input, Key};
+pub use mio_ui_state::input::{Field as TextField, Input, Key, field_keys};
 
 pub fn parse(text: &str, shift: bool) -> Option<Input> {
     let mut chars = text.chars();
@@ -44,6 +44,21 @@ pub fn parse(text: &str, shift: bool) -> Option<Input> {
     Some(Input { key, shift })
 }
 
+pub fn parse_chord(text: &str, shift: bool, ctrl: bool) -> Option<Input> {
+    let mut chars = text.chars();
+    if let (true, Some(c), None) = (ctrl, chars.next(), chars.next())
+        && ('\u{1}'..='\u{1a}').contains(&c)
+        && !matches!(c, '\u{8}' | '\t' | '\n' | '\r' | '\u{19}')
+    {
+        let letter = char::from(b'a' + c as u8 - 1);
+        return Some(Input {
+            key: Key::Char(letter),
+            shift,
+        });
+    }
+    parse(text, shift)
+}
+
 fn is_private_use(c: char) -> bool {
     ('\u{E000}'..='\u{F8FF}').contains(&c)
 }
@@ -77,5 +92,22 @@ mod tests {
         assert_eq!(parse("ab", false), None);
         let shift = char::from(SlintKey::Shift).to_string();
         assert_eq!(parse(&shift, false), None);
+    }
+
+    #[test]
+    fn control_characters_with_ctrl_read_as_their_letter() {
+        assert_eq!(
+            parse_chord("\u{1}", false, true),
+            Some(Input::plain(Key::Char('a')))
+        );
+        assert_eq!(
+            parse_chord("v", false, true),
+            Some(Input::plain(Key::Char('v')))
+        );
+        assert_eq!(
+            parse_chord("\u{8}", false, true),
+            Some(Input::plain(Key::Backspace))
+        );
+        assert_eq!(parse_chord("\u{1}", false, false), None);
     }
 }

@@ -12,7 +12,7 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 use super::settingsui::{choice, close};
 use super::{App, field, post, with_app};
 use crate::ext_page;
-use crate::input::{self, Input, Key};
+use crate::input::{self, Input, Key, TextField};
 use crate::nav::ListNav;
 use crate::overlays::{Kind, Toast};
 use crate::screen::{Action, Screen};
@@ -516,6 +516,14 @@ impl App {
             && !s.error
             && (matches!(s.target, Target::Setting { .. } | Target::UpdateFeed)
                 || !s.text.trim().is_empty())
+    }
+
+    pub(super) fn sheet_field(&self) -> Option<TextField<'_>> {
+        let s = &self.ext.sheet;
+        (s.focus == FIELD).then(|| TextField {
+            secret: matches!(s.target, Target::Setting { secret: true, .. }),
+            ..TextField::plain(&s.text)
+        })
     }
 
     pub(super) fn input_extension_sheet(&mut self, input: Input) -> bool {

@@ -312,6 +312,9 @@ impl App {
         if matches!(self.settings.category(), Category::Sound | Category::Input) {
             self.check_bt_firmware();
         }
+        if self.settings.category() == Category::Updates {
+            self.releases_viewed();
+        }
         self.bt_discovery();
         let bluetooth = self.bt_view();
         let pads = self.pads_view();

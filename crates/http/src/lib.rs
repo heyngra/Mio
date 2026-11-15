@@ -12,6 +12,7 @@ pub struct Timeouts {
     pub resolve: Duration,
     pub connect: Duration,
     pub global: Duration,
+    pub per_read: Option<Duration>,
 }
 
 impl Timeouts {
@@ -20,6 +21,14 @@ impl Timeouts {
             resolve: Duration::from_secs(resolve),
             connect: Duration::from_secs(connect),
             global: Duration::from_secs(global),
+            per_read: None,
+        }
+    }
+
+    pub const fn per_read(self, secs: u64) -> Self {
+        Self {
+            per_read: Some(Duration::from_secs(secs)),
+            ..self
         }
     }
 }
@@ -29,6 +38,7 @@ fn config(timeouts: Timeouts) -> ureq::config::Config {
         .timeout_resolve(Some(timeouts.resolve))
         .timeout_connect(Some(timeouts.connect))
         .timeout_global(Some(timeouts.global))
+        .timeout_per_read(timeouts.per_read)
         .http_status_as_error(false)
         .user_agent(concat!("Mio/", env!("CARGO_PKG_VERSION")))
         .build()
@@ -136,6 +146,35 @@ mod tests {
         let wait = retry_after(&reset).unwrap().as_secs();
         assert!((30..=31).contains(&wait), "{wait}");
         assert_eq!(retry_after(&reply(&[])), None);
+    }
+
+    #[test]
+    fn a_server_that_stops_sending_fails_after_the_read_limit() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut request = [0u8; 1024];
+            let _ = socket.read(&mut request);
+            socket
+                .write_all(
+                    b"HTTP/1.1 200 OK
+Content-Length: 100
+
+abc",
+                )
+                .unwrap();
+            std::thread::sleep(Duration::from_secs(5));
+        });
+        let started = std::time::Instant::now();
+        let mut response = agent(Timeouts::new(5, 5, 60).per_read(1))
+            .get(format!("http://127.0.0.1:{port}/"))
+            .call()
+            .unwrap();
+        let error = read_body(&mut response, 1 << 20).unwrap_err();
+        assert!(started.elapsed() < Duration::from_secs(4), "{error}");
+        assert_eq!(reach(&error), Reach::Dropped);
     }
 
     #[test]
