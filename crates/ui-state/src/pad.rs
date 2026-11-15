@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use mio_system::pad::{Family, PadButton};
 
 use crate::input::{Input, Key};
@@ -135,30 +137,52 @@ impl OskCursor {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub const TOAST_BUTTON: PadButton = PadButton::Select;
+
+pub fn toast_shortcut(input: Input, ctrl: bool) -> bool {
+    ctrl && input.key == Key::Enter
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HintScene {
     pub screen: Screen,
     pub modal: bool,
     pub keyboard: bool,
     pub player_menu: bool,
     pub speed_menu: bool,
+    pub toast: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hint {
     pub buttons: &'static [PadButton],
-    pub label: &'static str,
+    pub label: Cow<'static, str>,
 }
 
 const fn hint(buttons: &'static [PadButton], label: &'static str) -> Hint {
-    Hint { buttons, label }
+    Hint {
+        buttons,
+        label: Cow::Borrowed(label),
+    }
 }
 
 const SECTION: Hint = hint(&[PadButton::Lb, PadButton::Rb], "Switch section");
 const SEARCH: Hint = hint(&[PadButton::North], "Search");
 const BACK: Hint = hint(&[PadButton::East], "Back");
 
-pub fn hints(scene: HintScene) -> Vec<Hint> {
+pub fn hints(scene: &HintScene) -> Vec<Hint> {
+    let mut list = scene_hints(scene);
+    if let Some(label) = &scene.toast {
+        list.retain(|h| !h.buttons.contains(&TOAST_BUTTON));
+        list.push(Hint {
+            buttons: &[TOAST_BUTTON],
+            label: Cow::Owned(label.clone()),
+        });
+    }
+    list
+}
+
+fn scene_hints(scene: &HintScene) -> Vec<Hint> {
     if scene.keyboard {
         return vec![
             hint(&[PadButton::South], "Type"),
@@ -374,21 +398,25 @@ mod tests {
             keyboard: false,
             player_menu: false,
             speed_menu: false,
+            toast: None,
         }
     }
 
-    fn labels(scene: HintScene) -> Vec<&'static str> {
-        hints(scene).iter().map(|h| h.label).collect()
+    fn labels(scene: &HintScene) -> Vec<String> {
+        hints(scene)
+            .into_iter()
+            .map(|h| h.label.into_owned())
+            .collect()
     }
 
     #[test]
     fn home_hints_follow_the_mockup() {
         assert_eq!(
-            labels(scene(Screen::Home)),
+            labels(&scene(Screen::Home)),
             ["Play", "Back", "Search", "Details", "Switch section"]
         );
         assert_eq!(
-            hints(scene(Screen::Home))[4].buttons,
+            hints(&scene(Screen::Home))[4].buttons,
             [PadButton::Lb, PadButton::Rb]
         );
     }
@@ -399,23 +427,23 @@ mod tests {
             modal: true,
             ..scene(Screen::Home)
         };
-        assert_eq!(labels(modal), ["Select", "Cancel"]);
+        assert_eq!(labels(&modal), ["Select", "Cancel"]);
         let keyboard = HintScene {
             keyboard: true,
             ..modal
         };
-        assert_eq!(labels(keyboard), ["Type", "Close", "Delete", "Space"]);
+        assert_eq!(labels(&keyboard), ["Type", "Close", "Delete", "Space"]);
         let menu = HintScene {
             player_menu: true,
             ..scene(Screen::Player)
         };
-        assert_eq!(labels(menu), ["Select", "Close"]);
+        assert_eq!(labels(&menu), ["Select", "Close"]);
         let speed = HintScene {
             speed_menu: true,
             ..menu
         };
-        assert_eq!(labels(speed), ["Select", "Close", "Sleep timer"]);
-        assert_eq!(hints(speed)[2].buttons, [PadButton::Select]);
+        assert_eq!(labels(&speed), ["Select", "Close", "Sleep timer"]);
+        assert_eq!(hints(&speed)[2].buttons, [PadButton::Select]);
     }
 
     #[test]
@@ -427,10 +455,46 @@ mod tests {
 
     #[test]
     fn player_hints_name_pause_and_episodes() {
-        let player = labels(scene(Screen::Player));
+        let player = labels(&scene(Screen::Player));
         assert_eq!(player[0], "Pause");
-        assert!(player.contains(&"Episode"));
-        assert!(!labels(scene(Screen::Settings)).contains(&"Details"));
+        assert!(player.iter().any(|l| l == "Episode"));
+        assert!(
+            !labels(&scene(Screen::Settings))
+                .iter()
+                .any(|l| l == "Details")
+        );
+    }
+
+    #[test]
+    fn a_toast_action_takes_the_view_button_and_names_itself() {
+        let undo = HintScene {
+            toast: Some("Undo".into()),
+            ..scene(Screen::Player)
+        };
+        let shown = hints(&undo);
+        assert_eq!(shown.last().unwrap().label, "Undo");
+        assert_eq!(shown.last().unwrap().buttons, [TOAST_BUTTON]);
+        assert_eq!(
+            shown
+                .iter()
+                .filter(|h| h.buttons.contains(&TOAST_BUTTON))
+                .count(),
+            1
+        );
+        assert!(!labels(&undo).iter().any(|l| l == "Speed"));
+        let typing = HintScene {
+            keyboard: true,
+            toast: Some("Yes".into()),
+            ..scene(Screen::Search)
+        };
+        assert_eq!(labels(&typing), ["Type", "Close", "Delete", "Space", "Yes"]);
+    }
+
+    #[test]
+    fn ctrl_enter_is_the_toast_shortcut_and_plain_enter_is_not() {
+        assert!(toast_shortcut(Input::plain(Key::Enter), true));
+        assert!(!toast_shortcut(Input::plain(Key::Enter), false));
+        assert!(!toast_shortcut(Input::plain(Key::Char('z')), true));
     }
 
     #[test]

@@ -193,6 +193,8 @@ export component SettingsRow inherits Rectangle {
                         background: c;
                     }
                     TouchArea {
+                        accessible-role: button;
+                        accessible-label: @tr("Colour {}", i + 1);
                         clicked => {
                             root.swatch-picked(i);
                         }
@@ -260,6 +262,7 @@ export component SettingsRow inherits Rectangle {
                     kind: "ghost";
                     small: true;
                     icon: root.action-icon;
+                    label: @tr("Remove");
                     clicked => {
                         root.action();
                     }

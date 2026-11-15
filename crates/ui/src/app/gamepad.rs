@@ -4,14 +4,12 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 use super::{App, playerui};
 use crate::bluetooth::{GamepadRow, gamepad_rows};
 use crate::pad::{
-    BarPopup, HintScene, OskCursor, PadAction, browse_action, family_name, glyph, hints,
-    player_action, view_cycle,
+    BarPopup, HintScene, OskCursor, PadAction, TOAST_BUTTON, browse_action, family_name, glyph,
+    hints, player_action, view_cycle,
 };
 use crate::screen::Screen;
 use crate::tracks::Menu;
-use crate::{
-    EditSheet, FixMatch, Focus, Overlay, OverlayKind, Pad, PadGlyph, PadHint, Player, RailItem,
-};
+use crate::{Focus, OverlayKind, Pad, PadGlyph, PadHint, Player, RailItem};
 
 const SECTIONS: [RailItem; 7] = [
     RailItem::Home,
@@ -103,14 +101,18 @@ impl App {
                 || self.view.popup.is_some()
                 || self.live.sleep.card_open(),
             speed_menu: matches!(self.view.popup, Some(playerui::Popup::Speed(_))),
+            toast: self
+                .overlays
+                .action_toast()
+                .and_then(|s| s.toast.action.as_ref())
+                .map(|(label, _)| label.clone()),
         };
         let family = self.pads.family;
-        if self.pads.shown == Some((scene, family)) {
+        if self.pads.shown.as_ref() == Some(&(scene.clone(), family)) {
             return;
         }
-        self.pads.shown = Some((scene, family));
         let Some(ui) = self.ui() else { return };
-        let rows: Vec<PadHint> = hints(scene)
+        let rows: Vec<PadHint> = hints(&scene)
             .into_iter()
             .map(|hint| PadHint {
                 glyphs: ModelRc::new(VecModel::from(
@@ -127,16 +129,19 @@ impl App {
                         })
                         .collect::<Vec<_>>(),
                 )),
-                label: hint.label.into(),
+                label: hint.label.as_ref().into(),
             })
             .collect();
         let pad = ui.global::<Pad>();
         pad.set_hints(ModelRc::new(VecModel::from(rows)));
-        pad.set_keyboard(scene.keyboard);
         pad.set_controller(family_name(family).into());
+        self.pads.shown = Some((scene, family));
     }
 
     fn pad_act(&mut self, button: PadButton) {
+        if button == TOAST_BUTTON && self.toast_shortcut() {
+            return;
+        }
         if self.osk_open() {
             self.pad_osk(button);
             return;
@@ -249,18 +254,8 @@ impl App {
     }
 
     fn osk_open(&self) -> bool {
-        let Some(ui) = self.ui() else { return false };
-        let overlay = ui.global::<Overlay>();
-        let edit = ui.global::<EditSheet>();
-        let fix = ui.global::<FixMatch>();
-        ui.get_osk_visible()
-            || overlay.get_open() == OverlayKind::AddTorrent && overlay.get_link_osk()
-            || overlay.get_open() == OverlayKind::Repository && overlay.get_repo_osk()
-            || overlay.get_open() == OverlayKind::NetworkShare
-                && overlay.get_share_osk()
-                && !overlay.get_share_trust()
-            || edit.get_open() && edit.get_osk()
-            || fix.get_open() && fix.get_osk()
+        self.ui()
+            .is_some_and(|ui| ui.get_osk_visible() || ui.get_sheet_keyboard())
     }
 
     fn pad_osk(&mut self, button: PadButton) {

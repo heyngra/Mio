@@ -117,6 +117,8 @@ export component Toast inherits DialogCard {
                 y: -8px;
                 width: 48px;
                 height: 48px;
+                accessible-role: button;
+                accessible-label: @tr("Dismiss");
                 clicked => {
                     root.dismiss();
                 }

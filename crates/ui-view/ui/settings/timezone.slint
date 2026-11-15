@@ -243,6 +243,7 @@ export component TimezonePage inherits Rectangle {
             spacing: 8px;
             Button {
                 icon: Icons.plus;
+                label: @tr("Zoom in");
                 small: true;
                 enabled: root.zoom < 8;
                 clicked => {
@@ -251,6 +252,7 @@ export component TimezonePage inherits Rectangle {
             }
             Button {
                 icon: Icons.minus;
+                label: @tr("Zoom out");
                 small: true;
                 enabled: root.zoom > 1;
                 clicked => {
@@ -316,6 +318,7 @@ export component TimezonePage inherits Rectangle {
                 padding-bottom: 32px;
                 Button {
                     icon: Icons.chevron-left;
+                    label: @tr("Previous time zone");
                     small: true;
                     clicked => {
                         TimezoneMap.step(-1);
@@ -323,6 +326,7 @@ export component TimezonePage inherits Rectangle {
                 }
                 Button {
                     icon: Icons.chevron-right;
+                    label: @tr("Next time zone");
                     small: true;
                     clicked => {
                         TimezoneMap.step(1);

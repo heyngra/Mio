@@ -1,0 +1,13 @@
+import { AppWindow, Overlay, OverlayKind, ScreenView } from "../../../crates/ui-view/ui/app.slint";
+
+export component Preview inherits AppWindow {
+    view: ScreenView.list;
+    list-title: "Files";
+    init => {
+        Overlay.unlock-title = "Unlock Windows (C:)";
+        Overlay.unlock-detail = "BitLocker";
+        Overlay.unlock-text = "\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}";
+        Overlay.unlock-osk = true;
+        Overlay.open = OverlayKind.unlock-drive;
+    }
+}

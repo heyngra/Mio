@@ -212,6 +212,7 @@ component SheetRow inherits Rectangle {
 }
 component RoundButton inherits Rectangle {
     in property <image> icon;
+    in property <string> name;
     callback clicked();
     width: 48px;
     height: 48px;
@@ -231,6 +232,8 @@ component RoundButton inherits Rectangle {
         y: -2px;
         width: parent.width + 4px;
         height: parent.height + 4px;
+        accessible-role: button;
+        accessible-label: root.name;
         clicked => {
             root.clicked();
         }
@@ -409,6 +412,7 @@ export component Sheet inherits Rectangle {
                 }
                 if step.reset: RoundButton {
                     icon: Icons.rotate-ccw;
+                    name: @tr("Reset {}", step.label);
                     y: (parent.height - self.height) / 2;
                     clicked => {
                         root.step(i, 0);
@@ -416,6 +420,7 @@ export component Sheet inherits Rectangle {
                 }
                 RoundButton {
                     icon: Icons.minus;
+                    name: @tr("Lower {}", step.label);
                     y: (parent.height - self.height) / 2;
                     clicked => {
                         root.step(i, -1);
@@ -432,6 +437,7 @@ export component Sheet inherits Rectangle {
                 }
                 RoundButton {
                     icon: Icons.plus;
+                    name: @tr("Raise {}", step.label);
                     y: (parent.height - self.height) / 2;
                     clicked => {
                         root.step(i, 1);

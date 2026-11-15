@@ -54,7 +54,9 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
     cardmenu::wire(ui);
     libmenu::wire(ui);
     fixmatch::wire(ui);
-    ui.on_key(|text, shift| with_app_now(move |a| a.key(text.as_str(), shift)).unwrap_or(false));
+    ui.on_key(|text, shift, ctrl| {
+        with_app_now(move |a| a.key(text.as_str(), shift, ctrl)).unwrap_or(false)
+    });
     torrents::wire(ui);
     findui::wire(ui);
     ui.on_row_clicked(|i| {
