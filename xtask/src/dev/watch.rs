@@ -203,10 +203,19 @@ pub fn idle(ctx: &Ctx, opts: &[&str]) -> Result<(), String> {
     let rounds = (secs / 10.0).ceil() as u32;
     let window = secs / f64::from(rounds);
     let (mut passes, mut draws, mut cpu, mut wakeups) = (0.0, 0.0, 0.0f64, 0.0f64);
-    for _ in 0..rounds {
+    let mut left = rounds;
+    let mut remeasured = false;
+    while left > 0 {
+        left -= 1;
         let v = json_of(&s, &format!("/perf?window={window}"))?;
-        passes += v["app"]["ui_passes_per_s"].as_f64().unwrap_or(0.0) * window;
+        let round_passes = v["app"]["ui_passes_per_s"].as_f64().unwrap_or(0.0) * window;
+        passes += round_passes;
         draws += v["app"]["video_draws_per_s"].as_f64().unwrap_or(0.0) * window;
+        if !playing && !remeasured && round_passes.round() >= 1.0 && passes.round() <= 1.0 {
+            remeasured = true;
+            left += 1;
+            continue;
+        }
         if let Some(p) = v["processes"]
             .as_array()
             .into_iter()
