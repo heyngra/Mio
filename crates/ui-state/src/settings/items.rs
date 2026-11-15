@@ -281,7 +281,7 @@ pub struct SystemInfo {
     pub cache: String,
 }
 
-pub const LICENCES: [(&str, &str); 10] = [
+pub const LICENCES: [(&str, &str); 11] = [
     ("Mio", "GPL-3.0"),
     ("Slint", "GPL-3.0"),
     ("mpv and libmpv", "GPL-2.0 or later"),
@@ -289,6 +289,7 @@ pub const LICENCES: [(&str, &str); 10] = [
     ("librqbit", "Apache-2.0"),
     ("wlroots", "MIT"),
     ("cage", "MIT"),
+    ("dislocker", "GPL-2.0 or later"),
     ("Debian", "Free software licences (DFSG)"),
     ("Inter", "SIL Open Font License 1.1"),
     ("Lucide icons", "ISC"),

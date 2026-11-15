@@ -10,17 +10,18 @@ use anyhow::{Context, Result, bail};
 use mio_util::fmt::human_size;
 use mio_util::mountinfo::Mount;
 
+use super::dislocker::{self, Dislocker, Secret};
 use super::lsblk::{self, BlockDev};
 use super::select::{
     BootSector, MountSpec, boot_sector, holds_windows, is_host_efi_partition,
-    is_recovery_partition, locked_place, mount_spec, open_failure, protectors, select_locked,
-    select_mountable, unique_dir_name,
+    is_recovery_partition, locked_place, looped, mount_spec, open_failure, protectors,
+    select_locked, select_mountable, unique_dir_name,
 };
 use super::{MOUNT_ROOT, Place, UnlockError, filesystem_name};
+use crate::sftp::System;
 
 const MAPPER_DIR: &str = "/dev/mapper/";
 const MAPPER_PREFIX: &str = "mio-bitlk-";
-const CLEAR_KEY_PROBE: &str = "\n";
 
 static UNSUPPORTED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
@@ -58,7 +59,7 @@ fn mapper_name(device: &Path) -> Option<String> {
     Some(format!("{MAPPER_PREFIX}{}", device.file_name()?.to_str()?))
 }
 
-fn open_bitlocker(device: &Path, key: &str) -> Result<(), UnlockError> {
+fn open_bitlocker(device: &Path, secret: Secret) -> Result<(), UnlockError> {
     let path = device.to_str().ok_or(UnlockError::Unreadable)?;
     let name = mapper_name(device).ok_or(UnlockError::Unreadable)?;
     let mut child = Command::new("cryptsetup")
@@ -77,7 +78,7 @@ fn open_bitlocker(device: &Path, key: &str) -> Result<(), UnlockError> {
         .spawn()
         .map_err(|_| UnlockError::Unreadable)?;
     if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(key.as_bytes());
+        let _ = stdin.write_all(secret.cryptsetup_key().as_bytes());
     }
     let output = child
         .wait_with_output()
@@ -87,13 +88,70 @@ fn open_bitlocker(device: &Path, key: &str) -> Result<(), UnlockError> {
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
     eprintln!("mio-sources: cannot open {path}: {}", stderr.trim());
-    let error = open_failure(output.status.code(), &stderr, || {
+    Err(open_failure(output.status.code(), &stderr, || {
         cryptsetup(&["isBitlk", path])
-    });
-    if error == UnlockError::Unsupported {
+    }))
+}
+
+fn open_volume(device: &Path, secret: Secret) -> Result<Option<Place>, UnlockError> {
+    let opened = match open_bitlocker(device, secret) {
+        Err(UnlockError::Unsupported) => open_with_dislocker(device, secret).map(Some),
+        other => other.map(|()| None),
+    };
+    if opened == Err(UnlockError::Unsupported)
+        && let Some(path) = device.to_str()
+    {
         unsupported().insert(path.to_owned());
     }
-    Err(error)
+    opened
+}
+
+fn probe_fstype(source: &str) -> Option<String> {
+    let output = Command::new("blkid")
+        .args(["-p", "-o", "value", "-s", "TYPE", source])
+        .output()
+        .ok()?;
+    let fstype = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    (!fstype.is_empty()).then_some(fstype)
+}
+
+fn open_with_dislocker(device: &Path, secret: Secret) -> Result<Place, UnlockError> {
+    let devs = lsblk::read().map_err(|_| UnlockError::Unreadable)?;
+    let dev = devs
+        .iter()
+        .find(|d| Path::new(&d.path) == device)
+        .ok_or(UnlockError::Unreadable)?;
+    let dislocker = Dislocker::system();
+    let file = dislocker.open(device, secret)?;
+    let mounted = file.to_str().and_then(|source| {
+        let spec = looped(mount_spec(&probe_fstype(source)?)?);
+        mount_device(dev, source, &spec, &mut used_names())
+    });
+    mounted.ok_or_else(|| {
+        dislocker.close(device);
+        UnlockError::Unmountable
+    })
+}
+
+fn dislocker_mounts() -> Vec<(PathBuf, dislocker::Opened)> {
+    mio_util::mountinfo::read()
+        .into_iter()
+        .filter(|m| Path::new(&m.point).parent() == Some(Path::new(MOUNT_ROOT)))
+        .filter_map(|m| {
+            let name = m.source.strip_prefix("/dev/")?;
+            let backing =
+                fs::read_to_string(format!("/sys/block/{name}/loop/backing_file")).ok()?;
+            let opened = dislocker::opened_from_file(Path::new(backing.trim()))?;
+            Some((PathBuf::from(m.point), opened))
+        })
+        .collect()
+}
+
+fn dislocker_opened() -> HashSet<PathBuf> {
+    dislocker_mounts()
+        .into_iter()
+        .map(|(_, opened)| opened.device)
+        .collect()
 }
 
 fn mapper_of(mount: &Path) -> Option<String> {
@@ -106,8 +164,13 @@ fn mapper_of(mount: &Path) -> Option<String> {
 }
 
 pub(super) fn bitlocker_volume(mount: &Path) -> Option<PathBuf> {
-    let mapper = mapper_of(mount)?;
-    Some(Path::new("/dev").join(mapper.strip_prefix(MAPPER_PREFIX)?))
+    if let Some(mapper) = mapper_of(mount) {
+        return Some(Path::new("/dev").join(mapper.strip_prefix(MAPPER_PREFIX)?));
+    }
+    dislocker_mounts()
+        .into_iter()
+        .find(|(point, opened)| point == mount && opened.keyed)
+        .map(|(_, opened)| opened.device)
 }
 
 pub(super) fn volume_id(device: &Path) -> Option<String> {
@@ -120,7 +183,9 @@ pub(super) fn volume_id(device: &Path) -> Option<String> {
 
 pub(super) fn unlock(device: &Path, key: &str) -> Result<(), UnlockError> {
     let mapper = mapper_name(device).ok_or(UnlockError::Unreadable)?;
-    open_bitlocker(device, key)?;
+    if open_volume(device, Secret::of(key))?.is_some() {
+        return Ok(());
+    }
     let _ = mount_all();
     let source = format!("{MAPPER_DIR}{mapper}");
     if mio_util::mountinfo::read()
@@ -133,8 +198,7 @@ pub(super) fn unlock(device: &Path, key: &str) -> Result<(), UnlockError> {
     Err(UnlockError::Unmountable)
 }
 
-pub(super) fn lock(mount: &Path) -> Result<()> {
-    let mapper = mapper_of(mount).context("not an opened BitLocker drive")?;
+fn unmount(mount: &Path) -> Result<()> {
     let status = Command::new("umount")
         .arg(mount)
         .status()
@@ -143,19 +207,102 @@ pub(super) fn lock(mount: &Path) -> Result<()> {
         bail!("cannot unmount {}", mount.display());
     }
     let _ = fs::remove_dir(mount);
-    if !cryptsetup(&["close", &mapper]) {
-        bail!("cannot close {mapper}");
-    }
     Ok(())
 }
 
+pub(super) fn lock(mount: &Path) -> Result<()> {
+    if let Some(mapper) = mapper_of(mount) {
+        unmount(mount)?;
+        if !cryptsetup(&["close", &mapper]) {
+            bail!("cannot close {mapper}");
+        }
+        return Ok(());
+    }
+    let (_, opened) = dislocker_mounts()
+        .into_iter()
+        .find(|(point, _)| point == mount)
+        .context("not an opened BitLocker drive")?;
+    unmount(mount)?;
+    Dislocker::system().close(&opened.device);
+    Ok(())
+}
+
+fn release(mount: &Path, device: &Path) {
+    dislocker::unmount(&System, mount);
+    let _ = fs::remove_dir(mount);
+    Dislocker::system().close(device);
+}
+
+pub(super) fn close_all() {
+    static CLOSING: Mutex<()> = Mutex::new(());
+    let _closing = CLOSING.lock().unwrap_or_else(|e| e.into_inner());
+    for (mount, opened) in dislocker_mounts() {
+        release(&mount, &opened.device);
+    }
+}
+
+fn release_stale() {
+    for (mount, opened) in dislocker_mounts() {
+        if !opened.serving() {
+            eprintln!("mio-sources: releasing stale {}", mount.display());
+            release(&mount, &opened.device);
+        }
+    }
+    for opened in dislocker::fuse_mounts(&mio_util::mountinfo::read()) {
+        if !opened.serving() {
+            Dislocker::system().close(&opened.device);
+        }
+    }
+}
+
+fn used_names() -> HashSet<String> {
+    mio_util::mountinfo::read()
+        .iter()
+        .filter_map(|e| {
+            Path::new(&e.point)
+                .strip_prefix(MOUNT_ROOT)
+                .ok()
+                .map(|p| p.to_string_lossy().to_lowercase())
+        })
+        .collect()
+}
+
+fn mount_device(
+    dev: &BlockDev,
+    source: &str,
+    spec: &MountSpec,
+    used: &mut HashSet<String>,
+) -> Option<Place> {
+    let dir_name = unique_dir_name(dev, used);
+    let dir = Path::new(MOUNT_ROOT).join(&dir_name);
+    if let Err(e) = fs::create_dir_all(&dir) {
+        eprintln!("mio-sources: cannot create {}: {e}", dir.display());
+        return None;
+    }
+    match mount_readonly(source, &dir, spec) {
+        Ok(()) => {
+            used.insert(dir_name.to_lowercase());
+            Some(mounted_place(dev, dir_name, dir))
+        }
+        Err(e) => {
+            eprintln!("mio-sources: cannot mount {source} read-only: {e}");
+            let _ = fs::remove_dir(&dir);
+            None
+        }
+    }
+}
+
 pub(super) fn mount_all() -> Result<Vec<Place>> {
+    release_stale();
     let devs = lsblk::read()?;
+    let opened = dislocker_opened();
     let locked: Vec<&BlockDev> = select_locked(&devs)
         .into_iter()
+        .filter(|dev| !opened.contains(Path::new(&dev.path)))
         .filter(|dev| read_boot_sector(&dev.path) != BootSector::Ntfs)
         .collect();
     unsupported().retain(|path| locked.iter().any(|d| &d.path == path));
+    let mut places = Vec::new();
     for dev in locked {
         let Some(keys) = protectors(&bitlk_dump(&dev.path)) else {
             continue;
@@ -164,21 +311,16 @@ pub(super) fn mount_all() -> Result<Vec<Place>> {
             unsupported().insert(dev.path.clone());
             continue;
         }
-        if keys.clear_key && open_bitlocker(Path::new(&dev.path), CLEAR_KEY_PROBE).is_err() {
-            eprintln!("mio-sources: {} stays locked", dev.path);
+        if !keys.clear_key {
+            continue;
+        }
+        match open_volume(Path::new(&dev.path), Secret::ClearKey) {
+            Ok(place) => places.extend(place),
+            Err(e) => eprintln!("mio-sources: {} stays locked: {e:?}", dev.path),
         }
     }
     let devs = lsblk::read()?;
-
-    let mut used: HashSet<String> = mio_util::mountinfo::read()
-        .iter()
-        .filter_map(|e| {
-            Path::new(&e.point)
-                .strip_prefix(MOUNT_ROOT)
-                .ok()
-                .map(|p| p.to_string_lossy().to_lowercase())
-        })
-        .collect();
+    let mut used = used_names();
 
     fs::create_dir_all(MOUNT_ROOT).with_context(|| format!("cannot create {MOUNT_ROOT}"))?;
 
@@ -189,25 +331,11 @@ pub(super) fn mount_all() -> Result<Vec<Place>> {
             .filter(|dev| read_boot_sector(&dev.path) == BootSector::Ntfs)
             .filter_map(|dev| Some((dev, mount_spec("ntfs")?))),
     );
-    let mut places = Vec::new();
-    for (dev, spec) in mountable {
-        let dir_name = unique_dir_name(dev, &used);
-        let dir = Path::new(MOUNT_ROOT).join(&dir_name);
-        if let Err(e) = fs::create_dir_all(&dir) {
-            eprintln!("mio-sources: cannot create {}: {e}", dir.display());
-            continue;
-        }
-        match mount_readonly(&dev.path, &dir, &spec) {
-            Ok(()) => {
-                used.insert(dir_name.to_lowercase());
-                places.push(mounted_place(dev, dir_name, dir));
-            }
-            Err(e) => {
-                eprintln!("mio-sources: cannot mount {} read-only: {e}", dev.path);
-                let _ = fs::remove_dir(&dir);
-            }
-        }
-    }
+    places.extend(
+        mountable
+            .into_iter()
+            .filter_map(|(dev, spec)| mount_device(dev, &dev.path, &spec, &mut used)),
+    );
     Ok(places)
 }
 
@@ -299,9 +427,11 @@ pub(super) fn describe(places: &mut Vec<Place>, mounts: &[Mount], devs: &[BlockD
 }
 
 pub(super) fn locked(devs: &[BlockDev]) -> Vec<Place> {
+    let opened = dislocker_opened();
     let unsupported = unsupported();
     select_locked(devs)
         .into_iter()
+        .filter(|d| !opened.contains(Path::new(&d.path)))
         .filter(|d| read_boot_sector(&d.path) != BootSector::Ntfs)
         .map(|d| locked_place(d, holds_windows(d, devs), unsupported.contains(&d.path)))
         .collect()

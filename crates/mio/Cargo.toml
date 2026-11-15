@@ -9,6 +9,7 @@ publish.workspace = true
 mio-core.workspace = true
 mio-store.workspace = true
 mio-player.workspace = true
+mio-sources.workspace = true
 mio-ui.workspace = true
 mio-system.workspace = true
 mio-update.workspace = true

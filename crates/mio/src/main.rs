@@ -76,26 +76,42 @@ fn open_store(args: &args::Args) -> Opened {
 }
 
 #[cfg(unix)]
-fn block_sigterm() {
-    unsafe {
-        let mut set: libc::sigset_t = std::mem::zeroed();
-        libc::sigemptyset(&mut set);
-        libc::sigaddset(&mut set, libc::SIGTERM);
-        libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
+static STOP_PIPE: [std::sync::atomic::AtomicI32; 2] =
+    [const { std::sync::atomic::AtomicI32::new(-1) }; 2];
+
+#[cfg(unix)]
+extern "C" fn stop_arrived(_: libc::c_int) {
+    let fd = STOP_PIPE[1].load(Ordering::Relaxed);
+    unsafe { libc::write(fd, b"t".as_ptr().cast(), 1) };
+}
+
+#[cfg(unix)]
+fn catch_stop_signals() {
+    let mut fds = [-1; 2];
+    if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
+        return;
+    }
+    STOP_PIPE[0].store(fds[0], Ordering::Relaxed);
+    STOP_PIPE[1].store(fds[1], Ordering::Relaxed);
+    let handler: extern "C" fn(libc::c_int) = stop_arrived;
+    for signal in [libc::SIGTERM, libc::SIGHUP] {
+        unsafe { libc::signal(signal, handler as libc::sighandler_t) };
     }
 }
 
 #[cfg(unix)]
-fn flush_on_sigterm(store: Arc<dyn Store>) {
+fn flush_on_stop(store: Arc<dyn Store>) {
+    let fd = STOP_PIPE[0].load(Ordering::Relaxed);
+    if fd < 0 {
+        return;
+    }
     std::thread::spawn(move || {
-        let mut sig = 0;
-        unsafe {
-            let mut set: libc::sigset_t = std::mem::zeroed();
-            libc::sigemptyset(&mut set);
-            libc::sigaddset(&mut set, libc::SIGTERM);
-            libc::sigwait(&set, &mut sig);
-        }
+        let mut byte = 0u8;
+        while unsafe { libc::read(fd, (&raw mut byte).cast(), 1) } < 0
+            && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted
+        {}
         let _ = store.flush();
+        mio_sources::drives::close_all();
         std::process::exit(128 + libc::SIGTERM);
     });
 }
@@ -124,7 +140,7 @@ fn main() -> ExitCode {
     #[cfg(unix)]
     keep_inherited_fds_from_children();
     #[cfg(unix)]
-    block_sigterm();
+    catch_stop_signals();
     let raw: Vec<String> = std::env::args().skip(1).collect();
     if raw.first().map(String::as_str) == Some("update") {
         return update::run(&raw[1..]);
@@ -132,7 +148,7 @@ fn main() -> ExitCode {
     let args = args::parse(raw);
     let (store, data, stick) = open_store(&args);
     #[cfg(unix)]
-    flush_on_sigterm(store.clone());
+    flush_on_stop(store.clone());
     let exit_store = store.clone();
     for folder in &args.add_folders {
         if let Err(e) = store.add_folder(folder.clone()) {
@@ -173,6 +189,7 @@ fn main() -> ExitCode {
         }
     });
     let _ = exit_store.flush();
+    mio_sources::drives::close_all();
     if let Err(e) = ran {
         eprintln!("mio: exiting: {e:#}");
         return ExitCode::FAILURE;

@@ -1,0 +1,12 @@
+--- a/src/xstd/xstdio.c
++++ b/src/xstd/xstdio.c
+@@ -126,6 +126,9 @@
+ 	if(tty_fd > -1)
+ 		return tty_fd;
+ 
++	if(!isatty(STDIN_FILENO))
++		return STDIN_FILENO;
++
+ 	struct termios ti;
+ 
+ 	if ((tty_fd = open("/dev/tty", O_RDONLY | O_NONBLOCK)) < 0)
