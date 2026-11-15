@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use super::super::App;
 use super::cards::episode_number;
 use super::cards::series_facts;
@@ -12,7 +14,7 @@ use crate::screen::{Action, Screen};
 use crate::series::{Focus as SeriesFocus, PER_PAGE, Remote, Row, SeriesState, remote_of};
 use crate::{Browse, EpisodeData, FileData, FilterItem, SeriesData, SourceData};
 use mio_anilist::{ArtKind, Show};
-use mio_core::library::{Episode, Series};
+use mio_core::library::{Episode, Series, torrent_source};
 use mio_core::resume::ResumeState;
 use mio_sources::local::{DirEntry, EntryKind};
 use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
@@ -192,6 +194,10 @@ impl App {
                     quality: quality.into(),
                     audio: audio.into(),
                     left: state.left(i).into(),
+                    torrent: match state.rows[i] {
+                        Row::Local(at) => torrent_source(&series.episodes[at].file.path).is_some(),
+                        Row::Remote { .. } => false,
+                    },
                     watched: matches!(state.states.get(i), Some(ResumeState::Watched)),
                     current: i == current,
                     progress: if i == current {
@@ -390,7 +396,7 @@ impl App {
                 .episodes
                 .iter()
                 .map(|e| e.file.path.clone())
-                .filter(|p| !self.files.info.contains_key(p))
+                .filter(|p| torrent_source(p).is_none() && !self.files.info.contains_key(p))
                 .collect(),
         );
     }
@@ -468,8 +474,16 @@ impl App {
     pub(super) fn series_sources(&self, series: &Series) -> Vec<SourceData> {
         let mut out = Vec::new();
         let roots = self.library_roots();
-        let path = series.episodes.first().map(|e| &e.file.path);
-        if let Some(path) = path {
+        let (streamed, local): (Vec<&Episode>, Vec<&Episode>) = series
+            .episodes
+            .iter()
+            .partition(|e| torrent_source(&e.file.path).is_some());
+        let in_torrents = if streamed.is_empty() {
+            String::new()
+        } else {
+            format!(" · {} via torrent", streamed.len())
+        };
+        if let Some(path) = local.first().map(|e| &e.file.path) {
             let name = crate::rematch::root_of(path, &roots)
                 .map(|r| r.name.clone())
                 .or_else(|| {
@@ -482,17 +496,35 @@ impl App {
                 local: true,
                 title: name.into(),
                 subtitle: format!(
-                    "{} · {} {}",
+                    "{} · {} {}{in_torrents}",
                     series.title,
-                    series.episodes.len(),
-                    if series.episodes.len() == 1 {
-                        "file"
-                    } else {
-                        "files"
-                    }
+                    local.len(),
+                    if local.len() == 1 { "file" } else { "files" }
                 )
                 .into(),
             });
+        } else {
+            let sources: Vec<&Path> = streamed
+                .iter()
+                .filter_map(|e| torrent_source(&e.file.path))
+                .collect();
+            if let Some(first) = sources.first() {
+                let title = if sources.iter().all(|s| s == first) {
+                    crate::fmt::file_name(first)
+                } else {
+                    "Torrent files".to_string()
+                };
+                out.push(SourceData {
+                    local: false,
+                    title: title.into(),
+                    subtitle: format!(
+                        "{} · {}",
+                        series.title,
+                        crate::fmt::count(streamed.len(), "episode")
+                    )
+                    .into(),
+                });
+            }
         }
         let show = self.meta.data.series(series);
         out.push(

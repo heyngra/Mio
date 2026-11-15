@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use mio_core::chapters::skip_target;
-use mio_core::library::{Library, build_library};
+use mio_core::library::{Library, build_library, is_torrent_source, is_video_file};
 use mio_core::media::MediaKey;
 use mio_core::resume::{Progress, resume_position, worth_saving};
 use mio_player::{Player, PlayerConfig, State};
@@ -585,10 +585,16 @@ impl App {
         self.scan.spawn(
             "scan",
             move || {
-                let files = roots
+                let (sources, videos): (Vec<_>, Vec<_>) = roots
                     .iter()
-                    .flat_map(|root| local::scan_videos(root, SCAN_DEPTH));
-                build_library(files)
+                    .flat_map(|root| {
+                        local::scan_files(root, SCAN_DEPTH, |p| {
+                            is_video_file(p) || is_torrent_source(p)
+                        })
+                    })
+                    .partition(|f| is_torrent_source(&f.path));
+                let streamed = sources.iter().flat_map(mio_torrent::library::scan_entries);
+                build_library(videos.into_iter().chain(streamed))
             },
             App::finish_scan,
         );
@@ -687,6 +693,7 @@ impl App {
             &roots,
             Some(&self.home),
             self.airing_heroes(),
+            |series| listed && self.finished_on_list(series),
         );
         let updated_at: std::collections::HashMap<i64, i64> = history
             .iter()

@@ -187,6 +187,7 @@ impl HomeState {
         folders: &[Place],
         previous: Option<&HomeState>,
         fallback: Vec<Hero>,
+        finished: impl Fn(usize) -> bool,
     ) -> Self {
         let mut slides: Vec<Hero> = Vec::new();
         let mut shelves = Vec::new();
@@ -203,12 +204,22 @@ impl HomeState {
                 slides.push(hero);
             }
         }
-        if slides.is_empty() {
-            slides.extend(library_hero(library));
+        let taken: Vec<Option<usize>> = slides.iter().map(|h| h.series).collect();
+        let pick = (slides.len() < HERO_SLIDES)
+            .then(|| library_hero(library, history, &taken, finished))
+            .flatten();
+        let at = slides.len().max(1);
+        let room = HERO_SLIDES - usize::from(pick.is_some());
+        for hero in fallback {
+            if slides.len() >= room {
+                break;
+            }
+            if slides.iter().all(|h| h.show != hero.show) {
+                slides.push(hero);
+            }
         }
-        if slides.is_empty() {
-            slides = fallback;
-            slides.truncate(HERO_SLIDES);
+        if let Some(hero) = pick {
+            slides.insert(at.min(slides.len()), hero);
         }
         if !resumable.is_empty() {
             let (cells, cards): (Vec<_>, Vec<_>) = resumable
@@ -684,7 +695,7 @@ mod tests {
     }
 
     fn build(hist: &[WatchRecord], lib: &Library) -> HomeState {
-        HomeState::build(hist, lib, &[], None, Vec::new())
+        HomeState::build(hist, lib, &[], None, Vec::new(), |_| false)
     }
 
     #[test]
@@ -746,7 +757,7 @@ mod tests {
     fn each_library_folder_gets_a_shelf() {
         let lib = library();
         let folders = vec![Place::plain("anime", PathBuf::from("D:/anime"))];
-        let one = HomeState::build(&[], &lib, &folders, None, Vec::new());
+        let one = HomeState::build(&[], &lib, &folders, None, Vec::new(), |_| false);
         assert_eq!(one.shelves[0].title, "Library");
         let lib2 = build_library(
             ["D:/a/[G] A - 01.mkv", "E:/b/[G] B - 01.mkv"]
@@ -761,7 +772,7 @@ mod tests {
             Place::plain("a", PathBuf::from("D:/a")),
             Place::plain("192.168.1.16", PathBuf::from("E:/b")),
         ];
-        let two = HomeState::build(&[], &lib2, &folders, None, Vec::new());
+        let two = HomeState::build(&[], &lib2, &folders, None, Vec::new(), |_| false);
         let titles: Vec<&str> = two.shelves.iter().map(|s| s.title.as_str()).collect();
         assert_eq!(titles, ["a", "192.168.1.16"]);
         assert_eq!(two.shelves[0].tag, "Read-only");
@@ -837,6 +848,7 @@ mod tests {
             &[],
             None,
             Vec::new(),
+            |_| false,
         );
         streams.add_next_up(vec![NextUp {
             show: 7,
@@ -872,7 +884,7 @@ mod tests {
     #[test]
     fn the_hero_falls_back_to_airing_shows_that_turn_and_open_their_page() {
         let slides: Vec<Hero> = (1..=8).map(airing).collect();
-        let mut state = HomeState::build(&[], &Library::default(), &[], None, slides);
+        let mut state = HomeState::build(&[], &Library::default(), &[], None, slides, |_| false);
         assert_eq!(state.slides.len(), HERO_SLIDES);
         assert_eq!(state.activate(0, 0), Some(Action::OpenShow(1)));
         assert_eq!(state.activate(0, 1), None);
@@ -884,15 +896,69 @@ mod tests {
         assert_eq!(state.slide_dir(crate::input::Key::Right), Some(1));
         assert_eq!(state.slide_dir(crate::input::Key::Left), Some(-1));
         let hist = vec![record("D:/anime/[G] Show A - 01.mkv", 300.0, 1400.0)];
-        let state = HomeState::build(&hist, &library(), &[], None, vec![airing(1)]);
-        assert_eq!(state.slides.len(), 1);
-        assert_eq!(state.hero.unwrap().kicker, "CONTINUE WATCHING");
+        let state = HomeState::build(&hist, &library(), &[], None, vec![airing(1)], |_| false);
+        let kickers: Vec<_> = state.slides.iter().map(|h| h.kicker).collect();
+        assert_eq!(
+            kickers,
+            [
+                "CONTINUE WATCHING",
+                "FROM YOUR LIBRARY",
+                "AIRING THIS SEASON"
+            ]
+        );
+        assert_eq!(state.slides[1].title, "Show B");
+    }
+
+    fn library_slides(state: &HomeState) -> Vec<&Hero> {
+        state
+            .slides
+            .iter()
+            .filter(|h| h.kicker == "FROM YOUR LIBRARY")
+            .collect()
+    }
+
+    #[test]
+    fn one_library_show_turns_among_the_airing_ones() {
+        let slides: Vec<Hero> = (1..=8).map(airing).collect();
+        let state = HomeState::build(&[], &library(), &[], None, slides, |_| false);
+        assert_eq!(state.slides.len(), HERO_SLIDES);
+        assert_eq!(library_slides(&state).len(), 1);
+        assert_eq!(state.slides[0].show, Some(1));
+        assert_eq!(state.slides[1].kicker, "FROM YOUR LIBRARY");
+    }
+
+    #[test]
+    fn the_library_slide_skips_finished_shows_and_prefers_started_ones() {
+        let lib = library();
+        let a1 = record("D:/anime/[G] Show A - 01.mkv", 1400.0, 1400.0);
+        let a2 = record("D:/anime/[G] Show A - 02.mkv", 1400.0, 1400.0);
+        let b1 = record("D:/anime/[G] Show B - 01.mkv", 1400.0, 1400.0);
+        let pick = |hist: &[WatchRecord], finished: fn(usize) -> bool| {
+            let state = HomeState::build(hist, &lib, &[], None, vec![airing(1)], finished);
+            library_slides(&state)
+                .first()
+                .map(|h| (h.title.clone(), h.play.clone(), h.path.clone()))
+        };
+        let started = pick(std::slice::from_ref(&a1), |_| false).unwrap();
+        assert_eq!(started.0, "Show A");
+        assert_eq!(started.1, "E2");
+        assert_eq!(started.2, PathBuf::from("D:/anime/[G] Show A - 02.mkv"));
+        assert_eq!(
+            pick(&[a1.clone(), a2.clone()], |_| false).unwrap().0,
+            "Show B"
+        );
+        assert_eq!(pick(&[], |_| false).unwrap().1, "Play");
+        assert_eq!(
+            pick(std::slice::from_ref(&a1), |i| i == 0).unwrap().0,
+            "Show B"
+        );
+        assert_eq!(pick(&[a1, a2, b1], |_| false), None);
     }
 
     #[test]
     fn turning_the_hero_keeps_the_column_on_a_shelf() {
         let slides: Vec<Hero> = (1..=3).map(airing).collect();
-        let mut state = HomeState::build(&[], &library(), &[], None, slides);
+        let mut state = HomeState::build(&[], &library(), &[], None, slides, |_| false);
         let row = (1..=state.shelves.len())
             .find(|&r| state.shelf_of(r).is_some_and(|s| s.cells.len() > 1))
             .unwrap();
@@ -909,7 +975,7 @@ mod tests {
         let lib = library();
         let mut state = build(&[], &lib);
         state.nav.select(1, 1);
-        let rebuilt = HomeState::build(&[], &lib, &[], Some(&state), Vec::new());
+        let rebuilt = HomeState::build(&[], &lib, &[], Some(&state), Vec::new(), |_| false);
         assert_eq!((rebuilt.nav.row(), rebuilt.nav.col()), (1, 1));
     }
 
@@ -957,6 +1023,7 @@ mod tests {
             &[],
             None,
             Vec::new(),
+            |_| false,
         );
         state.add_next_up(vec![up(7)]);
         assert_eq!(state.shelves[0].title, "Continue watching");

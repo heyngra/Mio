@@ -68,8 +68,17 @@ static EPISODE_WORD: LazyLock<Regex> =
 static DASH_NUMBER: LazyLock<Regex> = LazyLock::new(|| {
     re(r"(?i)(?:^|\s)-\s*(\d{1,4})(?:v(\d{1,2}))?(?:\s?[-~]\s?(\d{1,4}))?(?:v\d{1,2})?(?:\s|$)")
 });
+static TITLE_WORD: LazyLock<Regex> =
+    LazyLock::new(|| re(r"^\(\s*([A-Za-z][A-Za-z'-]+[A-Za-z])\s*\)$"));
+static RELEASE_WORD: LazyLock<Regex> = LazyLock::new(|| {
+    re(
+        r"(?i)^(?:batch|censored|complete|dub|dubbed|dual|eng|english|fixed|hardsub|japanese|jpn|movie|multi|oad|ona|ova|proper|raw|remaster|remastered|remux|repack|softsub|specials?|subs?|subbed|tv|uncensored|uncut)$",
+    )
+});
 static SEASON_SUFFIX: LazyLock<Regex> = LazyLock::new(|| {
-    re(r"(?i)\s+(?:(\d{1,2})(?:st|nd|rd|th)\s+season|season\s+(\d{1,2})|s(\d{1,2}))$")
+    re(
+        r"(?i)\s+(?:(\d{1,2})(?:st|nd|rd|th)\s+season|season\s+(\d{1,2})|s(\d{1,2})(?:\+(?:ova|oad|ona|sp|specials?|movies?))?)$",
+    )
 });
 
 struct Hit {
@@ -130,7 +139,13 @@ pub fn parse_filename(file_name: &str) -> ParsedName {
         }
     }
 
-    let without_brackets = BRACKETS.replace_all(&stem, " ");
+    let without_brackets = BRACKETS.replace_all(&stem, |caps: &regex::Captures<'_>| {
+        if title_word(&caps[0]) {
+            caps[0].to_string()
+        } else {
+            " ".to_string()
+        }
+    });
     let unbracketed = CODEC_DOT.replace_all(&without_brackets, "${1}26${2}");
     let mut core = collapse(&unbracketed);
     if !core.contains(' ') {
@@ -223,6 +238,12 @@ fn is_tag(inner: &str) -> bool {
     inner.chars().all(|c| c.is_ascii_digit())
         || CRC.is_match(inner)
         || find_resolution(inner).is_some()
+}
+
+fn title_word(bracket: &str) -> bool {
+    TITLE_WORD
+        .captures(bracket)
+        .is_some_and(|c| !TECH.is_match(&c[1]) && !RELEASE_WORD.is_match(&c[1]))
 }
 
 fn tech_start(core: &str) -> Option<usize> {
@@ -803,6 +824,49 @@ mod tests {
         for (name, want) in cases {
             assert_eq!(parse_filename(name), want, "input: {name:?}");
         }
+    }
+
+    #[test]
+    fn a_one_word_parenthetical_stays_in_the_title_and_release_tags_do_not() {
+        let cases = [
+            (
+                "[MTBB] Nekomonogatari (Black) - 01v2 [9AD4CBD1].mkv",
+                "Nekomonogatari (Black)",
+            ),
+            ("Nekomonogatari (Kuro) - 02.mkv", "Nekomonogatari (Kuro)"),
+            ("[MTBB] Monogatari Series (BD 1080p)", "Monogatari Series"),
+            ("Title (1080p) - 01.mkv", "Title"),
+            ("Title (x265) - 01.mkv", "Title"),
+            ("Title (HEVC) (Dual Audio) - 01.mkv", "Title"),
+            ("Title (Dub) - 01.mkv", "Title"),
+            ("Title (Uncensored) (WEB-DL) - 01.mkv", "Title"),
+            ("Title (BDRip 10 bits) - 01.mkv", "Title"),
+            ("Title (TV) - 01.mkv", "Title"),
+            ("Title (JP) - 01.mkv", "Title"),
+            ("Title (9AD4CBD1) - 01.mkv", "Title"),
+            ("Title - 01 (White).mkv", "Title"),
+            (
+                "Watashi ga Koibito ni Nareru Wake Nai jan, Muri Muri! (\u{203b}Muri ja Nakatta!) (There's No Freaking Way I'll Be Your Lover! Unless...)",
+                "Watashi ga Koibito ni Nareru Wake Nai jan, Muri Muri!",
+            ),
+            (
+                "Link Click S01+OVA 1080p BDRip 10 bits DD+ x265-EMBER",
+                "Link Click",
+            ),
+            (
+                "Kono Kaisha ni Suki na Hito ga Imasu S01 1080p WEBRip DD+ x265-EMBER",
+                "Kono Kaisha ni Suki na Hito ga Imasu",
+            ),
+            ("Yamada-kun to 7-nin no Majo", "Yamada-kun to 7-nin no Majo"),
+        ];
+        for (name, title) in cases {
+            assert_eq!(parse_filename(name).title, title, "input: {name:?}");
+        }
+        let fruits = parse_filename("Fruits Basket (2019) - 03.mkv");
+        assert_eq!(
+            (fruits.title.as_str(), fruits.year),
+            ("Fruits Basket", Some(2019))
+        );
     }
 
     #[test]

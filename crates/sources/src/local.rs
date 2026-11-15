@@ -100,6 +100,10 @@ fn modified_secs(meta: &fs::Metadata) -> i64 {
 }
 
 pub fn scan_videos(root: &Path, max_depth: usize) -> Vec<FileEntry> {
+    scan_files(root, max_depth, is_video_file)
+}
+
+pub fn scan_files(root: &Path, max_depth: usize, keep: impl Fn(&Path) -> bool) -> Vec<FileEntry> {
     let mut found = Vec::new();
     let mut stack = vec![(root.to_path_buf(), 0usize)];
     while let Some((dir, depth)) = stack.pop() {
@@ -121,7 +125,7 @@ pub fn scan_videos(root: &Path, max_depth: usize) -> Vec<FileEntry> {
                 }
                 continue;
             }
-            if !is_video_file(&path) {
+            if !keep(&path) {
                 continue;
             }
             let Ok(meta) = fs::metadata(&path) else {
@@ -295,5 +299,22 @@ mod tests {
         assert_eq!(scan_videos(root, 0).len(), 1);
         assert_eq!(scan_videos(root, 1).len(), 2);
         assert!(scan_videos(&root.join("nope"), 3).is_empty());
+    }
+
+    #[test]
+    fn the_scan_keeps_what_it_is_asked_for() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        for name in ["a.mkv", "b.torrent", "c.magnet", "d.txt"] {
+            fs::write(root.join(name), b"data").unwrap();
+        }
+        let found = scan_files(root, 0, |p| {
+            is_video_file(p) || mio_core::library::is_torrent_source(p)
+        });
+        let names: Vec<_> = found
+            .iter()
+            .map(|f| f.path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["a.mkv", "b.torrent", "c.magnet"]);
     }
 }

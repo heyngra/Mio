@@ -63,6 +63,11 @@ fn main() {
                     first.map(|e| &e.title)
                 );
             }
+            Event::Parts { parts, .. } => {
+                for (key, list) in parts.into_iter().filter(|(_, l)| !l.is_empty()) {
+                    println!("{key} parts {list:?}");
+                }
+            }
             Event::Offline => println!("offline"),
             _ => {}
         }
