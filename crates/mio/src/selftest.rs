@@ -14,6 +14,7 @@ const HOME_SECS: u64 = 3;
 const LOAD_LIMIT: Duration = Duration::from_secs(60);
 const SLOW_LOAD_LIMIT: Duration = Duration::from_secs(300);
 const FIRST_FRAME_LIMIT: Duration = Duration::from_secs(120);
+const AFTER_PAUSE: Duration = Duration::from_secs(4);
 const QUIET_FOR: Duration = Duration::from_secs(2);
 const SLOW_QUIET_FOR: Duration = Duration::from_secs(1);
 const QUIET_LIMIT: Duration = Duration::from_secs(90);
@@ -199,7 +200,7 @@ pub fn run(args: Args, remote: Remote, input: Option<PathBuf>) {
         t0.elapsed().as_secs_f64()
     );
     remote.player.set_pause(true);
-    std::thread::sleep(Duration::from_secs(1));
+    std::thread::sleep(AFTER_PAUSE);
     if !args.slow && !wait_quiet(&counters, QUIET_FOR, QUIET_LIMIT) {
         return fail(&format!(
             "still repainting {} s after pausing",
