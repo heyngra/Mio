@@ -52,7 +52,10 @@ pub(super) fn typed_at(text: &mut String, caret: &mut usize, key: Key) -> bool {
 }
 
 pub(super) fn split_at_caret(text: &str, caret: usize) -> (&str, &str) {
-    let i = text.char_indices().nth(caret).map_or(text.len(), |(i, _)| i);
+    let i = text
+        .char_indices()
+        .nth(caret)
+        .map_or(text.len(), |(i, _)| i);
     text.split_at(i)
 }
 
