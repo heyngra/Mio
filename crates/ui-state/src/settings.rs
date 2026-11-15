@@ -547,7 +547,7 @@ mod tests {
                 end: 6 * 60 + 30,
             },
         };
-        assert!(prefs.save(&store));
+        prefs.save(&store);
         assert_eq!(Prefs::load(&store), prefs);
     }
 
@@ -722,7 +722,7 @@ mod tests {
             episode_alerts: false,
             ..Prefs::default()
         };
-        assert!(prefs.save(&store));
+        prefs.save(&store);
         let back = Prefs::load(&store);
         assert_eq!(
             (back.mark_watched, back.private_mode, back.episode_alerts),

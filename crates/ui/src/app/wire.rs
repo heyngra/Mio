@@ -37,8 +37,6 @@ fn by_screen(preview: fn(&mut App, usize), series: fn(&mut App, usize)) -> impl 
 }
 
 pub(super) fn wire_callbacks(ui: &AppWindow) {
-    ui.set_rail_schedule(true);
-    ui.set_rail_torrents(true);
     onboardingui::wire(ui);
     accountsui::wire(ui);
     choiceui::wire(ui);
@@ -61,9 +59,6 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
     findui::wire(ui);
     ui.on_row_clicked(|i| {
         with_app(move |a| a.row_clicked(i as usize));
-    });
-    ui.on_theme_picked(|i| {
-        with_app(move |a| a.pick_theme(i as usize));
     });
     ui.on_toolbar_clicked(|i| {
         with_app(move |a| a.toolbar_clicked(i as usize));
@@ -149,9 +144,6 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
     });
     p.on_sheet_switch(|i, on| {
         with_app(move |a| a.sheet_switch(i as usize, on));
-    });
-    p.on_next_now(|| {
-        with_app(App::play_next);
     });
     p.on_next_cancel(|| {
         with_app(App::cancel_next);

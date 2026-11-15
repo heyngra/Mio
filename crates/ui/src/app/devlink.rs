@@ -46,9 +46,7 @@ impl App {
 
     fn save_pairings(&mut self) {
         let value = serde_json::to_string(&self.devlink.paired).unwrap_or_default();
-        if self.store.set_setting(PAIRED, &value).is_err() {
-            self.save_failed = true;
-        }
+        self.persisted("pairings", self.store.set_setting(PAIRED, &value));
     }
 
     pub(super) fn dev_link(&mut self, on: bool) {
@@ -172,11 +170,11 @@ impl App {
     fn dev_message(&mut self, message: ToApp) {
         match message {
             ToApp::SaveCert { cert, key } => {
-                if self.store.set_setting(CERT, &cert).is_err()
-                    || self.store.set_setting(KEY, &key).is_err()
-                {
-                    self.save_failed = true;
-                }
+                let result = self
+                    .store
+                    .set_setting(CERT, &cert)
+                    .and_then(|()| self.store.set_setting(KEY, &key));
+                self.persisted("the certificate", result);
             }
             ToApp::AskPair { id, name, code } => {
                 self.overlays.close_modal(ASK);
@@ -261,7 +259,7 @@ Code {code}"
                     "profile" => self.dev_profile(),
                     "flush" => {
                         self.save_before_power();
-                        serde_json::json!({ "ok": !self.save_failed })
+                        serde_json::json!({ "ok": self.store.last_error().is_none() })
                     }
                     _ => self.dev_query(&what),
                 };
@@ -321,13 +319,7 @@ impl App {
             return;
         }
         self.devlink.control = on;
-        if self
-            .store
-            .set_setting(CONTROL, if on { "on" } else { "off" })
-            .is_err()
-        {
-            self.save_failed = true;
-        }
+        self.persisted("remote control", self.store.set_flag(CONTROL, on));
         if tell_devd {
             self.dev_send(&ToDevd::Control { on });
         }

@@ -62,7 +62,7 @@ impl App {
             "developer": self.developer,
             "scale": self.scale.effective(),
             "display_hz": self.display_hz_now(),
-            "save_failed": self.save_failed || self.store.last_error().is_some(),
+            "save_failed": self.store.last_error().is_some(),
             "ui_passes": self.counters.ui_passes.load(Ordering::Relaxed),
         })
     }
@@ -108,7 +108,8 @@ impl App {
     }
 
     pub(super) fn dev_profile(&self) -> Value {
-        let snapshots = match (&self.stick, &self.profile) {
+        let dir = self.store.data_dir();
+        let snapshots = match (&self.stick, &dir) {
             (Some(stick), _) if self.data == crate::settings::DataState::Stick => {
                 Some(stick.mount.join("mio").join("dev-snapshots"))
             }
@@ -116,7 +117,7 @@ impl App {
             _ => None,
         };
         json!({
-            "dir": self.profile,
+            "dir": dir,
             "snapshots": snapshots,
             "data": format!("{:?}", self.data),
         })

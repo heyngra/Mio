@@ -44,7 +44,7 @@ export component ShowsScreen inherits Rectangle {
         height: 38px;
         text: root.title;
         color: Theme.text;
-        font-size: 30px;
+        font-size: Theme.font-title;
         font-weight: 800;
         letter-spacing: -0.6px;
         overflow: elide;
@@ -84,7 +84,7 @@ export component ShowsScreen inherits Rectangle {
             height: 24px;
             text: root.note;
             color: Theme.dim;
-            font-size: 16px;
+            font-size: Theme.font;
         }
     }
     private property <int> rows-seen: floor((-page.content-y + page.height) / (root.poster-h + root.gap)) + 1;

@@ -12,7 +12,7 @@ component Glyph inherits Rectangle {
     label := Text {
         text: root.glyph.text;
         color: root.glyph.tone == 0 ? Theme.text : #ffffff;
-        font-size: 14px;
+        font-size: Theme.font-small;
         font-weight: 800;
         horizontal-alignment: center;
         vertical-alignment: center;

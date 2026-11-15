@@ -291,7 +291,7 @@ export component SeriesScreen inherits Rectangle {
             height: 21.6px;
             text: root.data.native;
             color: Theme.dim;
-            font-size: 16px;
+            font-size: Theme.font;
             font-weight: 600;
             overflow: elide;
             vertical-alignment: center;
@@ -330,7 +330,7 @@ export component SeriesScreen inherits Rectangle {
                 Text {
                     text: root.data.score;
                     color: Theme.warn;
-                    font-size: 16px;
+                    font-size: Theme.font;
                     font-weight: 700;
                     vertical-alignment: center;
                 }
@@ -353,7 +353,7 @@ export component SeriesScreen inherits Rectangle {
                     height: parent.height;
                     text: root.data.my-score;
                     color: Theme.accent;
-                    font-size: 14px;
+                    font-size: Theme.font-small;
                     font-weight: 700;
                     vertical-alignment: center;
                 }
@@ -376,7 +376,7 @@ export component SeriesScreen inherits Rectangle {
                     height: parent.height;
                     text: root.data.list-line;
                     color: Theme.text;
-                    font-size: 14px;
+                    font-size: Theme.font-small;
                     font-weight: 600;
                     vertical-alignment: center;
                 }
@@ -400,7 +400,7 @@ export component SeriesScreen inherits Rectangle {
                 Text {
                     text: fact;
                     color: Theme.dim;
-                    font-size: 16px;
+                    font-size: Theme.font;
                     font-weight: 500;
                     height: 21.6px;
                     vertical-alignment: center;
@@ -418,7 +418,7 @@ export component SeriesScreen inherits Rectangle {
             height: root.synopsis-open ? root.synopsis-full : min(root.synopsis-full, root.synopsis-clamp);
             text: root.data.synopsis;
             color: Theme.dim;
-            font-size: 16px;
+            font-size: Theme.font;
             font-weight: 400;
             line-height-factor: Theme.lh-desc;
             wrap: word-wrap;
@@ -437,7 +437,7 @@ export component SeriesScreen inherits Rectangle {
                 height: parent.height;
                 text: root.synopsis-open ? @tr("See less") : @tr("See more");
                 color: Theme.accent;
-                font-size: 16px;
+                font-size: Theme.font;
                 font-weight: 600;
                 vertical-alignment: center;
             }
@@ -594,7 +594,7 @@ export component SeriesScreen inherits Rectangle {
                         Text {
                             text: src.title;
                             color: Theme.text;
-                            font-size: 16px;
+                            font-size: Theme.font;
                             font-weight: 600;
                             height: 21.6px;
                             overflow: elide;
@@ -603,7 +603,7 @@ export component SeriesScreen inherits Rectangle {
                         Text {
                             text: src.subtitle;
                             color: Theme.dim;
-                            font-size: 14px;
+                            font-size: Theme.font-small;
                             height: 18.9px;
                             overflow: elide;
                             vertical-alignment: center;
@@ -653,7 +653,7 @@ export component SeriesScreen inherits Rectangle {
             height: 24px;
             text: root.data.note;
             color: Theme.dim;
-            font-size: 16px;
+            font-size: Theme.font;
         }
         if root.data.tab == 1: Rectangle {
             x: root.side;
@@ -727,14 +727,14 @@ export component SeriesScreen inherits Rectangle {
                         Text {
                             text: row.title;
                             color: Theme.text;
-                            font-size: 16px;
+                            font-size: Theme.font;
                             font-weight: 600;
                             overflow: elide;
                         }
                         Text {
                             text: row.meta;
                             color: Theme.dim;
-                            font-size: 14px;
+                            font-size: Theme.font-small;
                             overflow: elide;
                         }
                     }
@@ -800,7 +800,7 @@ export component SeriesScreen inherits Rectangle {
                         Text {
                             text: person.name;
                             color: Theme.text;
-                            font-size: 16px;
+                            font-size: Theme.font;
                             font-weight: 700;
                             overflow: elide;
                         }
@@ -813,7 +813,7 @@ export component SeriesScreen inherits Rectangle {
                         if person.voice != "": Text {
                             text: person.voice;
                             color: Theme.dim;
-                            font-size: 14px;
+                            font-size: Theme.font-small;
                             overflow: elide;
                         }
                     }
@@ -899,7 +899,7 @@ export component SeriesScreen inherits Rectangle {
                         Text {
                             text: ep.number;
                             color: Theme.dim;
-                            font-size: 16px;
+                            font-size: Theme.font;
                             font-weight: 700;
                             height: 21.6px;
                             vertical-alignment: center;
@@ -922,7 +922,7 @@ export component SeriesScreen inherits Rectangle {
                         height: 18.9px;
                         text: ep.synopsis;
                         color: Theme.dim;
-                        font-size: 14px;
+                        font-size: Theme.font-small;
                         overflow: elide;
                         vertical-alignment: center;
                     }

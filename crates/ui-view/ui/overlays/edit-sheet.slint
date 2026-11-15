@@ -232,7 +232,7 @@ export component EditSheetView inherits Scrim {
                     Text {
                         text: EditSheet.meta;
                         color: Theme.dim;
-                        font-size: 16px;
+                        font-size: Theme.font;
                     }
                 }
                 if EditSheet.tabs.length > 1: VerticalLayout {
@@ -571,7 +571,7 @@ export component EditSheetView inherits Scrim {
                     Text {
                         text: "Private";
                         color: Theme.text;
-                        font-size: 16px;
+                        font-size: Theme.font;
                         font-weight: 600;
                         vertical-alignment: center;
                     }
@@ -593,7 +593,7 @@ export component EditSheetView inherits Scrim {
                     if EditSheet.tabs.length > 1: Text {
                         text: "Same on all accounts";
                         color: Theme.text;
-                        font-size: 16px;
+                        font-size: Theme.font;
                         font-weight: 600;
                         vertical-alignment: center;
                     }

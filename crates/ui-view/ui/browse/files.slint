@@ -44,7 +44,7 @@ export component FilesScreen inherits Rectangle {
         height: 56px;
         text: @tr("Files");
         color: Theme.text;
-        font-size: 30px;
+        font-size: Theme.font-title;
         font-weight: 800;
         letter-spacing: -0.6px;
         vertical-alignment: center;
@@ -109,7 +109,7 @@ export component FilesScreen inherits Rectangle {
                 height: 18.9px;
                 text: drive.subtitle;
                 color: Theme.dim;
-                font-size: 14px;
+                font-size: Theme.font-small;
                 overflow: elide;
                 vertical-alignment: center;
             }
@@ -159,7 +159,7 @@ export component FilesScreen inherits Rectangle {
                 height: parent.height;
                 text: crumb;
                 color: i == root.crumbs.length - 1 ? Theme.text : Theme.dim;
-                font-size: 16px;
+                font-size: Theme.font;
                 font-weight: 600;
                 vertical-alignment: center;
             }
@@ -270,7 +270,7 @@ export component FilesScreen inherits Rectangle {
                     Text {
                         text: row.title;
                         color: Theme.text;
-                        font-size: 16px;
+                        font-size: Theme.font;
                         font-weight: 600;
                         height: 21.6px;
                         overflow: elide;
@@ -279,7 +279,7 @@ export component FilesScreen inherits Rectangle {
                     Text {
                         text: row.meta;
                         color: Theme.dim;
-                        font-size: 14px;
+                        font-size: Theme.font-small;
                         height: 18.9px;
                         overflow: elide;
                         vertical-alignment: center;
@@ -329,6 +329,6 @@ export component FilesScreen inherits Rectangle {
         height: 24px;
         text: @tr("No drives found. Plug one in and choose Refresh drives.");
         color: Theme.dim;
-        font-size: 16px;
+        font-size: Theme.font;
     }
 }

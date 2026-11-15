@@ -48,7 +48,7 @@ component LibraryRow inherits Rectangle {
         Text {
             text: root.data.meta;
             color: Theme.dim;
-            font-size: 14px;
+            font-size: Theme.font-small;
             overflow: elide;
         }
     }
@@ -150,7 +150,7 @@ export component LibraryScreen inherits Rectangle {
         height: 56px;
         text: @tr("Library");
         color: Theme.text;
-        font-size: 30px;
+        font-size: Theme.font-title;
         font-weight: 800;
         letter-spacing: -0.6px;
         vertical-alignment: center;
@@ -184,7 +184,7 @@ export component LibraryScreen inherits Rectangle {
                 height: parent.height;
                 text: chip.label;
                 color: chip.on ? Theme.text : Theme.dim;
-                font-size: 16px;
+                font-size: Theme.font;
                 font-weight: 600;
                 overflow: elide;
                 vertical-alignment: center;
@@ -301,7 +301,7 @@ export component LibraryScreen inherits Rectangle {
         height: 24px;
         text: @tr("Nothing matches these filters.");
         color: Theme.dim;
-        font-size: 16px;
+        font-size: Theme.font;
     }
     changed selected => {
         if (floor(root.selected / root.cols) * root.cell-h < -grid-view.content-y) {

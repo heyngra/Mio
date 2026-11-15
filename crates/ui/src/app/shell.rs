@@ -165,7 +165,7 @@ impl App {
     }
 
     pub(super) fn status_info(&self) -> Status {
-        let offline = status_offline(&self.net.status);
+        let offline = self.net.status.offline();
         Status {
             volume: self.prefs.volume,
             muted: self.prefs.muted,
@@ -459,10 +459,6 @@ impl App {
             RailItem::Settings => self.handle(Action::OpenSettings),
         }
     }
-}
-
-pub(super) fn status_offline(status: &str) -> bool {
-    matches!(status, "" | "Not connected" | "No Wi-Fi" | "Wi-Fi off")
 }
 
 pub fn data_toast(state: DataState) -> Option<Toast> {

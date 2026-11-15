@@ -283,13 +283,14 @@ impl Prefs {
         }
     }
 
-    pub fn save(&self, store: &dyn Store) -> bool {
-        let mut ok = true;
+    pub fn save(&self, store: &dyn Store) {
         for (name, get, _) in FLAGS {
-            ok &= store.set_flag(name, get(self)).is_ok();
+            let _ = store.set_flag(name, get(self));
         }
-        ok &= self.night.save(store);
-        let mut put = |name: &str, value: String| ok &= store.set_setting(name, &value).is_ok();
+        self.night.save(store);
+        let put = |name: &str, value: String| {
+            let _ = store.set_setting(name, &value);
+        };
         put("volume", self.volume.to_string());
         put("boost", self.boost.to_string());
         put("volume_step", self.volume_step.to_string());
@@ -317,12 +318,11 @@ impl Prefs {
             ("audio_language", &self.audio_language),
             ("subtitle_language", &self.subtitle_language),
         ] {
-            ok &= match code {
-                Some(code) => store.set_setting(name, code).is_ok(),
-                None => store.remove_setting(name).is_ok(),
+            let _ = match code {
+                Some(code) => store.set_setting(name, code),
+                None => store.remove_setting(name),
             };
         }
-        ok
     }
 
     pub fn step_mark_watched(&mut self, delta: i32) {

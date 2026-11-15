@@ -79,8 +79,6 @@ component NavItem inherits Rectangle {
 export component Rail inherits Rectangle {
     in property <RailItem> active;
     in property <int> torrents: 0;
-    in property <bool> show-schedule: false;
-    in property <bool> show-torrents: false;
     callback navigate(RailItem);
     width: 92px;
     background: Theme.bg;
@@ -139,7 +137,7 @@ export component Rail inherits Rectangle {
                 root.navigate(RailItem.library);
             }
         }
-        if root.show-schedule: NavItem {
+        NavItem {
             icon: Icons.calendar-days;
             label: @tr("Schedule");
             on: root.active == RailItem.schedule;
@@ -155,7 +153,7 @@ export component Rail inherits Rectangle {
                 root.navigate(RailItem.files);
             }
         }
-        if root.show-torrents: NavItem {
+        NavItem {
             icon: Icons.magnet;
             label: @tr("Torrents");
             on: root.active == RailItem.torrents;

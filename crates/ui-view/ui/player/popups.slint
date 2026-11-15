@@ -190,7 +190,7 @@ export component SleepPopup inherits OnVideoPopup {
             x: 14px;
             text: row.label;
             color: #ffffff;
-            font-size: 16px;
+            font-size: Theme.font;
             font-weight: 600;
             vertical-alignment: center;
         }
@@ -199,7 +199,7 @@ export component SleepPopup inherits OnVideoPopup {
             width: self.preferred-width;
             text: row.trailing;
             color: #ffffff90;
-            font-size: 14px;
+            font-size: Theme.font-small;
             font-weight: 600;
             vertical-alignment: center;
         }
@@ -266,7 +266,7 @@ export component SleepCard inherits PopupSheet {
         height: 22px;
         text: Player.sleep-note;
         color: #ffffffb0;
-        font-size: 16px;
+        font-size: Theme.font;
         horizontal-alignment: center;
         vertical-alignment: center;
         overflow: elide;
@@ -292,7 +292,7 @@ export component SleepCard inherits PopupSheet {
         height: 19px;
         text: @tr("{} s", Player.sleep-seconds);
         color: #ffffff90;
-        font-size: 14px;
+        font-size: Theme.font-small;
         font-weight: 600;
         horizontal-alignment: center;
         vertical-alignment: center;

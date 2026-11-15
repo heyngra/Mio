@@ -545,9 +545,7 @@ impl App {
     }
 
     pub(super) fn save_prefs(&mut self) {
-        if !self.prefs.save(&*self.store) {
-            self.save_failed = true;
-        }
+        self.prefs.save(&*self.store);
         self.save_sound();
         self.sync_previews_power();
         self.sync_status();

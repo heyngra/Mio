@@ -71,7 +71,7 @@ export component CardMenuSheet inherits PopupSheet {
             Text {
                 text: CardMenu.title;
                 color: Theme.text;
-                font-size: 21px;
+                font-size: Theme.font-xl;
                 font-weight: 700;
                 overflow: elide;
             }
@@ -107,7 +107,7 @@ export component CardMenuSheet inherits PopupSheet {
                     Text {
                         text: item.label;
                         color: item.danger ? Theme.danger : Theme.text;
-                        font-size: 16px;
+                        font-size: Theme.font;
                         font-weight: 600;
                         vertical-alignment: center;
                     }
