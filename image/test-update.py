@@ -175,11 +175,13 @@ def run(kind, image, bundle, cpus):
               and f"/k/{env.get('b_k')}/vmlinuz" in cmdline, cmdline.strip())
         check("the system comes up from root-b by PARTUUID", f"waiting for /dev/disk/by-partuuid/{env.get('b_root')}" in text
               and "MIO: BOOT_OK" in text)
-        new_root, new_k = env.get("b_root"), env.get("b_k")
+        new_root, new_k, old_k = env.get("b_root"), env.get("b_k"), env.get("a_k")
         server = serve(bundle, 0)
         port = server.server_address[1]
         out = vm_shell(image, overlay, 0, cpus, [
             "sleep 40", ENV, LABELS, "journalctl -b | grep -a 'mio:' | tail -5",
+            "head -c 4 /dev/disk/by-partlabel/root-b | sed 's/^/rootb_magic=/'; echo",
+            f"mount -t vfat /dev/disk/by-partlabel/ESP /mnt && ls /mnt/k/{old_k}/vmlinuz /mnt/k/{old_k}/initrd.img >/dev/null && echo old_kernel=kept; umount /mnt",
             f"mio update http://10.0.2.2:{port}/ --no-reboot; echo again=$?", ENV, SPANS,
         ], append=f"mio.slot=b mio.root=PARTUUID={new_root}")
         server.shutdown()
@@ -187,9 +189,11 @@ def run(kind, image, bundle, cpus):
         first, second = (out[:cut.start()], out[cut.start():]) if cut else (out, "")
         env, labels = env_from(first), labels_from(first)
         check("the app keeps the update after 30 s", env.get("a_k") == new_k and env.get("a_root") == new_root
-              and env.get("trial") == "" and env.get("b_k") == "" and env.get("b_root") == "", str(env))
+              and env.get("trial") == "", str(env))
         check("the kept system is named root-a", labels.get("root-a") == new_root and labels.get("root-b")
               and labels.get("root-b") != new_root, str(labels))
+        check("the previous system stays bootable as slot b", env.get("b_k") == old_k and env.get("b_root") == labels.get("root-b")
+              and "rootb_magic=hsqs" in first and "old_kernel=kept" in first, f"{env} {labels}")
         again = env_from(second)
         check("a second update in the same boot goes into the old slot", second.startswith("again=0")
               and again.get("trial") == "b" and again.get("b_root") == labels.get("root-b")

@@ -244,7 +244,7 @@ pub(crate) fn push(host: Option<String>, opts: PushOpts) -> Result<(), String> {
     println!("dev: installed, waiting for the machine to restart");
     std::thread::sleep(Duration::from_secs(15));
     wait(host.clone(), &["--timeout", "300"])?;
-    let s = session(host, 30)?;
+    let s = session_after_restart(host, 30, Duration::from_secs(60))?;
     let started = std::time::Instant::now();
     let mut said = String::new();
     while started.elapsed() < Duration::from_secs(180) {

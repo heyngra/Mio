@@ -479,6 +479,7 @@ mod tests {
             name: name.into(),
             path: PathBuf::from(path),
             locked: false,
+            unsupported: false,
             detail: String::new(),
             used: None,
         }

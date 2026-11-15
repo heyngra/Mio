@@ -73,6 +73,7 @@ impl App {
             name: entry.share.host.clone(),
             path: Sftp::system().mount_dir(&entry.share.id),
             locked: entry.link != Link::Connected,
+            unsupported: false,
             detail: entry.share.summary(),
             used: None,
         }));

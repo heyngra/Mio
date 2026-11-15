@@ -136,7 +136,42 @@ pub(super) fn boot_sector(sector: &[u8]) -> BootSector {
     }
 }
 
-pub(super) fn open_failure(code: Option<i32>, is_bitlocker: impl FnOnce() -> bool) -> UnlockError {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Protectors {
+    pub clear_key: bool,
+    pub takes_key: bool,
+}
+
+pub(super) fn protectors(dump: &str) -> Option<Protectors> {
+    let kinds: Vec<&str> = dump
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("Protection:"))
+        .map(str::trim)
+        .collect();
+    (!kinds.is_empty()).then(|| Protectors {
+        clear_key: kinds.iter().any(|k| k.ends_with("clear key")),
+        takes_key: kinds.iter().any(|k| k.ends_with("passphrase")),
+    })
+}
+
+const CANNOT_ACTIVATE: &[&str] = &[
+    "cannot be activated",
+    "is not supported",
+    "currently not supported",
+    "unsupported",
+];
+
+pub(super) fn open_failure(
+    code: Option<i32>,
+    stderr: &str,
+    is_bitlocker: impl FnOnce() -> bool,
+) -> UnlockError {
+    if CANNOT_ACTIVATE.iter().any(|m| stderr.contains(m)) {
+        return UnlockError::Unsupported;
+    }
+    if stderr.contains("No key available") {
+        return UnlockError::WrongKey;
+    }
     match code {
         Some(2) => UnlockError::WrongKey,
         Some(1) if is_bitlocker() => UnlockError::WrongKey,
@@ -155,7 +190,7 @@ pub(super) fn select_locked(devs: &[BlockDev]) -> Vec<&BlockDev> {
         .collect()
 }
 
-pub(super) fn locked_place(dev: &BlockDev, windows: bool) -> Place {
+pub(super) fn locked_place(dev: &BlockDev, windows: bool, unsupported: bool) -> Place {
     let name = match (dev.label.as_deref().filter(|l| !l.is_empty()), &dev.model) {
         _ if windows => "Windows (C:)".to_string(),
         (Some(label), _) => label.to_string(),
@@ -171,6 +206,7 @@ pub(super) fn locked_place(dev: &BlockDev, windows: bool) -> Place {
         name,
         path: PathBuf::from(&dev.path),
         locked: true,
+        unsupported,
         detail,
         used: None,
     }
@@ -288,11 +324,64 @@ mod tests {
 
     #[test]
     fn cryptsetup_exit_codes_tell_a_wrong_key_from_an_unreadable_drive() {
-        assert_eq!(open_failure(Some(2), || false), UnlockError::WrongKey);
-        assert_eq!(open_failure(Some(1), || true), UnlockError::WrongKey);
-        assert_eq!(open_failure(Some(1), || false), UnlockError::Unreadable);
-        assert_eq!(open_failure(Some(4), || true), UnlockError::Unreadable);
-        assert_eq!(open_failure(None, || true), UnlockError::Unreadable);
+        assert_eq!(open_failure(Some(2), "", || false), UnlockError::WrongKey);
+        assert_eq!(open_failure(Some(1), "", || true), UnlockError::WrongKey);
+        assert_eq!(open_failure(Some(1), "", || false), UnlockError::Unreadable);
+        assert_eq!(open_failure(Some(4), "", || true), UnlockError::Unreadable);
+        assert_eq!(open_failure(None, "", || true), UnlockError::Unreadable);
+    }
+
+    #[test]
+    fn cryptsetup_messages_name_the_real_reason() {
+        let fails = |stderr| open_failure(Some(1), stderr, || true);
+        assert_eq!(
+            fails(include_str!("fixtures/open-encrypt-on-write.txt")),
+            UnlockError::Unsupported
+        );
+        assert_eq!(
+            fails(include_str!("fixtures/open-partially-decrypted.txt")),
+            UnlockError::Unsupported
+        );
+        assert_eq!(
+            open_failure(Some(1), include_str!("fixtures/open-wrong-key.txt"), || {
+                false
+            }),
+            UnlockError::WrongKey
+        );
+        assert_eq!(
+            open_failure(Some(5), include_str!("fixtures/open-exists.txt"), || true),
+            UnlockError::Unreadable
+        );
+    }
+
+    #[test]
+    fn bitlk_dumps_tell_which_keys_open_a_drive() {
+        assert_eq!(
+            protectors(include_str!("fixtures/bitlk-clear-key.txt")),
+            Some(Protectors {
+                clear_key: true,
+                takes_key: false
+            })
+        );
+        assert_eq!(
+            protectors(include_str!("fixtures/bitlk-password.txt")),
+            Some(Protectors {
+                clear_key: false,
+                takes_key: true
+            })
+        );
+        assert_eq!(
+            protectors(include_str!("fixtures/bitlk-tpm-only.txt")),
+            Some(Protectors {
+                clear_key: false,
+                takes_key: false
+            })
+        );
+        assert_eq!(protectors(""), None);
+        assert_eq!(
+            protectors("Device /dev/sdb1 is not a valid BITLK device."),
+            None
+        );
     }
 
     #[test]
@@ -300,7 +389,7 @@ mod tests {
         let devs = lsblk::parse(lsblk::SAMPLE).unwrap();
         let locked: Vec<_> = select_locked(&devs)
             .into_iter()
-            .map(|d| locked_place(d, false))
+            .map(|d| locked_place(d, false, false))
             .collect();
         assert_eq!(locked.len(), 1);
         assert_eq!(locked[0].path, PathBuf::from("/dev/sda3"));

@@ -228,17 +228,12 @@ impl Stick {
             .filter(|r| !r.is_empty())
             .unwrap_or(&b)
             .to_owned();
-        let (old, old_dev) = if new == a {
-            (b, self.target.root_b.clone())
-        } else {
-            (a, self.root_a.clone())
-        };
-        promote(&mut env, &new)?;
+        let old = if new == a { b } else { a };
+        promote(&mut env, &new, &old)?;
         env.write(&path)?;
         self.name_slots(&new, &old)?;
-        wipe_start(&old_dev).context("cannot clear the previous system")?;
-        let keep = env.get("a_k").unwrap_or_default().to_owned();
-        remove_unused_kernels(&self.target.esp, &[&keep]);
+        let field = |k| env.get(k).unwrap_or_default();
+        remove_unused_kernels(&self.target.esp, &[field("a_k"), field("b_k")]);
         Ok(())
     }
 

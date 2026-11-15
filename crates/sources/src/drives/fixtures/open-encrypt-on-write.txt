@@ -1,0 +1,1 @@
+BITLK devices with type 'encrypt-on-write' cannot be activated.

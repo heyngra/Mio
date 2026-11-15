@@ -165,6 +165,48 @@ impl SleepTimer {
     pub fn clear(&mut self) {
         *self = Self::default();
     }
+
+    pub fn saved(&self, now: Instant, unix_now: u64) -> Option<String> {
+        if self.card_open() {
+            return None;
+        }
+        match CHOICES[self.choice].1 {
+            Mode::Off => None,
+            Mode::EndOfEpisode => Some("episode".into()),
+            Mode::After(span) => {
+                let left = self.until_deadline(now)?.as_secs();
+                Some(format!("after {} {}", span.as_secs(), unix_now + left))
+            }
+        }
+    }
+
+    pub fn restore(saved: &str, now: Instant, unix_now: u64) -> Self {
+        let mut words = saved.split_whitespace();
+        let (mode, deadline) = match (words.next(), words.next(), words.next()) {
+            (Some("episode"), None, None) => (Mode::EndOfEpisode, None),
+            (Some("after"), Some(span), Some(end)) => {
+                let (Ok(span), Ok(end)) = (span.parse(), end.parse::<u64>()) else {
+                    return Self::default();
+                };
+                if end <= unix_now {
+                    return Self::default();
+                }
+                (
+                    Mode::After(Duration::from_secs(span)),
+                    Some(now + Duration::from_secs(end - unix_now)),
+                )
+            }
+            _ => return Self::default(),
+        };
+        let Some(choice) = CHOICES.iter().position(|(_, m)| *m == mode) else {
+            return Self::default();
+        };
+        Self {
+            choice,
+            deadline,
+            ..Self::default()
+        }
+    }
 }
 
 #[cfg(test)]
@@ -254,6 +296,48 @@ mod tests {
         assert_eq!(timer.card_left(t0 + secs(90)), Some(Duration::ZERO));
         timer.clear();
         assert!(!timer.card_open());
+    }
+
+    #[test]
+    fn an_armed_timer_survives_a_restart_by_its_end_time() {
+        let t0 = Instant::now();
+        let unix = 1_794_000_000;
+        let mut timer = SleepTimer::default();
+        assert_eq!(timer.saved(t0, unix), None);
+        timer.pick(2, t0);
+        let saved = timer.saved(t0 + secs(600), unix + 600).unwrap();
+        assert_eq!(saved, "after 1800 1794001800");
+
+        let t1 = Instant::now();
+        let restored = SleepTimer::restore(&saved, t1, unix + 1000);
+        assert_eq!(restored.choice(), 2);
+        assert_eq!(restored.until_deadline(t1), Some(secs(800)));
+        assert_eq!(restored.minutes_left(t1, None), Some(14));
+        assert!(!restored.card_open());
+    }
+
+    #[test]
+    fn end_of_episode_survives_a_restart() {
+        let t0 = Instant::now();
+        let mut timer = SleepTimer::default();
+        timer.pick(5, t0);
+        let saved = timer.saved(t0, 1).unwrap();
+        let restored = SleepTimer::restore(&saved, t0, 99);
+        assert!(restored.ends_with_episode());
+        assert_eq!(restored.until_deadline(t0), None);
+    }
+
+    #[test]
+    fn a_passed_or_unknown_timer_is_not_restored() {
+        let t0 = Instant::now();
+        let off = SleepTimer::default();
+        assert_eq!(SleepTimer::restore("after 900 1000", t0, 1000), off);
+        assert_eq!(SleepTimer::restore("after 420 5000", t0, 1000), off);
+        assert_eq!(SleepTimer::restore("after x 5000", t0, 1000), off);
+        assert_eq!(SleepTimer::restore("", t0, 1000), off);
+        let mut carded = SleepTimer::default();
+        carded.start_card(t0);
+        assert_eq!(carded.saved(t0, 1000), None);
     }
 
     #[test]
