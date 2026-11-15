@@ -21,7 +21,7 @@ for arg in "$@"; do
 done
 
 inputs_hash() {
-    (cd "$REPO" && cat image/mkosi.conf image/mkosi.postinst.chroot cage-fork/build.sh cage-fork/patches/*.patch \
+    (cd "$REPO" && cat image/mkosi.conf image/mkosi.postinst.chroot cage-fork/build.sh cage-fork/patches/*.patch dislocker/build.sh dislocker/patches/*.patch \
         $(find image/mkosi.extra/etc/initramfs-tools image/mkosi.extra/etc/plymouth image/mkosi.extra/usr/share/plymouth -type f | sort)) | sha256sum | cut -d' ' -f1
 }
 
@@ -64,20 +64,21 @@ build_app() {
 
 QUICK=0
 if [ "$FULL" != 1 ] && [ "$(cat "$WORK/inputs.sha" 2>/dev/null)" = "$(inputs_hash)" ] \
-    && [ -d "$WORK/cage-root" ] && ls -d "$WORK"/mkosi.output/mio* >/dev/null 2>&1; then
+    && [ -d "$WORK/cage-root" ] && [ -d "$WORK/dislocker-root" ] && ls -d "$WORK"/mkosi.output/mio* >/dev/null 2>&1; then
     QUICK=1
-    echo "reusing the cage build and the Debian root tree (pass --full to rebuild them)"
+    echo "reusing the cage and dislocker builds and the Debian root tree (pass --full to rebuild them)"
 fi
 
 if [ "$QUICK" = 1 ]; then
     echo "== 1/6 app (binary, test clips)"
     build_app
-    echo "== 2/6 cage fork"
+    echo "== 2/6 cage fork, dislocker"
     echo "reused"
     echo "== 3/6 root tree (mkosi)"
     ROOT="$(ls -d "$WORK"/mkosi.output/mio* | head -n1)"
     cp -a "$HERE/mkosi.extra/." "$ROOT/"
     cp -a "$WORK/cage-root/." "$ROOT/"
+    cp -a "$WORK/dislocker-root/." "$ROOT/"
     chmod 755 "$ROOT"/usr/local/bin/mio-*
     chmod 644 "$ROOT"/etc/systemd/system/mio-*.service
 else
@@ -86,9 +87,10 @@ else
     APP_PID=$!
     trap 'kill "$APP_PID" 2>/dev/null || true' EXIT
 
-    echo "== 2/6 cage fork"
-    rm -rf "$WORK/cage-root"
+    echo "== 2/6 cage fork, dislocker"
+    rm -rf "$WORK/cage-root" "$WORK/dislocker-root"
     WORK="$WORK/cage-build" sh "$REPO/cage-fork/build.sh" "$WORK/cage-root"
+    WORK="$WORK/dislocker-build" sh "$REPO/dislocker/build.sh" "$WORK/dislocker-root"
 
     echo "== 3/6 root tree (mkosi)"
     rm -rf "$WORK/mkosi.output" "$WORK/inputs.sha"
@@ -97,6 +99,7 @@ else
         --output-directory "$WORK/mkosi.output" \
         --cache-directory "$WORK/mkosi.cache" \
         --extra-tree "$WORK/cage-root:/" \
+        --extra-tree "$WORK/dislocker-root:/" \
         build
     inputs_hash >"$WORK/inputs.sha"
 

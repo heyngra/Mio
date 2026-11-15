@@ -20,6 +20,7 @@ grep -qx 'ClassicBondedOnly=true' /etc/bluetooth/input.conf 2>/dev/null || missi
 grep -qx 'options bluetooth disable_ertm=1' /etc/modprobe.d/mio-bluetooth.conf 2>/dev/null || missing="$missing,ertm"
 grep -qx uhid /etc/modules-load.d/mio.conf 2>/dev/null || missing="$missing,uhid-load"
 say "BTPAD ${missing:+MISSING}${missing:-ok}"
+say "BITLOCKER cryptsetup=$(command -v cryptsetup >/dev/null && echo ok || echo MISSING) dislocker=$(ldd /usr/bin/dislocker-fuse 2>&1 | grep -q 'not found\|not a dynamic\|No such' && echo MISSING || echo ok) fuse=$([ -c /dev/fuse ] && echo ok || echo MISSING)"
 say "MEM $(grep -E 'MemTotal|MemAvailable' /proc/meminfo | tr -s ' ' | tr '\n' ' ')"
 
 grep -q 'mio.mode=player' /proc/cmdline || { systemctl start --no-block getty@tty1.service; exit 0; }

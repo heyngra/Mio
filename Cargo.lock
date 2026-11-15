@@ -3740,6 +3740,7 @@ dependencies = [
  "libc",
  "mio-core",
  "mio-player",
+ "mio-sources",
  "mio-store",
  "mio-system",
  "mio-ui",
