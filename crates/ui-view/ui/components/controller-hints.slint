@@ -30,10 +30,11 @@ component Glyph inherits Rectangle {
 export component ControllerHints inherits Rectangle {
     in property <[PadHint]> hints;
     in property <string> controller;
+    in property <bool> plain: false;
     height: 64px;
-    background: Theme.bg.with-alpha(0.94);
+    background: root.plain ? transparent : Theme.bg.with-alpha(0.94);
     TouchArea { }
-    Rectangle {
+    if !root.plain: Rectangle {
         y: 0px;
         height: 1px;
         background: Theme.line;

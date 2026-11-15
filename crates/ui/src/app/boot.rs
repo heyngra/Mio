@@ -434,7 +434,6 @@ pub(super) fn watch_pointer(ui: &AppWindow) {
                 with_app(move |a| {
                     a.user_active();
                     a.choices.osk_kept = false;
-                    a.hide_focus();
                     if a.developer {
                         eprintln!(
                             "mio: press at {:.0},{:.0} on {:?}",
@@ -448,7 +447,10 @@ pub(super) fn watch_pointer(ui: &AppWindow) {
             Some((false, _, y)) => {
                 let y = y as f32 / window.scale_factor();
                 slint::Timer::single_shot(std::time::Duration::ZERO, move || {
-                    with_app(move |a| a.tap_released(y));
+                    with_app(move |a| {
+                        a.hide_focus();
+                        a.tap_released(y);
+                    });
                 });
             }
             None => {}

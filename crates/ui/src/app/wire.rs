@@ -21,7 +21,7 @@ use super::with_app_now;
 use crate::rows::{Marker, Row};
 use crate::screen::{Action, Screen};
 use crate::tracks::Menu;
-use crate::{AppWindow, OverlayKind, RailItem, RowData};
+use crate::{AppWindow, OverlayKind, RowData};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 fn by_screen(preview: fn(&mut App, usize), series: fn(&mut App, usize)) -> impl Fn(i32) + 'static {
@@ -285,18 +285,7 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
         with_app(move |a| a.hero_action(1));
     });
     b.on_shelf_more(|row| {
-        with_app(move |a| {
-            let Some(shelf) = a.home.shelves.get(row as usize) else {
-                return;
-            };
-            let (title, more) = (shelf.title.clone(), shelf.more);
-            match more {
-                crate::home::More::Schedule => a.navigate(RailItem::Schedule),
-                crate::home::More::Library => a.open_library_planning(),
-                crate::home::More::List if a.open_home_list(&title) => {}
-                _ => a.toggle_history(!a.home_history),
-            }
-        });
+        with_app(move |a| a.shelf_more(row as usize));
     });
     b.on_grid_cols_changed(|n| {
         with_app(move |a| a.grid_cols(n as usize));

@@ -1,5 +1,6 @@
 import { RowData } from "../theme.slint";
 import { Seg, StepData, OptionData, SwitchData, SleepRow } from "../types.slint";
+import { Pad } from "../pad.slint";
 
 export global Player {
     in property <image> video;
@@ -9,6 +10,8 @@ export global Player {
     in property <bool> loading;
     in property <string> error;
     in property <bool> controls;
+    in property <int> bar-focus: -1;
+    out property <length> hint-room: Pad.active && Pad.hints.length > 0 && controls ? 64px : 0px;
     in property <bool> touch;
     in property <string> stats;
 

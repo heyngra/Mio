@@ -5,6 +5,7 @@ import { Tag } from "../components/tag.slint";
 import { Icon } from "../components/icon.slint";
 import { Icons } from "../icons.slint";
 import { HoldArea } from "../components/hold-area.slint";
+import { FocusRing } from "../components/focus-ring.slint";
 import { LibraryMenu } from "../overlays/library-menu.slint";
 
 export component FilesScreen inherits Rectangle {
@@ -129,6 +130,10 @@ export component FilesScreen inherits Rectangle {
                     background: Theme.accent;
                 }
             }
+        }
+        FocusRing {
+            active: root.places && drive.on;
+            radius: 18px;
         }
         HoldArea {
             label: drive.name;

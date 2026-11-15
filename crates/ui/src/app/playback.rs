@@ -315,10 +315,9 @@ impl App {
         let pause_started = paused && !playing.was_paused;
         let resumed = !paused && playing.was_paused;
         playing.was_paused = paused;
-        if pause_started && !self.live.sleep.card_open() {
-            self.view.overlay_shown = true;
-            self.sync_player();
-        } else if resumed && self.view.overlay_shown {
+        if (pause_started && !self.live.sleep.card_open())
+            || (resumed && self.view.overlay_shown)
+        {
             self.poke_overlay(true);
         }
         let Some(playing) = &mut self.live.playing else {
@@ -434,10 +433,8 @@ impl App {
     }
 
     pub(super) fn hide_overlay(&mut self) {
-        if self.live.state.paused {
-            return;
-        }
         self.view.overlay_shown = false;
+        self.reset_bar();
         self.sync_player();
         self.retime();
     }

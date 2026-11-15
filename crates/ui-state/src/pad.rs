@@ -15,7 +15,7 @@ pub enum PadAction {
     Episode(bool),
     Subtitles,
     Episodes,
-    Speed,
+    HideOrBack,
 }
 
 fn key(key: Key) -> Option<PadAction> {
@@ -55,34 +55,68 @@ pub fn player_action(button: PadButton) -> Option<PadAction> {
     if let Some(dir) = direction(button) {
         return key(dir);
     }
-    let long = |key| Some(PadAction::Key(Input { key, shift: true }));
     match button {
         PadButton::South => key(Key::Enter),
-        PadButton::East => key(Key::Escape),
+        PadButton::East => Some(PadAction::HideOrBack),
         PadButton::West => Some(PadAction::Subtitles),
         PadButton::North => Some(PadAction::Episodes),
         PadButton::Lb => Some(PadAction::Episode(false)),
         PadButton::Rb => Some(PadAction::Episode(true)),
-        PadButton::Lt => long(Key::Left),
-        PadButton::Rt => long(Key::Right),
+        PadButton::Lt => key(Key::Down),
+        PadButton::Rt => key(Key::Up),
         PadButton::Start => Some(PadAction::Quick),
-        PadButton::Select => Some(PadAction::Speed),
+        PadButton::Select => Some(PadAction::Home),
         _ => None,
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BarPopup {
+pub enum BarButton {
+    Play,
+    Next,
+    Volume,
     Speed,
     Sleep,
+    Subtitles,
+    Audio,
+    Episodes,
+    Settings,
 }
 
-pub fn view_cycle(open: Option<BarPopup>) -> Option<BarPopup> {
-    match open {
-        None => Some(BarPopup::Speed),
-        Some(BarPopup::Speed) => Some(BarPopup::Sleep),
-        Some(BarPopup::Sleep) => None,
+impl BarButton {
+    pub fn code(self) -> i32 {
+        self as i32
     }
+}
+
+pub fn bar_buttons(has_next: bool, has_subs: bool, has_episodes: bool) -> Vec<BarButton> {
+    use BarButton as B;
+    [
+        (B::Play, true),
+        (B::Next, has_next),
+        (B::Volume, true),
+        (B::Speed, true),
+        (B::Sleep, true),
+        (B::Subtitles, has_subs),
+        (B::Audio, true),
+        (B::Episodes, has_episodes),
+        (B::Settings, true),
+    ]
+    .into_iter()
+    .filter_map(|(b, shown)| shown.then_some(b))
+    .collect()
+}
+
+pub fn bar_step(buttons: &[BarButton], at: BarButton, right: bool) -> BarButton {
+    let Some(i) = buttons.iter().position(|b| *b == at) else {
+        return buttons.first().copied().unwrap_or(at);
+    };
+    let to = if right {
+        (i + 1).min(buttons.len() - 1)
+    } else {
+        i.saturating_sub(1)
+    };
+    buttons[to]
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -149,8 +183,31 @@ pub struct HintScene {
     pub modal: bool,
     pub keyboard: bool,
     pub player_menu: bool,
-    pub speed_menu: bool,
     pub toast: Option<String>,
+    pub select: &'static str,
+    pub options: bool,
+    pub back: bool,
+    pub paused: bool,
+    pub skip: bool,
+    pub bar: bool,
+}
+
+impl HintScene {
+    pub fn new(screen: Screen) -> HintScene {
+        HintScene {
+            screen,
+            modal: false,
+            keyboard: false,
+            player_menu: false,
+            toast: None,
+            select: "Select",
+            options: false,
+            back: true,
+            paused: false,
+            skip: false,
+            bar: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -165,10 +222,6 @@ const fn hint(buttons: &'static [PadButton], label: &'static str) -> Hint {
         label: Cow::Borrowed(label),
     }
 }
-
-const SECTION: Hint = hint(&[PadButton::Lb, PadButton::Rb], "Switch section");
-const SEARCH: Hint = hint(&[PadButton::North], "Search");
-const BACK: Hint = hint(&[PadButton::East], "Back");
 
 pub fn hints(scene: &HintScene) -> Vec<Hint> {
     let mut list = scene_hints(scene);
@@ -198,40 +251,55 @@ fn scene_hints(scene: &HintScene) -> Vec<Hint> {
         ];
     }
     match scene.screen {
-        Screen::Player if scene.speed_menu => vec![
-            hint(&[PadButton::South], "Select"),
-            hint(&[PadButton::East], "Close"),
-            hint(&[PadButton::Select], "Sleep timer"),
-        ],
         Screen::Player if scene.player_menu => vec![
             hint(&[PadButton::South], "Select"),
             hint(&[PadButton::East], "Close"),
         ],
-        Screen::Player => vec![
-            hint(&[PadButton::South], "Pause"),
-            BACK,
-            hint(&[PadButton::West], "Subtitles"),
-            hint(&[PadButton::North], "Episodes"),
-            hint(&[PadButton::Lb, PadButton::Rb], "Episode"),
-            hint(&[PadButton::Select], "Speed"),
+        Screen::Player => player_hints(scene),
+        Screen::Onboarding => vec![
+            hint(&[PadButton::South], "Select"),
+            hint(&[PadButton::East], "Back"),
         ],
-        Screen::Home => vec![
-            hint(&[PadButton::South], "Play"),
-            BACK,
-            SEARCH,
-            hint(&[PadButton::West], "Details"),
-            SECTION,
-        ],
-        Screen::Library => vec![
-            hint(&[PadButton::South], "Open"),
-            BACK,
-            SEARCH,
-            hint(&[PadButton::West], "Details"),
-            SECTION,
-        ],
-        Screen::Onboarding => vec![hint(&[PadButton::South], "Select"), BACK],
-        _ => vec![hint(&[PadButton::South], "Select"), BACK, SEARCH, SECTION],
+        _ => browse_hints(scene),
     }
+}
+
+fn player_hints(scene: &HintScene) -> Vec<Hint> {
+    let select = if scene.bar {
+        "Select"
+    } else if scene.skip {
+        "Skip"
+    } else if scene.paused {
+        "Play"
+    } else {
+        "Pause"
+    };
+    vec![
+        hint(&[PadButton::South], select),
+        hint(&[PadButton::East], "Hide"),
+        hint(&[PadButton::West], "Subtitles"),
+        hint(&[PadButton::North], "Episodes"),
+        hint(&[PadButton::Lb, PadButton::Rb], "Episode"),
+        hint(&[PadButton::Lt, PadButton::Rt], "Volume"),
+        hint(&[PadButton::Select], "Home"),
+    ]
+}
+
+fn browse_hints(scene: &HintScene) -> Vec<Hint> {
+    let mut list = vec![hint(&[PadButton::South], scene.select)];
+    if scene.back {
+        list.push(hint(&[PadButton::East], "Back"));
+    }
+    if scene.options {
+        list.push(hint(&[PadButton::West], "Options"));
+    }
+    list.push(hint(&[PadButton::North], "Search"));
+    list.push(hint(&[PadButton::Lb, PadButton::Rb], "Switch section"));
+    list.push(hint(&[PadButton::Start], "Quick settings"));
+    if scene.screen != Screen::Home {
+        list.push(hint(&[PadButton::Select], "Home"));
+    }
+    list
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -340,24 +408,35 @@ mod tests {
         assert_eq!(browse_action(PadButton::North), Some(PadAction::Search));
         assert_eq!(browse_action(PadButton::Rb), Some(PadAction::Section(true)));
         assert_eq!(browse_action(PadButton::Start), Some(PadAction::Quick));
+        assert_eq!(browse_action(PadButton::Select), Some(PadAction::Home));
     }
 
     #[test]
-    fn player_triggers_seek_long_and_bumpers_change_episode() {
+    fn player_triggers_change_volume_and_view_goes_home() {
         assert_eq!(player_action(PadButton::South), key(Key::Enter));
-        assert_eq!(
-            player_action(PadButton::Lt),
-            Some(PadAction::Key(Input {
-                key: Key::Left,
-                shift: true
-            }))
-        );
+        assert_eq!(player_action(PadButton::East), Some(PadAction::HideOrBack));
+        assert_eq!(player_action(PadButton::Lt), key(Key::Down));
+        assert_eq!(player_action(PadButton::Rt), key(Key::Up));
         assert_eq!(
             player_action(PadButton::Lb),
             Some(PadAction::Episode(false))
         );
         assert_eq!(player_action(PadButton::North), Some(PadAction::Episodes));
-        assert_eq!(player_action(PadButton::Select), Some(PadAction::Speed));
+        assert_eq!(player_action(PadButton::Select), Some(PadAction::Home));
+    }
+
+    #[test]
+    fn the_control_bar_skips_hidden_buttons_and_stops_at_the_ends() {
+        assert_eq!(bar_buttons(true, true, true).len(), 9);
+        let some = bar_buttons(false, false, false);
+        assert!(!some.contains(&BarButton::Next));
+        assert_eq!(bar_step(&some, BarButton::Play, true), BarButton::Volume);
+        assert_eq!(bar_step(&some, BarButton::Play, false), BarButton::Play);
+        assert_eq!(
+            bar_step(&some, BarButton::Settings, true),
+            BarButton::Settings
+        );
+        assert_eq!(bar_step(&some, BarButton::Next, true), BarButton::Play);
     }
 
     #[test]
@@ -391,17 +470,6 @@ mod tests {
         assert_eq!(c.press(PadButton::Down), None);
     }
 
-    fn scene(screen: Screen) -> HintScene {
-        HintScene {
-            screen,
-            modal: false,
-            keyboard: false,
-            player_menu: false,
-            speed_menu: false,
-            toast: None,
-        }
-    }
-
     fn labels(scene: &HintScene) -> Vec<String> {
         hints(scene)
             .into_iter()
@@ -410,14 +478,44 @@ mod tests {
     }
 
     #[test]
-    fn home_hints_follow_the_mockup() {
+    fn home_hints_follow_the_focused_card() {
+        let card = HintScene {
+            select: "Play",
+            options: true,
+            back: false,
+            ..HintScene::new(Screen::Home)
+        };
         assert_eq!(
-            labels(&scene(Screen::Home)),
-            ["Play", "Back", "Search", "Details", "Switch section"]
+            labels(&card),
+            [
+                "Play",
+                "Options",
+                "Search",
+                "Switch section",
+                "Quick settings"
+            ]
         );
+        let series = HintScene {
+            select: "Open",
+            options: false,
+            ..card
+        };
+        assert_eq!(labels(&series)[0], "Open");
+        assert!(!labels(&series).iter().any(|l| l == "Options"));
+    }
+
+    #[test]
+    fn other_sections_offer_back_and_home() {
         assert_eq!(
-            hints(&scene(Screen::Home))[4].buttons,
-            [PadButton::Lb, PadButton::Rb]
+            labels(&HintScene::new(Screen::Settings)),
+            [
+                "Select",
+                "Back",
+                "Search",
+                "Switch section",
+                "Quick settings",
+                "Home"
+            ]
         );
     }
 
@@ -425,7 +523,7 @@ mod tests {
     fn overlays_take_over_the_hints() {
         let modal = HintScene {
             modal: true,
-            ..scene(Screen::Home)
+            ..HintScene::new(Screen::Home)
         };
         assert_eq!(labels(&modal), ["Select", "Cancel"]);
         let keyboard = HintScene {
@@ -435,41 +533,36 @@ mod tests {
         assert_eq!(labels(&keyboard), ["Type", "Close", "Delete", "Space"]);
         let menu = HintScene {
             player_menu: true,
-            ..scene(Screen::Player)
+            ..HintScene::new(Screen::Player)
         };
         assert_eq!(labels(&menu), ["Select", "Close"]);
-        let speed = HintScene {
-            speed_menu: true,
-            ..menu
+    }
+
+    #[test]
+    fn player_hints_follow_pause_skip_and_the_bar() {
+        let playing = labels(&HintScene::new(Screen::Player));
+        assert_eq!(playing[0], "Pause");
+        assert_eq!(playing[1], "Hide");
+        assert!(playing.iter().any(|l| l == "Volume"));
+        let paused = HintScene {
+            paused: true,
+            ..HintScene::new(Screen::Player)
         };
-        assert_eq!(labels(&speed), ["Select", "Close", "Sleep timer"]);
-        assert_eq!(hints(&speed)[2].buttons, [PadButton::Select]);
-    }
-
-    #[test]
-    fn view_opens_speed_then_the_sleep_timer_then_closes() {
-        assert_eq!(view_cycle(None), Some(BarPopup::Speed));
-        assert_eq!(view_cycle(Some(BarPopup::Speed)), Some(BarPopup::Sleep));
-        assert_eq!(view_cycle(Some(BarPopup::Sleep)), None);
-    }
-
-    #[test]
-    fn player_hints_name_pause_and_episodes() {
-        let player = labels(&scene(Screen::Player));
-        assert_eq!(player[0], "Pause");
-        assert!(player.iter().any(|l| l == "Episode"));
-        assert!(
-            !labels(&scene(Screen::Settings))
-                .iter()
-                .any(|l| l == "Details")
-        );
+        assert_eq!(labels(&paused)[..2], ["Play", "Hide"]);
+        let skip = HintScene {
+            skip: true,
+            ..HintScene::new(Screen::Player)
+        };
+        assert_eq!(labels(&skip)[0], "Skip");
+        let bar = HintScene { bar: true, ..skip };
+        assert_eq!(labels(&bar)[0], "Select");
     }
 
     #[test]
     fn a_toast_action_takes_the_view_button_and_names_itself() {
         let undo = HintScene {
             toast: Some("Undo".into()),
-            ..scene(Screen::Player)
+            ..HintScene::new(Screen::Player)
         };
         let shown = hints(&undo);
         assert_eq!(shown.last().unwrap().label, "Undo");
@@ -481,11 +574,11 @@ mod tests {
                 .count(),
             1
         );
-        assert!(!labels(&undo).iter().any(|l| l == "Speed"));
+        assert!(!labels(&undo).iter().any(|l| l == "Home"));
         let typing = HintScene {
             keyboard: true,
             toast: Some("Yes".into()),
-            ..scene(Screen::Search)
+            ..HintScene::new(Screen::Search)
         };
         assert_eq!(labels(&typing), ["Type", "Close", "Delete", "Space", "Yes"]);
     }

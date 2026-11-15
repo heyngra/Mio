@@ -1,5 +1,6 @@
 import { Theme } from "../theme.slint";
 import { Button } from "../components/button.slint";
+import { FocusRing } from "../components/focus-ring.slint";
 import { Icon } from "../components/icon.slint";
 import { Star } from "../components/star.slint";
 import { Icons } from "../icons.slint";
@@ -9,6 +10,7 @@ import { Poster, Wide } from "card.slint";
 component HeroLayer inherits Rectangle {
     private property <length> title-slack: max(0px, 92.4px - hero-title.preferred-height);
     in property <HeroData> data;
+    in property <int> focus-col: -1;
     callback play();
     callback episodes();
     callback more();
@@ -189,6 +191,7 @@ component HeroLayer inherits Rectangle {
                 text: root.data.play;
                 icon: root.data.play == "Details" ? Icons.info : Icons.play;
                 kind: "primary";
+                focused: root.focus-col == 0;
                 clicked => {
                     root.play();
                 }
@@ -196,6 +199,7 @@ component HeroLayer inherits Rectangle {
             if root.data.series: Button {
                 text: @tr("Episodes");
                 icon: Icons.list-video;
+                focused: root.focus-col == 1;
                 clicked => {
                     root.episodes();
                 }
@@ -203,6 +207,7 @@ component HeroLayer inherits Rectangle {
             if root.data.more: Button {
                 icon: Icons.ellipsis;
                 label: @tr("More");
+                focused: root.focus-col == (root.data.series ? 2 : 1);
                 clicked => {
                     root.more();
                 }
@@ -217,6 +222,7 @@ component Hero inherits Rectangle {
     in property <[HeroData]> slides;
     in property <int> go;
     in property <int> go-dir;
+    in property <int> focus-col: -1;
     callback play();
     callback episodes();
     callback more();
@@ -312,6 +318,7 @@ component Hero inherits Rectangle {
             width: root.width;
             height: root.height;
             data: root.data;
+            focus-col: root.focus-col;
             play => {
                 root.play();
             }
@@ -371,6 +378,7 @@ export component ShelfRow inherits Rectangle {
     private property <length> head-h: 28.4px;
     private property <length> cards-y: 34px + root.head-h + 16px;
     private property <length> cards-h: root.data.wide ? 236.4px : 317.8px;
+    private property <length> ring-room: 8px;
     height: root.cards-y + root.cards-h;
 
     Rectangle {
@@ -428,7 +436,7 @@ export component ShelfRow inherits Rectangle {
                 height: parent.height;
                 spacing: 4px;
                 alignment: end;
-                Text {
+                more-text := Text {
                     text: root.data.more;
                     color: Theme.dim;
                     font-size: 15px;
@@ -448,6 +456,14 @@ export component ShelfRow inherits Rectangle {
                     }
                 }
             }
+            FocusRing {
+                active: root.focus-col == root.data.cards.length;
+                x: parent.width - self.width + 8px;
+                y: 0px;
+                width: more-text.preferred-width + 40px;
+                height: parent.height;
+                radius: 10px;
+            }
             TouchArea {
                 clicked => {
                     root.more-clicked();
@@ -458,13 +474,13 @@ export component ShelfRow inherits Rectangle {
 
     flick := Flickable {
         x: 35px;
-        y: root.cards-y;
+        y: root.cards-y - root.ring-room;
         width: parent.width - 35px;
-        height: root.cards-h;
+        height: root.cards-h + 2 * root.ring-room;
         content-width: root.data.cards.length * root.step + 5px;
         for card[i] in root.data.cards: Rectangle {
             x: i * root.step + 5px;
-            y: 0px;
+            y: root.ring-room;
             width: root.card-w;
             height: root.cards-h;
             if !root.data.wide: Poster {
@@ -492,7 +508,7 @@ export component ShelfRow inherits Rectangle {
         }
     }
     changed focus-col => {
-        if (root.focus-col >= 0) {
+        if (root.focus-col >= 0 && root.focus-col < root.data.cards.length) {
             if (root.focus-col * root.step < -flick.content-x) {
                 flick.content-x = 5px - root.focus-col * root.step;
             } else if ((root.focus-col + 1) * root.step > -flick.content-x + flick.width) {
@@ -540,6 +556,7 @@ export component HomeScreen inherits Rectangle {
                 slides: root.hero-slides;
                 go: root.hero-go;
                 go-dir: root.hero-go-dir;
+                focus-col: root.focus-row == 0 ? root.focus-col : -1;
                 play => {
                     root.hero-play();
                 }
