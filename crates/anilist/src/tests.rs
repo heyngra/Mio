@@ -123,6 +123,84 @@ fn kitsu_fills_gaps_and_replaces_descriptions_of_other_episodes() {
     assert!(!episodes_stale(&show, now()));
 }
 
+fn zoku_owarimonogatari() -> Show {
+    Show {
+        id: 100815,
+        id_mal: Some(36999),
+        format: "TV".into(),
+        status: "FINISHED".into(),
+        episodes: Some(6),
+        ..Show::default()
+    }
+}
+
+fn empty_anizip() -> episodes::Episodes {
+    let mut found = episodes::Episodes::default();
+    found.mappings =
+        serde_json::from_str(r#"{"mal_id":36999,"kitsu_id":42279,"anilist_id":100815}"#).unwrap();
+    found
+}
+
+#[test]
+fn jikan_titles_fill_a_show_ani_zip_and_kitsu_know_nothing_about() {
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
+    let (mut worker, events) = worker(store.clone());
+    let now = now();
+    let Ok(show) = worker.merge_episodes(zoku_owarimonogatari(), Ok(empty_anizip()), now) else {
+        panic!("the merge stopped");
+    };
+    assert!(show.episode_info.is_empty());
+    assert!(titles_owed(&show, now));
+    assert!(!episodes_due(&show, now));
+    assert!(episodes_stale(&show, now));
+    let titles = (1..=7).map(|n| (n, format!("Koyomi Reverse, Part {n}")));
+    let show = worker.take_titles(show, Ok(titles.collect()), now);
+    assert_eq!(show.episode_info.len(), 6);
+    assert_eq!(show.episode(1).unwrap().title, "Koyomi Reverse, Part 1");
+    assert_eq!(show.episode(6).unwrap().title, "Koyomi Reverse, Part 6");
+    assert!(!episodes_stale(&show, now));
+    assert!(matches!(events.try_recv().unwrap(), Event::Updated(s) if s.episode_info.len() == 6));
+    let saved: Show = load(&*store, &show_blob(100815)).unwrap();
+    assert_eq!(saved.episode_info, show.episode_info);
+    assert!(!episodes_stale(&saved, now + TITLES_RETRY * 2));
+}
+
+#[test]
+fn a_silent_jikan_keeps_what_ani_zip_and_kitsu_gave_and_is_asked_again_later() {
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
+    let (mut worker, events) = worker(store.clone());
+    let now = now();
+    let mut found = empty_anizip();
+    found.list = BTreeMap::from([(
+        1,
+        EpisodeInfo {
+            synopsis: "Koyomi meets himself.".into(),
+            image: "https://tvdb/1".into(),
+            ..EpisodeInfo::default()
+        },
+    )]);
+    found.kitsu = BTreeMap::from([(
+        2,
+        EpisodeInfo {
+            title: "Koyomi Reverse Sono Ni".into(),
+            ..EpisodeInfo::default()
+        },
+    )]);
+    let Ok(show) = worker.merge_episodes(zoku_owarimonogatari(), Ok(found), now) else {
+        panic!("the merge stopped");
+    };
+    assert_eq!(show.episode(2).unwrap().title, "Koyomi Reverse Sono Ni");
+    let show = worker.take_titles(show, Err(anyhow::anyhow!("Jikan did not answer")), now);
+    assert!(events.try_recv().is_err());
+    let saved: Show = load(&*store, &show_blob(100815)).unwrap();
+    assert_eq!(saved.episode(1).unwrap().synopsis, "Koyomi meets himself.");
+    assert_eq!(saved.episode(1).unwrap().image, "https://tvdb/1");
+    assert!(!saved.jikan_checked);
+    assert!(!episodes_stale(&show, now + 60));
+    assert!(episodes_stale(&saved, now + TITLES_RETRY));
+    assert!(!episodes_due(&saved, now + TITLES_RETRY));
+}
+
 #[test]
 fn a_fully_cached_library_needs_no_network() {
     let store: Arc<dyn Store> = Arc::new(MemoryStore::new());

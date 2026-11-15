@@ -12,6 +12,7 @@ use mio_http::{Reach, reach, read_body};
 use serde::de::DeserializeOwned;
 
 use crate::api::{Airing, Filter};
+use crate::episodes::named;
 use crate::gate::Gate;
 use crate::http::Offline;
 use crate::matching::Candidate;
@@ -19,11 +20,12 @@ use crate::model::Show;
 use crate::pace::{Pacer, Priority};
 use convert::{candidate, characters, episode_at, extended, show, slots};
 use path::{browse_path, sort_page};
-use wire::{Anime, CastEntry, Relation, Reply};
+use wire::{Anime, CastEntry, EpisodeEntry, Relation, Reply};
 
-const JIKAN: &str = "https://api.jikan.moe/v4";
+const JIKAN: &str = "https://api.tenrai.org/v1";
 const MAX_JSON: u64 = 8 << 20;
 const PAGE_LIMIT: u32 = 25;
+const EPISODE_PAGES: u32 = 20;
 static JIKAN_PACE: Pacer = Pacer::new(Duration::from_millis(1100), 3);
 
 const JIKAN_WAIT: Duration = if cfg!(test) {
@@ -135,6 +137,27 @@ impl Jikan {
             }
         }
         Ok(out)
+    }
+
+    pub fn episode_titles(&mut self, mal_id: i64) -> Result<BTreeMap<u32, String>> {
+        let mut titles = BTreeMap::new();
+        for page in 1..=EPISODE_PAGES {
+            let reply: Option<Reply<Vec<EpisodeEntry>>> =
+                self.get(&format!("/anime/{mal_id}/episodes?page={page}"))?;
+            let Some(reply) = reply else {
+                break;
+            };
+            titles.extend(reply.data.iter().filter_map(|e| {
+                let title = [&e.title, &e.title_romanji]
+                    .into_iter()
+                    .find_map(|t| t.as_deref().and_then(named))?;
+                Some((e.mal_id, title))
+            }));
+            if !reply.pagination.is_some_and(|p| p.has_next_page) {
+                break;
+            }
+        }
+        Ok(titles)
     }
 
     pub fn details(&mut self, mal_ids: &[i64], now: i64) -> Result<Vec<Show>> {
@@ -387,6 +410,66 @@ mod tests {
         assert!(jikan.sequels(&[1]).unwrap_err().to_string().contains("500"));
         assert!(jikan.sequels(&[2]).is_err());
         assert!(jikan.sequels(&[3]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn episode_titles_take_english_then_romaji_and_skip_numbered_ones() {
+        let _guard = quiet();
+        let (url, _listener) = serve(&[(
+            "/anime/36999/episodes?page=1",
+            200,
+            include_str!("../../testdata/jikan-episodes.json"),
+        )]);
+        let titles = client(url).episode_titles(36999).unwrap();
+        assert_eq!(
+            titles.into_iter().collect::<Vec<_>>(),
+            [
+                (1, "Koyomi Reverse, Part 1".to_string()),
+                (2, "Koyomi Reverse, Part 2".to_string()),
+                (3, "Koyomi Reverse Sono San".to_string()),
+                (4, "Koyomi Reverse, Part 4".to_string()),
+                (5, "Koyomi Reverse Sono Go".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn episode_titles_follow_the_next_pages() {
+        let _guard = quiet();
+        let (url, _listener) = serve(&[
+            (
+                "/anime/21/episodes?page=1",
+                200,
+                r#"{"pagination":{"last_visible_page":2,"has_next_page":true},"data":[{"mal_id":1,"title":"I'm Luffy!","title_romanji":"Ore wa Luffy!","filler":false,"recap":false}]}"#,
+            ),
+            (
+                "/anime/21/episodes?page=2",
+                200,
+                r#"{"pagination":{"last_visible_page":2,"has_next_page":false},"data":[{"mal_id":101,"title":"Reverse Mountain","title_romanji":null,"filler":false,"recap":false}]}"#,
+            ),
+            (
+                "/anime/21/episodes?page=3",
+                200,
+                r#"{"data":[{"mal_id":201,"title":"Never asked"}]}"#,
+            ),
+        ]);
+        let titles = client(url).episode_titles(21).unwrap();
+        assert_eq!(titles.keys().copied().collect::<Vec<_>>(), [1, 101]);
+        assert_eq!(titles[&101], "Reverse Mountain");
+    }
+
+    #[test]
+    fn episode_titles_from_a_silent_jikan_fail_quickly_and_rest() {
+        let _guard = quiet();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut jikan = client(format!("http://{}/v4", listener.local_addr().unwrap()));
+        let started = Instant::now();
+        assert!(jikan.episode_titles(36999).is_err());
+        assert!(started.elapsed() < JIKAN_WAIT * 4);
+        assert!(jikan.gate.jikan_resting());
+        let again = Instant::now();
+        assert!(jikan.episode_titles(36999).is_err());
+        assert!(again.elapsed() < JIKAN_WAIT / 2);
     }
 
     #[test]

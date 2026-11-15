@@ -80,6 +80,8 @@ pub struct Show {
     pub fetched_at: i64,
     pub episodes_at: i64,
     pub kitsu_checked: bool,
+    pub jikan_checked: bool,
+    pub jikan_tried: i64,
     pub next_episode: Option<u32>,
     pub next_airing: Option<i64>,
     pub last_aired: Option<(u32, i64)>,
@@ -196,6 +198,16 @@ impl Show {
             .or(self.episodes)
     }
 
+    pub(crate) fn mal_id(&self) -> Option<i64> {
+        self.id_mal
+            .or_else(|| {
+                self.mappings
+                    .get("mal_id")
+                    .and_then(serde_json::Value::as_i64)
+            })
+            .or((self.id < 0).then_some(-self.id))
+    }
+
     pub fn airing(&self) -> bool {
         matches!(self.status.as_str(), "RELEASING" | "NOT_YET_RELEASED")
     }
@@ -241,19 +253,63 @@ impl Show {
             self.next_airing,
             self.score,
         );
-        if !fresher || news == ours {
+        let airing = fresher && news != ours;
+        let episodes = self.older_episodes_than(newer);
+        if !airing && !episodes {
             return None;
         }
-        Some(Show {
-            status: newer.status.clone(),
-            episodes: newer.episodes,
-            next_episode: newer.next_episode,
-            next_airing: newer.next_airing,
-            score: newer.score,
-            popularity: newer.popularity.or(self.popularity),
-            favourites: newer.favourites.or(self.favourites),
-            ..self.clone()
-        })
+        let mut merged = self.clone();
+        if airing {
+            merged.status = newer.status.clone();
+            merged.episodes = newer.episodes;
+            merged.next_episode = newer.next_episode;
+            merged.next_airing = newer.next_airing;
+            merged.score = newer.score;
+            merged.popularity = newer.popularity.or(self.popularity);
+            merged.favourites = newer.favourites.or(self.favourites);
+        }
+        if episodes {
+            merged.take_episodes(newer);
+        }
+        Some(merged)
+    }
+
+    pub fn with_episodes_of(&self, older: &Show) -> Option<Show> {
+        if !self.older_episodes_than(older) {
+            return None;
+        }
+        let mut merged = self.clone();
+        merged.take_episodes(older);
+        Some(merged)
+    }
+
+    fn older_episodes_than(&self, other: &Show) -> bool {
+        other.episodes_at > self.episodes_at || other.jikan_tried > self.jikan_tried
+    }
+
+    fn take_episodes(&mut self, other: &Show) {
+        if other.episodes_at > self.episodes_at {
+            self.episode_info = other.episode_info.clone();
+            self.mappings = other.mappings.clone();
+            self.episodes_at = other.episodes_at;
+            self.kitsu_checked = other.kitsu_checked;
+            self.jikan_checked = other.jikan_checked;
+        } else {
+            let titled = other
+                .episode_info
+                .iter()
+                .filter(|(_, i)| !i.title.is_empty());
+            for (number, info) in titled {
+                let ours = self.episode_info.entry(*number).or_default();
+                if ours.title.is_empty() {
+                    ours.title = info.title.clone();
+                }
+            }
+        }
+        if other.jikan_tried > self.jikan_tried {
+            self.jikan_tried = other.jikan_tried;
+            self.jikan_checked = other.jikan_checked;
+        }
     }
 }
 
@@ -436,6 +492,81 @@ mod tests {
         assert!(merged.full);
         assert!(full.with_news(&stub).is_none());
         assert!(merged.with_news(&card).is_none());
+    }
+
+    fn titled(titles: &[(u32, &str)]) -> BTreeMap<u32, EpisodeInfo> {
+        titles
+            .iter()
+            .map(|(n, t)| {
+                (
+                    *n,
+                    EpisodeInfo {
+                        title: (*t).into(),
+                        ..EpisodeInfo::default()
+                    },
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn episode_titles_fetched_later_reach_a_fresher_copy() {
+        let shown = Show {
+            id: 1,
+            full: true,
+            fetched_at: 30,
+            episodes_at: 10,
+            episode_info: titled(&[(1, "Start"), (2, "")]),
+            ..Show::default()
+        };
+        let episodes = Show {
+            fetched_at: 20,
+            episodes_at: 25,
+            episode_info: titled(&[(1, "Start"), (2, ""), (3, "")]),
+            ..shown.clone()
+        };
+        assert!(!episodes.supersedes(&shown));
+        let merged = shown.with_news(&episodes).unwrap();
+        assert_eq!(merged.episode_info.len(), 3);
+        assert_eq!(merged.episodes_at, 25);
+        assert_eq!(merged.fetched_at, 30);
+
+        let titles = Show {
+            jikan_tried: 40,
+            jikan_checked: true,
+            episode_info: titled(&[(1, "Start"), (2, "Middle"), (3, "End")]),
+            ..episodes.clone()
+        };
+        let merged = merged.with_news(&titles).unwrap();
+        assert_eq!(merged.episode(2).unwrap().title, "Middle");
+        assert_eq!(merged.episode(3).unwrap().title, "End");
+        assert!(merged.jikan_checked);
+        assert!(merged.with_news(&titles).is_none());
+    }
+
+    #[test]
+    fn a_newer_copy_keeps_episodes_fetched_meanwhile() {
+        let old = Show {
+            id: 1,
+            full: true,
+            fetched_at: 20,
+            episodes_at: 25,
+            jikan_tried: 26,
+            episode_info: titled(&[(1, "Start")]),
+            ..Show::default()
+        };
+        let details = Show {
+            fetched_at: 30,
+            episodes_at: 10,
+            jikan_tried: 0,
+            episode_info: BTreeMap::new(),
+            ..old.clone()
+        };
+        assert!(details.supersedes(&old));
+        let kept = details.with_episodes_of(&old).unwrap();
+        assert_eq!(kept.fetched_at, 30);
+        assert_eq!(kept.episode(1).unwrap().title, "Start");
+        assert!(old.with_episodes_of(&details).is_none());
     }
 
     #[test]

@@ -112,16 +112,57 @@ pub(crate) fn stale(show: &Show, now: i64) -> bool {
 }
 
 pub(crate) fn episodes_stale(show: &Show, now: i64) -> bool {
+    episodes_due(show, now) || titles_owed(show, now)
+}
+
+pub(crate) fn episodes_due(show: &Show, now: i64) -> bool {
     show.episodes_at == 0
         || now - show.episodes_at > ttl(show)
         || (!show.kitsu_checked && !episodes::lacking(&show.episode_info).is_empty())
         || aired_since(show, show.episodes_at, EPISODES_GRACE, now)
 }
 
+pub(crate) fn titles_owed(show: &Show, now: i64) -> bool {
+    let named = |n| show.episode(n).is_some_and(|e| !e.title.is_empty());
+    let missing = match show.known_episodes() {
+        Some(count) => !(1..=count).all(named),
+        None => show.episode_info.values().any(|e| e.title.is_empty()),
+    };
+    missing
+        && !show.jikan_checked
+        && !show.is_movie()
+        && show.mal_id().is_some()
+        && now - show.jikan_tried >= TITLES_RETRY
+}
+
+fn room(episodes: &BTreeMap<u32, EpisodeInfo>, count: Option<u32>) -> impl Fn(u32) -> bool + use<> {
+    let open = episodes.is_empty();
+    move |number| count.map_or(open, |count| number <= count)
+}
+
+pub(crate) fn fill_titles(
+    episodes: &mut BTreeMap<u32, EpisodeInfo>,
+    titles: BTreeMap<u32, String>,
+    count: Option<u32>,
+) {
+    let room = room(episodes, count);
+    for (number, title) in titles {
+        if !episodes.contains_key(&number) && !room(number) {
+            continue;
+        }
+        let info = episodes.entry(number).or_default();
+        if info.title.is_empty() {
+            info.title = title;
+        }
+    }
+}
+
 pub(crate) fn fill_from_kitsu(
     episodes: &mut BTreeMap<u32, EpisodeInfo>,
     kitsu: BTreeMap<u32, EpisodeInfo>,
+    count: Option<u32>,
 ) {
+    let room = room(episodes, count);
     let owners: HashMap<String, u32> = kitsu
         .iter()
         .filter(|(_, k)| !k.synopsis.is_empty())
@@ -129,8 +170,14 @@ pub(crate) fn fill_from_kitsu(
         .collect();
     for (number, found) in kitsu {
         let Some(info) = episodes.get_mut(&number) else {
+            if room(number) {
+                episodes.insert(number, found);
+            }
             continue;
         };
+        if info.title.is_empty() {
+            info.title = found.title;
+        }
         if info.image.is_empty() {
             info.image = found.image;
         }
@@ -155,6 +202,8 @@ pub(crate) fn carry_over(show: &mut Show, old: Show) {
     }
     show.episodes_at = old.episodes_at;
     show.kitsu_checked = old.kitsu_checked;
+    show.jikan_checked = old.jikan_checked;
+    show.jikan_tried = old.jikan_tried;
     if show.mappings.is_empty() {
         show.mappings = old.mappings;
     }

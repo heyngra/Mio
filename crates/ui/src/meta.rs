@@ -222,7 +222,8 @@ impl Meta {
                 Some(merged) => Arc::new(merged),
                 None => return false,
             },
-            _ => show,
+            Some(old) => show.with_episodes_of(old).map_or(show, Arc::new),
+            None => show,
         };
         self.shows.insert(merged.id, merged);
         true
@@ -958,6 +959,41 @@ mod tests {
         assert!(!meta.full_asked.borrow().contains(&5));
         meta.full(6);
         assert!(meta.full_asked.borrow().contains(&6));
+    }
+
+    #[test]
+    fn episode_titles_arriving_after_a_newer_refresh_are_kept() {
+        let mut meta = Meta::default();
+        let episodes = Show {
+            id: 7,
+            full: true,
+            fetched_at: 20,
+            episodes_at: 21,
+            episode_info: [(1, mio_anilist::EpisodeInfo::default())].into(),
+            ..Show::default()
+        };
+        assert!(meta.apply(Event::Updated(Arc::new(Show {
+            fetched_at: 30,
+            episodes_at: 0,
+            episode_info: Default::default(),
+            ..episodes.clone()
+        }))));
+        assert!(meta.apply(Event::Updated(Arc::new(episodes.clone()))));
+        let mut titled = episodes.clone();
+        titled.jikan_tried = 22;
+        titled.episode_info.entry(1).or_default().title = "Arrival".into();
+        assert!(meta.apply(Event::Updated(Arc::new(titled))));
+        let shown = meta.by_id(7).unwrap();
+        assert_eq!(shown.fetched_at, 30);
+        assert_eq!(shown.episode(1).unwrap().title, "Arrival");
+        assert!(meta.apply(Event::Updated(Arc::new(Show {
+            fetched_at: 40,
+            episodes_at: 0,
+            jikan_tried: 0,
+            episode_info: Default::default(),
+            ..episodes
+        }))));
+        assert_eq!(meta.by_id(7).unwrap().episode(1).unwrap().title, "Arrival");
     }
 
     fn movies() -> Library {
