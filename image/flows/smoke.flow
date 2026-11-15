@@ -8,5 +8,5 @@ idle --secs 5
 key esc
 until screen=Home
 restart
-expect screen=Home
+expect screen=Home !modal
 logs --since last --errors

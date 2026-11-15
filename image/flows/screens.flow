@@ -28,5 +28,5 @@ until screen=Home
 tap Torrents
 until screen=Torrents
 key esc
-until screen=Home
+until screen=Home !modal
 logs --since last --errors

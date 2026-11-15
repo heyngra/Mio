@@ -481,19 +481,16 @@ impl App {
             if places.iter().any(|p| p.path == folder) {
                 continue;
             }
-            let name = folder
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| folder.display().to_string());
-            places.push(Place {
-                name,
-                path: folder,
-                locked: false,
-                unsupported: false,
-                detail: String::new(),
-                used: None,
-            });
+            places.push(Place::plain(crate::fmt::file_name(&folder), folder));
         }
         places
+    }
+
+    pub(crate) fn library_roots(&self) -> Vec<Place> {
+        let folders = self.store.folders().unwrap_or_default();
+        self.cached_places()
+            .into_iter()
+            .filter(|p| folders.contains(&p.path))
+            .collect()
     }
 }

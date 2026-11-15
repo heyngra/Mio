@@ -39,4 +39,34 @@ until playing.paused text:Pause text:Episode
 pad b
 until screen=Home
 expect !modal
+tap Files
+until screen=Browser "text:Demo clips"
+tap "Demo clips"
+until "text:Demo Show - 01"
+tap "Add folder to library"
+until screen=Home "text:Demo Show"
+tap Files
+until screen=Browser "text:Demo clips"
+tap "Demo clips"
+tap "Demo Show - 01"
+until playing --timeout 15
+player seek 20
+until "playing.position>18" --timeout 8
+key esc
+tap Home
+until screen=Home "text:Continue watching"
+pad down
+pad x
+until screen=Series "text:Demo Show" --timeout 8
+pad b
+until screen=Home
+tap Settings
+until screen=Settings
+tap "Storage & stick"
+tap "Library folders"
+until screen=Folders "text:/usr/share/mio/demo"
+tap "/usr/share/mio/demo"
+until "!text:/usr/share/mio/demo"
+tap Home
+until screen=Home !modal
 logs --since last --errors

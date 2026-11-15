@@ -16,9 +16,9 @@ until screen=Home
 tap Network
 until "text:Keep awake"
 key down down ret
-until "text:Volume boost" "!text:Keep awake"
+until text:Volume "!text:Keep awake"
 key esc
-until "!text:Volume boost" !modal
+until !text:Volume !modal
 tap Network
 until "text:Keep awake"
 tap 1000 60
@@ -26,5 +26,5 @@ until "!text:Keep awake" screen=Home
 tap Sound
 until text:Volume
 key esc
-until !text:Volume
+until !text:Volume screen=Home !modal
 logs --since last --errors

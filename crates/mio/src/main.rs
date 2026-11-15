@@ -107,7 +107,29 @@ fn flush_on_sigterm(store: Arc<dyn Store>) {
     });
 }
 
+#[cfg(unix)]
+fn keep_inherited_fds_from_children() {
+    let Ok(entries) = std::fs::read_dir("/proc/self/fd") else {
+        return;
+    };
+    let fds: Vec<i32> = entries
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse().ok())
+        .filter(|fd| *fd > 2)
+        .collect();
+    for fd in fds {
+        unsafe {
+            let flags = libc::fcntl(fd, libc::F_GETFD);
+            if flags >= 0 {
+                libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC);
+            }
+        }
+    }
+}
+
 fn main() -> ExitCode {
+    #[cfg(unix)]
+    keep_inherited_fds_from_children();
     #[cfg(unix)]
     block_sigterm();
     let raw: Vec<String> = std::env::args().skip(1).collect();

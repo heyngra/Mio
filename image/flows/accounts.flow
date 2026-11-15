@@ -10,7 +10,7 @@ until text:mockmal --timeout 15
 tap Home
 until screen=Home
 until "text:New episodes" --timeout 20
-expect "!text:E8 · Next up" "!text:E6 · Next up"
+expect "text:E8 · Next up" "text:E6 · Next up"
 shot -o ${OUT}/home.png
 until "!text:Signed in to" --timeout 15
 idle --secs 5

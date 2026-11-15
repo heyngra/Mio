@@ -467,15 +467,11 @@ impl App {
 
     pub(super) fn series_sources(&self, series: &Series) -> Vec<SourceData> {
         let mut out = Vec::new();
-        let folders = self.store.folders().unwrap_or_default();
+        let roots = self.library_roots();
         let path = series.episodes.first().map(|e| &e.file.path);
         if let Some(path) = path {
-            let folder = folders
-                .iter()
-                .filter(|f| path.starts_with(f))
-                .max_by_key(|f| f.components().count());
-            let name = folder
-                .and_then(|f| f.file_name().map(|n| n.to_string_lossy().into_owned()))
+            let name = crate::rematch::root_of(path, &roots)
+                .map(|r| r.name.clone())
                 .or_else(|| {
                     path.parent()
                         .and_then(|p| p.file_name())

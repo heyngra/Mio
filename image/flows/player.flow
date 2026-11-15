@@ -62,5 +62,5 @@ until playing.position>11
 player seek -6
 until playing.position<8
 key esc
-until screen=Home !playing
+until screen=Home !playing !modal
 logs --since last --errors

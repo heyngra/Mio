@@ -44,7 +44,7 @@ impl App {
             return;
         };
         let folder = rematch::series_folder(series);
-        let roots = self.store.folders().unwrap_or_default();
+        let roots = self.library_roots();
         let files = crate::fmt::count(series.episodes.len(), "file");
         self.modals.fix = Some(FixState {
             series: index,
