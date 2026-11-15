@@ -4,13 +4,15 @@ export component FocusRing inherits Rectangle {
     in property <bool> active;
     in property <length> radius: Theme.r-card;
     in property <bool> outline: false;
+    in property <bool> inset: false;
+    private property <length> out: root.inset ? 0px : root.outline ? 9.36px : 4px;
     Rectangle {
         visible: root.active && Focus.visible;
-        x: root.outline ? -9.36px : -4px;
-        y: root.outline ? -9.36px : -4px;
-        width: root.outline ? parent.width + 18.72px : parent.width + 8px;
-        height: root.outline ? parent.height + 18.72px : parent.height + 8px;
-        border-radius: root.outline ? 26px : root.radius + 4px;
+        x: -root.out;
+        y: -root.out;
+        width: parent.width + 2 * root.out;
+        height: parent.height + 2 * root.out;
+        border-radius: root.outline ? 26px : root.radius + root.out;
         border-width: root.outline ? 4.16px : 3px;
         border-color: Theme.accent;
     }

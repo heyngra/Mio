@@ -109,18 +109,26 @@ impl App {
             return None;
         }
         match input.key {
-            Key::Enter | Key::Space => self.home.activate(self.home.nav.row(), self.home.nav.col()),
+            Key::Enter | Key::Space => {
+                let (row, col) = (self.home.nav.row(), self.home.nav.col());
+                match self.home.cell_at(row, col) {
+                    Some(crate::home::Cell::HeroMore) => self.hero_more(),
+                    Some(crate::home::Cell::ShelfMore(shelf)) => self.shelf_more(shelf),
+                    _ => return self.home.activate(row, col),
+                }
+                None
+            }
             Key::Menu => {
                 let (row, col) = (self.home.nav.row(), self.home.nav.col());
-                if self.home.shelf_of(row).is_none() {
-                    self.hero_more();
+                if !self.home.has_options(row, col) {
                     return None;
                 }
-                let details = self.home.details(row, col);
-                if details.is_none() {
+                if self.home.shelf_of(row).is_none() {
+                    self.hero_more();
+                } else {
                     self.card_held(row, col);
                 }
-                details
+                None
             }
             Key::Escape | Key::Backspace => {
                 if self.home.history {
@@ -150,6 +158,19 @@ impl App {
                 None
             }
             _ => None,
+        }
+    }
+
+    pub(crate) fn shelf_more(&mut self, shelf: usize) {
+        let Some(shelf) = self.home.shelves.get(shelf) else {
+            return;
+        };
+        let (title, more) = (shelf.title.clone(), shelf.more);
+        match more {
+            crate::home::More::Schedule => self.navigate(crate::RailItem::Schedule),
+            crate::home::More::Library => self.open_library_planning(),
+            crate::home::More::List if self.open_home_list(&title) => {}
+            _ => self.toggle_history(!self.home_history),
         }
     }
 

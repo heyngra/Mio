@@ -1,11 +1,12 @@
 use mio_system::pad::{Family, PadButton, PadEvent, PadInfo};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
-use super::{App, playerui};
+use super::App;
 use crate::bluetooth::{GamepadRow, gamepad_rows};
+use crate::input::{Input, Key};
 use crate::pad::{
-    BarPopup, HintScene, OskCursor, PadAction, TOAST_BUTTON, browse_action, family_name, glyph,
-    hints, player_action, view_cycle,
+    BarButton, HintScene, OskCursor, PadAction, TOAST_BUTTON, bar_buttons, bar_step, browse_action,
+    family_name, glyph, hints, player_action,
 };
 use crate::screen::Screen;
 use crate::tracks::Menu;
@@ -29,6 +30,7 @@ pub(super) struct Gamepads {
     family: Family,
     osk: OskCursor,
     fire: i32,
+    bar: Option<BarButton>,
 }
 
 impl App {
@@ -84,29 +86,25 @@ impl App {
             return;
         }
         self.pads.family = family;
+        self.hide_cursor();
         self.show_focus(true);
         self.pad_act(button);
         self.sync_hints();
+    }
+
+    fn hide_cursor(&self) {
+        use slint::winit_030::WinitWindowAccessor;
+        let Some(ui) = self.ui() else { return };
+        let window = ui.window();
+        window.with_winit_window(|w| w.set_cursor_visible(false));
+        window.dispatch_event(slint::platform::WindowEvent::PointerExited);
     }
 
     pub(super) fn sync_hints(&mut self) {
         if !self.pads.active {
             return;
         }
-        let scene = HintScene {
-            screen: self.screen,
-            modal: self.modal_open(),
-            keyboard: self.osk_open(),
-            player_menu: self.view.menu.is_some()
-                || self.view.popup.is_some()
-                || self.live.sleep.card_open(),
-            speed_menu: matches!(self.view.popup, Some(playerui::Popup::Speed(_))),
-            toast: self
-                .overlays
-                .action_toast()
-                .and_then(|s| s.toast.action.as_ref())
-                .map(|(label, _)| label.clone()),
-        };
+        let scene = self.hint_scene();
         let family = self.pads.family;
         if self.pads.shown.as_ref() == Some(&(scene.clone(), family)) {
             return;
@@ -138,6 +136,43 @@ impl App {
         self.pads.shown = Some((scene, family));
     }
 
+    fn hint_scene(&self) -> HintScene {
+        let mut scene = HintScene::new(self.screen);
+        scene.modal = self.modal_open();
+        scene.keyboard = self.osk_open();
+        scene.player_menu = !self.player_bare();
+        scene.toast = self
+            .overlays
+            .action_toast()
+            .and_then(|s| s.toast.action.as_ref())
+            .map(|(label, _)| label.clone());
+        scene.paused = self.live.state.paused;
+        scene.skip = self.skip_shown();
+        scene.bar = self.pads.bar.is_some();
+        match self.screen {
+            Screen::Home => {
+                let (row, col) = (self.home.nav.row(), self.home.nav.col());
+                scene.select = self.home.select_label(row, col);
+                scene.options = self.home.has_options(row, col);
+                scene.back = self.home.history || !self.search.query.is_empty() || self.esc_quits;
+            }
+            Screen::Library => {
+                let view = &self.library_view;
+                let grid = view.focus == crate::library::Focus::Grid
+                    && view.selected() < view.visible.len();
+                scene.select = if grid { "Open" } else { "Select" };
+                scene.options = grid;
+            }
+            Screen::Browser => scene.options = self.files_has_options(),
+            _ => {}
+        }
+        scene
+    }
+
+    fn player_bare(&self) -> bool {
+        self.view.menu.is_none() && self.view.popup.is_none() && !self.live.sleep.card_open()
+    }
+
     fn pad_act(&mut self, button: PadButton) {
         if button == TOAST_BUTTON && self.toast_shortcut() {
             return;
@@ -150,15 +185,17 @@ impl App {
             return;
         }
         let modal = self.modal_open();
-        if self.screen == Screen::Player
-            && !modal
-            && button == PadButton::South
-            && self.skip_shown()
-        {
-            self.skip();
-            return;
+        let player = self.screen == Screen::Player && !modal;
+        if player && self.player_bare() {
+            if self.pad_bar(button) {
+                return;
+            }
+            if button == PadButton::South && self.skip_shown() {
+                self.skip();
+                return;
+            }
         }
-        let action = if self.screen == Screen::Player && !modal {
+        let action = if player {
             player_action(button)
         } else {
             browse_action(button)
@@ -192,26 +229,85 @@ impl App {
                 self.poke_overlay(false);
                 self.toggle_menu(Menu::Episodes);
             }
-            Some(PadAction::Speed) => {
-                self.poke_overlay(false);
-                let open = match self.view.popup {
-                    Some(playerui::Popup::Speed(_)) => Some(BarPopup::Speed),
-                    Some(playerui::Popup::Sleep(_)) => Some(BarPopup::Sleep),
-                    None => None,
-                };
-                match view_cycle(open) {
-                    Some(BarPopup::Speed) => self.toggle_speed_menu(),
-                    Some(BarPopup::Sleep) => self.toggle_sleep_menu(),
-                    None => self.close_popup(),
+            Some(PadAction::HideOrBack) => {
+                if self.player_bare() && self.view.overlay_shown {
+                    self.hide_overlay();
+                } else {
+                    self.dispatch(Input::plain(Key::Escape));
                 }
             }
         }
     }
 
+    fn bar_list(&self) -> Vec<BarButton> {
+        let Some(ui) = self.ui() else {
+            return Vec::new();
+        };
+        let p = ui.global::<Player>();
+        bar_buttons(p.get_has_next(), p.get_has_subs(), p.get_has_episodes())
+    }
+
+    fn pad_bar(&mut self, button: PadButton) -> bool {
+        let shown = self.view.overlay_shown;
+        if !shown {
+            self.pads.bar = None;
+        }
+        match (self.pads.bar, button) {
+            (Some(at), PadButton::South) => {
+                self.press_bar(at);
+                return true;
+            }
+            (Some(at), PadButton::Left | PadButton::Right) => {
+                let list = self.bar_list();
+                self.pads.bar = Some(bar_step(&list, at, button == PadButton::Right));
+            }
+            (Some(_), PadButton::Up) => self.pads.bar = None,
+            (Some(_), PadButton::Down) => {}
+            (None, PadButton::Down) if shown => self.pads.bar = self.bar_list().first().copied(),
+            (None, PadButton::Up | PadButton::Down) => {}
+            _ => return false,
+        }
+        self.poke_overlay(true);
+        self.sync_bar();
+        true
+    }
+
+    fn press_bar(&mut self, at: BarButton) {
+        if !self.bar_list().contains(&at) {
+            self.pads.bar = None;
+            self.sync_bar();
+            return;
+        }
+        self.poke_overlay(true);
+        match at {
+            BarButton::Play => self.toggle_pause(),
+            BarButton::Next => self.play_next(),
+            BarButton::Volume => self.open_status_sheet(OverlayKind::Sound),
+            BarButton::Speed => self.toggle_speed_menu(),
+            BarButton::Sleep => self.toggle_sleep_menu(),
+            BarButton::Subtitles => self.toggle_menu(Menu::Subs),
+            BarButton::Audio => self.toggle_menu(Menu::Audio),
+            BarButton::Episodes => self.toggle_menu(Menu::Episodes),
+            BarButton::Settings => self.toggle_menu(Menu::Video),
+        }
+    }
+
+    pub(super) fn reset_bar(&mut self) {
+        if self.pads.bar.take().is_some() {
+            self.sync_bar();
+        }
+    }
+
+    fn sync_bar(&self) {
+        if let Some(ui) = self.ui() {
+            ui.global::<Player>()
+                .set_bar_focus(self.pads.bar.map_or(-1, BarButton::code));
+        }
+    }
+
     fn skip_shown(&self) -> bool {
-        self.view.menu.is_none()
-            && self.view.popup.is_none()
-            && !self.live.sleep.card_open()
+        self.screen == Screen::Player
+            && self.player_bare()
             && self
                 .ui()
                 .is_some_and(|ui| ui.global::<Player>().get_skip_visible())

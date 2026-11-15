@@ -32,6 +32,7 @@ impl App {
     pub(crate) fn sync_player(&mut self) {
         self.sync_player_slow();
         self.sync_player_fast();
+        self.sync_hints();
     }
 
     pub(crate) fn auto_skip_now(&mut self) {

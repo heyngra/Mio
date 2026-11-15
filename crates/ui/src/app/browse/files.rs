@@ -350,6 +350,20 @@ impl App {
             .is_some_and(|p| self.share_at(&p.path).is_some())
     }
 
+    pub(crate) fn files_has_options(&self) -> bool {
+        let Some(browser) = self
+            .browser
+            .as_ref()
+            .filter(|b| b.location == Location::Places && b.tool().is_none())
+        else {
+            return false;
+        };
+        browser
+            .places
+            .get(browser.nav.index())
+            .is_some_and(|p| self.share_at(&p.path).is_some() || self.drive_menu(&p.path).is_some())
+    }
+
     pub(crate) fn files_drive_held(&mut self, index: usize) {
         if self.ignore_input {
             return;
