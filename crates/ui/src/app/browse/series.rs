@@ -764,9 +764,7 @@ impl App {
                 duration,
                 updated_at: now,
             };
-            if self.store.save_watch(&record).is_err() {
-                self.save_failed = true;
-            }
+            self.persisted("progress", self.store.save_watch(&record));
         }
     }
 
@@ -791,9 +789,7 @@ impl App {
                 duration,
                 updated_at: now,
             };
-            if self.store.save_watch(&record).is_err() {
-                self.save_failed = true;
-            }
+            self.persisted("progress", self.store.save_watch(&record));
         }
         let remote = self
             .library

@@ -341,7 +341,8 @@ impl App {
             outputs: &outputs,
             output_extra: &output_extra,
             bluetooth: &bluetooth,
-            wifi_radio: (cfg!(target_os = "linux") && self.net.status != "No Wi-Fi")
+            wifi_radio: (cfg!(target_os = "linux")
+                && self.net.status != super::system::NetStatus::NoWifi)
                 .then_some(!self.net.off),
             pause_on_disconnect: self.sound.pause_on_disconnect(),
             developer: self.developer,

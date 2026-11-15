@@ -67,8 +67,6 @@ export component AppWindow inherits Window {
 
     in property <bool> rail-visible: true;
     in property <RailItem> rail-active: RailItem.home;
-    in property <bool> rail-schedule: false;
-    in property <bool> rail-torrents: false;
     in property <int> torrent-count: 0;
     in property <StatusData> status;
     in property <[ToastData]> toasts;
@@ -105,7 +103,6 @@ export component AppWindow inherits Window {
 
     callback key(string, bool, bool) -> bool;
     callback row-clicked(int);
-    callback theme-picked(int);
     callback toolbar-clicked(int);
     callback search-clicked();
     callback osk-typed(string);
@@ -139,8 +136,6 @@ export component AppWindow inherits Window {
                 height: parent.height;
                 active: root.rail-active;
                 torrents: root.torrent-count;
-                show-schedule: root.rail-schedule;
-                show-torrents: root.rail-torrents;
                 navigate(id) => {
                     root.navigate(id);
                 }

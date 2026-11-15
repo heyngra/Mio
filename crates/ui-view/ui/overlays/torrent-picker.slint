@@ -86,7 +86,7 @@ export component TorrentPicker inherits Rectangle {
                 height: 21.6px;
                 text: @tr("Find torrents");
                 color: Theme.dim;
-                font-size: 16px;
+                font-size: Theme.font;
                 font-weight: 600;
                 vertical-alignment: center;
             }
@@ -110,7 +110,7 @@ export component TorrentPicker inherits Rectangle {
                 height: 21.6px;
                 text: root.summary;
                 color: Theme.dim;
-                font-size: 16px;
+                font-size: Theme.font;
                 vertical-alignment: center;
             }
             Rectangle {
@@ -378,7 +378,7 @@ export component TorrentPicker inherits Rectangle {
                             width: self.preferred-width;
                             text: release.group;
                             color: Theme.text;
-                            font-size: 16px;
+                            font-size: Theme.font;
                             font-weight: 700;
                             height: 21.6px;
                             vertical-alignment: center;
@@ -398,7 +398,7 @@ export component TorrentPicker inherits Rectangle {
                         height: 18.9px;
                         text: release.name;
                         color: Theme.dim;
-                        font-size: 14px;
+                        font-size: Theme.font-small;
                         overflow: elide;
                         vertical-alignment: center;
                     }
@@ -410,7 +410,7 @@ export component TorrentPicker inherits Rectangle {
                     height: 21.6px;
                     text: release.quality;
                     color: Theme.text;
-                    font-size: 16px;
+                    font-size: Theme.font;
                     font-weight: 700;
                     vertical-alignment: center;
                 }
@@ -421,7 +421,7 @@ export component TorrentPicker inherits Rectangle {
                     height: 21.6px;
                     text: release.size;
                     color: Theme.dim;
-                    font-size: 16px;
+                    font-size: Theme.font;
                     vertical-alignment: center;
                 }
                 HorizontalLayout {
@@ -444,7 +444,7 @@ export component TorrentPicker inherits Rectangle {
                     Text {
                         text: release.seeds;
                         color: Theme.ok;
-                        font-size: 16px;
+                        font-size: Theme.font;
                         font-weight: 700;
                         vertical-alignment: center;
                     }
@@ -456,7 +456,7 @@ export component TorrentPicker inherits Rectangle {
                     height: 21.6px;
                     text: release.peers;
                     color: Theme.dim;
-                    font-size: 16px;
+                    font-size: Theme.font;
                     vertical-alignment: center;
                 }
                 Text {
@@ -466,7 +466,7 @@ export component TorrentPicker inherits Rectangle {
                     height: 21.6px;
                     text: release.age;
                     color: Theme.dim;
-                    font-size: 16px;
+                    font-size: Theme.font;
                     vertical-alignment: center;
                 }
                 Rectangle {
@@ -515,7 +515,7 @@ export component TorrentPicker inherits Rectangle {
                 height: 28.4px;
                 text: root.empty-title;
                 color: Theme.text;
-                font-size: 21px;
+                font-size: Theme.font-xl;
                 font-weight: 700;
                 letter-spacing: -0.2px;
                 horizontal-alignment: center;
@@ -528,7 +528,7 @@ export component TorrentPicker inherits Rectangle {
                 height: 21.6px;
                 text: root.empty-hint;
                 color: Theme.dim;
-                font-size: 16px;
+                font-size: Theme.font;
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
@@ -570,14 +570,14 @@ export component TorrentPicker inherits Rectangle {
                                 width: self.preferred-width;
                                 text: source.name;
                                 color: source.failed ? Theme.warn : Theme.text;
-                                font-size: 16px;
+                                font-size: Theme.font;
                                 font-weight: 600;
                                 vertical-alignment: center;
                             }
                             Text {
                                 text: source.note;
                                 color: source.failed ? Theme.warn : Theme.dim;
-                                font-size: 16px;
+                                font-size: Theme.font;
                                 overflow: elide;
                                 vertical-alignment: center;
                             }
@@ -589,7 +589,7 @@ export component TorrentPicker inherits Rectangle {
                             height: 52px;
                             text: @tr("Retry");
                             color: Theme.accent;
-                            font-size: 16px;
+                            font-size: Theme.font;
                             font-weight: 700;
                             vertical-alignment: center;
                             TouchArea {
@@ -628,7 +628,7 @@ export component TorrentPicker inherits Rectangle {
                     Text {
                         text: root.free;
                         color: Theme.dim;
-                        font-size: 14px;
+                        font-size: Theme.font-small;
                         height: 18.9px;
                         vertical-alignment: center;
                     }

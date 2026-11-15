@@ -49,7 +49,7 @@ export component ScheduleScreen inherits Rectangle {
         height: 56px;
         text: @tr("Schedule");
         color: Theme.text;
-        font-size: 30px;
+        font-size: Theme.font-title;
         font-weight: 800;
         letter-spacing: -0.6px;
         vertical-alignment: center;
@@ -61,7 +61,7 @@ export component ScheduleScreen inherits Rectangle {
         height: 56px;
         text: root.week;
         color: Theme.dim;
-        font-size: 16px;
+        font-size: Theme.font;
         font-weight: 600;
         vertical-alignment: center;
     }
@@ -184,7 +184,7 @@ export component ScheduleScreen inherits Rectangle {
                 height: parent.height;
                 text: day.label;
                 color: day.today ? Theme.on-accent : Theme.dim;
-                font-size: 16px;
+                font-size: Theme.font;
                 font-weight: 700;
                 vertical-alignment: center;
             }
@@ -247,7 +247,7 @@ export component ScheduleScreen inherits Rectangle {
                         Text {
                             text: show.title;
                             color: Theme.text;
-                            font-size: 14px;
+                            font-size: Theme.font-small;
                             font-weight: 600;
                             height: 18.9px;
                             overflow: elide;
@@ -308,7 +308,7 @@ export component ScheduleScreen inherits Rectangle {
         height: 24px;
         text: root.note;
         color: Theme.dim;
-        font-size: 16px;
+        font-size: Theme.font;
     }
     private property <int> season-rows-seen: floor((-season-page.content-y + season-page.height) / (root.poster-h + root.grid-gap)) + 1;
     private property <int> seen-count: root.mode == 1 ? min(root.season.length, root.season-rows-seen * root.poster-cols) : 0;

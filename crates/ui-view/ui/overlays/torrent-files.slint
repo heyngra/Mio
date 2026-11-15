@@ -21,7 +21,7 @@ component FileRow inherits Rectangle {
         height: parent.height;
         text: root.file.episode;
         color: root.selected ? Theme.accent : Theme.dim;
-        font-size: 16px;
+        font-size: Theme.font;
         font-weight: 700;
         vertical-alignment: center;
     }
@@ -32,7 +32,7 @@ component FileRow inherits Rectangle {
         height: parent.height;
         text: root.file.name;
         color: Theme.text;
-        font-size: 16px;
+        font-size: Theme.font;
         font-weight: 600;
         overflow: elide;
         vertical-alignment: center;
@@ -44,7 +44,7 @@ component FileRow inherits Rectangle {
         height: parent.height;
         text: root.file.size;
         color: Theme.dim;
-        font-size: 14px;
+        font-size: Theme.font-small;
         font-weight: 600;
         horizontal-alignment: right;
         vertical-alignment: center;
@@ -129,14 +129,14 @@ export component TorrentFilesModal inherits Rectangle {
             Text {
                 text: root.name;
                 color: Theme.dim;
-                font-size: 14px;
+                font-size: Theme.font-small;
                 overflow: elide;
                 vertical-alignment: center;
             }
             Text {
                 text: root.summary;
                 color: Theme.dim;
-                font-size: 14px;
+                font-size: Theme.font-small;
                 vertical-alignment: center;
             }
             Rectangle {
@@ -182,7 +182,7 @@ export component TorrentFilesModal inherits Rectangle {
                 Text {
                     text: root.free;
                     color: Theme.dim;
-                    font-size: 14px;
+                    font-size: Theme.font-small;
                     vertical-alignment: center;
                 }
             }

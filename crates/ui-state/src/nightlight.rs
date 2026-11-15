@@ -89,17 +89,16 @@ impl NightLight {
         }
     }
 
-    pub fn save(&self, store: &dyn Store) -> bool {
-        let mut ok = store.set_flag("night_light", self.on).is_ok();
+    pub fn save(&self, store: &dyn Store) {
+        let _ = store.set_flag("night_light", self.on);
         for (name, value) in [
             ("night_warmth", self.warmth.to_string()),
             ("night_schedule", self.schedule.id().to_owned()),
             ("night_start", self.start.to_string()),
             ("night_end", self.end.to_string()),
         ] {
-            ok &= store.set_setting(name, &value).is_ok();
+            let _ = store.set_setting(name, &value);
         }
-        ok
     }
 
     pub fn warmth_fraction(&self) -> f32 {
@@ -366,7 +365,7 @@ mod tests {
             warmth: 80,
             ..hours_light(22 * 60 + 30, 6 * 60)
         };
-        assert!(light.save(&store));
+        light.save(&store);
         assert_eq!(NightLight::load(&store), light);
         store.set_setting("night_warmth", "3").unwrap();
         store.set_setting("night_schedule", "dusk").unwrap();

@@ -63,7 +63,7 @@ export component FixMatchSheet inherits Rectangle {
             height: 21.6px;
             text: @tr("Fix match");
             color: Theme.dim;
-            font-size: 16px;
+            font-size: Theme.font;
             font-weight: 600;
             vertical-alignment: center;
         }
@@ -96,7 +96,7 @@ export component FixMatchSheet inherits Rectangle {
             Text {
                 text: FixMatch.place;
                 color: Theme.dim;
-                font-size: 14px;
+                font-size: Theme.font-small;
                 overflow: elide;
                 vertical-alignment: center;
             }
@@ -166,7 +166,7 @@ export component FixMatchSheet inherits Rectangle {
                 height: parent.height;
                 text: @tr("or an AniList link");
                 color: Theme.faint;
-                font-size: 14px;
+                font-size: Theme.font-small;
                 font-weight: 600;
                 vertical-alignment: center;
             }
@@ -183,7 +183,7 @@ export component FixMatchSheet inherits Rectangle {
             height: 24px;
             text: FixMatch.note;
             color: Theme.dim;
-            font-size: 16px;
+            font-size: Theme.font;
             horizontal-alignment: center;
         }
         list := Flickable {
@@ -244,7 +244,7 @@ export component FixMatchSheet inherits Rectangle {
                     Text {
                         text: row.romaji;
                         color: Theme.dim;
-                        font-size: 14px;
+                        font-size: Theme.font-small;
                         overflow: elide;
                     }
                     HorizontalLayout {

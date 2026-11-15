@@ -223,8 +223,6 @@ impl App {
             }
             if self.store.set_setting(&key, &info).is_ok() {
                 self.btstate.saved.insert(key, link.to_owned());
-            } else {
-                self.save_failed = true;
             }
         }
     }
@@ -313,13 +311,7 @@ impl App {
         let Some(bt) = &self.btstate.bt else { return };
         bt.power(on);
         self.btstate.radio_on = on;
-        if self
-            .store
-            .set_setting(RADIO, if on { "on" } else { "off" })
-            .is_err()
-        {
-            self.save_failed = true;
-        }
+        self.persisted("the Bluetooth radio", self.store.set_flag(RADIO, on));
     }
 
     pub(super) fn check_bt_firmware(&mut self) {
@@ -640,9 +632,7 @@ impl App {
         self.btstate
             .buttons
             .insert(address.to_ascii_uppercase(), buttons);
-        if !buttons::save(&*self.store, address, &buttons) {
-            self.save_failed = true;
-        }
+        buttons::save(&*self.store, address, &buttons);
         self.sync_settings();
     }
 

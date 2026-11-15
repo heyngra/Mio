@@ -67,7 +67,7 @@ component HeroLayer inherits Rectangle {
             height: 18.9px;
             text: root.data.kicker;
             color: Theme.accent;
-            font-size: 14px;
+            font-size: Theme.font-small;
             font-weight: 700;
             letter-spacing: 1.2px;
             vertical-alignment: center;
@@ -107,7 +107,7 @@ component HeroLayer inherits Rectangle {
                 Text {
                     text: root.data.score;
                     color: Theme.warn;
-                    font-size: 16px;
+                    font-size: Theme.font;
                     font-weight: 700;
                     height: 21.6px;
                     vertical-alignment: center;
@@ -132,7 +132,7 @@ component HeroLayer inherits Rectangle {
                 Text {
                     text: fact;
                     color: Theme.dim;
-                    font-size: 16px;
+                    font-size: Theme.font;
                     font-weight: 500;
                     height: 21.6px;
                     vertical-alignment: center;
@@ -172,7 +172,7 @@ component HeroLayer inherits Rectangle {
             height: 73px;
             text: root.data.desc;
             color: Theme.dim;
-            font-size: 16px;
+            font-size: Theme.font;
             font-weight: 400;
             line-height-factor: Theme.lh-loose;
             wrap: word-wrap;
@@ -384,7 +384,7 @@ export component ShelfRow inherits Rectangle {
             height: parent.height;
             text: root.data.title;
             color: Theme.text;
-            font-size: 21px;
+            font-size: Theme.font-xl;
             font-weight: 700;
             letter-spacing: -0.2px;
             vertical-alignment: center;

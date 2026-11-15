@@ -44,7 +44,7 @@ component PBtn inherits Rectangle {
             height: parent.height;
             text: root.label;
             color: root.on ? #000000 : #ffffff;
-            font-size: 14px;
+            font-size: Theme.font-small;
             font-weight: 800;
             horizontal-alignment: center;
             vertical-alignment: center;
@@ -343,7 +343,7 @@ export component PlayerScreen inherits Rectangle {
         Text {
             text: root.level-text;
             color: #ffffff;
-            font-size: 16px;
+            font-size: Theme.font;
             font-weight: 800;
             horizontal-alignment: center;
         }
@@ -387,7 +387,7 @@ export component PlayerScreen inherits Rectangle {
             Text {
                 text: root.brightness-shown ? root.brightness-text : root.level-text;
                 color: #ffffff;
-                font-size: 16px;
+                font-size: Theme.font;
                 font-weight: 700;
                 vertical-alignment: center;
             }
@@ -482,7 +482,7 @@ export component PlayerScreen inherits Rectangle {
                     Text {
                         text: root.buffer-speed;
                         color: #ffffffd0;
-                        font-size: 14px;
+                        font-size: Theme.font-small;
                         font-weight: 600;
                         height: parent.height;
                         vertical-alignment: center;
@@ -507,7 +507,7 @@ export component PlayerScreen inherits Rectangle {
                     Text {
                         text: root.buffer-peers;
                         color: #ffffffd0;
-                        font-size: 14px;
+                        font-size: Theme.font-small;
                         font-weight: 600;
                         height: parent.height;
                         vertical-alignment: center;
@@ -532,7 +532,7 @@ export component PlayerScreen inherits Rectangle {
                     Text {
                         text: root.buffer-vpn;
                         color: #ffffffd0;
-                        font-size: 14px;
+                        font-size: Theme.font-small;
                         font-weight: 600;
                         height: parent.height;
                         vertical-alignment: center;
@@ -636,7 +636,7 @@ export component PlayerScreen inherits Rectangle {
                 height: 21.6px;
                 text: root.subtitle;
                 color: #ffffffb0;
-                font-size: 16px;
+                font-size: Theme.font;
                 font-weight: 500;
                 overflow: elide;
                 vertical-alignment: center;
@@ -723,7 +723,7 @@ export component PlayerScreen inherits Rectangle {
             height: 18.9px;
             text: root.scrub-open ? root.scrub-chapter : root.chapter;
             color: #ffffffb0;
-            font-size: 14px;
+            font-size: Theme.font-small;
             font-weight: 600;
             overflow: elide;
             vertical-alignment: center;
@@ -756,7 +756,7 @@ export component PlayerScreen inherits Rectangle {
                 Text {
                     text: root.scrub-time;
                     color: #ffffff;
-                    font-size: 16px;
+                    font-size: Theme.font;
                     font-weight: 600;
                     vertical-alignment: center;
                 }
@@ -764,7 +764,7 @@ export component PlayerScreen inherits Rectangle {
             if root.scrub-open: Text {
                 text: " / " + root.time-total;
                 color: #ffffff99;
-                font-size: 16px;
+                font-size: Theme.font;
                 font-weight: 600;
                 vertical-alignment: center;
             }
@@ -798,14 +798,14 @@ export component PlayerScreen inherits Rectangle {
                 Text {
                     text: root.time-now;
                     color: #ffffff;
-                    font-size: 16px;
+                    font-size: Theme.font;
                     font-weight: 600;
                     vertical-alignment: center;
                 }
                 Text {
                     text: " / " + root.time-total;
                     color: #ffffff99;
-                    font-size: 16px;
+                    font-size: Theme.font;
                     font-weight: 600;
                     vertical-alignment: center;
                 }
@@ -903,7 +903,7 @@ export component PlayerScreen inherits Rectangle {
             height: 40.5px;
             text: root.scrub-time;
             color: #ffffff;
-            font-size: 30px;
+            font-size: Theme.font-title;
             font-weight: 800;
             horizontal-alignment: center;
             vertical-alignment: center;
@@ -917,13 +917,13 @@ export component PlayerScreen inherits Rectangle {
             Text {
                 text: root.scrub-delta;
                 color: root.scrub-cancel ? Theme.danger : Theme.accent;
-                font-size: 16px;
+                font-size: Theme.font;
                 font-weight: 700;
             }
             if root.scrub-chapter != "": Text {
                 text: "· " + root.scrub-chapter;
                 color: #ffffffc0;
-                font-size: 16px;
+                font-size: Theme.font;
                 font-weight: 600;
             }
         }
@@ -946,7 +946,7 @@ export component PlayerScreen inherits Rectangle {
             hint := Text {
                 text: root.scrub-cancel ? @tr("Release to cancel") : root.scrub-fine ? @tr("Fine seeking") : @tr("Slide up for fine seeking");
                 color: #ffffffd0;
-                font-size: 16px;
+                font-size: Theme.font;
                 font-weight: 600;
                 vertical-alignment: center;
             }
@@ -971,7 +971,7 @@ export component PlayerScreen inherits Rectangle {
             height: 18.9px;
             text: @tr("UP NEXT");
             color: #ffffffb0;
-            font-size: 14px;
+            font-size: Theme.font-small;
             font-weight: 700;
             letter-spacing: 1px;
             vertical-alignment: center;
@@ -1022,7 +1022,7 @@ export component PlayerScreen inherits Rectangle {
                 Text {
                     text: root.next-seconds;
                     color: #ffffff;
-                    font-size: 30px;
+                    font-size: Theme.font-title;
                     font-weight: 800;
                     horizontal-alignment: center;
                     vertical-alignment: center;
@@ -1096,7 +1096,7 @@ export component PlayerScreen inherits Rectangle {
                 horizontal-stretch: 0;
                 text: root.next-status;
                 color: #ffffffb0;
-                font-size: 14px;
+                font-size: Theme.font-small;
                 font-weight: 600;
                 vertical-alignment: center;
             }
@@ -1116,7 +1116,7 @@ export component PlayerScreen inherits Rectangle {
                     icon: Icons.play;
                     kind: "primary";
                     clicked => {
-                        Player.next-now();
+                        Player.next();
                     }
                 }
             }

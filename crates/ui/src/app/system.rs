@@ -30,6 +30,32 @@ impl Hardware {
     }
 }
 
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(super) enum NetStatus {
+    #[default]
+    Unknown,
+    NotConnected,
+    NoWifi,
+    Off,
+    Connected(String),
+}
+
+impl NetStatus {
+    pub(super) fn offline(&self) -> bool {
+        !matches!(self, NetStatus::Connected(ssid) if !ssid.is_empty())
+    }
+
+    pub(super) fn label(&self) -> &str {
+        match self {
+            NetStatus::Unknown => "",
+            NetStatus::NotConnected => "Not connected",
+            NetStatus::NoWifi => "No Wi-Fi",
+            NetStatus::Off => "Wi-Fi off",
+            NetStatus::Connected(ssid) => ssid,
+        }
+    }
+}
+
 pub(super) struct NetUi {
     pub(super) list: crate::wifi_screen::WifiState,
     pub(super) client: Option<mio_system::wifi::Wifi>,
@@ -41,7 +67,7 @@ pub(super) struct NetUi {
     pub(super) password_for: Option<mio_system::wifi::Network>,
     pub(super) hidden: Option<HiddenJoin>,
     pub(super) link: Link,
-    pub(super) status: String,
+    pub(super) status: NetStatus,
     pub(super) off: bool,
     pub(super) picked: bool,
     pub(super) pw_caret: usize,
@@ -61,7 +87,7 @@ impl NetUi {
             password_for: None,
             hidden: None,
             link: Link::default(),
-            status: String::new(),
+            status: NetStatus::Unknown,
             off: false,
             picked: false,
             pw_caret: 0,
@@ -73,13 +99,10 @@ impl NetUi {
 impl App {
     pub(super) fn toggle_developer_mode(&mut self) {
         self.developer = !self.developer;
-        if self
-            .store
-            .set_setting(DEVELOPER, if self.developer { "on" } else { "off" })
-            .is_err()
-        {
-            self.save_failed = true;
-        }
+        self.persisted(
+            "developer mode",
+            self.store.set_flag(DEVELOPER, self.developer),
+        );
         if !self.developer {
             self.set_control(false, false);
         }
@@ -175,10 +198,10 @@ impl App {
         std::thread::spawn(|| {
             let (status, link) = match Wifi::open() {
                 Ok(w) => match w.connected_ssid() {
-                    Ok(Some(ssid)) => (ssid, w.link().unwrap_or_default()),
-                    _ => ("Not connected".to_string(), Link::default()),
+                    Ok(Some(ssid)) => (NetStatus::Connected(ssid), w.link().unwrap_or_default()),
+                    _ => (NetStatus::NotConnected, Link::default()),
                 },
-                Err(_) => ("No Wi-Fi".to_string(), Link::default()),
+                Err(_) => (NetStatus::NoWifi, Link::default()),
             };
             post(move |app| {
                 if app.net.status != status || app.net.link != link {
@@ -265,7 +288,7 @@ impl App {
     }
 
     fn joined(&mut self, ssid: String) {
-        self.net.status = ssid;
+        self.net.status = NetStatus::Connected(ssid);
         self.meta.data.retry(&self.library);
         self.sync_status();
         if self.screen == Screen::Settings {
@@ -315,11 +338,11 @@ impl App {
         self.net.off = !self.net.off;
         let on = !self.net.off;
         if on {
-            self.net.status = "Not connected".to_string();
+            self.net.status = NetStatus::NotConnected;
         } else {
             self.net.list.set_networks(Vec::new());
             self.net.client = None;
-            self.net.status = "Wi-Fi off".to_string();
+            self.net.status = NetStatus::Off;
         }
         self.net.background.cancel();
         self.net.background = Cancel::new();
@@ -393,7 +416,9 @@ impl App {
                 let status = networks
                     .iter()
                     .find(|n| n.connected)
-                    .map_or("Not connected".to_string(), |n| n.ssid.clone());
+                    .map_or(NetStatus::NotConnected, |n| {
+                        NetStatus::Connected(n.ssid.clone())
+                    });
                 if status != self.net.status {
                     self.net.status = status;
                     self.refresh_net_status();
@@ -463,7 +488,7 @@ impl App {
                 {
                     eprintln!("mio: cannot save the Wi-Fi password: {e:#}");
                 }
-                self.net.status = network.ssid.clone();
+                self.net.status = NetStatus::Connected(network.ssid.clone());
                 self.refresh_net_status();
                 self.meta.data.retry(&self.library);
                 self.net.list.error = None;
@@ -510,7 +535,7 @@ impl App {
         std::thread::spawn(move || {
             let _ = client.disconnect();
             post(|app| {
-                app.net.status = "Not connected".into();
+                app.net.status = NetStatus::NotConnected;
                 app.net.refreshing = false;
                 app.wifi_refresh();
             });
@@ -788,18 +813,15 @@ impl App {
         self.show_screen();
         let store = self.store.clone();
         std::thread::spawn(move || {
-            let flushed = store.flush().is_ok();
+            let _ = store.flush();
             store.detach();
             let result = stick.eject().map_err(|e| format!("{e:#}"));
-            post(move |app| app.ejected(flushed, result));
+            post(move |app| app.ejected(result));
         });
     }
 
-    fn ejected(&mut self, flushed: bool, result: Result<(), String>) {
+    fn ejected(&mut self, result: Result<(), String>) {
         self.ejecting = false;
-        if !flushed {
-            self.save_failed = true;
-        }
         match result {
             Ok(()) => {
                 self.data = DataState::Ejected;
@@ -1142,4 +1164,25 @@ fn developer_services(on: bool) {
             .args(["mio-logs.service", "mio-devd.service"])
             .status();
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::NetStatus;
+
+    #[test]
+    fn only_a_named_network_counts_as_online() {
+        for status in [
+            NetStatus::Unknown,
+            NetStatus::NotConnected,
+            NetStatus::NoWifi,
+            NetStatus::Off,
+            NetStatus::Connected(String::new()),
+        ] {
+            assert!(status.offline(), "{}", status.label());
+        }
+        assert!(!NetStatus::Connected("home".into()).offline());
+        assert_eq!(NetStatus::Connected("home".into()).label(), "home");
+        assert_eq!(NetStatus::Off.label(), "Wi-Fi off");
+    }
 }
