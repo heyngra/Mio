@@ -29,6 +29,7 @@ use serde::{Deserialize, Serialize};
 
 pub use api::{Airing, Filter};
 pub use art::{ArtKind, Picture};
+pub use cache::SHELF_LEN;
 pub use http::{anilist_limited, pace_anilist};
 pub use matching::{Query, match_key, queries};
 pub use model::{
@@ -927,8 +928,8 @@ impl Worker {
                 filters,
             } => {
                 let lists = self.either(
-                    |w| api::browse_many(&mut w.http, &filters, SHELF_LEN, now),
-                    |w| w.jikan.browse_many(&filters, SHELF_LEN, now),
+                    |w| api::browse_many(&mut w.http, &filters, shelf_len, now),
+                    |w| w.jikan.browse_many(&filters, shelf_len, now),
                 )?;
                 (self.deliver)(Event::Shelves {
                     token,

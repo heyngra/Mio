@@ -201,6 +201,7 @@ impl App {
     pub(super) fn next_wait(&self) -> Option<Duration> {
         self.live.playing.as_ref()?.next.as_ref()?;
         if self.view.next_cancelled
+            || self.screen != crate::screen::Screen::Player
             || !self.live.state.loaded
             || self.live.state.paused
             || self.live.state.ended
@@ -221,11 +222,11 @@ impl App {
         let playing = self.live.state.loaded && !self.live.state.paused && !self.live.state.ended;
         let card = self.next_card().is_some();
         let needed = self.screen == crate::screen::Screen::Player
+            && playing
             && (card
-                || (playing
-                    && (self.overlay_visible()
-                        || self.show_stats
-                        || opening(&self.view.skips).is_some())));
+                || self.overlay_visible()
+                || self.show_stats
+                || opening(&self.view.skips).is_some());
         if needed && !self.live.tick_timer.running() {
             self.live.tick_timer.start(TimerMode::Repeated, TICK, || {
                 with_app(App::tick);

@@ -190,6 +190,7 @@ pub struct HintScene {
     pub paused: bool,
     pub skip: bool,
     pub bar: bool,
+    pub settings: bool,
 }
 
 impl HintScene {
@@ -206,6 +207,7 @@ impl HintScene {
             paused: false,
             skip: false,
             bar: false,
+            settings: false,
         }
     }
 }
@@ -245,10 +247,14 @@ fn scene_hints(scene: &HintScene) -> Vec<Hint> {
         ];
     }
     if scene.modal {
-        return vec![
+        let mut list = vec![
             hint(&[PadButton::South], "Select"),
             hint(&[PadButton::East], "Cancel"),
         ];
+        if scene.settings {
+            list.push(hint(&[PadButton::West], "Settings"));
+        }
+        return list;
     }
     match scene.screen {
         Screen::Player if scene.player_menu => vec![
@@ -526,6 +532,11 @@ mod tests {
             ..HintScene::new(Screen::Home)
         };
         assert_eq!(labels(&modal), ["Select", "Cancel"]);
+        let tile = HintScene {
+            settings: true,
+            ..modal.clone()
+        };
+        assert_eq!(labels(&tile), ["Select", "Cancel", "Settings"]);
         let keyboard = HintScene {
             keyboard: true,
             ..modal

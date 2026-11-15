@@ -18,6 +18,7 @@ export global Overlay {
     in property <string> stick-state;
     in property <int> focused: -1;
     callback tile-tapped(int);
+    callback tile-held(int);
     callback brightness-changed(float);
     callback eject();
     callback sleep-now();

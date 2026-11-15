@@ -327,6 +327,7 @@ impl SettingsState {
             pads_scan: PadScan::NoAdapter,
             updates: Shape::default(),
             licences: false,
+            want: None,
         };
         state.lay_out();
         state.nav = ListNav::new(state.items.len());
@@ -344,6 +345,14 @@ impl SettingsState {
         self.device = None;
         self.lay_out();
         self.nav = ListNav::new(self.items.len());
+    }
+
+    pub fn open_at(&mut self, category: Category, item: Option<Item>) {
+        if let Some(at) = Category::ALL.iter().position(|c| *c == category) {
+            self.select_category(at);
+        }
+        self.in_page = true;
+        self.want = item;
     }
 
     pub fn open_device(&mut self, address: Option<String>) {
@@ -467,7 +476,10 @@ impl SettingsState {
             updatable: view.updates.updatable,
             previous: view.updates.previous.is_some(),
         };
-        let focused = self.items.get(self.nav.index()).copied();
+        let focused = self
+            .want
+            .take()
+            .or_else(|| self.items.get(self.nav.index()).copied());
         self.lay_out();
         self.nav.resize(self.items.len());
         if let Some(at) = focused.and_then(|f| self.items.iter().position(|i| *i == f)) {

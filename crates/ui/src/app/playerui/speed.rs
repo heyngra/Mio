@@ -47,7 +47,11 @@ impl App {
     }
 
     fn set_speed(&mut self, value: f64, coalesce: bool) {
+        let was_normal = speed::is_normal(self.live.tune.speed);
         self.live.tune.speed = speed::snap(value);
+        if was_normal != speed::is_normal(self.live.tune.speed) {
+            self.live.tune.apply_boost(&self.player);
+        }
         if let Some(Popup::Speed(menu)) = &mut self.view.popup {
             menu.picked(self.live.tune.speed);
         }

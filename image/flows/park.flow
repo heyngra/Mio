@@ -1,0 +1,25 @@
+# Settings opened over the player (tile, X on a tile) pauses it, Back returns to it, Esc still ends it: cargo x dev run image/flows/park.flow
+expect up screen=Home !modal
+player play /usr/share/mio/testclip-1080p30.mp4
+until screen=Player playing.position>0.2 --timeout 30
+player seek 3
+until playing.position>2.9 !playing.paused
+pad start
+until "text:Keep awake"
+pad a
+until screen=Settings playing.paused
+idle --secs 5
+key esc
+key esc
+until screen=Player playing.paused playing.position>2.9
+pad start
+until "text:Keep awake"
+pad down
+pad x
+until screen=Settings playing.paused "text:Warmth"
+pad b
+pad b
+until screen=Player playing.paused playing.position>2.9
+key esc
+until screen=Home !playing !modal
+logs --since last --errors

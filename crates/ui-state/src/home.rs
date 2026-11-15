@@ -9,12 +9,14 @@ use crate::grid::GridNav;
 use crate::screen::Action;
 
 mod cards;
+mod shelves;
 use self::cards::{
     day_group, folder_shelves, hero_for, library_hero, recently_added, record_card, record_title,
     stream_label,
 };
 pub use self::cards::{find_series, watching};
 pub use self::cards::{format_of, series_card};
+pub use self::shelves::shelf_rows;
 
 const CONTINUE_LIMIT: usize = 12;
 const RECENT_LIMIT: usize = 20;

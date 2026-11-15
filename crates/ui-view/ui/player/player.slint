@@ -1031,6 +1031,10 @@ export component PlayerScreen inherits Rectangle {
                 width: 104px;
                 height: 104px;
                 fraction: root.next-fraction;
+                animate fraction {
+                    duration: 300ms;
+                    easing: linear;
+                }
                 stroke: 6px;
                 ring-color: Theme.accent;
                 track: #ffffff40;
