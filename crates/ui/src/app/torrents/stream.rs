@@ -71,6 +71,8 @@ impl App {
                 keep_behind_bytes: prefs.keep_behind_bytes(budget),
                 upload_bps: prefs.upload_limit,
                 bind_interface: self.vpn_bind().map(|_| mio_vpn::IFACE.to_owned()),
+                dns_interface: (self.vpn_split() == mio_vpn::Route::Tunnel)
+                    .then_some(mio_vpn::IFACE),
                 ..Config::default()
             };
             self.torrents.bound = self.vpn_bind();

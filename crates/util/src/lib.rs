@@ -8,4 +8,5 @@ pub mod hex;
 pub mod mountinfo;
 pub mod percent;
 pub mod random;
+pub mod throttle;
 pub mod time;

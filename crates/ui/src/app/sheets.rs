@@ -205,7 +205,8 @@ impl App {
             Vec::new()
         };
         let mut tiles = tiles;
-        if let Some((on, sub)) = mio_ui_state::vpn::tile_sub(&self.vpn.profiles) {
+        if let Some((on, sub)) = mio_ui_state::vpn::tile_sub(&self.vpn.profiles, &self.vpn.machine)
+        {
             tiles.push(TileData {
                 id: VPN_TILE,
                 icon: icon("shield-check"),

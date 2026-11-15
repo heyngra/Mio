@@ -30,7 +30,7 @@ use crate::screen::Screen;
 use crate::settings::{DataState, FoldersState, Prefs, SettingsState};
 use crate::theme;
 use crate::video::Video;
-use anyhow::Result;
+use anyhow::{Context, Result};
 use mio_core::library::Library;
 use mio_player::{NativeDisplay, Player};
 use mio_store::Store;
@@ -86,7 +86,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     {
         eprintln!("mio: cannot use the saved keyboard layout: {e:#}");
     }
-    let ui = AppWindow::new()?;
+    let ui = AppWindow::new().context("cannot create the window")?;
     watch_pointer(&ui);
     slint::Timer::single_shot(Duration::ZERO, || {
         with_app(App::user_active);
@@ -113,7 +113,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         }
     };
     mio_player::hwdec::start();
-    let player = Player::new(config, wake)?;
+    let player = Player::new(config, wake).context("cannot start libmpv")?;
     let counters = Arc::new(Counters::default());
     let display_hz = Arc::new(AtomicU64::new(f64::NAN.to_bits()));
 
@@ -258,7 +258,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         display_hz,
     });
 
-    ui.run()?;
+    ui.run().context("the window event loop failed")?;
     with_app(App::shutdown);
     APP.with(|a| *a.borrow_mut() = None);
     Ok(())
