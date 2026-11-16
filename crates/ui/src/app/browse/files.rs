@@ -406,6 +406,7 @@ impl App {
         if self.screen == Screen::Browser {
             self.sync_files();
         }
+        self.watch_shares();
     }
 
     pub(super) fn open_storage_settings(&mut self) {

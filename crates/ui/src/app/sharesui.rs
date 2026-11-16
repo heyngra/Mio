@@ -7,6 +7,7 @@ use mio_ui_state::shares::{Entry, Field, Link, ShareForm, Shares, Step, read_key
 use slint::{ComponentHandle, Timer, TimerMode};
 
 use super::latest::Latest;
+use super::stall;
 use super::{App, post, with_app};
 use crate::input::{self, Input, Key, TextField};
 use crate::screen::{BrowseMode, Screen};
@@ -170,18 +171,42 @@ impl App {
         });
     }
 
+    pub(super) fn watch_shares(&self) {
+        stall::watch(
+            self.shares
+                .list
+                .entries
+                .iter()
+                .filter(|e| e.link == Link::Connected && e.share.protocol != Protocol::Sftp)
+                .map(|e| e.share.clone())
+                .collect(),
+        );
+    }
+
+    pub(super) fn shares_lost(&mut self, ids: Vec<String>) {
+        for id in ids {
+            let connected = self
+                .shares
+                .list
+                .get(&id)
+                .is_some_and(|e| e.link == Link::Connected);
+            if !connected {
+                continue;
+            }
+            self.unmount_share(&id);
+            self.shares.list.connecting(&id);
+            self.share_connected(id, Outcome::Failed(Failure::NoAnswer));
+        }
+        self.places_changed();
+    }
+
     pub(super) fn share_card(&mut self, path: &Path) -> bool {
         let Some(entry) = self.share_at(path) else {
             return false;
         };
         let id = entry.share.id.clone();
         match entry.link {
-            Link::Connected => {
-                if let Some(browser) = &mut self.browser {
-                    browser.enter_dir(path.to_path_buf());
-                }
-                self.sync_files();
-            }
+            Link::Connected => self.check_share(id, path.to_path_buf()),
             Link::Connecting => {}
             Link::Offline(failure) if failure.needs_user() => {
                 let mut form = ShareForm::edit(entry);
@@ -191,6 +216,48 @@ impl App {
             Link::Offline(_) | Link::Disconnected => self.connect_share(&id),
         }
         true
+    }
+
+    fn check_share(&mut self, id: String, dir: PathBuf) {
+        let Some(share) = self.shares.list.connecting(&id) else {
+            return;
+        };
+        self.places_changed();
+        std::thread::spawn(move || {
+            let net = Net::system();
+            let answers = net.answers(&share);
+            let mounted = answers && net.mounted(&share.id);
+            post(move |app| app.share_checked(id, dir, answers, mounted));
+        });
+    }
+
+    fn share_checked(&mut self, id: String, dir: PathBuf, answers: bool, mounted: bool) {
+        let checking = self
+            .shares
+            .list
+            .get(&id)
+            .is_some_and(|e| e.link == Link::Connecting);
+        if !checking {
+            return;
+        }
+        if !answers {
+            self.unmount_share(&id);
+            self.share_connected(id, Outcome::Failed(Failure::NoAnswer));
+            return;
+        }
+        if !mounted {
+            self.connect_share(&id);
+            return;
+        }
+        self.shares.list.set_link(&id, Link::Connected);
+        self.places_changed();
+        if self.screen != Screen::Browser {
+            return;
+        }
+        if let Some(browser) = &mut self.browser {
+            browser.enter_dir(dir);
+        }
+        self.sync_files();
     }
 
     pub(super) fn share_menu(&self, path: &Path) -> Option<(String, Vec<&'static str>)> {

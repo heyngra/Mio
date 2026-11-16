@@ -215,6 +215,21 @@ impl<R: Runner, K: Kernel> Net<R, K> {
         }
     }
 
+    pub fn answers(&self, share: &Share) -> bool {
+        kernel::reach_within(&share.host, share.port, kernel::PROBE_TIMEOUT).is_ok()
+    }
+
+    pub fn mounted(&self, id: &str) -> bool {
+        let dir = self.mount_dir(id);
+        mio_util::mountinfo::read()
+            .iter()
+            .any(|m| std::path::Path::new(&m.point) == dir)
+    }
+
+    pub fn abort(&self, id: &str) {
+        self.kernel.abort(&self.mount_dir(id));
+    }
+
     pub fn unmount(&self, id: &str) {
         self.kernel.detach(&self.mount_dir(id));
         self.sftp.unmount(id);
@@ -285,6 +300,8 @@ pub(crate) mod tests {
         fn detach(&self, target: &Path) {
             self.detached.borrow_mut().push(target.into());
         }
+
+        fn abort(&self, _: &Path) {}
     }
 
     pub fn share(protocol: Protocol, user: &str, password: &str, folder: &str) -> Share {

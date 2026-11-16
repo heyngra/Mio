@@ -76,6 +76,7 @@ mod shell;
 mod shows;
 mod skiptimes;
 mod sound;
+mod stall;
 mod statusfacet;
 mod stops;
 mod system;
@@ -138,6 +139,7 @@ pub(crate) fn with_app<R: 'static>(f: impl FnOnce(&mut App) -> R + 'static) -> O
         });
         return None;
     };
+    let busy = stall::busy();
     let result = f(&mut guard);
     for _ in 0..DRAIN_LIMIT {
         let Some(job) = DEFERRED.with(|queue| queue.borrow_mut().pop_front()) else {
@@ -145,6 +147,7 @@ pub(crate) fn with_app<R: 'static>(f: impl FnOnce(&mut App) -> R + 'static) -> O
         };
         job(&mut guard);
     }
+    drop(busy);
     Some(result)
 }
 
@@ -153,6 +156,7 @@ const DRAIN_LIMIT: usize = 256;
 pub(crate) fn with_app_now<R: 'static>(f: impl FnOnce(&mut App) -> R + 'static) -> Option<R> {
     let app = APP.with(|a| a.borrow().clone())?;
     let mut guard = app.try_borrow_mut().ok()?;
+    let _busy = stall::busy();
     Some(f(&mut guard))
 }
 

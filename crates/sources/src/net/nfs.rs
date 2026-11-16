@@ -32,8 +32,8 @@ pub fn options(share: &Share, ip: IpAddr, version: &str) -> String {
         format!("port={}", share.port),
         "proto=tcp".into(),
         "soft".into(),
-        "timeo=100".into(),
-        "retrans=2".into(),
+        "timeo=50".into(),
+        "retrans=1".into(),
     ];
     if version == "vers=3" {
         options.extend([
@@ -117,7 +117,7 @@ mod tests {
         );
         assert_eq!(
             mounts[3].data,
-            "vers=3,addr=10.0.0.2,port=2049,proto=tcp,soft,timeo=100,retrans=2,nolock,mountaddr=10.0.0.2,mountproto=tcp"
+            "vers=3,addr=10.0.0.2,port=2049,proto=tcp,soft,timeo=50,retrans=1,nolock,mountaddr=10.0.0.2,mountproto=tcp"
         );
         assert_eq!(mounts[0].source, "10.0.0.2:/srv/anime");
     }
