@@ -14,5 +14,7 @@ systemctl enable bluetooth.service 2>/dev/null || true
 systemctl enable iwd.service systemd-networkd.service systemd-resolved.service systemd-timesyncd.service 2>/dev/null || true
 ln -sf ../run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
 fc-cache -f 2>/dev/null || true
+find /usr/share/icons/Adwaita -mindepth 1 -maxdepth 1 ! -name cursors ! -name cursor.theme ! -name index.theme -exec rm -rf {} +
+find /usr/share/icons/Adwaita/cursors -mindepth 1 ! -name default ! -name pointer ! -name text -exec rm -f {} +
 
 : >/etc/machine-id
