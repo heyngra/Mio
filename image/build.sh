@@ -7,12 +7,14 @@ WORK="${WORK:-/var/tmp/mio-build}"
 OUT="${OUT:-$WORK/out}"
 VERSION="${VERSION:-0.0.0-spike}"
 WITH_TEST=0
+WITH_CLIPS=0
 FULL=0
 SFS_LEVEL=19
 PRINT_HASH=0
 for arg in "$@"; do
     case "$arg" in
     --with-test-image) WITH_TEST=1 ;;
+    --with-clips) WITH_CLIPS=1 ;;
     --full) FULL=1 ;;
     --fast) SFS_LEVEL=3 ;;
     --inputs-hash) PRINT_HASH=1 ;;
@@ -58,8 +60,10 @@ build_app() {
     install -m 755 "$bin" "$WORK/app-root/usr/bin/mio"
     install -m 755 "$(dirname "$bin")/mio-devd" "$WORK/app-root/usr/bin/mio-devd"
     make_clips
-    cp -a "$WORK/clips/." "$share/"
-    rm -f "$share/.sha"
+    if [ "$WITH_CLIPS" = 1 ]; then
+        cp -a "$WORK/clips/." "$share/"
+        rm -f "$share/.sha"
+    fi
 }
 
 QUICK=0
@@ -132,7 +136,8 @@ INITRD="$ROOT/boot/initrd.img-${KERNEL##*/vmlinuz-}"
 [ -f "$INITRD" ] || { echo "missing $INITRD" >&2; exit 1; }
 rm -f "$WORK/root.sfs"
 mksquashfs "$ROOT" "$WORK/root.sfs" -comp zstd -Xcompression-level "$SFS_LEVEL" -b 1M -noappend -no-progress \
-    -wildcards -e 'boot/*' 'var/cache/*' 'var/lib/apt/lists/*' >/dev/null
+    -wildcards -e 'boot/*' 'var/cache/*' 'var/lib/apt/lists/*' 'usr/lib/modules/*/vmlinuz' 'var/lib/dpkg' \
+    'usr/bin/dpkg*' 'usr/bin/perl*' 'usr/lib/x86_64-linux-gnu/perl-base' >/dev/null
 SFS_BYTES=$(stat -c %s "$WORK/root.sfs")
 SFS_USED=$(od -An -v -tu8 -j 40 -N 8 "$WORK/root.sfs" | tr -d ' ')
 SFS_COPY_MIB=$(( (SFS_USED + MIB - 1) / MIB ))
@@ -141,7 +146,7 @@ KERNEL_ID=$(cat "$KERNEL" "$INITRD" | sha256sum | cut -c1-16)
 echo "root image: $((SFS_BYTES / MIB)) MiB (zstd $SFS_LEVEL), kernel: ${KERNEL##*/}, initramfs: $(( $(stat -c %s "$INITRD") / MIB )) MiB"
 
 make_disk() {
-    local name="$1" cmdline="$2" player_cmdline="$3" timeout="$4" hidden="${5:-0}" quiet="${6:-}" prod_entry="" menu_start="set timeout=$4"
+    local name="$1" cmdline="$2" player_cmdline="$3" timeout="$4" hidden="${5:-0}" quiet="${6:-}" initrd="${7:-$INITRD}" prod_entry="" menu_start="set timeout=$4"
     local boot_args='boot=mio ro mio.slot=${slot} ${root_arg} ${slot_args}'
     if [ "$player_cmdline" = "mio.mode=player" ]; then
         prod_entry="menuentry \"Mio\" {
@@ -166,7 +171,7 @@ fi"
     cp /usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed "$esp_tree/EFI/BOOT/grubx64.efi"
     mkdir -p "$esp_tree/k/$KERNEL_ID"
     cp "$KERNEL" "$esp_tree/k/$KERNEL_ID/vmlinuz"
-    cp "$INITRD" "$esp_tree/k/$KERNEL_ID/initrd.img"
+    cp "$initrd" "$esp_tree/k/$KERNEL_ID/initrd.img"
     grub-editenv "$esp_tree/EFI/debian/grubenv" set "a_k=$KERNEL_ID" a_root= b_k= b_root= trial= tries=0
     cat >"$esp_tree/EFI/debian/grub.cfg" <<GRUBCFG
 load_env -f \$prefix/grubenv a_k a_root b_k b_root trial tries
@@ -215,14 +220,14 @@ menuentry "Mio: console only" {
 GRUBCFG
     local esp_content esp_mib slot_mib total_mib disk="$OUT/$name.img"
     esp_content=$(du -sb "$esp_tree" | cut -f1)
-    esp_mib=$(( (esp_content * 3 + MIB - 1) / MIB ))
-    [ "$esp_mib" -ge 256 ] || esp_mib=256
+    esp_mib=$(( (esp_content * 5 / 2 + MIB - 1) / MIB ))
+    [ "$esp_mib" -ge 64 ] || esp_mib=64
     rm -f "$WORK/esp.img"
     truncate -s "${esp_mib}M" "$WORK/esp.img"
     mkfs.vfat -F 32 -n ESP "$WORK/esp.img" >/dev/null
     mcopy -s -i "$WORK/esp.img" "$esp_tree"/* ::
 
-    slot_mib=$(( (SFS_BYTES * 5 / 4 + MIB - 1) / MIB ))
+    slot_mib=$(( (SFS_BYTES * 21 / 20 + MIB - 1) / MIB ))
     [ "$slot_mib" -ge $((SFS_COPY_MIB + 1)) ] || slot_mib=$((SFS_COPY_MIB + 1))
     rm -f "$disk" "$disk.xz"
     total_mib=$((1 + esp_mib + slot_mib + 1))
@@ -264,7 +269,18 @@ make_disk "mio-$VERSION" "console=tty0 audit=0" "mio.mode=player" 10 1 \
 make_update
 if [ "$WITH_TEST" = 1 ]; then
     echo "== 6/6 test image (serial console, software-rendered headless player test, powers off after the self-check)"
+    test_initrd="$WORK/initrd-test.img"
+    cp "$INITRD" "$test_initrd"
+    if [ "$WITH_CLIPS" != 1 ]; then
+        overlay="$WORK/test-overlay"
+        rm -rf "$overlay"
+        mkdir -p "$overlay/mio-dev/usr/share/mio"
+        cp -a "$WORK/clips/." "$overlay/mio-dev/usr/share/mio/"
+        rm -f "$overlay/mio-dev/usr/share/mio/.sha"
+        truncate -s $(( ($(stat -c %s "$test_initrd") + 3) / 4 * 4 )) "$test_initrd"
+        (cd "$overlay" && find mio-dev | sort | cpio -o -H newc -R 0:0 --quiet) >>"$test_initrd"
+    fi
     make_disk "mio-$VERSION-test" "console=tty0 console=ttyS0,115200 audit=0 usb-storage.delay_use=0 mio.test=poweroff" \
-        "mio.mode=player mio.player=test" 0
+        "mio.mode=player mio.player=test" 0 0 "" "$test_initrd"
 fi
 echo "done: $OUT/mio-$VERSION.img"

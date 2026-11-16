@@ -5,11 +5,20 @@ case "$1" in
 prereqs) prereqs; exit 0 ;;
 esac
 
+. /usr/share/initramfs-tools/hook-functions
+apply_add_modules || exit 1
+
 for moddir in "${DESTDIR}"/usr/lib/modules/*/kernel "${DESTDIR}"/lib/modules/*/kernel; do
 	[ -d "$moddir" ] || continue
-	for d in drivers/gpu drivers/media drivers/bluetooth drivers/infiniband drivers/staging 		drivers/net/wireless drivers/net/ethernet drivers/net/phy drivers/accessibility 		drivers/video drivers/iio drivers/comedi sound net/bluetooth net/wireless net/mac80211; do
+	for d in drivers/media/dvb-core drivers/media/i2c drivers/media/pci drivers/media/platform drivers/media/radio drivers/media/rc \
+		drivers/media/spi drivers/media/test-drivers drivers/media/tuners drivers/media/usb drivers/media/v4l2-core drivers/media/mc \
+		drivers/bluetooth drivers/infiniband drivers/staging drivers/net/wireless drivers/net/ethernet drivers/net/phy \
+		drivers/accessibility drivers/iio drivers/comedi sound net/bluetooth net/wireless net/mac80211; do
 		rm -rf "$moddir/$d"
 	done
 done
-rm -rf "${DESTDIR}"/usr/lib/firmware/* "${DESTDIR}"/lib/firmware/* 2>/dev/null
+for fw in "${DESTDIR}"/usr/lib/firmware "${DESTDIR}"/lib/firmware; do
+	[ -d "$fw" ] || continue
+	find "$fw" -mindepth 1 -maxdepth 1 ! -name amdgpu ! -name radeon ! -name i915 ! -name xe ! -name nvidia -exec rm -rf {} +
+done
 exit 0
