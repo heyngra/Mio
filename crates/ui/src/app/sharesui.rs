@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use mio_sources::drives::Place;
-use mio_sources::sftp::{Auth, Failure, Outcome, Sftp, Share};
+use mio_sources::net::{Auth, Failure, Net, Outcome, Protocol, Share};
 use mio_ui_state::shares::{Entry, Field, Link, ShareForm, Shares, Step, read_key};
 use slint::{ComponentHandle, Timer, TimerMode};
 
@@ -71,7 +71,7 @@ impl App {
     pub(super) fn with_shares(&self, mut places: Vec<Place>) -> Vec<Place> {
         places.extend(self.shares.list.entries.iter().map(|entry| Place {
             name: entry.share.host.clone(),
-            path: Sftp::system().mount_dir(&entry.share.id),
+            path: Net::system().mount_dir(&entry.share.id),
             locked: entry.link != Link::Connected,
             unsupported: false,
             detail: entry.share.summary(),
@@ -81,12 +81,12 @@ impl App {
     }
 
     pub(super) fn share_at(&self, path: &Path) -> Option<&Entry> {
-        let sftp = Sftp::system();
+        let net = Net::system();
         self.shares
             .list
             .entries
             .iter()
-            .find(|e| sftp.mount_dir(&e.share.id) == path)
+            .find(|e| net.mount_dir(&e.share.id) == path)
     }
 
     fn connect_share(&mut self, id: &str) {
@@ -97,7 +97,7 @@ impl App {
         self.places_changed();
         let id = id.to_string();
         std::thread::spawn(move || {
-            let outcome = Sftp::system().connect(&share, false);
+            let outcome = Net::system().connect(&share, false);
             post(move |app| app.share_connected(id, outcome));
         });
     }
@@ -129,7 +129,7 @@ impl App {
             .shares
             .list
             .get(id)
-            .map(|e| Sftp::system().mount_dir(&e.share.id));
+            .map(|e| Net::system().mount_dir(&e.share.id));
         match dir {
             Some(dir) => self.share_dir_changed(&dir),
             None => self.places_changed(),
@@ -151,7 +151,7 @@ impl App {
 
     fn release_share_dir(&self, id: &str) {
         let id = id.to_string();
-        std::thread::spawn(move || Sftp::system().unmount(&id));
+        std::thread::spawn(move || Net::system().unmount(&id));
     }
 
     fn unmount_share(&mut self, id: &str) {
@@ -159,13 +159,13 @@ impl App {
         if self.shares.list.get(id).is_none() {
             return;
         }
-        let dir = Sftp::system().mount_dir(id);
+        let dir = Net::system().mount_dir(id);
         if let Some(browser) = &mut self.browser {
             browser.leave(&dir);
         }
         let id = id.to_string();
         std::thread::spawn(move || {
-            Sftp::system().unmount(&id);
+            Net::system().unmount(&id);
             post(move |app| app.share_dir_changed(&dir));
         });
     }
@@ -183,12 +183,7 @@ impl App {
                 self.sync_files();
             }
             Link::Connecting => {}
-            Link::Offline(failure)
-                if matches!(
-                    failure,
-                    Failure::KeyChanged | Failure::WrongLogin | Failure::FolderNotFound
-                ) =>
-            {
+            Link::Offline(failure) if failure.needs_user() => {
                 let mut form = ShareForm::edit(entry);
                 form.failed(failure);
                 self.open_share_form(form);
@@ -293,12 +288,24 @@ impl App {
             }
             .into(),
         );
+        g.set_share_protocol(
+            Protocol::ALL
+                .iter()
+                .position(|p| *p == form.protocol)
+                .unwrap_or(0) as i32,
+        );
         g.set_share_address(form.address.as_str().into());
         g.set_share_port(form.port.as_str().into());
         g.set_share_user(form.user.as_str().into());
         g.set_share_password("\u{2022}".repeat(form.password.chars().count()).into());
         g.set_share_folder(form.folder.as_str().into());
-        g.set_share_key(form.key.as_ref().map_or("", |k| k.name.as_str()).into());
+        g.set_share_key(
+            form.key
+                .as_ref()
+                .filter(|_| form.protocol.takes_key())
+                .map_or("", |k| k.name.as_str())
+                .into(),
+        );
         g.set_share_remember(form.remember);
         g.set_share_error(form.error.map_or("", Failure::message).into());
         g.set_share_busy(form.step == Step::Busy);
@@ -388,6 +395,14 @@ impl App {
             return;
         };
         match form.focus {
+            Field::Protocol => {
+                let at = Protocol::ALL
+                    .iter()
+                    .position(|p| *p == form.protocol)
+                    .unwrap_or(0);
+                let next = Protocol::ALL[(at + 1) % Protocol::ALL.len()];
+                self.share_protocol(next);
+            }
             Field::KeyFile => self.share_key_chip(),
             Field::Remember => self.share_remember_chip(),
             Field::Cancel => self.close_share_form(),
@@ -456,7 +471,7 @@ impl App {
         let Some(form) = &mut self.shares.form else {
             return;
         };
-        if form.step != Step::Form {
+        if form.step != Step::Form || !form.protocol.takes_key() {
             return;
         }
         form.focus = Field::KeyFile;
@@ -511,6 +526,13 @@ impl App {
                 .is_some_and(|b| b.mode == BrowseMode::PickKey)
     }
 
+    fn share_protocol(&mut self, protocol: Protocol) {
+        if let Some(form) = &mut self.shares.form {
+            form.set_protocol(protocol);
+        }
+        self.sync_share_form();
+    }
+
     fn share_remember_chip(&mut self) {
         if let Some(form) = &mut self.shares.form {
             form.focus = Field::Remember;
@@ -548,9 +570,10 @@ impl App {
         let latest = self.shares.form_gen.clone();
         let id = form.id.clone().unwrap_or_else(new_id);
         std::thread::spawn(move || {
-            let sftp = Sftp::system();
-            let auth = match &form.key {
-                Some(key) => match sftp.unlock_key(&id, &key.pem, &form.password) {
+            let net = Net::system();
+            let key = form.key.as_ref().filter(|_| form.protocol.takes_key());
+            let auth = match key {
+                Some(key) => match net.sftp().unlock_key(&id, &key.pem, &form.password) {
                     Ok(pem) => Auth::Key {
                         name: key.name.clone(),
                         pem,
@@ -563,7 +586,7 @@ impl App {
                 None => Auth::Password(form.password.clone()),
             };
             let share = form.share(id, auth);
-            let outcome = sftp.connect(&share, true);
+            let outcome = net.connect(&share, true);
             if !latest.is(token) {
                 if matches!(outcome, Outcome::Mounted(_)) {
                     post(move |app| {
@@ -625,6 +648,13 @@ pub(super) fn wire(ui: &crate::AppWindow) {
     let g = ui.global::<Overlay>();
     g.on_share_tapped(|i| {
         with_app(move |a| a.share_tapped(i.max(0) as usize));
+    });
+    g.on_share_protocol_picked(|i| {
+        let protocol = Protocol::ALL
+            .get(i.max(0) as usize)
+            .copied()
+            .unwrap_or_default();
+        with_app(move |a| a.share_protocol(protocol));
     });
     g.on_share_key_chip(|| {
         with_app(App::share_key_chip);

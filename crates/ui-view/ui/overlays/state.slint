@@ -67,6 +67,7 @@ export global Overlay {
     callback repo-primary();
 
     in property <string> share-title;
+    in property <int> share-protocol;
     in property <string> share-address;
     in property <string> share-port;
     in property <string> share-user;
@@ -83,6 +84,7 @@ export global Overlay {
     in property <string> share-host;
     in property <string> share-fingerprint;
     callback share-tapped(int);
+    callback share-protocol-picked(int);
     callback share-key-chip();
     callback share-remember-chip();
     callback share-cancel();

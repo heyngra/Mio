@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use mio_sources::sftp::{Auth, DEFAULT_PORT, Failure, Share};
+use mio_sources::net::{Auth, Failure, Protocol, Share};
 use mio_store::{Store, load_json, save_json};
 
 use crate::input::{Input, Key};
@@ -40,17 +40,10 @@ impl Entry {
 
     pub fn subtitle(&self) -> String {
         match self.link {
-            Link::Offline(failure) if !retryable(failure) => failure.message().to_string(),
+            Link::Offline(failure) if !failure.retryable() => failure.message().to_string(),
             _ => self.share.summary(),
         }
     }
-}
-
-fn retryable(failure: Failure) -> bool {
-    matches!(
-        failure,
-        Failure::NoAnswer | Failure::NotFound | Failure::Unknown
-    )
 }
 
 #[derive(Default)]
@@ -135,7 +128,7 @@ impl Shares {
             }
             Err(failure) => {
                 entry.link = Link::Offline(failure);
-                if !retryable(failure) || entry.failures >= MAX_RETRIES {
+                if !failure.retryable() || entry.failures >= MAX_RETRIES {
                     return None;
                 }
                 let wait = mio_util::backoff::delay(FIRST_RETRY, LONGEST_RETRY, entry.failures);
@@ -148,7 +141,7 @@ impl Shares {
     pub fn waiting(&self) -> Vec<String> {
         self.entries
             .iter()
-            .filter(|e| matches!(e.link, Link::Offline(f) if retryable(f)))
+            .filter(|e| matches!(e.link, Link::Offline(f) if f.retryable()))
             .map(|e| e.share.id.clone())
             .collect()
     }
@@ -163,6 +156,7 @@ impl Shares {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
+    Protocol,
     Address,
     Port,
     User,
@@ -174,16 +168,9 @@ pub enum Field {
     Connect,
 }
 
-const GRID: [&[Field]; 5] = [
-    &[Field::Address, Field::Port],
-    &[Field::User, Field::Password],
-    &[Field::Folder],
-    &[Field::KeyFile, Field::Remember],
-    &[Field::Cancel, Field::Connect],
-];
-
 impl Field {
-    pub const ORDER: [Field; 9] = [
+    pub const ORDER: [Field; 10] = [
+        Field::Protocol,
         Field::Address,
         Field::Port,
         Field::User,
@@ -200,15 +187,26 @@ impl Field {
     }
 
     pub fn is_text(self) -> bool {
-        self.index() <= Field::Folder.index()
+        matches!(
+            self,
+            Field::Address | Field::Port | Field::User | Field::Password | Field::Folder
+        )
     }
+}
 
-    fn place(self) -> (usize, usize) {
-        GRID.iter()
-            .enumerate()
-            .find_map(|(row, fields)| fields.iter().position(|f| *f == self).map(|c| (row, c)))
-            .unwrap_or((0, 0))
+fn grid(protocol: Protocol) -> Vec<Vec<Field>> {
+    let mut rows = vec![vec![Field::Protocol], vec![Field::Address, Field::Port]];
+    if protocol.has_login() {
+        rows.push(vec![Field::User, Field::Password]);
     }
+    rows.push(vec![Field::Folder]);
+    rows.push(if protocol.takes_key() {
+        vec![Field::KeyFile, Field::Remember]
+    } else {
+        vec![Field::Remember]
+    });
+    rows.push(vec![Field::Cancel, Field::Connect]);
+    rows
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -245,6 +243,7 @@ pub fn read_key(path: &Path) -> Option<KeyFile> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ShareForm {
     pub id: Option<String>,
+    pub protocol: Protocol,
     pub address: String,
     pub port: String,
     pub user: String,
@@ -264,8 +263,9 @@ impl Default for ShareForm {
     fn default() -> Self {
         Self {
             id: None,
+            protocol: Protocol::Sftp,
             address: String::new(),
-            port: DEFAULT_PORT.to_string(),
+            port: Protocol::Sftp.default_port().to_string(),
             user: String::new(),
             password: String::new(),
             folder: String::new(),
@@ -296,6 +296,7 @@ impl ShareForm {
         };
         Self {
             id: Some(share.id.clone()),
+            protocol: share.protocol,
             address: share.host.clone(),
             port: share.port.to_string(),
             user: share.user.clone(),
@@ -356,22 +357,70 @@ impl ShareForm {
         true
     }
 
+    pub fn set_protocol(&mut self, protocol: Protocol) -> bool {
+        if self.step != Step::Form || protocol == self.protocol {
+            return false;
+        }
+        if self.port.is_empty() || self.port() == Some(self.protocol.default_port()) {
+            self.port = protocol.default_port().to_string();
+        }
+        if !protocol.takes_key() && self.key.take().is_some() {
+            self.password.clear();
+        }
+        self.protocol = protocol;
+        if !grid(protocol).iter().flatten().any(|f| *f == self.focus) {
+            self.focus = Field::Folder;
+        }
+        self.host_keys.clear();
+        self.error = None;
+        true
+    }
+
+    fn shift_protocol(&mut self, forward: bool) -> bool {
+        let at = Protocol::ALL
+            .iter()
+            .position(|p| *p == self.protocol)
+            .unwrap_or(0);
+        let next = if forward { at + 1 } else { at.wrapping_sub(1) };
+        Protocol::ALL
+            .get(next)
+            .is_some_and(|protocol| self.set_protocol(*protocol))
+    }
+
     pub fn move_focus(&mut self, input: Input) -> bool {
-        let (row, col) = self.focus.place();
+        if self.focus == Field::Protocol && matches!(input.key, Key::Left | Key::Right) {
+            return self.shift_protocol(input.key == Key::Right);
+        }
+        let grid = grid(self.protocol);
+        let order: Vec<Field> = grid.iter().flatten().copied().collect();
+        let (row, col) = grid
+            .iter()
+            .enumerate()
+            .find_map(|(row, fields)| {
+                fields
+                    .iter()
+                    .position(|f| *f == self.focus)
+                    .map(|c| (row, c))
+            })
+            .unwrap_or((1, 0));
+        let pick = |row: usize| {
+            let fields = &grid[row];
+            fields[col.min(fields.len() - 1)]
+        };
         let next = match input.key {
             Key::Tab => {
-                let at = self.focus.index();
-                let len = Field::ORDER.len();
-                Field::ORDER[if input.shift {
+                let at = order.iter().position(|f| *f == self.focus).unwrap_or(0);
+                let len = order.len();
+                order[if input.shift {
                     (at + len - 1) % len
                 } else {
                     (at + 1) % len
                 }]
             }
-            Key::Up if row > 0 => pick(row - 1, col),
-            Key::Down if row + 1 < GRID.len() => pick(row + 1, col),
-            Key::Left if col > 0 => GRID[row][col - 1],
-            Key::Right if col + 1 < GRID[row].len() => GRID[row][col + 1],
+            Key::Up if row > 0 => pick(row - 1),
+            Key::Down if row + 1 < grid.len() => pick(row + 1),
+            Key::Left if col > 0 => grid[row][col - 1],
+            Key::Right if col + 1 < grid[row].len() => grid[row][col + 1],
             _ => return false,
         };
         self.focus = next;
@@ -383,22 +432,39 @@ impl ShareForm {
     }
 
     pub fn ready(&self) -> bool {
-        self.step == Step::Form
-            && !self.address.trim().is_empty()
-            && !self.user.trim().is_empty()
-            && self.port().is_some()
-            && (self.key.is_some() || !self.password.is_empty())
+        let login = match self.protocol {
+            Protocol::Sftp => {
+                !self.user.trim().is_empty() && (self.key.is_some() || !self.password.is_empty())
+            }
+            Protocol::Smb => !mio_sources::net::smb::split(&self.folder).0.is_empty(),
+            Protocol::Nfs => true,
+        };
+        self.step == Step::Form && !self.address.trim().is_empty() && self.port().is_some() && login
     }
 
     pub fn share(&self, id: String, auth: Auth) -> Share {
+        let login = self.protocol.has_login();
         Share {
             id,
+            protocol: self.protocol,
             host: self.address.trim().to_string(),
-            port: self.port().unwrap_or(DEFAULT_PORT),
-            user: self.user.trim().to_string(),
+            port: self.port().unwrap_or(self.protocol.default_port()),
+            user: if login {
+                self.user.trim().to_string()
+            } else {
+                String::new()
+            },
             folder: self.folder.trim().to_string(),
-            auth,
-            host_keys: self.host_keys.clone(),
+            auth: if login {
+                auth
+            } else {
+                Auth::Password(String::new())
+            },
+            host_keys: if self.protocol == Protocol::Sftp {
+                self.host_keys.clone()
+            } else {
+                Vec::new()
+            },
         }
     }
 
@@ -410,8 +476,8 @@ impl ShareForm {
                 Field::Password
             }
             Failure::NotFound | Failure::NoAnswer => Field::Address,
-            Failure::FolderNotFound => Field::Folder,
-            Failure::KeyChanged | Failure::Unknown => Field::Connect,
+            Failure::FolderNotFound | Failure::Denied => Field::Folder,
+            Failure::KeyChanged | Failure::Unsupported | Failure::Unknown => Field::Connect,
         };
     }
 
@@ -435,11 +501,6 @@ impl ShareForm {
     }
 }
 
-fn pick(row: usize, col: usize) -> Field {
-    let fields = GRID[row];
-    fields[col.min(fields.len() - 1)]
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -451,6 +512,7 @@ mod tests {
     fn share(id: &str) -> Share {
         Share {
             id: id.into(),
+            protocol: Protocol::Sftp,
             host: "nas.local".into(),
             port: 22,
             user: "heyn".into(),
@@ -541,12 +603,78 @@ mod tests {
         assert_eq!(form.focus, Field::Connect);
         assert!(!form.move_focus(press(Key::Down)));
         form.move_focus(press(Key::Tab));
-        assert_eq!(form.focus, Field::Address);
+        assert_eq!(form.focus, Field::Protocol);
         form.move_focus(Input {
             key: Key::Tab,
             shift: true,
         });
         assert_eq!(form.focus, Field::Connect);
+    }
+
+    #[test]
+    fn the_protocol_row_switches_with_arrows_and_hides_what_does_not_apply() {
+        let mut form = ShareForm {
+            key: Some(KeyFile {
+                name: "id".into(),
+                pem: "PEM".into(),
+            }),
+            password: "phrase".into(),
+            host_keys: vec!["ssh-ed25519 AAAA".into()],
+            focus: Field::Protocol,
+            ..ShareForm::default()
+        };
+        assert!(!form.move_focus(press(Key::Left)));
+        assert!(form.move_focus(press(Key::Right)));
+        assert_eq!(form.protocol, Protocol::Smb);
+        assert_eq!(form.port, "445");
+        assert_eq!(form.key, None);
+        assert!(form.password.is_empty());
+        assert!(form.host_keys.is_empty());
+        form.move_focus(press(Key::Down));
+        form.move_focus(press(Key::Down));
+        form.move_focus(press(Key::Down));
+        form.move_focus(press(Key::Down));
+        assert_eq!(form.focus, Field::Remember);
+
+        form.port = "4450".into();
+        form.focus = Field::Protocol;
+        form.move_focus(press(Key::Right));
+        assert_eq!(form.protocol, Protocol::Nfs);
+        assert_eq!(form.port, "4450");
+        assert!(!form.move_focus(press(Key::Right)));
+        form.move_focus(press(Key::Down));
+        form.move_focus(press(Key::Down));
+        assert_eq!(form.focus, Field::Folder);
+
+        form.set_protocol(Protocol::Sftp);
+        form.focus = Field::Password;
+        form.set_protocol(Protocol::Smb);
+        assert_eq!(form.focus, Field::Password);
+        form.set_protocol(Protocol::Nfs);
+        assert_eq!(form.focus, Field::Folder);
+    }
+
+    #[test]
+    fn each_protocol_asks_for_what_it_needs() {
+        let mut form = ShareForm {
+            address: "nas".into(),
+            ..ShareForm::default()
+        };
+        assert!(!form.ready());
+        form.set_protocol(Protocol::Smb);
+        assert!(!form.ready());
+        form.folder = "Anime/TV".into();
+        assert!(form.ready());
+        let guest = form.share("id".into(), Auth::Password(String::new()));
+        assert_eq!((guest.protocol, guest.port), (Protocol::Smb, 445));
+        form.set_protocol(Protocol::Nfs);
+        form.folder.clear();
+        form.user = "ignored".into();
+        assert!(form.ready());
+        let nfs = form.share("id".into(), Auth::Password("x".into()));
+        assert_eq!(nfs.user, "");
+        assert_eq!(nfs.auth, Auth::Password(String::new()));
+        assert_eq!(nfs.port, 2049);
     }
 
     #[test]

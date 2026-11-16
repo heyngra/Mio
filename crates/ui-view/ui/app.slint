@@ -722,6 +722,7 @@ export component AppWindow inherits Window {
                 width: parent.width;
                 height: parent.height;
                 title: Overlay.share-title;
+                protocol: Overlay.share-protocol;
                 address: Overlay.share-address;
                 port: Overlay.share-port;
                 user: Overlay.share-user;
@@ -740,6 +741,9 @@ export component AppWindow inherits Window {
                 focused: Overlay.focused;
                 field-tapped(i) => {
                     Overlay.share-tapped(i);
+                }
+                protocol-picked(i) => {
+                    Overlay.share-protocol-picked(i);
                 }
                 key-chip => {
                     Overlay.share-key-chip();

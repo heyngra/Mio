@@ -73,6 +73,7 @@ component ShareField inherits Rectangle {
 
 export component NetworkShareModal inherits Rectangle {
     in property <string> title;
+    in property <int> protocol;
     in property <string> address;
     in property <string> port;
     in property <string> user;
@@ -90,6 +91,7 @@ export component NetworkShareModal inherits Rectangle {
     in property <string> fingerprint;
     in property <int> focused: -1;
     callback field-tapped(int);
+    callback protocol-picked(int);
     callback key-chip();
     callback remember-chip();
     callback cancel();
@@ -99,22 +101,28 @@ export component NetworkShareModal inherits Rectangle {
     private property <length> pad: 32.8px;
     private property <length> row-step: 97.6px;
     private property <length> rows-y: 87.2px;
-    private property <length> chips-y: root.rows-y + 3 * root.row-step;
+    private property <length> proto-step: 64px;
+    private property <bool> login: root.protocol != 2;
+    private property <bool> keyed: root.protocol == 0;
+    private property <length> user-y: root.proto-step + root.row-step;
+    private property <length> folder-y: root.proto-step + (root.login ? 2 : 1) * root.row-step;
+    private property <length> chips-y: root.rows-y + root.folder-y + root.row-step;
     private property <length> error-y: root.chips-y + 40px + 16px;
     private property <length> buttons-y: root.trust ? 198.8px : root.error != "" ? root.error-y + 24px + 28px : root.chips-y + 40px + 28px;
     private property <length> card-h: root.buttons-y + 52px + root.pad;
     private property <bool> above: root.osk && !root.trust;
     private property <length> shown-h: root.above ? min(root.card-h, root.height - Theme.osk-h - 32px) : root.card-h;
     private property <length> body-h: root.shown-h - (root.card-h - root.buttons-y + 28px) - root.rows-y;
-    private property <int> focus-row: root.focused <= 1 ? 0 : root.focused <= 3 ? 1 : root.focused == 4 ? 2 : root.focused <= 6 ? 3 : -1;
+    private property <length> focus-top: root.focused == 0 ? 0px : root.focused <= 2 ? root.proto-step : root.focused <= 4 ? root.user-y : root.focused == 5 ? root.folder-y : root.chips-y - root.rows-y;
+    private property <length> focus-h: root.focused == 0 ? 40px : root.focused <= 5 ? 81.6px : 44px;
     private property <image> no-icon;
 
     function reveal() {
-        if (root.focus-row < 0) {
+        if (root.focused < 0 || root.focused > 7) {
             return;
         }
-        let top = root.focus-row * root.row-step;
-        let bottom = top + (root.focus-row == 3 ? 44px : 81.6px);
+        let top = root.focus-top;
+        let bottom = top + root.focus-h;
         if (top < -body.content-y) {
             body.content-y = -top;
         } else if (bottom > -body.content-y + body.height) {
@@ -204,70 +212,90 @@ export component NetworkShareModal inherits Rectangle {
             visible: !root.trust;
             interactive: root.body-h < self.content-height;
             content-height: root.buttons-y - 28px - root.rows-y;
-            if !root.trust: ShareField {
+            if !root.trust: HorizontalLayout {
                 x: root.pad;
                 y: 0px;
+                width: parent.width - 2 * root.pad;
+                height: 40px;
+                spacing: 12.8px;
+                alignment: start;
+                for name[i] in ["SFTP", "SMB", "NFS"]: Chip {
+                    text: name;
+                    on: root.protocol == i;
+                    FocusRing {
+                        active: root.focused == 0 && root.protocol == i;
+                        radius: 20px;
+                    }
+                    clicked => {
+                        root.protocol-picked(i);
+                    }
+                }
+            }
+            if !root.trust: ShareField {
+                x: root.pad;
+                y: root.proto-step;
                 width: parent.width - 2 * root.pad - 110px - 12.8px;
                 height: 81.6px;
                 label: @tr("ADDRESS");
                 text: root.address;
                 icon: Icons.server;
-                focused: root.focused == 0;
-                tapped => {
-                    root.field-tapped(0);
-                }
-            }
-            if !root.trust: ShareField {
-                x: parent.width - root.pad - 110px;
-                y: 0px;
-                width: 110px;
-                height: 81.6px;
-                label: @tr("PORT");
-                text: root.port;
                 focused: root.focused == 1;
                 tapped => {
                     root.field-tapped(1);
                 }
             }
             if !root.trust: ShareField {
-                x: root.pad;
-                y: root.row-step;
-                width: (parent.width - 2 * root.pad - 12.8px) / 2;
+                x: parent.width - root.pad - 110px;
+                y: root.proto-step;
+                width: 110px;
                 height: 81.6px;
-                label: @tr("USER");
-                text: root.user;
-                icon: Icons.user-round;
+                label: @tr("PORT");
+                text: root.port;
                 focused: root.focused == 2;
                 tapped => {
                     root.field-tapped(2);
                 }
             }
-            if !root.trust: ShareField {
+            if !root.trust && root.login: ShareField {
+                x: root.pad;
+                y: root.user-y;
+                width: (parent.width - 2 * root.pad - 12.8px) / 2;
+                height: 81.6px;
+                label: @tr("USER");
+                text: root.user;
+                placeholder: root.protocol == 1 ? @tr("Guest") : "";
+                icon: Icons.user-round;
+                focused: root.focused == 3;
+                tapped => {
+                    root.field-tapped(3);
+                }
+            }
+            if !root.trust && root.login: ShareField {
                 x: root.pad + (parent.width - 2 * root.pad + 12.8px) / 2;
-                y: root.row-step;
+                y: root.user-y;
                 width: (parent.width - 2 * root.pad - 12.8px) / 2;
                 height: 81.6px;
                 label: root.key-name != "" ? @tr("PASSPHRASE") : @tr("PASSWORD");
                 text: root.password;
                 icon: Icons.lock;
                 secret: true;
-                focused: root.focused == 3;
+                focused: root.focused == 4;
                 tapped => {
-                    root.field-tapped(3);
+                    root.field-tapped(4);
                 }
             }
             if !root.trust: ShareField {
                 x: root.pad;
-                y: 2 * root.row-step;
+                y: root.folder-y;
                 width: parent.width - 2 * root.pad;
                 height: 81.6px;
-                label: @tr("FOLDER");
+                label: root.protocol == 1 ? @tr("SHARE") : root.protocol == 2 ? @tr("EXPORT") : @tr("FOLDER");
                 text: root.folder;
-                placeholder: @tr("Home folder");
+                placeholder: root.protocol == 1 ? @tr("Share name") : root.protocol == 2 ? "/" : @tr("Home folder");
                 icon: Icons.folder;
-                focused: root.focused == 4;
+                focused: root.focused == 5;
                 tapped => {
-                    root.field-tapped(4);
+                    root.field-tapped(5);
                 }
             }
             if !root.trust: HorizontalLayout {
@@ -277,13 +305,13 @@ export component NetworkShareModal inherits Rectangle {
                 height: 40px;
                 spacing: 12.8px;
                 alignment: start;
-                Chip {
+                if root.keyed: Chip {
                     text: root.key-name != "" ? root.key-name : @tr("Use a key file from a drive");
                     icon: Icons.key-round;
                     icon-size: 16px;
                     on: root.key-name != "";
                     FocusRing {
-                        active: root.focused == 5;
+                        active: root.focused == 6;
                         radius: 20px;
                     }
                     clicked => {
@@ -296,7 +324,7 @@ export component NetworkShareModal inherits Rectangle {
                     icon-size: 16px;
                     on: root.remember;
                     FocusRing {
-                        active: root.focused == 6;
+                        active: root.focused == 7;
                         radius: 20px;
                     }
                     clicked => {
@@ -339,7 +367,7 @@ export component NetworkShareModal inherits Rectangle {
             Button {
                 text: @tr("Cancel");
                 kind: "ghost";
-                focused: root.trust ? root.focused == 0 : root.focused == 7;
+                focused: root.trust ? root.focused == 0 : root.focused == 8;
                 clicked => {
                     root.cancel();
                 }
@@ -358,7 +386,7 @@ export component NetworkShareModal inherits Rectangle {
                 icon-spin: root.busy;
                 kind: "primary";
                 enabled: root.ready || root.busy;
-                focused: root.focused == 8;
+                focused: root.focused == 9;
                 clicked => {
                     root.connect();
                 }
