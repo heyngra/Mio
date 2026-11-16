@@ -1,0 +1,30 @@
+# Files: SMB shares mount from a Samba server on the host (dev VM with --net, smbd on 10.0.2.2 with a guest share "anime" and share "private" for miotest / "pa,ss"): cargo x dev --host vm run image/flows/smb.flow
+tap Home
+until screen=Home
+tap Files
+until screen=Browser "text:Add network share"
+tap "Add network share"
+until "text:Remember on this stick"
+tap SMB
+until "text:Share name"
+type 10.0.2.2
+key tab
+key tab
+type miotest
+key tab
+type wrong
+key tab
+type private
+key ret
+until "text:Wrong user or password"
+key backspace
+key backspace
+key backspace
+key backspace
+key backspace
+type pa,ss
+key ret
+until "text:SMB · 10.0.2.2/private" "!text:Remember on this stick"
+tap "SMB · 10.0.2.2/private"
+until "text:Private - 01"
+logs --since last --errors
