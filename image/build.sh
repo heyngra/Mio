@@ -23,7 +23,7 @@ for arg in "$@"; do
 done
 
 inputs_hash() {
-    (cd "$REPO" && cat image/mkosi.conf image/mkosi.postinst.chroot cage-fork/build.sh cage-fork/patches/*.patch dislocker/build.sh dislocker/patches/*.patch \
+    (cd "$REPO" && cat "$WORK/ffmpeg-debs/.key" 2>/dev/null; cat image/mkosi.conf image/mkosi.postinst.chroot cage-fork/build.sh cage-fork/patches/*.patch dislocker/build.sh dislocker/patches/*.patch \
         $(find image/mkosi.extra/etc/initramfs-tools image/mkosi.extra/etc/plymouth image/mkosi.extra/usr/share/plymouth -type f | sort)) | sha256sum | cut -d' ' -f1
 }
 
@@ -66,6 +66,10 @@ build_app() {
     fi
 }
 
+echo "== 0/6 ffmpeg (Debian source, fewer external libraries)"
+WORK="$WORK/ffmpeg-build" bash "$HERE/ffmpeg/build.sh" "$WORK/ffmpeg-debs" "$([ "$FULL" = 1 ] && echo --force || true)"
+cp "$WORK/ffmpeg-debs/components.txt" "$HERE/ffmpeg/components.txt"
+
 QUICK=0
 if [ "$FULL" != 1 ] && [ "$(cat "$WORK/inputs.sha" 2>/dev/null)" = "$(inputs_hash)" ] \
     && [ -d "$WORK/cage-root" ] && [ -d "$WORK/dislocker-root" ] && ls -d "$WORK"/mkosi.output/mio* >/dev/null 2>&1; then
@@ -104,6 +108,7 @@ else
         --cache-directory "$WORK/mkosi.cache" \
         --extra-tree "$WORK/cage-root:/" \
         --extra-tree "$WORK/dislocker-root:/" \
+        --package-directory "$WORK/ffmpeg-debs" \
         build
     inputs_hash >"$WORK/inputs.sha"
 

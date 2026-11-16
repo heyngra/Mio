@@ -54,6 +54,7 @@ pub const BUILD_PACKAGES: &[&str] = &[
     "python3",
     "qemu-system-x86",
     "qemu-utils",
+    "reprepro",
     "rsync",
     "scdoc",
     "shim-signed",
