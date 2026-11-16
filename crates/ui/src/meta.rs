@@ -94,7 +94,7 @@ impl Meta {
             rematch::folder_key(&rematch::series_folder(series))
         );
         self.seasons
-            .insert(series.key.clone(), vec![(1, key.clone())]);
+            .insert(piece_of(&series.key).0.to_string(), vec![(1, key.clone())]);
         self.matches.insert(key, choice.show());
         if let Some(id) = choice.show() {
             self.full(id);
@@ -247,18 +247,45 @@ impl Meta {
         self.by_id(id)
     }
 
+    pub fn split(&self, library: &Library) -> Library {
+        let mut series = Vec::with_capacity(library.series.len());
+        for whole in &library.series {
+            let mut groups: Vec<(Option<i64>, Vec<Episode>)> = Vec::new();
+            for episode in &whole.episodes {
+                let id = self.episode_part(whole, episode).map(|(id, _)| id);
+                match groups.iter_mut().find(|(group, _)| *group == id) {
+                    Some((_, episodes)) => episodes.push(episode.clone()),
+                    None => groups.push((id, vec![episode.clone()])),
+                }
+            }
+            if groups.iter().all(|(id, _)| id.is_none()) {
+                series.push(whole.clone());
+                continue;
+            }
+            series.extend(groups.into_iter().map(|(id, episodes)| Series {
+                key: id.map_or_else(|| whole.key.clone(), |id| piece_key(&whole.key, id)),
+                title: whole.title.clone(),
+                episodes,
+            }));
+        }
+        Library { series }
+    }
+
     pub fn owns_key(&self, series: &Series, key: &str) -> bool {
+        let (base, _) = piece_of(&series.key);
         self.seasons
-            .get(&series.key)
-            .or_else(|| self.extra.get(&series.key))
+            .get(base)
+            .or_else(|| self.extra.get(base))
             .is_some_and(|entries| entries.iter().any(|(_, k)| k == key))
     }
 
     pub fn open_series(&self, series: &Series) {
-        let entries = self
-            .seasons
-            .get(&series.key)
-            .or_else(|| self.extra.get(&series.key));
+        let (base, piece) = piece_of(&series.key);
+        if let Some(id) = piece {
+            self.open(id);
+            return;
+        }
+        let entries = self.seasons.get(base).or_else(|| self.extra.get(base));
         let ids: Vec<i64> = entries
             .into_iter()
             .flatten()
@@ -270,16 +297,25 @@ impl Meta {
     }
 
     pub fn local_series(&self, library: &Library, id: i64) -> Option<usize> {
+        if let Some(at) = library
+            .series
+            .iter()
+            .position(|series| piece_of(&series.key).1 == Some(id))
+        {
+            return Some(at);
+        }
         library.series.iter().position(|series| {
-            self.seasons.get(&series.key).is_some_and(|keys| {
-                keys.iter().any(|(_, key)| {
-                    self.matches.get(key) == Some(&Some(id))
-                        || self
-                            .parts
-                            .get(key)
-                            .is_some_and(|parts| parts.iter().any(|(_, part)| *part == id))
+            let (base, piece) = piece_of(&series.key);
+            piece.is_none()
+                && self.seasons.get(base).is_some_and(|keys| {
+                    keys.iter().any(|(_, key)| {
+                        self.matches.get(key) == Some(&Some(id))
+                            || self
+                                .parts
+                                .get(key)
+                                .is_some_and(|parts| parts.iter().any(|(_, part)| *part == id))
+                    })
                 })
-            })
         })
     }
 
@@ -303,7 +339,11 @@ impl Meta {
             return None;
         };
         let season = episode.parsed.season.unwrap_or(1).max(1);
-        self.part(&series.key, season, number.number)
+        self.part(piece_of(&series.key).0, season, number.number)
+    }
+
+    pub fn entry_number(&self, series: &Series, episode: &Episode) -> Option<u32> {
+        self.episode_part(series, episode).map(|(_, number)| number)
     }
 
     pub fn episode_key(
@@ -352,11 +392,17 @@ impl Meta {
     }
 
     pub fn series(&self, series: &Series) -> Option<&Show> {
-        self.by_key(&series.key)
+        match piece_of(&series.key) {
+            (_, Some(id)) => self.by_id(id),
+            (base, None) => self.by_key(base),
+        }
     }
 
     pub fn season_entry(&self, series: &Series, season: u32) -> Option<&Show> {
-        self.season_show(&series.key, season)
+        match piece_of(&series.key) {
+            (_, Some(id)) => self.by_id(id),
+            (base, None) => self.season_show(base, season),
+        }
     }
 
     pub fn ask_streamed(&self, history: &[WatchRecord]) {
@@ -464,7 +510,7 @@ impl Meta {
             return Some((show, show.episode(number)));
         }
         let season = episode.parsed.season.unwrap_or(1).max(1);
-        let show = self.season_show(&series.key, season)?;
+        let show = self.season_entry(series, season)?;
         let info = match (&episode.parsed.kind, &episode.parsed.episode) {
             (Kind::Episode, Some(number)) => show.episode(number.number),
             (Kind::Episode, None) if show.is_movie() || series.episodes.len() == 1 => {
@@ -505,6 +551,19 @@ impl Meta {
 enum Chain<'a> {
     Pending,
     Root(&'a Show),
+}
+
+const PIECE: char = '\u{1f}';
+
+fn piece_key(base: &str, id: i64) -> String {
+    format!("{base}{PIECE}{id}")
+}
+
+pub fn piece_of(key: &str) -> (&str, Option<i64>) {
+    match key.split_once(PIECE) {
+        Some((base, id)) => (base, id.parse().ok()),
+        None => (key, None),
+    }
 }
 
 fn candidate_of(show: &Show) -> Candidate {
@@ -1054,6 +1113,43 @@ mod tests {
             meta.torrent_file_key("[MTBB] Kizumonogatari - 03 [F4F480CC].mkv"),
             Some((al(3, 1), 3))
         );
+    }
+
+    #[test]
+    fn a_split_series_becomes_one_series_per_entry() {
+        let library = movies();
+        let mut meta = Meta::default();
+        split_movies(&mut meta, &library);
+        let split = meta.split(&library);
+        let shows: Vec<_> = split
+            .series
+            .iter()
+            .map(|s| (meta.series(s).unwrap().id, s.episodes.len()))
+            .collect();
+        assert_eq!(shows, [(1, 1), (2, 1), (3, 1)]);
+        let al = mio_core::media::MediaKey::al;
+        let keys: Vec<_> = split
+            .series
+            .iter()
+            .map(|s| meta.episode_key(s, &s.episodes[0]).unwrap())
+            .collect();
+        assert_eq!(keys, [al(1, 1), al(2, 1), al(3, 1)]);
+        assert_eq!(meta.local_series(&split, 1), Some(0));
+        assert_eq!(meta.local_series(&split, 3), Some(2));
+        assert!(meta.owns_key(&split.series[2], "kizumonogatari#1"));
+    }
+
+    #[test]
+    fn a_fixed_match_merges_the_split_back() {
+        let library = movies();
+        let mut meta = Meta::default();
+        split_movies(&mut meta, &library);
+        let split = meta.split(&library);
+        meta.keep(show(9, "Other"));
+        meta.set_override(&split.series[1], Choice::Show(9));
+        let merged = meta.split(&library);
+        assert_eq!(merged, library);
+        assert_eq!(meta.series(&merged.series[0]).unwrap().id, 9);
     }
 
     #[test]

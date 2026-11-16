@@ -289,7 +289,7 @@ impl App {
 
     fn joined(&mut self, ssid: String) {
         self.net.status = NetStatus::Connected(ssid);
-        self.meta.data.retry(&self.library);
+        self.meta.data.retry(&self.scanned);
         self.sync_status();
         if self.screen == Screen::Settings {
             self.show_screen();
@@ -490,7 +490,7 @@ impl App {
                 }
                 self.net.status = NetStatus::Connected(network.ssid.clone());
                 self.refresh_net_status();
-                self.meta.data.retry(&self.library);
+                self.meta.data.retry(&self.scanned);
                 self.net.list.error = None;
                 self.net.password_for = None;
                 self.net.show_password = false;

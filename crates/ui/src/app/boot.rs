@@ -173,6 +173,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         prefs,
         scale,
         library: Library::default(),
+        scanned: Library::default(),
         scanning: false,
         scanned_roots: Vec::new(),
         scan: Default::default(),
