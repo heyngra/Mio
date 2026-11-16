@@ -44,6 +44,7 @@ struct Args {
     seed_port: u16,
     peer_host: String,
     rate_kbps: Option<u32>,
+    torrents: Option<PathBuf>,
 }
 
 fn args() -> Result<Args> {
@@ -54,6 +55,7 @@ fn args() -> Result<Args> {
         seed_port: 8791,
         peer_host: "127.0.0.1".into(),
         rate_kbps: None,
+        torrents: None,
     };
     while let Some(arg) = args.next() {
         let mut value = || args.next().context("a value is missing");
@@ -62,13 +64,14 @@ fn args() -> Result<Args> {
             "--seed-port" => parsed.seed_port = value()?.parse()?,
             "--peer-host" => parsed.peer_host = value()?,
             "--rate-kbps" => parsed.rate_kbps = Some(value()?.parse()?),
+            "--torrents" => parsed.torrents = Some(PathBuf::from(value()?)),
             _ if parsed.dir.as_os_str().is_empty() => parsed.dir = PathBuf::from(arg),
             other => bail!("unknown argument {other}"),
         }
     }
     if parsed.dir.as_os_str().is_empty() {
         bail!(
-            "usage: swarm DIR [--port 8790] [--seed-port 8791] [--peer-host 127.0.0.1] [--rate-kbps N]"
+            "usage: swarm DIR [--port 8790] [--seed-port 8791] [--peer-host 127.0.0.1] [--rate-kbps N] [--torrents OUT]"
         );
     }
     Ok(parsed)
@@ -99,11 +102,12 @@ fn release_name(dir: &Path) -> Option<String> {
     })
 }
 
-async fn seed(session: &Arc<Session>, dir: &Path) -> Result<String> {
+async fn seed(session: &Arc<Session>, dir: &Path, tracker: &str) -> Result<(String, Vec<u8>)> {
     let torrent = create_torrent(
         dir,
         CreateTorrentOptions {
             piece_length: Some(1 << 20),
+            trackers: vec![tracker.to_owned()],
             ..Default::default()
         },
         &BlockingSpawner::new(1),
@@ -123,7 +127,7 @@ async fn seed(session: &Arc<Session>, dir: &Path) -> Result<String> {
         .into_handle()
         .context("no handle")?;
     handle.wait_until_completed().await?;
-    Ok(handle.info_hash().as_string())
+    Ok((handle.info_hash().as_string(), torrent.as_bytes()?.to_vec()))
 }
 
 fn json_text(text: &str) -> String {
@@ -147,28 +151,37 @@ fn search_json(releases: &[Release], peer: &str) -> String {
     format!("[{}]", rows.join(","))
 }
 
-fn answer(mut sock: TcpStream, base: &str, search: &str) -> Result<()> {
+fn write_torrent(dir: Option<&Path>, name: &str, bytes: &[u8]) -> Result<()> {
+    let Some(dir) = dir else { return Ok(()) };
+    std::fs::create_dir_all(dir)?;
+    std::fs::write(dir.join(format!("{name}.torrent")), bytes)?;
+    Ok(())
+}
+
+fn answer(mut sock: TcpStream, base: &str, search: &str, peers: &[u8]) -> Result<()> {
     let mut line = String::new();
     BufReader::new(sock.try_clone()?).read_line(&mut line)?;
     let path = line.split_whitespace().nth(1).unwrap_or("/");
     let path = path.split('?').next().unwrap_or(path);
     let (status, body) = match path {
-        "/repo/index.json" => ("200 OK", INDEX.replace("{{BASE}}", base)),
-        "/api/search" => ("200 OK", search.to_owned()),
+        "/repo/index.json" => ("200 OK", INDEX.replace("{{BASE}}", base).into_bytes()),
+        "/api/search" => ("200 OK", search.as_bytes().to_vec()),
+        "/announce" => ("200 OK", peers.to_vec()),
         _ => match path
             .strip_prefix("/repo/sources/")
             .and_then(|f| SOURCES.iter().find(|(n, _)| *n == f))
         {
-            Some((_, code)) => ("200 OK", (*code).to_owned()),
-            None => ("404 Not Found", String::new()),
+            Some((_, code)) => ("200 OK", code.as_bytes().to_vec()),
+            None => ("404 Not Found", Vec::new()),
         },
     };
     println!("{status}  {path}");
     write!(
         sock,
-        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     )?;
+    sock.write_all(&body)?;
     Ok(())
 }
 
@@ -194,6 +207,12 @@ async fn main() -> Result<()> {
         },
     )
     .await?;
+    let tracker = format!("http://{}:{}/announce", args.peer_host, args.port);
+    let peer_ip: Ipv4Addr = args.peer_host.parse().unwrap_or(Ipv4Addr::LOCALHOST);
+    let mut peers = b"d8:intervali60e5:peers6:".to_vec();
+    peers.extend(peer_ip.octets());
+    peers.extend(args.seed_port.to_be_bytes());
+    peers.push(b'e');
     let mut episodes: Vec<PathBuf> = std::fs::read_dir(&args.dir)?
         .flatten()
         .map(|e| e.path())
@@ -205,8 +224,9 @@ async fn main() -> Result<()> {
         let Some(name) = release_name(dir) else {
             continue;
         };
-        let hash = seed(&session, dir).await?;
+        let (hash, file) = seed(&session, dir, &tracker).await?;
         println!("seeding {name}  {hash}");
+        write_torrent(args.torrents.as_deref(), &name, &file)?;
         releases.push(Release {
             name,
             hash,
@@ -220,8 +240,9 @@ async fn main() -> Result<()> {
                 .name
                 .replacen(" - 01 ", &format!(" (01-{:02}) ", releases.len()), 1)
         );
-        let hash = seed(&session, &args.dir).await?;
+        let (hash, file) = seed(&session, &args.dir, &tracker).await?;
         println!("seeding {name}  {hash}");
+        write_torrent(args.torrents.as_deref(), &name, &file)?;
         releases.push(Release {
             name,
             hash,
@@ -234,7 +255,7 @@ async fn main() -> Result<()> {
     let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, args.port))?;
     println!("\nrepository: {base}/repo/index.json\n");
     for sock in listener.incoming().flatten() {
-        if let Err(e) = answer(sock, &base, &search) {
+        if let Err(e) = answer(sock, &base, &search, &peers) {
             eprintln!("{e:#}");
         }
     }
