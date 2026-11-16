@@ -128,6 +128,7 @@ impl App {
             places: browser.location == Location::Places,
             picking: browser.picking(),
             tool: tool.is_some(),
+            loading: browser.loading,
         });
     }
 
