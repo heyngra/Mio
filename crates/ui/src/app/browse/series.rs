@@ -119,6 +119,14 @@ impl App {
         self.apply_series_list();
     }
 
+    fn row_number(&self, series: &Series, at: usize) -> String {
+        let episode = &series.episodes[at];
+        self.meta
+            .data
+            .entry_number(series, episode)
+            .map_or_else(|| episode_number(episode, at), |n| n.to_string())
+    }
+
     pub(super) fn series_data(&self) -> Option<SeriesData> {
         let state = self.series.as_ref()?;
         let series = self.library.series.get(state.index)?;
@@ -164,7 +172,7 @@ impl App {
                             .data
                             .episode(series, episode)
                             .map_or((None, None), |(s, info)| (Some(s), info));
-                        (episode_number(episode, at), season_show, info)
+                        (self.row_number(series, at), season_show, info)
                     }
                     Row::Remote {
                         show: id,
@@ -178,18 +186,31 @@ impl App {
                         )
                     }
                 };
+                let movie = season_show.filter(|s| s.is_movie());
                 let minutes = info
                     .and_then(|e| e.minutes)
                     .or(season_show.and_then(|s| s.duration))
                     .map_or_else(SharedString::new, |m| format!("{m} min").into());
                 EpisodeData {
                     number: number.into(),
-                    thumb: info.map_or_else(Image::default, |e| {
-                        self.meta.data.image(&e.image, ArtKind::Still)
-                    }),
+                    thumb: match (info.map(|e| e.image.as_str()), movie) {
+                        (Some(image), _) if !image.is_empty() => {
+                            self.meta.data.image(image, ArtKind::Still)
+                        }
+                        (_, Some(show)) => self.meta.data.image(&show.banner, ArtKind::Banner),
+                        _ => Image::default(),
+                    },
                     warn: SharedString::new(),
-                    label: info.map_or_else(SharedString::new, |e| e.title.as_str().into()),
-                    synopsis: info.map_or_else(SharedString::new, |e| e.synopsis.as_str().into()),
+                    label: match (info.map(|e| e.title.as_str()), movie) {
+                        (Some(title), _) if !title.is_empty() => title.into(),
+                        (_, Some(show)) => show.title().into(),
+                        _ => SharedString::new(),
+                    },
+                    synopsis: match (info.map(|e| e.synopsis.as_str()), movie) {
+                        (Some(synopsis), _) if !synopsis.is_empty() => synopsis.into(),
+                        (_, Some(show)) => show.description.as_str().into(),
+                        _ => SharedString::new(),
+                    },
                     minutes,
                     quality: quality.into(),
                     audio: audio.into(),
@@ -223,11 +244,9 @@ impl App {
                 facts,
                 primary: match state.rows.get(current) {
                     None => SharedString::from("Continue"),
-                    Some(Row::Local(at)) => format!(
-                        "Continue episode {}",
-                        episode_number(&series.episodes[*at], *at)
-                    )
-                    .into(),
+                    Some(Row::Local(at)) => {
+                        format!("Continue episode {}", self.row_number(series, *at)).into()
+                    }
                     Some(Row::Remote { episode, .. }) => {
                         format!("Continue episode {episode}").into()
                     }

@@ -442,6 +442,7 @@ pub struct App {
     prefs: Prefs,
     scale: Arc<ScaleState>,
     library: Library,
+    scanned: Library,
     scanning: bool,
     scanned_roots: Vec<PathBuf>,
     scan: latest::Latest,
@@ -577,6 +578,7 @@ impl App {
         let roots = self.store.folders().unwrap_or_default();
         if roots.is_empty() {
             self.library = Library::default();
+            self.scanned = Library::default();
             self.scanning = false;
             self.scan.bump();
             self.rebuild_home();
@@ -603,22 +605,23 @@ impl App {
     }
 
     fn finish_scan(&mut self, (library, reached): (Library, Vec<PathBuf>)) {
-        self.library = library;
+        self.scanned = library;
         self.scanned_roots = reached;
         self.scanning = false;
         self.series = None;
         if self.screen == Screen::Series {
             self.screen = self.view.series_back;
         }
-        self.rebuild_library();
-        self.rebuild_home();
-        self.show_screen();
         self.meta.data.set_overrides(crate::rematch::overrides(
             self.store
                 .settings_with_prefix(crate::rematch::PREFIX)
                 .unwrap_or_default(),
         ));
-        self.meta.data.lookup(&self.library);
+        self.meta.data.lookup(&self.scanned);
+        self.library = self.meta.data.split(&self.scanned);
+        self.rebuild_library();
+        self.rebuild_home();
+        self.show_screen();
         self.refresh_keys();
         self.keep_meta_fresh();
     }

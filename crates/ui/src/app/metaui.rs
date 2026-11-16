@@ -150,6 +150,9 @@ impl App {
         }
         if matched || updated.is_some() {
             if changed {
+                if matched {
+                    self.resplit();
+                }
                 self.refresh_keys();
             }
             self.migrate_torrent_keys();
@@ -164,7 +167,7 @@ impl App {
                 .retry_timer
                 .start(TimerMode::SingleShot, RETRY, || {
                     with_app(move |app| {
-                        app.meta.data.retry(&app.library);
+                        app.meta.data.retry(&app.scanned);
                         app.meta.rebuild = true;
                         app.meta_redraw();
                     });
@@ -173,7 +176,7 @@ impl App {
     }
 
     pub(super) fn network_up(&mut self) {
-        self.meta.data.retry(&self.library);
+        self.meta.data.retry(&self.scanned);
         self.network_back();
         self.shares_network_back();
         self.meta.rebuild = true;
@@ -195,6 +198,43 @@ impl App {
                     with_app(move |app| app.meta.data.refresh());
                 });
         }
+    }
+
+    pub(super) fn resplit(&mut self) {
+        let library = self.meta.data.split(&self.scanned);
+        if library == self.library {
+            return;
+        }
+        let open = self
+            .series
+            .as_ref()
+            .and_then(|state| self.library.series.get(state.index))
+            .map(|series| series.key.clone());
+        self.library = library;
+        if let Some(open) = open {
+            let (base, _) = crate::meta::piece_of(&open);
+            let at = self
+                .library
+                .series
+                .iter()
+                .position(|s| s.key == open)
+                .or_else(|| {
+                    self.library
+                        .series
+                        .iter()
+                        .position(|s| crate::meta::piece_of(&s.key).0 == base)
+                });
+            match (at, self.series.as_mut()) {
+                (Some(at), Some(state)) => state.index = at,
+                _ => {
+                    self.series = None;
+                    if self.screen == Screen::Series {
+                        self.screen = self.view.series_back;
+                    }
+                }
+            }
+        }
+        self.rebuild_library();
     }
 
     pub(super) fn refresh_keys(&mut self) {

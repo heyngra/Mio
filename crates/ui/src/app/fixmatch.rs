@@ -304,7 +304,11 @@ impl App {
         if choice.show() == fix.current && choice != Choice::Plain {
             return;
         }
-        let Some(series) = self.library.series.get(fix.series).cloned() else {
+        let Some(picked) = self.library.series.get(fix.series) else {
+            return;
+        };
+        let base = crate::meta::piece_of(&picked.key).0;
+        let Some(series) = self.scanned.series.iter().find(|s| s.key == base).cloned() else {
             return;
         };
         let old: Vec<_> = series
@@ -315,6 +319,7 @@ impl App {
         let (name, value) = choice.setting(&fix.folder);
         self.persisted("the match", self.store.set_setting(&name, &value));
         self.meta.data.set_override(&series, choice);
+        self.resplit();
         let moves = rematch::rekey(
             series
                 .episodes
