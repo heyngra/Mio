@@ -260,7 +260,7 @@ export component LibraryScreen inherits Rectangle {
         y: root.grid-y;
         width: parent.width - root.side - root.rail-w - root.rail-gap + 5px;
         height: parent.height - root.grid-y;
-        content-width: parent.width;
+        content-width: self.width;
         content-height: ceil(grid.length / root.cols) * root.cell-h + 38px;
         if root.view == 0: Rectangle {
             for card[i] in grid: Poster {
