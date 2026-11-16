@@ -1677,6 +1677,7 @@ impl App {
                 auto,
             } => self.open_find(show, episode, auto),
             Action::PickTorrent(path) => self.torrent_file_picked(path),
+            Action::PlayTorrent(path) => self.play_torrent_file(path),
             Action::PickKey(path) => self.share_key_picked(path),
             Action::LoadSubtitle(path) => self.player.add_subtitle_file(&path),
             Action::TorrentMemory
@@ -1756,6 +1757,7 @@ impl App {
             | Action::AccountButton(..)
             | Action::AddFolder(..)
             | Action::PickTorrent(..)
+            | Action::PlayTorrent(..)
             | Action::PickKey(..)
             | Action::Vpn(..)
             | Action::RemoveFolder(..)

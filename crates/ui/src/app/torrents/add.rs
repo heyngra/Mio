@@ -114,6 +114,7 @@ impl App {
         }
         self.torrents.waiting = false;
         let reopen = self.torrents.reopen.take_if(|(t, _)| *t == token);
+        let autoplay = self.torrents.autoplay.take_if(|t| *t == token).is_some();
         match result {
             Ok(meta) => {
                 let target = self.torrents.target.clone();
@@ -128,6 +129,10 @@ impl App {
                     self.torrent_play(file);
                     return;
                 }
+                if autoplay {
+                    self.torrent_autoplay();
+                    return;
+                }
                 if target.is_some() {
                     match found {
                         Some(file) => self.torrent_play(file),
@@ -138,7 +143,7 @@ impl App {
             }
             Err(e) => {
                 eprintln!("mio: torrent metadata: {e}");
-                let (toast, wanted) = self.torrents.metadata_failed(reopen.is_some());
+                let (toast, wanted) = self.torrents.metadata_failed(reopen.is_some() || autoplay);
                 if toast {
                     self.push_toast(Toast::new(
                         Kind::Warn,
@@ -227,7 +232,7 @@ impl App {
                 let hash = meta.info_hash.clone();
                 let chosen = videos
                     .iter()
-                    .position(|f| !self.torrent_watched(&hash, f.index))
+                    .position(|f| !self.torrent_watched(&hash, &f.path, f.index))
                     .unwrap_or(0);
                 self.torrents.videos = videos;
                 self.torrents.chosen = chosen;
@@ -239,13 +244,30 @@ impl App {
         }
     }
 
-    pub(super) fn torrent_watched(&self, hash: &str, file: usize) -> bool {
-        let record = self.store.watch(&watch_key(hash, file)).ok().flatten();
-        let progress = record.map(|r| Progress {
-            position: r.position,
-            duration: r.duration,
-        });
-        classify(progress) == ResumeState::Watched
+    pub(super) fn torrent_autoplay(&mut self) {
+        if self
+            .torrents
+            .meta
+            .as_ref()
+            .is_some_and(|m| m.videos().next().is_none())
+        {
+            self.torrents.meta = None;
+            self.push_toast(Toast::new(Kind::Warn, "magnet", "No video in this torrent"));
+            return;
+        }
+        self.torrent_play_link();
+    }
+
+    pub(super) fn torrent_watched(&self, hash: &str, path: &str, file: usize) -> bool {
+        let (key, _) = self.stream_key(hash, path, file, None);
+        [key, watch_key(hash, file)].iter().any(|key| {
+            let record = self.store.watch(key).ok().flatten();
+            let progress = record.map(|r| Progress {
+                position: r.position,
+                duration: r.duration,
+            });
+            classify(progress) == ResumeState::Watched
+        })
     }
 
     pub(super) fn files_play_label(&self) -> String {
@@ -271,7 +293,7 @@ impl App {
                     .into(),
                 name: file_name(&f.path).into(),
                 size: human_size(f.size).into(),
-                watched: self.torrent_watched(&meta.info_hash, f.index),
+                watched: self.torrent_watched(&meta.info_hash, &f.path, f.index),
             })
             .collect();
         g.set_files_name(meta.name.clone().into());
@@ -514,7 +536,7 @@ pub(super) fn key_moves(
     moves
 }
 
-fn read_torrent_file(path: &std::path::Path) -> Option<(Vec<u8>, String)> {
+pub(super) fn read_torrent_file(path: &std::path::Path) -> Option<(Vec<u8>, String)> {
     std::fs::metadata(path)
         .ok()
         .filter(|m| m.len() <= MAX_TORRENT_FILE)?;

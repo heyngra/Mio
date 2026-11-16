@@ -101,6 +101,7 @@ pub enum Action {
     OnboardingNext,
     AddFolder(PathBuf),
     PickTorrent(PathBuf),
+    PlayTorrent(PathBuf),
     PickKey(PathBuf),
     RemoveFolder(PathBuf),
     RefreshDrives,

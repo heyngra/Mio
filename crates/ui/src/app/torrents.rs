@@ -70,6 +70,8 @@ pub(super) struct Torrents {
     chosen: usize,
     return_to: Screen,
     reopen: Option<(u64, usize)>,
+    autoplay: Option<u64>,
+    magnets: Vec<String>,
     library: Option<(String, Vec<(usize, MediaKey)>)>,
     pub(super) target: Option<Target>,
     current: Option<Current>,
@@ -127,6 +129,8 @@ impl Torrents {
             chosen: 0,
             return_to: Screen::Home,
             reopen: None,
+            autoplay: None,
+            magnets: Vec::new(),
             library: None,
             target: None,
             current: None,
@@ -155,6 +159,7 @@ impl Torrents {
             && self.subs.is_none()
             && !self.waiting
             && self.reopen.is_none()
+            && self.autoplay.is_none()
     }
 
     pub(super) fn is_open(&self) -> bool {
@@ -202,6 +207,7 @@ impl Torrents {
         self.failed = false;
         self.meta = None;
         self.reopen = None;
+        self.autoplay = None;
     }
 }
 

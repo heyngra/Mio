@@ -373,6 +373,12 @@ impl BrowserState {
                         series: None,
                     }),
                     EntryKind::Other
+                        if self.mode == BrowseMode::Play
+                            && mio_core::library::is_torrent_source(&entry.path) =>
+                    {
+                        Some(Action::PlayTorrent(entry.path))
+                    }
+                    EntryKind::Other
                         if self.mode == BrowseMode::PickTorrent && is_torrent_file(&entry.path) =>
                     {
                         Some(Action::PickTorrent(entry.path))
@@ -777,6 +783,26 @@ mod tests {
             Some(Action::LoadSubtitle(dir.join("episode.ASS")))
         );
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn tapping_a_torrent_or_magnet_file_plays_it() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["a.torrent", "b.MAGNET", "c.txt"] {
+            std::fs::write(dir.path().join(name), b"x").unwrap();
+        }
+        let mut state = BrowserState::new(BrowseMode::Play, Vec::new());
+        state.enter_dir(dir.path().to_path_buf());
+        state.list_now();
+        assert_eq!(
+            state.activate(0),
+            Some(Action::PlayTorrent(dir.path().join("a.torrent")))
+        );
+        assert_eq!(
+            state.activate(1),
+            Some(Action::PlayTorrent(dir.path().join("b.MAGNET")))
+        );
+        assert_eq!(state.activate(2), None);
     }
 
     #[test]

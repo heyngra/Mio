@@ -264,7 +264,7 @@ export component FilesScreen inherits Rectangle {
                         Icon {
                             x: (parent.width - self.width) / 2;
                             y: (parent.height - self.height) / 2;
-                            source: row.kind == 0 ? Icons.folder : row.kind == 1 ? Icons.film : Icons.file;
+                            source: row.kind == 0 ? Icons.folder : row.kind == 1 ? Icons.film : row.kind == 3 ? Icons.magnet : Icons.file;
                             tint: row.accent ? Theme.accent : Theme.dim;
                             size: 20px;
                         }

@@ -4,6 +4,7 @@ use crate::icons::icon;
 use crate::input::{Input, Key};
 use crate::screen::{Action, Screen};
 use crate::{Browse, DriveData, FileData, FilesData};
+use mio_core::library::is_torrent_source;
 use mio_sources::drives::{self, Place};
 use mio_sources::local::{DirEntry, EntryKind};
 use mio_util::fmt::human_size;
@@ -185,6 +186,7 @@ impl App {
                 video_meta(entry, self.files.info.get(&entry.path)),
                 !watched,
             ),
+            EntryKind::Other if is_torrent_source(&entry.path) => (3, human_size(entry.size), true),
             EntryKind::Other => (2, human_size(entry.size), false),
         };
         FileData {
