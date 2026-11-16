@@ -121,6 +121,7 @@ ROOT="$(ls -d "$WORK"/mkosi.output/mio* 2>/dev/null | head -n1)"
 cp -a "$WORK/app-root/." "$ROOT/"
 sed -i '/^IMAGE_VERSION=/d' "$ROOT/usr/lib/os-release"
 echo "IMAGE_VERSION=$VERSION" >>"$ROOT/usr/lib/os-release"
+python3 "$HERE/check-needed.py" "$ROOT"
 
 echo "== 4/6 root image"
 sed -i 's/^root:[^:]*:/root:x:/' "$ROOT/etc/passwd"
