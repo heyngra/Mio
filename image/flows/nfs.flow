@@ -1,0 +1,30 @@
+# Files: NFS shares mount from an NFSv4 server on the host (dev VM with --net, nfs-ganesha on 10.0.2.2 exporting /srv/anime read-only): cargo x dev --host vm run image/flows/nfs.flow
+tap Home
+until screen=Home
+tap Files
+until screen=Browser "text:Add network share"
+tap "Add network share"
+until "text:Remember on this stick"
+tap NFS
+until "text:EXPORT" "!text:PASSWORD"
+type 10.0.2.2
+key tab
+key tab
+type /srv/nope
+key ret
+until "text:Folder not found"
+key backspace
+key backspace
+key backspace
+key backspace
+type anime
+key ret
+until "text:NFS · 10.0.2.2/srv/anime" "!text:Remember on this stick"
+tap "NFS · 10.0.2.2/srv/anime"
+until text:Frieren
+tap Frieren
+until "text:NFS Frieren - 01"
+tap "NFS Frieren - 01"
+until screen=Player
+key esc
+logs --since last --errors
