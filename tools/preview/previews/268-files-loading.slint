@@ -1,0 +1,61 @@
+import { Theme } from "../../../crates/ui-view/ui/theme.slint";
+import { DriveData, FileData } from "../../../crates/ui-view/ui/types.slint";
+import { Icons } from "../../../crates/ui-view/ui/icons.slint";
+import { Rail, RailItem } from "../../../crates/ui-view/ui/shell/rail.slint";
+import { Status } from "../../../crates/ui-view/ui/shell/status.slint";
+import { FilesScreen } from "../../../crates/ui-view/ui/browse/files.slint";
+
+export component Preview inherits Window {
+    background: Theme.bg;
+    default-font-family: Theme.font-family;
+
+    Rail {
+        x: 0px;
+        y: 0px;
+        width: 92px;
+        height: 864px;
+        active: RailItem.files;
+        torrents: 1;
+    }
+
+    FilesScreen {
+        x: 92px;
+        y: 0px;
+        width: 1444px;
+        height: 864px;
+        places: false;
+        loading: true;
+        selected: -1;
+        drives: [
+            { name: "Samsung T7", subtitle: "exFAT · 1 TB · 412 GB free", tag: "Read-only", tag-kind: "normal", progress: 0.59, on: true, icon: Icons.hard-drive },
+            { name: "Windows (C:)", subtitle: "NTFS · 512 GB · BitLocker", tag: "Locked", tag-kind: "warn", tag-icon: Icons.lock, progress: -1, on: false, icon: Icons.hard-drive },
+            { name: "Home NAS", subtitle: "SMB · nas.local/anime", tag: "Network", tag-kind: "normal", progress: 0.71, on: false, icon: Icons.server },
+            { name: "Mio stick", subtitle: "Settings and history · 18 MB used", tag: "Saving", tag-kind: "ok", progress: 0.07, on: false, icon: Icons.usb },
+            { name: "Add network share", subtitle: "SMB, SFTP, FTP or WebDAV", tag: "", tag-kind: "normal", progress: -1, on: false, icon: Icons.plus },
+        ];
+        crumbs: ["Samsung T7", "Anime", "Sousou no Frieren"];
+        rows: [
+        ];
+    }
+
+    status-bar := Rectangle {
+        x: 0px;
+        y: 16px;
+        width: 1536px;
+        height: 44px;
+        Status {
+            x: 1536px - self.pill-width - 20px;
+            y: 0px;
+            data: {
+                speed: "",
+                not-saving: false,
+                volume-icon: Icons.volume-2,
+                wifi-icon: Icons.wifi,
+                battery-icon: Icons.battery-full,
+                battery-text: "78%",
+                battery-low: false,
+                time: "21:42",
+            };
+        }
+    }
+}

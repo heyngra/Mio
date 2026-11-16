@@ -2,7 +2,7 @@ import { Theme, Focus } from "../theme.slint";
 import { DriveData, FileData } from "../types.slint";
 import { Button } from "../components/button.slint";
 import { Tag } from "../components/tag.slint";
-import { Icon } from "../components/icon.slint";
+import { Icon, SpinIcon } from "../components/icon.slint";
 import { Icons } from "../icons.slint";
 import { HoldArea } from "../components/hold-area.slint";
 import { FocusRing } from "../components/focus-ring.slint";
@@ -16,6 +16,7 @@ export component FilesScreen inherits Rectangle {
     in property <bool> places: true;
     in property <bool> picking;
     in property <bool> tool;
+    in property <bool> loading;
     callback drive(int);
     callback drive-held(int);
     callback row-clicked(int);
@@ -210,7 +211,8 @@ export component FilesScreen inherits Rectangle {
         }
     }
     private property <length> panel-y: root.crumb-y + 44px + 14px;
-    private property <length> panel-h: min(root.rows.length * 64px, max(3 * 64px, root.height - root.panel-y - 24px - 1.6px));
+    private property <int> shown-rows: root.loading && root.rows.length == 0 ? 1 : root.rows.length;
+    private property <length> panel-h: min(root.shown-rows * 64px, max(3 * 64px, root.height - root.panel-y - 24px - 1.6px));
     function reveal() {
         if (root.selected < 0) {
             return;
@@ -325,6 +327,39 @@ export component FilesScreen inherits Rectangle {
                     root.row-clicked(i);
                 }
             }
+        }
+    }
+    if !root.places && root.loading && root.rows.length == 0: HorizontalLayout {
+        x: root.side + 0.8px;
+        y: root.panel-y + 0.8px;
+        width: parent.width - 2 * root.side - 1.6px;
+        height: 64px;
+        padding-left: 18px;
+        padding-right: 18px;
+        spacing: 16px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 40px;
+                height: 40px;
+                border-radius: Theme.r-small;
+                background: Theme.surface-2;
+                SpinIcon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    source: Icons.loader;
+                    tint: Theme.dim;
+                    size: 20px;
+                    spin: true;
+                }
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: @tr("Loading");
+            color: Theme.dim;
+            font-size: Theme.font;
         }
     }
     if root.places && root.drives.length == 0: Text {
