@@ -221,9 +221,10 @@ impl<R: Runner, K: Kernel> Net<R, K> {
 
     pub fn mounted(&self, id: &str) -> bool {
         let dir = self.mount_dir(id);
-        mio_util::mountinfo::read()
+        let listed = mio_util::mountinfo::read()
             .iter()
-            .any(|m| std::path::Path::new(&m.point) == dir)
+            .any(|m| std::path::Path::new(&m.point) == dir);
+        listed && fs::metadata(&dir).is_ok()
     }
 
     pub fn abort(&self, id: &str) {

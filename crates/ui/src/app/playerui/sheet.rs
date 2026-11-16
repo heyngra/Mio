@@ -182,7 +182,7 @@ impl App {
                 if let Some((name, _)) = browser.crumbs().pop() {
                     heading = name;
                 }
-                if browser.entries.is_empty() {
+                if browser.entries.is_empty() && !browser.loading {
                     note = "No subtitles here".to_string();
                 }
             }
@@ -199,8 +199,7 @@ impl App {
             .playing
             .as_ref()
             .filter(|p| !p.stream)
-            .and_then(|_| self.view.file_dir.clone())
-            .filter(|dir| dir.is_dir());
+            .and_then(|_| self.view.file_dir.clone());
         if let Some(dir) = folder {
             browser.enter_dir(dir);
         }
@@ -219,7 +218,7 @@ impl App {
         }
     }
 
-    pub(super) fn subtitle_files_moved(&mut self) {
+    pub(in crate::app) fn subtitle_files_moved(&mut self) {
         let count = self
             .view
             .sub_files

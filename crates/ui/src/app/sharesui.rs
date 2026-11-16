@@ -7,7 +7,6 @@ use mio_ui_state::shares::{Entry, Field, Link, ShareForm, Shares, Step, read_key
 use slint::{ComponentHandle, Timer, TimerMode};
 
 use super::latest::Latest;
-use super::stall;
 use super::{App, post, with_app};
 use crate::input::{self, Input, Key, TextField};
 use crate::screen::{BrowseMode, Screen};
@@ -171,16 +170,43 @@ impl App {
         });
     }
 
-    pub(super) fn watch_shares(&self) {
-        stall::watch(
-            self.shares
-                .list
-                .entries
-                .iter()
-                .filter(|e| e.link == Link::Connected && e.share.protocol != Protocol::Sftp)
-                .map(|e| e.share.clone())
-                .collect(),
-        );
+    pub(super) fn share_holding(&self, dir: &Path) -> Option<Share> {
+        let net = Net::system();
+        self.shares
+            .list
+            .entries
+            .iter()
+            .find(|e| e.link == Link::Connected && dir.starts_with(net.mount_dir(&e.share.id)))
+            .map(|e| e.share.clone())
+    }
+
+    pub(super) fn check_share_health(&self, share: Share) {
+        std::thread::spawn(move || {
+            let net = Net::system();
+            let answers = net.answers(&share);
+            let mounted = answers && net.mounted(&share.id);
+            post(move |app| app.share_health(share.id, answers, mounted));
+        });
+    }
+
+    fn share_health(&mut self, id: String, answers: bool, mounted: bool) {
+        let connected = self
+            .shares
+            .list
+            .get(&id)
+            .is_some_and(|e| e.link == Link::Connected);
+        if !connected || (answers && mounted) {
+            return;
+        }
+        if answers {
+            let dir = Net::system().mount_dir(&id);
+            if let Some(browser) = &mut self.browser {
+                browser.leave(&dir);
+            }
+            self.connect_share(&id);
+        } else {
+            self.shares_lost(vec![id]);
+        }
     }
 
     pub(super) fn shares_lost(&mut self, ids: Vec<String>) {
