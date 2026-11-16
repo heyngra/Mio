@@ -134,7 +134,7 @@ impl App {
     fn extra_cards(&self) -> Vec<DriveData> {
         let add = cfg!(target_os = "linux").then(|| DriveData {
             name: "Add network share".into(),
-            subtitle: "SFTP (SSH)".into(),
+            subtitle: "SFTP · SMB · NFS".into(),
             progress: -1.0,
             tag: SharedString::new(),
             tag_kind: SharedString::new(),

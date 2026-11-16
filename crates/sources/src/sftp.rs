@@ -5,80 +5,21 @@ use std::process::{Command, Stdio};
 
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
-use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-pub const NET_ROOT: &str = "/run/mio/net";
-pub const PRIVATE_ROOT: &str = "/run/mio/sftp";
+use crate::net::{Auth, Failure, NET_ROOT, Outcome, PRIVATE_ROOT, Share};
+
 pub const DEFAULT_PORT: u16 = 22;
 const KEY_ALIAS: &str = "mio-share";
 const SCAN_TIMEOUT_SECS: u32 = 8;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Share {
-    pub id: String,
-    pub host: String,
-    pub port: u16,
-    pub user: String,
-    #[serde(default)]
-    pub folder: String,
-    pub auth: Auth,
-    #[serde(default)]
-    pub host_keys: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Auth {
-    Password(String),
-    Key { name: String, pem: String },
-}
-
-impl Share {
-    pub fn summary(&self) -> String {
-        let folder = self.folder.trim_matches('/');
-        if folder.is_empty() {
-            format!("SFTP · {}", self.host)
-        } else {
-            format!("SFTP · {}/{folder}", self.host)
-        }
-    }
-
-    fn remote(&self) -> String {
-        let host = if self.host.contains(':') {
-            format!("[{}]", self.host)
-        } else {
-            self.host.clone()
-        };
-        format!("{}@{host}:{}", self.user, self.folder)
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Failure {
-    WrongLogin,
-    NotFound,
-    NoAnswer,
-    FolderNotFound,
-    KeyChanged,
-    NeedsPassphrase,
-    WrongPassphrase,
-    Unknown,
-}
-
-impl Failure {
-    pub fn message(self) -> &'static str {
-        match self {
-            Failure::WrongLogin => "Wrong user or password",
-            Failure::NotFound => "Server not found",
-            Failure::NoAnswer => "No answer from the server",
-            Failure::FolderNotFound => "Folder not found",
-            Failure::KeyChanged => "Server key changed",
-            Failure::NeedsPassphrase => "Type the key passphrase",
-            Failure::WrongPassphrase => "Wrong passphrase",
-            Failure::Unknown => "Cannot connect",
-        }
-    }
+fn remote(share: &Share) -> String {
+    let host = if share.host.contains(':') {
+        format!("[{}]", share.host)
+    } else {
+        share.host.clone()
+    };
+    format!("{}@{host}:{}", share.user, share.folder)
 }
 
 pub fn classify(text: &str) -> Failure {
@@ -224,7 +165,7 @@ pub fn sshfs_args(share: &Share, files: &Files) -> Vec<String> {
     vec![
         "-p".into(),
         share.port.to_string(),
-        share.remote(),
+        remote(share),
         files.mount.display().to_string(),
         "-o".into(),
         options.join(","),
@@ -269,17 +210,6 @@ impl Runner for System {
             stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
         })
     }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum Outcome {
-    Mounted(PathBuf),
-    Trust {
-        keys: Vec<String>,
-        fingerprint: String,
-        changed: bool,
-    },
-    Failed(Failure),
 }
 
 pub struct Sftp<R> {
@@ -501,6 +431,7 @@ mod tests {
     fn share(auth: Auth) -> Share {
         Share {
             id: "a1".into(),
+            protocol: crate::net::Protocol::Sftp,
             host: "nas.local".into(),
             port: 2222,
             user: "heyn".into(),
@@ -712,7 +643,7 @@ mod tests {
         s.folder.clear();
         assert_eq!(s.summary(), "SFTP · nas.local");
         s.host = "fe80::1".into();
-        assert_eq!(s.remote(), "heyn@[fe80::1]:");
+        assert_eq!(remote(&s), "heyn@[fe80::1]:");
     }
 
     #[test]
