@@ -59,23 +59,41 @@ fn other_version(error: &std::io::Error) -> bool {
     )
 }
 
+fn failure(error: &std::io::Error) -> Failure {
+    match classify(error) {
+        Failure::WrongLogin => Failure::Denied,
+        failure => failure,
+    }
+}
+
+fn no_v3(error: &std::io::Error) -> bool {
+    other_version(error) || failure(error) == Failure::NoAnswer
+}
+
 pub fn mount<K: Kernel>(kernel: &K, share: &Share, dir: &Path) -> Result<(), Failure> {
     let ip = kernel.reach(&share.host, share.port)?;
     let source = source(ip, &share.folder);
-    for version in VERSIONS {
-        let fstype = if version == "vers=3" { "nfs" } else { "nfs4" };
-        match kernel.mount(&source, dir, fstype, &options(share, ip, version)) {
+    let (v3, v4) = VERSIONS.split_last().expect("NFS has versions");
+    let mut v4_failure = None;
+    for version in v4 {
+        match kernel.mount(&source, dir, "nfs4", &options(share, ip, version)) {
             Ok(()) => return Ok(()),
             Err(error) if other_version(&error) => {}
+            Err(error) if failure(&error) == Failure::NoAnswer => return Err(Failure::NoAnswer),
             Err(error) => {
-                return Err(match classify(&error) {
-                    Failure::WrongLogin => Failure::Denied,
-                    failure => failure,
-                });
+                v4_failure = Some(failure(&error));
+                break;
             }
         }
     }
-    Err(Failure::Unsupported)
+    match kernel.mount(&source, dir, "nfs", &options(share, ip, v3)) {
+        Ok(()) => Ok(()),
+        Err(error) => Err(match v4_failure {
+            Some(v4) if no_v3(&error) => v4,
+            None if no_v3(&error) => Failure::Unsupported,
+            _ => failure(&error),
+        }),
+    }
 }
 
 #[cfg(test)]
@@ -123,14 +141,34 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_export_stops_at_the_first_answer() {
+    fn an_export_v4_cannot_see_is_tried_over_v3() {
         let dir = Path::new("/run/mio/net/n1");
         let s = share(Protocol::Nfs, "", "", "/srv");
-        let denied = FakeKernel::reaching("10.0.0.2").errno(13);
+        let v3_only = FakeKernel::reaching("10.0.0.2").errno(2).then(Ok(()));
+        assert_eq!(mount(&&v3_only, &s, dir), Ok(()));
+        let tried: Vec<String> = v3_only
+            .mounts
+            .borrow()
+            .iter()
+            .map(|m| m.fstype.clone())
+            .collect();
+        assert_eq!(tried, ["nfs4", "nfs"]);
+
+        let denied = FakeKernel::reaching("10.0.0.2").errno(13).errno(13);
         assert_eq!(mount(&&denied, &s, dir), Err(Failure::Denied));
-        let missing = FakeKernel::reaching("10.0.0.2").errno(2);
-        assert_eq!(mount(&&missing, &s, dir), Err(Failure::FolderNotFound));
-        assert_eq!(missing.mounts.borrow().len(), 1);
+        let missing_without_v3 = FakeKernel::reaching("10.0.0.2").errno(2).errno(111);
+        assert_eq!(
+            mount(&&missing_without_v3, &s, dir),
+            Err(Failure::FolderNotFound)
+        );
+        let missing_on_both = FakeKernel::reaching("10.0.0.2").errno(13).errno(2);
+        assert_eq!(
+            mount(&&missing_on_both, &s, dir),
+            Err(Failure::FolderNotFound)
+        );
+        let silent = FakeKernel::reaching("10.0.0.2").errno(110);
+        assert_eq!(mount(&&silent, &s, dir), Err(Failure::NoAnswer));
+        assert_eq!(silent.mounts.borrow().len(), 1);
         let old = FakeKernel::reaching("10.0.0.2")
             .errno(93)
             .errno(93)
