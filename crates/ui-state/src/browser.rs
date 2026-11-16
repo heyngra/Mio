@@ -37,6 +37,8 @@ pub struct BrowserState {
     pub mounting: bool,
     pub untouched: bool,
     pub extra: usize,
+    pub loading: bool,
+    want: Option<PathBuf>,
     left: Option<PathBuf>,
     on_tool: bool,
 }
@@ -53,6 +55,8 @@ impl BrowserState {
             mounting: false,
             untouched: false,
             extra: 0,
+            loading: false,
+            want: None,
             left: None,
             on_tool: false,
         };
@@ -82,6 +86,8 @@ impl BrowserState {
             self.on_tool = false;
             self.entries.clear();
             self.error = None;
+            self.loading = false;
+            self.want = None;
             self.refresh_nav();
         }
     }
@@ -119,7 +125,24 @@ impl BrowserState {
         self.untouched = false;
         self.left = None;
         self.on_tool = false;
-        match local::list_dir(&dir) {
+        self.entries.clear();
+        self.error = None;
+        self.loading = true;
+        self.want = Some(dir.clone());
+        self.location = Location::Dir(dir);
+        self.nav = ListNav::new(self.row_count());
+    }
+
+    pub fn take_want(&mut self) -> Option<PathBuf> {
+        self.want.take()
+    }
+
+    pub fn listed(&mut self, dir: &Path, result: Result<Vec<DirEntry>, String>) -> bool {
+        if !self.loading || self.current_dir() != Some(dir) {
+            return false;
+        }
+        self.loading = false;
+        match result {
             Ok(mut entries) => {
                 if self.mode == BrowseMode::PickSubtitle {
                     entries.retain(|e| e.kind == EntryKind::Dir || is_subtitle_file(&e.path));
@@ -132,11 +155,18 @@ impl BrowserState {
             }
             Err(e) => {
                 self.entries.clear();
-                self.error = Some(e.to_string());
+                self.error = Some(e);
             }
         }
-        self.location = Location::Dir(dir);
         self.nav = ListNav::new(self.row_count());
+        true
+    }
+
+    pub fn list_now(&mut self) {
+        if let Some(dir) = self.take_want() {
+            let result = local::list_dir(&dir).map_err(|e| e.to_string());
+            self.listed(&dir, result);
+        }
     }
 
     pub fn leave_to_places(&mut self) -> bool {
@@ -515,6 +545,7 @@ mod tests {
         state.set_extra(2);
         assert_eq!(state.row_count(), 3);
         state.enter_dir(PathBuf::from("/mnt/disk/anime"));
+        state.list_now();
         state.leave(Path::new("/run/mio/net/a1"));
         assert_eq!(state.current_dir(), Some(Path::new("/mnt/disk/anime")));
         state.leave(Path::new("/mnt/disk"));
@@ -535,6 +566,7 @@ mod tests {
         ];
         let mut state = BrowserState::new(BrowseMode::Play, places);
         state.enter_dir(root.join("show"));
+        state.list_now();
         assert!(state.step(key(Key::Up)));
         assert_eq!(state.tool(), Some(Tool::AddFolder));
         assert!(state.step(key(Key::Up)));
@@ -583,6 +615,7 @@ mod tests {
         let places = vec![place("Here", root.to_str().unwrap())];
         let mut state = BrowserState::new(BrowseMode::Play, places);
         state.enter_dir(root.clone());
+        state.list_now();
         assert!(state.step(key(Key::Up)));
         assert_eq!(state.tool(), Some(Tool::AddFolder));
         assert!(!state.step(key(Key::Left)));
@@ -601,6 +634,7 @@ mod tests {
         let places = vec![place("Here", root.to_str().unwrap())];
         let mut state = BrowserState::new(BrowseMode::PickKey, places);
         state.enter_dir(root.clone());
+        state.list_now();
         assert!(state.step(key(Key::Up)));
         assert_eq!(state.location, Location::Places);
         assert!(state.step(key(Key::Down)));
@@ -617,6 +651,7 @@ mod tests {
         let places = vec![place("Here", root.to_str().unwrap()), place("B", "/mnt/b")];
         let mut state = BrowserState::new(BrowseMode::Play, places);
         state.enter_dir(root.join("show"));
+        state.list_now();
         assert!(state.leave_to_places());
         assert!(state.step(key(Key::Right)));
         assert!(state.step(key(Key::Down)));
@@ -634,6 +669,7 @@ mod tests {
         std::fs::write(dir.path().join("id_ed25519"), "KEY").unwrap();
         let mut state = BrowserState::new(BrowseMode::PickKey, Vec::new());
         state.enter_dir(dir.path().to_path_buf());
+        state.list_now();
         assert_eq!(
             state.activate(0),
             Some(Action::PickKey(dir.path().join("id_ed25519")))
@@ -648,10 +684,29 @@ mod tests {
         ];
         let mut state = BrowserState::new(BrowseMode::Play, places);
         state.enter_dir(PathBuf::from("/mnt/disk/anime/Shows"));
+        state.list_now();
         let crumbs: Vec<String> = state.crumbs().into_iter().map(|(name, _)| name).collect();
         assert_eq!(crumbs, ["Anime", "Shows"]);
         let crumbs = state.crumbs();
         assert_eq!(crumbs[0].1, PathBuf::from("/mnt/disk/anime"));
+    }
+
+    #[test]
+    fn a_late_listing_for_a_folder_already_left_is_dropped() {
+        let mut state = BrowserState::new(BrowseMode::Play, vec![place("disk", "/mnt/disk")]);
+        state.enter_dir(PathBuf::from("/mnt/disk/a"));
+        assert_eq!(state.take_want(), Some(PathBuf::from("/mnt/disk/a")));
+        assert_eq!(state.take_want(), None);
+        state.enter_dir(PathBuf::from("/mnt/disk/b"));
+        assert!(!state.listed(Path::new("/mnt/disk/a"), Ok(Vec::new())));
+        assert!(state.loading);
+        assert!(state.listed(Path::new("/mnt/disk/b"), Err("gone".into())));
+        assert_eq!(state.error.as_deref(), Some("gone"));
+        assert!(!state.listed(Path::new("/mnt/disk/b"), Ok(Vec::new())));
+        state.enter_dir(PathBuf::from("/mnt/disk/c"));
+        state.leave(Path::new("/mnt/disk"));
+        assert!(!state.loading);
+        assert_eq!(state.take_want(), None);
     }
 
     #[test]
@@ -665,10 +720,15 @@ mod tests {
             BrowserState::new(BrowseMode::Play, vec![place("tmp", dir.to_str().unwrap())]);
         assert_eq!(state.row_count(), 1);
         assert!(state.activate(0).is_none());
+        assert!(state.loading);
+        assert_eq!(state.row_count(), 0);
+        state.list_now();
+        assert!(!state.loading);
         assert_eq!(state.row_count(), 3);
         assert!(state.activate(0).is_none());
         assert_eq!(state.current_dir().unwrap(), dir.join("sub"));
         assert!(state.go_up());
+        state.list_now();
         let play = state
             .entries
             .iter()
@@ -709,6 +769,7 @@ mod tests {
         std::fs::write(dir.join("notes.txt"), b"x").unwrap();
         let mut state = BrowserState::new(BrowseMode::PickSubtitle, Vec::new());
         state.enter_dir(dir.clone());
+        state.list_now();
         let names: Vec<&str> = state.entries.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, ["Extras", "episode.ASS"]);
         assert_eq!(
@@ -727,6 +788,7 @@ mod tests {
         std::fs::write(dir.path().join("notes.txt"), b"x").unwrap();
         let mut state = BrowserState::new(BrowseMode::PickVpn, Vec::new());
         state.enter_dir(dir.path().to_path_buf());
+        state.list_now();
         let names: Vec<&str> = state.entries.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, ["vpn", "Mullvad NL.conf"]);
         assert_eq!(
@@ -793,6 +855,7 @@ mod tests {
         let mut state =
             BrowserState::new(BrowseMode::Play, vec![place("tmp", dir.to_str().unwrap())]);
         state.activate(0);
+        state.list_now();
         let entry = state
             .entries
             .iter()
@@ -804,6 +867,7 @@ mod tests {
         );
         std::fs::write(dir.join("notes.txt"), b"x").unwrap();
         state.enter_dir(dir.clone());
+        state.list_now();
         let other = state
             .entries
             .iter()
