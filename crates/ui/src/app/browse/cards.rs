@@ -5,7 +5,7 @@ use crate::fmt::{count, dots};
 use crate::home::{Card, Cell};
 use crate::icons::icon;
 use crate::screen::Screen;
-use mio_anilist::{ArtKind, Show};
+use mio_anilist::{ArtKind, EpisodeInfo, Show};
 use mio_core::library::Episode;
 use slint::{Image, ModelRc, SharedString, VecModel};
 
@@ -98,7 +98,7 @@ impl App {
             .iter()
             .enumerate()
             .map(|(i, card)| {
-                let (show, art) = self.card_art(card, cells.get(i), wide);
+                let (show, art, episode) = self.card_art(card, cells.get(i), wide);
                 let id = show.map(|s| s.id).or(match cells.get(i) {
                     Some(Cell::Show(id)) => Some(*id),
                     _ => None,
@@ -108,7 +108,11 @@ impl App {
                 } else {
                     self.list_badge(id)
                 };
-                card_data(card, show, art, badge)
+                let mut data = card_data(card, show, art, badge);
+                if let Some(name) = episode.filter(|_| card.sub.is_empty()) {
+                    data.sub = name.into();
+                }
+                data
             })
             .collect();
         ModelRc::new(VecModel::from(data))
@@ -119,7 +123,7 @@ impl App {
         card: &Card,
         cell: Option<&Cell>,
         wide: bool,
-    ) -> (Option<&Show>, Image) {
+    ) -> (Option<&Show>, Image, Option<String>) {
         let series = match cell {
             Some(Cell::Series(i)) => Some(*i),
             Some(Cell::Continue { series, .. }) => *series,
@@ -153,27 +157,39 @@ impl App {
                 cover.map_or_else(Image::default, |url| {
                     self.meta.data.image(url, ArtKind::Cover)
                 }),
+                None,
             );
         };
         if !wide {
             return (
                 Some(show),
                 self.meta.data.image(&show.cover, ArtKind::Cover),
+                None,
             );
         }
-        let still = match (cell, series) {
+        let info: Option<&EpisodeInfo> = match (cell, series) {
             (Some(Cell::Continue { record, .. }), Some(series)) => series
                 .episodes
                 .iter()
-                .find(|e| e.file.key() == record.key)
+                .find(|e| e.file.is_key(&record.key))
                 .and_then(|e| self.meta.data.episode(series, e))
-                .and_then(|(_, info)| info)
-                .map(|info| info.image.as_str())
-                .filter(|url| !url.is_empty()),
-            (Some(Cell::NextUp { episode, .. }), _) => show
-                .episode(*episode)
-                .map(|info| info.image.as_str())
-                .filter(|url| !url.is_empty()),
+                .and_then(|(_, info)| info),
+            (Some(Cell::Continue { record, .. }), None) => record
+                .key
+                .parse_al()
+                .filter(|(id, _)| *id == show.id)
+                .and_then(|(_, number)| show.episode(number)),
+            (Some(Cell::NextUp { episode, .. }), _) => show.episode(*episode),
+            _ => None,
+        };
+        let still = info
+            .map(|info| info.image.as_str())
+            .filter(|url| !url.is_empty());
+        let name = match cell {
+            Some(Cell::Continue { .. }) => info
+                .map(|info| info.title.trim())
+                .filter(|t| !t.is_empty())
+                .map(str::to_owned),
             _ => None,
         };
         let art = match still {
@@ -181,7 +197,7 @@ impl App {
             None if !show.banner.is_empty() => self.meta.data.image(&show.banner, ArtKind::Still),
             None => self.meta.data.image(&show.cover, ArtKind::Cover),
         };
-        (Some(show), art)
+        (Some(show), art, name)
     }
 
     pub(crate) fn grid_cols(&mut self, cols: usize) {
