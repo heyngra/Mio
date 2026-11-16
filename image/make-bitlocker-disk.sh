@@ -1,7 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
-OUT="${1:?usage: make-bitlocker-disk.sh OUT.img}"
+OUT="${1:?usage: make-bitlocker-disk.sh OUT.img [--eow]}"
+EOW="${2:-}"
+HERE="$(cd "$(dirname "$0")" && pwd)"
 WORK="${WORK:-/var/tmp/mio-build}"
 DISLOCKER="$WORK/dislocker-root"
 IMAGES_URL="https://gitlab.com/cryptsetup/cryptsetup/-/raw/v2.8.8/tests/bitlk-images.tar.xz"
@@ -30,6 +32,15 @@ else
     : >"$tmp/ntfs/Anime/Episode 01.mp4"
 fi
 umount "$tmp/ntfs"
+pidwait -f "ntfs-3g .*$tmp/ntfs" || true
+if [ "$EOW" = --eow ]; then
+    cp "$tmp/fuse/dislocker-file" "$tmp/clear.bin"
+    umount "$tmp/fuse"
+    eow="$(python3 -I "$HERE/bitlocker-eow.py" convert "$tmp/disk.img" "$tmp/clear.bin" | tail -n1)"
+    LD_LIBRARY_PATH="$DISLOCKER/usr/lib/x86_64-linux-gnu" "$DISLOCKER/usr/bin/dislocker-fuse"         -r --clearkey -V "$tmp/disk.img" -- "$tmp/fuse" </dev/null >/dev/null
+    python3 -I "$HERE/bitlocker-eow.py" compare "$tmp/clear.bin" "$tmp/fuse/dislocker-file" "$eow"
+    echo "encrypt-on-write volume reads back unchanged"
+fi
 umount "$tmp/fuse"
 mv "$tmp/disk.img" "$OUT"
 echo "built $OUT"

@@ -1,4 +1,4 @@
-# BitLocker volume cryptsetup refuses (clear key) opens read-only without a prompt: bash image/make-bitlocker-disk.sh /var/tmp/mio-build/bitlocker.img, cargo x vm --dev --app --stay --plug-disk /var/tmp/mio-build/bitlocker.img, then cargo x dev --host vm run image/flows/bitlocker.flow
+# BitLocker volume cryptsetup refuses (clear key) opens read-only without a prompt: bash image/make-bitlocker-disk.sh /var/tmp/mio-build/bitlocker.img (--eow for an encrypt-on-write volume), cargo x vm --dev --app --stay --plug-disk /var/tmp/mio-build/bitlocker.img, then cargo x dev --host vm run image/flows/bitlocker.flow
 expect up screen=Home !modal
 tap Files
 until screen=Browser "text:BitLocker test"
