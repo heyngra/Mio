@@ -147,15 +147,15 @@ impl App {
         self.push_toast(Toast::new(Kind::Info, "magnet", "Opening torrent").key("torrent-open"));
     }
 
-    pub(super) fn lookup_torrent_show(&mut self, meta: &Meta) {
+    pub(super) fn lookup_torrent_show(&mut self, meta: &Meta) -> Option<String> {
         let files = meta.videos().map(|f| FileEntry {
             path: PathBuf::from(&f.path),
             size: f.size,
             modified: 0,
         });
-        if let Some(series) = build_library(files).series.first() {
-            self.meta.data.lookup_extra(series);
-        }
+        let series = build_library(files).series.into_iter().next()?;
+        self.meta.data.lookup_extra(&series);
+        Some(series.key)
     }
 
     pub(crate) fn migrate_torrent_keys(&mut self) {
@@ -189,6 +189,7 @@ impl App {
             Ok(false) => {}
             Err(e) => eprintln!("mio: cannot move the torrent history to episode keys: {e:#}"),
         }
+        let mut retitle = false;
         for (old, new) in &moves {
             if let Some(c) = &mut self.torrents.current
                 && c.key == *old
@@ -202,6 +203,22 @@ impl App {
                 && p.key == *old
             {
                 p.key = new.clone();
+                retitle = true;
+            }
+        }
+        if retitle {
+            let fallback = self
+                .live
+                .playing
+                .as_ref()
+                .map(|p| p.header.0.clone())
+                .unwrap_or_default();
+            if let Some(key) = self.live.playing.as_ref().map(|p| p.key.clone()) {
+                let header = self.hand_added_header(&key, &fallback);
+                if let Some(p) = &mut self.live.playing {
+                    p.header = header;
+                }
+                self.sync_player();
             }
         }
     }

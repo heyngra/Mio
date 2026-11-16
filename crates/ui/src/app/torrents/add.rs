@@ -118,9 +118,11 @@ impl App {
         match result {
             Ok(meta) => {
                 let target = self.torrents.target.clone();
-                if target.is_none() {
-                    self.lookup_torrent_show(&meta);
-                }
+                let series = if target.is_none() {
+                    self.lookup_torrent_show(&meta)
+                } else {
+                    None
+                };
                 let found = target
                     .as_ref()
                     .and_then(|t| pick_episode(&batch_files(&meta), t.wanted));
@@ -130,7 +132,10 @@ impl App {
                     return;
                 }
                 if autoplay {
-                    self.torrent_autoplay();
+                    match series.filter(|s| !self.meta.offline && self.meta.data.waiting_for(s)) {
+                        Some(series) => self.hold_autoplay(token, series),
+                        None => self.torrent_autoplay(),
+                    }
                     return;
                 }
                 if target.is_some() {
@@ -256,6 +261,34 @@ impl App {
             return;
         }
         self.torrent_play_link();
+    }
+
+    fn hold_autoplay(&mut self, token: u64, series: String) {
+        self.torrents.held = Some((token, series));
+        self.torrents.hold_timer.start(
+            slint::TimerMode::SingleShot,
+            std::time::Duration::from_secs(8),
+            || {
+                with_app(|app| app.release_held_torrent(true));
+            },
+        );
+    }
+
+    pub(crate) fn release_held_torrent(&mut self, now: bool) {
+        let Some((token, series)) = &self.torrents.held else {
+            return;
+        };
+        if !self.torrents.token.is(*token) {
+            self.torrents.held = None;
+            self.torrents.hold_timer.stop();
+            return;
+        }
+        if !now && self.meta.data.waiting_for(series) {
+            return;
+        }
+        self.torrents.held = None;
+        self.torrents.hold_timer.stop();
+        self.torrent_autoplay();
     }
 
     pub(super) fn torrent_watched(&self, hash: &str, path: &str, file: usize) -> bool {

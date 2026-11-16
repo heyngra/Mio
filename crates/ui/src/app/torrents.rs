@@ -71,6 +71,8 @@ pub(super) struct Torrents {
     return_to: Screen,
     reopen: Option<(u64, usize)>,
     autoplay: Option<u64>,
+    held: Option<(u64, String)>,
+    hold_timer: slint::Timer,
     magnets: Vec<String>,
     library: Option<(String, Vec<(usize, MediaKey)>)>,
     pub(super) target: Option<Target>,
@@ -130,6 +132,8 @@ impl Torrents {
             return_to: Screen::Home,
             reopen: None,
             autoplay: None,
+            held: None,
+            hold_timer: slint::Timer::default(),
             magnets: Vec::new(),
             library: None,
             target: None,
@@ -160,6 +164,7 @@ impl Torrents {
             && !self.waiting
             && self.reopen.is_none()
             && self.autoplay.is_none()
+            && self.held.is_none()
     }
 
     pub(super) fn is_open(&self) -> bool {
@@ -208,6 +213,8 @@ impl Torrents {
         self.meta = None;
         self.reopen = None;
         self.autoplay = None;
+        self.held = None;
+        self.hold_timer.stop();
     }
 }
 
@@ -313,6 +320,21 @@ mod tests {
         let mut meta = crate::meta::Meta::default();
         meta.lookup_extra(&torrent.series[0]);
         meta
+    }
+
+    #[test]
+    fn a_torrent_waits_for_its_show_until_every_season_is_answered() {
+        use mio_anilist::Event;
+        let mut meta = hand_added(&["[G] Show S01E03.mkv", "[G] Show S02E03.mkv"]);
+        assert!(meta.waiting_for("show"));
+        meta.apply(Event::Matched(vec![(
+            "show#1".into(),
+            Some(shown(1, "Show")),
+        )]));
+        assert!(meta.waiting_for("show"));
+        meta.apply(Event::Matched(vec![("show#2".into(), None)]));
+        assert!(!meta.waiting_for("show"));
+        assert!(!meta.waiting_for("other"));
     }
 
     #[test]

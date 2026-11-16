@@ -128,6 +128,12 @@ impl Meta {
         }
     }
 
+    pub fn waiting_for(&self, series_key: &str) -> bool {
+        self.extra
+            .get(series_key)
+            .is_some_and(|list| list.iter().any(|(_, key)| self.asked.contains(key)))
+    }
+
     pub fn retry(&mut self, library: &Library) {
         if let Some(service) = &self.service {
             service.network_changed();

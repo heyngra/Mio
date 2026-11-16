@@ -157,6 +157,9 @@ impl App {
             }
             self.migrate_torrent_keys();
         }
+        if matched || offline {
+            self.release_held_torrent(offline);
+        }
         if (changed || offline) && !self.meta.timer.running() {
             self.meta.timer.start(TimerMode::SingleShot, BATCH, || {
                 with_app(App::meta_redraw);
