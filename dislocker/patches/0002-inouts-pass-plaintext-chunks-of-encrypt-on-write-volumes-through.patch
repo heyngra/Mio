@@ -1,0 +1,249 @@
+diff --git a/include/dislocker/inouts/inouts.priv.h b/include/dislocker/inouts/inouts.priv.h
+index 3b9efee..f2e2a4a 100644
+--- a/include/dislocker/inouts/inouts.priv.h
++++ b/include/dislocker/inouts/inouts.priv.h
+@@ -33,10 +33,21 @@
+ 
+ 
+ 
++typedef struct _dis_eow_region {
++	uint64_t offset;
++	uint64_t size;
++	uint32_t bits;
++	uint8_t* bitmap;
++} dis_eow_region_t;
++
+ /**
+  * Structure used for operation on disk (encryption/decryption)
+  */
+ struct _data {
++	uint32_t          eow_chunk_size;
++	uint32_t          eow_count;
++	dis_eow_region_t* eow;
++
+ 	/* The metadata structure object */
+ 	dis_metadata_t metadata;
+ 
+diff --git a/src/inouts/prepare.c b/src/inouts/prepare.c
+index fc1ce30..0116b75 100644
+--- a/src/inouts/prepare.c
++++ b/src/inouts/prepare.c
+@@ -26,6 +26,8 @@
+ #include <sys/stat.h>
+ #include <unistd.h>
+ 
++#include <string.h>
++#include "dislocker/encryption/crc32.h"
+ #include "dislocker/inouts/prepare.h"
+ #include "dislocker/inouts/sectors.h"
+ #include "dislocker/inouts/inouts.priv.h"
+@@ -177,6 +179,151 @@ static uint64_t get_volume_size_from_fs(dis_context_t dis_ctx)
+ }
+ 
+ 
++static const uint8_t eow_guid[16] = {
++	0x3b, 0x4d, 0xa8, 0x92, 0x80, 0xdd, 0x0e, 0x4d,
++	0x9e, 0x4e, 0xb1, 0xe3, 0x28, 0x4e, 0xae, 0xd8
++};
++
++static uint16_t eow_u16(const uint8_t* p) { uint16_t v; memcpy(&v, p, sizeof(v)); return v; }
++static uint32_t eow_u32(const uint8_t* p) { uint32_t v; memcpy(&v, p, sizeof(v)); return v; }
++static uint64_t eow_u64(const uint8_t* p) { uint64_t v; memcpy(&v, p, sizeof(v)); return v; }
++
++static uint8_t* eow_read(dis_iodata_t* io_data, uint64_t offset, size_t size)
++{
++	uint8_t* buf = dis_malloc(size);
++	if(pread(io_data->volume_fd, buf, size, (off_t) offset + io_data->part_off) != (ssize_t) size)
++	{
++		dis_free(buf);
++		return NULL;
++	}
++	return buf;
++}
++
++static int eow_crc_ok(uint8_t* buf, size_t size, size_t crc_at)
++{
++	uint32_t want = eow_u32(buf + crc_at);
++	memset(buf + crc_at, 0, 4);
++	uint32_t got = crc32(buf, (unsigned int) size);
++	memcpy(buf + crc_at, &want, 4);
++	return got == want;
++}
++
++static uint8_t* eow_information(dis_iodata_t* io_data, uint64_t offset)
++{
++	uint8_t* info = eow_read(io_data, offset, 4096);
++	if(!info)
++		return NULL;
++	uint16_t header_size = eow_u16(info + 8);
++	uint16_t size        = eow_u16(info + 10);
++	if(memcmp(info, "FVE-EOW\0", 8) != 0 || header_size < 56 || size < header_size ||
++	   size > 4096 || !eow_crc_ok(info, size, 36))
++	{
++		dis_free(info);
++		return NULL;
++	}
++	return info;
++}
++
++static int eow_region(dis_iodata_t* io_data, uint64_t offset, dis_eow_region_t* region)
++{
++	uint8_t* head = eow_read(io_data, offset, 64);
++	if(!head)
++		return FALSE;
++	uint32_t size = eow_u32(head + 12);
++	int ok = memcmp(head, "FVE-EOWBM\0", 10) == 0 && size >= 64 && size <= (64u << 20);
++	dis_free(head);
++	if(!ok)
++		return FALSE;
++
++	uint8_t* bm = eow_read(io_data, offset, size);
++	if(!bm)
++		return FALSE;
++
++	region->offset = eow_u64(bm + 20);
++	region->size   = eow_u64(bm + 28);
++	region->bits   = 0;
++	region->bitmap = NULL;
++
++	uint64_t best_seq = 0;
++	int found = FALSE;
++	for(int i = 0; i < 2; i++)
++	{
++		uint32_t at = eow_u32(bm + 44 + 4 * i);
++		if((uint64_t) at + 36 > size || memcmp(bm + at, "FVE-EOWBR\0", 10) != 0)
++			continue;
++		uint16_t rec_header = eow_u16(bm + at + 10);
++		uint32_t rec_size   = eow_u32(bm + at + 12);
++		uint32_t bits       = eow_u32(bm + at + 16);
++		uint64_t seq        = eow_u64(bm + at + 20);
++		if(rec_header < 36 || rec_size < rec_header || (uint64_t) at + rec_size > size ||
++		   ((uint64_t) bits + 7) / 8 > rec_size - rec_header)
++			continue;
++		if(!eow_crc_ok(bm + at, rec_size, 32))
++			continue;
++		if(found && seq <= best_seq)
++			continue;
++		size_t bytes = ((size_t) bits + 7) / 8;
++		dis_free(region->bitmap);
++		region->bitmap = dis_malloc(bytes ? bytes : 1);
++		memcpy(region->bitmap, bm + at + rec_header, bytes);
++		region->bits = bits;
++		best_seq = seq;
++		found = TRUE;
++	}
++	dis_free(bm);
++	return found;
++}
++
++static void load_eow(dis_iodata_t* io_data)
++{
++	io_data->eow_count = 0;
++	io_data->eow = NULL;
++
++	uint8_t* boot = eow_read(io_data, 0, 512);
++	if(!boot)
++		return;
++	uint8_t* info = NULL;
++	for(size_t at = 0; at + 16 + 40 <= 512 && !info; at++)
++	{
++		if(memcmp(boot + at, eow_guid, 16) != 0)
++			continue;
++		for(int i = 0; i < 2 && !info; i++)
++			info = eow_information(io_data, eow_u64(boot + at + 16 + 24 + 8 * i));
++		break;
++	}
++	dis_free(boot);
++	if(!info)
++		return;
++
++	uint16_t header_size = eow_u16(info + 8);
++	uint32_t count = (eow_u16(info + 10) - header_size) / 8;
++	uint32_t chunk = eow_u32(info + 20);
++	dis_eow_region_t* regions = dis_malloc(sizeof(dis_eow_region_t) * (count ? count : 1));
++	uint32_t loaded = 0;
++	for(uint32_t i = 0; i < count; i++)
++	{
++		if(!eow_region(io_data, eow_u64(info + header_size + 8 * i), &regions[i]))
++			break;
++		loaded++;
++	}
++	dis_free(info);
++
++	if(chunk == 0 || chunk % io_data->sector_size != 0 || loaded != count)
++	{
++		dis_printf(L_ERROR, "Encrypt-on-write volume with an unreadable bitmap, every sector is decrypted\n");
++		for(uint32_t i = 0; i < loaded; i++)
++			dis_free(regions[i].bitmap);
++		dis_free(regions);
++		return;
++	}
++
++	io_data->eow_chunk_size = chunk;
++	io_data->eow_count = count;
++	io_data->eow = regions;
++	dis_printf(L_INFO, "Encrypt-on-write volume: %u regions, chunks of %u bytes\n", count, chunk);
++}
++
++
+ /**
+  * Prepare a structure which hold data used for decryption/encryption
+  *
+@@ -205,6 +352,7 @@ int prepare_crypt(dis_context_t dis_ctx)
+ 	}
+ 	io_data->backup_sectors_addr   = dis_metadata_ntfs_sectors_address(io_data->metadata);
+ 	io_data->nb_backup_sectors     = dis_metadata_backup_sectors_count(io_data->metadata);
++	load_eow(io_data);
+ 
+ 	/*
+ 	 * Get volume size directly from dis_metadata_t, which is more accurate.
+diff --git a/src/inouts/sectors.c b/src/inouts/sectors.c
+index 86b7fbd..07fadba 100644
+--- a/src/inouts/sectors.c
++++ b/src/inouts/sectors.c
+@@ -220,6 +220,12 @@ int encrypt_write_sectors(
+ 	if(!io_data || !input)
+ 		return FALSE;
+ 
++	if(io_data->eow_count)
++	{
++		dis_printf(L_ERROR, "Writing to an encrypt-on-write volume is not supported\n");
++		return FALSE;
++	}
++
+ 	uint8_t* output = dis_malloc(nb_write_sector * sector_size);
+ 
+ 	memset(output , 0, nb_write_sector * sector_size);
+@@ -294,6 +300,21 @@ int encrypt_write_sectors(
+  *
+  * @param params The structure used for thread parameters storage
+  */
++static int eow_plain(dis_iodata_t* io_data, uint64_t offset)
++{
++	for(uint32_t i = 0; i < io_data->eow_count; i++)
++	{
++		dis_eow_region_t* region = &io_data->eow[i];
++		if(offset < region->offset || offset - region->offset >= region->size)
++			continue;
++		uint64_t chunk = (offset - region->offset) / io_data->eow_chunk_size;
++		if(chunk >= region->bits)
++			return TRUE;
++		return !((region->bitmap[chunk / 8] >> (chunk % 8)) & 1);
++	}
++	return FALSE;
++}
++
+ static void* thread_decrypt(void* params)
+ {
+ 	if(!params)
+@@ -397,6 +418,10 @@ static void* thread_decrypt(void* params)
+ 				memcpy(loop_output, loop_input, sector_size);
+ 			}
+ 		}
++		else if(eow_plain(io_data, (uint64_t) offset))
++		{
++			memcpy(loop_output, loop_input, sector_size);
++		}
+ 		else
+ 		{
+ 			/* Decrypt the sector */
