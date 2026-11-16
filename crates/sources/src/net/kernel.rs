@@ -6,32 +6,20 @@ use std::time::Duration;
 use super::Failure;
 
 const REACH_TIMEOUT: Duration = Duration::from_secs(8);
+pub const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub trait Kernel {
     fn reach(&self, host: &str, port: u16) -> Result<IpAddr, Failure>;
     fn mount(&self, source: &str, target: &Path, fstype: &str, data: &str) -> io::Result<()>;
     fn detach(&self, target: &Path);
+    fn abort(&self, target: &Path);
 }
 
 pub struct Linux;
 
 impl Kernel for Linux {
     fn reach(&self, host: &str, port: u16) -> Result<IpAddr, Failure> {
-        let host = host.trim_start_matches('[').trim_end_matches(']');
-        let addrs: Vec<SocketAddr> = (host, port)
-            .to_socket_addrs()
-            .map_err(|_| Failure::NotFound)?
-            .collect();
-        if addrs.is_empty() {
-            return Err(Failure::NotFound);
-        }
-        let mut ordered: Vec<&SocketAddr> = addrs.iter().filter(|a| a.is_ipv4()).collect();
-        ordered.extend(addrs.iter().filter(|a| a.is_ipv6()));
-        ordered
-            .into_iter()
-            .find(|addr| TcpStream::connect_timeout(addr, REACH_TIMEOUT).is_ok())
-            .map(SocketAddr::ip)
-            .ok_or(Failure::NoAnswer)
+        reach_within(host, port, REACH_TIMEOUT)
     }
 
     #[cfg(target_os = "linux")]
@@ -72,13 +60,45 @@ impl Kernel for Linux {
 
         if let Ok(target) = std::ffi::CString::new(target.as_os_str().as_bytes()) {
             unsafe {
-                libc::umount2(target.as_ptr(), libc::MNT_DETACH);
+                libc::umount2(target.as_ptr(), libc::MNT_FORCE | libc::MNT_DETACH);
             }
         }
     }
 
     #[cfg(not(target_os = "linux"))]
     fn detach(&self, _: &Path) {}
+
+    #[cfg(target_os = "linux")]
+    fn abort(&self, target: &Path) {
+        use std::os::unix::ffi::OsStrExt;
+
+        if let Ok(target) = std::ffi::CString::new(target.as_os_str().as_bytes()) {
+            unsafe {
+                libc::umount2(target.as_ptr(), libc::MNT_FORCE);
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn abort(&self, _: &Path) {}
+}
+
+pub fn reach_within(host: &str, port: u16, timeout: Duration) -> Result<IpAddr, Failure> {
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    let addrs: Vec<SocketAddr> = (host, port)
+        .to_socket_addrs()
+        .map_err(|_| Failure::NotFound)?
+        .collect();
+    if addrs.is_empty() {
+        return Err(Failure::NotFound);
+    }
+    let mut ordered: Vec<&SocketAddr> = addrs.iter().filter(|a| a.is_ipv4()).collect();
+    ordered.extend(addrs.iter().filter(|a| a.is_ipv6()));
+    ordered
+        .into_iter()
+        .find(|addr| TcpStream::connect_timeout(addr, timeout).is_ok())
+        .map(SocketAddr::ip)
+        .ok_or(Failure::NoAnswer)
 }
 
 pub fn escape(value: &str) -> String {
