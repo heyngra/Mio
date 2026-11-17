@@ -225,11 +225,17 @@ impl Daemon {
         }
         if let Some(path) = step["drag"].as_array().or(step["swipe"].as_array()) {
             let touch = step.get("swipe").is_some();
-            let (Some(a), Some(b)) = (path.first().and_then(point), path.last().and_then(point))
-            else {
-                return Err("a drag needs [[x, y], [x, y]]".into());
-            };
+            let points: Vec<(f64, f64)> = path.iter().filter_map(point).collect();
+            if points.len() < 2 || points.len() != path.len() {
+                return Err("a drag needs [[x, y], [x, y], ...]".into());
+            }
+            let a = points[0];
             let dur = ms(step, 300);
+            let lengths: Vec<f64> = points
+                .windows(2)
+                .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
+                .collect();
+            let total: f64 = lengths.iter().sum::<f64>().max(1.0);
             return self
                 .devices(|d| {
                     if touch {
@@ -239,16 +245,21 @@ impl Daemon {
                         sleep(Duration::from_millis(30));
                         d.button(BTN_LEFT, true)?;
                     }
-                    let steps = (dur.as_millis() / 16).max(2) as u32;
-                    for i in 1..=steps {
-                        let t = f64::from(i) / f64::from(steps);
-                        let (x, y) = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
-                        if touch {
-                            d.touch_move(x, y)?;
-                        } else {
-                            d.move_to(x, y)?;
+                    for (w, length) in points.windows(2).zip(&lengths) {
+                        let (from, to) = (w[0], w[1]);
+                        let part = dur.mul_f64(length / total);
+                        let steps = (part.as_millis() / 16).max(2) as u32;
+                        for i in 1..=steps {
+                            let t = f64::from(i) / f64::from(steps);
+                            let (x, y) =
+                                (from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t);
+                            if touch {
+                                d.touch_move(x, y)?;
+                            } else {
+                                d.move_to(x, y)?;
+                            }
+                            sleep(part / steps);
                         }
-                        sleep(dur / steps);
                     }
                     if touch {
                         d.touch_up()
