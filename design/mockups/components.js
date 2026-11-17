@@ -61,21 +61,20 @@ function shell(active, content, opts = {}) {
     </div></div>${opts.outer || ""}`;
 }
 
-const LIST = { watching: ["Watching", "#5fd39a"], rewatching: ["Rewatching", "#5fd39a"], planning: ["Planning", "#6ea8ff"],
-  completed: ["Completed", "#b48cff"], paused: ["Paused", "#f3b950"], dropped: ["Dropped", "#ff6b6b"] };
+const LIST = { watching: ["Watching", "var(--accent)"], rewatching: ["Rewatching", "var(--accent)"], planning: ["Planning", "var(--dim)"],
+  completed: ["Completed", "var(--ok)"], paused: ["Paused", "var(--warn)"], dropped: ["Dropped", "var(--danger)"] };
 const listDot = (st) => `<span class="ldot ${st === "rewatching" ? "ring" : ""}" style="--c:${LIST[st][1]}"></span>`;
 const listBadge = ([st, prog]) => `<div class="lstat">${listDot(st)}${prog || ""}</div>`;
 
-function poster(s, { meta, count, isNew, progress, src, width, focus, list } = {}) {
+function poster(s, { meta, count, progress, width, focus, list, noArt } = {}) {
   return `<div class="poster ${focus ? "" : ""}" ${width ? `style="width:${width}px"` : ""}>
-    <div class="art ${focus ? "focus-ring" : ""}"><img src="${A(s.cover)}">
-      <div class="lcorner">${src ? `<div class="srcdot">${ic(src)}</div>` : ""}</div>
-      <div class="corner">${isNew ? `<div class="newdot">NEW</div>` : ""}${count ? `<div class="count">${count}</div>` : ""}</div>
+    <div class="art ${focus ? "focus-ring" : ""}">${noArt ? `<div class="noart">${title(s)}</div>` : `<img src="${A(s.cover)}">`}
+      <div class="corner">${count ? `<div class="count">${count}</div>` : ""}</div>
       ${list ? listBadge(list) : ""}
-      ${progress != null ? `<div class="prog"><div style="width:${progress}%"></div></div>` : ""}
+      ${progress != null && !list ? `<div class="prog"><div style="width:${progress}%"></div></div>` : ""}
     </div>
     <div class="t ell">${title(s)}</div>
-    <div class="m ell">${meta ?? `${fmt(s.format)} · ${s.episodes || "?"} eps`}</div>
+    <div class="m ell">${meta ?? `${fmt(s.format)}, ${s.episodes || "?"} eps`}</div>
   </div>`;
 }
 
@@ -83,7 +82,7 @@ function wide(s, ep, { left = "12 min left", progress = 45, width, sub } = {}) {
   return `<div class="wide" ${width ? `style="width:${width}px"` : ""}>
     <div class="art"><img src="${epThumb(s, ep)}"><div class="shade"></div>
       <div class="playbtn">${ic("play", "i20")}</div>
-      <div class="on-art row">E${ep} · ${left}</div>
+      <div class="on-art row">${left === "Next up" ? `Next: E${ep}` : `E${ep}, ${left}`}</div>
       ${progress != null ? `<div class="prog"><div style="width:${progress}%"></div></div>` : ""}
     </div>
     <div class="t ell">${title(s)}</div>
@@ -104,7 +103,7 @@ const chevron = () => `<span class="faint">${ic("chevron-right", "i20")}</span>`
 const valueChevron = (v) => `<span class="dim" style="font-weight:600">${v}</span>${chevron()}`;
 
 function toast(icon, kind, t, b, { action, timer } = {}) {
-  return `<div class="toast"><div class="ic ${kind}">${ic(icon, "i20")}</div>
+  return `<div class="toast${b || action || timer != null ? "" : " solo"}"><div class="ic ${kind}">${ic(icon, "i20")}</div>
     <div class="grow"><div class="tt">${t}</div>${b ? `<div class="tb">${b}</div>` : ""}
       ${action ? `<div style="margin-top:10px"><div class="btn sm">${action}</div></div>` : ""}
       ${timer != null ? `<div class="timer"><div style="width:${timer}%"></div></div>` : ""}
