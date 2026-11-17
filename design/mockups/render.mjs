@@ -15,6 +15,7 @@ const L = [1536, 864, 1.25], S = [1366, 768, 1];
 const SHOTS = [
   ["01-home", "home", "dusk", ...L],
   ["02-library", "library", "dusk", ...L],
+  ["02b-library-no-art", "library-no-art", "dusk", ...L],
   ["03-series", "series", "dusk", ...L],
   ["04-search", "search", "dusk", ...L],
   ["05-search-keyboard", "search-osk", "dusk", ...L],
@@ -126,7 +127,7 @@ const SHOTS = [
   ["132-settings-subtitles", "night-settings-subtitles", "dusk", ...L],
 ];
 
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".jpg": "image/jpeg", ".png": "image/png" };
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".ttf": "font/ttf", ".jpg": "image/jpeg", ".png": "image/png" };
 const server = createServer(async (req, res) => {
   const path = decodeURIComponent(new URL(req.url, "http://x").pathname);
   const file = path.startsWith("/assets/") ? join(assets, path.slice(8)) : join(here, path === "/" ? "index.html" : path.slice(1));
