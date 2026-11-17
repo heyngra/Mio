@@ -24,15 +24,15 @@ export component Preview inherits Window {
         height: 864px;
         updates-badge: "1";
         groups: [
-            { title: "MEMORY", rows: [
-                { id: 0, title: "Memory for torrents", icon: Icons.memory-stick, value: "Automatic · 3.4 GB", chevron: true, divider: true },
+            { title: "", rows: [
+                { id: 0, title: "Memory for torrents", icon: Icons.memory-stick, value: "Automatic (3.4 GB)", chevron: true, divider: true },
                 { id: 1, title: "Keep for seeking back", icon: Icons.rewind, value: "10%", chevron: true, divider: false }
             ] },
-            { title: "UPLOAD", rows: [
+            { title: "", rows: [
                 { id: 2, title: "Upload while watching", icon: Icons.upload, switch-state: 2, divider: true },
                 { id: 3, title: "Upload limit", icon: Icons.gauge, value: "No limit", chevron: true, divider: false }
             ] },
-            { title: "HISTORY", rows: [
+            { title: "", rows: [
                 { id: 4, title: "Torrent history", icon: Icons.history, value: "Last 50 shows", chevron: true, divider: true },
                 { id: 5, title: "Clear torrent history", icon: Icons.trash-2, danger: true, divider: false }
             ] },

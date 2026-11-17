@@ -26,10 +26,10 @@ export component Preview inherits Window {
         active: 2;
         updates-badge: "1";
         SubtitlePreview {
-            look: { color: #ffffff, size: 0.333, raise: 0.0, back: 1 };
+            look: { color: #ffffff, size: 0.333, raise: 0.0, back: 1, still: @image-url("../../../.local/mockup-assets/art/154587-ep5.jpg") };
         }
         groups: [
-            { title: "DEFAULTS", rows: [
+            { title: "Defaults", rows: [
                 { id: 0, title: "Show subtitles by default", icon: Icons.captions, switch-state: 2, divider: true },
                 { id: 1, title: "Size", icon: Icons.scaling, slider-on: true, slider: 0.333, divider: true },
                 { id: 2, title: "Position", icon: Icons.move-vertical, slider-on: true, slider: 0.0, divider: true },

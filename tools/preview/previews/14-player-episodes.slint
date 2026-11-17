@@ -1,11 +1,16 @@
 import { Theme } from "../../../crates/ui-view/ui/theme.slint";
 import { Icons } from "../../../crates/ui-view/ui/icons.slint";
 import { RowData } from "../../../crates/ui-view/ui/theme.slint";
+import { Player } from "../../../crates/ui-view/ui/player/state.slint";
 import { PlayerScreen } from "../../../crates/ui-view/ui/player/player.slint";
 
 export component Preview inherits Window {
     background: #000000;
     default-font-family: Theme.font-family;
+    init => {
+        Player.has-subs = true;
+        Player.has-episodes = true;
+    }
 
     PlayerScreen {
         x: 0px;
@@ -14,7 +19,7 @@ export component Preview inherits Window {
         height: 864px;
         video: @image-url("../../../.local/mockup-assets/art/154587-ep5.jpg");
         title: "Frieren: Beyond Journey's End";
-        subtitle: "Episode 5 · Phantoms of the Dead";
+        subtitle: "Episode 5, Phantoms of the Dead";
         controls: true;
         paused: false;
         sheet-open: true;
@@ -22,12 +27,12 @@ export component Preview inherits Window {
         sheet-heading: "Season 1";
         sheet-note: "5 of 28 watched";
         sheet-rows: [
-            { kicker: "EPISODE 3", thumb: @image-url("../../../.local/mockup-assets/art/154587-ep3.jpg"), badge: Icons.circle-check, title: "Killing Magic", subtitle: "24 min", trailing: "", progress: -1, marker: 3, kind: 0, corners: 0, icon: @image-url("") },
-            { kicker: "EPISODE 4", thumb: @image-url("../../../.local/mockup-assets/art/154587-ep4.jpg"), badge: Icons.circle-check, title: "The Land Where Souls Rest", subtitle: "24 min", trailing: "", progress: -1, marker: 3, kind: 0, corners: 0, icon: @image-url("") },
-            { kicker: "EPISODE 5 · PLAYING", thumb: @image-url("../../../.local/mockup-assets/art/154587-ep5.jpg"), badge: Icons.audio-lines, title: "Phantoms of the Dead", subtitle: "24 min", trailing: "", progress: 0.52, marker: 1, kind: 0, corners: 0, icon: @image-url("") },
-            { kicker: "EPISODE 6", thumb: @image-url("../../../.local/mockup-assets/art/154587-ep6.jpg"), badge: @image-url(""), title: "The Hero of the Village", subtitle: "24 min", trailing: "", progress: -1, marker: 0, kind: 0, corners: 0, icon: @image-url("") },
-            { kicker: "EPISODE 7", thumb: @image-url("../../../.local/mockup-assets/art/154587-ep7.jpg"), badge: @image-url(""), title: "Like a Fairy Tale", subtitle: "24 min", trailing: "", progress: -1, marker: 0, kind: 0, corners: 0, icon: @image-url("") },
-            { kicker: "EPISODE 8", thumb: @image-url("../../../.local/mockup-assets/art/154587-ep8.jpg"), badge: @image-url(""), title: "Frieren the Slayer", subtitle: "24 min", trailing: "", progress: -1, marker: 0, kind: 0, corners: 0, icon: @image-url("") },
+            { kicker: "3", thumb: @image-url("../../../.local/mockup-assets/art/154587-ep3.jpg"), badge: Icons.circle-check, title: "Killing Magic", subtitle: "", trailing: "", progress: -1, marker: 3, kind: 0, corners: 0, icon: @image-url("") },
+            { kicker: "4", thumb: @image-url("../../../.local/mockup-assets/art/154587-ep4.jpg"), badge: Icons.circle-check, title: "The Land Where Souls Rest", subtitle: "", trailing: "", progress: -1, marker: 3, kind: 0, corners: 0, icon: @image-url("") },
+            { kicker: "5", thumb: @image-url("../../../.local/mockup-assets/art/154587-ep5.jpg"), badge: Icons.audio-lines, title: "Phantoms of the Dead", subtitle: "", trailing: "", progress: 0.52, marker: 1, kind: 0, corners: 0, icon: @image-url("") },
+            { kicker: "6", thumb: @image-url("../../../.local/mockup-assets/art/154587-ep6.jpg"), badge: @image-url(""), title: "The Hero of the Village", subtitle: "", trailing: "", progress: -1, marker: 0, kind: 0, corners: 0, icon: @image-url("") },
+            { kicker: "7", thumb: @image-url("../../../.local/mockup-assets/art/154587-ep7.jpg"), badge: @image-url(""), title: "Like a Fairy Tale", subtitle: "", trailing: "", progress: -1, marker: 0, kind: 0, corners: 0, icon: @image-url("") },
+            { kicker: "8", thumb: @image-url("../../../.local/mockup-assets/art/154587-ep8.jpg"), badge: @image-url(""), title: "Frieren the Slayer", subtitle: "", trailing: "", progress: -1, marker: 0, kind: 0, corners: 0, icon: @image-url("") },
         ];
         chapter: "Part A";
         time-now: "12:34";

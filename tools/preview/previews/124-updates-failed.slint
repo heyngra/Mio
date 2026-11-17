@@ -26,12 +26,12 @@ export component Preview inherits Window {
         key-stop: -1;
         nav-focused: false;
         card: {
-            look: "danger", icon: Icons.triangle-alert, eyebrow: "New version", title: "Mio 0.5.0",
-            sub: "412 MB · released 12 Nov 2026", status: "No connection", bullets: ["Speed menu and sleep timer in the player", "SFTP shares in Files", "Gamepad support"],
-            main: "Try again", main-icon: Icons.refresh-cw, main-id: 0, later-id: -1, notes-id: 1,
+            look: "danger", icon: Icons.triangle-alert, title: "Mio 0.5.0",
+            sub: "412 MB, released 12 Nov 2026", status: "No connection", bullets: ["Speed menu and sleep timer in the player", "SFTP shares in Files", "Gamepad support"],
+            main: "Try again", main-icon: Icons.refresh-cw, main-id: 0, notes-id: 1,
         };
         groups: [
-            { title: "THIS STICK", rows: [
+            { title: "This stick", rows: [
                 { id: 2, title: "Mio version", icon: Icons.info, sub: "Checked just now", value: "0.4.2", button-text: "Check now", button-icon: Icons.refresh-cw, button-opacity: 1, divider: true },
                 { id: 3, title: "Check automatically", icon: Icons.refresh-cw, switch-state: 2, divider: true },
                 { id: 4, title: "Download automatically", icon: Icons.download, switch-state: 2, divider: false },

@@ -25,22 +25,22 @@ export component Preview inherits Window {
         active: 1;
         updates-badge: "1";
         groups: [
-            { title: "PLAYBACK", rows: [
+            { title: "", rows: [
                 { id: 0, title: "Default speed", icon: Icons.gauge, value: "1×", chevron: true, divider: true },
                 { id: 1, title: "When opening an episode", icon: Icons.history, value: "Resume where I stopped", chevron: true, divider: true },
                 { id: 2, title: "Play next episode automatically", icon: Icons.skip-forward, switch-state: 2, divider: true },
                 { id: 3, title: "Up next countdown", icon: @image-url("../../../crates/ui-view/ui/icons/timer.svg"), value: "10 seconds", chevron: true, divider: false }
             ] },
-            { title: "LANGUAGE", rows: [
+            { title: "", rows: [
                 { id: 4, title: "Audio language", icon: Icons.audio-lines, value: "Japanese", chevron: true, divider: true },
                 { id: 5, title: "Subtitle language", icon: Icons.captions, value: "English", chevron: true, divider: false }
             ] },
-            { title: "SKIPPING", rows: [
+            { title: "", rows: [
                 { id: 6, title: "Skip openings and endings", icon: Icons.chevrons-right, switch-state: 2, divider: true },
                 { id: 7, title: "Skip times from AniSkip", icon: Icons.download, switch-state: 2, divider: true },
                 { id: 8, title: "Guess from unnamed chapters", icon: Icons.sparkles, switch-state: 1, divider: false }
             ] },
-            { title: "BATTERY", rows: [
+            { title: "", rows: [
                 { id: 9, title: "Seek previews on low battery", icon: Icons.battery-low, switch-state: 1, divider: false }
             ] },
         ];

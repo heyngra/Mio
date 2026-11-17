@@ -1,3 +1,4 @@
+import { Theme } from "../../../crates/ui-view/ui/theme.slint";
 import { AppWindow, Icons, Pad, ScreenView } from "../../../crates/ui-view/ui/app.slint";
 
 export component Preview inherits AppWindow {
@@ -13,7 +14,6 @@ export component Preview inherits AppWindow {
             { glyphs: [{ text: "Y", tone: 4, face: true }], label: "Search" },
             { glyphs: [{ text: "View" }], label: "Undo" },
         ];
-        Pad.controller = "Xbox controller";
         Pad.active = true;
     }
 }

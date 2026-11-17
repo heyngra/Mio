@@ -27,17 +27,17 @@ export component Preview inherits Window {
         key-stop: -1;
         nav-focused: false;
         card: {
-            look: "new", icon: Icons.download, eyebrow: "New version", title: "Mio 0.5.0",
-            sub: "412 MB · released 12 Nov 2026", bar: 1, fraction: 0.41,
-            status: "169 of 412 MB · 6.1 MB/s · 40 s left", bullets: ["Speed menu and sleep timer in the player", "SFTP shares in Files", "Gamepad support"],
-            main: "Pause", main-icon: Icons.pause, main-primary: false, main-id: 0, later-id: -1, notes-id: 1,
+            look: "new", icon: Icons.download, title: "Mio 0.5.0",
+            sub: "412 MB, released 12 Nov 2026", bar: 1, fraction: 0.41,
+            status: "169 of 412 MB, 6.1 MB/s, 40 s left", bullets: ["Speed menu and sleep timer in the player", "SFTP shares in Files", "Gamepad support"],
+            main: "Pause", main-icon: Icons.pause, main-primary: false, main-id: 0, notes-id: 1,
         };
         groups: [
-            { title: "THIS STICK", rows: [
+            { title: "This stick", rows: [
                 { id: 2, title: "Mio version", icon: Icons.info, sub: "Checked 5 minutes ago", value: "0.4.2", button-text: "Check now", button-icon: Icons.refresh-cw, button-opacity: 1, divider: true },
                 { id: 3, title: "Check automatically", icon: Icons.refresh-cw, switch-state: 2, divider: true },
                 { id: 4, title: "Download automatically", icon: Icons.download, switch-state: 2, divider: true },
-                { id: 5, title: "Previous version", icon: Icons.history, sub: "0.4.1 · installed 2 Nov 2026", button-text: "Roll back", button-opacity: 1, divider: false }
+                { id: 5, title: "Previous version", icon: Icons.history, sub: "0.4.1, installed 2 Nov 2026", button-text: "Roll back", button-opacity: 1, divider: false }
             ] },
         ];
     }

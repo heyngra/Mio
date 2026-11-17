@@ -28,7 +28,7 @@ export component Preview inherits Window {
             name: "AniList",
             primary: true,
             signed-in: true,
-            line: "yuki_watches · synced 2 min ago",
+            line: "yuki_watches, synced 2 min ago",
             episodes: "412 episodes",
             days: "8.2 days",
         };
@@ -38,14 +38,14 @@ export component Preview inherits Window {
             name: "MyAnimeList",
             primary: false,
             signed-in: true,
-            line: "yuki_w · synced 2 min ago",
+            line: "yuki_w, synced 2 min ago",
             episodes: "409 episodes",
             days: "8.1 days",
         };
         actions: true;
         updates-badge: "1";
         groups: [
-            { title: "SYNC", rows: [
+            { title: "Sync", rows: [
                 { id: 0, title: "Lists and scores from", icon: Icons.list, value: "AniList", chevron: true, divider: true },
                 { id: 1, title: "Mark watched at", icon: Icons.list-checks, value: "80%", chevron: true, divider: true },
                 { id: 2, title: "Private mode", icon: Icons.eye-off, switch-state: 1, divider: true },
