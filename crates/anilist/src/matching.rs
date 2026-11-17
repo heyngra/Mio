@@ -1,4 +1,5 @@
-use mio_core::library::{Series, meaningful_title, series_key};
+use mio_core::library::{Episode, Series, meaningful_title, series_key};
+use mio_core::parse::Kind;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Query {
@@ -33,8 +34,17 @@ pub fn queries(series: &Series) -> Vec<Query> {
     }
     let title = series.title.clone();
     let key = series_key(&title);
-    let mut seasons: Vec<u32> = series
+    let regular: Vec<&Episode> = series
         .episodes
+        .iter()
+        .filter(|e| e.parsed.kind == Kind::Episode)
+        .collect();
+    let counted: Vec<&Episode> = if regular.is_empty() {
+        series.episodes.iter().collect()
+    } else {
+        regular
+    };
+    let mut seasons: Vec<u32> = counted
         .iter()
         .map(|e| e.parsed.season.unwrap_or(1).max(1))
         .collect();
@@ -43,8 +53,7 @@ pub fn queries(series: &Series) -> Vec<Query> {
     seasons
         .into_iter()
         .map(|season| {
-            let episodes: Vec<_> = series
-                .episodes
+            let episodes: Vec<_> = counted
                 .iter()
                 .filter(|e| e.parsed.season.unwrap_or(1).max(1) == season)
                 .collect();

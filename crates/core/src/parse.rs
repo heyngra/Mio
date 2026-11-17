@@ -51,6 +51,19 @@ static TECH: LazyLock<Regex> = LazyLock::new(|| {
         r"(?i)^(?:\d{3,4}[pi]|\d{3,4}x\d{3,4}|4k|x26[45]|h26[45]|hevc|avc|av1|10bits?|8bits?|hi10p?|web-?dl|webrip|bluray|blu-ray|bdrip|brrip|bd|bdmv|dvdrip|hdtv|flac|aac|ac3|eac3|dts)(?:[-_.].*)?$",
     )
 });
+static LEAD_SXE: LazyLock<Regex> =
+    LazyLock::new(|| re(r"(?i)^S\d{1,2}\s?E(\d{1,4}(?:\.\d{1,2})?)(?:v\d{1,2})?(?:[\s\-:\[(]|$)"));
+static HALF: LazyLock<Regex> = LazyLock::new(|| {
+    re(
+        r"(?i)(?:^|[\s\-])(?:S\d{1,2}\s?E|E|EP\.?\s?|Episode\s?)?(\d{1,3}\.5)(?:v\d{1,2})?(?:[\s\-\[(]|$)",
+    )
+});
+static SEGMENT: LazyLock<Regex> = LazyLock::new(|| re(r"\s+-\s*|\s*-\s+"));
+static MARKER: LazyLock<Regex> = LazyLock::new(|| {
+    re(
+        r"(?i)^(?:S\d{1,2}\s?)?(?:E|EP\.?|Episode|OVA|OAD|ONA|SP|Specials?|Extra|Recap)?\s*(?:\d{1,4}(?:\.\d)?)?(?:v\d{1,2})?$",
+    )
+});
 static SXE: LazyLock<Regex> = LazyLock::new(|| {
     re(
         r"(?i)(?:^|\s)(?:S(\d{1,2})\s?)?E(\d{1,4})(?:v(\d{1,2}))?(?:\s?[-~]\s?E?(\d{1,4}))?(?:\s|-|:|$)",
@@ -58,11 +71,12 @@ static SXE: LazyLock<Regex> = LazyLock::new(|| {
 });
 static SPECIAL_DASH: LazyLock<Regex> = LazyLock::new(|| {
     re(
-        r"(?i)\s-\s+(?:(NCOP|NCED|OVA|OAD|SPECIALS?|SP|EXTRA)\s*(\d{1,3})?|(OP|ED|PV|CM)\s*(\d{1,3}))(?:\s+-\s.*)?$",
+        r"(?i)\s-\s+(?:(NCOP|NCED|OVA|OAD|SPECIALS?|SP|EXTRA|RECAP)\s*(\d{1,3})?|(OP|ED|PV|CM)\s*(\d{1,3}))(?:\s+-\s.*)?$",
     )
 });
-static SPECIAL_BARE: LazyLock<Regex> =
-    LazyLock::new(|| re(r"(?i)\s(NCOP|NCED|OVA|OAD|SPECIALS?|EXTRA)\s*(\d{1,3})?(?:\s+-\s.*)?$"));
+static SPECIAL_BARE: LazyLock<Regex> = LazyLock::new(|| {
+    re(r"(?i)\s(NCOP|NCED|OVA|OAD|SPECIALS?|EXTRA|RECAP)\s*(\d{1,3})?(?:\s+-\s.*)?$")
+});
 static EPISODE_WORD: LazyLock<Regex> =
     LazyLock::new(|| re(r"(?i)(?:^|\s)(?:episode|ep)\.?\s*(\d{1,4})(?:v(\d{1,2}))?(?:\s|$)"));
 static DASH_NUMBER: LazyLock<Regex> = LazyLock::new(|| {
@@ -187,6 +201,61 @@ pub fn parse_filename(file_name: &str) -> ParsedName {
     parsed.episode = episode;
     parsed.kind = kind;
     parsed
+}
+
+pub fn leads_with_episode(file_name: &str) -> bool {
+    LEAD_SXE.is_match(strip_extension(file_name.trim()))
+}
+
+pub fn half_episode(file_name: &str) -> Option<String> {
+    let stem = strip_extension(file_name.trim()).replace('_', " ");
+    let caps = HALF.captures(&stem)?;
+    let number = caps.get(1)?.as_str().trim_start_matches('0');
+    Some(if number.starts_with('.') {
+        format!("0{number}")
+    } else {
+        number.to_string()
+    })
+}
+
+pub fn episode_name(file_name: &str, series_title: &str) -> Option<String> {
+    let stem = strip_extension(file_name.trim()).replace('_', " ");
+    let unbracketed = BRACKETS.replace_all(&stem, " ");
+    let mut core = collapse(&CODEC_DOT.replace_all(&unbracketed, "${1}26${2}"));
+    if let Some(cut) = tech_start(&core) {
+        core.truncate(cut);
+    }
+    let rest = without_title(&core, series_title);
+    let name = SEGMENT
+        .split(rest)
+        .map(str::trim)
+        .filter(|segment| !segment.is_empty() && !MARKER.is_match(segment))
+        .collect::<Vec<_>>()
+        .join(" - ");
+    let name = clean_title(&name);
+    let key = crate::library::series_key(&name);
+    (crate::library::meaningful_title(&name) && key != crate::library::series_key(series_title))
+        .then_some(name)
+}
+
+fn without_title<'a>(text: &'a str, title: &str) -> &'a str {
+    let wanted = crate::library::series_key(title);
+    if wanted.is_empty() {
+        return text;
+    }
+    for (at, c) in text.char_indices() {
+        if !(c.is_whitespace() || c == '-') {
+            continue;
+        }
+        let head = crate::library::series_key(&text[..at]);
+        if head == wanted {
+            return &text[at..];
+        }
+        if head.len() > wanted.len() {
+            break;
+        }
+    }
+    text
 }
 
 fn strip_extension(name: &str) -> &str {
@@ -358,6 +427,54 @@ fn dash_number(core: &str) -> Option<Hit> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn half_episodes_are_read_from_the_name() {
+        let cases = [
+            (
+                "S01E5.5 [OVA]-Marrying by Contesting [E4123DA3].mkv",
+                Some("5.5"),
+            ),
+            ("[SubsPlease] Show - 05.5 (1080p).mkv", Some("5.5")),
+            ("Show Episode 12.5.mkv", Some("12.5")),
+            ("Show - 05 (1080p DD+ 5.1).mkv", None),
+            ("Show - 05.mkv", None),
+        ];
+        for (name, want) in cases {
+            assert_eq!(half_episode(name).as_deref(), want, "{name}");
+        }
+    }
+
+    #[test]
+    fn episode_names_drop_the_show_title_and_the_markers() {
+        let cases = [
+            (
+                "S01E5.5 [OVA]-Marrying by Contesting [E4123DA3].mkv",
+                "Link Click",
+                Some("Marrying by Contesting"),
+            ),
+            (
+                "[DB]Yamada-kun to 7-nin no Majo Mou Hitotsu no Suzaku-sai_-_OVA01_(10bit_DVD576p_x265).mkv",
+                "Yamada-kun to 7-nin no Majo",
+                Some("Mou Hitotsu no Suzaku-sai"),
+            ),
+            (
+                "[DB]Yankee-kun na Yamada-kun to Megane-chan to Majo_-_SP_(10bit_BD1080p_x265).mkv",
+                "Yamada-kun to 7-nin no Majo",
+                Some("Yankee-kun na Yamada-kun to Megane-chan to Majo"),
+            ),
+            ("Show - OVA 2.mkv", "Show", None),
+            ("Show - 05.5 - The Beach.mkv", "Show", Some("The Beach")),
+        ];
+        for (name, show, want) in cases {
+            assert_eq!(episode_name(name, show).as_deref(), want, "{name}");
+        }
+    }
+
+    #[test]
+    fn recaps_are_specials() {
+        assert_eq!(parse_filename("Show - Recap 2.mkv").kind, special("RECAP"));
+    }
 
     fn special(label: &str) -> Kind {
         Kind::Special(label.to_string())

@@ -13,6 +13,7 @@ mod model;
 pub mod pace;
 mod pages;
 mod scheduler;
+pub mod specials;
 #[cfg(test)]
 mod tests;
 
@@ -47,6 +48,10 @@ use pages::Pages;
 use scheduler::*;
 
 const WEEK_TTL: i64 = 6 * 3600;
+
+pub fn art_cached(store: &dyn Store, url: &str, kind: ArtKind) -> bool {
+    !url.is_empty() && matches!(store.blob(&art_blob(url, kind)), Ok(Some(_)))
+}
 const OFFLINE_FIRST: Duration = Duration::from_secs(3);
 const OFFLINE_BACKOFF: Duration = Duration::from_secs(45);
 const PAGE_RETRY: Duration = Duration::from_secs(15);

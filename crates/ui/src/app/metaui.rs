@@ -150,9 +150,7 @@ impl App {
         }
         if matched || updated.is_some() {
             if changed {
-                if matched {
-                    self.resplit();
-                }
+                self.resplit();
                 self.refresh_keys();
             }
             self.migrate_torrent_keys();
