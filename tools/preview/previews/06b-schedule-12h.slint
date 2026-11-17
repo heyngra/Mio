@@ -1,0 +1,94 @@
+import { Theme } from "../../../crates/ui-view/ui/theme.slint";
+import { ScheduleDay } from "../../../crates/ui-view/ui/types.slint";
+import { Icons } from "../../../crates/ui-view/ui/icons.slint";
+import { Rail, RailItem } from "../../../crates/ui-view/ui/shell/rail.slint";
+import { Status } from "../../../crates/ui-view/ui/shell/status.slint";
+import { ScheduleScreen } from "../../../crates/ui-view/ui/browse/schedule.slint";
+
+export component Preview inherits Window {
+    background: Theme.bg;
+    default-font-family: Theme.font-family;
+
+    Rail {
+        x: 0px;
+        y: 0px;
+        width: 92px;
+        height: 864px;
+        active: RailItem.schedule;
+        torrents: 1;
+    }
+
+    ScheduleScreen {
+        x: 92px;
+        y: 0px;
+        width: 1444px;
+        height: 864px;
+        week: "Fall 2026, week 44";
+        days: [
+            {
+                label: "Mon 26",
+                today: true,
+                shows: [
+                    { title: "Renegade Immortal", cover: @image-url("../../../.local/mockup-assets/art/137653-sched.png"), tag: "Aired", aired: true, episode: "E164", mine: true },
+                    { title: "Hello, I am a Witch and my Crush Wants me to Make a Love Potion!", cover: @image-url("../../../.local/mockup-assets/art/207191-sched.jpg"), tag: "Aired", aired: true, episode: "E4", mine: false },
+                    { title: "So What's Wrong with Getting Reborn as a Goblin?", cover: @image-url("../../../.local/mockup-assets/art/209219-sched.jpg"), tag: "2:00 PM", aired: false, episode: "E180", mine: false },
+                    { title: "PSYREN", cover: @image-url("../../../.local/mockup-assets/art/204011-sched.jpg"), tag: "3:00 PM", aired: false, episode: "E4", mine: true },
+                ],
+            },
+            {
+                label: "Tue 27",
+                today: false,
+                shows: [
+                    { title: "Nia Liston: The Merciless Maiden", cover: @image-url("../../../.local/mockup-assets/art/206949-sched.png"), tag: "1:26 PM", aired: false, episode: "E4", mine: false },
+                    { title: "The Cold Sato-san is Only Sweet to Me", cover: @image-url("../../../.local/mockup-assets/art/209502-sched.jpg"), tag: "2:00 PM", aired: false, episode: "E4", mine: false },
+                    { title: "Chitose Is in the Ramune Bottle 2nd Cour", cover: @image-url("../../../.local/mockup-assets/art/198727-sched.jpg"), tag: "3:00 PM", aired: false, episode: "E3", mine: true },
+                    { title: "Super Psychic Policeman Chojo", cover: @image-url("../../../.local/mockup-assets/art/200294-sched.jpg"), tag: "3:00 PM", aired: false, episode: "E4", mine: false },
+                ],
+            },
+            {
+                label: "Wed 28",
+                today: false,
+                shows: [
+                    { title: "The Detective Is Already Dead Season 2", cover: @image-url("../../../.local/mockup-assets/art/152677-sched.png"), tag: "1:30 PM", aired: false, episode: "E4", mine: false },
+                    { title: "The World's Strongest Witch", cover: @image-url("../../../.local/mockup-assets/art/211778-sched.jpg"), tag: "2:00 PM", aired: false, episode: "E4", mine: true },
+                    { title: "Sasaki and Peeps Season 2", cover: @image-url("../../../.local/mockup-assets/art/176314-sched.jpg"), tag: "2:00 PM", aired: false, episode: "E4", mine: false },
+                    { title: "Magic Knight Rayearth (2026)", cover: @image-url("../../../.local/mockup-assets/art/178868-sched.jpg"), tag: "3:46 PM", aired: false, episode: "E4", mine: true },
+                ],
+            },
+            {
+                label: "Thu 29",
+                today: false,
+                shows: [
+                    { title: "FX Fighter Kurumi-chan", cover: @image-url("../../../.local/mockup-assets/art/206401-sched.png"), tag: "1:30 PM", aired: false, episode: "E5", mine: true },
+                    { title: "Girls und Panzer: Motto Love Love Sakusen desu!", cover: @image-url("../../../.local/mockup-assets/art/188034-sched.jpg"), tag: "3:30 PM", aired: false, episode: "E4", mine: false },
+                    { title: "The Ramparts of Ice Season 2", cover: @image-url("../../../.local/mockup-assets/art/213805-sched.png"), tag: "3:56 PM", aired: false, episode: "E5", mine: true },
+                    { title: "TETSURYO! Meet With Tetsudou Musume", cover: @image-url("../../../.local/mockup-assets/art/199594-sched.jpg"), tag: "4:00 PM", aired: false, episode: "E4", mine: false },
+                ],
+            },
+            { label: "Fri 30", today: false, shows: [] },
+            { label: "Sat 31", today: false, shows: [] },
+            { label: "Sun 1", today: false, shows: [] },
+        ];
+    }
+
+    status-bar := Rectangle {
+        x: 0px;
+        y: 16px;
+        width: 1536px;
+        height: 44px;
+        Status {
+            x: 1536px - self.pill-width - 20px;
+            y: 0px;
+            data: {
+                speed: "8.4 MB/s",
+                not-saving: false,
+                volume-icon: Icons.volume-2,
+                wifi-icon: Icons.wifi,
+                battery-icon: Icons.battery-full,
+                battery-text: "78%",
+                battery-low: false,
+                time: "21:42",
+            };
+        }
+    }
+}

@@ -25,14 +25,14 @@ export component Preview inherits Window {
         height: 864px;
         updates-badge: "1";
         groups: [
-            { title: "TORRENT SOURCES · SHIRU AND HAYASE FORMAT", rows: [
-                { id: 0, title: "Nyaa", icon: Icons.puzzle, sub: "v2.0.1 · example.org/…/Hayase-Extensions · Sub · All languages", tag: "Medium accuracy", tag-kind: "normal", switch-state: 2, divider: true },
-                { id: 1, title: "SubsPlease", icon: Icons.puzzle, sub: "v1.0.2 · Sub · English", tag: "High accuracy", switch-state: 2, divider: true },
-                { id: 2, title: "AnimeTosho", icon: Icons.puzzle, sub: "v1.3.0 · github.com/…/shiru-extensions", tag: "Medium accuracy", tag-kind: "normal", switch-state: 1, divider: false }
+            { title: "Torrent sources", rows: [
+                { id: 0, title: "Nyaa", icon: Icons.puzzle, sub: "v2.0.1, example.org/…/Hayase-Extensions, Sub, All languages", tag: "Medium accuracy", tag-kind: "normal", switch-state: 2, divider: true },
+                { id: 1, title: "SubsPlease", icon: Icons.puzzle, sub: "v1.0.2, Sub, English", tag: "High accuracy", switch-state: 2, divider: true },
+                { id: 2, title: "AnimeTosho", icon: Icons.puzzle, sub: "v1.3.0, github.com/…/shiru-extensions", tag: "Medium accuracy", tag-kind: "normal", switch-state: 1, divider: false }
             ] },
-            { title: "REPOSITORIES", rows: [
-                { id: 3, title: "Hayase-Extensions", icon: Icons.globe, sub: "example.org/…/Hayase-Extensions · 4 extensions", action-icon: Icons.trash-2, divider: true },
-                { id: 4, title: "shiru-extensions", icon: Icons.globe, sub: "github.com/…/shiru-extensions · 6 extensions", action-icon: Icons.trash-2, divider: false }
+            { title: "Repositories", rows: [
+                { id: 3, title: "Hayase-Extensions", icon: Icons.globe, sub: "example.org/…/Hayase-Extensions, 4 extensions", action-icon: Icons.trash-2, divider: true },
+                { id: 4, title: "shiru-extensions", icon: Icons.globe, sub: "github.com/…/shiru-extensions, 6 extensions", action-icon: Icons.trash-2, divider: false }
             ] },
         ];
     }
@@ -43,7 +43,7 @@ export component Preview inherits Window {
         width: 1536px;
         height: 864px;
         title: "Add repository";
-        sub: "Type the address of a Shiru or Hayase extension repository";
+        sub: "";
         text: "https://example.org/anime";
         action: "Add";
         osk: false;

@@ -1,0 +1,243 @@
+import { Theme } from "../../../crates/ui-view/ui/theme.slint";
+import { HeroData, ShelfData, CardData } from "../../../crates/ui-view/ui/types.slint";
+import { Icons } from "../../../crates/ui-view/ui/icons.slint";
+import { Rail, RailItem } from "../../../crates/ui-view/ui/shell/rail.slint";
+import { Status } from "../../../crates/ui-view/ui/shell/status.slint";
+import { HomeScreen } from "../../../crates/ui-view/ui/browse/home.slint";
+import { Mixer } from "../../../crates/ui-view/ui/overlays/mixer.slint";
+
+export component Preview inherits Window {
+    background: Theme.bg;
+    default-font-family: Theme.font-family;
+
+    Rail {
+        x: 0px;
+        y: 0px;
+        width: 92px;
+        height: 864px;
+        active: RailItem.home;
+        torrents: 1;
+    }
+
+    HomeScreen {
+        x: 92px;
+        y: 0px;
+        width: 1444px;
+        height: 864px;
+        has-hero: true;
+        hero: {
+            title: "Frieren: Beyond Journey's End",
+            score: "9.1",
+            facts: ["TV", "Fall 2023", "28 episodes", "MADHOUSE"],
+            genres: ["Adventure", "Drama", "Fantasy"],
+            desc: "The adventure is over but life goes on for an elf mage just beginning to learn what living is all about. Elf mage Frieren and her courageous fellow adventurers have defeated the Demon King and brought peace to the land. But Frieren will long outlive the rest of her former party. How will she come to understand what life means to the people around her?",
+            play: "Episode 5, 12 min left",
+            banner: @image-url("../../../.local/mockup-assets/art/154587-banner.jpg"),
+            c1: #3b4a6b,
+            c2: #1b2236,
+            initials: "FB",
+            series: true,
+            more: true,
+            dots: 4,
+            dot: 0,
+        };
+        shelves: [
+            {
+                title: "Continue watching",
+                more: "History",
+                wide: true,
+                cards: [
+                    {
+                        title: "Frieren: Beyond Journey's End",
+                        sub: "Phantoms of the Dead",
+                        on-art: "E5, 12 min left",
+                        progress: 0.48,
+                        art: @image-url("../../../.local/mockup-assets/art/154587-ep5.jpg"),
+                    },
+                    {
+                        title: "The Apothecary Diaries",
+                        sub: "Episode 14",
+                        on-art: "E14, 3 min left",
+                        progress: 0.88,
+                        art: @image-url("../../../.local/mockup-assets/art/161645-ep6.jpg"),
+                    },
+                    {
+                        title: "DAN DA DAN",
+                        sub: "You Won't Get Away with This!",
+                        on-art: "E3, 20 min left",
+                        progress: 0.12,
+                        art: @image-url("../../../.local/mockup-assets/art/171018-ep3.jpg"),
+                    },
+                    {
+                        title: "SPY x FAMILY",
+                        sub: "THE TARGET'S SECOND SON",
+                        on-art: "Next: E7",
+                        progress: -1,
+                        art: @image-url("../../../.local/mockup-assets/art/140960-ep7.jpg"),
+                    },
+                    {
+                        title: "Mob Psycho 100",
+                        sub: "Doubts About Youth ~The Telepathy Club Appears~",
+                        on-art: "E2, 18 min left",
+                        progress: 0.22,
+                        art: @image-url("../../../.local/mockup-assets/art/21507-ep2.jpg"),
+                    },
+                ],
+            },
+            {
+                title: "New episodes",
+                tag: "",
+                tag-accent: true,
+                more: "Schedule",
+                wide: false,
+                cards: [
+                    {
+                        title: "DAN DA DAN",
+                        meta: "E5 aired 2 h ago",
+                        count: 2,
+                        progress: -1,
+                        art: @image-url("../../../.local/mockup-assets/art/171018-cover.jpg"),
+                    },
+                    {
+                        title: "The Apothecary Diaries",
+                        meta: "E15 aired yesterday",
+                        count: 1,
+                        progress: -1,
+                        art: @image-url("../../../.local/mockup-assets/art/161645-cover.jpg"),
+                    },
+                    {
+                        title: "SPY x FAMILY",
+                        meta: "E8, Saturday",
+                        count: 1,
+                        progress: -1,
+                        art: @image-url("../../../.local/mockup-assets/art/140960-cover.jpg"),
+                    },
+                    {
+                        title: "JUJUTSU KAISEN",
+                        meta: "E9 in 3 days",
+                        progress: -1,
+                        art: @image-url("../../../.local/mockup-assets/art/113415-cover.jpg"),
+                    },
+                    {
+                        title: "OSHI NO KO",
+                        meta: "E4 in 5 days",
+                        progress: -1,
+                        art: @image-url("../../../.local/mockup-assets/art/150672-cover.png"),
+                    },
+                    {
+                        title: "Kaguya-sama: Love is War -Ultra Romantic-",
+                        meta: "Finale on Sunday",
+                        progress: -1,
+                        art: @image-url("../../../.local/mockup-assets/art/125367-cover.png"),
+                    },
+                    {
+                        title: "Re:ZERO -Starting Life in Another World-",
+                        meta: "E6 in 6 days",
+                        progress: -1,
+                        art: @image-url("../../../.local/mockup-assets/art/21355-cover.jpg"),
+                    },
+                    {
+                        title: "Mushoku Tensei: Jobless Reincarnation",
+                        meta: "TV, 11 eps",
+                        progress: -1,
+                        art: @image-url("../../../.local/mockup-assets/art/108465-cover.jpg"),
+                    },
+                ],
+            },
+            {
+                title: "On Samsung T7",
+                tag: "",
+                tag-icon: Icons.hard-drive,
+                more: "Open drive",
+                wide: false,
+                cards: [
+                    {
+                        title: "Bakemonogatari",
+                        meta: "TV, 15 eps",
+                        count: 12,
+                        progress: -1,
+                        art: @image-url("../../../.local/mockup-assets/art/5081-cover.jpg"),
+                    },
+                    {
+                        title: "Cowboy Bebop",
+                        meta: "TV, 26 eps",
+                        count: 26,
+                        progress: -1,
+                        art: @image-url("../../../.local/mockup-assets/art/1-cover.png"),
+                    },
+                    {
+                        title: "Steins;Gate",
+                        meta: "TV, 24 eps",
+                        count: 9,
+                        progress: 0.6,
+                        art: @image-url("../../../.local/mockup-assets/art/9253-cover.jpg"),
+                    },
+                    {
+                        title: "Violet Evergarden",
+                        meta: "TV, 13 eps",
+                        progress: -1,
+                        art: @image-url("../../../.local/mockup-assets/art/21827-cover.png"),
+                    },
+                    {
+                        title: "Made in Abyss",
+                        meta: "TV, 13 eps",
+                        count: 13,
+                        progress: -1,
+                        art: @image-url("../../../.local/mockup-assets/art/97986-cover.jpg"),
+                    },
+                    {
+                        title: "Sound! Euphonium",
+                        meta: "TV, 13 eps",
+                        progress: -1,
+                        art: @image-url("../../../.local/mockup-assets/art/20912-cover.jpg"),
+                    },
+                    {
+                        title: "Vinland Saga",
+                        meta: "TV, 24 eps",
+                        count: 24,
+                        progress: -1,
+                        art: @image-url("../../../.local/mockup-assets/art/101348-cover.jpg"),
+                    },
+                ],
+            },
+        ];
+    }
+
+    status-bar := Rectangle {
+        x: 0px;
+        y: 16px;
+        width: 1536px;
+        height: 44px;
+        Status {
+            x: 1536px - self.pill-width - 20px;
+            y: 0px;
+            data: {
+                speed: "",
+                not-saving: false,
+                volume-icon: Icons.headphones,
+                wifi-icon: Icons.wifi,
+                battery-icon: Icons.battery-full,
+                battery-text: "78%",
+                battery-low: false,
+                time: "21:42",
+            };
+        }
+    }
+    Mixer {
+        x: 1536px - 440px - 20px;
+        y: 72px;
+        volume: 0.4;
+        volume-text: "40%";
+        outputs: [
+            { icon: Icons.headphones, title: "Moondrop Space Travel", sub: "Bluetooth", battery: 80, selected: true },
+            { icon: Icons.speaker, title: "Speakers", sub: "Built-in", battery: -1, selected: false },
+            { icon: Icons.monitor-speaker, title: "LG TV", sub: "HDMI", battery: -1, selected: false },
+        ];
+        volume-icon: Icons.headphones;
+        bt-devices: true;
+        boost-on: true;
+        boost-level: 0.4;
+        boost-text: "180%";
+        evener-on: false;
+    }
+}

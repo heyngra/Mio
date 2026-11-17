@@ -25,11 +25,17 @@ export component Preview inherits Window {
         width: 1274px;
         height: 768px;
         updates-badge: "1";
+        card: {
+            look: "new", icon: Icons.download, title: "Mio 0.5.0",
+            sub: "412 MB, released 12 Nov 2026", bar: 2, fraction: 1,
+            status: "Ready", bullets: ["Speed menu and sleep timer in the player", "SFTP shares in Files", "Gamepad support"],
+            main: "Restart to update", main-icon: Icons.rotate-cw, main-primary: true, main-id: 0, notes-id: -1,
+        };
         groups: [
-            { title: "THIS STICK", rows: [
-                { id: 0, title: "Two slots", icon: Icons.layers, sub: "A: 0.4.2 · B: 0.5.0", divider: true },
-                { id: 1, title: "Check automatically", icon: Icons.refresh-cw, switch-state: 2, divider: true },
-                { id: 2, title: "Previous version", icon: Icons.history, sub: "0.4.2", button-text: "Roll back", divider: false }
+            { title: "This stick", rows: [
+                { id: 3, title: "Two slots", icon: Icons.layers, sub: "A: 0.4.2, B: 0.5.0", divider: true },
+                { id: 4, title: "Check automatically", icon: Icons.refresh-cw, switch-state: 2, divider: true },
+                { id: 5, title: "Previous version", icon: Icons.history, sub: "0.4.2", button-text: "Roll back", button-opacity: 1, divider: false }
             ] },
         ];
     }

@@ -1,11 +1,16 @@
 import { Theme } from "../../../crates/ui-view/ui/theme.slint";
 import { Icons } from "../../../crates/ui-view/ui/icons.slint";
 import { StatusData, Seg } from "../../../crates/ui-view/ui/types.slint";
+import { Player } from "../../../crates/ui-view/ui/player/state.slint";
 import { PlayerScreen } from "../../../crates/ui-view/ui/player/player.slint";
 
 export component Preview inherits Window {
     background: #000000;
     default-font-family: Theme.font-family;
+    init => {
+        Player.has-subs = true;
+        Player.has-episodes = true;
+    }
 
     PlayerScreen {
         x: 0px;
@@ -14,7 +19,7 @@ export component Preview inherits Window {
         height: 864px;
         video: @image-url("../../../.local/mockup-assets/art/154587-ep5.jpg");
         title: "Frieren: Beyond Journey's End";
-        subtitle: "Episode 5 · Phantoms of the Dead";
+        subtitle: "Episode 5, Phantoms of the Dead";
         controls: true;
         paused: true;
         chapter: "Part A";
