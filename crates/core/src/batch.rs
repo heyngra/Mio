@@ -56,13 +56,14 @@ fn folder_word(name: &str) -> String {
         .collect()
 }
 
+pub fn is_extra_folder(name: &str) -> bool {
+    EXTRA_FOLDER.is_match(&folder_word(name))
+}
+
 fn is_extra(path: &str) -> bool {
     let mut parts: Vec<&str> = path.split('/').collect();
     let file = parts.pop().unwrap_or("");
-    parts
-        .iter()
-        .skip(1)
-        .any(|p| EXTRA_FOLDER.is_match(&folder_word(p)))
+    parts.iter().skip(1).any(|p| is_extra_folder(p))
         || (EXTRA.is_match(file) && parse_filename(file).kind != Kind::Episode)
 }
 

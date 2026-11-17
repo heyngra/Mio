@@ -3,7 +3,8 @@ use std::path::Path;
 
 use crate::media::{FileEntry, MediaKey};
 use crate::parse::{
-    EpisodeNumber, Kind, ParsedName, SUBTITLE_EXTENSIONS, VIDEO_EXTENSIONS, parse_filename,
+    EpisodeNumber, Kind, ParsedName, SUBTITLE_EXTENSIONS, VIDEO_EXTENSIONS, leads_with_episode,
+    parse_filename,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -83,6 +84,9 @@ pub fn build_library(files: impl IntoIterator<Item = FileEntry>) -> Library {
             |name| name.to_string_lossy().into_owned(),
         );
         let mut parsed = parse_filename(&name);
+        if is_opening_or_ending(&parsed, &name) {
+            continue;
+        }
         title_from_folders(&file.path, &mut parsed);
         let mut key = series_key(&parsed.title);
         if key.is_empty() {
@@ -109,6 +113,31 @@ pub fn build_library(files: impl IntoIterator<Item = FileEntry>) -> Library {
         .collect();
     series.sort_by_cached_key(|s| (s.title.to_lowercase(), s.title.clone(), s.key.clone()));
     Library { series }
+}
+
+pub fn in_extras_folder(path: &Path) -> bool {
+    path.ancestors().skip(1).take(3).any(|folder| {
+        folder
+            .file_name()
+            .is_some_and(|name| crate::batch::is_extra_folder(&name.to_string_lossy()))
+    })
+}
+
+pub fn is_opening_or_ending(parsed: &ParsedName, name: &str) -> bool {
+    if let Kind::Special(label) = &parsed.kind
+        && matches!(label.as_str(), "NCOP" | "NCED" | "OP" | "ED")
+    {
+        return true;
+    }
+    name.split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|word| {
+            let word = word.to_ascii_lowercase();
+            word == "creditless"
+                || ["ncop", "nced"].iter().any(|nc| {
+                    word.strip_prefix(nc)
+                        .is_some_and(|n| n.chars().all(|c| c.is_ascii_digit()))
+                })
+        })
 }
 
 pub fn meaningful_title(title: &str) -> bool {
@@ -143,14 +172,25 @@ fn season_folder(name: &str) -> Option<Option<u32>> {
 }
 
 fn title_from_folders(path: &Path, parsed: &mut ParsedName) {
-    if meaningful_title(&parsed.title) {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let led = leads_with_episode(&name);
+    let titled = meaningful_title(&parsed.title) && !led;
+    if titled && !matches!(parsed.kind, Kind::Special(_)) {
         return;
     }
+    if led && parsed.episode.is_none() {
+        parsed.kind = Kind::Special("SPECIAL".to_string());
+    }
+    let mut extras = false;
     for folder in path.ancestors().skip(1).take(3) {
         let Some(name) = folder.file_name().map(|n| n.to_string_lossy().into_owned()) else {
             return;
         };
         if let Some(season) = season_folder(&name) {
+            extras |= season.is_none();
             if parsed.season.is_none() {
                 parsed.season = season;
             }
@@ -158,6 +198,9 @@ fn title_from_folders(path: &Path, parsed: &mut ParsedName) {
         }
         let folder = parse_filename(&name);
         if meaningful_title(&folder.title) {
+            if titled && !extras && !starts_with_title(&parsed.title, &folder.title) {
+                return;
+            }
             if parsed.episode.is_none()
                 && let Ok(number) = parsed.title.trim().parse::<u32>()
                 && number < 10_000
@@ -173,6 +216,13 @@ fn title_from_folders(path: &Path, parsed: &mut ParsedName) {
         }
         return;
     }
+}
+
+fn starts_with_title(title: &str, lead: &str) -> bool {
+    let (title, lead) = (series_key(title), series_key(lead));
+    title
+        .strip_prefix(&lead)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
 }
 
 fn slot(episode: &Episode) -> Option<(u32, String, u32)> {
@@ -458,11 +508,87 @@ mod tests {
                 "Show - 01.mkv",
                 "Show - 02.mkv",
                 "Show S02E01.mkv",
-                "Show - NCED1.mkv",
-                "Show - NCOP1.mkv",
                 "Show - OVA.mkv",
             ]
         );
+    }
+
+    #[test]
+    fn files_named_by_episode_take_the_folder_title() {
+        let dir = "/m/Link Click S01+OVA 1080p BDRip 10 bits DD+ x265-EMBER";
+        let lib = build_library([
+            file(&format!("{dir}/S01E10-Trap [16B58C1B].mkv")),
+            file(&format!("{dir}/S01E02-Secret Recipe [F2ED8987].mkv")),
+            file(&format!("{dir}/S01E01-Emma [014B80C6].mkv")),
+            file(&format!(
+                "{dir}/S01E5.5 [OVA]-Marrying by Contesting [E4123DA3].mkv"
+            )),
+        ]);
+        assert_eq!(lib.series.len(), 1);
+        assert_eq!(lib.series[0].title, "Link Click");
+        let half = lib.series[0]
+            .episodes
+            .iter()
+            .find(|e| e.parsed.episode.is_none())
+            .expect("the half episode stays in the show");
+        assert_eq!(half.parsed.kind, Kind::Special("SPECIAL".to_string()));
+        assert_eq!(half.parsed.season, Some(1));
+    }
+
+    #[test]
+    fn specials_in_a_show_folder_join_the_show() {
+        let show = "/m/anime/Yamada-kun to 7-nin no Majo";
+        let lib = build_library([
+            file(&format!(
+                "{show}/[DB]Yamada-kun to 7-nin no Majo_-_01_(10bit_BD1080p_x265).mkv"
+            )),
+            file(&format!(
+                "{show}/Extras/[DB]Yamada-kun to 7-nin no Majo Mou Hitotsu no Suzaku-sai_-_OVA01_(10bit_DVD576p_x265).mkv"
+            )),
+            file(&format!(
+                "{show}/Extras/[DB]Yankee-kun na Yamada-kun to Megane-chan to Majo_-_SP_(10bit_BD1080p_x265).mkv"
+            )),
+            file("/m/anime/Other Show - OVA.mkv"),
+        ]);
+        let titles: Vec<_> = lib.series.iter().map(|s| s.title.as_str()).collect();
+        assert_eq!(titles, ["Other Show", "Yamada-kun to 7-nin no Majo"]);
+        assert_eq!(lib.series[1].episodes.len(), 3);
+    }
+
+    #[test]
+    fn extras_folders_are_told_apart() {
+        assert!(in_extras_folder(Path::new(
+            "/m/Show/Extras/[DB]Show_-_SP.mkv"
+        )));
+        assert!(in_extras_folder(Path::new(
+            "/m/Show/Specials/OVA/Show - 01.mkv"
+        )));
+        assert!(!in_extras_folder(Path::new(
+            "/m/Show/Season 1/Show - 01.mkv"
+        )));
+        assert!(!in_extras_folder(Path::new("/m/Extras Show/Show - 01.mkv")));
+    }
+
+    #[test]
+    fn openings_and_endings_are_not_episodes() {
+        let lib = build_library([
+            file("/m/Show/Extras/[DB]Show_-_NCED_(10bit_BD1080p_x265).mkv"),
+            file("/m/Show/Extras/[DB]Show_-_NCOP_(10bit_BD1080p_x265).mkv"),
+            file("/m/Show/Extras/[DB]Show Mou Hitotsu_-_OVA01_(10bit_DVD576p_x265).mkv"),
+            file("/m/Show/[G] Show - OP2.mkv"),
+            file("/m/Show/[G] Show - ED1.mkv"),
+            file("/m/Show/[G] Show Creditless Opening.mkv"),
+            file("/m/Show/[G] Show - 01.mkv"),
+            file("/m/Show/[G] Edo - 01.mkv"),
+        ]);
+        let all: Vec<String> = lib.series.iter().flat_map(names).collect();
+        assert_eq!(
+            all.iter()
+                .filter(|n| !n.contains("OVA01"))
+                .collect::<Vec<_>>(),
+            ["[G] Edo - 01.mkv", "[G] Show - 01.mkv"]
+        );
+        assert!(all.iter().any(|n| n.contains("OVA01")));
     }
 
     #[test]

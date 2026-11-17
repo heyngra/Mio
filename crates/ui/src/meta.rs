@@ -6,9 +6,10 @@ use std::time::{Duration, Instant};
 use crate::art_cache::ArtCache;
 use crate::rematch::{self, Choice};
 use mio_anilist::matching::{self, Candidate};
+use mio_anilist::specials;
 use mio_anilist::{ArtKind, Ask, EpisodeInfo, Event, Query, Service, Show, match_key, queries};
 use mio_core::library::{Episode, Library, Series, series_key};
-use mio_core::parse::{Kind, parse_filename};
+use mio_core::parse::{Kind, episode_name, half_episode, parse_filename};
 use mio_store::WatchRecord;
 use slint::Image;
 
@@ -16,6 +17,7 @@ pub(crate) const ART_BUDGET: usize = 64 << 20;
 pub(crate) const ART_IN_VIEW: Duration = Duration::from_secs(10);
 const ART_AGAIN: Duration = Duration::from_secs(60);
 const PREQUEL_STEPS: usize = 8;
+const SPECIAL_ENTRIES: usize = 12;
 
 #[derive(Default)]
 pub struct Meta {
@@ -341,11 +343,62 @@ impl Meta {
     }
 
     fn episode_part(&self, series: &Series, episode: &Episode) -> Option<(i64, u32)> {
-        let (Kind::Episode, Some(number)) = (&episode.parsed.kind, &episode.parsed.episode) else {
+        let season = episode.parsed.season.unwrap_or(1).max(1);
+        match (&episode.parsed.kind, &episode.parsed.episode) {
+            (Kind::Episode, Some(number)) => {
+                self.part(piece_of(&series.key).0, season, number.number)
+            }
+            (Kind::Special(_), _) => {
+                let placed = self.special_part(series, episode)?;
+                let clash = series.episodes.iter().any(|other| {
+                    other.file.path != episode.file.path
+                        && matches!(other.parsed.kind, Kind::Special(_))
+                        && self.special_part(series, other) == Some(placed)
+                });
+                (!clash).then_some(placed)
+            }
+            (Kind::Episode, None) => None,
+        }
+    }
+
+    fn special_part(&self, series: &Series, episode: &Episode) -> Option<(i64, u32)> {
+        let Kind::Special(label) = &episode.parsed.kind else {
             return None;
         };
         let season = episode.parsed.season.unwrap_or(1).max(1);
-        self.part(piece_of(&series.key).0, season, number.number)
+        let main = self.season_show(piece_of(&series.key).0, season)?.id;
+        let main = self.known_in_full(main)?;
+        let mut entries = Vec::new();
+        let mut pending = false;
+        for related in main
+            .related
+            .iter()
+            .filter(|r| specials::holds_specials(&r.relation) && r.show.id > 0)
+            .take(SPECIAL_ENTRIES)
+        {
+            match self.known_in_full(related.show.id) {
+                Some(show) => entries.push((related.relation.as_str(), show)),
+                None => pending = true,
+            }
+        }
+        if pending {
+            return None;
+        }
+        let file = episode
+            .file
+            .path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let half = half_episode(&file);
+        let name = episode_name(&file, &series.title);
+        let special = specials::Special {
+            label,
+            number: episode.parsed.episode.as_ref().map(|n| n.number),
+            half: half.as_deref(),
+            name: name.as_deref(),
+        };
+        specials::place(&special, &entries)
     }
 
     pub fn entry_number(&self, series: &Series, episode: &Episode) -> Option<u32> {
@@ -1059,6 +1112,110 @@ mod tests {
             ..episodes
         }))));
         assert_eq!(meta.by_id(7).unwrap().episode(1).unwrap().title, "Arrival");
+    }
+
+    fn link_click() -> Library {
+        let dir = "D:/anime/Link Click S01+OVA 1080p BDRip 10 bits DD+ x265-EMBER";
+        build_library(
+            [
+                "S01E01-Emma [014B80C6].mkv",
+                "S01E05-Hidden Secrets [0A1B2C3D].mkv",
+                "S01E5.5 [OVA]-Marrying by Contesting [E4123DA3].mkv",
+                "S01E06-Gifts [1A2B3C4D].mkv",
+            ]
+            .into_iter()
+            .map(|n| FileEntry {
+                path: PathBuf::from(format!("{dir}/{n}")),
+                size: 1,
+                modified: 0,
+            }),
+        )
+    }
+
+    fn side_story(id: i64, titles: &[&str]) -> mio_anilist::Related {
+        mio_anilist::Related {
+            relation: "SIDE_STORY".into(),
+            show: Show {
+                id,
+                romaji: titles[0].into(),
+                synonyms: titles[1..].iter().map(|t| t.to_string()).collect(),
+                format: "ONA".into(),
+                episodes: Some(1),
+                full: true,
+                ..Show::default()
+            },
+        }
+    }
+
+    #[test]
+    fn a_special_takes_the_related_entry_it_fits_once_all_are_known() {
+        let library = link_click();
+        let series = &library.series[0];
+        let half = series
+            .episodes
+            .iter()
+            .find(|e| matches!(e.parsed.kind, Kind::Special(_)))
+            .unwrap();
+        let mut meta = Meta::default();
+        meta.lookup(&library);
+        let mut main = Show::clone(&show(1, "Link Click"));
+        main.episodes = Some(11);
+        meta.apply(Event::Matched(vec![(
+            "link click#1".into(),
+            Some(Arc::new(main.clone())),
+        )]));
+        assert_eq!(meta.episode_key(series, half), None);
+        let fitting = side_story(
+            136145,
+            &[
+                "LINK CLICK Episode 5.5",
+                "LINK CLICK: Marrying by Contesting",
+            ],
+        );
+        let other = side_story(138260, &["LINK CLICK Special"]);
+        main.full = true;
+        main.related = vec![fitting.clone(), other.clone()];
+        meta.apply(Event::Updated(Arc::new(main)));
+        meta.apply(Event::Updated(Arc::new(fitting.show)));
+        assert_eq!(meta.episode_key(series, half), None);
+        meta.apply(Event::Updated(Arc::new(other.show)));
+        let al = mio_core::media::MediaKey::al;
+        assert_eq!(meta.episode_key(series, half), Some(al(136145, 1)));
+        assert_eq!(meta.episode(series, half).unwrap().0.id, 136145);
+        let split = meta.split(&library);
+        assert_eq!(split.series.len(), 2);
+        assert_eq!(meta.local_series(&split, 136145), Some(1));
+        let regular: Vec<_> = split.series[0]
+            .episodes
+            .iter()
+            .map(|e| meta.episode_key(&split.series[0], e))
+            .collect();
+        assert_eq!(regular, [Some(al(1, 1)), Some(al(1, 5)), Some(al(1, 6))]);
+    }
+
+    #[test]
+    fn a_special_that_fits_no_related_entry_stays_with_the_show_unsynced() {
+        let library = link_click();
+        let series = &library.series[0];
+        let mut meta = Meta::default();
+        meta.lookup(&library);
+        let mut main = Show::clone(&show(1, "Link Click"));
+        main.full = true;
+        main.related = vec![side_story(138260, &["LINK CLICK Special"])];
+        let other = main.related[0].show.clone();
+        meta.apply(Event::Matched(vec![(
+            "link click#1".into(),
+            Some(Arc::new(main)),
+        )]));
+        meta.apply(Event::Updated(Arc::new(other)));
+        let half = series
+            .episodes
+            .iter()
+            .find(|e| matches!(e.parsed.kind, Kind::Special(_)))
+            .unwrap();
+        assert_eq!(meta.episode_key(series, half), None);
+        assert_eq!(meta.episode(series, half).unwrap().0.id, 1);
+        assert_eq!(meta.split(&library).series.len(), 1);
     }
 
     fn movies() -> Library {
