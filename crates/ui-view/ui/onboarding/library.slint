@@ -27,24 +27,16 @@ component LibraryRow inherits Rectangle {
             root.toggled();
         }
     }
-    Rectangle {
+    Icon {
         x: root.data.folder ? 52px : 18px;
-        y: 12px;
-        width: 40px;
-        height: 40px;
-        border-radius: Theme.r-small;
-        background: root.data.checked ? Theme.accent-soft : transparent;
-        Icon {
-            x: 10px;
-            y: 10px;
-            source: root.data.folder ? Icons.folder : Icons.hard-drive;
-            tint: root.data.checked ? Theme.accent : Theme.dim;
-            size: 20px;
-        }
+        y: 22px;
+        source: root.data.folder ? Icons.folder : Icons.hard-drive;
+        tint: root.data.checked ? Theme.accent : Theme.dim;
+        size: 20px;
     }
     VerticalLayout {
-        x: root.data.folder ? 108px : 74px;
-        width: parent.width - self.x - 76px;
+        x: root.data.folder ? 88px : 54px;
+        width: parent.width - self.x - 44px;
         height: parent.height;
         alignment: center;
         spacing: 2px;
@@ -67,11 +59,11 @@ component LibraryRow inherits Rectangle {
         }
     }
     Rectangle {
-        x: parent.width - 58px;
+        x: parent.width - 28px;
         y: 18px;
         width: 28px;
         height: 28px;
-        border-radius: 9px;
+        border-radius: 8px;
         background: root.data.checked ? Theme.accent : transparent;
         border-width: root.data.checked ? 0px : 2px;
         border-color: Theme.faint;
@@ -108,14 +100,13 @@ export component LibraryStep inherits OnboardingFrame {
     callback next-clicked();
     private property <int> room: max(2, floor((root.height - 470px) / 64px));
     private property <int> shown: root.everything ? 0 : min(root.rows.length, root.room);
-    private property <length> list-h: root.shown > 0 ? root.shown * 64px + 1.6px + 14px : 0px;
+    private property <length> list-h: root.shown > 0 ? root.shown * 64px + 14px : 0px;
     panel-height: 40.5px + 20px + 49.6px + root.list-h + 26px + 52px + 73.6px;
     Text {
         text: @tr("Library");
         color: Theme.text;
         font-size: Theme.font-title;
-        font-weight: 800;
-        letter-spacing: -0.6px;
+        font-weight: 700;
         height: 40.5px;
         vertical-alignment: center;
     }
@@ -151,16 +142,11 @@ export component LibraryStep inherits OnboardingFrame {
         height: root.list-h;
         padding-top: 14px;
         Rectangle {
-            background: Theme.surface-2;
-            border-radius: 18px;
-            border-width: 0.8px;
-            border-color: Theme.line;
-            clip: true;
             list := Flickable {
-                x: 0.8px;
-                y: 0.8px;
-                width: parent.width - 1.6px;
-                height: parent.height - 1.6px;
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
                 content-height: root.rows.length * 64px;
                 for row[i] in root.rows: LibraryRow {
                     y: i * 64px;

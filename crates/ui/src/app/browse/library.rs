@@ -159,10 +159,11 @@ impl App {
         }
         let genres = self.library_view.genres();
         if genres.is_empty() {
-            self.push_toast(
-                crate::overlays::Toast::new(Kind::Info, "tag", "No genres yet")
-                    .body("They come from AniList once Mio is online."),
-            );
+            self.push_toast(crate::overlays::Toast::new(
+                Kind::Info,
+                "tag",
+                "No genres yet",
+            ));
             return;
         }
         self.open_picker(Pick::LibraryGenre, "Genre", genres, 0);

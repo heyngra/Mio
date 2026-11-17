@@ -57,13 +57,13 @@ pub(super) fn groups_of(
             }
             vec![
                 ("", vec![Item::Theme]),
-                ("DISPLAY", display),
-                ("NIGHT LIGHT", night),
-                ("DATE AND TIME", vec![Item::Timezone]),
+                ("Display", display),
+                ("Night light", night),
+                ("Date and time", vec![Item::Timezone, Item::Clock24h]),
             ]
         }
         Category::Subtitles => vec![(
-            "DEFAULTS",
+            "Defaults",
             vec![
                 Item::Subtitles,
                 Item::SubSize,
@@ -78,15 +78,15 @@ pub(super) fn groups_of(
             ("Output", (0..outputs).map(Item::Output).collect()),
             ("Bluetooth", bt_header),
             (
-                "PAIRED",
+                "Paired",
                 bt.map_or_else(Vec::new, |(p, _)| (0..p).map(Item::BtPaired).collect()),
             ),
             (
-                "AVAILABLE",
+                "Available",
                 bt.map_or_else(Vec::new, |(_, f)| (0..f).map(Item::BtFound).collect()),
             ),
             (
-                "PLAYBACK",
+                "Playback",
                 vec![
                     Item::PauseOnDisconnect,
                     Item::VolumeStep,
@@ -117,7 +117,7 @@ pub(super) fn groups_of(
                     .collect(),
             ),
             (
-                "ETHERNET",
+                "Ethernet",
                 if has_ethernet {
                     vec![Item::Wired]
                 } else {
@@ -140,7 +140,7 @@ pub(super) fn groups_of(
         Category::Input => vec![
             ("", vec![Item::Keyboard]),
             (
-                "GAMEPADS",
+                "Gamepads",
                 if gamepads == 0 {
                     vec![Item::NoGamepad]
                 } else {
@@ -155,7 +155,7 @@ pub(super) fn groups_of(
                     .chain((bt.is_some() || !bt_missing).then_some(Item::PadScan))
                     .collect(),
             ),
-            ("AVAILABLE", (0..pads.1).map(Item::PadFound).collect()),
+            ("Available", (0..pads.1).map(Item::PadFound).collect()),
         ],
         Category::About => vec![
             (
@@ -179,33 +179,30 @@ pub(super) fn groups_of(
                 },
             ),
             (
-                "PAIRED",
+                "Paired",
                 (0..dev.unwrap_or(0)).map(Item::DevPaired).collect(),
             ),
         ],
         Category::Extensions => vec![
             ("", vec![Item::CheckUpdates, Item::AddRepository]),
             (
-                "TORRENT SOURCES · SHIRU AND HAYASE FORMAT",
+                "Torrent sources",
                 (0..extensions.0).map(Item::Extension).collect(),
             ),
             (
-                "REPOSITORIES",
+                "Repositories",
                 (0..extensions.1).map(Item::Repository).collect(),
             ),
         ],
         Category::Torrents => vec![
-            ("MEMORY", vec![Item::TorrentMemory, Item::TorrentKeepBack]),
-            (
-                "UPLOAD",
-                vec![Item::TorrentUpload, Item::TorrentUploadLimit],
-            ),
-            ("HISTORY", vec![Item::TorrentHistory, Item::TorrentClear]),
+            ("", vec![Item::TorrentMemory, Item::TorrentKeepBack]),
+            ("", vec![Item::TorrentUpload, Item::TorrentUploadLimit]),
+            ("", vec![Item::TorrentHistory, Item::TorrentClear]),
         ],
         Category::Accounts => vec![
             ("", vec![Item::Account(0), Item::Account(1)]),
             (
-                "SYNC",
+                "Sync",
                 vec![
                     Item::SyncPrimary,
                     Item::MarkWatched,
@@ -216,7 +213,7 @@ pub(super) fn groups_of(
         ],
         Category::Player => vec![
             (
-                "PLAYBACK",
+                "",
                 vec![
                     Item::DefaultSpeed,
                     Item::OpenEpisode,
@@ -224,15 +221,9 @@ pub(super) fn groups_of(
                     Item::Countdown,
                 ],
             ),
-            (
-                "LANGUAGE",
-                vec![Item::AudioLanguage, Item::SubtitleLanguage],
-            ),
-            (
-                "SKIPPING",
-                vec![Item::AutoSkip, Item::AniSkip, Item::GuessChapters],
-            ),
-            ("BATTERY", vec![Item::LowBatteryThumbs]),
+            ("", vec![Item::AudioLanguage, Item::SubtitleLanguage]),
+            ("", vec![Item::AutoSkip, Item::AniSkip, Item::GuessChapters]),
+            ("", vec![Item::LowBatteryThumbs]),
         ],
         Category::Updates => Vec::new(),
     }
@@ -263,7 +254,7 @@ fn device_row(row: PageRow, item: Item, device: &BtDevice, confirm: bool) -> Pag
             title: "Audio delay".into(),
             sub: device
                 .latency_ms
-                .map_or_else(String::new, |ms| format!("Detected {ms} ms · compensated")),
+                .map_or_else(String::new, |ms| format!("Detected {ms} ms")),
             value: format!("{} ms", device.delay_ms),
             chevron: true,
             ..row
@@ -383,7 +374,7 @@ impl SettingsState {
 
     pub(super) fn groups(&self) -> Vec<(&'static str, Vec<Item>)> {
         if self.licences && self.category() == Category::About {
-            return vec![("LICENCES", (0..LICENCES.len()).map(Item::Licence).collect())];
+            return vec![("Licences", (0..LICENCES.len()).map(Item::Licence).collect())];
         }
         if self.category() == Category::Updates {
             return self.update_groups();
@@ -391,13 +382,13 @@ impl SettingsState {
         if self.device.is_some() && self.category() == Category::Sound {
             return vec![
                 (
-                    "BUTTONS",
+                    "Buttons",
                     std::iter::once(Item::DevButtons)
                         .chain((0..3).map(Item::DevButton))
                         .collect(),
                 ),
-                ("SOUND", vec![Item::DevDelay, Item::DevVolume]),
-                ("DEVICE", vec![Item::DevConnect, Item::DevForget]),
+                ("Sound", vec![Item::DevDelay, Item::DevVolume]),
+                ("Device", vec![Item::DevConnect, Item::DevForget]),
             ];
         }
         groups_of(
@@ -440,9 +431,9 @@ impl SettingsState {
             .map(Item::Update)
             .collect();
         if buttons.is_empty() {
-            vec![("THIS STICK", stick)]
+            vec![("This stick", stick)]
         } else {
-            vec![("", buttons), ("THIS STICK", stick)]
+            vec![("", buttons), ("This stick", stick)]
         }
     }
 
@@ -510,7 +501,6 @@ impl SettingsState {
                     Item::Update(button) => {
                         if let Some(header) = page.update.as_mut() {
                             *match button {
-                                UpdateButton::Later => &mut header.later,
                                 UpdateButton::Main => &mut header.main,
                                 UpdateButton::Notes => &mut header.notes,
                             } = Some(id);
@@ -551,7 +541,6 @@ impl SettingsState {
             Item::Scale => PageRow {
                 icon: "scaling",
                 title: "Interface size".into(),
-                sub: view.panel.into(),
                 value: scale_text(view.prefs.scale, view.scale),
                 chevron: true,
                 ..row
@@ -615,6 +604,12 @@ impl SettingsState {
                 icon: "moon",
                 title: "Dim when idle".into(),
                 switch: Some(view.prefs.dim_idle),
+                ..row
+            },
+            Item::Clock24h => PageRow {
+                icon: "clock",
+                title: "24-hour clock".into(),
+                switch: Some(view.prefs.clock_24h),
                 ..row
             },
             Item::ReduceMotion => PageRow {
@@ -722,7 +717,6 @@ impl SettingsState {
             Item::BtMissing => PageRow {
                 icon: "bluetooth-off",
                 title: "Bluetooth firmware missing for this adapter".into(),
-                sub: view.bluetooth.firmware_missing.clone(),
                 ..row
             },
             Item::DevButtons
@@ -847,7 +841,7 @@ impl SettingsState {
                     return row;
                 };
                 let sub = if network.connected {
-                    view.wifi_link
+                    ""
                 } else if network.enterprise {
                     crate::wifi_screen::NOT_SUPPORTED
                 } else if network.known {
@@ -880,7 +874,7 @@ impl SettingsState {
                     icon: "shield-check",
                     accent: active,
                     title: format!(
-                        "WireGuard \u{b7} {}",
+                        "WireGuard, {}",
                         view.vpn.names.get(i).map_or("", String::as_str)
                     ),
                     sub: if active {
@@ -1200,12 +1194,7 @@ impl SettingsState {
             },
             Item::CheckUpdates | Item::AddRepository => row,
             Item::Extension(i) => match view.extensions.get(i) {
-                Some(source) => {
-                    let same = view.extensions[..i]
-                        .iter()
-                        .any(|s| s.repository == source.repository);
-                    ext_page::source_row(id, source, same)
-                }
+                Some(source) => ext_page::source_row(id, source),
                 None => row,
             },
             Item::Repository(i) => match view.repositories.get(i) {

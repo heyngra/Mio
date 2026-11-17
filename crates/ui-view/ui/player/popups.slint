@@ -12,11 +12,10 @@ component OnVideoPopup inherits PopupSheet {
     scrim: false;
     card-x: root.anchor < 0px ? root.width - root.card-w - 196px : clamp(root.anchor - root.card-w / 2, 16px, root.width - root.card-w - 16px);
     card-y: root.height - root.card-h - 118px - Player.hint-room;
-    card-radius: 24px;
+    card-radius: 16px;
     card-blur: 60px;
     card-offset-y: 24px;
     card-background: #101116f2;
-    card-border: #ffffff1f;
     dismiss => {
         Player.popup-close();
     }
@@ -33,7 +32,7 @@ component PresetChip inherits Rectangle {
     Text {
         text: root.text;
         color: root.on ? #000000 : #ffffff;
-        font-size: 15px;
+        font-size: Theme.font;
         font-weight: 700;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -65,9 +64,8 @@ export component SpeedPopup inherits OnVideoPopup {
         height: 46px;
         text: Player.speed;
         color: #ffffff;
-        font-size: 34px;
-        font-weight: 800;
-        letter-spacing: -0.5px;
+        font-size: Theme.font-title;
+        font-weight: 700;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -130,7 +128,7 @@ export component SpeedPopup inherits OnVideoPopup {
         height: 16px;
         text: Player.speed-low;
         color: #ffffff80;
-        font-size: 12px;
+        font-size: Theme.font-small;
         font-weight: 600;
     }
     Text {
@@ -140,7 +138,7 @@ export component SpeedPopup inherits OnVideoPopup {
         height: 16px;
         text: Player.speed-high;
         color: #ffffff80;
-        font-size: 12px;
+        font-size: Theme.font-small;
         font-weight: 600;
     }
     HorizontalLayout {
@@ -172,11 +170,10 @@ export component SleepPopup inherits OnVideoPopup {
         x: 22px;
         y: 18px;
         height: 18px;
-        text: @tr("SLEEP TIMER");
+        text: @tr("Sleep timer");
         color: #ffffff90;
-        font-size: 13px;
+        font-size: Theme.font-small;
         font-weight: 700;
-        letter-spacing: 0.4px;
         vertical-alignment: center;
     }
     for row[i] in Player.sleep-rows: Rectangle {
@@ -227,41 +224,34 @@ export component SleepPopup inherits OnVideoPopup {
 export component SleepCard inherits PopupSheet {
     private property <length> pad: 30px;
     card-w: 460px;
-    card-h: 341px;
-    card-radius: 24px;
+    card-h: 308px;
+    card-radius: 16px;
     card-blur: 60px;
     card-offset-y: 24px;
     card-background: #101116f2;
-    card-border: #ffffff1f;
     background: #000000a8;
-    Rectangle {
+    Icon {
         x: (root.card-w - self.width) / 2;
         y: root.pad;
-        width: 72px;
-        height: 72px;
-        border-radius: 24px;
-        background: #ffffff1a;
-        Icon {
-            source: Icons.moon;
-            tint: #ffffff;
-            size: 36px;
-        }
+        source: Icons.moon;
+        tint: #ffffff;
+        size: 36px;
     }
     Text {
         x: 0px;
-        y: 120px;
+        y: 84px;
         width: root.card-w;
         height: 32px;
         text: @tr("Going to sleep");
         color: #ffffff;
         font-size: 24px;
-        font-weight: 800;
+        font-weight: 700;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
     Text {
         x: root.pad;
-        y: 160px;
+        y: 124px;
         width: root.card-w - 2 * root.pad;
         height: 22px;
         text: Player.sleep-note;
@@ -273,7 +263,7 @@ export component SleepCard inherits PopupSheet {
     }
     Rectangle {
         x: root.pad;
-        y: 204px;
+        y: 168px;
         width: root.card-w - 2 * root.pad;
         height: 6px;
         border-radius: 3px;
@@ -287,7 +277,7 @@ export component SleepCard inherits PopupSheet {
     }
     Text {
         x: 0px;
-        y: 218px;
+        y: 182px;
         width: root.card-w;
         height: 19px;
         text: @tr("{} s", Player.sleep-seconds);
@@ -299,7 +289,7 @@ export component SleepCard inherits PopupSheet {
     }
     HorizontalLayout {
         x: root.pad;
-        y: 259px;
+        y: 223px;
         width: root.card-w - 2 * root.pad;
         height: Theme.button-h;
         spacing: 12px;

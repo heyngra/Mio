@@ -440,7 +440,7 @@ pub fn watch_tag(path: &Path, store: &dyn Store) -> (String, String) {
 pub fn quality_tag(info: &MediaInfo) -> String {
     let codec = info.video.as_deref().map(crate::tracks::video_codec_name);
     match (info.height, codec) {
-        (Some(height), Some(codec)) => format!("{height}p · {codec}"),
+        (Some(height), Some(codec)) => format!("{height}p, {codec}"),
         (Some(height), None) => format!("{height}p"),
         (None, Some(codec)) => codec,
         (None, None) => String::new(),
@@ -451,7 +451,7 @@ pub fn languages_tag(info: &MediaInfo) -> String {
     let audio = short_languages(&info.audio);
     let subs = short_languages(&info.subs);
     match (audio.is_empty(), subs.is_empty()) {
-        (false, false) => format!("{audio} · {subs} subs"),
+        (false, false) => format!("{audio}, {subs} subs"),
         (false, true) => audio,
         (true, false) => format!("{subs} subs"),
         (true, true) => String::new(),
@@ -506,13 +506,51 @@ pub fn video_meta(entry: &DirEntry, info: Option<&MediaInfo>) -> String {
             parts.push(format!("{subs} subs"));
         }
     }
-    parts.join(" · ")
+    parts.join(", ")
+}
+
+pub fn folder_location(places: &[Place], folder: &Path) -> String {
+    let Some(parent) = folder.parent() else {
+        return String::new();
+    };
+    let Some(drive) = places
+        .iter()
+        .filter(|p| p.path != folder && parent.starts_with(&p.path))
+        .max_by_key(|p| p.path.components().count())
+    else {
+        return String::new();
+    };
+    let mut parts = vec![drive.name.clone()];
+    if let Ok(tail) = parent.strip_prefix(&drive.path) {
+        parts.extend(
+            tail.components()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned()),
+        );
+    }
+    parts.join(" \u{203a} ")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use mio_store::MemoryStore;
+
+    #[test]
+    fn a_folder_location_names_its_drive_and_parent_folders() {
+        let places = vec![place("Windows (C:)", "/run/mio/mnt/nvme0n1p3")];
+        assert_eq!(
+            folder_location(
+                &places,
+                Path::new("/run/mio/mnt/nvme0n1p3/Users/Lenovo/Desktop/anime")
+            ),
+            "Windows (C:) \u{203a} Users \u{203a} Lenovo \u{203a} Desktop"
+        );
+        assert_eq!(
+            folder_location(&places, Path::new("/run/mio/mnt/nvme0n1p3/anime")),
+            "Windows (C:)"
+        );
+        assert_eq!(folder_location(&places, Path::new("/home/anime")), "");
+    }
 
     fn place(name: &str, path: &str) -> Place {
         Place {
@@ -835,7 +873,7 @@ mod tests {
             files: 0,
             folders: 0,
         };
-        assert_eq!(video_meta(&entry, None), "E3 · 1.4 GB");
+        assert_eq!(video_meta(&entry, None), "E3, 1.4 GB");
         let info = MediaInfo {
             duration: Some(1450.0),
             video: Some("hevc".into()),
@@ -845,10 +883,10 @@ mod tests {
         };
         assert_eq!(
             video_meta(&entry, Some(&info)),
-            "E3 · 24:10 · 1.4 GB · HEVC · JA · EN subs"
+            "E3, 24:10, 1.4 GB, HEVC, JA, EN subs"
         );
-        assert_eq!(quality_tag(&info), "1080p · HEVC");
-        assert_eq!(languages_tag(&info), "JA · EN subs");
+        assert_eq!(quality_tag(&info), "1080p, HEVC");
+        assert_eq!(languages_tag(&info), "JA, EN subs");
     }
 
     #[test]

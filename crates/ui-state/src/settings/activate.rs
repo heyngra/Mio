@@ -31,6 +31,10 @@ impl SettingsState {
                 prefs.reduce_motion = !prefs.reduce_motion;
                 Some(Outcome::PrefsChanged)
             }
+            Item::Clock24h => {
+                prefs.clock_24h = !prefs.clock_24h;
+                Some(Outcome::PrefsChanged)
+            }
             Item::TitleLanguage => {
                 prefs.titles = crate::prefs::cycle(
                     &mio_anilist::TitleLanguage::ALL,
@@ -213,6 +217,10 @@ impl SettingsState {
             }
             Some(Item::ReduceMotion) => {
                 prefs.reduce_motion = delta > 0;
+                Adjusted::Prefs
+            }
+            Some(Item::Clock24h) => {
+                prefs.clock_24h = delta > 0;
                 Adjusted::Prefs
             }
             Some(Item::Volume) => {

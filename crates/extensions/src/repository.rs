@@ -41,8 +41,7 @@ mod tests {
 
     #[test]
     fn names_and_addresses_of_the_common_links() {
-        let hayase =
-            "https://example.org/u/Hayase-Extensions/raw/branch/main/index.json";
+        let hayase = "https://example.org/u/Hayase-Extensions/raw/branch/main/index.json";
         assert_eq!(name(hayase), "Hayase-Extensions");
         assert_eq!(
             address(hayase),

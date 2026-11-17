@@ -63,7 +63,7 @@ pub fn hours() -> impl Iterator<Item = u16> {
 }
 
 pub fn hours_text(minute: u16) -> String {
-    format!("{:02}:{:02}", minute / 60, minute % 60)
+    crate::fmt::clock(u32::from(minute / 60), u32::from(minute % 60))
 }
 
 impl NightLight {

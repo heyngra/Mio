@@ -169,7 +169,7 @@ impl App {
         g.set_list_bottom(ModelRc::new(VecModel::from(
             bottom.into_iter().map(chip).collect::<Vec<_>>(),
         )));
-        g.set_list_title(if account { "MY LIST" } else { "HISTORY" }.into());
+        g.set_list_title(if account { "My list" } else { "History" }.into());
         g.set_show_label(match self.search_result_count() {
             Some(1) => "Show 1 result".into(),
             Some(n) => format!("Show {n} results").into(),

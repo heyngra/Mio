@@ -18,7 +18,6 @@ component ListRow inherits Rectangle {
         color: Theme.dim;
         font-size: Theme.font-small;
         font-weight: 700;
-        letter-spacing: 0.3px;
     }
     if root.data.kind == 2: ThemeCards {
         swatches: Theme.swatches;
@@ -28,10 +27,10 @@ component ListRow inherits Rectangle {
     }
     if root.data.kind == 0: Rectangle {
         background: root.selected && Focus.visible ? Theme.accent-soft : area.has-hover ? Theme.surface-2 : Theme.surface;
-        border-radius: root.data.corners == 3 ? 18px : 0px;
+        border-radius: root.data.corners == 3 ? 14px : 0px;
         if root.data.corners == 1 || root.data.corners == 3: Rectangle {
             height: parent.height / 2 + 9px;
-            border-radius: 18px;
+            border-radius: 14px;
             background: parent.background;
         }
         if root.data.corners == 1 || root.data.corners == 3: Rectangle {
@@ -42,7 +41,7 @@ component ListRow inherits Rectangle {
         if root.data.corners == 2 || root.data.corners == 3: Rectangle {
             y: parent.height / 2 - 9px;
             height: parent.height / 2 + 9px;
-            border-radius: 18px;
+            border-radius: 14px;
             background: parent.background;
         }
         if root.data.corners == 2 || root.data.corners == 3: Rectangle {
@@ -55,17 +54,11 @@ component ListRow inherits Rectangle {
             spacing: 16px;
             alignment: stretch;
             if root.data.icon.width > 0: Rectangle {
-                width: 40px;
-                Rectangle {
-                    width: 40px;
-                    height: 40px;
-                    border-radius: Theme.r-small;
-                    background: root.selected && Focus.visible ? Theme.accent-soft : Theme.surface-2;
-                    Icon {
-                        source: root.data.icon;
-                        tint: root.selected ? Theme.accent : Theme.dim;
-                        size: 20px;
-                    }
+                width: 24px;
+                Icon {
+                    source: root.data.icon;
+                    tint: root.selected ? Theme.accent : Theme.dim;
+                    size: 24px;
                 }
             }
             if root.data.icon.width == 0 && root.data.marker > 0: Rectangle {
@@ -135,7 +128,7 @@ component ListRow inherits Rectangle {
             y: 3px;
             width: parent.width - 6px;
             height: parent.height - 6px;
-            border-radius: 15px;
+            border-radius: 11px;
             border-width: 2px;
             border-color: Theme.accent;
         }

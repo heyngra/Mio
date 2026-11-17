@@ -16,7 +16,7 @@ export component Chip inherits Rectangle {
     private property <length> icon-w: root.dot-w + (root.icon.width > 0 ? root.icon-size + 8px : 0px);
     height: 40px;
     width: root.icon-w + label.preferred-width + 33.6px;
-    border-radius: 20px;
+    border-radius: 10px;
     background: on ? Theme.accent-soft : Theme.surface-2;
     border-width: 1px;
     border-color: on ? Theme.accent.with-alpha(0.45) : Theme.line;
@@ -59,6 +59,6 @@ export component Chip inherits Rectangle {
     }
     FocusRing {
         active: root.focused;
-        radius: 20px;
+        radius: 10px;
     }
 }

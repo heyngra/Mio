@@ -114,7 +114,7 @@ pub fn season_label(season: &str, year: i64) -> String {
 
 pub fn time_label(t: i64, offset: i64) -> String {
     let secs = (t + offset).rem_euclid(DAY);
-    format!("{:02}:{:02}", secs / 3600, secs / 60 % 60)
+    crate::fmt::clock((secs / 3600) as u32, (secs / 60 % 60) as u32)
 }
 
 pub fn airs_label(at: i64, now: i64, offset: i64) -> String {

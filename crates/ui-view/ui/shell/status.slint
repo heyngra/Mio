@@ -11,7 +11,7 @@ component Part inherits Rectangle {
     callback clicked();
     height: 36px;
     min-width: 36px;
-    border-radius: 18px;
+    border-radius: 10px;
     accessible-role: button;
     accessible-label: root.label != "" ? root.label : root.text;
     accessible-action-default => {
@@ -37,7 +37,7 @@ component Part inherits Rectangle {
         if root.text != "": Text {
             text: root.text;
             color: root.kind == "hl" ? Theme.accent : root.kind == "warn" ? Theme.warn : Theme.text;
-            font-size: 15px;
+            font-size: Theme.font;
             font-weight: 600;
             height: 36px;
             vertical-alignment: center;
@@ -60,10 +60,8 @@ export component Status inherits Rectangle {
     height: 44px;
     out property <length> pill-width: row.preferred-width;
     width: root.pill-width;
-    border-radius: 22px;
+    border-radius: 14px;
     background: on-video ? #00000066 : Theme.surface.with-alpha(0.88);
-    border-width: 1px;
-    border-color: on-video ? #ffffff1a : Theme.line;
     drop-shadow-color: on-video ? transparent : Theme.shadow;
     drop-shadow-blur: 20px;
     drop-shadow-offset-y: 6px;
@@ -135,7 +133,7 @@ export component Status inherits Rectangle {
                 width: parent.width - 21px;
                 text: root.data.time;
                 color: on-video ? #ffffff : Theme.text;
-                font-size: root.on-video ? 16px : 15px;
+                font-size: Theme.font;
                 font-weight: 600;
                 height: root.on-video ? 21.6px : 20.3px;
                 overflow: elide;

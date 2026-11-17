@@ -5,17 +5,16 @@ export component MioLogo inherits Rectangle {
     width: root.size;
     height: root.size;
     border-radius: root.size * 14 / 44;
-    background: @linear-gradient(135deg, Theme.accent, Theme.accent.mix(#ff7ab6, 0.4));
+    background: Theme.surface-2;
     Text {
         x: 0px;
         y: 0px;
         width: parent.width;
         height: parent.height;
         text: "澪";
-        color: Theme.on-accent;
-        font-size: root.size * 17 / 44;
-        font-weight: 800;
-        letter-spacing: -0.5px;
+        color: Theme.text;
+        font-size: root.size * 16 / 44;
+        font-weight: 700;
         horizontal-alignment: center;
         vertical-alignment: center;
     }

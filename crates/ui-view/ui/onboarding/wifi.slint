@@ -12,14 +12,13 @@ export component WifiStep inherits OnboardingFrame {
     callback back-clicked();
     callback skip-clicked();
     callback next-clicked();
-    step: 2;
+    step: 1;
     panel-height: 215.7px + min(root.rows.length, 4) * 64px;
     Text {
         text: "Wi-Fi";
         color: Theme.text;
         font-size: Theme.font-title;
-        font-weight: 800;
-        letter-spacing: -0.6px;
+        font-weight: 700;
         height: 40.5px;
         vertical-alignment: center;
     }

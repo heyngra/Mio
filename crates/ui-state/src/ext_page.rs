@@ -5,14 +5,8 @@ use crate::settings::{Page, PageGroup, PageRow};
 
 const SECRET: &str = "••••••••";
 
-pub fn source_row(id: usize, source: &SourceInfo, same: bool) -> PageRow {
-    let mut sub = format!("v{}", source.version);
-    if !same {
-        sub.push_str(&format!(" · {}", short_address(&source.repository)));
-    }
-    if let Some(media) = &source.media {
-        sub.push_str(&format!(" · {}", capitalise(media)));
-    }
+pub fn source_row(id: usize, source: &SourceInfo) -> PageRow {
+    let mut parts: Vec<String> = source.media.iter().map(|m| capitalise(m)).collect();
     if !source.languages.is_empty() {
         let languages: Vec<&str> = source
             .languages
@@ -25,8 +19,9 @@ pub fn source_row(id: usize, source: &SourceInfo, same: bool) -> PageRow {
                 }
             })
             .collect();
-        sub.push_str(&format!(" · {}", languages.join(", ")));
+        parts.push(languages.join(", "));
     }
+    let sub = parts.join(", ");
     let (tag, tag_kind) = match &source.status {
         Status::Loading => ("Loading".to_owned(), "normal"),
         Status::Failed(_) => ("Failed".to_owned(), "danger"),
@@ -57,7 +52,7 @@ pub fn repository_row(id: usize, repo: &RepositoryInfo) -> PageRow {
         id,
         icon: "link",
         title: repo.name.clone(),
-        sub: format!("{} · {count}", short_address(&repo.link)),
+        sub: format!("{}, {count}", short_address(&repo.link)),
         action_icon: "trash-2",
         ..PageRow::default()
     }
@@ -80,9 +75,9 @@ pub fn source_page(source: &SourceInfo) -> Page {
         .enumerate()
         .map(|(i, setting)| setting_row(i + 1, setting, source.values.get(&setting.key)))
         .collect();
-    let mut groups = vec![group("SOURCE", vec![enabled])];
+    let mut groups = vec![group("Source", vec![enabled])];
     if !settings.is_empty() {
-        groups.push(group("SETTINGS", settings));
+        groups.push(group("Settings", settings));
     }
     Page {
         groups,
@@ -287,19 +282,19 @@ pub mod tests {
     }
 
     #[test]
-    fn a_source_names_its_repository_once_and_then_says_so() {
+    fn a_source_lists_its_media_and_languages() {
         let repo = "https://example.org/Hayase-Extensions/raw/branch/main/index.json";
         let mut first = source("nyaa", repo);
         first.media = Some("sub".into());
         first.languages = vec!["US".into()];
-        let row = source_row(2, &first, false);
-        assert_eq!(row.sub, "v1.2.0 · example.org/Hayase-Extensions · Sub · US");
+        let row = source_row(2, &first);
+        assert_eq!(row.sub, "Sub, US");
         assert_eq!((row.tag.as_str(), row.tag_kind), ("High accuracy", "ok"));
         assert_eq!(row.switch, Some(true));
         assert!(row.accent && !row.locked);
 
-        let second = source_row(3, &source("tosho", repo), true);
-        assert_eq!(second.sub, "v1.2.0");
+        let second = source_row(3, &source("tosho", repo));
+        assert_eq!(second.sub, "");
     }
 
     #[test]
@@ -318,10 +313,7 @@ pub mod tests {
         );
         let mut s = source("x", "https://example.org/index.json");
         s.languages = vec!["ALL".into()];
-        assert_eq!(
-            source_row(0, &s, false).sub,
-            "v1.2.0 · example.org · All languages"
-        );
+        assert_eq!(source_row(0, &s).sub, "All languages");
     }
 
     #[test]
@@ -333,7 +325,7 @@ pub mod tests {
         ] {
             let mut s = source("x", "https://example.org/index.json");
             s.status = status;
-            let row = source_row(0, &s, false);
+            let row = source_row(0, &s);
             assert_eq!((row.tag.as_str(), row.tag_kind), (tag, kind));
             assert_eq!(row.switch, Some(false));
             assert!(row.locked && !row.accent);
@@ -349,12 +341,12 @@ pub mod tests {
             sources: 1,
         };
         let row = repository_row(4, &repo);
-        assert_eq!(row.sub, "example.org/repo · 1 extension");
+        assert_eq!(row.sub, "example.org/repo, 1 extension");
         assert_eq!(row.action_icon, "trash-2");
         let many = RepositoryInfo { sources: 6, ..repo };
         assert_eq!(
             repository_row(4, &many).sub,
-            "example.org/repo · 6 extensions"
+            "example.org/repo, 6 extensions"
         );
     }
 
@@ -394,7 +386,7 @@ pub mod tests {
 
         let page = source_page(&s);
         let titles: Vec<&str> = page.groups.iter().map(|g| g.title.as_str()).collect();
-        assert_eq!(titles, ["SOURCE", "SETTINGS"]);
+        assert_eq!(titles, ["Source", "Settings"]);
         let rows: Vec<&PageRow> = page.groups.iter().flat_map(|g| &g.rows).collect();
         assert_eq!(
             rows.iter().map(|r| r.id).collect::<Vec<_>>(),

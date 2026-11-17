@@ -119,17 +119,7 @@ impl App {
                     .map(|i| i.title.clone())
                     .filter(|t| !t.is_empty())
                     .unwrap_or_else(|| format!("Episode {n}"));
-                let minutes = info
-                    .and_then(|i| i.minutes)
-                    .map_or_else(String::new, |m| format!("{m} min"));
-                let kicker = if n == current {
-                    format!("EPISODE {n} · PLAYING")
-                } else {
-                    format!("EPISODE {n}")
-                };
-                let mut row = Row::new(n as usize - 1, title)
-                    .kicker(kicker)
-                    .subtitle(minutes);
+                let mut row = Row::new(n as usize - 1, title).kicker(n.to_string());
                 if let Some(info) = info.filter(|_| n.abs_diff(current) <= STILLS_AROUND) {
                     row = row.still(info.image.clone());
                 }

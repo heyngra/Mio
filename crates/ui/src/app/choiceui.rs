@@ -32,6 +32,7 @@ pub(super) struct Choices {
     pub(super) kb_osk: bool,
     pub(super) osk_kept: bool,
     pub(super) layout_code: std::cell::RefCell<Option<String>>,
+    pub(super) sub_still: std::cell::RefCell<Option<Option<String>>>,
 }
 
 impl Choices {
@@ -47,6 +48,7 @@ impl Choices {
             kb_osk: false,
             osk_kept: false,
             layout_code: Default::default(),
+            sub_still: Default::default(),
         }
     }
 }
@@ -171,7 +173,11 @@ impl App {
     }
 
     fn timezone_auto(&self) -> bool {
-        matches!(self.store.setting(TIMEZONE_AUTO), Ok(Some(v)) if v == "on")
+        match self.store.setting(TIMEZONE_AUTO) {
+            Ok(Some(v)) => v == "on",
+            Ok(None) => matches!(self.store.setting("timezone"), Ok(None)),
+            Err(_) => false,
+        }
     }
 
     fn set_timezone_auto(&mut self, on: bool) {
@@ -210,7 +216,7 @@ impl App {
         timezone::apply(&name);
         self.sync_status();
         self.sync_timezone();
-        if self.screen == Screen::Settings {
+        if matches!(self.screen, Screen::Settings | Screen::Onboarding) {
             self.show_screen();
         }
     }
@@ -298,13 +304,13 @@ impl App {
         g.set_picked_y(y);
         g.set_city(zone.map_or_else(String::new, |z| z.city()).into());
         let place = match zone {
-            Some(z) if z.at.is_some() => format!("{} · {}", z.place, z.name),
+            Some(z) if z.at.is_some() => format!("{}, {}", z.place, z.name),
             Some(z) => z.place.clone(),
             None => String::new(),
         };
         g.set_place(place.into());
         let (h, m) = local_hm();
-        g.set_time(format!("{h:02}:{m:02}").into());
+        g.set_time(mio_ui_state::fmt::clock(u32::from(h), u32::from(m)).into());
         g.set_offset(timezone::offset_text().into());
         let search = &self.choices.tz_search;
         let searching = self.timezone_searching();

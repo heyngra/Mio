@@ -99,8 +99,7 @@ export component TimezonePage inherits Rectangle {
         text: "Time zone";
         color: Theme.text;
         font-size: Theme.font-title;
-        font-weight: 800;
-        letter-spacing: -0.6px;
+        font-weight: 700;
         vertical-alignment: center;
     }
     Rectangle {
@@ -108,9 +107,9 @@ export component TimezonePage inherits Rectangle {
         y: 86px;
         width: min(320px, root.width - 280px);
         height: 44px;
-        border-radius: 16px;
+        border-radius: 12px;
         background: Theme.surface-2;
-        border-width: root.searching ? 1.6px : 0.8px;
+        border-width: root.searching ? 2px : 1px;
         border-color: root.searching ? Theme.accent : Theme.line;
         HorizontalLayout {
             padding-left: 16px;
@@ -267,8 +266,8 @@ export component TimezonePage inherits Rectangle {
         width: map.width;
         height: 108px;
         background: Theme.surface;
-        border-radius: Theme.r-card;
-        border-width: 0.8px;
+        border-radius: 14px;
+        border-width: 1px;
         border-color: Theme.line;
         HorizontalLayout {
             padding-left: 24px;
@@ -281,8 +280,8 @@ export component TimezonePage inherits Rectangle {
                 Text {
                     text: root.city;
                     color: Theme.text;
-                    font-size: 26px;
-                    font-weight: 800;
+                    font-size: 24px;
+                    font-weight: 700;
                     overflow: elide;
                 }
                 Text {
@@ -299,7 +298,7 @@ export component TimezonePage inherits Rectangle {
                 Text {
                     text: root.time;
                     color: Theme.text;
-                    font-size: 26px;
+                    font-size: 24px;
                     font-weight: 700;
                     horizontal-alignment: right;
                 }

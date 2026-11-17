@@ -49,7 +49,6 @@ export component AddRepositoryModal inherits Rectangle {
             color: Theme.text;
             font-size: 24px;
             font-weight: 700;
-            letter-spacing: -0.2px;
             vertical-alignment: center;
         }
         if root.sub != "": Text {
@@ -68,9 +67,9 @@ export component AddRepositoryModal inherits Rectangle {
             y: root.field-y;
             width: parent.width - 65.6px;
             height: 56px;
-            border-radius: 16px;
+            border-radius: 12px;
             background: Theme.surface;
-            border-width: 1.6px;
+            border-width: 2px;
             border-color: root.error ? Theme.danger : root.focused == 0 ? Theme.accent : Theme.line;
             text-view := Text {
                 x: 19.6px;
@@ -79,7 +78,7 @@ export component AddRepositoryModal inherits Rectangle {
                 height: parent.height;
                 text: root.text;
                 color: Theme.text;
-                font-size: 17px;
+                font-size: Theme.font;
                 font-weight: 400;
                 overflow: elide;
                 vertical-alignment: center;
@@ -98,7 +97,7 @@ export component AddRepositoryModal inherits Rectangle {
             }
             FocusRing {
                 active: root.focused == 0;
-                radius: 16px;
+                radius: 12px;
             }
         }
         HorizontalLayout {

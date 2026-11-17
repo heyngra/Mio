@@ -250,11 +250,11 @@ impl App {
 
     pub(super) fn tab_note(&self, tab: usize, show: Option<&Show>, listed: usize) -> &'static str {
         match show {
-            None if self.meta.offline => "No connection. The show appears once Mio is online.",
+            None if self.meta.offline => "You're offline",
             None => "Loading...",
             Some(s) if listed == 0 && !s.full => {
                 if self.meta.offline {
-                    "No connection."
+                    "You're offline"
                 } else {
                     "Loading..."
                 }

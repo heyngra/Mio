@@ -50,7 +50,7 @@ pub(super) fn collect(library: &Library, store: &dyn Store) -> Vec<Entry> {
                 }
             }
             let episodes = show.episodes.len();
-            let mut card = series_card(show, "");
+            let mut card = series_card(show);
             card.progress = match (watched, episodes) {
                 (0, _) | (_, 0) => None,
                 (w, n) if w == n => None,

@@ -45,7 +45,7 @@ pub(crate) fn range_items(pages: usize, on: usize, total: usize) -> Vec<FilterIt
     (0..pages)
         .map(|page| FilterItem {
             label: format!(
-                "{}–{}",
+                "{}-{}",
                 page * PER_PAGE + 1,
                 ((page + 1) * PER_PAGE).min(total)
             )
@@ -245,13 +245,20 @@ impl App {
                 primary: match state.rows.get(current) {
                     None => SharedString::from("Continue"),
                     Some(Row::Local(at)) => {
-                        format!("Continue episode {}", self.row_number(series, *at)).into()
+                        let number = self.row_number(series, *at);
+                        if number.chars().all(|c| c.is_ascii_digit()) {
+                            format!("Continue episode {number}").into()
+                        } else if let Some(rest) = number.strip_prefix("SPECIAL") {
+                            format!("Continue special{rest}").into()
+                        } else {
+                            format!("Continue {number}").into()
+                        }
                     }
                     Some(Row::Remote { episode, .. }) => {
                         format!("Continue episode {episode}").into()
                     }
                 },
-                progress: format!("Watching · {watched} / {}", state.rows.len()).into(),
+                progress: format!("Watching {watched}/{}", state.rows.len()).into(),
                 sources,
                 tabs: self.tab_items(state.tab, show, Some(series.episodes.len())),
                 files: ModelRc::new(VecModel::from(
@@ -500,7 +507,7 @@ impl App {
         let in_torrents = if streamed.is_empty() {
             String::new()
         } else {
-            format!(" · {} via torrent", streamed.len())
+            format!(", {} via torrent", streamed.len())
         };
         if let Some(path) = local.first().map(|e| &e.file.path) {
             let name = crate::rematch::root_of(path, &roots)
@@ -515,7 +522,7 @@ impl App {
                 local: true,
                 title: name.into(),
                 subtitle: format!(
-                    "{} · {} {}{in_torrents}",
+                    "{}, {} {}{in_torrents}",
                     series.title,
                     local.len(),
                     if local.len() == 1 { "file" } else { "files" }
@@ -537,7 +544,7 @@ impl App {
                     local: false,
                     title: title.into(),
                     subtitle: format!(
-                        "{} · {}",
+                        "{}, {}",
                         series.title,
                         crate::fmt::count(streamed.len(), "episode")
                     )
@@ -570,7 +577,7 @@ impl App {
             .unwrap_or_else(|| self.enabled_source_names());
         SourceData {
             title: "Torrent sources".into(),
-            subtitle: format!("{} · {episodes} episodes", names.join(", ")).into(),
+            subtitle: format!("{}, {episodes} episodes", names.join(", ")).into(),
             local: false,
         }
     }

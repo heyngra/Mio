@@ -9,23 +9,43 @@ export component FilterSeg inherits Rectangle {
     in property <int> focused: -1;
     in property <[string]> names;
     callback picked(int);
+    in property <bool> bare;
+    callback marked(length, length);
     height: 49.6px;
     width: row.preferred-width;
-    border-radius: 25px;
-    background: Theme.surface-2;
-    border-width: 1px;
+    border-radius: 12px;
+    background: root.bare ? transparent : Theme.surface-2;
+    border-width: root.bare ? 0px : 1px;
     border-color: Theme.line;
     row := HorizontalLayout {
         padding: 4px;
         spacing: 2px;
         for item[i] in root.items: Rectangle {
+            property <bool> mark: i == (root.focused >= 0 ? root.focused : root.current);
+            init => {
+                if self.mark {
+                    root.marked(self.x, self.width);
+                }
+            }
+            changed mark => {
+                if self.mark {
+                    root.marked(self.x, self.width);
+                }
+            }
+            changed x => {
+                if self.mark {
+                    root.marked(self.x, self.width);
+                }
+            }
+            changed width => {
+                if self.mark {
+                    root.marked(self.x, self.width);
+                }
+            }
             min-width: content.preferred-width + 36px;
             height: 40px;
-            border-radius: 20px;
+            border-radius: 9px;
             background: i == root.current ? Theme.surface : area.has-hover && !item.disabled ? Theme.surface-3 : transparent;
-            drop-shadow-color: i == root.current ? Theme.shadow : transparent;
-            drop-shadow-blur: 8px;
-            drop-shadow-offset-y: 2px;
             opacity: item.disabled ? 0.4 : 1.0;
             content := HorizontalLayout {
                 alignment: center;
@@ -44,14 +64,14 @@ export component FilterSeg inherits Rectangle {
                 if item.label != "": Text {
                     text: item.label;
                     color: i == root.current ? Theme.text : Theme.dim;
-                    font-size: 15px;
+                    font-size: Theme.font;
                     font-weight: 600;
                     vertical-alignment: center;
                 }
                 if item.count != "": Text {
                     text: item.count;
                     color: Theme.dim;
-                    font-size: 15px;
+                    font-size: Theme.font;
                     font-weight: 600;
                     vertical-alignment: center;
                 }
@@ -66,7 +86,75 @@ export component FilterSeg inherits Rectangle {
             }
             FocusRing {
                 active: i == root.focused;
-                radius: 20px;
+                radius: 9px;
+            }
+        }
+    }
+}
+
+export component ScrollSeg inherits Rectangle {
+    in property <[FilterItem]> items;
+    in property <int> current: -1;
+    in property <int> focused: -1;
+    callback picked(int);
+    private property <length> mark-x;
+    private property <length> mark-w;
+    height: 49.6px;
+    function reveal() {
+        if root.mark-x + flick.content-x < 0px {
+            flick.content-x = -root.mark-x;
+        } else if root.mark-x + root.mark-w + flick.content-x > flick.width {
+            flick.content-x = flick.width - root.mark-x - root.mark-w;
+        }
+        flick.content-x = clamp(flick.content-x, min(0px, flick.width - seg.width), 0px);
+    }
+    frame := Rectangle {
+        x: parent.width - self.width;
+        width: min(parent.width, seg.width + 2px);
+        height: parent.height;
+        border-radius: 12px;
+        background: Theme.surface-2;
+        border-width: 1px;
+        border-color: Theme.line;
+        clip: true;
+        flick := Flickable {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+            content-width: seg.width;
+            content-height: self.height;
+            changed width => {
+                root.reveal();
+            }
+            TouchArea {
+                width: seg.width;
+                height: parent.height;
+                scroll-event(e) => {
+                    if seg.width <= flick.width {
+                        return EventResult.reject;
+                    }
+                    flick.content-x = clamp(flick.content-x + (e.delta-x != 0 ? e.delta-x : e.delta-y), flick.width - seg.width, 0px);
+                    EventResult.accept
+                }
+            }
+            seg := FilterSeg {
+                y: (parent.height - self.height) / 2;
+                bare: true;
+                items: root.items;
+                current: root.current;
+                focused: root.focused;
+                picked(i) => {
+                    root.picked(i);
+                }
+                marked(x, w) => {
+                    root.mark-x = x;
+                    root.mark-w = w;
+                    root.reveal();
+                }
+                changed width => {
+                    root.reveal();
+                }
             }
         }
     }

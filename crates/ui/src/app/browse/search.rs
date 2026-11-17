@@ -292,7 +292,6 @@ impl App {
     pub(crate) fn show_card(&self, s: &Show, meta: String) -> CardData {
         let title = s.title().to_string();
         let (c1, c2) = art::colors(&title);
-        let local = self.meta.data.local_series(&self.library, s.id).is_some();
         let badge = self.list_badge(Some(s.id));
         CardData {
             title: title.as_str().into(),
@@ -300,13 +299,7 @@ impl App {
             sub: SharedString::new(),
             on_art: SharedString::new(),
             count: 0,
-            fresh: false,
             progress: -1.0,
-            source: if local {
-                icon("hard-drive")
-            } else {
-                Image::default()
-            },
             folder: false,
             art: self.meta.data.image(&s.cover, ArtKind::Cover),
             c1: art::color(c1),
@@ -402,7 +395,7 @@ impl App {
         } else if self.search.anilist.loading && self.search.anilist.shows.is_empty() {
             "Searching AniList..."
         } else if self.search.anilist.failed && self.search.anilist.shows.is_empty() {
-            "No connection to AniList. Results from this PC still show."
+            "Couldn't reach AniList"
         } else if self.search.anilist.shows.is_empty() && !browsing && !self.search.anilist.loading
         {
             "Nothing on AniList matches that."
@@ -453,7 +446,7 @@ impl App {
                     (None, None) => "Status".to_string(),
                     (Some(s), None) => s.label().to_string(),
                     (None, Some(l)) => l.label().to_string(),
-                    (Some(s), Some(l)) => format!("{} · {}", s.label(), l.label()),
+                    (Some(s), Some(l)) => format!("{}, {}", s.label(), l.label()),
                 },
                 facets.status.is_some() || facets.list.is_some(),
             ),

@@ -17,7 +17,7 @@ use super::select::{
     is_recovery_partition, locked_place, looped, mount_spec, open_failure, protectors,
     select_locked, select_mountable, unique_dir_name,
 };
-use super::{MOUNT_ROOT, Place, UnlockError, filesystem_name};
+use super::{MOUNT_ROOT, Place, UnlockError};
 use crate::sftp::System;
 
 const MAPPER_DIR: &str = "/dev/mapper/";
@@ -358,21 +358,18 @@ fn mounted_place(dev: &BlockDev, dir_name: String, dir: std::path::PathBuf) -> P
         None if dev.size > 0 => format!("{} drive", human_size(dev.size)),
         None => dir_name,
     };
-    let filesystem = dev.fstype.as_deref().map(filesystem_name);
-    let mut parts: Vec<String> = filesystem.into_iter().collect();
     let usage = free_space(&dir).filter(|(size, _)| *size > 0);
-    if dev.size > 0 {
-        parts.push(human_size(dev.size));
-    }
-    if let Some((_, free)) = usage {
-        parts.push(format!("{} free", human_size(free)));
-    }
+    let detail = match usage {
+        Some((_, free)) => format!("{} free", human_size(free)),
+        None if dev.size > 0 => human_size(dev.size),
+        None => String::new(),
+    };
     Place {
         name,
         path: dir,
         locked: false,
         unsupported: false,
-        detail: parts.join(" · "),
+        detail,
         used: usage.map(|(size, free)| (1.0 - free as f32 / size as f32).clamp(0.0, 1.0)),
     }
 }

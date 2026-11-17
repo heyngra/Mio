@@ -31,8 +31,7 @@ impl DataState {
 
     pub(super) fn summary(self) -> &'static str {
         match self {
-            DataState::Desktop => "Saved on this computer",
-            DataState::Stick => "Saved on the stick",
+            DataState::Desktop | DataState::Stick => "",
             DataState::NoRoom => "Not saved (no room on the stick)",
             DataState::Full => "Not saved (the stick is full)",
             DataState::Removed => "Not saved (stick removed)",

@@ -3,7 +3,6 @@ use crate::CardData;
 use crate::art;
 use crate::fmt::{count, dots};
 use crate::home::{Card, Cell};
-use crate::icons::icon;
 use crate::screen::Screen;
 use mio_anilist::{ArtKind, EpisodeInfo, Show};
 use mio_core::library::Episode;
@@ -36,9 +35,7 @@ pub(super) fn card_data(
         sub: card.sub.clone().into(),
         on_art: card.on_art.clone().into(),
         count: card.count as i32,
-        fresh: card.fresh,
         progress: card.progress.unwrap_or(-1.0),
-        source: icon(card.source),
         folder: false,
         art,
         c1: art::color(c1),

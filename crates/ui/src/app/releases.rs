@@ -17,7 +17,6 @@ use crate::updates::{
 };
 
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
-const TONIGHT_IDLE: Duration = Duration::from_secs(10 * 60);
 const SLOTS_FRESH: Duration = Duration::from_secs(5);
 const ROLL_BACK: &str = "update-roll-back";
 const READY: &str = "update-ready";
@@ -31,9 +30,7 @@ pub(super) struct Releases {
     shown: u64,
     stop: Arc<AtomicBool>,
     daily: Timer,
-    idle: Timer,
     check_timer: Timer,
-    tonight: bool,
     updatable: bool,
     previous: Option<String>,
     slots_read: Option<Instant>,
@@ -211,8 +208,6 @@ impl App {
     }
 
     fn forget_stage(&mut self) {
-        self.releases.tonight = false;
-        self.releases.idle.stop();
         let _ = self.store.remove_setting(STAGE_SETTING);
     }
 
@@ -372,7 +367,6 @@ impl App {
             total,
             bytes_per_second: r.rate.bytes_per_second(),
             auto_download: self.prefs.update_download,
-            tonight: r.tonight,
             updatable: r.updatable,
         });
         UpdatesView {
@@ -390,11 +384,6 @@ impl App {
         match action {
             UpdateAction::Check => self.check_release(),
             UpdateAction::Button(Button::Main) => self.update_main(),
-            UpdateAction::Button(Button::Later) => {
-                self.releases.tonight = true;
-                self.arm_tonight();
-                self.refresh_releases();
-            }
             UpdateAction::Button(Button::Notes) => self.open_release_notes(),
             UpdateAction::Restart => self.install_staged(Power::Reboot),
             UpdateAction::RollBack => self.ask_roll_back(),
@@ -453,42 +442,6 @@ impl App {
         }
     }
 
-    fn arm_tonight(&self) {
-        self.releases
-            .idle
-            .start(TimerMode::SingleShot, TONIGHT_IDLE, || {
-                with_app(App::tonight_idle);
-            });
-    }
-
-    pub(super) fn tonight_active(&self) {
-        if self.releases.tonight {
-            self.arm_tonight();
-        }
-    }
-
-    fn tonight_idle(&mut self) {
-        if !self.releases.tonight || self.releases.up.phase != Phase::Ready {
-            return;
-        }
-        if self.screen == Screen::Player {
-            self.arm_tonight();
-            return;
-        }
-        self.install_staged(Power::Reboot);
-    }
-
-    pub(super) fn power_with_update(&mut self, power: Power) -> bool {
-        if !self.releases.tonight
-            || self.releases.up.phase != Phase::Ready
-            || !matches!(power, Power::Reboot | Power::Off)
-        {
-            return false;
-        }
-        self.install_staged(power);
-        true
-    }
-
     fn install_staged(&mut self, power: Power) {
         let Some(manifest) = self
             .releases
@@ -503,8 +456,6 @@ impl App {
         if self.updates_busy() {
             return;
         }
-        self.releases.tonight = false;
-        self.releases.idle.stop();
         self.record_previous();
         let mount = self.update_backup_mount();
         self.begin_install();
@@ -620,7 +571,6 @@ impl App {
             .into(),
             icon: icons::icon(c.icon),
             icon_spin: icons::spins(c.icon),
-            eyebrow: c.eyebrow.as_str().into(),
             title: c.title.as_str().into(),
             sub: c.sub.as_str().into(),
             bar: match c.bar {
@@ -644,7 +594,6 @@ impl App {
             },
             main_primary: c.main_primary,
             main_id: id(h.main),
-            later_id: id(h.later),
             notes_id: id(h.notes),
         });
     }

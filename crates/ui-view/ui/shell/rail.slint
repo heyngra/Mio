@@ -24,10 +24,10 @@ component NavItem inherits Rectangle {
     border-radius: 16px;
     Rectangle {
         x: (parent.width - self.width) / 2;
-        y: 7.4px;
+        y: 6px;
         width: 56px;
         height: 32px;
-        border-radius: 16px;
+        border-radius: 10px;
         background: root.on ? Theme.accent-soft : area.has-hover ? Theme.surface-2 : transparent;
         Icon {
             x: (parent.width - self.width) / 2;
@@ -39,12 +39,12 @@ component NavItem inherits Rectangle {
     }
     Text {
         x: 0px;
-        y: 44.4px;
+        y: 43px;
         width: parent.width;
-        height: 16.2px;
+        height: 19px;
         text: root.label;
         color: root.on ? Theme.text : Theme.dim;
-        font-size: 12px;
+        font-size: Theme.font-small;
         font-weight: 600;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -54,7 +54,7 @@ component NavItem inherits Rectangle {
         y: 4px;
         width: max(20px, badge-text.preferred-width + 12px);
         height: 20px;
-        border-radius: 10px;
+        border-radius: 6px;
         background: Theme.accent;
         badge-text := Text {
             x: 0px;
@@ -63,7 +63,7 @@ component NavItem inherits Rectangle {
             height: parent.height;
             text: root.badge;
             color: Theme.on-accent;
-            font-size: 11px;
+            font-size: Theme.font-small;
             font-weight: 700;
             horizontal-alignment: center;
             vertical-alignment: center;

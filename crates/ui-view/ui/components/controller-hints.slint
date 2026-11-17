@@ -13,7 +13,7 @@ component Glyph inherits Rectangle {
         text: root.glyph.text;
         color: root.glyph.tone == 0 ? Theme.text : #ffffff;
         font-size: Theme.font-small;
-        font-weight: 800;
+        font-weight: 700;
         horizontal-alignment: center;
         vertical-alignment: center;
         visible: root.glyph.shape == 0;
@@ -29,7 +29,6 @@ component Glyph inherits Rectangle {
 
 export component ControllerHints inherits Rectangle {
     in property <[PadHint]> hints;
-    in property <string> controller;
     in property <bool> plain: false;
     height: 64px;
     background: root.plain ? transparent : Theme.bg.with-alpha(0.94);
@@ -43,6 +42,7 @@ export component ControllerHints inherits Rectangle {
         padding-left: 40px;
         padding-right: 32px;
         spacing: 28px;
+        alignment: start;
         for hint in root.hints: HorizontalLayout {
             spacing: 8px;
             alignment: start;
@@ -54,27 +54,6 @@ export component ControllerHints inherits Rectangle {
             }
             Text {
                 text: hint.label;
-                color: Theme.dim;
-                font-size: Theme.font;
-                font-weight: 600;
-                vertical-alignment: center;
-            }
-        }
-        Rectangle {
-            horizontal-stretch: 1;
-        }
-        HorizontalLayout {
-            spacing: 8px;
-            VerticalLayout {
-                alignment: center;
-                Icon {
-                    source: Icons.gamepad-2;
-                    tint: Theme.dim;
-                    size: 20px;
-                }
-            }
-            Text {
-                text: root.controller;
                 color: Theme.dim;
                 font-size: Theme.font;
                 font-weight: 600;

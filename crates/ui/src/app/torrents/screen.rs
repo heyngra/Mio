@@ -257,7 +257,7 @@ impl App {
             .map(|e| {
                 (
                     e.title.clone(),
-                    format!("{} · {}", ago(e.date, now), human_size(e.size)),
+                    format!("{}, {}", ago(e.date, now), human_size(e.size)),
                 )
             })
             .collect();
@@ -287,7 +287,6 @@ impl App {
             b.set_torrent_chart_area(area.into());
             b.set_torrent_session_down(human_size(t.stats.session_down).into());
             b.set_torrent_session_up(human_size(t.stats.session_up).into());
-            b.set_torrent_link(self.torrent_link_text().into());
             return;
         };
         let s = &t.stats;
@@ -314,7 +313,7 @@ impl App {
         let playhead = match (duration > 0.0, buffered) {
             (true, Some(min)) if s.buffered_ahead > 0 => {
                 format!(
-                    "{} playhead · {min} min buffered",
+                    "{} playhead, {min} min buffered",
                     crate::fmt::time(current.position)
                 )
             }
@@ -329,7 +328,7 @@ impl App {
         b.set_torrent_state_icon_spin(crate::icons::spins(glyph));
         b.set_torrent_batch(
             if current.videos > 1 {
-                format!("Batch · {} files", current.videos)
+                format!("Batch of {} files", current.videos)
             } else {
                 String::new()
             }
@@ -344,7 +343,7 @@ impl App {
         );
         b.set_torrent_meta(
             match episode {
-                Some(n) => format!("Episode {n} · {}", human_size(current.total_size)),
+                Some(n) => format!("Episode {n}, {}", human_size(current.total_size)),
                 None => human_size(current.total_size),
             }
             .into(),
@@ -353,7 +352,7 @@ impl App {
         b.set_torrent_up(speed_text(s.up_bps).into());
         let peers = crate::fmt::count(s.peers as usize, "peer");
         let seeds = crate::fmt::count(s.seeds as usize, "seed");
-        b.set_torrent_peers(format!("{peers} · {seeds}").into());
+        b.set_torrent_peers(format!("{peers}, {seeds}").into());
         b.set_torrent_memory(ram_text(s.ram_used, s.ram_budget.max(1)).into());
         self.torrents.set_pieces(&b, &pieces);
         b.set_torrent_playhead(playhead.into());
@@ -367,7 +366,6 @@ impl App {
         );
         b.set_torrent_session_down(human_size(s.session_down).into());
         b.set_torrent_session_up(human_size(s.session_up).into());
-        b.set_torrent_link(self.torrent_link_text().into());
         b.set_torrent_chart_line(line.into());
         b.set_torrent_chart_area(area.into());
         b.set_torrent_ram_label(
@@ -376,16 +374,6 @@ impl App {
                 .into(),
         );
         b.set_torrent_paused(s.state == State::Paused);
-    }
-
-    pub(super) fn torrent_link_text(&self) -> String {
-        if self.net.wired {
-            "Wired".into()
-        } else if self.net.status.offline() {
-            String::new()
-        } else {
-            format!("Wi-Fi · {}", self.net.status.label())
-        }
     }
 
     pub(super) fn torrent_stops(&self) -> Vec<i32> {

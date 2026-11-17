@@ -25,7 +25,7 @@ export component LibraryMenuSheet inherits PopupSheet {
     card-h: box.preferred-height;
     card-x: root.after + root.menu-w + root.edge <= root.width ? root.after : max(root.edge, root.before);
     card-y: clamp(LibraryMenu.card-y, root.edge, max(root.edge, root.height - root.card-h - root.edge));
-    card-radius: 20px;
+    card-radius: 14px;
     card-blur: 60px;
     card-offset-y: 24px;
     dismiss => {
@@ -45,7 +45,7 @@ export component LibraryMenuSheet inherits PopupSheet {
             Rectangle {
                 y: item.danger ? 13px : 0px;
                 height: 48px;
-                border-radius: 14px;
+                border-radius: 10px;
                 background: i == LibraryMenu.focused && Focus.visible
                     ? (item.danger ? Theme.danger.with-alpha(0.14) : Theme.accent-soft)
                     : (area.pressed || area.has-hover ? Theme.surface-2 : transparent);

@@ -639,9 +639,9 @@ mod tests {
     #[test]
     fn ipv6_hosts_are_bracketed_and_summary_reads_like_a_path() {
         let mut s = share(password());
-        assert_eq!(s.summary(), "SFTP · nas.local/home/heyn/anime");
+        assert_eq!(s.summary(), "SFTP, nas.local/home/heyn/anime");
         s.folder.clear();
-        assert_eq!(s.summary(), "SFTP · nas.local");
+        assert_eq!(s.summary(), "SFTP, nas.local");
         s.host = "fe80::1".into();
         assert_eq!(remote(&s), "heyn@[fe80::1]:");
     }

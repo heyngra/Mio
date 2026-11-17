@@ -53,6 +53,8 @@ impl App {
             let g = ui.global::<Picker>();
             g.set_title(title.into());
             g.set_current(-1);
+            g.set_anchor(-1);
+            g.set_anchor_w(0.0);
         }
         self.sync_picker();
     }
@@ -66,7 +68,11 @@ impl App {
     ) {
         self.open_picker(pick, title, items, current);
         if let Some(ui) = self.ui() {
-            ui.global::<Picker>().set_current(current as i32);
+            let g = ui.global::<Picker>();
+            g.set_current(current as i32);
+            if self.screen == super::Screen::Settings && self.settings.in_page {
+                g.set_anchor(self.settings.nav.index() as i32);
+            }
         }
     }
 

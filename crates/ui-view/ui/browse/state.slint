@@ -43,6 +43,7 @@ export global Browse {
     callback grid-clicked(int);
     callback hero-play();
     callback hero-episodes();
+    callback hero-details();
     callback shelf-more(int);
     callback grid-cols-changed(int);
     callback lib-held(int);
@@ -115,7 +116,6 @@ export global Browse {
     in property <string> torrent-duration;
     in property <string> torrent-session-down;
     in property <string> torrent-session-up;
-    in property <string> torrent-link;
     in property <string> torrent-chart-line;
     in property <string> torrent-chart-area;
     in property <[HistoryData]> torrent-history;

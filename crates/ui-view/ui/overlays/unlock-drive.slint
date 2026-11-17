@@ -27,9 +27,9 @@ export component UnlockDriveModal inherits Rectangle {
     callback unlock();
 
     private property <length> pad: 32px;
-    private property <length> lift: root.osk ? 136px : 0px;
-    private property <length> field-y: 274px - root.lift;
-    private property <length> chip-y: root.field-y + 56px + 16px;
+    private property <length> lift: root.osk ? 64px : 0px;
+    private property <length> field-y: 192px - root.lift;
+    private property <length> chip-y: root.field-y + 56px + 14px;
     private property <length> error-y: root.chip-y + 40px + 16px;
     private property <length> buttons-y: root.error != "" ? root.error-y + 24px + 24px : root.chip-y + 40px + 28px;
     private property <length> card-h: root.buttons-y + 52px + root.pad;
@@ -51,51 +51,31 @@ export component UnlockDriveModal inherits Rectangle {
     DialogCard {
         x: (parent.width - self.width) / 2;
         y: root.osk ? Theme.above-osk(root.height, root.card-h, root.card-h) : root.centered;
-        width: 720px;
+        width: 640px;
         height: root.card-h;
         TouchArea { }
-        if !root.osk: Rectangle {
+        if !root.osk: Icon {
             x: root.pad;
             y: root.pad;
-            width: 72px;
-            height: 72px;
-            border-radius: 18px;
-            background: Theme.warn.with-alpha(0.18);
-            Icon {
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                source: Icons.lock;
-                tint: Theme.warn;
-                size: 32px;
-            }
+            source: Icons.lock;
+            tint: Theme.warn;
+            size: 36px;
         }
         Text {
             x: root.pad;
-            y: root.osk ? 24px : 124px;
+            y: root.osk ? 24px : 82px;
             width: parent.width - 2 * root.pad;
             height: 32.4px;
             text: root.title;
             color: Theme.text;
             font-size: 24px;
             font-weight: 700;
-            letter-spacing: -0.2px;
-            overflow: elide;
-            vertical-alignment: center;
-        }
-        if !root.osk: Text {
-            x: root.pad;
-            y: 162px;
-            width: parent.width - 2 * root.pad;
-            height: 21.6px;
-            text: root.detail;
-            color: Theme.dim;
-            font-size: Theme.font;
             overflow: elide;
             vertical-alignment: center;
         }
         FilterSeg {
             x: root.pad;
-            y: 206px - root.lift;
+            y: 134px - root.lift;
             items: [{ label: @tr("Password") }, { label: @tr("Recovery key") }];
             current: root.recovery ? 1 : 0;
             focused: root.focused == 0 ? (root.recovery ? 1 : 0) : -1;
@@ -108,7 +88,7 @@ export component UnlockDriveModal inherits Rectangle {
             y: root.field-y;
             width: parent.width - 2 * root.pad;
             height: 56px;
-            border-radius: 16px;
+            border-radius: 12px;
             background: root.focused == 1 ? Theme.surface : Theme.surface-2;
             border-width: root.focused == 1 ? 2px : 1px;
             border-color: root.error != "" ? Theme.danger : root.focused == 1 ? Theme.accent : Theme.line;
@@ -126,7 +106,7 @@ export component UnlockDriveModal inherits Rectangle {
                 height: parent.height;
                 text: root.counter;
                 color: Theme.dim;
-                font-size: 15px;
+                font-size: Theme.font-small;
                 font-weight: 600;
                 vertical-alignment: center;
             }
@@ -136,7 +116,7 @@ export component UnlockDriveModal inherits Rectangle {
                 height: parent.height;
                 text: root.text != "" ? root.text : root.recovery ? @tr("Recovery key") : @tr("Password");
                 color: root.text != "" ? Theme.text : Theme.faint;
-                font-size: root.recovery && root.text != "" ? 15px : 17px;
+                font-size: Theme.font;
                 letter-spacing: root.text != "" && !root.recovery ? 2px : 0px;
                 overflow: elide;
                 vertical-alignment: center;
@@ -167,7 +147,7 @@ export component UnlockDriveModal inherits Rectangle {
                 on: root.remember;
                 FocusRing {
                     active: root.focused == 2;
-                    radius: 20px;
+                    radius: 10px;
                 }
                 clicked => {
                     root.remember-chip();

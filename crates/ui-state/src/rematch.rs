@@ -77,7 +77,7 @@ pub fn place(folder: &Path, roots: &[Place]) -> String {
         return folder_key(folder);
     };
     match folder.strip_prefix(&root.path).map(folder_key) {
-        Ok(inner) if !inner.is_empty() => format!("{} · {inner}", root.name),
+        Ok(inner) if !inner.is_empty() => format!("{}, {inner}", root.name),
         _ => root.name.clone(),
     }
 }
@@ -102,7 +102,7 @@ pub fn fits(numbers: &[u32], total: Option<u32>) -> Option<String> {
         return None;
     }
     Some(format!(
-        "{} fit E{first}–{last}",
+        "{} fit E{first}-{last}",
         fmt::count(numbers.len(), "file")
     ))
 }
@@ -167,7 +167,7 @@ mod tests {
             Place::plain("m", PathBuf::from("/m")),
             Place::plain("Anime", PathBuf::from("/m/Anime")),
         ];
-        assert_eq!(place(Path::new("/m/Anime/Show"), &roots), "Anime · Show");
+        assert_eq!(place(Path::new("/m/Anime/Show"), &roots), "Anime, Show");
         assert_eq!(place(Path::new("/m/Anime"), &roots), "Anime");
         let share = [Place::plain(
             "192.168.1.16",
@@ -175,7 +175,7 @@ mod tests {
         )];
         assert_eq!(
             place(Path::new("/run/mio/net/c6bc7949/Demo Show"), &share),
-            "192.168.1.16 · Demo Show"
+            "192.168.1.16, Demo Show"
         );
     }
 
@@ -242,9 +242,9 @@ mod tests {
         let numbers: Vec<u32> = (1..=10).collect();
         assert_eq!(
             fits(&numbers, Some(28)).as_deref(),
-            Some("10 files fit E1–10")
+            Some("10 files fit E1-10")
         );
-        assert_eq!(fits(&numbers, None).as_deref(), Some("10 files fit E1–10"));
+        assert_eq!(fits(&numbers, None).as_deref(), Some("10 files fit E1-10"));
         assert_eq!(fits(&numbers, Some(8)), None);
         assert_eq!(fits(&[], Some(8)), None);
     }

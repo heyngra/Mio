@@ -103,7 +103,7 @@ fn score_step(kind: i32, score: f64, delta: i32) -> f64 {
 
 fn score_text(kind: i32, score: f64) -> String {
     if score <= 0.0 {
-        return "–".into();
+        return "0".into();
     }
     match kind {
         1 => format!("{score:.1}"),

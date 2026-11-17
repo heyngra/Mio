@@ -5,6 +5,7 @@ import { Toggle } from "../components/toggle.slint";
 import { Tag } from "../components/tag.slint";
 import { Button } from "../components/button.slint";
 import { Slider } from "../components/slider.slint";
+import { Picker } from "../overlays/picker.slint";
 
 export struct SettingsRowData {
     id: int,
@@ -92,6 +93,21 @@ export component SettingsRow inherits Rectangle {
             root.at-focus(self.absolute-position.y, self.height);
         }
     }
+    in property <bool> anchor;
+    function report-anchor() {
+        if root.anchor {
+            Picker.anchor-x = self.absolute-position.x;
+            Picker.anchor-y = self.absolute-position.y;
+            Picker.anchor-w = self.width;
+            Picker.anchor-h = self.height;
+        }
+    }
+    init => {
+        root.report-anchor();
+    }
+    changed anchor => {
+        root.report-anchor();
+    }
     Rectangle {
         width: parent.width;
         height: parent.height;
@@ -108,24 +124,16 @@ export component SettingsRow inherits Rectangle {
                 root.clicked();
             }
         }
-        Rectangle {
+        Icon {
             x: 18px;
-            y: 12px;
-            width: 40px;
-            height: 40px;
-            border-radius: Theme.r-small;
-            background: root.accent ? Theme.accent-soft : Theme.surface-2;
-            Icon {
-                x: 10px;
-                y: 10px;
-                source: root.icon;
-                tint: root.accent ? Theme.accent : Theme.dim;
-                size: 20px;
-            }
+            y: 20px;
+            source: root.icon;
+            tint: root.accent ? Theme.accent : Theme.dim;
+            size: 24px;
         }
         HorizontalLayout {
-            x: 74px;
-            width: parent.width - 92px;
+            x: 58px;
+            width: parent.width - 76px;
             height: parent.height;
             spacing: 16px;
             VerticalLayout {
@@ -238,8 +246,9 @@ export component SettingsRow inherits Rectangle {
             }
             if root.chevron: Rectangle {
                 width: 20px;
+                height: parent.height;
                 Icon {
-                    y: 18.9px;
+                    y: (parent.height - self.height) / 2;
                     source: Icons.chevron-right;
                     tint: Theme.faint;
                     size: 20px;
@@ -247,8 +256,9 @@ export component SettingsRow inherits Rectangle {
             }
             if root.checked: Rectangle {
                 width: 20px;
+                height: parent.height;
                 Icon {
-                    y: 18.9px;
+                    y: (parent.height - self.height) / 2;
                     source: Icons.check;
                     tint: Theme.accent;
                     size: 20px;
@@ -300,7 +310,7 @@ export component SettingsRow inherits Rectangle {
             y: 3px;
             width: parent.width - 6px;
             height: parent.height - 6px;
-            border-radius: 15px;
+            border-radius: 11px;
             border-width: 2px;
             border-color: Theme.accent;
         }
@@ -314,7 +324,7 @@ export component SettingsGroup inherits Rectangle {
     callback switched(int, bool);
     callback action-picked(int);
     callback at-focus(length, length);
-    height: (root.data.title != "" ? 54.9px : 0px) + root.data.rows.length * 64px + 1.6px;
+    height: (root.data.title != "" ? 54.9px : 26px) + root.data.rows.length * 64px + 1.6px;
     if root.data.title != "" && root.data.big: Rectangle {
         y: 16px;
         width: parent.width;
@@ -327,7 +337,6 @@ export component SettingsGroup inherits Rectangle {
             color: Theme.text;
             font-size: Theme.font-xl;
             font-weight: 700;
-            letter-spacing: -0.2px;
             vertical-alignment: center;
         }
         if root.data.detail != "": Text {
@@ -364,17 +373,16 @@ export component SettingsGroup inherits Rectangle {
             color: Theme.dim;
             font-size: Theme.font-small;
             font-weight: 700;
-            letter-spacing: 0.3px;
             vertical-alignment: center;
         }
     }
     if root.data.rows.length > 0: Rectangle {
-        y: root.data.title != "" ? 54.9px : 0px;
+        y: root.data.title != "" ? 54.9px : 26px;
         width: parent.width;
         height: root.data.rows.length * 64px + 1.6px;
         background: Theme.surface;
-        border-radius: 18px;
-        border-width: 0.8px;
+        border-radius: 14px;
+        border-width: 1px;
         border-color: Theme.line;
         VerticalLayout {
             x: 0.8px;
@@ -408,6 +416,7 @@ export component SettingsGroup inherits Rectangle {
                 danger: row.danger;
                 disabled: row.disabled;
                 focused: row.id == root.key-stop;
+                anchor: Picker.open && Picker.anchor == row.id;
                 clicked => {
                     root.picked(row.id);
                 }

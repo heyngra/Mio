@@ -19,6 +19,8 @@ pub fn palette(theme: Theme) -> Palette {
         accent: rgba(p.accent),
         on_accent: rgba(p.on_accent),
         accent_soft: rgba(p.accent_soft),
+        paper: rgba(p.paper),
+        on_paper: rgba(p.on_paper),
         ok: rgba(p.ok),
         warn: rgba(p.warn),
         danger: rgba(p.danger),

@@ -49,7 +49,7 @@ fn usb_adapter(devices: &std::path::Path) -> Option<String> {
                 product
             };
             Some(format!(
-                "{name} · {}:{}",
+                "{name}, {}:{}",
                 read(device.join("idVendor")),
                 read(device.join("idProduct"))
             ))
@@ -320,7 +320,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             usb_adapter(&device).as_deref(),
-            Some("Bluetooth adapter · 0a5c:6412")
+            Some("Bluetooth adapter, 0a5c:6412")
         );
         std::fs::write(
             device.join("product"),
@@ -328,7 +328,7 @@ mod tests {
 ",
         )
         .unwrap();
-        assert_eq!(usb_adapter(&device).as_deref(), Some("BCM4350 · 0a5c:6412"));
+        assert_eq!(usb_adapter(&device).as_deref(), Some("BCM4350, 0a5c:6412"));
         assert_eq!(usb_adapter(&interface), None);
     }
 

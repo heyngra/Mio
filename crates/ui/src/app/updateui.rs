@@ -171,7 +171,7 @@ impl App {
     fn update_requested(&mut self, request: Request) {
         let m = &request.manifest;
         let body = format!(
-            "From {}\nMio {} · {} MiB\nCode {}",
+            "From {}\nMio {}, {} MiB\nCode {}",
             request.from,
             m.version,
             mib(m.root.size + m.vmlinuz.size + m.initrd.size),

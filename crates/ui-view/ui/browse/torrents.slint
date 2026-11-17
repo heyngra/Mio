@@ -62,11 +62,9 @@ component RecentRow inherits Rectangle {
     height: 64px;
     Rectangle {
         x: 18px;
-        y: 12px;
-        width: 40px;
-        height: 40px;
-        border-radius: Theme.r-small;
-        background: Theme.surface-2;
+        y: 20px;
+        width: 24px;
+        height: 24px;
         Icon {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
@@ -76,9 +74,9 @@ component RecentRow inherits Rectangle {
         }
     }
     Text {
-        x: 74px;
+        x: 58px;
         y: 10.7px;
-        width: parent.width - 74px - 44px - 18px;
+        width: parent.width - 58px - 44px - 18px;
         height: 21.6px;
         text: root.title;
         color: Theme.text;
@@ -88,9 +86,9 @@ component RecentRow inherits Rectangle {
         vertical-alignment: center;
     }
     Text {
-        x: 74px;
+        x: 58px;
         y: 34.3px;
-        width: parent.width - 74px - 44px - 18px;
+        width: parent.width - 58px - 44px - 18px;
         height: 18.9px;
         text: root.meta;
         color: Theme.dim;
@@ -103,7 +101,7 @@ component RecentRow inherits Rectangle {
         y: 10px;
         width: 44px;
         height: 44px;
-        border-radius: 22px;
+        border-radius: 10px;
         border-width: 1px;
         border-color: Theme.line;
         Icon {
@@ -122,7 +120,7 @@ component RecentRow inherits Rectangle {
         }
         FocusRing {
             active: root.focused;
-            radius: 22px;
+            radius: 10px;
         }
     }
 }
@@ -144,7 +142,6 @@ export component TorrentsScreen inherits Rectangle {
     in property <string> duration;
     in property <string> session-down;
     in property <string> session-up;
-    in property <string> link;
     in property <string> chart-line;
     in property <string> chart-area;
     in property <[HistoryData]> history;
@@ -171,8 +168,7 @@ export component TorrentsScreen inherits Rectangle {
             text: @tr("Torrents");
             color: Theme.text;
             font-size: Theme.font-title;
-            font-weight: 800;
-            letter-spacing: -0.6px;
+            font-weight: 700;
             height: 56px;
             vertical-alignment: center;
         }
@@ -219,7 +215,7 @@ export component TorrentsScreen inherits Rectangle {
         y: 104px;
         width: parent.width - 2 * root.side;
         height: 284.1px;
-        border-radius: 18px;
+        border-radius: 14px;
         background: Theme.surface;
         border-width: 1px;
         border-color: Theme.line;
@@ -284,7 +280,6 @@ export component TorrentsScreen inherits Rectangle {
                         color: Theme.text;
                         font-size: Theme.font-xl;
                         font-weight: 700;
-                        letter-spacing: -0.2px;
                         overflow: elide;
                         vertical-alignment: center;
                     }
@@ -402,7 +397,7 @@ export component TorrentsScreen inherits Rectangle {
             Text {
                 text: "0:00";
                 color: Theme.dim;
-                font-size: 13px;
+                font-size: Theme.font-small;
                 font-weight: 600;
                 height: 17.6px;
                 vertical-alignment: center;
@@ -423,7 +418,7 @@ export component TorrentsScreen inherits Rectangle {
                 Text {
                     text: root.playhead;
                     color: Theme.text;
-                    font-size: 13px;
+                    font-size: Theme.font-small;
                     font-weight: 600;
                     height: 17.6px;
                     vertical-alignment: center;
@@ -435,7 +430,7 @@ export component TorrentsScreen inherits Rectangle {
             Text {
                 text: root.duration;
                 color: Theme.dim;
-                font-size: 13px;
+                font-size: Theme.font-small;
                 font-weight: 600;
                 height: 17.6px;
                 vertical-alignment: center;
@@ -448,7 +443,7 @@ export component TorrentsScreen inherits Rectangle {
         y: 408.1px;
         width: parent.width - 2 * root.side - (root.history.length > 0 ? 440px : 0px);
         height: 234.7px;
-        border-radius: 18px;
+        border-radius: 14px;
         background: Theme.surface;
         border-width: 1px;
         border-color: Theme.line;
@@ -459,7 +454,7 @@ export component TorrentsScreen inherits Rectangle {
             height: 23px;
             text: @tr("Network");
             color: Theme.text;
-            font-size: 17px;
+            font-size: Theme.font;
             font-weight: 700;
             vertical-alignment: center;
         }
@@ -544,14 +539,6 @@ export component TorrentsScreen inherits Rectangle {
                     vertical-alignment: center;
                 }
             }
-            Text {
-                text: root.link;
-                color: Theme.dim;
-                font-size: Theme.font-small;
-                font-weight: 600;
-                height: 18.9px;
-                vertical-alignment: center;
-            }
         }
     }
     if root.history.length > 0: Rectangle {
@@ -559,7 +546,7 @@ export component TorrentsScreen inherits Rectangle {
         y: 408.1px;
         width: 420px;
         height: 234.7px;
-        border-radius: 18px;
+        border-radius: 14px;
         background: Theme.surface;
         border-width: 1px;
         border-color: Theme.line;

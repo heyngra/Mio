@@ -581,15 +581,7 @@ impl LibraryState {
         }
         self.cards = visible
             .iter()
-            .map(|&item| {
-                let mut card = self.entry(item).card.clone();
-                card.source = match item {
-                    Item::Local(_) => "hard-drive",
-                    Item::Remote(_) => "magnet",
-                    Item::Listed(_) => "",
-                };
-                card
-            })
+            .map(|&item| self.entry(item).card.clone())
             .collect();
         self.visible = visible;
         let mut nav = GridNav::wrapped(self.visible.len(), self.cols);
@@ -795,8 +787,6 @@ mod tests {
         assert_eq!(state.count(Filter::Streamed), 2);
         assert_eq!(state.cells()[2], Cell::Show(7));
         assert!(matches!(state.cells()[0], Cell::Series(_)));
-        assert_eq!(state.cards[2].source, "magnet");
-        assert_eq!(state.cards[0].source, "hard-drive");
     }
 
     #[test]
@@ -855,7 +845,7 @@ mod tests {
             show,
             status,
             title: title.into(),
-            meta: "TV · 12 eps".into(),
+            meta: "TV, 12 eps".into(),
             episodes: 12,
             progress: 3,
             updated_at: 0,
@@ -909,8 +899,6 @@ mod tests {
         state.sort = Sort::Title;
         state.refilter(None);
         assert_eq!(titles(&state), ["Gamma", "Zeta"]);
-        assert_eq!(state.cards[0].source, "hard-drive");
-        assert_eq!(state.cards[1].source, "");
         assert_eq!(state.activate(1), Some(Action::OpenShow(9)));
         state.pick_chip(status_at(&state, ListStatus::Completed));
         assert_eq!(titles(&state), ["Eta", "Gamma", "Zeta"]);

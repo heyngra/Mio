@@ -41,7 +41,7 @@ component LibraryRow inherits Rectangle {
         Text {
             text: root.data.title;
             color: Theme.text;
-            font-size: 17px;
+            font-size: Theme.font;
             font-weight: 600;
             overflow: elide;
         }
@@ -66,7 +66,7 @@ component LibraryRow inherits Rectangle {
         Text {
             text: root.data.list-progress;
             color: Theme.dim;
-            font-size: 15px;
+            font-size: Theme.font-small;
             font-weight: 600;
             vertical-alignment: center;
         }
@@ -111,13 +111,14 @@ export component LibraryScreen inherits Rectangle {
     private property <int> cols: root.view == 1 ? 1 : max(1, floor((root.main-w + root.gap) / (174px + root.gap)));
     private property <length> col-w: (root.main-w - (root.cols - 1) * root.gap) / root.cols;
     private property <length> card-w: 178px;
-    private property <length> cell-h: root.view == 1 ? 96px : root.card-w * 1.5 + 50.8px + root.row-gap;
+    private property <length> cell-h: root.view == 1 ? 96px : root.card-w * 1.5 + 53.5px + root.row-gap;
     private property <length> chip-h: 40px;
     private property <length> grid-y: 102px + root.chip-h + 22px;
+    private property <length> ring-room: 16px;
 
     private property <bool> menu-open: LibraryMenu.open;
-    private property <length> selected-left: root.absolute-position.x + grid-view.x + mod(root.selected, root.cols) * (root.col-w + root.gap) + 5px;
-    private property <length> selected-top: root.absolute-position.y + grid-view.y + floor(root.selected / root.cols) * root.cell-h + 5px + grid-view.content-y;
+    private property <length> selected-left: root.absolute-position.x + grid-view.x + mod(root.selected, root.cols) * (root.col-w + root.gap) + root.ring-room;
+    private property <length> selected-top: root.absolute-position.y + grid-view.y + floor(root.selected / root.cols) * root.cell-h + root.ring-room + grid-view.content-y;
 
     function place-menu() {
         if (root.menu-open) {
@@ -151,8 +152,7 @@ export component LibraryScreen inherits Rectangle {
         text: @tr("Library");
         color: Theme.text;
         font-size: Theme.font-title;
-        font-weight: 800;
-        letter-spacing: -0.6px;
+        font-weight: 700;
         vertical-alignment: center;
     }
     VerticalLayout {
@@ -195,7 +195,7 @@ export component LibraryScreen inherits Rectangle {
                 height: parent.height;
                 text: chip.count;
                 color: Theme.dim;
-                font-size: 15px;
+                font-size: Theme.font-small;
                 font-weight: 600;
                 vertical-alignment: center;
             }
@@ -256,16 +256,16 @@ export component LibraryScreen inherits Rectangle {
     }
 
     grid-view := Flickable {
-        x: root.side + root.rail-w + root.rail-gap - 5px;
-        y: root.grid-y;
-        width: parent.width - root.side - root.rail-w - root.rail-gap + 5px;
-        height: parent.height - root.grid-y;
+        x: root.side + root.rail-w + root.rail-gap - root.ring-room;
+        y: root.grid-y + 5px - root.ring-room;
+        width: parent.width - root.side - root.rail-w - root.rail-gap + root.ring-room;
+        height: parent.height - self.y;
         content-width: self.width;
         content-height: ceil(grid.length / root.cols) * root.cell-h + 38px;
         if root.view == 0: Rectangle {
             for card[i] in grid: Poster {
-                x: mod(i, root.cols) * (root.col-w + root.gap) + 5px;
-                y: floor(i / root.cols) * root.cell-h + 5px;
+                x: mod(i, root.cols) * (root.col-w + root.gap) + root.ring-room;
+                y: floor(i / root.cols) * root.cell-h + root.ring-room;
                 card-width: root.card-w;
                 data: card;
                 focused: i == root.selected && root.focus-row == 0;
@@ -280,8 +280,8 @@ export component LibraryScreen inherits Rectangle {
         }
         if root.view == 1: Rectangle {
             for card[i] in grid: LibraryRow {
-                x: 5px;
-                y: i * root.cell-h + 5px;
+                x: root.ring-room;
+                y: i * root.cell-h + root.ring-room;
                 width: root.main-w;
                 data: card;
                 focused: i == root.selected && root.focus-row == 0;

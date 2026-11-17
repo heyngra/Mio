@@ -146,7 +146,6 @@ impl App {
                         )
                         .secondary("Sleep now", Some(Action::Power(Power::Suspend)))
                         .secondary_icon("moon")
-                        .body("Sleeps at 3%.")
                         .key("battery"),
                     );
                     self.sync_overlays();
@@ -325,7 +324,6 @@ impl App {
                 "Keep watching",
                 None,
             )
-            .body("Progress is saved when you plug it back in.")
             .key("stick"),
         );
         self.sync_overlays();
@@ -341,7 +339,6 @@ impl App {
                 "Keep watching",
                 None,
             )
-            .body("Nothing new is saved until there is room on it.")
             .key("stick-full"),
         );
         self.sync_overlays();

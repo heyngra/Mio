@@ -9,12 +9,7 @@ export component ChoiceList inherits Rectangle {
     in property <int> max-rows: 4;
     in property <bool> focused: true;
     callback picked(int);
-    height: min(root.rows.length, root.max-rows) * 64px + 1.6px;
-    background: Theme.surface-2;
-    border-radius: 18px;
-    border-width: 0.8px;
-    border-color: Theme.line;
-    clip: true;
+    height: min(root.rows.length, root.max-rows) * 64px;
     function reveal() {
         if (root.selected < 0) {
             return;
@@ -32,10 +27,10 @@ export component ChoiceList inherits Rectangle {
         list.content-y = -clamp(root.selected - 1, 0, max(0, root.rows.length - root.max-rows)) * 64px;
     }
     list := Flickable {
-        x: 0.8px;
-        y: 0.8px;
-        width: parent.width - 1.6px;
-        height: parent.height - 1.6px;
+        x: -16px;
+        y: 0px;
+        width: parent.width + 32px;
+        height: parent.height;
         content-height: root.rows.length * 64px;
         interactive: true;
         for row[i] in root.rows: SettingsRow {
@@ -117,8 +112,8 @@ export component OnboardingFrame inherits Rectangle {
     in property <bool> raised: false;
     callback step-picked(int);
     callback blank-clicked();
-    in property <[string]> labels: ["Language", "Keyboard", "Wi-Fi", "Theme", "Accounts"];
-    private property <bool> compact: root.raised && 20px + 28px + root.panel-height > root.height - Theme.osk-h;
+    in property <[string]> labels: ["Keyboard", "Wi-Fi", "Time and titles", "Theme", "Accounts", "Sources", "Library", "Player"];
+    private property <bool> compact: root.raised && 20px + 60px + root.panel-height > root.height - Theme.osk-h;
     background: Theme.bg;
     TouchArea {
         clicked => {
@@ -127,11 +122,12 @@ export component OnboardingFrame inherits Rectangle {
     }
     VerticalLayout {
         x: (parent.width - 760px) / 2;
-        y: root.compact ? 16px : root.raised ? 20px : (parent.height - (root.panel-height + 28px)) / 2;
+        y: root.compact ? 16px : root.raised ? 20px : (parent.height - (root.panel-height + 60px)) / 2;
         width: 760px;
         spacing: 20px;
         if !root.compact: VerticalLayout {
-            height: 8px;
+            height: 40px;
+            spacing: 12px;
             HorizontalLayout {
                 height: 8px;
                 alignment: center;
@@ -155,13 +151,20 @@ export component OnboardingFrame inherits Rectangle {
                     }
                 }
             }
+            Text {
+                height: 20px;
+                text: root.step >= 0 && root.step < root.labels.length ? @tr("{} of {}, {}", root.step + 1, root.labels.length, root.labels[root.step]) : "";
+                color: Theme.dim;
+                font-size: Theme.font-small;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
         }
         Rectangle {
             height: root.panel-height;
-            border-radius: 32px;
+            border-radius: 16px;
             background: Theme.surface;
-            border-width: 0.8px;
-            border-color: Theme.line;
             drop-shadow-color: Theme.shadow;
             drop-shadow-blur: 80px;
             drop-shadow-offset-y: 30px;

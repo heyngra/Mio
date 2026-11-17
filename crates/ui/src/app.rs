@@ -79,6 +79,7 @@ mod skiptimes;
 mod sound;
 mod statusfacet;
 mod stops;
+mod substill;
 mod system;
 mod timers;
 mod torrents;
@@ -270,7 +271,7 @@ impl SearchStatus {
     fn label(self) -> &'static str {
         match self {
             SearchStatus::Airing => "Airing",
-            SearchStatus::Finished => "Finished",
+            SearchStatus::Finished => "FINISHED",
             SearchStatus::Upcoming => "Not yet aired",
         }
     }
@@ -812,7 +813,7 @@ impl App {
                     "E{episode} {}",
                     crate::calendar::airs_label(at, now, offset)
                 ),
-                ..crate::home::series_card(&self.library.series[i], "")
+                ..crate::home::series_card(&self.library.series[i])
             })
             .collect();
         Some(crate::home::Shelf {

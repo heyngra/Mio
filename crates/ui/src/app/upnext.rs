@@ -435,14 +435,14 @@ mod tests {
         assert!(up.can_change());
         assert_eq!(
             up.card(),
-            ("SubsPlease · 1080p · 1.0 GB".to_owned(), String::new(), 0.0)
+            ("SubsPlease, 1080p, 1.0 GB".to_owned(), String::new(), 0.0)
         );
         up.pre = Pre::Held;
         up.ready = Some((10, 20));
         assert_eq!(
             up.card(),
             (
-                "SubsPlease · 1080p · 1.0 GB".to_owned(),
+                "SubsPlease, 1080p, 1.0 GB".to_owned(),
                 "50%".to_owned(),
                 0.5
             )

@@ -30,6 +30,7 @@ export struct OutputData {
     icon: image,
     title: string,
     sub: string,
+    battery: int,
     selected: bool,
 }
 
@@ -84,9 +85,7 @@ export struct CardData {
     sub: string,
     on-art: string,
     count: int,
-    fresh: bool,
     progress: float,
-    source: image,
     folder: bool,
     art: image,
     c1: color,
@@ -107,7 +106,6 @@ export struct ShelfData {
 }
 
 export struct HeroData {
-    kicker: string,
     title: string,
     score: string,
     facts: [string],
@@ -119,6 +117,7 @@ export struct HeroData {
     c2: color,
     initials: string,
     series: bool,
+    details: bool,
     more: bool,
     dots: int,
     dot: int,

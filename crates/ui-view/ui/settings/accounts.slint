@@ -25,8 +25,8 @@ component AccountPanel inherits Rectangle {
     callback action();
     height: 101.6px;
     background: Theme.surface;
-    border-radius: 18px;
-    border-width: 0.8px;
+    border-radius: 14px;
+    border-width: 1px;
     border-color: Theme.line;
     HorizontalLayout {
         x: 22.8px;
@@ -58,7 +58,7 @@ component AccountPanel inherits Rectangle {
                     horizontal-stretch: 0;
                     text: root.data.name;
                     color: Theme.text;
-                    font-size: 17px;
+                    font-size: Theme.font;
                     font-weight: 700;
                     vertical-alignment: center;
                 }
@@ -97,7 +97,7 @@ component AccountPanel inherits Rectangle {
                 text: root.data.episodes;
                 color: Theme.text;
                 font-size: 20px;
-                font-weight: 800;
+                font-weight: 700;
                 horizontal-alignment: right;
                 height: 27px;
                 vertical-alignment: center;

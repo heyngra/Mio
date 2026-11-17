@@ -48,7 +48,7 @@ impl App {
         let files = crate::fmt::count(series.episodes.len(), "file");
         self.modals.fix = Some(FixState {
             series: index,
-            place: format!("{} · {files}", rematch::place(&folder, &roots)),
+            place: format!("{}, {files}", rematch::place(&folder, &roots)),
             folder,
             title: series.title.clone(),
             query: series.title.clone(),

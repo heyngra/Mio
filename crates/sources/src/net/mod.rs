@@ -86,9 +86,9 @@ impl Share {
         let folder = self.folder.trim_matches(['/', '\\']);
         let label = self.protocol.label();
         if folder.is_empty() {
-            format!("{label} · {}", self.host)
+            format!("{label}, {}", self.host)
         } else {
-            format!("{label} · {}/{folder}", self.host)
+            format!("{label}, {}/{folder}", self.host)
         }
     }
 
@@ -340,15 +340,15 @@ pub(crate) mod tests {
     fn summaries_name_the_protocol() {
         assert_eq!(
             share(Protocol::Smb, "", "", "Anime\\TV").summary(),
-            "SMB · nas.local/Anime\\TV"
+            "SMB, nas.local/Anime\\TV"
         );
         assert_eq!(
             share(Protocol::Nfs, "", "", "/srv/anime/").summary(),
-            "NFS · nas.local/srv/anime"
+            "NFS, nas.local/srv/anime"
         );
         assert_eq!(
             share(Protocol::Sftp, "", "", "").summary(),
-            "SFTP · nas.local"
+            "SFTP, nas.local"
         );
     }
 
