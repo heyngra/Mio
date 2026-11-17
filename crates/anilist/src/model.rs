@@ -153,7 +153,7 @@ impl Show {
             .filter(|t| !t.is_empty() && t.as_str() != title)
             .map(String::as_str)
             .collect::<Vec<_>>()
-            .join(" · ")
+            .join(", ")
     }
 
     pub fn format_label(&self) -> &str {
@@ -582,7 +582,7 @@ mod tests {
             ..Show::default()
         };
         assert_eq!(show.title(), "Frieren: Beyond Journey's End");
-        assert_eq!(show.alt_titles(), "葬送のフリーレン · Sousou no Frieren");
+        assert_eq!(show.alt_titles(), "葬送のフリーレン, Sousou no Frieren");
         assert_eq!(show.season_label(), "Fall 2023");
         assert_eq!(show.score_label(), "8.9");
         let bare = Show {

@@ -11,7 +11,7 @@ component FileRow inherits Rectangle {
     callback clicked();
     height: 60px;
     border-radius: 14px;
-    border-width: 0.8px;
+    border-width: 1px;
     background: root.selected ? Theme.accent-soft : transparent;
     border-color: root.selected ? Theme.accent.with-alpha(0.45) : transparent;
     Text {
@@ -106,7 +106,6 @@ export component TorrentFilesModal inherits Rectangle {
         y: (parent.height - self.height) / 2;
         width: 640px;
         height: 660.9px;
-        border-width: 1px;
         TouchArea { }
         Text {
             x: 32px;
@@ -117,7 +116,6 @@ export component TorrentFilesModal inherits Rectangle {
             color: Theme.text;
             font-size: 24px;
             font-weight: 700;
-            letter-spacing: -0.2px;
             vertical-alignment: center;
         }
         HorizontalLayout {
@@ -125,7 +123,6 @@ export component TorrentFilesModal inherits Rectangle {
             y: 71.2px;
             width: parent.width - 64px;
             height: 18.9px;
-            spacing: 6px;
             Text {
                 text: root.name;
                 color: Theme.dim;

@@ -41,6 +41,7 @@ pub struct Prefs {
     pub update_check: bool,
     pub update_download: bool,
     pub night: NightLight,
+    pub clock_24h: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,6 +113,7 @@ impl Default for Prefs {
             update_check: true,
             update_download: true,
             night: NightLight::default(),
+            clock_24h: true,
         }
     }
 }
@@ -139,6 +141,7 @@ flags![
     ("guess_chapters", guess_chapters),
     ("update_check", update_check),
     ("update_download", update_download),
+    ("clock_24h", clock_24h),
 ];
 
 pub const VOLUME_STEPS: [u8; 3] = [2, 5, 10];
@@ -149,7 +152,7 @@ pub const SCALES: [Option<f32>; 5] = [None, Some(1.0), Some(1.25), Some(1.5), So
 
 pub(super) fn scale_text(pick: Option<f32>, now: f32) -> String {
     match pick {
-        None => format!("Auto · {}%", (now * 100.0).round() as i32),
+        None => format!("Auto ({}%)", (now * 100.0).round() as i32),
         Some(v) => format!("{}%", (v * 100.0).round() as i32),
     }
 }

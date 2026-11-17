@@ -300,7 +300,6 @@ impl App {
                     art: show.title().to_owned(),
                     meta,
                     count: count as usize,
-                    fresh: true,
                     ..Card::default()
                 },
             ));
@@ -318,7 +317,7 @@ impl App {
             kind: crate::home::ShelfKind::NewEpisodes,
             title: "New episodes".into(),
             wide: false,
-            tag: "From your list",
+            tag: "",
             tag_icon: "",
             tag_accent: true,
             more: crate::home::More::Schedule,
@@ -350,16 +349,6 @@ impl App {
                     art: title.clone(),
                     title,
                     meta: e.format.clone().unwrap_or_default(),
-                    source: if self
-                        .meta
-                        .data
-                        .local_series(&self.library, e.media)
-                        .is_some()
-                    {
-                        "hard-drive"
-                    } else {
-                        ""
-                    },
                     ..Card::default()
                 }
             })
@@ -441,12 +430,7 @@ impl App {
             .map(|s| Card {
                 title: s.title().to_owned(),
                 art: s.title().to_owned(),
-                meta: format!("Sequel · {}", s.format_label()),
-                source: if self.meta.data.local_series(&self.library, s.id).is_some() {
-                    "hard-drive"
-                } else {
-                    ""
-                },
+                meta: format!("Sequel, {}", s.format_label()),
                 ..Card::default()
             })
             .collect();

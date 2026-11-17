@@ -284,6 +284,9 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
     b.on_hero_episodes(|| {
         with_app(move |a| a.hero_action(1));
     });
+    b.on_hero_details(|| {
+        with_app(App::hero_details);
+    });
     b.on_shelf_more(|row| {
         with_app(move |a| a.shelf_more(row as usize));
     });

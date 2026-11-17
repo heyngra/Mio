@@ -6,7 +6,7 @@ use crate::bluetooth::{GamepadRow, gamepad_rows};
 use crate::input::{Input, Key};
 use crate::pad::{
     BarButton, HintScene, OskCursor, PadAction, TOAST_BUTTON, bar_buttons, bar_step, browse_action,
-    family_name, glyph, hints, player_action,
+    glyph, hints, player_action,
 };
 use crate::screen::Screen;
 use crate::tracks::Menu;
@@ -132,7 +132,6 @@ impl App {
             .collect();
         let pad = ui.global::<Pad>();
         pad.set_hints(ModelRc::new(VecModel::from(rows)));
-        pad.set_controller(family_name(family).into());
         self.pads.shown = Some((scene, family));
     }
 

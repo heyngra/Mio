@@ -31,7 +31,7 @@ pub struct Entry {
 impl Entry {
     pub fn tag(&self) -> (&'static str, &'static str) {
         match self.link {
-            Link::Connected => ("Network", ""),
+            Link::Connected => ("", ""),
             Link::Connecting => ("Connecting", ""),
             Link::Offline(Failure::KeyChanged) => ("Key changed", "warn"),
             Link::Offline(_) | Link::Disconnected => ("Not connected", "warn"),

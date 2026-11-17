@@ -21,7 +21,6 @@ impl App {
         };
         let episodes = series.map_or(0, |s| s.episodes.len());
         HeroData {
-            kicker: h.kicker.into(),
             title: show.map_or(h.title.as_str(), Show::title).into(),
             score: show
                 .map_or_else(|| h.score.clone(), Show::score_label)
@@ -42,6 +41,7 @@ impl App {
             c2: art::color(c2),
             initials: art::initials(&h.title).into(),
             series: h.series.is_some(),
+            details: h.show.is_some(),
             more: h.show.is_none(),
             dots: if self.home.slides.len() > 1 {
                 self.home.slides.len() as i32
@@ -87,7 +87,7 @@ impl App {
             if self.scanning {
                 "Scanning your folders..."
             } else {
-                "No library yet. Open Files and add a folder with your anime."
+                "No library yet. Add a folder in Files."
             }
         } else if self.home.is_empty() && !self.search.query.is_empty() {
             "Nothing matches that."
@@ -233,5 +233,16 @@ impl App {
 
     pub(crate) fn hero_action(&mut self, col: usize) {
         self.card_clicked(0, col);
+    }
+
+    pub(crate) fn hero_details(&mut self) {
+        let col = self.home.hero.as_ref().and_then(|h| {
+            h.cells()
+                .iter()
+                .position(|c| *c == crate::home::Cell::HeroDetails)
+        });
+        if let Some(col) = col {
+            self.card_clicked(0, col);
+        }
     }
 }

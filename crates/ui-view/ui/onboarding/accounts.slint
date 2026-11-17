@@ -21,9 +21,9 @@ component AccountRow inherits Rectangle {
         background: Theme.line;
     }
     HorizontalLayout {
-        x: 18px;
+        x: 2px;
         y: 10px;
-        width: parent.width - 36px;
+        width: parent.width - 4px;
         height: 52px;
         spacing: 16px;
         Rectangle {
@@ -91,8 +91,7 @@ export component AccountsStep inherits OnboardingFrame {
         text: "Accounts";
         color: Theme.text;
         font-size: Theme.font-title;
-        font-weight: 800;
-        letter-spacing: -0.6px;
+        font-weight: 700;
         height: 40.5px;
         vertical-alignment: center;
     }
@@ -100,16 +99,12 @@ export component AccountsStep inherits OnboardingFrame {
         height: 22px;
     }
     Rectangle {
-        height: 146.4px;
-        background: Theme.surface-2;
-        border-radius: 18px;
-        border-width: 0.8px;
-        border-color: Theme.line;
+        height: 145.6px;
         VerticalLayout {
-            x: 0.8px;
-            y: 0.8px;
-            width: parent.width - 1.6px;
-            height: parent.height - 1.6px;
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
             AccountRow {
                 logo-color: #02a9ff;
                 logo-text: "AL";

@@ -372,7 +372,6 @@ pub enum Bar {
 pub struct Card {
     pub look: CardLook,
     pub icon: &'static str,
-    pub eyebrow: String,
     pub title: String,
     pub sub: String,
     pub bar: Bar,
@@ -382,14 +381,12 @@ pub struct Card {
     pub main: &'static str,
     pub main_icon: &'static str,
     pub main_primary: bool,
-    pub later: bool,
     pub notes: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Button {
     Main,
-    Later,
     Notes,
 }
 
@@ -424,7 +421,6 @@ pub struct Shape {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Header {
     pub card: Card,
-    pub later: Option<usize>,
     pub main: Option<usize>,
     pub notes: Option<usize>,
 }
@@ -437,7 +433,6 @@ pub struct CardInput<'a> {
     pub total: u64,
     pub bytes_per_second: f64,
     pub auto_download: bool,
-    pub tonight: bool,
     pub updatable: bool,
 }
 
@@ -453,7 +448,6 @@ pub fn card(input: &CardInput) -> Card {
     let new = |release: &Release| Card {
         look: CardLook::New,
         icon: "download",
-        eyebrow: "New version".into(),
         title: format!("Mio {}", release.version),
         sub: crate::fmt::dots([size_text(release.size), released_text(&release.published)]),
         bullets: first_lines(&release.notes, NOTE_LINES),
@@ -490,15 +484,10 @@ pub fn card(input: &CardInput) -> Card {
         (Phase::Ready, Some(r)) => Card {
             bar: Bar::Done,
             fraction: 1.0,
-            status: if input.tonight {
-                "Downloaded and checked · installs tonight".into()
-            } else {
-                "Downloaded and checked".into()
-            },
+            status: "Ready".into(),
             main: "Restart to update",
             main_icon: "rotate-cw",
             main_primary: true,
-            later: !input.tonight,
             ..new(r)
         },
         (Phase::Failed(reason), release) => Card {
@@ -553,9 +542,6 @@ pub fn card(input: &CardInput) -> Card {
 impl Card {
     pub fn buttons(&self) -> Vec<Button> {
         let mut out = Vec::new();
-        if self.later {
-            out.push(Button::Later);
-        }
         if !self.main.is_empty() {
             out.push(Button::Main);
         }
@@ -589,7 +575,6 @@ mod tests {
             total: 412 << 20,
             bytes_per_second: 6_100_000.0,
             auto_download: true,
-            tonight: false,
             updatable: true,
         }
     }
@@ -598,7 +583,7 @@ mod tests {
     fn a_download_shows_amount_speed_and_time_left() {
         assert_eq!(
             progress_text(169 << 20, 412 << 20, 6_100_000.0),
-            "169 of 412 MB · 6.1 MB/s · 42 s left"
+            "169 of 412 MB, 6.1 MB/s, 42 s left"
         );
         assert_eq!(progress_text(0, 412 << 20, 0.0), "0 of 412 MB");
         assert!(progress_text(0, 4120 << 20, 1_000_000.0).ends_with("1 h 12 min left"));
@@ -614,16 +599,16 @@ mod tests {
         assert_eq!(checked_text(None), "");
         assert_eq!(
             previous_text("0.4.1|2026-11-02"),
-            "0.4.1 · installed 2 Nov 2026"
+            "0.4.1, installed 2 Nov 2026"
         );
         assert!(previous_setting("0.4.1", 1_794_000_000).starts_with("0.4.1|2026-"));
         assert_eq!(
             previous_label("0.4.1", Some("0.4.1|2026-11-02")),
-            "0.4.1 · installed 2 Nov 2026"
+            "0.4.1, installed 2 Nov 2026"
         );
         assert_eq!(
             previous_label("", Some("0.4.1|2026-11-02")),
-            "0.4.1 · installed 2 Nov 2026"
+            "0.4.1, installed 2 Nov 2026"
         );
         assert_eq!(previous_label("0.5.0", Some("0.4.1|2026-11-02")), "0.5.0");
         assert_eq!(previous_label("0.4.1", None), "0.4.1");
@@ -634,7 +619,7 @@ mod tests {
         let r = release();
         let found = card(&input(&Phase::Found, Some(&r)));
         assert_eq!(found.title, "Mio 0.5.0");
-        assert_eq!(found.sub, "412 MB · released 12 Nov 2026");
+        assert_eq!(found.sub, "412 MB, released 12 Nov 2026");
         assert_eq!(found.bullets, ["Speed menu", "SFTP shares", "Gamepad"]);
         assert_eq!(found.main, "", "it downloads on its own");
         let manual = card(&CardInput {
@@ -645,20 +630,12 @@ mod tests {
 
         let down = card(&input(&Phase::Downloading, Some(&r)));
         assert_eq!(down.main, "Pause");
-        assert!(down.status.starts_with("169 of 412 MB · 6.1 MB/s"));
+        assert!(down.status.starts_with("169 of 412 MB, 6.1 MB/s"));
         assert_eq!(card(&input(&Phase::Paused, Some(&r))).main, "Resume");
 
         let ready = card(&input(&Phase::Ready, Some(&r)));
-        assert_eq!(ready.status, "Downloaded and checked");
-        assert_eq!(
-            ready.buttons(),
-            [Button::Later, Button::Main, Button::Notes]
-        );
-        let tonight = card(&CardInput {
-            tonight: true,
-            ..input(&Phase::Ready, Some(&r))
-        });
-        assert!(!tonight.later);
+        assert_eq!(ready.status, "Ready");
+        assert_eq!(ready.buttons(), [Button::Main, Button::Notes]);
     }
 
     #[test]
@@ -667,7 +644,7 @@ mod tests {
         r.version = "0.4.2".into();
         let current = card(&input(&Phase::UpToDate, Some(&r)));
         assert_eq!(current.title, "Mio is up to date");
-        assert_eq!(current.sub, "0.4.2 · released 12 Nov 2026");
+        assert_eq!(current.sub, "0.4.2, released 12 Nov 2026");
         assert_eq!(current.main, "What's new");
         let failed = card(&input(&Phase::Failed("No connection".into()), None));
         assert_eq!(failed.title, "Cannot check for updates");

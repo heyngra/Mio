@@ -6,7 +6,7 @@ use super::RECENT_LIMIT;
 use super::Shelf;
 use super::ShelfKind;
 use crate::fmt;
-use mio_core::library::{Library, Series};
+use mio_core::library::{Library, Series, in_extras_folder};
 use mio_core::resume::{Progress, ResumeState, classify};
 use mio_sources::drives::Place;
 use mio_store::WatchRecord;
@@ -33,7 +33,7 @@ pub(super) fn record_card(record: &WatchRecord, library: &Library) -> (Cell, Car
         "Watched".to_string()
     };
     let on_art = match &episode {
-        Some(label) => format!("{label} · {state}"),
+        Some(label) => format!("{label}, {state}"),
         None => state.clone(),
     };
     let card = Card {
@@ -67,17 +67,16 @@ pub(super) fn day_group(updated_at: i64, today: i64) -> &'static str {
     }
 }
 
-pub fn series_card(series: &Series, source: &'static str) -> Card {
+pub fn series_card(series: &Series) -> Card {
     Card {
         title: series.title.clone(),
         meta: format!(
-            "{} · {} eps",
+            "{}, {} eps",
             format_of(series.episodes.len()),
             series.episodes.len()
         ),
         count: series.episodes.len(),
         progress: None,
-        source,
         art: series.title.clone(),
         ..Card::default()
     }
@@ -137,13 +136,13 @@ pub(super) fn folder_shelves(
             kind: ShelfKind::Other,
             title: if single { "Library".into() } else { title },
             wide: false,
-            tag: if single { "" } else { "Read-only" },
-            tag_icon: if single { "" } else { "hard-drive" },
+            tag: "",
+            tag_icon: "",
             tag_accent: false,
             more: More::None,
             cards: list
                 .iter()
-                .map(|&i| series_card(&library.series[i], if single { "" } else { "hard-drive" }))
+                .map(|&i| series_card(&library.series[i]))
                 .collect(),
             cells: list.into_iter().map(Cell::Series).collect(),
         })
@@ -173,7 +172,7 @@ pub(super) fn recently_added(library: &Library) -> Option<Shelf> {
         more: More::None,
         cards: added
             .iter()
-            .map(|&(_, i)| series_card(&library.series[i], ""))
+            .map(|&(_, i)| series_card(&library.series[i]))
             .collect(),
         cells: added.into_iter().map(|(_, i)| Cell::Series(i)).collect(),
     })
@@ -201,13 +200,12 @@ pub(super) fn hero_for(record: &WatchRecord, library: &Library) -> Hero {
     let episodes = series.map_or(1, |i| library.series[i].episodes.len());
     let left = fmt::left((record.duration - record.position).max(0.0));
     let play = match &episode {
-        Some(label) => format!("{label} · {left}"),
-        None => format!("Continue · {left}"),
+        Some(label) => format!("{label}, {left}"),
+        None => format!("Continue, {left}"),
     };
     let stream = series.is_none()
         && (record.key.parse_al().is_some() || record.key.parse_torrent().is_some());
     Hero {
-        kicker: "CONTINUE WATCHING",
         title: title.clone(),
         score: String::new(),
         facts: if stream {
@@ -222,6 +220,7 @@ pub(super) fn hero_for(record: &WatchRecord, library: &Library) -> Hero {
         path: PathBuf::from(&record.key.0),
         record: Some(record.clone()),
         show: streamed,
+        episode: 0,
     }
 }
 
@@ -254,7 +253,10 @@ pub(super) fn library_hero(
             if let Some(&(_, at)) = state {
                 touched = touched.max(Some(at));
             }
-            if next.is_none() && state.is_none_or(|&(resumable, _)| resumable) {
+            if next.is_none()
+                && state.is_none_or(|&(resumable, _)| resumable)
+                && !in_extras_folder(&episode.file.path)
+            {
                 next = Some(e);
             }
         }
@@ -280,7 +282,6 @@ pub(super) fn library_hero(
         .flatten()
         .unwrap_or_else(|| "Play".into());
     Some(Hero {
-        kicker: "FROM YOUR LIBRARY",
         title: series.title.clone(),
         score: String::new(),
         facts: facts_for(series.episodes.len()),
@@ -291,5 +292,6 @@ pub(super) fn library_hero(
         path: episode.file.path.clone(),
         record: None,
         show: None,
+        episode: 0,
     })
 }

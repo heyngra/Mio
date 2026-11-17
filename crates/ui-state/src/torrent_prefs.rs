@@ -83,7 +83,7 @@ impl TorrentPrefs {
 
     pub fn memory_text(&self, automatic: Budget) -> String {
         match self.memory {
-            None => format!("Automatic · {}", human_size(automatic.torrent_bytes)),
+            None => format!("Automatic ({})", human_size(automatic.torrent_bytes)),
             Some(_) => human_size(self.budget(automatic).torrent_bytes),
         }
     }
@@ -107,7 +107,7 @@ pub fn memory_choices(automatic: Budget) -> Vec<Option<u64>> {
 
 pub fn memory_choice_text(choice: Option<u64>, automatic: Budget) -> String {
     match choice {
-        None => format!("Automatic · {}", human_size(automatic.torrent_bytes)),
+        None => format!("Automatic ({})", human_size(automatic.torrent_bytes)),
         Some(size) => human_size(size),
     }
 }
@@ -137,7 +137,7 @@ mod tests {
             (p.memory, p.keep_back, p.upload, p.upload_limit),
             (None, 10, true, None)
         );
-        assert_eq!(p.memory_text(machine()), "Automatic · 3.0 GB");
+        assert_eq!(p.memory_text(machine()), "Automatic (3.0 GB)");
         assert_eq!(p.keep_back_text(), "10%");
         assert_eq!(p.upload_limit_text(), "No limit");
     }
@@ -225,7 +225,7 @@ mod tests {
             choices,
             [None, Some(512 << 20), Some(1 << 30), Some(2 << 30)]
         );
-        assert_eq!(memory_choice_text(None, machine()), "Automatic · 3.0 GB");
+        assert_eq!(memory_choice_text(None, machine()), "Automatic (3.0 GB)");
         assert_eq!(memory_choice_text(Some(512 << 20), machine()), "512.0 MB");
         assert_eq!(upload_limit_choices()[0], None);
         assert_eq!(

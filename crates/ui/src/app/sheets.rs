@@ -312,13 +312,10 @@ impl App {
             .map(|o| OutputData {
                 icon: icon(super::sound::output_icon(o)),
                 title: o.title.clone().into(),
-                sub: match super::bluetooth::address_of_output(&o.id)
+                sub: o.sub.clone().into(),
+                battery: super::bluetooth::address_of_output(&o.id)
                     .and_then(|a| self.bt_battery(&a))
-                {
-                    Some(b) => format!("{} · {b}%", o.sub),
-                    None => o.sub.clone(),
-                }
-                .into(),
+                    .map_or(-1, i32::from),
                 selected: o.selected,
             })
             .collect();
@@ -490,9 +487,6 @@ impl App {
 
     pub(super) fn power(&mut self, power: Power) {
         self.save_before_power();
-        if self.power_with_update(power) {
-            return;
-        }
         self.handle(Action::Power(power));
     }
 
@@ -570,7 +564,6 @@ impl App {
     }
 
     pub(super) fn user_active(&mut self) {
-        self.tonight_active();
         self.hero_turns.reset();
         self.arm_hero_timer(false);
         if let Some(percent) = self.energy.dimmed_from.take()

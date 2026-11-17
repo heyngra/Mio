@@ -43,7 +43,7 @@ export component Mixer inherits DialogCard {
         height: 23px;
         text: "Sound";
         color: Theme.text;
-        font-size: 17px;
+        font-size: Theme.font;
         font-weight: 700;
         vertical-alignment: center;
     }
@@ -67,16 +67,16 @@ export component Mixer inherits DialogCard {
         x: 56.8px;
         label: "Volume";
         y: 57.8px;
-        width: 298.4px;
+        width: 298.4px - (volume-label.width - 48px);
         value: root.volume;
         scrub(v) => {
             root.volume-changed(v);
         }
     }
-    Text {
-        x: 371.2px;
+    volume-label := Text {
+        x: 419.2px - self.width;
         y: 70.9px;
-        width: 48px;
+        width: max(48px, self.preferred-width);
         height: 21.6px;
         text: root.volume-text;
         color: Theme.text;
@@ -90,11 +90,10 @@ export component Mixer inherits DialogCard {
         y: 123.8px;
         width: 390.4px;
         height: 17.6px;
-        text: "OUTPUT";
+        text: "Output";
         color: Theme.dim;
-        font-size: 13px;
+        font-size: Theme.font-small;
         font-weight: 700;
-        letter-spacing: 0.3px;
         vertical-alignment: center;
     }
 
@@ -115,11 +114,11 @@ export component Mixer inherits DialogCard {
         Text {
             x: 46px;
             y: 13.1px;
-            width: output.selected ? 306.4px : 338.4px;
+            width: (output.selected ? 306.4px : 338.4px) - (output.battery >= 0 ? battery.width + 10px : 0px);
             height: 20.3px;
             text: output.title;
             color: Theme.text;
-            font-size: 15px;
+            font-size: Theme.font;
             font-weight: 700;
             overflow: elide;
             vertical-alignment: center;
@@ -127,13 +126,34 @@ export component Mixer inherits DialogCard {
         Text {
             x: 46px;
             y: 33.4px;
-            width: output.selected ? 306.4px : 338.4px;
+            width: (output.selected ? 306.4px : 338.4px) - (output.battery >= 0 ? battery.width + 10px : 0px);
             height: 17.6px;
             text: output.sub;
             color: Theme.dim;
-            font-size: 13px;
+            font-size: Theme.font-small;
             overflow: elide;
             vertical-alignment: center;
+        }
+        battery := HorizontalLayout {
+            x: (output.selected ? 354.4px : 384.4px) - self.width;
+            y: 0px;
+            width: output.battery >= 0 ? self.preferred-width : 0px;
+            height: parent.height;
+            spacing: 6px;
+            visible: output.battery >= 0;
+            Icon {
+                y: (parent.height - self.height) / 2;
+                source: output.battery <= 20 ? Icons.battery-low : output.battery <= 60 ? Icons.battery-medium : Icons.battery-full;
+                tint: Theme.dim;
+                size: 16px;
+            }
+            Text {
+                text: output.battery + "%";
+                color: Theme.dim;
+                font-size: Theme.font-small;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
         }
         if output.selected: Icon {
             x: 364.4px;
@@ -171,7 +191,7 @@ export component Mixer inherits DialogCard {
             width: 306.4px;
             text: "Bluetooth devices";
             color: Theme.text;
-            font-size: 15px;
+            font-size: Theme.font;
             font-weight: 600;
             vertical-alignment: center;
         }
@@ -198,11 +218,10 @@ export component Mixer inherits DialogCard {
         y: root.player-y;
         width: 390.4px;
         height: 17.6px;
-        text: "PLAYER";
+        text: "Player";
         color: Theme.dim;
-        font-size: 13px;
+        font-size: Theme.font-small;
         font-weight: 700;
-        letter-spacing: 0.3px;
         vertical-alignment: center;
     }
 

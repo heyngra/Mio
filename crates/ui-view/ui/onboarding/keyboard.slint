@@ -14,15 +14,14 @@ export component KeyboardStep inherits OnboardingFrame {
     callback back-clicked();
     callback skip-clicked();
     callback next-clicked();
-    step: 1;
+    step: 0;
     panel-height: 287.7px + min(root.rows.length, root.osk ? 1 : 4) * 64px;
     raised: root.osk;
     Text {
         text: "Keyboard layout";
         color: Theme.text;
         font-size: Theme.font-title;
-        font-weight: 800;
-        letter-spacing: -0.6px;
+        font-weight: 700;
         height: 40.5px;
         vertical-alignment: center;
     }
@@ -42,9 +41,9 @@ export component KeyboardStep inherits OnboardingFrame {
     }
     Rectangle {
         height: 56px;
-        border-radius: 16px;
-        background: Theme.surface-2;
-        border-width: 1.6px;
+        border-radius: 12px;
+        background: Theme.surface;
+        border-width: 2px;
         border-color: Theme.accent;
         TouchArea {
             clicked => {
@@ -60,7 +59,7 @@ export component KeyboardStep inherits OnboardingFrame {
             Text {
                 text: root.typed;
                 color: Theme.text;
-                font-size: 17px;
+                font-size: Theme.font;
                 vertical-alignment: center;
             }
             Rectangle {

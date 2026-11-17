@@ -173,7 +173,7 @@ pub fn pads_view(snap: &Snapshot, pairing: &Pairing, present: bool, open: bool) 
                     sub: if busy {
                         "Pairing".into()
                     } else if pairing.pair_failed(&d.address) {
-                        "Pairing failed · put the controller in pairing mode".into()
+                        "Pairing failed".into()
                     } else {
                         String::new()
                     },
@@ -213,7 +213,7 @@ pub fn gamepad_rows(pads: &[PadInfo], snap: &Snapshot) -> Vec<GamepadRow> {
                 sub: match (&p.address, device.and_then(|d| d.battery)) {
                     (None, _) => String::new(),
                     (Some(_), None) => "Bluetooth".into(),
-                    (Some(_), Some(b)) => format!("Bluetooth · {b}%"),
+                    (Some(_), Some(b)) => format!("Bluetooth, {b}%"),
                 },
             }
         })
@@ -343,11 +343,7 @@ mod tests {
         let view = pads_view(&current, &pairing, true, true);
         assert_eq!(
             subs(&view.found),
-            [(
-                "Pro Controller",
-                "Pairing failed · put the controller in pairing mode",
-                false
-            )]
+            [("Pro Controller", "Pairing failed", false)]
         );
         assert!(pairing.pair(PAD));
         let view = pads_view(&current, &pairing, true, true);
@@ -399,7 +395,7 @@ mod tests {
                 GamepadRow {
                     name: "DualSense Wireless Controller".into(),
                     family: "PlayStation controller",
-                    sub: "Bluetooth · 40%".into(),
+                    sub: "Bluetooth, 40%".into(),
                 },
                 GamepadRow {
                     name: "Microsoft X-Box 360 pad".into(),

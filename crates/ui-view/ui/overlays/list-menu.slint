@@ -25,7 +25,7 @@ export component ListMenuSheet inherits PopupSheet {
     card-h: 16px + ListMenu.items.length * root.row-h + (ListMenu.removable ? 13px + root.row-h : 0px);
     card-x: root.anchored ? min(ListMenu.anchor-x, root.width - root.card-w - 16px) : (root.width - root.card-w) / 2;
     card-y: root.anchored ? max(16px, ListMenu.anchor-y - root.card-h - 14px) : (root.height - root.card-h) / 2;
-    card-radius: 20px;
+    card-radius: 14px;
     card-blur: 60px;
     card-offset-y: 24px;
     dismiss => {
@@ -36,7 +36,7 @@ export component ListMenuSheet inherits PopupSheet {
         y: 8px + i * root.row-h;
         width: root.card-w - 16px;
         height: root.row-h;
-        border-radius: 14px;
+        border-radius: 10px;
         background: item.on || (i == ListMenu.focused && Focus.visible) ? Theme.accent-soft : transparent;
         ListDot {
             x: 18px;
@@ -76,7 +76,7 @@ export component ListMenuSheet inherits PopupSheet {
         y: 8px + ListMenu.items.length * root.row-h + 13px;
         width: root.card-w - 16px;
         height: root.row-h;
-        border-radius: 14px;
+        border-radius: 10px;
         background: ListMenu.focused == ListMenu.items.length && Focus.visible ? Theme.danger.with-alpha(0.14) : transparent;
         Icon {
             x: 14px;

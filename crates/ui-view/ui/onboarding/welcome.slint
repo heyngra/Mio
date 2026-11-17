@@ -1,7 +1,6 @@
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Icon } from "../components/icon.slint";
-import { Button } from "../components/button.slint";
 import { FocusRing } from "../components/focus-ring.slint";
 import { MioLogo } from "../components/logo.slint";
 
@@ -15,13 +14,6 @@ export component WelcomeStep inherits Rectangle {
     clip: true;
     init => {
         root.shown = true;
-    }
-    Rectangle {
-        x: (parent.width - self.width) / 2;
-        y: parent.height * 0.38 - self.height / 2;
-        width: max(2140px, root.width * 1.5, root.height * 2.5);
-        height: self.width;
-        background: @radial-gradient(circle, Theme.accent.mix(Theme.bg, 0.14) 0%, Theme.bg 70%);
     }
     Rectangle {
         opacity: root.shown ? 1.0 : 0.0;
@@ -44,9 +36,8 @@ export component WelcomeStep inherits Rectangle {
             Text {
                 text: @tr("Welcome to Mio");
                 color: Theme.text;
-                font-size: 46px;
-                font-weight: 800;
-                letter-spacing: -1.2px;
+                font-size: 44px;
+                font-weight: 700;
                 horizontal-alignment: center;
             }
             Rectangle {
@@ -54,14 +45,41 @@ export component WelcomeStep inherits Rectangle {
             }
             HorizontalLayout {
                 alignment: center;
-                Button {
-                    text: @tr("Get started");
-                    icon: Icons.chevron-right;
-                    icon-end: true;
-                    kind: "primary";
-                    focused: root.stop == 0;
-                    clicked => {
-                        root.start-clicked();
+                Rectangle {
+                    width: label.preferred-width + icon-box.width + 10px + 88px;
+                    height: 60px;
+                    border-radius: 12px;
+                    background: start-area.pressed ? Theme.paper.darker(0.12) : Theme.paper;
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 10px;
+                        label := Text {
+                            text: @tr("Get started");
+                            color: Theme.on-paper;
+                            font-size: Theme.font-xl;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                        icon-box := Rectangle {
+                            width: 20px;
+                            Icon {
+                                y: (parent.height - self.height) / 2;
+                                source: Icons.chevron-right;
+                                tint: Theme.on-paper;
+                                size: 20px;
+                            }
+                        }
+                    }
+                    start-area := TouchArea {
+                        accessible-role: button;
+                        accessible-label: label.text;
+                        clicked => {
+                            root.start-clicked();
+                        }
+                    }
+                    FocusRing {
+                        active: root.stop == 0;
+                        radius: 12px;
                     }
                 }
             }
@@ -84,22 +102,16 @@ export component WelcomeStep inherits Rectangle {
                 Text {
                     text: root.layout;
                     color: Theme.dim;
-                    font-size: 15px;
+                    font-size: Theme.font;
                     font-weight: 600;
-                    vertical-alignment: center;
-                }
-                Text {
-                    text: "·";
-                    color: Theme.faint;
-                    font-size: 15px;
                     vertical-alignment: center;
                 }
                 Rectangle {
                     width: change.preferred-width;
                     change := Text {
                         text: @tr("Change");
-                        color: Theme.dim;
-                        font-size: 15px;
+                        color: Theme.accent;
+                        font-size: Theme.font;
                         font-weight: 600;
                         vertical-alignment: center;
                     }

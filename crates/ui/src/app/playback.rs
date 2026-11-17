@@ -197,7 +197,7 @@ impl App {
                             let name = info.map(|i| i.title.as_str()).filter(|t| !t.is_empty());
                             let label = label.map(|l| fmt::spelled_label(&l));
                             let label = match (label, name) {
-                                (Some(label), Some(name)) => Some(format!("{label} · {name}")),
+                                (Some(label), Some(name)) => Some(format!("{label}, {name}")),
                                 (label, name) => label.or(name.map(str::to_string)),
                             };
                             (show.title().to_string(), label)

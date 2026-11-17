@@ -231,12 +231,9 @@ impl App {
                 if paused {
                     self.player.set_pause(true);
                 }
-                let mut body = Vec::new();
-                if paused {
-                    body.push("Paused".to_owned());
-                }
+                let mut body = String::new();
                 if let Some(id) = fallback {
-                    body.push(self.output_title(&id));
+                    body = format!("Changed to {}", self.output_title(&id));
                     self.select_output(&id, false);
                 }
                 self.push_toast(
@@ -245,7 +242,7 @@ impl App {
                         "headphones",
                         format!("{title} disconnected"),
                     )
-                    .body(body.join(" · ")),
+                    .body(body),
                 );
             }
             Reaction::Nothing => {}
@@ -293,10 +290,7 @@ impl App {
         let Some(o) = self.sound.current() else {
             return String::new();
         };
-        match o.latency_ms {
-            Some(ms) if ms > 0 => format!("{} · {ms} ms latency", o.title),
-            _ => o.title.clone(),
-        }
+        o.title.clone()
     }
 
     fn output_title(&self, id: &str) -> String {

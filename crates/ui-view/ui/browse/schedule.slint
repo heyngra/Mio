@@ -50,8 +50,7 @@ export component ScheduleScreen inherits Rectangle {
         text: @tr("Schedule");
         color: Theme.text;
         font-size: Theme.font-title;
-        font-weight: 800;
-        letter-spacing: -0.6px;
+        font-weight: 700;
         vertical-alignment: center;
     }
     Text {
@@ -192,9 +191,9 @@ export component ScheduleScreen inherits Rectangle {
                 x: parent.width - self.width - 12px;
                 width: self.preferred-width;
                 height: parent.height;
-                text: @tr("TODAY");
+                text: @tr("Today");
                 color: Theme.on-accent;
-                font-size: 12px;
+                font-size: Theme.font-small;
                 font-weight: 700;
                 vertical-alignment: center;
             }
@@ -212,7 +211,8 @@ export component ScheduleScreen inherits Rectangle {
             y: 0px;
             width: root.col-w;
             height: day.shows.length * root.card-step;
-            for show[s] in day.shows: Rectangle {
+            for show[s] in day.shows: card := Rectangle {
+                property <bool> fits: tag-size.width + 8px + episode-size.preferred-width <= self.width - 10px - 52px - 12px;
                 x: 0px;
                 y: s * root.card-step;
                 width: parent.width;
@@ -242,7 +242,7 @@ export component ScheduleScreen inherits Rectangle {
                     }
                     VerticalLayout {
                         alignment: center;
-                        spacing: 6px;
+                        spacing: card.fits ? 6px : 3px;
                         horizontal-stretch: 1;
                         Text {
                             text: show.title;
@@ -264,16 +264,34 @@ export component ScheduleScreen inherits Rectangle {
                             if !show.aired: Tag {
                                 text: show.tag;
                             }
-                            Text {
+                            if card.fits: Text {
                                 text: show.episode;
                                 color: Theme.dim;
-                                font-size: 13px;
+                                font-size: Theme.font-small;
                                 font-weight: 400;
                                 height: 24px;
                                 vertical-alignment: center;
                             }
                         }
+                        if !card.fits: Text {
+                            text: show.episode;
+                            color: Theme.dim;
+                            font-size: Theme.font-small;
+                            font-weight: 400;
+                            height: 18.9px;
+                            vertical-alignment: center;
+                        }
                     }
+                }
+                tag-size := Tag {
+                    visible: false;
+                    text: show.tag;
+                }
+                episode-size := Text {
+                    visible: false;
+                    text: show.episode;
+                    font-size: Theme.font-small;
+                    font-weight: 400;
                 }
                 TouchArea {
                     clicked => {

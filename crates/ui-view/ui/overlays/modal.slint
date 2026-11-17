@@ -1,7 +1,7 @@
 import { Theme } from "../theme.slint";
 import { DialogCard } from "../components/dialog.slint";
 import { ModalData } from "../types.slint";
-import { Icon, SpinIcon } from "../components/icon.slint";
+import { SpinIcon } from "../components/icon.slint";
 import { Button } from "../components/button.slint";
 
 export component Modal inherits Rectangle {
@@ -18,36 +18,27 @@ export component Modal inherits Rectangle {
         width: min(520px, parent.width - 2 * Theme.pad);
         height: box.preferred-height;
         box := VerticalLayout {
-            padding: 32.8px;
+            padding: 32px;
             spacing: 0px;
             Rectangle {
-                height: 72px;
-                Rectangle {
+                height: 36px;
+                SpinIcon {
                     x: 0px;
                     y: 0px;
-                    width: 72px;
-                    height: 72px;
-                    border-radius: 24px;
-                    background: root.tone.with-alpha(0.18);
-                    SpinIcon {
-                        x: (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                        source: root.data.icon;
-                        tint: root.tone;
-                        size: 36px;
-                        spin: root.data.icon-spin;
-                    }
+                    source: root.data.icon;
+                    tint: root.tone;
+                    size: 36px;
+                    spin: root.data.icon-spin;
                 }
             }
             Rectangle {
-                height: 20px;
+                height: 14px;
             }
             Text {
                 text: root.data.title;
                 color: Theme.text;
                 font-size: 24px;
                 font-weight: 700;
-                letter-spacing: -0.2px;
                 wrap: word-wrap;
                 min-height: 32.4px;
                 vertical-alignment: center;

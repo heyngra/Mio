@@ -63,7 +63,7 @@ impl Status {
     }
 
     pub fn time_text(&self) -> String {
-        format!("{:02}:{:02}", self.time.0, self.time.1)
+        crate::fmt::clock(u32::from(self.time.0), u32::from(self.time.1))
     }
 
     pub fn speed_text(&self) -> String {

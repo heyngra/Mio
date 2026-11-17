@@ -71,7 +71,6 @@ impl App {
                         icon: icon("server"),
                     };
                 }
-                let readonly = place.path.starts_with("/run/mio/mnt");
                 DriveData {
                     name: place.name.clone().into(),
                     subtitle: if place.detail.is_empty() {
@@ -84,8 +83,6 @@ impl App {
                         SharedString::from("Not supported")
                     } else if place.locked {
                         SharedString::from("Locked")
-                    } else if readonly {
-                        SharedString::from("Read-only")
                     } else {
                         SharedString::new()
                     },
@@ -136,7 +133,7 @@ impl App {
     fn extra_cards(&self) -> Vec<DriveData> {
         let add = cfg!(target_os = "linux").then(|| DriveData {
             name: "Add network share".into(),
-            subtitle: "SFTP · SMB · NFS".into(),
+            subtitle: SharedString::new(),
             progress: -1.0,
             tag: SharedString::new(),
             tag_kind: SharedString::new(),
@@ -163,7 +160,7 @@ impl App {
         Some(DriveData {
             name: "Mio stick".into(),
             subtitle: if used > 0 {
-                format!("Settings and history · {} used", human_size(used)).into()
+                format!("{} used", human_size(used)).into()
             } else {
                 "Settings and history".into()
             },
@@ -498,7 +495,9 @@ impl App {
             if places.iter().any(|p| p.path == folder) {
                 continue;
             }
-            places.push(Place::plain(crate::fmt::file_name(&folder), folder));
+            let mut place = Place::plain(crate::fmt::file_name(&folder), folder);
+            place.detail = mio_ui_state::browser::folder_location(&places, &place.path);
+            places.push(place);
         }
         places
     }

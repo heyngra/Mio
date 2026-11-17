@@ -10,51 +10,72 @@ export global Picker {
     in property <[string]> items;
     in property <int> current: -1;
     in property <int> focused: 0;
+    in property <int> anchor: -1;
+    in-out property <length> anchor-x;
+    in-out property <length> anchor-y;
+    in-out property <length> anchor-w;
+    in-out property <length> anchor-h;
     callback picked(int);
     callback close();
 }
 
 export component PickerSheet inherits PopupSheet {
-    private property <length> row-h: 52px;
-    card-w: min(420px, root.width - 2 * Theme.pad);
-    card-h: min(root.height - (Pad.active ? 160px : 80px), 72px + Picker.items.length * root.row-h + 16px);
+    private property <length> row-h: 48px;
+    card-w: min(300px, root.width - 2 * Theme.pad);
+    private property <length> head-h: Picker.title != "" ? 40px : 0px;
+    card-h: min(root.height - (Pad.active ? 160px : 80px), 16px + root.head-h + Picker.items.length * root.row-h);
+    card-radius: 14px;
+    card-blur: 60px;
+    card-offset-y: 24px;
     card-clip: true;
+    private property <length> below: Picker.anchor-y - root.absolute-position.y + Picker.anchor-h;
+    private property <length> above: Picker.anchor-y - root.absolute-position.y - root.card-h;
+    private property <bool> fits-below: root.below + root.card-h <= root.height - Theme.pad;
+    private property <bool> fits-above: root.above >= Theme.pad;
+    private property <bool> anchored: Picker.anchor >= 0 && Picker.anchor-w > 0 && (root.fits-below || root.fits-above);
+    scrim: !root.anchored;
+    card-x: root.anchored ? clamp(Picker.anchor-x - root.absolute-position.x + Picker.anchor-w - root.card-w - 16px, Theme.pad, root.width - root.card-w - Theme.pad) : (root.width - root.card-w) / 2;
+    card-y: !root.anchored ? (root.height - root.card-h) / 2 : root.fits-below ? root.below : root.above;
     dismiss => {
         Picker.close();
     }
-    Text {
-        x: 24px;
-        y: 0px;
-        height: 68px;
+    if Picker.title != "": Text {
+        x: 22px;
+        y: 8px;
+        width: root.card-w - 44px;
+        height: root.head-h;
         text: Picker.title;
-        color: Theme.text;
-        font-size: 20px;
+        color: Theme.dim;
+        font-size: Theme.font-small;
         font-weight: 700;
+        overflow: elide;
         vertical-alignment: center;
     }
     list := Flickable {
         x: 8px;
-        y: 68px;
+        y: 8px + root.head-h;
         width: root.card-w - 16px;
-        height: root.card-h - 76px;
+        height: root.card-h - 16px - root.head-h;
         content-height: Picker.items.length * root.row-h;
         for item[i] in Picker.items: Rectangle {
             y: i * root.row-h;
             height: root.row-h;
-            border-radius: 14px;
-            background: i == Picker.focused && Focus.visible ? Theme.accent-soft : transparent;
+            border-radius: 10px;
+            background: i == Picker.current ? Theme.accent-soft : i == Picker.focused && Focus.visible ? Theme.surface-2 : transparent;
+            border-width: i == Picker.focused && Focus.visible && i == Picker.current ? 2px : 0px;
+            border-color: Theme.accent;
             Text {
-                x: 16px;
-                width: parent.width - 64px;
+                x: 14px;
+                width: parent.width - 28px - 32px;
                 text: item;
-                color: i == Picker.current ? Theme.accent : Theme.text;
+                color: Theme.text;
                 font-size: Theme.font;
-                font-weight: i == Picker.current ? 700 : 500;
+                font-weight: 600;
                 vertical-alignment: center;
                 overflow: elide;
             }
             if i == Picker.current: Icon {
-                x: parent.width - 40px;
+                x: parent.width - 14px - self.width;
                 y: (parent.height - self.height) / 2;
                 source: Icons.check;
                 tint: Theme.accent;

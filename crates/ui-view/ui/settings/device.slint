@@ -10,10 +10,11 @@ export component DeviceHeader inherits HorizontalLayout {
     in property <string> battery;
     callback back();
     height: 52px;
-    spacing: 16px;
+    spacing: 12px;
     Rectangle {
-        width: 52px;
+        width: 40px;
         Button {
+            small: true;
             y: (parent.height - self.height) / 2;
             icon: Icons.chevron-left;
             label: "Back";
@@ -28,7 +29,6 @@ export component DeviceHeader inherits HorizontalLayout {
         color: Theme.text;
         font-size: Theme.font-xl;
         font-weight: 700;
-        letter-spacing: -0.2px;
         overflow: elide;
         vertical-alignment: center;
     }

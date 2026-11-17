@@ -323,7 +323,7 @@ impl App {
                 .meta
                 .data
                 .image(&info.image, mio_anilist::ArtKind::Still);
-            return (show, format!("Episode {episode} · {}", info.title), thumb);
+            return (show, format!("Episode {episode}, {}", info.title), thumb);
         }
         let series = self.live.playing.as_ref().and_then(|p| p.series);
         let (show, episode) = match next {
@@ -341,7 +341,7 @@ impl App {
         let title = if episode.is_empty() {
             show.clone()
         } else {
-            format!("{episode} · {show}")
+            format!("{episode}, {show}")
         };
         (show, title, slint::Image::default())
     }

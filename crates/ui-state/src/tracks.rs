@@ -290,8 +290,8 @@ pub fn track_label(t: &Track) -> String {
     match (language, t.title.as_deref().filter(|s| !s.is_empty())) {
         (Some(language), Some(title)) => match title_without_language(title, &language) {
             Some(rest) if rest.is_empty() => language,
-            Some(rest) => format!("{language} · {rest}"),
-            None => format!("{language} · {title}"),
+            Some(rest) => format!("{language}, {rest}"),
+            None => format!("{language}, {title}"),
         },
         (Some(language), None) => language,
         (None, Some(title)) => title.to_string(),
@@ -314,7 +314,7 @@ pub fn track_detail(t: &Track) -> String {
     if t.external {
         parts.push("external".to_string());
     }
-    parts.join(" · ")
+    parts.join(", ")
 }
 
 pub fn next_in_cycle(tracks: &[Track], current: Option<i64>, allow_off: bool) -> Option<i64> {
@@ -366,7 +366,7 @@ mod tests {
         let mut t = track(1);
         t.title = Some("Commentary".into());
         t.lang = Some("eng".into());
-        assert_eq!(track_label(&t), "English · Commentary");
+        assert_eq!(track_label(&t), "English, Commentary");
     }
 
     #[test]
@@ -374,9 +374,9 @@ mod tests {
         let mut t = track(1);
         t.lang = Some("eng".into());
         t.title = Some("English (ASS, embedded font)".into());
-        assert_eq!(track_label(&t), "English · ASS, embedded font");
+        assert_eq!(track_label(&t), "English, ASS, embedded font");
         t.title = Some("[SubsPlease] English".into());
-        assert_eq!(track_label(&t), "English · SubsPlease");
+        assert_eq!(track_label(&t), "English, SubsPlease");
         t.title = Some("english".into());
         assert_eq!(track_label(&t), "English");
     }
@@ -387,7 +387,7 @@ mod tests {
         t.codec = Some("aac".into());
         t.channels = Some(2);
         t.default = true;
-        assert_eq!(track_detail(&t), "AAC 2.0 · default");
+        assert_eq!(track_detail(&t), "AAC 2.0, default");
         t.channels = Some(6);
         t.default = false;
         assert_eq!(track_detail(&t), "AAC 5.1");

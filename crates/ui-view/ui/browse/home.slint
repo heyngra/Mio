@@ -13,6 +13,7 @@ component HeroLayer inherits Rectangle {
     in property <int> focus-col: -1;
     callback play();
     callback episodes();
+    callback details();
     callback more();
 
     if root.data.banner.width > 0: Image {
@@ -28,19 +29,7 @@ component HeroLayer inherits Rectangle {
         y: 0px;
         width: parent.width;
         height: parent.height;
-        background: @linear-gradient(135deg, root.data.c1 0%, root.data.c2 100%);
-        Text {
-            x: parent.width * 0.42;
-            y: 0px;
-            width: parent.width * 0.58;
-            height: parent.height;
-            text: root.data.initials;
-            color: #ffffff1a;
-            font-size: 300px;
-            font-weight: 800;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
+        background: Theme.surface-2;
     }
     Rectangle {
         x: 0px;
@@ -61,29 +50,16 @@ component HeroLayer inherits Rectangle {
         x: 40px;
         y: parent.height - self.height - 36px;
         width: 620px;
-        height: 356.9px;
-        Text {
-            x: 0px;
-            y: 0px;
-            width: parent.width;
-            height: 18.9px;
-            text: root.data.kicker;
-            color: Theme.accent;
-            font-size: Theme.font-small;
-            font-weight: 700;
-            letter-spacing: 1.2px;
-            vertical-alignment: center;
-        }
+        height: 328px;
         hero-title := Text {
             x: 0px;
-            y: 28.9px;
+            y: 0px;
             width: parent.width;
             height: 92.4px;
             text: root.data.title;
             color: Theme.text;
             font-size: 44px;
-            font-weight: 800;
-            letter-spacing: -1.2px;
+            font-weight: 700;
             line-height-factor: Theme.lh-tight;
             wrap: word-wrap;
             overflow: clip;
@@ -91,7 +67,7 @@ component HeroLayer inherits Rectangle {
         }
         HorizontalLayout {
             x: 0px;
-            y: 135.3px - root.title-slack;
+            y: 106.4px - root.title-slack;
             height: 21.6px;
             spacing: 10px;
             alignment: start;
@@ -115,24 +91,12 @@ component HeroLayer inherits Rectangle {
                     vertical-alignment: center;
                 }
             }
-            for fact[i] in root.data.facts: HorizontalLayout {
+            if root.data.facts.length > 0: HorizontalLayout {
                 width: self.preferred-width;
-                spacing: 10px;
+                spacing: 5px;
                 alignment: start;
-                if i > 0 || root.data.score != "": Rectangle {
-                    width: 4px;
-                    height: 21.6px;
-                    Rectangle {
-                        x: 0px;
-                        y: 8.8px;
-                        width: 4px;
-                        height: 4px;
-                        border-radius: 2px;
-                        background: Theme.faint;
-                    }
-                }
-                Text {
-                    text: fact;
+                for fact[i] in root.data.facts: Text {
+                    text: i < root.data.facts.length - 1 ? fact + "," : fact;
                     color: Theme.dim;
                     font-size: Theme.font;
                     font-weight: 500;
@@ -143,7 +107,7 @@ component HeroLayer inherits Rectangle {
         }
         if root.data.genres.length > 0: HorizontalLayout {
             x: 0px;
-            y: 170.9px - root.title-slack;
+            y: 142px - root.title-slack;
             height: 24px;
             spacing: 10px;
             alignment: start;
@@ -159,9 +123,8 @@ component HeroLayer inherits Rectangle {
                     height: parent.height;
                     text: genre;
                     color: Theme.dim;
-                    font-size: 12px;
+                    font-size: Theme.font-small;
                     font-weight: 700;
-                    letter-spacing: 0.2px;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
@@ -169,8 +132,8 @@ component HeroLayer inherits Rectangle {
         }
         if root.data.desc != "": Text {
             x: 0px;
-            y: 208.9px - root.title-slack;
-            width: 610px;
+            y: 180px - root.title-slack;
+            width: 620px;
             height: 73px;
             text: root.data.desc;
             color: Theme.dim;
@@ -183,13 +146,13 @@ component HeroLayer inherits Rectangle {
         }
         HorizontalLayout {
             x: 0px;
-            y: 304.9px - root.title-slack;
+            y: 276px - root.title-slack;
             height: 52px;
             spacing: 12px;
             alignment: start;
             Button {
                 text: root.data.play;
-                icon: root.data.play == "Details" ? Icons.info : Icons.play;
+                icon: Icons.play;
                 kind: "primary";
                 focused: root.focus-col == 0;
                 clicked => {
@@ -202,6 +165,14 @@ component HeroLayer inherits Rectangle {
                 focused: root.focus-col == 1;
                 clicked => {
                     root.episodes();
+                }
+            }
+            if root.data.details: Button {
+                text: @tr("Details");
+                icon: Icons.info;
+                focused: root.focus-col == (root.data.series ? 2 : 1);
+                clicked => {
+                    root.details();
                 }
             }
             if root.data.more: Button {
@@ -225,6 +196,7 @@ component Hero inherits Rectangle {
     in property <int> focus-col: -1;
     callback play();
     callback episodes();
+    callback details();
     callback more();
     callback slide(int);
     height: 420px;
@@ -325,6 +297,9 @@ component Hero inherits Rectangle {
             episodes => {
                 root.episodes();
             }
+            details => {
+                root.details();
+            }
             more => {
                 root.more();
             }
@@ -377,8 +352,8 @@ export component ShelfRow inherits Rectangle {
     private property <length> step: root.card-w + 20px;
     private property <length> head-h: 28.4px;
     private property <length> cards-y: 34px + root.head-h + 16px;
-    private property <length> cards-h: root.data.wide ? 236.4px : 317.8px;
-    private property <length> ring-room: 8px;
+    private property <length> cards-h: root.data.wide ? 239.1px : 320.5px;
+    private property <length> ring-room: 16px;
     height: root.cards-y + root.cards-h;
 
     Rectangle {
@@ -394,7 +369,6 @@ export component ShelfRow inherits Rectangle {
             color: Theme.text;
             font-size: Theme.font-xl;
             font-weight: 700;
-            letter-spacing: -0.2px;
             vertical-alignment: center;
         }
         if root.data.tag != "": Rectangle {
@@ -417,9 +391,8 @@ export component ShelfRow inherits Rectangle {
                 Text {
                     text: root.data.tag;
                     color: root.data.tag-accent ? Theme.accent : Theme.dim;
-                    font-size: 12px;
+                    font-size: Theme.font-small;
                     font-weight: 700;
-                    letter-spacing: 0.2px;
                     vertical-alignment: center;
                 }
             }
@@ -439,7 +412,7 @@ export component ShelfRow inherits Rectangle {
                 more-text := Text {
                     text: root.data.more;
                     color: Theme.dim;
-                    font-size: 15px;
+                    font-size: Theme.font;
                     font-weight: 600;
                     height: parent.height;
                     vertical-alignment: center;
@@ -473,13 +446,13 @@ export component ShelfRow inherits Rectangle {
     }
 
     flick := Flickable {
-        x: 35px;
+        x: 40px - root.ring-room;
         y: root.cards-y - root.ring-room;
-        width: parent.width - 35px;
+        width: parent.width - self.x;
         height: root.cards-h + 2 * root.ring-room;
-        content-width: root.data.cards.length * root.step + 5px;
+        content-width: root.data.cards.length * root.step + root.ring-room;
         for card[i] in root.data.cards: Rectangle {
-            x: i * root.step + 5px;
+            x: i * root.step + root.ring-room;
             y: root.ring-room;
             width: root.card-w;
             height: root.cards-h;
@@ -510,9 +483,9 @@ export component ShelfRow inherits Rectangle {
     changed focus-col => {
         if (root.focus-col >= 0 && root.focus-col < root.data.cards.length) {
             if (root.focus-col * root.step < -flick.content-x) {
-                flick.content-x = 5px - root.focus-col * root.step;
+                flick.content-x = root.ring-room - root.focus-col * root.step;
             } else if ((root.focus-col + 1) * root.step > -flick.content-x + flick.width) {
-                flick.content-x = flick.width - 5px - (root.focus-col + 1) * root.step;
+                flick.content-x = flick.width - root.ring-room - (root.focus-col + 1) * root.step;
             }
         }
     }
@@ -528,6 +501,7 @@ export component HomeScreen inherits Rectangle {
     in property <bool> outline;
     callback hero-play();
     callback hero-episodes();
+    callback hero-details();
     callback card-clicked(int, int);
     callback card-held(int, int);
     callback hero-more();
@@ -562,6 +536,9 @@ export component HomeScreen inherits Rectangle {
                 }
                 episodes => {
                     root.hero-episodes();
+                }
+                details => {
+                    root.hero-details();
                 }
                 more => {
                     root.hero-more();

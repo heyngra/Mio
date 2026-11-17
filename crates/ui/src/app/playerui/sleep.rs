@@ -136,11 +136,11 @@ impl App {
             .live
             .playing
             .as_ref()
-            .and_then(|p| p.header.1.split(" · ").next())
+            .and_then(|p| p.header.1.split(", ").next())
             .filter(|e| !e.is_empty())
             .map(str::to_owned);
         let note = match episode {
-            Some(episode) => format!("Paused at {} · {episode}", fmt::time(position)),
+            Some(episode) => format!("Paused at {} in {episode}", fmt::time(position)),
             None => format!("Paused at {}", fmt::time(position)),
         };
         if let Some(ui) = self.ui() {

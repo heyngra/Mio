@@ -108,15 +108,6 @@ pub fn places() -> Vec<Place> {
     out
 }
 
-pub fn filesystem_name(fstype: &str) -> String {
-    match fstype {
-        "ntfs" | "ntfs3" => "NTFS".into(),
-        "exfat" => "exFAT".into(),
-        "vfat" | "fat32" => "FAT32".into(),
-        other => other.to_string(),
-    }
-}
-
 fn folder_bytes(dir: &Path) -> u64 {
     let Ok(read) = std::fs::read_dir(dir) else {
         return 0;

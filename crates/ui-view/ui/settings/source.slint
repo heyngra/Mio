@@ -33,18 +33,11 @@ export component ExtensionSourceScreen inherits SettingsFrame {
     HorizontalLayout {
         height: 64px;
         spacing: 20px;
-        Rectangle {
-            width: 64px;
-            height: 64px;
-            border-radius: 20px;
-            background: Theme.accent-soft;
-            Icon {
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                source: Icons.puzzle;
-                tint: Theme.accent;
-                size: 28px;
-            }
+        Icon {
+            y: (parent.height - self.height) / 2;
+            source: Icons.puzzle;
+            tint: Theme.accent;
+            size: 28px;
         }
         VerticalLayout {
             alignment: center;
@@ -52,9 +45,8 @@ export component ExtensionSourceScreen inherits SettingsFrame {
             Text {
                 text: root.name;
                 color: Theme.text;
-                font-size: 26px;
+                font-size: 24px;
                 font-weight: 700;
-                letter-spacing: -0.2px;
                 overflow: elide;
                 height: 35.1px;
                 vertical-alignment: center;

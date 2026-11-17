@@ -249,7 +249,7 @@ pub(super) fn list_meta(entry: &mio_accounts::Entry) -> String {
         .unwrap_or("TV");
     match entry.episodes {
         Some(1) if format == "Movie" => format.to_string(),
-        Some(n) => format!("{format} · {n} eps"),
+        Some(n) => format!("{format}, {n} eps"),
         None => format.to_string(),
     }
 }
@@ -443,8 +443,8 @@ impl App {
         let total = entry.episodes.or(episodes);
         let line = match (entry.status, total) {
             (ListStatus::Planning, _) if entry.progress == 0 => entry.status.label().to_string(),
-            (status, Some(n)) => format!("{} · {} / {n}", status.label(), entry.progress),
-            (status, None) => format!("{} · {}", status.label(), entry.progress),
+            (status, Some(n)) => format!("{}, {} / {n}", status.label(), entry.progress),
+            (status, None) => format!("{}, {}", status.label(), entry.progress),
         };
         let format = self
             .accounts
@@ -719,10 +719,10 @@ impl App {
         let signed_out = list.is_signed_out(provider);
         let line = match account {
             None => "Not signed in".to_string(),
-            Some(a) if signed_out => format!("{} · signed out", a.name),
+            Some(a) if signed_out => format!("{}, signed out", a.name),
             Some(a) => match ago(a.synced_at) {
                 synced if synced.is_empty() => a.name.clone(),
-                synced => format!("{} · {synced}", a.name),
+                synced => format!("{}, {synced}", a.name),
             },
         };
         let profile = account.map(|a| &a.profile);

@@ -341,19 +341,19 @@ impl App {
                     4 => None,
                     _ => s.popularity.map(|n| format!("{} members", short_count(n))),
                 };
-                let meta = by.map_or(airs.clone(), |by| format!("{by} · {airs}"));
+                let meta = by.map_or(airs.clone(), |by| format!("{by}, {airs}"));
                 self.show_card(s, meta)
             })
             .collect();
         let heading = if state.mode == 0 {
             let (season, year) = season_of(monday + 3);
             let mut text = format!(
-                "{} · week {}",
+                "{}, week {}",
                 season_label(season, year),
                 calendar::iso_week(monday)
             );
             if state.stale {
-                text.push_str(" · offline, saved earlier");
+                text.push_str(", offline");
             }
             text
         } else {
@@ -382,13 +382,13 @@ impl App {
                     .week_failed
                     .is_some_and(|(f, _)| f == start_of(monday, offset)) =>
                 {
-                    "No connection. The schedule appears once Mio is online."
+                    "You're offline"
                 }
                 _ => "Loading...",
             }
         } else if state.shows.is_none() && !state.my_list {
             if state.season_token == 0 && state.season_failed.is_some() {
-                "No connection. The season appears once Mio is online."
+                "You're offline"
             } else {
                 "Loading..."
             }

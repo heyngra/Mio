@@ -34,7 +34,7 @@ component Key inherits Rectangle {
         height: parent.height;
         text: root.label;
         color: root.go ? Theme.on-accent : root.on ? Theme.accent : root.mod ? Theme.dim : Theme.text;
-        font-size: root.mod ? 16px : 22px;
+        font-size: root.mod ? Theme.font : Theme.font-xl;
         font-weight: root.mod ? 600 : 500;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -168,13 +168,6 @@ export component Osk inherits Rectangle {
         drop-shadow-color: Theme.shadow;
         drop-shadow-blur: 40px;
         drop-shadow-offset-y: -12px;
-    }
-    Rectangle {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: 1px;
-        background: Theme.line;
     }
     VerticalLayout {
         x: 0px;

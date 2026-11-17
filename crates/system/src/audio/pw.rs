@@ -537,11 +537,7 @@ fn outputs(s: &State) -> Vec<Output> {
                 "speaker" => Kind::Speaker,
                 _ => Kind::Headphones,
             };
-            let mut sub = "Bluetooth".to_owned();
-            if let Some(c) = &sink.codec {
-                sub.push_str(" · ");
-                sub.push_str(c);
-            }
+            let sub = "Bluetooth".to_owned();
             list.push(Output {
                 id: sink.name.clone(),
                 title: if dev.description.is_empty() {
@@ -595,10 +591,11 @@ fn outputs(s: &State) -> Vec<Output> {
             .map_or((volume, sink.mute), |(v, m)| (volume_of(v), *m));
         for r in routes {
             let kind = kind_of(&format!("{} {} {}", r.port_type, r.name, r.description));
-            let mut sub = dev.description.clone();
-            if !r.available {
-                sub.push_str(" · unplugged");
-            }
+            let sub = if r.available {
+                dev.description.clone()
+            } else {
+                "Unplugged".to_owned()
+            };
             let on = active == Some(r.index);
             list.push(Output {
                 id: format!("{}|{}", sink.name, r.name),

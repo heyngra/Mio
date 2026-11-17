@@ -26,6 +26,7 @@ pub const HERO_SLIDES: usize = 6;
 pub enum Cell {
     HeroPlay,
     HeroEpisodes,
+    HeroDetails,
     HeroMore,
     ShelfMore(usize),
     Continue {
@@ -83,9 +84,7 @@ pub struct Card {
     pub sub: String,
     pub on_art: String,
     pub count: usize,
-    pub fresh: bool,
     pub progress: Option<f32>,
-    pub source: &'static str,
     pub art: String,
 }
 
@@ -140,7 +139,6 @@ pub struct Shelf {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Hero {
-    pub kicker: &'static str,
     pub title: String,
     pub score: String,
     pub facts: Vec<String>,
@@ -151,6 +149,7 @@ pub struct Hero {
     pub path: PathBuf,
     pub record: Option<WatchRecord>,
     pub show: Option<i64>,
+    pub episode: u32,
 }
 
 impl Hero {
@@ -159,7 +158,9 @@ impl Hero {
         if self.series.is_some() {
             cells.push(Cell::HeroEpisodes);
         }
-        if self.show.is_none() {
+        if self.show.is_some() {
+            cells.push(Cell::HeroDetails);
+        } else {
             cells.push(Cell::HeroMore);
         }
         cells
@@ -240,7 +241,7 @@ impl HomeState {
                         .and_then(|e| fmt::episode_label(&e.parsed))
                         .or_else(|| stream_label(r));
                     let on_art = match &episode {
-                        Some(label) => format!("{label} · {}", fmt::left(left)),
+                        Some(label) => format!("{label}, {}", fmt::left(left)),
                         None => fmt::left(left),
                     };
                     let card = Card {
@@ -298,7 +299,7 @@ impl HomeState {
                     kind: ShelfKind::NewEpisodes,
                     title: "New episodes".into(),
                     wide: false,
-                    tag: "From your list",
+                    tag: "",
                     tag_icon: "",
                     tag_accent: true,
                     more: More::None,
@@ -310,7 +311,6 @@ impl HomeState {
                                 title: series.title.clone(),
                                 meta: crate::fmt::count(unwatched.len(), "new episode"),
                                 count: unwatched.len(),
-                                fresh: true,
                                 art: series.title.clone(),
                                 ..Card::default()
                             }
@@ -459,7 +459,7 @@ impl HomeState {
         let (cells, cards): (Vec<Cell>, Vec<Card>) = list
             .into_iter()
             .map(|n| {
-                let label = format!("E{} · Next up", n.episode);
+                let label = format!("Next: E{}", n.episode);
                 let card = Card {
                     title: n.title.clone(),
                     meta: label.clone(),
@@ -545,12 +545,21 @@ impl HomeState {
     pub fn activate(&self, row: usize, col: usize) -> Option<Action> {
         match self.cell_at(row, col)? {
             Cell::HeroPlay => self.hero.as_ref().map(|h| match h.show {
-                Some(id) if h.record.is_none() => Action::OpenShow(id),
+                Some(show) if h.record.is_none() => Action::Find {
+                    show,
+                    episode: h.episode.max(1),
+                    auto: false,
+                },
                 _ => Action::Play {
                     path: h.path.clone(),
                     series: h.series,
                 },
             }),
+            Cell::HeroDetails => self
+                .hero
+                .as_ref()
+                .and_then(|h| h.show)
+                .map(Action::OpenShow),
             Cell::HeroEpisodes => self
                 .hero
                 .as_ref()
@@ -589,14 +598,6 @@ impl HomeState {
 
     pub fn select_label(&self, row: usize, col: usize) -> &'static str {
         match self.cell_at(row, col) {
-            Some(Cell::HeroPlay)
-                if self
-                    .hero
-                    .as_ref()
-                    .is_some_and(|h| h.show.is_some() && h.record.is_none()) =>
-            {
-                "Open"
-            }
             Some(Cell::HeroPlay | Cell::Continue { .. } | Cell::NextUp { file: Some(_), .. }) => {
                 "Play"
             }
@@ -712,7 +713,7 @@ mod tests {
     #[test]
     fn without_history_the_hero_is_the_first_show() {
         let state = build(&[], &library());
-        assert_eq!(state.hero.unwrap().kicker, "FROM YOUR LIBRARY");
+        assert_eq!(slide_kind(&state.hero.unwrap()), "library");
         assert!(build(&[], &Library::default()).is_empty());
     }
 
@@ -775,7 +776,7 @@ mod tests {
         let two = HomeState::build(&[], &lib2, &folders, None, Vec::new(), |_| false);
         let titles: Vec<&str> = two.shelves.iter().map(|s| s.title.as_str()).collect();
         assert_eq!(titles, ["a", "192.168.1.16"]);
-        assert_eq!(two.shelves[0].tag, "Read-only");
+        assert_eq!(two.shelves[0].tag, "");
     }
 
     #[test]
@@ -867,53 +868,67 @@ mod tests {
 
     fn airing(id: i64) -> Hero {
         Hero {
-            kicker: "AIRING THIS SEASON",
             title: format!("Show {id}"),
             score: String::new(),
             facts: Vec::new(),
             genres: Vec::new(),
             desc: String::new(),
-            play: "Details".into(),
+            play: "Play".into(),
             series: None,
             path: PathBuf::new(),
             record: None,
             show: Some(id),
+            episode: 3,
         }
     }
 
     #[test]
-    fn the_hero_falls_back_to_airing_shows_that_turn_and_open_their_page() {
+    fn the_hero_falls_back_to_airing_shows_that_open_the_picker_or_their_page() {
         let slides: Vec<Hero> = (1..=8).map(airing).collect();
         let mut state = HomeState::build(&[], &Library::default(), &[], None, slides, |_| false);
         assert_eq!(state.slides.len(), HERO_SLIDES);
-        assert_eq!(state.activate(0, 0), Some(Action::OpenShow(1)));
-        assert_eq!(state.activate(0, 1), None);
+        assert_eq!(
+            state.activate(0, 0),
+            Some(Action::Find {
+                show: 1,
+                episode: 3,
+                auto: false
+            })
+        );
+        assert_eq!(state.select_label(0, 0), "Play");
+        assert_eq!(state.activate(0, 1), Some(Action::OpenShow(1)));
+        assert_eq!(state.activate(0, 2), None);
         state.goto_slide(1);
-        assert_eq!(state.activate(0, 0), Some(Action::OpenShow(2)));
+        assert_eq!(state.activate(0, 1), Some(Action::OpenShow(2)));
         state.goto_slide(0);
         state.goto_slide(HERO_SLIDES - 1);
         assert_eq!(state.slide, HERO_SLIDES - 1);
-        assert_eq!(state.slide_dir(crate::input::Key::Right), Some(1));
+        assert_eq!(state.slide_dir(crate::input::Key::Right), None);
         assert_eq!(state.slide_dir(crate::input::Key::Left), Some(-1));
+        state.nav.select(0, 1);
+        assert_eq!(state.slide_dir(crate::input::Key::Right), Some(1));
         let hist = vec![record("D:/anime/[G] Show A - 01.mkv", 300.0, 1400.0)];
         let state = HomeState::build(&hist, &library(), &[], None, vec![airing(1)], |_| false);
-        let kickers: Vec<_> = state.slides.iter().map(|h| h.kicker).collect();
-        assert_eq!(
-            kickers,
-            [
-                "CONTINUE WATCHING",
-                "FROM YOUR LIBRARY",
-                "AIRING THIS SEASON"
-            ]
-        );
+        let kinds: Vec<_> = state.slides.iter().map(slide_kind).collect();
+        assert_eq!(kinds, ["continue", "library", "airing"]);
         assert_eq!(state.slides[1].title, "Show B");
+    }
+
+    fn slide_kind(h: &Hero) -> &'static str {
+        if h.record.is_some() {
+            "continue"
+        } else if h.series.is_some() {
+            "library"
+        } else {
+            "airing"
+        }
     }
 
     fn library_slides(state: &HomeState) -> Vec<&Hero> {
         state
             .slides
             .iter()
-            .filter(|h| h.kicker == "FROM YOUR LIBRARY")
+            .filter(|h| slide_kind(h) == "library")
             .collect()
     }
 
@@ -924,7 +939,25 @@ mod tests {
         assert_eq!(state.slides.len(), HERO_SLIDES);
         assert_eq!(library_slides(&state).len(), 1);
         assert_eq!(state.slides[0].show, Some(1));
-        assert_eq!(state.slides[1].kicker, "FROM YOUR LIBRARY");
+        assert_eq!(slide_kind(&state.slides[1]), "library");
+    }
+
+    #[test]
+    fn the_library_slide_skips_extras_folders() {
+        let lib = build_library(
+            [
+                "D:/anime/Show/Extras/[DB]Other Show_-_SP.mkv",
+                "D:/anime/Show/Extras/[DB]Show_-_OVA01.mkv",
+            ]
+            .into_iter()
+            .map(|p| FileEntry {
+                path: PathBuf::from(p),
+                size: 1,
+                modified: 0,
+            }),
+        );
+        let state = HomeState::build(&[], &lib, &[], None, vec![airing(1)], |_| false);
+        assert!(library_slides(&state).is_empty());
     }
 
     #[test]
@@ -1028,7 +1061,7 @@ mod tests {
         state.add_next_up(vec![up(7)]);
         assert_eq!(state.shelves[0].title, "Continue watching");
         assert_eq!(state.shelves[0].cells.len(), 2);
-        assert_eq!(state.shelves[0].cards[1].on_art, "E2 · Next up");
+        assert_eq!(state.shelves[0].cards[1].on_art, "Next: E2");
 
         let mut empty = build(&[], &Library::default());
         empty.add_next_up(vec![up(7)]);

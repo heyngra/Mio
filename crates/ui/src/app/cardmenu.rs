@@ -121,7 +121,7 @@ impl App {
         let meta = if hero.record.is_some() {
             hero.play
         } else {
-            hero.facts.join(" \u{b7} ")
+            hero.facts.join(", ")
         };
         self.open_card_menu(hero.path, hero.title, meta, hero.record, hero.series);
     }

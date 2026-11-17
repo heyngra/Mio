@@ -108,7 +108,7 @@ impl App {
                 }
                 None => {
                     g.set_network(network.ssid.as_str().into());
-                    g.set_detail(format!("Secured \u{b7} {signal}").into());
+                    g.set_detail(format!("Secured, {signal}").into());
                 }
             }
             g.set_value(value.into());
@@ -324,7 +324,9 @@ impl App {
         match step {
             Step::Time => {
                 let (h, m) = local_hm();
-                g.set_zone(format!("{} · {h:02}:{m:02}", timezone::current()).into());
+                let time = mio_ui_state::fmt::clock(u32::from(h), u32::from(m));
+                g.set_zone(format!("{}, {time}", timezone::current()).into());
+                g.set_clock_24h(self.prefs.clock_24h);
                 let titles = TitleLanguage::ALL
                     .iter()
                     .position(|t| *t == self.prefs.titles)
@@ -492,6 +494,12 @@ impl App {
                 self.begin_onboarding(Step::Layout);
             }
             Stop::Zone => self.open_timezones(),
+            Stop::Clock => {
+                self.prefs.clock_24h = !self.prefs.clock_24h;
+                self.apply_look();
+                self.save_prefs();
+                self.show_screen();
+            }
             Stop::Titles(i) => {
                 if let Some(titles) = TitleLanguage::ALL.get(i) {
                     self.prefs.titles = *titles;

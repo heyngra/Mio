@@ -67,6 +67,7 @@ pub enum Item {
     NightFrom,
     NightTo,
     Timezone,
+    Clock24h,
     ReduceMotion,
     TitleLanguage,
     DimIdle,
@@ -248,7 +249,6 @@ pub struct SettingsView<'a> {
     pub scale: f32,
     pub networks: &'a [Network],
     pub wifi_note: &'a str,
-    pub wifi_link: &'a str,
     pub wired: bool,
     pub extensions: &'a [SourceInfo],
     pub repositories: &'a [RepositoryInfo],
@@ -291,7 +291,7 @@ pub const LICENCES: [(&str, &str); 11] = [
     ("cage", "MIT"),
     ("dislocker", "GPL-2.0 or later"),
     ("Debian", "Free software licences (DFSG)"),
-    ("Inter", "SIL Open Font License 1.1"),
+    ("M PLUS 2", "SIL Open Font License 1.1"),
     ("Lucide icons", "ISC"),
 ];
 

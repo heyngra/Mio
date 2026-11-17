@@ -281,7 +281,7 @@ impl App {
         };
         ask.shown = true;
         let was = ask.changes[0].2.map_or("", ListStatus::label);
-        let body = format!("{} · {was}", ask.title);
+        let body = format!("{}, {was}", ask.title);
         eprintln!("accounts: asking to move {} to Watching", ask.show);
         self.push_toast(
             Toast::new(ToastKind::Info, "list-plus", "Move to Watching?")

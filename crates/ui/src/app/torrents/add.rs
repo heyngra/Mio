@@ -60,7 +60,7 @@ impl App {
             } else {
                 "No video".into()
             };
-            (size, format!("· {ram}"))
+            (size, format!(", {ram}"))
         } else if t.failed {
             ("No answer".into(), String::new())
         } else if t.waiting {
@@ -331,7 +331,7 @@ impl App {
             .collect();
         g.set_files_name(meta.name.clone().into());
         g.set_files_summary(
-            format!("· {} files · {}", rows.len(), human_size(meta.total_size)).into(),
+            format!(", {} files, {}", rows.len(), human_size(meta.total_size)).into(),
         );
         g.set_files(ModelRc::new(VecModel::from(rows)));
         g.set_files_selected(self.torrents.chosen as i32);

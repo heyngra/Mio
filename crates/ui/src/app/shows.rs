@@ -144,7 +144,7 @@ impl App {
             .map(|s| self.show_card(s, self.show_line(s)))
             .collect();
         let note = if state.failed {
-            "No connection to AniList. The list appears once Mio is online."
+            "You're offline"
         } else if state.token != 0 {
             "Loading..."
         } else if state.list.is_empty() {
@@ -304,18 +304,27 @@ impl App {
             if heroes.iter().any(|h| h.show == Some(show.id)) {
                 continue;
             }
+            let watched = self.list_entry(show.id).map_or(0, |e| e.progress);
+            let episode = show
+                .known_episodes()
+                .map_or(watched + 1, |aired| (watched + 1).min(aired))
+                .max(1);
             heroes.push(crate::home::Hero {
-                kicker: "AIRING THIS SEASON",
                 title: show.title().to_string(),
                 score: String::new(),
                 facts: Vec::new(),
                 genres: Vec::new(),
                 desc: String::new(),
-                play: "Details".into(),
+                play: if episode > 1 {
+                    format!("Episode {episode}")
+                } else {
+                    "Play".into()
+                },
                 series: None,
                 path: std::path::PathBuf::new(),
                 record: None,
                 show: Some(show.id),
+                episode,
             });
         }
         heroes
@@ -401,11 +410,6 @@ fn shows_shelf<'a>(
             .map(|s| crate::home::Card {
                 title: s.title().to_string(),
                 meta: app.show_line(s),
-                source: if app.meta.data.local_series(&app.library, s.id).is_some() {
-                    "hard-drive"
-                } else {
-                    ""
-                },
                 art: s.title().to_string(),
                 ..crate::home::Card::default()
             })

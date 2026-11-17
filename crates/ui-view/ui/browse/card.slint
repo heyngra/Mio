@@ -7,8 +7,7 @@ import { HoldArea } from "../components/hold-area.slint";
 
 component Art inherits Rectangle {
     in property <CardData> data;
-    in property <length> letters: 44px;
-    background: @linear-gradient(135deg, root.data.c1 0%, root.data.c2 100%);
+    background: root.data.art.width > 0 ? Theme.surface-2 : Theme.surface-3;
     if root.data.art.width > 0: Image {
         x: 0px;
         y: 0px;
@@ -18,14 +17,16 @@ component Art inherits Rectangle {
         image-fit: cover;
     }
     if root.data.art.width <= 0: Text {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: parent.height;
-        text: root.data.initials;
-        color: #ffffff48;
-        font-size: root.letters;
-        font-weight: 800;
+        x: 14px;
+        y: 14px;
+        width: parent.width - 28px;
+        height: parent.height - 28px;
+        text: root.data.title;
+        color: Theme.dim;
+        font-size: Theme.font;
+        font-weight: 600;
+        wrap: word-wrap;
+        overflow: elide;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -47,7 +48,7 @@ component ProgressBar inherits Rectangle {
 }
 
 export global ListColors {
-    out property <[color]> by-status: [#00000000, #5fd39a, #6ea8ff, #b48cff, #5fd39a, #f3b950, #ff6b6b];
+    out property <[color]> by-status: [#00000000, Theme.accent, Theme.dim, Theme.ok, Theme.accent, Theme.warn, Theme.danger];
 }
 
 export component ListDot inherits Rectangle {
@@ -65,8 +66,8 @@ export component ListBadge inherits Rectangle {
     in property <int> status;
     in property <string> progress;
     height: 26px;
-    width: root.progress == "" ? 26px : label.preferred-width + 31px;
-    border-radius: 13px;
+    width: root.progress == "" ? 26px : label.preferred-width + 33px;
+    border-radius: 8px;
     background: #000000b8;
     ListDot {
         x: root.progress == "" ? 8px : 8px;
@@ -79,7 +80,7 @@ export component ListBadge inherits Rectangle {
         height: parent.height;
         text: root.progress;
         color: #ffffff;
-        font-size: 12px;
+        font-size: Theme.font-small;
         font-weight: 700;
         vertical-alignment: center;
     }
@@ -88,14 +89,13 @@ export component ListBadge inherits Rectangle {
 export component Poster inherits Rectangle {
     in property <CardData> data;
     in property <bool> focused;
-    in property <bool> outline;
     in property <length> card-width: 178px;
     in property <bool> holdable: false;
     in property <bool> accent-meta: false;
     callback clicked();
     callback held();
     width: root.card-width;
-    height: art.height + 50.8px;
+    height: art.height + 53.5px;
     art := Rectangle {
         x: 0px;
         y: 0px;
@@ -117,84 +117,28 @@ export component Poster inherits Rectangle {
                 width: parent.width;
                 height: parent.height;
                 data: root.data;
-                letters: 52px;
             }
-            if root.data.source.width > 0: Rectangle {
-                x: 8px;
+            if root.data.count > 0: Rectangle {
+                x: parent.width - self.width - 8px;
                 y: 8px;
-                width: 28px;
+                width: max(28px, num.preferred-width + 16px);
                 height: 28px;
-                border-radius: 14px;
-                background: #000000a0;
-                Icon {
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                    source: root.data.source;
-                    tint: #ffffff;
-                    size: 15px;
-                }
-            }
-            if root.data.fresh || root.data.count > 0: Rectangle {
-                x: 0px;
-                y: 8px;
-                width: parent.width;
-                height: 28px;
-                HorizontalLayout {
+                border-radius: 8px;
+                background: Theme.accent;
+                drop-shadow-color: #00000060;
+                drop-shadow-blur: 8px;
+                drop-shadow-offset-y: 2px;
+                num := Text {
                     x: 0px;
                     y: 0px;
-                    width: parent.width - 8px;
+                    width: parent.width;
                     height: parent.height;
-                    spacing: 6px;
-                    alignment: end;
-                    if root.data.fresh: Rectangle {
-                        width: fresh.width;
-                        height: 28px;
-                        fresh := Rectangle {
-                            x: 0px;
-                            y: 0px;
-                            width: fresh-text.preferred-width + 18px;
-                            height: 24px;
-                            border-radius: 12px;
-                            background: #ff5c8a;
-                            drop-shadow-color: #00000060;
-                            drop-shadow-blur: 8px;
-                            drop-shadow-offset-y: 2px;
-                            fresh-text := Text {
-                                x: 0px;
-                                y: 0px;
-                                width: parent.width;
-                                height: parent.height;
-                                text: @tr("NEW");
-                                color: #ffffff;
-                                font-size: 11px;
-                                font-weight: 800;
-                                letter-spacing: 0.6px;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-                        }
-                    }
-                    if root.data.count > 0: Rectangle {
-                        width: max(28px, num.preferred-width + 16px);
-                        height: 28px;
-                        border-radius: 14px;
-                        background: Theme.accent;
-                        drop-shadow-color: #00000060;
-                        drop-shadow-blur: 8px;
-                        drop-shadow-offset-y: 2px;
-                        num := Text {
-                            x: 0px;
-                            y: 0px;
-                            width: parent.width;
-                            height: parent.height;
-                            text: root.data.count;
-                            color: Theme.on-accent;
-                            font-size: 13px;
-                            font-weight: 800;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                    }
+                    text: root.data.count;
+                    color: Theme.on-accent;
+                    font-size: Theme.font-small;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
                 }
             }
             if root.data.list-status > 0: ListBadge {
@@ -203,7 +147,7 @@ export component Poster inherits Rectangle {
                 status: root.data.list-status;
                 progress: root.data.list-progress;
             }
-            if root.data.progress >= 0: ProgressBar {
+            if root.data.progress >= 0 && root.data.list-status == 0: ProgressBar {
                 y: parent.height - self.height;
                 value: root.data.progress;
             }
@@ -211,29 +155,28 @@ export component Poster inherits Rectangle {
         FocusRing {
             active: root.focused;
             radius: Theme.r-art;
-            outline: root.outline;
         }
     }
     Text {
         x: 0px;
         y: art.height + 10px;
         width: parent.width;
-        height: 20.3px;
+        height: 21.6px;
         text: root.data.title;
         color: Theme.text;
-        font-size: 15px;
+        font-size: Theme.font;
         font-weight: 600;
         overflow: elide;
         vertical-alignment: center;
     }
     Text {
         x: 0px;
-        y: art.height + 33.3px;
+        y: art.height + 34.6px;
         width: parent.width;
-        height: 17.6px;
+        height: 18.9px;
         text: root.data.meta;
         color: root.accent-meta ? Theme.accent : Theme.dim;
-        font-size: 13px;
+        font-size: Theme.font-small;
         font-weight: root.accent-meta ? 700 : 400;
         overflow: elide;
         vertical-alignment: center;
@@ -260,7 +203,7 @@ export component Wide inherits Rectangle {
     callback held();
     private property <float> art-scale: root.outline && root.focused ? 1.04 : 1.0;
     width: 330px;
-    height: root.width * 9 / 16 + 50.8px;
+    height: root.width * 9 / 16 + 53.5px;
     art := Rectangle {
         x: root.width * (1 - root.art-scale) / 2;
         y: root.width * 9 / 16 * (1 - root.art-scale) / 2;
@@ -283,7 +226,6 @@ export component Wide inherits Rectangle {
                 width: parent.width;
                 height: parent.height;
                 data: root.data;
-                letters: 64px;
             }
             if root.data.folder: Rectangle {
                 x: 0px;
@@ -333,10 +275,10 @@ export component Wide inherits Rectangle {
                 x: 14px;
                 y: parent.height - self.height - 14px;
                 width: parent.width - 28px;
-                height: 17.6px;
+                height: 18.9px;
                 text: root.data.on-art;
                 color: #ffffff;
-                font-size: 13px;
+                font-size: Theme.font-small;
                 font-weight: 600;
                 overflow: elide;
                 vertical-alignment: center;
@@ -349,29 +291,28 @@ export component Wide inherits Rectangle {
         FocusRing {
             active: root.focused;
             radius: Theme.r-art;
-            outline: root.outline;
         }
     }
     Text {
         x: 0px;
         y: root.width * 9 / 16 + 10px;
         width: parent.width;
-        height: 20.3px;
+        height: 21.6px;
         text: root.data.title;
         color: Theme.text;
-        font-size: 15px;
+        font-size: Theme.font;
         font-weight: 600;
         overflow: elide;
         vertical-alignment: center;
     }
     if root.data.sub != "": Text {
         x: 0px;
-        y: root.width * 9 / 16 + 33.3px;
+        y: root.width * 9 / 16 + 34.6px;
         width: parent.width;
-        height: 17.6px;
+        height: 18.9px;
         text: root.data.sub;
         color: Theme.dim;
-        font-size: 13px;
+        font-size: Theme.font-small;
         font-weight: 400;
         overflow: elide;
         vertical-alignment: center;

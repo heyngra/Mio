@@ -44,24 +44,15 @@ export component SeekBar inherits Rectangle {
         background: #ffffff70;
     }
     Rectangle {
-        x: root.width * clamp(root.value, 0.0, 1.0) - (self.width / 2);
-        y: (root.height - self.height) / 2;
-        width: root.head + 12px;
-        height: root.head + 12px;
-        border-radius: (root.head + 12px) / 2;
-        border-width: 6px;
-        border-color: Theme.accent.with-alpha(0.35);
-    }
-    Rectangle {
         x: root.width * clamp(root.value, 0.0, 1.0) - self.width / 2;
         y: (root.height - self.height) / 2;
         width: root.head;
         height: root.head;
         border-radius: root.head / 2;
         background: #ffffff;
-        drop-shadow-color: #00000080;
-        drop-shadow-blur: 6px;
-        drop-shadow-offset-y: 2px;
+        drop-shadow-color: #00000088;
+        drop-shadow-blur: 4px;
+        drop-shadow-offset-y: 1px;
     }
     touch := TouchArea {
         accessible-role: slider;

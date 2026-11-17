@@ -346,7 +346,7 @@ impl App {
                     sub: if busy {
                         "Connecting".into()
                     } else if s.links.connect_failed(&d.address) {
-                        "Couldn't connect · device off or out of range".into()
+                        "Couldn't connect".into()
                     } else {
                         "Not connected".into()
                     },
@@ -366,7 +366,7 @@ impl App {
                     sub: if busy {
                         "Pairing".into()
                     } else if s.links.pair_failed(&d.address) {
-                        "Pairing failed · put the device in pairing mode".into()
+                        "Pairing failed".into()
                     } else {
                         String::new()
                     },

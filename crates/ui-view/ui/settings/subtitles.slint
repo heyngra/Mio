@@ -1,4 +1,5 @@
 import { SubtitleLook } from "state.slint";
+import { Theme } from "../theme.slint";
 
 component SubtitleLine inherits Rectangle {
     in property <string> text;
@@ -32,10 +33,18 @@ component SubtitleLine inherits Rectangle {
 export component SubtitlePreview inherits Rectangle {
     in property <SubtitleLook> look;
     private property <length> font-size: 30px * (0.5 + root.look.size * 1.5);
-    height: 236px;
-    border-radius: 18px;
+    height: 190px;
+    border-radius: 16px;
+    border-width: 1px;
+    border-color: Theme.line;
     clip: true;
-    background: @linear-gradient(135deg, #3b5d4a 0%, #26443a 45%, #18263a 100%);
+    background: Theme.surface-2;
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.look.still.width > 0 ? root.look.still : @image-url("../images/subtitle-scene.jpg");
+        image-fit: cover;
+    }
     Rectangle {
         y: parent.height * 0.55;
         height: parent.height * 0.45;
@@ -45,7 +54,7 @@ export component SubtitlePreview inherits Rectangle {
         x: 0px;
         width: parent.width;
         height: self.preferred-height;
-        y: parent.height - self.preferred-height - 16px - root.look.raise * (parent.height * 0.4);
+        y: parent.height - self.preferred-height - 18px - root.look.raise * (parent.height * 0.4);
         spacing: 2px;
         alignment: center;
         HorizontalLayout {

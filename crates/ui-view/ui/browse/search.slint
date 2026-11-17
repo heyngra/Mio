@@ -35,7 +35,7 @@ export component SearchScreen inherits Rectangle {
         y: 28px;
         width: parent.width - 2 * root.side - 450px - 16px - 64px;
         height: 64px;
-        border-radius: 16px;
+        border-radius: 12px;
         background: root.caret ? Theme.surface : Theme.surface-2;
         border-width: 2px;
         border-color: root.caret ? Theme.accent : Theme.line;
@@ -53,7 +53,7 @@ export component SearchScreen inherits Rectangle {
             height: parent.height;
             text: root.text == "" ? @tr("Search anime") : root.text;
             color: root.text == "" ? Theme.faint : Theme.text;
-            font-size: 20px;
+            font-size: Theme.font-xl;
             font-weight: 400;
             vertical-alignment: center;
         }
@@ -99,7 +99,7 @@ export component SearchScreen inherits Rectangle {
         y: 28px;
         width: 64px;
         height: 64px;
-        border-radius: 26px;
+        border-radius: 12px;
         background: area.pressed ? Theme.surface-3 : Theme.surface-2;
         border-width: 1px;
         border-color: Theme.line;

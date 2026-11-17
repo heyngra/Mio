@@ -11,8 +11,8 @@ component TitleCard inherits Rectangle {
     in property <bool> on;
     in property <bool> focused;
     callback picked();
-    height: 104px;
-    border-radius: 18px;
+    height: 82px;
+    border-radius: 16px;
     background: root.on ? Theme.accent-soft : Theme.surface-2;
     border-width: 2px;
     border-color: root.on ? Theme.accent : transparent;
@@ -25,9 +25,9 @@ component TitleCard inherits Rectangle {
         }
     }
     Text {
-        x: 20px;
-        y: 22px;
-        width: parent.width - 64px;
+        x: 16px;
+        y: 16px;
+        width: parent.width - 56px;
         height: 24px;
         text: root.name;
         color: Theme.text;
@@ -36,16 +36,16 @@ component TitleCard inherits Rectangle {
         vertical-alignment: center;
     }
     if root.on: Icon {
-        x: parent.width - 40px;
-        y: 22px;
+        x: parent.width - 36px;
+        y: 18px;
         source: Icons.check;
         tint: Theme.accent;
         size: 20px;
     }
     Text {
-        x: 20px;
-        y: 56px;
-        width: parent.width - 40px;
+        x: 16px;
+        y: 42px;
+        width: parent.width - 32px;
         height: 24px;
         text: root.example;
         color: Theme.dim;
@@ -55,12 +55,13 @@ component TitleCard inherits Rectangle {
     }
     FocusRing {
         active: root.focused;
-        radius: 18px;
+        radius: 16px;
     }
 }
 
 export component TimeStep inherits OnboardingFrame {
     in property <string> zone;
+    in property <bool> clock-24h: true;
     in property <int> titles;
     in property <int> stop: -1;
     in property <int> nav-stop: -1;
@@ -69,13 +70,12 @@ export component TimeStep inherits OnboardingFrame {
     callback back-clicked();
     callback skip-clicked();
     callback next-clicked();
-    panel-height: 437.2px;
+    panel-height: 479px;
     Text {
         text: @tr("Time and titles");
         color: Theme.text;
         font-size: Theme.font-title;
-        font-weight: 800;
-        letter-spacing: -0.6px;
+        font-weight: 700;
         height: 40.5px;
         vertical-alignment: center;
     }
@@ -83,21 +83,16 @@ export component TimeStep inherits OnboardingFrame {
         height: 22px;
     }
     Rectangle {
-        height: 65.6px;
-        background: Theme.surface-2;
-        border-radius: 18px;
-        border-width: 0.8px;
-        border-color: Theme.line;
+        height: 64px;
         SettingsRow {
-            x: 0.8px;
-            y: 0.8px;
-            width: parent.width - 1.6px;
+            x: -16px;
+            y: 0px;
+            width: parent.width + 32px;
             icon: Icons.globe;
             accent: true;
             title: @tr("Time zone");
             sub: root.zone;
             button-text: @tr("Change");
-            divider: false;
             focused: root.stop == 0;
             clicked => {
                 root.stop-picked(0);
@@ -108,49 +103,67 @@ export component TimeStep inherits OnboardingFrame {
         }
     }
     Rectangle {
+        height: 64px;
+        SettingsRow {
+            x: -16px;
+            y: 0px;
+            width: parent.width + 32px;
+            icon: Icons.clock;
+            title: @tr("24-hour clock");
+            switch-state: root.clock-24h ? 2 : 1;
+            divider: false;
+            focused: root.stop == 1;
+            clicked => {
+                root.stop-picked(1);
+            }
+            switched(on) => {
+                root.stop-picked(1);
+            }
+        }
+    }
+    Rectangle {
         height: 24px;
     }
     Text {
         height: 19px;
         x: 4px;
-        text: @tr("SHOW TITLES IN");
+        text: @tr("Show titles in");
         color: Theme.dim;
-        font-size: 13px;
+        font-size: Theme.font-small;
         font-weight: 700;
-        letter-spacing: 0.4px;
         vertical-alignment: center;
     }
     Rectangle {
         height: 10px;
     }
     HorizontalLayout {
-        height: 104px;
+        height: 82px;
         spacing: 12px;
         TitleCard {
             name: @tr("Romaji");
             example: "Sousou no Frieren";
             on: root.titles == 0;
-            focused: root.stop == 1;
-            picked => {
-                root.stop-picked(1);
-            }
-        }
-        TitleCard {
-            name: @tr("English");
-            example: "Frieren: Beyond Journey's End";
-            on: root.titles == 1;
             focused: root.stop == 2;
             picked => {
                 root.stop-picked(2);
             }
         }
         TitleCard {
-            name: @tr("Native");
-            example: "葬送のフリーレン";
-            on: root.titles == 2;
+            name: @tr("English");
+            example: "Frieren: Beyond Journey's End";
+            on: root.titles == 1;
             focused: root.stop == 3;
             picked => {
                 root.stop-picked(3);
+            }
+        }
+        TitleCard {
+            name: @tr("Native");
+            example: "葬送のフリーレン";
+            on: root.titles == 2;
+            focused: root.stop == 4;
+            picked => {
+                root.stop-picked(4);
             }
         }
     }

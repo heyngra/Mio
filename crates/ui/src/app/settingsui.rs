@@ -75,6 +75,10 @@ impl App {
 
     pub(super) fn apply_look(&mut self) {
         mio_anilist::set_title_language(self.prefs.titles);
+        if mio_ui_state::fmt::clock_24h() != self.prefs.clock_24h {
+            mio_ui_state::fmt::set_clock_24h(self.prefs.clock_24h);
+            self.sync_status();
+        }
         let Some(ui) = self.ui() else { return };
         let theme = ui.global::<crate::Theme>();
         theme.set_palette(crate::theme::palette(self.prefs.theme));
@@ -107,7 +111,7 @@ impl App {
         if hz.is_nan() {
             panel
         } else {
-            format!("{panel} · {hz:.0} Hz")
+            format!("{panel}, {hz:.0} Hz")
         }
     }
 
@@ -280,7 +284,6 @@ impl App {
         let layout = self.layout_name();
         let screen_info = self.screen_info();
         let panel_info = self.panel_info();
-        let wifi_link = crate::wifi_screen::link_text(&self.net.link);
         let wifi_note = if let Some(error) = &self.net.list.error {
             error.clone()
         } else if self.net.off
@@ -335,7 +338,6 @@ impl App {
             scale: self.scale.effective(),
             networks: &self.net.list.networks,
             wifi_note: &wifi_note,
-            wifi_link: &wifi_link,
             wired: self.net.wired,
             extensions: &self.ext.sources,
             repositories: &self.ext.repositories,
@@ -393,7 +395,12 @@ impl App {
         settings.set_checking(page.checking);
         self.set_update_card(page.update.as_ref());
         self.sync_update_badge();
-        settings.set_sub_look(sub_look(&self.prefs));
+        let still = if self.settings.category() == Category::Subtitles {
+            self.sub_still()
+        } else {
+            Image::default()
+        };
+        settings.set_sub_look(sub_look(&self.prefs, still));
         settings.set_anilist(self.account_data(mio_accounts::Provider::Anilist));
         settings.set_mal(self.account_data(mio_accounts::Provider::Mal));
         self.load_system_info();
@@ -591,8 +598,9 @@ fn rgb(c: u32) -> slint::Color {
     slint::Color::from_rgb_u8((c >> 16) as u8, (c >> 8) as u8, c as u8)
 }
 
-fn sub_look(prefs: &crate::settings::Prefs) -> crate::SubtitleLook {
+fn sub_look(prefs: &crate::settings::Prefs, still: Image) -> crate::SubtitleLook {
     crate::SubtitleLook {
+        still,
         color: rgb(SUB_COLORS[prefs.sub_color]),
         size: prefs.sub_size_fraction(),
         raise: prefs.sub_pos_fraction(),

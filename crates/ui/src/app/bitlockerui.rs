@@ -42,18 +42,6 @@ pub(super) fn unlock_remembered(keys: &SavedKeys) {
     }
 }
 
-fn unlock_detail(place: &Place) -> String {
-    let size = place
-        .detail
-        .trim_end_matches("BitLocker")
-        .trim_end_matches(" · ");
-    ["BitLocker", size, "opened read-only"]
-        .into_iter()
-        .filter(|s| !s.is_empty())
-        .collect::<Vec<_>>()
-        .join(" · ")
-}
-
 impl App {
     pub(super) fn restore_bitlocker_keys(&mut self) {
         self.bitlocker.keys = SavedKeys::load(&*self.store);
@@ -71,7 +59,7 @@ impl App {
         self.bitlocker.form = Some(UnlockForm::new(
             place.path.clone(),
             place.name.clone(),
-            unlock_detail(place),
+            String::new(),
             drives::volume_id(&place.path),
         ));
         if let Some(ui) = self.ui() {

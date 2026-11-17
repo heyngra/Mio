@@ -22,7 +22,7 @@ export component SignInDialog inherits Scrim {
     DialogCard {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
-        width: min(560px, parent.width - 2 * Theme.pad);
+        width: min(600px, parent.width - 2 * Theme.pad);
         height: box.preferred-height;
         box := VerticalLayout {
             padding: 32.8px;
@@ -39,7 +39,7 @@ export component SignInDialog inherits Scrim {
                         width: parent.width;
                         height: parent.height;
                         mark: root.logo-text;
-                        font-size: 15px;
+                        font-size: Theme.font-small;
                     }
                 }
                 Text {
@@ -48,7 +48,6 @@ export component SignInDialog inherits Scrim {
                     color: Theme.text;
                     font-size: 24px;
                     font-weight: 700;
-                    letter-spacing: -0.2px;
                     vertical-alignment: center;
                 }
             }
@@ -56,32 +55,24 @@ export component SignInDialog inherits Scrim {
                 height: 24px;
             }
             if root.trouble: VerticalLayout {
-                height: 220px;
+                height: 113px;
                 alignment: center;
                 spacing: 0px;
                 HorizontalLayout {
                     alignment: center;
-                    Rectangle {
-                        width: 72px;
-                        height: 72px;
-                        border-radius: 24px;
-                        background: Theme.warn.with-alpha(0.18);
-                        Icon {
-                            x: (parent.width - self.width) / 2;
-                            y: (parent.height - self.height) / 2;
-                            source: root.phase == 4 ? Icons.cloud-off : Icons.triangle-alert;
-                            tint: Theme.warn;
-                            size: 36px;
-                        }
+                    Icon {
+                        source: root.phase == 4 ? Icons.cloud-off : Icons.triangle-alert;
+                        tint: Theme.warn;
+                        size: 36px;
                     }
                 }
                 Rectangle {
-                    height: 20px;
+                    height: 14px;
                 }
                 Text {
                     text: root.phase == 4 ? "Can't reach the sign-in server" : root.message;
                     color: Theme.text;
-                    font-size: 18px;
+                    font-size: Theme.font-xl;
                     font-weight: 700;
                     horizontal-alignment: center;
                     wrap: word-wrap;
@@ -127,9 +118,9 @@ export component SignInDialog inherits Scrim {
                     Text {
                         text: root.phase == 2 ? "Continue on your phone" : "Scan with your phone";
                         color: Theme.text;
-                        font-size: 18px;
+                        font-size: Theme.font-xl;
                         font-weight: 700;
-                        height: 24.3px;
+                        height: 27px;
                         vertical-alignment: center;
                     }
                     Rectangle {
@@ -170,8 +161,8 @@ export component SignInDialog inherits Scrim {
                     if root.code != "": Text {
                         text: root.code;
                         color: Theme.text;
-                        font-size: root.phase == 2 ? 30px : 22px;
-                        font-weight: 800;
+                        font-size: root.phase == 2 ? Theme.font-title : 24px;
+                        font-weight: 700;
                         letter-spacing: 3px;
                         height: root.phase == 2 ? 40px : 30px;
                         vertical-alignment: center;

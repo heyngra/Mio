@@ -7,6 +7,7 @@ import { Tag } from "../components/tag.slint";
 import { FilterSeg } from "../components/seg.slint";
 import { Icon } from "../components/icon.slint";
 import { Icons } from "../icons.slint";
+import { Toggle } from "../components/toggle.slint";
 
 export component TorrentPicker inherits Rectangle {
     in property <string> title;
@@ -54,7 +55,6 @@ export component TorrentPicker inherits Rectangle {
         y: 60px;
         width: parent.width - 240px;
         height: parent.height - 120px;
-        border-width: 1px;
         drop-shadow-blur: 60px;
         drop-shadow-offset-y: 24px;
         Rectangle {
@@ -97,9 +97,8 @@ export component TorrentPicker inherits Rectangle {
                 height: 35.1px;
                 text: root.title;
                 color: Theme.text;
-                font-size: 26px;
+                font-size: 24px;
                 font-weight: 700;
-                letter-spacing: -0.2px;
                 overflow: elide;
                 vertical-alignment: center;
             }
@@ -118,7 +117,7 @@ export component TorrentPicker inherits Rectangle {
                 y: 19px;
                 width: 52px;
                 height: 52px;
-                border-radius: 26px;
+                border-radius: 12px;
                 background: Theme.surface-2;
                 border-width: 1px;
                 border-color: Theme.line;
@@ -240,11 +239,10 @@ export component TorrentPicker inherits Rectangle {
                 y: 18px;
                 width: parent.width - 36px - 70px - 90px - 80px - 60px - 90px - 100px - 6 * 16px;
                 height: 17.6px;
-                text: @tr("RELEASE");
+                text: @tr("Release");
                 color: Theme.dim;
-                font-size: 13px;
+                font-size: Theme.font-small;
                 font-weight: 700;
-                letter-spacing: 0.4px;
                 vertical-alignment: center;
             }
             Text {
@@ -252,11 +250,10 @@ export component TorrentPicker inherits Rectangle {
                 y: 18px;
                 width: 70px;
                 height: 17.6px;
-                text: @tr("QUALITY");
+                text: @tr("Quality");
                 color: Theme.dim;
-                font-size: 13px;
+                font-size: Theme.font-small;
                 font-weight: 700;
-                letter-spacing: 0.4px;
                 vertical-alignment: center;
             }
             Text {
@@ -264,11 +261,10 @@ export component TorrentPicker inherits Rectangle {
                 y: 18px;
                 width: 90px;
                 height: 17.6px;
-                text: @tr("SIZE");
+                text: @tr("Size");
                 color: Theme.dim;
-                font-size: 13px;
+                font-size: Theme.font-small;
                 font-weight: 700;
-                letter-spacing: 0.4px;
                 vertical-alignment: center;
             }
             Text {
@@ -276,11 +272,10 @@ export component TorrentPicker inherits Rectangle {
                 y: 18px;
                 width: 80px;
                 height: 17.6px;
-                text: @tr("SEEDS");
+                text: @tr("Seeds");
                 color: Theme.dim;
-                font-size: 13px;
+                font-size: Theme.font-small;
                 font-weight: 700;
-                letter-spacing: 0.4px;
                 vertical-alignment: center;
             }
             Text {
@@ -288,11 +283,10 @@ export component TorrentPicker inherits Rectangle {
                 y: 18px;
                 width: 60px;
                 height: 17.6px;
-                text: @tr("PEERS");
+                text: @tr("Peers");
                 color: Theme.dim;
-                font-size: 13px;
+                font-size: Theme.font-small;
                 font-weight: 700;
-                letter-spacing: 0.4px;
                 vertical-alignment: center;
             }
             Text {
@@ -300,11 +294,10 @@ export component TorrentPicker inherits Rectangle {
                 y: 18px;
                 width: 90px;
                 height: 17.6px;
-                text: @tr("AGE");
+                text: @tr("Age");
                 color: Theme.dim;
-                font-size: 13px;
+                font-size: Theme.font-small;
                 font-weight: 700;
-                letter-spacing: 0.4px;
                 vertical-alignment: center;
             }
             Text {
@@ -312,11 +305,10 @@ export component TorrentPicker inherits Rectangle {
                 y: 18px;
                 width: 100px;
                 height: 17.6px;
-                text: @tr("SOURCE");
+                text: @tr("Source");
                 color: Theme.dim;
-                font-size: 13px;
+                font-size: Theme.font-small;
                 font-weight: 700;
-                letter-spacing: 0.4px;
                 vertical-alignment: center;
             }
         }
@@ -365,8 +357,7 @@ export component TorrentPicker inherits Rectangle {
                             kind: "ok";
                         }
                         if release.best: Tag {
-                            text: "Best";
-                            icon: Icons.sparkles;
+                            text: @tr("Best match");
                             kind: "solid";
                         }
                         if release.batch != "": Tag {
@@ -495,11 +486,9 @@ export component TorrentPicker inherits Rectangle {
             height: parent.height - 76.8px - self.y;
             Rectangle {
                 x: (parent.width - 72px) / 2;
-                y: root.state == 1 ? 27.6px : 125.4px;
+                y: root.state == 1 ? 42.6px : 141px;
                 width: 72px;
                 height: 72px;
-                border-radius: 24px;
-                background: Theme.surface-2;
                 Icon {
                     x: 18px;
                     y: 18px;
@@ -510,20 +499,19 @@ export component TorrentPicker inherits Rectangle {
             }
             Text {
                 x: 0px;
-                y: root.state == 1 ? 119.6px : 217.4px;
+                y: root.state == 1 ? 114.6px : 213px;
                 width: parent.width;
                 height: 28.4px;
                 text: root.empty-title;
                 color: Theme.text;
                 font-size: Theme.font-xl;
                 font-weight: 700;
-                letter-spacing: -0.2px;
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
             Text {
                 x: 0px;
-                y: root.state == 1 ? 156px : 253.8px;
+                y: root.state == 1 ? 152px : 253.8px;
                 width: parent.width;
                 height: 21.6px;
                 text: root.empty-hint;
@@ -534,13 +522,9 @@ export component TorrentPicker inherits Rectangle {
             }
             if root.state == 1: Rectangle {
                 x: (parent.width - 480px) / 2;
-                y: 203.6px;
+                y: 169.6px;
                 width: 480px;
                 height: min(12px + root.sources.length * 52px + 1.6px, parent.height - self.y);
-                border-radius: 18px;
-                background: Theme.surface;
-                border-width: 1px;
-                border-color: Theme.line;
                 clip: true;
                 Flickable {
                     x: 0px;
@@ -565,7 +549,7 @@ export component TorrentPicker inherits Rectangle {
                             y: 0px;
                             width: parent.width - 50px - 80px;
                             height: 52px;
-                            spacing: 6px;
+                            spacing: 12px;
                             Text {
                                 width: self.preferred-width;
                                 text: source.name;
@@ -637,17 +621,24 @@ export component TorrentPicker inherits Rectangle {
             Rectangle {
                 horizontal-stretch: 1;
             }
-            if root.state != 2: VerticalLayout {
-                alignment: center;
-                Chip {
-                    text: @tr("Auto-pick best next time");
-                    icon: Icons.toggle-right;
-                    icon-size: 16px;
+            if root.state != 2: HorizontalLayout {
+                width: 52px + 12px + pick-text.preferred-width;
+                spacing: 12px;
+                Toggle {
+                    y: (parent.height - self.height) / 2;
                     on: root.auto;
+                    label: @tr("Always pick best");
                     focused: root.focus-stop == 9;
-                    clicked => {
+                    toggled(v) => {
                         root.auto-pick();
                     }
+                }
+                pick-text := Text {
+                    text: @tr("Always pick best");
+                    color: Theme.text;
+                    font-size: Theme.font-small;
+                    font-weight: 600;
+                    vertical-alignment: center;
                 }
             }
             if root.state == 0: VerticalLayout {

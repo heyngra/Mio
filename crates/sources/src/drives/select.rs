@@ -207,7 +207,7 @@ pub(super) fn locked_place(dev: &BlockDev, windows: bool, unsupported: bool) -> 
         (None, None) => format!("{} GB drive", (dev.size + 500_000_000) / 1_000_000_000),
     };
     let detail = if dev.size > 0 {
-        format!("{} · BitLocker", human_size(dev.size))
+        format!("{}, BitLocker", human_size(dev.size))
     } else {
         "BitLocker".to_string()
     };

@@ -7,7 +7,6 @@ export struct UpdateCard {
     look: string,
     icon: image,
     icon-spin: bool,
-    eyebrow: string,
     title: string,
     sub: string,
     bar: int,
@@ -18,7 +17,6 @@ export struct UpdateCard {
     main-icon: image,
     main-primary: bool,
     main-id: int,
-    later-id: int,
     notes-id: int,
 }
 
@@ -27,49 +25,31 @@ export component UpdatesHeader inherits VerticalLayout {
     in property <int> key-stop: -1;
     callback picked(int);
     private property <color> tone: root.card.look == "ok" ? Theme.ok : root.card.look == "danger" ? Theme.danger : root.card.look == "new" ? Theme.accent : Theme.dim;
-    private property <bool> big: root.card.eyebrow != "";
     Rectangle {
         background: Theme.surface;
-        border-radius: 18px;
-        border-width: 0.8px;
+        border-radius: 14px;
+        border-width: 1px;
         border-color: Theme.line;
         VerticalLayout {
-            padding: 26.8px;
+            padding: 26px;
             spacing: 0px;
             HorizontalLayout {
                 spacing: 20px;
-                Rectangle {
-                    width: 64px;
-                    height: 64px;
-                    y: 0px;
-                    border-radius: 20px;
-                    background: root.card.look == "ok" ? Theme.ok.with-alpha(0.16) : root.card.look == "danger" ? Theme.danger.with-alpha(0.16) : Theme.surface-2;
-                    SpinIcon {
-                        x: (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                        source: root.card.icon;
-                        spin: root.card.icon-spin;
-                        tint: root.tone;
-                        size: 28px;
-                    }
+                SpinIcon {
+                    y: (parent.height - self.height) / 2;
+                    source: root.card.icon;
+                    spin: root.card.icon-spin;
+                    tint: root.tone;
+                    size: 28px;
                 }
                 VerticalLayout {
                     horizontal-stretch: 1;
                     alignment: center;
-                    if root.big: Text {
-                        text: root.card.eyebrow;
-                        color: Theme.dim;
-                        font-size: Theme.font;
-                        font-weight: 600;
-                        height: 21.6px;
-                        vertical-alignment: center;
-                    }
                     Text {
                         text: root.card.title;
                         color: Theme.text;
-                        font-size: 26px;
+                        font-size: 24px;
                         font-weight: 700;
-                        letter-spacing: -0.2px;
                         height: 35.1px;
                         overflow: elide;
                         vertical-alignment: center;
@@ -81,17 +61,6 @@ export component UpdatesHeader inherits VerticalLayout {
                         height: 21.6px;
                         overflow: elide;
                         vertical-alignment: center;
-                    }
-                }
-                if root.card.later-id >= 0: Rectangle {
-                    width: later.width;
-                    later := Button {
-                        y: (parent.height - self.height) / 2;
-                        text: "Tonight, after watching";
-                        focused: root.key-stop == root.card.later-id;
-                        clicked => {
-                            root.picked(root.card.later-id);
-                        }
                     }
                 }
                 if root.card.main-id >= 0: Rectangle {
@@ -148,10 +117,10 @@ export component UpdatesHeader inherits VerticalLayout {
             if root.card.bullets.length > 0: VerticalLayout {
                 padding-top: 20px;
                 for line in root.card.bullets: HorizontalLayout {
-                    height: 34px;
+                    height: 27px;
                     spacing: 8px;
                     Rectangle {
-                        width: 22px;
+                        width: 16px;
                         Icon {
                             y: (parent.height - self.height) / 2;
                             source: Icons.dot;
@@ -170,17 +139,17 @@ export component UpdatesHeader inherits VerticalLayout {
                 }
             }
             if root.card.notes-id >= 0: HorizontalLayout {
-                padding-top: 6px;
+                padding-top: 4px;
                 alignment: start;
                 notes := Rectangle {
                     width: notes-row.preferred-width + 12px;
-                    height: 34px;
+                    height: 28px;
                     border-radius: Theme.r-small;
                     border-width: root.key-stop == root.card.notes-id && Focus.visible ? 2px : 0px;
                     border-color: Theme.accent;
                     notes-row := HorizontalLayout {
-                        x: 6px;
-                        spacing: 6px;
+                        x: 0px;
+                        spacing: 4px;
                         Text {
                             text: "All changes";
                             color: Theme.accent;

@@ -74,9 +74,8 @@ export component FixMatchSheet inherits Rectangle {
             height: 35px;
             text: FixMatch.title;
             color: Theme.text;
-            font-size: 26px;
+            font-size: 24px;
             font-weight: 700;
-            letter-spacing: -0.2px;
             overflow: elide;
             vertical-alignment: center;
         }
@@ -106,7 +105,7 @@ export component FixMatchSheet inherits Rectangle {
             y: root.pad + 18px;
             width: 52px;
             height: 52px;
-            border-radius: 26px;
+            border-radius: 12px;
             background: close-area.pressed ? Theme.surface-3 : Theme.surface-2;
             border-width: 1px;
             border-color: Theme.line;
@@ -130,9 +129,9 @@ export component FixMatchSheet inherits Rectangle {
             y: root.pad + 107px;
             width: parent.width - 2 * root.pad;
             height: 56px;
-            border-radius: 16px;
-            background: Theme.surface;
-            border-width: 1.6px;
+            border-radius: 12px;
+            background: FixMatch.part == 0 ? Theme.surface : Theme.surface-2;
+            border-width: FixMatch.part == 0 ? 2px : 1px;
             border-color: FixMatch.part == 0 ? Theme.accent : Theme.line;
             Icon {
                 x: 20px;
@@ -148,7 +147,7 @@ export component FixMatchSheet inherits Rectangle {
                 height: parent.height;
                 text: FixMatch.query;
                 color: Theme.text;
-                font-size: 18px;
+                font-size: Theme.font;
                 overflow: elide;
                 vertical-alignment: center;
             }
@@ -213,7 +212,7 @@ export component FixMatchSheet inherits Rectangle {
                     height: 76px;
                     border-radius: 9px;
                     clip: true;
-                    background: @linear-gradient(135deg, row.c1 0%, row.c2 100%);
+                    background: Theme.surface-3;
                     if row.cover.width > 0: Image {
                         width: parent.width;
                         height: parent.height;
@@ -223,8 +222,8 @@ export component FixMatchSheet inherits Rectangle {
                     if row.cover.width <= 0: Text {
                         text: row.initials;
                         color: #ffffff60;
-                        font-size: 18px;
-                        font-weight: 800;
+                        font-size: Theme.font;
+                        font-weight: 700;
                         horizontal-alignment: center;
                         vertical-alignment: center;
                     }
@@ -237,7 +236,7 @@ export component FixMatchSheet inherits Rectangle {
                     Text {
                         text: row.title;
                         color: Theme.text;
-                        font-size: 17px;
+                        font-size: Theme.font;
                         font-weight: 700;
                         overflow: elide;
                     }
@@ -271,6 +270,7 @@ export component FixMatchSheet inherits Rectangle {
                     y: (parent.height - self.height) / 2;
                     text: @tr("Use this");
                     kind: "primary";
+                    small: true;
                     clicked => {
                         FixMatch.use-picked(i);
                     }

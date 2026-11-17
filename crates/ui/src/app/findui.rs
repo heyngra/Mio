@@ -768,30 +768,26 @@ impl App {
         let extensions = crate::fmt::count(n, "extension");
         let unreachable = (state == 1 && find.outcome.unreachable.is_some()).then(|| {
             if self.vpn_split() == mio_vpn::Route::Direct {
-                (
-                    "No site reached",
-                    "Couldn't reach any site",
-                    "Check the connection and try again",
-                )
+                ("No site reached", "Couldn't reach any site", "")
             } else {
                 (
                     "VPN not connected",
                     "VPN not connected",
-                    "Check the VPN in Settings and try again",
+                    "Check the VPN in Settings",
                 )
             }
         });
         let summary = if state == 2 {
-            "No internet connection".to_owned()
+            String::new()
         } else if let Some((reason, _, _)) = unreachable {
-            format!("{extensions} searched · {reason}")
+            reason.to_owned()
         } else {
             match in_scope {
                 0 if !(find.searching || find.waiting) => {
-                    format!("{extensions} searched · no releases")
+                    format!("No releases from {extensions}")
                 }
                 m if find.scope == Scope::All => format!(
-                    "{extensions} searched · {} · {}",
+                    "{} and {} from {extensions}",
                     crate::fmt::count(m - batches, "episode release"),
                     if batches == 1 {
                         "1 batch".to_owned()
@@ -799,15 +795,12 @@ impl App {
                         format!("{batches} batches")
                     }
                 ),
-                1 => format!("{extensions} searched · 1 release"),
-                m => format!("{extensions} searched · {m} releases"),
+                1 => format!("1 release from {extensions}"),
+                m => format!("{m} releases from {extensions}"),
             }
         };
         let (empty_title, empty_hint) = if state == 2 {
-            (
-                "You're offline".to_owned(),
-                "Connect to Wi-Fi to search for torrents".to_owned(),
-            )
+            ("You're offline".to_owned(), String::new())
         } else if let Some((_, title, hint)) = unreachable {
             (title.to_owned(), hint.to_owned())
         } else {
@@ -816,12 +809,7 @@ impl App {
             } else {
                 format!("episode {}", find.episode)
             };
-            (
-                format!("No releases for {what}"),
-                format!(
-                    "Try Batch, another resolution, or turn off Hide fewer than {SEED_FLOOR} seeds"
-                ),
-            )
+            (format!("No releases for {what}"), String::new())
         };
         let sources: Vec<PickerSourceData> = find
             .asked
@@ -832,9 +820,9 @@ impl App {
                 PickerSourceData {
                     name: name.as_str().into(),
                     note: if failed {
-                        "· couldn't be reached"
+                        "couldn't be reached"
                     } else {
-                        "· no results"
+                        "no results"
                     }
                     .into(),
                     failed,
@@ -858,7 +846,7 @@ impl App {
             );
         let cover = self.meta.data.image(&find.cover, ArtKind::Cover);
         let g = ui.global::<Overlay>();
-        g.set_picker_title(format!("{} · Episode {}", find.title, find.episode).into());
+        g.set_picker_title(format!("{}, Episode {}", find.title, find.episode).into());
         g.set_picker_art(cover);
         g.set_picker_summary(summary.into());
         crate::models::sync(g.get_releases(), rows, |m| g.set_releases(m));
@@ -895,7 +883,7 @@ impl App {
 
 fn batch_tag(release: &Release, episodes: Option<u32>) -> String {
     match batch_range(&release.title).or(episodes.map(|n| (1, n))) {
-        Some((from, to)) => format!("Batch · {from}–{to}"),
+        Some((from, to)) => format!("Batch {from}-{to}"),
         None => "Batch".to_owned(),
     }
 }
@@ -1293,10 +1281,10 @@ mod tests {
     fn a_batch_tag_shows_the_episode_range() {
         let mut judas = batch("Judas", 1080, 9);
         judas.title = "[Judas] Dandadan (Season 1) [1080p][HEVC x265 10bit]".into();
-        assert_eq!(batch_tag(&judas, Some(12)), "Batch · 1–12");
+        assert_eq!(batch_tag(&judas, Some(12)), "Batch 1-12");
         assert_eq!(batch_tag(&judas, None), "Batch");
         judas.title = "[MTBB] Dandadan - 01-12 (1080p) [Batch]".into();
-        assert_eq!(batch_tag(&judas, Some(24)), "Batch · 1–12");
+        assert_eq!(batch_tag(&judas, Some(24)), "Batch 1-12");
     }
 
     #[test]

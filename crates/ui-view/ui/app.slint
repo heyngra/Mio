@@ -162,6 +162,9 @@ export component AppWindow inherits Window {
                     hero-episodes => {
                         Browse.hero-episodes();
                     }
+                    hero-details => {
+                        Browse.hero-details();
+                    }
                     card-clicked(r, c) => {
                         Browse.card-clicked(r, c);
                     }
@@ -419,7 +422,6 @@ export component AppWindow inherits Window {
                     duration: Browse.torrent-duration;
                     session-down: Browse.torrent-session-down;
                     session-up: Browse.torrent-session-up;
-                    link: Browse.torrent-link;
                     chart-line: Browse.torrent-chart-line;
                     chart-area: Browse.torrent-chart-area;
                     history: Browse.torrent-history;
@@ -974,7 +976,6 @@ export component AppWindow inherits Window {
             plain: root.player-screen && !root.layered;
             width: parent.width - self.x - (root.player-screen && Player.sheet-open ? 480px : 0px);
             hints: Pad.hints;
-            controller: Pad.controller;
         }
     }
 }

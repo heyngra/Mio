@@ -58,13 +58,18 @@ export global EditSheet {
     callback save();
 }
 
-component Label inherits Text {
-    color: Theme.dim;
-    font-size: 13px;
-    font-weight: 700;
-    letter-spacing: 0.3px;
+component Label inherits Rectangle {
+    in property <string> text;
     height: 18px;
-    vertical-alignment: center;
+    Text {
+        x: 4px;
+        width: parent.width - 8px;
+        text: root.text;
+        color: Theme.dim;
+        font-size: Theme.font-small;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
 }
 
 component Round inherits Rectangle {
@@ -73,7 +78,7 @@ component Round inherits Rectangle {
     callback clicked();
     width: 44px;
     height: 44px;
-    border-radius: 22px;
+    border-radius: 10px;
     background: area.pressed ? Theme.surface-3 : Theme.surface-2;
     border-width: 1px;
     border-color: Theme.line;
@@ -82,7 +87,7 @@ component Round inherits Rectangle {
         y: (parent.height - self.height) / 2;
         source: root.icon;
         tint: Theme.text;
-        size: 18px;
+        size: 20px;
     }
     area := TouchArea {
         accessible-role: button;
@@ -111,21 +116,21 @@ component Stepper inherits HorizontalLayout {
     }
     Rectangle {
         horizontal-stretch: 1;
-        border-radius: 16px;
+        border-radius: 12px;
         background: Theme.surface-2;
         border-width: 1px;
         border-color: Theme.line;
         Text {
             text: root.text;
             color: Theme.text;
-            font-size: 18px;
+            font-size: Theme.font-xl;
             font-weight: 700;
             horizontal-alignment: center;
             vertical-alignment: center;
         }
         FocusRing {
             active: root.focused;
-            radius: 16px;
+            radius: 12px;
         }
     }
     VerticalLayout {
@@ -149,7 +154,7 @@ component Field inherits Rectangle {
     in property <bool> menu;
     callback clicked();
     height: 56px;
-    border-radius: 16px;
+    border-radius: 12px;
     background: Theme.surface-2;
     border-width: 1px;
     border-color: Theme.line;
@@ -169,7 +174,7 @@ component Field inherits Rectangle {
         x: root.dot > 0 ? 41px : root.icon.width > 0 ? 51px : 20px;
         text: root.text != "" ? root.text : root.empty;
         color: root.text != "" ? Theme.text : Theme.faint;
-        font-size: 17px;
+        font-size: Theme.font;
         font-weight: 500;
         vertical-alignment: center;
     }
@@ -187,7 +192,7 @@ component Field inherits Rectangle {
     }
     FocusRing {
         active: root.focused;
-        radius: 16px;
+        radius: 12px;
     }
 }
 
@@ -197,7 +202,6 @@ export component EditSheetView inherits Scrim {
         y: EditSheet.osk ? Theme.above-osk(parent.height, self.height, self.height) : (parent.height - self.height) / 2;
         width: min(860px, parent.width - 2 * Theme.pad);
         height: box.preferred-height;
-        border-radius: 24px;
         box := VerticalLayout {
             padding: 32px;
             padding-top: 29px;
@@ -238,23 +242,23 @@ export component EditSheetView inherits Scrim {
                 if EditSheet.tabs.length > 1: VerticalLayout {
                     alignment: center;
                     Rectangle {
-                        height: 49px;
+                        height: 50px;
                         width: tabs-row.preferred-width + 10px;
-                        border-radius: 24.5px;
+                        border-radius: 12px;
                         background: Theme.surface-2;
                         border-width: 1px;
                         border-color: Theme.line;
                         tabs-row := HorizontalLayout {
                             x: 5px;
-                            y: 4.5px;
+                            y: 5px;
                             height: 40px;
                             spacing: 2px;
                             for t[i] in EditSheet.tabs: Rectangle {
-                                width: tab-row.preferred-width + 28px;
+                                width: tab-row.preferred-width + 36px;
                                 border-radius: 20px;
-                                background: i == EditSheet.tab ? Theme.surface-3 : transparent;
+                                background: i == EditSheet.tab ? Theme.surface : transparent;
                                 tab-row := HorizontalLayout {
-                                    x: 14px;
+                                    x: 18px;
                                     spacing: 8px;
                                     alignment: start;
                                     VerticalLayout {
@@ -275,7 +279,7 @@ export component EditSheetView inherits Scrim {
                                     Text {
                                         text: t.name;
                                         color: i == EditSheet.tab ? Theme.text : Theme.dim;
-                                        font-size: 15px;
+                                        font-size: Theme.font;
                                         font-weight: 600;
                                         vertical-alignment: center;
                                     }
@@ -299,7 +303,7 @@ export component EditSheetView inherits Scrim {
                     width: (parent.width - 24px) / 2;
                     spacing: 8px;
                     Label {
-                        text: "STATUS";
+                        text: "Status";
                     }
                     Field {
                         menu: true;
@@ -315,7 +319,7 @@ export component EditSheetView inherits Scrim {
                         height: 2px;
                     }
                     Label {
-                        text: "SCORE";
+                        text: "Score";
                     }
                     Rectangle {
                         height: 56px;
@@ -331,21 +335,21 @@ export component EditSheetView inherits Scrim {
                             }
                             Rectangle {
                                 width: 84px;
-                                border-radius: 16px;
+                                border-radius: 12px;
                                 background: Theme.surface-2;
                                 border-width: 1px;
                                 border-color: Theme.line;
                                 Text {
                                     text: EditSheet.score-label;
                                     color: Theme.text;
-                                    font-size: 18px;
+                                    font-size: Theme.font-xl;
                                     font-weight: 700;
                                     horizontal-alignment: center;
                                     vertical-alignment: center;
                                 }
                                 FocusRing {
                                     active: EditSheet.focused == 2;
-                                    radius: 16px;
+                                    radius: 12px;
                                 }
                             }
                         }
@@ -358,20 +362,20 @@ export component EditSheetView inherits Scrim {
                         }
                         if EditSheet.score-kind == 2: Rectangle {
                             y: 0px;
-                            height: 49px;
-                            border-radius: 24.5px;
+                            height: 50px;
+                            border-radius: 12px;
                             background: Theme.surface-2;
                             border-width: 1px;
                             border-color: Theme.line;
                             HorizontalLayout {
                                 padding: 4px;
                                 for n in 10: Rectangle {
-                                    border-radius: 20.5px;
+                                    border-radius: 9px;
                                     background: EditSheet.score == n + 1 ? Theme.surface : transparent;
                                     Text {
                                         text: n + 1;
                                         color: EditSheet.score == n + 1 ? Theme.text : Theme.dim;
-                                        font-size: 15px;
+                                        font-size: Theme.font;
                                         font-weight: 600;
                                         horizontal-alignment: center;
                                         vertical-alignment: center;
@@ -385,28 +389,28 @@ export component EditSheetView inherits Scrim {
                             }
                             FocusRing {
                                 active: EditSheet.focused == 2;
-                                radius: 24.5px;
+                                radius: 12px;
                             }
                         }
                         if EditSheet.score-kind == 3: HorizontalLayout {
                             y: 0px;
-                            height: 49px;
+                            height: 56px;
                             spacing: 6px;
                             alignment: start;
                             for n in 5: Rectangle {
                                 width: 38px;
                                 if EditSheet.score >= n + 1: Star {
-                                    x: 2px;
+                                    x: 1px;
                                     y: (parent.height - self.height) / 2;
-                                    width: 34px;
-                                    height: 34px;
+                                    width: 36px;
+                                    height: 36px;
                                 }
                                 if EditSheet.score < n + 1: Icon {
-                                    x: 2px;
+                                    x: 1px;
                                     y: (parent.height - self.height) / 2;
                                     source: Icons.star;
-                                    tint: Theme.dim;
-                                    size: 34px;
+                                    tint: Theme.faint;
+                                    size: 36px;
                                 }
                                 TouchArea {
                                     accessible-role: button;
@@ -430,7 +434,7 @@ export component EditSheetView inherits Scrim {
                             for n in 3: Rectangle {
                                 width: 52px;
                                 height: 52px;
-                                border-radius: 26px;
+                                border-radius: 12px;
                                 background: EditSheet.score == n + 1 ? Theme.accent-soft : Theme.surface-2;
                                 border-width: 1px;
                                 border-color: EditSheet.score == n + 1 ? Theme.accent : Theme.line;
@@ -439,7 +443,7 @@ export component EditSheetView inherits Scrim {
                                     y: (parent.height - self.height) / 2;
                                     source: n == 0 ? Icons.frown : n == 1 ? Icons.meh : Icons.smile;
                                     tint: EditSheet.score == n + 1 ? Theme.accent : Theme.text;
-                                    size: 26px;
+                                    size: 28px;
                                 }
                                 TouchArea {
                                     accessible-role: button;
@@ -450,7 +454,7 @@ export component EditSheetView inherits Scrim {
                                 }
                                 FocusRing {
                                     active: EditSheet.focused == 2 && EditSheet.score == n + 1;
-                                    radius: 26px;
+                                    radius: 12px;
                                 }
                             }
                         }
@@ -459,7 +463,7 @@ export component EditSheetView inherits Scrim {
                         height: 2px;
                     }
                     Label {
-                        text: "STARTED";
+                        text: "Started";
                     }
                     Field {
                         icon: Icons.calendar;
@@ -475,7 +479,7 @@ export component EditSheetView inherits Scrim {
                     width: (parent.width - 24px) / 2;
                     spacing: 8px;
                     Label {
-                        text: "EPISODES";
+                        text: "Episodes";
                     }
                     Stepper {
                         text: EditSheet.progress;
@@ -488,7 +492,7 @@ export component EditSheetView inherits Scrim {
                         height: 2px;
                     }
                     Label {
-                        text: "REWATCHES";
+                        text: "Rewatches";
                     }
                     Stepper {
                         text: EditSheet.repeat;
@@ -501,7 +505,7 @@ export component EditSheetView inherits Scrim {
                         height: 2px;
                     }
                     Label {
-                        text: "FINISHED";
+                        text: "Finished";
                     }
                     Field {
                         icon: Icons.calendar;
@@ -518,14 +522,14 @@ export component EditSheetView inherits Scrim {
                 height: 17px;
             }
             if EditSheet.notes-shown: Label {
-                text: "NOTES";
+                text: "Notes";
             }
             if EditSheet.notes-shown: Rectangle {
                 height: 8px;
             }
             if EditSheet.notes-shown: Rectangle {
                 height: 56px;
-                border-radius: 16px;
+                border-radius: 12px;
                 background: Theme.surface-2;
                 border-width: 1px;
                 border-color: Theme.line;
@@ -534,7 +538,7 @@ export component EditSheetView inherits Scrim {
                     width: parent.width - 40px;
                     text: EditSheet.notes != "" ? EditSheet.notes + (EditSheet.focused == 6 ? "|" : "") : EditSheet.focused == 6 ? "|" : "Add a note";
                     color: EditSheet.notes != "" || EditSheet.focused == 6 ? Theme.text : Theme.faint;
-                    font-size: 17px;
+                    font-size: Theme.font;
                     vertical-alignment: center;
                     overflow: elide;
                 }
@@ -545,7 +549,7 @@ export component EditSheetView inherits Scrim {
                 }
                 FocusRing {
                     active: EditSheet.focused == 6;
-                    radius: 16px;
+                    radius: 12px;
                 }
             }
             if !EditSheet.osk && (EditSheet.private-shown || EditSheet.tabs.length > 1): Rectangle {

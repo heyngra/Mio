@@ -10,13 +10,12 @@ export component PlayerStep inherits OnboardingFrame {
     callback stop-picked(int);
     callback back-clicked();
     callback next-clicked();
-    panel-height: 40.5px + 22px + root.rows.length * 64px + 1.6px + 26px + 52px + 73.6px;
+    panel-height: 40.5px + 22px + root.rows.length * 64px + 26px + 52px + 73.6px;
     Text {
         text: @tr("Player");
         color: Theme.text;
         font-size: Theme.font-title;
-        font-weight: 800;
-        letter-spacing: -0.6px;
+        font-weight: 700;
         height: 40.5px;
         vertical-alignment: center;
     }
@@ -24,15 +23,11 @@ export component PlayerStep inherits OnboardingFrame {
         height: 22px;
     }
     Rectangle {
-        height: root.rows.length * 64px + 1.6px;
-        background: Theme.surface-2;
-        border-radius: 18px;
-        border-width: 0.8px;
-        border-color: Theme.line;
+        height: root.rows.length * 64px;
         for row[i] in root.rows: SettingsRow {
-            x: 0.8px;
-            y: 0.8px + i * 64px;
-            width: parent.width - 1.6px;
+            x: -16px;
+            y: i * 64px;
+            width: parent.width + 32px;
             icon: row.icon;
             title: row.title;
             value: row.value;

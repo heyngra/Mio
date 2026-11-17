@@ -1,5 +1,5 @@
 use mio_system::LAYOUTS;
-use mio_system::wifi::{Link, Network, valid_passphrase};
+use mio_system::wifi::{Network, valid_passphrase};
 
 use crate::nav::ListNav;
 use crate::rows::{Marker, Row};
@@ -15,25 +15,6 @@ pub enum NetAction {
 pub const PASSWORD_RULE: &str = "A Wi-Fi password has 8 to 63 characters, with no accents.";
 pub const NAME_RULE: &str = "A network name has 1 to 32 characters.";
 pub const NOT_SUPPORTED: &str = "Not supported";
-
-pub fn link_text(link: &Link) -> String {
-    let band = link.frequency.and_then(|mhz| match mhz {
-        2400..=2500 => Some("2.4 GHz"),
-        4900..=5899 => Some("5 GHz"),
-        5925..=7125 => Some("6 GHz"),
-        _ => None,
-    });
-    let mut text = String::from("Connected");
-    for part in band
-        .map(str::to_string)
-        .into_iter()
-        .chain(link.ipv4.map(|ip| ip.to_string()))
-    {
-        text.push_str(" \u{b7} ");
-        text.push_str(&part);
-    }
-    text
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum HiddenStep {
@@ -306,25 +287,6 @@ mod tests {
         s.set_networks(vec![office]);
         assert!(matches!(s.activate(0), Some(NetAction::Unsupported(n)) if n.ssid == "Office"));
         assert_eq!(s.rows()[0].trailing, NOT_SUPPORTED);
-    }
-
-    #[test]
-    fn the_connected_detail_leaves_out_what_is_unknown() {
-        let mut link = Link::default();
-        assert_eq!(link_text(&link), "Connected");
-        link.frequency = Some(5180);
-        assert_eq!(link_text(&link), "Connected \u{b7} 5 GHz");
-        link.ipv4 = Some([192, 168, 1, 42].into());
-        assert_eq!(
-            link_text(&link),
-            "Connected \u{b7} 5 GHz \u{b7} 192.168.1.42"
-        );
-        link.frequency = Some(2437);
-        assert!(link_text(&link).contains("2.4 GHz"));
-        link.frequency = Some(6115);
-        assert!(link_text(&link).contains("6 GHz"));
-        link.frequency = Some(60_000);
-        assert_eq!(link_text(&link), "Connected \u{b7} 192.168.1.42");
     }
 
     #[test]

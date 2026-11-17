@@ -42,7 +42,7 @@ pub fn release_label(
     if size > 0 {
         parts.push(size_text(size));
     }
-    parts.join(" · ")
+    parts.join(", ")
 }
 
 pub fn prebuffer_status(held: Option<(u64, u64)>) -> (String, f32) {
@@ -247,7 +247,7 @@ mod tests {
         let size = |b: u64| format!("{:.1} GB", b as f64 / (1u64 << 30) as f64);
         assert_eq!(
             release_label(Some("SubsPlease"), Some(1080), 1503238554, size),
-            "SubsPlease · 1080p · 1.4 GB"
+            "SubsPlease, 1080p, 1.4 GB"
         );
         assert_eq!(release_label(None, Some(2160), 0, size), "4K");
         assert_eq!(release_label(Some(""), None, 0, size), "");

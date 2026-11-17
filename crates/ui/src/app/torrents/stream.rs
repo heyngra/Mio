@@ -378,16 +378,33 @@ impl App {
         let next = next_target(t)
             .and_then(|n| pick_episode(&current.files, n.wanted))
             .filter(|f| *f != current.file_index);
-        ((t.title.clone(), format!("E{}", t.wanted.episode)), next)
+        (
+            (t.title.clone(), self.episode_line(t.show, t.wanted.episode)),
+            next,
+        )
     }
 
     pub(super) fn hand_added_header(&self, key: &MediaKey, fallback: &str) -> (String, String) {
         let known = key
             .parse_al()
-            .and_then(|(id, n)| Some((self.meta.data.by_id(id)?.title().to_owned(), n)));
+            .and_then(|(id, n)| Some((self.meta.data.by_id(id)?.title().to_owned(), id, n)));
         match known {
-            Some((title, n)) => (title, format!("E{n}")),
+            Some((title, id, n)) => (title, self.episode_line(id, n)),
             None => (fallback.to_owned(), String::new()),
+        }
+    }
+
+    pub(crate) fn episode_line(&self, show: i64, episode: u32) -> String {
+        let name = self
+            .meta
+            .data
+            .by_id(show)
+            .and_then(|s| s.episode(episode))
+            .map(|i| i.title.trim())
+            .filter(|t| !t.is_empty());
+        match name {
+            Some(name) => format!("Episode {episode}, {name}"),
+            None => format!("Episode {episode}"),
         }
     }
 

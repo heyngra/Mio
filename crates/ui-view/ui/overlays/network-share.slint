@@ -22,9 +22,8 @@ component ShareField inherits Rectangle {
         height: 17.6px;
         text: root.label;
         color: Theme.dim;
-        font-size: 13px;
+        font-size: Theme.font-small;
         font-weight: 700;
-        letter-spacing: 0.3px;
         vertical-alignment: center;
     }
     box := Rectangle {
@@ -32,7 +31,7 @@ component ShareField inherits Rectangle {
         y: 25.6px;
         width: parent.width;
         height: 56px;
-        border-radius: 16px;
+        border-radius: 12px;
         background: root.focused ? Theme.surface : Theme.surface-2;
         border-width: root.focused ? 2px : 1px;
         border-color: root.focused ? Theme.accent : Theme.line;
@@ -51,7 +50,7 @@ component ShareField inherits Rectangle {
             height: parent.height;
             text: root.text != "" ? root.text : root.placeholder;
             color: root.text != "" ? Theme.text : Theme.faint;
-            font-size: 17px;
+            font-size: Theme.font;
             letter-spacing: root.secret && root.text != "" ? 2px : 0px;
             overflow: elide;
             vertical-alignment: center;
@@ -163,7 +162,6 @@ export component NetworkShareModal inherits Rectangle {
             color: Theme.text;
             font-size: 24px;
             font-weight: 700;
-            letter-spacing: -0.2px;
             vertical-alignment: center;
         }
         if root.trust: Text {
@@ -182,7 +180,7 @@ export component NetworkShareModal inherits Rectangle {
             y: 114.8px;
             width: parent.width - 2 * root.pad;
             height: 56px;
-            border-radius: 16px;
+            border-radius: 12px;
             background: Theme.surface-2;
             border-width: 1px;
             border-color: root.changed ? Theme.danger : Theme.line;
@@ -198,7 +196,7 @@ export component NetworkShareModal inherits Rectangle {
                 width: parent.width - 68px;
                 text: root.fingerprint;
                 color: Theme.text;
-                font-size: 15px;
+                font-size: Theme.font-small;
                 font-weight: 600;
                 overflow: elide;
                 vertical-alignment: center;
@@ -224,7 +222,7 @@ export component NetworkShareModal inherits Rectangle {
                     on: root.protocol == i;
                     FocusRing {
                         active: root.focused == 0 && root.protocol == i;
-                        radius: 20px;
+                        radius: 10px;
                     }
                     clicked => {
                         root.protocol-picked(i);
@@ -236,7 +234,7 @@ export component NetworkShareModal inherits Rectangle {
                 y: root.proto-step;
                 width: parent.width - 2 * root.pad - 110px - 12.8px;
                 height: 81.6px;
-                label: @tr("ADDRESS");
+                label: @tr("Address");
                 text: root.address;
                 icon: Icons.server;
                 focused: root.focused == 1;
@@ -249,7 +247,7 @@ export component NetworkShareModal inherits Rectangle {
                 y: root.proto-step;
                 width: 110px;
                 height: 81.6px;
-                label: @tr("PORT");
+                label: @tr("Port");
                 text: root.port;
                 focused: root.focused == 2;
                 tapped => {
@@ -261,7 +259,7 @@ export component NetworkShareModal inherits Rectangle {
                 y: root.user-y;
                 width: (parent.width - 2 * root.pad - 12.8px) / 2;
                 height: 81.6px;
-                label: @tr("USER");
+                label: @tr("User");
                 text: root.user;
                 placeholder: root.protocol == 1 ? @tr("Guest") : "";
                 icon: Icons.user-round;
@@ -275,7 +273,7 @@ export component NetworkShareModal inherits Rectangle {
                 y: root.user-y;
                 width: (parent.width - 2 * root.pad - 12.8px) / 2;
                 height: 81.6px;
-                label: root.key-name != "" ? @tr("PASSPHRASE") : @tr("PASSWORD");
+                label: root.key-name != "" ? @tr("Passphrase") : @tr("Password");
                 text: root.password;
                 icon: Icons.lock;
                 secret: true;
@@ -289,7 +287,7 @@ export component NetworkShareModal inherits Rectangle {
                 y: root.folder-y;
                 width: parent.width - 2 * root.pad;
                 height: 81.6px;
-                label: root.protocol == 1 ? @tr("SHARE") : root.protocol == 2 ? @tr("EXPORT") : @tr("FOLDER");
+                label: root.protocol == 1 ? @tr("Share") : root.protocol == 2 ? @tr("Export") : @tr("Folder");
                 text: root.folder;
                 placeholder: root.protocol == 1 ? @tr("Share name") : root.protocol == 2 ? "/" : @tr("Home folder");
                 icon: Icons.folder;
@@ -312,7 +310,7 @@ export component NetworkShareModal inherits Rectangle {
                     on: root.key-name != "";
                     FocusRing {
                         active: root.focused == 6;
-                        radius: 20px;
+                        radius: 10px;
                     }
                     clicked => {
                         root.key-chip();
@@ -325,7 +323,7 @@ export component NetworkShareModal inherits Rectangle {
                     on: root.remember;
                     FocusRing {
                         active: root.focused == 7;
-                        radius: 20px;
+                        radius: 10px;
                     }
                     clicked => {
                         root.remember-chip();

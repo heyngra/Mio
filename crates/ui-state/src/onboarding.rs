@@ -31,6 +31,7 @@ pub enum Stop {
     Start,
     Layout,
     Zone,
+    Clock,
     Titles(usize),
     Field,
     Add,
@@ -105,6 +106,7 @@ pub fn stops(step: Step, items: usize) -> Vec<Stop> {
         Step::Layout | Step::Wifi | Step::Theme | Step::Accounts => return Vec::new(),
         Step::Time => vec![
             Stop::Zone,
+            Stop::Clock,
             Stop::Titles(0),
             Stop::Titles(1),
             Stop::Titles(2),

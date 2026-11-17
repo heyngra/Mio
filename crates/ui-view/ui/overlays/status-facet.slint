@@ -1,8 +1,8 @@
 import { Theme } from "../theme.slint";
 import { PopupSheet } from "../components/popup.slint";
-import { Icon } from "../components/icon.slint";
 import { Icons } from "../icons.slint";
 import { Button } from "../components/button.slint";
+import { Icon } from "../components/icon.slint";
 import { FocusRing } from "../components/focus-ring.slint";
 import { ListDot } from "../browse/card.slint";
 
@@ -17,7 +17,7 @@ export global StatusFacet {
     in property <[FacetChip]> airing;
     in property <[FacetChip]> list-top;
     in property <[FacetChip]> list-bottom;
-    in property <string> list-title: "MY LIST";
+    in property <string> list-title: "My list";
     in property <string> show-label: "Show results";
     in property <int> focused: -1;
     callback tapped(int);
@@ -30,26 +30,26 @@ component FacetPill inherits Rectangle {
     in property <FacetChip> data;
     in property <bool> focused;
     callback clicked();
-    private property <length> dot-w: root.data.dot > 0 ? 22px : 0px;
-    private property <length> check-w: root.data.on ? 26px : 0px;
-    height: 48px;
-    width: 40px + root.dot-w + label.preferred-width + root.check-w;
-    border-radius: 24px;
+    private property <length> dot-w: root.data.dot > 0 ? 18px : 0px;
+    private property <length> check-w: root.data.on ? 24px : 0px;
+    height: 40px;
+    width: 32px + root.dot-w + label.preferred-width + root.check-w;
+    border-radius: 10px;
     background: root.data.on ? Theme.accent-soft : Theme.surface-2;
     border-width: 1px;
     border-color: root.data.on ? Theme.accent.with-alpha(0.45) : Theme.line;
     if root.data.dot > 0: ListDot {
-        x: 20px;
+        x: 16px;
         y: (parent.height - self.height) / 2;
         status: root.data.dot;
     }
     label := Text {
-        x: 20px + root.dot-w;
+        x: 16px + root.dot-w;
         y: 0px;
         height: parent.height;
         text: root.data.label;
-        color: root.data.on ? Theme.accent : Theme.text;
-        font-size: 17px;
+        color: root.data.on ? Theme.accent : Theme.dim;
+        font-size: Theme.font-small;
         font-weight: 600;
         vertical-alignment: center;
     }
@@ -58,7 +58,7 @@ component FacetPill inherits Rectangle {
         y: (parent.height - self.height) / 2;
         source: Icons.check;
         tint: Theme.accent;
-        size: 18px;
+        size: 16px;
     }
     TouchArea {
         clicked => {
@@ -67,7 +67,7 @@ component FacetPill inherits Rectangle {
     }
     FocusRing {
         active: root.focused;
-        radius: 24px;
+        radius: 10px;
     }
 }
 
@@ -75,41 +75,39 @@ export component StatusFacetSheet inherits PopupSheet {
     private property <int> top-at: StatusFacet.airing.length;
     private property <int> bottom-at: root.top-at + StatusFacet.list-top.length;
     private property <int> clear-at: root.bottom-at + StatusFacet.list-bottom.length;
-    card-w: min(800px, root.width - 2 * Theme.pad);
+    card-w: min(640px, root.width - 2 * Theme.pad);
     card-h: box.preferred-height;
     dismiss => {
         StatusFacet.close();
     }
     box := VerticalLayout {
-        padding: 40px;
-        padding-top: 36px;
+        padding: 32px;
         spacing: 0px;
         Text {
             text: "Status";
             color: Theme.text;
-            font-size: Theme.font-title;
-            font-weight: 800;
-            height: 48px;
+            font-size: 24px;
+            font-weight: 700;
+            height: 32px;
             vertical-alignment: center;
         }
         Rectangle {
             height: 20px;
         }
         Text {
-            text: "AIRING";
+            text: "Airing";
             color: Theme.dim;
-            font-size: 15px;
+            font-size: Theme.font-small;
             font-weight: 700;
-            letter-spacing: 0.4px;
-            height: 22px;
+            height: 18px;
             x: 4px;
         }
         Rectangle {
-            height: 12px;
+            height: 8px;
         }
         HorizontalLayout {
-            height: 48px;
-            spacing: 10px;
+            height: 40px;
+            spacing: 8px;
             alignment: start;
             for chip[i] in StatusFacet.airing: FacetPill {
                 data: chip;
@@ -120,23 +118,22 @@ export component StatusFacetSheet inherits PopupSheet {
             }
         }
         Rectangle {
-            height: 28px;
+            height: 20px;
         }
         Text {
             text: StatusFacet.list-title;
             color: Theme.dim;
-            font-size: 15px;
+            font-size: Theme.font-small;
             font-weight: 700;
-            letter-spacing: 0.4px;
-            height: 22px;
+            height: 18px;
             x: 4px;
         }
         Rectangle {
-            height: 12px;
+            height: 8px;
         }
         HorizontalLayout {
-            height: 48px;
-            spacing: 10px;
+            height: 40px;
+            spacing: 8px;
             alignment: start;
             for chip[i] in StatusFacet.list-top: FacetPill {
                 data: chip;
@@ -147,11 +144,11 @@ export component StatusFacetSheet inherits PopupSheet {
             }
         }
         if StatusFacet.list-bottom.length > 0: Rectangle {
-            height: 12px;
+            height: 8px;
         }
         if StatusFacet.list-bottom.length > 0: HorizontalLayout {
-            height: 48px;
-            spacing: 10px;
+            height: 40px;
+            spacing: 8px;
             alignment: start;
             for chip[i] in StatusFacet.list-bottom: FacetPill {
                 data: chip;
@@ -162,10 +159,10 @@ export component StatusFacetSheet inherits PopupSheet {
             }
         }
         Rectangle {
-            height: 36px;
+            height: 28px;
         }
         HorizontalLayout {
-            height: 64px;
+            height: Theme.button-h;
             spacing: 12px;
             Button {
                 text: "Clear";

@@ -7,12 +7,11 @@ export component PopupSheet inherits Rectangle {
     in property <length> card-h;
     in property <length> card-x: (root.width - root.card-w) / 2;
     in property <length> card-y: (root.height - root.card-h) / 2;
-    in property <length> card-radius: 28px;
+    in property <length> card-radius: 16px;
     in property <length> card-blur: 80px;
     in property <length> card-offset-y: 30px;
     in property <bool> card-clip: false;
     in property <brush> card-background: Theme.surface;
-    in property <color> card-border: Theme.line;
     callback dismiss();
     background: root.scrim ? Theme.scrim : transparent;
     TouchArea {
@@ -30,7 +29,6 @@ export component PopupSheet inherits Rectangle {
         drop-shadow-offset-y: root.card-offset-y;
         clip: root.card-clip;
         background: root.card-background;
-        border-color: root.card-border;
         TouchArea { }
         @children
     }

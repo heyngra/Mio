@@ -1,9 +1,36 @@
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use mio_core::parse::{Kind, ParsedName, parse_filename};
 
 pub const SAVE_EVERY: Duration = Duration::from_secs(10);
+
+static CLOCK_24H: AtomicBool = AtomicBool::new(true);
+
+pub fn set_clock_24h(on: bool) {
+    CLOCK_24H.store(on, Ordering::Relaxed);
+}
+
+pub fn clock_24h() -> bool {
+    CLOCK_24H.load(Ordering::Relaxed)
+}
+
+pub fn clock(hour: u32, minute: u32) -> String {
+    clock_in(hour, minute, clock_24h())
+}
+
+pub fn clock_in(hour: u32, minute: u32, h24: bool) -> String {
+    if h24 {
+        return format!("{hour:02}:{minute:02}");
+    }
+    let half = if hour < 12 { "AM" } else { "PM" };
+    let h = match hour % 12 {
+        0 => 12,
+        h => h,
+    };
+    format!("{h}:{minute:02} {half}")
+}
 
 pub fn count(n: usize, noun: &str) -> String {
     if n == 1 {
@@ -19,7 +46,7 @@ pub fn dots<S: AsRef<str>>(parts: impl IntoIterator<Item = S>) -> String {
         .filter(|part| !part.as_ref().is_empty())
         .map(|part| part.as_ref().to_owned())
         .collect::<Vec<_>>()
-        .join(" · ")
+        .join(", ")
 }
 
 pub fn time(seconds: f64) -> String {
@@ -107,6 +134,14 @@ pub fn save_due(since_last_save: Duration, paused: bool, forced: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn formats_clocks() {
+        assert_eq!(clock_in(9, 5, true), "09:05");
+        assert_eq!(clock_in(0, 30, false), "12:30 AM");
+        assert_eq!(clock_in(12, 0, false), "12:00 PM");
+        assert_eq!(clock_in(21, 42, false), "9:42 PM");
+    }
 
     #[test]
     fn formats_times() {

@@ -136,11 +136,11 @@ impl Machine {
         self.phase == Phase::Connected
     }
 
-    pub fn status(&self, host: &str) -> String {
+    pub fn status(&self) -> String {
         match &self.phase {
             Phase::Off => "Off".to_owned(),
             Phase::Connecting { .. } => "Connecting".to_owned(),
-            Phase::Connected => format!("Connected \u{b7} {host}"),
+            Phase::Connected => "Connected".to_owned(),
             Phase::Stale => "Reconnecting".to_owned(),
             Phase::Failed(error) => error.clone(),
         }
@@ -168,7 +168,7 @@ mod tests {
         m.on_event(Event::Handshake(Some(1_700_000_000)), 1004);
         assert!(m.is_connected());
         assert_eq!(m.check_every(), Some(CHECK_UP));
-        assert_eq!(m.status("185.65.134.82"), "Connected \u{b7} 185.65.134.82");
+        assert_eq!(m.status(), "Connected");
     }
 
     #[test]
@@ -182,7 +182,7 @@ mod tests {
         assert!(m.on_event(Event::Handshake(Some(1_700_000_120)), 131 + STALE_AFTER));
         assert_eq!(m.phase, Phase::Stale);
         assert!(m.needs_refresh());
-        assert_eq!(m.status("h"), "Reconnecting");
+        assert_eq!(m.status(), "Reconnecting");
         assert!(!m.on_event(Event::Handshake(Some(1_700_000_500)), 400));
         assert!(m.is_connected());
     }
@@ -211,7 +211,7 @@ mod tests {
         m.on_event(Event::Failed("Can't find vpn.example.org".into()), 1);
         assert!(m.needs_reconnect());
         assert_eq!(m.check_every(), Some(CHECK_UP));
-        assert_eq!(m.status(""), "Can't find vpn.example.org");
+        assert_eq!(m.status(), "Can't find vpn.example.org");
         m.on_event(Event::Handshake(Some(1)), 2);
         assert!(m.needs_reconnect());
     }

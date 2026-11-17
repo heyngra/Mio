@@ -23,15 +23,12 @@ pub struct VpnView {
 
 impl VpnView {
     pub fn of(profiles: &Profiles, machine: &Machine) -> VpnView {
-        let host = profiles
-            .active()
-            .map_or("", |p| p.conf.first_endpoint().host.as_str());
         VpnView {
             names: profiles.list.iter().map(|p| p.name.clone()).collect(),
             active: profiles.active,
             on: profiles.wants_tunnel(),
             status: if profiles.wants_tunnel() {
-                machine.status(host)
+                machine.status()
             } else {
                 String::new()
             },
@@ -46,7 +43,7 @@ pub fn tile_sub(profiles: &Profiles, machine: &Machine) -> Option<(bool, String)
     Some(match (profiles.on, machine.is_connected()) {
         (false, _) => (false, "Off".to_owned()),
         (true, true) => (true, active.name.clone()),
-        (true, false) => (true, machine.status("")),
+        (true, false) => (true, machine.status()),
     })
 }
 
@@ -56,8 +53,8 @@ pub fn torrent_chip(profiles: &Profiles, route: Route) -> (String, bool) {
     };
     match route {
         Route::Direct => (String::new(), false),
-        Route::Tunnel => (format!("VPN \u{b7} {}", active.name), true),
-        Route::Blocked => ("VPN \u{b7} Torrents paused".to_owned(), false),
+        Route::Tunnel => (format!("VPN, {}", active.name), true),
+        Route::Blocked => ("VPN, torrents paused".to_owned(), false),
     }
 }
 
@@ -111,7 +108,7 @@ mod tests {
         m.on_event(Event::Up, 0);
         m.on_event(Event::Handshake(Some(1_700_000_000)), 0);
         let on = VpnView::of(&p, &m);
-        assert_eq!(on.status, "Connected \u{b7} 185.65.134.82");
+        assert_eq!(on.status, "Connected");
         m.on_event(Event::Handshake(Some(1_700_000_000)), 42 * 60);
         assert_eq!(VpnView::of(&p, &m).status, "Reconnecting");
         assert_eq!(on.scope, "All traffic");
@@ -123,12 +120,9 @@ mod tests {
         assert_eq!(torrent_chip(&p, Route::Direct), (String::new(), false));
         assert_eq!(
             torrent_chip(&p, Route::Tunnel),
-            ("VPN \u{b7} Mullvad NL".to_owned(), true)
+            ("VPN, Mullvad NL".to_owned(), true)
         );
-        assert_eq!(
-            torrent_chip(&p, Route::Blocked).0,
-            "VPN \u{b7} Torrents paused"
-        );
+        assert_eq!(torrent_chip(&p, Route::Blocked).0, "VPN, torrents paused");
         assert_eq!(buffer_chip(Route::Tunnel), "VPN");
         assert_eq!(buffer_chip(Route::Blocked), "");
         assert_eq!(torrent_chip(&Profiles::default(), Route::Tunnel).0, "");

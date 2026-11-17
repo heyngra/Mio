@@ -27,7 +27,7 @@ component Tile inherits Rectangle {
     callback held();
     width: 194.2px;
     height: 72px;
-    border-radius: 20px;
+    border-radius: 14px;
     background: root.on ? Theme.accent : Theme.surface-2;
     private property <color> fg: root.on ? Theme.on-accent : Theme.text;
     Icon {
@@ -39,25 +39,25 @@ component Tile inherits Rectangle {
     }
     Text {
         x: 48px;
-        y: 17.1px;
+        y: 15.75px;
         width: parent.width - 64px;
-        height: 20.3px;
+        height: 21.6px;
         text: root.title;
         color: root.fg;
-        font-size: 15px;
+        font-size: Theme.font;
         font-weight: 700;
         overflow: elide;
         vertical-alignment: center;
     }
     Text {
         x: 48px;
-        y: 37.4px;
+        y: 37.35px;
         width: parent.width - 64px;
-        height: 17.6px;
+        height: 18.9px;
         text: root.sub;
         color: root.fg;
         opacity: 0.75;
-        font-size: 13px;
+        font-size: Theme.font-small;
         overflow: elide;
         vertical-alignment: center;
     }
@@ -74,7 +74,7 @@ component Tile inherits Rectangle {
     }
     FocusRing {
         active: root.focused;
-        radius: 20px;
+        radius: 14px;
     }
 }
 
@@ -133,7 +133,7 @@ export component QuickSettings inherits DialogCard {
             text: root.clock;
             color: Theme.text;
             font-size: Theme.font-title;
-            font-weight: 800;
+            font-weight: 700;
             vertical-alignment: center;
         }
         Text {
@@ -183,6 +183,7 @@ export component QuickSettings inherits DialogCard {
     for t[i] in root.tiles: Tile {
         x: 20.8px + Math.mod(i, 2) * 204.2px;
         y: 100.9px + Math.floor(i / 2) * 82px;
+        width: i == root.tiles.length - 1 && Math.mod(i, 2) == 0 ? 398.4px : 194.2px;
         icon: t.icon;
         title: t.title;
         sub: t.sub;
@@ -300,7 +301,7 @@ export component QuickSettings inherits DialogCard {
         y: root.stick-y;
         width: 398.4px;
         height: 72px;
-        border-radius: 18px;
+        border-radius: 16px;
         background: Theme.surface-2;
         Icon {
             x: 16px;
@@ -311,23 +312,23 @@ export component QuickSettings inherits DialogCard {
         }
         Text {
             x: 48px;
-            y: 17.1px;
+            y: 15.75px;
             width: 218.9px;
-            height: 20.3px;
+            height: 21.6px;
             text: "Mio stick";
             color: Theme.text;
-            font-size: 15px;
+            font-size: Theme.font;
             font-weight: 700;
             vertical-alignment: center;
         }
         Text {
             x: 48px;
-            y: 37.4px;
+            y: 37.35px;
             width: 218.9px;
-            height: 17.6px;
+            height: 18.9px;
             text: root.stick-state;
             color: Theme.dim;
-            font-size: 13px;
+            font-size: Theme.font-small;
             vertical-alignment: center;
         }
         Button {
@@ -399,7 +400,7 @@ export component QuickSettings inherits DialogCard {
             height: 23px;
             text: "Notifications";
             color: Theme.text;
-            font-size: 17px;
+            font-size: Theme.font;
             font-weight: 700;
             vertical-alignment: center;
         }

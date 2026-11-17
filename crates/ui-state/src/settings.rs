@@ -101,12 +101,11 @@ mod tests {
             brightness: Some(70),
             confirm_forget: false,
             layout: "German",
-            screen: "1920 × 1080 · 60 Hz",
+            screen: "1920 × 1080, 60 Hz",
             panel: "1920 × 1080",
             scale: 1.25,
             networks,
             wifi_note: "",
-            wifi_link: "",
             wired: false,
             timezone: "UTC",
             extensions: &[],
@@ -160,7 +159,7 @@ mod tests {
             names: vec!["Mullvad NL".into(), "home".into()],
             active: 0,
             on: true,
-            status: "Connected 42 min \u{b7} 185.65.134.82".into(),
+            status: "Connected".into(),
             scope: "Torrents only",
             kill_switch: true,
         };
@@ -177,13 +176,8 @@ mod tests {
         assert_eq!(
             rows,
             [
-                (
-                    "WireGuard \u{b7} Mullvad NL",
-                    "Connected 42 min \u{b7} 185.65.134.82",
-                    "",
-                    Some(true)
-                ),
-                ("WireGuard \u{b7} home", "", "", None),
+                ("WireGuard, Mullvad NL", "Connected", "", Some(true)),
+                ("WireGuard, home", "", "", None),
                 ("Use VPN for", "", "Torrents only", None),
                 ("Kill switch", "", "", Some(true)),
                 ("Import configuration", "", "", None),
@@ -212,7 +206,6 @@ mod tests {
         let updates = UpdatesView {
             card: Card {
                 main: "Restart to update",
-                later: true,
                 notes: true,
                 ..Card::default()
             },
@@ -230,7 +223,6 @@ mod tests {
         assert_eq!(
             state.items,
             [
-                Item::Update(Button::Later),
                 Item::Update(Button::Main),
                 Item::Update(Button::Notes),
                 Item::UpdateVersion,
@@ -240,21 +232,18 @@ mod tests {
             ]
         );
         let header = page.update.unwrap();
-        assert_eq!(
-            (header.later, header.main, header.notes),
-            (Some(0), Some(1), Some(2))
-        );
+        assert_eq!((header.main, header.notes), (Some(0), Some(1)));
         let rows = &page.groups[0].rows;
         assert_eq!(rows[0].title, "Mio version");
         assert_eq!(rows[0].value, "0.4.2");
         assert_eq!(rows[0].button, "Check now");
         assert_eq!(
-            state.activate(1, &mut prefs),
+            state.activate(0, &mut prefs),
             Some(Outcome::Action(Action::Update(UpdateAction::Button(
                 Button::Main
             ))))
         );
-        assert_eq!(state.activate(4, &mut prefs), Some(Outcome::PrefsChanged));
+        assert_eq!(state.activate(3, &mut prefs), Some(Outcome::PrefsChanged));
         assert!(!prefs.update_check);
 
         let single = UpdatesView {
@@ -336,13 +325,10 @@ mod tests {
             ]
         );
         let titles: Vec<&str> = page.groups.iter().map(|g| g.title.as_str()).collect();
-        assert_eq!(
-            titles,
-            ["TORRENT SOURCES · SHIRU AND HAYASE FORMAT", "REPOSITORIES"]
-        );
+        assert_eq!(titles, ["Torrent sources", "Repositories"]);
         let rows: Vec<&PageRow> = page.groups.iter().flat_map(|g| &g.rows).collect();
         assert_eq!(rows.iter().map(|r| r.id).collect::<Vec<_>>(), [2, 3, 4]);
-        assert_eq!(rows[1].sub, "v1.2.0");
+        assert_eq!(rows[1].sub, "");
         assert_eq!(
             state.activate(0, &mut Prefs::default()),
             Some(Outcome::Action(Action::CheckExtensionUpdates))
@@ -368,13 +354,13 @@ mod tests {
     }
 
     #[test]
-    fn the_player_page_groups_playback_language_skipping_and_battery() {
+    fn the_player_page_has_four_untitled_groups() {
         let mut prefs = Prefs::default();
         let mut state = SettingsState::new(false, false);
         state.select_category(1);
         let page = state.page(&view(&prefs, &[]));
         let titles: Vec<&str> = page.groups.iter().map(|g| g.title.as_str()).collect();
-        assert_eq!(titles, ["PLAYBACK", "LANGUAGE", "SKIPPING", "BATTERY"]);
+        assert_eq!(titles, ["", "", "", ""]);
         let rows: Vec<&PageRow> = page.groups.iter().flat_map(|g| &g.rows).collect();
         assert_eq!(rows[1].value, "Resume where I stopped");
         assert_eq!(rows[3].value, "10 seconds");
@@ -406,7 +392,7 @@ mod tests {
         let mut state = SettingsState::new(false, false);
         state.select_category(2);
         let page = state.page(&view(&prefs, &[]));
-        assert_eq!(page.groups[0].title, "DEFAULTS");
+        assert_eq!(page.groups[0].title, "Defaults");
         let index = |item| state.items.iter().position(|i| *i == item).unwrap();
         let (size, position, colour) = (
             index(Item::SubSize),
@@ -452,7 +438,7 @@ mod tests {
             .unwrap();
         state.select_category(sound);
         let bluetooth = BtView {
-            firmware_missing: "BCM4350 · 0a5c:6412".into(),
+            firmware_missing: "BCM4350, 0a5c:6412".into(),
             ..NO_BT.clone()
         };
         let page = state.page(&SettingsView {
@@ -460,7 +446,7 @@ mod tests {
             ..view(&prefs, &[])
         });
         let group = page.groups.iter().find(|g| g.title == "Bluetooth").unwrap();
-        assert_eq!(group.rows[0].sub, "BCM4350 · 0a5c:6412");
+        assert_eq!(group.rows[0].sub, "");
         assert!(state.items.contains(&Item::BtMissing));
         let page = state.page(&view(&prefs, &[]));
         assert!(page.groups.iter().all(|g| g.title != "Bluetooth"));
@@ -498,12 +484,12 @@ mod tests {
         });
         assert_eq!(page.device.as_ref().map(|d| d.name.as_str()), Some("Buds"));
         let titles: Vec<&str> = page.groups.iter().map(|g| g.title.as_str()).collect();
-        assert_eq!(titles, ["BUTTONS", "SOUND", "DEVICE"]);
+        assert_eq!(titles, ["Buttons", "Sound", "Device"]);
         let buttons = &page.groups[0].rows;
         assert_eq!(buttons[3].value, "Back 10 seconds");
         assert!(buttons[1].locked && !buttons[0].locked);
         assert_eq!(page.groups[1].rows[0].value, "180 ms");
-        assert_eq!(page.groups[1].rows[0].sub, "Detected 150 ms · compensated");
+        assert_eq!(page.groups[1].rows[0].sub, "Detected 150 ms");
         assert_eq!(page.groups[2].rows[0].title, "Disconnect");
         assert_eq!(
             state.adjust(5, 1, &mut prefs),
@@ -563,6 +549,7 @@ mod tests {
                 start: 20 * 60,
                 end: 6 * 60 + 30,
             },
+            clock_24h: false,
         };
         prefs.save(&store);
         assert_eq!(Prefs::load(&store), prefs);
@@ -601,7 +588,7 @@ mod tests {
         state.select_category(5);
         let page = state.page(&SettingsView {
             torrents: TorrentsView {
-                memory: "Automatic · 3.4 GB".into(),
+                memory: "Automatic (3.4 GB)".into(),
                 keep_back: "10%".into(),
                 upload: true,
                 upload_limit: "No limit".into(),
@@ -609,7 +596,7 @@ mod tests {
             ..view(&prefs, &[])
         });
         let titles: Vec<&str> = page.groups.iter().map(|g| g.title.as_str()).collect();
-        assert_eq!(titles, ["MEMORY", "UPLOAD", "HISTORY"]);
+        assert_eq!(titles, ["", "", ""]);
         let rows: Vec<(&str, &str, Option<bool>, bool, bool)> = page
             .groups
             .iter()
@@ -629,7 +616,7 @@ mod tests {
             [
                 (
                     "Memory for torrents",
-                    "Automatic · 3.4 GB",
+                    "Automatic (3.4 GB)",
                     None,
                     true,
                     false
@@ -688,7 +675,7 @@ mod tests {
         state.select_category(at);
         let page = state.page(&view(&prefs, &[]));
         assert_eq!(page.groups.len(), 1);
-        assert_eq!(page.groups[0].title, "SYNC");
+        assert_eq!(page.groups[0].title, "Sync");
         let titles: Vec<&str> = page.groups[0]
             .rows
             .iter()
@@ -756,7 +743,7 @@ mod tests {
         let page = state.page(&view(&prefs, &[]));
         assert!(page.cards);
         assert_eq!(page.groups.len(), 3);
-        assert_eq!(page.groups[0].title, "DISPLAY");
+        assert_eq!(page.groups[0].title, "Display");
         let ids: Vec<usize> = page.groups[0].rows.iter().map(|r| r.id).collect();
         assert_eq!(ids, vec![1, 2, 3]);
         assert_eq!(
@@ -767,8 +754,8 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![true, true, false]
         );
-        assert_eq!(page.groups[1].title, "NIGHT LIGHT");
-        assert_eq!(page.groups[2].title, "DATE AND TIME");
+        assert_eq!(page.groups[1].title, "Night light");
+        assert_eq!(page.groups[2].title, "Date and time");
         assert_eq!(page.groups[2].rows[0].id, 7);
         assert_eq!(state.nav.index(), 0);
     }
@@ -800,8 +787,8 @@ mod tests {
                 .collect::<Vec<_>>(),
             [("From", "21:00"), ("To", "07:00")]
         );
-        assert_eq!(state.items.len(), 10);
-        assert_eq!(state.nav.len(), 10);
+        assert_eq!(state.items.len(), 11);
+        assert_eq!(state.nav.len(), 11);
         let from = state
             .items
             .iter()
@@ -866,7 +853,7 @@ mod tests {
         assert_eq!(first[1].sub, "Open network");
         assert!(first[1].trailing_icon.is_empty());
         assert_eq!(page.groups[1].title, "VPN");
-        assert_eq!(page.groups[2].title, "ETHERNET");
+        assert_eq!(page.groups[2].title, "Ethernet");
         assert_eq!(page.groups[2].rows[0].sub, "Cable not connected");
         assert_eq!(state.items.len(), 4);
         assert_eq!(
@@ -877,7 +864,7 @@ mod tests {
     }
 
     #[test]
-    fn the_connected_network_shows_its_link_and_hidden_networks_can_be_joined() {
+    fn the_connected_network_shows_a_tag_and_hidden_networks_can_be_joined() {
         let prefs = Prefs::default();
         let mut networks = vec![network("HomeNet"), network("Office")];
         networks[0].connected = true;
@@ -887,11 +874,11 @@ mod tests {
         state.select_category(4);
         let page = state.page(&SettingsView {
             wifi_radio: Some(true),
-            wifi_link: "Connected \u{b7} 5 GHz",
             ..view(&prefs, &networks)
         });
         let rows = &page.groups[0].rows;
-        assert_eq!(rows[0].sub, "Connected \u{b7} 5 GHz");
+        assert_eq!(rows[0].sub, "");
+        assert_eq!(rows[0].tag, "Connected");
         assert_eq!(rows[1].sub, "Not supported");
         assert_eq!(rows[2].title, "Join hidden network");
         assert_eq!(
@@ -999,7 +986,7 @@ mod tests {
         let page = state.page(&view(&prefs, &[]));
         assert_eq!(page.groups.len(), 2);
         assert_eq!(page.groups[0].title, "VPN");
-        assert_eq!(page.groups[1].title, "ETHERNET");
+        assert_eq!(page.groups[1].title, "Ethernet");
     }
 
     #[test]
@@ -1146,7 +1133,7 @@ mod tests {
         assert!(!state.items.contains(&Item::DevPaired(0)));
         v.developer = true;
         let page = state.page(&v);
-        let group = page.groups.iter().find(|g| g.title == "PAIRED").unwrap();
+        let group = page.groups.iter().find(|g| g.title == "Paired").unwrap();
         let titles: Vec<&str> = group.rows.iter().map(|r| r.title.as_str()).collect();
         assert_eq!(titles, ["desk", "laptop"]);
         assert_eq!(group.rows[1].action_icon, "trash-2");
@@ -1175,13 +1162,13 @@ mod tests {
             state.items,
             [Item::Keyboard, Item::NoGamepad, Item::PadScan]
         );
-        assert_eq!(page.groups[1].title, "GAMEPADS");
+        assert_eq!(page.groups[1].title, "Gamepads");
         assert_eq!(page.groups[1].rows[0].title, "No gamepad connected");
         let pads = [
             GamepadRow {
                 name: "Xbox Wireless Controller".into(),
                 family: "Xbox controller",
-                sub: "Bluetooth · 60%".into(),
+                sub: "Bluetooth, 60%".into(),
             },
             GamepadRow {
                 name: "DualSense".into(),
@@ -1207,7 +1194,7 @@ mod tests {
             (row.title.as_str(), row.sub.as_str(), row.value.as_str()),
             (
                 "Xbox Wireless Controller",
-                "Bluetooth · 60%",
+                "Bluetooth, 60%",
                 "Xbox controller"
             )
         );
@@ -1237,7 +1224,7 @@ mod tests {
         );
         assert_eq!(state.activate(scan.id, &mut prefs), None);
         let missing = BtView {
-            firmware_missing: "BCM4350 · 0a5c:6412".into(),
+            firmware_missing: "BCM4350, 0a5c:6412".into(),
             ..NO_BT.clone()
         };
         state.page(&SettingsView {
@@ -1297,7 +1284,7 @@ mod tests {
         let titles: Vec<&str> = page.groups.iter().map(|g| g.title.as_str()).collect();
         assert_eq!(
             titles,
-            ["", "GAMEPADS", "Bluetooth controllers", "AVAILABLE"]
+            ["", "Gamepads", "Bluetooth controllers", "Available"]
         );
         let group = &page.groups[2];
         assert_eq!(group.switch, Some((2, true)));

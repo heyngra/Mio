@@ -7,10 +7,6 @@ component ThemeCard inherits Rectangle {
     in property <ThemeSwatch> data;
     callback picked();
     private property <length> bw: root.data.on ? 2.4px : 0.8px;
-    private property <color> fade-end: root.data.accent.mix(root.data.bg, 0.4);
-    private property <[int]> slices: [
-        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
-        32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63];
     width: 218px;
     height: 164.6px;
     TouchArea {
@@ -30,9 +26,6 @@ component ThemeCard inherits Rectangle {
             background: root.data.bg;
             border-width: root.bw;
             border-color: root.data.on ? Theme.accent : Theme.line;
-            drop-shadow-color: Theme.shadow;
-            drop-shadow-blur: 16px;
-            drop-shadow-offset-y: 6px;
             HorizontalLayout {
                 x: 10px + root.bw;
                 y: 10px + root.bw;
@@ -50,16 +43,7 @@ component ThemeCard inherits Rectangle {
                     Rectangle {
                         height: parent.height * 0.38;
                         border-radius: 6px;
-                        for i in root.slices: Rectangle {
-                            x: parent.width * i / 64;
-                            width: i < 63 ? parent.width / 64 + 1px : parent.width / 64;
-                            height: parent.height;
-                            background: root.data.surface.mix(root.fade-end, 1 - i / 63.0);
-                            border-top-left-radius: i == 0 ? 6px : 0px;
-                            border-bottom-left-radius: i == 0 ? 6px : 0px;
-                            border-top-right-radius: i == 63 ? 6px : 0px;
-                            border-bottom-right-radius: i == 63 ? 6px : 0px;
-                        }
+                        background: root.data.surface;
                     }
                     Rectangle {
                         vertical-stretch: 1;
@@ -104,8 +88,7 @@ export component LookStep inherits OnboardingFrame {
         text: "Theme";
         color: Theme.text;
         font-size: Theme.font-title;
-        font-weight: 800;
-        letter-spacing: -0.6px;
+        font-weight: 700;
         height: 40.5px;
         vertical-alignment: center;
     }

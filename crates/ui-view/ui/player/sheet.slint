@@ -14,12 +14,12 @@ component Tab inherits Rectangle {
     min-width: 0px;
     preferred-width: 0px;
     height: 40px;
-    border-radius: 20px;
+    border-radius: 9px;
     background: root.on ? #ffffff26 : transparent;
     Text {
         text: root.text;
         color: root.on ? #ffffff : #ffffffa0;
-        font-size: 15px;
+        font-size: Theme.font;
         font-weight: 600;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -43,7 +43,7 @@ component TrackRow inherits Rectangle {
         y: 2px;
         width: parent.width;
         height: 60px;
-        border-radius: 12px;
+        border-radius: 14px;
         background: root.current ? Theme.accent.with-alpha(0.25) : area.has-hover ? #ffffff12 : transparent;
     }
     if root.has-lead: Icon {
@@ -67,7 +67,7 @@ component TrackRow inherits Rectangle {
         if root.data.subtitle != "": Text {
             text: root.data.subtitle;
             color: #ffffff80;
-            font-size: 13px;
+            font-size: Theme.font-small;
             overflow: elide;
         }
     }
@@ -141,35 +141,40 @@ component SheetRow inherits Rectangle {
             size: 28px;
         }
     }
-    if root.data.thumb.width == 0: Rectangle {
-        x: 10px;
-        y: 10px;
-        width: 52px;
-        height: 52px;
-        border-radius: 12px;
-        background: #ffffff14;
-        Icon {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            source: root.data.icon;
-            tint: root.data.marker == 1 ? Theme.accent : #ffffffc0;
-            size: 24px;
+    if root.data.thumb.width == 0: Icon {
+        x: 14px;
+        y: 24px;
+        source: root.data.icon;
+        tint: root.data.marker == 1 ? Theme.accent : #ffffffc0;
+        size: 24px;
+    }
+    if root.data.kicker != "": HorizontalLayout {
+        x: root.data.thumb.width > 0 ? 176px : 52px;
+        y: 0px;
+        width: parent.width - self.x - 14px;
+        height: parent.height;
+        spacing: 8px;
+        Text {
+            horizontal-stretch: 0;
+            text: root.data.kicker;
+            color: #ffffff90;
+            font-size: Theme.font;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.data.title;
+            color: #ffffff;
+            font-size: Theme.font;
+            font-weight: 600;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: center;
         }
     }
-    Text {
-        x: root.data.thumb.width > 0 ? 176px : 74px;
-        y: root.data.thumb.width > 0 ? 20.8px : 20px;
-        width: parent.width - self.x - 14px;
-        height: 17.6px;
-        text: root.data.kicker;
-        color: #ffffff90;
-        font-size: 13px;
-        font-weight: 700;
-        overflow: elide;
-        vertical-alignment: center;
-    }
-    Text {
-        x: root.data.thumb.width > 0 ? 176px : 74px;
+    if root.data.kicker == "": Text {
+        x: root.data.thumb.width > 0 ? 176px : 52px;
         y: root.data.thumb.width > 0 ? 41.3px : 40px;
         width: parent.width - self.x - 14px;
         height: 21.6px;
@@ -180,14 +185,14 @@ component SheetRow inherits Rectangle {
         overflow: elide;
         vertical-alignment: center;
     }
-    Text {
-        x: root.data.thumb.width > 0 ? 176px : 74px;
+    if root.data.kicker == "": Text {
+        x: root.data.thumb.width > 0 ? 176px : 52px;
         y: root.data.thumb.width > 0 ? 65.9px : 64px;
         width: parent.width - self.x - 14px;
         height: 17.6px;
         text: root.data.subtitle;
         color: #ffffff80;
-        font-size: 13px;
+        font-size: Theme.font-small;
         overflow: elide;
         vertical-alignment: center;
     }
@@ -276,7 +281,7 @@ export component Sheet inherits Rectangle {
         spacing: 10px;
         Rectangle {
             height: 49.6px;
-            border-radius: 24px;
+            border-radius: 12px;
             border-width: 1px;
             border-color: #ffffff14;
             background: #ffffff14;
@@ -322,7 +327,7 @@ export component Sheet inherits Rectangle {
                 height: 23px;
                 text: root.heading;
                 color: #ffffff;
-                font-size: 17px;
+                font-size: Theme.font;
                 font-weight: 700;
                 vertical-alignment: center;
             }
@@ -347,10 +352,10 @@ export component Sheet inherits Rectangle {
                     self.content-y = -((self.at + 1) * 64px - self.height);
                 }
             }
-            height: min(root.rows.length * 64px + 6px, root.has-settings ? root.height * 0.46 : root.height - 150px);
-            content-height: root.rows.length * 64px + 6px;
+            height: min(root.rows.length * 64px + 14px, root.has-settings ? root.height * 0.46 : root.height - 150px);
+            content-height: root.rows.length * 64px + 14px;
             VerticalLayout {
-                padding-top: 6px;
+                padding-top: 14px;
                 for row[i] in root.rows: TrackRow {
                     data: row;
                     selected: Focus.visible && i == root.selected;
@@ -410,7 +415,7 @@ export component Sheet inherits Rectangle {
                     if step.sub != "": Text {
                         text: step.sub;
                         color: #ffffff90;
-                        font-size: 13px;
+                        font-size: Theme.font-small;
                         overflow: elide;
                     }
                 }
@@ -463,7 +468,7 @@ export component Sheet inherits Rectangle {
                     height: 49.6px;
                     y: (parent.height - self.height) / 2;
                     min-width: opts.preferred-width + 2px;
-                    border-radius: 24px;
+                    border-radius: 12px;
                     background: #ffffff14;
                     border-width: 1px;
                     border-color: #ffffff14;
@@ -473,12 +478,12 @@ export component Sheet inherits Rectangle {
                         for name[j] in opt.options: Rectangle {
                             min-width: label.preferred-width + 36px;
                             height: 40px;
-                            border-radius: 20px;
+                            border-radius: 9px;
                             background: j == opt.current ? #ffffff26 : transparent;
                             label := Text {
                                 text: name;
                                 color: j == opt.current ? #ffffff : #ffffffa0;
-                                font-size: 15px;
+                                font-size: Theme.font;
                                 font-weight: 600;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;

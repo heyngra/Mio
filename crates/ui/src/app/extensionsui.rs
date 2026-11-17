@@ -397,7 +397,7 @@ impl App {
         g.set_source_name(source.name.as_str().into());
         g.set_source_sub(
             format!(
-                "v{} · {}",
+                "v{}, {}",
                 source.version,
                 ext_page::short_address(&source.repository)
             )
@@ -490,11 +490,7 @@ impl App {
         let Some(ui) = self.ui() else { return };
         let s = &self.ext.sheet;
         let (title, sub, action) = match &s.target {
-            Target::Repository => (
-                "Add repository",
-                "Type the address of a Shiru or Hayase extension repository",
-                "Add",
-            ),
+            Target::Repository => ("Add repository", "", "Add"),
             Target::Setting { label, .. } => (label.as_str(), "", "Save"),
             Target::UpdateFeed => ("Update feed", "", "Save"),
         };
