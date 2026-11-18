@@ -131,7 +131,12 @@ pub(super) fn groups_of(
             if stick_attached {
                 rows.push(Item::StickSpace);
             }
-            rows.extend([Item::Folders, Item::Data, Item::ClearCache]);
+            rows.extend([
+                Item::Folders,
+                Item::HiddenShows,
+                Item::Data,
+                Item::ClearCache,
+            ]);
             if stick_attached {
                 rows.push(Item::Eject);
             }
@@ -1024,6 +1029,13 @@ impl SettingsState {
                     .map_or_else(String::new, |s| s.0.clone()),
                 bar: view.system.stick.as_ref().map(|s| s.1),
                 sub: view.system.stick_other.clone(),
+                ..row
+            },
+            Item::HiddenShows => PageRow {
+                icon: "eye-off",
+                title: "Hidden shows".into(),
+                value: view.prefs.hidden.len().to_string(),
+                chevron: !view.prefs.hidden.is_empty(),
                 ..row
             },
             Item::ClearCache => PageRow {

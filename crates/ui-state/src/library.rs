@@ -175,6 +175,23 @@ impl LibraryState {
         self.refilter(keep);
     }
 
+    pub fn hide_series(&mut self, hidden: impl Fn(usize) -> bool) {
+        let before = self.entries.len();
+        self.entries
+            .retain(|e| e.series == usize::MAX || !hidden(e.series));
+        if self.entries.len() != before {
+            let keep = self.focused();
+            self.refilter(keep);
+        }
+    }
+
+    pub fn local_series(&self, index: usize) -> Option<usize> {
+        match self.visible.get(index)? {
+            Item::Local(i) => self.entries.get(*i).map(|e| e.series),
+            _ => None,
+        }
+    }
+
     pub fn set_streamed(&mut self, shows: Vec<Streamed>) {
         let keep = self.focused();
         self.remote = shows

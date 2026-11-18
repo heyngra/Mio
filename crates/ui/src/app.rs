@@ -1771,6 +1771,7 @@ impl App {
             | Action::ClearTorrentHistory
             | Action::ConfirmClearTorrentHistory => self.handle_torrent_settings(action),
             Action::UndoDeleteShow => self.undo_delete_streamed(),
+            Action::UndoHideShow => self.undo_hide_series(),
             Action::ResumeHere => self.player.set_pause(false),
             Action::StartOver => {
                 self.player.seek_absolute(0.0);
@@ -1799,6 +1800,7 @@ impl App {
             | Action::ClearTorrentHistory
             | Action::ConfirmClearTorrentHistory
             | Action::UndoDeleteShow
+            | Action::UndoHideShow
             | Action::ResumeHere
             | Action::StartOver
             | Action::EjectStick

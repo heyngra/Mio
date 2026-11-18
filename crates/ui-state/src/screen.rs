@@ -71,6 +71,7 @@ pub enum Action {
     ClearTorrentHistory,
     ConfirmClearTorrentHistory,
     UndoDeleteShow,
+    UndoHideShow,
     ResumeHere,
     StartOver,
     SelectLayout(&'static str),

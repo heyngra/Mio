@@ -60,6 +60,15 @@ pub fn choices(item: Item, prefs: &Prefs) -> Option<Choices> {
                 .position(|o| *o == prefs.open_episode)
                 .unwrap_or(0),
         },
+        Item::HiddenShows => Choices {
+            title: "Show again",
+            labels: prefs
+                .hidden
+                .iter()
+                .map(|(_, title)| title.clone())
+                .collect(),
+            current: 0,
+        },
         Item::FrameSync => Choices {
             title: "Frame sync",
             labels: Smoothing::ALL
@@ -132,6 +141,11 @@ pub fn choose(item: Item, index: usize, prefs: &mut Prefs) {
         Item::OpenEpisode => {
             if let Some(o) = OpenEpisode::ALL.get(index) {
                 prefs.open_episode = *o;
+            }
+        }
+        Item::HiddenShows => {
+            if index < prefs.hidden.len() {
+                prefs.hidden.remove(index);
             }
         }
         Item::FrameSync => {

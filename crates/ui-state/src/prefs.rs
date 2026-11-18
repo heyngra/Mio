@@ -29,6 +29,7 @@ pub struct Prefs {
     pub open_episode: OpenEpisode,
     pub skip_filler: bool,
     pub dim_filler: bool,
+    pub hidden: Vec<(String, String)>,
     pub smoothing: Smoothing,
     pub countdown: Option<u8>,
     pub thumbs_on_low_battery: bool,
@@ -142,6 +143,7 @@ impl Default for Prefs {
             open_episode: OpenEpisode::Resume,
             skip_filler: false,
             dim_filler: false,
+            hidden: Vec::new(),
             smoothing: Smoothing::Resample,
             countdown: Some(10),
             thumbs_on_low_battery: false,
@@ -310,6 +312,9 @@ impl Prefs {
             open_episode: get("open_episode")
                 .and_then(|v| OpenEpisode::ALL.into_iter().find(|o| o.id() == v))
                 .unwrap_or(defaults.open_episode),
+            hidden: get("hidden_shows")
+                .and_then(|v| serde_json::from_str(&v).ok())
+                .unwrap_or_default(),
             smoothing: get("frame_sync")
                 .and_then(|v| Smoothing::ALL.into_iter().find(|o| o.id() == v))
                 .unwrap_or(defaults.smoothing),
@@ -368,6 +373,10 @@ impl Prefs {
         put("sub_back", self.sub_back.id().to_owned());
         put("open_episode", self.open_episode.id().to_owned());
         put("frame_sync", self.smoothing.id().to_owned());
+        put(
+            "hidden_shows",
+            serde_json::to_string(&self.hidden).unwrap_or_default(),
+        );
         put(
             "upnext_countdown",
             self.countdown.map_or("off".into(), |s| s.to_string()),

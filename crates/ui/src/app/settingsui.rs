@@ -71,6 +71,9 @@ impl App {
         self.apply_prefs_to_player();
         self.apply_night_light(true);
         self.save_prefs();
+        if item == Item::HiddenShows {
+            self.rebuild_library();
+        }
         self.sync_settings();
     }
 

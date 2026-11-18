@@ -72,6 +72,7 @@ pub enum Item {
     TitleLanguage,
     DimIdle,
     DimFiller,
+    HiddenShows,
     Subtitles,
     Volume,
     Output(usize),

@@ -533,6 +533,7 @@ mod tests {
             smoothing: crate::prefs::Smoothing::Smooth,
             skip_filler: true,
             dim_filler: true,
+            hidden: vec![("frieren".into(), "Frieren".into())],
             countdown: None,
             thumbs_on_low_battery: true,
             audio_language: Some("ja".into()),

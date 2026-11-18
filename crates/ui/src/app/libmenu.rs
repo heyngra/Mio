@@ -14,6 +14,7 @@ const ADD: &str = "Add to list";
 const DELETE: &str = "Delete";
 const WATCHED: &str = "Mark all watched";
 const FIX: &str = "Fix match";
+const HIDE: &str = "Hide";
 
 enum Target {
     Card(usize),
@@ -43,6 +44,7 @@ impl App {
                 ADD => "list-plus",
                 WATCHED => "circle-check",
                 FIX => "search",
+                HIDE => "eye-off",
                 sharesui::DISCONNECT => "unplug",
                 sharesui::RETRY => "refresh-cw",
                 sharesui::EDIT => "pencil",
@@ -126,6 +128,9 @@ impl App {
         }
         if view.removable(index).is_some() {
             items.push(DELETE);
+        }
+        if view.local_series(index).is_some() {
+            items.push(HIDE);
         }
         self.sync_library();
         self.modals.library_menu = Some(MenuState {
@@ -235,8 +240,45 @@ impl App {
                     self.delete_streamed(show);
                 }
             }
+            HIDE => self.hide_series_at(index),
             _ => {}
         }
+    }
+
+    fn hide_series_at(&mut self, index: usize) {
+        let Some(series) = self
+            .library_view
+            .local_series(index)
+            .and_then(|i| self.library.series.get(i))
+        else {
+            return;
+        };
+        let title = self
+            .meta
+            .data
+            .series(series)
+            .map_or_else(|| series.title.clone(), |s| s.title().to_owned());
+        let key = series.key.clone();
+        if !self.prefs.hidden.iter().any(|(k, _)| *k == key) {
+            self.prefs.hidden.push((key, title.clone()));
+        }
+        self.save_prefs();
+        self.rebuild_library();
+        self.sync_library();
+        self.push_toast(
+            Toast::new(Kind::Info, "eye-off", format!("Hid {title}"))
+                .action("Undo", Action::UndoHideShow)
+                .key("hide-show"),
+        );
+    }
+
+    pub(super) fn undo_hide_series(&mut self) {
+        if self.prefs.hidden.pop().is_none() {
+            return;
+        }
+        self.save_prefs();
+        self.rebuild_library();
+        self.sync_library();
     }
 
     fn delete_streamed(&mut self, show: i64) {

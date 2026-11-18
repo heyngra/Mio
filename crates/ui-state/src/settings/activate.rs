@@ -197,6 +197,8 @@ impl SettingsState {
             Item::TorrentHistory => Some(Outcome::Action(Action::OpenTorrentHistory)),
             Item::TorrentClear => Some(Outcome::Action(Action::ClearTorrentHistory)),
             Item::Folders => Some(Outcome::Action(Action::OpenFolders)),
+            Item::HiddenShows if !prefs.hidden.is_empty() => Some(Outcome::Choose(item)),
+            Item::HiddenShows => None,
             Item::Eject => Some(Outcome::Action(Action::EjectStick)),
             Item::Forget => {
                 if self.confirm_forget {

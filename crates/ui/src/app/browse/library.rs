@@ -83,6 +83,16 @@ impl App {
 
     pub(crate) fn rebuild_library(&mut self) {
         self.library_view.rebuild(&self.library, &*self.store);
+        if !self.prefs.hidden.is_empty() {
+            let library = &self.library;
+            let hidden = &self.prefs.hidden;
+            self.library_view.hide_series(|i| {
+                library
+                    .series
+                    .get(i)
+                    .is_some_and(|s| hidden.iter().any(|(key, _)| *key == s.key))
+            });
+        }
         self.annotate_library();
     }
 
