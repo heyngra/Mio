@@ -5,7 +5,7 @@ use anyhow::{Context, Result, bail};
 use serde_json::Value;
 
 const COLUMNS: &str =
-    "NAME,PATH,FSTYPE,LABEL,SIZE,MOUNTPOINTS,RM,TYPE,PKNAME,PARTLABEL,PARTTYPE,MODEL";
+    "NAME,PATH,FSTYPE,LABEL,UUID,SIZE,MOUNTPOINTS,RM,TYPE,PKNAME,PARTLABEL,PARTTYPE,MODEL";
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(super) struct BlockDev {
@@ -13,6 +13,7 @@ pub(super) struct BlockDev {
     pub path: String,
     pub fstype: Option<String>,
     pub label: Option<String>,
+    pub uuid: Option<String>,
     pub size: u64,
     pub mountpoints: Vec<String>,
     pub removable: bool,
@@ -80,6 +81,7 @@ fn collect(node: &Value, tree_parent: Option<&str>, out: &mut Vec<BlockDev>) {
         path: text(node, "path").unwrap_or_else(|| format!("/dev/{name}")),
         fstype: text(node, "fstype"),
         label: text(node, "label"),
+        uuid: text(node, "uuid"),
         size: number(node, "size").unwrap_or(0),
         mountpoints,
         removable: flag(node, "rm"),

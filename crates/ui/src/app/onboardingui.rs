@@ -591,6 +591,7 @@ impl App {
 
     fn setup_drives_found(&mut self, drives: Vec<Drive>) {
         self.setup.scanning = false;
+        self.apply_renamed_mounts();
         if !self.setup.picked {
             self.setup.pick = Pick::new(self.store.folders().unwrap_or_default(), &drives);
         }

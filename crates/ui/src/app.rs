@@ -664,10 +664,35 @@ impl App {
         self.show_screen();
     }
 
+    pub(super) fn apply_renamed_mounts(&mut self) {
+        let renamed = drives::renamed_mounts();
+        let mut moved = 0;
+        for (old, new) in &renamed {
+            let shared = renamed.iter().filter(|(o, _)| o == old).count() > 1;
+            if shared || old.is_dir() {
+                continue;
+            }
+            match mio_store::keys::move_folder(&**self.aliases.inner(), old, new) {
+                Ok(n) => moved += n,
+                Err(e) => eprintln!(
+                    "mio: cannot move {} to {}: {e:#}",
+                    old.display(),
+                    new.display()
+                ),
+            }
+        }
+        if moved > 0 {
+            eprintln!("mio: moved {moved} saved items to the new drive folder names");
+            self.refresh_keys();
+            self.start_scan();
+        }
+    }
+
     fn finish_mount(&mut self, generation: u64, places: Vec<Place>) {
         if self.files.places_gen.is(generation) {
             self.files.places_scanning = false;
         }
+        self.apply_renamed_mounts();
         self.rescan_if_roots_appeared(&places);
         let gone: Vec<PathBuf> = self
             .files

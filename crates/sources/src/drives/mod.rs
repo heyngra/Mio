@@ -168,6 +168,17 @@ pub fn volume_id(device: &Path) -> Option<String> {
     }
 }
 
+pub fn renamed_mounts() -> Vec<(PathBuf, PathBuf)> {
+    #[cfg(target_os = "linux")]
+    {
+        std::mem::take(&mut *linux::renamed().lock().unwrap_or_else(|e| e.into_inner()))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Vec::new()
+    }
+}
+
 pub fn mount_host_drives_readonly() -> Result<Vec<Place>> {
     #[cfg(target_os = "linux")]
     {

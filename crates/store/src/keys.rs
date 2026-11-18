@@ -243,10 +243,110 @@ pub fn migrate(store: &dyn Store, moves: &[(MediaKey, MediaKey)]) -> Result<usiz
     Ok(moved)
 }
 
+fn moved_path(path: &str, old: &str, new: &str) -> Option<String> {
+    let rest = path.strip_prefix(old)?;
+    (rest.is_empty() || rest.starts_with('/')).then(|| format!("{new}{rest}"))
+}
+
+pub fn move_folder(store: &dyn Store, old: &Path, new: &Path) -> Result<usize> {
+    let (old, new) = (MediaKey::from_path(old).0, MediaKey::from_path(new).0);
+    let moves: Vec<(MediaKey, MediaKey)> = store
+        .history(usize::MAX)?
+        .into_iter()
+        .filter_map(|r| Some((MediaKey(moved_path(&r.key.0, &old, &new)?), r.key)))
+        .map(|(to, from)| (from, to))
+        .collect();
+    let mut moved = migrate(store, &moves)?;
+    for folder in store.folders()? {
+        let Some(to) = moved_path(&MediaKey::from_path(&folder).0, &old, &new) else {
+            continue;
+        };
+        store.add_folder(PathBuf::from(to))?;
+        store.remove_folder(&folder)?;
+        moved += 1;
+    }
+    for (name, value) in store.settings_with_prefix("")? {
+        let renamed = name.find(&old).and_then(|at| {
+            Some(format!(
+                "{}{}",
+                &name[..at],
+                moved_path(&name[at..], &old, &new)?
+            ))
+        });
+        if let Some(to) = renamed {
+            store.set_setting(&to, &value)?;
+            store.remove_setting(&name)?;
+            moved += 1;
+        }
+    }
+    Ok(moved)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::MemoryStore;
+
+    #[test]
+    fn moving_a_folder_moves_history_library_folders_and_settings() {
+        let store = MemoryStore::new();
+        let at = |p: &str| record(p, 100.0, 5);
+        store.save_watch(&at("/run/mio/mnt/Anime/a/1.mkv")).unwrap();
+        store.save_watch(&at("/run/mio/mnt/Anime-2/b.mkv")).unwrap();
+        store.save_watch(&at("al:1:2")).unwrap();
+        store
+            .add_folder(PathBuf::from("/run/mio/mnt/Anime/a"))
+            .unwrap();
+        store
+            .add_folder(PathBuf::from("/run/mio/mnt/Animex"))
+            .unwrap();
+        store
+            .set_setting("match./run/mio/mnt/Anime/a", "21")
+            .unwrap();
+        store.set_setting("other", "/run/mio/mnt/Anime").unwrap();
+        let moved = move_folder(
+            &store,
+            Path::new("/run/mio/mnt/Anime"),
+            Path::new("/run/mio/mnt/0123-ABCD"),
+        )
+        .unwrap();
+        assert_eq!(moved, 3);
+        let mut keys: Vec<String> = store
+            .history(10)
+            .unwrap()
+            .into_iter()
+            .map(|r| r.key.0)
+            .collect();
+        keys.sort();
+        assert_eq!(
+            keys,
+            [
+                "/run/mio/mnt/0123-ABCD/a/1.mkv",
+                "/run/mio/mnt/Anime-2/b.mkv",
+                "al:1:2"
+            ]
+        );
+        let mut folders = store.folders().unwrap();
+        folders.sort();
+        assert_eq!(
+            folders,
+            [
+                PathBuf::from("/run/mio/mnt/0123-ABCD/a"),
+                PathBuf::from("/run/mio/mnt/Animex")
+            ]
+        );
+        assert_eq!(
+            store
+                .setting("match./run/mio/mnt/0123-ABCD/a")
+                .unwrap()
+                .as_deref(),
+            Some("21")
+        );
+        assert_eq!(
+            store.setting("other").unwrap().as_deref(),
+            Some("/run/mio/mnt/Anime")
+        );
+    }
 
     fn record(key: &str, position: f64, updated_at: i64) -> WatchRecord {
         WatchRecord {

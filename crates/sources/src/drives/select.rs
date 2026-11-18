@@ -240,11 +240,27 @@ pub(super) fn sanitize_dir_name(raw: &str) -> String {
         .collect()
 }
 
-pub(super) fn unique_dir_name(dev: &BlockDev, used: &HashSet<String>) -> String {
-    let base = [dev.label.as_deref().unwrap_or(""), dev.name.as_str()]
+pub(super) fn legacy_dir_name(dev: &BlockDev) -> Option<String> {
+    [dev.label.as_deref().unwrap_or(""), dev.name.as_str()]
         .iter()
         .map(|s| sanitize_dir_name(s))
         .find(|s| !s.is_empty())
+}
+
+pub(super) fn migrated_name(dev: &BlockDev) -> Option<String> {
+    dev.label
+        .as_deref()
+        .map(sanitize_dir_name)
+        .filter(|s| !s.is_empty())
+}
+
+pub(super) fn unique_dir_name(dev: &BlockDev, used: &HashSet<String>) -> String {
+    let base = dev
+        .uuid
+        .as_deref()
+        .map(sanitize_dir_name)
+        .filter(|s| !s.is_empty())
+        .or_else(|| legacy_dir_name(dev))
         .unwrap_or_else(|| "drive".to_string());
     let mut candidate = base.clone();
     let mut n = 2;
@@ -503,6 +519,18 @@ mod tests {
         assert_eq!(unique_dir_name(&d, &used), "Anime-3");
         d.label = Some("///".into());
         assert_eq!(unique_dir_name(&d, &used), "sda2");
+    }
+
+    #[test]
+    fn a_volume_with_a_uuid_is_named_by_it_and_remembers_its_old_name() {
+        let mut d = dev("sda2", Some("ntfs"), "sda");
+        d.label = Some("Anime".into());
+        d.uuid = Some("01D9F00A5C3B1E20".into());
+        let used = HashSet::from(["anime".to_string()]);
+        assert_eq!(unique_dir_name(&d, &used), "01D9F00A5C3B1E20");
+        assert_eq!(migrated_name(&d).as_deref(), Some("Anime"));
+        d.label = None;
+        assert_eq!(migrated_name(&d), None);
     }
 
     #[test]

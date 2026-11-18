@@ -14,8 +14,8 @@ use super::dislocker::{self, Dislocker, Secret};
 use super::lsblk::{self, BlockDev};
 use super::select::{
     BootSector, MountSpec, boot_sector, gone_mounts, holds_windows, is_host_efi_partition,
-    is_recovery_partition, locked_place, looped, mount_spec, open_failure, protectors,
-    select_locked, select_mountable, unique_dir_name,
+    is_recovery_partition, locked_place, looped, mount_spec, open_failure,
+    migrated_name, protectors, select_locked, select_mountable, unique_dir_name,
 };
 use super::{MOUNT_ROOT, Place, UnlockError};
 use crate::sftp::System;
@@ -298,6 +298,12 @@ fn mount_device(
     match mount_readonly(source, &dir, spec) {
         Ok(()) => {
             used.insert(dir_name.to_lowercase());
+            if let Some(old) = migrated_name(dev).filter(|old| *old != dir_name) {
+                renamed()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push((Path::new(MOUNT_ROOT).join(old), dir.clone()));
+            }
             Some(mounted_place(dev, dir_name, dir))
         }
         Err(e) => {
@@ -309,6 +315,11 @@ fn mount_device(
 }
 
 static MOUNTING: Mutex<()> = Mutex::new(());
+
+pub(super) fn renamed() -> &'static Mutex<Vec<(PathBuf, PathBuf)>> {
+    static RENAMED: Mutex<Vec<(PathBuf, PathBuf)>> = Mutex::new(Vec::new());
+    &RENAMED
+}
 
 pub(super) fn mount_all() -> Result<Vec<Place>> {
     let _one_at_a_time = MOUNTING.lock().unwrap_or_else(|e| e.into_inner());
