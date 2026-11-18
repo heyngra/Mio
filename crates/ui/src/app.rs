@@ -776,7 +776,7 @@ impl App {
             .collect();
         let next = crate::home::next_up(&history, |id| {
             let show = self.meta.data.by_id(id)?;
-            show.known_episodes()
+            show.aired()
         })
         .into_iter()
         .filter_map(|(id, episode)| {

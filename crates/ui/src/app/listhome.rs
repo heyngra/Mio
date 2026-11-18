@@ -155,7 +155,7 @@ impl App {
                 .find(|e| list_key(&self.meta.data, series, e) == Some((show, next)))
                 .map(|e| (e.file.path.clone(), at));
             let meta = self.meta.data.by_id(show);
-            let aired = meta.and_then(|s| s.known_episodes());
+            let aired = meta.and_then(|s| s.aired());
             if file.is_none() && aired.is_none_or(|n| next > n) {
                 continue;
             }
@@ -181,7 +181,7 @@ impl App {
             .filter_map(|e| {
                 let show = self.meta.data.by_id(e.media)?;
                 let next = e.progress + 1;
-                let aired = show.known_episodes()?;
+                let aired = show.aired()?;
                 (next <= aired).then(|| NextUp {
                     show: e.media,
                     episode: next,
