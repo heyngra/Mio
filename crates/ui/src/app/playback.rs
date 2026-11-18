@@ -118,6 +118,7 @@ impl App {
             was_paused: false,
             listed: false,
             chain_asked: false,
+            earned: false,
         });
         self.live.state = Arc::default();
         self.screen = Screen::Player;
@@ -338,6 +339,17 @@ impl App {
             self.player.position().unwrap_or(0.0)
         };
         playing.last_save = Instant::now();
+        let from = mio_core::resume::watched_from(duration);
+        if !playing.earned {
+            let runs = self.player.runs();
+            playing.earned =
+                mio_core::resume::played_to(&runs, from, super::listwrite::played_needed(duration));
+        }
+        let position = if playing.earned || position < from {
+            position
+        } else {
+            (from - 1.0).max(0.0)
+        };
         let progress = Progress { position, duration };
         if !worth_saving(progress) {
             return;

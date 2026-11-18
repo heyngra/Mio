@@ -14,6 +14,11 @@ use crate::screen::{Action, Screen};
 
 const RETRY_FLOOR: u64 = 1;
 const UNSURE_LAST_SECONDS: f64 = 5.0;
+const PLAYED_BEFORE_MARK: f64 = 15.0;
+
+pub(super) fn played_needed(duration: f64) -> f64 {
+    PLAYED_BEFORE_MARK.min(duration / 2.0)
+}
 
 #[derive(Debug, Clone)]
 pub(super) struct Ask {
@@ -198,7 +203,11 @@ impl App {
         let ending = mio_core::chapters::ending(&self.view.skips)
             .map(|c| c.start)
             .filter(|s| *s > duration * 0.5);
-        if position < duration * share && ending.is_none_or(|start| position < start) {
+        let runs = self.player.runs();
+        let need = played_needed(duration);
+        let reached = mio_core::resume::played_to(&runs, duration * share, need)
+            || ending.is_some_and(|start| mio_core::resume::played_to(&runs, start, need));
+        if !reached {
             return;
         }
         if self.prefs.private_mode {
@@ -715,7 +724,12 @@ mod tests {
     }
 
     fn map_in(shows: &[Show], id: i64, number: u32, season: Option<u32>) -> Option<(i64, u32)> {
-        map_episode(|want| shows.iter().find(|s| s.id == want), id, number, season)
+        map_episode(
+            |want| shows.iter().find(|s| s.id == want),
+            id,
+            number,
+            season,
+        )
     }
 
     #[test]

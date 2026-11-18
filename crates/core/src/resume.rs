@@ -27,6 +27,23 @@ pub fn set_watched_percent(percent: u8) {
     WATCHED_AT.store(percent.clamp(1, 100), Ordering::Relaxed);
 }
 
+pub fn played_to(runs: &[(f64, f64)], mark: f64, need: f64) -> bool {
+    runs.iter()
+        .any(|(start, end)| *end >= mark && mark - start >= need)
+}
+
+pub fn watched_from(duration: f64) -> f64 {
+    watched_from_at(duration, WATCHED_AT.load(Ordering::Relaxed))
+}
+
+pub fn watched_from_at(duration: f64, percent: u8) -> f64 {
+    if duration < SHORT_DURATION {
+        duration * SHORT_WATCHED_FRACTION
+    } else {
+        (duration * f64::from(percent) / 100.0).min(duration - WATCHED_REMAINING)
+    }
+}
+
 pub fn classify(progress: Option<Progress>) -> ResumeState {
     classify_at(progress, WATCHED_AT.load(Ordering::Relaxed))
 }
@@ -78,6 +95,30 @@ mod tests {
 
     fn p(position: f64, duration: f64) -> Option<Progress> {
         Some(Progress { position, duration })
+    }
+
+    #[test]
+    fn only_play_before_the_mark_counts() {
+        assert!(!played_to(&[(0.0, 300.0), (1300.0, 1310.0)], 1150.0, 15.0));
+        assert!(!played_to(&[(0.0, 300.0), (1300.0, 1316.0)], 1150.0, 15.0));
+        assert!(!played_to(&[(1150.0, 1440.0)], 1150.0, 15.0));
+        assert!(played_to(&[(1130.0, 1151.0)], 1150.0, 15.0));
+        assert!(!played_to(&[(1140.0, 1151.0)], 1150.0, 15.0));
+    }
+
+    #[test]
+    fn watched_from_matches_classify() {
+        let from = watched_from_at(1440.0, 80);
+        assert_eq!(classify_at(p(from, 1440.0), 80), ResumeState::Watched);
+        assert!(matches!(
+            classify_at(p(from - 1.0, 1440.0), 80),
+            ResumeState::InProgress { .. }
+        ));
+        let from = watched_from_at(1440.0, 99);
+        assert!(matches!(
+            classify_at(p(from - 1.0, 1440.0), 99),
+            ResumeState::InProgress { .. }
+        ));
     }
 
     #[test]

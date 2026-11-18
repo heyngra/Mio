@@ -221,6 +221,7 @@ struct Playing {
     was_paused: bool,
     listed: bool,
     chain_asked: bool,
+    earned: bool,
 }
 
 #[derive(Default)]

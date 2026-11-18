@@ -95,6 +95,23 @@ const IDLE_POLL: f64 = 3600.0;
 const SETTLE_POLL: f64 = 0.05;
 const INFO_RETRIES: u32 = 40;
 const SEEK_SETTLE: Duration = Duration::from_millis(1500);
+const RUN_GAP: f64 = 3.0;
+const RUN_JITTER: f64 = 0.5;
+const RUNS_KEPT: usize = 64;
+
+fn extend_runs(runs: &mut Vec<(f64, f64)>, at: f64, restarted: bool) {
+    match runs.last_mut() {
+        Some(run) if !restarted && at >= run.1 - RUN_JITTER && at - run.1 <= RUN_GAP => {
+            run.1 = run.1.max(at);
+        }
+        _ => {
+            if runs.len() >= RUNS_KEPT {
+                runs.remove(0);
+            }
+            runs.push((at, at));
+        }
+    }
+}
 
 struct Inner {
     core: Arc<Core>,
@@ -106,6 +123,7 @@ struct Core {
     state: Mutex<Arc<State>>,
     info: Mutex<Info>,
     position: AtomicU64,
+    runs: Mutex<Vec<(f64, f64)>>,
     cached: AtomicU64,
     playing: AtomicBool,
     video_logged: AtomicBool,
@@ -361,6 +379,13 @@ impl Core {
         );
     }
 
+    fn track_run(&self, position: Option<f64>, restarted: bool) {
+        let Some(at) = position.filter(|p| p.is_finite()) else {
+            return;
+        };
+        extend_runs(&mut self.runs.lock().unwrap(), at, restarted);
+    }
+
     fn set_position(&self, position: Option<f64>) -> bool {
         let bits = position.unwrap_or(f64::NAN).to_bits();
         self.position.swap(bits, Ordering::AcqRel) != bits
@@ -410,6 +435,7 @@ impl Core {
                 Arc::make_mut(&mut self.state.lock().unwrap()).reset_for_load();
                 self.video_logged.store(false, Ordering::Release);
                 let _ = self.set_position(None);
+                self.runs.lock().unwrap().clear();
                 *self.info.lock().unwrap() = Info::default();
                 let result = if start > 0.5 {
                     let options = format!("start={start}");
@@ -468,6 +494,7 @@ impl Core {
         let mut settle_until: Option<Instant> = None;
         let mut info_read = false;
         let mut info_retries = 0u32;
+        let mut seek_pending = false;
         while !self.quit.load(Ordering::Acquire) {
             loop {
                 let next = self.commands.lock().unwrap().pop_front();
@@ -475,6 +502,12 @@ impl Core {
                 if matches!(command, Command::Load { .. }) {
                     info_read = false;
                     info_retries = 0;
+                }
+                if matches!(
+                    command,
+                    Command::SeekRelative(_) | Command::SeekAbsolute(_) | Command::Load { .. }
+                ) {
+                    seek_pending = true;
                 }
                 if matches!(command, Command::SeekRelative(_) | Command::SeekAbsolute(_)) {
                     settle_until = Some(Instant::now() + SEEK_SETTLE);
@@ -485,6 +518,7 @@ impl Core {
             if !settling {
                 settle_until = None;
             }
+            let lapsed = seek_pending && !settling;
             let timeout = if settling {
                 SETTLE_POLL
             } else if self.playing.load(Ordering::Acquire) {
@@ -525,7 +559,15 @@ impl Core {
             }
             let mut moved = false;
             if playing || any || settling {
-                moved = self.set_position(self.mpv.get_f64("time-pos"));
+                let position = self.mpv.get_f64("time-pos");
+                moved = self.set_position(position);
+                let restarted = settled || lapsed;
+                if restarted {
+                    seek_pending = false;
+                }
+                if !seek_pending {
+                    self.track_run(position, restarted);
+                }
                 let cached = self.mpv.get_f64("demuxer-cache-time").unwrap_or(f64::NAN);
                 self.cached.store(cached.to_bits(), Ordering::Release);
             }
@@ -603,6 +645,7 @@ impl Player {
             state: Mutex::new(Arc::default()),
             info: Mutex::new(Info::default()),
             position: AtomicU64::new(f64::NAN.to_bits()),
+            runs: Mutex::new(Vec::new()),
             cached: AtomicU64::new(f64::NAN.to_bits()),
             playing: AtomicBool::new(false),
             video_logged: AtomicBool::new(false),
@@ -723,6 +766,10 @@ impl Player {
         self.send(Command::SeekAbsolute(seconds));
     }
 
+    pub fn runs(&self) -> Vec<(f64, f64)> {
+        self.inner.core.runs.lock().unwrap().clone()
+    }
+
     pub fn position(&self) -> Option<f64> {
         let value = f64::from_bits(self.inner.core.position.load(Ordering::Acquire));
         (!value.is_nan()).then_some(value)
@@ -795,6 +842,17 @@ impl Player {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_small_step_back_keeps_the_run_and_a_seek_starts_a_new_one() {
+        let mut runs = Vec::new();
+        for at in [100.0, 101.0, 100.7, 102.0, 103.0] {
+            super::extend_runs(&mut runs, at, false);
+        }
+        assert_eq!(runs, vec![(100.0, 103.0)]);
+        super::extend_runs(&mut runs, 90.0, false);
+        assert_eq!(runs, vec![(100.0, 103.0), (90.0, 90.0)]);
+    }
+
     use super::*;
 
     #[test]
