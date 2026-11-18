@@ -537,7 +537,7 @@ impl App {
             .map(|e| crate::library::Listed {
                 show: e.media,
                 status: e.status,
-                title: e.title.clone(),
+                title: super::listhome::list_title(e),
                 meta: list_meta(e),
                 episodes: e.episodes.unwrap_or(0) as usize,
                 progress: e.progress as usize,

@@ -220,6 +220,8 @@ fn applied(remote: Option<Entry>, change: &Change, job: &Job, total: Option<u32>
         updated_at: 0,
         created_at: None,
         title: String::new(),
+        title_english: String::new(),
+        title_native: String::new(),
         cover: String::new(),
         format: None,
     });

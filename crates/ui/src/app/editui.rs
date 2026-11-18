@@ -298,7 +298,7 @@ impl App {
         let entry = edit.base.iter().flatten().next();
         let title = show
             .map(|s| s.title().to_string())
-            .or_else(|| entry.map(|e| e.title.clone()))
+            .or_else(|| entry.map(super::listhome::list_title))
             .unwrap_or_default();
         let cover = show
             .map(|s| s.cover.clone())
@@ -604,6 +604,8 @@ mod tests {
             updated_at: 0,
             created_at: None,
             title: String::new(),
+            title_english: String::new(),
+            title_native: String::new(),
             cover: String::new(),
             format: None,
         }

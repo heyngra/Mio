@@ -510,7 +510,7 @@ mod tests {
     #[test]
     fn mal_fetches_my_list_status_and_keeps_the_anilist_id() {
         let mock = Mock::start(vec![(
-            "GET /anime/11?fields=my_list_status%7Bstart_date,finish_date,num_times_rewatched,comments%7D,num_episodes,nsfw,media_type",
+            "GET /anime/11?fields=my_list_status%7Bstart_date,finish_date,num_times_rewatched,comments%7D,num_episodes,nsfw,media_type,alternative_titles",
             200,
             r#"{"id":11,"title":"A","num_episodes":12,"nsfw":"white","media_type":"tv","my_list_status":{"status":"on_hold","score":7,"num_episodes_watched":4,"is_rewatching":false,"updated_at":"2024-01-01T00:00:00+00:00"}}"#,
         )]);
@@ -531,7 +531,7 @@ mod tests {
     #[test]
     fn mal_without_a_list_status_is_none_and_a_negative_id_is_a_mal_id() {
         let mock = Mock::start(vec![(
-            "GET /anime/22?fields=my_list_status%7Bstart_date,finish_date,num_times_rewatched,comments%7D,num_episodes,nsfw,media_type",
+            "GET /anime/22?fields=my_list_status%7Bstart_date,finish_date,num_times_rewatched,comments%7D,num_episodes,nsfw,media_type,alternative_titles",
             200,
             r#"{"id":22,"title":"B","num_episodes":12}"#,
         )]);

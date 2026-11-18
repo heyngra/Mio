@@ -12,9 +12,9 @@ use crate::profile::{anilist_url, mal_url};
 
 const PER_CHUNK: u32 = 500;
 const JOIN_BATCH: usize = 50;
-pub(crate) const MAL_FIELDS: &str = "list_status%7Bstart_date,finish_date,num_times_rewatched,comments%7D,num_episodes,nsfw,media_type";
+pub(crate) const MAL_FIELDS: &str = "list_status%7Bstart_date,finish_date,num_times_rewatched,comments%7D,num_episodes,nsfw,media_type,alternative_titles";
 
-pub(crate) const ENTRY_FIELDS: &str = "id status progress score repeat notes private hiddenFromStatusLists createdAt updatedAt startedAt{year month day} completedAt{year month day} media{id idMal episodes isAdult format title{userPreferred} coverImage{large}}";
+pub(crate) const ENTRY_FIELDS: &str = "id status progress score repeat notes private hiddenFromStatusLists createdAt updatedAt startedAt{year month day} completedAt{year month day} media{id idMal episodes isAdult format title{userPreferred romaji english native} coverImage{large}}";
 const JOIN: &str = "query($ids:[Int]){Page(perPage:50){media(idMal_in:$ids,type:ANIME){id idMal}}}";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -116,6 +116,10 @@ pub struct Entry {
     pub created_at: Option<u64>,
     #[serde(default)]
     pub title: String,
+    #[serde(default)]
+    pub title_english: String,
+    #[serde(default)]
+    pub title_native: String,
     #[serde(default)]
     pub cover: String,
     #[serde(default)]
@@ -290,10 +294,13 @@ struct AlMedia {
     cover_image: Option<AlCover>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct AlTitle {
     user_preferred: Option<String>,
+    romaji: Option<String>,
+    english: Option<String>,
+    native: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -363,7 +370,8 @@ fn pull_anilist(
 }
 
 pub(crate) fn anilist_entry(raw: AlEntry) -> Option<Entry> {
-    let media = raw.media?;
+    let mut media = raw.media?;
+    let title = media.title.take().unwrap_or_default();
     Some(Entry {
         media: media.id,
         mal: media.id_mal,
@@ -380,10 +388,9 @@ pub(crate) fn anilist_entry(raw: AlEntry) -> Option<Entry> {
         adult: media.is_adult.unwrap_or(false),
         updated_at: raw.updated_at.unwrap_or(0),
         created_at: raw.created_at,
-        title: media
-            .title
-            .and_then(|t| t.user_preferred)
-            .unwrap_or_default(),
+        title: title.romaji.or(title.user_preferred).unwrap_or_default(),
+        title_english: title.english.unwrap_or_default(),
+        title_native: title.native.unwrap_or_default(),
         cover: media.cover_image.and_then(|c| c.large).unwrap_or_default(),
         format: media.format,
     })
@@ -410,10 +417,17 @@ pub(crate) struct MalItem {
 pub(crate) struct MalNode {
     id: i64,
     title: Option<String>,
+    alternative_titles: Option<MalTitles>,
     main_picture: Option<MalPicture>,
     num_episodes: Option<u32>,
     nsfw: Option<String>,
     media_type: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct MalTitles {
+    en: Option<String>,
+    ja: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -470,6 +484,7 @@ pub(crate) fn mal_entry(item: MalItem) -> Option<Entry> {
     let status = item.list_status?;
     let watched = status.num_episodes_watched.unwrap_or(0);
     let episodes = item.node.num_episodes.filter(|&n| n > 0);
+    let titles = item.node.alternative_titles;
     Some(Entry {
         media: -item.node.id,
         mal: Some(item.node.id),
@@ -494,6 +509,11 @@ pub(crate) fn mal_entry(item: MalItem) -> Option<Entry> {
             .unwrap_or(0),
         created_at: None,
         title: item.node.title.unwrap_or_default(),
+        title_english: titles
+            .as_ref()
+            .and_then(|t| t.en.clone())
+            .unwrap_or_default(),
+        title_native: titles.and_then(|t| t.ja).unwrap_or_default(),
         cover: item
             .node
             .main_picture
@@ -644,7 +664,7 @@ mod tests {
     }
 
     const MAL_PAGE_1: &str = r#"{"data":[
-        {"node":{"id":11,"title":"A","main_picture":{"medium":"m.jpg","large":"l.jpg"},"num_episodes":12,"nsfw":"white","media_type":"tv"},"list_status":{"status":"watching","score":8,"num_episodes_watched":5,"is_rewatching":false,"updated_at":"2024-03-02T10:00:00+00:00","start_date":"2024-03-01","num_times_rewatched":0,"comments":""}},
+        {"node":{"id":11,"title":"A","alternative_titles":{"synonyms":[],"en":"Alpha","ja":"アルファ"},"main_picture":{"medium":"m.jpg","large":"l.jpg"},"num_episodes":12,"nsfw":"white","media_type":"tv"},"list_status":{"status":"watching","score":8,"num_episodes_watched":5,"is_rewatching":false,"updated_at":"2024-03-02T10:00:00+00:00","start_date":"2024-03-01","num_times_rewatched":0,"comments":""}},
         {"node":{"id":22,"title":"B","num_episodes":0,"nsfw":"black"},"list_status":{"status":"completed","score":0,"num_episodes_watched":3,"is_rewatching":true,"updated_at":"2024-03-02T12:00:00+02:00"}}
     ],"paging":{"next":"https://api.myanimelist.net/v2/users/@me/animelist?offset=2&fields=x&limit=1000&nsfw=true"}}"#;
     const MAL_PAGE_2: &str = r#"{"data":[
@@ -657,7 +677,7 @@ mod tests {
     fn mal_pages_join_to_anilist_ids_and_keep_the_join() {
         let mock = Mock::start(vec![
             (
-                "GET /users/@me/animelist?fields=list_status%7Bstart_date,finish_date,num_times_rewatched,comments%7D,num_episodes,nsfw,media_type&limit=1000&nsfw=true",
+                "GET /users/@me/animelist?fields=list_status%7Bstart_date,finish_date,num_times_rewatched,comments%7D,num_episodes,nsfw,media_type,alternative_titles&limit=1000&nsfw=true",
                 200,
                 MAL_PAGE_1,
             ),
@@ -688,6 +708,10 @@ mod tests {
             (a.title.as_str(), a.cover.as_str(), a.format.as_deref()),
             ("A", "l.jpg", Some("TV"))
         );
+        assert_eq!(
+            (a.title_english.as_str(), a.title_native.as_str()),
+            ("Alpha", "アルファ")
+        );
         let b = list.get(-22).unwrap();
         assert_eq!((b.episodes, b.adult), (None, true));
         assert_eq!(list.get(1).unwrap().updated_at, 1_709_373_600);
@@ -697,7 +721,7 @@ mod tests {
         assert_eq!(sent[2].body["variables"]["ids"], json!([11, 22, 44]));
 
         let again = Mock::start(vec![(
-            "GET /users/@me/animelist?fields=list_status%7Bstart_date,finish_date,num_times_rewatched,comments%7D,num_episodes,nsfw,media_type&limit=1000&nsfw=true",
+            "GET /users/@me/animelist?fields=list_status%7Bstart_date,finish_date,num_times_rewatched,comments%7D,num_episodes,nsfw,media_type,alternative_titles&limit=1000&nsfw=true",
             200,
             MAL_PAGE_2,
         )]);

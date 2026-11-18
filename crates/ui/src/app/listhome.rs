@@ -10,6 +10,20 @@ use mio_store::WatchRecord;
 
 use super::App;
 use super::accountsui::Paced;
+
+pub(crate) fn list_title(e: &Entry) -> String {
+    use mio_anilist::TitleLanguage;
+    let order = match mio_anilist::title_language() {
+        TitleLanguage::Romaji => [&e.title, &e.title_english, &e.title_native],
+        TitleLanguage::Native => [&e.title_native, &e.title, &e.title_english],
+        TitleLanguage::English => [&e.title_english, &e.title, &e.title_native],
+    };
+    order
+        .into_iter()
+        .find(|t| !t.is_empty())
+        .cloned()
+        .unwrap_or_default()
+}
 use super::listwrite::list_key;
 use crate::RailItem;
 use crate::home::{Card, Cell, NextUp, Shelf, find_series};
@@ -49,7 +63,7 @@ impl App {
         entries
     }
 
-    fn list_show_of(&self, record: &WatchRecord) -> Option<(i64, u32)> {
+    pub(super) fn list_show_of(&self, record: &WatchRecord) -> Option<(i64, u32)> {
         self.key_on_list(&record.key, find_series(&self.library, record))
     }
 
@@ -344,7 +358,7 @@ impl App {
                     .meta
                     .data
                     .by_id(e.media)
-                    .map_or_else(|| e.title.clone(), |s| s.title().to_owned());
+                    .map_or_else(|| list_title(e), |s| s.title().to_owned());
                 Card {
                     art: title.clone(),
                     title,

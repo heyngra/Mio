@@ -58,6 +58,8 @@ fn blank(show: i64, mal: Option<i64>, title: &str, episodes: Option<u32>) -> Ent
         updated_at: now(),
         created_at: None,
         title: title.to_string(),
+        title_english: String::new(),
+        title_native: String::new(),
         cover: String::new(),
         format: None,
     }
@@ -334,7 +336,10 @@ impl App {
             .and_then(|l| l.get(show))
             .cloned();
         let seen = cached.as_ref().map(|e| e.status);
-        let title = cached.as_ref().map(|e| e.title.clone()).unwrap_or_default();
+        let title = cached
+            .as_ref()
+            .map(super::listhome::list_title)
+            .unwrap_or_default();
         let played = Played {
             show,
             episode: 0,
