@@ -104,11 +104,19 @@ fn rows_of(series: &Series, remotes: &[Remote]) -> Vec<Row> {
 }
 
 pub fn next_row(series: &Series, remotes: &[Remote], path: &Path) -> Option<Row> {
+    row_beside(series, remotes, path, 1)
+}
+
+pub fn prev_row(series: &Series, remotes: &[Remote], path: &Path) -> Option<Row> {
+    row_beside(series, remotes, path, -1)
+}
+
+fn row_beside(series: &Series, remotes: &[Remote], path: &Path, step: isize) -> Option<Row> {
     let key = MediaKey::from_path(path);
     let at = series.episodes.iter().position(|e| e.file.is_key(&key))?;
     let rows = rows_of(series, remotes);
     let place = rows.iter().position(|r| *r == Row::Local(at))?;
-    rows.get(place + 1).copied()
+    rows.get(place.checked_add_signed(step)?).copied()
 }
 
 impl SeriesState {
@@ -612,6 +620,11 @@ mod tests {
         assert_eq!(
             next_row(&show, &[], &PathBuf::from("D:/anime/[G] Show - 01.mkv")),
             Some(Row::Local(1))
+        );
+        assert_eq!(prev_row(&show, &remote, &path), Some(Row::Local(0)));
+        assert_eq!(
+            prev_row(&show, &remote, &PathBuf::from("D:/anime/[G] Show - 01.mkv")),
+            None
         );
     }
 

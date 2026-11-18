@@ -376,7 +376,7 @@ impl App {
         };
         let due = fmt::save_due(playing.last_save.elapsed(), paused, pause_started);
         let finished_now = ended && !playing.ended_handled;
-        playing.ended_handled |= ended;
+        playing.ended_handled = ended;
         let has_next = playing.next.is_some();
         if finished_now {
             self.save_progress(true);
@@ -434,13 +434,25 @@ impl App {
             return;
         }
         let target = self.live.playing.as_ref().and_then(|p| {
-            let series = p.series?;
-            let episodes = &self.library.series.get(series)?.episodes;
-            let at = episodes.iter().position(|e| e.file.is_key(&p.key))?;
-            Some((series, episodes.get(at.checked_sub(1)?)?.file.path.clone()))
+            let index = p.series?;
+            let series = self.library.series.get(index)?;
+            let path = &series
+                .episodes
+                .iter()
+                .find(|e| e.file.is_key(&p.key))?
+                .file
+                .path;
+            let remote = self.series_remote(series);
+            Some(match crate::series::prev_row(series, &remote, path)? {
+                crate::series::Row::Local(i) => Next::File(series.episodes[i].file.path.clone()),
+                crate::series::Row::Remote { show, episode } => Next::Find { show, episode },
+            })
+            .map(|row| (index, row))
         });
-        if let Some((series, path)) = target {
-            self.start(path, Some(series));
+        match target {
+            Some((series, Next::File(path))) => self.start(path, Some(series)),
+            Some((_, Next::Find { show, episode })) => self.open_find(show, episode, false),
+            _ => {}
         }
     }
 
