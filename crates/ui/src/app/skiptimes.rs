@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use mio_anilist::aniskip::{self, SkipTime};
-use mio_core::chapters::{names_skips, skip_chapters};
+use mio_core::chapters::{names_songs, skip_chapters};
 use mio_core::media::MediaKey;
 
 use super::App;
@@ -38,7 +38,7 @@ impl App {
         let Some(key) = self.live.playing.as_ref().map(|p| p.key.clone()) else {
             return;
         };
-        if names_skips(&state.chapters) {
+        if names_songs(&state.chapters) {
             self.view.skips_asked = true;
             eprintln!(
                 "mio: AniSkip skipped for {}: its chapters name the skips",

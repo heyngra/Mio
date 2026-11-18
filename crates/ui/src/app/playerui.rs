@@ -24,6 +24,7 @@ const STILLS_AROUND: u32 = 12;
 fn skip_label(chapters: &[Chapter], position: f64) -> &'static str {
     match skip(chapters, position) {
         Some((_, Skip::Ending)) => "Skip ending",
+        Some((_, Skip::Recap)) => "Skip recap",
         _ => "Skip opening",
     }
 }

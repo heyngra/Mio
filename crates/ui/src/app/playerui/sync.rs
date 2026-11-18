@@ -8,8 +8,8 @@ use crate::fmt;
 use crate::icons::icon;
 use crate::status::volume_icon;
 use crate::{Player, Seg};
+use mio_core::chapters::{auto_skip_target, opening, skip};
 use mio_core::chapters::{chapter_at, segments};
-use mio_core::chapters::{opening, skip, skip_target};
 use mio_core::upnext::{card_at, card_change};
 use slint::{ComponentHandle, ModelRc, TimerMode, VecModel};
 use std::sync::atomic::Ordering;
@@ -20,7 +20,7 @@ impl App {
         if !self.prefs.auto_skip || self.live.state.paused {
             return;
         }
-        let Some(to) = skip_target(&self.view.skips, position) else {
+        let Some(to) = auto_skip_target(&self.view.skips, position) else {
             return;
         };
         if self.view.auto_skipped != Some(to.to_bits()) {

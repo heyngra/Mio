@@ -3,6 +3,10 @@ const OPENING_PHRASES: [&str; 5] = ["オープニング", "片头曲", "片頭�
 const NOT_AN_OPENING: [&str; 6] = ["ending", "ed", "nced", "preview", "next", "recap"];
 const ENDING_WORDS: [&str; 3] = ["ed", "ending", "nced"];
 const ENDING_PHRASES: [&str; 3] = ["エンディング", "片尾曲", "片尾"];
+const RECAP_WORDS: [&str; 2] = ["recap", "previously"];
+const RECAP_PHRASES: [&str; 2] = ["あらすじ", "前回"];
+const RECAP_MAX_LEN: f64 = 600.0;
+const MIXED: &str = "mixed";
 const OPENING_MIN_LEN: f64 = 15.0;
 const OPENING_MAX_LEN: f64 = 300.0;
 const SKIP_LEAD_IN: f64 = 1.0;
@@ -59,6 +63,19 @@ fn is_ending_title(title: &str) -> bool {
     tokens.iter().any(word) || ENDING_PHRASES.iter().any(|phrase| title.contains(phrase))
 }
 
+fn is_recap_title(title: &str) -> bool {
+    let title = title.to_lowercase();
+    words(&title).iter().any(|t| RECAP_WORDS.contains(t))
+        || RECAP_PHRASES.iter().any(|phrase| title.contains(phrase))
+}
+
+fn recaps(chapters: &[Chapter]) -> impl Iterator<Item = &Chapter> {
+    chapters.iter().filter(|chapter| {
+        let len = chapter.end - chapter.start;
+        (OPENING_MIN_LEN..=RECAP_MAX_LEN).contains(&len) && is_recap_title(&chapter.title)
+    })
+}
+
 fn openings(chapters: &[Chapter]) -> impl Iterator<Item = &Chapter> {
     chapters.iter().filter(|chapter| {
         let len = chapter.end - chapter.start;
@@ -84,6 +101,7 @@ pub fn ending(chapters: &[Chapter]) -> Option<&Chapter> {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Skip {
     Opening,
+    Recap,
     Ending,
 }
 
@@ -107,6 +125,9 @@ pub fn skip(chapters: &[Chapter], position: f64) -> Option<(f64, Skip)> {
     if let Some((_, end)) = runs(openings(chapters)).into_iter().find(inside) {
         return Some((end, Skip::Opening));
     }
+    if let Some((_, end)) = runs(recaps(chapters)).into_iter().find(inside) {
+        return Some((end, Skip::Recap));
+    }
     runs(endings(chapters))
         .into_iter()
         .find(inside)
@@ -117,7 +138,16 @@ pub fn skip_target(chapters: &[Chapter], position: f64) -> Option<f64> {
     skip(chapters, position).map(|(at, _)| at)
 }
 
-pub fn names_skips(chapters: &[Chapter]) -> bool {
+pub fn auto_skip_target(chapters: &[Chapter], position: f64) -> Option<f64> {
+    let plain: Vec<Chapter> = chapters
+        .iter()
+        .filter(|c| !words(&c.title.to_lowercase()).contains(&MIXED))
+        .cloned()
+        .collect();
+    skip_target(&plain, position)
+}
+
+pub fn names_songs(chapters: &[Chapter]) -> bool {
     opening(chapters).is_some() || ending(chapters).is_some()
 }
 
@@ -127,11 +157,18 @@ pub fn skip_chapters(
     guess: bool,
     duration: f64,
 ) -> Vec<Chapter> {
-    if names_skips(chapters) {
+    if names_songs(chapters) {
         return chapters.to_vec();
     }
     if !fetched.is_empty() {
-        return fetched.to_vec();
+        let mut merged = fetched.to_vec();
+        merged.extend(
+            recaps(chapters)
+                .filter(|r| fetched.iter().all(|f| r.end <= f.start || r.start >= f.end))
+                .cloned(),
+        );
+        merged.sort_by(|a, b| a.start.total_cmp(&b.start));
+        return merged;
     }
     let guessed = if guess {
         guessed(chapters, duration)
@@ -288,6 +325,28 @@ mod tests {
         ] {
             assert!(!matches(title), "{title}");
         }
+    }
+
+    #[test]
+    fn a_recap_gets_its_own_skip() {
+        let chapters = [
+            ch("Recap", 0.0, 80.0),
+            ch("Opening", 80.0, 170.0),
+            ch("Part A", 170.0, 700.0),
+        ];
+        assert_eq!(skip(&chapters, 10.0), Some((80.0, Skip::Recap)));
+        assert_eq!(skip(&chapters, 100.0), Some((170.0, Skip::Opening)));
+        assert!(!names_songs(&[ch("Previously", 0.0, 60.0)]));
+        assert!(names_songs(&[ch("Opening", 0.0, 90.0)]));
+        assert!(opening(&[ch("Recap", 0.0, 60.0)]).is_none());
+    }
+
+    #[test]
+    fn mixed_parts_are_not_skipped_on_their_own() {
+        let chapters = [ch("Mixed opening", 0.0, 90.0), ch("Ending", 1300.0, 1390.0)];
+        assert_eq!(skip(&chapters, 10.0), Some((90.0, Skip::Opening)));
+        assert_eq!(auto_skip_target(&chapters, 10.0), None);
+        assert_eq!(auto_skip_target(&chapters, 1310.0), Some(1390.0));
     }
 
     #[test]
@@ -456,6 +515,17 @@ mod tests {
         );
         assert_eq!(skip_chapters(&plain, &[], true, 1400.0), plain);
         assert_eq!(skip_chapters(&[], &fetched, false, 1400.0), fetched);
+        let recap = [ch("Previously", 0.0, 40.0), ch("Part A", 40.0, 1400.0)];
+        assert_eq!(
+            skip_chapters(&recap, &fetched, true, 1400.0),
+            [fetched[0].clone(), fetched[1].clone()]
+        );
+        let early = [ch("Previously", 0.0, 28.0), ch("Part A", 28.0, 1400.0)];
+        let fetched_late = [ch("Opening", 40.0, 130.0)];
+        assert_eq!(
+            skip_chapters(&early, &fetched_late, true, 1400.0),
+            [early[0].clone(), fetched_late[0].clone()]
+        );
     }
 
     fn unnamed_episode() -> [Chapter; 5] {
