@@ -85,8 +85,9 @@ impl App {
             Some(s) => s
                 .next
                 .map(Next::Stream)
-                .or_else(|| self.stream_next_find(&s.key)),
-            None => next,
+                .or_else(|| self.stream_next_find(&s.key))
+                .or_else(|| self.sequel_next(&s.key, series)),
+            None => next.or_else(|| self.sequel_next(&key, series)),
         };
         self.upnext_reset(stream.is_none());
         let back_to = if self.live.playing.is_some() {

@@ -327,7 +327,18 @@ impl App {
         }
         let series = self.live.playing.as_ref().and_then(|p| p.series);
         let (show, episode) = match next {
-            super::super::Next::File(path) => self.header_for(path, series),
+            super::super::Next::File(path) => {
+                let key = mio_core::media::MediaKey::from_path(path);
+                let series = series
+                    .filter(|i| {
+                        self.library
+                            .series
+                            .get(*i)
+                            .is_some_and(|s| s.episodes.iter().any(|e| e.file.is_key(&key)))
+                    })
+                    .or_else(|| self.library.series_of(&key));
+                self.header_for(path, series)
+            }
             super::super::Next::Stream(file) => self.torrent_next_header(*file),
             super::super::Next::Find { show, episode } => {
                 let title = self

@@ -71,7 +71,7 @@ fn known_total(show: &Show) -> Option<u32> {
         .or_else(|| show.next_episode.map(|n| n.saturating_sub(1)))
 }
 
-fn season_neighbour<'a>(show: &'a Show, relation: &str) -> Option<&'a Show> {
+pub(super) fn season_neighbour<'a>(show: &'a Show, relation: &str) -> Option<&'a Show> {
     show.related
         .iter()
         .find(|r| {
@@ -84,6 +84,7 @@ pub(super) fn map_episode<'a>(
     lookup: impl Fn(i64) -> Option<&'a Show>,
     show: i64,
     number: u32,
+    season: Option<u32>,
 ) -> Option<(i64, u32)> {
     let first = lookup(show)?;
     let total = known_total(first)?;
@@ -98,6 +99,7 @@ pub(super) fn map_episode<'a>(
         return Some((show, *episode));
     }
     let mut base = 0;
+    let mut index = 1;
     let mut cursor = first;
     for _ in 0..16 {
         let Some(prequel) = season_neighbour(cursor, "PREQUEL") else {
@@ -105,17 +107,23 @@ pub(super) fn map_episode<'a>(
         };
         cursor = lookup(prequel.id)?;
         base += known_total(cursor)?;
+        index += 1;
     }
+    let last = season.unwrap_or(index).max(index);
     let mut id = show;
     let mut left = number.checked_sub(base).filter(|n| *n > 0)?;
     for _ in 0..16 {
-        let season = lookup(id)?;
-        let total = known_total(season)?;
+        let entry = lookup(id)?;
+        let total = known_total(entry)?;
         if left <= total {
             return Some((id, left));
         }
+        if index >= last {
+            return None;
+        }
         left -= total;
-        id = season_neighbour(season, "SEQUEL")?.id;
+        index += 1;
+        id = season_neighbour(entry, "SEQUEL")?.id;
     }
     None
 }
@@ -126,7 +134,7 @@ pub(super) fn list_key(
     episode: &mio_core::library::Episode,
 ) -> Option<(i64, u32)> {
     let (show, number) = meta.episode_key(series, episode)?.parse_al()?;
-    map_episode(|id| meta.full(id), show, number)
+    map_episode(|id| meta.full(id), show, number, episode.parsed.season)
 }
 
 impl App {
@@ -703,7 +711,11 @@ mod tests {
     }
 
     fn map(shows: &[Show], id: i64, number: u32) -> Option<(i64, u32)> {
-        map_episode(|want| shows.iter().find(|s| s.id == want), id, number)
+        map_in(shows, id, number, None)
+    }
+
+    fn map_in(shows: &[Show], id: i64, number: u32, season: Option<u32>) -> Option<(i64, u32)> {
+        map_episode(|want| shows.iter().find(|s| s.id == want), id, number, season)
     }
 
     #[test]
@@ -712,14 +724,26 @@ mod tests {
     }
 
     #[test]
-    fn an_absolute_number_walks_to_the_sequel() {
+    fn a_parsed_season_walks_to_the_sequel() {
         let shows = [
             show(1, 12, &[("SEQUEL", 2)]),
             show(2, 13, &[("PREQUEL", 1), ("SEQUEL", 3)]),
             show(3, 10, &[("PREQUEL", 2)]),
         ];
-        assert_eq!(map(&shows, 1, 14), Some((2, 2)));
-        assert_eq!(map(&shows, 1, 30), Some((3, 5)));
+        assert_eq!(map_in(&shows, 1, 14, Some(2)), Some((2, 2)));
+        assert_eq!(map_in(&shows, 1, 30, Some(3)), Some((3, 5)));
+        assert_eq!(map_in(&shows, 1, 30, Some(2)), None);
+    }
+
+    #[test]
+    fn a_number_past_the_end_never_writes_to_the_sequel() {
+        let shows = [
+            show(1, 12, &[("SEQUEL", 2)]),
+            show(2, 13, &[("PREQUEL", 1)]),
+        ];
+        assert_eq!(map(&shows, 1, 13), None);
+        assert_eq!(map_in(&shows, 1, 13, Some(1)), None);
+        assert_eq!(map(&shows, 2, 27), None);
     }
 
     #[test]

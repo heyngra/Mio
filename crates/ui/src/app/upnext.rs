@@ -125,6 +125,46 @@ impl App {
         })
     }
 
+    fn sequel_of(&self, show: i64) -> Option<i64> {
+        let info = self
+            .meta
+            .data
+            .full(show)
+            .filter(|s| s.full && !s.is_movie())?;
+        super::listwrite::season_neighbour(info, "SEQUEL").map(|s| s.id)
+    }
+
+    pub(super) fn sequel_next(
+        &self,
+        key: &mio_core::media::MediaKey,
+        series: Option<usize>,
+    ) -> Option<Next> {
+        let (show, episode) = self.key_on_list(key, series)?;
+        let info = self.meta.data.by_id(show)?;
+        if info.status != "FINISHED" || info.episodes.is_none_or(|total| episode < total) {
+            return None;
+        }
+        let sequel = self.sequel_of(show)?;
+        self.meta
+            .data
+            .full(sequel)
+            .filter(|s| s.full && s.aired().is_some_and(|n| n > 0))?;
+        let local = self.library.series.iter().find_map(|s| {
+            s.episodes
+                .iter()
+                .find(|e| super::listwrite::list_key(&self.meta.data, s, e) == Some((sequel, 1)))
+                .map(|e| e.file.path.clone())
+        });
+        match local {
+            Some(path) => Some(Next::File(path)),
+            None if self.has_sources() => Some(Next::Find {
+                show: sequel,
+                episode: 1,
+            }),
+            None => None,
+        }
+    }
+
     fn rest_held(&self, position: f64) -> bool {
         let Some(held) = self.stream_buffer() else {
             return true;
@@ -312,12 +352,22 @@ impl App {
             return;
         };
         let key = playing.key.clone();
-        let refresh = playing.stream
-            && playing.next.is_none()
-            && key.parse_al().is_some_and(|(show, _)| show == id);
+        let (series, stream) = (playing.series, playing.stream);
+        let refresh = playing.next.is_none()
+            && self
+                .key_on_list(&key, series)
+                .is_some_and(|(show, _)| show == id || self.sequel_of(show) == Some(id));
         let waits = matches!(&playing.next, Some(Next::Find { show, .. }) if *show == id)
             && !self.upnext.searched;
-        if refresh && let Some(next) = self.stream_next_find(&key) {
+        let found = refresh
+            .then(|| {
+                stream
+                    .then(|| self.stream_next_find(&key))
+                    .flatten()
+                    .or_else(|| self.sequel_next(&key, series))
+            })
+            .flatten();
+        if let Some(next) = found {
             if let Some(playing) = &mut self.live.playing {
                 playing.next = Some(next);
             }
