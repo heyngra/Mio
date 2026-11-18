@@ -448,7 +448,8 @@
   def('__anitomyscript', anitomy)
 
   let source = null
-  def('__init', async (entry, settingsJson) => {
+  let loading = null
+  const load = async (entry, settingsJson) => {
     const module = await import(entry)
     let candidate = module.default
     if (candidate === undefined) throw new Error('the module has no default export')
@@ -459,9 +460,14 @@
     if (Object.keys(settings).length) candidate.settings = settings
     source = candidate
     return ''
+  }
+  def('__init', (entry, settingsJson) => {
+    loading = load(entry, settingsJson)
+    return loading
   })
   def('__setSettings', settingsJson => { if (source) source.settings = JSON.parse(settingsJson) })
   def('__call', async (method, queryJson) => {
+    if (!source && loading) await loading.catch(() => {})
     if (!source) throw new Error('the source is not loaded')
     if (method === 'validate') {
       const check = source.validate || source.test

@@ -145,7 +145,13 @@ struct Pending {
 
 struct Source {
     context: Context,
+    runtime: Runtime,
     id: u64,
+}
+
+struct Recipe {
+    entry: String,
+    settings: String,
 }
 
 fn describe(ctx: &Ctx<'_>, error: Error) -> String {
@@ -157,43 +163,222 @@ fn describe(ctx: &Ctx<'_>, error: Error) -> String {
         .to_string()
 }
 
+const TURN: Duration = Duration::from_millis(100);
+
+struct Sandbox {
+    config: Config,
+    modules: Modules,
+    tx: Sender<Msg>,
+    fetch: Sender<Fetch>,
+    epoch: Instant,
+    slice_deadline: Arc<AtomicU64>,
+    sources: HashMap<String, Source>,
+    by_id: HashMap<u64, String>,
+    recipes: HashMap<String, Recipe>,
+    next_ctx: u64,
+    timers: BinaryHeap<Reverse<(Instant, u64, u32)>>,
+    cancelled: std::collections::HashSet<(u64, u32)>,
+}
+
+impl Sandbox {
+    fn arm(&self) {
+        let limit = self.epoch.elapsed() + self.config.slice_limit;
+        self.slice_deadline
+            .store(limit.as_nanos() as u64, Ordering::Relaxed);
+    }
+
+    fn disarm(&self) {
+        self.slice_deadline.store(u64::MAX, Ordering::Relaxed);
+    }
+
+    fn source(&self, ctx: u64) -> Option<&Source> {
+        self.by_id.get(&ctx).and_then(|k| self.sources.get(k))
+    }
+
+    fn drop_source(&mut self, key: &str) {
+        if let Some(source) = self.sources.remove(key) {
+            self.by_id.remove(&source.id);
+            self.timers.retain(|Reverse((_, ctx, _))| *ctx != source.id);
+            self.cancelled.retain(|(ctx, _)| *ctx != source.id);
+        }
+    }
+
+    fn create(&mut self, key: &str) -> Result<(), String> {
+        self.drop_source(key);
+        let runtime = Runtime::new().map_err(|e| e.to_string())?;
+        runtime.set_memory_limit(self.config.memory_limit);
+        runtime.set_max_stack_size(512 * 1024);
+        runtime.set_loader(
+            Resolve,
+            Load {
+                modules: self.modules.clone(),
+            },
+        );
+        let (epoch, deadline) = (self.epoch, self.slice_deadline.clone());
+        runtime.set_interrupt_handler(Some(Box::new(move || {
+            epoch.elapsed().as_nanos() as u64 > deadline.load(Ordering::Relaxed)
+        })));
+        let context = Context::full(&runtime).map_err(|e| e.to_string())?;
+        self.next_ctx += 1;
+        let id = self.next_ctx;
+        self.arm();
+        let installed = context.with(|c| install(&c, id, key, &self.tx, &self.fetch));
+        self.disarm();
+        installed.map_err(|e| format!("setting up the sandbox failed: {e}"))?;
+        self.sources.insert(
+            key.to_string(),
+            Source {
+                context,
+                runtime,
+                id,
+            },
+        );
+        self.by_id.insert(id, key.to_string());
+        Ok(())
+    }
+
+    fn call(&self, key: &str, call: u32, func: &str, a: String, b: String) -> Result<(), String> {
+        let source = self
+            .sources
+            .get(key)
+            .ok_or_else(|| format!("{key} is not loaded"))?;
+        self.arm();
+        let outcome = source.context.with(|c| {
+            let run: Function = c.globals().get("__run").map_err(|e| describe(&c, e))?;
+            run.call::<_, ()>((call, func, a, b))
+                .map_err(|e| describe(&c, e))
+        });
+        self.disarm();
+        outcome.map_err(|e| {
+            if e.contains("interrupted") {
+                "it ran for too long and was stopped".to_string()
+            } else {
+                e
+            }
+        })
+    }
+
+    fn start_job(&mut self, key: &str, job: Job, call: u32) -> Result<(), String> {
+        match &job {
+            Job::Load { entry, settings } => {
+                self.recipes.insert(
+                    key.to_string(),
+                    Recipe {
+                        entry: entry.clone(),
+                        settings: settings.clone(),
+                    },
+                );
+                self.create(key)?;
+            }
+            Job::SetSettings { settings } => {
+                if let Some(recipe) = self.recipes.get_mut(key) {
+                    recipe.settings.clone_from(settings);
+                }
+            }
+            Job::Search { .. } | Job::Validate => {}
+        }
+        if !self.sources.contains_key(key)
+            && let Some(recipe) = self.recipes.get(key)
+        {
+            let (entry, settings) = (recipe.entry.clone(), recipe.settings.clone());
+            self.create(key)?;
+            self.call(key, 0, "__init", entry, settings)?;
+        }
+        let (func, a, b) = match job {
+            Job::Load { entry, settings } => ("__init", entry, settings),
+            Job::Search { method, query } => ("__call", method, query),
+            Job::Validate => ("__call", "validate".to_string(), String::new()),
+            Job::SetSettings { settings } => ("__setSettings", settings, String::new()),
+        };
+        self.call(key, call, func, a, b)
+    }
+
+    fn fire_timer(&self, ctx: u64, id: u32) {
+        let Some(source) = self.source(ctx) else {
+            return;
+        };
+        self.arm();
+        source.context.with(|c| {
+            let fire: rquickjs::Result<Function> = c.globals().get("__timerFire");
+            if let Err(e) = fire.and_then(|f| f.call::<_, ()>((id,))) {
+                eprintln!("extensions: a timer failed: {}", describe(&c, e));
+            }
+        });
+        self.disarm();
+    }
+
+    fn deliver(&self, ctx: u64, id: u32, result: Result<http::Response, String>) {
+        let Some(source) = self.source(ctx) else {
+            return;
+        };
+        self.arm();
+        source.context.with(|c| {
+            let outcome = (|| -> rquickjs::Result<()> {
+                let done: Function = c.globals().get("__fetchDone")?;
+                match result {
+                    Ok(r) => {
+                        let meta = serde_json::json!({
+                            "status": r.status, "statusText": r.status_text, "url": r.url, "headers": r.headers,
+                        });
+                        let body = ArrayBuffer::new(c.clone(), r.body)?;
+                        done.call::<_, ()>((id, true, meta.to_string(), body))
+                    }
+                    Err(message) => done.call::<_, ()>((id, false, message, rquickjs::Undefined)),
+                }
+            })();
+            if let Err(e) = outcome {
+                eprintln!("extensions: delivering a response failed: {}", describe(&c, e));
+            }
+        });
+        self.disarm();
+    }
+
+    fn run_pending_jobs(&self) {
+        for source in self.sources.values() {
+            let turn = Instant::now() + TURN.min(self.config.slice_limit);
+            while Instant::now() < turn {
+                self.arm();
+                if let Ok(false) = source.runtime.execute_pending_job() {
+                    break;
+                }
+            }
+        }
+        self.disarm();
+    }
+
+    fn jobs_pending(&self) -> bool {
+        self.sources.values().any(|s| s.runtime.is_job_pending())
+    }
+}
+
 fn event_loop(
     config: Config,
     modules: Modules,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
 ) -> Result<(), String> {
-    let runtime = Runtime::new().map_err(|e| e.to_string())?;
-    runtime.set_memory_limit(config.memory_limit);
-    runtime.set_max_stack_size(512 * 1024);
-    runtime.set_loader(Resolve, Load { modules });
-
-    let epoch = Instant::now();
-    let slice_deadline = Arc::new(AtomicU64::new(u64::MAX));
-    {
-        let slice_deadline = slice_deadline.clone();
-        runtime.set_interrupt_handler(Some(Box::new(move || {
-            epoch.elapsed().as_nanos() as u64 > slice_deadline.load(Ordering::Relaxed)
-        })));
-    }
-    let arm = |slice_deadline: &AtomicU64| {
-        let limit = epoch.elapsed() + config.slice_limit;
-        slice_deadline.store(limit.as_nanos() as u64, Ordering::Relaxed);
-    };
-
     let fetch = fetch_pool(Http::new(config.request_timeout), &tx);
-    let mut sources: HashMap<String, Source> = HashMap::new();
-    let mut by_id: HashMap<u64, String> = HashMap::new();
-    let mut next_ctx = 0u64;
+    let mut sandbox = Sandbox {
+        config,
+        modules,
+        tx,
+        fetch,
+        epoch: Instant::now(),
+        slice_deadline: Arc::new(AtomicU64::new(u64::MAX)),
+        sources: HashMap::new(),
+        by_id: HashMap::new(),
+        recipes: HashMap::new(),
+        next_ctx: 0,
+        timers: BinaryHeap::new(),
+        cancelled: Default::default(),
+    };
     let mut next_call = 0u32;
     let mut calls: HashMap<u32, Pending> = HashMap::new();
-    let mut timers: BinaryHeap<Reverse<(Instant, u64, u32)>> = BinaryHeap::new();
-    let mut cancelled: std::collections::HashSet<(u64, u32)> = Default::default();
 
     loop {
         let now = Instant::now();
-        let mut wake = timers.peek().map(|Reverse((at, _, _))| *at);
-        if runtime.is_job_pending() {
+        let mut wake = sandbox.timers.peek().map(|Reverse((at, _, _))| *at);
+        if sandbox.jobs_pending() {
             wake = Some(now);
         }
         for call in calls.values() {
@@ -215,9 +400,8 @@ fn event_loop(
             match msg {
                 Msg::Stop => return Ok(()),
                 Msg::Forget { key } => {
-                    if let Some(source) = sources.remove(&key) {
-                        by_id.remove(&source.id);
-                    }
+                    sandbox.drop_source(&key);
+                    sandbox.recipes.remove(&key);
                 }
                 Msg::CallDone {
                     ctx,
@@ -225,7 +409,7 @@ fn event_loop(
                     ok,
                     text,
                 } => {
-                    let owner = by_id.get(&ctx);
+                    let owner = sandbox.by_id.get(&ctx);
                     if calls.get(&call).is_some_and(|p| Some(&p.key) == owner)
                         && let Some(pending) = calls.remove(&call)
                     {
@@ -233,44 +417,26 @@ fn event_loop(
                     }
                 }
                 Msg::SetTimer { ctx, id, ms } => {
-                    cancelled.remove(&(ctx, id));
-                    let ms = if ms.is_finite() {
-                        ms.clamp(0.0, i32::MAX as f64)
-                    } else {
-                        0.0
-                    };
-                    timers.push(Reverse((
-                        Instant::now() + Duration::from_secs_f64(ms / 1000.0),
-                        ctx,
-                        id,
-                    )));
-                }
-                Msg::ClearTimer { ctx, id } => {
-                    cancelled.insert((ctx, id));
-                }
-                Msg::FetchDone { ctx, id, result } => {
-                    if let Some(source) = by_id.get(&ctx).and_then(|k| sources.get(k)) {
-                        arm(&slice_deadline);
-                        source.context.with(|c| {
-                            let outcome = (|| -> rquickjs::Result<()> {
-                                let done: Function = c.globals().get("__fetchDone")?;
-                                match result {
-                                    Ok(r) => {
-                                        let meta = serde_json::json!({
-                                            "status": r.status, "statusText": r.status_text, "url": r.url, "headers": r.headers,
-                                        });
-                                        let body = ArrayBuffer::new(c.clone(), r.body)?;
-                                        done.call::<_, ()>((id, true, meta.to_string(), body))
-                                    }
-                                    Err(message) => done.call::<_, ()>((id, false, message, rquickjs::Undefined)),
-                                }
-                            })();
-                            if let Err(e) = outcome {
-                                eprintln!("extensions: delivering a response failed: {}", describe(&c, e));
-                            }
-                        });
+                    if sandbox.by_id.contains_key(&ctx) {
+                        sandbox.cancelled.remove(&(ctx, id));
+                        let ms = if ms.is_finite() {
+                            ms.clamp(0.0, i32::MAX as f64)
+                        } else {
+                            0.0
+                        };
+                        sandbox.timers.push(Reverse((
+                            Instant::now() + Duration::from_secs_f64(ms / 1000.0),
+                            ctx,
+                            id,
+                        )));
                     }
                 }
+                Msg::ClearTimer { ctx, id } => {
+                    if sandbox.by_id.contains_key(&ctx) {
+                        sandbox.cancelled.insert((ctx, id));
+                    }
+                }
+                Msg::FetchDone { ctx, id, result } => sandbox.deliver(ctx, id, result),
                 Msg::Job {
                     key,
                     job,
@@ -279,20 +445,7 @@ fn event_loop(
                 } => {
                     next_call += 1;
                     let call = next_call;
-                    let started = start_job(
-                        &runtime,
-                        &mut sources,
-                        &mut by_id,
-                        &mut next_ctx,
-                        &key,
-                        job,
-                        call,
-                        &tx,
-                        &fetch,
-                        &slice_deadline,
-                        &arm,
-                    );
-                    match started {
+                    match sandbox.start_job(&key, job, call) {
                         Ok(()) => {
                             calls.insert(
                                 call,
@@ -311,103 +464,43 @@ fn event_loop(
         }
 
         let now = Instant::now();
-        while let Some(Reverse((at, ctx, id))) = timers.peek().copied() {
+        while let Some(Reverse((at, ctx, id))) = sandbox.timers.peek().copied() {
             if at > now {
                 break;
             }
-            timers.pop();
-            if cancelled.remove(&(ctx, id)) {
+            sandbox.timers.pop();
+            if sandbox.cancelled.remove(&(ctx, id)) {
                 continue;
             }
-            if let Some(source) = by_id.get(&ctx).and_then(|k| sources.get(k)) {
-                arm(&slice_deadline);
-                source.context.with(|c| {
-                    let fire: rquickjs::Result<Function> = c.globals().get("__timerFire");
-                    if let Err(e) = fire.and_then(|f| f.call::<_, ()>((id,))) {
-                        eprintln!("extensions: a timer failed: {}", describe(&c, e));
-                    }
-                });
-            }
+            sandbox.fire_timer(ctx, id);
         }
 
-        let turn = Instant::now() + config.slice_limit;
-        while Instant::now() < turn {
-            arm(&slice_deadline);
-            if let Ok(false) = runtime.execute_pending_job() {
-                break;
-            }
-        }
-        slice_deadline.store(u64::MAX, Ordering::Relaxed);
+        sandbox.run_pending_jobs();
 
         let now = Instant::now();
-        let expired: Vec<u32> = calls
-            .iter()
-            .filter(|(_, c)| c.deadline <= now)
-            .map(|(id, _)| *id)
+        let expired: Vec<String> = calls
+            .values()
+            .filter(|c| c.deadline <= now)
+            .map(|c| c.key.clone())
             .collect();
-        for id in expired {
-            if let Some(pending) = calls.remove(&id) {
-                (pending.done)(Err(format!(
-                    "{} did not answer within {} s",
-                    pending.key,
-                    pending.timeout.as_secs_f32().ceil()
-                )));
+        for key in expired {
+            let stopped: Vec<u32> = calls
+                .iter()
+                .filter(|(_, c)| c.key == key)
+                .map(|(id, _)| *id)
+                .collect();
+            for id in stopped {
+                if let Some(pending) = calls.remove(&id) {
+                    (pending.done)(Err(format!(
+                        "{} did not answer within {} s",
+                        pending.key,
+                        pending.timeout.as_secs_f32().ceil()
+                    )));
+                }
             }
+            sandbox.drop_source(&key);
         }
     }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn start_job(
-    runtime: &Runtime,
-    sources: &mut HashMap<String, Source>,
-    by_id: &mut HashMap<u64, String>,
-    next_ctx: &mut u64,
-    key: &str,
-    job: Job,
-    call: u32,
-    tx: &Sender<Msg>,
-    fetch: &Sender<Fetch>,
-    slice_deadline: &AtomicU64,
-    arm: &dyn Fn(&AtomicU64),
-) -> Result<(), String> {
-    if let Job::Load { .. } = job {
-        if let Some(old) = sources.remove(key) {
-            by_id.remove(&old.id);
-        }
-        *next_ctx += 1;
-        let id = *next_ctx;
-        let context = Context::full(runtime).map_err(|e| e.to_string())?;
-        arm(slice_deadline);
-        context
-            .with(|c| install(&c, id, key, tx, fetch))
-            .map_err(|e| format!("setting up the sandbox failed: {e}"))?;
-        sources.insert(key.to_string(), Source { context, id });
-        by_id.insert(id, key.to_string());
-    }
-    let source = sources
-        .get(key)
-        .ok_or_else(|| format!("{key} is not loaded"))?;
-    let (func, a, b) = match job {
-        Job::Load { entry, settings } => ("__init", entry, settings),
-        Job::Search { method, query } => ("__call", method, query),
-        Job::Validate => ("__call", "validate".to_string(), String::new()),
-        Job::SetSettings { settings } => ("__setSettings", settings, String::new()),
-    };
-    arm(slice_deadline);
-    let outcome = source.context.with(|c| {
-        let run: Function = c.globals().get("__run").map_err(|e| describe(&c, e))?;
-        run.call::<_, ()>((call, func, a, b))
-            .map_err(|e| describe(&c, e))
-    });
-    slice_deadline.store(u64::MAX, Ordering::Relaxed);
-    outcome.map_err(|e| {
-        if e.contains("interrupted") {
-            "it ran for too long and was stopped".to_string()
-        } else {
-            e
-        }
-    })
 }
 
 type Fetch = (u64, u32, http::Request);

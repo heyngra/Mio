@@ -356,3 +356,38 @@ fn anitomyscript_is_imported_and_attached() {
     assert_eq!(out["group"], "SubsPlease");
     assert_eq!(out["many"], serde_json::json!(["01", "02"]));
 }
+
+#[test]
+fn a_timed_out_source_is_stopped_and_loads_again_on_the_next_call() {
+    let spin = "let n = 0; export default { async single() { setInterval(() => n++, 1); for (;;) await null }, async batch() { return [{ title: 'again ' + n }] } }";
+    let h = Handle::spawn(
+        fast(),
+        modules(&[
+            ("https://m.test/spin.js", spin),
+            ("https://m.test/good.js", GOOD),
+        ]),
+    );
+    load(&h, "spin", "https://m.test/spin.js").unwrap();
+    load(&h, "good", "https://m.test/good.js").unwrap();
+    let err = run(
+        &h,
+        "spin",
+        Job::Search {
+            method: "single".into(),
+            query: "{}".into(),
+        },
+        Duration::from_millis(300),
+    )
+    .unwrap_err();
+    assert!(err.contains("did not answer"), "{err}");
+    let started = std::time::Instant::now();
+    assert_eq!(
+        search(&h, "good", "single", r#"{"episode":3}"#).unwrap(),
+        r#"[{"title":"T 3","hash":"ab"}]"#
+    );
+    assert!(started.elapsed() < Duration::from_millis(500));
+    assert_eq!(
+        search(&h, "spin", "batch", "{}").unwrap(),
+        r#"[{"title":"again 0"}]"#
+    );
+}
