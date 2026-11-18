@@ -426,6 +426,8 @@ impl Core {
             }
             Command::Stop => {
                 self.pending_subs.lock().unwrap().clear();
+                Arc::make_mut(&mut self.state.lock().unwrap()).reset_for_load();
+                self.notify();
                 self.mpv.command(&["stop"])
             }
             Command::AddSubFile(path) => self.mpv.command(&["sub-add", &path, "select"]),
