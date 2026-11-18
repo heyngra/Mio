@@ -61,7 +61,7 @@ pub(super) struct Torrents {
     osk: bool,
     focus: i32,
     token: super::latest::Latest,
-    stream: u64,
+    pub(super) stream: u64,
     resolving: Option<OpenHandle>,
     waiting: bool,
     failed: bool,
@@ -185,6 +185,27 @@ impl Torrents {
 
     pub(super) fn mpv_cache(&self) -> u64 {
         self.budget.mpv_bytes
+    }
+
+    pub(super) fn cancel_pending(&mut self) {
+        self.stream += 1;
+        if self.waiting || self.reopen.is_some() || self.held.is_some() {
+            if let Some(handle) = self.resolving.take() {
+                handle.cancel();
+            }
+            self.token.bump();
+            self.waiting = false;
+            self.autoplay = None;
+            self.reopen = None;
+            self.held = None;
+            self.hold_timer.stop();
+            if self.current.is_none() {
+                self.meta = None;
+                self.link = None;
+                self.hash = None;
+                self.target = None;
+            }
+        }
     }
 
     fn reset_sheet(&mut self) {

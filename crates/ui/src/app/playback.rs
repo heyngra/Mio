@@ -214,6 +214,7 @@ impl App {
     }
 
     pub(super) fn stop(&mut self) {
+        self.torrents.cancel_pending();
         self.end_playback(self.view.back_to);
         self.show_screen();
     }

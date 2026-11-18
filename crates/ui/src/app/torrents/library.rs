@@ -82,9 +82,14 @@ impl App {
     }
 
     pub(crate) fn play_library_torrent(&mut self, path: PathBuf) {
+        let stream = self.torrents.stream;
         std::thread::spawn(move || {
             let source = resolve(&path);
-            post(move |app| app.library_torrent_read(path, source));
+            post(move |app| {
+                if app.torrents.stream == stream {
+                    app.library_torrent_read(path, source);
+                }
+            });
         });
     }
 
