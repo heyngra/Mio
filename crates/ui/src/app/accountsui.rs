@@ -41,6 +41,7 @@ pub(super) struct AccountsState {
     pub(super) sending: bool,
     pub(super) queue_timer: slint::Timer,
     pub(super) favourites: HashMap<i64, bool>,
+    pub(super) favourite_tapped: HashSet<i64>,
     pub(super) menu: Option<super::listui::MenuState>,
     pub(super) edit: Option<super::editui::EditState>,
 }

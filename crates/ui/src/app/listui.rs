@@ -264,6 +264,9 @@ impl App {
                 let gate = super::accountsui::Paced(mio_anilist::pace::Priority::Account);
                 if let Ok(on) = mio_accounts::Writer::new(&account, &gate).favourite(show) {
                     super::post(move |app| {
+                        if app.accounts.favourite_tapped.contains(&show) {
+                            return;
+                        }
                         app.accounts.favourites.insert(show, on);
                         app.show_screen();
                     });

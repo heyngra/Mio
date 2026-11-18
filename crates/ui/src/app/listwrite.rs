@@ -428,6 +428,9 @@ impl App {
             .entry(provider)
             .or_default()
             .insert(media);
+        if matches!(kind, Kind::Favourite { .. }) {
+            self.accounts.favourite_tapped.insert(media);
+        }
         self.accounts.queue.push(Job {
             provider,
             media,
