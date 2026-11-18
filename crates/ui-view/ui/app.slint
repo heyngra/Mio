@@ -74,6 +74,8 @@ export component AppWindow inherits Window {
     in property <bool> modal-open: false;
     in property <ModalData> modal;
     in property <int> modal-focused: 0;
+    in-out property <length> modal-body-y;
+    in-out property <length> modal-body-room;
     out property <length> status-width: 330px;
     callback navigate(RailItem);
     callback open-quick();
@@ -954,6 +956,8 @@ export component AppWindow inherits Window {
                 height: parent.height;
                 data: root.modal;
                 focused: root.modal-focused;
+                body-y <=> root.modal-body-y;
+                body-room <=> root.modal-body-room;
                 choose(i) => {
                     root.modal-choice(i);
                 }

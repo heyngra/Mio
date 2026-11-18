@@ -8,15 +8,19 @@ export component Modal inherits Rectangle {
     in property <ModalData> data;
     in property <int> focused: 0;
     in property <color> scrim: Theme.scrim;
+    in-out property <length> body-y;
+    in-out property <length> body-room;
     callback choose(int);
     private property <color> tone: data.kind == "warn" ? Theme.warn : data.kind == "ok" ? Theme.ok : data.kind == "danger" ? Theme.danger : Theme.accent;
     background: root.scrim;
     TouchArea { }
+    private property <length> max-card: root.height - 2 * Theme.pad;
+    private property <length> body-fits: root.max-card - 64px - 36px - 14px - title.preferred-height - 10px - 28px - 52px;
     DialogCard {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         width: min(520px, parent.width - 2 * Theme.pad);
-        height: box.preferred-height;
+        height: min(box.preferred-height, root.max-card);
         box := VerticalLayout {
             padding: 32px;
             spacing: 0px;
@@ -34,7 +38,7 @@ export component Modal inherits Rectangle {
             Rectangle {
                 height: 14px;
             }
-            Text {
+            title := Text {
                 text: root.data.title;
                 color: Theme.text;
                 font-size: 24px;
@@ -46,13 +50,35 @@ export component Modal inherits Rectangle {
             Rectangle {
                 height: 10px;
             }
-            if root.data.body != "": Text {
-                text: root.data.body;
-                color: Theme.dim;
-                font-size: Theme.font;
-                wrap: word-wrap;
-                min-height: 24px;
-                vertical-alignment: center;
+            if root.data.body != "": Rectangle {
+                height: max(24px, min(body.preferred-height, root.body-fits));
+                Flickable {
+                    content-height: max(self.height, body.preferred-height);
+                    viewport-y <=> root.body-y;
+                    init => {
+                        root.body-room = self.content-height - self.height;
+                    }
+                    changed content-height => {
+                        root.body-room = self.content-height - self.height;
+                    }
+                    changed height => {
+                        root.body-room = self.content-height - self.height;
+                    }
+                    body := Text {
+                        width: parent.width;
+                        height: max(24px, self.preferred-height);
+                        text: root.data.body;
+                        color: Theme.dim;
+                        font-size: Theme.font;
+                        wrap: word-wrap;
+                        vertical-alignment: center;
+                    }
+                }
+                if root.body-room > 1px && -root.body-y < root.body-room - 1px: Rectangle {
+                    y: parent.height - self.height;
+                    height: 32px;
+                    background: @linear-gradient(180deg, Theme.surface.transparentize(100%) 0%, Theme.surface 100%);
+                }
             }
             Rectangle {
                 height: 28px;

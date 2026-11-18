@@ -4,6 +4,8 @@ use mio_system::{Battery, Power, battery, local_hm, millis_to_next_minute};
 use slint::{ModelRc, SharedString, TimerMode, VecModel};
 
 use super::{App, with_app};
+
+const MODAL_STEP: f32 = 60.0;
 use crate::icons::{icon, spins};
 use crate::input::{Input, Key};
 use crate::overlays::{Kind, Modal, Toast};
@@ -232,6 +234,9 @@ impl App {
         ui.set_toasts(ModelRc::new(VecModel::from(toasts)));
         match self.overlays.modal() {
             Some(m) => {
+                if ui.get_modal().body.as_str() != m.body || !ui.get_modal_open() {
+                    ui.set_modal_body_y(0.0);
+                }
                 ui.set_modal(ModalData {
                     kind: m.kind.name().into(),
                     icon: icon(m.icon),
@@ -298,6 +303,7 @@ impl App {
             return false;
         }
         match input.key {
+            Key::Up | Key::Down if self.scroll_modal_body(input.key == Key::Down) => return true,
             Key::Left | Key::Up => self.overlays.move_focus(-1),
             Key::Right | Key::Down => self.overlays.move_focus(1),
             Key::Enter | Key::Space => {
@@ -312,6 +318,23 @@ impl App {
             _ => {}
         }
         self.sync_overlays();
+        true
+    }
+
+    fn scroll_modal_body(&self, down: bool) -> bool {
+        let Some(ui) = self.ui() else {
+            return false;
+        };
+        let room = ui.get_modal_body_room();
+        if room < 1.0 {
+            return false;
+        }
+        let y = ui.get_modal_body_y();
+        let next = if down { y - MODAL_STEP } else { y + MODAL_STEP }.clamp(-room, 0.0);
+        if (next - y).abs() < 0.5 {
+            return false;
+        }
+        ui.set_modal_body_y(next);
         true
     }
 
