@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use mio_anilist::ArtKind;
 use mio_extensions::{
     Extensions, Options, RepositoryInfo, Setting, SettingKind, SettingOption, SourceInfo, Status,
     UpdateReport, loader, repository,
@@ -391,10 +392,11 @@ impl App {
         let groups: Vec<_> = page
             .groups
             .iter()
-            .map(super::settingsui::to_group)
+            .map(|g| super::settingsui::to_group(g, &self.meta.data))
             .collect();
         let g = ui.global::<Settings>();
         g.set_source_name(source.name.as_str().into());
+        g.set_source_picture(self.meta.data.image(&source.icon, ArtKind::Icon));
         g.set_source_sub(
             format!(
                 "v{}, {}",

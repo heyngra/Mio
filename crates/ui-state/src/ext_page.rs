@@ -35,6 +35,7 @@ pub fn source_row(id: usize, source: &SourceInfo) -> PageRow {
     PageRow {
         id,
         icon: "puzzle",
+        picture: source.icon.clone(),
         accent: ready && source.enabled,
         title: source.name.clone(),
         sub,

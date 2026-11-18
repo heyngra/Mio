@@ -993,7 +993,8 @@ mod tests {
         let big = |n: u8| Picture {
             width: 2048,
             height: 2048,
-            rgb: vec![n; 2048 * 2048 * 3],
+            pixels: vec![n; 2048 * 2048 * 3],
+            alpha: false,
         };
         let key = |n: u8| (format!("u{n}"), ArtKind::Banner);
         for n in 0..3 {
@@ -1019,7 +1020,8 @@ mod tests {
             let picture = Picture {
                 width: 2048,
                 height: 2048,
-                rgb: vec![n; 2048 * 2048 * 3],
+                pixels: vec![n; 2048 * 2048 * 3],
+                alpha: false,
             };
             art.arrived((format!("u{n}"), ArtKind::Banner), Some(picture), false);
         }

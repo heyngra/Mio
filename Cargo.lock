@@ -3661,11 +3661,14 @@ name = "mio-anilist"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "base64",
  "image",
  "mio-core",
  "mio-http",
  "mio-store",
  "mio-util",
+ "percent-encoding",
+ "resvg",
  "serde",
  "serde_json",
 ]

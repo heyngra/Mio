@@ -10,6 +10,7 @@ import { Picker } from "../overlays/picker.slint";
 export struct SettingsRowData {
     id: int,
     icon: image,
+    picture: image,
     accent: bool,
     title: string,
     sub: string,
@@ -55,6 +56,7 @@ export struct SettingsGroupData {
 
 export component SettingsRow inherits Rectangle {
     in property <image> icon;
+    in property <image> picture;
     in property <bool> focused: false;
     in property <bool> accent: false;
     in property <string> title;
@@ -124,12 +126,26 @@ export component SettingsRow inherits Rectangle {
                 root.clicked();
             }
         }
-        Icon {
+        if root.picture.width == 0: Icon {
             x: 18px;
             y: 20px;
             source: root.icon;
             tint: root.accent ? Theme.accent : Theme.dim;
             size: 24px;
+        }
+        if root.picture.width > 0: Rectangle {
+            x: 16px;
+            y: 18px;
+            width: 28px;
+            height: 28px;
+            border-radius: 6px;
+            clip: true;
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.picture;
+                image-fit: contain;
+            }
         }
         HorizontalLayout {
             x: 58px;
@@ -397,6 +413,7 @@ export component SettingsGroup inherits Rectangle {
                 tag: row.tag;
                 tag-kind: row.tag-kind;
                 value: row.value;
+                picture: row.picture;
                 trailing-icon: row.trailing-icon;
                 trailing-icon-spin: row.trailing-icon-spin;
                 chevron: row.chevron;

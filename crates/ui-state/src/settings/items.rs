@@ -307,6 +307,7 @@ pub struct TorrentsView {
 pub struct PageRow {
     pub id: usize,
     pub icon: &'static str,
+    pub picture: String,
     pub accent: bool,
     pub title: String,
     pub sub: String,

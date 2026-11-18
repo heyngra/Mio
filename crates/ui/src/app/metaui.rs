@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use mio_anilist::Event;
+use mio_anilist::{ArtKind, Event};
 use mio_core::media::MediaKey;
 use slint::TimerMode;
 
@@ -18,6 +18,7 @@ pub(super) struct MetaUi {
     pub(super) refresh_timer: slint::Timer,
     pub(super) offline: bool,
     pub(super) rebuild: bool,
+    pub(super) icons: bool,
     pub(super) lists: Vec<Vec<std::sync::Arc<mio_anilist::Show>>>,
     pub(super) lists_token: u64,
     pub(super) lists_at: Option<std::time::Instant>,
@@ -33,6 +34,7 @@ impl MetaUi {
             refresh_timer: slint::Timer::default(),
             offline: false,
             rebuild: false,
+            icons: false,
             lists: Vec::new(),
             lists_token: 0,
             lists_at: None,
@@ -135,6 +137,13 @@ impl App {
         }
         let matched = matches!(event, Event::Matched(_) | Event::Parts { .. });
         let art = matches!(event, Event::Art { .. });
+        let icon = matches!(
+            event,
+            Event::Art {
+                kind: ArtKind::Icon,
+                ..
+            }
+        );
         let updated = match &event {
             Event::Updated(show) if show.full => Some(show.id),
             _ => None,
@@ -144,6 +153,7 @@ impl App {
             self.annotate_library();
         }
         self.meta.rebuild |= changed && !art;
+        self.meta.icons |= changed && icon;
         if let Some(id) = updated {
             self.find_show_arrived(id);
             self.upnext_show_arrived(id);
@@ -266,10 +276,12 @@ impl App {
             }
         }
         self.sync_fix();
+        let icons = std::mem::take(&mut self.meta.icons)
+            && matches!(self.screen, Screen::Settings | Screen::ExtensionSource);
         if self.screen == Screen::Player {
             self.episodes_changed();
         } else {
-            self.sync_screen(false);
+            self.sync_screen(icons);
         }
     }
 }

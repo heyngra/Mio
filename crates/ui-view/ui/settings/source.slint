@@ -8,6 +8,7 @@ import { SettingsFrame } from "frame.slint";
 export component ExtensionSourceScreen inherits SettingsFrame {
     in property <string> name;
     in property <string> sub;
+    in property <image> picture;
     in property <string> accuracy;
     in property <string> accuracy-kind: "normal";
     in property <string> speed;
@@ -33,11 +34,27 @@ export component ExtensionSourceScreen inherits SettingsFrame {
     HorizontalLayout {
         height: 64px;
         spacing: 20px;
-        Icon {
+        if root.picture.width == 0: Icon {
             y: (parent.height - self.height) / 2;
             source: Icons.puzzle;
             tint: Theme.accent;
             size: 28px;
+        }
+        if root.picture.width > 0: Rectangle {
+            width: 40px;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 40px;
+                height: 40px;
+                border-radius: 8px;
+                clip: true;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.picture;
+                    image-fit: contain;
+                }
+            }
         }
         VerticalLayout {
             alignment: center;

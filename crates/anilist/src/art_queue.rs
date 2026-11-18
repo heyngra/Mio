@@ -177,6 +177,15 @@ pub(crate) fn fetch_art(
     url: &str,
     kind: ArtKind,
 ) -> ArtTry {
+    if let Some(bytes) = art::inline(url) {
+        return match decode_limited(&bytes, kind) {
+            Ok((picture, _)) => ArtTry::Got(picture),
+            Err(e) => {
+                eprintln!("mio: inline artwork: {e:#}");
+                ArtTry::Missing
+            }
+        };
+    }
     let name = art_blob(url, kind);
     if let Some(bytes) = store.blob(&name).ok().flatten()
         && let Ok((picture, _)) = decode_limited(&bytes, kind)

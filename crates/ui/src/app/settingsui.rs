@@ -1,5 +1,6 @@
 use std::sync::atomic::Ordering;
 
+use mio_anilist::ArtKind;
 use mio_system::timezone;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, TimerMode, VecModel};
 
@@ -386,7 +387,11 @@ impl App {
             .find_map(|g| g.switch.filter(|_| g.title.is_empty()));
         settings.set_wifi_switch(wifi.map_or(0, |(_, on)| if on { 2 } else { 1 }));
         settings.set_wifi_id(wifi.map_or(-1, |(id, _)| id as i32));
-        let groups: Vec<SettingsGroupData> = page.groups.iter().map(to_group).collect();
+        let groups: Vec<SettingsGroupData> = page
+            .groups
+            .iter()
+            .map(|g| to_group(g, &self.meta.data))
+            .collect();
         if !update_groups(&settings.get_groups(), &groups) {
             settings.set_groups(ModelRc::new(VecModel::from(groups)));
         }
@@ -478,8 +483,15 @@ fn read_system_info(
     }
 }
 
-pub(super) fn to_group(group: &PageGroup) -> SettingsGroupData {
-    let rows: Vec<SettingsRowData> = group.rows.iter().map(to_row).collect();
+pub(super) fn to_group(group: &PageGroup, meta: &crate::meta::Meta) -> SettingsGroupData {
+    let rows: Vec<SettingsRowData> = group
+        .rows
+        .iter()
+        .map(|row| SettingsRowData {
+            picture: meta.image(&row.picture, ArtKind::Icon),
+            ..to_row(row)
+        })
+        .collect();
     SettingsGroupData {
         title: group.title.as_str().into(),
         big: group.title.chars().any(char::is_lowercase),
@@ -518,6 +530,7 @@ pub(super) fn choice(
     SettingsRowData {
         id: index as i32,
         icon: icons::icon(icon),
+        picture: Image::default(),
         accent: chosen,
         title: title.into(),
         sub: sub.into(),
@@ -560,6 +573,7 @@ pub(super) fn to_row(row: &PageRow) -> SettingsRowData {
     SettingsRowData {
         id: row.id as i32,
         icon: icons::icon(row.icon),
+        picture: Image::default(),
         accent: row.accent,
         title: row.title.as_str().into(),
         sub: row.sub.as_str().into(),

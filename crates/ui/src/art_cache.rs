@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 use mio_anilist::{ArtKind, Picture};
-use slint::{Image, Rgb8Pixel, SharedPixelBuffer};
+use slint::{Image, Rgb8Pixel, Rgba8Pixel, SharedPixelBuffer};
 
 use crate::meta::{ART_BUDGET, ART_IN_VIEW};
 
@@ -26,17 +26,22 @@ impl ArtCache {
             self.failed.insert(key, (!missing).then(Instant::now));
             return false;
         };
-        let size = picture.rgb.len();
-        let buffer = SharedPixelBuffer::<Rgb8Pixel>::clone_from_slice(
-            &picture.rgb,
-            picture.width,
-            picture.height,
-        );
+        let size = picture.pixels.len();
+        let image = if picture.alpha {
+            Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
+                &picture.pixels,
+                picture.width,
+                picture.height,
+            ))
+        } else {
+            Image::from_rgb8(SharedPixelBuffer::<Rgb8Pixel>::clone_from_slice(
+                &picture.pixels,
+                picture.width,
+                picture.height,
+            ))
+        };
         let now = Instant::now();
-        if let Some((_, old, _)) = self
-            .images
-            .insert(key, (Image::from_rgb8(buffer), size, now))
-        {
+        if let Some((_, old, _)) = self.images.insert(key, (image, size, now)) {
             self.bytes -= old;
         }
         self.bytes += size;
