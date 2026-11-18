@@ -482,7 +482,12 @@ pub fn folder_meta(entry: &DirEntry) -> String {
     match (entry.files, entry.folders) {
         (0, 0) => "Empty".to_string(),
         (0, folders) => crate::fmt::count(folders, "folder"),
-        (files, _) => crate::fmt::count(files, "file"),
+        (files, 0) => crate::fmt::count(files, "file"),
+        (files, folders) => format!(
+            "{}, {}",
+            crate::fmt::count(folders, "folder"),
+            crate::fmt::count(files, "file")
+        ),
     }
 }
 
@@ -897,6 +902,7 @@ mod tests {
         std::fs::write(dir.join("Extras/.hidden"), b"x").unwrap();
         let entries = local::list_dir(&dir).unwrap();
         assert_eq!((entries[0].files, entries[0].folders), (1, 1));
+        assert_eq!(folder_meta(&entries[0]), "1 folder, 1 file");
         std::fs::remove_dir_all(&dir).ok();
     }
 
