@@ -8,7 +8,6 @@ use crate::http::Http;
 use crate::matching::Candidate;
 use crate::model::{Character, EpisodeInfo, Related, Show, plain_description};
 
-const WEEK: i64 = 7 * 86_400;
 const RECOMMENDED: u32 = 12;
 const SEARCH_FIELDS: &str = "id format episodes seasonYear title { romaji english native } synonyms
     relations { edges { relationType node { id type } } }";
@@ -157,7 +156,9 @@ fn fill_last_aired(http: &mut Http, shows: &mut [Show], now: i64) {
     let delayed: Vec<usize> = shows
         .iter()
         .enumerate()
-        .filter(|(_, s)| s.next_airing.is_some_and(|at| at - now > WEEK))
+        .filter(|(_, s)| {
+            s.next_airing.is_some_and(|at| at > now) && s.next_episode.is_some_and(|n| n > 1)
+        })
         .map(|(i, _)| i)
         .collect();
     if delayed.is_empty() {

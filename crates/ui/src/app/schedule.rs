@@ -14,7 +14,6 @@ use crate::input::{Input, Key};
 use crate::screen::Action;
 use crate::{Browse, CardData, ScheduleDay, ScheduleShow};
 
-const DAY: i64 = 86_400;
 type Season = (&'static str, i64);
 const POSTER_STEP: f32 = 198.0;
 const BAR: usize = 6;
@@ -69,12 +68,12 @@ impl ScheduleState {
     }
 }
 
-fn week_start(week: i64, now: i64, offset: i64) -> (i64, i64) {
+fn week_start(week: i64, now: i64, offset: impl calendar::Offset) -> (i64, i64) {
     let monday = monday_of(day_of(now, offset)) + 7 * week;
     (monday, start_of(monday, offset))
 }
 
-fn current_season(season: i64, now: i64, offset: i64) -> (&'static str, i64) {
+fn current_season(season: i64, now: i64, offset: impl calendar::Offset) -> (&'static str, i64) {
     let (name, year) = season_of(day_of(now, offset));
     shift_season(name, year, season)
 }
@@ -85,7 +84,8 @@ impl App {
         let offset = calendar::local_offset();
         let state = &mut self.schedule;
         if state.mode == 0 {
-            let (_, from) = week_start(state.week, now, offset);
+            let (monday, from) = week_start(state.week, now, offset);
+            let to = start_of(monday + 7, offset);
             if state.airings.as_ref().is_none_or(|(at, _)| *at != from)
                 && state.week_token == 0
                 && !failed_lately(&state.week_failed, &from)
@@ -94,7 +94,7 @@ impl App {
                 self.meta.data.ask(Ask::Schedule {
                     token: state.week_token,
                     from,
-                    to: from + 7 * DAY,
+                    to,
                 });
             }
         } else {
@@ -217,7 +217,7 @@ impl App {
         }
     }
 
-    fn schedule_days(&self, now: i64, offset: i64) -> Vec<Vec<&Airing>> {
+    fn schedule_days(&self, now: i64, offset: impl calendar::Offset) -> Vec<Vec<&Airing>> {
         let mut days: Vec<Vec<&Airing>> = vec![Vec::new(); 7];
         let Some((from, airings)) = &self.schedule.airings else {
             return days;
@@ -619,6 +619,7 @@ mod tests {
 
     #[test]
     fn weeks_start_on_the_local_monday() {
+        const DAY: i64 = 86_400;
         let now = 1_793_188_800;
         let (monday, from) = week_start(0, now, 3600);
         assert_eq!(calendar::civil(monday), (2026, 10, 26));

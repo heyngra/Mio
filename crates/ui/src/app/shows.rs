@@ -191,7 +191,10 @@ impl App {
     }
 }
 
-pub(super) fn home_lists(now: i64, offset: i64) -> Vec<(&'static str, String, Filter)> {
+pub(super) fn home_lists(
+    now: i64,
+    offset: impl crate::calendar::Offset,
+) -> Vec<(&'static str, String, Filter)> {
     use crate::calendar::{day_of, season_label, season_of, shift_season};
     let (season, year) = season_of(day_of(now, offset));
     let (next, next_year) = shift_season(season, year, 1);

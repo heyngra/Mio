@@ -128,9 +128,13 @@ pub fn offset_text() -> String {
 
 #[cfg(target_os = "linux")]
 pub fn offset_minutes() -> i64 {
-    let now = unsafe { libc::time(std::ptr::null_mut()) };
+    offset_minutes_at(unsafe { libc::time(std::ptr::null_mut()) })
+}
+
+#[cfg(target_os = "linux")]
+pub fn offset_minutes_at(t: i64) -> i64 {
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    if unsafe { libc::localtime_r(&now, &mut tm) }.is_null() {
+    if unsafe { libc::localtime_r(&t, &mut tm) }.is_null() {
         return 0;
     }
     tm.tm_gmtoff / 60
@@ -138,6 +142,11 @@ pub fn offset_minutes() -> i64 {
 
 #[cfg(not(target_os = "linux"))]
 pub fn offset_minutes() -> i64 {
+    0
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn offset_minutes_at(_t: i64) -> i64 {
     0
 }
 

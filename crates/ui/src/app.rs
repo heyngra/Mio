@@ -748,9 +748,10 @@ impl App {
             }
         }
         if self.home_history {
-            let today = mio_util::time::local_midnight(
-                mio_util::time::unix_now(),
-                crate::calendar::local_offset(),
+            let offset = crate::calendar::local_offset();
+            let today = crate::calendar::start_of(
+                crate::calendar::day_of(mio_util::time::unix_now(), offset),
+                offset,
             );
             self.home = HomeState::history(&history, &self.library, today);
             return;

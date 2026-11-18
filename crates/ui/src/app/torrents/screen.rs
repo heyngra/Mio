@@ -46,7 +46,7 @@ pub(super) fn speed_text(bps: u64) -> String {
 
 pub(super) fn ago(date: i64, now: i64) -> String {
     let offset = crate::calendar::local_offset();
-    let day = |t: i64| mio_util::time::local_day(t, offset);
+    let day = |t: i64| crate::calendar::day_of(t, offset);
     match day(now) - day(date) {
         ..=0 => "Today".into(),
         1 => "Yesterday".into(),

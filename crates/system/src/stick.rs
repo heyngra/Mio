@@ -256,10 +256,7 @@ mod other {
             bail!("the data stick only exists on the Mio image")
         }
 
-        pub fn watch_return(
-            &self,
-            _on_back: impl Fn(Stick) + Send + 'static,
-        ) -> Result<()> {
+        pub fn watch_return(&self, _on_back: impl Fn(Stick) + Send + 'static) -> Result<()> {
             bail!("the data stick only exists on the Mio image")
         }
 

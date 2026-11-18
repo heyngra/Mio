@@ -1,7 +1,26 @@
 const DAY: i64 = 86_400;
 
-pub fn local_offset() -> i64 {
-    mio_system::timezone::offset_minutes() * 60
+pub trait Offset: Copy {
+    fn at(self, t: i64) -> i64;
+}
+
+impl Offset for i64 {
+    fn at(self, _t: i64) -> i64 {
+        self
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Local;
+
+impl Offset for Local {
+    fn at(self, t: i64) -> i64 {
+        mio_system::timezone::offset_minutes_at(t) * 60
+    }
+}
+
+pub fn local_offset() -> Local {
+    Local
 }
 const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const WEEKDAY_NAMES: [&str; 7] = [
@@ -28,8 +47,8 @@ const MONTH_NAMES: [&str; 12] = [
     "December",
 ];
 
-pub fn day_of(t: i64, offset: i64) -> i64 {
-    mio_util::time::local_day(t, offset)
+pub fn day_of(t: i64, offset: impl Offset) -> i64 {
+    mio_util::time::local_day(t, offset.at(t))
 }
 
 pub fn weekday(day: i64) -> usize {
@@ -40,8 +59,9 @@ pub fn monday_of(day: i64) -> i64 {
     day - weekday(day) as i64
 }
 
-pub fn start_of(day: i64, offset: i64) -> i64 {
-    day * DAY - offset
+pub fn start_of(day: i64, offset: impl Offset) -> i64 {
+    let guess = day * DAY - offset.at(day * DAY);
+    day * DAY - offset.at(guess)
 }
 
 pub fn civil(day: i64) -> (i64, u32, u32) {
@@ -112,12 +132,12 @@ pub fn season_label(season: &str, year: i64) -> String {
     format!("{name} {year}")
 }
 
-pub fn time_label(t: i64, offset: i64) -> String {
-    let secs = (t + offset).rem_euclid(DAY);
+pub fn time_label(t: i64, offset: impl Offset) -> String {
+    let secs = (t + offset.at(t)).rem_euclid(DAY);
     crate::fmt::clock((secs / 3600) as u32, (secs / 60 % 60) as u32)
 }
 
-pub fn airs_label(at: i64, now: i64, offset: i64) -> String {
+pub fn airs_label(at: i64, now: i64, offset: impl Offset) -> String {
     let days = day_of(at, offset) - day_of(now, offset);
     if at <= now {
         let hours = (now - at) / 3600;
@@ -145,6 +165,26 @@ mod tests {
     use super::*;
 
     const NOW: i64 = 1_793_188_800;
+
+    #[derive(Clone, Copy)]
+    struct Switch(i64);
+
+    impl Offset for Switch {
+        fn at(self, t: i64) -> i64 {
+            if t >= self.0 { 3600 } else { 7200 }
+        }
+    }
+
+    #[test]
+    fn each_time_uses_its_own_offset_across_a_clock_change() {
+        let zone = Switch(NOW + DAY);
+        assert_eq!(time_label(NOW, zone), time_label(NOW, 7200));
+        let later = NOW + 3 * DAY;
+        assert_eq!(time_label(later, zone), time_label(later, 3600));
+        assert_ne!(time_label(later, zone), time_label(later, 7200));
+        let day = day_of(later, zone);
+        assert_eq!(start_of(day, zone), day * DAY - 3600);
+    }
 
     #[test]
     fn days_weeks_and_dates() {

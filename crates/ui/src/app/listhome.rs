@@ -43,10 +43,13 @@ fn active(status: ListStatus) -> bool {
 }
 
 fn aired_at(show: &Show, episode: u32, now: i64) -> Option<i64> {
-    show.last_aired
-        .filter(|(aired, _)| *aired == episode)
-        .map(|(_, at)| at)
-        .or_else(|| show.next_airing.map(|at| at - WEEK).filter(|at| *at <= now))
+    if let Some((aired, at)) = show.last_aired {
+        return (aired == episode).then_some(at);
+    }
+    show.episode(episode)
+        .and_then(|e| mio_ui_state::find::parse_date(&e.aired))
+        .or_else(|| show.next_airing.map(|at| at - WEEK))
+        .filter(|at| *at <= now)
 }
 
 fn is_out(show: &Show) -> bool {
@@ -610,5 +613,25 @@ mod tests {
             aired_at(&airing(30 * 86_400, Some((6, NOW - 86_400))), 7, NOW),
             None
         );
+    }
+
+    #[test]
+    fn a_break_before_the_next_episode_keeps_the_real_airing_time() {
+        let show = airing(3 * 86_400, Some((7, NOW - 11 * 86_400)));
+        assert_eq!(aired_at(&show, 7, NOW), Some(NOW - 11 * 86_400));
+        assert_eq!(aired_at(&show, 6, NOW), None);
+    }
+
+    #[test]
+    fn an_episode_date_beats_the_weekly_guess() {
+        let mut show = airing(86_400, None);
+        show.episode_info.insert(
+            7,
+            mio_anilist::EpisodeInfo {
+                aired: "1970-04-01".into(),
+                ..Default::default()
+            },
+        );
+        assert_eq!(aired_at(&show, 7, NOW), Some(90 * 86_400));
     }
 }
