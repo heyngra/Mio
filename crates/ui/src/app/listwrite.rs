@@ -311,12 +311,20 @@ impl App {
                 .get(&provider)
                 .and_then(|l| l.get(played.show))
                 .cloned();
-            self.cache_change(provider, &played, cached, &change);
+            let mut shown = change.clone();
+            if let (Some(entry), Some(progress)) = (&cached, shown.progress) {
+                shown.progress = Some(progress.max(entry.progress));
+            }
+            self.cache_change(provider, &played, cached, &shown);
             self.queue_job(
                 provider,
                 played.show,
                 played.mal,
-                Kind::Edit { change, seen },
+                Kind::Edit {
+                    change,
+                    seen,
+                    raise_only: true,
+                },
             );
         }
         self.lists_touched();
@@ -348,7 +356,16 @@ impl App {
             title,
         };
         self.cache_change(provider, &played, cached, &change);
-        self.queue_job(provider, show, mal, Kind::Edit { change, seen });
+        self.queue_job(
+            provider,
+            show,
+            mal,
+            Kind::Edit {
+                change,
+                seen,
+                raise_only: false,
+            },
+        );
         self.lists_touched();
     }
 
@@ -406,6 +423,11 @@ impl App {
                 .values()
                 .find_map(|l| l.get(media).and_then(|e| e.mal))
         });
+        self.accounts
+            .written
+            .entry(provider)
+            .or_default()
+            .insert(media);
         self.accounts.queue.push(Job {
             provider,
             media,
@@ -414,6 +436,7 @@ impl App {
             created_at: now(),
             attempts: 0,
             next_at: 0,
+            retries: 0,
         });
         self.save_queue();
         self.drain_queue();
@@ -458,10 +481,35 @@ impl App {
             .name("account-writes".into())
             .spawn(move || {
                 let gate = Paced(Priority::Account);
+                let client = mio_accounts::SignIn::new();
+                let mut fresh: std::collections::HashMap<Provider, mio_accounts::Account> =
+                    std::collections::HashMap::new();
+                let refresh = |account: &mio_accounts::Account| {
+                    let renewed = client.refresh(account).ok()?;
+                    let saved = renewed.clone();
+                    super::post(move |app| app.account_refreshed(saved));
+                    Some(renewed)
+                };
                 for (job, account) in due {
-                    let writer = Writer::new(&account, &gate);
-                    let outcome = run(&writer, &job, &day);
-                    let stop = matches!(outcome, Outcome::Retry);
+                    let mut account = fresh.remove(&job.provider).unwrap_or(account);
+                    if account.wants_refresh(now())
+                        && let Some(renewed) = refresh(&account)
+                    {
+                        account = renewed;
+                    }
+                    let mut outcome = run(&Writer::new(&account, &gate), &job, &day);
+                    if matches!(outcome, Outcome::Rejected)
+                        && account.refresh_token.is_some()
+                        && let Some(renewed) = refresh(&account)
+                    {
+                        account = renewed;
+                        outcome = run(&Writer::new(&account, &gate), &job, &day);
+                    }
+                    fresh.insert(job.provider, account);
+                    let stop = matches!(
+                        outcome,
+                        Outcome::Retry | Outcome::Wait(_) | Outcome::Rejected
+                    );
                     super::post(move |app| app.queue_settled(job, outcome));
                     if stop {
                         break;
@@ -505,29 +553,95 @@ impl App {
             job.media,
             outcome_name(&outcome)
         );
-        self.accounts.queue.settle(&job, &outcome, now());
+        let replaced = !self.accounts.queue.jobs.contains(&job);
+        let expired = self.accounts.queue.settle(&job, &outcome, now());
         self.save_queue();
+        for old in &expired {
+            self.toast_not_saved(old);
+        }
+        if matches!(outcome, Outcome::Sent(_) | Outcome::Conflict(_)) {
+            self.accounts
+                .written
+                .entry(job.provider)
+                .or_default()
+                .insert(job.media);
+        }
         match outcome {
-            Outcome::Sent(Some(entry)) => {
-                if let Some(list) = self.accounts.lists.get_mut(&job.provider) {
-                    let mut entry = entry;
-                    match list.entries.iter_mut().find(|e| e.media == entry.media) {
-                        Some(slot) => {
-                            if entry.title.is_empty() {
-                                entry.title.clone_from(&slot.title);
-                                entry.cover.clone_from(&slot.cover);
-                            }
-                            *slot = entry;
-                        }
-                        None => list.entries.push(entry),
-                    }
-                    let _ = list.save(&*self.store);
+            Outcome::Conflict(entry) => {
+                let title = self.job_title(&job);
+                let kept = format!("Kept as {}", entry.status.label());
+                let body = if title.is_empty() {
+                    kept
+                } else {
+                    format!("{title} · {kept}")
+                };
+                self.push_toast(
+                    Toast::new(
+                        ToastKind::Warn,
+                        "triangle-alert",
+                        format!("Changed on {}", job.provider.name()),
+                    )
+                    .body(body)
+                    .logged(),
+                );
+                if !replaced {
+                    self.list_entry_landed(job.provider, *entry);
                 }
-                self.lists_touched();
+            }
+            Outcome::Sent(Some(entry)) if !replaced => {
+                self.list_entry_landed(job.provider, *entry);
             }
             Outcome::Rejected => self.account_rejected(job.provider),
+            Outcome::Dropped(_) => self.toast_not_saved(&job),
             _ => {}
         }
+    }
+
+    fn toast_not_saved(&mut self, job: &Job) {
+        let title = self.job_title(job);
+        let mut toast = Toast::new(
+            ToastKind::Warn,
+            "triangle-alert",
+            format!("{} update not saved", job.provider.name()),
+        )
+        .logged();
+        if !title.is_empty() {
+            toast = toast.body(title);
+        }
+        self.push_toast(toast);
+    }
+
+    fn job_title(&self, job: &Job) -> String {
+        self.accounts
+            .lists
+            .get(&job.provider)
+            .and_then(|l| l.get(job.media))
+            .map(super::listhome::list_title)
+            .filter(|t| !t.is_empty())
+            .or_else(|| {
+                self.meta
+                    .data
+                    .by_id(job.media)
+                    .map(|s| s.title().to_string())
+            })
+            .unwrap_or_default()
+    }
+
+    fn list_entry_landed(&mut self, provider: Provider, mut entry: mio_accounts::Entry) {
+        if let Some(list) = self.accounts.lists.get_mut(&provider) {
+            match list.entries.iter_mut().find(|e| e.media == entry.media) {
+                Some(slot) => {
+                    if entry.title.is_empty() {
+                        entry.title.clone_from(&slot.title);
+                        entry.cover.clone_from(&slot.cover);
+                    }
+                    *slot = entry;
+                }
+                None => list.entries.push(entry),
+            }
+            let _ = list.save(&*self.store);
+        }
+        self.lists_touched();
     }
 
     pub(super) fn mark_watched_on_list(&mut self, show: i64, episode: u32) {
@@ -550,7 +664,10 @@ fn outcome_name(outcome: &Outcome) -> &'static str {
     match outcome {
         Outcome::Sent(_) => "sent",
         Outcome::Skipped => "skipped",
+        Outcome::Conflict(_) => "skipped, changed elsewhere",
         Outcome::Retry => "will retry",
+        Outcome::Wait(_) => "rate limited",
+        Outcome::Failed => "failed",
         Outcome::Rejected => "rejected",
         Outcome::Dropped(_) => "dropped",
     }

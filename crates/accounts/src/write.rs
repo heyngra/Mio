@@ -101,6 +101,11 @@ impl<'a> Writer<'a> {
         Self::with_urls(account, &(), base.to_string(), base.to_string())
     }
 
+    #[cfg(test)]
+    pub(crate) fn gated_for_test(account: &'a Account, gate: &'a dyn Gate, base: &str) -> Self {
+        Self::with_urls(account, gate, base.to_string(), base.to_string())
+    }
+
     fn with_urls(account: &'a Account, gate: &'a dyn Gate, anilist: String, mal: String) -> Self {
         Self {
             account,
@@ -130,7 +135,7 @@ impl<'a> Writer<'a> {
                 );
                 let body = json!({ "query": query, "variables": { "user": self.account.user_id, "media": target.media } });
                 if !self.gate.take() {
-                    return Err(Error::Limited(0));
+                    return Err(Error::Limited(self.gate.blocked_for()));
                 }
                 let reply = self
                     .http

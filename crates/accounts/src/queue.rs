@@ -13,6 +13,7 @@ use crate::write::{Target, Writer};
 const KEY: &str = "account_queue";
 const KEEP: u64 = 30 * 86_400;
 const GIVE_UP: u32 = 6;
+const LONGEST_WAIT: u64 = 3600;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Kind {
@@ -23,6 +24,8 @@ pub enum Kind {
     Edit {
         change: Change,
         seen: Option<ListStatus>,
+        #[serde(default)]
+        raise_only: bool,
     },
     Remove,
     Favourite {
@@ -41,6 +44,8 @@ pub struct Job {
     pub attempts: u32,
     #[serde(default)]
     pub next_at: u64,
+    #[serde(default)]
+    pub retries: u32,
 }
 
 impl Job {
@@ -54,9 +59,12 @@ impl Job {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
-    Sent(Option<Entry>),
+    Sent(Option<Box<Entry>>),
     Skipped,
+    Conflict(Box<Entry>),
     Retry,
+    Wait(u64),
+    Failed,
     Rejected,
     Dropped(String),
 }
@@ -87,23 +95,23 @@ impl Queue {
         let same = |j: &Job| j.provider == job.provider && j.media == job.media;
         match &job.kind {
             Kind::Watched { episode, .. } => {
-                if let Some(old) = self
-                    .jobs
-                    .iter_mut()
-                    .find(|j| same(j) && matches!(j.kind, Kind::Watched { .. }))
-                {
-                    if let Kind::Watched { episode: was, .. } = old.kind
-                        && was >= *episode
-                    {
-                        return;
-                    }
-                    *old = job;
+                if self.jobs.iter().any(|j| {
+                    same(j)
+                        && matches!(j.kind, Kind::Watched { episode: was, .. } if was >= *episode)
+                }) {
                     return;
                 }
+                self.jobs
+                    .retain(|j| !(same(j) && matches!(j.kind, Kind::Watched { .. })));
             }
-            Kind::Favourite { .. } | Kind::Remove => {
-                self.jobs.retain(|j| !(same(j) && j.kind == job.kind))
-            }
+            Kind::Remove => self.jobs.retain(|j| {
+                !(same(j)
+                    && matches!(
+                        j.kind,
+                        Kind::Watched { .. } | Kind::Edit { .. } | Kind::Remove
+                    ))
+            }),
+            Kind::Favourite { .. } => self.jobs.retain(|j| !(same(j) && j.kind == job.kind)),
             Kind::Edit { .. } => {}
         }
         self.jobs.push(job);
@@ -123,33 +131,42 @@ impl Queue {
             .collect()
     }
 
-    pub fn settle(&mut self, job: &Job, outcome: &Outcome, now: u64) {
+    pub fn settle(&mut self, job: &Job, outcome: &Outcome, now: u64) -> Vec<Job> {
         let Some(at) = self.jobs.iter().position(|j| j == job) else {
-            return;
+            return Vec::new();
+        };
+        let backoff = |n| {
+            mio_util::backoff::delay(Duration::from_secs(30), Duration::from_secs(3600), n)
+                .as_secs()
         };
         match outcome {
-            Outcome::Retry | Outcome::Rejected => {
+            Outcome::Retry => {
+                let held = &mut self.jobs[at];
+                held.retries += 1;
+                held.next_at = now + backoff(held.retries);
+            }
+            Outcome::Wait(secs) => {
+                let provider = self.jobs[at].provider;
+                let until = now + (*secs).clamp(1, LONGEST_WAIT);
+                for held in self.jobs.iter_mut().filter(|j| j.provider == provider) {
+                    held.next_at = held.next_at.max(until);
+                }
+            }
+            Outcome::Failed => {
                 let held = &mut self.jobs[at];
                 held.attempts += 1;
-                let wait = mio_util::backoff::delay(
-                    Duration::from_secs(30),
-                    Duration::from_secs(3600),
-                    held.attempts,
-                )
-                .as_secs();
-                held.next_at = now
-                    + if matches!(outcome, Outcome::Rejected) {
-                        0
-                    } else {
-                        wait
-                    };
+                held.next_at = now + backoff(held.attempts);
             }
+            Outcome::Rejected => self.jobs[at].next_at = now,
             _ => {
                 self.jobs.remove(at);
             }
         }
-        self.jobs
-            .retain(|j| now.saturating_sub(j.created_at) < KEEP);
+        let (kept, expired) = std::mem::take(&mut self.jobs)
+            .into_iter()
+            .partition(|j| now.saturating_sub(j.created_at) < KEEP);
+        self.jobs = kept;
+        expired
     }
 
     pub fn drop_provider(&mut self, provider: Provider) {
@@ -162,7 +179,11 @@ pub fn run(writer: &Writer, job: &Job, today: &str) -> Outcome {
         Ok(outcome) => outcome,
         Err(Error::Rejected) => Outcome::Rejected,
         Err(Error::Unexpected(why)) if job.attempts + 1 >= GIVE_UP => Outcome::Dropped(why),
-        Err(_) => Outcome::Retry,
+        Err(Error::Unexpected(_)) => Outcome::Failed,
+        Err(Error::Limited(secs)) if secs > 0 => Outcome::Wait(secs),
+        Err(Error::Unreachable | Error::Expired | Error::Limited(_) | Error::Server(_)) => {
+            Outcome::Retry
+        }
     }
 }
 
@@ -174,22 +195,46 @@ fn attempt(writer: &Writer, job: &Job, today: &str) -> Result<Outcome, Error> {
             match decide(remote.as_ref(), *episode, *total, today) {
                 Decision::Write(change) => {
                     writer.send(target, &change)?;
-                    Ok(Outcome::Sent(Some(applied(remote, &change, job, *total))))
+                    Ok(Outcome::Sent(Some(Box::new(applied(
+                        remote, &change, job, *total,
+                    )))))
                 }
-                Decision::Ask(_) | Decision::Nothing => Ok(Outcome::Skipped),
+                Decision::Ask(_) => {
+                    Ok(remote.map_or(Outcome::Skipped, |e| Outcome::Conflict(Box::new(e))))
+                }
+                Decision::Nothing => Ok(Outcome::Skipped),
             }
         }
-        Kind::Edit { change, seen } => {
+        Kind::Edit {
+            change,
+            seen,
+            raise_only,
+        } => {
             let remote = writer.fetch(target)?.entry;
             let mut change = change.clone();
-            if change.status.is_some() && remote.as_ref().map(|e| e.status) != *seen {
+            let conflict = change.status.is_some() && remote.as_ref().map(|e| e.status) != *seen;
+            if conflict {
                 change.status = None;
             }
+            if *raise_only
+                && let (Some(progress), Some(remote)) = (change.progress, remote.as_ref())
+                && progress <= remote.progress
+            {
+                change.progress = None;
+            }
             if change.is_empty() {
-                return Ok(Outcome::Skipped);
+                return Ok(match remote {
+                    Some(e) if conflict => Outcome::Conflict(Box::new(e)),
+                    _ => Outcome::Skipped,
+                });
             }
             writer.send(target, &change)?;
-            Ok(Outcome::Sent(Some(applied(remote, &change, job, None))))
+            let entry = Box::new(applied(remote, &change, job, None));
+            Ok(if conflict {
+                Outcome::Conflict(entry)
+            } else {
+                Outcome::Sent(Some(entry))
+            })
         }
         Kind::Remove => {
             writer.remove(target)?;
@@ -245,6 +290,7 @@ mod tests {
             created_at: 100,
             attempts: 0,
             next_at: 0,
+            retries: 0,
         }
     }
 
@@ -273,6 +319,39 @@ mod tests {
         );
         assert_eq!(outcome, Outcome::Skipped);
         assert_eq!(mock.requests().len(), 1);
+    }
+
+    #[test]
+    fn a_list_paused_elsewhere_comes_back_as_a_conflict() {
+        let mock = Mock::start(vec![
+            ("POST /", 200, leak(entry_reply("PAUSED", 3))),
+            ("POST /", 200, leak(entry_reply("PAUSED", 3))),
+        ]);
+        let account = sample(Provider::Anilist, "a");
+        let writer = Writer::for_test(&account, &mock.base());
+        let watched = run(
+            &writer,
+            &job(Kind::Watched {
+                episode: 4,
+                total: Some(12),
+            }),
+            "2026-11-08",
+        );
+        assert!(matches!(watched, Outcome::Conflict(e) if e.status == ListStatus::Paused));
+        let edit = run(
+            &writer,
+            &job(Kind::Edit {
+                change: Change {
+                    status: Some(ListStatus::Completed),
+                    ..Change::default()
+                },
+                seen: Some(ListStatus::Watching),
+                raise_only: false,
+            }),
+            "2026-11-08",
+        );
+        assert!(matches!(edit, Outcome::Conflict(e) if e.status == ListStatus::Paused));
+        assert_eq!(mock.requests().len(), 2);
     }
 
     #[test]
@@ -323,13 +402,35 @@ mod tests {
             &job(Kind::Edit {
                 change,
                 seen: Some(ListStatus::Planning),
+                raise_only: false,
             }),
             "2026-11-08",
         );
-        assert!(matches!(outcome, Outcome::Sent(_)));
+        assert!(matches!(outcome, Outcome::Conflict(e) if e.score_raw == 70.0));
         let vars = &mock.requests()[1].body["variables"];
         assert!(vars.get("status").is_none());
         assert_eq!(vars["score"], 70.0);
+    }
+
+    #[test]
+    fn a_busy_local_pacer_waits_out_its_block() {
+        struct Busy;
+        impl crate::list::Gate for Busy {
+            fn take(&self) -> bool {
+                false
+            }
+            fn limited(&self, _secs: u64) {}
+            fn blocked_for(&self) -> u64 {
+                40
+            }
+        }
+        let account = sample(Provider::Anilist, "a");
+        let writer = Writer::gated_for_test(&account, &Busy, "http://127.0.0.1:9");
+        let queued = job(Kind::Watched {
+            episode: 2,
+            total: None,
+        });
+        assert_eq!(run(&writer, &queued, "2026-11-08"), Outcome::Wait(40));
     }
 
     #[test]
@@ -345,12 +446,47 @@ mod tests {
         let mut queue = Queue::default();
         queue.push(queued.clone());
         queue.settle(&queued, &outcome, 1000);
-        assert_eq!(queue.jobs[0].attempts, 1);
+        assert_eq!(queue.jobs[0].attempts, 0);
+        assert_eq!(queue.jobs[0].retries, 1);
         assert_eq!(queue.jobs[0].next_at, 1060);
         assert!(queue.due(1000).is_empty());
         let mock = Mock::start(vec![("POST /", 401, "{}")]);
         let writer = Writer::for_test(&account, &mock.base());
         assert_eq!(run(&writer, &queued, "2026-11-08"), Outcome::Rejected);
+    }
+
+    #[test]
+    fn a_mal_rate_limit_holds_every_mal_job_for_the_wait() {
+        let mock = Mock::start(vec![(
+            "GET /anime/11?fields=my_list_status%7Bstart_date,finish_date,num_times_rewatched,comments%7D,num_episodes,nsfw,media_type,alternative_titles",
+            429,
+            "{}",
+        )]);
+        let account = sample(Provider::Mal, "m");
+        let writer = Writer::for_test(&account, &mock.base());
+        let mal = Job {
+            provider: Provider::Mal,
+            ..job(Kind::Watched {
+                episode: 2,
+                total: None,
+            })
+        };
+        let outcome = run(&writer, &mal, "2026-11-08");
+        assert_eq!(outcome, Outcome::Wait(60));
+        let other = Job {
+            media: 2,
+            ..mal.clone()
+        };
+        let anilist = job(Kind::Remove);
+        let mut queue = Queue::default();
+        queue.push(mal.clone());
+        queue.push(other);
+        queue.push(anilist);
+        queue.settle(&mal, &Outcome::Wait(90), 1000);
+        assert_eq!(queue.jobs[0].next_at, 1090);
+        assert_eq!(queue.jobs[1].next_at, 1090);
+        assert_eq!(queue.jobs[2].next_at, 0);
+        assert_eq!(queue.jobs[0].retries, 0);
     }
 
     #[test]
@@ -380,8 +516,90 @@ mod tests {
         queue.push(job(Kind::Favourite { on: true }));
         assert_eq!(queue.jobs.len(), 2);
         let done = queue.jobs[1].clone();
-        queue.settle(&done, &Outcome::Sent(None), 100 + KEEP);
+        let expired = queue.settle(&done, &Outcome::Sent(None), 100 + KEEP);
         assert!(queue.jobs.is_empty());
+        assert_eq!(expired.len(), 1);
+    }
+
+    #[test]
+    fn a_newer_episode_goes_last_and_a_remove_clears_earlier_episodes() {
+        let watched = |episode| {
+            job(Kind::Watched {
+                episode,
+                total: None,
+            })
+        };
+        let mut queue = Queue::default();
+        queue.push(watched(3));
+        queue.push(job(Kind::Remove));
+        assert_eq!(queue.jobs, vec![job(Kind::Remove)]);
+        queue.push(watched(4));
+        assert_eq!(queue.jobs, vec![job(Kind::Remove), watched(4)]);
+        queue.push(job(Kind::Favourite { on: true }));
+        queue.push(watched(5));
+        assert_eq!(
+            queue.jobs,
+            vec![
+                job(Kind::Remove),
+                job(Kind::Favourite { on: true }),
+                watched(5)
+            ]
+        );
+    }
+
+    #[test]
+    fn only_real_errors_count_toward_giving_up() {
+        let mut queue = Queue::default();
+        let queued = job(Kind::Remove);
+        queue.push(queued.clone());
+        for _ in 0..20 {
+            let held = queue.jobs[0].clone();
+            queue.settle(&held, &Outcome::Retry, 1000);
+        }
+        assert_eq!(queue.jobs[0].attempts, 0);
+        assert!(queue.jobs[0].next_at <= 1000 + 3600);
+        let mock = Mock::start(vec![("DELETE /", 503, "{}"), ("POST /", 503, "{}")]);
+        let account = sample(Provider::Anilist, "a");
+        let writer = Writer::for_test(&account, &mock.base());
+        let held = Job {
+            attempts: GIVE_UP,
+            ..queued
+        };
+        assert_eq!(run(&writer, &held, "2026-11-08"), Outcome::Retry);
+    }
+
+    #[test]
+    fn moving_to_watching_never_lowers_the_remote_progress() {
+        let mock = Mock::start(vec![
+            ("POST /", 200, leak(entry_reply("PLANNING", 6))),
+            (
+                "POST /",
+                200,
+                r#"{"data":{"SaveMediaListEntry":{"id":77}}}"#,
+            ),
+        ]);
+        let account = sample(Provider::Anilist, "a");
+        let writer = Writer::for_test(&account, &mock.base());
+        let change = Change {
+            status: Some(ListStatus::Watching),
+            progress: Some(2),
+            ..Change::default()
+        };
+        let outcome = run(
+            &writer,
+            &job(Kind::Edit {
+                change,
+                seen: Some(ListStatus::Planning),
+                raise_only: true,
+            }),
+            "2026-11-08",
+        );
+        let Outcome::Sent(Some(entry)) = outcome else {
+            panic!()
+        };
+        assert_eq!(entry.progress, 6);
+        let vars = &mock.requests()[1].body["variables"];
+        assert!(vars.get("progress").is_none());
     }
 
     #[test]

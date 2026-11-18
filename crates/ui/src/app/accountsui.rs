@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use mio_accounts::{
     Account, Accounts, Error, Gate, List, ListStatus, Poll, Provider, SignIn, Started,
@@ -37,6 +37,7 @@ pub(super) struct AccountsState {
     pub(super) lists: HashMap<Provider, List>,
     pub(super) ask: Option<super::listwrite::Ask>,
     pub(super) queue: mio_accounts::Queue,
+    pub(super) written: HashMap<Provider, HashSet<i64>>,
     pub(super) sending: bool,
     pub(super) queue_timer: slint::Timer,
     pub(super) favourites: HashMap<i64, bool>,
@@ -78,6 +79,10 @@ impl Gate for Paced {
 
     fn limited(&self, secs: u64) {
         mio_anilist::anilist_limited(Duration::from_secs(secs));
+    }
+
+    fn blocked_for(&self) -> u64 {
+        mio_anilist::anilist_blocked_for().as_secs_f64().ceil() as u64
     }
 }
 
@@ -326,7 +331,10 @@ impl App {
             .ok();
     }
 
-    fn account_jobs(&self, providers: &[Provider]) -> Vec<(Account, Option<List>)> {
+    fn account_jobs(&mut self, providers: &[Provider]) -> Vec<(Account, Option<List>)> {
+        for provider in providers {
+            self.accounts.written.remove(provider);
+        }
         providers
             .iter()
             .filter(|p| !self.accounts.list.is_signed_out(**p))
@@ -363,6 +371,10 @@ impl App {
         }
     }
 
+    pub(super) fn account_refreshed(&mut self, account: Account) {
+        self.account_checked(Checked::Fresh(Box::new(account), None));
+    }
+
     fn account_checked(&mut self, checked: Checked) {
         match checked {
             Checked::Fresh(account, list) => {
@@ -375,7 +387,8 @@ impl App {
                     let provider = account.provider;
                     self.accounts.list.put(*account);
                     self.save_accounts();
-                    if let Some(list) = list {
+                    if let Some(mut list) = list {
+                        self.keep_pending(provider, &mut list);
                         if let Err(e) = list.save(&*self.store) {
                             eprintln!("accounts: saving the list failed: {e:#}");
                         }
@@ -405,6 +418,35 @@ impl App {
             );
             self.refresh_account_views();
         }
+    }
+
+    fn keep_pending(&self, provider: Provider, pulled: &mut List) {
+        let mut pending: HashSet<i64> = self
+            .accounts
+            .queue
+            .jobs
+            .iter()
+            .filter(|j| j.provider == provider)
+            .map(|j| j.media)
+            .collect();
+        pending.extend(self.accounts.written.get(&provider).into_iter().flatten());
+        if pending.is_empty() {
+            return;
+        }
+        let kept: Vec<mio_accounts::Entry> = self
+            .accounts
+            .lists
+            .get(&provider)
+            .into_iter()
+            .flat_map(|l| l.entries.iter())
+            .filter(|e| pending.contains(&e.media))
+            .cloned()
+            .collect();
+        let kept_mal: HashSet<i64> = kept.iter().filter_map(|e| e.mal).collect();
+        pulled.entries.retain(|e| {
+            !pending.contains(&e.media) && !e.mal.is_some_and(|m| kept_mal.contains(&m))
+        });
+        pulled.entries.extend(kept);
     }
 
     fn save_accounts(&mut self) {
@@ -639,6 +681,18 @@ impl App {
                 let name = account.name.clone();
                 let provider = account.provider;
                 self.accounts.run = None;
+                let other_user = self
+                    .accounts
+                    .list
+                    .get(provider)
+                    .is_some_and(|old| old.user_id != account.user_id);
+                if other_user {
+                    self.accounts.lists.remove(&provider);
+                    let _ = List::forget(&*self.store, provider);
+                    self.accounts.queue.drop_provider(provider);
+                    self.save_queue();
+                    self.lists_touched();
+                }
                 self.accounts.list.put(account);
                 self.save_accounts();
                 self.pull_account(provider);

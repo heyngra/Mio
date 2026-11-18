@@ -31,7 +31,7 @@ use serde::{Deserialize, Serialize};
 pub use api::{Airing, Filter};
 pub use art::{ArtKind, Picture};
 pub use cache::SHELF_LEN;
-pub use http::{anilist_limited, pace_anilist};
+pub use http::{anilist_blocked_for, anilist_limited, pace_anilist};
 pub use matching::{Query, match_key, queries};
 pub use model::{
     Character, EpisodeInfo, Related, Show, TitleLanguage, relation_label, set_title_language,

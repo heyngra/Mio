@@ -12,6 +12,7 @@ use crate::profile::{anilist_url, mal_url};
 
 const PER_CHUNK: u32 = 500;
 const JOIN_BATCH: usize = 50;
+const UNMATCHED_RECHECK: u64 = 7 * 86_400;
 pub(crate) const MAL_FIELDS: &str = "list_status%7Bstart_date,finish_date,num_times_rewatched,comments%7D,num_episodes,nsfw,media_type,alternative_titles";
 
 pub(crate) const ENTRY_FIELDS: &str = "id status progress score repeat notes private hiddenFromStatusLists createdAt updatedAt startedAt{year month day} completedAt{year month day} media{id idMal episodes isAdult format title{userPreferred romaji english native} coverImage{large}}";
@@ -134,6 +135,8 @@ pub struct List {
     pub pulled_at: u64,
     #[serde(default)]
     pub joined: HashMap<i64, i64>,
+    #[serde(default)]
+    pub joined_at: u64,
 }
 
 impl List {
@@ -174,6 +177,9 @@ impl List {
 pub trait Gate {
     fn take(&self) -> bool;
     fn limited(&self, secs: u64);
+    fn blocked_for(&self) -> u64 {
+        0
+    }
 }
 
 impl Gate for () {
@@ -192,7 +198,7 @@ pub(crate) fn anilist_post(
     gate: &dyn Gate,
 ) -> Result<crate::http::Reply, Error> {
     if !gate.take() {
-        return Err(Error::Limited(0));
+        return Err(Error::Limited(gate.blocked_for()));
     }
     http.post_json(url, body, token)?.ok().inspect_err(|e| {
         if let Error::Limited(secs) = e {
@@ -220,16 +226,22 @@ fn pull_from(
 ) -> Result<List, Error> {
     let http = Http::new(Duration::from_secs(60));
     let token = account.access_token.as_str();
-    let (entries, joined) = match account.provider {
+    let (entries, joined, joined_at) = match account.provider {
         Provider::Anilist => (
             pull_anilist(&http, anilist, token, account.user_id, gate)?,
             HashMap::new(),
+            0,
         ),
         Provider::Mal => {
             let mut entries = pull_mal(&http, mal, token)?;
-            let mut joined = previous.map(|p| p.joined.clone()).unwrap_or_default();
+            let (mut joined, mut joined_at) =
+                previous.map_or_else(Default::default, |p| (p.joined.clone(), p.joined_at));
+            if now.saturating_sub(joined_at) >= UNMATCHED_RECHECK {
+                joined.retain(|_, id| *id > 0);
+                joined_at = now;
+            }
             join(&http, anilist, &mut entries, &mut joined, gate)?;
-            (entries, joined)
+            (entries, joined, joined_at)
         }
     };
     Ok(List {
@@ -238,6 +250,7 @@ fn pull_from(
         entries,
         pulled_at: now,
         joined,
+        joined_at,
     })
 }
 
@@ -729,6 +742,32 @@ mod tests {
             pull_from(&account, Some(&list), 6, &(), &again.base(), &again.base()).unwrap();
         assert_eq!(second.entries[0].media, 4);
         assert_eq!(again.requests().len(), 1);
+
+        let later = Mock::start(vec![
+            (
+                "GET /users/@me/animelist?fields=list_status%7Bstart_date,finish_date,num_times_rewatched,comments%7D,num_episodes,nsfw,media_type,alternative_titles&limit=1000&nsfw=true",
+                200,
+                MAL_PAGE_1,
+            ),
+            (
+                "GET /users/@me/animelist?offset=2&fields=x&limit=1000&nsfw=true",
+                200,
+                MAL_PAGE_2,
+            ),
+            ("POST /", 200, JOIN_REPLY),
+        ]);
+        let week = 6 + UNMATCHED_RECHECK;
+        let third = pull_from(
+            &account,
+            Some(&second),
+            week,
+            &(),
+            &later.base(),
+            &later.base(),
+        )
+        .unwrap();
+        assert_eq!(third.joined_at, week);
+        assert_eq!(later.requests()[2].body["variables"]["ids"], json!([22]));
     }
 
     #[test]
@@ -755,6 +794,7 @@ mod tests {
             entries: Vec::new(),
             pulled_at: 3,
             joined: HashMap::new(),
+            joined_at: 0,
         };
         list.save(&store).unwrap();
         assert_eq!(List::load(&store, &account), Some(list));

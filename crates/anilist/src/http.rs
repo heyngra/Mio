@@ -19,6 +19,12 @@ pub fn pace_anilist(priority: Priority) -> bool {
     true
 }
 
+pub fn anilist_blocked_for() -> Duration {
+    ANILIST_PACE
+        .blocked_until()
+        .map_or(Duration::ZERO, |until| until.saturating_duration_since(Instant::now()))
+}
+
 pub fn anilist_limited(wait: Duration) {
     ANILIST_PACE.block_until(Instant::now() + wait.min(LONGEST_WAIT));
 }

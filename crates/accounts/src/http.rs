@@ -12,6 +12,7 @@ pub enum Error {
     Expired,
     Rejected,
     Limited(u64),
+    Server(u16),
     Unexpected(String),
 }
 
@@ -22,6 +23,7 @@ impl fmt::Display for Error {
             Error::Expired => f.write_str("sign-in expired"),
             Error::Rejected => f.write_str("credentials rejected"),
             Error::Limited(secs) => write!(f, "rate limited for {secs} s"),
+            Error::Server(status) => write!(f, "server error {status}"),
             Error::Unexpected(why) => write!(f, "unexpected answer: {why}"),
         }
     }
@@ -37,18 +39,41 @@ pub(crate) struct Reply {
 
 impl Reply {
     pub fn json<T: DeserializeOwned>(&self) -> Result<T, Error> {
-        serde_json::from_slice(&self.body)
-            .map_err(|e| Error::Unexpected(format!("status {}: {e}", self.status)))
+        serde_json::from_slice(&self.body).map_err(|e| {
+            if self.body.trim_ascii_start().starts_with(b"<") {
+                Error::Unreachable
+            } else {
+                Error::Unexpected(format!("status {}: {e}", self.status))
+            }
+        })
     }
 
     pub fn ok(self) -> Result<Self, Error> {
+        if invalid_token(&self.body) {
+            return Err(Error::Rejected);
+        }
         match self.status {
             200..=299 => Ok(self),
             401 => Err(Error::Rejected),
             429 => Err(Error::Limited(self.retry_after.unwrap_or(60))),
+            status @ (408 | 500..=599) => Err(Error::Server(status)),
             status => Err(Error::Unexpected(format!("status {status}"))),
         }
     }
+}
+
+fn invalid_token(body: &[u8]) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Errors {
+        errors: Vec<Message>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Message {
+        message: String,
+    }
+    body.windows(13).any(|w| w == b"Invalid token")
+        && serde_json::from_slice::<Errors>(body)
+            .is_ok_and(|e| e.errors.iter().any(|m| m.message == "Invalid token"))
 }
 
 static AGENT: OnceLock<mio_http::ureq::Agent> = OnceLock::new();
@@ -137,8 +162,14 @@ impl Http {
     }
 
     fn finish(result: Result<mio_http::Response, mio_http::ureq::Error>) -> Result<Reply, Error> {
-        let mut response = result.map_err(|e| match reach(&e) {
-            Reach::Other => Error::Unexpected(e.to_string()),
+        let mut response = result.map_err(|e| match (&e, reach(&e)) {
+            (
+                mio_http::ureq::Error::Tls(_)
+                | mio_http::ureq::Error::Rustls(_)
+                | mio_http::ureq::Error::Protocol(_),
+                _,
+            ) => Error::Unreachable,
+            (_, Reach::Other) => Error::Unexpected(e.to_string()),
             _ => Error::Unreachable,
         })?;
         let status = response.status().as_u16();
@@ -149,5 +180,61 @@ impl Http {
             retry_after,
             body,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reply(status: u16, body: &str) -> Reply {
+        Reply {
+            status,
+            retry_after: None,
+            body: body.as_bytes().to_vec(),
+        }
+    }
+
+    #[test]
+    fn anilist_invalid_token_is_rejected_at_any_status() {
+        let body = r#"{"errors":[{"message":"Invalid token","status":400}],"data":null}"#;
+        assert_eq!(reply(400, body).ok().err(), Some(Error::Rejected));
+        assert_eq!(reply(200, body).ok().err(), Some(Error::Rejected));
+        let notes = r#"{"data":{"MediaList":{"notes":"Invalid token"}}}"#;
+        assert!(reply(200, notes).ok().is_ok());
+    }
+
+    #[test]
+    fn server_trouble_is_told_apart_from_real_errors() {
+        assert_eq!(reply(503, "").ok().err(), Some(Error::Server(503)));
+        assert_eq!(reply(408, "").ok().err(), Some(Error::Server(408)));
+        assert!(matches!(
+            reply(404, "").ok().err(),
+            Some(Error::Unexpected(_))
+        ));
+    }
+
+    #[test]
+    fn a_portal_page_or_a_broken_tls_link_is_retried() {
+        let portal = reply(200, "<html><body>Sign in to the Wi-Fi</body></html>");
+        assert_eq!(
+            portal.json::<serde_json::Value>().err(),
+            Some(Error::Unreachable)
+        );
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0u8; 1024];
+                let _ = stream.read(&mut buf);
+                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+            }
+        });
+        let http = Http::new(Duration::from_secs(5));
+        assert_eq!(
+            http.get(&format!("https://127.0.0.1:{port}/"), None).err(),
+            Some(Error::Unreachable)
+        );
     }
 }
