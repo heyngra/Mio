@@ -37,7 +37,7 @@ pub struct Manifest {
 }
 
 impl Manifest {
-    fn check(&self) -> Result<()> {
+    fn check(&mut self) -> Result<()> {
         let hex = |s: &str, len| s.len() == len && s.bytes().all(|b| b.is_ascii_hexdigit());
         if !hex(&self.kernel, 16) {
             bail!(
@@ -45,10 +45,11 @@ impl Manifest {
                 self.kernel
             );
         }
-        for f in [&self.root, &self.vmlinuz, &self.initrd] {
+        for f in [&mut self.root, &mut self.vmlinuz, &mut self.initrd] {
             if !hex(&f.sha256, 64) {
                 bail!("the manifest has a malformed sha256 {:?}", f.sha256);
             }
+            f.sha256.make_ascii_lowercase();
         }
         Ok(())
     }
@@ -116,7 +117,8 @@ pub fn fetch_manifest(base: &str, sha256: Option<&str>) -> Result<Manifest> {
     {
         bail!("the manifest is not the one the update was sent with");
     }
-    let manifest: Manifest = serde_json::from_slice(&body).context("the manifest is not valid")?;
+    let mut manifest: Manifest =
+        serde_json::from_slice(&body).context("the manifest is not valid")?;
     manifest.check()?;
     Ok(manifest)
 }
@@ -945,6 +947,23 @@ fn remove_any(path: &Path) -> std::io::Result<()> {
 
 const NOT_BACKED_UP: &[&str] = &["dev-snapshots"];
 
+fn copy_no_follow(from: &Path, to: &Path) -> Result<()> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    let mut source = options.open(from)?;
+    if !source.metadata()?.is_file() {
+        bail!("{} is not a plain file", from.display());
+    }
+    let mut out = File::create(to)?;
+    std::io::copy(&mut source, &mut out)?;
+    Ok(())
+}
+
 fn sync_tree(from: &Path, to: &Path, skip: &[&str]) -> Result<()> {
     if fs::symlink_metadata(to).is_ok_and(|m| !m.is_dir()) {
         fs::remove_file(to)?;
@@ -961,7 +980,9 @@ fn sync_tree(from: &Path, to: &Path, skip: &[&str]) -> Result<()> {
         let kind = entry.file_type()?;
         if kind.is_dir() {
             seen.insert(name);
-            sync_tree(&entry.path(), &dst, &[])?;
+            if fs::symlink_metadata(entry.path()).is_ok_and(|m| m.is_dir()) {
+                sync_tree(&entry.path(), &dst, &[])?;
+            }
         } else if kind.is_file() {
             seen.insert(name.clone());
             let meta = entry.metadata()?;
@@ -972,7 +993,7 @@ fn sync_tree(from: &Path, to: &Path, skip: &[&str]) -> Result<()> {
             part_name.push(&name);
             part_name.push(".part");
             let part = to.join(part_name);
-            fs::copy(entry.path(), &part)
+            copy_no_follow(&entry.path(), &part)
                 .with_context(|| format!("cannot copy {}", entry.path().display()))?;
             let f = OpenOptions::new().write(true).open(&part)?;
             if let Ok(t) = meta.modified() {
@@ -1025,4 +1046,44 @@ pub fn backup_data(mount: &Path) -> Result<()> {
     File::create(&done)?.sync_all()?;
     sync_dir(mount);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_backup_copy_does_not_follow_a_swapped_in_link() {
+        let dir = std::env::temp_dir().join(format!("mio-nofollow-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("secret"), b"root only").unwrap();
+        std::os::unix::fs::symlink(dir.join("secret"), dir.join("link")).unwrap();
+        fs::write(dir.join("plain"), b"saved").unwrap();
+        assert!(copy_no_follow(&dir.join("link"), &dir.join("out")).is_err());
+        copy_no_follow(&dir.join("plain"), &dir.join("out")).unwrap();
+        assert_eq!(fs::read(dir.join("out")).unwrap(), b"saved");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn uppercase_checksums_are_kept_lowercase() {
+        let file = |c: char| FileInfo {
+            size: 1,
+            sha256: c.to_string().repeat(64),
+        };
+        let mut manifest = Manifest {
+            version: "1".into(),
+            kernel: "0123456789abcdef".into(),
+            root: file('A'),
+            vmlinuz: file('b'),
+            initrd: file('F'),
+        };
+        manifest.check().unwrap();
+        assert_eq!(manifest.root.sha256, "a".repeat(64));
+        assert_eq!(manifest.initrd.sha256, "f".repeat(64));
+        manifest.root.sha256 = "g".repeat(64);
+        assert!(manifest.check().is_err());
+    }
 }
