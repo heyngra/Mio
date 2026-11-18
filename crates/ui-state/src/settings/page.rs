@@ -223,7 +223,7 @@ pub(super) fn groups_of(
             ),
             ("", vec![Item::AudioLanguage, Item::SubtitleLanguage]),
             ("", vec![Item::AutoSkip, Item::AniSkip, Item::GuessChapters]),
-            ("", vec![Item::LowBatteryThumbs]),
+            ("", vec![Item::FrameSync, Item::LowBatteryThumbs]),
         ],
         Category::Updates => Vec::new(),
     }
@@ -1145,6 +1145,13 @@ impl SettingsState {
                 icon: "history",
                 title: "When opening an episode".into(),
                 value: view.prefs.open_episode.label().into(),
+                chevron: true,
+                ..row
+            },
+            Item::FrameSync => PageRow {
+                icon: "film",
+                title: "Frame sync".into(),
+                value: view.prefs.smoothing.label().into(),
                 chevron: true,
                 ..row
             },

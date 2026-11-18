@@ -82,6 +82,7 @@ impl SettingsState {
             Item::ClearCache => Some(Outcome::Action(Action::ClearCache)),
             Item::DefaultSpeed
             | Item::OpenEpisode
+            | Item::FrameSync
             | Item::Countdown
             | Item::AudioLanguage
             | Item::SubtitleLanguage

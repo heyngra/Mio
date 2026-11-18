@@ -221,6 +221,7 @@ fn main() -> ExitCode {
         show_stats: args.stats,
         esc_quits: args.esc_quits,
         ignore_input: args.selftest,
+        video_sync_fixed: args.video_sync.is_some(),
         stick,
         data,
         unbound,

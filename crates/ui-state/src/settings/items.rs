@@ -138,6 +138,7 @@ pub enum Item {
     AutoSkip,
     AutoplayNext,
     OpenEpisode,
+    FrameSync,
     Countdown,
     AudioLanguage,
     SubtitleLanguage,

@@ -209,6 +209,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         show_stats: deps.show_stats,
         esc_quits: deps.esc_quits,
         ignore_input: deps.ignore_input,
+        video_sync_fixed: deps.video_sync_fixed,
         prefs_timer: Timer::default(),
         stick: deps.stick,
         data: deps.data,

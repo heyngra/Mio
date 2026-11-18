@@ -1,6 +1,6 @@
 use super::items::Item;
 use crate::nightlight::{Schedule, hours, hours_text};
-use crate::prefs::{COUNTDOWNS, OpenEpisode, Prefs, VOLUME_STEPS, countdown_text};
+use crate::prefs::{COUNTDOWNS, OpenEpisode, Prefs, Smoothing, VOLUME_STEPS, countdown_text};
 use crate::tracks::{LANGUAGES, language};
 use crate::tune::{BOOSTS, SPEEDS, SubBack, boost_text, speed_text};
 
@@ -58,6 +58,17 @@ pub fn choices(item: Item, prefs: &Prefs) -> Option<Choices> {
             current: OpenEpisode::ALL
                 .iter()
                 .position(|o| *o == prefs.open_episode)
+                .unwrap_or(0),
+        },
+        Item::FrameSync => Choices {
+            title: "Frame sync",
+            labels: Smoothing::ALL
+                .iter()
+                .map(|o| o.label().to_owned())
+                .collect(),
+            current: Smoothing::ALL
+                .iter()
+                .position(|o| *o == prefs.smoothing)
                 .unwrap_or(0),
         },
         Item::Countdown => Choices {
@@ -123,6 +134,11 @@ pub fn choose(item: Item, index: usize, prefs: &mut Prefs) {
                 prefs.open_episode = *o;
             }
         }
+        Item::FrameSync => {
+            if let Some(o) = Smoothing::ALL.get(index) {
+                prefs.smoothing = *o;
+            }
+        }
         Item::Countdown => {
             if let Some(c) = COUNTDOWNS.get(index) {
                 prefs.countdown = *c;
@@ -174,6 +190,7 @@ mod tests {
         for item in [
             Item::DefaultSpeed,
             Item::OpenEpisode,
+            Item::FrameSync,
             Item::Countdown,
             Item::AudioLanguage,
             Item::SubtitleLanguage,
@@ -190,6 +207,7 @@ mod tests {
             assert_eq!(choices(item, &prefs).unwrap().current, last, "{item:?}");
         }
         assert_eq!(prefs.open_episode, OpenEpisode::Start);
+        assert_eq!(prefs.smoothing, Smoothing::Smooth);
         assert_eq!(prefs.countdown, None);
         assert_eq!(prefs.subtitle_language.as_deref(), Some("tr"));
         assert_eq!((prefs.volume_step, prefs.boost), (10, 300));

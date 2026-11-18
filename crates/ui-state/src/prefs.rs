@@ -27,6 +27,7 @@ pub struct Prefs {
     pub titles: TitleLanguage,
     pub dim_idle: bool,
     pub open_episode: OpenEpisode,
+    pub smoothing: Smoothing,
     pub countdown: Option<u8>,
     pub thumbs_on_low_battery: bool,
     pub audio_language: Option<String>,
@@ -71,6 +72,44 @@ impl OpenEpisode {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Smoothing {
+    Off,
+    Resample,
+    Smooth,
+}
+
+impl Smoothing {
+    pub const ALL: [Smoothing; 3] = [Smoothing::Off, Smoothing::Resample, Smoothing::Smooth];
+
+    fn id(self) -> &'static str {
+        match self {
+            Smoothing::Off => "off",
+            Smoothing::Resample => "resample",
+            Smoothing::Smooth => "smooth",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Smoothing::Off => "Off",
+            Smoothing::Resample => "Display resample",
+            Smoothing::Smooth => "Smooth",
+        }
+    }
+
+    pub fn video_sync(self) -> &'static str {
+        match self {
+            Smoothing::Off => "audio",
+            Smoothing::Resample | Smoothing::Smooth => "display-resample",
+        }
+    }
+
+    pub fn interpolation(self) -> bool {
+        self == Smoothing::Smooth
+    }
+}
+
 pub const COUNTDOWNS: [Option<u8>; 5] = [Some(5), Some(10), Some(15), Some(30), None];
 
 pub fn countdown_text(countdown: Option<u8>) -> String {
@@ -99,6 +138,7 @@ impl Default for Prefs {
             titles: TitleLanguage::English,
             dim_idle: true,
             open_episode: OpenEpisode::Resume,
+            smoothing: Smoothing::Resample,
             countdown: Some(10),
             thumbs_on_low_battery: false,
             audio_language: None,
@@ -264,6 +304,9 @@ impl Prefs {
             open_episode: get("open_episode")
                 .and_then(|v| OpenEpisode::ALL.into_iter().find(|o| o.id() == v))
                 .unwrap_or(defaults.open_episode),
+            smoothing: get("frame_sync")
+                .and_then(|v| Smoothing::ALL.into_iter().find(|o| o.id() == v))
+                .unwrap_or(defaults.smoothing),
             countdown: get("upnext_countdown").map_or(defaults.countdown, |v| {
                 if v == "off" {
                     return None;
@@ -318,6 +361,7 @@ impl Prefs {
         put("sub_color", SUB_COLOR_IDS[self.sub_color].to_owned());
         put("sub_back", self.sub_back.id().to_owned());
         put("open_episode", self.open_episode.id().to_owned());
+        put("frame_sync", self.smoothing.id().to_owned());
         put(
             "upnext_countdown",
             self.countdown.map_or("off".into(), |s| s.to_string()),

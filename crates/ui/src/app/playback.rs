@@ -599,6 +599,18 @@ impl App {
             self.sink_volume_changed();
         }
         self.player.set_sub_visibility(self.prefs.subtitles);
+        if self.video_sync_fixed {
+            return;
+        }
+        let smoothing = self.prefs.smoothing;
+        self.player
+            .set_property("video-sync", smoothing.video_sync());
+        let interpolation = if smoothing.interpolation() {
+            "yes"
+        } else {
+            "no"
+        };
+        self.player.set_property("interpolation", interpolation);
     }
 
     pub(super) fn apply_player_volume(&self) {

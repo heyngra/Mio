@@ -530,6 +530,7 @@ mod tests {
             titles: mio_anilist::TitleLanguage::Native,
             dim_idle: true,
             open_episode: crate::prefs::OpenEpisode::Ask,
+            smoothing: crate::prefs::Smoothing::Smooth,
             countdown: None,
             thumbs_on_low_battery: true,
             audio_language: Some("ja".into()),
