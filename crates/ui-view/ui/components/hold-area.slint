@@ -1,6 +1,7 @@
 export component HoldArea inherits Rectangle {
     in property <string> label;
     in property <bool> holdable: true;
+    out property <bool> hover: area.has-hover;
     callback clicked();
     callback held();
     private property <bool> was-held;

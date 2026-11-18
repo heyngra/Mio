@@ -94,6 +94,7 @@ export component Poster inherits Rectangle {
     in property <bool> accent-meta: false;
     callback clicked();
     callback held();
+    private property <bool> full-title: (root.focused || hold.hover) && measure.preferred-width > root.width;
     width: root.card-width;
     height: art.height + 53.5px;
     art := Rectangle {
@@ -157,19 +158,28 @@ export component Poster inherits Rectangle {
             radius: Theme.r-art;
         }
     }
+    measure := Text {
+        visible: false;
+        width: 0px;
+        height: 0px;
+        text: root.data.title;
+        font-size: Theme.font;
+        font-weight: 600;
+    }
     Text {
         x: 0px;
         y: art.height + 10px;
         width: parent.width;
-        height: 21.6px;
+        height: root.full-title ? 43.5px : 21.6px;
         text: root.data.title;
         color: Theme.text;
         font-size: Theme.font;
         font-weight: 600;
+        wrap: root.full-title ? word-wrap : no-wrap;
         overflow: elide;
-        vertical-alignment: center;
+        vertical-alignment: root.full-title ? top : center;
     }
-    Text {
+    if !root.full-title: Text {
         x: 0px;
         y: art.height + 34.6px;
         width: parent.width;
@@ -181,7 +191,7 @@ export component Poster inherits Rectangle {
         overflow: elide;
         vertical-alignment: center;
     }
-    HoldArea {
+    hold := HoldArea {
         width: parent.width;
         height: parent.height;
         label: root.data.title;
@@ -202,6 +212,7 @@ export component Wide inherits Rectangle {
     callback clicked();
     callback held();
     private property <float> art-scale: root.outline && root.focused ? 1.04 : 1.0;
+    private property <bool> full-title: (root.focused || wide-hold.hover) && wide-measure.preferred-width > root.width;
     width: 330px;
     height: root.width * 9 / 16 + 53.5px;
     art := Rectangle {
@@ -293,19 +304,28 @@ export component Wide inherits Rectangle {
             radius: Theme.r-art;
         }
     }
+    wide-measure := Text {
+        visible: false;
+        width: 0px;
+        height: 0px;
+        text: root.data.title;
+        font-size: Theme.font;
+        font-weight: 600;
+    }
     Text {
         x: 0px;
         y: root.width * 9 / 16 + 10px;
         width: parent.width;
-        height: 21.6px;
+        height: root.full-title ? 43.5px : 21.6px;
         text: root.data.title;
         color: Theme.text;
         font-size: Theme.font;
         font-weight: 600;
+        wrap: root.full-title ? word-wrap : no-wrap;
         overflow: elide;
-        vertical-alignment: center;
+        vertical-alignment: root.full-title ? top : center;
     }
-    if root.data.sub != "": Text {
+    if root.data.sub != "" && !root.full-title: Text {
         x: 0px;
         y: root.width * 9 / 16 + 34.6px;
         width: parent.width;
@@ -317,7 +337,7 @@ export component Wide inherits Rectangle {
         overflow: elide;
         vertical-alignment: center;
     }
-    HoldArea {
+    wide-hold := HoldArea {
         width: parent.width;
         height: parent.height;
         label: root.data.title;
