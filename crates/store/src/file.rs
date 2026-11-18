@@ -128,6 +128,8 @@ impl FileStore {
 
     fn open_with(dir: &Path, lock: Lock, delay: Duration) -> Result<Self> {
         fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+        remove_temp_files(dir);
+        remove_temp_files(&dir.join(BLOB_DIR));
         let file = dir.join(lock.file_name());
         let mem = MemoryStore::new();
         let mut recovered = false;
@@ -138,12 +140,19 @@ impl FileStore {
             {
                 Ok(snapshot) => restore(&mem, snapshot),
                 Err(e) => {
-                    eprintln!(
-                        "mio: {}: {e:#}; starting empty and keeping the old file as {}.bad",
-                        file.display(),
-                        lock.file_name()
+                    let bad = format!(
+                        "{}.{}.bad",
+                        lock.file_name(),
+                        SystemTime::now()
+                            .duration_since(SystemTime::UNIX_EPOCH)
+                            .map_or(0, |d| d.as_secs())
                     );
-                    let _ = fs::rename(&file, dir.join(format!("{}.bad", lock.file_name())));
+                    eprintln!(
+                        "mio: {}: {e:#}; starting empty and keeping the old file as {bad}",
+                        file.display()
+                    );
+                    let _ = fs::rename(&file, dir.join(bad));
+                    keep_newest_bad(dir, lock.file_name());
                     recovered = true;
                 }
             },
@@ -405,6 +414,37 @@ impl Shared {
         {
             hook();
         }
+    }
+}
+
+fn remove_temp_files(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if entry.file_name().to_string_lossy().ends_with(".tmp") {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
+const KEEP_BAD: usize = 3;
+
+fn keep_newest_bad(dir: &Path, name: &str) {
+    let prefix = format!("{name}.");
+    let mut bad: Vec<(u64, PathBuf)> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let file = entry.file_name().to_str()?.to_owned();
+            let secs = file.strip_prefix(&prefix)?.strip_suffix(".bad")?.parse().ok()?;
+            Some((secs, entry.path()))
+        })
+        .collect();
+    bad.sort_by(|a, b| b.0.cmp(&a.0));
+    for (_, path) in bad.into_iter().skip(KEEP_BAD) {
+        let _ = fs::remove_file(path);
     }
 }
 
@@ -885,7 +925,23 @@ mod tests {
         let other = FileStore::open(&dir.0, &keys(2)).unwrap();
         assert!(other.recovered);
         assert_eq!(other.setting("a").unwrap(), None);
-        assert!(dir.0.join("store.bin.bad").exists());
+        assert!(
+            fs::read_dir(&dir.0)
+                .unwrap()
+                .flatten()
+                .any(|e| e.file_name().to_string_lossy().ends_with(".bad"))
+        );
+    }
+
+    #[test]
+    fn leftover_temp_files_are_removed_on_open() {
+        let dir = TempDir::new("leftover");
+        fs::create_dir_all(dir.0.join(BLOB_DIR)).unwrap();
+        fs::write(dir.0.join("store.bin.1-0.tmp"), b"x").unwrap();
+        fs::write(dir.0.join(BLOB_DIR).join("art.1-0.tmp"), b"x").unwrap();
+        let _store = FileStore::open(&dir.0, &keys(1)).unwrap();
+        assert!(!dir.0.join("store.bin.1-0.tmp").exists());
+        assert!(!dir.0.join(BLOB_DIR).join("art.1-0.tmp").exists());
     }
 
     #[test]
@@ -917,6 +973,27 @@ mod tests {
         store.set_setting("x", "y").unwrap();
         store.flush().unwrap();
         assert!(FileStore::open(&dir.0, &keys(1)).is_ok_and(|s| s.setting("x").unwrap().is_some()));
+    }
+
+    #[test]
+    fn only_the_newest_damaged_copies_are_kept() {
+        let dir = TempDir::new("damaged-many");
+        for secs in [10, 20, 30, 40] {
+            fs::write(dir.0.join(format!("{SEALED_FILE}.{secs}.bad")), b"old").unwrap();
+        }
+        fs::write(dir.0.join(SEALED_FILE), b"garbage garbage garbage garbage").unwrap();
+        let store = FileStore::open(&dir.0, &keys(1)).unwrap();
+        assert!(store.recovered);
+        let mut bad: Vec<String> = fs::read_dir(&dir.0)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".bad"))
+            .collect();
+        bad.sort();
+        assert_eq!(bad.len(), 3);
+        assert!(!bad.contains(&format!("{SEALED_FILE}.10.bad")));
+        assert!(!bad.contains(&format!("{SEALED_FILE}.20.bad")));
     }
 
     #[test]
