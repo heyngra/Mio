@@ -38,6 +38,7 @@ pub struct BrowserState {
     pub untouched: bool,
     pub extra: usize,
     pub loading: bool,
+    pub slow: bool,
     want: Option<PathBuf>,
     left: Option<PathBuf>,
     on_tool: bool,
@@ -56,6 +57,7 @@ impl BrowserState {
             untouched: false,
             extra: 0,
             loading: false,
+            slow: false,
             want: None,
             left: None,
             on_tool: false,
@@ -128,9 +130,14 @@ impl BrowserState {
         self.entries.clear();
         self.error = None;
         self.loading = true;
+        self.slow = false;
         self.want = Some(dir.clone());
         self.location = Location::Dir(dir);
         self.nav = ListNav::new(self.row_count());
+    }
+
+    pub fn shows_loading(&self) -> bool {
+        self.loading && self.slow
     }
 
     pub fn take_want(&mut self) -> Option<PathBuf> {

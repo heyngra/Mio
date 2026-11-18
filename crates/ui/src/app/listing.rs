@@ -5,7 +5,7 @@ use std::time::Duration;
 use mio_sources::local::{self, DirEntry};
 use mio_sources::net::{Net, Share};
 
-use super::{App, post};
+use super::{App, post, with_app};
 use crate::browser::BrowserState;
 
 const QUICK: Duration = Duration::from_millis(60);
@@ -43,11 +43,29 @@ impl App {
         std::thread::spawn(move || {
             let _ = tx.send(local::list_dir(&path).map_err(|e| e.to_string()));
         });
-        match rx.recv_timeout(QUICK) {
-            Ok(result) => self.listing_done(lister, dir, result),
-            Err(_) => {
-                std::thread::spawn(move || supervise(rx, share, lister, dir));
-            }
+        std::thread::spawn(move || supervise(rx, share, lister, dir));
+        self.files
+            .slow_timer
+            .start(slint::TimerMode::SingleShot, QUICK, || {
+                with_app(|app| {
+                    app.listing_slow(Lister::Files);
+                    app.listing_slow(Lister::Subtitles);
+                });
+            });
+    }
+
+    fn listing_slow(&mut self, lister: Lister) {
+        let browser = match lister {
+            Lister::Files => self.browser.as_mut(),
+            Lister::Subtitles => self.view.sub_files.as_mut(),
+        };
+        let Some(browser) = browser.filter(|b| b.loading && !b.slow) else {
+            return;
+        };
+        browser.slow = true;
+        match lister {
+            Lister::Files => self.sync_files(),
+            Lister::Subtitles => self.subtitle_files_moved(),
         }
     }
 

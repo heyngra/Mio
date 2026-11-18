@@ -15,6 +15,7 @@ use std::time::Duration;
 pub(in crate::app) struct FilesUi {
     pub(in crate::app) info: std::collections::HashMap<PathBuf, mio_player::MediaInfo>,
     pub(in crate::app) probed_dir: std::cell::RefCell<Option<PathBuf>>,
+    pub(in crate::app) slow_timer: slint::Timer,
     pub(in crate::app) details_timer: slint::Timer,
     pub(in crate::app) stick_usage: Option<(u64, Option<f32>)>,
     pub(in crate::app) places_cache: Option<Vec<Place>>,
@@ -28,6 +29,7 @@ impl FilesUi {
         Self {
             info: Default::default(),
             probed_dir: Default::default(),
+            slow_timer: Default::default(),
             details_timer: slint::Timer::default(),
             stick_usage: None,
             places_cache: None,
@@ -126,7 +128,30 @@ impl App {
             places: browser.location == Location::Places,
             picking: browser.picking(),
             tool: tool.is_some(),
-            loading: browser.loading,
+            loading: browser.shows_loading(),
+        });
+    }
+
+    fn sync_files_selection(&self) {
+        let Some(ui) = self.ui() else { return };
+        let Some(browser) = &self.browser else { return };
+        let b = ui.global::<Browse>();
+        let files = b.get_files();
+        let tool = browser.tool();
+        if browser.location == Location::Places {
+            for i in 0..files.drives.row_count() {
+                let on = tool.is_none() && i == browser.nav.index();
+                if let Some(mut card) = files.drives.row_data(i)
+                    && card.on != on
+                {
+                    card.on = on;
+                    files.drives.set_row_data(i, card);
+                }
+            }
+        }
+        b.set_files(FilesData {
+            selected: tool.map_or(browser.nav.index() as i32, |_| -1),
+            ..files
         });
     }
 
@@ -254,8 +279,13 @@ impl App {
             .as_ref()
             .is_some_and(|b| b.location == Location::Places);
         if let Some(browser) = &mut self.browser {
+            let before = (browser.location.clone(), browser.tool());
             if browser.step(input) {
-                self.sync_files();
+                if (browser.location.clone(), browser.tool()) == before {
+                    self.sync_files_selection();
+                } else {
+                    self.sync_files();
+                }
                 return None;
             }
             if let Some(tool) = browser.tool() {

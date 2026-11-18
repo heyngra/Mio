@@ -172,9 +172,9 @@ impl App {
                 if let Some((name, _)) = browser.crumbs().pop() {
                     heading = name;
                 }
-                if browser.loading {
+                if browser.shows_loading() {
                     note = "Loading".to_string();
-                } else if browser.entries.is_empty() {
+                } else if !browser.loading && browser.entries.is_empty() {
                     note = "No subtitles here".to_string();
                 }
             }
