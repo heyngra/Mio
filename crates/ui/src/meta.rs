@@ -33,6 +33,7 @@ pub struct Meta {
     art: RefCell<ArtCache>,
     tokens: Cell<u64>,
     full_asked: RefCell<HashSet<i64>>,
+    missing: HashSet<i64>,
     overrides: HashMap<String, Choice>,
     recommended: HashMap<i64, Vec<Arc<Show>>>,
     recommended_asked: RefCell<HashSet<i64>>,
@@ -142,6 +143,7 @@ impl Meta {
         }
         self.asked.clear();
         self.full_asked.borrow_mut().clear();
+        self.missing.clear();
         self.art
             .borrow_mut()
             .failed
@@ -197,9 +199,15 @@ impl Meta {
                 }
                 changed
             }
+            Event::Missing(ids) => {
+                let before = self.missing.len();
+                self.missing.extend(ids);
+                self.missing.len() != before
+            }
             Event::Updated(show) => {
                 if show.full {
                     self.full_asked.borrow_mut().remove(&show.id);
+                    self.missing.remove(&show.id);
                 }
                 self.keep(show)
             }
@@ -235,6 +243,10 @@ impl Meta {
         };
         self.shows.insert(merged.id, merged);
         true
+    }
+
+    pub fn missing(&self, id: i64) -> bool {
+        self.missing.contains(&id)
     }
 
     pub fn by_id(&self, id: i64) -> Option<&Show> {
@@ -972,6 +984,21 @@ mod tests {
         assert_eq!(meta.full_asked.borrow().len(), 1);
         assert!(meta.owns_key(&library.series[0], "show#2"));
         assert!(!meta.owns_key(&library.series[0], "other#1"));
+    }
+
+    #[test]
+    fn a_show_that_could_not_load_is_missing_until_it_arrives_or_a_retry() {
+        let library = library();
+        let mut meta = Meta::default();
+        assert!(meta.apply(Event::Missing(vec![-5, 7])));
+        assert!(!meta.apply(Event::Missing(vec![-5])));
+        assert!(meta.missing(-5));
+        let mut full = (*show(7, "Seven")).clone();
+        full.full = true;
+        meta.apply(Event::Updated(Arc::new(full)));
+        assert!(!meta.missing(7));
+        meta.retry(&library);
+        assert!(!meta.missing(-5));
     }
 
     #[test]

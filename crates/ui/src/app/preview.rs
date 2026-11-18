@@ -248,13 +248,47 @@ impl App {
         ))
     }
 
-    pub(super) fn tab_note(&self, tab: usize, show: Option<&Show>, listed: usize) -> &'static str {
+    fn stand_in(&self, id: i64) -> Option<Show> {
+        if !self.meta.data.missing(id) {
+            return None;
+        }
+        let entry = self.accounts.lists.values().find_map(|l| l.get(id))?;
+        let title = super::listhome::list_title(entry);
+        Some(Show {
+            id,
+            id_mal: entry.mal.or((id < 0).then_some(-id)),
+            romaji: title.clone(),
+            english: title.clone(),
+            native: title,
+            format: entry.format.clone().unwrap_or_default(),
+            status: if entry.episodes.is_some() {
+                "FINISHED".into()
+            } else {
+                String::new()
+            },
+            episodes: entry.episodes,
+            cover: entry.cover.clone(),
+            ..Show::default()
+        })
+    }
+
+    pub(super) fn tab_note(
+        &self,
+        tab: usize,
+        id: i64,
+        show: Option<&Show>,
+        listed: usize,
+    ) -> &'static str {
+        let missing = |id: i64| self.meta.data.missing(id);
         match show {
             None if self.meta.offline => "You're offline",
+            None if missing(id) => "Details unavailable",
             None => "Loading...",
             Some(s) if listed == 0 && !s.full => {
                 if self.meta.offline {
                     "You're offline"
+                } else if missing(s.id) {
+                    "Details unavailable"
                 } else {
                     "Loading..."
                 }
@@ -295,6 +329,8 @@ impl App {
         let Some(ui) = self.ui() else { return };
         let Some(preview) = &self.preview else { return };
         let show = self.meta.data.full(preview.id);
+        let stand_in = show.is_none().then(|| self.stand_in(preview.id)).flatten();
+        let show = stand_in.as_ref().or(show);
         let title = show.map_or("", Show::title).to_string();
         let banner = show.map_or_else(Image::default, |s| {
             self.meta.data.image(&s.banner, ArtKind::Banner)
@@ -376,7 +412,7 @@ impl App {
         } else {
             len
         };
-        let note = self.tab_note(preview.tab, show, listed);
+        let note = self.tab_note(preview.tab, preview.id, show, listed);
         let data = self.series_view(SeriesParts {
             show,
             title: &title,

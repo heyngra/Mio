@@ -127,12 +127,38 @@ impl App {
             .map_or_else(|| episode_number(episode, at), |n| n.to_string())
     }
 
+    fn series_start(&self) -> Option<usize> {
+        let state = self.series.as_ref()?;
+        let series = self.library.series.get(state.index)?;
+        let all_watched = !state.states.is_empty()
+            && state
+                .states
+                .iter()
+                .all(|s| matches!(s, ResumeState::Watched));
+        if !all_watched {
+            return Some(state.current());
+        }
+        Some(
+            state
+                .rows
+                .iter()
+                .position(|row| match row {
+                    Row::Local(at) => self
+                        .row_number(series, *at)
+                        .chars()
+                        .all(|c| c.is_ascii_digit()),
+                    Row::Remote { .. } => true,
+                })
+                .unwrap_or(0),
+        )
+    }
+
     pub(super) fn series_data(&self) -> Option<SeriesData> {
         let state = self.series.as_ref()?;
         let series = self.library.series.get(state.index)?;
         let total = series.episodes.len();
         let watched = state.watched();
-        let current = state.current();
+        let current = self.series_start()?;
         let (first, last) = state.page();
         let show = self.meta.data.series(series);
         let banner = show.map_or_else(Image::default, |s| {
@@ -154,16 +180,17 @@ impl App {
         self.ask_series_details(series);
         let episodes: Vec<EpisodeData> = (first..last)
             .map(|i| {
-                let (quality, audio) = match state.rows[i] {
-                    Row::Local(at) => self
-                        .files
-                        .info
-                        .get(&series.episodes[at].file.path)
-                        .map_or_else(Default::default, |info| {
-                            (quality_tag(info), languages_tag(info))
-                        }),
-                    _ => Default::default(),
+                let probed = match state.rows[i] {
+                    Row::Local(at) => self.files.info.get(&series.episodes[at].file.path),
+                    _ => None,
                 };
+                let (quality, audio) = probed.map_or_else(Default::default, |info| {
+                    (quality_tag(info), languages_tag(info))
+                });
+                let file_minutes = probed
+                    .and_then(|info| info.duration)
+                    .filter(|d| *d > 0.0)
+                    .map(|d| (d / 60.0).round().max(1.0) as u32);
                 let (number, season_show, info) = match state.rows[i] {
                     Row::Local(at) => {
                         let episode = &series.episodes[at];
@@ -187,8 +214,8 @@ impl App {
                     }
                 };
                 let movie = season_show.filter(|s| s.is_movie());
-                let minutes = info
-                    .and_then(|e| e.minutes)
+                let minutes = file_minutes
+                    .or(info.and_then(|e| e.minutes))
                     .or(season_show.and_then(|s| s.duration))
                     .map_or_else(SharedString::new, |m| format!("{m} min").into());
                 EpisodeData {
@@ -243,6 +270,14 @@ impl App {
                 cover,
                 facts,
                 primary: match state.rows.get(current) {
+                    _ if !state.states.is_empty()
+                        && state
+                            .states
+                            .iter()
+                            .all(|s| matches!(s, ResumeState::Watched)) =>
+                    {
+                        SharedString::from("Watch again")
+                    }
                     None => SharedString::from("Continue"),
                     Some(Row::Local(at)) => {
                         let number = self.row_number(series, *at);
@@ -278,10 +313,11 @@ impl App {
                 note: match state.tab {
                     1 => self.tab_note(
                         1,
+                        0,
                         show,
                         show.map_or(0, |s| self.related_rows(s).iter().sum()),
                     ),
-                    2 => self.tab_note(2, show, show.map_or(0, |s| s.characters.len())),
+                    2 => self.tab_note(2, 0, show, show.map_or(0, |s| s.characters.len())),
                     _ => "",
                 }
                 .into(),
@@ -657,6 +693,7 @@ impl App {
         if self.ignore_input || self.screen != Screen::Series {
             return;
         }
+        let start = self.series_start().unwrap_or(0);
         let Some(state) = self.series.as_mut() else {
             return;
         };
@@ -666,8 +703,7 @@ impl App {
         state.action = index;
         match index {
             0 => {
-                let current = state.current();
-                state.jump_to(current);
+                state.jump_to(start);
                 let action = state.activate(state.local(), series);
                 self.after_action(action);
             }

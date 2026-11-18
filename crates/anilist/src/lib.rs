@@ -132,6 +132,7 @@ pub enum Event {
     Failed {
         token: u64,
     },
+    Missing(Vec<i64>),
     Recommended {
         id: i64,
         shows: Vec<Arc<Show>>,
@@ -940,6 +941,7 @@ impl Worker {
             Vec::new()
         };
         let http = self.http.clone();
+        let mut got = HashSet::new();
         let ready = std::thread::scope(|scope| {
             let asked: Vec<_> = early
                 .iter()
@@ -957,6 +959,7 @@ impl Worker {
                     Ok(shows) => {
                         for show in shows {
                             let show = self.keep_details(show);
+                            got.insert(show.id);
                             if episodes_stale(&show, now) {
                                 episodes.push(show.clone());
                             }
@@ -974,7 +977,17 @@ impl Worker {
                 .map(|(id, handle)| (id, joined(handle)))
                 .collect();
             outcome.map(|()| ready)
-        })?;
+        });
+        let answered = ready.is_ok();
+        let missing: Vec<i64> = ids
+            .iter()
+            .copied()
+            .filter(|id| !got.contains(id) && (answered || *id < 0))
+            .collect();
+        if !missing.is_empty() {
+            (self.deliver)(Event::Missing(missing));
+        }
+        let ready = ready?;
         episodes.sort_by_key(|show| order.iter().position(|id| *id == show.id));
         self.many_episodes(episodes, now, ready)
     }
