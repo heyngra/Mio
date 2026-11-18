@@ -649,7 +649,11 @@ impl App {
             }
             bitlockerui::unlock_remembered(&keys);
             let places = drives::places();
-            let usage = data_dir.as_deref().map(drives::saved_data_usage);
+            let usage = data_dir
+                .as_deref()
+                .and_then(mio_system::machine::space)
+                .filter(|s| s.total > 0)
+                .map(|s| (s.free, Some(1.0 - s.free as f32 / s.total as f32)));
             post(move |app| {
                 app.files.stick_usage = usage;
                 app.finish_mount(generation, places);
@@ -705,6 +709,30 @@ impl App {
 
     fn find_series(&self, path: &Path) -> Option<usize> {
         self.library.series_of(&MediaKey::from_path(path))
+    }
+
+    fn dedupe_continue(&mut self) {
+        let keys: Vec<Option<(bool, i64)>> = self
+            .home
+            .continue_cells()
+            .iter()
+            .map(|cell| match cell {
+                crate::home::Cell::Continue { record, series } => record
+                    .key
+                    .parse_al()
+                    .map(|(show, _)| show)
+                    .or_else(|| self.list_show_of(record).map(|(show, _)| show))
+                    .or_else(|| {
+                        let series = self.library.series.get((*series)?)?;
+                        self.meta.data.series(series).map(|show| show.id)
+                    })
+                    .map(|show| (true, show))
+                    .or(series.map(|i| (false, i as i64))),
+                crate::home::Cell::NextUp { show, .. } => Some((true, *show)),
+                _ => None,
+            })
+            .collect();
+        self.home.dedupe_continue(&keys);
     }
 
     fn rebuild_home(&mut self) {
@@ -777,6 +805,7 @@ impl App {
                     .map_or(0, |(_, _, at)| *at),
                 _ => 0,
             });
+            self.dedupe_continue();
             self.announce_new_episodes();
             self.home.drop_shelf(crate::home::ShelfKind::NewEpisodes);
             if let Some(shelf) = self.new_episodes_shelf() {
@@ -793,6 +822,7 @@ impl App {
             }
         } else {
             self.home.add_next_up(next);
+            self.dedupe_continue();
             if let Some(shelf) = self.airing_shelf() {
                 self.home.add_shelf(shelf);
             }

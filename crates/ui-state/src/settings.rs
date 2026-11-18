@@ -82,6 +82,7 @@ mod tests {
         memory: String::new(),
         graphics: String::new(),
         stick: None,
+        stick_other: String::new(),
         saved: String::new(),
         cache: String::new(),
     };
@@ -938,6 +939,7 @@ mod tests {
         state.select_category(8);
         let info = SystemInfo {
             stick: Some(("3.1 GB free of 7.2 GB".into(), 0.57)),
+            stick_other: "Other data 71.0 MB".into(),
             saved: "42.0 MB".into(),
             cache: "38.5 MB".into(),
             ..SystemInfo::default()
@@ -950,6 +952,7 @@ mod tests {
         let rows = &page.groups[0].rows;
         assert_eq!(rows[0].value, "3.1 GB free of 7.2 GB");
         assert_eq!(rows[0].bar, Some(0.57));
+        assert_eq!(rows[0].sub, "Other data 71.0 MB");
         assert!(
             rows.iter()
                 .any(|r| r.title == "Saved data" && r.value == "42.0 MB")
@@ -1093,6 +1096,12 @@ mod tests {
         assert_eq!(state.adjust(i, -1, &mut prefs), Adjusted::Brightness(-10));
         let i = at(&mut state, Item::Folders, &[]);
         assert_eq!(state.adjust(i, 1, &mut prefs), Adjusted::Nothing);
+        prefs.aniskip = true;
+        let i = at(&mut state, Item::AniSkip, &[]);
+        assert_eq!(state.adjust(i, -1, &mut prefs), Adjusted::Prefs);
+        assert!(!prefs.aniskip);
+        assert_eq!(state.adjust(i, 1, &mut prefs), Adjusted::Prefs);
+        assert!(prefs.aniskip);
     }
 
     #[test]

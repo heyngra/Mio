@@ -1016,6 +1016,7 @@ impl SettingsState {
                     .as_ref()
                     .map_or_else(String::new, |s| s.0.clone()),
                 bar: view.system.stick.as_ref().map(|s| s.1),
+                sub: view.system.stick_other.clone(),
                 ..row
             },
             Item::ClearCache => PageRow {

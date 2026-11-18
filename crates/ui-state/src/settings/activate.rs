@@ -272,6 +272,40 @@ impl SettingsState {
                 prefs.update_download = delta > 0;
                 Adjusted::Prefs
             }
+            Some(Item::TitleLanguage) => {
+                prefs.titles = crate::prefs::cycle(
+                    &mio_anilist::TitleLanguage::ALL,
+                    mio_anilist::TitleLanguage::ALL
+                        .iter()
+                        .position(|t| *t == prefs.titles)
+                        .unwrap_or(0),
+                    delta,
+                );
+                Adjusted::Prefs
+            }
+            Some(
+                item @ (Item::DimIdle
+                | Item::AudioEvener
+                | Item::AniSkip
+                | Item::GuessChapters
+                | Item::KeepStyling
+                | Item::LowBatteryThumbs
+                | Item::AutoSkip
+                | Item::AutoplayNext),
+            ) => {
+                let on = delta > 0;
+                match item {
+                    Item::DimIdle => prefs.dim_idle = on,
+                    Item::AudioEvener => prefs.evener = on,
+                    Item::AniSkip => prefs.aniskip = on,
+                    Item::GuessChapters => prefs.guess_chapters = on,
+                    Item::KeepStyling => prefs.sub_keep_styling = on,
+                    Item::LowBatteryThumbs => prefs.thumbs_on_low_battery = on,
+                    Item::AutoSkip => prefs.auto_skip = on,
+                    _ => prefs.autoplay_next = on,
+                }
+                Adjusted::Prefs
+            }
             Some(Item::DevButtons) => Adjusted::Device(DevicePick::Buttons, delta),
             Some(Item::DevButton(i)) => Adjusted::Device(DevicePick::Button(*i), delta),
             Some(Item::DevDelay) => Adjusted::Device(DevicePick::Delay, delta),

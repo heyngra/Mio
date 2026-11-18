@@ -462,21 +462,29 @@ fn read_system_info(
     use mio_system::machine;
     use mio_util::fmt::human_size;
     let m = machine::machine();
+    let space = stick.and_then(machine::space).filter(|s| s.total > 0);
+    let saved = data.map(|d| machine::dir_size(d, ""));
+    let other = space
+        .map(|s| s.total - s.free)
+        .zip(saved)
+        .map_or(0, |(used, saved)| used.saturating_sub(saved));
     crate::settings::SystemInfo {
         model: m.model.unwrap_or_default(),
         processor: m.processor.unwrap_or_default(),
         memory: m.memory.map_or_else(String::new, human_size),
         graphics: m.graphics.unwrap_or_default(),
-        stick: stick
-            .and_then(machine::space)
-            .filter(|s| s.total > 0)
-            .map(|s| {
-                (
-                    format!("{} free of {}", human_size(s.free), human_size(s.total)),
-                    1.0 - s.free as f32 / s.total as f32,
-                )
-            }),
-        saved: data.map_or_else(String::new, |d| human_size(machine::dir_size(d, ""))),
+        stick_other: if other >= 1 << 20 {
+            format!("Other data {}", human_size(other))
+        } else {
+            String::new()
+        },
+        stick: space.map(|s| {
+            (
+                format!("{} free of {}", human_size(s.free), human_size(s.total)),
+                1.0 - s.free as f32 / s.total as f32,
+            )
+        }),
+        saved: saved.map_or_else(String::new, human_size),
         cache: data.map_or_else(String::new, |d| {
             human_size(machine::dir_size(&d.join("cache"), "al-"))
         }),

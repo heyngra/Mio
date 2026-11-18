@@ -108,30 +108,6 @@ pub fn places() -> Vec<Place> {
     out
 }
 
-fn folder_bytes(dir: &Path) -> u64 {
-    let Ok(read) = std::fs::read_dir(dir) else {
-        return 0;
-    };
-    read.flatten()
-        .map(|entry| match entry.metadata() {
-            Ok(meta) if meta.is_dir() => folder_bytes(&entry.path()),
-            Ok(meta) => meta.len(),
-            Err(_) => 0,
-        })
-        .sum()
-}
-
-pub fn saved_data_usage(dir: &Path) -> (u64, Option<f32>) {
-    let used = folder_bytes(dir);
-    #[cfg(target_os = "linux")]
-    let share = linux::free_space(dir)
-        .filter(|(size, _)| *size > 0)
-        .map(|(size, _)| (used as f32 / size as f32).clamp(0.0, 1.0));
-    #[cfg(not(target_os = "linux"))]
-    let share = None;
-    (used, share)
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnlockError {
     WrongKey,

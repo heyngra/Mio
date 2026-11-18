@@ -444,8 +444,52 @@ impl HomeState {
             .zip(std::mem::take(&mut shelf.cards))
             .collect();
         pairs.sort_by_key(|(cell, _)| std::cmp::Reverse(stamp(cell)));
-        pairs.truncate(CONTINUE_LIMIT);
         (shelf.cells, shelf.cards) = pairs.into_iter().unzip();
+    }
+
+    pub fn continue_cells(&self) -> &[Cell] {
+        self.shelves
+            .iter()
+            .find(|s| s.kind == ShelfKind::Continue)
+            .map_or(&[], |s| s.cells.as_slice())
+    }
+
+    pub fn dedupe_continue<K: PartialEq>(&mut self, keys: &[Option<K>]) {
+        let Some(at) = self
+            .shelves
+            .iter()
+            .position(|s| s.kind == ShelfKind::Continue)
+        else {
+            return;
+        };
+        let (row, col) = (self.nav.row(), self.nav.col());
+        let shelf_row = at + usize::from(self.hero.is_some());
+        let shelf = &mut self.shelves[at];
+        let focused = (row == shelf_row)
+            .then(|| shelf.cells.get(col).cloned())
+            .flatten();
+        let mut seen: Vec<&K> = Vec::new();
+        let pairs: Vec<(Cell, Card)> = std::mem::take(&mut shelf.cells)
+            .into_iter()
+            .zip(std::mem::take(&mut shelf.cards))
+            .zip(keys.iter().map(Some).chain(std::iter::repeat(None)))
+            .filter(|(_, key)| match key.and_then(Option::as_ref) {
+                Some(k) if seen.contains(&k) => false,
+                Some(k) => {
+                    seen.push(k);
+                    true
+                }
+                None => true,
+            })
+            .map(|(pair, _)| pair)
+            .take(CONTINUE_LIMIT)
+            .collect();
+        (shelf.cells, shelf.cards) = pairs.into_iter().unzip();
+        let col = focused
+            .and_then(|cell| shelf.cells.iter().position(|c| *c == cell))
+            .unwrap_or(col);
+        self.nav = self.grid();
+        self.nav.select(row, col);
     }
 
     pub fn push_shelf(&mut self, shelf: Shelf) {
@@ -486,9 +530,8 @@ impl HomeState {
             Some(at) => {
                 let (row, col) = (self.nav.row(), self.nav.col());
                 let shelf = &mut self.shelves[at];
-                let room = CONTINUE_LIMIT.saturating_sub(shelf.cells.len());
-                shelf.cells.extend(cells.into_iter().take(room));
-                shelf.cards.extend(cards.into_iter().take(room));
+                shelf.cells.extend(cells);
+                shelf.cards.extend(cards);
                 self.nav = self.grid();
                 self.nav.select(row, col);
             }
@@ -1075,5 +1118,57 @@ mod tests {
                 auto: true
             })
         );
+    }
+
+    #[test]
+    fn continue_keeps_one_card_per_show() {
+        let up = |show| NextUp {
+            file: None,
+            at: 0,
+            show,
+            episode: 5,
+            title: "Show".into(),
+            name: String::new(),
+        };
+        let mut state = HomeState::build(
+            &[streamed(9, 5, 600.0)],
+            &Library::default(),
+            &[],
+            None,
+            Vec::new(),
+            |_| false,
+        );
+        state.add_next_up(vec![up(9), up(7)]);
+        assert_eq!(state.continue_cells().len(), 3);
+        state.dedupe_continue(&[Some(9), Some(9), Some(7)]);
+        let cells = state.continue_cells();
+        assert_eq!(cells.len(), 2);
+        assert!(matches!(cells[0], Cell::Continue { .. }));
+        assert!(matches!(cells[1], Cell::NextUp { show: 7, .. }));
+        assert_eq!(state.shelves[0].cards.len(), 2);
+    }
+
+    #[test]
+    fn duplicates_do_not_use_up_the_continue_room_and_focus_stays_on_its_card() {
+        let up = |show| NextUp {
+            file: None,
+            at: 0,
+            show,
+            episode: 5,
+            title: "Show".into(),
+            name: String::new(),
+        };
+        let mut state = build(&[], &Library::default());
+        let shows: Vec<i64> = (0..20).collect();
+        state.add_next_up(shows.iter().map(|s| up(*s)).collect());
+        assert_eq!(state.continue_cells().len(), 20);
+        let row = usize::from(state.hero.is_some());
+        state.nav.select(row, 6);
+        let keys: Vec<Option<i64>> = shows.iter().map(|s| Some(if *s < 4 { 0 } else { *s })).collect();
+        state.dedupe_continue(&keys);
+        let cells = state.continue_cells();
+        assert_eq!(cells.len(), CONTINUE_LIMIT);
+        assert_eq!(state.nav.col(), 3);
+        assert!(matches!(cells[state.nav.col()], Cell::NextUp { show: 6, .. }));
     }
 }

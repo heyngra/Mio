@@ -277,6 +277,7 @@ pub struct SystemInfo {
     pub memory: String,
     pub graphics: String,
     pub stick: Option<(String, f32)>,
+    pub stick_other: String,
     pub saved: String,
     pub cache: String,
 }

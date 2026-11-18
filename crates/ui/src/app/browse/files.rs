@@ -155,12 +155,12 @@ impl App {
         if !self.data.on_stick() {
             return None;
         }
-        let (used, share) = self.files.stick_usage.unwrap_or((0, None));
+        let (free, share) = self.files.stick_usage.unwrap_or((0, None));
         let saving = self.data.saving();
         Some(DriveData {
             name: "Mio stick".into(),
-            subtitle: if used > 0 {
-                format!("{} used", human_size(used)).into()
+            subtitle: if share.is_some() {
+                format!("{} free", human_size(free)).into()
             } else {
                 "Settings and history".into()
             },
