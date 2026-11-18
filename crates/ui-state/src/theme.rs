@@ -221,8 +221,12 @@ pub fn auto_scale(width_px: i32, height_px: i32, width_mm: i32, height_mm: i32) 
         1.0
     };
     scale = (((scale + 0.01) * 4.0).floor() / 4.0).clamp(1.0, 3.0);
-    let max_for_height = (f64::from(height_px) / 720.0 * 4.0).floor() / 4.0;
-    scale.min(max_for_height.max(1.0)) as f32
+    (scale as f32).min(max_scale(height_px))
+}
+
+pub fn max_scale(height_px: i32) -> f32 {
+    let max_for_height = (f64::from(height_px.max(0)) / 720.0 * 4.0).floor() / 4.0;
+    max_for_height.max(1.0) as f32
 }
 
 pub fn load_scale_override(store: &dyn Store) -> Option<f32> {

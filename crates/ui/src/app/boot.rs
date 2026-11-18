@@ -45,6 +45,7 @@ use std::time::Duration;
 pub struct ScaleState {
     pick: AtomicU32,
     auto: AtomicU32,
+    cap: AtomicU32,
     from_env: bool,
 }
 
@@ -53,8 +54,13 @@ impl ScaleState {
         Self {
             pick: AtomicU32::new(pick.map_or(0, f32::to_bits)),
             auto: AtomicU32::new(0),
+            cap: AtomicU32::new(0),
             from_env,
         }
+    }
+
+    pub(super) fn set_cap(&self, cap: f32) {
+        self.cap.store(cap.to_bits(), Ordering::Release);
     }
 
     pub(super) fn env_forced(&self) -> bool {
@@ -72,10 +78,16 @@ impl ScaleState {
 
     pub(super) fn effective(&self) -> f32 {
         let load = |a: &AtomicU32| f32::from_bits(a.load(Ordering::Acquire));
-        [load(&self.pick), load(&self.auto)]
-            .into_iter()
-            .find(|v| *v >= 1.0)
-            .unwrap_or(1.0)
+        let pick = load(&self.pick);
+        let cap = load(&self.cap);
+        if pick >= 1.0 {
+            return if cap >= 1.0 && !self.from_env {
+                pick.min(cap)
+            } else {
+                pick
+            };
+        }
+        Some(load(&self.auto)).filter(|v| *v >= 1.0).unwrap_or(1.0)
     }
 }
 
@@ -370,6 +382,7 @@ pub(super) fn watch_refresh_rate(
                     shared.store(hz.to_bits(), Ordering::Release);
                 },
                 move |panel| {
+                    scale.set_cap(theme::max_scale(panel.height_px));
                     scale.set_auto(theme::auto_scale(
                         panel.width_px,
                         panel.height_px,

@@ -153,6 +153,11 @@ pub const SCALES: [Option<f32>; 5] = [None, Some(1.0), Some(1.25), Some(1.5), So
 pub(super) fn scale_text(pick: Option<f32>, now: f32) -> String {
     match pick {
         None => format!("Auto ({}%)", (now * 100.0).round() as i32),
+        Some(v) if now < v - 0.01 => format!(
+            "{}% (max {}%)",
+            (v * 100.0).round() as i32,
+            (now * 100.0).round() as i32
+        ),
         Some(v) => format!("{}%", (v * 100.0).round() as i32),
     }
 }
