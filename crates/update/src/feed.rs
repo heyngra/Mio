@@ -144,6 +144,19 @@ pub fn is_newer(candidate: &str, running: &str) -> bool {
 }
 
 pub fn reason(error: &anyhow::Error) -> String {
+    let refused = error.chain().any(|cause| {
+        let io_refused = |e: &std::io::Error| e.kind() == std::io::ErrorKind::ConnectionRefused;
+        match cause.downcast_ref::<ureq::Error>() {
+            Some(ureq::Error::ConnectionFailed | ureq::Error::Timeout(ureq::Timeout::Connect)) => {
+                true
+            }
+            Some(ureq::Error::Io(e)) => io_refused(e),
+            _ => cause.downcast_ref::<std::io::Error>().is_some_and(io_refused),
+        }
+    });
+    if refused {
+        return "Update server not reachable".into();
+    }
     let offline = error.chain().any(|cause| {
         cause
             .downcast_ref::<ureq::Error>()
@@ -230,6 +243,14 @@ mod tests {
     fn errors_read_as_a_short_reason() {
         let offline = anyhow::Error::from(ureq::Error::HostNotFound).context("cannot reach x");
         assert_eq!(reason(&offline), "No connection");
+        let refused = anyhow::Error::from(ureq::Error::ConnectionFailed).context("cannot reach x");
+        assert_eq!(reason(&refused), "Update server not reachable");
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/feed", closed.local_addr().unwrap());
+        drop(closed);
+        let real = ureq::get(&url).call().unwrap_err();
+        let real = anyhow::Error::from(real).context("cannot reach x");
+        assert_eq!(reason(&real), "Update server not reachable");
         assert_eq!(
             reason(&anyhow::anyhow!("the release has no root.img")),
             "The release has no root.img"

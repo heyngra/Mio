@@ -199,8 +199,13 @@ impl Updater {
     }
 
     pub fn set_running(&mut self, running: Option<String>) {
-        if let Some(running) = running {
+        if let Some(running) = running
+            && running != self.running
+        {
             self.running = running;
+            if matches!(self.phase, Phase::Failed(_)) && self.release.is_some() && !self.offered() {
+                self.phase = Phase::UpToDate;
+            }
         }
         self.reconcile();
     }
@@ -216,7 +221,7 @@ impl Updater {
             return;
         }
         self.stage = None;
-        if self.release.is_some() && !self.phase.busy() {
+        if self.release.is_some() && !self.phase.busy() && !matches!(self.phase, Phase::Failed(_)) {
             self.phase = Phase::UpToDate;
         }
     }
@@ -774,6 +779,31 @@ mod tests {
         let hung = up.begin_check(start + CHECK_LIMIT * 2).unwrap();
         let next = up.begin_check(start + CHECK_LIMIT * 3).unwrap();
         assert!(next > hung && !up.awaits(hung));
+    }
+
+    #[test]
+    fn a_first_failed_check_stays_failed_when_the_running_version_changes() {
+        let mut up = Updater::restore("0.0.3".into(), None);
+        up.begin_check(Instant::now());
+        up.checked(Err("Offline".into()), true);
+        up.set_running(Some("0.0.4-dev".into()));
+        assert_eq!(up.phase, Phase::Failed("Offline".into()));
+    }
+
+    #[test]
+    fn a_failed_check_after_an_up_to_date_one_stays_failed_when_the_slots_are_read() {
+        let mut up = Updater::restore("0.0.3".into(), None);
+        up.set_boot(Boot::Settled, true);
+        up.checked(Ok(release_of("0.0.3")), true);
+        assert_eq!(up.phase, Phase::UpToDate);
+        up.begin_check(Instant::now());
+        up.checked(Err("The release has no manifest.sig".into()), true);
+        up.set_running(Some("0.0.3".into()));
+        up.set_boot(Boot::Settled, true);
+        assert_eq!(
+            up.phase,
+            Phase::Failed("The release has no manifest.sig".into())
+        );
     }
 
     #[test]

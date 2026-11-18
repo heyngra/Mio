@@ -20,6 +20,11 @@ const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 const SLOTS_FRESH: Duration = Duration::from_secs(5);
 const ROLL_BACK: &str = "update-roll-back";
 const READY: &str = "update-ready";
+const RETRY_AFTER: [Duration; 3] = [
+    Duration::from_secs(2 * 60),
+    Duration::from_secs(10 * 60),
+    Duration::from_secs(30 * 60),
+];
 
 #[derive(Default)]
 pub(super) struct Releases {
@@ -31,6 +36,8 @@ pub(super) struct Releases {
     stop: Arc<AtomicBool>,
     daily: Timer,
     check_timer: Timer,
+    retry: Timer,
+    retries: usize,
     updatable: bool,
     previous: Option<String>,
     slots_read: Option<Instant>,
@@ -96,6 +103,28 @@ impl App {
         }
     }
 
+    fn retry_release_check(&mut self) {
+        if self.prefs.update_check && !self.releases_downloading() {
+            self.run_release_check();
+        }
+    }
+
+    fn schedule_release_retry(&mut self, failed: bool) {
+        let r = &mut self.releases;
+        if !failed {
+            r.retries = 0;
+            r.retry.stop();
+            return;
+        }
+        let Some(&wait) = RETRY_AFTER.get(r.retries) else {
+            return;
+        };
+        r.retries += 1;
+        r.retry.start(TimerMode::SingleShot, wait, || {
+            with_app(App::retry_release_check);
+        });
+    }
+
     pub(super) fn set_slots(&mut self, slots: mio_update::Slots) {
         let setting = self.store.setting(PREVIOUS_SETTING).ok().flatten();
         self.releases.previous = slots
@@ -141,6 +170,12 @@ impl App {
     }
 
     pub(super) fn check_release(&mut self) {
+        self.releases.retries = 0;
+        self.releases.retry.stop();
+        self.run_release_check();
+    }
+
+    fn run_release_check(&mut self) {
         let feed = GitHub::new(self.feed_setting().as_deref());
         let r = &mut self.releases;
         if !r.updatable {
@@ -164,6 +199,7 @@ impl App {
         if self.releases.up.check_overdue(id) {
             eprintln!("mio: cannot check for updates: {NO_ANSWER}");
             self.releases.checked = Some(Instant::now());
+            self.schedule_release_retry(true);
             self.refresh_releases();
         }
     }
@@ -177,6 +213,7 @@ impl App {
         if let Err(e) = &result {
             eprintln!("mio: cannot check for updates: {e}");
         }
+        self.schedule_release_retry(result.is_err());
         let auto = self.prefs.update_download;
         self.step(|up| up.checked(result, auto));
         if !self.releases_downloading() {
