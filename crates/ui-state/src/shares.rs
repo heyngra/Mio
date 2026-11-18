@@ -110,7 +110,7 @@ impl Shares {
     }
 
     pub fn connecting(&mut self, id: &str) -> Option<Share> {
-        let entry = self.get_mut(id)?;
+        let entry = self.get_mut(id).filter(|e| e.link != Link::Connecting)?;
         entry.link = Link::Connecting;
         Some(entry.share.clone())
     }
@@ -541,6 +541,16 @@ mod tests {
         forgotten.remove("kept");
         forgotten.save(&*store);
         assert!(Shares::load(&*store).entries.is_empty());
+    }
+
+    #[test]
+    fn a_share_that_is_connecting_is_not_connected_twice() {
+        let mut shares = Shares::default();
+        shares.put(share("a"), true);
+        assert!(shares.connecting("a").is_some());
+        assert!(shares.connecting("a").is_none());
+        shares.finished("a", Ok(()));
+        assert!(shares.connecting("a").is_some());
     }
 
     #[test]

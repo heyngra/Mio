@@ -328,13 +328,18 @@ impl App {
         if place.unsupported {
             return;
         }
-        if place.locked {
-            let place = place.clone();
-            self.open_unlock(&place);
-            return;
-        }
         let path = place.path.clone();
         if self.share_card(&path) {
+            return;
+        }
+        if let Some(place) = self
+            .browser
+            .as_ref()
+            .and_then(|b| b.places.get(index))
+            .filter(|p| p.locked)
+            .cloned()
+        {
+            self.open_unlock(&place);
             return;
         }
         if let Some(browser) = &mut self.browser {

@@ -82,6 +82,17 @@ pub enum Auth {
 }
 
 impl Share {
+    pub fn place_id(&self) -> String {
+        let place = format!(
+            "{}://{}:{}/{}",
+            self.protocol.label(),
+            self.host.trim().to_lowercase(),
+            self.port,
+            self.folder.trim().trim_matches(['/', '\\'])
+        );
+        format!("{:016x}", mio_util::hash::fnv64(&place))
+    }
+
     pub fn summary(&self) -> String {
         let folder = self.folder.trim_matches(['/', '\\']);
         let label = self.protocol.label();
@@ -316,6 +327,23 @@ pub(crate) mod tests {
             auth: Auth::Password(password.into()),
             host_keys: Vec::new(),
         }
+    }
+
+    #[test]
+    fn the_place_id_follows_the_server_and_folder_only() {
+        let a = share(Protocol::Smb, "me", "pw", "/Anime/");
+        let mut b = share(Protocol::Smb, "other", "x", "Anime");
+        b.id = "zz".into();
+        b.host = "NAS.local".into();
+        assert_eq!(a.place_id(), b.place_id());
+        assert_ne!(
+            a.place_id(),
+            share(Protocol::Smb, "me", "pw", "Films").place_id()
+        );
+        assert_ne!(
+            a.place_id(),
+            share(Protocol::Nfs, "me", "pw", "Anime").place_id()
+        );
     }
 
     struct NoPrograms;

@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{SendError, Sender, channel};
 
 use mio_sources::drives::Place;
 use mio_sources::net::{Auth, Failure, Net, Outcome, Protocol, Share};
@@ -18,6 +19,32 @@ pub(super) struct SharesUi {
     form: Option<ShareForm>,
     form_gen: Latest,
     retries: HashMap<String, Timer>,
+    workers: HashMap<String, Sender<ShareJob>>,
+}
+
+type ShareJob = Box<dyn FnOnce() + Send>;
+
+impl SharesUi {
+    fn on_share(&mut self, id: &str, job: impl FnOnce() + Send + 'static) {
+        let mut job: ShareJob = Box::new(job);
+        if let Some(worker) = self.workers.get(id) {
+            match worker.send(job) {
+                Ok(()) => return,
+                Err(SendError(back)) => job = back,
+            }
+        }
+        let (tx, rx) = channel::<ShareJob>();
+        let started = std::thread::Builder::new()
+            .name("share".into())
+            .spawn(move || {
+                for job in rx {
+                    job();
+                }
+            });
+        if started.is_ok() && tx.send(job).is_ok() {
+            self.workers.insert(id.to_string(), tx);
+        }
+    }
 }
 
 pub(super) const DISCONNECT: &str = "Disconnect";
@@ -58,6 +85,7 @@ impl App {
             .map(|e| e.share.id.clone())
             .collect();
         for id in ids {
+            self.shares.list.set_link(&id, Link::Disconnected);
             self.connect_share(&id);
         }
     }
@@ -96,7 +124,7 @@ impl App {
         };
         self.places_changed();
         let id = id.to_string();
-        std::thread::spawn(move || {
+        self.shares.on_share(&id.clone(), move || {
             let outcome = Net::system().connect(&share, false);
             post(move |app| app.share_connected(id, outcome));
         });
@@ -149,9 +177,10 @@ impl App {
         }
     }
 
-    fn release_share_dir(&self, id: &str) {
+    fn release_share_dir(&mut self, id: &str) {
         let id = id.to_string();
-        std::thread::spawn(move || Net::system().unmount(&id));
+        self.shares
+            .on_share(&id.clone(), move || Net::system().unmount(&id));
     }
 
     fn unmount_share(&mut self, id: &str) {
@@ -164,7 +193,7 @@ impl App {
             browser.leave(&dir);
         }
         let id = id.to_string();
-        std::thread::spawn(move || {
+        self.shares.on_share(&id.clone(), move || {
             Net::system().unmount(&id);
             post(move |app| app.share_dir_changed(&dir));
         });
@@ -249,7 +278,7 @@ impl App {
             return;
         };
         self.places_changed();
-        std::thread::spawn(move || {
+        self.shares.on_share(&id.clone(), move || {
             let net = Net::system();
             let answers = net.answers(&share);
             let mounted = answers && net.mounted(&share.id);
@@ -272,6 +301,7 @@ impl App {
             return;
         }
         if !mounted {
+            self.shares.list.set_link(&id, Link::Disconnected);
             self.connect_share(&id);
             return;
         }
@@ -348,7 +378,13 @@ impl App {
         if !picking {
             self.shares.form = None;
             self.shares.form_gen.bump();
+            self.prune_share_workers();
         }
+    }
+
+    fn prune_share_workers(&mut self) {
+        let list = &self.shares.list;
+        self.shares.workers.retain(|id, _| list.get(id).is_some());
     }
 
     fn share_cancel(&mut self) {
@@ -364,6 +400,7 @@ impl App {
     fn close_share_form(&mut self) {
         self.shares.form = None;
         self.shares.form_gen.bump();
+        self.prune_share_workers();
         self.close_sheet();
     }
 
@@ -661,8 +698,17 @@ impl App {
         self.sync_share_form();
         let token = self.shares.form_gen.bump();
         let latest = self.shares.form_gen.clone();
-        let id = form.id.clone().unwrap_or_else(new_id);
-        std::thread::spawn(move || {
+        let id = form.id.clone().unwrap_or_else(|| {
+            let place = form
+                .share(String::new(), Auth::Password(String::new()))
+                .place_id();
+            if self.shares.list.get(&place).is_some() {
+                new_id()
+            } else {
+                place
+            }
+        });
+        self.shares.on_share(&id.clone(), move || {
             let net = Net::system();
             let key = form.key.as_ref().filter(|_| form.protocol.takes_key());
             let auth = match key {
