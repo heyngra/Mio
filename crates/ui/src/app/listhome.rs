@@ -36,6 +36,7 @@ const WEEK: i64 = 7 * 86_400;
 const RECENT: i64 = 14 * 86_400;
 const ASK_MAL_ONLY: usize = 20;
 const SHELF_LIMIT: usize = 20;
+const SEQUELS_TITLE: &str = "Sequels you missed";
 const REFETCH_GAP: Duration = Duration::from_secs(60);
 
 fn active(status: ListStatus) -> bool {
@@ -414,9 +415,11 @@ impl App {
         covered
     }
 
-    pub(super) fn list_sequels_shelf(&mut self) -> Option<Shelf> {
+    fn missed_sequels(&self) -> Vec<Show> {
         let covered = self.watched_franchise();
-        let list = self.primary_list()?;
+        let Some(list) = self.primary_list() else {
+            return Vec::new();
+        };
         let mut sequels: Vec<Show> = Vec::new();
         let completed = self
             .entries_by_update()
@@ -438,6 +441,24 @@ impl App {
             }
         }
         sequels.sort_by_cached_key(|s| SESSION_ORDER.hash_one(s.id));
+        sequels
+    }
+
+    pub(super) fn open_missed_sequels(&mut self) {
+        let sequels: Vec<Arc<Show>> = self.missed_sequels().into_iter().map(Arc::new).collect();
+        for sequel in &sequels {
+            self.meta.data.keep(sequel.clone());
+        }
+        self.open_shows_list(SEQUELS_TITLE, sequels);
+    }
+
+    pub(super) fn list_sequels_shelf(&mut self) -> Option<Shelf> {
+        let mut sequels = self.missed_sequels();
+        let more = if sequels.len() > SHELF_LIMIT {
+            crate::home::More::Sequels
+        } else {
+            crate::home::More::None
+        };
         sequels.truncate(SHELF_LIMIT);
         if sequels.is_empty() {
             return None;
@@ -457,12 +478,12 @@ impl App {
         }
         Some(Shelf {
             kind: crate::home::ShelfKind::Other,
-            title: "Sequels you missed".into(),
+            title: SEQUELS_TITLE.into(),
             wide: false,
             tag: "",
             tag_icon: "",
             tag_accent: false,
-            more: crate::home::More::None,
+            more,
             cells,
             cards,
         })

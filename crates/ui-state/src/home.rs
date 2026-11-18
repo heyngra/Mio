@@ -105,6 +105,7 @@ pub enum More {
     Schedule,
     Library,
     List,
+    Sequels,
 }
 
 impl More {
@@ -116,6 +117,7 @@ impl More {
             More::Schedule => "Schedule",
             More::Library => "Library",
             More::List => "More",
+            More::Sequels => "See all",
         }
     }
 }

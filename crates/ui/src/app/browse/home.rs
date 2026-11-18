@@ -169,6 +169,7 @@ impl App {
         match more {
             crate::home::More::Schedule => self.navigate(crate::RailItem::Schedule),
             crate::home::More::Library => self.open_library_planning(),
+            crate::home::More::Sequels => self.open_missed_sequels(),
             crate::home::More::List if self.open_home_list(&title) => {}
             _ => self.toggle_history(!self.home_history),
         }

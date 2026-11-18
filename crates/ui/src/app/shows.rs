@@ -48,6 +48,28 @@ impl App {
         self.show_screen();
     }
 
+    pub(super) fn open_shows_list(&mut self, title: &str, list: Vec<Arc<Show>>) {
+        let back = if self.screen == Screen::Shows {
+            self.shows.as_ref().map_or(Screen::Home, |s| s.back)
+        } else {
+            self.screen
+        };
+        self.shows = Some(ShowsState {
+            title: title.to_string(),
+            subtitle: crate::fmt::count(list.len(), "show"),
+            filter: Filter::default(),
+            list,
+            page: 1,
+            more: false,
+            token: 0,
+            failed: false,
+            selected: Some(0),
+            back,
+        });
+        self.screen = Screen::Shows;
+        self.show_screen();
+    }
+
     fn shows_ask(&mut self, page: u32) {
         let token = self.meta.data.token();
         let Some(state) = &mut self.shows else { return };
