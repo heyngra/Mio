@@ -635,6 +635,10 @@ impl App {
         if let Some(b) = &mut self.browser {
             b.mounting = true;
         }
+        if self.files.places_scanning {
+            self.show_screen();
+            return;
+        }
         let data_dir = self.store.data_dir().filter(|_| self.data.on_stick());
         self.files.places_scanning = true;
         let generation = self.files.places_gen.bump();
@@ -659,8 +663,24 @@ impl App {
             self.files.places_scanning = false;
         }
         self.rescan_if_roots_appeared(&places);
+        let gone: Vec<PathBuf> = self
+            .files
+            .places_cache
+            .iter()
+            .flatten()
+            .filter(|old| !places.iter().any(|p| p.path == old.path))
+            .map(|old| old.path.clone())
+            .collect();
         self.files.places_cache = Some(places);
         let places = self.cached_places();
+        for root in &gone {
+            if let Some(b) = &mut self.browser {
+                b.leave(root);
+            }
+            if let Some(b) = &mut self.view.sub_files {
+                b.leave(root);
+            }
+        }
         if let Some(b) = &mut self.browser {
             b.mounting = false;
             b.set_places(places);

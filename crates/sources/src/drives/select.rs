@@ -1,9 +1,10 @@
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::lsblk::BlockDev;
-use super::{IMG_MOUNT, Place, UnlockError};
+use super::{IMG_MOUNT, MOUNT_ROOT, Place, UnlockError};
 use mio_util::fmt::human_size;
+use mio_util::mountinfo::Mount;
 
 pub(super) fn is_app_partition(dev: &BlockDev) -> bool {
     let root_slot = dev
@@ -254,6 +255,15 @@ pub(super) fn unique_dir_name(dev: &BlockDev, used: &HashSet<String>) -> String 
     candidate
 }
 
+pub(super) fn gone_mounts(mounts: &[Mount], exists: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
+    mounts
+        .iter()
+        .filter(|m| Path::new(&m.point).starts_with(MOUNT_ROOT))
+        .filter(|m| m.source.starts_with("/dev/") && !exists(Path::new(&m.source)))
+        .map(|m| PathBuf::from(&m.point))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -493,5 +503,27 @@ mod tests {
         assert_eq!(unique_dir_name(&d, &used), "Anime-3");
         d.label = Some("///".into());
         assert_eq!(unique_dir_name(&d, &used), "sda2");
+    }
+
+    #[test]
+    fn mounts_whose_drive_is_gone_are_found() {
+        let mount = |point: &str, source: &str| Mount {
+            point: point.into(),
+            fstype: "ntfs3".into(),
+            source: source.into(),
+        };
+        let mounts = [
+            mount("/run/mio/mnt/444_mega", "/dev/sda5"),
+            mount("/run/mio/mnt/444_mega-2", "/dev/sdb5"),
+            mount(
+                "/run/mio/mnt/C",
+                "/run/mio/bitlk/clear/nvme0n1p3/dislocker-file",
+            ),
+            mount("/run/mio/stick", "/dev/sda2"),
+        ];
+        let gone = gone_mounts(&mounts, |p| {
+            p != Path::new("/dev/sda5") && p != Path::new("/dev/sda2")
+        });
+        assert_eq!(gone, [PathBuf::from("/run/mio/mnt/444_mega")]);
     }
 }

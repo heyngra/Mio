@@ -13,7 +13,7 @@ use mio_util::mountinfo::Mount;
 use super::dislocker::{self, Dislocker, Secret};
 use super::lsblk::{self, BlockDev};
 use super::select::{
-    BootSector, MountSpec, boot_sector, holds_windows, is_host_efi_partition,
+    BootSector, MountSpec, boot_sector, gone_mounts, holds_windows, is_host_efi_partition,
     is_recovery_partition, locked_place, looped, mount_spec, open_failure, protectors,
     select_locked, select_mountable, unique_dir_name,
 };
@@ -183,7 +183,11 @@ pub(super) fn volume_id(device: &Path) -> Option<String> {
 
 pub(super) fn unlock(device: &Path, key: &str) -> Result<(), UnlockError> {
     let mapper = mapper_name(device).ok_or(UnlockError::Unreadable)?;
-    if open_volume(device, Secret::of(key))?.is_some() {
+    let opened = {
+        let _one_at_a_time = MOUNTING.lock().unwrap_or_else(|e| e.into_inner());
+        open_volume(device, Secret::of(key))?
+    };
+    if opened.is_some() {
         return Ok(());
     }
     let _ = mount_all();
@@ -241,7 +245,19 @@ pub(super) fn close_all() {
     }
 }
 
+fn release_gone() {
+    for point in gone_mounts(&mio_util::mountinfo::read(), Path::exists) {
+        eprintln!(
+            "mio-sources: releasing {}, its drive is gone",
+            point.display()
+        );
+        let _ = Command::new("umount").arg("-l").arg(&point).status();
+        let _ = fs::remove_dir(&point);
+    }
+}
+
 fn release_stale() {
+    release_gone();
     for (mount, opened) in dislocker_mounts() {
         if !opened.serving() {
             eprintln!("mio-sources: releasing stale {}", mount.display());
@@ -292,8 +308,14 @@ fn mount_device(
     }
 }
 
+static MOUNTING: Mutex<()> = Mutex::new(());
+
 pub(super) fn mount_all() -> Result<Vec<Place>> {
+    let _one_at_a_time = MOUNTING.lock().unwrap_or_else(|e| e.into_inner());
     release_stale();
+    let _ = Command::new("udevadm")
+        .args(["settle", "--timeout=5"])
+        .status();
     let devs = lsblk::read()?;
     let opened = dislocker_opened();
     let locked: Vec<&BlockDev> = select_locked(&devs)
