@@ -16,7 +16,7 @@ for p in "$HERE"/patches/*.patch; do
     git apply --index "$p"
 done
 
-meson setup build --buildtype=release --prefix=/usr -Dman-pages=disabled >/dev/null
+meson setup build --buildtype=release --prefix=/usr -Dman-pages=disabled -Dxwayland=false >/dev/null
 ninja -C build
 meson test -C build --print-errorlogs
 

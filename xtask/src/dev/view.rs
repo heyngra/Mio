@@ -50,41 +50,38 @@ pub(super) fn logs(ctx: &Ctx, opts: &[&str]) -> Result<(), String> {
 }
 
 pub(super) fn shot(host: Option<String>, opts: &[&str]) -> Result<(), String> {
-    let (mut out, mut jpeg, mut scale) = (None, false, None);
+    let (mut out, mut scale) = (None, None);
     let mut it = opts.iter();
     while let Some(o) = it.next() {
         match *o {
             "-o" => out = Some(PathBuf::from(*it.next().ok_or("-o needs a file")?)),
-            "--jpeg" => jpeg = true,
             "--scale" => scale = Some(*it.next().ok_or("--scale needs a number")?),
             other => return Err(format!("unknown shot option {other}")),
         }
     }
     let s = Session::open(host, Some(Duration::from_secs(30)))?;
-    let out = out.unwrap_or_else(|| default_shot_path(jpeg));
-    save_shot(&s, &out, jpeg, scale)?;
+    let out = out.unwrap_or_else(default_shot_path);
+    save_shot(&s, &out, scale)?;
     println!("{}", out.display());
     Ok(())
 }
 
-pub(super) fn default_shot_path(jpeg: bool) -> PathBuf {
+pub(super) fn default_shot_path() -> PathBuf {
     let ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis());
     crate::root()
         .join(".local")
         .join("shots")
-        .join(format!("shot-{ms}.{}", if jpeg { "jpg" } else { "png" }))
+        .join(format!("shot-{ms}.png"))
 }
 
 pub(super) fn save_shot(
     s: &Session,
     out: &std::path::Path,
-    jpeg: bool,
     scale: Option<&str>,
 ) -> Result<(), String> {
-    let mut path = String::from("/shot?format=");
-    path.push_str(if jpeg { "jpeg" } else { "png" });
+    let mut path = String::from("/shot?format=png");
     if let Some(scale) = scale {
         path.push_str("&scale=");
         path.push_str(scale);

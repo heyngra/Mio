@@ -763,15 +763,11 @@ impl Daemon {
         let Some(display) = self.wayland_display() else {
             return respond_error(w, 503, "no Wayland display is running");
         };
-        let jpeg = req.param("format") == Some("jpeg");
         let mut cmd = Command::new(program);
         cmd.args(base)
             .env("XDG_RUNTIME_DIR", &self.config.runtime_dir)
             .env("WAYLAND_DISPLAY", display)
-            .args(["-t", if jpeg { "jpeg" } else { "png" }]);
-        if jpeg {
-            cmd.args(["-q", "85"]);
-        }
+            .args(["-t", "png"]);
         if let Some(scale) = req.param("scale").and_then(|s| s.parse::<f32>().ok())
             && scale > 0.0
             && scale <= 4.0
@@ -779,12 +775,9 @@ impl Daemon {
             cmd.args(["-s", &scale.to_string()]);
         }
         match cmd.arg("-").stdin(Stdio::null()).output() {
-            Ok(out) if out.status.success() && !out.stdout.is_empty() => respond(
-                w,
-                200,
-                if jpeg { "image/jpeg" } else { "image/png" },
-                &out.stdout,
-            ),
+            Ok(out) if out.status.success() && !out.stdout.is_empty() => {
+                respond(w, 200, "image/png", &out.stdout)
+            }
             Ok(out) => respond_error(
                 w,
                 503,

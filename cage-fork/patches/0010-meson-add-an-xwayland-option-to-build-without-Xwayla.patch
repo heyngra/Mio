@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: heyngra <heyngra.wspolpraca@gmail.com>
+Date: Thu, 19 Nov 2026 23:50:42 +0100
+Subject: [PATCH] meson: add an xwayland option to build without Xwayland
+
+---
+ meson.build       | 2 +-
+ meson_options.txt | 1 +
+ 2 files changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/meson.build b/meson.build
+index f1e5d08..11d05e8 100644
+--- a/meson.build
++++ b/meson.build
+@@ -65,7 +65,7 @@ server_protos = declare_dependency(
+   sources: server_protos_headers,
+ )
+ 
+-have_xwayland = wlroots.get_variable(pkgconfig: 'have_xwayland', internal: 'have_xwayland') == 'true'
++have_xwayland = get_option('xwayland') and wlroots.get_variable(pkgconfig: 'have_xwayland', internal: 'have_xwayland') == 'true'
+ 
+ version = '@0@'.format(meson.project_version())
+ git = find_program('git', native: true, required: false)
+diff --git a/meson_options.txt b/meson_options.txt
+index e40a23d..978bdc8 100644
+--- a/meson_options.txt
++++ b/meson_options.txt
+@@ -1 +1,2 @@
+ option('man-pages', type: 'feature', value: 'auto', description: 'Generate and install man pages')
++option('xwayland', type: 'boolean', value: true, description: 'Run X11 clients through Xwayland when wlroots supports it')

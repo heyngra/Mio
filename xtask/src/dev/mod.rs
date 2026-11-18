@@ -118,8 +118,8 @@ fn after(ctx: &Ctx) -> Result<(), String> {
         println!("{}", flow::summary(&state));
     }
     if ctx.shot {
-        let out = default_shot_path(false);
-        save_shot(&s, &out, false, None)?;
+        let out = default_shot_path();
+        save_shot(&s, &out, None)?;
         println!("{}", out.display());
     }
     Ok(())

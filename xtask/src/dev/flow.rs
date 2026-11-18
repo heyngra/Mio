@@ -368,7 +368,7 @@ fn report_failure(ctx: &Ctx, name: &str) {
         .join(".local")
         .join("shots")
         .join(format!("{name}-failed.png"));
-    if super::save_shot(&s, &out, false, None).is_ok() {
+    if super::save_shot(&s, &out, None).is_ok() {
         eprintln!("dev: screen at the failure: {}", out.display());
     }
     if let Ok(reply) = s.get("/logs?since=last&source=app") {

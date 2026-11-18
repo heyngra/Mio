@@ -49,7 +49,7 @@ pub const COMMANDS: &[Command] = &[
         "visible UI elements with screen bounds; --targets lists only what can be tapped, named by the text inside",
     ),
     read(
-        "shot [-o FILE] [--jpeg] [--scale S]",
+        "shot [-o FILE] [--scale S]",
         "save a screenshot (default .local/shots/) and print its path",
     ),
     read(
