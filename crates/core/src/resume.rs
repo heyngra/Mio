@@ -1,5 +1,7 @@
+use std::sync::atomic::{AtomicU8, Ordering};
+
 const UNWATCHED_BELOW: f64 = 10.0;
-const WATCHED_FRACTION: f64 = 0.9;
+const WATCHED_PERCENT: u8 = 90;
 const WATCHED_REMAINING: f64 = 60.0;
 const SHORT_DURATION: f64 = 120.0;
 const SHORT_WATCHED_FRACTION: f64 = 0.95;
@@ -19,7 +21,17 @@ pub enum ResumeState {
     Watched,
 }
 
+static WATCHED_AT: AtomicU8 = AtomicU8::new(WATCHED_PERCENT);
+
+pub fn set_watched_percent(percent: u8) {
+    WATCHED_AT.store(percent.clamp(1, 100), Ordering::Relaxed);
+}
+
 pub fn classify(progress: Option<Progress>) -> ResumeState {
+    classify_at(progress, WATCHED_AT.load(Ordering::Relaxed))
+}
+
+pub fn classify_at(progress: Option<Progress>, percent: u8) -> ResumeState {
     let Some(Progress { position, duration }) = progress else {
         return ResumeState::Unwatched;
     };
@@ -33,7 +45,7 @@ pub fn classify(progress: Option<Progress>) -> ResumeState {
     let watched = if duration < SHORT_DURATION {
         position >= duration * SHORT_WATCHED_FRACTION
     } else {
-        position >= duration * WATCHED_FRACTION || duration - position < WATCHED_REMAINING
+        position >= duration * f64::from(percent) / 100.0 || duration - position < WATCHED_REMAINING
     };
     if watched {
         ResumeState::Watched
@@ -105,6 +117,19 @@ mod tests {
             ResumeState::InProgress { position: 1259.9 }
         );
         assert_eq!(classify(p(1260.0, 1400.0)), ResumeState::Watched);
+    }
+
+    #[test]
+    fn the_watched_share_follows_the_setting() {
+        assert_eq!(classify_at(p(1120.0, 1400.0), 80), ResumeState::Watched);
+        assert_eq!(
+            classify_at(p(1119.0, 1400.0), 80),
+            ResumeState::InProgress { position: 1119.0 }
+        );
+        assert_eq!(
+            classify_at(p(1260.0, 1400.0), 95),
+            ResumeState::InProgress { position: 1260.0 }
+        );
     }
 
     #[test]

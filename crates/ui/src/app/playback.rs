@@ -592,6 +592,7 @@ impl App {
     }
 
     pub(super) fn save_prefs(&mut self) {
+        mio_core::resume::set_watched_percent(self.prefs.mark_watched);
         self.prefs.save(&*self.store);
         self.save_sound();
         self.sync_previews_power();
