@@ -12,7 +12,7 @@ use anyhow::Result;
 use mio_core::media::MediaKey;
 
 pub use crypt::{DeviceKeys, Salt, derive, load_or_create_salt};
-pub use file::{FileStore, out_of_space};
+pub use file::{FileStore, out_of_space, rekey};
 pub use json::{load_json, save_json};
 pub use keys::AliasStore;
 pub use memory::MemoryStore;

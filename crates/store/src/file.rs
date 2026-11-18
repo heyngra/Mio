@@ -408,6 +408,42 @@ impl Shared {
     }
 }
 
+pub fn rekey(from: &Path, old: &DeviceKeys, to: &Path, new: &DeviceKeys) -> Result<()> {
+    let staging = to.with_extension("moving");
+    let _ = fs::remove_dir_all(&staging);
+    let moved = (|| -> Result<()> {
+        let store = fs::read(from.join(SEALED_FILE))
+            .with_context(|| format!("reading {}", from.join(SEALED_FILE).display()))?;
+        let plain = crypt::open(&old.key, &store)?;
+        crypt::write_atomic(&staging.join(SEALED_FILE), &crypt::seal(&new.key, &plain)?)?;
+        if let Ok(entries) = fs::read_dir(from.join(BLOB_DIR)) {
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                if name.to_string_lossy().ends_with(".tmp") {
+                    continue;
+                }
+                let Ok(plain) = fs::read(entry.path())
+                    .map_err(anyhow::Error::from)
+                    .and_then(|bytes| crypt::open(&old.key, &bytes))
+                else {
+                    continue;
+                };
+                crypt::write_atomic(
+                    &staging.join(BLOB_DIR).join(&name),
+                    &crypt::seal(&new.key, &plain)?,
+                )?;
+            }
+        }
+        fs::rename(&staging, to).with_context(|| format!("renaming to {}", to.display()))
+    })();
+    if let Err(e) = moved {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(e);
+    }
+    let _ = fs::remove_dir_all(from.join(BLOB_DIR));
+    Ok(())
+}
+
 pub fn out_of_space(error: &anyhow::Error) -> bool {
     error.chain().any(|cause| {
         cause.downcast_ref::<std::io::Error>().is_some_and(|io| {
@@ -850,6 +886,26 @@ mod tests {
         assert!(other.recovered);
         assert_eq!(other.setting("a").unwrap(), None);
         assert!(dir.0.join("store.bin.bad").exists());
+    }
+
+    #[test]
+    fn rekeying_moves_the_data_to_the_new_folder_and_key() {
+        let old = TempDir::new("rekey-old");
+        let new = TempDir::new("rekey-new");
+        let _ = fs::remove_dir_all(&new.0);
+        {
+            let store = FileStore::open(&old.0, &keys(1)).unwrap();
+            store.set_setting("a", "b").unwrap();
+            store.set_blob("art", b"poster").unwrap();
+        }
+        rekey(&old.0, &keys(1), &new.0, &keys(2)).unwrap();
+        assert!(!old.0.join(BLOB_DIR).exists());
+        let before = FileStore::open(&old.0, &keys(1)).unwrap();
+        assert_eq!(before.setting("a").unwrap().as_deref(), Some("b"));
+        let store = FileStore::open(&new.0, &keys(2)).unwrap();
+        assert!(!store.recovered);
+        assert_eq!(store.setting("a").unwrap().as_deref(), Some("b"));
+        assert_eq!(store.blob("art").unwrap().as_deref(), Some(&b"poster"[..]));
     }
 
     #[test]

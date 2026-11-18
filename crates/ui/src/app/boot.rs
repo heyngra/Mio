@@ -199,6 +199,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         prefs_timer: Timer::default(),
         stick: deps.stick,
         data: deps.data,
+        unbound: deps.unbound,
         sound: sound::Sound::default(),
         typing: Default::default(),
         btstate: bluetooth::BtState::default(),

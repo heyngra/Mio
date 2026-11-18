@@ -88,6 +88,15 @@ pub struct MachineId {
 }
 
 pub fn machine_id(ids: &HardwareIds) -> Option<MachineId> {
+    identity(ids, false)
+}
+
+pub fn legacy_machine_id(ids: &HardwareIds) -> Option<MachineId> {
+    let legacy = identity(ids, true)?;
+    (machine_id(ids).as_ref() != Some(&legacy)).then_some(legacy)
+}
+
+fn identity(ids: &HardwareIds, always_mac: bool) -> Option<MachineId> {
     let mut hasher = Sha256::new();
     let mut sources = Vec::new();
     if let Some(uuid) = ids.product_uuid.as_deref().and_then(clean_uuid) {
@@ -106,6 +115,7 @@ pub fn machine_id(ids: &HardwareIds) -> Option<MachineId> {
         .nics
         .iter()
         .find_map(|(address, usb)| clean_mac(address, *usb))
+        .filter(|_| always_mac || sources.is_empty())
     {
         hasher.update(b"nic_mac=");
         hasher.update(mac);
@@ -244,8 +254,31 @@ mod tests {
             board_serial: Some("L1HF6AC0ABC".into()),
             nics: vec![("00:1a:2b:3c:4d:5e".into(), false)],
         };
-        let id = machine_id(&ids).expect("two valid parts");
-        assert_eq!(id.sources, vec!["board_serial", "nic_mac"]);
+        let id = machine_id(&ids).expect("a valid serial");
+        assert_eq!(id.sources, vec!["board_serial"]);
+        let legacy = legacy_machine_id(&ids).expect("the MAC used to count");
+        assert_eq!(legacy.sources, vec!["board_serial", "nic_mac"]);
+    }
+
+    #[test]
+    fn the_mac_counts_only_without_a_uuid_or_serial() {
+        let with_card = HardwareIds {
+            product_uuid: Some("4c4c4544-0056-4a10-8038-b6c04f4d5832".into()),
+            nics: vec![("00:1a:2b:3c:4d:5e".into(), false)],
+            ..Default::default()
+        };
+        let without = HardwareIds {
+            nics: Vec::new(),
+            ..with_card.clone()
+        };
+        assert_eq!(machine_id(&with_card), machine_id(&without));
+        assert_eq!(legacy_machine_id(&without), None);
+        let only_mac = HardwareIds {
+            nics: vec![("00:1a:2b:3c:4d:5e".into(), false)],
+            ..Default::default()
+        };
+        assert_eq!(machine_id(&only_mac).unwrap().sources, vec!["nic_mac"]);
+        assert_eq!(legacy_machine_id(&only_mac), None);
     }
 
     #[test]

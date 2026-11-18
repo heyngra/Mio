@@ -113,6 +113,7 @@ pub struct Deps {
     pub ignore_input: bool,
     pub stick: Option<Stick>,
     pub data: DataState,
+    pub unbound: bool,
 }
 
 pub fn refresh() {
@@ -487,6 +488,7 @@ pub struct App {
     prefs_timer: Timer,
     stick: Option<Stick>,
     data: DataState,
+    unbound: bool,
     sound: sound::Sound,
     typing: field::Typing,
     btstate: bluetooth::BtState,

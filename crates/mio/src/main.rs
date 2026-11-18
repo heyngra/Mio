@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use mio_player::PlayerConfig;
-use mio_store::machine_id::{machine_id, read_hardware_ids};
-use mio_store::{FileStore, MemoryStore, Store, derive, load_or_create_salt};
+use mio_store::machine_id::{legacy_machine_id, machine_id, read_hardware_ids};
+use mio_store::{FileStore, MemoryStore, Store, derive, load_or_create_salt, rekey};
 use mio_system::stick::Stick;
 use mio_ui::{DataState, Deps};
 
@@ -26,7 +26,7 @@ fn open_folder_store(dir: &Path) -> Arc<dyn Store> {
     }
 }
 
-type Opened = (Arc<dyn Store>, DataState, Option<Stick>);
+type Opened = (Arc<dyn Store>, DataState, Option<Stick>, bool);
 
 const LEGACY_DATA: &str = "animeos";
 
@@ -42,30 +42,59 @@ fn drop_legacy_data(mount: &Path) {
 }
 
 fn open_stick_store(mount: &Path) -> Opened {
-    let ram = |state| (Arc::new(MemoryStore::new()) as Arc<dyn Store>, state, None);
+    let ram = |state| {
+        (
+            Arc::new(MemoryStore::new()) as Arc<dyn Store>,
+            state,
+            None,
+            false,
+        )
+    };
     let Some(mut stick) = Stick::find(mount) else {
         eprintln!("mio: no data partition on the stick, so nothing is saved");
         return ram(DataState::NoRoom);
     };
     let root = mount.join("mio");
+    let ids = read_hardware_ids();
+    let machine = machine_id(&ids);
     let opened = (|| -> anyhow::Result<FileStore> {
         let salt = load_or_create_salt(&root.join("install-salt"))?;
         stick.id = Some(salt.to_vec());
-        let machine = machine_id(&read_hardware_ids());
         if machine.is_none() {
             eprintln!(
                 "mio: this machine has no usable hardware ID, so its data is not bound to it"
             );
         }
         let keys = derive(machine.as_ref(), &salt);
-        let dir = root.join("machines").join(&keys.dir_name);
+        let machines = root.join("machines");
+        let dir = machines.join(&keys.dir_name);
+        if let Some(legacy) = legacy_machine_id(&ids) {
+            let old = derive(Some(&legacy), &salt);
+            let old_dir = machines.join(&old.dir_name);
+            if !dir.exists() && old_dir.is_dir() {
+                match rekey(&old_dir, &old, &dir, &keys) {
+                    Ok(()) => eprintln!("mio: moved this machine's data to its new folder"),
+                    Err(e) => {
+                        eprintln!(
+                            "mio: cannot move this machine's data, so it stays as it was: {e:#}"
+                        );
+                        return FileStore::open(&old_dir, &old);
+                    }
+                }
+            }
+        }
         FileStore::open(&dir, &keys)
     })();
     match opened {
         Ok(store) => {
             drop_legacy_data(mount);
             store.set_on_detach(mio_ui::refresh);
-            (Arc::new(store), DataState::Stick, Some(stick))
+            (
+                Arc::new(store),
+                DataState::Stick,
+                Some(stick),
+                machine.is_none(),
+            )
         }
         Err(e) if !stick.is_present() => {
             eprintln!("mio: the stick is gone, so nothing is saved: {e:#}");
@@ -86,7 +115,7 @@ fn open_store(args: &args::Args) -> Opened {
         return open_stick_store(&mount);
     }
     let dir = args::data_dir(args.data.clone());
-    (open_folder_store(&dir), DataState::Desktop, None)
+    (open_folder_store(&dir), DataState::Desktop, None, false)
 }
 
 #[cfg(unix)]
@@ -160,7 +189,7 @@ fn main() -> ExitCode {
         return update::run(&raw[1..]);
     }
     let args = args::parse(raw);
-    let (store, data, stick) = open_store(&args);
+    let (store, data, stick, unbound) = open_store(&args);
     #[cfg(unix)]
     flush_on_stop(store.clone());
     let exit_store = store.clone();
@@ -194,6 +223,7 @@ fn main() -> ExitCode {
         ignore_input: args.selftest,
         stick,
         data,
+        unbound,
     };
     let selftest_input = args.selftest.then(|| args.input.clone()).flatten();
     let ran = mio_ui::run(deps, |remote| {

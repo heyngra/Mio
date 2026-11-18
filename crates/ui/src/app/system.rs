@@ -8,6 +8,7 @@ use slint::TimerMode;
 
 use super::{App, post, with_app};
 use crate::onboarding::{self, Step};
+use crate::overlays::{Kind, Toast};
 use crate::screen::{Action, Screen};
 use crate::settings::DataState;
 use crate::wifi_screen::{
@@ -167,11 +168,16 @@ impl App {
             eprintln!("mio: cannot watch the boot stick: {e:#}");
         }
         if let Some(stick) = &self.stick
-            && let Err(e) = stick.watch_return(|back| {
-                post(move |app| app.stick_returned(back))
-            })
+            && let Err(e) = stick.watch_return(|back| post(move |app| app.stick_returned(back)))
         {
             eprintln!("mio: cannot watch for the stick coming back: {e:#}");
+        }
+        if self.unbound {
+            self.push_toast(
+                Toast::new(Kind::Warn, "usb", "Data on this PC isn't protected")
+                    .body("Anyone with the stick can read it.")
+                    .logged(),
+            );
         }
         self.refresh_net_status();
         self.guess_timezone_once();
