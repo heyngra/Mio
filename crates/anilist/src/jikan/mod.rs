@@ -26,6 +26,13 @@ const JIKAN: &str = "https://api.tenrai.org/v1";
 const MAX_JSON: u64 = 8 << 20;
 const PAGE_LIMIT: u32 = 25;
 const EPISODE_PAGES: u32 = 20;
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Mark {
+    pub title: Option<String>,
+    pub filler: bool,
+    pub recap: bool,
+}
 static JIKAN_PACE: Pacer = Pacer::new(Duration::from_millis(1100), 3);
 
 const JIKAN_WAIT: Duration = if cfg!(test) {
@@ -139,7 +146,7 @@ impl Jikan {
         Ok(out)
     }
 
-    pub fn episode_titles(&mut self, mal_id: i64) -> Result<BTreeMap<u32, String>> {
+    pub fn episode_titles(&mut self, mal_id: i64) -> Result<BTreeMap<u32, Mark>> {
         let mut titles = BTreeMap::new();
         for page in 1..=EPISODE_PAGES {
             let reply: Option<Reply<Vec<EpisodeEntry>>> =
@@ -147,11 +154,16 @@ impl Jikan {
             let Some(reply) = reply else {
                 break;
             };
-            titles.extend(reply.data.iter().filter_map(|e| {
+            titles.extend(reply.data.iter().map(|e| {
                 let title = [&e.title, &e.title_romanji]
                     .into_iter()
-                    .find_map(|t| t.as_deref().and_then(named))?;
-                Some((e.mal_id, title))
+                    .find_map(|t| t.as_deref().and_then(named));
+                let mark = Mark {
+                    title,
+                    filler: e.filler.unwrap_or(false),
+                    recap: e.recap.unwrap_or(false),
+                };
+                (e.mal_id, mark)
             }));
             if !reply.pagination.is_some_and(|p| p.has_next_page) {
                 break;
@@ -422,7 +434,10 @@ mod tests {
         )]);
         let titles = client(url).episode_titles(36999).unwrap();
         assert_eq!(
-            titles.into_iter().collect::<Vec<_>>(),
+            titles
+                .into_iter()
+                .filter_map(|(n, m)| Some((n, m.title?)))
+                .collect::<Vec<_>>(),
             [
                 (1, "Koyomi Reverse, Part 1".to_string()),
                 (2, "Koyomi Reverse, Part 2".to_string()),
@@ -445,7 +460,7 @@ mod tests {
             (
                 "/anime/21/episodes?page=2",
                 200,
-                r#"{"pagination":{"last_visible_page":2,"has_next_page":false},"data":[{"mal_id":101,"title":"Reverse Mountain","title_romanji":null,"filler":false,"recap":false}]}"#,
+                r#"{"pagination":{"last_visible_page":2,"has_next_page":false},"data":[{"mal_id":101,"title":"Reverse Mountain","title_romanji":null,"filler":true,"recap":false}]}"#,
             ),
             (
                 "/anime/21/episodes?page=3",
@@ -455,7 +470,8 @@ mod tests {
         ]);
         let titles = client(url).episode_titles(21).unwrap();
         assert_eq!(titles.keys().copied().collect::<Vec<_>>(), [1, 101]);
-        assert_eq!(titles[&101], "Reverse Mountain");
+        assert_eq!(titles[&101].title.as_deref(), Some("Reverse Mountain"));
+        assert!(titles[&101].filler && !titles[&1].filler);
     }
 
     #[test]

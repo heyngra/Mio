@@ -153,11 +153,19 @@ fn jikan_titles_fill_a_show_ani_zip_and_kitsu_know_nothing_about() {
     assert!(titles_owed(&show, now));
     assert!(!episodes_due(&show, now));
     assert!(episodes_stale(&show, now));
-    let titles = (1..=7).map(|n| (n, format!("Koyomi Reverse, Part {n}")));
+    let titles = (1..=7).map(|n| {
+        let mark = crate::jikan::Mark {
+            title: Some(format!("Koyomi Reverse, Part {n}")),
+            filler: n == 3,
+            recap: false,
+        };
+        (n, mark)
+    });
     let show = worker.take_titles(show, Ok(titles.collect()), now);
     assert_eq!(show.episode_info.len(), 6);
     assert_eq!(show.episode(1).unwrap().title, "Koyomi Reverse, Part 1");
     assert_eq!(show.episode(6).unwrap().title, "Koyomi Reverse, Part 6");
+    assert!(show.episode(3).unwrap().filler && !show.episode(2).unwrap().filler);
     assert!(!episodes_stale(&show, now));
     assert!(matches!(events.try_recv().unwrap(), Event::Updated(s) if s.episode_info.len() == 6));
     let saved: Show = load(&*store, &show_blob(100815)).unwrap();

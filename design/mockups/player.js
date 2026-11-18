@@ -109,17 +109,18 @@ SCREENS["player-skip"] = () => playerBase({ controls: false, sub: "", extra: `
   <div class="skip">Skip opening${ic("chevrons-right", "i20")}</div>
   <div style="position:absolute;left:32px;right:32px;bottom:24px">${seekbar(0.03, { buffered: 0.2 })}</div>` });
 
-SCREENS["player-next"] = ({ release = false } = {}) => playerBase({ controls: false, extra: `
+SCREENS["player-next"] = ({ release = false, skipped = false } = {}) => playerBase({ controls: false, extra: `
   <div style="position:absolute;inset:0;background:linear-gradient(90deg,transparent 30%,#000000e0 72%)"></div>
   <div style="position:absolute;right:40px;bottom:60px;width:460px">
     <div style="color:#ffffffb0;font-weight:700;font-size:14px">Up next</div>
     <div style="margin-top:10px;width:460px;aspect-ratio:16/9;border-radius:16px;overflow:hidden;position:relative;box-shadow:0 20px 50px #000c">
-      <img src="${epThumb(FRIEREN, 6)}" style="width:100%;height:100%;object-fit:cover">
+      <img src="${epThumb(FRIEREN, skipped ? 8 : 6)}" style="width:100%;height:100%;object-fit:cover">
       <div style="position:absolute;inset:0;display:grid;place-items:center;background:#00000050">
         <svg width="104" height="104" viewBox="0 0 104 104"><circle cx="52" cy="52" r="46" stroke="#ffffff40" stroke-width="6" fill="#00000060"/>
           <circle cx="52" cy="52" r="46" stroke="var(--accent)" stroke-width="6" fill="none" stroke-dasharray="289" stroke-dashoffset="100" stroke-linecap="round" transform="rotate(-90 52 52)"/>
           <text x="52" y="62" text-anchor="middle" fill="#fff" font-size="30" font-weight="800" font-family="Inter">7</text></svg></div></div>
-    <div style="font-size:20px;font-weight:700;margin-top:14px">Episode 6, ${epTitle(FRIEREN, 6)}</div>
+    <div style="font-size:20px;font-weight:700;margin-top:14px">Episode ${skipped ? 8 : 6}, ${epTitle(FRIEREN, skipped ? 8 : 6)}</div>
+    ${skipped ? `<div class="row gap8" style="margin-top:10px"><span class="tag warn">${ic("skip-forward", "i16")}Skips 6-7, filler</span><span style="color:var(--accent);font-weight:700;font-size:14px">Play 6</span></div>` : ""}
     ${release ? `<div class="row gap12" style="margin-top:10px;font-size:16px;font-weight:600;color:#ffffffd0">
       <span class="grow ell">SubsPlease, 1080p, 1.4 GB</span><span style="color:var(--accent);font-weight:700;flex:none">Change</span></div>
     <div class="row gap12" style="margin-top:12px">
@@ -130,6 +131,7 @@ SCREENS["player-next"] = ({ release = false } = {}) => playerBase({ controls: fa
   <div style="position:absolute;left:32px;right:32px;bottom:24px;opacity:.6">${seekbar(0.955, { buffered: 1 })}</div>` });
 
 SCREENS["player-next-release"] = () => SCREENS["player-next"]({ release: true });
+SCREENS["player-next-filler"] = () => SCREENS["player-next"]({ skipped: true });
 
 SCREENS["player-gestures"] = () => playerBase({ controls: false, sub: "Even if I find a spell to fix it,<br>it won't bring back the time I lost.", extra: `
   <div style="position:absolute;left:0;top:0;bottom:0;width:36%;background:radial-gradient(ellipse at 0% 50%,#ffffff38,transparent 70%);border-radius:0 50% 50% 0"></div>

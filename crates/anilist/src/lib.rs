@@ -75,6 +75,7 @@ const ART_BURST: Duration = if cfg!(test) {
 const AIRED_GRACE: i64 = 15 * 60;
 const EPISODES_GRACE: i64 = 3 * 3600;
 const TITLES_RETRY: i64 = 3600;
+const FILLERS_AGAIN: i64 = 7 * 24 * 3600;
 const COALESCE: Duration = Duration::from_millis(30);
 const DETAILS_CHUNK: usize = 50;
 const EPISODE_THREADS: usize = 4;
@@ -681,15 +682,21 @@ impl Worker {
     fn take_titles(
         &mut self,
         mut show: Show,
-        answer: anyhow::Result<BTreeMap<u32, String>>,
+        answer: anyhow::Result<BTreeMap<u32, jikan::Mark>>,
         now: i64,
     ) -> Show {
         show.jikan_tried = now;
         match answer {
-            Ok(titles) => {
+            Ok(marks) => {
                 let count = show.known_episodes();
+                cache::fill_marks(&mut show.episode_info, &marks, count);
+                let titles = marks
+                    .into_iter()
+                    .filter_map(|(n, m)| Some((n, m.title?)))
+                    .collect();
                 fill_titles(&mut show.episode_info, titles, count);
                 show.jikan_checked = true;
+                show.fillers_at = now;
                 (self.deliver)(Event::Updated(Arc::new(show.clone())));
             }
             Err(e) => eprintln!(
@@ -730,6 +737,8 @@ impl Worker {
                             } else {
                                 info.image
                             },
+                            filler: old.filler,
+                            recap: old.recap,
                             ..info
                         },
                     );

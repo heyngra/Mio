@@ -20,6 +20,10 @@ pub(super) struct EpisodeEntry {
     pub title: Option<String>,
     #[serde(default)]
     pub title_romanji: Option<String>,
+    #[serde(default)]
+    pub filler: Option<bool>,
+    #[serde(default)]
+    pub recap: Option<bool>,
 }
 
 #[derive(Default, Deserialize)]

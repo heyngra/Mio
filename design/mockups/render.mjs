@@ -17,6 +17,8 @@ const SHOTS = [
   ["02-library", "library", "dusk", ...L],
   ["02b-library-no-art", "library-no-art", "dusk", ...L],
   ["03-series", "series", "dusk", ...L],
+  ["03f-series-filler", "series-filler", "dusk", 1536, 1400, 1.25],
+  ["12f-player-next-filler", "player-next-filler", "dusk", ...L],
   ["04-search", "search", "dusk", ...L],
   ["05-search-keyboard", "search-osk", "dusk", ...L],
   ["06-schedule", "schedule", "dusk", ...L],

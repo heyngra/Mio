@@ -115,6 +115,7 @@ SCREENS["library-deleted"] = () => over(SCREENS.library({}), `<div class="toasts
 
 SCREENS.series = (o = {}) => {
   const s = FRIEREN;
+  const kind = (n) => (o.filler ? { 5: "Mixed", 6: "Filler", 7: "Filler" }[n] : n === 6 ? "Filler" : undefined);
   const ep = (n, state) => {
     const watched = state === "w", cur = state === "c";
     return `<div class="row gap20" style="padding:14px;border-radius:16px;${cur ? "background:var(--accent-soft)" : ""}">
@@ -125,7 +126,7 @@ SCREENS.series = (o = {}) => {
       </div>
       <div class="grow">
         <div class="row gap8"><span class="dim" style="font-weight:700">${n}</span><h3 class="ell">${epTitle(s, n)}</h3>
-          ${n === 6 ? `<span class="tag warn">Filler</span>` : ""}</div>
+          ${kind(n) ? `<span class="tag ${kind(n) === "Filler" ? "warn" : ""}">${kind(n)}</span>` : ""}</div>
         <div class="dim clamp2" style="margin-top:6px;font-size:14px">${[
           "Frieren and Fern head north. A village asks the mage for a spell to remove a curse that has lasted eighty years.",
           "Stark is introduced, a warrior who trained under Eisen, but he refuses to fight the dragon that threatens his village.",
@@ -174,13 +175,15 @@ SCREENS.series = (o = {}) => {
       <div class="seg"><div class="on">Episodes</div><div>Related</div><div>Characters</div><div>Files</div></div>
       <div class="grow"></div>
       <div class="seg"><div class="on">1-12</div><div>13-28</div></div>
+      ${o.filler ? `<div class="chip on">${ic("skip-forward", "i16")}Skip filler</div>` : ""}
       <div class="chip">${ic("arrow-up-down", "i16")}Oldest first</div>
     </div>
-    <div class="col gap4" style="margin-top:14px">${ep(3, "w")}${ep(4, "w")}${ep(5, "c")}${ep(6, "")}${ep(7, "")}</div>
+    <div class="col gap4" style="margin-top:14px">${ep(3, "w")}${ep(4, "w")}${ep(5, "c")}${ep(6, "")}${ep(7, "")}${o.filler ? ep(8, "") : ""}</div>
   `, { status: { torrent: null } });
 };
 
 SCREENS["series-no-sources"] = () => SCREENS.series({ noSources: true });
+SCREENS["series-filler"] = () => SCREENS.series({ filler: true });
 
 function searchPage({ typing = false } = {}) {
   const results = [MUSHOKU, MOB, ABYSS, KAGUYA, REZERO, OSHI, BOCCHI];

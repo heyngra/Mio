@@ -128,11 +128,35 @@ pub(crate) fn titles_owed(show: &Show, now: i64) -> bool {
         Some(count) => !(1..=count).all(named),
         None => show.episode_info.values().any(|e| e.title.is_empty()),
     };
-    missing
-        && !show.jikan_checked
+    (missing && !show.jikan_checked || fillers_owed(show, now))
         && !show.is_movie()
         && show.mal_id().is_some()
         && now - show.jikan_tried >= TITLES_RETRY
+}
+
+fn fillers_owed(show: &Show, now: i64) -> bool {
+    let series = matches!(show.format.as_str(), "TV" | "TV_SHORT" | "ONA")
+        && show.known_episodes().is_none_or(|n| n > 1);
+    series
+        && (show.fillers_at == 0
+            || (show.status == "RELEASING" && now - show.fillers_at >= FILLERS_AGAIN))
+}
+
+pub(crate) fn fill_marks(
+    episodes: &mut BTreeMap<u32, EpisodeInfo>,
+    marks: &BTreeMap<u32, crate::jikan::Mark>,
+    count: Option<u32>,
+) {
+    let room = room(episodes, count);
+    for (number, mark) in marks {
+        let marked = mark.filler || mark.recap;
+        if !episodes.contains_key(number) && !(marked && room(*number)) {
+            continue;
+        }
+        let info = episodes.entry(*number).or_default();
+        info.filler = mark.filler;
+        info.recap = mark.recap;
+    }
 }
 
 fn room(episodes: &BTreeMap<u32, EpisodeInfo>, count: Option<u32>) -> impl Fn(u32) -> bool + use<> {
@@ -204,6 +228,7 @@ pub(crate) fn carry_over(show: &mut Show, old: Show) {
     show.kitsu_checked = old.kitsu_checked;
     show.jikan_checked = old.jikan_checked;
     show.jikan_tried = old.jikan_tried;
+    show.fillers_at = old.fillers_at;
     if show.mappings.is_empty() {
         show.mappings = old.mappings;
     }

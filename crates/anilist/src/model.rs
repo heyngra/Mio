@@ -82,6 +82,7 @@ pub struct Show {
     pub kitsu_checked: bool,
     pub jikan_checked: bool,
     pub jikan_tried: i64,
+    pub fillers_at: i64,
     pub next_episode: Option<u32>,
     pub next_airing: Option<i64>,
     pub last_aired: Option<(u32, i64)>,
@@ -128,6 +129,8 @@ pub struct EpisodeInfo {
     pub tvdb_eid: Option<u32>,
     pub season_number: Option<u32>,
     pub absolute_number: Option<u32>,
+    pub filler: bool,
+    pub recap: bool,
 }
 
 impl Show {
@@ -289,7 +292,25 @@ impl Show {
 
     fn take_episodes(&mut self, other: &Show) {
         if other.episodes_at > self.episodes_at {
+            let keep_flags = self.fillers_at >= other.fillers_at;
+            let flags: Vec<_> = self
+                .episode_info
+                .iter()
+                .filter(|(_, info)| info.filler || info.recap)
+                .map(|(number, info)| (*number, info.filler, info.recap))
+                .collect();
             self.episode_info = other.episode_info.clone();
+            if keep_flags {
+                for info in self.episode_info.values_mut() {
+                    info.filler = false;
+                    info.recap = false;
+                }
+                for (number, filler, recap) in flags {
+                    let info = self.episode_info.entry(number).or_default();
+                    info.filler = filler;
+                    info.recap = recap;
+                }
+            }
             self.mappings = other.mappings.clone();
             self.episodes_at = other.episodes_at;
             self.kitsu_checked = other.kitsu_checked;
@@ -309,6 +330,14 @@ impl Show {
         if other.jikan_tried > self.jikan_tried {
             self.jikan_tried = other.jikan_tried;
             self.jikan_checked = other.jikan_checked;
+        }
+        if other.fillers_at > self.fillers_at {
+            self.fillers_at = other.fillers_at;
+            for (number, info) in &other.episode_info {
+                let ours = self.episode_info.entry(*number).or_default();
+                ours.filler = info.filler;
+                ours.recap = info.recap;
+            }
         }
     }
 }
@@ -567,6 +596,33 @@ mod tests {
         assert_eq!(kept.fetched_at, 30);
         assert_eq!(kept.episode(1).unwrap().title, "Start");
         assert!(old.with_episodes_of(&details).is_none());
+    }
+
+    #[test]
+    fn newer_episode_titles_keep_newer_filler_flags() {
+        let mut flagged = titled(&[(1, "Start"), (2, "Beach")]);
+        flagged.get_mut(&2).unwrap().filler = true;
+        let ours = Show {
+            id: 1,
+            episodes_at: 10,
+            fillers_at: 50,
+            episode_info: flagged,
+            ..Show::default()
+        };
+        let mut stale = titled(&[(1, "Start"), (2, "Beach day"), (3, "Return")]);
+        stale.get_mut(&1).unwrap().filler = true;
+        let theirs = Show {
+            id: 1,
+            episodes_at: 40,
+            fillers_at: 20,
+            episode_info: stale,
+            ..Show::default()
+        };
+        let merged = ours.with_episodes_of(&theirs).unwrap();
+        assert_eq!(merged.episode(2).unwrap().title, "Beach day");
+        assert!(!merged.episode(1).unwrap().filler);
+        assert!(merged.episode(2).unwrap().filler);
+        assert_eq!(merged.fillers_at, 50);
     }
 
     #[test]

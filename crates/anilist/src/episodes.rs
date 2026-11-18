@@ -282,6 +282,7 @@ fn parse_anizip(bytes: &[u8]) -> Result<Episodes> {
                     tvdb_eid: e.tvdb_eid,
                     season_number: e.season_number,
                     absolute_number: e.absolute_number,
+                    ..EpisodeInfo::default()
                 },
             ))
         })
