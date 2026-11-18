@@ -1062,6 +1062,7 @@ impl App {
             Action::SwitchPrimary => self.switch_primary(),
             Action::AccountButton(i) => self.account_action(i),
             Action::ListMove => self.list_move(),
+            Action::ListUndo => self.list_undo(),
             Action::SignIn(i) => {
                 if let Some(provider) = mio_accounts::Provider::from_index(i) {
                     self.start_sign_in(provider);

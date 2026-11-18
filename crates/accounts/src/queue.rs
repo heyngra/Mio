@@ -31,6 +31,10 @@ pub enum Kind {
     Favourite {
         on: bool,
     },
+    Revert {
+        before: Option<Box<Entry>>,
+        wrote: Vec<(ListStatus, u32)>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -112,7 +116,7 @@ impl Queue {
                     ))
             }),
             Kind::Favourite { .. } => self.jobs.retain(|j| !(same(j) && j.kind == job.kind)),
-            Kind::Edit { .. } => {}
+            Kind::Edit { .. } | Kind::Revert { .. } => {}
         }
         self.jobs.push(job);
     }
@@ -124,8 +128,10 @@ impl Queue {
     }
 
     pub fn due(&self, now: u64) -> Vec<Job> {
+        let mut first = std::collections::HashSet::new();
         self.jobs
             .iter()
+            .filter(|j| first.insert((j.provider, j.media)))
             .filter(|j| j.next_at <= now)
             .cloned()
             .collect()
@@ -240,6 +246,29 @@ fn attempt(writer: &Writer, job: &Job, today: &str) -> Result<Outcome, Error> {
             writer.remove(target)?;
             Ok(Outcome::Sent(None))
         }
+        Kind::Revert { before, wrote } => {
+            let remote = writer.fetch(target)?.entry;
+            let ours = remote
+                .as_ref()
+                .is_some_and(|r| wrote.contains(&(r.status, r.progress)));
+            if !ours {
+                return Ok(remote.map_or(Outcome::Skipped, |e| Outcome::Conflict(Box::new(e))));
+            }
+            let Some(before) = before else {
+                writer.remove(target)?;
+                return Ok(Outcome::Sent(None));
+            };
+            let change = Change {
+                status: Some(before.status),
+                progress: Some(before.progress),
+                repeat: Some(before.repeat),
+                started: Some(before.started.clone().unwrap_or_default()),
+                finished: Some(before.finished.clone().unwrap_or_default()),
+                ..Change::default()
+            };
+            writer.send(target, &change)?;
+            Ok(Outcome::Sent(Some(Box::new(applied(remote, &change, job, None)))))
+        }
         Kind::Favourite { on } => {
             writer.set_favourite(job.media, *on)?;
             Ok(Outcome::Sent(None))
@@ -302,6 +331,67 @@ mod tests {
 
     fn leak(s: String) -> &'static str {
         Box::leak(s.into_boxed_str())
+    }
+
+    fn revert_to(progress: u32) -> Kind {
+        let Outcome::Sent(Some(before)) = ({
+            let mock = Mock::start(vec![
+                ("POST /", 200, leak(entry_reply("CURRENT", 0))),
+                ("POST /", 200, r#"{"data":{"SaveMediaListEntry":{"id":77}}}"#),
+            ]);
+            let account = sample(Provider::Anilist, "a");
+            let writer = Writer::for_test(&account, &mock.base());
+            run(
+                &writer,
+                &job(Kind::Watched {
+                    episode: progress,
+                    total: Some(12),
+                }),
+                "2026-11-08",
+            )
+        }) else {
+            panic!()
+        };
+        Kind::Revert {
+            before: Some(before),
+            wrote: vec![(ListStatus::Watching, 5), (ListStatus::Watching, 6)],
+        }
+    }
+
+    #[test]
+    fn a_revert_undoes_only_what_this_device_wrote() {
+        let kind = revert_to(4);
+        let mock = Mock::start(vec![
+            ("POST /", 200, leak(entry_reply("CURRENT", 7))),
+            ("POST /", 200, leak(entry_reply("CURRENT", 6))),
+            ("POST /", 200, r#"{"data":{"SaveMediaListEntry":{"id":77}}}"#),
+        ]);
+        let account = sample(Provider::Anilist, "a");
+        let writer = Writer::for_test(&account, &mock.base());
+        let Outcome::Conflict(remote) = run(&writer, &job(kind.clone()), "2026-11-08") else {
+            panic!()
+        };
+        assert_eq!(remote.progress, 7);
+        let Outcome::Sent(Some(entry)) = run(&writer, &job(kind), "2026-11-08") else {
+            panic!()
+        };
+        assert_eq!(entry.progress, 4);
+        assert_eq!(mock.requests().len(), 3);
+        assert_eq!(mock.requests()[2].body["variables"]["progress"], 4);
+    }
+
+    #[test]
+    fn only_the_oldest_job_of_a_show_is_due() {
+        let mut queue = Queue::default();
+        let mut first = job(Kind::Watched {
+            episode: 5,
+            total: None,
+        });
+        first.next_at = 100;
+        queue.jobs.push(first);
+        queue.jobs.push(job(Kind::Remove));
+        assert!(queue.due(50).is_empty());
+        assert_eq!(queue.due(100).len(), 1);
     }
 
     #[test]

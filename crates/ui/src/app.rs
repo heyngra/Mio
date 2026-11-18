@@ -1810,6 +1810,7 @@ impl App {
             | Action::RemoteControl
             | Action::SwitchPrimary
             | Action::ListMove
+            | Action::ListUndo
             | Action::ConfirmRemoteControl
             | Action::ForgetDevice
             | Action::RescanWifi

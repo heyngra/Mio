@@ -15,6 +15,9 @@ use crate::screen::{Action, Screen};
 const RETRY_FLOOR: u64 = 1;
 const UNSURE_LAST_SECONDS: f64 = 5.0;
 const PLAYED_BEFORE_MARK: f64 = 15.0;
+const UNDO_HOLD: u64 = 20;
+const UNDO_SHOWN_HOLD: u64 = 12;
+const UNDO_TOAST: Duration = Duration::from_secs(10);
 
 pub(super) fn played_needed(duration: f64) -> f64 {
     PLAYED_BEFORE_MARK.min(duration / 2.0)
@@ -28,6 +31,25 @@ pub(super) struct Ask {
     episodes: Option<u32>,
     changes: Vec<(Provider, Change, Option<ListStatus>)>,
     shown: bool,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct Undo {
+    show: i64,
+    mal: Option<i64>,
+    episode: u32,
+    title: String,
+    before: Vec<UndoEntry>,
+    played: Vec<mio_core::media::MediaKey>,
+    shown: bool,
+}
+
+#[derive(Debug, Clone)]
+struct UndoEntry {
+    provider: Provider,
+    was: Option<Entry>,
+    wrote: Vec<(ListStatus, u32)>,
+    replaced: Vec<Job>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -219,7 +241,7 @@ impl App {
                 if let Some(playing) = self.live.playing.as_mut() {
                     playing.listed = true;
                 }
-                self.list_played(played);
+                self.list_played(played, true);
             }
             None if position >= duration - UNSURE_LAST_SECONDS => {
                 if let Some(playing) = self.live.playing.as_mut() {
@@ -232,8 +254,9 @@ impl App {
         }
     }
 
-    pub(super) fn list_played(&mut self, played: Played) {
+    pub(super) fn list_played(&mut self, played: Played, auto: bool) {
         let mut asks = Vec::new();
+        let mut before = Vec::new();
         let day = today();
         for provider in self
             .list_accounts()
@@ -261,8 +284,27 @@ impl App {
             match decision {
                 Decision::Nothing => {}
                 Decision::Write(change) => {
-                    self.cache_change(provider, &played, cached, &change);
-                    self.queue_job(
+                    let replaced = self
+                        .accounts
+                        .queue
+                        .jobs
+                        .iter()
+                        .filter(|j| {
+                            j.provider == provider
+                                && j.media == played.show
+                                && matches!(j.kind, Kind::Watched { .. })
+                        })
+                        .cloned()
+                        .collect();
+                    let was = cached.clone();
+                    let wrote = self.cache_change(provider, &played, cached, &change);
+                    before.push(UndoEntry {
+                        provider,
+                        was,
+                        wrote: wrote.into_iter().collect(),
+                        replaced,
+                    });
+                    self.queue_job_at(
                         provider,
                         played.show,
                         played.mal,
@@ -270,10 +312,14 @@ impl App {
                             episode: played.episode,
                             total: played.total,
                         },
+                        if auto { now() + UNDO_HOLD } else { 0 },
                     );
                 }
                 Decision::Ask(change) => asks.push((provider, change, cached.map(|e| e.status))),
             }
+        }
+        if auto && !before.is_empty() {
+            self.hold_undo(&played, before);
         }
         if asks.is_empty() {
             self.lists_touched();
@@ -289,6 +335,136 @@ impl App {
         });
         self.show_ask();
         self.lists_touched();
+    }
+
+    fn hold_undo(&mut self, played: &Played, before: Vec<UndoEntry>) {
+        let key = self.live.playing.as_ref().map(|p| p.key.clone());
+        let (before, mut keys) = match self.accounts.undo.take() {
+            Some(undo) if undo.show == played.show && !undo.shown => {
+                let mut merged = undo.before;
+                for entry in before {
+                    match merged.iter_mut().find(|m| m.provider == entry.provider) {
+                        Some(old) => old.wrote.extend(entry.wrote),
+                        None => merged.push(entry),
+                    }
+                }
+                (merged, undo.played)
+            }
+            _ => (before, Vec::new()),
+        };
+        if let Some(key) = key
+            && !keys.contains(&key)
+        {
+            keys.push(key);
+        }
+        self.accounts.undo = Some(Undo {
+            show: played.show,
+            mal: played.mal,
+            episode: played.episode,
+            title: played.title.clone(),
+            before,
+            played: keys,
+            shown: false,
+        });
+        self.show_undo();
+    }
+
+    pub(super) fn show_undo(&mut self) {
+        if self.screen == Screen::Player {
+            return;
+        }
+        let Some(undo) = self.accounts.undo.as_mut().filter(|u| !u.shown) else {
+            return;
+        };
+        undo.shown = true;
+        let (show, title) = (
+            undo.show,
+            format!("Episode {} marked watched", undo.episode),
+        );
+        let body = undo.title.clone();
+        let at = now();
+        let until = at + UNDO_SHOWN_HOLD;
+        for job in &mut self.accounts.queue.jobs {
+            if job.media == show && matches!(job.kind, Kind::Watched { .. }) && job.next_at > at {
+                job.next_at = until;
+            }
+        }
+        self.save_queue();
+        self.drain_queue();
+        let mut toast = Toast::new(ToastKind::Info, "check", title)
+            .action("Undo", Action::ListUndo)
+            .lasting(UNDO_TOAST)
+            .key("list-undo");
+        if !body.is_empty() {
+            toast = toast.body(body);
+        }
+        self.push_toast(toast);
+    }
+
+    pub(super) fn list_undo(&mut self) {
+        let Some(undo) = self.accounts.undo.take() else {
+            return;
+        };
+        eprintln!(
+            "accounts: undoing episode {} of {}",
+            undo.episode, undo.show
+        );
+        for entry in undo.before {
+            let provider = entry.provider;
+            self.accounts.queue.jobs.retain(|j| {
+                !(j.provider == provider
+                    && j.media == undo.show
+                    && matches!(j.kind, Kind::Watched { .. }))
+            });
+            for job in entry.replaced {
+                self.accounts.queue.push(job);
+            }
+            if let Some(list) = self.accounts.lists.get_mut(&provider) {
+                match &entry.was {
+                    Some(was) => match list.entries.iter_mut().find(|e| e.media == undo.show) {
+                        Some(slot) => *slot = was.clone(),
+                        None => list.entries.push(was.clone()),
+                    },
+                    None => list.entries.retain(|e| e.media != undo.show),
+                }
+                if let Err(e) = list.save(&*self.store) {
+                    eprintln!("accounts: saving the list failed: {e:#}");
+                }
+            }
+            if entry.wrote.is_empty() {
+                continue;
+            }
+            let mal = entry.was.as_ref().and_then(|e| e.mal).or(undo.mal);
+            let kind = Kind::Revert {
+                before: entry.was.map(Box::new),
+                wrote: entry.wrote,
+            };
+            self.queue_job(provider, undo.show, mal, kind);
+        }
+        self.save_queue();
+        self.drain_queue();
+        self.unmark_played(&undo.played);
+        self.lists_touched();
+    }
+
+    fn unmark_played(&mut self, keys: &[mio_core::media::MediaKey]) {
+        for key in keys {
+            let Ok(Some(mut record)) = self.store.watch(key) else {
+                continue;
+            };
+            if record.duration <= 0.0
+                || record.position < mio_core::resume::watched_from(record.duration)
+            {
+                continue;
+            }
+            record.position =
+                mio_core::resume::saved_position(record.duration, record.duration, false);
+            record.updated_at = mio_util::time::unix_now();
+            self.persisted("progress", self.store.save_watch(&record));
+        }
+        if !keys.is_empty() {
+            self.refresh_after_playback();
+        }
     }
 
     pub(super) fn show_ask(&mut self) {
@@ -408,14 +584,15 @@ impl App {
         played: &Played,
         cached: Option<Entry>,
         change: &Change,
-    ) {
+    ) -> Option<(ListStatus, u32)> {
         let Some(list) = self.accounts.lists.get_mut(&provider) else {
-            return;
+            return None;
         };
         let mut entry =
             cached.unwrap_or_else(|| blank(played.show, played.mal, &played.title, played.total));
         change.apply(&mut entry);
         entry.updated_at = now();
+        let wrote = (entry.status, entry.progress);
         match list.entries.iter_mut().find(|e| e.media == entry.media) {
             Some(slot) => *slot = entry,
             None => list.entries.push(entry),
@@ -423,6 +600,7 @@ impl App {
         if let Err(e) = list.save(&*self.store) {
             eprintln!("accounts: saving the list failed: {e:#}");
         }
+        Some(wrote)
     }
 
     pub(super) fn lists_touched(&mut self) {
@@ -434,6 +612,17 @@ impl App {
     }
 
     fn queue_job(&mut self, provider: Provider, media: i64, mal: Option<i64>, kind: Kind) {
+        self.queue_job_at(provider, media, mal, kind, 0);
+    }
+
+    fn queue_job_at(
+        &mut self,
+        provider: Provider,
+        media: i64,
+        mal: Option<i64>,
+        kind: Kind,
+        next_at: u64,
+    ) {
         let mal = mal.or_else(|| {
             self.accounts
                 .lists
@@ -455,7 +644,7 @@ impl App {
             kind,
             created_at: now(),
             attempts: 0,
-            next_at: 0,
+            next_at,
             retries: 0,
         });
         self.save_queue();
@@ -483,12 +672,20 @@ impl App {
         }
         let at = now();
         let signed = self.list_accounts();
+        let held = self
+            .overlays
+            .has_toast("list-undo")
+            .then(|| self.accounts.undo.as_ref().map(|u| u.show))
+            .flatten();
         let due: Vec<(Job, mio_accounts::Account)> = self
             .accounts
             .queue
             .due(at)
             .into_iter()
             .filter(|j| signed.contains(&j.provider))
+            .filter(|j| {
+                held != Some(j.media) || !matches!(j.kind, Kind::Watched { .. })
+            })
             .filter_map(|j| self.accounts.list.get(j.provider).cloned().map(|a| (j, a)))
             .collect();
         if due.is_empty() {
@@ -676,7 +873,7 @@ impl App {
             mal: meta.and_then(|s| s.id_mal),
             title: meta.map_or_else(String::new, |s| s.title().to_string()),
         };
-        self.list_played(played);
+        self.list_played(played, false);
     }
 }
 

@@ -248,10 +248,10 @@ impl<'a> Writer<'a> {
                 if let Some(score) = change.score {
                     form.push(("score", (score.round() as u32).min(10).to_string()));
                 }
-                if let Some(d) = &change.started {
+                if let Some(d) = change.started.as_ref().filter(|d| !d.is_empty()) {
                     form.push(("start_date", d.clone()));
                 }
-                if let Some(d) = &change.finished {
+                if let Some(d) = change.finished.as_ref().filter(|d| !d.is_empty()) {
                     form.push(("finish_date", d.clone()));
                 }
                 if let Some(n) = &change.notes {

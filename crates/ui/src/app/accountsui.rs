@@ -36,6 +36,7 @@ pub(super) struct AccountsState {
     checked_at: Option<Instant>,
     pub(super) lists: HashMap<Provider, List>,
     pub(super) ask: Option<super::listwrite::Ask>,
+    pub(super) undo: Option<super::listwrite::Undo>,
     pub(super) queue: mio_accounts::Queue,
     pub(super) written: HashMap<Provider, HashSet<i64>>,
     pub(super) sending: bool,

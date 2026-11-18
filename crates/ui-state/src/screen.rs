@@ -91,6 +91,7 @@ pub enum Action {
     SignIn(usize),
     AccountButton(usize),
     ListMove,
+    ListUndo,
     ConfirmRemoteControl,
     ForgetDevice,
     RescanWifi,

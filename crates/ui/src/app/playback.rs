@@ -293,6 +293,7 @@ impl App {
         self.clear_sleep();
         self.screen = to;
         self.show_ask();
+        self.show_undo();
         if let Some(ui) = self.ui() {
             ui.set_player_screen(false);
             let p = ui.global::<crate::Player>();

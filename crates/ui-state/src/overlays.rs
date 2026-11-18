@@ -34,6 +34,7 @@ pub struct Toast {
     pub dismiss: String,
     pub key: Option<&'static str>,
     pub timed: bool,
+    pub lasting: Option<Duration>,
     pub logged: bool,
 }
 
@@ -48,6 +49,7 @@ impl Toast {
             dismiss: String::new(),
             key: None,
             timed: false,
+            lasting: None,
             logged: false,
         }
     }
@@ -78,6 +80,12 @@ impl Toast {
         self.key = Some(key);
         self
     }
+
+    pub fn lasting(mut self, time: Duration) -> Self {
+        self.lasting = Some(time);
+        self.timed = true;
+        self
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -89,7 +97,8 @@ pub struct Shown {
 
 impl Shown {
     fn timeout(&self) -> Option<Duration> {
-        (self.toast.action.is_none() || self.toast.timed).then_some(TIMEOUT)
+        (self.toast.action.is_none() || self.toast.timed)
+            .then_some(self.toast.lasting.unwrap_or(TIMEOUT))
     }
 }
 
@@ -231,6 +240,10 @@ impl Overlays {
         for shown in self.toasts.iter_mut().take(MAX_VISIBLE) {
             shown.visible_since.get_or_insert(now);
         }
+    }
+
+    pub fn has_toast(&self, key: &str) -> bool {
+        self.toasts.iter().any(|s| s.toast.key == Some(key))
     }
 
     pub fn visible(&self) -> impl Iterator<Item = &Shown> {
