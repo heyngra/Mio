@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use zbus::blocking::{Connection, MessageIterator, Proxy};
 use zbus::message::Type as MessageType;
@@ -273,10 +273,13 @@ fn watch(conn: Connection, on_event: Arc<OnEvent>) {
 fn publish(conn: Connection, dirty: Receiver<()>, on_event: Arc<OnEvent>) {
     let mut last: Option<Snapshot> = None;
     while dirty.recv().is_ok() {
+        let latest = Instant::now() + Duration::from_millis(500);
         loop {
-            match dirty.recv_timeout(Duration::from_millis(150)) {
-                Ok(()) => continue,
-                Err(RecvTimeoutError::Timeout) => break,
+            let quiet =
+                Duration::from_millis(150).min(latest.saturating_duration_since(Instant::now()));
+            match dirty.recv_timeout(quiet) {
+                Ok(()) if Instant::now() < latest => continue,
+                Ok(()) | Err(RecvTimeoutError::Timeout) => break,
                 Err(RecvTimeoutError::Disconnected) => return,
             }
         }
