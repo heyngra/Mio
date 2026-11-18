@@ -404,12 +404,12 @@ mod tests {
     }
 
     #[test]
-    fn the_chart_is_a_ribbon_and_an_area() {
+    fn the_chart_is_a_line_and_an_area() {
         let samples: VecDeque<u64> = (0..120).map(|i| (i % 7) * 1_000_000).collect();
         let (line, area) = chart_paths(&samples);
-        assert!(line.starts_with("M ") && line.ends_with(" Z"));
+        assert!(line.starts_with("M ") && !line.ends_with(" Z"));
         assert!(area.starts_with("M ") && area.ends_with(" Z"));
-        assert_eq!(line.matches(" L ").count(), 2 * 120 - 1);
+        assert_eq!(line.matches(" L ").count(), 120 - 1);
         let (empty, _) = chart_paths(&VecDeque::new());
         assert!(empty.contains("L "));
     }

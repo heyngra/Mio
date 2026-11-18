@@ -406,6 +406,7 @@ export component AppWindow inherits Window {
                 if root.view == ScreenView.torrents: TorrentsScreen {
                     width: parent.width;
                     height: parent.height;
+                    status-room: root.status-width + 40px;
                     title: Browse.torrent-title;
                     cover-art: Browse.torrent-cover-art;
                     state: Browse.torrent-state;
@@ -558,8 +559,11 @@ export component AppWindow inherits Window {
                 x: parent.width - self.pill-width - 20px;
                 y: 16px;
                 data: root.status;
-                changed width => {
-                    root.status-width = self.width;
+                init => {
+                    root.status-width = self.pill-width;
+                }
+                changed pill-width => {
+                    root.status-width = self.pill-width;
                 }
                 open-quick => {
                     root.open-quick();

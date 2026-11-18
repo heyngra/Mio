@@ -57,7 +57,6 @@ pub(super) fn ago(date: i64, now: i64) -> String {
 pub(super) fn chart_paths(samples: &VecDeque<u64>) -> (String, String) {
     const W: f32 = 884.0;
     const H: f32 = 120.0;
-    const THICK: f32 = 2.5;
     const TOP: f32 = 22.0;
     const BOTTOM: f32 = 118.0;
     let n = samples.len();
@@ -90,10 +89,6 @@ pub(super) fn chart_paths(samples: &VecDeque<u64>) -> (String, String) {
     for (x, y) in &points[1..] {
         let _ = write!(line, " L {x:.1} {y:.1}");
     }
-    for (x, y) in points.iter().rev() {
-        let _ = write!(line, " L {x:.1} {:.1}", y + THICK);
-    }
-    line.push_str(" Z");
     let mut area = String::new();
     let _ = write!(area, "M {:.1} {H:.0}", points[0].0);
     for (x, y) in &points {
