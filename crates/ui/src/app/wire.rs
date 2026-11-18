@@ -151,6 +151,9 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
     p.on_next_change(|| {
         with_app(App::next_change);
     });
+    p.on_next_play_skipped(|| {
+        with_app(App::play_skipped);
+    });
     p.on_skip(|| {
         with_app(App::skip);
     });
@@ -194,6 +197,9 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
         App::preview_item_picked,
         App::series_related_picked,
     ));
+    b.on_series_skip_filler(|| {
+        with_app(App::series_skip_filler);
+    });
     b.on_series_synopsis_picked(|| {
         with_app(|a| {
             if a.screen == Screen::Preview {

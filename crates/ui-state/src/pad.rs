@@ -189,6 +189,7 @@ pub struct HintScene {
     pub back: bool,
     pub paused: bool,
     pub skip: bool,
+    pub play_skipped: Option<String>,
     pub bar: bool,
     pub settings: bool,
 }
@@ -206,6 +207,7 @@ impl HintScene {
             back: true,
             paused: false,
             skip: false,
+            play_skipped: None,
             bar: false,
             settings: false,
         }
@@ -280,10 +282,17 @@ fn player_hints(scene: &HintScene) -> Vec<Hint> {
     } else {
         "Pause"
     };
+    let west = match &scene.play_skipped {
+        Some(label) => Hint {
+            buttons: &[PadButton::West],
+            label: Cow::Owned(label.clone()),
+        },
+        None => hint(&[PadButton::West], "Subtitles"),
+    };
     vec![
         hint(&[PadButton::South], select),
         hint(&[PadButton::East], "Hide"),
-        hint(&[PadButton::West], "Subtitles"),
+        west,
         hint(&[PadButton::North], "Episodes"),
         hint(&[PadButton::Lb, PadButton::Rb], "Episode"),
         hint(&[PadButton::Lt, PadButton::Rt], "Volume"),
@@ -560,6 +569,12 @@ mod tests {
             ..HintScene::new(Screen::Player)
         };
         assert_eq!(labels(&paused)[..2], ["Play", "Hide"]);
+        let skipped = HintScene {
+            play_skipped: Some("Play 6".into()),
+            ..HintScene::new(Screen::Player)
+        };
+        assert_eq!(labels(&skipped)[2], "Play 6");
+        assert_eq!(labels(&HintScene::new(Screen::Player))[2], "Subtitles");
         let skip = HintScene {
             skip: true,
             ..HintScene::new(Screen::Player)

@@ -440,6 +440,16 @@ impl App {
         }
     }
 
+    pub(crate) fn torrent_play_show_episode(&mut self, show: i64, episode: u32) -> bool {
+        let same = self
+            .torrents
+            .current
+            .as_ref()
+            .and_then(|c| c.target.as_ref())
+            .is_some_and(|t| t.show == show);
+        same && self.torrent_play_episode(episode)
+    }
+
     pub(crate) fn torrent_play_episode(&mut self, episode: u32) -> bool {
         let Some(mut current) = self.torrents.current.clone() else {
             return false;

@@ -2,6 +2,7 @@ import { Theme, Focus, RowData } from "../theme.slint";
 import { Icon } from "../components/icon.slint";
 import { Icons } from "../icons.slint";
 import { Button } from "../components/button.slint";
+import { Tag } from "../components/tag.slint";
 import { Slider } from "../components/slider.slint";
 import { Ring } from "../components/ring.slint";
 import { FocusRing } from "../components/focus-ring.slint";
@@ -1062,6 +1063,31 @@ export component PlayerScreen inherits Rectangle {
             font-weight: 700;
             overflow: elide;
             vertical-alignment: center;
+        }
+        if Player.next-skipped != "": Rectangle {
+            height: 10px;
+        }
+        if Player.next-skipped != "": HorizontalLayout {
+            spacing: 8px;
+            height: 24px;
+            alignment: start;
+            Tag {
+                text: Player.next-skipped;
+                icon: Icons.skip-forward;
+                kind: "warn";
+            }
+            Text {
+                text: Player.next-skipped-play;
+                color: Theme.accent;
+                font-size: Theme.font-small;
+                font-weight: 700;
+                vertical-alignment: center;
+                TouchArea {
+                    clicked => {
+                        Player.next-play-skipped();
+                    }
+                }
+            }
         }
         if root.next-release != "": Rectangle {
             height: 8px;

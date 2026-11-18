@@ -107,6 +107,18 @@ pub fn next_row(series: &Series, remotes: &[Remote], path: &Path) -> Option<Row>
     row_beside(series, remotes, path, 1)
 }
 
+pub fn rows_after(series: &Series, remotes: &[Remote], path: &Path) -> Vec<Row> {
+    let key = MediaKey::from_path(path);
+    let Some(at) = series.episodes.iter().position(|e| e.file.is_key(&key)) else {
+        return Vec::new();
+    };
+    let rows = rows_of(series, remotes);
+    match rows.iter().position(|r| *r == Row::Local(at)) {
+        Some(place) => rows[place + 1..].to_vec(),
+        None => Vec::new(),
+    }
+}
+
 pub fn prev_row(series: &Series, remotes: &[Remote], path: &Path) -> Option<Row> {
     row_beside(series, remotes, path, -1)
 }

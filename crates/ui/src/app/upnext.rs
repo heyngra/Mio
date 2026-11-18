@@ -31,6 +31,26 @@ pub(super) struct Found {
     change: bool,
 }
 
+pub(super) struct Skipped {
+    from: u32,
+    to: u32,
+    first: Next,
+}
+
+impl Skipped {
+    pub(super) fn label(&self) -> (String, String) {
+        let range = if self.from == self.to {
+            self.from.to_string()
+        } else {
+            format!("{}-{}", self.from, self.to)
+        };
+        (
+            format!("Skips {range}, filler"),
+            format!("Play {}", self.from),
+        )
+    }
+}
+
 pub(super) struct UpNext {
     token: super::latest::Latest,
     searched: bool,
@@ -123,6 +143,108 @@ impl App {
             show,
             episode: episode + 1,
         })
+    }
+
+    fn is_filler(&self, (show, episode): (i64, u32)) -> bool {
+        self.meta
+            .data
+            .by_id(show)
+            .and_then(|s| s.episode(episode))
+            .is_some_and(|e| e.filler)
+    }
+
+    pub(super) fn skip_filler(
+        &self,
+        next: Option<Next>,
+        series: Option<usize>,
+        path: &std::path::Path,
+    ) -> (Option<Next>, Option<Skipped>) {
+        if !self.prefs.skip_filler {
+            return (next, None);
+        }
+        let mut walk: Vec<((i64, u32), Next)> = Vec::new();
+        if let Some(series) = series.and_then(|i| self.library.series.get(i)) {
+            let remote = self.series_remote(series);
+            for row in crate::series::rows_after(series, &remote, path) {
+                let (key, step) = match row {
+                    crate::series::Row::Local(i) => {
+                        let episode = &series.episodes[i];
+                        let Some(key) = self
+                            .meta
+                            .data
+                            .episode_key(series, episode)
+                            .and_then(|k| k.parse_al())
+                        else {
+                            break;
+                        };
+                        (key, Next::File(episode.file.path.clone()))
+                    }
+                    crate::series::Row::Remote { show, episode } => {
+                        ((show, episode), Next::Find { show, episode })
+                    }
+                };
+                let filler = self.is_filler(key);
+                walk.push((key, step));
+                if !filler {
+                    break;
+                }
+            }
+        } else if let Some((show, episode, first)) = match &next {
+            Some(Next::Find { show, episode }) => Some((*show, *episode, None)),
+            Some(Next::Stream(file)) => self
+                .torrent_next_key(*file)
+                .and_then(|k| k.parse_al())
+                .map(|(show, episode)| (show, episode, Some(Next::Stream(*file)))),
+            _ => None,
+        } {
+            let aired = self.meta.data.by_id(show).and_then(|s| s.aired());
+            let mut at = episode;
+            loop {
+                let step = match &first {
+                    Some(first) if at == episode => first.clone(),
+                    _ => Next::Find { show, episode: at },
+                };
+                walk.push(((show, at), step));
+                if !self.is_filler((show, at)) || aired.is_none_or(|n| at >= n) {
+                    break;
+                }
+                at += 1;
+            }
+        }
+        let Some(((_, _), landing)) = walk.last().cloned() else {
+            return (next, None);
+        };
+        let fillers = walk.len() - 1;
+        let lands_on_filler = walk.last().is_some_and(|(key, _)| self.is_filler(*key));
+        if fillers == 0 || lands_on_filler {
+            return (next, None);
+        }
+        let skipped = Skipped {
+            from: walk[0].0.1,
+            to: walk[fillers - 1].0.1,
+            first: walk[0].1.clone(),
+        };
+        (Some(landing), Some(skipped))
+    }
+
+    pub(super) fn skipped_label(&self) -> Option<String> {
+        if !self.next_shown() {
+            return None;
+        }
+        let skipped = self.live.playing.as_ref()?.skipped.as_ref()?;
+        Some(skipped.label().1)
+    }
+
+    pub(super) fn play_skipped(&mut self) {
+        let Some(playing) = self.live.playing.as_mut() else {
+            return;
+        };
+        let Some(skipped) = playing.skipped.take() else {
+            return;
+        };
+        playing.next = Some(skipped.first);
+        self.upnext_reset(true);
+        self.play_next();
     }
 
     fn sequel_of(&self, show: i64) -> Option<i64> {
@@ -368,8 +490,13 @@ impl App {
             })
             .flatten();
         if let Some(next) = found {
+            let (next, skipped) =
+                self.skip_filler(Some(next), series, std::path::Path::new(&key.0));
             if let Some(playing) = &mut self.live.playing {
-                playing.next = Some(next);
+                playing.next = next;
+                if skipped.is_some() {
+                    playing.skipped = skipped;
+                }
             }
         } else if !waits {
             return;

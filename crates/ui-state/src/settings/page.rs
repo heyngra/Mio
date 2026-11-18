@@ -48,6 +48,7 @@ pub(super) fn groups_of(
             }
             display.push(Item::ReduceMotion);
             display.push(Item::TitleLanguage);
+            display.push(Item::DimFiller);
             if has_backlight {
                 display.push(Item::DimIdle);
             }
@@ -598,6 +599,12 @@ impl SettingsState {
                 title: "Show titles in".into(),
                 value: view.prefs.titles.name().into(),
                 chevron: true,
+                ..row
+            },
+            Item::DimFiller => PageRow {
+                icon: "eye-off",
+                title: "Dim filler episodes".into(),
+                switch: Some(view.prefs.dim_filler),
                 ..row
             },
             Item::DimIdle => PageRow {

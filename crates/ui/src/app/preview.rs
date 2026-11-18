@@ -362,7 +362,17 @@ impl App {
                         thumb: info.map_or_else(Image::default, |e| {
                             self.meta.data.image(&e.image, ArtKind::Still)
                         }),
-                        warn: SharedString::new(),
+                        warn: if info.is_some_and(|e| e.filler) {
+                            "Filler".into()
+                        } else {
+                            SharedString::new()
+                        },
+                        tag: if info.is_some_and(|e| e.recap) {
+                            "Recap".into()
+                        } else {
+                            SharedString::new()
+                        },
+                        faded: info.is_some_and(|e| e.filler) && self.prefs.dim_filler,
                         label: info
                             .map(|e| e.title.clone())
                             .filter(|t| !t.is_empty())
@@ -391,6 +401,8 @@ impl App {
                             number: next.to_string().into(),
                             thumb: Image::default(),
                             warn: SharedString::new(),
+                            tag: SharedString::new(),
+                            faded: false,
                             label: format!("Episode {next}").into(),
                             synopsis: SharedString::new(),
                             minutes: SharedString::new(),
@@ -431,6 +443,7 @@ impl App {
             ranges,
             range,
             range_shown: preview.tab == 0 && count > PER_PAGE,
+            filler: show.is_some_and(|s| s.episode_info.values().any(|e| e.filler)),
             episodes,
             local: false,
             play: preview.tab == 0 && self.has_sources(),

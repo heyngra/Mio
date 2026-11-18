@@ -531,6 +531,8 @@ mod tests {
             dim_idle: true,
             open_episode: crate::prefs::OpenEpisode::Ask,
             smoothing: crate::prefs::Smoothing::Smooth,
+            skip_filler: true,
+            dim_filler: true,
             countdown: None,
             thumbs_on_low_battery: true,
             audio_language: Some("ja".into()),
@@ -747,18 +749,18 @@ mod tests {
         assert_eq!(page.groups.len(), 3);
         assert_eq!(page.groups[0].title, "Display");
         let ids: Vec<usize> = page.groups[0].rows.iter().map(|r| r.id).collect();
-        assert_eq!(ids, vec![1, 2, 3]);
+        assert_eq!(ids, vec![1, 2, 3, 4]);
         assert_eq!(
             page.groups[0]
                 .rows
                 .iter()
                 .map(|r| r.divider)
                 .collect::<Vec<_>>(),
-            vec![true, true, false]
+            vec![true, true, true, false]
         );
         assert_eq!(page.groups[1].title, "Night light");
         assert_eq!(page.groups[2].title, "Date and time");
-        assert_eq!(page.groups[2].rows[0].id, 7);
+        assert_eq!(page.groups[2].rows[0].id, 8);
         assert_eq!(state.nav.index(), 0);
     }
 
@@ -789,8 +791,8 @@ mod tests {
                 .collect::<Vec<_>>(),
             [("From", "21:00"), ("To", "07:00")]
         );
-        assert_eq!(state.items.len(), 11);
-        assert_eq!(state.nav.len(), 11);
+        assert_eq!(state.items.len(), 12);
+        assert_eq!(state.nav.len(), 12);
         let from = state
             .items
             .iter()

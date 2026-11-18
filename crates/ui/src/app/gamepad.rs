@@ -148,6 +148,7 @@ impl App {
             .map(|(label, _)| label.clone());
         scene.paused = self.live.state.paused;
         scene.skip = self.skip_shown();
+        scene.play_skipped = self.skipped_label();
         scene.bar = self.pads.bar.is_some();
         match self.screen {
             Screen::Home => {
@@ -192,6 +193,10 @@ impl App {
             }
             if button == PadButton::South && self.skip_shown() {
                 self.skip();
+                return;
+            }
+            if button == PadButton::West && self.skipped_label().is_some() {
+                self.play_skipped();
                 return;
             }
         }

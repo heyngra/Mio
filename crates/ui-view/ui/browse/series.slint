@@ -154,6 +154,7 @@ export component SeriesScreen inherits Rectangle {
     callback related-picked(int);
     callback synopsis-picked();
     callback synopsis-long-changed(bool);
+    callback skip-filler();
 
     private property <length> side: 40px;
     private property <length> body-top: 711px + root.below-shift;
@@ -606,6 +607,18 @@ export component SeriesScreen inherits Rectangle {
                     root.range-picked(i);
                 }
             }
+            if root.data.tab == 0 && root.data.filler: VerticalLayout {
+                alignment: center;
+                Chip {
+                    text: @tr("Skip filler");
+                    icon: Icons.skip-forward;
+                    icon-size: 16px;
+                    on: root.data.skip-filler;
+                    clicked => {
+                        root.skip-filler();
+                    }
+                }
+            }
             if root.data.tab == 0 && root.data.local: VerticalLayout {
                 alignment: center;
                 Chip {
@@ -789,6 +802,7 @@ export component SeriesScreen inherits Rectangle {
             height: root.row-h;
             border-radius: 14px;
             background: ep.current ? Theme.accent-soft : transparent;
+            opacity: ep.faded ? 0.5 : 1.0;
             HorizontalLayout {
                 padding: 14px;
                 spacing: 20px;
@@ -879,6 +893,9 @@ export component SeriesScreen inherits Rectangle {
                         if ep.warn != "": Tag {
                             text: ep.warn;
                             kind: "warn";
+                        }
+                        if ep.tag != "": Tag {
+                            text: ep.tag;
                         }
                     }
                     Text {

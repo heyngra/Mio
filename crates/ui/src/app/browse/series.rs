@@ -34,6 +34,7 @@ pub(crate) struct SeriesParts<'a> {
     pub ranges: Vec<FilterItem>,
     pub range: usize,
     pub range_shown: bool,
+    pub filler: bool,
     pub episodes: Vec<EpisodeData>,
     pub local: bool,
     pub play: bool,
@@ -214,6 +215,7 @@ impl App {
                     }
                 };
                 let movie = season_show.filter(|s| s.is_movie());
+                let filler = info.is_some_and(|e| e.filler);
                 let minutes = file_minutes
                     .or(info.and_then(|e| e.minutes))
                     .or(season_show.and_then(|s| s.duration))
@@ -227,7 +229,17 @@ impl App {
                         (_, Some(show)) => self.meta.data.image(&show.banner, ArtKind::Banner),
                         _ => Image::default(),
                     },
-                    warn: SharedString::new(),
+                    warn: if filler {
+                        "Filler".into()
+                    } else {
+                        SharedString::new()
+                    },
+                    tag: if info.is_some_and(|e| e.recap) {
+                        "Recap".into()
+                    } else {
+                        SharedString::new()
+                    },
+                    faded: filler && self.prefs.dim_filler,
                     label: match (info.map(|e| e.title.as_str()), movie) {
                         (Some(title), _) if !title.is_empty() => title.into(),
                         (_, Some(show)) => show.title().into(),
@@ -306,6 +318,7 @@ impl App {
                 ranges,
                 range: state.range,
                 range_shown: state.range_shown(),
+                filler: self.series_has_filler(series),
                 episodes,
                 local: true,
                 play: false,
@@ -363,6 +376,8 @@ impl App {
             ranges: ModelRc::new(VecModel::from(p.ranges)),
             range: p.range as i32,
             range_shown: p.range_shown,
+            filler: p.filler,
+            skip_filler: self.prefs.skip_filler,
             episodes: ModelRc::new(VecModel::from(p.episodes)),
             local: p.local,
             play: p.play,
@@ -750,6 +765,34 @@ impl App {
             _ => {
                 self.sync_series();
             }
+        }
+    }
+
+    fn series_has_filler(&self, series: &Series) -> bool {
+        let mut seasons: Vec<u32> = series
+            .episodes
+            .iter()
+            .map(|e| e.parsed.season.unwrap_or(1).max(1))
+            .collect();
+        seasons.dedup();
+        seasons.into_iter().any(|season| {
+            self.meta
+                .data
+                .season_entry(series, season)
+                .is_some_and(|s| s.episode_info.values().any(|e| e.filler))
+        })
+    }
+
+    pub(crate) fn series_skip_filler(&mut self) {
+        if self.ignore_input || !matches!(self.screen, Screen::Series | Screen::Preview) {
+            return;
+        }
+        self.prefs.skip_filler = !self.prefs.skip_filler;
+        self.save_prefs();
+        if self.screen == Screen::Preview {
+            self.sync_preview();
+        } else {
+            self.sync_series();
         }
     }
 

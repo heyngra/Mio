@@ -63,6 +63,8 @@ export global Player {
     in property <string> next-release;
     in property <string> next-status;
     in property <float> next-ready;
+    in property <string> next-skipped;
+    in property <string> next-skipped-play;
 
     in property <bool> scrub-open;
     in property <float> scrub-pos;
@@ -129,4 +131,5 @@ export global Player {
     callback skip();
     callback next-cancel();
     callback next-change();
+    callback next-play-skipped();
 }

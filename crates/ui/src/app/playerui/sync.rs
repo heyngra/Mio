@@ -158,6 +158,15 @@ impl App {
                 p.set_next_c1(art::color(c1));
                 p.set_next_c2(art::color(c2));
                 p.set_next_initials(art::initials(&show).into());
+                let (skipped, play) = self
+                    .live
+                    .playing
+                    .as_ref()
+                    .and_then(|p| p.skipped.as_ref())
+                    .map(super::super::upnext::Skipped::label)
+                    .unwrap_or_default();
+                p.set_next_skipped(skipped.into());
+                p.set_next_skipped_play(play.into());
             }
             _ => p.set_next_open(false),
         }

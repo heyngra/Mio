@@ -50,6 +50,10 @@ impl SettingsState {
                 prefs.dim_idle = !prefs.dim_idle;
                 Some(Outcome::PrefsChanged)
             }
+            Item::DimFiller => {
+                prefs.dim_filler = !prefs.dim_filler;
+                Some(Outcome::PrefsChanged)
+            }
             Item::NightLight => {
                 prefs.night.on = !prefs.night.on;
                 Some(Outcome::PrefsChanged)
@@ -286,6 +290,7 @@ impl SettingsState {
             }
             Some(
                 item @ (Item::DimIdle
+                | Item::DimFiller
                 | Item::AudioEvener
                 | Item::AniSkip
                 | Item::GuessChapters
@@ -297,6 +302,7 @@ impl SettingsState {
                 let on = delta > 0;
                 match item {
                     Item::DimIdle => prefs.dim_idle = on,
+                    Item::DimFiller => prefs.dim_filler = on,
                     Item::AudioEvener => prefs.evener = on,
                     Item::AniSkip => prefs.aniskip = on,
                     Item::GuessChapters => prefs.guess_chapters = on,

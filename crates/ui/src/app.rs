@@ -223,6 +223,7 @@ struct Playing {
     listed: bool,
     chain_asked: bool,
     earned: bool,
+    skipped: Option<upnext::Skipped>,
 }
 
 #[derive(Default)]

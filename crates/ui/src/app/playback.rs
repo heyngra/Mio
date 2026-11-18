@@ -89,6 +89,7 @@ impl App {
                 .or_else(|| self.sequel_next(&s.key, series)),
             None => next.or_else(|| self.sequel_next(&key, series)),
         };
+        let (next, skipped) = self.skip_filler(next, series, &path);
         self.upnext_reset(stream.is_none());
         let back_to = if self.live.playing.is_some() {
             self.view.back_to
@@ -119,6 +120,7 @@ impl App {
             listed: false,
             chain_asked: false,
             earned: false,
+            skipped,
         });
         self.live.state = Arc::default();
         self.screen = Screen::Player;
@@ -409,7 +411,10 @@ impl App {
         match self.live.playing.as_ref().and_then(|p| p.next.clone()) {
             Some(Next::File(path)) => self.start(path, None),
             Some(Next::Stream(file)) => self.torrent_play_next(file),
-            Some(Next::Find { show, episode }) if !self.upnext_play(show, episode) => {
+            Some(Next::Find { show, episode })
+                if !self.torrent_play_show_episode(show, episode)
+                    && !self.upnext_play(show, episode) =>
+            {
                 self.open_find(show, episode, true);
             }
             _ => {}
@@ -654,7 +659,13 @@ impl App {
             self.speed_step(direction);
             return None;
         }
-        self.poke_overlay(false);
+        let card_key = matches!(
+            input.key,
+            Key::Enter | Key::Escape | Key::Backspace | Key::Char('c' | 'C' | 'k' | 'K')
+        );
+        if !(card_key && self.next_shown()) {
+            self.poke_overlay(false);
+        }
         let step = if input.shift {
             SEEK_STEP_LONG
         } else {
@@ -685,6 +696,7 @@ impl App {
                 'a' => self.cycle_audio(),
                 'v' => self.cycle_subs(),
                 'c' if self.next_shown() && self.next_can_change() => self.next_change(),
+                'k' if self.skipped_label().is_some() => self.play_skipped(),
                 'c' => self.toggle_menu(Menu::Chapters),
                 'e' => self.toggle_menu(Menu::Episodes),
                 's' => self.skip(),

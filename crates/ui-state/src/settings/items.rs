@@ -71,6 +71,7 @@ pub enum Item {
     ReduceMotion,
     TitleLanguage,
     DimIdle,
+    DimFiller,
     Subtitles,
     Volume,
     Output(usize),
