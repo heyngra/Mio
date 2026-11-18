@@ -75,7 +75,7 @@ mod linux {
         }
 
         pub fn boot() -> Option<Self> {
-            let root = fs::canonicalize("/dev/disk/by-partlabel/root-a").ok()?;
+            let root = boot_root()?;
             let partition = root.file_name()?.to_str()?.to_owned();
             let disk = disk_of(&partition)?;
             Some(Self {
@@ -86,9 +86,12 @@ mod linux {
             })
         }
 
-        pub fn watch_return(mount: &Path, on_back: impl Fn(Stick) + Send + 'static) -> Result<()> {
+        pub fn watch_return(&self, on_back: impl Fn(Stick) + Send + 'static) -> Result<()> {
             let socket = open_uevents()?;
-            let mount = mount.to_path_buf();
+            let mount = self.mount.clone();
+            let Some(salt) = self.id.clone() else {
+                bail!("the stick has no install salt");
+            };
             std::thread::Builder::new()
                 .name("mio-stick-return".into())
                 .spawn(move || {
@@ -102,7 +105,7 @@ mod linux {
                             Some(stale) => stale.cleanup(),
                             None => {}
                         }
-                        match remount(&name, &mount) {
+                        match remount(&name, &mount, &salt) {
                             Ok(stick) => on_back(stick),
                             Err(e) => eprintln!("mio: cannot mount the stick again: {e:#}"),
                         }
@@ -161,7 +164,7 @@ mod linux {
         Socket::open(15, 1).context("cannot listen for device events")
     }
 
-    fn remount(name: &str, mount: &Path) -> Result<Stick> {
+    fn remount(name: &str, mount: &Path, salt: &[u8]) -> Result<Stick> {
         let device = Path::new("/dev").join(name);
         for _ in 0..50 {
             if device.exists() {
@@ -169,28 +172,60 @@ mod linux {
             }
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
-        let _ = Command::new("e2fsck").arg("-p").arg(&device).output();
-        fs::create_dir_all(mount)?;
-        let out = Command::new("mount")
-            .args([
-                "-o",
-                "rw,noatime,nodev,nosuid,noexec,errors=remount-ro,commit=5",
-            ])
-            .arg(&device)
-            .arg(mount)
-            .output()
-            .context("running mount")?;
-        if !out.status.success() {
-            bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
-        }
         let disk = disk_of(name).context("finding the disk of the partition")?;
+        if boot_disk().as_deref() != Some(disk.as_str()) {
+            bail!("{name} is not on the boot stick");
+        }
+        fs::create_dir_all(mount)?;
+        run_mount(&device, mount, "ro,noload,nodev,nosuid,noexec")?;
         let id = fs::read(mount.join("mio/install-salt")).ok();
+        let _ = Command::new("umount").arg(mount).output();
+        if id.as_deref() != Some(salt) {
+            bail!("{name} holds another stick's data");
+        }
+        let _ = Command::new("e2fsck").arg("-p").arg(&device).output();
+        run_mount(
+            &device,
+            mount,
+            "rw,noatime,nodev,nosuid,noexec,errors=remount-ro,commit=5",
+        )?;
         Ok(Stick {
             mount: mount.to_path_buf(),
             partition: name.to_owned(),
             disk,
             id,
         })
+    }
+
+    fn run_mount(device: &Path, mount: &Path, options: &str) -> Result<()> {
+        let out = Command::new("mount")
+            .args(["-t", "ext4", "-o", options])
+            .arg(device)
+            .arg(mount)
+            .output()
+            .context("running mount")?;
+        if !out.status.success() {
+            bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
+        }
+        Ok(())
+    }
+
+    fn boot_disk() -> Option<String> {
+        let root = boot_root()?;
+        disk_of(root.file_name()?.to_str()?)
+    }
+
+    fn boot_root() -> Option<PathBuf> {
+        match mio_util::cmdline::value("mio.root")
+            .as_deref()
+            .and_then(|v| v.strip_prefix("PARTUUID="))
+        {
+            Some(uuid) => {
+                fs::canonicalize(Path::new("/dev/disk/by-partuuid").join(uuid.to_ascii_lowercase()))
+                    .ok()
+            }
+            None => fs::canonicalize("/dev/disk/by-partlabel/root-a").ok(),
+        }
     }
 
     fn disk_of(partition: &str) -> Option<String> {
@@ -222,7 +257,7 @@ mod other {
         }
 
         pub fn watch_return(
-            _mount: &Path,
+            &self,
             _on_back: impl Fn(Stick) + Send + 'static,
         ) -> Result<()> {
             bail!("the data stick only exists on the Mio image")

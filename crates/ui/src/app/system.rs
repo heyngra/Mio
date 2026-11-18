@@ -167,7 +167,7 @@ impl App {
             eprintln!("mio: cannot watch the boot stick: {e:#}");
         }
         if let Some(stick) = &self.stick
-            && let Err(e) = Stick::watch_return(&stick.mount, |back| {
+            && let Err(e) = stick.watch_return(|back| {
                 post(move |app| app.stick_returned(back))
             })
         {

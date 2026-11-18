@@ -10,13 +10,22 @@ FS_TYPE_ROOT=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709
 
 mkdir -p "$MNT"
 
-root=$(readlink -f /dev/disk/by-partlabel/root-a 2>/dev/null)
+uuid=$(sed -n 's/.*mio\.root=PARTUUID=\([^ ]*\).*/\1/p' /proc/cmdline | tr 'A-F' 'a-f')
+if [ -n "$uuid" ]; then
+	root=$(readlink -f "/dev/disk/by-partuuid/$uuid" 2>/dev/null)
+else
+	root=$(readlink -f /dev/disk/by-partlabel/root-a 2>/dev/null)
+fi
 if [ -z "$root" ] || [ ! -b "$root" ]; then
 	say "DATA none (no root-a partition, not booted from a stick)"
 	exit 0
 fi
 disk="/dev/$(lsblk -no pkname "$root" | head -n1)"
 [ -b "$disk" ] || { say "DATA none (cannot find the disk of $root)"; exit 0; }
+
+onstick() {
+	lsblk -rnpo NAME,PARTLABEL "$disk" 2>/dev/null | awk -v want="$1" '$2 == want { print $1; exit }'
+}
 
 append() {
 	name=$1 sectors=$2 type=$3
@@ -34,14 +43,14 @@ append() {
 	partx -u "$disk" >/dev/null 2>&1 || blockdev --rereadpt "$disk" >/dev/null 2>&1
 	udevadm settle --timeout=10 2>/dev/null
 	i=0
-	while [ ! -b "/dev/disk/by-partlabel/$name" ] && [ "$i" -lt 50 ]; do
+	while [ -z "$(onstick "$name")" ] && [ "$i" -lt 50 ]; do
 		sleep 0.2
 		i=$((i + 1))
 	done
-	[ -b "/dev/disk/by-partlabel/$name" ]
+	[ -n "$(onstick "$name")" ]
 }
 
-data=$(readlink -f /dev/disk/by-partlabel/data 2>/dev/null)
+data=$(onstick data)
 if [ -z "$data" ] || [ ! -b "$data" ]; then
 	total_mib=$(( $(blockdev --getsz "$disk") / MIB ))
 	data_mib=$((total_mib / 100))
@@ -51,14 +60,14 @@ if [ -z "$data" ] || [ ! -b "$data" ]; then
 		say "DATA none (no room for $data_mib MiB of saved data on $disk, or sfdisk failed: $(tail -n1 /run/mio/sfdisk.log 2>/dev/null))"
 		exit 0
 	fi
-	data=$(readlink -f /dev/disk/by-partlabel/data 2>/dev/null)
+	data=$(onstick data)
 	if [ -z "$data" ] || [ ! -b "$data" ]; then
 		say "DATA none (the new partition did not appear)"
 		exit 0
 	fi
 fi
 
-if [ -z "$(blkid -o value -s TYPE "$data" 2>/dev/null)" ]; then
+if [ -z "$(blkid -p -o value -s TYPE "$data" 2>/dev/null)" ]; then
 	if ! mkfs.ext4 -q -F -L mio-data -m 0 -E lazy_itable_init=1,lazy_journal_init=1 "$data" >/run/mio/mkfs.log 2>&1; then
 		say "DATA none (mkfs failed: $(tail -n1 /run/mio/mkfs.log))"
 		exit 0
@@ -67,9 +76,9 @@ else
 	e2fsck -p "$data" >/run/mio/fsck.log 2>&1 || say "DATA fsck says: $(tail -n1 /run/mio/fsck.log)"
 fi
 
-if [ ! -b /dev/disk/by-partlabel/root-b ]; then
+if [ -z "$(onstick root-b)" ]; then
 	if append root-b "$(blockdev --getsz "$root")" "$FS_TYPE_ROOT"; then
-		dd if=/dev/zero of=/dev/disk/by-partlabel/root-b bs=1M count=1 status=none
+		dd if=/dev/zero of="$(onstick root-b)" bs=1M count=1 status=none
 	else
 		say "DATA no room for a second root slot, updates will replace the system in place"
 	fi

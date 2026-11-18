@@ -28,6 +28,19 @@ fn open_folder_store(dir: &Path) -> Arc<dyn Store> {
 
 type Opened = (Arc<dyn Store>, DataState, Option<Stick>);
 
+const LEGACY_DATA: &str = "animeos";
+
+fn drop_legacy_data(mount: &Path) {
+    let legacy = mount.join(LEGACY_DATA);
+    if !legacy.is_dir() {
+        return;
+    }
+    std::thread::spawn(move || match std::fs::remove_dir_all(&legacy) {
+        Ok(()) => eprintln!("mio: removed the old {LEGACY_DATA} data folder"),
+        Err(e) => eprintln!("mio: cannot remove {}: {e}", legacy.display()),
+    });
+}
+
 fn open_stick_store(mount: &Path) -> Opened {
     let ram = |state| (Arc::new(MemoryStore::new()) as Arc<dyn Store>, state, None);
     let Some(mut stick) = Stick::find(mount) else {
@@ -50,6 +63,7 @@ fn open_stick_store(mount: &Path) -> Opened {
     })();
     match opened {
         Ok(store) => {
+            drop_legacy_data(mount);
             store.set_on_detach(mio_ui::refresh);
             (Arc::new(store), DataState::Stick, Some(stick))
         }
