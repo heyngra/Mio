@@ -66,17 +66,30 @@ pub fn leftover() -> bool {
 
 pub struct Tunnel<R> {
     runner: R,
+    resolved: std::collections::HashMap<(String, u16), SocketAddr>,
 }
 
 impl<R: Runner> Tunnel<R> {
     pub fn new(runner: R) -> Self {
-        Self { runner }
+        Self {
+            runner,
+            resolved: Default::default(),
+        }
     }
 
     fn resolve(&mut self, conf: &Conf) -> Result<Vec<SocketAddr>> {
         conf.peers
             .iter()
-            .map(|p| self.runner.resolve(&p.endpoint))
+            .map(|p| {
+                let key = (p.endpoint.host.clone(), p.endpoint.port);
+                match self.runner.resolve(&p.endpoint) {
+                    Ok(addr) => {
+                        self.resolved.insert(key, addr);
+                        Ok(addr)
+                    }
+                    Err(e) => self.resolved.get(&key).copied().ok_or(e),
+                }
+            })
             .collect()
     }
 
@@ -332,6 +345,19 @@ pub(crate) mod tests {
             Event::Failed("Can't find vpn.example.org".to_owned())
         );
         assert!(!tunnel.runner.log.iter().any(|l| l.contains("add")));
+    }
+
+    #[test]
+    fn a_reconnect_without_dns_uses_the_last_resolved_address() {
+        let mut tunnel = Tunnel::new(Fake::default());
+        let connect = || Job::Connect {
+            conf: Box::new(conf()),
+            scope: Scope::All,
+            kill_switch: true,
+        };
+        assert_eq!(tunnel.handle(connect()), Event::Up);
+        tunnel.runner.dns_down = true;
+        assert_eq!(tunnel.handle(connect()), Event::Up);
     }
 
     #[test]
