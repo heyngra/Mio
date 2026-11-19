@@ -341,6 +341,7 @@ impl App {
             panel: &panel_info,
             scale: self.scale.effective(),
             networks: &self.net.list.networks,
+            link: self.net.link,
             wifi_note: &wifi_note,
             wired: self.net.wired,
             extensions: &self.ext.sources,

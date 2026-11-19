@@ -1,5 +1,5 @@
 use mio_system::LAYOUTS;
-use mio_system::wifi::{Network, valid_passphrase};
+use mio_system::wifi::{Link, Network, valid_passphrase};
 
 use crate::nav::ListNav;
 use crate::rows::{Marker, Row};
@@ -15,6 +15,21 @@ pub enum NetAction {
 pub const PASSWORD_RULE: &str = "A Wi-Fi password has 8 to 63 characters, with no accents.";
 pub const NAME_RULE: &str = "A network name has 1 to 32 characters.";
 pub const NOT_SUPPORTED: &str = "Not supported";
+
+pub fn link_detail(link: &Link) -> String {
+    let band = link.frequency.and_then(|mhz| match mhz {
+        2400..=2500 => Some("2.4 GHz"),
+        4900..=5899 => Some("5 GHz"),
+        5925..=7125 => Some("6 GHz"),
+        _ => None,
+    });
+    let ip = link.ipv4.map(|ip| ip.to_string());
+    band.map(str::to_owned)
+        .into_iter()
+        .chain(ip)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum HiddenStep {
@@ -244,6 +259,21 @@ pub fn layout_rows(current: &str) -> Vec<Row> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_connected_detail_names_the_band_and_the_address() {
+        let link = Link {
+            frequency: Some(5180),
+            ipv4: Some([192, 168, 1, 42].into()),
+        };
+        assert_eq!(link_detail(&link), "5 GHz, 192.168.1.42");
+        let only_band = Link {
+            frequency: Some(2437),
+            ipv4: None,
+        };
+        assert_eq!(link_detail(&only_band), "2.4 GHz");
+        assert_eq!(link_detail(&Link::default()), "");
+    }
 
     fn net(ssid: &str, secured: bool, known: bool, connected: bool) -> Network {
         Network {

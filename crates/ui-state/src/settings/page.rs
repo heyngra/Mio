@@ -860,21 +860,21 @@ impl SettingsState {
                     return row;
                 };
                 let sub = if network.connected {
-                    ""
+                    crate::wifi_screen::link_detail(&view.link)
                 } else if network.enterprise {
-                    crate::wifi_screen::NOT_SUPPORTED
+                    crate::wifi_screen::NOT_SUPPORTED.into()
                 } else if network.known {
-                    "Saved"
+                    "Saved".into()
                 } else if network.secured {
-                    "Secured"
+                    "Secured".into()
                 } else {
-                    "Open network"
+                    "Open network".into()
                 };
                 PageRow {
                     icon: if network.bars < 2 { "wifi-low" } else { "wifi" },
                     accent: network.connected,
                     title: network.ssid.clone(),
-                    sub: sub.into(),
+                    sub,
                     tag: if network.connected { "Connected" } else { "" }.into(),
                     tag_kind: "ok",
                     trailing_icon: if network.secured { "lock" } else { "" },

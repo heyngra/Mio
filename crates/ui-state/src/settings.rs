@@ -106,6 +106,7 @@ mod tests {
             panel: "1920 × 1080",
             scale: 1.25,
             networks,
+            link: mio_system::wifi::Link::default(),
             wifi_note: "",
             wired: false,
             timezone: "UTC",

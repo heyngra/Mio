@@ -252,6 +252,7 @@ pub struct SettingsView<'a> {
     pub panel: &'a str,
     pub scale: f32,
     pub networks: &'a [Network],
+    pub link: mio_system::wifi::Link,
     pub wifi_note: &'a str,
     pub wired: bool,
     pub extensions: &'a [SourceInfo],
