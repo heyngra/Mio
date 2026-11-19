@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::api::Filter;
 use crate::model::Show;
-use crate::{load, save};
+use crate::cache::SHARED_PAGE;
+use crate::load;
 
 const SEARCH_TTL: i64 = 80 * 60;
 const CATALOG_TTL: i64 = 3 * 3600;
@@ -146,8 +147,16 @@ impl Pages {
         if let Some(hit) = self.lock().touch(&key.text) {
             return Some(hit);
         }
-        let saved = load::<Saved>(store, &key.blob())
-            .filter(|s| s.filter == key.filter && s.page == key.page)?;
+        let mine = |s: &Saved| s.filter == key.filter && s.page == key.page;
+        let saved = match load::<Saved>(store, &key.blob()).filter(mine) {
+            Some(saved) => saved,
+            None => {
+                let bytes = store.shared(SHARED_PAGE, &key.text)?;
+                let saved = serde_json::from_slice::<Saved>(&bytes).ok().filter(mine)?;
+                let _ = store.set_blob(&key.blob(), &bytes);
+                saved
+            }
+        };
         let page = Page {
             ttl: key.ttl(saved.shows.is_empty(), false),
             shows: saved.shows.into_iter().map(Arc::new).collect(),
@@ -171,17 +180,22 @@ impl Pages {
     ) {
         let key = Key::new(filter, page);
         if !borrowed {
-            save(
-                store,
-                &key.blob(),
-                &Saving {
-                    filter: &key.filter,
-                    page: key.page,
-                    at,
-                    more,
-                    shows: shows.iter().map(|s| &**s).collect(),
-                },
-            );
+            let saving = Saving {
+                filter: &key.filter,
+                page: key.page,
+                at,
+                more,
+                shows: shows.iter().map(|s| &**s).collect(),
+            };
+            match serde_json::to_vec(&saving) {
+                Ok(bytes) => {
+                    if let Err(e) = store.set_blob(&key.blob(), &bytes) {
+                        eprintln!("mio: cannot cache a browse page: {e:#}");
+                    }
+                    store.share(SHARED_PAGE, &key.text, &bytes);
+                }
+                Err(e) => eprintln!("mio: cannot save a browse page: {e}"),
+            }
         }
         let ttl = key.ttl(shows.is_empty(), borrowed);
         self.lock().keep(
@@ -199,6 +213,8 @@ impl Pages {
 #[cfg(test)]
 mod tests {
     use mio_store::MemoryStore;
+
+    use crate::save;
 
     use super::*;
 

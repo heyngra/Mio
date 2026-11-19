@@ -182,6 +182,18 @@ impl Store for AliasStore {
         self.inner.trim_blobs(prefix, max_bytes)
     }
 
+    fn shared(&self, kind: &str, query: &str) -> Option<Vec<u8>> {
+        self.inner.shared(kind, query)
+    }
+
+    fn share(&self, kind: &str, query: &str, bytes: &[u8]) {
+        self.inner.share(kind, query, bytes)
+    }
+
+    fn trim_shared(&self, max_bytes: u64) -> u64 {
+        self.inner.trim_shared(max_bytes)
+    }
+
     fn forget_device(&self) -> Result<()> {
         self.inner.forget_device()
     }

@@ -899,3 +899,48 @@ fn a_match_saved_before_parts_existed_still_loads() {
     assert_eq!((found.id, found.at, found.matcher), (Some(7), 5, 0));
     assert!(found.parts.is_empty());
 }
+
+#[test]
+fn another_machine_on_the_stick_borrows_a_match_only_for_the_same_query() {
+    let root = std::env::temp_dir().join(format!("mio-anilist-shared-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let machine = |name: &str| -> Arc<dyn Store> {
+        let store = mio_store::FileStore::open_plain(&root.join(name)).unwrap();
+        store.share_with(mio_store::CommonCache::new(&root.join("shared"), &[9; 32]));
+        Arc::new(store)
+    };
+    let (one, two) = (machine("one"), machine("two"));
+    let show = Show {
+        id: 7,
+        romaji: "Show".into(),
+        fetched_at: now(),
+        episodes_at: now(),
+        ..Show::default()
+    };
+    save(&*one, &show_blob(7), &show);
+    save(
+        &*one,
+        &found_blob("show#1"),
+        &Found {
+            id: Some(7),
+            at: now(),
+            matcher: MATCHER,
+            ..Found::default()
+        },
+    );
+    share_found(&*one, &["show#1".to_string(), "absent#1".to_string()]);
+    one.flush().unwrap();
+    let (mut worker, events) = worker(two.clone());
+    worker.resolve(vec![query("show#1"), query("other#1")]);
+    match events.try_recv().unwrap() {
+        Event::Matched(list) => {
+            assert_eq!(list.len(), 1);
+            assert_eq!(list[0].0, "show#1");
+            assert_eq!(list[0].1.as_ref().unwrap().id, 7);
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(load::<Show>(&*two, &show_blob(7)).unwrap().romaji, "Show");
+    assert!(load::<Found>(&*two, &found_blob("other#1")).is_none());
+    let _ = std::fs::remove_dir_all(&root);
+}

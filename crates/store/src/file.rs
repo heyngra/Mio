@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -11,7 +11,7 @@ use mio_core::media::MediaKey;
 use serde::{Deserialize, Serialize};
 
 use crate::crypt::{self, DeviceKeys};
-use crate::{MemoryStore, Store, WatchRecord, check_blob_name};
+use crate::{CommonCache, MemoryStore, Store, WatchRecord, check_blob_name};
 
 const SEALED_FILE: &str = "store.bin";
 const PLAIN_FILE: &str = "store.json";
@@ -114,6 +114,7 @@ struct Shared {
 pub struct FileStore {
     shared: Arc<Shared>,
     writer: Option<JoinHandle<()>>,
+    common: OnceLock<CommonCache>,
     pub recovered: bool,
 }
 
@@ -182,8 +183,19 @@ impl FileStore {
         Ok(Self {
             shared,
             writer: Some(writer),
+            common: OnceLock::new(),
             recovered,
         })
+    }
+
+    pub fn share_with(&self, cache: CommonCache) {
+        let _ = self.common.set(cache);
+    }
+
+    fn common(&self) -> Option<&CommonCache> {
+        self.common
+            .get()
+            .filter(|_| self.shared.attached.load(Ordering::Acquire))
     }
 
     pub fn set_on_detach(&self, hook: impl Fn() + Send + Sync + 'static) {
@@ -551,6 +563,9 @@ impl Store for FileStore {
     }
 
     fn flush(&self) -> Result<()> {
+        if let Some(common) = self.common() {
+            common.flush();
+        }
         self.shared.flush()
     }
 
@@ -694,6 +709,20 @@ impl Store for FileStore {
         }
         self.shared.request_blob(name, bytes);
         Ok(())
+    }
+
+    fn shared(&self, kind: &str, query: &str) -> Option<Vec<u8>> {
+        self.common()?.get(kind, query)
+    }
+
+    fn share(&self, kind: &str, query: &str, bytes: &[u8]) {
+        if let Some(common) = self.common() {
+            common.put(kind, query, bytes);
+        }
+    }
+
+    fn trim_shared(&self, max_bytes: u64) -> u64 {
+        self.common().map_or(0, |c| c.trim(max_bytes))
     }
 
     fn detach(&self) {

@@ -192,6 +192,14 @@ pub(crate) fn fetch_art(
     {
         return ArtTry::Got(picture);
     }
+    if let Some(bytes) = store.shared(SHARED_ART, &art_query(url, kind))
+        && let Ok((picture, _)) = decode_limited(&bytes, kind)
+    {
+        if let Err(e) = store.set_blob(&name, &bytes) {
+            eprintln!("mio: cannot cache artwork: {e:#}");
+        }
+        return ArtTry::Got(picture);
+    }
     if let Some(at) = gate.reopens() {
         return ArtTry::Wait(at);
     }
@@ -203,6 +211,7 @@ pub(crate) fn fetch_art(
                 if let Err(e) = store.set_blob(&name, &cached) {
                     eprintln!("mio: cannot cache artwork: {e:#}");
                 }
+                store.share(SHARED_ART, &art_query(url, kind), &cached);
                 ArtTry::Got(picture)
             }
             Err(e) => {

@@ -8,6 +8,71 @@ pub(crate) fn trim_cache(store: &dyn Store) {
             Err(e) => eprintln!("mio: cannot trim the {prefix} cache: {e:#}"),
         }
     }
+    let freed = store.trim_shared(SHARED_LIMIT);
+    if freed > 0 {
+        eprintln!("mio: dropped {} KB of the shared cache", freed >> 10);
+    }
+}
+
+pub(crate) const SHARED_LIMIT: u64 = 64 << 20;
+pub(crate) const SHARED_FOUND: &str = "q";
+pub(crate) const SHARED_PAGE: &str = "b";
+pub(crate) const SHARED_ART: &str = "a";
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct Bundle {
+    pub(crate) found: Found,
+    pub(crate) shows: Vec<Show>,
+}
+
+pub(crate) fn borrow_found(store: &dyn Store, key: &str) -> Option<Found> {
+    let bytes = store.shared(SHARED_FOUND, key)?;
+    let mut bundle: Bundle = serde_json::from_slice(&bytes).ok()?;
+    let wanted: Vec<i64> = bundle
+        .found
+        .id
+        .into_iter()
+        .chain(bundle.found.parts.iter().map(|(_, id)| *id))
+        .collect();
+    if wanted.iter().any(|id| !bundle.shows.iter().any(|s| s.id == *id)) {
+        return None;
+    }
+    let at = now();
+    for show in &mut bundle.shows {
+        if load::<Show>(store, &show_blob(show.id)).is_none() {
+            show.fetched_at = show.fetched_at.min(at);
+            save(store, &show_blob(show.id), show);
+        }
+    }
+    save(store, &found_blob(key), &bundle.found);
+    Some(bundle.found)
+}
+
+pub(crate) fn share_found(store: &dyn Store, keys: &[String]) {
+    for key in keys {
+        let Some(found) = load::<Found>(store, &found_blob(key)).filter(|f| !f.fallback) else {
+            continue;
+        };
+        let ids: Vec<i64> = found
+            .id
+            .into_iter()
+            .chain(found.parts.iter().map(|(_, id)| *id))
+            .collect();
+        let shows: Vec<Show> = ids
+            .iter()
+            .filter_map(|id| load::<Show>(store, &show_blob(*id)))
+            .collect();
+        if shows.len() != ids.len() {
+            continue;
+        }
+        if let Ok(bytes) = serde_json::to_vec(&Bundle { found, shows }) {
+            store.share(SHARED_FOUND, key, &bytes);
+        }
+    }
+}
+
+pub(crate) fn art_query(url: &str, kind: ArtKind) -> String {
+    format!("{}:{url}", kind as u8)
 }
 
 pub(crate) const MATCHER: u32 = 1;

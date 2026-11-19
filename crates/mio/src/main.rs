@@ -9,7 +9,9 @@ use std::sync::atomic::Ordering;
 
 use mio_player::PlayerConfig;
 use mio_store::machine_id::{legacy_machine_id, machine_id, read_hardware_ids};
-use mio_store::{FileStore, MemoryStore, Store, derive, load_or_create_salt, rekey};
+use mio_store::{
+    CommonCache, FileStore, MemoryStore, Store, derive, load_or_create_salt, rekey,
+};
 use mio_system::stick::Stick;
 use mio_ui::{DataState, Deps};
 
@@ -29,6 +31,7 @@ fn open_folder_store(dir: &Path) -> Arc<dyn Store> {
 type Opened = (Arc<dyn Store>, DataState, Option<Stick>, bool);
 
 const LEGACY_DATA: &str = "animeos";
+const SHARED_DATA: &str = "shared";
 
 fn drop_legacy_data(mount: &Path) {
     let legacy = mount.join(LEGACY_DATA);
@@ -57,8 +60,10 @@ fn open_stick_store(mount: &Path) -> Opened {
     let root = mount.join("mio");
     let ids = read_hardware_ids();
     let machine = machine_id(&ids);
+    let mut common = None;
     let opened = (|| -> anyhow::Result<FileStore> {
         let salt = load_or_create_salt(&root.join("install-salt"))?;
+        common = Some(CommonCache::new(&root.join(SHARED_DATA), &salt));
         stick.id = Some(salt.to_vec());
         if machine.is_none() {
             eprintln!(
@@ -88,6 +93,9 @@ fn open_stick_store(mount: &Path) -> Opened {
     match opened {
         Ok(store) => {
             drop_legacy_data(mount);
+            if let Some(common) = common {
+                store.share_with(common);
+            }
             store.set_on_detach(mio_ui::refresh);
             (
                 Arc::new(store),

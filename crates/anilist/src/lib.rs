@@ -457,7 +457,9 @@ impl Worker {
         let mut parts: HashMap<String, Vec<(u32, i64)>> = HashMap::new();
         let mut part_shows: Vec<Arc<Show>> = Vec::new();
         for query in queries {
-            match load::<Found>(&*self.store, &found_blob(&query.key)) {
+            let found = load::<Found>(&*self.store, &found_blob(&query.key))
+                .or_else(|| borrow_found(&*self.store, &query.key));
+            match found {
                 Some(Found {
                     id: Some(id),
                     fallback,
@@ -572,6 +574,7 @@ impl Worker {
                 });
             }
         }
+        let mut shared: Vec<String> = misses.clone();
         for key in &misses {
             save(
                 &*self.store,
@@ -601,6 +604,7 @@ impl Worker {
                     (self.deliver)(Event::Updated(show.clone()));
                 }
                 for key in keys {
+                    shared.push(key.clone());
                     save(
                         &*self.store,
                         &found_blob(key),
@@ -630,7 +634,9 @@ impl Worker {
                 load::<Show>(&*self.store, &show_blob(show.id)).unwrap_or_else(|| (*show).clone())
             })
             .collect();
-        self.many_episodes(stale_episodes, now, HashMap::new())
+        let result = self.many_episodes(stale_episodes, now, HashMap::new());
+        share_found(&*self.store, &shared);
+        result
     }
 
     fn many_episodes(

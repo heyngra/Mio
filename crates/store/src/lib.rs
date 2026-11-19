@@ -1,3 +1,4 @@
+mod common;
 pub mod crypt;
 mod file;
 mod json;
@@ -11,6 +12,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use mio_core::media::MediaKey;
 
+pub use common::CommonCache;
 pub use crypt::{DeviceKeys, Salt, derive, load_or_create_salt};
 pub use file::{FileStore, out_of_space, rekey};
 pub use json::{load_json, save_json};
@@ -71,6 +73,13 @@ pub trait Store: Send + Sync {
     }
     fn trim_blobs(&self, _prefix: &str, _max_bytes: u64) -> Result<u64> {
         Ok(0)
+    }
+    fn shared(&self, _kind: &str, _query: &str) -> Option<Vec<u8>> {
+        None
+    }
+    fn share(&self, _kind: &str, _query: &str, _bytes: &[u8]) {}
+    fn trim_shared(&self, _max_bytes: u64) -> u64 {
+        0
     }
     fn forget_device(&self) -> Result<()> {
         anyhow::bail!("this store has nothing to forget")

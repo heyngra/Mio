@@ -3796,6 +3796,7 @@ dependencies = [
  "hkdf",
  "hmac",
  "mio-core",
+ "ring",
  "serde",
  "serde_json",
  "sha2",
