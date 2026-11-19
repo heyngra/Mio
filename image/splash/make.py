@@ -1,59 +1,33 @@
 import sys
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFont
 
 out, fonts, cjk = sys.argv[1], sys.argv[2], sys.argv[3]
 preview = sys.argv[4] if len(sys.argv) > 4 else None
 S = 2
-BG = (0x0e, 0x0f, 0x14)
-ACCENT = (0x8a, 0xa4, 0xff)
-PINK = (0xff, 0x7a, 0xb6)
-ON_ACCENT = (0x0b, 0x10, 0x20)
-TEXT = (0xec, 0xee, 0xf4)
-TRACK = (0x2a, 0x2e, 0x39)
-
-
-def mix(a, b, t):
-    return tuple(round(x + (y - x) * t) for x, y in zip(a, b))
-
+SURFACE = (0x1f, 0x22, 0x2b)
+LOGO_TEXT = (0xec, 0xee, 0xf4)
+ACCENT = (0x5e, 0xc4, 0xcf)
+TEXT = (0xe8, 0xe9, 0xf0)
+DIM = (0x9a, 0x9c, 0xb0)
 
 tile = 120 * S
-pad = 60 * S
-size = tile + 2 * pad
-logo = Image.new("RGBA", (size, size), BG + (0,))
-glow = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-ImageDraw.Draw(glow).rounded_rectangle((pad, pad + 10 * S, pad + tile, pad + tile + 10 * S), 38 * S, fill=ACCENT + (110,))
-glow = glow.filter(ImageFilter.GaussianBlur(26 * S))
-logo.alpha_composite(glow)
-grad = Image.new("RGBA", (tile, tile))
-end = mix(ACCENT, PINK, 0.4)
-for y in range(tile):
-    for x in range(tile):
-        grad.putpixel((x, y), mix(ACCENT, end, (x + y) / (2 * tile - 2)) + (255,))
-mask = Image.new("L", (tile, tile), 0)
-ImageDraw.Draw(mask).rounded_rectangle((0, 0, tile - 1, tile - 1), 38 * S, fill=255)
-logo.paste(grad, (pad, pad), mask)
-font = ImageFont.truetype(cjk, 46 * S)
+logo = Image.new("RGBA", (tile, tile), (0, 0, 0, 0))
 d = ImageDraw.Draw(logo)
-d.text((size / 2, size / 2), "澪", font=font, fill=ON_ACCENT, anchor="mm")
+d.rounded_rectangle((0, 0, tile - 1, tile - 1), round(tile * 0.3), fill=SURFACE + (255,))
+d.text((tile / 2, tile / 2), "澪", font=ImageFont.truetype(cjk, round(tile * 0.38)), fill=LOGO_TEXT, anchor="mm")
 logo.save(f"{out}/logo.png")
 
-font = ImageFont.truetype(f"{fonts}/Inter-ExtraBold.ttf", 34 * S)
-box = font.getbbox("Mio")
-word = Image.new("RGBA", (box[2] + 8 * S, 48 * S), (0, 0, 0, 0))
-ImageDraw.Draw(word).text((word.width / 2, word.height / 2), "Mio", font=font, fill=TEXT, anchor="mm")
-word.save(f"{out}/wordmark.png")
-
-h = 6 * S
-track = Image.new("RGBA", (240 * S, h), (0, 0, 0, 0))
-ImageDraw.Draw(track).rounded_rectangle((0, 0, track.width - 1, h - 1), h // 2, fill=TRACK + (255,))
+h = 4 * S
+track = Image.new("RGBA", (220 * S, h), (0, 0, 0, 0))
+ImageDraw.Draw(track).rounded_rectangle((0, 0, track.width - 1, h - 1), h // 2, fill=(255, 255, 255, 0x1f))
 track.save(f"{out}/track.png")
-cap = Image.new("RGBA", (h, h), (0, 0, 0, 0))
-ImageDraw.Draw(cap).ellipse((0, 0, h - 1, h - 1), fill=ACCENT + (255,))
-cap.crop((0, 0, h // 2, h)).save(f"{out}/fill-left.png")
-cap.crop((h // 2, 0, h, h)).save(f"{out}/fill-right.png")
-Image.new("RGBA", (1, h), ACCENT + (255,)).save(f"{out}/fill.png")
+for name, colour in (("fill", ACCENT + (255,)), ("paused", (255, 255, 255, 0x59))):
+    cap = Image.new("RGBA", (h, h), (0, 0, 0, 0))
+    ImageDraw.Draw(cap).ellipse((0, 0, h - 1, h - 1), fill=colour)
+    cap.crop((0, 0, h // 2, h)).save(f"{out}/{name}-left.png")
+    cap.crop((h // 2, 0, h, h)).save(f"{out}/{name}-right.png")
+    Image.new("RGBA", (1, h), colour).save(f"{out}/{name}.png")
 
-DIM = (0x9a, 0xa0, 0xb4)
 MESSAGES = {
     "find": "Looking for the Mio stick",
     "copy": "Copying Mio to RAM",
@@ -63,7 +37,7 @@ MESSAGES = {
     "sound": "Starting sound",
     "app": "Opening Mio",
 }
-font = ImageFont.truetype(f"{fonts}/Inter-SemiBold.ttf", 15 * S)
+font = ImageFont.truetype(f"{fonts}/Inter-SemiBold.ttf", 16 * S)
 line_h = 22 * S
 for key, text in MESSAGES.items():
     box = font.getbbox(text)
@@ -80,11 +54,13 @@ img = Image.new("RGBA", (box[2] + S, line_h), (0, 0, 0, 0))
 ImageDraw.Draw(img).text((0, line_h / 2), "%", font=font, fill=TEXT + (255,), anchor="lm")
 img.save(f"{out}/percent.png")
 
-title_font = ImageFont.truetype(f"{fonts}/Inter-Bold.ttf", 28 * S)
-body_font = ImageFont.truetype(f"{fonts}/Inter-Regular.ttf", 18 * S)
-key_font = ImageFont.truetype(f"{fonts}/Inter-SemiBold.ttf", 15 * S)
-key_bold = ImageFont.truetype(f"{fonts}/Inter-ExtraBold.ttf", 15 * S)
-title_h = 40 * S
+title_font = ImageFont.truetype(f"{fonts}/Inter-Bold.ttf", 24 * S)
+body_font = ImageFont.truetype(f"{fonts}/Inter-Regular.ttf", 20 * S)
+key_font = ImageFont.truetype(f"{fonts}/Inter-SemiBold.ttf", 16 * S)
+key_bold = ImageFont.truetype(f"{fonts}/Inter-Bold.ttf", 16 * S)
+title_h = 32 * S
+body_gap = 12 * S
+body_h = 26 * S
 
 
 def title_image(path, title, body=None):
@@ -92,24 +68,27 @@ def title_image(path, title, body=None):
     height = title_h
     if body:
         width = max(width, body_font.getbbox(body)[2])
-        height += (12 + 28) * S
+        height += body_gap + body_h
     width += 4 * S
     img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
     draw.text((width / 2, title_h / 2), title, font=title_font, fill=TEXT + (255,), anchor="mm")
     if body:
-        draw.text((width / 2, title_h + (12 + 14) * S), body, font=body_font, fill=DIM + (255,), anchor="mm")
+        draw.text((width / 2, title_h + body_gap + body_h / 2), body, font=body_font, fill=DIM + (255,), anchor="mm")
     img.save(path)
+    return img
 
 
-title_image(f"{out}/plug.png", "Plug the USB stick back in")
+plug = title_image(f"{out}/plug.png", "Plug the USB stick back in")
 FATAL = {
     "damaged": "The USB stick is damaged. Flash it again.",
     "missing": "The USB stick wasn't found. Plug it in and restart.",
     "memory": "This computer doesn't have enough memory.",
 }
+fatal = None
 for key, body in FATAL.items():
-    title_image(f"{out}/fatal-{key}.png", "Mio can't start", body)
+    img = title_image(f"{out}/fatal-{key}.png", "Mio can't start", body)
+    fatal = fatal or img
 
 pill_h = 32 * S
 pad = 10 * S
@@ -120,26 +99,49 @@ sizes = [
     (max(key_bold.getbbox(k)[2] + 2 * pad, pill_h), key_font.getbbox(label)[2]) for k, label in parts
 ]
 total = sum(p + gap + t for p, t in sizes) + spread * (len(parts) - 1)
-img = Image.new("RGBA", (total, pill_h), (0, 0, 0, 0))
-draw = ImageDraw.Draw(img)
+keys = Image.new("RGBA", (total, pill_h), (0, 0, 0, 0))
+draw = ImageDraw.Draw(keys)
 x = 0
 for (k, label), (pill, text_w) in zip(parts, sizes):
-    draw.rounded_rectangle((x, 0, x + pill - 1, pill_h - 1), 8 * S, fill=(255, 255, 255, 36))
+    draw.rounded_rectangle((x, 0, x + pill - 1, pill_h - 1), 8 * S, fill=(255, 255, 255, 0x1a))
     draw.text((x + pill / 2, pill_h / 2), k, font=key_bold, fill=TEXT + (255,), anchor="mm")
     x += pill + gap
     draw.text((x, pill_h / 2), label, font=key_font, fill=DIM + (255,), anchor="lm")
     x += text_w + spread
-img.save(f"{out}/keys.png")
+keys.save(f"{out}/keys.png")
 
 if not preview:
     sys.exit(0)
-prev = Image.new("RGBA", (1920, 1080), BG + (255,))
-lg = logo.resize((size // S, size // S), Image.LANCZOS)
-wm = word.resize((word.width // S, word.height // S), Image.LANCZOS)
-cy = 1080 // 2 - 60
-prev.alpha_composite(lg, (960 - lg.width // 2, cy - lg.height // 2))
-prev.alpha_composite(wm, (960 - wm.width // 2, cy + 60 + 28))
-tr = track.resize((240, 6), Image.LANCZOS)
-prev.alpha_composite(tr, (960 - 120, cy + 60 + 28 + 48 + 36))
-ImageDraw.Draw(prev).rounded_rectangle((840, cy + 172, 840 + 144, cy + 177), 3, fill=ACCENT + (255,))
-prev.convert("RGB").save(preview)
+
+
+def half(img):
+    return img.resize((img.width // S, img.height // S), Image.LANCZOS)
+
+
+def bar(frame, top, colour):
+    for right, fill in ((1069, (255, 255, 255, 0x1f)), (850 + 136, colour)):
+        layer = Image.new("RGBA", frame.size, (0, 0, 0, 0))
+        ImageDraw.Draw(layer).rounded_rectangle((850, top, right, top + 3), 2, fill=fill)
+        frame.alpha_composite(layer)
+
+
+frames = []
+splash = Image.new("RGBA", (1920, 1080), (0, 0, 0, 255))
+splash.alpha_composite(half(logo), (900, 540 - 90))
+bar(splash, 540 + 86, ACCENT + (255,))
+frames.append(splash)
+small = logo.resize((72, 72), Image.LANCZOS)
+unplugged = Image.new("RGBA", (1920, 1080), (0, 0, 0, 255))
+unplugged.alpha_composite(small, (924, 540 - 106))
+unplugged.alpha_composite(half(plug), (960 - plug.width // (2 * S), 540 - 106 + 120))
+bar(unplugged, 540 + 102, (255, 255, 255, 0x59))
+frames.append(unplugged)
+error = Image.new("RGBA", (1920, 1080), (0, 0, 0, 255))
+error.alpha_composite(small, (924, 540 - 139))
+error.alpha_composite(half(fatal), (960 - fatal.width // (2 * S), 540 - 139 + 120))
+error.alpha_composite(half(keys), (960 - keys.width // (2 * S), 540 + 107))
+frames.append(error)
+sheet = Image.new("RGB", (1920, 1080 * len(frames)))
+for i, frame in enumerate(frames):
+    sheet.paste(frame.convert("RGB"), (0, 1080 * i))
+sheet.save(preview)

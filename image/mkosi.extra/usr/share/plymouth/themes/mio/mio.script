@@ -1,33 +1,37 @@
-Window.SetBackgroundTopColor(0.0549, 0.0588, 0.0784);
-Window.SetBackgroundBottomColor(0.0549, 0.0588, 0.0784);
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
 
 k = Window.GetHeight() / 1080;
 cx = Window.GetWidth() / 2;
-cy = Window.GetHeight() / 2 - 60 * k;
+mid = Window.GetHeight() / 2;
 
 logo.image = Image("logo.png");
-logo.size = 240 * k;
-logo.sprite = Sprite(logo.image.Scale(logo.size, logo.size));
-logo.sprite.SetPosition(cx - logo.size / 2, cy - logo.size / 2, 1);
+logo.size = 120 * k;
+logo.y = mid - 90 * k;
+big.image = logo.image.Scale(logo.size, logo.size);
+small.size = 72 * k;
+small.image = logo.image.Scale(small.size, small.size);
+logo.sprite = Sprite(big.image);
+logo.sprite.SetPosition(cx - logo.size / 2, logo.y, 1);
 
-word.image = Image("wordmark.png");
-word.w = word.image.GetWidth() / 2 * k;
-word.h = word.image.GetHeight() / 2 * k;
-word.sprite = Sprite(word.image.Scale(word.w, word.h));
-word.sprite.SetPosition(cx - word.w / 2, cy + 88 * k, 1);
-
-bar.width = 240 * k;
-bar.height = Math.Max(4, Math.Int(6 * k));
+bar.width = 220 * k;
+bar.height = Math.Max(2, Math.Int(4 * k + 0.5));
 bar.cap = bar.height / 2;
 bar.x = cx - bar.width / 2;
-bar.y = cy + 172 * k;
+bar.y = mid + 86 * k;
 
 track.sprite = Sprite(Image("track.png").Scale(bar.width, bar.height));
 track.sprite.SetPosition(bar.x, bar.y, 2);
 
-left.sprite = Sprite(Image("fill-left.png").Scale(bar.cap, bar.height));
-right.sprite = Sprite(Image("fill-right.png").Scale(bar.cap, bar.height));
-middle.source = Image("fill.png");
+fill.left[0] = Image("fill-left.png").Scale(bar.cap, bar.height);
+fill.right[0] = Image("fill-right.png").Scale(bar.cap, bar.height);
+fill.middle[0] = Image("fill.png");
+fill.left[1] = Image("paused-left.png").Scale(bar.cap, bar.height);
+fill.right[1] = Image("paused-right.png").Scale(bar.cap, bar.height);
+fill.middle[1] = Image("paused.png");
+left.sprite = Sprite(fill.left[0]);
+right.sprite = Sprite(fill.right[0]);
+middle.source = fill.middle[0];
 middle.sprite = Sprite();
 left.sprite.SetPosition(bar.x, bar.y, 3);
 
@@ -55,11 +59,18 @@ fun set_progress(progress) {
     }
 }
 
+fun set_paused(paused) {
+    left.sprite.SetImage(fill.left[paused]);
+    right.sprite.SetImage(fill.right[paused]);
+    middle.source = fill.middle[paused];
+    bar.drawn = -1;
+}
+
 bar.drawn = -1;
 set_progress(0);
 
-line.y = bar.y + bar.height + 18 * k;
 line.h = 22 * k;
+line.y = bar.y + bar.height + 18 * k;
 msg.sprite = Sprite();
 msg.w = 0;
 digit.w = Image("digit-0.png").GetWidth() / 2 * k;
@@ -95,10 +106,6 @@ fun place_line(number) {
     pct.sprite.SetPosition(x + digits * digit.w, line.y, 4);
 }
 
-small.size = 144 * k;
-small.image = logo.image.Scale(small.size, small.size);
-big.image = logo.image.Scale(logo.size, logo.size);
-mid = Window.GetHeight() / 2;
 title.sprite = Sprite();
 keys.image = Image("keys.png");
 keys.w = keys.image.GetWidth() / 2 * k;
@@ -111,6 +118,13 @@ fun hide_line() {
     msg.sprite.SetOpacity(0);
     pct.sprite.SetOpacity(0);
     for (i = 0; i < 3; i++) num.sprite[i].SetOpacity(0);
+}
+
+fun hide_bar() {
+    track.sprite.SetOpacity(0);
+    left.sprite.SetOpacity(0);
+    right.sprite.SetOpacity(0);
+    middle.sprite.SetOpacity(0);
 }
 
 fun move_bar(y) {
@@ -127,12 +141,12 @@ fun show_title(image, y) {
     title.sprite.SetImage(image.Scale(w, h));
     title.sprite.SetPosition(cx - w / 2, y, 4);
     title.sprite.SetOpacity(1);
+    return h;
 }
 
 fun show_small_logo(y) {
     logo.sprite.SetImage(small.image);
-    logo.sprite.SetPosition(cx - small.size / 2, y - small.size / 4, 1);
-    word.sprite.SetOpacity(0);
+    logo.sprite.SetPosition(cx - small.size / 2, y, 1);
     hide_line();
 }
 
@@ -140,30 +154,32 @@ fun show_normal() {
     if (screen.mode == 0) return;
     screen.mode = 0;
     logo.sprite.SetImage(big.image);
-    logo.sprite.SetPosition(cx - logo.size / 2, cy - logo.size / 2, 1);
-    word.sprite.SetOpacity(1);
+    logo.sprite.SetPosition(cx - logo.size / 2, logo.y, 1);
     title.sprite.SetOpacity(0);
+    keys.sprite.SetOpacity(0);
+    track.sprite.SetOpacity(1);
     pct.sprite.SetOpacity(1);
-    move_bar(cy + 172 * k);
+    set_paused(0);
+    move_bar(mid + 86 * k);
     place_line(Math.Max(0, shown.number));
 }
 
 fun show_plug() {
     screen.mode = 1;
-    show_small_logo(mid - 120 * k);
-    show_title(Image("plug.png"), mid);
-    move_bar(mid + 96 * k);
+    top = mid - 106 * k;
+    show_small_logo(top);
+    h = show_title(Image("plug.png"), top + 120 * k);
+    set_paused(1);
+    move_bar(top + 120 * k + h + 56 * k);
 }
 
 fun show_fatal(image) {
     screen.mode = 2;
-    show_small_logo(mid - 170 * k);
-    show_title(image, mid - 50 * k);
-    track.sprite.SetOpacity(0);
-    left.sprite.SetOpacity(0);
-    right.sprite.SetOpacity(0);
-    middle.sprite.SetOpacity(0);
-    keys.sprite.SetPosition(cx - keys.w / 2, mid + 86 * k, 4);
+    top = mid - 139 * k;
+    show_small_logo(top);
+    h = show_title(image, top + 120 * k);
+    hide_bar();
+    keys.sprite.SetPosition(cx - keys.w / 2, top + 120 * k + h + 56 * k, 4);
     keys.sprite.SetOpacity(1);
 }
 
@@ -211,3 +227,12 @@ fun refresh_callback() {
     }
 }
 Plymouth.SetRefreshFunction(refresh_callback);
+
+fun show_leaving() {
+    screen.mode = 3;
+    hide_bar();
+    hide_line();
+}
+
+mode = Plymouth.GetMode();
+if (mode == "shutdown" || mode == "reboot") show_leaving();
