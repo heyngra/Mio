@@ -41,9 +41,9 @@ def main():
         ],
         script="sleep 9; keys esc; sleep 1.5; keys esc; sleep 3",
     )
-    data_mib = 3072 // 100
+    data_mib = 3072 // 50
     check("first boot creates the data partition", f"DATA creating data ({data_mib} MiB)" in first)
-    check("the data partition is 1% of the stick", re.search(rf"\n{data_mib * 1024 * 1024}\n", first) is not None)
+    check("the data partition is 2% of the stick", re.search(rf"\n{data_mib * 1024 * 1024}\n", first) is not None)
     check("first boot reserves the second root slot", "DATA creating root-b" in first)
     sizes = re.findall(r"\n(\d{8,})\n", first)
     check("root-b is as big as root-a", len(sizes) >= 3 and sizes[-1] == sizes[-2], str(sizes))
@@ -51,23 +51,27 @@ def main():
     check("first boot mounts it", "DATA mounted" in first)
     check("the app saved its store on the stick", re.search(r"machines/\S+/store\.bin", first) is not None)
 
-    second = vm(image, ["--keep", stick], [f"ls -la {MACHINES}/*/store.bin", "lsblk -no PARTLABEL /dev/sda"])
+    fill = "dd if=/dev/urandom of=/run/mio/stick/fill bs=1M count=44 status=none; sync; echo FILL=$(sha256sum /run/mio/stick/fill | cut -c1-64)"
+    second = vm(image, ["--keep", stick], [f"ls -la {MACHINES}/*/store.bin", "lsblk -no PARTLABEL /dev/sda", fill])
     check("second boot mounts the same partition", "DATA mounted" in second)
     check("second boot does not create another", "DATA creating" not in second)
     check("the second slot is still there", "root-b" in second)
     check("the store survived the reboot", re.search(r"-rw[-r]+ .*/store\.bin", second) is not None)
+    filled = re.search(r"\nFILL=([0-9a-f]{64})", second)
 
     third = vm(
         image, ["--keep", stick, "--pull"], ["grep -c /run/mio/stick /proc/mounts; pgrep -x mio | head -1"],
         script="sleep 6",
     )
     after_pull = re.search(r"\n0\n(\d+)\n", third)
+    check("a full data partition moves past root-b to grow", f"to grow it from {data_mib} to {data_mib * 2} MiB" in third)
+    check("the filesystem grows with it", f"DATA grown to {data_mib * 2} MiB" in third)
     check("a pulled stick is unmounted", "\n0\n" in third)
     check("the app keeps running without the stick", after_pull is not None, after_pull.group(1) if after_pull else "")
 
     fourth = vm(
         image, ["--keep", stick, "--app", "--copy"],
-        [f"grep -c /run/mio/stick /proc/mounts; stat -c %Y {MACHINES}/*/store.bin"],
+        [f"grep -c /run/mio/stick /proc/mounts; stat -c %Y {MACHINES}/*/store.bin", "echo FILL=$(sha256sum /run/mio/stick/fill | cut -c1-64)"],
         script=f"sleep 9; sh stat -c %Y {MACHINES}/*/store.bin; unplug; sleep 14; sh grep -c /run/mio/stick /proc/mounts; plug; sleep 12",
     )
     nums = [int(ln) for ln in fourth.splitlines() if re.fullmatch(r"\d+", ln.strip())]
@@ -75,6 +79,7 @@ def main():
     check("a pulled stick is unmounted before it comes back", ok and nums[1] == 0, str(nums))
     check("a stick plugged in again is mounted once", ok and nums[2] == 1, str(nums))
     check("the app saved to it again", ok and nums[3] > nums[0], str(nums))
+    check("the moved data is intact", filled is not None and f"\nFILL={filled.group(1)}" in fourth)
 
     if failures:
         print("[data] logs kept in", tmp)

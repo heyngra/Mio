@@ -4,7 +4,8 @@ say() { echo "MIO: $*"; }
 MNT=/run/mio/stick
 MIB=2048
 DATA_MIN_MIB=16
-DATA_MAX_MIB=1024
+DATA_MAX_MIB=4096
+DATA_FULL_PCT=75
 FS_TYPE_LINUX=0FC63DAF-8483-4772-8E79-3D69D8477DE4
 FS_TYPE_ROOT=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709
 
@@ -27,18 +28,44 @@ onstick() {
 	lsblk -rnpo NAME,PARTLABEL "$disk" 2>/dev/null | awk -v want="$1" '$2 == want { print $1; exit }'
 }
 
+spans() {
+	sfdisk -d "$disk" 2>/dev/null | sed -n 's/^\(\/dev\/[^ ]*\) *: */\1 /p' \
+		| awk -F'[=, ]+' '{ s = ""; z = ""; for (i = 2; i < NF; i++) { if ($i == "start" && s == "") s = $(i + 1); if ($i == "size" && z == "") z = $(i + 1) } if (s != "" && z != "") printf "%.0f %.0f %s\n", s, s + z - 1, $1 }' \
+		| sort -n
+}
+
+header() {
+	sfdisk -d "$disk" 2>/dev/null | sed -n "s/^$1: *//p"
+}
+
+wanted_mib() {
+	total=$1 have=$2 full=$3
+	cap=$((total / 10))
+	[ "$cap" -gt "$DATA_MAX_MIB" ] && cap=$DATA_MAX_MIB
+	want=$((total / 50))
+	[ "$want" -lt "$DATA_MIN_MIB" ] && want=$DATA_MIN_MIB
+	[ "$full" = 1 ] && [ $((have * 2)) -gt "$want" ] && want=$((have * 2))
+	[ "$want" -gt "$cap" ] && want=$cap
+	[ "$want" -lt "$DATA_MIN_MIB" ] && want=$DATA_MIN_MIB
+	echo "$want"
+}
+
 append() {
-	name=$1 sectors=$2 type=$3
+	name=$1 type=$3
+	lss=$(header sector-size)
+	[ -n "$lss" ] || lss=512
+	lmib=$((1048576 / lss))
+	sectors=$(($2 * 512 / lss))
 	last_end=0
-	for end in $(sfdisk -d "$disk" 2>/dev/null | sed -n 's/^\/dev\/[^ ]* *: *//p' 		| awk -F'[=, ]+' '{ for (i = 1; i < NF; i++) { if ($i == "start") s = $(i + 1); if ($i == "size") z = $(i + 1) } print s + z }'); do
+	for end in $(spans | awk '{ print $2 + 1 }'); do
 		[ "$end" -gt "$last_end" ] && last_end=$end
 	done
-	start=$(( (last_end + MIB - 1) / MIB * MIB ))
-	usable_end=$(( $(blockdev --getsz "$disk") - 34 ))
+	start=$(( (last_end + lmib - 1) / lmib * lmib ))
+	usable_end=$(( $(blockdev --getsize64 "$disk") / lss - 2 - 16384 / lss ))
 	if [ $((start + sectors - 1)) -gt "$usable_end" ]; then
 		return 1
 	fi
-	say "DATA creating $name ($((sectors / MIB)) MiB) on $disk from sector $start"
+	say "DATA creating $name ($((sectors / lmib)) MiB) on $disk from sector $start"
 	echo "start=$start, size=$sectors, type=$type, name=$name" | sfdisk --append --quiet --no-reread "$disk" >/run/mio/sfdisk.log 2>&1 || return 1
 	partx -u "$disk" >/dev/null 2>&1 || blockdev --rereadpt "$disk" >/dev/null 2>&1
 	udevadm settle --timeout=10 2>/dev/null
@@ -50,12 +77,104 @@ append() {
 	[ -n "$(onstick "$name")" ]
 }
 
+fs_full() {
+	dumpe2fs -h "$1" 2>/dev/null | awk -v pct="$DATA_FULL_PCT" '
+		/^Block count:/ { n = $3 } /^Free blocks:/ { f = $3 }
+		END { exit !(n > 0 && (n - f) * 100 >= n * pct) }'
+}
+
+fs_bytes() {
+	dumpe2fs -h "$1" 2>/dev/null | awk '/^Block count:/ { n = $3 } /^Block size:/ { b = $3 } END { printf "%.0f\n", n * b }'
+}
+
+set_span() {
+	dev=${data##*/}
+	num=$(cat "/sys/class/block/$dev/partition")
+	echo "start=$1, size=$2" | sfdisk --no-reread --no-tell-kernel --quiet --wipe never --wipe-partitions never -N "$num" "$disk" >/run/mio/sfdisk.log 2>&1 || return 1
+	partx -u --nr "$num" "$disk" >/dev/null 2>&1
+	udevadm settle --timeout=10 2>/dev/null
+	[ "$(cat "/sys/class/block/$dev/start")" -eq $(($1 * ss / 512)) ] && [ "$(cat "/sys/class/block/$dev/size")" -eq $(($2 * ss / 512)) ]
+}
+
+copy_to() {
+	bytes=$(((dlast - dstart + 1) * ss))
+	dd if="$data" of="$disk" bs=4M oflag=seek_bytes seek=$(($1 * ss)) conv=notrunc,fsync status=none 2>/run/mio/dd.log || return 1
+	sync
+	echo 3 >/proc/sys/vm/drop_caches
+	dd if="$disk" bs=4M iflag=skip_bytes,count_bytes skip=$(($1 * ss)) count="$bytes" status=none 2>>/run/mio/dd.log | cmp -s - "$data"
+}
+
+grow_data() {
+	[ "$(header label)" = gpt ] || return 0
+	ss=$(header sector-size)
+	first_lba=$(header first-lba)
+	last_lba=$(header last-lba)
+	[ -n "$ss" ] && [ -n "$first_lba" ] && [ -n "$last_lba" ] || return 0
+	mib=$((1048576 / ss))
+	list=$(spans)
+	set -- $(printf '%s\n' "$list" | awk -v d="$data" '$3 == d { print $1, $2 }')
+	[ $# -eq 2 ] || return 0
+	dstart=$1 dlast=$2
+	set -- $(printf '%s\n' "$list" | awk -v d="$(onstick root-b)" '$3 == d { print $1, $2 }')
+	keep=0
+	[ $# -eq 2 ] && keep=$((2 * ($2 - $1 + 1)))
+	have=$(((dlast - dstart + 1) / mib))
+	full=0
+	fs_full "$data" && full=1
+	want=$(wanted_mib $(((last_lba + 1) / mib)) "$have" "$full")
+	[ "$want" -gt "$have" ] || return 0
+	need=$((want * mib))
+	next=$((last_lba + 1))
+	for s in $(printf '%s\n' "$list" | awk '{ print $1 }'); do
+		[ "$s" -gt "$dlast" ] && [ "$s" -lt "$next" ] && next=$s
+	done
+	if [ $((dstart + need)) -le "$next" ] && { [ "$next" -le "$last_lba" ] || [ $((dstart + need + keep)) -le "$next" ]; }; then
+		say "DATA growing $data in place from $have to $want MiB"
+		if ! set_span "$dstart" "$need"; then
+			set_span "$dstart" $((dlast - dstart + 1)) || { say "DATA none (the partition table changed but the kernel did not take it)"; exit 0; }
+			say "DATA could not grow: $(tail -n1 /run/mio/sfdisk.log 2>/dev/null)"
+		fi
+		return 0
+	fi
+	to=$(printf '%s\n' "$list" | awk -v need="$need" -v mib="$mib" -v first="$first_lba" -v last="$last_lba" -v keep="$keep" '
+		function up(x) { return int((x + mib - 1) / mib) * mib }
+		BEGIN { prev = first - 1 }
+		{ g = up(prev + 1); if (g + need <= $1) { printf "%.0f\n", g; found = 1; exit } if ($2 > prev) prev = $2 }
+		END { if (found) exit; g = up(prev + 1); if (g + need + keep <= last + 1) printf "%.0f\n", g }')
+	if [ -z "$to" ]; then
+		say "DATA stays at $have MiB (no free space for $want MiB on $disk)"
+		return 0
+	fi
+	say "DATA moving $data to sector $to to grow it from $have to $want MiB"
+	if ! copy_to "$to"; then
+		say "DATA could not move: the copy did not match ($(tail -n1 /run/mio/dd.log 2>/dev/null))"
+		return 0
+	fi
+	if ! set_span "$to" "$need"; then
+		set_span "$dstart" $((dlast - dstart + 1)) || { say "DATA none (the partition table changed but the kernel did not take it)"; exit 0; }
+		say "DATA could not move: $(tail -n1 /run/mio/sfdisk.log 2>/dev/null)"
+		return 0
+	fi
+	if [ -z "$(blkid -o value -s TYPE "$data" 2>/dev/null)" ]; then
+		set_span "$dstart" $((dlast - dstart + 1)) || { say "DATA none (the moved partition is empty and the old one did not come back)"; exit 0; }
+		say "DATA could not move: the moved partition has no filesystem"
+	fi
+}
+
+grow_fs() {
+	part=$(blockdev --getsize64 "$data")
+	fs=$(fs_bytes "$data")
+	[ -n "$fs" ] && [ $((part - fs)) -ge 1048576 ] || return 0
+	if resize2fs "$data" >/run/mio/resize.log 2>&1; then
+		say "DATA grown to $((part / 1048576)) MiB"
+	else
+		say "DATA resize2fs says: $(tail -n1 /run/mio/resize.log)"
+	fi
+}
+
 data=$(onstick data)
 if [ -z "$data" ] || [ ! -b "$data" ]; then
-	total_mib=$(( $(blockdev --getsz "$disk") / MIB ))
-	data_mib=$((total_mib / 100))
-	[ "$data_mib" -lt "$DATA_MIN_MIB" ] && data_mib=$DATA_MIN_MIB
-	[ "$data_mib" -gt "$DATA_MAX_MIB" ] && data_mib=$DATA_MAX_MIB
+	data_mib=$(wanted_mib $(( $(blockdev --getsz "$disk") / MIB )) 0 0)
 	if ! append data $((data_mib * MIB)) "$FS_TYPE_LINUX"; then
 		say "DATA none (no room for $data_mib MiB of saved data on $disk, or sfdisk failed: $(tail -n1 /run/mio/sfdisk.log 2>/dev/null))"
 		exit 0
@@ -84,7 +203,10 @@ if [ -z "$(onstick root-b)" ]; then
 	fi
 fi
 
+grow_data
+
 if mount -o rw,noatime,nodev,nosuid,noexec,errors=remount-ro,commit=5 "$data" "$MNT"; then
+	grow_fs
 	say "DATA mounted $data at $MNT ($(df -h --output=avail "$MNT" | tail -n1 | tr -d ' ') free)"
 else
 	say "DATA none (could not mount $data)"
