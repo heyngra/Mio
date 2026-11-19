@@ -216,11 +216,11 @@ $menu_start
 set default=0
 $prod_entry
 menuentry "Mio: player test (cage + video, self-test first, Esc exits)" {
-    linux /k/\${k}/vmlinuz $boot_args $cmdline $player_cmdline
+    linux /k/\${k}/vmlinuz $boot_args $cmdline systemd.journald.forward_to_console=1 $player_cmdline
     initrd /k/\${k}/initrd.img
 }
 menuentry "Mio: console only" {
-    linux /k/\${k}/vmlinuz $boot_args $cmdline
+    linux /k/\${k}/vmlinuz $boot_args $cmdline systemd.journald.forward_to_console=1
     initrd /k/\${k}/initrd.img
 }
 GRUBCFG

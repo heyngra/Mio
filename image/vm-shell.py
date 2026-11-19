@@ -281,6 +281,8 @@ def main():
     cmdline = kernel_cmdline(grub_cfg, args.entry)
     if "console=ttyS0" not in cmdline:
         cmdline += " console=ttyS0,115200"
+    if "forward_to_console" not in cmdline:
+        cmdline += " systemd.journald.forward_to_console=1"
     if not (args.copy or args.pull):
         cmdline += " mio.nocopy"
     cmdline = f"{cmdline} {args.append}".strip()

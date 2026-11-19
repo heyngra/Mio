@@ -99,6 +99,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         eprintln!("mio: cannot use the saved keyboard layout: {e:#}");
     }
     let ui = AppWindow::new().context("cannot create the window")?;
+    ui.set_boot_cover(std::env::var_os("MIO_BOOT_COVER").is_some_and(|v| v == "1"));
     watch_pointer(&ui);
     slint::Timer::single_shot(Duration::ZERO, || {
         with_app(App::user_active);
@@ -307,6 +308,7 @@ pub(super) fn install_video(
     let scale = scale.clone();
     let weak = ui.as_weak();
     let mut video: Option<Video> = None;
+    let mut cover = ui.get_boot_cover();
     let result = ui.window().set_rendering_notifier(move |state, api| {
         use slint::RenderingState as S;
         match state {
@@ -330,6 +332,21 @@ pub(super) fn install_video(
                 if let (Some(video), Some(ui)) = (video.as_mut(), weak.upgrade()) {
                     video.before_rendering(&ui, &player, &counters);
                 }
+            }
+            S::AfterRendering if cover => {
+                cover = false;
+                let weak = weak.clone();
+                slint::Timer::single_shot(Duration::ZERO, move || {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.set_boot_revealed(true);
+                        let weak = ui.as_weak();
+                        slint::Timer::single_shot(Duration::from_millis(300), move || {
+                            if let Some(ui) = weak.upgrade() {
+                                ui.set_boot_cover(false);
+                            }
+                        });
+                    }
+                });
             }
             S::RenderingTeardown => {
                 if let Some(mut v) = video.take() {

@@ -7,8 +7,8 @@ After=local-fs.target
 [Service]
 Type=simple
 ExecStart=/usr/bin/mio update --watchdog
-StandardOutput=journal+console
-StandardError=journal+console
+StandardOutput=journal
+StandardError=journal
 
 [Install]
 WantedBy=multi-user.target

@@ -6,8 +6,8 @@ Wants=systemd-udev-settle.service
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/mio-boot-check
-StandardOutput=journal+console
-StandardError=journal+console
+StandardOutput=journal
+StandardError=journal
 TimeoutStartSec=900
 
 [Install]

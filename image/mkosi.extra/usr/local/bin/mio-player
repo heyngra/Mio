@@ -9,6 +9,7 @@ end_splash() {
 	command -v plymouth >/dev/null || return 0
 	if [ "$splash" = 1 ]; then
 		plymouth system-update --progress=100 2>/dev/null
+		sleep 0.1
 		plymouth quit --retain-splash 2>/dev/null
 		splash=0
 	else
@@ -29,10 +30,12 @@ grep -q mio.log_ui /proc/cmdline && export MIO_LOG_UI=1
 systemd-detect-virt -q 2>/dev/null && export WLR_DRM_NO_ATOMIC=1
 
 run_app() {
+	cover=0
+	[ "$splash" = 1 ] && cover=1
 	end_splash
 	layout=$(cat "$RUN/xkb-layout" 2>/dev/null)
 	[ -n "$layout" ] && export XKB_DEFAULT_LAYOUT="$layout"
-	/usr/bin/cage -d -s -- /usr/bin/mio "$@"
+	MIO_BOOT_COVER=$cover /usr/bin/cage -d -s -- /usr/bin/mio "$@"
 }
 
 run_until_quit() {
@@ -64,7 +67,6 @@ run_until_quit() {
 }
 
 message sound
-progress 80
 /usr/bin/pipewire >"$RUN/pipewire.log" 2>&1 &
 /usr/bin/wireplumber >"$RUN/wireplumber.log" 2>&1 &
 sinks() { pw-dump 2>/dev/null | grep -c '"media.class": "Audio/Sink"'; }
@@ -81,7 +83,6 @@ done
 say "AUDIO_SOCKET $([ -S /run/user/0/pipewire-0 ] && echo ok || echo missing)"
 say "AUDIO_SINKS $(sinks)"
 message app
-progress 90
 
 if grep -q 'mio.player=prod' /proc/cmdline; then
 	say "PLAYER_START prod"

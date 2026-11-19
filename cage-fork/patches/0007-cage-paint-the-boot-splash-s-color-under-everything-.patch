@@ -16,7 +16,7 @@ index 9e79677..bb0645c 100644
  
  	server.scene_output_layout = wlr_scene_attach_output_layout(server.scene, server.output_layout);
  
-+	const float background[4] = {14 / 255.0f, 15 / 255.0f, 20 / 255.0f, 1.0f};
++	const float background[4] = {0.0f, 0.0f, 0.0f, 1.0f};
 +	if (!wlr_scene_rect_create(&server.scene->tree, 32768, 32768, background)) {
 +		wlr_log(WLR_ERROR, "Unable to create the background");
 +	}

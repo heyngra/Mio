@@ -210,6 +210,14 @@ fun system_update_callback(progress) {
     if (progress / 100 < state.target) state.creep = progress / 100;
     state.target = progress / 100;
     if (state.creep < state.target) state.creep = state.target;
+    if (progress >= 100) {
+        shown.progress = 1;
+        set_progress(1);
+        if (screen.mode == 0 && shown.number != 100) {
+            shown.number = 100;
+            place_line(100);
+        }
+    }
 }
 Plymouth.SetSystemUpdateFunction(system_update_callback);
 

@@ -90,8 +90,51 @@ mio_copy()
 		[ "$c_n" -gt 16 ] && c_n=16
 		dd if="$1" of="$2" bs=1M skip="$c_at" seek="$c_at" count="$c_n" iflag=fullblock conv=notrunc 2>/dev/null || return 1
 		c_at=$((c_at + c_n))
-		mio_progress $((c_at * 70 / c_total))
+		mio_progress $((c_at * 85 / c_total))
 	done
+}
+
+mio_trailer()
+{
+	t_line=$(dd if="$1" bs=1M skip=$(($2 / 1048576)) count=1 iflag=fullblock 2>/dev/null | head -c 200 | head -n 1 | tr -cd 'a-z0-9 -')
+	set -- $t_line
+	[ "$1" = mio-root-sha256 ] && [ -n "$2" ] && [ -n "$3" ] || return 1
+	t_sha=$2
+	t_size=$3
+}
+
+mio_sum()
+{
+	rm -f "$work/sum" "$work/sum.pid"
+	( head -c "$2" <"$1" & echo $! >"$work/sum.pid"; wait ) | sha256sum >"$work/sum" &
+	s_pid=$!
+	s_shown=-1
+	while kill -0 "$s_pid" 2>/dev/null; do
+		s_pos=$(sed -n 's/^pos:[[:space:]]*//p' "/proc/$(cat "$work/sum.pid" 2>/dev/null)/fdinfo/0" 2>/dev/null)
+		if [ -n "$s_pos" ]; then
+			s_now=$(($3 + s_pos * ($4 - $3) / $2))
+			[ "$s_now" != "$s_shown" ] && mio_progress "$s_now"
+			s_shown=$s_now
+		fi
+		sleep 0.2 2>/dev/null || sleep 1
+	done
+	wait "$s_pid"
+	mio_progress "$4"
+	cut -d' ' -f1 "$work/sum"
+}
+
+mio_verify()
+{
+	if ! mio_trailer "$dev" "$want"; then
+		mio_say "no checksum trailer after the root image, not verifying it"
+		return 0
+	fi
+	mio_message check
+	v_sum=$(mio_sum "$1" "$t_size" "$2" 100)
+	mio_message "$3"
+	[ "$v_sum" = "$t_sha" ] && return 0
+	mio_say "the root image checksum does not match ($1)"
+	return 1
 }
 
 mio_meminfo_kb()
@@ -207,11 +250,12 @@ mountroot()
 			mio_copy "$dev" "$src" "$want"
 			copied=$(wc -c <"$src")
 			magic=$(dd if="$src" bs=1 count=4 2>/dev/null)
-			if [ "$copied" -eq "$want" ] && [ "$magic" = hsqs ]; then
+			if [ "$copied" -eq "$want" ] && [ "$magic" = hsqs ] && mio_verify "$src" 85 copy; then
 				break
 			fi
 			mio_say "copy attempt $try failed: got $copied of $want bytes"
 			rm -f "$src"
+			magic=
 			if [ ! -b "$dev" ]; then
 				mio_say "the stick is gone, waiting for it"
 				mio_wait_stick "$dev" 0 || mio_fatal missing "mio: the USB stick was removed during the copy"
@@ -226,6 +270,7 @@ mountroot()
 		else
 			mio_say "WARNING: could not use the RAM copy ($copied of $want bytes): running from the stick, do not remove it"
 			mio_diagnose "$dev" "$bytes" "$want"
+			[ "$mio_checked" = 1 ] && mio_fatal damaged "mio: the root image on the stick is damaged"
 			mode=usb
 			why=copy
 			rm -f "$src"
@@ -234,6 +279,10 @@ mountroot()
 	fi
 	if [ "$mode" = usb ]; then
 		mio_message stick
+		if [ "$nocopy" = 0 ] && [ -z "$mio_checked" ]; then
+			want=$((((bytes + 1048575) / 1048576) * 1048576))
+			mio_verify "$dev" 0 stick || mio_fatal damaged "mio: the root image on the stick is damaged"
+		fi
 		mount -t squashfs -o ro "$dev" "$work/ro" || mio_broken "mio: cannot mount the root image from $dev"
 	fi
 	echo "$mode" >"$work/boot-mode"
@@ -248,7 +297,6 @@ mountroot()
 		cp -a /mio-dev/. "${rootmnt}/" && mio_say "development files applied over the root"
 	fi
 
-	mio_progress 75
 	[ "$mode" = ram ] && mio_message root
 	mio_say "root ready (mode: $mode)"
 }

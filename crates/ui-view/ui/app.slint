@@ -63,6 +63,8 @@ export component AppWindow inherits Window {
     background: root.player-screen ? #000000 : Theme.bg;
 
     in property <bool> player-screen: false;
+    in property <bool> boot-cover: false;
+    in property <bool> boot-revealed: false;
     in property <ScreenView> view: ScreenView.list;
 
     in property <bool> rail-visible: true;
@@ -1003,6 +1005,75 @@ export component AppWindow inherits Window {
             plain: root.player-screen && !root.layered;
             width: parent.width - self.x - (root.player-screen && Player.sheet-open ? 480px : 0px);
             hints: Pad.hints;
+        }
+        if root.boot-cover: Rectangle {
+            property <length> k: self.height / 1080;
+            property <image> msg: @image-url("images/boot-msg-app.png");
+            property <image> one: @image-url("images/boot-digit-1.png");
+            property <image> zero: @image-url("images/boot-digit-0.png");
+            property <image> pct: @image-url("images/boot-percent.png");
+            property <length> line-h: 22 * self.k;
+            property <length> line-y: self.height / 2 + 86 * self.k + max(2px, 4 * self.k) + 18 * self.k;
+            property <length> msg-w: self.msg.width / 2 * self.k;
+            property <length> digit-w: self.zero.width / 2 * self.k;
+            property <length> pct-w: self.pct.width / 2 * self.k;
+            property <length> line-x: (self.width - self.msg-w - 10 * self.k - 3 * self.digit-w - self.pct-w) / 2;
+            background: #000000;
+            opacity: root.boot-revealed ? 0 : 1;
+            animate opacity {
+                duration: Theme.reduce-motion ? 0ms : 250ms;
+                easing: ease-out;
+            }
+            Image {
+                source: @image-url("images/boot-logo.png");
+                width: 120 * parent.k;
+                height: 120 * parent.k;
+                x: (parent.width - self.width) / 2;
+                y: parent.height / 2 - 90 * parent.k;
+            }
+            Rectangle {
+                width: 220 * parent.k;
+                height: max(2px, 4 * parent.k);
+                x: (parent.width - self.width) / 2;
+                y: parent.height / 2 + 86 * parent.k;
+                border-radius: self.height / 2;
+                background: #5ec4cf;
+            }
+            Image {
+                source: parent.msg;
+                x: parent.line-x;
+                y: parent.line-y;
+                width: parent.msg-w;
+                height: parent.line-h;
+            }
+            Image {
+                source: parent.one;
+                x: parent.line-x + parent.msg-w + 10 * parent.k;
+                y: parent.line-y;
+                width: parent.digit-w;
+                height: parent.line-h;
+            }
+            Image {
+                source: parent.zero;
+                x: parent.line-x + parent.msg-w + 10 * parent.k + parent.digit-w;
+                y: parent.line-y;
+                width: parent.digit-w;
+                height: parent.line-h;
+            }
+            Image {
+                source: parent.zero;
+                x: parent.line-x + parent.msg-w + 10 * parent.k + 2 * parent.digit-w;
+                y: parent.line-y;
+                width: parent.digit-w;
+                height: parent.line-h;
+            }
+            Image {
+                source: parent.pct;
+                x: parent.line-x + parent.msg-w + 10 * parent.k + 3 * parent.digit-w;
+                y: parent.line-y;
+                width: parent.pct-w;
+                height: parent.line-h;
+            }
         }
     }
 }
