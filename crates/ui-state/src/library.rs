@@ -176,12 +176,22 @@ impl LibraryState {
     }
 
     pub fn hide_series(&mut self, hidden: impl Fn(usize) -> bool) {
+        let keep = self.focused();
+        let at = self.nav.row() * self.cols + self.nav.col();
         let before = self.entries.len();
         self.entries
             .retain(|e| e.series == usize::MAX || !hidden(e.series));
         if self.entries.len() != before {
-            let keep = self.focused();
             self.refilter(keep);
+            let found = keep.is_some_and(|keep| {
+                self.visible
+                    .iter()
+                    .any(|&item| ident(self.entry(item)) == keep)
+            });
+            if !found && !self.visible.is_empty() && self.cols > 0 {
+                let at = at.min(self.visible.len() - 1);
+                self.nav.select(at / self.cols, at % self.cols);
+            }
         }
     }
 
@@ -673,9 +683,14 @@ mod tests {
     fn a_hidden_show_leaves_the_on_this_pc_count() {
         let store = store();
         let mut state = LibraryState::new(&library(), &store, 4);
-        state.hide_series(|i| i == 0);
-        assert_eq!(titles(&state), ["Beta", "Gamma"]);
+        state.nav.select(0, 2);
+        state.hide_series(|i| i == 2);
+        assert_eq!(titles(&state), ["Alpha", "Beta"]);
+        assert_eq!((state.nav.row(), state.nav.col()), (0, 1));
         assert_eq!(state.count(Filter::OnPc), 2);
+        state.hide_series(|i| i != 1);
+        assert_eq!(titles(&state), ["Beta"]);
+        assert_eq!(state.count(Filter::OnPc), 1);
     }
 
     #[test]

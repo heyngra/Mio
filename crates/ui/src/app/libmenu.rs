@@ -221,10 +221,10 @@ impl App {
                 self.after_action(action);
             }
             ADD => {
-                let series = self
-                    .library_view
-                    .entry(self.library_view.visible[index])
-                    .series;
+                let Some(&item) = self.library_view.visible.get(index) else {
+                    return;
+                };
+                let series = self.library_view.entry(item).series;
                 let show = self.library_view.show_at(index).or_else(|| {
                     self.library
                         .series
