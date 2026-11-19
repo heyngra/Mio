@@ -1,0 +1,52 @@
+#!/bin/sh
+log=${1:-/run/mio/player.log}
+tty=/dev/tty1
+old=
+child=
+
+finish() {
+	[ -n "$child" ] && kill "$child" 2>/dev/null
+	[ -n "$old" ] && stty "$old" <"$tty" 2>/dev/null
+	exit 0
+}
+trap finish TERM INT HUP
+
+run() {
+	"$@" &
+	child=$!
+	wait "$child"
+	child=
+}
+
+details() {
+	command -v plymouth >/dev/null && plymouth quit 2>/dev/null
+	{
+		printf '\033c'
+		tail -n 30 "$log" 2>/dev/null
+		printf "\nMio can't start. Press any key to restart.\n"
+	} >"$tty" 2>/dev/null
+	old=$(stty -g <"$tty" 2>/dev/null)
+	stty -icanon -echo min 1 <"$tty" 2>/dev/null
+	run timeout 60 dd bs=1 count=1 if="$tty" of=/dev/null
+	[ -n "$old" ] && stty "$old" <"$tty" 2>/dev/null
+	old=
+	printf '\033c' >"$tty" 2>/dev/null
+}
+
+if ! grep -qw splash /proc/cmdline || ! command -v plymouthd >/dev/null; then
+	details
+	exit 0
+fi
+
+plymouth --ping 2>/dev/null || plymouthd --mode=boot --pid-file=/run/plymouth/pid 2>/dev/null
+plymouth display-message --text=failed 2>/dev/null
+plymouth show-splash 2>/dev/null
+keyfile=$(mktemp)
+run sh -c 'exec timeout 60 plymouth watch-keystroke >"$1" 2>/dev/null' sh "$keyfile"
+key=$(cat "$keyfile" 2>/dev/null)
+rm -f "$keyfile"
+case "$key" in
+d | D) details ;;
+*) plymouth quit 2>/dev/null ;;
+esac
+exit 0

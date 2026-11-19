@@ -84,6 +84,7 @@ FATAL = {
     "damaged": "The USB stick is damaged. Flash it again.",
     "missing": "The USB stick wasn't found. Plug it in and restart.",
     "memory": "This computer doesn't have enough memory.",
+    "failed": "Something went wrong while starting.",
 }
 fatal = None
 for key, body in FATAL.items():

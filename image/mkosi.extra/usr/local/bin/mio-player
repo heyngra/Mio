@@ -35,6 +35,34 @@ run_app() {
 	/usr/bin/cage -d -s -- /usr/bin/mio "$@"
 }
 
+run_until_quit() {
+	fails=0
+	while :; do
+		start=$(cut -d. -f1 /proc/uptime)
+		run_app "$@" >>"$RUN/player.log" 2>&1
+		rc=$?
+		say "PLAYER_EXIT rc=$rc"
+		[ $(($(cut -d. -f1 /proc/uptime) - start)) -ge 60 ] && fails=0
+		case "$rc" in
+		0) return 0 ;;
+		129 | 143)
+			fails=0
+			sleep 1
+			;;
+		*)
+			fails=$((fails + 1))
+			tail -n 5 "$RUN/player.log" | sed 's/^/MIO: PLAYER_LOG /'
+			if [ "$fails" -ge 3 ]; then
+				fails=0
+				mio-crashed "$RUN/player.log"
+			else
+				sleep 1
+			fi
+			;;
+		esac
+	done
+}
+
 message sound
 progress 80
 /usr/bin/pipewire >"$RUN/pipewire.log" 2>&1 &
@@ -57,14 +85,8 @@ progress 90
 
 if grep -q 'mio.player=prod' /proc/cmdline; then
 	say "PLAYER_START prod"
-	while :; do
-		run_app >>"$RUN/player.log" 2>&1
-		rc=$?
-		say "PLAYER_EXIT rc=$rc"
-		[ "$rc" = 0 ] && exit 0
-		tail -n 5 "$RUN/player.log" | sed 's/^/MIO: PLAYER_LOG /'
-		sleep 2
-	done
+	run_until_quit
+	exit 0
 fi
 
 if grep -q 'mio.player=test' /proc/cmdline; then
@@ -95,5 +117,5 @@ if [ "$test_mode" = 1 ]; then
 	exit 0
 fi
 
-/usr/bin/cage -d -s -- /usr/bin/mio --stats --esc-quits >"$RUN/player.log" 2>&1
-say "PLAYER_EXIT rc=$?"
+: >"$RUN/player.log"
+run_until_quit --stats --esc-quits

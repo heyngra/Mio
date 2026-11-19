@@ -99,7 +99,7 @@ impl Default for Config {
             runtime_dir: PathBuf::from("/run/user/0"),
             proc_dir: PathBuf::from("/proc"),
             drm_dir: PathBuf::from("/sys/class/drm"),
-            restart: strings(&["pkill", "-TERM", "-x", "mio"]),
+            restart: strings(&["pkill", "-TERM", "-x", "mio|mio-crashed"]),
             power: strings(&["systemctl"]),
             app_bin: PathBuf::from("/usr/bin/mio"),
             app_log: PathBuf::from("/run/mio/player.log"),

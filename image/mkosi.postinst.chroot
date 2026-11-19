@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-chmod 755 /usr/local/bin/mio-boot-check /usr/local/bin/mio-player /usr/local/bin/mio-report /usr/local/bin/mio-data /usr/local/bin/mio-logs
+chmod 755 /usr/local/bin/mio-boot-check /usr/local/bin/mio-player /usr/local/bin/mio-report /usr/local/bin/mio-crashed /usr/local/bin/mio-data /usr/local/bin/mio-logs
 
 update-initramfs -c -k all
 
