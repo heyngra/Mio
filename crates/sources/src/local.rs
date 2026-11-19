@@ -1,6 +1,8 @@
 use std::cmp::Ordering;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result};
 use mio_core::library::is_video_file;
@@ -21,7 +23,17 @@ pub struct DirEntry {
     pub size: u64,
     pub files: usize,
     pub folders: usize,
+    pub modified: i64,
+    pub hidden: bool,
+    pub unreadable: bool,
 }
+
+const CACHED_FOLDERS: usize = 16;
+const CACHE_TTL: Duration = Duration::from_secs(30);
+
+type Cached = (PathBuf, SystemTime, Instant, Vec<DirEntry>);
+
+static LISTINGS: Mutex<Vec<Cached>> = Mutex::new(Vec::new());
 
 const SYSTEM_ENTRIES: [&str; 2] = ["System Volume Information", "$RECYCLE.BIN"];
 
@@ -29,10 +41,8 @@ fn is_hidden(name: &str) -> bool {
     name.starts_with('.') || SYSTEM_ENTRIES.iter().any(|s| name.eq_ignore_ascii_case(s))
 }
 
-fn count_children(dir: &Path) -> (usize, usize) {
-    let Ok(read) = fs::read_dir(dir) else {
-        return (0, 0);
-    };
+fn count_children(dir: &Path) -> Option<(usize, usize)> {
+    let read = fs::read_dir(dir).ok()?;
     let mut files = 0;
     let mut folders = 0;
     for entry in read.flatten() {
@@ -45,7 +55,7 @@ fn count_children(dir: &Path) -> (usize, usize) {
             Err(_) => {}
         }
     }
-    (files, folders)
+    Some((files, folders))
 }
 
 pub fn list_dir(dir: &Path) -> Result<Vec<DirEntry>> {
@@ -54,9 +64,7 @@ pub fn list_dir(dir: &Path) -> Result<Vec<DirEntry>> {
     let mut entries = Vec::new();
     for entry in read.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if is_hidden(&name) {
-            continue;
-        }
+        let hidden = is_hidden(&name);
         let path = entry.path();
         let Ok(meta) = fs::metadata(&path) else {
             continue;
@@ -68,11 +76,12 @@ pub fn list_dir(dir: &Path) -> Result<Vec<DirEntry>> {
         } else {
             (EntryKind::Other, meta.len())
         };
-        let (files, folders) = if kind == EntryKind::Dir {
+        let counted = if kind == EntryKind::Dir {
             count_children(&path)
         } else {
-            (0, 0)
+            Some((0, 0))
         };
+        let (files, folders) = counted.unwrap_or_default();
         entries.push(DirEntry {
             name,
             path,
@@ -80,6 +89,9 @@ pub fn list_dir(dir: &Path) -> Result<Vec<DirEntry>> {
             size,
             files,
             folders,
+            modified: modified_secs(&meta),
+            hidden,
+            unreadable: counted.is_none(),
         });
     }
     entries.sort_by(|a, b| {
@@ -89,6 +101,30 @@ pub fn list_dir(dir: &Path) -> Result<Vec<DirEntry>> {
             .cmp(&b_file)
             .then_with(|| natural_cmp(&a.name, &b.name))
     });
+    Ok(entries)
+}
+
+pub fn list_dir_cached(dir: &Path) -> Result<Vec<DirEntry>> {
+    let stamp = fs::metadata(dir)
+        .and_then(|m| m.modified())
+        .with_context(|| format!("cannot read folder {}", dir.display()))?;
+    let mut cache = LISTINGS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(at) = cache.iter().position(|(path, ..)| path == dir) {
+        let hit = cache.remove(at);
+        if hit.1 == stamp && hit.2.elapsed() < CACHE_TTL {
+            let entries = hit.3.clone();
+            cache.push(hit);
+            return Ok(entries);
+        }
+    }
+    drop(cache);
+    let entries = list_dir(dir)?;
+    let mut cache = LISTINGS.lock().unwrap_or_else(|e| e.into_inner());
+    cache.retain(|(path, ..)| path != dir);
+    if cache.len() >= CACHED_FOLDERS {
+        cache.remove(0);
+    }
+    cache.push((dir.to_path_buf(), stamp, Instant::now(), entries.clone()));
     Ok(entries)
 }
 
@@ -215,7 +251,9 @@ mod tests {
         fs::write(root.join("A.nfo"), b"").unwrap();
         fs::write(root.join(".secret"), b"").unwrap();
 
-        let entries = list_dir(root).unwrap();
+        let all = list_dir(root).unwrap();
+        assert_eq!(all.iter().filter(|e| e.hidden).count(), 4);
+        let entries: Vec<DirEntry> = all.into_iter().filter(|e| !e.hidden).collect();
         assert_eq!(
             names(&entries),
             ["alpha 2", "alpha 10", "Zeta", "A.nfo", "b.txt"]
@@ -243,6 +281,17 @@ mod tests {
         };
         assert_eq!(entries[0].kind, expected);
         assert_eq!(entries[0].size, 4);
+    }
+
+    #[test]
+    fn a_cached_listing_is_reused_until_the_folder_changes() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::write(tmp.path().join("a.txt"), b"").unwrap();
+        assert_eq!(list_dir_cached(tmp.path()).unwrap().len(), 1);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        fs::write(tmp.path().join("b.txt"), b"").unwrap();
+        assert_eq!(list_dir_cached(tmp.path()).unwrap().len(), 2);
+        assert!(list_dir_cached(&tmp.path().join("missing")).is_err());
     }
 
     #[test]

@@ -41,7 +41,7 @@ impl App {
         let (tx, rx) = mpsc::channel();
         let path = dir.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(local::list_dir(&path).map_err(|e| e.to_string()));
+            let _ = tx.send(local::list_dir_cached(&path).map_err(|e| e.to_string()));
         });
         std::thread::spawn(move || supervise(rx, share, lister, dir));
         self.files

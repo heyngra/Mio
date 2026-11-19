@@ -16,7 +16,19 @@ export component FilesScreen inherits Rectangle {
     in property <bool> places: true;
     in property <bool> picking;
     in property <bool> tool;
+    in property <int> tool-at;
     in property <bool> loading;
+    in property <string> query;
+    in property <bool> searching;
+    in property <string> sort;
+    in property <bool> hidden;
+    in property <string> view-key;
+    changed view-key => {
+        list.content-y = 0px;
+    }
+    callback search();
+    callback sort-tapped();
+    callback hidden-tapped();
     callback drive(int);
     callback drive-held(int);
     callback row-clicked(int);
@@ -182,10 +194,43 @@ export component FilesScreen inherits Rectangle {
         }
         if !root.picking && !root.places: Button {
             y: 0px;
+            text: root.query != "" ? root.query + (root.searching ? "|" : "") : root.searching ? "|" : "";
+            label: @tr("Search");
+            icon: Icons.search;
+            small: true;
+            kind: root.searching ? "primary" : "normal";
+            focused: root.tool && root.tool-at == 0;
+            clicked => {
+                root.search();
+            }
+        }
+        if !root.picking && !root.places: Button {
+            y: 0px;
+            text: root.sort;
+            label: @tr("Sort");
+            icon: Icons.arrow-up-down;
+            small: true;
+            focused: root.tool && root.tool-at == 1;
+            clicked => {
+                root.sort-tapped();
+            }
+        }
+        if !root.picking && !root.places: Button {
+            y: 0px;
+            label: root.hidden ? @tr("Hidden files shown") : @tr("Hidden files hidden");
+            icon: root.hidden ? Icons.eye : Icons.eye-off;
+            small: true;
+            focused: root.tool && root.tool-at == 2;
+            clicked => {
+                root.hidden-tapped();
+            }
+        }
+        if !root.picking && !root.places: Button {
+            y: 0px;
             text: @tr("Add folder to library");
             icon: Icons.library-big;
             small: true;
-            focused: root.tool;
+            focused: root.tool && root.tool-at == 3;
             clicked => {
                 root.add-folder();
             }
@@ -254,7 +299,7 @@ export component FilesScreen inherits Rectangle {
                         Icon {
                             x: (parent.width - self.width) / 2;
                             y: (parent.height - self.height) / 2;
-                            source: row.kind == 0 ? Icons.folder : row.kind == 1 ? Icons.film : row.kind == 3 ? Icons.magnet : Icons.file;
+                            source: row.kind == 0 ? Icons.folder : row.kind == 1 ? Icons.film : row.kind == 3 ? Icons.magnet : row.kind == 4 ? Icons.chevron-down : Icons.file;
                             tint: row.accent ? Theme.accent : Theme.dim;
                             size: 20px;
                         }

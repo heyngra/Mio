@@ -295,7 +295,22 @@ export component AppWindow inherits Window {
                     places: Browse.files.places;
                     picking: Browse.files.picking;
                     tool: Browse.files.tool;
+                    tool-at: Browse.files.tool-at;
                     loading: Browse.files.loading;
+                    query: Browse.files.query;
+                    searching: Browse.files.searching;
+                    sort: Browse.files.sort;
+                    hidden: Browse.files.hidden;
+                    view-key: Browse.files.view-key;
+                    search => {
+                        Browse.files-search();
+                    }
+                    sort-tapped => {
+                        Browse.files-sort();
+                    }
+                    hidden-tapped => {
+                        Browse.files-hidden();
+                    }
                     drive(i) => {
                         Browse.files-drive(i);
                     }

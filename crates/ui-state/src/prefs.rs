@@ -30,6 +30,8 @@ pub struct Prefs {
     pub skip_filler: bool,
     pub dim_filler: bool,
     pub mal_adult: bool,
+    pub files_sort: crate::browser::Sort,
+    pub files_hidden: bool,
     pub hidden: Vec<(String, String)>,
     pub smoothing: Smoothing,
     pub countdown: Option<u8>,
@@ -145,6 +147,8 @@ impl Default for Prefs {
             skip_filler: false,
             dim_filler: false,
             mal_adult: true,
+            files_sort: crate::browser::Sort::Name,
+            files_hidden: false,
             hidden: Vec::new(),
             smoothing: Smoothing::Resample,
             countdown: Some(10),
@@ -189,6 +193,7 @@ flags![
     ("skip_filler", skip_filler),
     ("dim_filler", dim_filler),
     ("mal_adult", mal_adult),
+    ("files_hidden", files_hidden),
     ("guess_chapters", guess_chapters),
     ("update_check", update_check),
     ("update_download", update_download),
@@ -318,6 +323,9 @@ impl Prefs {
             hidden: get("hidden_shows")
                 .and_then(|v| serde_json::from_str(&v).ok())
                 .unwrap_or_default(),
+            files_sort: get("files_sort")
+                .and_then(|v| crate::browser::Sort::from_id(&v))
+                .unwrap_or(defaults.files_sort),
             smoothing: get("frame_sync")
                 .and_then(|v| Smoothing::ALL.into_iter().find(|o| o.id() == v))
                 .unwrap_or(defaults.smoothing),
@@ -376,6 +384,7 @@ impl Prefs {
         put("sub_back", self.sub_back.id().to_owned());
         put("open_episode", self.open_episode.id().to_owned());
         put("frame_sync", self.smoothing.id().to_owned());
+        put("files_sort", self.files_sort.id().to_owned());
         put(
             "hidden_shows",
             serde_json::to_string(&self.hidden).unwrap_or_default(),

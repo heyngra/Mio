@@ -284,6 +284,15 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
     b.on_files_refresh(|| {
         with_app(App::files_refresh);
     });
+    b.on_files_search(|| {
+        with_app(App::files_search);
+    });
+    b.on_files_sort(|| {
+        with_app(App::files_sort);
+    });
+    b.on_files_hidden(|| {
+        with_app(App::files_hidden);
+    });
     b.on_hero_play(|| {
         with_app(move |a| a.hero_action(0));
     });

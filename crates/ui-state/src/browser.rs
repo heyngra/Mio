@@ -20,11 +20,55 @@ pub enum Location {
 }
 
 const PLACE_COLUMNS: usize = 3;
+pub const PAGE: usize = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tool {
+    Search,
+    Sort,
+    Hidden,
     AddFolder,
     Refresh,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Sort {
+    #[default]
+    Name,
+    Newest,
+    Size,
+}
+
+impl Sort {
+    pub fn id(self) -> &'static str {
+        match self {
+            Sort::Name => "name",
+            Sort::Newest => "newest",
+            Sort::Size => "size",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        [Sort::Name, Sort::Newest, Sort::Size]
+            .into_iter()
+            .find(|s| s.id() == id)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Sort::Name => "Name",
+            Sort::Newest => "Newest",
+            Sort::Size => "Size",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Sort::Name => Sort::Newest,
+            Sort::Newest => Sort::Size,
+            Sort::Size => Sort::Name,
+        }
+    }
 }
 
 pub struct BrowserState {
@@ -32,6 +76,12 @@ pub struct BrowserState {
     pub location: Location,
     pub places: Vec<Place>,
     pub entries: Vec<DirEntry>,
+    pub sort: Sort,
+    pub show_hidden: bool,
+    all: Vec<DirEntry>,
+    query: String,
+    shown: usize,
+    matched: usize,
     pub nav: ListNav,
     pub error: Option<String>,
     pub mounting: bool,
@@ -42,6 +92,7 @@ pub struct BrowserState {
     want: Option<PathBuf>,
     left: Option<PathBuf>,
     on_tool: bool,
+    tool_at: usize,
 }
 
 impl BrowserState {
@@ -51,6 +102,12 @@ impl BrowserState {
             location: Location::Places,
             places,
             entries: Vec::new(),
+            sort: Sort::Name,
+            show_hidden: false,
+            all: Vec::new(),
+            query: String::new(),
+            shown: PAGE,
+            matched: 0,
             nav: ListNav::default(),
             error: None,
             mounting: false,
@@ -61,6 +118,7 @@ impl BrowserState {
             want: None,
             left: None,
             on_tool: false,
+            tool_at: 0,
         };
         state.refresh_nav();
         state
@@ -87,6 +145,7 @@ impl BrowserState {
             self.location = Location::Places;
             self.on_tool = false;
             self.entries.clear();
+            self.all.clear();
             self.error = None;
             self.loading = false;
             self.want = None;
@@ -97,7 +156,64 @@ impl BrowserState {
     pub fn row_count(&self) -> usize {
         match &self.location {
             Location::Places => self.places.len() + self.extra,
-            Location::Dir(_) => self.entries.len(),
+            Location::Dir(_) => self.entries.len() + usize::from(self.more()),
+        }
+    }
+
+    pub fn more(&self) -> bool {
+        self.matched > self.entries.len()
+    }
+
+    pub fn matched(&self) -> usize {
+        self.matched
+    }
+
+    pub fn query(&self) -> &str {
+        &self.query
+    }
+
+    pub fn set_query(&mut self, query: String) {
+        if self.query != query {
+            self.query = query;
+            self.shown = PAGE;
+            self.rebuild();
+            self.nav.select(0);
+        }
+    }
+
+    pub fn set_view(&mut self, sort: Sort, show_hidden: bool) {
+        if (self.sort, self.show_hidden) != (sort, show_hidden) {
+            self.sort = sort;
+            self.show_hidden = show_hidden;
+            self.rebuild();
+        }
+    }
+
+    fn rebuild(&mut self) {
+        let needle = self.query.to_lowercase();
+        let mut view: Vec<DirEntry> = self
+            .all
+            .iter()
+            .filter(|e| self.show_hidden || !e.hidden)
+            .filter(|e| needle.is_empty() || e.name.to_lowercase().contains(&needle))
+            .filter(|e| match self.mode {
+                BrowseMode::PickSubtitle => e.kind == EntryKind::Dir || is_subtitle_file(&e.path),
+                BrowseMode::PickVpn => e.kind == EntryKind::Dir || is_wireguard_file(&e.path),
+                _ => true,
+            })
+            .cloned()
+            .collect();
+        let file = |e: &DirEntry| e.kind != EntryKind::Dir;
+        match self.sort {
+            Sort::Name => {}
+            Sort::Newest => view.sort_by_key(|e| (file(e), std::cmp::Reverse(e.modified))),
+            Sort::Size => view.sort_by_key(|e| (file(e), std::cmp::Reverse(e.size))),
+        }
+        self.matched = view.len();
+        view.truncate(self.shown);
+        self.entries = view;
+        if matches!(self.location, Location::Dir(_)) {
+            self.refresh_nav();
         }
     }
 
@@ -128,6 +244,10 @@ impl BrowserState {
         self.left = None;
         self.on_tool = false;
         self.entries.clear();
+        self.all.clear();
+        self.query.clear();
+        self.shown = PAGE;
+        self.matched = 0;
         self.error = None;
         self.loading = true;
         self.slow = false;
@@ -150,21 +270,17 @@ impl BrowserState {
         }
         self.loading = false;
         match result {
-            Ok(mut entries) => {
-                if self.mode == BrowseMode::PickSubtitle {
-                    entries.retain(|e| e.kind == EntryKind::Dir || is_subtitle_file(&e.path));
-                }
-                if self.mode == BrowseMode::PickVpn {
-                    entries.retain(|e| e.kind == EntryKind::Dir || is_wireguard_file(&e.path));
-                }
-                self.entries = entries;
+            Ok(entries) => {
+                self.all = entries;
                 self.error = None;
             }
             Err(e) => {
-                self.entries.clear();
+                self.all.clear();
                 self.error = Some(e);
             }
         }
+        self.shown = PAGE;
+        self.rebuild();
         self.nav = ListNav::new(self.row_count());
         true
     }
@@ -206,16 +322,30 @@ impl BrowserState {
         )
     }
 
-    fn tool_here(&self) -> Option<Tool> {
+    pub fn tools(&self) -> &'static [Tool] {
         match self.location {
-            Location::Places => Some(Tool::Refresh),
-            Location::Dir(_) if !self.picking() => Some(Tool::AddFolder),
-            Location::Dir(_) => None,
+            Location::Places => &[Tool::Refresh],
+            Location::Dir(_) if !self.picking() => {
+                &[Tool::Search, Tool::Sort, Tool::Hidden, Tool::AddFolder]
+            }
+            Location::Dir(_) => &[],
         }
+    }
+
+    fn tool_here(&self) -> Option<Tool> {
+        let tools = self.tools();
+        tools.get(self.tool_at).or_else(|| tools.last()).copied()
     }
 
     pub fn tool(&self) -> Option<Tool> {
         self.on_tool.then(|| self.tool_here()).flatten()
+    }
+
+    pub fn focus_tool(&mut self, tool: Tool) {
+        if let Some(at) = self.tools().iter().position(|t| *t == tool) {
+            self.tool_at = at;
+            self.on_tool = true;
+        }
     }
 
     pub fn select(&mut self, index: usize) {
@@ -237,6 +367,7 @@ impl BrowserState {
             Key::Up if self.nav.index() == 0 => match self.tool_here() {
                 Some(_) => {
                     self.on_tool = true;
+                    self.tool_at = self.tools().len().saturating_sub(1);
                     true
                 }
                 None => self.leave_to_places(),
@@ -256,6 +387,14 @@ impl BrowserState {
             Key::Down if places => self.return_to_left(),
             Key::Down => {
                 self.on_tool = false;
+                true
+            }
+            Key::Left if self.tool_at > 0 => {
+                self.tool_at = self.tool_at.min(self.tools().len()) - 1;
+                true
+            }
+            Key::Right if self.tool_at + 1 < self.tools().len() => {
+                self.tool_at += 1;
                 true
             }
             _ => false,
@@ -366,6 +505,12 @@ impl BrowserState {
                 let place = self.places.get(index).filter(|p| !p.locked)?;
                 let path = place.path.clone();
                 self.enter_dir(path);
+                None
+            }
+            Location::Dir(_) if index == self.entries.len() && self.more() => {
+                self.shown += PAGE;
+                self.rebuild();
+                self.nav.select(index);
                 None
             }
             Location::Dir(_) => {
@@ -486,6 +631,9 @@ fn short_languages(codes: &[String]) -> String {
 }
 
 pub fn folder_meta(entry: &DirEntry) -> String {
+    if entry.unreadable {
+        return "Can't open".to_string();
+    }
     match (entry.files, entry.folders) {
         (0, 0) => "Empty".to_string(),
         (0, folders) => crate::fmt::count(folders, "folder"),
@@ -674,6 +822,11 @@ mod tests {
         state.list_now();
         assert!(state.step(key(Key::Up)));
         assert_eq!(state.tool(), Some(Tool::AddFolder));
+        assert!(state.step(key(Key::Left)));
+        assert_eq!(state.tool(), Some(Tool::Hidden));
+        assert!(state.step(key(Key::Left)));
+        assert!(state.step(key(Key::Left)));
+        assert_eq!(state.tool(), Some(Tool::Search));
         assert!(!state.step(key(Key::Left)));
         assert!(state.step(key(Key::Down)));
         assert_eq!(state.tool(), None);
@@ -681,6 +834,38 @@ mod tests {
         assert!(state.step(key(Key::Up)));
         state.select(0);
         assert_eq!(state.tool(), None);
+    }
+
+    #[test]
+    fn a_folder_filters_sorts_hides_and_pages() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        std::fs::create_dir(root.join("Season 1")).unwrap();
+        std::fs::write(root.join(".cache"), b"").unwrap();
+        std::fs::write(root.join("big.mkv"), vec![0u8; 50]).unwrap();
+        for i in 0..PAGE + 5 {
+            std::fs::write(root.join(format!("ep {i:03}.txt")), b"").unwrap();
+        }
+        let places = vec![place("Here", root.to_str().unwrap())];
+        let mut state = BrowserState::new(BrowseMode::Play, places);
+        state.enter_dir(root.clone());
+        state.list_now();
+        assert_eq!(state.matched(), PAGE + 7);
+        assert_eq!(state.entries.len(), PAGE);
+        assert!(state.more());
+        assert_eq!(state.row_count(), PAGE + 1);
+        assert_eq!(state.activate(PAGE), None);
+        assert_eq!(state.entries.len(), PAGE + 7);
+        assert!(!state.more());
+        state.set_view(Sort::Size, true);
+        assert_eq!(state.entries[0].name, "Season 1");
+        assert_eq!(state.entries[1].name, "big.mkv");
+        assert_eq!(state.matched(), PAGE + 8);
+        state.set_query("SEASON".into());
+        assert_eq!(state.entries.len(), 1);
+        assert_eq!(state.nav.index(), 0);
+        state.enter_dir(root.join("Season 1"));
+        assert_eq!(state.query(), "");
     }
 
     #[test]
@@ -884,6 +1069,9 @@ mod tests {
             size: 1_503_238_554,
             files: 0,
             folders: 0,
+            modified: 0,
+            hidden: false,
+            unreadable: false,
         };
         assert_eq!(video_meta(&entry, None), "E3, 1.4 GB");
         let info = MediaInfo {
@@ -910,6 +1098,21 @@ mod tests {
         let entries = local::list_dir(&dir).unwrap();
         assert_eq!((entries[0].files, entries[0].folders), (1, 1));
         assert_eq!(folder_meta(&entries[0]), "1 folder, 1 file");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_hidden_folder_is_counted_and_an_unreadable_one_is_not_empty() {
+        let dir = std::env::temp_dir().join(format!("mio-ui-count-hidden-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join(".stash")).unwrap();
+        std::fs::write(dir.join(".stash/a.mkv"), b"x").unwrap();
+        std::fs::write(dir.join("Broken"), b"x").unwrap();
+        let entries = local::list_dir(&dir).unwrap();
+        let stash = entries.iter().find(|e| e.name == ".stash").unwrap();
+        assert_eq!(folder_meta(stash), "1 file");
+        let mut broken = stash.clone();
+        broken.unreadable = true;
+        assert_eq!(folder_meta(&broken), "Can't open");
         std::fs::remove_dir_all(&dir).ok();
     }
 

@@ -534,6 +534,8 @@ mod tests {
             skip_filler: true,
             dim_filler: true,
             mal_adult: false,
+            files_sort: crate::browser::Sort::Size,
+            files_hidden: true,
             hidden: vec![("frieren".into(), "Frieren".into())],
             countdown: None,
             thumbs_on_low_battery: true,

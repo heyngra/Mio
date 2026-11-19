@@ -186,6 +186,7 @@ impl App {
         let places: Vec<_> = self.places().into_iter().filter(|p| !p.locked).collect();
         self.request_places();
         let mut browser = BrowserState::new(BrowseMode::PickSubtitle, places);
+        browser.set_view(self.prefs.files_sort, self.prefs.files_hidden);
         let folder = self
             .live
             .playing

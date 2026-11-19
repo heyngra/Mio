@@ -441,6 +441,9 @@ impl App {
             size: episode.file.size,
             files: 0,
             folders: 0,
+            modified: 0,
+            hidden: false,
+            unreadable: false,
         };
         let (tag, tag_kind) = crate::browser::watch_tag(path, &*self.store);
         let watched = tag_kind == "ok";

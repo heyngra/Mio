@@ -1092,7 +1092,8 @@ impl App {
         ui.set_osk_visible(
             typing_screen && self.search.typing && self.search.osk
                 || self.layout_osk()
-                || self.sources_osk(),
+                || self.sources_osk()
+                || self.files_osk(),
         );
         ui.set_osk_layout(self.current_layout_code().into());
         self.retime_torrents();
@@ -1525,6 +1526,10 @@ impl App {
                 self.sources_osk_typed(input);
                 return;
             }
+            if self.files_osk() {
+                self.input_files_search(input);
+                return;
+            }
             if self.layout_osk() {
                 if input.key == Key::Enter {
                     self.close_osk();
@@ -1561,6 +1566,10 @@ impl App {
     }
 
     fn close_osk(&mut self) {
+        if self.files_osk() {
+            self.files_stop_search(false);
+            return;
+        }
         if self.sources_osk() {
             self.close_sources_osk();
             return;
@@ -1635,6 +1644,9 @@ impl App {
             }
             Action::OpenBrowser(mode) => {
                 let mut browser = BrowserState::new(mode, self.cached_places());
+                browser.set_view(self.prefs.files_sort, self.prefs.files_hidden);
+                self.files.searching = false;
+                self.files.search_osk = false;
                 browser.open_first_place();
                 self.browser = Some(browser);
                 self.screen = Screen::Browser;

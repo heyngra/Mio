@@ -22,6 +22,8 @@ pub(in crate::app) struct FilesUi {
     pub(in crate::app) places_gen: crate::app::latest::Latest,
     pub(in crate::app) places_scanning: bool,
     pub(in crate::app) places_again: bool,
+    pub(in crate::app) searching: bool,
+    pub(in crate::app) search_osk: bool,
     pub(in crate::app) plug_timer: slint::Timer,
     pub(in crate::app) prober: Option<mio_player::Prober>,
 }
@@ -38,9 +40,21 @@ impl FilesUi {
             places_gen: Default::default(),
             places_scanning: false,
             places_again: false,
+            searching: false,
+            search_osk: false,
             plug_timer: slint::Timer::default(),
             prober,
         }
+    }
+}
+
+fn tool_index(tool: Option<Tool>) -> i32 {
+    match tool {
+        Some(Tool::Search | Tool::Refresh) => 0,
+        Some(Tool::Sort) => 1,
+        Some(Tool::Hidden) => 2,
+        Some(Tool::AddFolder) => 3,
+        None => -1,
     }
 }
 
@@ -117,12 +131,23 @@ impl App {
             .into_iter()
             .map(|(name, _)| SharedString::from(name))
             .collect::<Vec<_>>();
-        let rows: Vec<FileData> = browser
+        let mut rows: Vec<FileData> = browser
             .entries
             .iter()
             .enumerate()
             .map(|(i, entry)| self.file_row(browser, i, entry))
             .collect();
+        if browser.more() {
+            rows.push(FileData {
+                title: "Show more".into(),
+                meta: format!("{} of {} shown", browser.entries.len(), browser.matched()).into(),
+                kind: 4,
+                accent: true,
+                tag: SharedString::new(),
+                tag_kind: SharedString::new(),
+                tag_icon: Default::default(),
+            });
+        }
         self.ask_file_details(browser);
         b.set_files(FilesData {
             drives: ModelRc::new(VecModel::from(drives)),
@@ -132,8 +157,111 @@ impl App {
             places: browser.location == Location::Places,
             picking: browser.picking(),
             tool: tool.is_some(),
+            tool_at: tool_index(tool),
             loading: browser.shows_loading(),
+            query: browser.query().into(),
+            searching: self.files.searching,
+            sort: browser.sort.label().into(),
+            hidden: browser.show_hidden,
+            view_key: format!(
+                "{}|{}|{}|{}",
+                here.map(|d| d.display().to_string()).unwrap_or_default(),
+                browser.sort.id(),
+                browser.show_hidden,
+                browser.query()
+            )
+            .into(),
         });
+    }
+
+    pub(crate) fn files_search(&mut self) {
+        if self.ignore_input
+            || self
+                .browser
+                .as_ref()
+                .and_then(|b| b.current_dir())
+                .is_none()
+        {
+            return;
+        }
+        if let Some(browser) = &mut self.browser {
+            browser.focus_tool(Tool::Search);
+        }
+        self.files.searching = true;
+        self.files.search_osk = true;
+        self.choices.osk_kept = true;
+        self.show_screen();
+    }
+
+    pub(crate) fn files_osk(&self) -> bool {
+        self.screen == Screen::Browser && self.files.searching && self.files.search_osk
+    }
+
+    pub(crate) fn files_stop_search(&mut self, clear: bool) {
+        self.files.searching = false;
+        self.files.search_osk = false;
+        if clear && let Some(browser) = &mut self.browser {
+            browser.set_query(String::new());
+        }
+        self.show_screen();
+    }
+
+    pub(crate) fn input_files_search(&mut self, input: Input) {
+        let Some(browser) = &mut self.browser else {
+            return;
+        };
+        let mut query = browser.query().to_string();
+        match input.key {
+            Key::Char(c) if !c.is_control() => query.push(c),
+            Key::Space => query.push(' '),
+            Key::Backspace if query.is_empty() => return self.files_stop_search(false),
+            Key::Backspace => {
+                query.pop();
+            }
+            Key::Escape => return self.files_stop_search(true),
+            Key::Enter if !query.is_empty() && !browser.entries.is_empty() => {
+                return self.files_row(0);
+            }
+            Key::Enter => return self.files_stop_search(false),
+            _ => {
+                self.files.searching = false;
+                self.files.search_osk = false;
+                if let Some(browser) = &mut self.browser {
+                    browser.step(input);
+                }
+                self.show_screen();
+                return;
+            }
+        }
+        browser.set_query(query);
+        self.sync_files();
+    }
+
+    pub(crate) fn files_sort(&mut self) {
+        if self.ignore_input {
+            return;
+        }
+        self.prefs.files_sort = self.prefs.files_sort.next();
+        self.files_view_changed(Tool::Sort);
+    }
+
+    pub(crate) fn files_hidden(&mut self) {
+        if self.ignore_input {
+            return;
+        }
+        self.prefs.files_hidden = !self.prefs.files_hidden;
+        self.files_view_changed(Tool::Hidden);
+    }
+
+    fn files_view_changed(&mut self, tool: Tool) {
+        let (sort, hidden) = (self.prefs.files_sort, self.prefs.files_hidden);
+        if let Some(browser) = &mut self.browser {
+            browser.set_view(sort, hidden);
+            browser.focus_tool(tool);
+        }
+        self.save_prefs_soon();
+        self.files.probed_dir.replace(None);
+        self.sync_files();
     }
 
     fn sync_files_selection(&self) {
@@ -155,6 +283,7 @@ impl App {
         }
         b.set_files(FilesData {
             selected: tool.map_or(browser.nav.index() as i32, |_| -1),
+            tool_at: tool_index(tool),
             ..files
         });
     }
@@ -278,6 +407,34 @@ impl App {
 
     pub(crate) fn input_files(&mut self, input: Input) -> Option<Action> {
         self.sync_extra_cards();
+        if self.files.searching {
+            self.input_files_search(input);
+            return None;
+        }
+        let in_dir = self
+            .browser
+            .as_ref()
+            .is_some_and(|b| b.current_dir().is_some() && !b.picking());
+        if in_dir
+            && let Key::Char(c) = input.key
+            && !c.is_control()
+        {
+            self.files.searching = true;
+            self.files.search_osk = false;
+            if let Some(browser) = &mut self.browser {
+                browser.focus_tool(Tool::Search);
+                let query = format!("{}{c}", browser.query());
+                browser.set_query(query);
+            }
+            self.sync_files();
+            return None;
+        }
+        if matches!(input.key, Key::Escape | Key::Backspace)
+            && self.browser.as_ref().is_some_and(|b| !b.query().is_empty())
+        {
+            self.files_stop_search(true);
+            return None;
+        }
         let places = self
             .browser
             .as_ref()
@@ -296,6 +453,9 @@ impl App {
                 match input.key {
                     Key::Enter | Key::Space => {
                         match tool {
+                            Tool::Search => self.files_search(),
+                            Tool::Sort => self.files_sort(),
+                            Tool::Hidden => self.files_hidden(),
                             Tool::AddFolder => self.files_add_folder(),
                             Tool::Refresh => self.files_refresh(),
                         }

@@ -670,6 +670,15 @@ mod tests {
     }
 
     #[test]
+    fn a_hidden_show_leaves_the_on_this_pc_count() {
+        let store = store();
+        let mut state = LibraryState::new(&library(), &store, 4);
+        state.hide_series(|i| i == 0);
+        assert_eq!(titles(&state), ["Beta", "Gamma"]);
+        assert_eq!(state.count(Filter::OnPc), 2);
+    }
+
+    #[test]
     fn nothing_selected_shows_everything() {
         let store = store();
         let state = LibraryState::new(&library(), &store, 4);
