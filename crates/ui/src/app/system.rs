@@ -175,6 +175,18 @@ impl App {
         {
             eprintln!("mio: cannot watch for the stick coming back: {e:#}");
         }
+        if mio_system::stick::running_from_stick() {
+            let body = if mio_system::stick::ram_copy_failed() {
+                "Copying Mio into memory failed"
+            } else {
+                "Not enough RAM to copy Mio into memory"
+            };
+            self.push_toast(
+                Toast::new(Kind::Warn, "usb", "Running from the stick")
+                    .body(body)
+                    .logged(),
+            );
+        }
         if self.unbound {
             self.push_toast(
                 Toast::new(Kind::Warn, "usb", "Data on this PC isn't protected")

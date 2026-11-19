@@ -159,11 +159,13 @@ mountroot()
 	avail_kb=$(mio_meminfo_kb MemAvailable)
 	need_kb=$((bytes / 1024 + 384 * 1024))
 	mode=ram
+	why=
 	if [ "$nocopy" = 1 ]; then
 		mode=usb
 		mio_say "mio.nocopy: running from the stick"
 	elif [ "$avail_kb" -lt "$need_kb" ]; then
 		mode=usb
+		why=memory
 		mio_say "WARNING: only $((avail_kb / 1024)) MiB RAM free, need $((need_kb / 1024)) MiB: running from the stick, do not remove it"
 	fi
 
@@ -199,6 +201,7 @@ mountroot()
 			mio_say "WARNING: could not use the RAM copy ($copied of $want bytes): running from the stick, do not remove it"
 			mio_diagnose "$dev" "$bytes" "$want"
 			mode=usb
+			why=copy
 			rm -f "$src"
 			umount "$work/img" 2>/dev/null
 		fi
@@ -211,6 +214,7 @@ mountroot()
 		fi
 	fi
 	echo "$mode" >"$work/boot-mode"
+	[ -n "$why" ] && echo "$why" >"$work/boot-why"
 
 	mount -t tmpfs -o mode=0755 tmpfs "$work/rw" || mio_fatal memory "mio: cannot create the overlay tmpfs"
 	mkdir -p "$work/rw/upper" "$work/rw/work"

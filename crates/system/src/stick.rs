@@ -49,6 +49,20 @@ pub fn is_removal(message: &[u8], names: &[&str]) -> bool {
     removed && block && matches_name
 }
 
+pub fn short_of_ram(boot_mode: &str, cmdline: &str) -> bool {
+    boot_mode.trim() == "usb" && !cmdline.split_whitespace().any(|arg| arg == "mio.nocopy")
+}
+
+pub fn ram_copy_failed() -> bool {
+    std::fs::read_to_string("/run/mio/boot-why").is_ok_and(|why| why.trim() == "copy")
+}
+
+pub fn running_from_stick() -> bool {
+    let mode = std::fs::read_to_string("/run/mio/boot-mode").unwrap_or_default();
+    let cmdline = std::fs::read_to_string("/proc/cmdline").unwrap_or_default();
+    short_of_ram(&mode, &cmdline)
+}
+
 pub fn drive_plugged(message: &[u8]) -> bool {
     let (mut action, mut block, mut media) = (None, false, false);
     let mut name = "";
@@ -345,6 +359,14 @@ mod tests {
         let removed =
             b"ACTION=remove\0DEVNAME=sdb3\0SUBSYSTEM=block\0DEVTYPE=partition\0PARTNAME=data\0";
         assert_eq!(data_partition_added(removed), None);
+    }
+
+    #[test]
+    fn only_a_stick_boot_without_the_dev_flag_is_short_of_ram() {
+        assert!(short_of_ram("usb\n", "BOOT_IMAGE=/vmlinuz boot=mio quiet"));
+        assert!(!short_of_ram("usb\n", "boot=mio mio.nocopy"));
+        assert!(!short_of_ram("ram\n", "boot=mio"));
+        assert!(!short_of_ram("", ""));
     }
 
     #[test]
