@@ -239,7 +239,7 @@ mod linux {
     fn remount(name: &str, mount: &Path, salt: &[u8]) -> Result<Stick> {
         let device = Path::new("/dev").join(name);
         for _ in 0..50 {
-            if device.exists() {
+            if device.exists() && boot_disk().is_some() {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(100));
