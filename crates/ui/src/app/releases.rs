@@ -64,9 +64,10 @@ impl App {
             .setting(STAGE_SETTING)
             .ok()
             .flatten()
-            .and_then(|s| Stage::from_setting(&s));
+            .and_then(|s| Stage::from_setting(&s))
+            .filter(|_| mio_update::has_slot_b());
         let r = &mut self.releases;
-        r.updatable = mio_update::has_slot_b();
+        r.updatable = mio_update::updatable();
         r.up = Updater::restore(feed::running_version(), stage);
         if let Some(stage) = &r.up.stage {
             r.shown = if stage.ready {
@@ -509,14 +510,16 @@ impl App {
             });
             let result = result.map_err(|e| format!("{e:#}"));
             post(move |app| {
-                app.drop_stage();
-                if let Err(e) = &result {
-                    app.releases.up.phase = Phase::Failed(e.clone());
+                app.updates.writing = false;
+                match &result {
+                    Ok(()) => app.drop_stage(),
+                    Err(e) => app.releases.up.phase = Phase::Failed(e.clone()),
                 }
+                let power_after = power != Power::Reboot && result.is_ok();
                 if power == Power::Reboot || result.is_err() {
                     app.update_finished(result);
                 }
-                if power != Power::Reboot {
+                if power_after {
                     app.handle(Action::Power(power));
                 }
             });

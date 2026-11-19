@@ -26,6 +26,7 @@ pub(super) struct Updates {
     trial_timer: Timer,
     percent: Option<u8>,
     hidden: bool,
+    pub(super) writing: bool,
 }
 
 fn overall(p: Progress) -> u8 {
@@ -251,6 +252,7 @@ impl App {
 
     pub(super) fn begin_install(&mut self) {
         self.update_status(RemoteState::Installing(0));
+        self.updates.writing = true;
         self.save_before_power();
         self.updates.hidden = false;
         self.update_progress(0);
@@ -283,7 +285,8 @@ impl App {
                 "Hide",
                 Some(Action::HideUpdateProgress),
             )
-            .body(format!("{pct}%"))
+            .body(format!("{pct}%
+Keep the stick plugged in"))
             .key(PROGRESS),
         );
         self.overlays.modal_focus = focus;
@@ -295,6 +298,7 @@ impl App {
     }
 
     pub(super) fn update_finished(&mut self, result: Result<(), String>) {
+        self.updates.writing = false;
         self.updates.percent = None;
         self.overlays.close_modal(PROGRESS);
         match result {

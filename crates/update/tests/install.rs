@@ -195,6 +195,56 @@ fn installs_kernel_and_root_and_arms_the_trial() {
     );
 }
 
+fn stage_in_ram(t: &Target, b: &Bundle) -> mio_update::Manifest {
+    let base = serve(b.files.clone(), HashMap::new());
+    let manifest = mio_update::fetch_manifest(&base, None).unwrap();
+    let stop = AtomicBool::new(false);
+    let mut ctl = mio_update::Control {
+        progress: &mut |_| {},
+        saved: &mut |_| {},
+        stop: &stop,
+    };
+    mio_update::stage_with(&base, &manifest, t, 0, &mut |_| Ok(()), &mut ctl).unwrap();
+    manifest
+}
+
+#[test]
+fn a_stick_without_root_b_replaces_root_a_in_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let t = stick(dir.path(), 8 << 20);
+    let root_a = dir.path().join("root-a");
+    fs::write(&root_a, vec![0x55u8; 8 << 20]).unwrap();
+    let b = bundle(3 * (1 << 20) + 12345, false, false);
+    let manifest = stage_in_ram(&t, &b);
+    mio_update::arm_in_place(&manifest, &t.root_b, &root_a, &t.esp, &mut |_| {}).unwrap();
+    let written = fs::read(&root_a).unwrap();
+    assert_eq!(&written[..b.root.len()], &b.root[..]);
+    assert_eq!(written.len(), 8 << 20);
+    let env = env_of(&t);
+    assert_eq!(env.get("a_k"), Some(NEW_K));
+    assert_eq!(env.get("trial"), Some(""));
+    assert_eq!(env.get("b_k"), Some(""));
+    assert!(!t.esp.join("k").join(A_K).exists(), "the old kernel goes");
+    assert!(t.esp.join("k").join(NEW_K).exists());
+    assert!(!t.root_b.exists(), "the staged copy is removed");
+}
+
+#[test]
+fn a_damaged_staged_copy_never_touches_root_a() {
+    let dir = tempfile::tempdir().unwrap();
+    let t = stick(dir.path(), 8 << 20);
+    let root_a = dir.path().join("root-a");
+    fs::write(&root_a, vec![0x55u8; 8 << 20]).unwrap();
+    let b = bundle(3 * (1 << 20) + 12345, false, false);
+    let manifest = stage_in_ram(&t, &b);
+    let mut staged = fs::read(&t.root_b).unwrap();
+    staged[2 << 20] ^= 1;
+    fs::write(&t.root_b, staged).unwrap();
+    assert!(mio_update::arm_in_place(&manifest, &t.root_b, &root_a, &t.esp, &mut |_| {}).is_err());
+    assert_eq!(fs::read(&root_a).unwrap(), vec![0x55u8; 8 << 20]);
+    assert_eq!(env_of(&t).get("a_k"), Some(A_K));
+}
+
 fn assert_not_armed(t: &Target) {
     let env = env_of(t);
     assert_eq!(env.get("a_k"), Some(A_K));
@@ -1022,7 +1072,7 @@ fn the_stick_is_found_by_its_partition_names_and_must_hold_the_running_system() 
     let want = Layout {
         esp: "e5000000-0000-4000-8000-000000000001".into(),
         root_a: P2.into(),
-        root_b: P1.into(),
+        root_b: Some(P1.into()),
     };
     assert_eq!(layout(&stick, Some(P2)).unwrap(), want);
     assert_eq!(layout(&stick, Some(P1)).unwrap(), want);
@@ -1031,8 +1081,7 @@ fn the_stick_is_found_by_its_partition_names_and_must_hold_the_running_system() 
     assert!(err.to_string().contains("not a root partition"), "{err}");
 
     let no_b = parts(&[("e5", "ESP"), (P2, "root-a")]);
-    let err = layout(&no_b, Some(P2)).unwrap_err();
-    assert!(err.to_string().contains("reflashing"), "{err}");
+    assert_eq!(layout(&no_b, Some(P2)).unwrap().root_b, None);
     let twice = parts(&[
         ("e5", "ESP"),
         (P2, "root-a"),

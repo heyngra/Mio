@@ -11,6 +11,9 @@ use crate::{
 };
 
 const LOCK: &str = "/run/mio/esp.lock";
+const STAGE_DIR: &str = "/run/mio/update";
+const STAGED: &str = "/run/mio/update/root.img";
+const RAM_SPARE: u64 = 384 << 20;
 
 pub fn booted_slot() -> String {
     mio_util::cmdline::value("mio.slot").unwrap_or_else(|| "a".to_owned())
@@ -40,6 +43,26 @@ pub fn has_slot_b() -> bool {
     disk("root-a").is_some_and(|a| disk("root-b") == Some(a))
 }
 
+fn booted_into_ram() -> bool {
+    fs::read_to_string("/run/mio/boot-mode").is_ok_and(|m| m.trim() == "ram")
+}
+
+pub fn updatable() -> bool {
+    has_slot_b() || (by_label("root-a").is_some() && booted_into_ram())
+}
+
+fn available_ram() -> u64 {
+    fs::read_to_string("/proc/meminfo")
+        .ok()
+        .and_then(|text| {
+            text.lines().find_map(|line| {
+                let kb = line.strip_prefix("MemAvailable:")?;
+                kb.trim().trim_end_matches("kB").trim().parse::<u64>().ok()
+            })
+        })
+        .map_or(0, |kb| kb * 1024)
+}
+
 fn wipe_start(dev: &Path) -> Result<()> {
     let mut f = OpenOptions::new().write(true).open(dev)?;
     f.write_all(&vec![0u8; 1 << 20])?;
@@ -52,6 +75,7 @@ pub struct Stick {
     root_a: PathBuf,
     root_a_uuid: String,
     disk: PathBuf,
+    single: bool,
     _lock: File,
 }
 
@@ -90,7 +114,10 @@ impl Stick {
         };
         let esp = on_stick(&layout.esp)?;
         let root_a = on_stick(&layout.root_a)?;
-        let root_b = on_stick(&layout.root_b)?;
+        let (root_b, root_b_uuid, single) = match &layout.root_b {
+            Some(uuid) => (on_stick(uuid)?, Some(uuid.clone()), false),
+            None => (PathBuf::from(STAGED), None, true),
+        };
         let lock = lock()?;
         let mount = PathBuf::from(format!("/run/mio/esp-{}", std::process::id()));
         fs::create_dir_all(&mount)?;
@@ -106,13 +133,14 @@ impl Stick {
         }
         Ok(Self {
             target: Target {
-                root_b_uuid: Some(layout.root_b),
+                root_b_uuid,
                 root_b,
                 esp: mount,
             },
             root_a,
             root_a_uuid: layout.root_a,
             disk,
+            single,
             _lock: lock,
         })
     }
@@ -142,7 +170,81 @@ impl Stick {
         Ok(())
     }
 
+    pub fn single(&self) -> bool {
+        self.single
+    }
+
+    pub fn arm_in_place(
+        &self,
+        manifest: &crate::Manifest,
+        progress: &mut dyn FnMut(crate::Progress),
+    ) -> Result<()> {
+        if !booted_into_ram() {
+            bail!("the system runs from the stick, so it cannot replace itself; restart with the stick plugged in and try again");
+        }
+        crate::arm_in_place(
+            manifest,
+            &self.target.root_b,
+            &self.root_a,
+            &self.target.esp,
+            progress,
+        )
+    }
+
+    fn room_in_ram(&self, need: u64) -> Result<()> {
+        if !booted_into_ram() {
+            bail!("the stick has no second slot and the system runs from it, so it can only be updated by reflashing");
+        }
+        let slot = File::open(&self.root_a)
+            .and_then(|mut f| std::io::Seek::seek(&mut f, std::io::SeekFrom::End(0)))
+            .context("cannot read the size of root-a")?;
+        if need > slot {
+            bail!(
+                "the new system ({} MiB) does not fit in root-a ({} MiB); reflash the stick",
+                need >> 20,
+                slot >> 20
+            );
+        }
+        let staged = Path::new(STAGED);
+        let have = fs::metadata(staged).map_or(0, |m| m.len());
+        if available_ram() + have < need + RAM_SPARE {
+            bail!(
+                "not enough memory to hold the new system ({} MiB) before it replaces the old one",
+                need >> 20
+            );
+        }
+        fs::create_dir_all(STAGE_DIR)?;
+        let mounted = fs::read_to_string("/proc/mounts")
+            .is_ok_and(|m| m.lines().any(|l| l.split_whitespace().nth(1) == Some(STAGE_DIR)));
+        let size = format!("size={}k,mode=0700", (need >> 10) + 16 * 1024);
+        let options = if mounted {
+            format!("remount,{size}")
+        } else {
+            size
+        };
+        let status = Command::new("mount")
+            .args(["-t", "tmpfs", "-o", &options, "tmpfs", STAGE_DIR])
+            .status()
+            .context("cannot run mount")?;
+        if !status.success() {
+            bail!("cannot make room in memory for the new system");
+        }
+        let f = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(staged)
+            .with_context(|| format!("cannot create {STAGED}"))?;
+        if have < need {
+            f.set_len(need)?;
+        }
+        Ok(())
+    }
+
     pub fn make_room(&self, need: u64) -> Result<()> {
+        if self.single {
+            return self.room_in_ram(need);
+        }
         let uuid = self
             .target
             .root_b_uuid

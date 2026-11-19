@@ -543,6 +543,58 @@ pub fn verify_staged(
     read_back(&mut dev, &manifest.root, progress)
 }
 
+pub fn arm_in_place(
+    manifest: &Manifest,
+    staged: &Path,
+    root_a: &Path,
+    esp: &Path,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<()> {
+    if !kernel_ready(manifest, esp) {
+        bail!("the new kernel on the ESP is missing or changed");
+    }
+    let want = &manifest.root;
+    let mut from = File::open(staged)
+        .with_context(|| format!("cannot open {}", staged.display()))?;
+    read_back(&mut from, want, progress)?;
+    let (mut dev, room) = open_slot(root_a, want)?;
+    let head_len = (MIB as u64).min(want.size).min(room) as usize;
+    let mut head = vec![0u8; head_len];
+    from.seek(SeekFrom::Start(0))?;
+    from.read_exact(&mut head)?;
+    dev.write_all(&vec![0u8; head_len])?;
+    dev.sync_all()?;
+    let mut buf = vec![0u8; MIB];
+    let mut at = head_len as u64;
+    while at < want.size {
+        let n = ((want.size - at) as usize).min(MIB);
+        from.read_exact(&mut buf[..n])?;
+        dev.write_all(&buf[..n]).context("cannot write to root-a")?;
+        at += n as u64;
+        if at.is_multiple_of(64 * MIB as u64) {
+            progress(Progress {
+                step: Step::Root,
+                done: at,
+                total: want.size,
+            });
+        }
+    }
+    dev.sync_all()?;
+    dev.seek(SeekFrom::Start(0))?;
+    dev.write_all(&head).context("cannot write to root-a")?;
+    dev.sync_all()?;
+    read_back(&mut dev, want, progress)?;
+    let env_path = esp.join("EFI/debian/grubenv");
+    let mut env = Env::read(&env_path)?;
+    drop_trial(&mut env);
+    env.set("a_k", &manifest.kernel);
+    env.set("a_v", &manifest.version);
+    env.write(&env_path)?;
+    remove_unused_kernels(esp, &[&manifest.kernel]);
+    let _ = fs::remove_file(staged);
+    Ok(())
+}
+
 pub fn arm(manifest: &Manifest, target: &Target) -> Result<()> {
     if !kernel_ready(manifest, &target.esp) {
         bail!("the new kernel on the ESP is missing or changed");
@@ -588,6 +640,22 @@ pub fn install_on_stick(
     progress: &mut dyn FnMut(Progress),
 ) -> Result<()> {
     let stick = Stick::open()?;
+    if stick.single() {
+        let mut ctl = Control {
+            progress: &mut *progress,
+            saved: &mut |_| {},
+            stop: &AtomicBool::new(false),
+        };
+        stage_with(
+            base,
+            manifest,
+            &stick.target,
+            0,
+            &mut |need| stick.make_room(need),
+            &mut ctl,
+        )?;
+        return stick.arm_in_place(manifest, progress);
+    }
     install_with(
         base,
         manifest,
@@ -605,6 +673,11 @@ pub fn stage_on_stick(
     ctl: &mut Control,
 ) -> Result<Staged> {
     let stick = Stick::open()?;
+    let from = if stick.single() && !stick.target.root_b.exists() {
+        0
+    } else {
+        from
+    };
     stage_with(
         base,
         manifest,
@@ -618,6 +691,9 @@ pub fn stage_on_stick(
 #[cfg(target_os = "linux")]
 pub fn arm_on_stick(manifest: &Manifest, progress: &mut dyn FnMut(Progress)) -> Result<()> {
     let stick = Stick::open()?;
+    if stick.single() {
+        return stick.arm_in_place(manifest, progress);
+    }
     verify_staged(manifest, &stick.target, progress)?;
     arm(manifest, &stick.target)
 }
@@ -656,6 +732,16 @@ pub fn has_slot_b() -> bool {
 
 #[cfg(not(target_os = "linux"))]
 pub fn has_slot_b() -> bool {
+    false
+}
+
+#[cfg(target_os = "linux")]
+pub fn updatable() -> bool {
+    stick::updatable()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn updatable() -> bool {
     false
 }
 
@@ -810,7 +896,7 @@ pub fn keep_in(
 pub struct Layout {
     pub esp: String,
     pub root_a: String,
-    pub root_b: String,
+    pub root_b: Option<String>,
 }
 
 pub fn layout(parts: &[(String, String)], booted_root: Option<&str>) -> Result<Layout> {
@@ -827,13 +913,11 @@ pub fn layout(parts: &[(String, String)], booted_root: Option<&str>) -> Result<L
     let layout = Layout {
         root_a: named("root-a")?.context("not booted from a Mio stick (no root-a partition)")?,
         esp: named("ESP")?.context("the stick has no ESP partition")?,
-        root_b: named("root-b")?.context(
-            "the stick has no root-b partition, so it can only be updated by reflashing",
-        )?,
+        root_b: named("root-b")?,
     };
     if let Some(root) = booted_root
         && root != layout.root_a
-        && root != layout.root_b
+        && Some(root) != layout.root_b.as_deref()
     {
         bail!("the running system {root} is not a root partition of this stick");
     }

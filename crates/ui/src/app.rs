@@ -1691,6 +1691,13 @@ impl App {
                 self.choices.osk_kept = true;
                 self.show_screen();
             }
+            Action::Power(_) if self.updates.writing => {
+                self.push_toast(crate::overlays::Toast::new(
+                    crate::overlays::Kind::Warn,
+                    "triangle-alert",
+                    "Wait for the update to finish",
+                ));
+            }
             Action::Power(power) => {
                 self.flush_store();
                 if let Err(e) = mio_system::power(power) {
