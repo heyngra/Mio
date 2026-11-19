@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::push::FILES;
+use crate::push::{FILES, OPTIONAL};
 
 pub(crate) struct Release {
     version: String,
@@ -79,6 +79,11 @@ fn load(bundle: &std::path::Path, version: Option<String>) -> Result<Release, St
             .map_err(|e| format!("the bundle has no {name}: {e}"))?
             .len();
         sizes.push((name, size));
+    }
+    for name in OPTIONAL {
+        if let Ok(meta) = std::fs::metadata(bundle.join(name)) {
+            sizes.push((name, meta.len()));
+        }
     }
     let manifest = manifest.to_string().into_bytes();
     let signature = sign(&manifest)?;

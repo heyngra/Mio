@@ -1,3 +1,4 @@
+pub mod chunks;
 pub mod feed;
 pub mod gpt;
 pub mod grubenv;
@@ -25,6 +26,26 @@ const RELEASE_KEYS: [&str; 2] = [
 ];
 const DEV_KEY: &str = include_str!("../keys/dev.hex");
 pub const SIGNATURE: &str = "manifest.sig";
+pub const CHUNKS: &str = "root.chunks";
+const RUN_MAX: u64 = 16 * MIB as u64;
+const BRIDGE_MAX: u64 = 256 * 1024;
+
+fn bridge_end(
+    wanted: &[chunks::Chunk],
+    from: usize,
+    have: &std::collections::HashMap<[u8; 32], (u64, u32)>,
+) -> usize {
+    let mut end = from;
+    let mut bridged = 0u64;
+    while end < wanted.len() && have.contains_key(&wanted[end].sha256) {
+        bridged += u64::from(wanted[end].len);
+        if bridged > BRIDGE_MAX {
+            return from;
+        }
+        end += 1;
+    }
+    if end < wanted.len() { end } else { from }
+}
 pub const TRIES: &str = "3";
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
@@ -40,6 +61,8 @@ pub struct Manifest {
     pub root: FileInfo,
     pub vmlinuz: FileInfo,
     pub initrd: FileInfo,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chunks: Option<FileInfo>,
 }
 
 impl Manifest {
@@ -51,7 +74,10 @@ impl Manifest {
                 self.kernel
             );
         }
-        for f in [&mut self.root, &mut self.vmlinuz, &mut self.initrd] {
+        for f in [&mut self.root, &mut self.vmlinuz, &mut self.initrd]
+            .into_iter()
+            .chain(self.chunks.as_mut())
+        {
             if !hex(&f.sha256, 64) {
                 bail!("the manifest has a malformed sha256 {:?}", f.sha256);
             }
@@ -79,6 +105,7 @@ pub struct Target {
     pub root_b: PathBuf,
     pub root_b_uuid: Option<String>,
     pub esp: PathBuf,
+    pub source: Option<PathBuf>,
 }
 
 impl Target {
@@ -541,6 +568,186 @@ fn install_root(
     Ok(Staged::Done)
 }
 
+fn fetch_chunks(agent: &ureq::Agent, base: &str, list: &FileInfo) -> Result<Vec<chunks::Chunk>> {
+    let mut body = Vec::new();
+    download(
+        agent,
+        &url(base, CHUNKS),
+        list,
+        Step::Root,
+        &mut |_| {},
+        &mut |part| {
+            body.extend_from_slice(part);
+            Ok(())
+        },
+    )?;
+    chunks::decode(&body)
+}
+
+fn fetch_range(agent: &ureq::Agent, url: &str, from: u64, len: u64) -> Result<impl Read + use<>> {
+    let response = agent
+        .get(url)
+        .header("Range", format!("bytes={from}-{}", from + len - 1))
+        .call()
+        .with_context(|| format!("cannot download {url}"))?;
+    if response.status().as_u16() != 206 {
+        bail!("{url} cannot be downloaded in parts");
+    }
+    Ok(answered(response)?
+        .into_with_config()
+        .limit(len)
+        .reader())
+}
+
+struct Slot {
+    dev: File,
+    head: Vec<u8>,
+}
+
+impl Slot {
+    fn put(&mut self, mut at: u64, mut data: &[u8]) -> Result<()> {
+        let head = self.head.len() as u64;
+        if at < head {
+            let n = ((head - at) as usize).min(data.len());
+            self.head[at as usize..at as usize + n].copy_from_slice(&data[..n]);
+            data = &data[n..];
+            at += n as u64;
+        }
+        if !data.is_empty() {
+            self.dev.seek(SeekFrom::Start(at))?;
+            self.dev.write_all(data).context("cannot write to root-b")?;
+        }
+        Ok(())
+    }
+}
+
+fn install_root_delta(
+    agent: &ureq::Agent,
+    base: &str,
+    want: &FileInfo,
+    list: &FileInfo,
+    root_b: &Path,
+    source: &Path,
+    ctl: &mut Control,
+) -> Result<Staged> {
+    let wanted = fetch_chunks(agent, base, list)?;
+    if wanted.iter().map(|c| u64::from(c.len)).sum::<u64>() != want.size {
+        bail!("the chunk list does not add up to the new system");
+    }
+    let mut old = File::open(source).with_context(|| format!("cannot open {}", source.display()))?;
+    let old_size = device_size(&mut old)?;
+    let have = chunks::index(&mut old, old_size)?;
+    let (mut dev, room) = open_slot(root_b, want)?;
+    dev.write_all(&vec![0u8; MIB.min(room as usize)])?;
+    dev.sync_all()?;
+    let mut slot = Slot {
+        dev,
+        head: vec![0u8; MIB.min(want.size as usize)],
+    };
+    let root_url = url(base, "root.img");
+    let mut buf = vec![0u8; chunks::MAX];
+    let (mut at, mut copied, mut reported) = (0u64, 0u64, 0u64);
+    let mut i = 0;
+    while i < wanted.len() {
+        if ctl.stop.load(Ordering::Relaxed) {
+            (ctl.saved)(0);
+            return Ok(Staged::Paused);
+        }
+        let chunk = wanted[i];
+        if let Some(&(from, len)) = have.get(&chunk.sha256) {
+            let data = &mut buf[..len as usize];
+            old.seek(SeekFrom::Start(from))?;
+            old.read_exact(data).context("cannot read the running system")?;
+            if Sha256::digest(&*data).as_slice() != chunk.sha256 {
+                bail!("the running system changed while it was read");
+            }
+            slot.put(at, data)?;
+            at += u64::from(len);
+            copied += u64::from(len);
+            i += 1;
+        } else {
+            let start = i;
+            let mut len = 0u64;
+            while i < wanted.len() && len < RUN_MAX {
+                if !have.contains_key(&wanted[i].sha256) {
+                    len += u64::from(wanted[i].len);
+                    i += 1;
+                    continue;
+                }
+                let bridge = bridge_end(&wanted, i, &have);
+                if bridge == i {
+                    break;
+                }
+                len += wanted[i..bridge]
+                    .iter()
+                    .map(|c| u64::from(c.len))
+                    .sum::<u64>();
+                i = bridge;
+            }
+            let mut reader = fetch_range(agent, &root_url, at, len)?;
+            for chunk in &wanted[start..i] {
+                let data = &mut buf[..chunk.len as usize];
+                reader
+                    .read_exact(data)
+                    .with_context(|| format!("the download of {root_url} broke off"))?;
+                if Sha256::digest(&*data).as_slice() != chunk.sha256 {
+                    bail!("{root_url} does not match its chunk list");
+                }
+                slot.put(at, data)?;
+                at += u64::from(chunk.len);
+            }
+        }
+        if at - reported >= 8 * MIB as u64 || at == want.size {
+            reported = at;
+            (ctl.progress)(Progress {
+                step: Step::Root,
+                done: at,
+                total: want.size,
+            });
+        }
+    }
+    let Slot { mut dev, head } = slot;
+    dev.sync_all()?;
+    dev.seek(SeekFrom::Start(0))?;
+    dev.write_all(&head).context("cannot write to root-b")?;
+    dev.sync_all()?;
+    read_back(&mut dev, want, ctl.progress)?;
+    (ctl.saved)(want.size);
+    eprintln!(
+        "mio: the update took {} MiB from the running system and downloaded {} MiB",
+        copied >> 20,
+        (want.size - copied) >> 20
+    );
+    Ok(Staged::Done)
+}
+
+fn stage_root(
+    agent: &ureq::Agent,
+    base: &str,
+    manifest: &Manifest,
+    target: &Target,
+    from: u64,
+    ctl: &mut Control,
+) -> Result<Staged> {
+    if from == 0
+        && let (Some(list), Some(source)) = (&manifest.chunks, &target.source)
+    {
+        match install_root_delta(
+            agent,
+            base,
+            &manifest.root,
+            list,
+            &target.root_b,
+            source,
+            ctl,
+        ) {
+            Ok(staged) => return Ok(staged),
+            Err(e) => eprintln!("mio: the update downloads the whole system: {e:#}"),
+        }
+    }
+    install_root(agent, base, &manifest.root, &target.root_b, from, ctl)
+}
+
 pub fn install(
     base: &str,
     target: &Target,
@@ -576,7 +783,7 @@ pub fn stage_with(
     make_room(manifest.root.size)?;
     let agent = agent();
     install_kernel(&agent, base, manifest, &target.esp, ctl.progress)?;
-    install_root(&agent, base, &manifest.root, &target.root_b, from, ctl)
+    stage_root(&agent, base, manifest, target, from, ctl)
 }
 
 fn kernel_ready(manifest: &Manifest, esp: &Path) -> bool {
@@ -1206,6 +1413,30 @@ mod tests {
     }
 
     #[test]
+    fn small_reused_gaps_ride_along_in_one_download() {
+        let chunk = |n: u8, len: u32| chunks::Chunk {
+            len,
+            sha256: [n; 32],
+        };
+        let wanted = [
+            chunk(1, 64 * 1024),
+            chunk(2, 64 * 1024),
+            chunk(3, 64 * 1024),
+            chunk(4, 512 * 1024),
+            chunk(5, 64 * 1024),
+        ];
+        let have: std::collections::HashMap<[u8; 32], (u64, u32)> = [
+            ([2; 32], (0, 64 * 1024)),
+            ([4; 32], (0, 512 * 1024)),
+            ([5; 32], (0, 64 * 1024)),
+        ]
+        .into();
+        assert_eq!(bridge_end(&wanted, 1, &have), 2);
+        assert_eq!(bridge_end(&wanted, 3, &have), 3);
+        assert_eq!(bridge_end(&wanted[..2], 1, &have), 1);
+    }
+
+    #[test]
     fn uppercase_checksums_are_kept_lowercase() {
         let file = |c: char| FileInfo {
             size: 1,
@@ -1217,10 +1448,12 @@ mod tests {
             root: file('A'),
             vmlinuz: file('b'),
             initrd: file('F'),
+            chunks: Some(file('C')),
         };
         manifest.check().unwrap();
         assert_eq!(manifest.root.sha256, "a".repeat(64));
         assert_eq!(manifest.initrd.sha256, "f".repeat(64));
+        assert_eq!(manifest.chunks.as_ref().unwrap().sha256, "c".repeat(64));
         manifest.root.sha256 = "g".repeat(64);
         assert!(manifest.check().is_err());
     }

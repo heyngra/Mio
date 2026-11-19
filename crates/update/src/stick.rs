@@ -14,6 +14,7 @@ const LOCK: &str = "/run/mio/esp.lock";
 const STAGE_DIR: &str = "/run/mio/update";
 const STAGED: &str = "/run/mio/update/root.img";
 const RAM_SPARE: u64 = 384 << 20;
+const RAM_COPY: &str = "/run/mio/img/root.sfs";
 
 pub fn booted_slot() -> String {
     mio_util::cmdline::value("mio.slot").unwrap_or_else(|| "a".to_owned())
@@ -118,6 +119,9 @@ impl Stick {
             Some(uuid) => (on_stick(uuid)?, Some(uuid.clone()), false),
             None => (PathBuf::from(STAGED), None, true),
         };
+        let source = Some(PathBuf::from(RAM_COPY))
+            .filter(|p| p.is_file())
+            .unwrap_or_else(|| root_a.clone());
         let lock = lock()?;
         let mount = PathBuf::from(format!("/run/mio/esp-{}", std::process::id()));
         fs::create_dir_all(&mount)?;
@@ -136,6 +140,7 @@ impl Stick {
                 root_b_uuid,
                 root_b,
                 esp: mount,
+                source: Some(source),
             },
             root_a,
             root_a_uuid: layout.root_a,

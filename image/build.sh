@@ -54,11 +54,16 @@ build_app() {
     if [ -z "$bin" ]; then
         local target="${MIO_TARGET_DIR:-$WORK/target}"
         PATH="$HOME/.cargo/bin:$PATH" CARGO_TARGET_DIR="$target" \
-            python3 "$HERE/cargo-build.py" --release --locked --manifest-path "$REPO/Cargo.toml" -p mio-os -p mio-devd
+            python3 "$HERE/cargo-build.py" --release --locked --manifest-path "$REPO/Cargo.toml" -p mio-os -p mio-devd -p mio-update
         bin="$target/release/mio"
     fi
     install -m 755 "$bin" "$WORK/app-root/usr/bin/mio"
     install -m 755 "$(dirname "$bin")/mio-devd" "$WORK/app-root/usr/bin/mio-devd"
+    if [ -x "$(dirname "$bin")/mio-chunks" ]; then
+        install -m 755 "$(dirname "$bin")/mio-chunks" "$WORK/mio-chunks"
+    else
+        rm -f "$WORK/mio-chunks"
+    fi
     make_clips
     if [ "$WITH_CLIPS" = 1 ]; then
         cp -a "$WORK/clips/." "$share/"
@@ -264,7 +269,14 @@ make_update() {
     cp "$KERNEL" "$dir/vmlinuz"
     cp "$INITRD" "$dir/initrd.img"
     info() { echo "{\"size\":$(stat -c %s "$dir/$1"),\"sha256\":\"$(sha256sum "$dir/$1" | cut -d' ' -f1)\"}"; }
-    echo "{\"version\":\"$VERSION\",\"kernel\":\"$KERNEL_ID\",\"root\":$(info root.img),\"vmlinuz\":$(info vmlinuz),\"initrd\":$(info initrd.img)}" \
+    local chunks=""
+    if [ -x "$WORK/mio-chunks" ] && "$WORK/mio-chunks" "$dir/root.img" "$dir/root.chunks"; then
+        chunks=",\"chunks\":$(info root.chunks)"
+    else
+        rm -f "$dir/root.chunks"
+        echo "no chunk list, so updates to this build download the whole system"
+    fi
+    echo "{\"version\":\"$VERSION\",\"kernel\":\"$KERNEL_ID\",\"root\":$(info root.img),\"vmlinuz\":$(info vmlinuz),\"initrd\":$(info initrd.img)$chunks}" \
         >"$dir/manifest.json"
     local key="${MIO_SIGNING_KEY:-$REPO/.local/keys/release.der}"
     if [ -f "$key" ]; then

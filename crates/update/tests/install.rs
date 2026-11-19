@@ -4,7 +4,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use mio_update::{Env, Progress, Target, install};
 use sha2::{Digest, Sha256};
@@ -79,11 +79,21 @@ fn serve_on(
     files: HashMap<String, Vec<u8>>,
     full_len: HashMap<String, usize>,
 ) {
+    serve_counted(listener, files, full_len, Arc::default());
+}
+
+fn serve_counted(
+    listener: TcpListener,
+    files: HashMap<String, Vec<u8>>,
+    full_len: HashMap<String, usize>,
+    served: Arc<AtomicUsize>,
+) {
     let files = Arc::new(files);
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let files = files.clone();
             let full_len = full_len.clone();
+            let served = served.clone();
             std::thread::spawn(move || {
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
                 let mut line = String::new();
@@ -95,13 +105,17 @@ fn serve_on(
                     .trim_start_matches('/')
                     .to_owned();
                 let mut from = None;
+                let mut to = None;
                 loop {
                     let mut h = String::new();
                     if reader.read_line(&mut h).unwrap() <= 2 {
                         break;
                     }
-                    if let Some(range) = h.trim().strip_prefix("Range: bytes=") {
-                        from = range.trim_end_matches('-').parse::<usize>().ok();
+                    let h = h.trim().to_ascii_lowercase();
+                    if let Some(range) = h.strip_prefix("range: bytes=") {
+                        let (a, b) = range.split_once('-').unwrap_or((range, ""));
+                        from = a.parse::<usize>().ok();
+                        to = b.parse::<usize>().ok();
                     }
                 }
                 let mut stream = stream;
@@ -112,12 +126,15 @@ fn serve_on(
                             Some(at) => ("206 Partial Content", at.min(body.len())),
                             None => ("200 OK", 0),
                         };
+                        let end = to.map_or(len, |to| (to + 1).min(len));
                         let _ = write!(
                             stream,
                             "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                            len - at
+                            end - at
                         );
-                        let _ = stream.write_all(&body[at..]);
+                        let part = &body[at..end.min(body.len())];
+                        served.fetch_add(part.len(), Ordering::Relaxed);
+                        let _ = stream.write_all(part);
                     }
                     None => {
                         let _ = write!(
@@ -151,6 +168,7 @@ fn stick(dir: &Path, root_b_len: usize) -> Target {
         root_b,
         root_b_uuid: None,
         esp,
+        source: None,
     }
 }
 
@@ -869,6 +887,7 @@ impl FakeStick {
             root_b: self.dir.path().join(&self.labels.1),
             root_b_uuid: Some(self.labels.1.clone()),
             esp: self.dir.path().join("esp"),
+            source: None,
         }
     }
 
@@ -1039,6 +1058,7 @@ fn a_stick_that_vanishes_mid_check_is_left_alone() {
         root_b: stick.dir.path().join("gone/root-b"),
         root_b_uuid: Some(stick.labels.1.clone()),
         esp: stick.dir.path().join("gone/esp"),
+        source: None,
     };
     assert!(mio_update::keep_in(&gone, "b", (P1, P2)).is_err());
     assert!(mio_update::slots_in(&gone, "a", Some(P2)).is_err());
@@ -1179,4 +1199,138 @@ fn any_trusted_key_opens_a_manifest_and_others_do_not() {
     assert!(mio_update::verify_by_any(body, two.sign(body).as_ref(), &keys).is_ok());
     assert!(mio_update::verify_by_any(body, other.sign(body).as_ref(), &keys).is_err());
     assert!(mio_update::verify_by_any(body, one.sign(body).as_ref(), &[]).is_err());
+}
+
+fn noise(len: usize, seed: u64) -> Vec<u8> {
+    let mut state = seed | 1;
+    (0..len)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state as u8
+        })
+        .collect()
+}
+
+fn delta_bundle(new_root: Vec<u8>) -> Bundle {
+    let mut b = build(new_root, "9.9.9", NEW_K, false, false);
+    let list = mio_update::chunks::encode(&mio_update::chunks::list(&b.root[..]).unwrap());
+    let mut manifest: serde_json::Value =
+        serde_json::from_slice(&b.files["manifest.json"]).unwrap();
+    manifest["chunks"] = serde_json::json!({"size": list.len(), "sha256": sha(&list)});
+    b.files.insert(
+        "manifest.json".into(),
+        serde_json::to_vec(&manifest).unwrap(),
+    );
+    b.files.insert(mio_update::CHUNKS.into(), list);
+    b
+}
+
+fn run_counted(b: &Bundle, t: &Target) -> (anyhow::Result<Vec<Progress>>, usize) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}/", listener.local_addr().unwrap());
+    let served = Arc::new(AtomicUsize::new(0));
+    serve_counted(listener, b.files.clone(), HashMap::new(), served.clone());
+    let mut seen = Vec::new();
+    let result = install(&base, t, &mut |p| seen.push(p)).map(|_| seen);
+    (result, served.load(Ordering::Relaxed))
+}
+
+#[test]
+fn an_update_copies_what_the_running_system_has_and_downloads_the_rest() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut t = stick(dir.path(), 8 << 20);
+    let old = noise(5 << 20, 7);
+    let source = dir.path().join("running.sfs");
+    fs::write(&source, &old).unwrap();
+    t.source = Some(source);
+    let mut new = old.clone();
+    new.splice(3_000_000..3_000_000, noise(200_000, 9));
+    new[100] ^= 0xff;
+    let b = delta_bundle(new.clone());
+    let (result, served) = run_counted(&b, &t);
+    result.unwrap();
+    let written = fs::read(&t.root_b).unwrap();
+    assert_eq!(&written[..new.len()], &new[..]);
+    let kernel = b.files["vmlinuz"].len() + b.files["initrd.img"].len();
+    let fetched = served - kernel;
+    assert!(fetched < new.len() / 4, "fetched {fetched} of {}", new.len());
+    assert_eq!(env_of(&t).get("trial"), Some("b"));
+}
+
+#[test]
+fn a_delta_that_cannot_be_used_falls_back_to_the_whole_download() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut t = stick(dir.path(), 8 << 20);
+    let old = noise(4 << 20, 11);
+    let new = {
+        let mut n = old.clone();
+        n[2_000_000] ^= 1;
+        n
+    };
+    let mut b = delta_bundle(new.clone());
+    t.source = Some(dir.path().join("missing.sfs"));
+    let (result, served) = run_counted(&b, &t);
+    result.unwrap();
+    assert_eq!(&fs::read(&t.root_b).unwrap()[..new.len()], &new[..]);
+    assert!(served > new.len());
+
+    let source = dir.path().join("running.sfs");
+    fs::write(&source, &old).unwrap();
+    t.source = Some(source);
+    let mut list = b.files[mio_update::CHUNKS].clone();
+    list[10] ^= 1;
+    let mut manifest: serde_json::Value =
+        serde_json::from_slice(&b.files["manifest.json"]).unwrap();
+    manifest["chunks"] = serde_json::json!({"size": list.len(), "sha256": sha(&list)});
+    b.files.insert("manifest.json".into(), serde_json::to_vec(&manifest).unwrap());
+    b.files.insert(mio_update::CHUNKS.into(), list);
+    fs::write(&t.root_b, vec![0xAAu8; 8 << 20]).unwrap();
+    let (result, _) = run_counted(&b, &t);
+    result.unwrap();
+    assert_eq!(&fs::read(&t.root_b).unwrap()[..new.len()], &new[..]);
+}
+
+#[test]
+fn a_delta_keeps_its_ranges_through_a_redirect_to_another_host() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut t = stick(dir.path(), 8 << 20);
+    let old = noise(5 << 20, 13);
+    let source = dir.path().join("running.sfs");
+    fs::write(&source, &old).unwrap();
+    t.source = Some(source);
+    let mut new = old.clone();
+    new.splice(1_000_000..1_000_000, noise(150_000, 17));
+    let b = delta_bundle(new.clone());
+    let files = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = files.local_addr().unwrap().port();
+    let served = Arc::new(AtomicUsize::new(0));
+    serve_counted(files, b.files.clone(), HashMap::new(), served.clone());
+    let front = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}/", front.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in front.incoming().flatten() {
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let path = line.split_whitespace().nth(1).unwrap_or("/").to_owned();
+            loop {
+                let mut h = String::new();
+                if reader.read_line(&mut h).unwrap() <= 2 {
+                    break;
+                }
+            }
+            let mut stream = stream;
+            let _ = write!(
+                stream,
+                "HTTP/1.1 302 Found\r\nLocation: http://localhost:{port}{path}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+        }
+    });
+    install(&base, &t, &mut |_| {}).unwrap();
+    assert_eq!(&fs::read(&t.root_b).unwrap()[..new.len()], &new[..]);
+    let kernel = b.files["vmlinuz"].len() + b.files["initrd.img"].len();
+    let fetched = served.load(Ordering::Relaxed) - kernel;
+    assert!(fetched < new.len() / 4, "fetched {fetched} of {}", new.len());
 }

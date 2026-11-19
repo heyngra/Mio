@@ -316,6 +316,8 @@ fn host_app() -> Result<(), String> {
         "mio-os",
         "-p",
         "mio-devd",
+        "-p",
+        "mio-update",
     ]))
 }
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import hashlib
+import io
 import http.server
 import json
 import os
@@ -21,6 +22,9 @@ OVMF_DIR = "/usr/share/OVMF"
 MIB = 1 << 20
 
 
+served = {}
+
+
 def serve(bundle, cut):
     class Handler(http.server.SimpleHTTPRequestHandler):
         def __init__(self, *a, **k):
@@ -29,12 +33,32 @@ def serve(bundle, cut):
         def log_message(self, *a):
             pass
 
+        def send_head(self):
+            ranged = re.match(r"bytes=(\d+)-(\d*)$", self.headers.get("Range", ""))
+            path = self.translate_path(self.path)
+            if not ranged or not os.path.isfile(path):
+                return super().send_head()
+            size = os.path.getsize(path)
+            start = int(ranged.group(1))
+            end = min(int(ranged.group(2)) + 1 if ranged.group(2) else size, size)
+            f = open(path, "rb")
+            f.seek(start)
+            self.send_response(206)
+            self.send_header("Content-Length", str(end - start))
+            self.send_header("Content-Range", f"bytes {start}-{end - 1}/{size}")
+            self.end_headers()
+            served[os.path.basename(path)] = served.get(os.path.basename(path), 0) + end - start
+            return io.BytesIO(f.read(end - start))
+
         def copyfile(self, src, dst):
             if cut and self.path.endswith("root.img"):
                 dst.write(src.read(cut))
                 dst.flush()
                 self.connection.shutdown(socket.SHUT_RDWR)
                 return
+            if not isinstance(src, io.BytesIO):
+                name = os.path.basename(self.translate_path(self.path))
+                served[name] = served.get(name, 0) + os.fstat(src.fileno()).st_size
             shutil.copyfileobj(src, dst)
 
     server = http.server.ThreadingHTTPServer(("0.0.0.0", 0), Handler)
@@ -71,6 +95,52 @@ def big_bundle(bundle, tmp):
     manifest["root"] = {"size": os.path.getsize(root), "sha256": digest.hexdigest()}
     json.dump(manifest, open(os.path.join(out, "manifest.json"), "w"))
     return out, os.path.getsize(root)
+
+
+def whole_bundle(bundle, tmp):
+    out = os.path.join(tmp, "whole")
+    os.makedirs(out)
+    for name in ("vmlinuz", "initrd.img", "root.img"):
+        os.symlink(os.path.join(bundle, name), os.path.join(out, name))
+    manifest = json.load(open(os.path.join(bundle, "manifest.json")))
+    manifest.pop("chunks", None)
+    json.dump(manifest, open(os.path.join(out, "manifest.json"), "w"))
+    return out
+
+
+def delta_bundle(bundle, tmp):
+    out = os.path.join(tmp, "delta")
+    os.makedirs(out)
+    for name in ("vmlinuz", "initrd.img"):
+        os.symlink(os.path.join(bundle, name), os.path.join(out, name))
+    root = os.path.join(out, "root.img")
+    shutil.copy(os.path.join(bundle, "root.img"), root)
+    size = os.path.getsize(root)
+    with open(root, "rb") as f:
+        f.seek(size - 256)
+        tail = f.read()
+    used = int(re.search(rb"mio-root-sha256 [0-9a-f]{64} (\d+)", tail).group(1))
+    trailer = tail.rfind(b"mio-root-sha256")
+    pad_end = size - 256 + trailer
+    changed = min(pad_end - used, 256 * 1024)
+    with open(root, "r+b") as f:
+        f.seek(pad_end - changed)
+        f.write(os.urandom(changed))
+    subprocess.run([os.path.join(WORK, "mio-chunks"), root, os.path.join(out, "root.chunks")], check=True,
+                   stdout=subprocess.DEVNULL)
+
+    def info(name):
+        digest = hashlib.sha256()
+        with open(os.path.join(out, name), "rb") as f:
+            for chunk in iter(lambda: f.read(MIB), b""):
+                digest.update(chunk)
+        return {"size": os.path.getsize(os.path.join(out, name)), "sha256": digest.hexdigest()}
+
+    manifest = json.load(open(os.path.join(bundle, "manifest.json")))
+    manifest["root"] = info("root.img")
+    manifest["chunks"] = info("root.chunks")
+    json.dump(manifest, open(os.path.join(out, "manifest.json"), "w"))
+    return out, changed
 
 
 def spans_from(out):
@@ -128,6 +198,11 @@ def run(kind, image, bundle, cpus):
     big_size = 0
     if kind == "good":
         bundle, big_size = big_bundle(bundle, tmp)
+    if kind == "broken":
+        bundle = whole_bundle(bundle, tmp)
+    changed = 0
+    if kind == "delta":
+        bundle, changed = delta_bundle(bundle, tmp)
     root_mib = os.path.getsize(os.path.join(bundle, "root.img")) // MIB
     server = serve(bundle, 64 * MIB if kind == "broken" else 0)
     port = server.server_address[1]
@@ -146,6 +221,18 @@ def run(kind, image, bundle, cpus):
     rc = (re.search(r"^rc=(\d+)", out, re.M) or [None, "?"])[1]
     print(f"[update] {kind}: root image {root_mib} MiB over the network")
     labels = labels_from(out)
+    if kind == "delta":
+        ready = re.search(r"UPDATE_READY (\S+) kernel (\S+)", out)
+        took = (re.search(r"mio: the update took .*", out) or [""])[0]
+        root_bytes = os.path.getsize(os.path.join(bundle, "root.img"))
+        fetched = served.get("root.img", 0)
+        check("mio update finished", rc == "0" and ready is not None, (re.search(r"UPDATE_\w+.*", out) or [""])[0])
+        check("the update copies the unchanged parts from the running system", 0 < fetched < root_bytes // 10
+              and took != "", f"{fetched} of {root_bytes} bytes downloaded, {changed} changed; {took}")
+        text = uefi_boot(overlay, tmp, cpus, 240)
+        cmdline = (re.search(r"Kernel command line: (.*)", text) or [None, ""])[1]
+        check("the pieced-together system boots from slot b", "mio.slot=b" in cmdline.split() and "MIO: BOOT_OK" in text,
+              cmdline.strip())
     if kind in ("good", "fallback"):
         ready = re.search(r"UPDATE_READY (\S+) kernel (\S+)", out)
         check("mio update finished", rc == "0" and ready is not None, (re.search(r"UPDATE_\w+.*", out) or [""])[0])
@@ -268,10 +355,10 @@ def main():
     ap = argparse.ArgumentParser(description="Update a test stick in the VM from a local server, then boot it")
     ap.add_argument("image")
     ap.add_argument("--bundle", default=f"{WORK}/out/update")
-    ap.add_argument("--only", choices=["good", "fallback", "broken"])
+    ap.add_argument("--only", choices=["good", "fallback", "broken", "delta"])
     ap.add_argument("--cpus", type=int, default=2)
     args = ap.parse_args()
-    kinds = [args.only] if args.only else ["good", "fallback", "broken"]
+    kinds = [args.only] if args.only else ["good", "fallback", "broken", "delta"]
     if len(kinds) == 1:
         return run(kinds[0], args.image, args.bundle, args.cpus)
     procs = [subprocess.Popen([sys.executable, os.path.abspath(__file__), args.image, "--bundle", args.bundle,

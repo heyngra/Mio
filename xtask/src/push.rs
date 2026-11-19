@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub(crate) const FILES: [&str; 4] = ["manifest.json", "root.img", "vmlinuz", "initrd.img"];
+pub(crate) const OPTIONAL: [&str; 1] = ["root.chunks"];
 
 pub fn run(args: &[String]) -> Result<(), String> {
     let mut host = None;
@@ -76,7 +77,7 @@ fn send_file(
         return;
     }
     let mut host = String::new();
-    let mut from = 0u64;
+    let mut range: Option<(u64, Option<u64>)> = None;
     loop {
         let mut h = String::new();
         if reader.read_line(&mut h).unwrap_or(0) == 0 || h.trim().is_empty() {
@@ -86,11 +87,11 @@ fn send_file(
         match key.trim().to_ascii_lowercase().as_str() {
             "host" => host = value.trim().to_owned(),
             "range" => {
-                from = value
+                range = value
                     .trim()
                     .strip_prefix("bytes=")
-                    .and_then(|r| r.trim_end_matches('-').parse().ok())
-                    .unwrap_or(0);
+                    .and_then(|r| r.split_once('-'))
+                    .and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok())));
             }
             _ => {}
         }
@@ -130,16 +131,21 @@ fn send_file(
             _ => {}
         }
     }
-    let file = FILES
-        .contains(&name)
+    let file = (FILES.contains(&name) || OPTIONAL.contains(&name))
         .then(|| File::open(bundle.join(name)).ok())
         .flatten();
     let Some(mut file) = file else {
         return reply(&mut stream, "404 Not Found", "", b"");
     };
     let len = file.metadata().map(|m| m.len()).unwrap_or(0);
-    let from = from.min(len);
-    let head = if from > 0 && file.seek(SeekFrom::Start(from)).is_ok() {
+    let from = range.map_or(0, |(from, _)| from.min(len));
+    let end = range
+        .and_then(|(_, to)| to)
+        .map_or(len, |to| to.saturating_add(1).min(len))
+        .max(from);
+    let mut left = len;
+    let head = if range.is_some() && file.seek(SeekFrom::Start(from)).is_ok() {
+        left = end - from;
         format!(
             "HTTP/1.1 206 Partial Content
 Content-Length: {}
@@ -147,8 +153,8 @@ Content-Range: bytes {from}-{}/{len}
 Connection: close
 
 ",
-            len - from,
-            len.saturating_sub(1)
+            end - from,
+            end.saturating_sub(1)
         )
     } else {
         format!(
@@ -163,10 +169,13 @@ Connection: close
         return;
     }
     let mut buf = vec![0u8; 1 << 20];
-    while let Ok(n) = file.read(&mut buf) {
+    while left > 0
+        && let Ok(n) = file.read(&mut buf[..(left as usize).min(1 << 20)])
+    {
         if n == 0 || stream.write_all(&buf[..n]).is_err() {
             break;
         }
+        left -= n as u64;
         if name == "root.img" {
             served.fetch_add(n as u64, Ordering::Relaxed);
         }
