@@ -8,6 +8,7 @@ description = "Project tasks: run with `cargo x <task>`"
 
 [dependencies]
 rcgen.workspace = true
+ring.workspace = true
 sha2.workspace = true
 mio-dev.workspace = true
 mio-util.workspace = true

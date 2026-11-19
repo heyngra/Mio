@@ -266,6 +266,13 @@ make_update() {
     info() { echo "{\"size\":$(stat -c %s "$dir/$1"),\"sha256\":\"$(sha256sum "$dir/$1" | cut -d' ' -f1)\"}"; }
     echo "{\"version\":\"$VERSION\",\"kernel\":\"$KERNEL_ID\",\"root\":$(info root.img),\"vmlinuz\":$(info vmlinuz),\"initrd\":$(info initrd.img)}" \
         >"$dir/manifest.json"
+    local key="${MIO_SIGNING_KEY:-$REPO/.local/keys/release.der}"
+    if [ -f "$key" ]; then
+        openssl pkeyutl -sign -keyform DER -inkey "$key" -rawin -in "$dir/manifest.json" -out "$dir/manifest.sig"
+        echo "signed the manifest with $key"
+    else
+        echo "no signing key at $key, so the update bundle is not signed"
+    fi
     echo "built the update bundle $dir"
 }
 

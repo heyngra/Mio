@@ -11,6 +11,27 @@ pub(crate) struct Release {
     version: String,
     sizes: Vec<(&'static str, u64)>,
     pub(crate) manifest: Vec<u8>,
+    pub(crate) signature: Option<Vec<u8>>,
+}
+
+pub(crate) fn signing_key() -> PathBuf {
+    std::env::var_os("MIO_SIGNING_KEY")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| crate::root().join(".local").join("keys").join("release.der"))
+}
+
+fn sign(manifest: &[u8]) -> Result<Option<Vec<u8>>, String> {
+    let path = signing_key();
+    let Ok(der) = std::fs::read(&path) else {
+        println!(
+            "no signing key at {}, so the feed serves an unsigned manifest",
+            path.display()
+        );
+        return Ok(None);
+    };
+    let pair = ring::signature::Ed25519KeyPair::from_pkcs8_maybe_unchecked(&der)
+        .map_err(|e| format!("{} is not an ed25519 key: {e}", path.display()))?;
+    Ok(Some(pair.sign(manifest).as_ref().to_vec()))
 }
 
 impl Release {
@@ -59,10 +80,16 @@ fn load(bundle: &std::path::Path, version: Option<String>) -> Result<Release, St
             .len();
         sizes.push((name, size));
     }
+    let manifest = manifest.to_string().into_bytes();
+    let signature = sign(&manifest)?;
+    if let Some(signature) = &signature {
+        sizes.push(("manifest.sig", signature.len() as u64));
+    }
     Ok(Release {
         version,
         sizes,
-        manifest: manifest.to_string().into_bytes(),
+        manifest,
+        signature,
     })
 }
 

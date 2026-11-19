@@ -19,6 +19,12 @@ pub use grubenv::Env;
 pub use stick::{Stick, booted_root, booted_slot};
 
 const MIB: usize = 1 << 20;
+const RELEASE_KEYS: [&str; 2] = [
+    include_str!("../keys/ci-release.hex"),
+    include_str!("../keys/backup-release.hex"),
+];
+const DEV_KEY: &str = include_str!("../keys/dev.hex");
+pub const SIGNATURE: &str = "manifest.sig";
 pub const TRIES: &str = "3";
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
@@ -101,26 +107,74 @@ fn url(base: &str, name: &str) -> String {
     format!("{}/{name}", base.trim_end_matches('/'))
 }
 
-pub fn fetch_manifest(base: &str, sha256: Option<&str>) -> Result<Manifest> {
-    let body = answered(
+fn fetch_small(base: &str, name: &str) -> Result<Vec<u8>> {
+    Ok(answered(
         quick_agent()
-            .get(url(base, "manifest.json"))
+            .get(url(base, name))
             .call()
             .with_context(|| format!("cannot reach {base}"))?,
     )
-    .with_context(|| format!("cannot reach {base}"))?
+    .with_context(|| format!("cannot fetch {name} from {base}"))?
     .with_config()
     .limit(64 * 1024)
-    .read_to_vec()?;
+    .read_to_vec()?)
+}
+
+fn parse_manifest(body: &[u8]) -> Result<Manifest> {
+    let mut manifest: Manifest =
+        serde_json::from_slice(body).context("the manifest is not valid")?;
+    manifest.check()?;
+    Ok(manifest)
+}
+
+pub fn fetch_manifest(base: &str, sha256: Option<&str>) -> Result<Manifest> {
+    let body = fetch_small(base, "manifest.json")?;
     if let Some(want) = sha256
         && !mio_util::hex::to_hex(&Sha256::digest(&body)).eq_ignore_ascii_case(want)
     {
         bail!("the manifest is not the one the update was sent with");
     }
-    let mut manifest: Manifest =
-        serde_json::from_slice(&body).context("the manifest is not valid")?;
-    manifest.check()?;
-    Ok(manifest)
+    parse_manifest(&body)
+}
+
+pub fn trusted_keys(dev: bool) -> Vec<Vec<u8>> {
+    RELEASE_KEYS
+        .iter()
+        .chain(dev.then_some(&DEV_KEY))
+        .filter_map(|hex| mio_util::hex::from_hex(hex.trim()))
+        .collect()
+}
+
+pub fn verify_manifest(body: &[u8], signature: &[u8], public_key: &[u8]) -> Result<()> {
+    if public_key.len() != 32 {
+        bail!("this build has no release key");
+    }
+    ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, public_key)
+        .verify(body, signature)
+        .map_err(|_| anyhow::anyhow!("the update is not signed by the Mio release key"))
+}
+
+pub fn verify_by_any(body: &[u8], signature: &[u8], keys: &[Vec<u8>]) -> Result<()> {
+    if keys
+        .iter()
+        .any(|key| verify_manifest(body, signature, key).is_ok())
+    {
+        Ok(())
+    } else {
+        bail!("the update is not signed by a Mio release key")
+    }
+}
+
+pub fn fetch_signed_manifest(base: &str, dev: bool) -> Result<Manifest> {
+    fetch_manifest_signed_by(base, &trusted_keys(dev))
+}
+
+pub fn fetch_manifest_signed_by(base: &str, keys: &[Vec<u8>]) -> Result<Manifest> {
+    let body = fetch_small(base, "manifest.json")?;
+    let signature =
+        fetch_small(base, SIGNATURE).context("the update has no signature, so it is refused")?;
+    verify_by_any(&body, &signature, keys)?;
+    parse_manifest(&body)
 }
 
 struct Get<'a> {

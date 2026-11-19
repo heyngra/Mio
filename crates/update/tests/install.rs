@@ -317,12 +317,12 @@ fn fetches_the_manifest_of_a_served_bundle() {
 }
 
 fn release_json(base: &str, b: &Bundle, tag: &str) -> Vec<u8> {
-    let assets: Vec<_> = ["manifest.json", "vmlinuz", "initrd.img", "root.img"]
+    let assets: Vec<_> = ["manifest.json", "manifest.sig", "vmlinuz", "initrd.img", "root.img"]
         .iter()
         .map(|name| {
             serde_json::json!({
                 "name": name,
-                "size": b.files[*name].len(),
+                "size": b.files.get(*name).map_or(0, Vec::len),
                 "browser_download_url": format!("{base}dl/{name}"),
             })
         })
@@ -1104,4 +1104,79 @@ fn the_running_version_is_the_one_recorded_for_the_booted_root() {
     assert_eq!(running_version_of(&env, ""), None);
     env.set("b_v", "");
     assert_eq!(running_version_of(&env, P1), None);
+}
+
+fn signing_pair() -> ring::signature::Ed25519KeyPair {
+    let rng = ring::rand::SystemRandom::new();
+    let pkcs8 = ring::signature::Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
+    ring::signature::Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).unwrap()
+}
+
+fn public(pair: &ring::signature::Ed25519KeyPair) -> Vec<u8> {
+    use ring::signature::KeyPair;
+    pair.public_key().as_ref().to_vec()
+}
+
+#[test]
+fn a_feed_manifest_with_a_good_signature_is_taken() {
+    let pair = signing_pair();
+    let mut b = bundle(1 << 20, false, false);
+    let signature = pair.sign(&b.files["manifest.json"]).as_ref().to_vec();
+    b.files.insert(mio_update::SIGNATURE.into(), signature);
+    let base = serve(b.files.clone(), HashMap::new());
+    let manifest = mio_update::fetch_manifest_signed_by(&base, &[public(&pair)]).unwrap();
+    assert_eq!(manifest.version, "9.9.9");
+}
+
+#[test]
+fn a_feed_manifest_signed_by_another_key_or_changed_after_signing_is_refused() {
+    let (pair, other) = (signing_pair(), signing_pair());
+    let mut b = bundle(1 << 20, false, false);
+    let signature = other.sign(&b.files["manifest.json"]).as_ref().to_vec();
+    b.files.insert(mio_update::SIGNATURE.into(), signature);
+    let base = serve(b.files.clone(), HashMap::new());
+    let err = mio_update::fetch_manifest_signed_by(&base, &[public(&pair)]).unwrap_err();
+    assert!(format!("{err:#}").contains("not signed by"), "{err:#}");
+
+    let body = b.files["manifest.json"].clone();
+    let signature = pair.sign(&body).as_ref().to_vec();
+    let mut changed = body.clone();
+    let at = changed.iter().position(|c| *c == b'9').unwrap();
+    changed[at] = b'8';
+    assert!(mio_update::verify_manifest(&body, &signature, &public(&pair)).is_ok());
+    assert!(mio_update::verify_manifest(&changed, &signature, &public(&pair)).is_err());
+    assert!(mio_update::verify_manifest(&body, &signature[..63], &public(&pair)).is_err());
+    assert!(mio_update::verify_manifest(&body, &signature, &[]).is_err());
+}
+
+#[test]
+fn a_feed_manifest_without_a_signature_is_refused_but_a_pinned_push_is_not() {
+    let pair = signing_pair();
+    let b = bundle(1 << 20, false, false);
+    let base = serve(b.files.clone(), HashMap::new());
+    let err = mio_update::fetch_manifest_signed_by(&base, &[public(&pair)]).unwrap_err();
+    assert!(format!("{err:#}").contains("no signature"), "{err:#}");
+    assert!(mio_update::fetch_signed_manifest(&base, true).is_err());
+    let sha = sha256_hex(&b.files["manifest.json"]);
+    assert!(mio_update::fetch_manifest(&base, Some(&sha)).is_ok());
+}
+
+#[test]
+fn release_builds_trust_the_ci_and_backup_keys_and_dev_feeds_also_the_dev_key() {
+    let release = mio_update::trusted_keys(false);
+    let dev = mio_update::trusted_keys(true);
+    assert_eq!(release.len(), 2);
+    assert_eq!(dev.len(), 3);
+    assert!(dev.iter().all(|k| k.len() == 32));
+    assert!(!release.contains(&dev[2]));
+}
+
+#[test]
+fn any_trusted_key_opens_a_manifest_and_others_do_not() {
+    let (one, two, other) = (signing_pair(), signing_pair(), signing_pair());
+    let keys = [public(&one), public(&two)];
+    let body = b"{}";
+    assert!(mio_update::verify_by_any(body, two.sign(body).as_ref(), &keys).is_ok());
+    assert!(mio_update::verify_by_any(body, other.sign(body).as_ref(), &keys).is_err());
+    assert!(mio_update::verify_by_any(body, one.sign(body).as_ref(), &[]).is_err());
 }

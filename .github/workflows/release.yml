@@ -30,6 +30,8 @@ jobs:
     permissions:
       contents: write
       packages: read
+    outputs:
+      manifest: ${{ steps.files.outputs.manifest }}
     container:
       image: ${{ needs.builder.outputs.image }}
       credentials:
@@ -40,7 +42,13 @@ jobs:
       - uses: actions/checkout@v7
 
       - id: version
-        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
+            echo "::error::the tag $GITHUB_REF_NAME is not v<major>.<minor>.<patch>[-<pre>]"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - id: build
         uses: ./.github/actions/build-image
@@ -58,9 +66,14 @@ jobs:
         run: |
           mkdir -p release
           xz -T0 -6 -c "$IMG" > "release/$(basename "$IMG").xz"
+          for f in manifest.json vmlinuz initrd.img root.img root.chunks; do
+            cp "$WORK/out/update/$f" release/
+          done
+          rm -f release/manifest.sig
           cd release
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
+          echo "manifest=$(sha256sum manifest.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           ls -lh
 
       - if: ${{ !env.ACT }}
@@ -69,6 +82,91 @@ jobs:
           files: |
             release/*.img.xz
             release/SHA256SUMS
+            release/manifest.json
+            release/vmlinuz
+            release/initrd.img
+            release/root.img
+            release/root.chunks
+          draft: true
           generate_release_notes: true
           prerelease: ${{ contains(steps.version.outputs.version, '-') }}
           fail_on_unmatched_files: true
+
+  sign:
+    needs: release
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Require an approval rule on the release environment
+        if: ${{ !env.ACT }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          reviewers=$(gh api "repos/$GITHUB_REPOSITORY/environments/release" \
+            --jq '[.protection_rules[]? | select(.type == "required_reviewers")] | length')
+          if [ "$reviewers" -lt 1 ]; then
+            echo "::error::the release environment has no required reviewers, so the manifest is not signed"
+            exit 1
+          fi
+
+      - name: Sign the manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ secrets.MIO_SIGNING_KEY }}
+          MANIFEST: ${{ needs.release.outputs.manifest }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::error::the release environment has no MIO_SIGNING_KEY"
+            exit 1
+          fi
+          umask 077
+          key="$RUNNER_TEMP/release.der"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEY" | base64 -d > "$key"
+          public=$(openssl pkey -inform DER -in "$key" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n')
+          if [ "$public" != "$(tr -d ' \n' < crates/update/keys/ci-release.hex)" ]; then
+            echo "::error::MIO_SIGNING_KEY is not the key in crates/update/keys/ci-release.hex"
+            exit 1
+          fi
+          if [ -n "${ACT:-}" ]; then
+            echo '{"version":"act"}' > manifest.json
+          else
+            gh release download "$GITHUB_REF_NAME" --pattern manifest.json --dir .
+          fi
+          if [ -z "${ACT:-}" ] && [ "$(sha256sum manifest.json | cut -d' ' -f1)" != "$MANIFEST" ]; then
+            echo "::error::the draft manifest is not the one the release job built"
+            exit 1
+          fi
+          openssl pkeyutl -sign -keyform DER -inkey "$key" -rawin -in manifest.json -out manifest.sig
+          openssl pkey -inform DER -in "$key" -pubout -out "$RUNNER_TEMP/release.pub"
+          openssl pkeyutl -verify -pubin -inkey "$RUNNER_TEMP/release.pub" -rawin -in manifest.json -sigfile manifest.sig
+          if [ -z "${ACT:-}" ]; then
+            gh release upload "$GITHUB_REF_NAME" manifest.sig
+          fi
+
+  publish:
+    needs: [release, sign]
+    if: ${{ always() && needs.release.result == 'success' && (needs.sign.result == 'success' || needs.sign.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNED: ${{ needs.sign.result }}
+        run: |
+          if [ "$SIGNED" = skipped ]; then
+            echo "::warning::the repository is private, so the update manifest is not signed and the feed refuses this release"
+          fi
+          if [ -z "${ACT:-}" ]; then
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
+          fi

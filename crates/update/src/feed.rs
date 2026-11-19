@@ -5,7 +5,13 @@ use serde::Deserialize;
 
 pub const FEED: &str = "https://api.github.com/repos/heyngra/Mio";
 pub const FEED_SETTING: &str = "update_feed";
-pub const BUNDLE: [&str; 4] = ["manifest.json", "vmlinuz", "initrd.img", "root.img"];
+pub const BUNDLE: [&str; 5] = [
+    "manifest.json",
+    "manifest.sig",
+    "vmlinuz",
+    "initrd.img",
+    "root.img",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Release {
@@ -74,7 +80,7 @@ pub fn parse_release(json: &[u8]) -> Result<Release> {
         if base.get_or_insert(dir) != &dir {
             bail!("the release's files are not in one place");
         }
-        if name != "manifest.json" {
+        if !name.starts_with("manifest.") {
             size += asset.size;
         }
     }

@@ -285,8 +285,9 @@ impl App {
         self.releases.rate.reset();
         let stop = Arc::new(AtomicBool::new(false));
         self.releases.stop = stop.clone();
+        let dev = self.developer;
         std::thread::spawn(move || {
-            let result = mio_update::fetch_manifest(&release.base, None).and_then(|manifest| {
+            let result = mio_update::fetch_signed_manifest(&release.base, dev).and_then(|manifest| {
                 if manifest.version != release.version {
                     anyhow::bail!("the release files are for Mio {}", manifest.version);
                 }

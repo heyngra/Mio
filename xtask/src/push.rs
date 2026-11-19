@@ -121,6 +121,12 @@ fn send_file(
                     &feed.manifest,
                 );
             }
+            "manifest.sig" => {
+                return match &feed.signature {
+                    Some(signature) => reply(&mut stream, "200 OK", "", signature),
+                    None => reply(&mut stream, "404 Not Found", "", b""),
+                };
+            }
             _ => {}
         }
     }
