@@ -21,6 +21,8 @@ pub(in crate::app) struct FilesUi {
     pub(in crate::app) places_cache: Option<Vec<Place>>,
     pub(in crate::app) places_gen: crate::app::latest::Latest,
     pub(in crate::app) places_scanning: bool,
+    pub(in crate::app) places_again: bool,
+    pub(in crate::app) plug_timer: slint::Timer,
     pub(in crate::app) prober: Option<mio_player::Prober>,
 }
 
@@ -35,6 +37,8 @@ impl FilesUi {
             places_cache: None,
             places_gen: Default::default(),
             places_scanning: false,
+            places_again: false,
+            plug_timer: slint::Timer::default(),
             prober,
         }
     }

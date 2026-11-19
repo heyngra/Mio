@@ -54,4 +54,12 @@ impl Socket {
             }
         }
     }
+
+    pub fn recv_event(&self, buf: &mut [u8]) -> io::Result<Option<usize>> {
+        match self.recv(buf) {
+            Ok(n) => Ok(Some(n)),
+            Err(e) if e.raw_os_error() == Some(libc::ENOBUFS) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
 }

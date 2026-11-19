@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -13,17 +13,45 @@ use mio_util::mountinfo::Mount;
 use super::dislocker::{self, Dislocker, Secret};
 use super::lsblk::{self, BlockDev};
 use super::select::{
-    BootSector, MountSpec, boot_sector, gone_mounts, holds_windows, is_host_efi_partition,
+    BootSector, MAPPER_DIR, MAPPER_PREFIX, MountSpec, backing_device, boot_sector, gone_mounts,
+    holds_windows, is_host_efi_partition, mapper_in,
     is_recovery_partition, locked_place, looped, mount_spec, open_failure,
     migrated_name, protectors, select_locked, select_mountable, unique_dir_name,
 };
 use super::{MOUNT_ROOT, Place, UnlockError};
 use crate::sftp::System;
 
-const MAPPER_DIR: &str = "/dev/mapper/";
-const MAPPER_PREFIX: &str = "mio-bitlk-";
-
 static UNSUPPORTED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+static MOUNTED_SEQ: Mutex<Option<HashMap<PathBuf, String>>> = Mutex::new(None);
+
+fn disk_seq(device: &Path) -> Option<String> {
+    let name = device.file_name()?.to_str()?;
+    let uevent = fs::read_to_string(format!("/sys/class/block/{name}/uevent")).ok()?;
+    uevent
+        .lines()
+        .find_map(|line| line.strip_prefix("DISKSEQ="))
+        .map(str::to_owned)
+}
+
+fn remember_seq(point: &Path, seq: Option<String>) {
+    let mut seqs = MOUNTED_SEQ.lock().unwrap_or_else(|e| e.into_inner());
+    let seqs = seqs.get_or_insert_with(HashMap::new);
+    match seq {
+        Some(seq) => seqs.insert(point.to_path_buf(), seq),
+        None => seqs.remove(point),
+    };
+}
+
+fn same_drive(point: &Path, device: &Path) -> bool {
+    if !device.exists() {
+        return false;
+    }
+    let seqs = MOUNTED_SEQ.lock().unwrap_or_else(|e| e.into_inner());
+    match seqs.as_ref().and_then(|s| s.get(point)) {
+        Some(seq) => disk_seq(device).as_deref() == Some(seq.as_str()),
+        None => true,
+    }
+}
 
 fn unsupported() -> std::sync::MutexGuard<'static, BTreeSet<String>> {
     UNSUPPORTED.lock().unwrap_or_else(|e| e.into_inner())
@@ -159,8 +187,7 @@ fn mapper_of(mount: &Path) -> Option<String> {
         .into_iter()
         .find(|m| Path::new(&m.point) == mount)
         .map(|m| m.source)
-        .and_then(|source| Some(source.strip_prefix(MAPPER_DIR)?.to_owned()))
-        .filter(|name| name.starts_with(MAPPER_PREFIX))
+        .and_then(|source| mapper_in(&source).map(str::to_owned))
 }
 
 pub(super) fn bitlocker_volume(mount: &Path) -> Option<PathBuf> {
@@ -210,6 +237,7 @@ fn unmount(mount: &Path) -> Result<()> {
     if !status.success() {
         bail!("cannot unmount {}", mount.display());
     }
+    remember_seq(mount, None);
     let _ = fs::remove_dir(mount);
     Ok(())
 }
@@ -246,13 +274,17 @@ pub(super) fn close_all() {
 }
 
 fn release_gone() {
-    for point in gone_mounts(&mio_util::mountinfo::read(), Path::exists) {
+    for gone in gone_mounts(&mio_util::mountinfo::read(), same_drive) {
         eprintln!(
             "mio-sources: releasing {}, its drive is gone",
-            point.display()
+            gone.point.display()
         );
-        let _ = Command::new("umount").arg("-l").arg(&point).status();
-        let _ = fs::remove_dir(&point);
+        let _ = Command::new("umount").arg("-l").arg(&gone.point).status();
+        if let Some(mapper) = &gone.mapper {
+            cryptsetup(&["close", "--deferred", mapper]);
+        }
+        remember_seq(&gone.point, None);
+        let _ = fs::remove_dir(&gone.point);
     }
 }
 
@@ -425,6 +457,7 @@ fn mount_readonly(device: &str, dir: &Path, spec: &MountSpec) -> Result<()> {
             .output()
             .context("cannot run mount")?;
         if output.status.success() {
+            remember_seq(dir, backing_device(device).and_then(|d| disk_seq(&d)));
             return Ok(());
         }
         errors.push(format!(

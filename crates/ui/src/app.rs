@@ -95,6 +95,7 @@ pub use self::boot::{ScaleState, run};
 
 const SCAN_DEPTH: usize = 8;
 const HISTORY_LIMIT: usize = 50;
+const PLUG_SETTLE: Duration = Duration::from_millis(1500);
 const OVERLAY_TIMEOUT: Duration = Duration::from_secs(3);
 const TICK: Duration = Duration::from_millis(250);
 const POKE_THROTTLE: Duration = Duration::from_millis(200);
@@ -642,6 +643,7 @@ impl App {
             b.mounting = true;
         }
         if self.files.places_scanning {
+            self.files.places_again = true;
             self.show_screen();
             return;
         }
@@ -695,6 +697,9 @@ impl App {
     fn finish_mount(&mut self, generation: u64, places: Vec<Place>) {
         if self.files.places_gen.is(generation) {
             self.files.places_scanning = false;
+            if std::mem::take(&mut self.files.places_again) {
+                self.drives_changed();
+            }
         }
         self.apply_renamed_mounts();
         self.rescan_if_roots_appeared(&places);
@@ -726,14 +731,31 @@ impl App {
         self.show_screen();
     }
 
+    pub(super) fn drives_changed(&mut self) {
+        self.files
+            .plug_timer
+            .start(TimerMode::SingleShot, PLUG_SETTLE, || {
+                with_app(App::refresh_drives);
+            });
+    }
+
     fn rescan_if_roots_appeared(&mut self, places: &[Place]) {
-        let appeared = self.store.folders().unwrap_or_default().iter().any(|root| {
-            !self.scanned_roots.contains(root)
-                && places
-                    .iter()
-                    .any(|place| !place.locked && root.starts_with(&place.path))
+        let reachable = |root: &Path| {
+            places
+                .iter()
+                .any(|place| !place.locked && root.starts_with(&place.path))
+        };
+        let appeared = self
+            .store
+            .folders()
+            .unwrap_or_default()
+            .iter()
+            .any(|root| !self.scanned_roots.contains(root) && reachable(root));
+        let before = self.files.places_cache.as_deref().unwrap_or_default();
+        let gone = self.scanned_roots.iter().any(|root| {
+            !reachable(root) && before.iter().any(|place| root.starts_with(&place.path))
         });
-        if appeared {
+        if appeared || gone {
             self.start_scan();
         }
     }

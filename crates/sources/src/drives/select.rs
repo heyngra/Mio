@@ -271,12 +271,42 @@ pub(super) fn unique_dir_name(dev: &BlockDev, used: &HashSet<String>) -> String 
     candidate
 }
 
-pub(super) fn gone_mounts(mounts: &[Mount], exists: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
+pub(super) const MAPPER_DIR: &str = "/dev/mapper/";
+pub(super) const MAPPER_PREFIX: &str = "mio-bitlk-";
+
+pub(super) fn mapper_in(source: &str) -> Option<&str> {
+    source
+        .strip_prefix(MAPPER_DIR)
+        .filter(|name| name.starts_with(MAPPER_PREFIX))
+}
+
+pub(super) fn backing_device(source: &str) -> Option<PathBuf> {
+    match mapper_in(source) {
+        Some(mapper) => Some(Path::new("/dev").join(mapper.strip_prefix(MAPPER_PREFIX)?)),
+        None if source.starts_with("/dev/") && !source.starts_with(MAPPER_DIR) => {
+            Some(PathBuf::from(source))
+        }
+        None => None,
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub(super) struct Gone {
+    pub point: PathBuf,
+    pub mapper: Option<String>,
+}
+
+pub(super) fn gone_mounts(mounts: &[Mount], alive: impl Fn(&Path, &Path) -> bool) -> Vec<Gone> {
     mounts
         .iter()
         .filter(|m| Path::new(&m.point).starts_with(MOUNT_ROOT))
-        .filter(|m| m.source.starts_with("/dev/") && !exists(Path::new(&m.source)))
-        .map(|m| PathBuf::from(&m.point))
+        .filter_map(|m| {
+            let device = backing_device(&m.source)?;
+            (!alive(Path::new(&m.point), &device)).then(|| Gone {
+                point: PathBuf::from(&m.point),
+                mapper: mapper_in(&m.source).map(str::to_owned),
+            })
+        })
         .collect()
 }
 
@@ -549,9 +579,45 @@ mod tests {
             ),
             mount("/run/mio/stick", "/dev/sda2"),
         ];
-        let gone = gone_mounts(&mounts, |p| {
+        let gone = gone_mounts(&mounts, |_, p| {
             p != Path::new("/dev/sda5") && p != Path::new("/dev/sda2")
         });
-        assert_eq!(gone, [PathBuf::from("/run/mio/mnt/444_mega")]);
+        assert_eq!(
+            gone,
+            [Gone {
+                point: PathBuf::from("/run/mio/mnt/444_mega"),
+                mapper: None,
+            }]
+        );
+    }
+
+    #[test]
+    fn a_bitlocker_mapper_is_gone_with_its_drive_and_a_replugged_drive_is_not_the_old_one() {
+        let mount = |point: &str, source: &str| Mount {
+            point: point.into(),
+            fstype: "ntfs3".into(),
+            source: source.into(),
+        };
+        let mounts = [
+            mount("/run/mio/mnt/C", "/dev/mapper/mio-bitlk-nvme0n1p3"),
+            mount("/run/mio/mnt/D", "/dev/mapper/other"),
+            mount("/run/mio/mnt/E", "/dev/sdc1"),
+        ];
+        let gone = gone_mounts(&mounts, |point, device| {
+            device != Path::new("/dev/nvme0n1p3") && point != Path::new("/run/mio/mnt/E")
+        });
+        assert_eq!(
+            gone,
+            [
+                Gone {
+                    point: PathBuf::from("/run/mio/mnt/C"),
+                    mapper: Some("mio-bitlk-nvme0n1p3".into()),
+                },
+                Gone {
+                    point: PathBuf::from("/run/mio/mnt/E"),
+                    mapper: None,
+                },
+            ]
+        );
     }
 }

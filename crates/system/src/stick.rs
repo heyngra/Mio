@@ -49,6 +49,32 @@ pub fn is_removal(message: &[u8], names: &[&str]) -> bool {
     removed && block && matches_name
 }
 
+pub fn drive_plugged(message: &[u8]) -> bool {
+    let (mut action, mut block, mut media) = (None, false, false);
+    let mut name = "";
+    for field in message.split(|b| *b == 0) {
+        let Ok(field) = std::str::from_utf8(field) else {
+            continue;
+        };
+        match field.split_once('=') {
+            Some(("ACTION", a)) => action = Some(a),
+            Some(("SUBSYSTEM", "block")) => block = true,
+            Some(("DISK_MEDIA_CHANGE", "1")) => media = true,
+            Some(("DEVNAME", n)) => name = n,
+            _ => {}
+        }
+    }
+    let virtual_device = ["loop", "ram", "zram", "dm-", "nbd"]
+        .iter()
+        .any(|prefix| name.starts_with(prefix));
+    let action = match action {
+        Some("add" | "remove") => true,
+        Some("change") => media,
+        _ => false,
+    };
+    block && action && !name.is_empty() && !virtual_device
+}
+
 #[cfg(target_os = "linux")]
 mod linux {
     use std::fs;
@@ -96,8 +122,12 @@ mod linux {
                 .name("mio-stick-return".into())
                 .spawn(move || {
                     let mut buf = vec![0u8; 8192];
-                    while let Ok(n) = socket.recv(&mut buf) {
-                        let Some(name) = data_partition_added(&buf[..n]) else {
+                    while let Ok(event) = socket.recv_event(&mut buf) {
+                        let name = match event {
+                            Some(n) => data_partition_added(&buf[..n]),
+                            None => listed_data_partition(),
+                        };
+                        let Some(name) = name else {
                             continue;
                         };
                         match Stick::find(&mount) {
@@ -128,13 +158,29 @@ mod linux {
                     let mut buf = vec![0u8; 8192];
                     let mut gone = !stick.is_present();
                     while !gone {
-                        let Ok(n) = socket.recv(&mut buf) else {
+                        let Ok(event) = socket.recv_event(&mut buf) else {
                             break;
                         };
-                        gone = is_removal(&buf[..n], &names) || !stick.is_present();
+                        gone = event.is_some_and(|n| is_removal(&buf[..n], &names))
+                            || !stick.is_present();
                     }
                     if gone {
                         on_removed();
+                    }
+                })?;
+            Ok(())
+        }
+
+        pub fn watch_drives(on_change: impl Fn() + Send + 'static) -> Result<()> {
+            let socket = open_uevents()?;
+            std::thread::Builder::new()
+                .name("mio-drives".into())
+                .spawn(move || {
+                    let mut buf = vec![0u8; 8192];
+                    while let Ok(event) = socket.recv_event(&mut buf) {
+                        if event.is_none_or(|n| drive_plugged(&buf[..n])) {
+                            on_change();
+                        }
                     }
                 })?;
             Ok(())
@@ -158,6 +204,18 @@ mod linux {
                 .arg(&self.mount)
                 .output();
         }
+    }
+
+    fn listed_data_partition() -> Option<String> {
+        std::fs::read_dir("/sys/class/block")
+            .ok()?
+            .flatten()
+            .find_map(|entry| {
+                let uevent = std::fs::read(entry.path().join("uevent")).ok()?;
+                let mut message = b"ACTION=add\0SUBSYSTEM=block\0".to_vec();
+                message.extend(uevent.iter().map(|&b| if b == b'\n' { 0 } else { b }));
+                data_partition_added(&message)
+            })
     }
 
     fn open_uevents() -> Result<Socket> {
@@ -260,6 +318,10 @@ mod other {
             bail!("the data stick only exists on the Mio image")
         }
 
+        pub fn watch_drives(_on_change: impl Fn() + Send + 'static) -> Result<()> {
+            bail!("drive events only exist on Linux")
+        }
+
         pub fn eject(&self) -> Result<()> {
             bail!("the data stick only exists on the Mio image")
         }
@@ -283,6 +345,26 @@ mod tests {
         let removed =
             b"ACTION=remove\0DEVNAME=sdb3\0SUBSYSTEM=block\0DEVTYPE=partition\0PARTNAME=data\0";
         assert_eq!(data_partition_added(removed), None);
+    }
+
+    #[test]
+    fn plugging_or_pulling_a_real_drive_counts_and_loop_devices_do_not() {
+        assert!(drive_plugged(
+            b"ACTION=add\0DEVNAME=sdc\0SUBSYSTEM=block\0DEVTYPE=disk\0"
+        ));
+        assert!(drive_plugged(
+            b"ACTION=remove\0DEVNAME=sdc1\0SUBSYSTEM=block\0DEVTYPE=partition\0"
+        ));
+        assert!(drive_plugged(
+            b"ACTION=change\0DEVNAME=mmcblk0\0SUBSYSTEM=block\0DISK_MEDIA_CHANGE=1\0"
+        ));
+        assert!(!drive_plugged(
+            b"ACTION=change\0DEVNAME=sdc\0SUBSYSTEM=block\0"
+        ));
+        assert!(!drive_plugged(
+            b"ACTION=add\0DEVNAME=loop3\0SUBSYSTEM=block\0"
+        ));
+        assert!(!drive_plugged(b"ACTION=add\0DEVNAME=sdc\0SUBSYSTEM=usb\0"));
     }
 
     #[test]

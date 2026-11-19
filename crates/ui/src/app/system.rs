@@ -167,6 +167,9 @@ impl App {
         {
             eprintln!("mio: cannot watch the boot stick: {e:#}");
         }
+        if let Err(e) = Stick::watch_drives(|| post(App::drives_changed)) {
+            eprintln!("mio: cannot watch for drives: {e:#}");
+        }
         if let Some(stick) = &self.stick
             && let Err(e) = stick.watch_return(|back| post(move |app| app.stick_returned(back)))
         {
