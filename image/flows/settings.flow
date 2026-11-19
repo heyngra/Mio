@@ -4,7 +4,7 @@ tap Settings
 until screen=Settings
 tap 267 132
 until text:Midnight "text:Time zone"
-tap 916 850
+tap "Time zone"
 until screen=Timezone
 type sao
 until "text:Sao Paulo" text:Automatic
@@ -13,43 +13,43 @@ key esc
 until screen=Settings text:Midnight
 tap 267 188
 until "text:When opening an episode"
-tap 916 382
+tap "Up next countdown"
 until "text:15 seconds"
 key esc
 until "!text:15 seconds"
 tap 267 244
 until "text:Keep the release's own styling"
-tap 916 682
+tap "Background"
 until text:Shadow
 key esc
 until !text:Shadow
 tap 267 300
 until "text:Pause when output disconnects" "text:Volume step" "text:Audio evener"
-tap 1361 300
-tap 1361 300
+tap "Pause when output disconnects"
+tap "Pause when output disconnects"
 tap 267 356
 until text:Wired
 tap 267 412
 until "text:Keep for seeking back"
-tap 916 282
+tap "Keep for seeking back"
 until text:20%
 key esc
 until !text:20%
 tap 267 468
 until "text:Add repository"
 tap "Add repository"
-until "text:Type the address"
+until text:Cancel
 key esc
-until "!text:Type the address"
+until !text:Cancel
 tap 267 524
 until "text:Mark watched at"
 tap 267 580
 until "text:Clear cache"
-tap 916 307
+tap "Clear cache"
 expect !modal screen=Settings
 tap 267 636
 until "text:Keyboard layout"
-tap 916 179
+tap "Keyboard layout"
 until screen=Keyboard
 key esc
 until screen=Settings

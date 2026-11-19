@@ -1,7 +1,7 @@
 # Gamepad through the devd virtual pad: sections, back, hint bar, player: cargo x dev run image/flows/gamepad.flow
 expect up screen=Home !modal
 pad down
-until "text:Switch section" "text:Xbox controller"
+until "text:Switch section" "text:Quick settings"
 pad rb rb rb rb rb rb
 until screen=Settings
 until "text:Switch section"
