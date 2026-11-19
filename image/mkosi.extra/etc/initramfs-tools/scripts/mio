@@ -41,7 +41,18 @@ mio_fatal()
 		plymouth display-message --text="$1" 2>/dev/null
 		if key=$(plymouth watch-keystroke 2>/dev/null); then
 			case "$key" in
-			d | D) plymouth quit 2>/dev/null ;;
+			d | D)
+				plymouth quit 2>/dev/null
+				{
+					printf '\033c'
+					dmesg | tail -n 30
+					printf "\nPress any key to restart.\n"
+				} >/dev/tty0 2>/dev/null
+				stty -icanon -echo min 1 </dev/tty0 2>/dev/null
+				dd bs=1 count=1 </dev/tty0 >/dev/null 2>&1
+				reboot -f
+				echo b >/proc/sysrq-trigger
+				;;
 			*)
 				reboot -f
 				echo b >/proc/sysrq-trigger
@@ -102,6 +113,8 @@ mio_squashfs_size()
 
 mio_diagnose()
 {
+	[ -n "$mio_checked" ] && return "$mio_checked"
+	mio_checked=2
 	d_dev="$1"
 	d_bytes="$2"
 	d_want="$3"
@@ -110,17 +123,29 @@ mio_diagnose()
 	if [ "$1" != mio-root-sha256 ]; then
 		mio_say "CHECK: no checksum trailer after the root image: the image on the stick is incomplete or damaged."
 		mio_say "CHECK: re-flash it (Rufus: close and reopen it first, so it re-reads the file size)."
-		return
+		return 2
 	fi
 	d_expected="$2"
 	d_size="$3"
 	mio_say "CHECK: verifying the root image checksum (a few seconds)"
+	mio_message check
 	d_actual=$(head -c "$d_size" "$d_dev" | sha256sum | cut -d' ' -f1)
 	if [ "$d_actual" = "$d_expected" ]; then
 		mio_say "CHECK: the root image on the stick is intact (checksum matches); the failure has another cause."
+		mio_checked=0
 	else
 		mio_say "CHECK: checksum MISMATCH: the root image on the stick is corrupt. Re-flash it, or try another stick."
+		mio_checked=1
 	fi
+	return "$mio_checked"
+}
+
+mio_broken()
+{
+	if mio_diagnose "$dev" "$bytes" "$((((bytes + 1048575) / 1048576) * 1048576))"; then
+		mio_fatal failed "$1"
+	fi
+	mio_fatal damaged "$1"
 }
 
 mountroot()
@@ -131,6 +156,7 @@ mountroot()
 	rootdev=
 	nocopy=0
 	mio_splash=0
+	mio_checked=
 	for x in $(cat /proc/cmdline); do
 		case "$x" in
 		splash) [ -x /bin/plymouth ] || [ -x /usr/bin/plymouth ] || [ -x /sbin/plymouth ] && mio_splash=1 ;;
@@ -208,10 +234,7 @@ mountroot()
 	fi
 	if [ "$mode" = usb ]; then
 		mio_message stick
-		if ! mount -t squashfs -o ro "$dev" "$work/ro"; then
-			mio_diagnose "$dev" "$bytes" "$((((bytes + 1048575) / 1048576) * 1048576))"
-			mio_fatal damaged "mio: cannot mount the root image from $dev"
-		fi
+		mount -t squashfs -o ro "$dev" "$work/ro" || mio_broken "mio: cannot mount the root image from $dev"
 	fi
 	echo "$mode" >"$work/boot-mode"
 	[ -n "$why" ] && echo "$why" >"$work/boot-why"
@@ -219,7 +242,7 @@ mountroot()
 	mount -t tmpfs -o mode=0755 tmpfs "$work/rw" || mio_fatal memory "mio: cannot create the overlay tmpfs"
 	mkdir -p "$work/rw/upper" "$work/rw/work"
 	mount -t overlay overlay -o "lowerdir=$work/ro,upperdir=$work/rw/upper,workdir=$work/rw/work" "${rootmnt}" \
-		|| mio_fatal damaged "mio: cannot mount the root overlay"
+		|| mio_broken "mio: cannot mount the root overlay"
 
 	if [ -d /mio-dev ]; then
 		cp -a /mio-dev/. "${rootmnt}/" && mio_say "development files applied over the root"
