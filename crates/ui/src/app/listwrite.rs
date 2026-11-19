@@ -14,14 +14,9 @@ use crate::screen::{Action, Screen};
 
 const RETRY_FLOOR: u64 = 1;
 const UNSURE_LAST_SECONDS: f64 = 5.0;
-const PLAYED_BEFORE_MARK: f64 = 15.0;
 const UNDO_HOLD: u64 = 20;
 const UNDO_SHOWN_HOLD: u64 = 12;
 const UNDO_TOAST: Duration = Duration::from_secs(10);
-
-pub(super) fn played_needed(duration: f64) -> f64 {
-    PLAYED_BEFORE_MARK.min(duration / 2.0)
-}
 
 #[derive(Debug, Clone)]
 pub(super) struct Ask {
@@ -218,18 +213,7 @@ impl App {
         let Some(playing) = self.live.playing.as_mut() else {
             return;
         };
-        if playing.listed || duration <= 0.0 {
-            return;
-        }
-        let share = f64::from(self.prefs.mark_watched) / 100.0;
-        let ending = mio_core::chapters::ending(&self.view.skips)
-            .map(|c| c.start)
-            .filter(|s| *s > duration * 0.5);
-        let runs = self.player.runs();
-        let need = played_needed(duration);
-        let reached = mio_core::resume::played_to(&runs, duration * share, need)
-            || ending.is_some_and(|start| mio_core::resume::played_to(&runs, start, need));
-        if !reached {
+        if playing.listed || duration <= 0.0 || !playing.earned {
             return;
         }
         if self.prefs.private_mode {

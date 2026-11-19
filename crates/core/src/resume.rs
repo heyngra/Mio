@@ -7,6 +7,8 @@ const SHORT_DURATION: f64 = 120.0;
 const SHORT_WATCHED_FRACTION: f64 = 0.95;
 const REWIND: f64 = 3.0;
 const SAVE_MIN_POSITION: f64 = 5.0;
+const PLAYED_BEFORE_MARK: f64 = 15.0;
+const ENDING_AFTER_SHARE: f64 = 0.5;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Progress {
@@ -32,6 +34,41 @@ pub fn played_to(runs: &[(f64, f64)], mark: f64, need: f64) -> bool {
         .any(|(start, end)| *end >= mark && mark - start >= need)
 }
 
+pub fn played_needed(duration: f64) -> f64 {
+    PLAYED_BEFORE_MARK.min(duration / 2.0)
+}
+
+pub fn watched_mark(duration: f64, percent: u8, ending: Option<f64>) -> f64 {
+    let from = watched_from_at(duration, percent);
+    ending
+        .filter(|start| *start > duration * ENDING_AFTER_SHARE && *start < from)
+        .unwrap_or(from)
+}
+
+pub fn earned_at(runs: &[(f64, f64)], duration: f64, percent: u8, ending: Option<f64>) -> bool {
+    duration > 0.0
+        && played_to(runs, watched_mark(duration, percent, ending), played_needed(duration))
+}
+
+pub fn earned(runs: &[(f64, f64)], duration: f64, ending: Option<f64>) -> bool {
+    earned_at(runs, duration, WATCHED_AT.load(Ordering::Relaxed), ending)
+}
+
+pub fn saved_position_at(position: f64, duration: f64, percent: u8, earned: bool) -> f64 {
+    let from = watched_from_at(duration, percent);
+    if earned {
+        duration
+    } else if position < from {
+        position
+    } else {
+        (from - 1.0).max(0.0)
+    }
+}
+
+pub fn saved_position(position: f64, duration: f64, earned: bool) -> f64 {
+    saved_position_at(position, duration, WATCHED_AT.load(Ordering::Relaxed), earned)
+}
+
 pub fn watched_from(duration: f64) -> f64 {
     watched_from_at(duration, WATCHED_AT.load(Ordering::Relaxed))
 }
@@ -40,7 +77,7 @@ pub fn watched_from_at(duration: f64, percent: u8) -> f64 {
     if duration < SHORT_DURATION {
         duration * SHORT_WATCHED_FRACTION
     } else {
-        (duration * f64::from(percent) / 100.0).min(duration - WATCHED_REMAINING)
+        (duration * f64::from(percent) / 100.0).min((duration - WATCHED_REMAINING).next_up())
     }
 }
 
@@ -59,12 +96,7 @@ pub fn classify_at(progress: Option<Progress>, percent: u8) -> ResumeState {
     {
         return ResumeState::Unwatched;
     }
-    let watched = if duration < SHORT_DURATION {
-        position >= duration * SHORT_WATCHED_FRACTION
-    } else {
-        position >= duration * f64::from(percent) / 100.0 || duration - position < WATCHED_REMAINING
-    };
-    if watched {
+    if position >= watched_from_at(duration, percent) {
         ResumeState::Watched
     } else {
         ResumeState::InProgress { position }
@@ -104,6 +136,47 @@ mod tests {
         assert!(!played_to(&[(1150.0, 1440.0)], 1150.0, 15.0));
         assert!(played_to(&[(1130.0, 1151.0)], 1150.0, 15.0));
         assert!(!played_to(&[(1140.0, 1151.0)], 1150.0, 15.0));
+    }
+
+    #[test]
+    fn the_list_and_continue_agree_on_every_played_run() {
+        let duration = 1440.0;
+        let ending = Some(1290.0);
+        for percent in [50u8, 70, 80, 90, 99, 100] {
+            for (start, end) in [
+                (0.0, 600.0),
+                (0.0, 1289.0),
+                (0.0, 1300.0),
+                (1280.0, 1300.0),
+                (1285.0, 1300.0),
+                (0.0, 1100.0),
+                (0.0, 1160.0),
+                (0.0, 1390.0),
+                (1370.0, 1440.0),
+                (1435.0, 1440.0),
+            ] {
+                let runs = [(start, end)];
+                for ending in [None, ending, Some(500.0)] {
+                    let listed = earned_at(&runs, duration, percent, ending);
+                    let saved = saved_position_at(end, duration, percent, listed);
+                    let shown = classify_at(p(saved, duration), percent) == ResumeState::Watched;
+                    assert_eq!(listed, shown, "{percent}% {start}-{end} {ending:?}");
+                    if listed {
+                        for later in [50u8, 80, 100] {
+                            let still = classify_at(p(saved, duration), later);
+                            assert_eq!(still, ResumeState::Watched, "raised to {later}%");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_ending_before_half_or_after_the_mark_does_not_move_it() {
+        assert_eq!(watched_mark(1440.0, 80, Some(600.0)), watched_from_at(1440.0, 80));
+        assert_eq!(watched_mark(1440.0, 80, Some(1300.0)), watched_from_at(1440.0, 80));
+        assert_eq!(watched_mark(1440.0, 90, Some(1200.0)), 1200.0);
     }
 
     #[test]

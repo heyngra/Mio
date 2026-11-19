@@ -342,17 +342,11 @@ impl App {
             self.player.position().unwrap_or(0.0)
         };
         playing.last_save = Instant::now();
-        let from = mio_core::resume::watched_from(duration);
         if !playing.earned {
-            let runs = self.player.runs();
-            playing.earned =
-                mio_core::resume::played_to(&runs, from, super::listwrite::played_needed(duration));
+            let ending = mio_core::chapters::ending(&self.view.skips).map(|c| c.start);
+            playing.earned = mio_core::resume::earned(&self.player.runs(), duration, ending);
         }
-        let position = if playing.earned || position < from {
-            position
-        } else {
-            (from - 1.0).max(0.0)
-        };
+        let position = mio_core::resume::saved_position(position, duration, playing.earned);
         let progress = Progress { position, duration };
         if !worth_saving(progress) {
             return;
