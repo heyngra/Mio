@@ -1885,6 +1885,13 @@ impl App {
         }
     }
 
+    fn before_sleep(&mut self) {
+        self.save_progress(false);
+        self.prefs.save(&*self.store);
+        self.save_sound();
+        self.flush_store();
+    }
+
     fn shutdown(&mut self) {
         self.save_progress(false);
         self.save_prefs();

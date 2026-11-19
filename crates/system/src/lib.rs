@@ -26,4 +26,4 @@ pub use keyboard::{LAYOUTS, Layout, current_layout, request_layout};
 #[cfg(target_os = "linux")]
 pub use net::RouteWatcher;
 pub use net::{routed, wired_present, wired_up};
-pub use power::{Power, power, watch_resume};
+pub use power::{Power, SleepLock, power, watch_sleep};
