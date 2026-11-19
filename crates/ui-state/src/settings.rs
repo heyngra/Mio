@@ -533,6 +533,7 @@ mod tests {
             smoothing: crate::prefs::Smoothing::Smooth,
             skip_filler: true,
             dim_filler: true,
+            mal_adult: false,
             hidden: vec![("frieren".into(), "Frieren".into())],
             countdown: None,
             thumbs_on_low_battery: true,
@@ -692,13 +693,14 @@ mod tests {
                 "Lists and scores from",
                 "Mark watched at",
                 "Private mode",
+                "MyAnimeList adult entries",
                 "New episode notifications"
             ]
         );
         assert_eq!(page.groups[0].rows[0].value, "AniList");
         assert_eq!(page.groups[0].rows[1].value, "80%");
         let ids: Vec<usize> = page.groups[0].rows.iter().map(|r| r.id).collect();
-        assert_eq!(ids, [2, 3, 4, 5]);
+        assert_eq!(ids, [2, 3, 4, 5, 6]);
         assert_eq!(
             state.activate(0, &mut prefs),
             Some(Outcome::Action(Action::AccountButton(0)))
@@ -719,6 +721,10 @@ mod tests {
         state.activate(4, &mut prefs);
         assert!(prefs.private_mode);
         state.activate(5, &mut prefs);
+        assert!(!prefs.mal_adult);
+        state.adjust(5, 1, &mut prefs);
+        assert!(prefs.mal_adult);
+        state.activate(6, &mut prefs);
         assert!(!prefs.episode_alerts);
     }
 

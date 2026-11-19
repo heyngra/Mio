@@ -135,6 +135,7 @@ pub enum Item {
     SyncPrimary,
     MarkWatched,
     PrivateMode,
+    MalAdult,
     EpisodeAlerts,
     DefaultSpeed,
     AutoSkip,

@@ -638,6 +638,12 @@ impl App {
     pub(super) fn save_prefs(&mut self) {
         mio_core::resume::set_watched_percent(self.prefs.mark_watched);
         self.prefs.save(&*self.store);
+        let adult = self.prefs.mal_adult;
+        if self.accounts.mal_adult.replace(adult) != Some(adult)
+            && self.accounts.list.primary == Some(mio_accounts::Provider::Mal)
+        {
+            self.lists_touched();
+        }
         self.save_sound();
         self.sync_previews_power();
         self.sync_status();

@@ -45,6 +45,7 @@ pub(super) struct AccountsState {
     pub(super) favourite_tapped: HashSet<i64>,
     pub(super) menu: Option<super::listui::MenuState>,
     pub(super) edit: Option<super::editui::EditState>,
+    pub(super) mal_adult: Option<bool>,
 }
 
 struct Run {
@@ -550,10 +551,14 @@ impl App {
     }
 
     pub(super) fn show_adult(&self) -> bool {
-        self.accounts
-            .list
-            .get(Provider::Anilist)
-            .is_none_or(|a| a.profile.show_adult == Some(true))
+        match self.accounts.list.primary {
+            Some(Provider::Mal) => self.prefs.mal_adult,
+            _ => self
+                .accounts
+                .list
+                .get(Provider::Anilist)
+                .is_none_or(|a| a.profile.show_adult == Some(true)),
+        }
     }
 
     pub(super) fn refresh_library_list(&mut self) {

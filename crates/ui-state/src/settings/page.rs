@@ -213,6 +213,7 @@ pub(super) fn groups_of(
                     Item::SyncPrimary,
                     Item::MarkWatched,
                     Item::PrivateMode,
+                    Item::MalAdult,
                     Item::EpisodeAlerts,
                 ],
             ),
@@ -791,6 +792,12 @@ impl SettingsState {
                 icon: "eye-off",
                 title: "Private mode".into(),
                 switch: Some(view.prefs.private_mode),
+                ..row
+            },
+            Item::MalAdult => PageRow {
+                icon: "eye",
+                title: "MyAnimeList adult entries".into(),
+                switch: Some(view.prefs.mal_adult),
                 ..row
             },
             Item::EpisodeAlerts => PageRow {
