@@ -185,6 +185,9 @@ impl Daemon {
                 respond_json(w, 200, &json!({ "faults": list, "kinds": KINDS }))
             }
             "DELETE" => {
+                if req.param("kind").is_none() {
+                    self.release_pad();
+                }
                 let errors = self.undo(req.param("kind"));
                 if errors.is_empty() {
                     respond_json(w, 200, &json!({ "cleared": true }))

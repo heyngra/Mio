@@ -145,10 +145,20 @@ impl Daemon {
     fn input(&self, body: &Value) -> Result<usize, String> {
         let steps = body["steps"].as_array().ok_or("expected {steps: [...]}")?;
         for (i, step) in steps.iter().enumerate() {
-            self.step(step)
-                .map_err(|e| format!("step {}: {e}", i + 1))?;
+            if let Err(e) = self.step(step) {
+                self.release_pad();
+                return Err(format!("step {}: {e}", i + 1));
+            }
         }
         Ok(steps.len())
+    }
+
+    pub(crate) fn release_pad(&self) {
+        if let Some(d) = self.input.lock().unwrap().as_mut()
+            && let Err(e) = d.release_pad()
+        {
+            eprintln!("devd: cannot let go of the held pad buttons: {e}");
+        }
     }
 
     fn step(&self, step: &Value) -> Result<(), String> {
@@ -158,6 +168,10 @@ impl Daemon {
                 Ok(_) => Ok(()),
                 Err(e) => Err(e.into()),
             };
+        }
+        if step["release"].as_bool() == Some(true) {
+            self.release_pad();
+            return Ok(());
         }
         if let Some(wait) = step["wait"].as_u64() {
             sleep(Duration::from_millis(wait.min(60_000)));
@@ -187,13 +201,22 @@ impl Daemon {
                 .map_err(io);
         }
         if let Some(name) = step["pad"].as_str() {
+            let (name, down, up) = match (name.strip_suffix('+'), name.strip_suffix('-')) {
+                (Some(n), _) => (n, true, false),
+                (_, Some(n)) => (n, false, true),
+                _ => (name, true, true),
+            };
             let code = pad_code(name).ok_or(format!("unknown pad button {name}"))?;
             return self
                 .devices(|d| {
-                    d.pad(code, true)?;
-                    sleep(Duration::from_millis(40));
-                    d.pad(code, false)?;
-                    sleep(Duration::from_millis(60));
+                    if down {
+                        d.pad(code, true)?;
+                        sleep(Duration::from_millis(40));
+                    }
+                    if up {
+                        d.pad(code, false)?;
+                        sleep(Duration::from_millis(60));
+                    }
                     Ok(())
                 })
                 .map_err(io);

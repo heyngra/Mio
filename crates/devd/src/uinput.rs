@@ -166,6 +166,7 @@ pub struct Devices {
     width: i32,
     height: i32,
     tracking: i32,
+    held: Vec<u16>,
 }
 
 impl Devices {
@@ -222,6 +223,7 @@ impl Devices {
             width,
             height,
             tracking: 0,
+            held: Vec::new(),
         })
     }
 
@@ -240,7 +242,19 @@ impl Devices {
         }
         let pad = self.pad.as_mut().expect("created above");
         pad.emit(EV_KEY, code, i32::from(down))?;
-        pad.sync()
+        pad.sync()?;
+        self.held.retain(|c| *c != code);
+        if down {
+            self.held.push(code);
+        }
+        Ok(())
+    }
+
+    pub fn release_pad(&mut self) -> io::Result<()> {
+        for code in std::mem::take(&mut self.held) {
+            self.pad(code, false)?;
+        }
+        Ok(())
     }
 
     fn scale(&self, x: f64, y: f64) -> (i32, i32) {

@@ -91,7 +91,7 @@ pub const COMMANDS: &[Command] = &[
     ),
     steer(
         "pad BUTTON...",
-        "virtual gamepad: a b x y lb rb lt rt start select up down left right",
+        "virtual gamepad: a b x y lb rb lt rt start select up down left right; a+ holds a, a- lets it go",
     ),
     steer("type TEXT", "typed through the app, any layout"),
     steer(

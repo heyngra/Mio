@@ -361,6 +361,10 @@ fn report_failure(ctx: &Ctx, name: &str) {
     let Ok(s) = session(ctx.host.clone(), 20) else {
         return;
     };
+    let release = serde_json::json!({ "steps": [{ "release": true }] }).to_string();
+    if let Err(e) = s.send_json("POST", "/input", &release) {
+        eprintln!("dev: cannot let go of held pad buttons: {e}");
+    }
     if let Ok(state) = json_of(&s, "/state") {
         eprintln!("dev: state at the failure: {}", summary(&state));
     }
