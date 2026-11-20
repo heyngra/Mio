@@ -19,13 +19,49 @@ const DEVICE: &str = "org.bluez.Device1";
 const BATTERY: &str = "org.bluez.Battery1";
 const AGENT_PATH: &str = "/mio/agent";
 
-static PAIRING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static PAIRING: Mutex<Option<String>> = Mutex::new(None);
+static ANSWER: Mutex<Answer> = Mutex::new(Answer::Idle);
+const ENTRY_WAIT: Duration = Duration::from_secs(55);
 
-fn only_while_pairing() -> Result<(), AgentError> {
-    if PAIRING.load(std::sync::atomic::Ordering::Relaxed) {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Answer {
+    Idle,
+    Waiting,
+    Given(u32),
+    Refused,
+}
+
+fn answer() -> std::sync::MutexGuard<'static, Answer> {
+    ANSWER.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+pub(super) fn answer_passkey(passkey: Option<u32>) {
+    let mut answer = answer();
+    if *answer == Answer::Waiting {
+        *answer = passkey.filter(|p| *p <= 999_999).map_or(Answer::Refused, Answer::Given);
+    }
+}
+
+fn pairing_with(address: Option<String>) {
+    *PAIRING.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = address;
+}
+
+fn pairing(device: &OwnedObjectPath) -> bool {
+    let Some(address) = address_of(device.as_str()) else {
+        return false;
+    };
+    PAIRING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .as_deref()
+        .is_some_and(|a| a.eq_ignore_ascii_case(&address))
+}
+
+fn only_while_pairing(device: &OwnedObjectPath) -> Result<(), AgentError> {
+    if pairing(device) {
         Ok(())
     } else {
-        Err(AgentError::Rejected("not pairing".into()))
+        Err(AgentError::Rejected("not pairing this device".into()))
     }
 }
 
@@ -87,7 +123,7 @@ impl Agent {
     fn release(&self) {}
 
     fn request_pin_code(&self, device: OwnedObjectPath) -> Result<String, AgentError> {
-        only_while_pairing()?;
+        only_while_pairing(&device)?;
         let keyboard = address_of(device.as_str()).is_some_and(|a| self.keyboard(&a));
         let pin = pin_for(keyboard, random());
         if keyboard {
@@ -97,17 +133,40 @@ impl Agent {
     }
 
     fn display_pin_code(&self, device: OwnedObjectPath, pincode: String) -> Result<(), AgentError> {
-        only_while_pairing()?;
+        only_while_pairing(&device)?;
         self.show(&device, pincode, None);
         Ok(())
     }
 
-    fn request_passkey(&self, _device: OwnedObjectPath) -> Result<u32, AgentError> {
-        Err(AgentError::Rejected("no input".into()))
+    async fn request_passkey(&self, device: OwnedObjectPath) -> Result<u32, AgentError> {
+        only_while_pairing(&device)?;
+        let address = address_of(device.as_str()).ok_or(AgentError::Rejected("unknown".into()))?;
+        *answer() = Answer::Waiting;
+        (self.on_event)(Event::PasskeyAsked(address));
+        let started = Instant::now();
+        loop {
+            let now = *answer();
+            match now {
+                Answer::Given(passkey) => {
+                    *answer() = Answer::Idle;
+                    return Ok(passkey);
+                }
+                Answer::Refused | Answer::Idle => break,
+                Answer::Waiting if started.elapsed() > ENTRY_WAIT || !pairing(&device) => {
+                    break;
+                }
+                Answer::Waiting => {
+                    async_io::Timer::after(Duration::from_millis(100)).await;
+                }
+            }
+        }
+        *answer() = Answer::Idle;
+        (self.on_event)(Event::PasskeyDone);
+        Err(AgentError::Rejected("no passkey".into()))
     }
 
     fn display_passkey(&self, device: OwnedObjectPath, passkey: u32, entered: u16) {
-        if only_while_pairing().is_ok() {
+        if pairing(&device) {
             self.show(&device, format!("{passkey:06}"), Some(entered));
         }
     }
@@ -117,18 +176,24 @@ impl Agent {
         _device: OwnedObjectPath,
         _passkey: u32,
     ) -> Result<(), AgentError> {
-        only_while_pairing()
+        Err(AgentError::Rejected("numbers are not compared".into()))
     }
 
-    fn request_authorization(&self, _device: OwnedObjectPath) -> Result<(), AgentError> {
-        only_while_pairing()
+    fn request_authorization(&self, device: OwnedObjectPath) -> Result<(), AgentError> {
+        only_while_pairing(&device)
     }
 
-    fn authorize_service(&self, _device: OwnedObjectPath, _uuid: String) -> Result<(), AgentError> {
-        only_while_pairing()
+    fn authorize_service(&self, device: OwnedObjectPath, _uuid: String) -> Result<(), AgentError> {
+        only_while_pairing(&device)
     }
 
     fn cancel(&self) {
+        {
+            let mut answer = answer();
+            if *answer == Answer::Waiting {
+                *answer = Answer::Refused;
+            }
+        }
         (self.on_event)(Event::PasskeyDone);
     }
 }
@@ -285,7 +350,10 @@ fn register_agent(conn: &Connection, cancel: &Cancel) {
                     eprintln!("mio: bluetooth: agent registered");
                     Some(())
                 }
-                Err(e) if e.to_string().contains("AlreadyExists") => Some(()),
+                Err(e) if e.to_string().contains("AlreadyExists") => {
+                    let _: zbus::Result<()> = manager.call("RequestDefaultAgent", &(&path,));
+                    Some(())
+                }
                 Err(e) => {
                     eprintln!("mio: bluetooth: cannot register the agent yet: {e}");
                     None
@@ -451,7 +519,7 @@ impl Handle {
                 return;
             };
             register_agent(&h.conn, &h.cancel);
-            PAIRING.store(true, std::sync::atomic::Ordering::Relaxed);
+            pairing_with(Some(address.clone()));
             let paired = d.call::<_, _, ()>("Pair", &());
             let paired = match paired {
                 Ok(()) => Ok(()),
@@ -461,7 +529,7 @@ impl Handle {
             if paired.is_ok() {
                 let _ = d.set_property("Trusted", true);
             }
-            PAIRING.store(false, std::sync::atomic::Ordering::Relaxed);
+            pairing_with(None);
             if let Err(e) = paired {
                 eprintln!("mio: bluetooth: pairing {address} failed: {e}");
                 (h.on_event)(Event::PairFailed(address));
@@ -521,5 +589,23 @@ impl Handle {
                 eprintln!("mio: bluetooth: cannot forget {address}: {e}");
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_agent_answers_only_for_the_device_being_paired() {
+        let path = |p: &str| OwnedObjectPath::try_from(p).unwrap();
+        let pad = path("/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF");
+        let other = path("/org/bluez/hci0/dev_11_22_33_44_55_66");
+        assert!(!pairing(&pad));
+        pairing_with(Some("aa:bb:cc:dd:ee:ff".into()));
+        assert!(pairing(&pad));
+        assert!(!pairing(&other));
+        pairing_with(None);
+        assert!(!pairing(&pad));
     }
 }

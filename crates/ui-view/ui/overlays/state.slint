@@ -134,6 +134,14 @@ export global Overlay {
     callback unlock-remember-chip();
     callback unlock-cancel();
     callback unlock-submit();
+    in property <string> btkey-title;
+    in property <string> btkey-detail;
+    in property <string> btkey-digits;
+    in property <bool> btkey-ready;
+    in property <bool> btkey-osk;
+    callback btkey-tapped();
+    callback btkey-cancel();
+    callback btkey-submit();
 
     in property <string> files-name;
     in property <string> files-summary;

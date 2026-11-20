@@ -88,6 +88,7 @@ impl App {
             OverlayKind::NetworkShare => return self.share_field(),
             OverlayKind::WifiEnterprise => return self.eap_field(),
             OverlayKind::UnlockDrive => return self.unlock_field(),
+            OverlayKind::BtPasskey => return self.bt_entry_field(),
             _ => return None,
         }
         let query = &self.search.query;

@@ -322,6 +322,7 @@ impl App {
         match self.sheet() {
             OverlayKind::NetworkShare => self.share_pad_osk(),
             OverlayKind::WifiEnterprise => self.eap_pad_osk(),
+            OverlayKind::BtPasskey => self.bt_entry_pad_osk(),
             OverlayKind::AddTorrent => self.torrent_pad_osk(),
             OverlayKind::Repository => self.extension_pad_osk(),
             _ => false,

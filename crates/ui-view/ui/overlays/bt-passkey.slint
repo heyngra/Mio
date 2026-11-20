@@ -1,0 +1,138 @@
+import { Theme } from "../theme.slint";
+import { DialogCard } from "../components/dialog.slint";
+import { Button } from "../components/button.slint";
+import { Icon } from "../components/icon.slint";
+import { Icons } from "../icons.slint";
+
+export component BtPasskeyModal inherits Rectangle {
+    in property <string> title;
+    in property <string> detail;
+    in property <string> digits;
+    in property <bool> ready;
+    in property <bool> osk;
+    in property <int> focused: -1;
+    callback field-tapped();
+    callback cancel();
+    callback submit();
+
+    private property <length> pad: 32px;
+    private property <length> field-y: 128px;
+    private property <length> buttons-y: root.field-y + 56px + 28px;
+    private property <length> card-h: root.buttons-y + 52px + root.pad;
+    private property <length> centered: (root.height - root.card-h) / 2;
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: Theme.scrim;
+        TouchArea { }
+    }
+    DialogCard {
+        x: (parent.width - self.width) / 2;
+        y: root.osk ? Theme.above-osk(root.height, root.card-h, root.card-h) : root.centered;
+        width: 560px;
+        height: root.card-h;
+        TouchArea { }
+        Text {
+            x: root.pad;
+            y: root.pad;
+            width: parent.width - 2 * root.pad;
+            height: 32.4px;
+            text: root.title;
+            color: Theme.text;
+            font-size: 24px;
+            font-weight: 700;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            x: root.pad;
+            y: root.pad + 40px;
+            width: parent.width - 2 * root.pad;
+            height: 24px;
+            text: root.detail;
+            color: Theme.dim;
+            font-size: Theme.font;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        box := Rectangle {
+            x: root.pad;
+            y: root.field-y;
+            width: parent.width - 2 * root.pad;
+            height: 56px;
+            border-radius: 12px;
+            background: root.focused == 0 ? Theme.surface : Theme.surface-2;
+            border-width: root.focused == 0 ? 2px : 1px;
+            border-color: root.focused == 0 ? Theme.accent : Theme.line;
+            private property <length> lead: 18px + 20px + 12px;
+            Icon {
+                x: 18px;
+                y: (parent.height - self.height) / 2;
+                source: Icons.keyboard;
+                tint: Theme.dim;
+                size: 20px;
+            }
+            count := Text {
+                x: parent.width - self.width - 18px;
+                width: self.preferred-width;
+                height: parent.height;
+                text: root.digits.character-count + " / 6";
+                color: Theme.dim;
+                font-size: Theme.font-small;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            value := Text {
+                x: box.lead;
+                width: count.x - box.lead - 12px;
+                height: parent.height;
+                text: root.digits != "" ? root.digits : @tr("Passkey");
+                color: root.digits != "" ? Theme.text : Theme.faint;
+                font-size: 22px;
+                font-weight: 600;
+                letter-spacing: root.digits != "" ? 6px : 0px;
+                vertical-alignment: center;
+            }
+            if root.focused == 0: Rectangle {
+                x: box.lead + (root.digits != "" ? min(value.preferred-width, value.width) : 0px);
+                y: (parent.height - self.height) / 2;
+                width: 2px;
+                height: 24px;
+                background: Theme.accent;
+            }
+            TouchArea {
+                clicked => {
+                    root.field-tapped();
+                }
+            }
+        }
+        HorizontalLayout {
+            x: root.pad;
+            y: root.buttons-y;
+            width: parent.width - 2 * root.pad;
+            height: 52px;
+            spacing: 12px;
+            alignment: end;
+            Button {
+                text: @tr("Cancel");
+                kind: "ghost";
+                focused: root.focused == 1;
+                clicked => {
+                    root.cancel();
+                }
+            }
+            Button {
+                text: @tr("Pair");
+                kind: "primary";
+                enabled: root.ready;
+                focused: root.focused == 2;
+                clicked => {
+                    root.submit();
+                }
+            }
+        }
+    }
+}

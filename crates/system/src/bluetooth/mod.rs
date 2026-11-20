@@ -176,6 +176,7 @@ pub enum Event {
         code: String,
         typed: Option<u16>,
     },
+    PasskeyAsked(String),
     PasskeyDone,
 }
 
@@ -223,6 +224,13 @@ impl Bluetooth {
         self.inner.pair(address.to_owned());
         #[cfg(not(target_os = "linux"))]
         let _ = address;
+    }
+
+    pub fn answer_passkey(&self, passkey: Option<u32>) {
+        #[cfg(target_os = "linux")]
+        bluez::answer_passkey(passkey);
+        #[cfg(not(target_os = "linux"))]
+        let _ = passkey;
     }
 
     pub fn cancel_pairing(&self, address: &str) {

@@ -37,6 +37,7 @@ import { AddRepositoryModal } from "overlays/add-repository.slint";
 import { NetworkShareModal } from "overlays/network-share.slint";
 import { WifiEnterpriseModal } from "overlays/wifi-enterprise.slint";
 import { UnlockDriveModal } from "overlays/unlock-drive.slint";
+import { BtPasskeyModal } from "overlays/bt-passkey.slint";
 import { TorrentPicker } from "overlays/torrent-picker.slint";
 import { TorrentFilesModal } from "overlays/torrent-files.slint";
 import { SignInDialog } from "overlays/sign-in.slint";
@@ -103,7 +104,7 @@ export component AppWindow inherits Window {
     in property <string> osk-layout: "us";
     private property <bool> hints-shown: Pad.active && Pad.hints.length > 0;
     private property <bool> layered: root.modal-open || Overlay.open != OverlayKind.none || CardMenu.open || Picker.open || Notes.open || LibraryMenu.open || StatusFacet.open || EditSheet.open || ListMenu.open || FixMatch.open;
-    out property <bool> sheet-keyboard: FixMatch.open ? FixMatch.osk : EditSheet.open ? EditSheet.osk : (Overlay.open == OverlayKind.add-torrent && Overlay.link-osk) || (Overlay.open == OverlayKind.repository && Overlay.repo-osk) || (Overlay.open == OverlayKind.network-share && Overlay.share-osk && !Overlay.share-trust) || (Overlay.open == OverlayKind.wifi-enterprise && Overlay.eap-osk) || (Overlay.open == OverlayKind.unlock-drive && Overlay.unlock-osk);
+    out property <bool> sheet-keyboard: FixMatch.open ? FixMatch.osk : EditSheet.open ? EditSheet.osk : (Overlay.open == OverlayKind.add-torrent && Overlay.link-osk) || (Overlay.open == OverlayKind.repository && Overlay.repo-osk) || (Overlay.open == OverlayKind.network-share && Overlay.share-osk && !Overlay.share-trust) || (Overlay.open == OverlayKind.wifi-enterprise && Overlay.eap-osk) || (Overlay.open == OverlayKind.unlock-drive && Overlay.unlock-osk) || (Overlay.open == OverlayKind.bt-passkey && Overlay.btkey-osk);
 
     callback key(string, bool, bool) -> bool;
     callback row-clicked(int);
@@ -874,6 +875,25 @@ export component AppWindow inherits Window {
                     Overlay.unlock-submit();
                 }
             }
+            if Overlay.open == OverlayKind.bt-passkey: BtPasskeyModal {
+                width: parent.width;
+                height: parent.height;
+                title: Overlay.btkey-title;
+                detail: Overlay.btkey-detail;
+                digits: Overlay.btkey-digits;
+                ready: Overlay.btkey-ready;
+                osk: Overlay.btkey-osk;
+                focused: Overlay.focused;
+                field-tapped => {
+                    Overlay.btkey-tapped();
+                }
+                cancel => {
+                    Overlay.btkey-cancel();
+                }
+                submit => {
+                    Overlay.btkey-submit();
+                }
+            }
             if Overlay.open == OverlayKind.torrent-files: TorrentFilesModal {
                 width: parent.width;
                 height: parent.height;
@@ -1001,7 +1021,7 @@ export component AppWindow inherits Window {
                 height: parent.height;
             }
             if root.sheet-keyboard: Osk {
-                go-label: FixMatch.open || EditSheet.open ? @tr("Done") : Overlay.open == OverlayKind.repository ? Overlay.repo-action : Overlay.open == OverlayKind.network-share || Overlay.open == OverlayKind.wifi-enterprise ? @tr("Connect") : Overlay.open == OverlayKind.unlock-drive ? @tr("Unlock") : @tr("Done");
+                go-label: FixMatch.open || EditSheet.open ? @tr("Done") : Overlay.open == OverlayKind.repository ? Overlay.repo-action : Overlay.open == OverlayKind.network-share || Overlay.open == OverlayKind.wifi-enterprise ? @tr("Connect") : Overlay.open == OverlayKind.unlock-drive ? @tr("Unlock") : Overlay.open == OverlayKind.bt-passkey ? @tr("Pair") : @tr("Done");
                 layout: root.osk-layout;
                 y: parent.height - self.height;
                 width: parent.width;

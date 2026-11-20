@@ -3846,6 +3846,7 @@ name = "mio-system"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "async-io",
  "base64",
  "libc",
  "mio-helper",

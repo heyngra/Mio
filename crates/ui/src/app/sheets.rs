@@ -77,6 +77,9 @@ impl App {
         if self.sheet() == OverlayKind::UnlockDrive {
             self.unlock_form_closed();
         }
+        if self.sheet() == OverlayKind::BtPasskey {
+            self.bt_entry_closed();
+        }
         if let Some(ui) = self.ui() {
             ui.global::<Overlay>().set_open(OverlayKind::None);
         }
@@ -90,6 +93,7 @@ impl App {
             OverlayKind::NetworkShare => self.share_osk_typed(text),
             OverlayKind::WifiEnterprise => self.eap_osk_typed(text),
             OverlayKind::UnlockDrive => self.unlock_osk_typed(text),
+            OverlayKind::BtPasskey => self.bt_entry_osk_typed(text),
             _ => {}
         }
     }
@@ -101,6 +105,7 @@ impl App {
             OverlayKind::NetworkShare => self.share_osk_close(),
             OverlayKind::WifiEnterprise => self.eap_osk_close(),
             OverlayKind::UnlockDrive => self.unlock_osk_close(),
+            OverlayKind::BtPasskey => self.bt_entry_osk_close(),
             _ => {}
         }
     }
@@ -177,6 +182,7 @@ impl App {
                 .get(self.modals.sheet_focus)
                 .copied()
                 .unwrap_or(-1),
+            OverlayKind::BtPasskey => self.bt_entry_focus(),
             _ => -1,
         }
     }
@@ -368,6 +374,9 @@ impl App {
         }
         if open == OverlayKind::UnlockDrive {
             return self.input_unlock_form(input);
+        }
+        if open == OverlayKind::BtPasskey {
+            return self.input_bt_entry(input);
         }
         if open == OverlayKind::Find {
             return self.input_find(input);

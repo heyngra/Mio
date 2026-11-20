@@ -1,3 +1,5 @@
+pub(super) mod entry;
+
 use std::collections::HashMap;
 
 use mio_system::bluetooth::{self, Bluetooth, Device, DeviceKind, Event, Scan, Snapshot};
@@ -28,6 +30,7 @@ pub(super) struct BtState {
     buttons: HashMap<String, DeviceButtons>,
     firmware_missing: Option<String>,
     passkey_for: Option<String>,
+    entry: entry::Entry,
 }
 
 const PASSKEY: &str = "bt-passkey";
@@ -154,9 +157,14 @@ impl App {
             }
             Event::Paired(_) => {
                 self.close_passkey();
+                self.close_bt_entry();
                 self.save_bt_keys();
             }
-            Event::PairFailed(_) | Event::PasskeyDone => self.close_passkey(),
+            Event::PairFailed(_) | Event::PasskeyDone => {
+                self.close_passkey();
+                self.close_bt_entry();
+            }
+            Event::PasskeyAsked(address) => self.passkey_asked(address),
             Event::ConnectFailed(_) => {}
             Event::Passkey {
                 address,

@@ -45,6 +45,7 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
     sharesui::wire(ui);
     eapui::wire(ui);
     bitlockerui::wire(ui);
+    super::bluetooth::entry::wire(ui);
     sheets::wire(ui);
     picker::wire(ui);
     releases::wire(ui);
