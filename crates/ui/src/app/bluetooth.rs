@@ -1,7 +1,6 @@
 use std::collections::HashMap;
-use std::path::Path;
 
-use mio_system::bluetooth::{self, Bluetooth, Device, DeviceKind, Event, KEYS_DIR, Scan, Snapshot};
+use mio_system::bluetooth::{self, Bluetooth, Device, DeviceKind, Event, Scan, Snapshot};
 use mio_system::keys::KeySource;
 
 use super::picker::Pick;
@@ -64,31 +63,6 @@ fn link_key(info: &str) -> &str {
     ""
 }
 
-fn restore_keys(saved: Vec<(String, String)>) -> bool {
-    let mut wrote = false;
-    for (name, info) in saved {
-        let Some((adapter, device)) = bluetooth::key_parts(&name) else {
-            continue;
-        };
-        let dir = Path::new(KEYS_DIR).join(adapter).join(device);
-        if dir.join("info").exists() {
-            continue;
-        }
-        if std::fs::create_dir_all(&dir).is_ok() && std::fs::write(dir.join("info"), info).is_ok() {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions(
-                    dir.join("info"),
-                    std::fs::Permissions::from_mode(0o600),
-                );
-            }
-            wrote = true;
-        }
-    }
-    wrote
-}
-
 impl App {
     pub(super) fn init_bluetooth(&mut self) {
         self.btstate.buttons = buttons::load(&*self.store);
@@ -107,10 +81,7 @@ impl App {
             .map(|(k, v)| (k.clone(), link_key(v).to_owned()))
             .collect();
         std::thread::spawn(move || {
-            if restore_keys(saved) {
-                let _ = std::process::Command::new("systemctl")
-                    .args(["restart", "bluetooth.service"])
-                    .status();
+            if bluetooth::restore_keys(saved) {
                 bluetooth::wait_ready(
                     &mio_system::Cancel::new(),
                     std::time::Duration::from_millis(800),
@@ -208,15 +179,18 @@ impl App {
             .filter(|d| d.paired)
             .map(|d| d.address.clone())
             .collect();
-        for address in paired {
-            let key = bluetooth::saved_key(&adapter, &address);
-            let path = Path::new(KEYS_DIR)
-                .join(&adapter)
-                .join(&address)
-                .join("info");
-            let Ok(info) = std::fs::read_to_string(&path) else {
-                continue;
-            };
+        if paired.is_empty() {
+            return;
+        }
+        std::thread::spawn(move || {
+            let keys = bluetooth::read_keys(&adapter, paired);
+            post(move |app| app.store_bt_keys(&adapter, keys));
+        });
+    }
+
+    fn store_bt_keys(&mut self, adapter: &str, keys: Vec<(String, String)>) {
+        for (address, info) in keys {
+            let key = bluetooth::saved_key(adapter, &address);
             let link = link_key(&info);
             if link.is_empty() || self.btstate.saved.get(&key).map(String::as_str) == Some(link) {
                 continue;

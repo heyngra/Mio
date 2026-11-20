@@ -9,7 +9,7 @@ report() {
 	timeout 3 bluetoothctl show 2>&1 | head -n 20
 	for d in $(timeout 3 bluetoothctl devices 2>/dev/null | cut -d' ' -f2); do timeout 3 bluetoothctl info "$d" 2>&1 | head -n 25; done
 	echo "== wpctl"
-	XDG_RUNTIME_DIR=/run/user/0 timeout 3 wpctl status 2>&1 | head -n 40
+	XDG_RUNTIME_DIR=/run/user/$(id -u mio 2>/dev/null || echo 0) timeout 3 wpctl status 2>&1 | head -n 40
 	echo "== wireplumber"
 	grep -iE 'bluez|bluetooth|a2dp|error' /run/mio/wireplumber.log 2>/dev/null | tail -n 200
 	echo "== dmesg"

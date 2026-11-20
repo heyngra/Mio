@@ -143,7 +143,7 @@ impl<R: Runner> Tunnel<R> {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub enum Job {
     Connect {
         conf: Box<Conf>,
@@ -157,7 +157,7 @@ pub enum Job {
     Disconnect,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Event {
     Up,
     Failed(String),
@@ -177,6 +177,38 @@ pub fn spawn<R: Runner>(runner: R, on_event: impl Fn(Event) + Send + 'static) ->
         })
         .expect("vpn thread");
     tx
+}
+
+pub const JOB: &str = "vpn.job";
+
+pub fn spawn_system(on_event: impl Fn(Event) + Send + 'static) -> mpsc::Sender<Job> {
+    if !mio_helper::remote() {
+        return spawn(System, on_event);
+    }
+    let (tx, rx) = mpsc::channel::<Job>();
+    std::thread::Builder::new()
+        .name("vpn".into())
+        .spawn(move || {
+            for job in rx {
+                let event = mio_helper::call(JOB, &job)
+                    .unwrap_or_else(|e| Event::Failed(format!("{e:#}")));
+                on_event(event);
+            }
+        })
+        .expect("vpn thread");
+    tx
+}
+
+pub fn serve(op: &str, args: serde_json::Value) -> Option<Result<serde_json::Value>> {
+    static TUNNEL: std::sync::Mutex<Option<Tunnel<System>>> = std::sync::Mutex::new(None);
+    if op != JOB {
+        return None;
+    }
+    Some(mio_helper::args::<Job>(args).and_then(|job| {
+        let mut tunnel = TUNNEL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let event = tunnel.get_or_insert_with(|| Tunnel::new(System)).handle(job);
+        mio_helper::reply(event)
+    }))
 }
 
 impl<R: Runner> Tunnel<R> {

@@ -3727,6 +3727,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mio-helper"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "libc",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "mio-http"
 version = "0.0.0"
 dependencies = [
@@ -3742,6 +3753,7 @@ dependencies = [
  "anyhow",
  "libc",
  "mio-core",
+ "mio-helper",
  "mio-player",
  "mio-sources",
  "mio-store",
@@ -3749,6 +3761,8 @@ dependencies = [
  "mio-ui",
  "mio-update",
  "mio-util",
+ "mio-vpn",
+ "serde_json",
 ]
 
 [[package]]
@@ -3779,6 +3793,7 @@ dependencies = [
  "base64",
  "libc",
  "mio-core",
+ "mio-helper",
  "mio-util",
  "serde",
  "serde_json",
@@ -3796,6 +3811,7 @@ dependencies = [
  "hkdf",
  "hmac",
  "mio-core",
+ "mio-helper",
  "ring",
  "serde",
  "serde_json",
@@ -3808,9 +3824,12 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "libc",
+ "mio-helper",
  "mio-http",
  "mio-util",
  "pipewire",
+ "serde",
+ "serde_json",
  "tempfile",
  "windows-sys 0.61.2",
  "zbus",
@@ -3894,6 +3913,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "libc",
+ "mio-helper",
  "mio-http",
  "mio-util",
  "ring",
@@ -3909,6 +3929,7 @@ name = "mio-util"
 version = "0.0.0"
 dependencies = [
  "getrandom 0.4.3",
+ "libc",
 ]
 
 [[package]]
@@ -3916,6 +3937,7 @@ name = "mio-vpn"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "mio-helper",
  "mio-store",
  "serde",
  "serde_json",

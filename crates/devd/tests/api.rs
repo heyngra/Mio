@@ -56,7 +56,7 @@ fn start(follow: Vec<(String, Vec<String>)>) -> (Daemon, PathBuf, tempfile::Temp
             "-c".into(),
             "printf fake-$WAYLAND_DISPLAY-$1".into(),
         ],
-        runtime_dir: dir.path().to_path_buf(),
+        runtime_dirs: vec![dir.path().to_path_buf()],
         proc_dir: "/proc".into(),
         drm_dir: dir.path().join("drm"),
         restart: vec![

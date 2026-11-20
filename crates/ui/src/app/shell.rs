@@ -59,7 +59,8 @@ pub enum BatteryStep {
 }
 
 pub(super) struct Energy {
-    pub(super) keep_awake: Option<std::process::Child>,
+    pub(super) keep_awake: Option<mio_system::Inhibitor>,
+    pub(super) keep_awake_asked: bool,
     pub(super) dim_timer: slint::Timer,
     pub(super) dimmed_from: Option<u8>,
     pub(super) last_active: Option<Instant>,
@@ -74,6 +75,7 @@ impl Energy {
     pub(super) fn new(backlight: Option<mio_system::Backlight>) -> Self {
         Self {
             keep_awake: None,
+            keep_awake_asked: false,
             dim_timer: slint::Timer::default(),
             dimmed_from: None,
             last_active: None,

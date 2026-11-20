@@ -109,6 +109,47 @@ pub fn remove_profile(dir: &Path, ssid: &str) {
     }
 }
 
+pub fn save_profile(ssid: &str, passphrase: &str, hidden: bool, only_missing: bool) -> anyhow::Result<()> {
+    if mio_helper::remote() {
+        let profile = crate::privileged::WifiProfile {
+            ssid: ssid.to_owned(),
+            passphrase: passphrase.to_owned(),
+            hidden,
+            only_missing,
+        };
+        return mio_helper::call(crate::privileged::WIFI_SAVE, &profile);
+    }
+    save_profile_here(ssid, passphrase, hidden, only_missing)
+}
+
+pub fn save_profile_here(
+    ssid: &str,
+    passphrase: &str,
+    hidden: bool,
+    only_missing: bool,
+) -> anyhow::Result<()> {
+    let dir = Path::new(IWD_DIR);
+    let kind = if passphrase.is_empty() { "open" } else { "psk" };
+    if only_missing && dir.join(profile_file_name(ssid, kind)).exists() {
+        return Ok(());
+    }
+    Ok(write_profile(dir, ssid, passphrase, hidden)?)
+}
+
+pub fn forget_profile(ssid: &str) {
+    if mio_helper::remote() {
+        if let Err(e) = mio_helper::call::<_, ()>(crate::privileged::WIFI_FORGET, &ssid) {
+            eprintln!("mio: cannot forget the Wi-Fi profile for {ssid}: {e:#}");
+        }
+        return;
+    }
+    forget_profile_here(ssid);
+}
+
+pub fn forget_profile_here(ssid: &str) {
+    remove_profile(Path::new(IWD_DIR), ssid);
+}
+
 pub fn wait<T>(
     cancel: &crate::Cancel,
     timeout: std::time::Duration,

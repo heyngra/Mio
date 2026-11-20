@@ -24,6 +24,7 @@ from qemu_common import cpu_budget, pick_accel, qmp
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXTRA = os.path.join(REPO, "image", "mkosi.extra")
+DEV_OVERLAY = os.path.join(REPO, "image", "dev-overlay")
 WORK = os.environ.get("WORK", "/var/tmp/mio-build")
 DEFAULT_IMAGE = f"{WORK}/out/mio-{os.environ.get('VERSION', '0.0.0-spike')}-test.img"
 ENTRIES = {"console": "console only", "player": "player test", "prod": "Mio"}
@@ -71,6 +72,16 @@ def cpio(files):
         add("mio-dev/" + path.strip("/"), 0o100000 | mode, data)
     add("TRAILER!!!", 0)
     return bytes(out)
+
+
+def dev_overlay_files():
+    files = {}
+    for top, _, names in os.walk(DEV_OVERLAY):
+        for n in names:
+            local = os.path.join(top, n)
+            rel = os.path.relpath(local, DEV_OVERLAY).replace(os.sep, "/")
+            files[rel] = (open(local, "rb").read(), 0o644)
+    return files
 
 
 def changed_extra_files(since, everything):
@@ -287,9 +298,10 @@ def main():
         cmdline += " mio.nocopy"
     cmdline = f"{cmdline} {args.append}".strip()
 
-    files = {}
+    files = dev_overlay_files()
     if not args.no_extra:
-        files, skipped = changed_extra_files(os.path.getmtime(args.image), args.all_extra)
+        extra, skipped = changed_extra_files(os.path.getmtime(args.image), args.all_extra)
+        files.update(extra)
         for rel in skipped:
             print(f"[vm] NOT applied (needs an image rebuild): {rel}")
     if args.app:

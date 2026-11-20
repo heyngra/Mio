@@ -1,6 +1,18 @@
 #!/bin/sh
 set -eu
 
+getent group netdev >/dev/null || groupadd --system netdev
+if ! getent passwd mio >/dev/null; then
+	fixed=
+	getent passwd 900 >/dev/null || getent group 900 >/dev/null || fixed="--uid 900 --gid 900"
+	[ -n "$fixed" ] && groupadd --system --gid 900 mio
+	useradd --system $fixed --home-dir /var/lib/mio --create-home --shell /usr/sbin/nologin mio
+fi
+for g in video render input audio netdev bluetooth; do
+	getent group "$g" >/dev/null && usermod -aG "$g" mio
+done
+passwd -l root
+
 chmod 755 /usr/local/bin/mio-boot-check /usr/local/bin/mio-player /usr/local/bin/mio-report /usr/local/bin/mio-crashed /usr/local/bin/mio-data /usr/local/bin/mio-logs
 
 update-initramfs -c -k all
@@ -8,6 +20,7 @@ update-initramfs -c -k all
 rm -f /etc/systemd/system/*.wants/mio-logs.service /etc/systemd/system/*.wants/mio-devd.service
 systemctl enable mio-boot-check.service
 systemctl enable mio-player.service
+systemctl enable mio-helper.service
 systemctl enable mio-trial-watchdog.service
 systemctl enable seatd.service 2>/dev/null || true
 systemctl enable bluetooth.service 2>/dev/null || true

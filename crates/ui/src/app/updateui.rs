@@ -227,7 +227,7 @@ impl App {
         std::thread::spawn(move || {
             let result = backup_before_update(mount).and_then(|()| {
                 let mut last = 0;
-                mio_update::install_on_stick(&request.url, &request.manifest, &mut |p| {
+                mio_update::install_on_stick(&request.url, Some(&request.pin), &request.manifest, &mut |p| {
                     let pct = overall(p);
                     if pct != last {
                         last = pct;
@@ -355,6 +355,7 @@ impl App {
                     url,
                     code,
                     from,
+                    pin,
                     manifest,
                 };
                 if ask {

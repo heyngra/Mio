@@ -6,7 +6,7 @@ use std::io::{self, BufRead, BufReader, ErrorKind, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
@@ -44,7 +44,7 @@ pub struct Config {
     pub ask_for: Duration,
     pub query_for: Duration,
     pub shot: Vec<String>,
-    pub runtime_dir: PathBuf,
+    pub runtime_dirs: Vec<PathBuf>,
     pub proc_dir: PathBuf,
     pub drm_dir: PathBuf,
     pub restart: Vec<String>,
@@ -96,7 +96,11 @@ impl Default for Config {
             ask_for: Duration::from_secs(60),
             query_for: Duration::from_secs(3),
             shot: strings(&["grim"]),
-            runtime_dir: PathBuf::from("/run/user/0"),
+            runtime_dirs: mio_util::session::owner()
+                .map(|(uid, _)| PathBuf::from(format!("/run/user/{uid}")))
+                .into_iter()
+                .chain([PathBuf::from("/run/user/0")])
+                .collect(),
             proc_dir: PathBuf::from("/proc"),
             drm_dir: PathBuf::from("/sys/class/drm"),
             restart: strings(&["pkill", "-TERM", "-x", "mio|mio-crashed"]),
@@ -214,7 +218,12 @@ impl Daemon {
         let _ = fs::remove_file(&config.socket);
         let unix = UnixListener::bind(&config.socket)
             .with_context(|| format!("cannot listen on {}", config.socket.display()))?;
-        fs::set_permissions(&config.socket, fs::Permissions::from_mode(0o600))?;
+        let session = mio_util::session::owner().filter(|_| unsafe { libc::geteuid() } == 0);
+        if let Some((_, gid)) = session {
+            std::os::unix::fs::chown(&config.socket, None, Some(gid))?;
+        }
+        let mode = if session.is_some() { 0o660 } else { 0o600 };
+        fs::set_permissions(&config.socket, fs::Permissions::from_mode(mode))?;
         let tcp = TcpListener::bind(config.addr)
             .with_context(|| format!("cannot listen on {}", config.addr))?;
         let daemon = Self {
@@ -745,27 +754,29 @@ impl Daemon {
         answer.map_err(|_| "the app is not answering")
     }
 
-    fn wayland_display(&self) -> Option<String> {
-        let mut names: Vec<String> = fs::read_dir(&self.config.runtime_dir)
-            .ok()?
-            .flatten()
-            .filter_map(|e| e.file_name().into_string().ok())
-            .filter(|n| n.starts_with("wayland-") && !n.ends_with(".lock"))
-            .collect();
-        names.sort();
-        names.into_iter().next()
+    fn wayland_display(&self) -> Option<(&Path, String)> {
+        self.config.runtime_dirs.iter().find_map(|dir| {
+            let mut names: Vec<String> = fs::read_dir(dir)
+                .ok()?
+                .flatten()
+                .filter_map(|e| e.file_name().into_string().ok())
+                .filter(|n| n.starts_with("wayland-") && !n.ends_with(".lock"))
+                .collect();
+            names.sort();
+            Some((dir.as_path(), names.into_iter().next()?))
+        })
     }
 
     fn shot(&self, req: &Request, w: &mut Tls) -> io::Result<()> {
         let Some((program, base)) = self.config.shot.split_first() else {
             return respond_error(w, 404, "no screenshot tool");
         };
-        let Some(display) = self.wayland_display() else {
+        let Some((runtime_dir, display)) = self.wayland_display() else {
             return respond_error(w, 503, "no Wayland display is running");
         };
         let mut cmd = Command::new(program);
         cmd.args(base)
-            .env("XDG_RUNTIME_DIR", &self.config.runtime_dir)
+            .env("XDG_RUNTIME_DIR", runtime_dir)
             .env("WAYLAND_DISPLAY", display)
             .args(["-t", "png"]);
         if let Some(scale) = req.param("scale").and_then(|s| s.parse::<f32>().ok())

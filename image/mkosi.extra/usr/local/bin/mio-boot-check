@@ -8,7 +8,7 @@ say "LOCKDOWN $(cat /sys/kernel/security/lockdown 2>/dev/null || echo unknown)"
 say "ROOT_FS $(findmnt -n -o FSTYPE,SOURCE /)"
 say "BOOT_MODE $(cat /run/mio/boot-mode 2>/dev/null || echo unknown)"
 say "ROOT_IMAGE_BYTES $(stat -c %s /run/mio/img/root.sfs 2>/dev/null || echo 0)"
-say "LOGIN bin=$([ -x /bin/login ] && echo ok || echo MISSING) pam=$([ -f /etc/pam.d/login ] && echo ok || echo MISSING) root_pw=$(awk -F: '$1=="root"{print ($2=="x"||$2=="")?"unlockable":"LOCKED"}' /etc/passwd)"
+say "LOGIN bin=$([ -x /bin/login ] && echo ok || echo MISSING) pam=$([ -f /etc/pam.d/login ] && echo ok || echo MISSING) root=$(passwd -S root 2>/dev/null | awk '{ print $2 }') session=$(id -u mio >/dev/null 2>&1 && echo mio || echo MISSING)"
 say "FIRMWARE iwlwifi=$(ls /lib/firmware/iwlwifi-8265* >/dev/null 2>&1 && echo ok || echo MISSING) i915=$(ls /lib/firmware/i915/kbl_dmc* >/dev/null 2>&1 && echo ok || echo MISSING)"
 missing=""
 for m in hidp uhid hid-generic evdev joydev ff-memless hid-playstation hid-sony hid-nintendo hid-microsoft xpad hid-steam hid-logitech-hidpp; do

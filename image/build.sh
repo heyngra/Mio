@@ -136,11 +136,13 @@ python3 "$HERE/check-needed.py" "$ROOT"
 echo "== 4/6 root image"
 sed -i 's/^root:[^:]*:/root:x:/' "$ROOT/etc/passwd"
 if grep -q '^root:' "$ROOT/etc/shadow"; then
-    sed -i 's/^root:[^:]*:/root::/' "$ROOT/etc/shadow"
+    sed -i 's/^root:[^:]*:/root:!*:/' "$ROOT/etc/shadow"
 else
-    sed -i '1i root::20746:0:99999:7:::' "$ROOT/etc/shadow"
+    sed -i '1i root:!*:20746:0:99999:7:::' "$ROOT/etc/shadow"
 fi
-grep -q '^root:x:' "$ROOT/etc/passwd" && grep -q '^root::' "$ROOT/etc/shadow"     || { echo "could not clear the root password" >&2; exit 1; }
+grep -q '^root:x:' "$ROOT/etc/passwd" && grep -q '^root:!\*:' "$ROOT/etc/shadow"     || { echo "could not lock the root password" >&2; exit 1; }
+grep -q '^mio:' "$ROOT/etc/passwd" || { echo "the image has no mio user" >&2; exit 1; }
+chmod 644 "$ROOT"/etc/systemd/system/mio-*.service "$ROOT"/etc/udev/rules.d/70-mio-*.rules
 
 KERNEL="$(ls "$ROOT"/boot/vmlinuz-* | sort -V | tail -n1)"
 INITRD="$ROOT/boot/initrd.img-${KERNEL##*/vmlinuz-}"
@@ -296,15 +298,19 @@ if [ "$WITH_TEST" = 1 ]; then
     echo "== 6/6 test image (serial console, software-rendered headless player test, powers off after the self-check)"
     test_initrd="$WORK/initrd-test.img"
     cp "$INITRD" "$test_initrd"
+    overlay="$WORK/test-overlay"
+    rm -rf "$overlay"
+    mkdir -p "$overlay/mio-dev"
+    cp -a "$REPO/image/dev-overlay/." "$overlay/mio-dev/"
+    find "$overlay/mio-dev" -type d -exec chmod 755 {} +
+    find "$overlay/mio-dev" -type f -exec chmod 644 {} +
     if [ "$WITH_CLIPS" != 1 ]; then
-        overlay="$WORK/test-overlay"
-        rm -rf "$overlay"
         mkdir -p "$overlay/mio-dev/usr/share/mio"
         cp -a "$WORK/clips/." "$overlay/mio-dev/usr/share/mio/"
         rm -f "$overlay/mio-dev/usr/share/mio/.sha"
-        truncate -s $(( ($(stat -c %s "$test_initrd") + 3) / 4 * 4 )) "$test_initrd"
-        (cd "$overlay" && find mio-dev | sort | cpio -o -H newc -R 0:0 --quiet) >>"$test_initrd"
     fi
+    truncate -s $(( ($(stat -c %s "$test_initrd") + 3) / 4 * 4 )) "$test_initrd"
+    (cd "$overlay" && find mio-dev | sort | cpio -o -H newc -R 0:0 --quiet) >>"$test_initrd"
     make_disk "mio-$VERSION-test" "console=tty0 console=ttyS0,115200 audit=0 usb-storage.delay_use=0 mio.test=poweroff" \
         "mio.mode=player mio.player=test" 0 0 "" "$test_initrd"
 fi

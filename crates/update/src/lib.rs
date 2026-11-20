@@ -4,6 +4,8 @@ pub mod gpt;
 pub mod grubenv;
 pub mod remote;
 #[cfg(target_os = "linux")]
+pub mod privileged;
+#[cfg(target_os = "linux")]
 mod stick;
 
 use std::fs::{self, File, OpenOptions};
@@ -87,14 +89,14 @@ impl Manifest {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Step {
     Kernel,
     Root,
     Verify,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Progress {
     pub step: Step,
     pub done: u64,
@@ -417,7 +419,7 @@ pub struct Control<'a> {
     pub stop: &'a AtomicBool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Staged {
     Done,
     Paused,
@@ -897,6 +899,20 @@ pub fn install_with(
 #[cfg(target_os = "linux")]
 pub fn install_on_stick(
     base: &str,
+    pin: Option<&str>,
+    manifest: &Manifest,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<()> {
+    if mio_helper::remote() {
+        let source = privileged::source(base, pin, manifest);
+        return privileged::follow(privileged::INSTALL, &source, None, progress, &mut |_| {});
+    }
+    install_on_stick_here(base, manifest, progress)
+}
+
+#[cfg(target_os = "linux")]
+fn install_on_stick_here(
+    base: &str,
     manifest: &Manifest,
     progress: &mut dyn FnMut(Progress),
 ) -> Result<()> {
@@ -933,6 +949,29 @@ pub fn stage_on_stick(
     from: u64,
     ctl: &mut Control,
 ) -> Result<Staged> {
+    if mio_helper::remote() {
+        let stage = privileged::Stage {
+            source: privileged::source(base, None, manifest),
+            from,
+        };
+        return privileged::follow(
+            privileged::STAGE,
+            &stage,
+            Some(ctl.stop),
+            ctl.progress,
+            ctl.saved,
+        );
+    }
+    stage_on_stick_here(base, manifest, from, ctl)
+}
+
+#[cfg(target_os = "linux")]
+fn stage_on_stick_here(
+    base: &str,
+    manifest: &Manifest,
+    from: u64,
+    ctl: &mut Control,
+) -> Result<Staged> {
     let stick = Stick::open()?;
     let from = if stick.single() && !stick.target.root_b.exists() {
         0
@@ -950,7 +989,20 @@ pub fn stage_on_stick(
 }
 
 #[cfg(target_os = "linux")]
-pub fn arm_on_stick(manifest: &Manifest, progress: &mut dyn FnMut(Progress)) -> Result<()> {
+pub fn arm_on_stick(
+    base: &str,
+    manifest: &Manifest,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<()> {
+    if mio_helper::remote() {
+        let source = privileged::source(base, None, manifest);
+        return privileged::follow(privileged::ARM, &source, None, progress, &mut |_| {});
+    }
+    arm_on_stick_here(manifest, progress)
+}
+
+#[cfg(target_os = "linux")]
+fn arm_on_stick_here(manifest: &Manifest, progress: &mut dyn FnMut(Progress)) -> Result<()> {
     let stick = Stick::open()?;
     if stick.single() {
         return stick.arm_in_place(manifest, progress);
@@ -965,6 +1017,7 @@ const OFF_STICK: &str = "updates run only on the Mio stick";
 #[cfg(not(target_os = "linux"))]
 pub fn install_on_stick(
     _base: &str,
+    _pin: Option<&str>,
     _manifest: &Manifest,
     _progress: &mut dyn FnMut(Progress),
 ) -> Result<()> {
@@ -982,7 +1035,11 @@ pub fn stage_on_stick(
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn arm_on_stick(_manifest: &Manifest, _progress: &mut dyn FnMut(Progress)) -> Result<()> {
+pub fn arm_on_stick(
+    _base: &str,
+    _manifest: &Manifest,
+    _progress: &mut dyn FnMut(Progress),
+) -> Result<()> {
     bail!(OFF_STICK)
 }
 
@@ -1006,7 +1063,7 @@ pub fn updatable() -> bool {
     false
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Trial {
     None,
     Running,
@@ -1050,7 +1107,7 @@ pub fn promote(env: &mut Env, new_root: &str, old_root: &str) -> Result<()> {
     Ok(())
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Previous {
     pub version: String,
     pub on_trial: bool,
@@ -1111,7 +1168,7 @@ pub fn running_version_of(env: &Env, root: &str) -> Option<String> {
     })
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Slots {
     pub running: Option<String>,
     pub previous: Option<Previous>,
@@ -1201,6 +1258,14 @@ pub fn roll_back_in(target: &Target, booted: &str) -> Result<()> {
 
 #[cfg(target_os = "linux")]
 pub fn check_boot() -> Result<Trial> {
+    if mio_helper::remote() {
+        return mio_helper::call(privileged::CHECK_BOOT, &());
+    }
+    check_boot_here()
+}
+
+#[cfg(target_os = "linux")]
+fn check_boot_here() -> Result<Trial> {
     Stick::find()?.check_boot()
 }
 
@@ -1211,6 +1276,14 @@ pub fn check_boot() -> Result<Trial> {
 
 #[cfg(target_os = "linux")]
 pub fn mark_good() -> Result<()> {
+    if mio_helper::remote() {
+        return mio_helper::call(privileged::MARK_GOOD, &());
+    }
+    mark_good_here()
+}
+
+#[cfg(target_os = "linux")]
+fn mark_good_here() -> Result<()> {
     Stick::find()?.mark_good()
 }
 
@@ -1221,6 +1294,14 @@ pub fn mark_good() -> Result<()> {
 
 #[cfg(target_os = "linux")]
 pub fn trial_now() -> Result<Trial> {
+    if mio_helper::remote() {
+        return mio_helper::call(privileged::TRIAL_NOW, &());
+    }
+    trial_now_here()
+}
+
+#[cfg(target_os = "linux")]
+fn trial_now_here() -> Result<Trial> {
     Stick::find()?.trial()
 }
 
@@ -1231,6 +1312,14 @@ pub fn trial_now() -> Result<Trial> {
 
 #[cfg(target_os = "linux")]
 pub fn reject_trial() -> Result<()> {
+    if mio_helper::remote() {
+        return mio_helper::call(privileged::REJECT_TRIAL, &());
+    }
+    reject_trial_here()
+}
+
+#[cfg(target_os = "linux")]
+fn reject_trial_here() -> Result<()> {
     Stick::find()?.reject_trial()
 }
 
@@ -1241,6 +1330,14 @@ pub fn reject_trial() -> Result<()> {
 
 #[cfg(target_os = "linux")]
 pub fn slots() -> Result<Slots> {
+    if mio_helper::remote() {
+        return mio_helper::call(privileged::SLOTS, &());
+    }
+    slots_here()
+}
+
+#[cfg(target_os = "linux")]
+fn slots_here() -> Result<Slots> {
     let stick = Stick::find()?;
     slots_in(&stick.target, &booted_slot(), booted_root().as_deref())
 }
@@ -1252,6 +1349,14 @@ pub fn slots() -> Result<Slots> {
 
 #[cfg(target_os = "linux")]
 pub fn roll_back() -> Result<()> {
+    if mio_helper::remote() {
+        return mio_helper::call(privileged::ROLL_BACK, &());
+    }
+    roll_back_here()
+}
+
+#[cfg(target_os = "linux")]
+fn roll_back_here() -> Result<()> {
     let stick = Stick::find()?;
     roll_back_in(&stick.target, &booted_slot())
 }
@@ -1263,6 +1368,14 @@ pub fn roll_back() -> Result<()> {
 
 #[cfg(target_os = "linux")]
 pub fn forget_failed_trial() -> Result<()> {
+    if mio_helper::remote() {
+        return mio_helper::call(privileged::FORGET_FAILED, &());
+    }
+    forget_failed_trial_here()
+}
+
+#[cfg(target_os = "linux")]
+fn forget_failed_trial_here() -> Result<()> {
     Stick::find()?.forget_failed_trial()
 }
 
@@ -1363,6 +1476,17 @@ fn sync_tree(from: &Path, to: &Path, skip: &[&str]) -> Result<()> {
 }
 
 pub fn drop_backup(mount: &Path) {
+    #[cfg(target_os = "linux")]
+    if mio_helper::remote() {
+        if let Err(e) = mio_helper::call::<_, ()>(privileged::DROP_BACKUP, &mount) {
+            eprintln!("mio: cannot drop the saved-data backup: {e:#}");
+        }
+        return;
+    }
+    drop_backup_here(mount);
+}
+
+fn drop_backup_here(mount: &Path) {
     let _ = fs::remove_dir_all(mount.join(BACKUP));
     let _ = fs::remove_dir_all(mount.join(format!("{BACKUP}.tmp")));
     let _ = fs::remove_file(mount.join(format!("{BACKUP}.done")));
@@ -1378,6 +1502,14 @@ pub fn is_out_of_space(error: &anyhow::Error) -> bool {
 }
 
 pub fn backup_data(mount: &Path) -> Result<()> {
+    #[cfg(target_os = "linux")]
+    if mio_helper::remote() {
+        return privileged::backup_remote(mount);
+    }
+    backup_data_here(mount)
+}
+
+fn backup_data_here(mount: &Path) -> Result<()> {
     let from = mount.join("mio");
     if !from.is_dir() {
         return Ok(());

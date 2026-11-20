@@ -61,7 +61,7 @@ impl App {
     fn save_sleep(&self) {
         let _ = match self.live.sleep.saved(Instant::now(), unix_now()) {
             Some(text) => std::fs::write(SAVED, text),
-            None => std::fs::remove_file(SAVED),
+            None => std::fs::write(SAVED, ""),
         };
     }
 

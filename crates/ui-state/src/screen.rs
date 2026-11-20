@@ -79,6 +79,7 @@ pub enum Action {
     SelectOutput(String),
     PauseOnDisconnect,
     DeveloperMode,
+    DeveloperModeOn,
     InstallUpdate,
     DeclineUpdate,
     HideUpdateProgress,

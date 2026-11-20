@@ -44,6 +44,7 @@ pub struct Request {
     pub url: String,
     pub code: String,
     pub from: String,
+    pub pin: String,
     pub manifest: Manifest,
 }
 

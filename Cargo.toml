@@ -20,6 +20,7 @@ members = [
     "crates/http",
     "crates/devd",
     "crates/vpn",
+    "crates/helper",
     "xtask",
     "tools/preview",
 ]
@@ -43,6 +44,7 @@ default-members = [
     "crates/http",
     "crates/devd",
     "crates/vpn",
+    "crates/helper",
     "xtask",
 ]
 
@@ -88,6 +90,7 @@ mio-update = { path = "crates/update" }
 mio-dev = { path = "crates/dev" }
 mio-util = { path = "crates/util" }
 mio-vpn = { path = "crates/vpn" }
+mio-helper = { path = "crates/helper" }
 
 [patch.crates-io]
 librqbit = { path = "vendor/librqbit" }

@@ -1,6 +1,10 @@
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+use anyhow::Result;
+
+pub const STICK_MOUNT: &str = "/run/mio/stick";
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Stick {
     pub mount: PathBuf,
     pub partition: String,
@@ -48,6 +52,42 @@ pub fn is_removal(message: &[u8], names: &[&str]) -> bool {
     }
     removed && block && matches_name
 }
+
+impl Stick {
+    pub fn eject(&self) -> Result<()> {
+        if mio_helper::remote() {
+            return mio_helper::call(crate::privileged::STICK_EJECT, self);
+        }
+        self.eject_here()
+    }
+
+    pub fn cleanup(&self) {
+        if mio_helper::remote() {
+            if let Err(e) = mio_helper::call::<_, ()>(crate::privileged::STICK_CLEANUP, self) {
+                eprintln!("mio: cannot let go of the stick: {e:#}");
+            }
+            return;
+        }
+        self.cleanup_here();
+    }
+}
+
+pub fn remount(name: &str, mount: &Path, salt: &[u8]) -> Result<Stick> {
+    if mio_helper::remote() {
+        let asked = crate::privileged::Remount {
+            name: name.to_owned(),
+            mount: mount.to_path_buf(),
+            salt: salt.to_vec(),
+        };
+        return mio_helper::call(crate::privileged::STICK_REMOUNT, &asked);
+    }
+    remount_here(name, mount, salt)
+}
+
+#[cfg(target_os = "linux")]
+pub use linux::remount_here;
+#[cfg(not(target_os = "linux"))]
+pub use other::remount_here;
 
 pub fn short_of_ram(boot_mode: &str, cmdline: &str) -> bool {
     boot_mode.trim() == "usb" && !cmdline.split_whitespace().any(|arg| arg == "mio.nocopy")
@@ -200,7 +240,7 @@ mod linux {
             Ok(())
         }
 
-        pub fn eject(&self) -> Result<()> {
+        pub fn eject_here(&self) -> Result<()> {
             unsafe { libc::sync() };
             let out = Command::new("umount")
                 .arg(&self.mount)
@@ -212,7 +252,7 @@ mod linux {
             Ok(())
         }
 
-        pub fn cleanup(&self) {
+        pub fn cleanup_here(&self) {
             let _ = Command::new("umount")
                 .args(["-l", "-f"])
                 .arg(&self.mount)
@@ -236,7 +276,7 @@ mod linux {
         Socket::open(15, 1).context("cannot listen for device events")
     }
 
-    fn remount(name: &str, mount: &Path, salt: &[u8]) -> Result<Stick> {
+    pub fn remount_here(name: &str, mount: &Path, salt: &[u8]) -> Result<Stick> {
         let device = Path::new("/dev").join(name);
         for _ in 0..50 {
             if device.exists() && boot_disk().is_some() {
@@ -336,11 +376,15 @@ mod other {
             bail!("drive events only exist on Linux")
         }
 
-        pub fn eject(&self) -> Result<()> {
+        pub fn eject_here(&self) -> Result<()> {
             bail!("the data stick only exists on the Mio image")
         }
 
-        pub fn cleanup(&self) {}
+        pub fn cleanup_here(&self) {}
+    }
+
+    pub fn remount_here(_name: &str, _mount: &Path, _salt: &[u8]) -> Result<Stick> {
+        bail!("the data stick only exists on the Mio image")
     }
 }
 

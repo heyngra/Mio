@@ -1,14 +1,13 @@
-use std::path::Path;
 use std::time::Duration;
 
 use mio_system::stick::Stick;
-use mio_system::wifi::{self, IWD_DIR, Link, Network, Wifi};
+use mio_system::wifi::{self, Link, Network, Wifi};
 use mio_system::{Backlight, Cancel, LAYOUTS, current_layout, request_layout, routed, wired_up};
 use slint::TimerMode;
 
 use super::{App, post, with_app};
 use crate::onboarding::{self, Step};
-use crate::overlays::{Kind, Toast};
+use crate::overlays::{Kind, Modal, Toast};
 use crate::screen::{Action, Screen};
 use crate::settings::DataState;
 use crate::wifi_screen::{
@@ -99,7 +98,31 @@ impl NetUi {
 
 impl App {
     pub(super) fn toggle_developer_mode(&mut self) {
-        self.developer = !self.developer;
+        if self.developer {
+            self.set_developer_mode(false);
+            return;
+        }
+        self.overlays.push_modal(
+            Modal::new(
+                Kind::Warn,
+                "triangle-alert",
+                "Turn on developer mode?",
+                "Turn on",
+                Some(Action::DeveloperModeOn),
+            )
+            .body("Paired PCs can run commands as root on this machine.")
+            .secondary("Cancel", None)
+            .danger()
+            .key("developer-mode"),
+        );
+        self.sync_overlays();
+    }
+
+    pub(super) fn set_developer_mode(&mut self, on: bool) {
+        if self.developer == on {
+            return;
+        }
+        self.developer = on;
         self.persisted(
             "developer mode",
             self.store.set_flag(DEVELOPER, self.developer),
@@ -249,16 +272,11 @@ impl App {
             let Some(ssid) = wifi::ssid_from_setting(&name) else {
                 continue;
             };
-            let kind = if passphrase.is_empty() { "open" } else { "psk" };
             let hidden = matches!(
                 self.store.setting(&wifi::hidden_setting_name(&ssid)),
                 Ok(Some(_))
             );
-            if !Path::new(IWD_DIR)
-                .join(wifi::profile_file_name(&ssid, kind))
-                .exists()
-                && let Err(e) = wifi::write_profile(Path::new(IWD_DIR), &ssid, &passphrase, hidden)
-            {
+            if let Err(e) = wifi::save_profile(&ssid, &passphrase, hidden, true) {
                 eprintln!("mio: cannot restore the Wi-Fi profile for {ssid}: {e}");
             }
             names.push(ssid);
@@ -532,7 +550,7 @@ impl App {
                     if let Some(client) = &self.net.client {
                         let _ = client.forget(&network);
                     }
-                    wifi::remove_profile(Path::new(IWD_DIR), &network.ssid);
+                    wifi::forget_profile(&network.ssid);
                 }
                 self.net.list.error = Some(format!("{}: {why}", network.ssid));
                 if self.net.password_for.is_some()
@@ -576,7 +594,7 @@ impl App {
         let _ = self
             .store
             .remove_setting(&wifi::hidden_setting_name(&network.ssid));
-        wifi::remove_profile(Path::new(IWD_DIR), &network.ssid);
+        wifi::forget_profile(&network.ssid);
         let Some(client) = self.net.client.clone() else {
             return;
         };
@@ -692,19 +710,19 @@ impl App {
                     Some(c) => c,
                     None => Wifi::open().map_err(|e| format!("{e:#}"))?,
                 };
-                wifi::write_profile(
-                    Path::new(IWD_DIR),
+                wifi::save_profile(
                     &network.ssid,
                     passphrase.as_deref().unwrap_or_default(),
                     true,
+                    false,
                 )
-                .map_err(|e| format!("cannot save the password: {e}"))?;
+                .map_err(|e| format!("cannot save the password: {e:#}"))?;
                 client
                     .connect_hidden(&network.ssid)
                     .map_err(|e| format!("{e:#}"))
             })();
             if result.is_err() {
-                wifi::remove_profile(Path::new(IWD_DIR), &network.ssid);
+                wifi::forget_profile(&network.ssid);
             }
             post(move |app| app.connected(network, passphrase, result));
         });
@@ -874,7 +892,7 @@ impl App {
         let saved = self.store.settings_with_prefix("wifi.").unwrap_or_default();
         for (name, _) in &saved {
             if let Some(ssid) = wifi::ssid_from_setting(name) {
-                wifi::remove_profile(Path::new(IWD_DIR), &ssid);
+                wifi::forget_profile(&ssid);
             }
         }
         match self.store.forget_device() {
@@ -1066,6 +1084,7 @@ impl App {
             Action::SelectOutput(id) => self.choose_output(&id),
             Action::PauseOnDisconnect => self.toggle_pause_on_disconnect(),
             Action::DeveloperMode => self.toggle_developer_mode(),
+            Action::DeveloperModeOn => self.set_developer_mode(true),
             Action::Update(action) => self.update_action(action),
             Action::InstallUpdate => self.install_update(),
             Action::DeclineUpdate => self.decline_update(),
@@ -1153,8 +1172,8 @@ fn connect_blocking(
 ) -> Result<(), String> {
     let mut target = network.clone();
     if let Some(p) = passphrase {
-        wifi::write_profile(Path::new(IWD_DIR), &network.ssid, p, false)
-            .map_err(|e| format!("cannot save the password: {e}"))?;
+        wifi::save_profile(&network.ssid, p, false, false)
+            .map_err(|e| format!("cannot save the password: {e:#}"))?;
         let known = wifi::wait(
             cancel,
             Duration::from_secs(5),
@@ -1180,12 +1199,7 @@ fn developer_services(on: bool) {
     if !cfg!(target_os = "linux") {
         return;
     }
-    std::thread::spawn(move || {
-        let _ = std::process::Command::new("systemctl")
-            .arg(if on { "start" } else { "stop" })
-            .args(["mio-logs.service", "mio-devd.service"])
-            .status();
-    });
+    std::thread::spawn(move || mio_system::developer_services(on));
 }
 
 #[cfg(test)]

@@ -59,7 +59,7 @@ pub fn run(args: &[String]) -> ExitCode {
     };
     let mut last = (Step::Kernel, u64::MAX);
     let result = fetch_manifest(&url, None).and_then(|m| {
-        install_on_stick(&url, &m, &mut |p: Progress| {
+        install_on_stick(&url, None, &m, &mut |p: Progress| {
             let pct = p.done * 100 / p.total.max(1);
             if (p.step, pct / 10) != last {
                 last = (p.step, pct / 10);

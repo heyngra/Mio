@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use mio_system::Power;
 use slint::{ComponentHandle, Image, ModelRc, VecModel};
 
-use super::{App, with_app};
+use super::{App, post, with_app};
 use crate::calendar;
 use crate::grid::rows_step;
 use crate::icons::icon;
@@ -540,24 +540,18 @@ impl App {
     }
 
     fn toggle_keep_awake(&mut self) {
-        if let Some(mut child) = self.energy.keep_awake.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        } else {
-            self.energy.keep_awake = std::process::Command::new("systemd-inhibit")
-                .args([
-                    "--who=Mio",
-                    "--why=Keep awake",
-                    "--mode=block",
-                    "--what=idle:handle-lid-switch",
-                    "tail",
-                    &format!("--pid={}", std::process::id()),
-                    "-f",
-                    "/dev/null",
-                ])
-                .spawn()
-                .map_err(|e| eprintln!("mio: cannot keep the machine awake: {e}"))
-                .ok();
+        if self.energy.keep_awake.take().is_none() && !self.energy.keep_awake_asked {
+            self.energy.keep_awake_asked = true;
+            std::thread::spawn(|| {
+                let held = mio_system::inhibit(mio_system::Inhibit::KeepAwake)
+                    .map_err(|e| eprintln!("mio: cannot keep the machine awake: {e:#}"))
+                    .ok();
+                post(move |app| {
+                    app.energy.keep_awake_asked = false;
+                    app.energy.keep_awake = held;
+                    app.sync_sheet();
+                });
+            });
         }
         self.user_active();
         self.sync_sheet();

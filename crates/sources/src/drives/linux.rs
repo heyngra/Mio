@@ -209,6 +209,13 @@ pub(super) fn volume_id(device: &Path) -> Option<String> {
 }
 
 pub(super) fn unlock(device: &Path, key: &str) -> Result<(), UnlockError> {
+    let devs = lsblk::read().map_err(|_| UnlockError::Unreadable)?;
+    if !select_locked(&devs)
+        .iter()
+        .any(|d| Path::new(&d.path) == device)
+    {
+        return Err(UnlockError::Unreadable);
+    }
     let mapper = mapper_name(device).ok_or(UnlockError::Unreadable)?;
     let opened = {
         let _one_at_a_time = MOUNTING.lock().unwrap_or_else(|e| e.into_inner());
@@ -439,19 +446,37 @@ fn mounted_place(dev: &BlockDev, dir_name: String, dir: std::path::PathBuf) -> P
     }
 }
 
-fn mount_readonly(device: &str, dir: &Path, spec: &MountSpec) -> Result<()> {
-    let attempts = spec
+const IDMAPPED: [&str; 6] = ["ext2", "ext3", "ext4", "xfs", "btrfs", "f2fs"];
+const FIRST_USER: u32 = 1000;
+
+fn mount_attempts(spec: &MountSpec, owner: Option<(u32, u32)>) -> Vec<(&'static str, String)> {
+    let plain = spec
         .option_sets
         .iter()
-        .map(|o| (spec.fs_type, o.as_str()))
-        .chain(spec.fallback.as_ref().map(|(t, o)| (*t, o.as_str())));
+        .map(|o| (spec.fs_type, o.clone()))
+        .chain(spec.fallback.iter().map(|(t, o)| (*t, o.clone())));
+    let mapped = owner
+        .filter(|_| IDMAPPED.contains(&spec.fs_type))
+        .map(|owner| {
+            let map = mio_util::session::idmap(FIRST_USER, owner);
+            spec.option_sets
+                .iter()
+                .map(move |o| (spec.fs_type, format!("{o},X-mount.idmap={map}")))
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    mapped.into_iter().chain(plain).collect()
+}
+
+fn mount_readonly(device: &str, dir: &Path, spec: &MountSpec) -> Result<()> {
+    let attempts = mount_attempts(spec, mio_util::session::owner());
     let mut errors = Vec::new();
     for (fs_type, options) in attempts {
         let output = Command::new("mount")
             .arg("-t")
             .arg(fs_type)
             .arg("-o")
-            .arg(options)
+            .arg(&options)
             .arg(device)
             .arg(dir)
             .output()
@@ -498,4 +523,30 @@ pub(super) fn locked(devs: &[BlockDev]) -> Vec<Place> {
         .filter(|d| read_boot_sector(&d.path) != BootSector::Ntfs)
         .map(|d| locked_place(d, holds_windows(d, devs), unsupported.contains(&d.path)))
         .collect()
+}
+
+#[cfg(test)]
+mod idmap_tests {
+    use super::*;
+
+    fn spec(fs_type: &'static str) -> MountSpec {
+        MountSpec {
+            fs_type,
+            option_sets: vec!["ro".into()],
+            fallback: None,
+        }
+    }
+
+    #[test]
+    fn linux_drives_try_the_session_mapping_first() {
+        let tried = mount_attempts(&spec("ext4"), Some((900, 901)));
+        assert_eq!(tried[0].1, "ro,X-mount.idmap=u:1000:900:1 g:1000:901:1");
+        assert_eq!(tried[1].1, "ro");
+    }
+
+    #[test]
+    fn windows_drives_and_root_sessions_mount_plainly() {
+        assert_eq!(mount_attempts(&spec("ntfs3"), Some((900, 901))).len(), 1);
+        assert_eq!(mount_attempts(&spec("ext4"), None).len(), 1);
+    }
 }

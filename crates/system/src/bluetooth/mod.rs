@@ -3,6 +3,73 @@ mod bluez;
 
 pub const KEYS_DIR: &str = "/var/lib/bluetooth";
 
+pub fn restore_keys(saved: Vec<(String, String)>) -> bool {
+    if mio_helper::remote() {
+        return mio_helper::call(crate::privileged::BT_RESTORE, &saved).unwrap_or_else(|e| {
+            eprintln!("mio: cannot restore the Bluetooth keys: {e:#}");
+            false
+        });
+    }
+    restore_keys_here(saved)
+}
+
+pub fn restore_keys_here(saved: Vec<(String, String)>) -> bool {
+    let wrote = write_keys(std::path::Path::new(KEYS_DIR), saved);
+    if wrote {
+        let _ = std::process::Command::new("systemctl")
+            .args(["restart", "bluetooth.service"])
+            .status();
+    }
+    wrote
+}
+
+pub fn read_keys(adapter: &str, devices: Vec<String>) -> Vec<(String, String)> {
+    if mio_helper::remote() {
+        let asked = (adapter.to_owned(), devices);
+        return mio_helper::call(crate::privileged::BT_READ, &asked).unwrap_or_else(|e| {
+            eprintln!("mio: cannot read the Bluetooth keys: {e:#}");
+            Vec::new()
+        });
+    }
+    read_keys_here(adapter, devices)
+}
+
+pub fn read_keys_here(adapter: &str, devices: Vec<String>) -> Vec<(String, String)> {
+    let root = std::path::Path::new(KEYS_DIR).join(adapter);
+    devices
+        .into_iter()
+        .filter_map(|device| {
+            let info = std::fs::read_to_string(root.join(&device).join("info")).ok()?;
+            Some((device, info))
+        })
+        .collect()
+}
+
+fn write_keys(root: &std::path::Path, saved: Vec<(String, String)>) -> bool {
+    let mut wrote = false;
+    for (name, info) in saved {
+        let Some((adapter, device)) = key_parts(&name) else {
+            continue;
+        };
+        let dir = root.join(adapter).join(device);
+        if dir.join("info").exists() {
+            continue;
+        }
+        if std::fs::create_dir_all(&dir).is_ok() && std::fs::write(dir.join("info"), info).is_ok() {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(
+                    dir.join("info"),
+                    std::fs::Permissions::from_mode(0o600),
+                );
+            }
+            wrote = true;
+        }
+    }
+    wrote
+}
+
 pub fn wait_ready(cancel: &crate::Cancel, timeout: std::time::Duration) -> bool {
     #[cfg(target_os = "linux")]
     return bluez::wait_ready(cancel, timeout);

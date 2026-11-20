@@ -482,13 +482,13 @@ impl App {
     }
 
     fn install_staged(&mut self, power: Power) {
-        let Some(manifest) = self
+        let Some((base, manifest)) = self
             .releases
             .up
             .stage
             .as_ref()
             .filter(|s| s.ready)
-            .and_then(|s| s.manifest.clone())
+            .and_then(|s| Some((s.release.base.clone(), s.manifest.clone()?)))
         else {
             return;
         };
@@ -501,7 +501,7 @@ impl App {
         std::thread::spawn(move || {
             let result = super::updateui::backup_before_update(mount).and_then(|()| {
                 let mut last = 0;
-                mio_update::arm_on_stick(&manifest, &mut |p| {
+                mio_update::arm_on_stick(&base, &manifest, &mut |p| {
                     let pct = (p.done * 100 / p.total.max(1)) as u8;
                     if pct != last {
                         last = pct;

@@ -301,7 +301,7 @@ def main():
     if args.sd:
         check("root found on the SD card (mmcblk0p2)", re.search(r"mmcblk0: p1 p2", text) is not None)
     check("root image copied to RAM", results.get("BOOT_MODE") == "ram", results.get("BOOT_MODE", ""))
-    check("console login possible (login binary, PAM, root unlocked)", results.get("LOGIN", "") == "bin=ok pam=ok root_pw=unlockable", results.get("LOGIN", ""))
+    check("console login closed (login binary, PAM, root locked, session user)", results.get("LOGIN", "") == "bin=ok pam=ok root=L session=mio", results.get("LOGIN", ""))
     check("device firmware installed (iwlwifi, i915)", "iwlwifi=ok i915=ok" in results.get("FIRMWARE", ""), results.get("FIRMWARE", ""))
     check("Bluetooth gamepads: HID modules, BlueZ input plugin and config", results.get("BTPAD") == "ok", results.get("BTPAD", ""))
     check("BitLocker: cryptsetup, dislocker-fuse and FUSE present", results.get("BITLOCKER") == "cryptsetup=ok dislocker=ok fuse=ok", results.get("BITLOCKER", ""))

@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use mio_util::mountinfo::Mount;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Place {
     pub name: String,
     pub path: PathBuf,
@@ -77,7 +77,21 @@ const PSEUDO_FS: &[&str] = &[
     "virtiofs",
 ];
 
+fn remote<R: serde::de::DeserializeOwned>(op: &str, args: &impl serde::Serialize) -> Result<R> {
+    mio_helper::call(op, args)
+}
+
 pub fn places() -> Vec<Place> {
+    if mio_helper::remote() {
+        return remote(crate::privileged::PLACES, &()).unwrap_or_else(|e| {
+            eprintln!("mio-sources: cannot list the drives: {e:#}");
+            Vec::new()
+        });
+    }
+    places_here()
+}
+
+pub fn places_here() -> Vec<Place> {
     let mut out = Vec::new();
     #[cfg(windows)]
     out.extend(windows::drives());
@@ -108,7 +122,7 @@ pub fn places() -> Vec<Place> {
     out
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum UnlockError {
     WrongKey,
     Unsupported,
@@ -117,6 +131,20 @@ pub enum UnlockError {
 }
 
 pub fn unlock(device: &Path, key: &str) -> Result<(), UnlockError> {
+    if mio_helper::remote() {
+        let asked = crate::privileged::Unlock {
+            device: device.to_path_buf(),
+            key: key.to_owned(),
+        };
+        return remote(crate::privileged::UNLOCK, &asked).unwrap_or_else(|e| {
+            eprintln!("mio-sources: cannot unlock {}: {e:#}", device.display());
+            Err(UnlockError::Unreadable)
+        });
+    }
+    unlock_here(device, key)
+}
+
+pub fn unlock_here(device: &Path, key: &str) -> Result<(), UnlockError> {
     #[cfg(target_os = "linux")]
     {
         linux::unlock(device, key)
@@ -129,6 +157,13 @@ pub fn unlock(device: &Path, key: &str) -> Result<(), UnlockError> {
 }
 
 pub fn lock(mount: &Path) -> Result<()> {
+    if mio_helper::remote() {
+        return remote(crate::privileged::LOCK, &mount);
+    }
+    lock_here(mount)
+}
+
+pub fn lock_here(mount: &Path) -> Result<()> {
     #[cfg(target_os = "linux")]
     {
         linux::lock(mount)
@@ -140,6 +175,16 @@ pub fn lock(mount: &Path) -> Result<()> {
 }
 
 pub fn close_all() {
+    if mio_helper::remote() {
+        if let Err(e) = remote::<()>(crate::privileged::CLOSE_ALL, &()) {
+            eprintln!("mio-sources: cannot close the BitLocker drives: {e:#}");
+        }
+        return;
+    }
+    close_here();
+}
+
+pub fn close_here() {
     #[cfg(target_os = "linux")]
     linux::close_all();
 }
@@ -169,6 +214,13 @@ pub fn volume_id(device: &Path) -> Option<String> {
 }
 
 pub fn renamed_mounts() -> Vec<(PathBuf, PathBuf)> {
+    if mio_helper::remote() {
+        return remote(crate::privileged::RENAMED, &()).unwrap_or_default();
+    }
+    renamed_here()
+}
+
+pub fn renamed_here() -> Vec<(PathBuf, PathBuf)> {
     #[cfg(target_os = "linux")]
     {
         std::mem::take(&mut *linux::renamed().lock().unwrap_or_else(|e| e.into_inner()))
@@ -180,6 +232,13 @@ pub fn renamed_mounts() -> Vec<(PathBuf, PathBuf)> {
 }
 
 pub fn mount_host_drives_readonly() -> Result<Vec<Place>> {
+    if mio_helper::remote() {
+        return remote(crate::privileged::MOUNT_DRIVES, &());
+    }
+    mount_here()
+}
+
+pub fn mount_here() -> Result<Vec<Place>> {
     #[cfg(target_os = "linux")]
     {
         linux::mount_all()

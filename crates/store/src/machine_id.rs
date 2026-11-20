@@ -74,7 +74,9 @@ fn is_placeholder(lowercase: &str) -> bool {
     PLACEHOLDERS.contains(&lowercase)
 }
 
-#[derive(Debug, Default, Clone)]
+pub const HARDWARE_IDS: &str = "machine.ids";
+
+#[derive(Debug, Default, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct HardwareIds {
     pub product_uuid: Option<String>,
     pub board_serial: Option<String>,
@@ -131,8 +133,22 @@ fn identity(ids: &HardwareIds, always_mac: bool) -> Option<MachineId> {
     })
 }
 
-#[cfg(target_os = "linux")]
 pub fn read_hardware_ids() -> HardwareIds {
+    if mio_helper::remote() {
+        return mio_helper::call(HARDWARE_IDS, &()).unwrap_or_else(|e| {
+            eprintln!("mio-store: cannot read the machine's ids: {e:#}");
+            HardwareIds::default()
+        });
+    }
+    read_hardware_ids_here()
+}
+
+pub fn serve(op: &str) -> Option<anyhow::Result<serde_json::Value>> {
+    (op == HARDWARE_IDS).then(|| mio_helper::reply(read_hardware_ids_here()))
+}
+
+#[cfg(target_os = "linux")]
+pub fn read_hardware_ids_here() -> HardwareIds {
     use std::fs;
     let read = |path: &str| fs::read_to_string(path).ok();
     let mut names: Vec<String> = fs::read_dir("/sys/class/net")
@@ -161,7 +177,7 @@ pub fn read_hardware_ids() -> HardwareIds {
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn read_hardware_ids() -> HardwareIds {
+pub fn read_hardware_ids_here() -> HardwareIds {
     HardwareIds::default()
 }
 

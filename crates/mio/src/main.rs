@@ -1,4 +1,6 @@
 mod args;
+#[cfg(target_os = "linux")]
+mod helper;
 mod selftest;
 mod update;
 
@@ -188,11 +190,15 @@ fn keep_inherited_fds_from_children() {
 }
 
 fn main() -> ExitCode {
+    let raw: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(target_os = "linux")]
+    if raw.first().map(String::as_str) == Some("--helper") {
+        return helper::run();
+    }
     #[cfg(unix)]
     keep_inherited_fds_from_children();
     #[cfg(unix)]
     catch_stop_signals();
-    let raw: Vec<String> = std::env::args().skip(1).collect();
     if raw.first().map(String::as_str) == Some("update") {
         return update::run(&raw[1..]);
     }

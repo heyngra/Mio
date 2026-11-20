@@ -1847,6 +1847,7 @@ impl App {
             | Action::EjectStick
             | Action::PauseOnDisconnect
             | Action::DeveloperMode
+            | Action::DeveloperModeOn
             | Action::Update(..)
             | Action::InstallUpdate
             | Action::DeclineUpdate

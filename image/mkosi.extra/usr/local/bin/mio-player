@@ -15,15 +15,32 @@ end_splash() {
 	else
 		plymouth quit 2>/dev/null
 	fi
+	i=0
+	while pgrep -x plymouthd >/dev/null && [ "$i" -lt 50 ]; do
+		sleep 0.1
+		i=$((i + 1))
+	done
+	[ "$i" -lt 50 ] || say "PLYMOUTH still holds the display after 5 s, starting anyway"
 	return 0
 }
 [ "$splash" = 0 ] && end_splash
 
 RUN=/run/mio
 DATA=/usr/share/mio
-mkdir -p "$RUN" /run/user/0
-chmod 700 /run/user/0
-export XDG_RUNTIME_DIR=/run/user/0 LIBSEAT_BACKEND=builtin RUST_BACKTRACE=1 MIO_STICK=/run/mio/stick MIO_AUTOMOUNT=1
+USER_NAME=mio
+uid=$(id -u "$USER_NAME")
+gid=$(id -g "$USER_NAME")
+RUNTIME=/run/user/$uid
+mkdir -p "$RUN" "$RUNTIME" "$RUN/net" "$RUN/sftp"
+chown "$uid:$gid" "$RUNTIME" "$RUN/net" "$RUN/sftp"
+chmod 700 "$RUNTIME"
+for f in xkb-layout sleep-timer; do
+	[ -e "$RUN/$f" ] || : >"$RUN/$f"
+	chown "$uid:$gid" "$RUN/$f"
+done
+export XDG_RUNTIME_DIR="$RUNTIME" LIBSEAT_BACKEND=seatd RUST_BACKTRACE=1 MIO_STICK=/run/mio/stick MIO_AUTOMOUNT=1
+export MIO_HELPER=/run/mio/helper.sock HOME=$(getent passwd "$USER_NAME" | cut -d: -f6) USER="$USER_NAME" LOGNAME="$USER_NAME"
+as_user() { setpriv --reuid="$uid" --regid="$gid" --init-groups --inh-caps=-all -- "$@"; }
 export MALLOC_MMAP_THRESHOLD_=131072 MALLOC_ARENA_MAX=2
 grep -q mio.log_ui /proc/cmdline && export MIO_LOG_UI=1
 
@@ -35,7 +52,7 @@ run_app() {
 	end_splash
 	layout=$(cat "$RUN/xkb-layout" 2>/dev/null)
 	[ -n "$layout" ] && export XKB_DEFAULT_LAYOUT="$layout"
-	MIO_BOOT_COVER=$cover /usr/bin/cage -d -s -- /usr/bin/mio "$@"
+	MIO_BOOT_COVER=$cover as_user /usr/bin/cage -d -s -- /usr/bin/mio "$@"
 }
 
 run_until_quit() {
@@ -67,20 +84,20 @@ run_until_quit() {
 }
 
 message sound
-/usr/bin/pipewire >"$RUN/pipewire.log" 2>&1 &
-/usr/bin/wireplumber >"$RUN/wireplumber.log" 2>&1 &
+as_user /usr/bin/pipewire >"$RUN/pipewire.log" 2>&1 &
+as_user /usr/bin/wireplumber >"$RUN/wireplumber.log" 2>&1 &
 sinks() { pw-dump 2>/dev/null | grep -c '"media.class": "Audio/Sink"'; }
 i=0
-while [ ! -S /run/user/0/pipewire-0 ] && [ "$i" -lt 75 ]; do
+while [ ! -S "$RUNTIME/pipewire-0" ] && [ "$i" -lt 75 ]; do
 	sleep 0.2
 	i=$((i + 1))
 done
 i=0
-while [ -S /run/user/0/pipewire-0 ] && [ "$(sinks)" = 0 ] && [ "$i" -lt 50 ]; do
+while [ -S "$RUNTIME/pipewire-0" ] && [ "$(sinks)" = 0 ] && [ "$i" -lt 50 ]; do
 	sleep 0.2
 	i=$((i + 1))
 done
-say "AUDIO_SOCKET $([ -S /run/user/0/pipewire-0 ] && echo ok || echo missing)"
+say "AUDIO_SOCKET $([ -S "$RUNTIME/pipewire-0" ] && echo ok || echo missing)"
 say "AUDIO_SINKS $(sinks)"
 message app
 
@@ -103,7 +120,7 @@ fi
 
 say "PLAYER_START test_mode=$test_mode clip=$clip"
 end_splash
-/usr/bin/cage -d -s -- /usr/bin/mio $selftest_args "$clip" >"$RUN/selftest.log" 2>&1
+as_user /usr/bin/cage -d -s -- /usr/bin/mio $selftest_args "$clip" >"$RUN/selftest.log" 2>&1
 rc=$?
 say "PLAYER_RESULT rc=$rc"
 grep -m1 'native display' "$RUN/selftest.log" | sed 's/^/MIO: PLAYER_DISPLAY /'

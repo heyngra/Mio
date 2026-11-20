@@ -248,8 +248,8 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     mio_system::watch_sleep(
         |lock| {
             let _ = slint::invoke_from_event_loop(move || {
+                let _lock = lock;
                 with_app(App::before_sleep);
-                drop(lock);
             });
         },
         || {

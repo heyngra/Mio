@@ -1,0 +1,13 @@
+[Unit]
+Description=Mio system helper
+ConditionKernelCommandLine=mio.mode=player
+After=mio-data.service systemd-udev-settle.service
+Before=mio-player.service
+
+[Service]
+ExecStart=/usr/bin/mio --helper
+Restart=always
+RestartSec=1
+KillMode=process
+StandardOutput=journal
+StandardError=journal

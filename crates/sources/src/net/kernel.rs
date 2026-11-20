@@ -22,65 +22,150 @@ impl Kernel for Linux {
         reach_within(host, port, REACH_TIMEOUT)
     }
 
-    #[cfg(target_os = "linux")]
     fn mount(&self, source: &str, target: &Path, fstype: &str, data: &str) -> io::Result<()> {
-        use std::ffi::CString;
-        use std::os::unix::ffi::OsStrExt;
-
-        let c = |text: &[u8]| CString::new(text).map_err(|_| io::ErrorKind::InvalidInput);
-        let source = c(source.as_bytes())?;
-        let target = c(target.as_os_str().as_bytes())?;
-        let fstype = c(fstype.as_bytes())?;
-        let data = c(data.as_bytes())?;
-        let flags = libc::MS_RDONLY | libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC;
-        let rc = unsafe {
-            libc::mount(
-                source.as_ptr(),
-                target.as_ptr(),
-                fstype.as_ptr(),
-                flags,
-                data.as_ptr().cast(),
-            )
+        if !mio_helper::remote() {
+            return self.mount_here(source, target, fstype, data);
+        }
+        let asked = crate::privileged::NetMount {
+            source: source.to_owned(),
+            target: target.to_path_buf(),
+            fstype: fstype.to_owned(),
+            data: data.to_owned(),
         };
-        if rc == 0 {
-            Ok(())
-        } else {
-            Err(io::Error::last_os_error())
+        match mio_helper::call::<_, Result<(), i32>>(crate::privileged::NET_MOUNT, &asked) {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(errno)) => Err(io::Error::from_raw_os_error(errno)),
+            Err(e) => Err(io::Error::other(format!("{e:#}"))),
         }
     }
 
+    fn detach(&self, target: &Path) {
+        if mio_helper::remote() {
+            let _ = mio_helper::call::<_, ()>(crate::privileged::NET_DETACH, &target);
+        } else {
+            self.detach_here(target);
+        }
+    }
+
+    fn abort(&self, target: &Path) {
+        if mio_helper::remote() {
+            let _ = mio_helper::call::<_, ()>(crate::privileged::NET_ABORT, &target);
+        } else {
+            self.abort_here(target);
+        }
+    }
+}
+
+impl Linux {
+    #[cfg(target_os = "linux")]
+    pub fn mount_here(&self, source: &str, target: &Path, fstype: &str, data: &str) -> io::Result<()> {
+        use std::os::unix::ffi::OsStrExt;
+        mount_at(source, target.as_os_str().as_bytes(), fstype, data)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn mount_in_here(
+        &self,
+        source: &str,
+        root: &Path,
+        name: &str,
+        fstype: &str,
+        data: &str,
+    ) -> io::Result<()> {
+        use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+        use std::os::unix::fs::OpenOptionsExt;
+
+        let dir = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+            .open(root)?;
+        let c_name = std::ffi::CString::new(name).map_err(|_| io::ErrorKind::InvalidInput)?;
+        unsafe { libc::mkdirat(dir.as_raw_fd(), c_name.as_ptr(), 0o755) };
+        let fd = unsafe {
+            libc::openat(
+                dir.as_raw_fd(),
+                c_name.as_ptr(),
+                libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            )
+        };
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let point = unsafe { OwnedFd::from_raw_fd(fd) };
+        mount_at(
+            source,
+            format!("/proc/self/fd/{}", point.as_raw_fd()).as_bytes(),
+            fstype,
+            data,
+        )
+    }
+
     #[cfg(not(target_os = "linux"))]
-    fn mount(&self, _: &str, _: &Path, _: &str, _: &str) -> io::Result<()> {
+    pub fn mount_here(&self, _: &str, _: &Path, _: &str, _: &str) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub fn mount_in_here(&self, _: &str, _: &Path, _: &str, _: &str, _: &str) -> io::Result<()> {
         Err(io::ErrorKind::Unsupported.into())
     }
 
     #[cfg(target_os = "linux")]
-    fn detach(&self, target: &Path) {
+    pub fn detach_here(&self, target: &Path) {
         use std::os::unix::ffi::OsStrExt;
 
         if let Ok(target) = std::ffi::CString::new(target.as_os_str().as_bytes()) {
             unsafe {
-                libc::umount2(target.as_ptr(), libc::MNT_FORCE | libc::MNT_DETACH);
+                libc::umount2(
+                    target.as_ptr(),
+                    libc::MNT_FORCE | libc::MNT_DETACH | libc::UMOUNT_NOFOLLOW,
+                );
             }
         }
     }
 
     #[cfg(not(target_os = "linux"))]
-    fn detach(&self, _: &Path) {}
+    pub fn detach_here(&self, _: &Path) {}
 
     #[cfg(target_os = "linux")]
-    fn abort(&self, target: &Path) {
+    pub fn abort_here(&self, target: &Path) {
         use std::os::unix::ffi::OsStrExt;
 
         if let Ok(target) = std::ffi::CString::new(target.as_os_str().as_bytes()) {
             unsafe {
-                libc::umount2(target.as_ptr(), libc::MNT_FORCE);
+                libc::umount2(target.as_ptr(), libc::MNT_FORCE | libc::UMOUNT_NOFOLLOW);
             }
         }
     }
 
     #[cfg(not(target_os = "linux"))]
-    fn abort(&self, _: &Path) {}
+    pub fn abort_here(&self, _: &Path) {}
+}
+
+#[cfg(target_os = "linux")]
+fn mount_at(source: &str, target: &[u8], fstype: &str, data: &str) -> io::Result<()> {
+    use std::ffi::CString;
+
+    let c = |text: &[u8]| CString::new(text).map_err(|_| io::ErrorKind::InvalidInput);
+    let source = c(source.as_bytes())?;
+    let target = c(target)?;
+    let fstype = c(fstype.as_bytes())?;
+    let data = c(data.as_bytes())?;
+    let flags = libc::MS_RDONLY | libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC;
+    let rc = unsafe {
+        libc::mount(
+            source.as_ptr(),
+            target.as_ptr(),
+            fstype.as_ptr(),
+            flags,
+            data.as_ptr().cast(),
+        )
+    };
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
 }
 
 pub fn reach_within(host: &str, port: u16, timeout: Duration) -> Result<IpAddr, Failure> {

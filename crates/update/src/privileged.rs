@@ -1,0 +1,210 @@
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+
+use anyhow::{Result, bail};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::{Control, Manifest, Progress};
+
+pub const CHECK_BOOT: &str = "update.check_boot";
+pub const MARK_GOOD: &str = "update.mark_good";
+pub const TRIAL_NOW: &str = "update.trial_now";
+pub const REJECT_TRIAL: &str = "update.reject_trial";
+pub const FORGET_FAILED: &str = "update.forget_failed_trial";
+pub const SLOTS: &str = "update.slots";
+pub const ROLL_BACK: &str = "update.roll_back";
+pub const STAGE: &str = "update.stage";
+pub const ARM: &str = "update.arm";
+pub const INSTALL: &str = "update.install";
+pub const BACKUP: &str = "update.backup";
+pub const DROP_BACKUP: &str = "update.drop_backup";
+
+const STICK: &str = "/run/mio/stick";
+const REMEMBERED: &str = "mio-staged.json";
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct Source {
+    pub base: String,
+    pub pin: Option<String>,
+    pub manifest: Manifest,
+}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct Stage {
+    pub source: Source,
+    pub from: u64,
+}
+
+#[derive(Serialize, Deserialize)]
+enum Note {
+    Progress(Progress),
+    Saved(u64),
+}
+
+pub(crate) fn source(base: &str, pin: Option<&str>, manifest: &Manifest) -> Source {
+    Source {
+        base: base.to_owned(),
+        pin: pin.map(str::to_owned),
+        manifest: manifest.clone(),
+    }
+}
+
+pub(crate) fn follow<A: Serialize, R: DeserializeOwned>(
+    op: &str,
+    args: &A,
+    stop: Option<&AtomicBool>,
+    progress: &mut dyn FnMut(Progress),
+    saved: &mut dyn FnMut(u64),
+) -> Result<R> {
+    mio_helper::stream(op, args, stop, &mut |event| match serde_json::from_value(event) {
+        Ok(Note::Progress(p)) => progress(p),
+        Ok(Note::Saved(at)) => saved(at),
+        Err(_) => {}
+    })
+}
+
+pub(crate) fn backup_remote(mount: &Path) -> Result<()> {
+    match mio_helper::call::<_, Result<(), (bool, String)>>(BACKUP, &mount)? {
+        Ok(()) => Ok(()),
+        Err((true, why)) => {
+            Err(std::io::Error::new(std::io::ErrorKind::StorageFull, why).into())
+        }
+        Err((false, why)) => bail!("{why}"),
+    }
+}
+
+fn the_stick(mount: &Path) -> Result<()> {
+    if mount != Path::new(STICK) {
+        bail!("{} is not the stick", mount.display());
+    }
+    Ok(())
+}
+
+fn remembered_path() -> PathBuf {
+    let stick = Path::new(STICK);
+    if stick.join("mio").is_dir() {
+        stick.join(REMEMBERED)
+    } else {
+        Path::new("/run/mio").join(REMEMBERED)
+    }
+}
+
+fn remember(manifest: &Manifest) {
+    let path = remembered_path();
+    let written = serde_json::to_vec(manifest)
+        .map_err(std::io::Error::other)
+        .and_then(|body| std::fs::write(&path, body));
+    if let Err(e) = written {
+        eprintln!("mio-helper: cannot remember the staged update: {e}");
+    }
+}
+
+fn remembered() -> Option<Manifest> {
+    serde_json::from_slice(&std::fs::read(remembered_path()).ok()?).ok()
+}
+
+fn developer_mode_on() -> bool {
+    std::process::Command::new("systemctl")
+        .args(["is-active", "--quiet", "mio-devd.service"])
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+fn fetched(source: &Source) -> Result<Manifest> {
+    match &source.pin {
+        Some(pin) if developer_mode_on() => crate::fetch_manifest(&source.base, Some(pin)),
+        Some(_) => bail!("an update sent from a PC needs developer mode"),
+        None => crate::fetch_signed_manifest(&source.base, developer_mode_on()),
+    }
+}
+
+pub(crate) fn trusted(source: &Source) -> Result<()> {
+    if fetched(source)? != source.manifest {
+        bail!("the update is not the one the release offers");
+    }
+    Ok(())
+}
+
+fn trusted_for_arming(source: &Source) -> Result<()> {
+    if remembered().as_ref() == Some(&source.manifest) {
+        return Ok(());
+    }
+    trusted(source)
+}
+
+fn backup_here(mount: &Path) -> Result<(), (bool, String)> {
+    crate::backup_data_here(mount).map_err(|e| (crate::is_out_of_space(&e), format!("{e:#}")))
+}
+
+pub fn serve(op: &str, args: Value, ctx: &mut mio_helper::Ctx) -> Option<Result<Value>> {
+    let ctx = std::cell::RefCell::new(ctx);
+    let stop = ctx.borrow().stop();
+    let mut progress = |p: Progress| {
+        ctx.borrow_mut().event(Note::Progress(p));
+    };
+    let mut saved = |at: u64| {
+        ctx.borrow_mut().event(Note::Saved(at));
+    };
+    Some(match op {
+        CHECK_BOOT => crate::check_boot_here().and_then(mio_helper::reply),
+        MARK_GOOD => crate::mark_good_here().and_then(mio_helper::reply),
+        TRIAL_NOW => crate::trial_now_here().and_then(mio_helper::reply),
+        REJECT_TRIAL => crate::reject_trial_here().and_then(mio_helper::reply),
+        FORGET_FAILED => crate::forget_failed_trial_here().and_then(mio_helper::reply),
+        SLOTS => crate::slots_here().and_then(mio_helper::reply),
+        ROLL_BACK => crate::roll_back_here().and_then(mio_helper::reply),
+        STAGE => mio_helper::args::<Stage>(args).and_then(|s| {
+            if s.source.pin.is_some() {
+                bail!("a staged update comes from a release");
+            }
+            trusted(&s.source)?;
+            remember(&s.source.manifest);
+            let mut ctl = Control {
+                progress: &mut progress,
+                saved: &mut saved,
+                stop: &stop,
+            };
+            crate::stage_on_stick_here(&s.source.base, &s.source.manifest, s.from, &mut ctl)
+                .and_then(mio_helper::reply)
+        }),
+        ARM => mio_helper::args::<Source>(args).and_then(|s| {
+            trusted_for_arming(&s)?;
+            crate::arm_on_stick_here(&s.manifest, &mut progress)?;
+            let _ = std::fs::remove_file(remembered_path());
+            mio_helper::reply(())
+        }),
+        INSTALL => mio_helper::args::<Source>(args).and_then(|s| {
+            trusted(&s)?;
+            crate::install_on_stick_here(&s.base, &s.manifest, &mut progress)
+                .and_then(mio_helper::reply)
+        }),
+        BACKUP => mio_helper::args::<PathBuf>(args).and_then(|mount| {
+            the_stick(&mount)?;
+            mio_helper::reply(backup_here(&mount))
+        }),
+        DROP_BACKUP => mio_helper::args::<PathBuf>(args).and_then(|mount| {
+            the_stick(&mount)?;
+            crate::drop_backup_here(&mount);
+            mio_helper::reply(())
+        }),
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backups_go_only_to_the_stick() {
+        assert!(the_stick(Path::new(STICK)).is_ok());
+        assert!(the_stick(Path::new("/")).is_err());
+    }
+
+    #[test]
+    fn a_request_without_a_source_is_refused() {
+        assert!(mio_helper::args::<Source>(Value::Null).is_err());
+    }
+}

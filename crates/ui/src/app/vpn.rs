@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use mio_http::tunnel::{self, Via};
 use mio_ui_state::vpn::{VpnAction, VpnView, profile_menu};
-use mio_vpn::{Event, Job, Machine, Profiles, Route, Scope, System};
+use mio_vpn::{Event, Job, Machine, Profiles, Route, Scope};
 use slint::{Timer, TimerMode};
 
 use super::picker::Pick;
@@ -50,7 +50,7 @@ impl App {
 
     fn vpn_send(&mut self, job: Job) {
         let jobs = self.vpn.jobs.get_or_insert_with(|| {
-            mio_vpn::spawn(System, |event| post(move |app| app.vpn_event(event)))
+            mio_vpn::spawn_system(|event| post(move |app| app.vpn_event(event)))
         });
         let _ = jobs.send(job);
     }
