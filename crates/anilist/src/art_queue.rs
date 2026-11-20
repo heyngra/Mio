@@ -226,6 +226,10 @@ pub(crate) fn fetch_art(
             }
             ArtTry::Wait(gate.reopens().unwrap_or_else(Instant::now))
         }
+        Err(e) if http::is_refused(&e) => {
+            eprintln!("mio: {url}: {e:#}");
+            ArtTry::Missing
+        }
         Err(e) => {
             let wait = http::limited_until(&e).map_or(ART_RETRY, |until| {
                 until.saturating_duration_since(Instant::now())

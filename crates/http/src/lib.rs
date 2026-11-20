@@ -1,6 +1,7 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 mod dns;
+pub mod guard;
 pub mod tunnel;
 
 pub use ureq;
@@ -34,6 +35,10 @@ impl Timeouts {
 }
 
 fn config(timeouts: Timeouts) -> ureq::config::Config {
+    config_builder(timeouts).build()
+}
+
+fn config_builder(timeouts: Timeouts) -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
     ureq::Agent::config_builder()
         .timeout_resolve(Some(timeouts.resolve))
         .timeout_connect(Some(timeouts.connect))
@@ -41,7 +46,6 @@ fn config(timeouts: Timeouts) -> ureq::config::Config {
         .timeout_per_read(timeouts.per_read)
         .http_status_as_error(false)
         .user_agent(concat!("Mio/", env!("CARGO_PKG_VERSION")))
-        .build()
 }
 
 pub fn agent(timeouts: Timeouts) -> ureq::Agent {

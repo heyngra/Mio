@@ -485,6 +485,27 @@ fn offline_art_comes_from_the_cache_only() {
 }
 
 #[test]
+fn art_on_a_local_address_is_missing_and_never_fetched() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let deliver: Deliver = Arc::new(|_| {});
+    let mut http = Http::new(http::art_agent());
+    assert!(matches!(
+        fetch_art(
+            &MemoryStore::new(),
+            &mut http,
+            &Gate::default(),
+            &deliver,
+            &format!("http://127.0.0.1:{port}/icon.png"),
+            ArtKind::Icon
+        ),
+        ArtTry::Missing
+    ));
+    listener.set_nonblocking(true).unwrap();
+    assert!(listener.accept().is_err());
+}
+
+#[test]
 fn an_opened_show_outranks_the_same_show_wanted_in_the_background() {
     let browse = Ask::Browse {
         token: 1,

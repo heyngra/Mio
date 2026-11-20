@@ -8,6 +8,7 @@ use super::editui;
 use super::extensionsui;
 use super::findui;
 use super::fixmatch;
+use super::hostsui;
 use super::libmenu;
 use super::listui;
 use super::onboardingui;
@@ -42,6 +43,7 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
     accountsui::wire(ui);
     choiceui::wire(ui);
     extensionsui::wire(ui);
+    hostsui::wire(ui);
     sharesui::wire(ui);
     eapui::wire(ui);
     bitlockerui::wire(ui);

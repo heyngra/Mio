@@ -249,6 +249,21 @@ impl Connector<()> for Bound {
     }
 }
 
+pub fn guarded_agent(
+    timeouts: Timeouts,
+    iface: &'static str,
+    gate: std::sync::Arc<dyn crate::guard::Gate>,
+) -> ureq::Agent {
+    ureq::Agent::with_parts(
+        crate::guard::config(timeouts),
+        Bound(iface).chain(RustlsConnector::default()),
+        crate::guard::Guarded {
+            inner: TunnelResolver(iface),
+            gate,
+        },
+    )
+}
+
 pub fn agent(timeouts: Timeouts, iface: &'static str) -> ureq::Agent {
     ureq::Agent::with_parts(
         crate::config(timeouts),

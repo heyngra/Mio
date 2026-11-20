@@ -80,6 +80,9 @@ impl App {
         if self.sheet() == OverlayKind::BtPasskey {
             self.bt_entry_closed();
         }
+        if self.sheet() == OverlayKind::AllowHosts {
+            self.hosts_ask_closed();
+        }
         if let Some(ui) = self.ui() {
             ui.global::<Overlay>().set_open(OverlayKind::None);
         }
@@ -183,6 +186,7 @@ impl App {
                 .copied()
                 .unwrap_or(-1),
             OverlayKind::BtPasskey => self.bt_entry_focus(),
+            OverlayKind::AllowHosts => self.hosts_ask_focus(),
             _ => -1,
         }
     }
@@ -377,6 +381,9 @@ impl App {
         }
         if open == OverlayKind::BtPasskey {
             return self.input_bt_entry(input);
+        }
+        if open == OverlayKind::AllowHosts {
+            return self.input_hosts_ask(input);
         }
         if open == OverlayKind::Find {
             return self.input_find(input);

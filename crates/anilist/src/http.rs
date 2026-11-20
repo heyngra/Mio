@@ -65,7 +65,9 @@ pub fn is_transient(error: &anyhow::Error) -> bool {
 }
 
 fn transport(error: ureq::Error) -> anyhow::Error {
-    if reach(&error) == Reach::Offline {
+    if mio_http::guard::blocked(&error).is_some() {
+        anyhow!(error).context(Refused)
+    } else if reach(&error) == Reach::Offline {
         anyhow!(error).context(Offline)
     } else {
         anyhow!(error).context(Transient)
@@ -118,6 +120,26 @@ pub struct Http {
 
 pub fn agent() -> ureq::Agent {
     mio_http::agent(Timeouts::new(4, 5, 25))
+}
+
+pub fn art_agent() -> ureq::Agent {
+    mio_http::guard::agent(
+        Timeouts::new(4, 5, 25),
+        std::sync::Arc::new(mio_http::guard::Public),
+    )
+}
+
+#[derive(Debug)]
+pub struct Refused;
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("refused")
+    }
+}
+
+pub fn is_refused(error: &anyhow::Error) -> bool {
+    error.downcast_ref::<Refused>().is_some()
 }
 
 impl Http {

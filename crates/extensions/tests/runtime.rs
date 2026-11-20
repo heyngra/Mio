@@ -5,7 +5,28 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::{Reply, Server};
+use mio_extensions::hosts::{HostEntry, HostList, Policies};
+use mio_extensions::http::Guards;
 use mio_extensions::runtime::{Config, Handle, Job, ModuleStore, Modules};
+
+const KEYS: [&str; 16] = [
+    "a", "ab", "an", "bad", "c", "e", "f", "good", "hang", "hog", "m", "p", "spin", "t", "w", "x",
+];
+
+fn spawn(config: Config, modules: Modules) -> Handle {
+    let policies = Arc::new(Policies::default());
+    let list = HostList {
+        confirmed: true,
+        allowed: vec![HostEntry {
+            host: "127.0.0.1".into(),
+            local: true,
+        }],
+    };
+    for key in KEYS {
+        policies.set(key, &list, vec![]);
+    }
+    Handle::spawn(config, modules, Arc::new(Guards::new(policies)))
+}
 
 fn modules(code: &[(&str, &str)]) -> Modules {
     let store = ModuleStore {
@@ -60,7 +81,7 @@ const GOOD: &str = "export default { async single(q) { return [{ title: 'T ' + q
 
 #[test]
 fn a_module_answers_a_query() {
-    let h = Handle::spawn(fast(), modules(&[("https://m.test/good.js", GOOD)]));
+    let h = spawn(fast(), modules(&[("https://m.test/good.js", GOOD)]));
     load(&h, "good", "https://m.test/good.js").unwrap();
     let out = search(&h, "good", "single", r#"{"episode":7}"#).unwrap();
     assert_eq!(out, r#"[{"title":"T 7","hash":"ab"}]"#);
@@ -73,7 +94,7 @@ fn a_module_answers_a_query() {
 #[test]
 fn a_loop_that_never_ends_is_interrupted_and_the_next_call_works() {
     let bad = "export default { async single() { while (true) {} }, async batch() { return [] } }";
-    let h = Handle::spawn(
+    let h = spawn(
         fast(),
         modules(&[
             ("https://m.test/bad.js", bad),
@@ -96,7 +117,7 @@ fn a_loop_that_never_ends_is_interrupted_and_the_next_call_works() {
 #[test]
 fn a_module_that_allocates_too_much_fails_cleanly() {
     let hog = "export default { async single() { const a = []; for (;;) a.push(new Array(1e6).fill(1)) }, async batch() { return [{ title: 'ok' }] } }";
-    let h = Handle::spawn(
+    let h = spawn(
         fast(),
         modules(&[
             ("https://m.test/hog.js", hog),
@@ -120,7 +141,7 @@ fn a_module_that_allocates_too_much_fails_cleanly() {
 #[test]
 fn a_call_that_never_settles_times_out() {
     let hang = "export default { single: () => new Promise(() => {}) }";
-    let h = Handle::spawn(fast(), modules(&[("https://m.test/hang.js", hang)]));
+    let h = spawn(fast(), modules(&[("https://m.test/hang.js", hang)]));
     load(&h, "hang", "https://m.test/hang.js").unwrap();
     let err = run(
         &h,
@@ -137,7 +158,7 @@ fn a_call_that_never_settles_times_out() {
 
 #[test]
 fn errors_thrown_by_a_source_are_reported() {
-    let h = Handle::spawn(
+    let h = spawn(
         fast(),
         modules(&[(
             "https://m.test/e.js",
@@ -156,7 +177,7 @@ fn errors_thrown_by_a_source_are_reported() {
 #[test]
 fn the_sandbox_has_no_host_access() {
     let probe = "export default { async single() { return [typeof require, typeof process, typeof Deno, typeof std, typeof os, typeof XMLHttpRequest].join() } }";
-    let h = Handle::spawn(fast(), modules(&[("https://m.test/p.js", probe)]));
+    let h = spawn(fast(), modules(&[("https://m.test/p.js", probe)]));
     load(&h, "p", "https://m.test/p.js").unwrap();
     assert_eq!(
         search(&h, "p", "single", "{}").unwrap(),
@@ -168,7 +189,7 @@ fn the_sandbox_has_no_host_access() {
 fn classes_are_instantiated_and_settings_arrive_as_this_settings() {
     let class =
         "export default class { async single() { return [{ title: this.settings.name }] } }";
-    let h = Handle::spawn(fast(), modules(&[("https://m.test/c.js", class)]));
+    let h = spawn(fast(), modules(&[("https://m.test/c.js", class)]));
     run(
         &h,
         "c",
@@ -201,7 +222,7 @@ fn classes_are_instantiated_and_settings_arrive_as_this_settings() {
 #[test]
 fn relative_imports_and_top_level_await() {
     let main = "import { n } from './dep.js'; const x = await Promise.resolve(n); export default { async single() { return [x] } }";
-    let h = Handle::spawn(
+    let h = spawn(
         fast(),
         modules(&[
             ("https://m.test/dir/main.js", main),
@@ -214,7 +235,7 @@ fn relative_imports_and_top_level_await() {
 
 #[test]
 fn a_module_that_was_not_fetched_fails_to_load() {
-    let h = Handle::spawn(
+    let h = spawn(
         fast(),
         modules(&[(
             "https://m.test/a.js",
@@ -228,7 +249,7 @@ fn a_module_that_was_not_fetched_fails_to_load() {
 #[test]
 fn timers_run_in_order_and_can_be_cleared() {
     let code = "export default { async single() { const out = []; await new Promise(r => { setTimeout(() => out.push('b'), 60); setTimeout(() => out.push('a'), 20); const c = setTimeout(() => out.push('x'), 30); clearTimeout(c); setTimeout(r, 120) }); return out } }";
-    let h = Handle::spawn(fast(), modules(&[("https://m.test/t.js", code)]));
+    let h = spawn(fast(), modules(&[("https://m.test/t.js", code)]));
     load(&h, "t", "https://m.test/t.js").unwrap();
     assert_eq!(search(&h, "t", "single", "{}").unwrap(), r#"["a","b"]"#);
 }
@@ -262,7 +283,7 @@ fn fetch_gets_text_json_and_sends_a_body() {
                       teapot: [p.ok, p.status], bytes: buf.byteLength, refused }}
         }} }}"
     );
-    let h = Handle::spawn(fast(), modules(&[("https://m.test/f.js", &code)]));
+    let h = spawn(fast(), modules(&[("https://m.test/f.js", &code)]));
     load(&h, "f", "https://m.test/f.js").unwrap();
     let out: serde_json::Value =
         serde_json::from_str(&search(&h, "f", "single", "{}").unwrap()).unwrap();
@@ -296,7 +317,7 @@ fn fetch_can_be_aborted_and_a_big_body_is_refused() {
             return {{ aborted, big }}
         }} }}"
     );
-    let h = Handle::spawn(fast(), modules(&[("https://m.test/ab.js", &code)]));
+    let h = spawn(fast(), modules(&[("https://m.test/ab.js", &code)]));
     load(&h, "ab", "https://m.test/ab.js").unwrap();
     let out: serde_json::Value =
         serde_json::from_str(&search(&h, "ab", "single", "{}").unwrap()).unwrap();
@@ -316,7 +337,7 @@ fn web_globals() {
                  sp: sp.toString(), all: sp.getAll('q'), hv: h.get('x-a'), ct: h.get('CONTENT-TYPE'), enc: Array.from(enc), dec,
                  b64: btoa('hello?>'), un: atob('aGVsbG8/Pg=='), canParse: [URL.canParse('nope'), URL.canParse('/a', 'http://x.y')] }
     } }";
-    let h = Handle::spawn(fast(), modules(&[("https://m.test/w.js", code)]));
+    let h = spawn(fast(), modules(&[("https://m.test/w.js", code)]));
     load(&h, "w", "https://m.test/w.js").unwrap();
     let out: serde_json::Value =
         serde_json::from_str(&search(&h, "w", "single", "{}").unwrap()).unwrap();
@@ -347,7 +368,7 @@ fn anitomyscript_is_imported_and_attached() {
         const many = await this.anitomyscript(['A - 01', 'B - 02']);
         return { title: one.anime_title, ep: one.episode_number, group: one.release_group, many: many.map(m => m.episode_number) }
     } }";
-    let h = Handle::spawn(fast(), modules(&[("https://m.test/an.js", code)]));
+    let h = spawn(fast(), modules(&[("https://m.test/an.js", code)]));
     load(&h, "an", "https://m.test/an.js").unwrap();
     let out: serde_json::Value =
         serde_json::from_str(&search(&h, "an", "single", "{}").unwrap()).unwrap();
@@ -360,7 +381,7 @@ fn anitomyscript_is_imported_and_attached() {
 #[test]
 fn a_timed_out_source_is_stopped_and_loads_again_on_the_next_call() {
     let spin = "let n = 0; export default { async single() { setInterval(() => n++, 1); for (;;) await null }, async batch() { return [{ title: 'again ' + n }] } }";
-    let h = Handle::spawn(
+    let h = spawn(
         fast(),
         modules(&[
             ("https://m.test/spin.js", spin),
@@ -390,4 +411,47 @@ fn a_timed_out_source_is_stopped_and_loads_again_on_the_next_call() {
         search(&h, "spin", "batch", "{}").unwrap(),
         r#"[{"title":"again 0"}]"#
     );
+}
+
+#[test]
+fn fetch_reaches_only_allowed_hosts_and_public_names_cannot_point_home() {
+    let server = Server::start();
+    server.text("/hello", "hello");
+    let port = server.url("").rsplit(':').next().unwrap().to_string();
+    let code = format!(
+        "export default {{ async single() {{
+            const out = [];
+            for (const url of ['http://127.0.0.1:{port}/hello', 'http://localhost:{port}/hello', 'http://other.test:{port}/hello']) {{
+                try {{ out.push(await (await fetch(url)).text()) }} catch (e) {{ out.push(String(e.message || e)) }}
+            }}
+            return out
+        }} }}"
+    );
+    let policies = Arc::new(Policies::default());
+    let list = HostList {
+        confirmed: true,
+        allowed: vec![
+            HostEntry {
+                host: "127.0.0.1".into(),
+                local: true,
+            },
+            HostEntry {
+                host: "localhost".into(),
+                local: false,
+            },
+        ],
+    };
+    policies.set("g", &list, vec![]);
+    let h = Handle::spawn(
+        fast(),
+        modules(&[("https://m.test/g.js", &code)]),
+        Arc::new(Guards::new(policies.clone())),
+    );
+    load(&h, "g", "https://m.test/g.js").unwrap();
+    let out: Vec<String> = serde_json::from_str(&search(&h, "g", "single", "{}").unwrap()).unwrap();
+    assert_eq!(out[0], "hello");
+    assert!(out[1].contains("local address"), "{}", out[1]);
+    assert!(out[2].contains("not an allowed host"), "{}", out[2]);
+    assert_eq!(policies.blocked("g"), ["localhost", "other.test"]);
+    assert_eq!(server.hit_count("/hello"), 1);
 }

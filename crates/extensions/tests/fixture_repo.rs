@@ -11,7 +11,8 @@ use common::{Reply, Server};
 use mio_anilist::Show;
 use mio_extensions::runtime::Config;
 use mio_extensions::{
-    Extensions, Options, Prefs, SearchOutcome, SearchRequest, SourceInfo, Status, build_query,
+    Extensions, HostState, Options, Prefs, SearchOutcome, SearchRequest, SourceInfo, Status,
+    build_query,
 };
 use mio_store::{MemoryStore, Store};
 use serde_json::{Value, json};
@@ -74,6 +75,15 @@ fn load(ext: &Extensions, link: &str) -> Vec<SourceInfo> {
     wait(|done| ext.add_repository(&link, done)).expect("the repository loads")
 }
 
+fn confirm(ext: &Extensions, sources: &[SourceInfo]) {
+    for source in sources {
+        ext.confirm_hosts(&source.id);
+        for host in source.hosts.iter().filter(|h| h.local) {
+            ext.allow_host(&source.id, &host.host);
+        }
+    }
+}
+
 fn ask(ext: &Extensions, request: SearchRequest) -> SearchOutcome {
     wait(|done| ext.search(request, done))
 }
@@ -129,6 +139,26 @@ fn a_repository_loads_and_a_query_gives_a_ranked_answer() {
     );
     assert_eq!(by_id("fixture-hayase").values["api"], server.url("/api"));
     assert_eq!(ext.repositories(), [server.url("/repo/index.json")]);
+
+    let nyaa = by_id("fixture-nyaa");
+    assert!(!nyaa.hosts_confirmed);
+    assert!(nyaa.hosts_pending());
+    assert!(
+        nyaa.hosts
+            .iter()
+            .any(|h| h.host == "127.0.0.1" && h.local && h.state == HostState::Proposed),
+        "{:?}",
+        nyaa.hosts
+    );
+    let unconfirmed = ask(&ext, request(5, false));
+    assert!(unconfirmed.releases.is_empty() && unconfirmed.failures.is_empty());
+    confirm(&ext, &sources);
+    let nyaa = ext
+        .sources()
+        .into_iter()
+        .find(|s| s.id == "fixture-nyaa")
+        .unwrap();
+    assert!(nyaa.hosts_confirmed && !nyaa.hosts_pending());
 
     assert!(wait(|done| ext.validate("fixture-nyaa", done)).unwrap());
     assert!(wait(|done| ext.validate("fixture-hayase", done)).unwrap());
@@ -211,7 +241,17 @@ fn a_repository_loads_and_a_query_gives_a_ranked_answer() {
         1
     );
 
-    let again = Extensions::start(store, options());
+    ext.set_settings(
+        "fixture-nyaa",
+        BTreeMap::from([
+            ("token".to_string(), json!("s3cret")),
+            ("trusted".to_string(), json!(false)),
+        ]),
+    );
+    let saved = store.setting("ext.settings.fixture-nyaa").unwrap().unwrap();
+    assert!(saved.contains("s3cret") && !saved.contains("trusted"), "{saved}");
+
+    let again = Extensions::start(store.clone(), options());
     let restored = wait(|done| again.restore(done, |_| {}));
     assert_eq!(restored.len(), 1);
     assert_eq!(restored[0].1, Ok(4));
@@ -232,6 +272,9 @@ fn a_repository_loads_and_a_query_gives_a_ranked_answer() {
             .values["token"],
         "s3cret"
     );
+    again.remove_repository(&server.url("/repo/index.json"));
+    assert_eq!(store.setting("ext.settings.fixture-nyaa").unwrap(), None);
+    assert_eq!(store.setting("ext.hosts.fixture-nyaa").unwrap(), None);
 }
 
 #[test]
@@ -254,7 +297,8 @@ fn a_pick_opens_finds_its_file_and_plays_under_the_episode_key() {
     let server = serve(&hash, fixture.seeder_addr);
     let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
     let ext = Extensions::start(store.clone(), options());
-    load(&ext, &server.url("/repo/index.json"));
+    let sources = load(&ext, &server.url("/repo/index.json"));
+    confirm(&ext, &sources);
 
     let first = ask(&ext, request(5, false)).releases;
     let warn = |r: &mio_extensions::Release| r.hard_to_decode;

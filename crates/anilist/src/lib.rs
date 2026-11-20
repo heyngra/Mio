@@ -286,6 +286,7 @@ impl Service {
         }
         let art = Arc::new(ArtQueue::default());
         let saved = Arc::new(AtomicU32::new(0));
+        let agent = http::art_agent();
         for n in 0..ART_THREADS {
             let (store, deliver, gate, art, saved, agent) = (
                 store.clone(),

@@ -1,9 +1,13 @@
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
+use mio_http::guard;
 use mio_http::tunnel::{self, Via};
 use mio_http::{Timeouts, read_body, ureq};
+
+use crate::hosts::{ExtensionGate, Policies};
 
 pub const MAX_BODY: u64 = 8 << 20;
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
@@ -69,6 +73,46 @@ fn unreachable(error: anyhow::Error) -> anyhow::Error {
     error
 }
 
+#[derive(Debug, Default)]
+pub struct Guards {
+    pub policies: Arc<Policies>,
+    agents: Mutex<HashMap<String, (u64, Via, ureq::Agent)>>,
+}
+
+impl Guards {
+    pub fn new(policies: Arc<Policies>) -> Self {
+        Self {
+            policies,
+            agents: Mutex::default(),
+        }
+    }
+
+    fn agent(&self, id: &str) -> Result<ureq::Agent> {
+        let via = tunnel::via();
+        if via == Via::Blocked {
+            return Err(unreachable(anyhow!("VPN not connected")));
+        }
+        let version = self.policies.version(id);
+        let mut agents = self.agents.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((v, w, agent)) = agents.get(id)
+            && *v == version
+            && *w == via
+        {
+            return Ok(agent.clone());
+        }
+        let gate = Arc::new(ExtensionGate {
+            policies: self.policies.clone(),
+            id: id.to_owned(),
+        });
+        let agent = match via {
+            Via::Tunnel(iface) => tunnel::guarded_agent(TIMEOUTS, iface, gate),
+            _ => guard::agent(TIMEOUTS, gate),
+        };
+        agents.insert(id.to_owned(), (version, via, agent.clone()));
+        Ok(agent)
+    }
+}
+
 #[derive(Clone)]
 pub struct Http {
     agent: ureq::Agent,
@@ -96,9 +140,25 @@ impl Http {
     }
 
     pub fn send(&self, request: Request) -> Result<Response> {
+        let agent = self.agent()?.clone();
+        self.run(&agent, request, |_| {})
+    }
+
+    pub fn send_as(&self, guards: &Guards, id: &str, request: Request) -> Result<Response> {
+        let agent = guards.agent(id)?;
+        self.run(&agent, request, |host| {
+            guards.policies.note_blocked(id, host)
+        })
+    }
+
+    fn run(
+        &self,
+        agent: &ureq::Agent,
+        request: Request,
+        refused: impl Fn(&str),
+    ) -> Result<Response> {
         let method = ureq::http::Method::from_bytes(request.method.to_ascii_uppercase().as_bytes())
             .map_err(|_| anyhow!("bad method {:?}", request.method))?;
-        let agent = self.agent()?;
         let mut builder = ureq::http::Request::builder()
             .method(method)
             .uri(&request.url);
@@ -120,7 +180,13 @@ impl Http {
                 .build();
             agent.run(request)
         }
-        .map_err(|e| unreachable(anyhow!("network error: {e}")))?;
+        .map_err(|e| match guard::blocked(&e) {
+            Some(blocked) => {
+                refused(&blocked.host);
+                anyhow!("blocked: {blocked}")
+            }
+            None => unreachable(anyhow!("network error: {e}")),
+        })?;
         tally().reach.reached += 1;
 
         let status = response.status();
@@ -147,12 +213,44 @@ impl Http {
             url: url.into(),
             ..Request::default()
         })?;
-        match response.status {
-            200 => Ok(Some(
-                String::from_utf8(response.body).context("the answer is not UTF-8 text")?,
-            )),
-            404 | 410 => Ok(None),
-            status => bail!("{url} answered {status}"),
-        }
+        text_of(url, response)
+    }
+
+    pub fn get_public_text(&self, url: &str, local: &[String]) -> Result<Option<String>> {
+        let gate = Arc::new(PublicExcept(local.to_vec()));
+        let agent = match tunnel::via() {
+            Via::Blocked => return Err(unreachable(anyhow!("VPN not connected"))),
+            Via::Tunnel(iface) => tunnel::guarded_agent(TIMEOUTS, iface, gate),
+            Via::Direct => guard::agent(TIMEOUTS, gate),
+        };
+        let response = self.run(
+            &agent,
+            Request {
+                method: "GET".into(),
+                url: url.into(),
+                ..Request::default()
+            },
+            |_| {},
+        )?;
+        text_of(url, response)
+    }
+}
+
+#[derive(Debug)]
+struct PublicExcept(Vec<String>);
+
+impl guard::Gate for PublicExcept {
+    fn local(&self, host: &str) -> Option<bool> {
+        Some(self.0.iter().any(|h| h == host))
+    }
+}
+
+fn text_of(url: &str, response: Response) -> Result<Option<String>> {
+    match response.status {
+        200 => Ok(Some(
+            String::from_utf8(response.body).context("the answer is not UTF-8 text")?,
+        )),
+        404 | 410 => Ok(None),
+        status => bail!("{url} answered {status}"),
     }
 }

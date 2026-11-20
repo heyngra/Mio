@@ -11,6 +11,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
+use mio_http::{guard, ureq};
+
 use crate::http::Http;
 use crate::manifest::{Index, SourceConfig, parse_index};
 use crate::runtime::{ANITOMY_MODULE, resolve_specifier};
@@ -234,9 +236,16 @@ pub fn module_candidates(spec: &str, hosts: &Hosts) -> Vec<String> {
 }
 
 fn fetch_first(http: &Http, urls: &[String]) -> Result<(String, String)> {
+    fetch_first_with(urls, |url| http.get_text(url))
+}
+
+fn fetch_first_with(
+    urls: &[String],
+    get: impl Fn(&str) -> Result<Option<String>>,
+) -> Result<(String, String)> {
     let mut problems = Vec::new();
     for url in urls {
-        match http.get_text(url) {
+        match get(url) {
             Ok(Some(body)) if !body.trim().is_empty() => return Ok((url.clone(), body)),
             Ok(Some(_)) => problems.push(format!("{url}: empty")),
             Ok(None) => problems.push(format!("{url}: not found")),
@@ -437,10 +446,18 @@ impl Loader {
         if config.main.is_empty() {
             bail!("the manifest names no code");
         }
+        let local: Vec<String> = config
+            .update
+            .iter()
+            .flat_map(|spec| index_candidates(spec, &self.hosts))
+            .filter_map(|url| url.parse::<ureq::http::Uri>().ok())
+            .filter_map(|uri| guard::host_of(&uri))
+            .collect();
+        let get = |url: &str| self.http.get_public_text(url, &local);
         let mut errors = Vec::new();
         let mut entry = None;
         for spec in &config.main {
-            match fetch_first(&self.http, &module_candidates(spec, &self.hosts)) {
+            match fetch_first_with(&module_candidates(spec, &self.hosts), get) {
                 Ok(found) => {
                     entry = Some(found);
                     break;
@@ -475,7 +492,7 @@ impl Loader {
                     );
                     break;
                 }
-                match fetch_first(&self.http, &module_candidates(&resolved, &self.hosts)) {
+                match fetch_first_with(&module_candidates(&resolved, &self.hosts), get) {
                     Ok((url, body)) => {
                         if url != resolved {
                             alias.insert(resolved, url.clone());

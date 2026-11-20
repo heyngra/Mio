@@ -1,4 +1,5 @@
 pub mod anitomy;
+pub mod hosts;
 pub mod http;
 pub mod loader;
 mod manifest;
@@ -16,6 +17,7 @@ use std::time::{Duration, Instant};
 use mio_store::Store;
 use serde_json::Value;
 
+pub use hosts::{HostInfo, HostState};
 pub use manifest::{Setting, SettingKind, SettingOption, SourceConfig};
 pub use query::{TorrentQuery, build as build_query};
 pub use rank::{
@@ -63,6 +65,18 @@ pub struct SourceInfo {
     pub status: Status,
     pub settings: Vec<Setting>,
     pub values: BTreeMap<String, Value>,
+    pub hosts: Vec<HostInfo>,
+    pub hosts_confirmed: bool,
+}
+
+impl SourceInfo {
+    pub fn hosts_pending(&self) -> bool {
+        !self.hosts_confirmed
+            || self
+                .hosts
+                .iter()
+                .any(|h| matches!(h.state, HostState::Proposed | HostState::Blocked))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -108,6 +122,7 @@ struct Entry {
     config: SourceConfig,
     repository: String,
     status: Status,
+    proposed: Vec<String>,
 }
 
 #[derive(Default)]
@@ -119,6 +134,7 @@ struct State {
 struct Shared {
     store: Arc<dyn Store>,
     runtime: Handle,
+    guards: Arc<http::Guards>,
     modules: Modules,
     loader: Loader,
     options: Options,
@@ -137,7 +153,8 @@ fn json_map(values: &BTreeMap<String, Value>) -> String {
 impl Extensions {
     pub fn start(store: Arc<dyn Store>, options: Options) -> Extensions {
         let modules: Modules = Arc::new(Mutex::new(ModuleStore::default()));
-        let runtime = Handle::spawn(options.runtime.clone(), modules.clone());
+        let guards = Arc::new(http::Guards::default());
+        let runtime = Handle::spawn(options.runtime.clone(), modules.clone(), guards.clone());
         let http = http::Http::new(options.runtime.request_timeout);
         let loader = Loader {
             http,
@@ -148,6 +165,7 @@ impl Extensions {
             shared: Arc::new(Shared {
                 store,
                 runtime,
+                guards,
                 modules,
                 loader,
                 options,
@@ -211,8 +229,80 @@ impl Extensions {
             .collect()
     }
 
+    fn host_list(&self, id: &str) -> hosts::HostList {
+        self.shared
+            .store
+            .setting(&format!("ext.hosts.{id}"))
+            .ok()
+            .flatten()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+
+    fn apply_hosts(&self, config: &SourceConfig) {
+        let stored = Loader::stored_settings(&*self.shared.store, &config.id);
+        self.shared.guards.policies.set(
+            &config.id,
+            &self.host_list(&config.id),
+            hosts::typed(config, &stored),
+        );
+    }
+
+    fn change_hosts(&self, id: &str, change: impl FnOnce(&mut hosts::HostList, &[String])) {
+        let (config, proposed) = {
+            let mut state = self.shared.state.lock().unwrap();
+            state
+                .cache
+                .retain(|key, _| !key.starts_with(&format!("{id}\n")));
+            match state.entries.iter().find(|e| e.config.id == id) {
+                Some(e) => (e.config.clone(), e.proposed.clone()),
+                None => return,
+            }
+        };
+        let mut list = self.host_list(id);
+        change(&mut list, &proposed);
+        if let Err(e) = self.shared.store.set_setting(
+            &format!("ext.hosts.{id}"),
+            &serde_json::to_string(&list).unwrap_or_default(),
+        ) {
+            eprintln!("extensions: cannot save the hosts of {id}: {e}");
+        }
+        self.apply_hosts(&config);
+    }
+
+    pub fn confirm_hosts(&self, id: &str) {
+        self.change_hosts(id, hosts::confirm);
+    }
+
+    pub fn allow_host(&self, id: &str, host: &str) {
+        self.change_hosts(id, |list, _| {
+            hosts::allow(list, host, hosts::is_local_name(host))
+        });
+    }
+
+    pub fn add_host(&self, id: &str, input: &str) -> Result<String, String> {
+        let host = hosts::entry_host(input).ok_or_else(|| "Not a host name".to_string())?;
+        self.change_hosts(id, |list, _| hosts::allow(list, &host, true));
+        Ok(host)
+    }
+
+    pub fn remove_host(&self, id: &str, host: &str) {
+        self.change_hosts(id, |list, _| {
+            list.confirmed = true;
+            list.allowed.retain(|e| e.host != host);
+        });
+    }
+
     fn info(&self, entry: &Entry) -> SourceInfo {
         let c = &entry.config;
+        let list = self.host_list(&c.id);
+        let policies = &self.shared.guards.policies;
+        let host_rows = hosts::rows(
+            &list,
+            &entry.proposed,
+            &policies.typed(&c.id),
+            &policies.blocked(&c.id),
+        );
         SourceInfo {
             id: c.id.clone(),
             name: c.name.clone(),
@@ -232,6 +322,8 @@ impl Extensions {
             status: entry.status.clone(),
             settings: c.settings.clone(),
             values: self.values(c),
+            hosts: host_rows,
+            hosts_confirmed: list.confirmed,
         }
     }
 
@@ -249,14 +341,7 @@ impl Extensions {
         }
     }
 
-    pub fn set_settings(&self, id: &str, values: BTreeMap<String, Value>) {
-        if let Err(e) = self
-            .shared
-            .store
-            .set_setting(&format!("ext.settings.{id}"), &json_map(&values))
-        {
-            eprintln!("extensions: cannot save the settings of {id}: {e}");
-        }
+    pub fn set_settings(&self, id: &str, mut values: BTreeMap<String, Value>) {
         let config = {
             let mut state = self.shared.state.lock().unwrap();
             state
@@ -268,7 +353,24 @@ impl Extensions {
                 .find(|e| e.config.id == id)
                 .map(|e| e.config.clone())
         };
+        if let Some(config) = &config {
+            values.retain(|key, value| {
+                config
+                    .settings
+                    .iter()
+                    .find(|s| s.key == *key)
+                    .is_none_or(|s| s.default.as_ref() != Some(value))
+            });
+        }
+        if let Err(e) = self
+            .shared
+            .store
+            .set_setting(&format!("ext.settings.{id}"), &json_map(&values))
+        {
+            eprintln!("extensions: cannot save the settings of {id}: {e}");
+        }
         if let Some(config) = config {
+            self.apply_hosts(&config);
             let effective =
                 serde_json::Value::Object(manifest::effective_settings(&config, &values))
                     .to_string();
@@ -335,10 +437,18 @@ impl Extensions {
         state.entries.retain(|e| {
             let keep = e.repository != spec;
             if !keep {
-                self.shared.runtime.forget(&e.config.id);
+                self.forget_source(&e.config.id);
             }
             keep
         });
+    }
+
+    fn forget_source(&self, id: &str) {
+        self.shared.runtime.forget(id);
+        self.shared.guards.policies.forget(id);
+        for key in ["hosts", "settings", "enabled"] {
+            let _ = self.shared.store.remove_setting(&format!("ext.{key}.{id}"));
+        }
     }
 
     pub fn check_updates(&self, done: impl FnOnce(UpdateReport) + Send + 'static) {
@@ -377,7 +487,7 @@ impl Extensions {
             state.entries.retain(|e| {
                 let keep = e.repository != spec || fresh.iter().any(|c| c.id == e.config.id);
                 if !keep {
-                    self.shared.runtime.forget(&e.config.id);
+                    self.forget_source(&e.config.id);
                 }
                 keep
             });
@@ -441,6 +551,12 @@ impl Extensions {
                 !taken
             });
             for config in &configs {
+                let proposed = state
+                    .entries
+                    .iter()
+                    .find(|e| e.config.id == config.id)
+                    .map(|e| e.proposed.clone())
+                    .unwrap_or_default();
                 state.entries.retain(|e| e.config.id != config.id);
                 let status = if config.supported() {
                     Status::Loading
@@ -451,6 +567,7 @@ impl Extensions {
                     config: config.clone(),
                     repository: spec.to_string(),
                     status,
+                    proposed,
                 });
             }
         }
@@ -460,11 +577,12 @@ impl Extensions {
             .map(|config| {
                 let this = self.clone();
                 thread::spawn(move || {
-                    let status = match this.load_source(&config) {
-                        Ok(()) => Status::Ready,
+                    this.apply_hosts(&config);
+                    let (status, proposed) = match this.load_source(&config) {
+                        Ok(proposed) => (Status::Ready, Some(proposed)),
                         Err(e) => {
                             eprintln!("extensions: {} could not be loaded: {e}", config.id);
-                            Status::Failed(e)
+                            (Status::Failed(e), None)
                         }
                     };
                     let ready = status == Status::Ready;
@@ -472,6 +590,9 @@ impl Extensions {
                     if let Some(entry) = state.entries.iter_mut().find(|e| e.config.id == config.id)
                     {
                         entry.status = status;
+                        if let Some(proposed) = proposed {
+                            entry.proposed = proposed;
+                        }
                     }
                     ready
                 })
@@ -484,12 +605,26 @@ impl Extensions {
             .count()
     }
 
-    fn load_source(&self, config: &SourceConfig) -> Result<(), String> {
+    fn load_source(&self, config: &SourceConfig) -> Result<Vec<String>, String> {
         let bundle = self
             .shared
             .loader
             .bundle(config)
             .map_err(|e| format!("{e:#}"))?;
+        let code: Vec<&str> = bundle
+            .modules
+            .get(&bundle.entry)
+            .into_iter()
+            .chain(
+                bundle
+                    .modules
+                    .iter()
+                    .filter(|(name, _)| **name != bundle.entry)
+                    .map(|(_, code)| code),
+            )
+            .map(String::as_str)
+            .collect();
+        let proposed = hosts::proposed(config, &code.join("\n"));
         {
             let mut store = self.shared.modules.lock().unwrap();
             store.code.extend(bundle.modules);
@@ -511,8 +646,29 @@ impl Extensions {
             Box::new(move |r| drop(tx.send(r))),
         );
         rx.recv()
-            .map_err(|_| "the extension thread stopped".to_string())?
-            .map(|_| ())
+            .map_err(|_| "the extension thread stopped".to_string())??;
+        Ok(self.probe_hosts(config, proposed))
+    }
+
+    fn probe_hosts(&self, config: &SourceConfig, mut proposed: Vec<String>) -> Vec<String> {
+        if self.host_list(&config.id).confirmed {
+            return proposed;
+        }
+        let (tx, rx) = channel();
+        self.shared.runtime.run(
+            &config.id,
+            Job::Validate,
+            self.shared.options.runtime.check_timeout,
+            Box::new(move |r| drop(tx.send(r))),
+        );
+        let _ = rx.recv();
+        for host in self.shared.guards.policies.blocked(&config.id) {
+            if !proposed.contains(&host) && proposed.len() < hosts::MAX_SCANNED {
+                proposed.push(host);
+            }
+        }
+        proposed.sort();
+        proposed
     }
 
     pub fn validate(&self, id: &str, done: impl FnOnce(Result<bool, String>) + Send + 'static) {
@@ -578,7 +734,11 @@ impl Extensions {
             state
                 .entries
                 .iter()
-                .filter(|e| e.status == Status::Ready && self.enabled(&e.config.id))
+                .filter(|e| {
+                    e.status == Status::Ready
+                        && self.enabled(&e.config.id)
+                        && self.host_list(&e.config.id).confirmed
+                })
                 .map(|e| (e.config.id.clone(), e.config.name.clone()))
                 .collect()
         };

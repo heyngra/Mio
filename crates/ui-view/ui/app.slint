@@ -38,6 +38,7 @@ import { NetworkShareModal } from "overlays/network-share.slint";
 import { WifiEnterpriseModal } from "overlays/wifi-enterprise.slint";
 import { UnlockDriveModal } from "overlays/unlock-drive.slint";
 import { BtPasskeyModal } from "overlays/bt-passkey.slint";
+import { AllowHostsModal, HostLine } from "overlays/allow-hosts.slint";
 import { TorrentPicker } from "overlays/torrent-picker.slint";
 import { TorrentFilesModal } from "overlays/torrent-files.slint";
 import { SignInDialog } from "overlays/sign-in.slint";
@@ -52,7 +53,7 @@ import { Icons } from "icons.slint";
 import { Pad, PadHint, PadGlyph } from "pad.slint";
 import { ControllerHints } from "components/controller-hints.slint";
 
-export { ScreenView, RailItem, OverlayKind, RowData, Palette, Theme, Icons, ToastData, ModalData, StatusData, Focus, Player, Browse, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData, FilterItem, Settings, SettingsPageKind, Onboarding, LibraryRowData, Choice, TimezoneMap, MapDot, CardMenu, MenuItem, LibraryMenu, FixMatch, MatchRow, Picker, StatusFacet, FacetChip, ListMenu, EditSheet, EditTab, Overlay, TileData, SettingsRowData, SettingsGroupData, SettingsSliders, SettingsSwatches, SubtitleLook, AccountData, UpdateCard, Notes, HistoryData, TorrentFileData, SleepRow, Pad, PadHint, PadGlyph }
+export { ScreenView, RailItem, OverlayKind, RowData, Palette, Theme, Icons, ToastData, ModalData, StatusData, Focus, Player, Browse, Seg, StepData, OptionData, SwitchData, CardData, ShelfData, HeroData, FilterItem, Settings, SettingsPageKind, Onboarding, LibraryRowData, Choice, TimezoneMap, MapDot, CardMenu, MenuItem, LibraryMenu, FixMatch, MatchRow, Picker, StatusFacet, FacetChip, ListMenu, EditSheet, EditTab, Overlay, TileData, SettingsRowData, SettingsGroupData, SettingsSliders, SettingsSwatches, SubtitleLook, AccountData, UpdateCard, Notes, HistoryData, TorrentFileData, SleepRow, Pad, PadHint, PadGlyph, HostLine }
 
 export component AppWindow inherits Window {
     title: "Mio";
@@ -360,6 +361,9 @@ export component AppWindow inherits Window {
                     }
                     row-switched(i, on) => {
                         Settings.row-switched(i, on);
+                    }
+                    row-action(i) => {
+                        Settings.row-action(i);
                     }
                     back => {
                         Settings.source-back();
@@ -892,6 +896,24 @@ export component AppWindow inherits Window {
                 }
                 submit => {
                     Overlay.btkey-submit();
+                }
+            }
+            if Overlay.open == OverlayKind.allow-hosts: AllowHostsModal {
+                width: parent.width;
+                height: parent.height;
+                title: Overlay.hosts-title;
+                sub: Overlay.hosts-sub;
+                lines: Overlay.hosts-lines;
+                scroll-to: Overlay.hosts-scroll;
+                focused: Overlay.focused;
+                cancel => {
+                    Overlay.hosts-cancel();
+                }
+                remove => {
+                    Overlay.hosts-remove();
+                }
+                allow => {
+                    Overlay.hosts-allow();
                 }
             }
             if Overlay.open == OverlayKind.torrent-files: TorrentFilesModal {

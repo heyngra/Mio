@@ -91,10 +91,39 @@ impl Link {
         match self {
             Link::Magnet(m) => AddTorrent::from_url(m.clone()),
             Link::Hash(h) => AddTorrent::from_url(format!("magnet:?xt=urn:btih:{h}")),
-            Link::Url { url, .. } => AddTorrent::from_url(url.clone()),
+            Link::Url { .. } => AddTorrent::from_bytes(Vec::new()),
             Link::File(bytes) => AddTorrent::from_bytes(bytes.clone()),
         }
     }
+}
+
+const TORRENT_FILE_LIMIT: u64 = 16 << 20;
+
+fn torrent_file(url: &str) -> Result<Vec<u8>> {
+    use mio_http::tunnel::{self, Via};
+    let timeouts = mio_http::Timeouts::new(10, 10, 30);
+    let gate = Arc::new(mio_http::guard::Public);
+    let agent = match tunnel::via() {
+        Via::Blocked => return Err(anyhow!("VPN not connected")),
+        Via::Tunnel(iface) => tunnel::guarded_agent(timeouts, iface, gate),
+        Via::Direct => mio_http::guard::agent(timeouts, gate),
+    };
+    let mut response = agent
+        .get(url)
+        .call()
+        .with_context(|| format!("cannot fetch {url}"))?;
+    mio_http::read_body(&mut response, TORRENT_FILE_LIMIT)
+        .with_context(|| format!("cannot read {url}"))
+}
+
+async fn fetched(link: &Link) -> Result<Link> {
+    let Link::Url { url, .. } = link else {
+        return Ok(link.clone());
+    };
+    let url = url.clone();
+    tokio::task::spawn_blocking(move || torrent_file(&url))
+        .await?
+        .map(Link::File)
 }
 
 fn magnet_hash(magnet: &str) -> Option<String> {
@@ -715,7 +744,8 @@ async fn resolve(shared: &Arc<Shared>, link: &Link, id: u64, limit: Duration) ->
     if let Some(opened) = held {
         return Ok(publish(shared, id, opened));
     }
-    let opened = tokio::time::timeout(limit, core.open(|| link.add()))
+    let file = fetched(link).await?;
+    let opened = tokio::time::timeout(limit, core.open(|| file.add()))
         .await
         .map_err(|_| anyhow!("no metadata within {limit:?}"))??;
     Ok(publish(shared, id, opened))
@@ -856,9 +886,12 @@ async fn start_prebuffer(
     };
     let opened = match known {
         Some(opened) => opened,
-        None => tokio::time::timeout(METADATA_TIMEOUT, core.open(|| link.add()))
-            .await
-            .map_err(|_| anyhow!("no metadata within {METADATA_TIMEOUT:?}"))??,
+        None => {
+            let file = fetched(&link).await?;
+            tokio::time::timeout(METADATA_TIMEOUT, core.open(|| file.add()))
+                .await
+                .map_err(|_| anyhow!("no metadata within {METADATA_TIMEOUT:?}"))??
+        }
     };
     let same = shared
         .inner
@@ -920,6 +953,16 @@ mod tests {
         );
         assert_eq!(peer.peer_hints(), reordered.peer_hints());
         assert_eq!(bare.info_hash(), peer.info_hash());
+    }
+
+    #[test]
+    fn a_torrent_url_on_a_local_address_is_not_fetched() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let error = torrent_file(&format!("http://127.0.0.1:{port}/a.torrent")).unwrap_err();
+        assert!(format!("{error:#}").contains("local address"), "{error:#}");
+        listener.set_nonblocking(true).unwrap();
+        assert!(listener.accept().is_err());
     }
 
     #[test]

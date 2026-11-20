@@ -13,7 +13,7 @@ use rquickjs::{
 };
 use url::Url;
 
-use crate::http::{self, Http};
+use crate::http::{self, Guards, Http};
 
 #[derive(Default)]
 pub struct ModuleStore {
@@ -103,7 +103,7 @@ impl Drop for Inner {
 }
 
 impl Handle {
-    pub fn spawn(config: Config, modules: Modules) -> Handle {
+    pub fn spawn(config: Config, modules: Modules, guards: Arc<Guards>) -> Handle {
         let (tx, rx) = channel();
         let handle = Handle {
             inner: Arc::new(Inner { tx: tx.clone() }),
@@ -111,7 +111,7 @@ impl Handle {
         thread::Builder::new()
             .name("extensions".into())
             .spawn(move || {
-                if let Err(e) = event_loop(config, modules, tx, rx) {
+                if let Err(e) = event_loop(config, modules, guards, tx, rx) {
                     eprintln!("extensions: the runtime stopped: {e}");
                 }
             })
@@ -354,10 +354,11 @@ impl Sandbox {
 fn event_loop(
     config: Config,
     modules: Modules,
+    guards: Arc<Guards>,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
 ) -> Result<(), String> {
-    let fetch = fetch_pool(Http::new(config.request_timeout), &tx);
+    let fetch = fetch_pool(Http::new(config.request_timeout), guards, &tx);
     let mut sandbox = Sandbox {
         config,
         modules,
@@ -503,20 +504,24 @@ fn event_loop(
     }
 }
 
-type Fetch = (u64, u32, http::Request);
+type Fetch = (u64, Arc<str>, u32, http::Request);
 
 const FETCH_WORKERS: usize = 8;
 
-fn fetch_pool(http: Http, done: &Sender<Msg>) -> Sender<Fetch> {
+fn fetch_pool(http: Http, guards: Arc<Guards>, done: &Sender<Msg>) -> Sender<Fetch> {
     let (tx, rx) = channel::<Fetch>();
     let rx = Arc::new(Mutex::new(rx));
     for _ in 0..FETCH_WORKERS {
-        let (rx, http, done) = (rx.clone(), http.clone(), done.clone());
+        let (rx, http, guards, done) = (rx.clone(), http.clone(), guards.clone(), done.clone());
         thread::spawn(move || {
             loop {
                 let next = rx.lock().unwrap().recv();
-                let Ok((ctx, id, request)) = next else { return };
-                let result = http.send(request).map_err(|e| e.to_string());
+                let Ok((ctx, key, id, request)) = next else {
+                    return;
+                };
+                let result = http
+                    .send_as(&guards, &key, request)
+                    .map_err(|e| e.to_string());
                 let _ = done.send(Msg::FetchDone { ctx, id, result });
             }
         });
@@ -546,6 +551,7 @@ fn install<'js>(
 
     {
         let fetch = fetch.clone();
+        let key: Arc<str> = Arc::from(key);
         host.set(
             "fetch",
             Function::new(
@@ -566,7 +572,7 @@ fn install<'js>(
                         headers,
                         body,
                     };
-                    let _ = fetch.send((id, request_id, request));
+                    let _ = fetch.send((id, key.clone(), request_id, request));
                 },
             )?,
         )?;

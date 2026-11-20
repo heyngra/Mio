@@ -187,7 +187,12 @@ fn three_episodes_from_three_torrents_play_in_a_row_with_the_next_one_already_in
         },
     );
     let link = server.url("/repo/index.json");
-    wait(|done| ext.add_repository(&link, done)).expect("the repository loads");
+    for source in wait(|done| ext.add_repository(&link, done)).expect("the repository loads") {
+        ext.confirm_hosts(&source.id);
+        for host in source.hosts.iter().filter(|h| h.local) {
+            ext.allow_host(&source.id, &host.host);
+        }
+    }
 
     let share = PREBUFFER_BYTES.min(BUDGET / 2);
     assert_eq!(share, 20 * MIB);

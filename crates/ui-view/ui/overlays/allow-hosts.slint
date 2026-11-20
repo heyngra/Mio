@@ -1,0 +1,126 @@
+import { Theme } from "../theme.slint";
+import { DialogCard } from "../components/dialog.slint";
+import { Button } from "../components/button.slint";
+import { Tag } from "../components/tag.slint";
+
+export struct HostLine {
+    text: string,
+    heading: bool,
+    local: bool,
+}
+
+export component AllowHostsModal inherits Rectangle {
+    in property <string> title;
+    in property <string> sub;
+    in property <[HostLine]> lines;
+    in property <int> focused: -1;
+    in property <int> scroll-to: 0;
+    callback cancel();
+    callback remove();
+    callback allow();
+
+    private property <length> pad: 32px;
+    private property <length> line-h: 36px;
+    private property <length> list-y: root.pad + 72px;
+    private property <length> list-h: min(root.lines.length * root.line-h, root.height - 2 * 48px - root.list-y - 52px - 28px - root.pad);
+    private property <length> buttons-y: root.list-y + root.list-h + 28px;
+    private property <length> card-h: root.buttons-y + 52px + root.pad;
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: Theme.scrim;
+        TouchArea {
+            clicked => {
+                root.cancel();
+            }
+        }
+    }
+    DialogCard {
+        x: (parent.width - self.width) / 2;
+        y: (root.height - root.card-h) / 2;
+        width: 640px;
+        height: root.card-h;
+        TouchArea { }
+        Text {
+            x: root.pad;
+            y: root.pad;
+            width: parent.width - 2 * root.pad;
+            height: 32.4px;
+            text: root.title;
+            color: Theme.text;
+            font-size: 24px;
+            font-weight: 700;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            x: root.pad;
+            y: root.pad + 40px;
+            width: parent.width - 2 * root.pad;
+            height: 24px;
+            text: root.sub;
+            color: Theme.dim;
+            font-size: Theme.font;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        list := Flickable {
+            x: root.pad;
+            y: root.list-y;
+            width: parent.width - 2 * root.pad;
+            height: root.list-h;
+            content-height: root.lines.length * root.line-h;
+            content-y: max(min(0px, root.list-h - self.content-height), min(0px, -root.scroll-to * root.line-h));
+            for line[i] in root.lines: Rectangle {
+                y: i * root.line-h;
+                width: list.width;
+                height: root.line-h;
+                Text {
+                    x: line.heading ? 0px : 16px;
+                    width: parent.width - self.x - (line.local ? tag.width + 12px : 0px);
+                    height: parent.height;
+                    text: line.text;
+                    color: line.heading ? Theme.text : Theme.dim;
+                    font-size: Theme.font;
+                    font-weight: line.heading ? 700 : 400;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+                tag := Tag {
+                    x: parent.width - self.width;
+                    y: (parent.height - self.height) / 2;
+                    visible: line.local;
+                    text: @tr("Local network");
+                    kind: "warn";
+                }
+            }
+        }
+        HorizontalLayout {
+            x: root.pad;
+            y: root.buttons-y;
+            width: parent.width - 2 * root.pad;
+            height: 52px;
+            spacing: 12px;
+            alignment: end;
+            Button {
+                text: @tr("Remove");
+                kind: "danger-ghost";
+                focused: root.focused == 1;
+                clicked => {
+                    root.remove();
+                }
+            }
+            Button {
+                text: @tr("Allow");
+                kind: "primary";
+                focused: root.focused == 2;
+                clicked => {
+                    root.allow();
+                }
+            }
+        }
+    }
+}

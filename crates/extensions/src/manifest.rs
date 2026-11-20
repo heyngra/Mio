@@ -48,6 +48,8 @@ pub struct SourceConfig {
     pub icon: String,
     pub description: String,
     pub settings: Vec<Setting>,
+    #[serde(default)]
+    pub hosts: Vec<String>,
 }
 
 impl SourceConfig {
@@ -214,6 +216,7 @@ fn parse_source(m: &Map<String, Value>) -> Option<SourceConfig> {
         icon: text(m.get("icon")),
         description: text(m.get("description")),
         settings,
+        hosts: strings(m.get("hosts")),
     })
 }
 

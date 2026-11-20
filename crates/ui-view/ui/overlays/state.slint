@@ -1,5 +1,6 @@
 import { OverlayKind, ReleaseData, PickerSourceData, OutputData, TorrentFileData } from "../types.slint";
 import { TileData } from "quick-settings.slint";
+import { HostLine } from "allow-hosts.slint";
 
 export global Overlay {
     in-out property <OverlayKind> open;
@@ -142,6 +143,13 @@ export global Overlay {
     callback btkey-tapped();
     callback btkey-cancel();
     callback btkey-submit();
+    in property <string> hosts-title;
+    in property <string> hosts-sub;
+    in property <[HostLine]> hosts-lines;
+    in property <int> hosts-scroll;
+    callback hosts-cancel();
+    callback hosts-remove();
+    callback hosts-allow();
 
     in property <string> files-name;
     in property <string> files-summary;

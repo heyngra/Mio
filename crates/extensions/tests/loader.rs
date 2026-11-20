@@ -105,6 +105,30 @@ fn both_manifest_formats_and_all_three_main_forms_load() {
 }
 
 #[test]
+fn code_reaches_the_local_network_only_on_the_repository_host() {
+    let server = Server::start();
+    let base = server.url("");
+    let other = base.replace("127.0.0.1", "localhost");
+    server.text(
+        "/p/index.json",
+        &format!(r#"[{{"id":"x","name":"X","version":"1","code":"{base}/p/main.js","update":"{base}/p/index.json"}}]"#),
+    );
+    server.text(
+        "/p/main.js",
+        &format!("import a from '{base}/p/a.js'; import b from '{other}/p/b.js'; export default [a, b]"),
+    );
+    server.text("/p/a.js", "export default 1");
+    server.text("/p/b.js", "export default 2");
+    let store = store();
+    let loader = loader(&store, &base);
+    let sources = loader.sources(&format!("{base}/p/index.json")).unwrap();
+    let bundle = loader.bundle(&sources[0]).unwrap();
+    assert_eq!(bundle.modules.len(), 2);
+    assert_eq!(server.hit_count("/p/a.js"), 1);
+    assert_eq!(server.hit_count("/p/b.js"), 0);
+}
+
+#[test]
 fn an_import_without_an_extension_is_found_as_a_file_or_a_folder() {
     let server = Server::start();
     let base = server.url("");

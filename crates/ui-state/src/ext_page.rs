@@ -1,4 +1,6 @@
-use mio_extensions::{RepositoryInfo, Setting, SettingKind, SourceInfo, Status, repository};
+use mio_extensions::{
+    HostInfo, HostState, RepositoryInfo, Setting, SettingKind, SourceInfo, Status, repository,
+};
 use serde_json::Value;
 
 use crate::settings::{Page, PageGroup, PageRow};
@@ -26,6 +28,7 @@ pub fn source_row(id: usize, source: &SourceInfo) -> PageRow {
         Status::Loading => ("Loading".to_owned(), "normal"),
         Status::Failed(_) => ("Failed".to_owned(), "danger"),
         Status::Unsupported => ("Unsupported".to_owned(), "normal"),
+        Status::Ready if source.hosts_pending() => ("Confirm hosts".to_owned(), "warn"),
         Status::Ready => match accuracy(source) {
             Some((text, kind)) => (text.to_owned(), kind),
             None => (String::new(), "normal"),
@@ -80,9 +83,106 @@ pub fn source_page(source: &SourceInfo) -> Page {
     if !settings.is_empty() {
         groups.push(group("Settings", settings));
     }
+    let base = source.settings.len() + 1;
+    let hosts = host_stops(source)
+        .iter()
+        .enumerate()
+        .map(|(i, stop)| host_row(base + i, source, *stop))
+        .collect();
+    groups.push(group("Hosts", hosts));
     Page {
         groups,
         ..Page::default()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostStop {
+    AllowAll,
+    Host(usize),
+    Add,
+}
+
+fn proposed(source: &SourceInfo) -> usize {
+    source
+        .hosts
+        .iter()
+        .filter(|h| h.state == HostState::Proposed)
+        .count()
+}
+
+pub fn host_stops(source: &SourceInfo) -> Vec<HostStop> {
+    let mut stops = Vec::new();
+    let proposed = proposed(source);
+    if proposed > 1 || (proposed == 0 && !source.hosts_confirmed) {
+        stops.push(HostStop::AllowAll);
+    }
+    stops.extend((0..source.hosts.len()).map(HostStop::Host));
+    stops.push(HostStop::Add);
+    stops
+}
+
+pub fn host_stop(source: &SourceInfo, id: usize) -> Option<HostStop> {
+    let at = id.checked_sub(source.settings.len() + 1)?;
+    host_stops(source).get(at).copied()
+}
+
+pub fn page_stops(source: &SourceInfo) -> usize {
+    source.settings.len() + 1 + host_stops(source).len()
+}
+
+fn host_sub(host: &HostInfo) -> String {
+    let state = match host.state {
+        HostState::Allowed => "",
+        HostState::Settings => "From settings",
+        HostState::Proposed => "Not allowed",
+        HostState::Blocked => "Blocked",
+    };
+    match (state, host.local) {
+        ("", true) => "Local network".to_owned(),
+        (state, true) => format!("{state}, local network"),
+        (state, false) => state.to_owned(),
+    }
+}
+
+fn host_row(id: usize, source: &SourceInfo, stop: HostStop) -> PageRow {
+    match stop {
+        HostStop::AllowAll => PageRow {
+            id,
+            icon: "shield-check",
+            accent: true,
+            title: if proposed(source) == 0 {
+                "Confirm".into()
+            } else {
+                "Allow all".into()
+            },
+            ..PageRow::default()
+        },
+        HostStop::Add => PageRow {
+            id,
+            icon: "plus",
+            title: "Add host".into(),
+            trailing_icon: "pencil",
+            ..PageRow::default()
+        },
+        HostStop::Host(at) => {
+            let host = &source.hosts[at];
+            let pending = matches!(host.state, HostState::Proposed | HostState::Blocked);
+            PageRow {
+                id,
+                icon: "globe",
+                accent: host.state == HostState::Allowed,
+                title: host.host.clone(),
+                sub: host_sub(host),
+                action_icon: if host.state == HostState::Allowed {
+                    "trash-2"
+                } else {
+                    ""
+                },
+                button: if pending { "Allow" } else { "" },
+                ..PageRow::default()
+            }
+        }
     }
 }
 
@@ -266,6 +366,8 @@ pub mod tests {
             status: Status::Ready,
             settings: Vec::new(),
             values: BTreeMap::new(),
+            hosts: Vec::new(),
+            hosts_confirmed: true,
         }
     }
 
@@ -387,12 +489,14 @@ pub mod tests {
 
         let page = source_page(&s);
         let titles: Vec<&str> = page.groups.iter().map(|g| g.title.as_str()).collect();
-        assert_eq!(titles, ["Source", "Settings"]);
+        assert_eq!(titles, ["Source", "Settings", "Hosts"]);
         let rows: Vec<&PageRow> = page.groups.iter().flat_map(|g| &g.rows).collect();
         assert_eq!(
             rows.iter().map(|r| r.id).collect::<Vec<_>>(),
-            [0, 1, 2, 3, 4]
+            [0, 1, 2, 3, 4, 5]
         );
+        assert_eq!(rows[5].title, "Add host");
+        assert_eq!(page_stops(&s), 6);
         assert_eq!(rows[1].value, "••••••••");
         assert_eq!(rows[1].trailing_icon, "pencil");
         assert_eq!(rows[2].switch, Some(true));
@@ -402,10 +506,57 @@ pub mod tests {
     }
 
     #[test]
-    fn a_source_without_settings_has_only_the_switch_group() {
+    fn a_source_without_settings_has_the_switch_and_hosts_groups() {
         let page = source_page(&source("bare", "https://example.org/index.json"));
-        assert_eq!(page.groups.len(), 1);
+        assert_eq!(page.groups.len(), 2);
         assert_eq!(page.groups[0].rows.len(), 1);
+        assert_eq!(page.groups[1].rows.len(), 1);
+    }
+
+    #[test]
+    fn host_rows_show_their_state_and_pending_ones_can_be_allowed() {
+        let mut s = source("h", "https://example.org/index.json");
+        let host = |name: &str, local: bool, state: HostState| HostInfo {
+            host: name.into(),
+            local,
+            state,
+        };
+        s.hosts = vec![
+            host("nyaa.example", false, HostState::Allowed),
+            host("10.0.0.5", true, HostState::Settings),
+            host("cdn.example", false, HostState::Proposed),
+            host("127.0.0.1", true, HostState::Proposed),
+            host("x.example", false, HostState::Blocked),
+        ];
+        let page = source_page(&s);
+        let rows = &page.groups[1].rows;
+        let view: Vec<(&str, &str, &str, &str)> = rows
+            .iter()
+            .map(|r| (r.title.as_str(), r.sub.as_str(), r.action_icon, r.button))
+            .collect();
+        assert_eq!(
+            view,
+            [
+                ("Allow all", "", "", ""),
+                ("nyaa.example", "", "trash-2", ""),
+                ("10.0.0.5", "From settings, local network", "", ""),
+                ("cdn.example", "Not allowed", "", "Allow"),
+                ("127.0.0.1", "Not allowed, local network", "", "Allow"),
+                ("x.example", "Blocked", "", "Allow"),
+                ("Add host", "", "", ""),
+            ]
+        );
+        assert_eq!(host_stop(&s, 1), Some(HostStop::AllowAll));
+        assert_eq!(host_stop(&s, 2), Some(HostStop::Host(0)));
+        assert_eq!(host_stop(&s, 7), Some(HostStop::Add));
+        assert_eq!(host_stop(&s, 0), None);
+        assert_eq!(source_row(0, &s).tag, "Confirm hosts");
+        s.hosts.clear();
+        s.hosts_confirmed = false;
+        assert_eq!(host_stop(&s, 1), Some(HostStop::AllowAll));
+        assert_eq!(source_page(&s).groups[1].rows[0].title, "Confirm");
+        s.hosts_confirmed = true;
+        assert_eq!(host_stop(&s, 1), Some(HostStop::Add));
     }
 
     #[test]

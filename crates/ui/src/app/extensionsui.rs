@@ -3,16 +3,17 @@ use std::sync::Arc;
 
 use mio_anilist::ArtKind;
 use mio_extensions::{
-    Extensions, Options, RepositoryInfo, Setting, SettingKind, SettingOption, SourceInfo, Status,
-    UpdateReport, loader, repository,
+    Extensions, HostState, Options, RepositoryInfo, Setting, SettingKind, SettingOption,
+    SourceInfo, Status, UpdateReport, loader, repository,
 };
 use mio_store::Store;
 use serde_json::Value;
 use slint::{ComponentHandle, ModelRc, VecModel};
 
+use super::hostsui::{HostsAsk, needs_asking};
 use super::settingsui::{choice, close};
 use super::{App, field, post, with_app};
-use crate::ext_page;
+use crate::ext_page::{self, HostStop};
 use crate::input::{self, Input, Key, TextField};
 use crate::nav::ListNav;
 use crate::overlays::{Kind, Toast};
@@ -28,6 +29,9 @@ const PRIMARY: i32 = 3;
 pub(super) enum Target {
     Repository,
     UpdateFeed,
+    Host {
+        source: String,
+    },
     Setting {
         source: String,
         key: String,
@@ -73,6 +77,7 @@ pub(super) struct ExtState {
     pub choice: Option<usize>,
     pub choice_nav: ListNav,
     pub sheet: Sheet,
+    pub ask: Option<HostsAsk>,
 }
 
 impl ExtState {
@@ -87,6 +92,7 @@ impl ExtState {
             choice: None,
             choice_nav: ListNav::default(),
             sheet: Sheet::new(Target::Repository, String::new()),
+            ask: None,
         }
     }
 }
@@ -102,6 +108,12 @@ impl App {
     pub(super) fn refresh_extensions(&mut self) {
         self.ext.sources = self.ext.engine.sources();
         self.ext.repositories = self.ext.engine.repository_info();
+        if let Some(stops) = self.open_source().map(ext_page::page_stops) {
+            self.ext.source_nav.resize(stops);
+        }
+        if self.sheet() == OverlayKind::AllowHosts {
+            self.sync_hosts_ask();
+        }
         if matches!(
             self.screen,
             Screen::Settings
@@ -233,6 +245,10 @@ impl App {
         if self.ignore_input {
             return;
         }
+        if self.screen == Screen::ExtensionSource {
+            self.extension_host_action(id);
+            return;
+        }
         match self.settings.item_at(id) {
             Some(Item::Repository(index)) => self.remove_repository_at(index),
             Some(Item::BtPaired(index)) => self.bt_forget_paired(index),
@@ -262,11 +278,12 @@ impl App {
     }
 
     pub(super) fn open_extension(&mut self, index: usize) {
+        self.ext.sources = self.ext.engine.sources();
         let Some(source) = self.ext.sources.get(index) else {
             return;
         };
         self.ext.source = Some(source.id.clone());
-        self.ext.source_nav = ListNav::new(source.settings.len() + 1);
+        self.ext.source_nav = ListNav::new(ext_page::page_stops(source));
         self.screen = Screen::ExtensionSource;
         self.show_screen();
     }
@@ -302,6 +319,10 @@ impl App {
             }
             return;
         }
+        if let Some(host) = ext_page::host_stop(source, stop) {
+            self.activate_host(&id, host);
+            return;
+        }
         let Some(setting) = source.settings.get(stop - 1).cloned() else {
             return;
         };
@@ -326,6 +347,49 @@ impl App {
             }
             SettingKind::Text | SettingKind::Number => self.edit_setting(stop - 1),
         }
+    }
+
+    fn activate_host(&mut self, id: &str, stop: HostStop) {
+        match stop {
+            HostStop::AllowAll => self.ext.engine.confirm_hosts(id),
+            HostStop::Add => {
+                self.open_text_sheet(
+                    Target::Host {
+                        source: id.to_owned(),
+                    },
+                    String::new(),
+                );
+                return;
+            }
+            HostStop::Host(at) => {
+                let Some(host) = self.open_source().and_then(|s| s.hosts.get(at)).cloned() else {
+                    return;
+                };
+                if !matches!(host.state, HostState::Proposed | HostState::Blocked) {
+                    return;
+                }
+                self.ext.engine.allow_host(id, &host.host);
+            }
+        }
+        self.refresh_extensions();
+    }
+
+    fn extension_host_action(&mut self, row: usize) {
+        let Some(source) = self.open_source() else {
+            return;
+        };
+        let Some(HostStop::Host(at)) = ext_page::host_stop(source, row) else {
+            return;
+        };
+        let Some(host) = source.hosts.get(at) else {
+            return;
+        };
+        if host.state != HostState::Allowed {
+            return;
+        }
+        let (id, name) = (source.id.clone(), host.host.clone());
+        self.ext.engine.remove_host(&id, &name);
+        self.refresh_extensions();
     }
 
     fn set_value(&mut self, id: &str, key: &str, value: Value) {
@@ -495,6 +559,7 @@ impl App {
             Target::Repository => ("Add repository", "", "Add"),
             Target::Setting { label, .. } => (label.as_str(), "", "Save"),
             Target::UpdateFeed => ("Update feed", "", "Save"),
+            Target::Host { .. } => ("Add host", "", "Add"),
         };
         let g = ui.global::<Overlay>();
         g.set_repo_title(title.into());
@@ -644,6 +709,19 @@ impl App {
                 self.close_sheet();
                 self.update_feed_saved(&text);
             }
+            Target::Host { source } => {
+                let text = self.ext.sheet.text.clone();
+                match self.ext.engine.add_host(&source, &text) {
+                    Ok(_) => {
+                        self.close_sheet();
+                        self.refresh_extensions();
+                    }
+                    Err(_) => {
+                        self.ext.sheet.error = true;
+                        self.sync_extension_sheet();
+                    }
+                }
+            }
             Target::Setting {
                 source,
                 key,
@@ -673,21 +751,30 @@ impl App {
         let token = self.ext.sheet.token;
         self.ext.sheet.busy = true;
         self.sync_extension_sheet();
+        let asked = link.clone();
         self.ext.engine.add_repository(&link, move |result| {
-            post(move |app| app.repository_added(token, result))
+            post(move |app| app.repository_added(token, asked, result))
         });
     }
 
-    fn repository_added(&mut self, token: u64, result: Result<Vec<SourceInfo>, String>) {
+    fn repository_added(
+        &mut self,
+        token: u64,
+        link: String,
+        result: Result<Vec<SourceInfo>, String>,
+    ) {
         let current = token == self.ext.sheet.token;
         match result {
-            Ok(_) => {
+            Ok(sources) => {
                 if current && self.sheet() == OverlayKind::Repository {
                     self.close_sheet();
                 } else if current {
                     self.reset_repository_field();
                 }
                 self.refresh_extensions();
+                if self.sheet() == OverlayKind::None {
+                    self.ask_hosts(link, needs_asking(&sources));
+                }
             }
             Err(_) if current => {
                 self.ext.sheet.busy = false;
