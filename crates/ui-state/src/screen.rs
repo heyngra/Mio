@@ -87,6 +87,7 @@ pub enum Action {
     AcceptPair,
     #[cfg_attr(not(unix), allow(dead_code))]
     DeclinePair,
+    CancelBtPairing,
     ForgetPairing(usize),
     RemoteControl,
     SwitchPrimary,

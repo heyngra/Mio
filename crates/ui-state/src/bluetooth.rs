@@ -55,6 +55,7 @@ impl Pairing {
                 }
                 self.failed_connect.insert(address.clone());
             }
+            Event::Passkey { .. } | Event::PasskeyDone => {}
         }
         self.hold(snap);
     }
@@ -108,7 +109,17 @@ impl Pairing {
 }
 
 pub fn paired_pads(snap: &Snapshot) -> Vec<&Device> {
-    snap.devices.iter().filter(|d| d.pad && d.paired).collect()
+    snap.devices.iter().filter(|d| d.input() && d.paired).collect()
+}
+
+fn input_icon(d: &Device) -> &'static str {
+    if d.keyboard {
+        "keyboard"
+    } else if d.mouse {
+        "mouse-pointer-click"
+    } else {
+        "gamepad-2"
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -142,7 +153,7 @@ pub fn pads_view(snap: &Snapshot, pairing: &Pairing, present: bool, open: bool) 
         .map(|d| {
             let busy = !d.connected && pairing.is_connecting(&d.address);
             BtRow {
-                icon: "gamepad-2",
+                icon: input_icon(d),
                 name: d.name.clone(),
                 sub: if d.connected {
                     "Connected".into()
@@ -163,12 +174,12 @@ pub fn pads_view(snap: &Snapshot, pairing: &Pairing, present: bool, open: bool) 
         .collect();
     let found = if scan == PadScan::Searching {
         pairing
-            .found(snap, |d| d.pad)
+            .found(snap, Device::input)
             .into_iter()
             .map(|d| {
                 let busy = pairing.is_pairing(&d.address);
                 BtRow {
-                    icon: "gamepad-2",
+                    icon: input_icon(d),
                     name: d.name.clone(),
                     sub: if busy {
                         "Pairing".into()
@@ -239,7 +250,26 @@ mod tests {
             battery: None,
             audio: !pad,
             pad,
+            keyboard: false,
+            mouse: false,
         }
+    }
+
+    #[test]
+    fn keyboards_and_mice_join_the_input_list() {
+        let mut keys = device("AA:00:00:00:00:03", "K380", false);
+        keys.audio = false;
+        keys.keyboard = true;
+        let mut mouse = device("AA:00:00:00:00:04", "MX", false);
+        mouse.audio = false;
+        mouse.mouse = true;
+        let s = snap(vec![device(PAD, "Pad", true), keys, mouse, device(BUDS, "Buds", false)]);
+        let view = pads_view(&s, &Pairing::default(), true, true);
+        let found: Vec<(&str, &str)> = view.found.iter().map(|r| (r.name.as_str(), r.icon)).collect();
+        assert_eq!(
+            found,
+            [("Pad", "gamepad-2"), ("K380", "keyboard"), ("MX", "mouse-pointer-click")]
+        );
     }
 
     fn snap(devices: Vec<Device>) -> Snapshot {

@@ -11,7 +11,7 @@ use zbus::{MatchRule, interface};
 use crate::Cancel;
 use crate::dbus::{self, Managed, flag, string};
 
-use super::{Device, Event, OnEvent, Scan, Snapshot, kind_of, roles};
+use super::{Device, Event, OnEvent, Scan, Snapshot, address_of, kind_of, pin_for, roles};
 
 const SERVICE: &str = "org.bluez";
 const ADAPTER: &str = "org.bluez.Adapter1";
@@ -44,23 +44,73 @@ enum AgentError {
     Rejected(String),
 }
 
-struct Agent;
+struct Agent {
+    on_event: Arc<OnEvent>,
+    latest: Arc<Mutex<Snapshot>>,
+}
+
+fn random() -> u32 {
+    use std::io::Read;
+    let mut bytes = [0u8; 4];
+    let read = std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut bytes));
+    if read.is_err() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos());
+        return nanos ^ std::process::id().rotate_left(16);
+    }
+    u32::from_le_bytes(bytes)
+}
+
+impl Agent {
+    fn keyboard(&self, address: &str) -> bool {
+        self.latest.lock().is_ok_and(|snap| {
+            snap.devices
+                .iter()
+                .any(|d| d.keyboard && d.address.eq_ignore_ascii_case(address))
+        })
+    }
+
+    fn show(&self, device: &OwnedObjectPath, code: String, typed: Option<u16>) {
+        if let Some(address) = address_of(device.as_str()) {
+            (self.on_event)(Event::Passkey {
+                address,
+                code,
+                typed,
+            });
+        }
+    }
+}
 
 #[interface(name = "org.bluez.Agent1")]
 impl Agent {
     fn release(&self) {}
 
-    fn request_pin_code(&self, _device: OwnedObjectPath) -> Result<String, AgentError> {
-        only_while_pairing().map(|()| "0000".to_owned())
+    fn request_pin_code(&self, device: OwnedObjectPath) -> Result<String, AgentError> {
+        only_while_pairing()?;
+        let keyboard = address_of(device.as_str()).is_some_and(|a| self.keyboard(&a));
+        let pin = pin_for(keyboard, random());
+        if keyboard {
+            self.show(&device, pin.clone(), None);
+        }
+        Ok(pin)
     }
 
-    fn display_pin_code(&self, _device: OwnedObjectPath, _pincode: String) {}
+    fn display_pin_code(&self, device: OwnedObjectPath, pincode: String) -> Result<(), AgentError> {
+        only_while_pairing()?;
+        self.show(&device, pincode, None);
+        Ok(())
+    }
 
     fn request_passkey(&self, _device: OwnedObjectPath) -> Result<u32, AgentError> {
         Err(AgentError::Rejected("no input".into()))
     }
 
-    fn display_passkey(&self, _device: OwnedObjectPath, _passkey: u32, _entered: u16) {}
+    fn display_passkey(&self, device: OwnedObjectPath, passkey: u32, entered: u16) {
+        if only_while_pairing().is_ok() {
+            self.show(&device, format!("{passkey:06}"), Some(entered));
+        }
+    }
 
     fn request_confirmation(
         &self,
@@ -78,7 +128,9 @@ impl Agent {
         only_while_pairing()
     }
 
-    fn cancel(&self) {}
+    fn cancel(&self) {
+        (self.on_event)(Event::PasskeyDone);
+    }
 }
 
 fn managed(conn: &Connection) -> zbus::Result<Managed> {
@@ -116,6 +168,8 @@ fn snapshot(m: &Managed) -> Snapshot {
                 .and_then(|v| u16::try_from(v.clone()).ok());
             let name = string(d, "Name")?;
             let (audio, pad) = roles(class, &icon, appearance, &uuids);
+            let keyboard = !pad && super::is_keyboard(class, &icon, appearance);
+            let mouse = !pad && !keyboard && super::is_mouse(class, &icon, appearance);
             Some(Device {
                 address: string(d, "Address").unwrap_or_default(),
                 name,
@@ -128,6 +182,8 @@ fn snapshot(m: &Managed) -> Snapshot {
                     .and_then(|v| u8::try_from(v.clone()).ok()),
                 audio,
                 pad,
+                keyboard,
+                mouse,
             })
         })
         .collect();
@@ -223,7 +279,7 @@ fn register_agent(conn: &Connection, cancel: &Cancel) {
             cancel,
             Duration::from_secs(10),
             Duration::from_millis(500),
-            || match manager.call::<_, _, ()>("RegisterAgent", &(&path, "NoInputNoOutput")) {
+            || match manager.call::<_, _, ()>("RegisterAgent", &(&path, "KeyboardDisplay")) {
                 Ok(()) => {
                     let _: zbus::Result<()> = manager.call("RequestDefaultAgent", &(&path,));
                     eprintln!("mio: bluetooth: agent registered");
@@ -239,14 +295,14 @@ fn register_agent(conn: &Connection, cancel: &Cancel) {
     }
 }
 
-fn watch(conn: Connection, on_event: Arc<OnEvent>) {
+fn watch(conn: Connection, on_event: Arc<OnEvent>, latest: Arc<Mutex<Snapshot>>) {
     let (dirty_tx, dirty_rx): (Sender<()>, Receiver<()>) = channel();
     {
         let conn = conn.clone();
         let on_event = on_event.clone();
         std::thread::Builder::new()
             .name("mio-bt-state".into())
-            .spawn(move || publish(conn, dirty_rx, on_event))
+            .spawn(move || publish(conn, dirty_rx, on_event, latest))
             .ok();
     }
     let _ = dirty_tx.send(());
@@ -270,7 +326,12 @@ fn watch(conn: Connection, on_event: Arc<OnEvent>) {
     }
 }
 
-fn publish(conn: Connection, dirty: Receiver<()>, on_event: Arc<OnEvent>) {
+fn publish(
+    conn: Connection,
+    dirty: Receiver<()>,
+    on_event: Arc<OnEvent>,
+    shared: Arc<Mutex<Snapshot>>,
+) {
     let mut last: Option<Snapshot> = None;
     while dirty.recv().is_ok() {
         let latest = Instant::now() + Duration::from_millis(500);
@@ -286,6 +347,9 @@ fn publish(conn: Connection, dirty: Receiver<()>, on_event: Arc<OnEvent>) {
         let snap = managed(&conn).map(|m| snapshot(&m)).unwrap_or_default();
         if last.as_ref() != Some(&snap) {
             last = Some(snap.clone());
+            if let Ok(mut copy) = shared.lock() {
+                *copy = snap.clone();
+            }
             on_event(Event::Changed(snap));
         }
     }
@@ -294,8 +358,13 @@ fn publish(conn: Connection, dirty: Receiver<()>, on_event: Arc<OnEvent>) {
 impl Handle {
     pub fn start(on_event: OnEvent) -> Option<Handle> {
         let conn = Connection::system().ok()?;
-        conn.object_server().at(AGENT_PATH, Agent).ok()?;
         let on_event = Arc::new(on_event);
+        let latest = Arc::new(Mutex::new(Snapshot::default()));
+        let agent = Agent {
+            on_event: on_event.clone(),
+            latest: latest.clone(),
+        };
+        conn.object_server().at(AGENT_PATH, agent).ok()?;
         let cancel = Cancel::new();
         {
             let conn = conn.clone();
@@ -305,7 +374,7 @@ impl Handle {
                 .name("mio-bt".into())
                 .spawn(move || {
                     register_agent(&conn, &cancel);
-                    watch(conn, on_event)
+                    watch(conn, on_event, latest)
                 })
                 .ok()?;
         }
@@ -381,6 +450,7 @@ impl Handle {
                 (h.on_event)(Event::PairFailed(address));
                 return;
             };
+            register_agent(&h.conn, &h.cancel);
             PAIRING.store(true, std::sync::atomic::Ordering::Relaxed);
             let paired = d.call::<_, _, ()>("Pair", &());
             let paired = match paired {
@@ -402,6 +472,15 @@ impl Handle {
                 return;
             }
             connect_device(h, &d, address);
+        });
+    }
+
+    pub fn cancel_pairing(&self, address: String) {
+        self.spawn(move |h| {
+            if let Some(d) = h.device(&address) {
+                let _: zbus::Result<()> = d.call("CancelPairing", &());
+            }
+            (h.on_event)(Event::PasskeyDone);
         });
     }
 

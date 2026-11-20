@@ -154,7 +154,7 @@ pub(super) fn groups_of(
                 },
             ),
             (
-                "Bluetooth controllers",
+                "Bluetooth input",
                 bt_header
                     .into_iter()
                     .chain((0..pads.0).map(Item::PadPaired))
@@ -980,28 +980,28 @@ impl SettingsState {
             Item::PadScan => match view.pads.scan {
                 PadScan::NoAdapter => PageRow {
                     icon: "bluetooth-off",
-                    title: "Pair a controller".into(),
+                    title: "Pair a device".into(),
                     sub: "No Bluetooth adapter".into(),
                     locked: true,
                     ..row
                 },
                 PadScan::Off => PageRow {
                     icon: "plus",
-                    title: "Pair a controller".into(),
+                    title: "Pair a device".into(),
                     sub: "Bluetooth is off".into(),
                     chevron: true,
                     ..row
                 },
                 PadScan::Ready => PageRow {
                     icon: "plus",
-                    title: "Pair a controller".into(),
+                    title: "Pair a device".into(),
                     chevron: true,
                     ..row
                 },
                 PadScan::Searching => PageRow {
                     icon: "bluetooth",
                     accent: true,
-                    title: "Searching for controllers".into(),
+                    title: "Searching for devices".into(),
                     value: "Stop".into(),
                     trailing_icon: "loader-circle",
                     ..row

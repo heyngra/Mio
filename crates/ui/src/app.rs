@@ -1854,6 +1854,7 @@ impl App {
             | Action::HideUpdateProgress
             | Action::AcceptPair
             | Action::DeclinePair
+            | Action::CancelBtPairing
             | Action::RemoteControl
             | Action::SwitchPrimary
             | Action::ListMove

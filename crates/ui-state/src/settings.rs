@@ -1237,12 +1237,12 @@ mod tests {
         input_page(&mut state);
         let page = state.page(&view(&prefs, &[]));
         let group = &page.groups[2];
-        assert_eq!(group.title, "Bluetooth controllers");
+        assert_eq!(group.title, "Bluetooth input");
         assert_eq!(group.switch, None);
         let scan = &group.rows[0];
         assert_eq!(
             (scan.title.as_str(), scan.sub.as_str(), scan.locked),
-            ("Pair a controller", "No Bluetooth adapter", true)
+            ("Pair a device", "No Bluetooth adapter", true)
         );
         assert_eq!(state.activate(scan.id, &mut prefs), None);
         let missing = BtView {
@@ -1306,7 +1306,7 @@ mod tests {
         let titles: Vec<&str> = page.groups.iter().map(|g| g.title.as_str()).collect();
         assert_eq!(
             titles,
-            ["", "Gamepads", "Bluetooth controllers", "Available"]
+            ["", "Gamepads", "Bluetooth input", "Available"]
         );
         let group = &page.groups[2];
         assert_eq!(group.switch, Some((2, true)));
@@ -1319,7 +1319,7 @@ mod tests {
             ),
             ("Connected", "80%", "trash-2")
         );
-        assert_eq!(group.rows[1].title, "Searching for controllers");
+        assert_eq!(group.rows[1].title, "Searching for devices");
         assert_eq!(page.groups[3].rows[0].trailing_icon, "loader-circle");
         assert_eq!(
             state.activate(2, &mut prefs),

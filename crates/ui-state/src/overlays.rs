@@ -287,6 +287,17 @@ impl Overlays {
         self.focus_top_modal();
     }
 
+    pub fn replace_modal(&mut self, modal: Modal) {
+        match self
+            .modals
+            .iter_mut()
+            .find(|m| m.key.is_some() && m.key == modal.key)
+        {
+            Some(slot) => *slot = modal,
+            None => self.push_modal(modal),
+        }
+    }
+
     fn focus_top_modal(&mut self) {
         self.modal_focus = self.safe_button();
     }
@@ -344,6 +355,23 @@ impl Overlays {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_replaced_modal_keeps_its_place_and_focus() {
+        let mut o = Overlays::default();
+        let code = |body: &str| {
+            Modal::new(Kind::Info, "keyboard", "123 456", "Cancel", None)
+                .body(body)
+                .key("code")
+        };
+        o.push_modal(code("0 typed"));
+        o.push_modal(Modal::new(Kind::Info, "x", "Other", "OK", None).key("other"));
+        o.modal_focus = 1;
+        o.replace_modal(code("3 typed"));
+        assert_eq!(o.modals.len(), 2);
+        assert_eq!(o.modals[0].body, "3 typed");
+        assert_eq!(o.modal_focus, 1);
+    }
 
     #[test]
     fn logged_toasts_stay_as_notes_even_during_playback() {

@@ -7,7 +7,8 @@ use super::picker::Pick;
 use super::{App, post};
 use crate::bluetooth::{PadsView, Pairing, pads_view, paired_pads};
 use crate::buttons::{self, Button, ButtonAction, DeviceButtons};
-use crate::overlays::{Kind as ToastKind, Toast};
+use crate::overlays::{Kind as ToastKind, Modal, Toast};
+use crate::screen::Action;
 use crate::screen::Screen;
 use crate::settings::{BtDevice, BtPick, BtRow, BtView, Category, DevicePick, Item};
 
@@ -26,6 +27,17 @@ pub(super) struct BtState {
     reconnected: bool,
     buttons: HashMap<String, DeviceButtons>,
     firmware_missing: Option<String>,
+    passkey_for: Option<String>,
+}
+
+const PASSKEY: &str = "bt-passkey";
+
+pub fn spaced(code: &str) -> String {
+    if code.len() == 6 && code.bytes().all(|b| b.is_ascii_digit()) {
+        format!("{} {}", &code[..3], &code[3..])
+    } else {
+        code.to_owned()
+    }
 }
 
 fn icon(kind: DeviceKind) -> &'static str {
@@ -140,10 +152,61 @@ impl App {
                 self.save_bt_keys();
                 self.bt_discovery();
             }
-            Event::Paired(_) => self.save_bt_keys(),
-            Event::PairFailed(_) | Event::ConnectFailed(_) => {}
+            Event::Paired(_) => {
+                self.close_passkey();
+                self.save_bt_keys();
+            }
+            Event::PairFailed(_) | Event::PasskeyDone => self.close_passkey(),
+            Event::ConnectFailed(_) => {}
+            Event::Passkey {
+                address,
+                code,
+                typed,
+            } => self.show_passkey(address, &code, typed),
         }
         self.sync_bt_ui();
+    }
+
+    fn show_passkey(&mut self, address: String, code: &str, typed: Option<u16>) {
+        let name = self
+            .btstate
+            .snap
+            .devices
+            .iter()
+            .find(|d| d.address.eq_ignore_ascii_case(&address))
+            .map_or_else(|| address.clone(), |d| d.name.clone());
+        let mut body = format!("Type {} on {name}, then Enter", spaced(code));
+        if let Some(n) = typed.filter(|n| *n > 0) {
+            body.push_str(&format!("
+{n} of {} typed", code.len()));
+        }
+        self.overlays.replace_modal(
+            Modal::new(
+                ToastKind::Info,
+                "keyboard",
+                spaced(code),
+                "Cancel",
+                Some(Action::CancelBtPairing),
+            )
+            .body(body)
+            .key(PASSKEY),
+        );
+        self.btstate.passkey_for = Some(address);
+        self.sync_overlays();
+    }
+
+    fn close_passkey(&mut self) {
+        self.btstate.passkey_for = None;
+        if self.overlays.close_modal(PASSKEY) {
+            self.sync_overlays();
+        }
+    }
+
+    pub(super) fn cancel_bt_pairing(&mut self) {
+        if let (Some(address), Some(bt)) = (self.btstate.passkey_for.take(), &self.btstate.bt) {
+            bt.cancel_pairing(&address);
+        }
+        self.close_passkey();
     }
 
     fn bt_reconnect(&mut self) {
@@ -438,7 +501,7 @@ impl App {
                 let s = &self.btstate;
                 let address = s
                     .links
-                    .found(&s.snap, |d| d.pad)
+                    .found(&s.snap, Device::input)
                     .get(i)
                     .map(|d| d.address.clone());
                 self.pair(address);

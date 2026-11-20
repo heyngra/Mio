@@ -1091,6 +1091,7 @@ impl App {
             Action::HideUpdateProgress => self.hide_update_progress(),
             Action::AcceptPair => self.answer_pair(true),
             Action::DeclinePair => self.answer_pair(false),
+            Action::CancelBtPairing => self.cancel_bt_pairing(),
             Action::ForgetPairing(i) => self.forget_pairing(i),
             Action::RemoteControl => self.toggle_remote_control(),
             Action::SwitchPrimary => self.switch_primary(),

@@ -141,6 +141,14 @@ pub struct Device {
     pub battery: Option<u8>,
     pub audio: bool,
     pub pad: bool,
+    pub keyboard: bool,
+    pub mouse: bool,
+}
+
+impl Device {
+    pub fn input(&self) -> bool {
+        self.pad || self.keyboard || self.mouse
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -163,6 +171,12 @@ pub enum Event {
     Paired(String),
     PairFailed(String),
     ConnectFailed(String),
+    Passkey {
+        address: String,
+        code: String,
+        typed: Option<u16>,
+    },
+    PasskeyDone,
 }
 
 pub type OnEvent = Box<dyn Fn(Event) + Send + Sync + 'static>;
@@ -207,6 +221,13 @@ impl Bluetooth {
     pub fn pair(&self, address: &str) {
         #[cfg(target_os = "linux")]
         self.inner.pair(address.to_owned());
+        #[cfg(not(target_os = "linux"))]
+        let _ = address;
+    }
+
+    pub fn cancel_pairing(&self, address: &str) {
+        #[cfg(target_os = "linux")]
+        self.inner.cancel_pairing(address.to_owned());
         #[cfg(not(target_os = "linux"))]
         let _ = address;
     }
@@ -261,6 +282,32 @@ pub fn is_pad(class: Option<u32>, icon: &str, appearance: Option<u16>) -> bool {
         || class.is_some_and(|c| (c >> 8) & 0x1f == 5 && matches!((c >> 2) & 0x0f, 1 | 2))
 }
 
+pub fn is_keyboard(class: Option<u32>, icon: &str, appearance: Option<u16>) -> bool {
+    icon == "input-keyboard"
+        || appearance == Some(0x03c1)
+        || class.is_some_and(|c| (c >> 8) & 0x1f == 5 && (c >> 6) & 0x01 == 1)
+}
+
+pub fn is_mouse(class: Option<u32>, icon: &str, appearance: Option<u16>) -> bool {
+    matches!(icon, "input-mouse" | "input-tablet")
+        || matches!(appearance, Some(0x03c2 | 0x03c5))
+        || class.is_some_and(|c| (c >> 8) & 0x1f == 5 && (c >> 6) & 0x03 == 2)
+}
+
+pub fn address_of(path: &str) -> Option<String> {
+    let dev = path.rsplit('/').next()?.strip_prefix("dev_")?;
+    let address = dev.replace('_', ":");
+    (address.len() == 17).then_some(address)
+}
+
+pub fn pin_for(keyboard: bool, random: u32) -> String {
+    if keyboard {
+        format!("{:06}", random % 1_000_000)
+    } else {
+        "0000".to_owned()
+    }
+}
+
 pub fn roles(
     class: Option<u32>,
     icon: &str,
@@ -297,6 +344,34 @@ pub fn key_parts(setting: &str) -> Option<(&str, &str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keyboards_and_mice_are_recognised() {
+        assert!(is_keyboard(Some(0x002540), "", None));
+        assert!(is_keyboard(None, "input-keyboard", None));
+        assert!(is_keyboard(None, "", Some(0x03c1)));
+        assert!(!is_keyboard(Some(0x002580), "", None));
+        assert!(is_mouse(Some(0x002580), "", None));
+        assert!(is_keyboard(Some(0x0025c0), "", None));
+        assert!(!is_keyboard(Some(0x002508), "input-gaming", None));
+        assert!(!is_mouse(Some(0x240404), "", None));
+    }
+
+    #[test]
+    fn device_paths_turn_into_addresses() {
+        assert_eq!(
+            address_of("/org/bluez/hci0/dev_AA_BB_CC_DD_EE_0F").as_deref(),
+            Some("AA:BB:CC:DD:EE:0F")
+        );
+        assert_eq!(address_of("/org/bluez/hci0"), None);
+    }
+
+    #[test]
+    fn keyboards_get_a_six_digit_pin_and_others_the_usual_one() {
+        assert_eq!(pin_for(true, 42), "000042");
+        assert_eq!(pin_for(true, 4_123_456), "123456");
+        assert_eq!(pin_for(false, 42), "0000");
+    }
 
     #[test]
     fn audio_devices_are_recognised() {
