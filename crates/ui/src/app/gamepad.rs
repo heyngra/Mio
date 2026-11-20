@@ -321,6 +321,7 @@ impl App {
     fn pad_field_osk(&mut self) -> bool {
         match self.sheet() {
             OverlayKind::NetworkShare => self.share_pad_osk(),
+            OverlayKind::WifiEnterprise => self.eap_pad_osk(),
             OverlayKind::AddTorrent => self.torrent_pad_osk(),
             OverlayKind::Repository => self.extension_pad_osk(),
             _ => false,

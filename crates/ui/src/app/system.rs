@@ -11,7 +11,7 @@ use crate::overlays::{Kind, Modal, Toast};
 use crate::screen::{Action, Screen};
 use crate::settings::DataState;
 use crate::wifi_screen::{
-    Adapter, HiddenJoin, HiddenNext, HiddenStep, NOT_SUPPORTED, PASSWORD_RULE, WifiState,
+    Adapter, HiddenJoin, HiddenNext, HiddenStep, PASSWORD_RULE, WifiState,
 };
 
 pub(super) const WIFI_REFRESH: Duration = Duration::from_secs(5);
@@ -276,10 +276,24 @@ impl App {
                 self.store.setting(&wifi::hidden_setting_name(&ssid)),
                 Ok(Some(_))
             );
-            if let Err(e) = wifi::save_profile(&ssid, &passphrase, hidden, true) {
-                eprintln!("mio: cannot restore the Wi-Fi profile for {ssid}: {e}");
+            match wifi::save_profile(&ssid, &passphrase, hidden, true) {
+                Ok(()) => names.push(ssid),
+                Err(e) => eprintln!("mio: cannot restore the Wi-Fi profile for {ssid}: {e}"),
             }
-            names.push(ssid);
+        }
+        if let Ok(enterprise) = self.store.settings_with_prefix("wifi-8021x.") {
+            for (name, text) in enterprise {
+                let Some(ssid) = wifi::ssid_from_enterprise_setting(&name) else {
+                    continue;
+                };
+                let Ok(profile) = serde_json::from_str::<mio_system::eap::Enterprise>(&text) else {
+                    continue;
+                };
+                match wifi::save_enterprise(&ssid, &profile, true) {
+                    Ok(()) => names.push(ssid),
+                    Err(e) => eprintln!("mio: cannot restore the Wi-Fi sign-in for {ssid}: {e:#}"),
+                }
+            }
         }
         names
     }
@@ -433,7 +447,9 @@ impl App {
                     Some(c) => c,
                     None => Wifi::open()?,
                 };
-                client.scan()?;
+                if let Err(e) = client.scan() {
+                    eprintln!("mio: wifi: {e:#}");
+                }
                 let networks = client.networks()?;
                 Ok((client, networks))
             })();
@@ -552,6 +568,10 @@ impl App {
                     }
                     wifi::forget_profile(&network.ssid);
                 }
+                if network.enterprise && passphrase.is_none() {
+                    self.open_eap_form(network, Some(why));
+                    return;
+                }
                 self.net.list.error = Some(format!("{}: {why}", network.ssid));
                 if self.net.password_for.is_some()
                     && self.net.hidden.as_ref().is_none_or(HiddenJoin::typing)
@@ -594,6 +614,9 @@ impl App {
         let _ = self
             .store
             .remove_setting(&wifi::hidden_setting_name(&network.ssid));
+        let _ = self
+            .store
+            .remove_setting(&wifi::enterprise_setting_name(&network.ssid));
         wifi::forget_profile(&network.ssid);
         let Some(client) = self.net.client.clone() else {
             return;
@@ -726,11 +749,6 @@ impl App {
             }
             post(move |app| app.connected(network, passphrase, result));
         });
-    }
-
-    pub(super) fn network_unsupported(&mut self, network: &Network) {
-        self.net.list.error = Some(format!("{}: {NOT_SUPPORTED}", network.ssid));
-        self.show_screen();
     }
 
     pub(super) fn cancel_password(&mut self) {
@@ -889,11 +907,14 @@ impl App {
     }
 
     pub(super) fn forget_device(&mut self) {
-        let saved = self.store.settings_with_prefix("wifi.").unwrap_or_default();
-        for (name, _) in &saved {
-            if let Some(ssid) = wifi::ssid_from_setting(name) {
-                wifi::forget_profile(&ssid);
+        let mut ssids = std::collections::BTreeSet::new();
+        for prefix in ["wifi.", "wifi-8021x.", "wifi-hidden."] {
+            for (name, _) in self.store.settings_with_prefix(prefix).unwrap_or_default() {
+                ssids.extend(wifi::ssid_from_any_setting(&name));
             }
+        }
+        for ssid in &ssids {
+            wifi::forget_profile(ssid);
         }
         match self.store.forget_device() {
             Ok(()) => {
@@ -1191,6 +1212,23 @@ fn connect_blocking(
             target = known;
         }
     }
+    client.connect(&target).map_err(|e| format!("{e:#}"))
+}
+
+pub(super) fn connect_enterprise(client: &Wifi, network: &Network) -> Result<(), String> {
+    let known = wifi::wait(
+        &Cancel::new(),
+        Duration::from_secs(5),
+        Duration::from_millis(250),
+        || {
+            client
+                .networks()
+                .ok()?
+                .into_iter()
+                .find(|n| n.ssid == network.ssid && n.known)
+        },
+    );
+    let target = known.unwrap_or_else(|| network.clone());
     client.connect(&target).map_err(|e| format!("{e:#}"))
 }
 

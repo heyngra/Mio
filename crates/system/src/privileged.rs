@@ -14,6 +14,7 @@ pub const INHIBIT: &str = "system.inhibit";
 pub const DEVELOPER: &str = "system.developer";
 pub const WIFI_SAVE: &str = "wifi.save";
 pub const WIFI_FORGET: &str = "wifi.forget";
+pub const WIFI_SAVE_EAP: &str = "wifi.save_eap";
 pub const BT_RESTORE: &str = "bluetooth.restore";
 pub const BT_READ: &str = "bluetooth.read";
 pub const STICK_EJECT: &str = "stick.eject";
@@ -25,6 +26,13 @@ pub(crate) struct WifiProfile {
     pub ssid: String,
     pub passphrase: String,
     pub hidden: bool,
+    pub only_missing: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct EnterpriseProfile {
+    pub ssid: String,
+    pub enterprise: crate::eap::Enterprise,
     pub only_missing: bool,
 }
 
@@ -63,6 +71,14 @@ fn valid_ssid(ssid: &str) -> Result<()> {
     Ok(())
 }
 
+fn valid_profile(p: &WifiProfile) -> Result<()> {
+    valid_ssid(&p.ssid)?;
+    if !p.passphrase.is_empty() && !wifi::valid_passphrase(&p.passphrase) {
+        bail!("not a Wi-Fi passphrase");
+    }
+    Ok(())
+}
+
 fn address(part: &str) -> bool {
     part.len() == 17
         && part
@@ -96,8 +112,13 @@ pub fn serve(op: &str, args: Value, ctx: &mut mio_helper::Ctx) -> Option<Result<
             .map(|on: bool| crate::developer_services_here(on))
             .and_then(mio_helper::reply),
         WIFI_SAVE => mio_helper::args(args).and_then(|p: WifiProfile| {
-            valid_ssid(&p.ssid)?;
+            valid_profile(&p)?;
             wifi::save_profile_here(&p.ssid, &p.passphrase, p.hidden, p.only_missing)?;
+            mio_helper::reply(())
+        }),
+        WIFI_SAVE_EAP => mio_helper::args(args).and_then(|p: EnterpriseProfile| {
+            valid_ssid(&p.ssid)?;
+            wifi::save_enterprise_here(&p.ssid, &p.enterprise, p.only_missing)?;
             mio_helper::reply(())
         }),
         WIFI_FORGET => mio_helper::args(args).and_then(|ssid: String| {
@@ -156,6 +177,24 @@ mod tests {
         let kept = bluetooth_keys(saved);
         assert_eq!(kept.len(), 1);
         assert!(kept[0].0.ends_with("55:66"));
+    }
+
+    #[test]
+    fn a_passphrase_cannot_add_profile_lines() {
+        let profile = WifiProfile {
+            ssid: "home".into(),
+            passphrase: "password
+[IPv4]
+DNS=1.2.3.4".into(),
+            hidden: false,
+            only_missing: false,
+        };
+        assert!(valid_profile(&profile).is_err());
+        let open = WifiProfile {
+            passphrase: String::new(),
+            ..profile
+        };
+        assert!(valid_profile(&open).is_ok());
     }
 
     #[test]

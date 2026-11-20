@@ -86,6 +86,7 @@ impl App {
             OverlayKind::Repository => return self.sheet_field(),
             OverlayKind::AddTorrent => return self.add_field(),
             OverlayKind::NetworkShare => return self.share_field(),
+            OverlayKind::WifiEnterprise => return self.eap_field(),
             OverlayKind::UnlockDrive => return self.unlock_field(),
             _ => return None,
         }

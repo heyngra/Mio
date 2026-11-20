@@ -893,7 +893,7 @@ mod tests {
         let rows = &page.groups[0].rows;
         assert_eq!(rows[0].sub, "");
         assert_eq!(rows[0].tag, "Connected");
-        assert_eq!(rows[1].sub, "Not supported");
+        assert_eq!(rows[1].sub, "Enterprise");
         assert_eq!(rows[2].title, "Join hidden network");
         assert_eq!(
             state.activate(3, &mut Prefs::default()),

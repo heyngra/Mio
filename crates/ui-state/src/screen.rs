@@ -34,6 +34,7 @@ pub enum BrowseMode {
     PickSubtitle,
     PickKey,
     PickVpn,
+    PickCert,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -107,6 +108,7 @@ pub enum Action {
     PickTorrent(PathBuf),
     PlayTorrent(PathBuf),
     PickKey(PathBuf),
+    PickCert(PathBuf),
     RemoveFolder(PathBuf),
     RefreshDrives,
     Search,

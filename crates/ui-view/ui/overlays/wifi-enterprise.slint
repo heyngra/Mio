@@ -1,0 +1,427 @@
+import { Theme } from "../theme.slint";
+import { DialogCard } from "../components/dialog.slint";
+import { Button } from "../components/button.slint";
+import { Chip } from "../components/chip.slint";
+import { Icon } from "../components/icon.slint";
+import { FocusRing } from "../components/focus-ring.slint";
+import { Icons } from "../icons.slint";
+
+component EapField inherits Rectangle {
+    in property <string> label;
+    in property <string> text;
+    in property <string> placeholder;
+    in property <image> icon;
+    in property <bool> focused;
+    in property <bool> secret;
+    callback tapped();
+
+    Text {
+        x: 4px;
+        y: 0px;
+        width: parent.width - 8px;
+        height: 17.6px;
+        text: root.label;
+        color: Theme.dim;
+        font-size: Theme.font-small;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+    box := Rectangle {
+        x: 0px;
+        y: 25.6px;
+        width: parent.width;
+        height: 56px;
+        border-radius: 12px;
+        background: root.focused ? Theme.surface : Theme.surface-2;
+        border-width: root.focused ? 2px : 1px;
+        border-color: root.focused ? Theme.accent : Theme.line;
+        private property <length> lead: root.icon.width > 0 ? 18px + 20px + 12px : 18px;
+        if root.icon.width > 0: Icon {
+            x: 18px;
+            y: (parent.height - self.height) / 2;
+            source: root.icon;
+            tint: Theme.dim;
+            size: 20px;
+        }
+        value := Text {
+            x: box.lead;
+            y: 0px;
+            width: parent.width - box.lead - 18px - 4px;
+            height: parent.height;
+            text: root.text != "" ? root.text : root.placeholder;
+            color: root.text != "" ? Theme.text : Theme.faint;
+            font-size: Theme.font;
+            letter-spacing: root.secret && root.text != "" ? 2px : 0px;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        if root.focused: Rectangle {
+            x: box.lead + (root.text != "" ? min(value.preferred-width, value.width) + 2px : 0px);
+            y: (parent.height - self.height) / 2;
+            width: 2px;
+            height: 24px;
+            background: Theme.accent;
+        }
+        TouchArea {
+            clicked => {
+                root.tapped();
+            }
+        }
+    }
+}
+
+export component WifiEnterpriseModal inherits Rectangle {
+    in property <string> title;
+    in property <int> method;
+    in property <int> inner;
+    in property <string> identity;
+    in property <string> password;
+    in property <string> password-label;
+    in property <string> anonymous;
+    in property <string> domain;
+    in property <string> ca-name;
+    in property <string> cert-name;
+    in property <string> key-name;
+    in property <bool> remember: true;
+    in property <bool> skip-check;
+    in property <string> error;
+    in property <bool> busy;
+    in property <bool> ready;
+    in property <bool> osk;
+    in property <int> focused: -1;
+    callback field-tapped(int);
+    callback method-picked(int);
+    callback inner-picked(int);
+    callback ca-chip();
+    callback cert-chip();
+    callback key-chip();
+    callback remember-chip();
+    callback skip-chip();
+    callback cancel();
+    callback connect();
+
+    private property <length> pad: 32.8px;
+    private property <length> row-step: 97.6px;
+    private property <length> rows-y: 87.2px;
+    private property <length> chip-step: 64px;
+    private property <bool> ttls: root.method == 1;
+    private property <bool> tls: root.method == 2;
+    private property <length> login-y: root.ttls ? 2 * root.chip-step : root.chip-step;
+    private property <length> extra-y: root.login-y + root.row-step;
+    private property <length> files-y: root.extra-y + root.row-step;
+    private property <bool> skip-row: !root.tls && root.ca-name == "";
+    private property <length> keep-y: root.tls || root.skip-row ? root.files-y + root.chip-step : root.files-y;
+    private property <length> error-y: root.keep-y + 40px + 16px;
+    private property <length> body-end: root.error != "" ? root.error-y + 44px : root.keep-y + 40px;
+    private property <length> buttons-y: root.rows-y + root.body-end + 28px;
+    private property <length> card-h: root.buttons-y + 52px + root.pad;
+    private property <length> shown-h: root.osk ? min(root.card-h, root.height - Theme.osk-h - 32px) : root.card-h;
+    private property <length> body-h: root.shown-h - (root.card-h - root.buttons-y + 28px) - root.rows-y;
+    private property <length> focus-top: root.focused == 0 ? 0px : root.focused == 1 ? root.chip-step : root.focused <= 3 ? root.login-y : root.focused <= 5 ? root.extra-y : root.focused <= 9 && !(root.tls && root.focused == 9) ? root.files-y : root.keep-y;
+    private property <length> focus-h: root.focused >= 2 && root.focused <= 5 ? 81.6px : 44px;
+    private property <image> no-icon;
+
+    function reveal() {
+        if (root.focused < 0 || (root.focused > 9 && root.focused != 12)) {
+            return;
+        }
+        let top = root.focus-top;
+        let bottom = top + root.focus-h;
+        if (top < -body.content-y) {
+            body.content-y = -top;
+        } else if (bottom > -body.content-y + body.height) {
+            body.content-y = -(bottom - body.height);
+        }
+    }
+    changed focused => {
+        root.reveal();
+    }
+    changed body-h => {
+        root.reveal();
+    }
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: Theme.scrim;
+        TouchArea {
+            clicked => {
+                root.cancel();
+            }
+        }
+    }
+    DialogCard {
+        x: (parent.width - self.width) / 2;
+        y: root.osk ? min((root.height - root.shown-h) / 2, root.height - Theme.osk-h - 16px - root.shown-h) : (root.height - root.card-h) / 2;
+        width: 720px;
+        height: root.shown-h;
+        TouchArea { }
+        Text {
+            x: root.pad;
+            y: root.pad;
+            width: parent.width - 2 * root.pad;
+            height: 32.4px;
+            text: root.title;
+            color: Theme.text;
+            font-size: 24px;
+            font-weight: 700;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        body := Flickable {
+            x: 0px;
+            y: root.rows-y;
+            width: parent.width;
+            height: root.body-h;
+            interactive: root.body-h < self.content-height;
+            content-height: root.body-end;
+            HorizontalLayout {
+                x: root.pad;
+                y: 0px;
+                width: parent.width - 2 * root.pad;
+                height: 40px;
+                spacing: 12.8px;
+                alignment: start;
+                for name[i] in ["PEAP", "TTLS", "TLS"]: Chip {
+                    text: name;
+                    on: root.method == i;
+                    FocusRing {
+                        active: root.focused == 0 && root.method == i;
+                        radius: 10px;
+                    }
+                    clicked => {
+                        root.method-picked(i);
+                    }
+                }
+            }
+            if root.ttls: HorizontalLayout {
+                x: root.pad;
+                y: root.chip-step;
+                width: parent.width - 2 * root.pad;
+                height: 40px;
+                spacing: 12.8px;
+                alignment: start;
+                for name[i] in ["MSCHAPv2", "PAP"]: Chip {
+                    text: name;
+                    on: root.inner == i;
+                    FocusRing {
+                        active: root.focused == 1 && root.inner == i;
+                        radius: 10px;
+                    }
+                    clicked => {
+                        root.inner-picked(i);
+                    }
+                }
+            }
+            EapField {
+                x: root.pad;
+                y: root.login-y;
+                width: (parent.width - 2 * root.pad - 12.8px) / 2;
+                height: 81.6px;
+                label: @tr("Identity");
+                text: root.identity;
+                icon: Icons.user-round;
+                focused: root.focused == 2;
+                tapped => {
+                    root.field-tapped(2);
+                }
+            }
+            EapField {
+                x: root.pad + (parent.width - 2 * root.pad + 12.8px) / 2;
+                y: root.login-y;
+                width: (parent.width - 2 * root.pad - 12.8px) / 2;
+                height: 81.6px;
+                label: root.password-label;
+                text: root.password;
+                icon: Icons.lock;
+                secret: true;
+                focused: root.focused == 3;
+                tapped => {
+                    root.field-tapped(3);
+                }
+            }
+            if !root.tls: EapField {
+                x: root.pad;
+                y: root.extra-y;
+                width: (parent.width - 2 * root.pad - 12.8px) / 2;
+                height: 81.6px;
+                label: @tr("Anonymous identity");
+                text: root.anonymous;
+                icon: Icons.users;
+                focused: root.focused == 4;
+                tapped => {
+                    root.field-tapped(4);
+                }
+            }
+            EapField {
+                x: root.tls ? root.pad : root.pad + (parent.width - 2 * root.pad + 12.8px) / 2;
+                y: root.extra-y;
+                width: root.tls ? parent.width - 2 * root.pad : (parent.width - 2 * root.pad - 12.8px) / 2;
+                height: 81.6px;
+                label: @tr("Server domain");
+                text: root.domain;
+                icon: Icons.globe;
+                focused: root.focused == 5;
+                tapped => {
+                    root.field-tapped(5);
+                }
+            }
+            HorizontalLayout {
+                x: root.pad;
+                y: root.files-y;
+                width: parent.width - 2 * root.pad;
+                height: 40px;
+                spacing: 12.8px;
+                alignment: start;
+                Chip {
+                    text: root.ca-name != "" ? root.ca-name : @tr("CA certificate");
+                    icon: Icons.shield-check;
+                    icon-size: 16px;
+                    on: root.ca-name != "";
+                    FocusRing {
+                        active: root.focused == 6;
+                        radius: 10px;
+                    }
+                    clicked => {
+                        root.ca-chip();
+                    }
+                }
+                if root.tls: Chip {
+                    text: root.cert-name != "" ? root.cert-name : @tr("Client certificate");
+                    icon: Icons.file-badge;
+                    icon-size: 16px;
+                    on: root.cert-name != "";
+                    FocusRing {
+                        active: root.focused == 7;
+                        radius: 10px;
+                    }
+                    clicked => {
+                        root.cert-chip();
+                    }
+                }
+                if root.tls: Chip {
+                    text: root.key-name != "" ? root.key-name : @tr("Private key");
+                    icon: Icons.key-round;
+                    icon-size: 16px;
+                    on: root.key-name != "";
+                    FocusRing {
+                        active: root.focused == 8;
+                        radius: 10px;
+                    }
+                    clicked => {
+                        root.key-chip();
+                    }
+                }
+                if !root.tls: Chip {
+                    text: @tr("Remember on this stick");
+                    icon: Icons.usb;
+                    icon-size: 16px;
+                    on: root.remember;
+                    FocusRing {
+                        active: root.focused == 9;
+                        radius: 10px;
+                    }
+                    clicked => {
+                        root.remember-chip();
+                    }
+                }
+            }
+            if root.tls: HorizontalLayout {
+                x: root.pad;
+                y: root.keep-y;
+                width: parent.width - 2 * root.pad;
+                height: 40px;
+                alignment: start;
+                Chip {
+                    text: @tr("Remember on this stick");
+                    icon: Icons.usb;
+                    icon-size: 16px;
+                    on: root.remember;
+                    FocusRing {
+                        active: root.focused == 9;
+                        radius: 10px;
+                    }
+                    clicked => {
+                        root.remember-chip();
+                    }
+                }
+            }
+            if root.skip-row: HorizontalLayout {
+                x: root.pad;
+                y: root.keep-y;
+                width: parent.width - 2 * root.pad;
+                height: 40px;
+                alignment: start;
+                Chip {
+                    text: @tr("Don't check the server");
+                    icon: Icons.triangle-alert;
+                    icon-size: 16px;
+                    on: root.skip-check;
+                    FocusRing {
+                        active: root.focused == 12;
+                        radius: 10px;
+                    }
+                    clicked => {
+                        root.skip-chip();
+                    }
+                }
+            }
+            if root.error != "": HorizontalLayout {
+                x: root.pad + 2px;
+                y: root.error-y;
+                width: parent.width - 2 * root.pad;
+                height: 44px;
+                spacing: 8px;
+                alignment: start;
+                Rectangle {
+                    width: 20px;
+                    Icon {
+                        y: 1px;
+                        source: Icons.triangle-alert;
+                        tint: Theme.danger;
+                        size: 20px;
+                    }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.error;
+                    color: Theme.danger;
+                    font-size: Theme.font;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    vertical-alignment: top;
+                }
+            }
+        }
+        HorizontalLayout {
+            x: root.pad;
+            y: root.shown-h - 52px - root.pad;
+            width: parent.width - 2 * root.pad;
+            height: 52px;
+            spacing: 12px;
+            alignment: end;
+            Button {
+                text: @tr("Cancel");
+                kind: "ghost";
+                focused: root.focused == 10;
+                clicked => {
+                    root.cancel();
+                }
+            }
+            Button {
+                text: @tr("Connect");
+                icon: root.busy ? Icons.loader : root.no-icon;
+                icon-spin: root.busy;
+                kind: "primary";
+                enabled: root.ready || root.busy;
+                focused: root.focused == 11;
+                clicked => {
+                    root.connect();
+                }
+            }
+        }
+    }
+}

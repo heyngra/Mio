@@ -861,10 +861,10 @@ impl SettingsState {
                 };
                 let sub = if network.connected {
                     crate::wifi_screen::link_detail(&view.link)
-                } else if network.enterprise {
-                    crate::wifi_screen::NOT_SUPPORTED.into()
                 } else if network.known {
                     "Saved".into()
+                } else if network.enterprise {
+                    crate::wifi_screen::ENTERPRISE.into()
                 } else if network.secured {
                     "Secured".into()
                 } else {

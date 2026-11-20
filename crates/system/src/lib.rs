@@ -6,6 +6,7 @@ mod cancel;
 mod clock;
 #[cfg(target_os = "linux")]
 mod dbus;
+pub mod eap;
 mod keyboard;
 pub mod keys;
 pub mod machine;

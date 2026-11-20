@@ -35,6 +35,7 @@ import { Mixer } from "overlays/mixer.slint";
 import { AddTorrentModal } from "overlays/add-torrent.slint";
 import { AddRepositoryModal } from "overlays/add-repository.slint";
 import { NetworkShareModal } from "overlays/network-share.slint";
+import { WifiEnterpriseModal } from "overlays/wifi-enterprise.slint";
 import { UnlockDriveModal } from "overlays/unlock-drive.slint";
 import { TorrentPicker } from "overlays/torrent-picker.slint";
 import { TorrentFilesModal } from "overlays/torrent-files.slint";
@@ -102,7 +103,7 @@ export component AppWindow inherits Window {
     in property <string> osk-layout: "us";
     private property <bool> hints-shown: Pad.active && Pad.hints.length > 0;
     private property <bool> layered: root.modal-open || Overlay.open != OverlayKind.none || CardMenu.open || Picker.open || Notes.open || LibraryMenu.open || StatusFacet.open || EditSheet.open || ListMenu.open || FixMatch.open;
-    out property <bool> sheet-keyboard: FixMatch.open ? FixMatch.osk : EditSheet.open ? EditSheet.osk : (Overlay.open == OverlayKind.add-torrent && Overlay.link-osk) || (Overlay.open == OverlayKind.repository && Overlay.repo-osk) || (Overlay.open == OverlayKind.network-share && Overlay.share-osk && !Overlay.share-trust) || (Overlay.open == OverlayKind.unlock-drive && Overlay.unlock-osk);
+    out property <bool> sheet-keyboard: FixMatch.open ? FixMatch.osk : EditSheet.open ? EditSheet.osk : (Overlay.open == OverlayKind.add-torrent && Overlay.link-osk) || (Overlay.open == OverlayKind.repository && Overlay.repo-osk) || (Overlay.open == OverlayKind.network-share && Overlay.share-osk && !Overlay.share-trust) || (Overlay.open == OverlayKind.wifi-enterprise && Overlay.eap-osk) || (Overlay.open == OverlayKind.unlock-drive && Overlay.unlock-osk);
 
     callback key(string, bool, bool) -> bool;
     callback row-clicked(int);
@@ -748,6 +749,58 @@ export component AppWindow inherits Window {
                     Overlay.repo-primary();
                 }
             }
+            if Overlay.open == OverlayKind.wifi-enterprise: WifiEnterpriseModal {
+                width: parent.width;
+                height: parent.height;
+                title: Overlay.eap-title;
+                method: Overlay.eap-method;
+                inner: Overlay.eap-inner;
+                identity: Overlay.eap-identity;
+                password: Overlay.eap-password;
+                password-label: Overlay.eap-password-label;
+                anonymous: Overlay.eap-anonymous;
+                domain: Overlay.eap-domain;
+                ca-name: Overlay.eap-ca;
+                cert-name: Overlay.eap-cert;
+                key-name: Overlay.eap-key;
+                remember: Overlay.eap-remember;
+                skip-check: Overlay.eap-skip-check;
+                error: Overlay.eap-error;
+                busy: Overlay.eap-busy;
+                ready: Overlay.eap-ready;
+                osk: Overlay.eap-osk;
+                focused: Overlay.focused;
+                field-tapped(i) => {
+                    Overlay.eap-tapped(i);
+                }
+                method-picked(i) => {
+                    Overlay.eap-method-picked(i);
+                }
+                inner-picked(i) => {
+                    Overlay.eap-inner-picked(i);
+                }
+                ca-chip => {
+                    Overlay.eap-ca-chip();
+                }
+                cert-chip => {
+                    Overlay.eap-cert-chip();
+                }
+                key-chip => {
+                    Overlay.eap-key-chip();
+                }
+                remember-chip => {
+                    Overlay.eap-remember-chip();
+                }
+                skip-chip => {
+                    Overlay.eap-skip-chip();
+                }
+                cancel => {
+                    Overlay.eap-cancel();
+                }
+                connect => {
+                    Overlay.eap-connect();
+                }
+            }
             if Overlay.open == OverlayKind.network-share: NetworkShareModal {
                 width: parent.width;
                 height: parent.height;
@@ -948,7 +1001,7 @@ export component AppWindow inherits Window {
                 height: parent.height;
             }
             if root.sheet-keyboard: Osk {
-                go-label: FixMatch.open || EditSheet.open ? @tr("Done") : Overlay.open == OverlayKind.repository ? Overlay.repo-action : Overlay.open == OverlayKind.network-share ? @tr("Connect") : Overlay.open == OverlayKind.unlock-drive ? @tr("Unlock") : @tr("Done");
+                go-label: FixMatch.open || EditSheet.open ? @tr("Done") : Overlay.open == OverlayKind.repository ? Overlay.repo-action : Overlay.open == OverlayKind.network-share || Overlay.open == OverlayKind.wifi-enterprise ? @tr("Connect") : Overlay.open == OverlayKind.unlock-drive ? @tr("Unlock") : @tr("Done");
                 layout: root.osk-layout;
                 y: parent.height - self.height;
                 width: parent.width;

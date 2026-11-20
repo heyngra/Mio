@@ -3,6 +3,7 @@ use super::accountsui;
 use super::bitlockerui;
 use super::cardmenu;
 use super::choiceui;
+use super::eapui;
 use super::editui;
 use super::extensionsui;
 use super::findui;
@@ -42,6 +43,7 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
     choiceui::wire(ui);
     extensionsui::wire(ui);
     sharesui::wire(ui);
+    eapui::wire(ui);
     bitlockerui::wire(ui);
     sheets::wire(ui);
     picker::wire(ui);

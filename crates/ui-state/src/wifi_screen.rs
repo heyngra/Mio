@@ -9,12 +9,13 @@ pub enum NetAction {
     Connect(Network),
     Disconnect,
     AskPassword(Network),
-    Unsupported(Network),
+    Enterprise(Network),
 }
 
 pub const PASSWORD_RULE: &str = "A Wi-Fi password has 8 to 63 characters, with no accents.";
 pub const NAME_RULE: &str = "A network name has 1 to 32 characters.";
-pub const NOT_SUPPORTED: &str = "Not supported";
+pub const SIGN_IN: &str = "Sign-in needed";
+pub const ENTERPRISE: &str = "Enterprise";
 
 pub fn link_detail(link: &Link) -> String {
     let band = link.frequency.and_then(|mhz| match mhz {
@@ -191,10 +192,10 @@ impl WifiState {
             .map(|(i, n)| {
                 let state = if n.connected {
                     "Connected"
-                } else if n.enterprise {
-                    NOT_SUPPORTED
                 } else if n.known {
                     "Saved"
+                } else if n.enterprise {
+                    SIGN_IN
                 } else if n.secured {
                     "Password needed"
                 } else {
@@ -219,8 +220,8 @@ impl WifiState {
         let n = self.networks.get(index)?;
         Some(if n.connected {
             NetAction::Disconnect
-        } else if n.enterprise {
-            NetAction::Unsupported(n.clone())
+        } else if n.enterprise && !n.known {
+            NetAction::Enterprise(n.clone())
         } else if n.known || !n.secured {
             NetAction::Connect(n.clone())
         } else {
@@ -310,13 +311,17 @@ mod tests {
     }
 
     #[test]
-    fn enterprise_networks_are_not_supported() {
+    fn enterprise_networks_open_the_sign_in_form_until_saved() {
         let mut s = state();
         let mut office = net("Office", true, false, false);
         office.enterprise = true;
+        s.set_networks(vec![office.clone()]);
+        assert!(matches!(s.activate(0), Some(NetAction::Enterprise(n)) if n.ssid == "Office"));
+        assert_eq!(s.rows()[0].trailing, SIGN_IN);
+        office.known = true;
         s.set_networks(vec![office]);
-        assert!(matches!(s.activate(0), Some(NetAction::Unsupported(n)) if n.ssid == "Office"));
-        assert_eq!(s.rows()[0].trailing, NOT_SUPPORTED);
+        assert!(matches!(s.activate(0), Some(NetAction::Connect(n)) if n.ssid == "Office"));
+        assert_eq!(s.rows()[0].trailing, "Saved");
     }
 
     #[test]

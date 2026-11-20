@@ -442,7 +442,7 @@ impl App {
         match self.net.list.activate(index) {
             Some(NetAction::Connect(network)) => self.connect_network(network, None),
             Some(NetAction::Disconnect) => self.disconnect_network(),
-            Some(NetAction::Unsupported(network)) => self.network_unsupported(&network),
+            Some(NetAction::Enterprise(network)) => self.open_eap_form(network, None),
             Some(NetAction::AskPassword(network)) => {
                 self.screen = Screen::Wifi;
                 self.net.password_for = Some(network);

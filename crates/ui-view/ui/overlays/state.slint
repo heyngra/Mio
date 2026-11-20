@@ -91,6 +91,34 @@ export global Overlay {
     callback share-connect();
     callback share-trusted();
 
+    in property <string> eap-title;
+    in property <int> eap-method;
+    in property <int> eap-inner;
+    in property <string> eap-identity;
+    in property <string> eap-password;
+    in property <string> eap-password-label;
+    in property <string> eap-anonymous;
+    in property <string> eap-domain;
+    in property <string> eap-ca;
+    in property <string> eap-cert;
+    in property <string> eap-key;
+    in property <bool> eap-remember;
+    in property <bool> eap-skip-check;
+    in property <string> eap-error;
+    in property <bool> eap-busy;
+    in property <bool> eap-ready;
+    in property <bool> eap-osk;
+    callback eap-tapped(int);
+    callback eap-method-picked(int);
+    callback eap-inner-picked(int);
+    callback eap-ca-chip();
+    callback eap-cert-chip();
+    callback eap-key-chip();
+    callback eap-remember-chip();
+    callback eap-skip-chip();
+    callback eap-cancel();
+    callback eap-connect();
+
     in property <string> unlock-title;
     in property <string> unlock-detail;
     in property <bool> unlock-recovery;

@@ -4,6 +4,7 @@ pub mod browser;
 pub mod buttons;
 pub mod calendar;
 pub mod data_state;
+pub mod eap_form;
 pub mod ext_page;
 pub mod find;
 pub mod fmt;

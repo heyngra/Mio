@@ -71,6 +71,9 @@ impl App {
         if self.sheet() == OverlayKind::NetworkShare {
             self.share_form_closed();
         }
+        if self.sheet() == OverlayKind::WifiEnterprise {
+            self.eap_form_closed();
+        }
         if self.sheet() == OverlayKind::UnlockDrive {
             self.unlock_form_closed();
         }
@@ -85,6 +88,7 @@ impl App {
             OverlayKind::AddTorrent => self.torrent_osk_typed(text),
             OverlayKind::Repository => self.extension_osk_typed(text),
             OverlayKind::NetworkShare => self.share_osk_typed(text),
+            OverlayKind::WifiEnterprise => self.eap_osk_typed(text),
             OverlayKind::UnlockDrive => self.unlock_osk_typed(text),
             _ => {}
         }
@@ -95,6 +99,7 @@ impl App {
             OverlayKind::AddTorrent => self.torrent_osk_close(),
             OverlayKind::Repository => self.extension_osk_close(),
             OverlayKind::NetworkShare => self.share_osk_close(),
+            OverlayKind::WifiEnterprise => self.eap_osk_close(),
             OverlayKind::UnlockDrive => self.unlock_osk_close(),
             _ => {}
         }
@@ -357,6 +362,9 @@ impl App {
         }
         if open == OverlayKind::NetworkShare {
             return self.input_share_form(input);
+        }
+        if open == OverlayKind::WifiEnterprise {
+            return self.input_eap_form(input);
         }
         if open == OverlayKind::UnlockDrive {
             return self.input_unlock_form(input);

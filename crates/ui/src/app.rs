@@ -72,6 +72,7 @@ mod releases;
 mod schedule;
 mod settingsui;
 mod sharesui;
+mod eapui;
 mod sheets;
 mod shell;
 mod shows;
@@ -512,6 +513,7 @@ pub struct App {
     schedule: schedule::ScheduleState,
     ext: extensionsui::ExtState,
     shares: sharesui::SharesUi,
+    eap: eapui::EapUi,
     bitlocker: bitlockerui::BitlockerUi,
     aliases: Arc<mio_store::AliasStore>,
     accounts: accountsui::AccountsState,
@@ -1256,7 +1258,7 @@ impl App {
                 match self.net.list.activate(item)? {
                     NetAction::Connect(network) => self.connect_network(network, None),
                     NetAction::Disconnect => self.disconnect_network(),
-                    NetAction::Unsupported(network) => self.network_unsupported(&network),
+                    NetAction::Enterprise(network) => self.open_eap_form(network, None),
                     NetAction::AskPassword(network) => {
                         self.net.password_for = Some(network);
                         self.net.pw_caret = 0;
@@ -1733,6 +1735,7 @@ impl App {
                     self.torrent_pick_cancelled();
                 }
                 Screen::Browser if self.picking_share_key() => self.share_pick_done(),
+                Screen::Browser if self.picking_eap_file() => self.eap_pick_done(),
                 Screen::Browser
                     if self
                         .browser
@@ -1803,6 +1806,7 @@ impl App {
             Action::PickTorrent(path) => self.torrent_file_picked(path),
             Action::PlayTorrent(path) => self.play_torrent_file(path),
             Action::PickKey(path) => self.share_key_picked(path),
+            Action::PickCert(path) => self.eap_file_picked(path),
             Action::LoadSubtitle(path) => self.player.add_subtitle_file(&path),
             Action::TorrentMemory
             | Action::TorrentKeepBack
@@ -1888,6 +1892,7 @@ impl App {
             | Action::PickTorrent(..)
             | Action::PlayTorrent(..)
             | Action::PickKey(..)
+            | Action::PickCert(..)
             | Action::Vpn(..)
             | Action::RemoveFolder(..)
             | Action::Power(..) => {}

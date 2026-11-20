@@ -318,7 +318,7 @@ impl BrowserState {
     pub fn picking(&self) -> bool {
         matches!(
             self.mode,
-            BrowseMode::PickTorrent | BrowseMode::PickKey | BrowseMode::PickVpn
+            BrowseMode::PickTorrent | BrowseMode::PickKey | BrowseMode::PickVpn | BrowseMode::PickCert
         )
     }
 
@@ -545,6 +545,9 @@ impl BrowserState {
                     }
                     EntryKind::Other if self.mode == BrowseMode::PickKey => {
                         Some(Action::PickKey(entry.path))
+                    }
+                    EntryKind::Other if self.mode == BrowseMode::PickCert => {
+                        Some(Action::PickCert(entry.path))
                     }
                     _ => None,
                 }

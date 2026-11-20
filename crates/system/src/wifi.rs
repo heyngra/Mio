@@ -72,7 +72,10 @@ pub fn profile_text(passphrase: &str, hidden: bool) -> String {
     let mut text = if passphrase.is_empty() {
         "[Settings]\nAutoConnect=true\n".to_string()
     } else {
-        format!("[Security]\nPassphrase={passphrase}\n")
+        format!(
+            "[Security]\nPassphrase={}\n",
+            crate::eap::ell_escaped(passphrase)
+        )
     };
     if hidden {
         text.push_str(if passphrase.is_empty() {
@@ -104,9 +107,123 @@ pub fn write_profile(
 }
 
 pub fn remove_profile(dir: &Path, ssid: &str) {
-    for kind in ["psk", "open"] {
+    for kind in ["psk", "open", "8021x"] {
         let _ = std::fs::remove_file(dir.join(profile_file_name(ssid, kind)));
     }
+    let _ = std::fs::remove_file(container_path(dir, ssid));
+}
+
+pub fn ssid_from_any_setting(name: &str) -> Option<String> {
+    ["wifi.", "wifi-8021x.", "wifi-hidden."]
+        .iter()
+        .find_map(|prefix| name.strip_prefix(prefix))
+        .and_then(|hex| ssid_from_setting(&format!("wifi.{hex}")))
+}
+
+pub fn enterprise_setting_name(ssid: &str) -> String {
+    format!("wifi-8021x.{}", &setting_name(ssid)["wifi.".len()..])
+}
+
+pub fn ssid_from_enterprise_setting(name: &str) -> Option<String> {
+    ssid_from_setting(&format!("wifi.{}", name.strip_prefix("wifi-8021x.")?))
+}
+
+pub fn container_path(dir: &Path, ssid: &str) -> std::path::PathBuf {
+    let hex = &setting_name(ssid)["wifi.".len()..];
+    dir.join(crate::eap::CERT_DIR).join(format!("{hex}.p12"))
+}
+
+pub fn write_enterprise(
+    dir: &Path,
+    ssid: &str,
+    enterprise: &crate::eap::Enterprise,
+) -> anyhow::Result<()> {
+    let container = container_path(dir, ssid);
+    let profile = crate::eap::profile(enterprise, &container)
+        .map_err(|problem| anyhow::anyhow!("{problem}"))?;
+    std::fs::create_dir_all(dir)?;
+    match &profile.container {
+        Some((path, bytes)) => {
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))?;
+                }
+            }
+            write_private(path, bytes)?;
+        }
+        None => {
+            let _ = std::fs::remove_file(&container);
+        }
+    }
+    let written = write_private(
+        &dir.join(profile_file_name(ssid, "8021x")),
+        profile.text.as_bytes(),
+    );
+    if written.is_err()
+        && let Some((path, _)) = &profile.container
+    {
+        let _ = std::fs::remove_file(path);
+    }
+    written?;
+    Ok(())
+}
+
+fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut temp_name = std::ffi::OsString::from(".");
+    temp_name.push(path.file_name().unwrap_or_default());
+    temp_name.push(".tmp");
+    let temp = path.with_file_name(temp_name);
+    let _ = std::fs::remove_file(&temp);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let written = options.open(&temp).and_then(|mut file| {
+        file.write_all(bytes)?;
+        file.sync_all()
+    });
+    match written.and_then(|()| std::fs::rename(&temp, path)) {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            let _ = std::fs::remove_file(&temp);
+            Err(e)
+        }
+    }
+}
+
+pub fn save_enterprise(
+    ssid: &str,
+    enterprise: &crate::eap::Enterprise,
+    only_missing: bool,
+) -> anyhow::Result<()> {
+    if mio_helper::remote() {
+        let asked = crate::privileged::EnterpriseProfile {
+            ssid: ssid.to_owned(),
+            enterprise: enterprise.clone(),
+            only_missing,
+        };
+        return mio_helper::call(crate::privileged::WIFI_SAVE_EAP, &asked);
+    }
+    save_enterprise_here(ssid, enterprise, only_missing)
+}
+
+pub fn save_enterprise_here(
+    ssid: &str,
+    enterprise: &crate::eap::Enterprise,
+    only_missing: bool,
+) -> anyhow::Result<()> {
+    let dir = Path::new(IWD_DIR);
+    if only_missing && dir.join(profile_file_name(ssid, "8021x")).exists() {
+        return Ok(());
+    }
+    write_enterprise(dir, ssid, enterprise)
 }
 
 pub fn save_profile(ssid: &str, passphrase: &str, hidden: bool, only_missing: bool) -> anyhow::Result<()> {
@@ -462,6 +579,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_enterprise_profile_is_replaced_in_one_step() {
+        let dir = std::env::temp_dir().join(format!("mio-eap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let enterprise = crate::eap::Enterprise {
+            method: crate::eap::Method::Ttls,
+            identity: "bob".into(),
+            password: "one".into(),
+            skip_server_check: true,
+            ..crate::eap::Enterprise::default()
+        };
+        write_enterprise(&dir, "Campus", &enterprise).unwrap();
+        let again = crate::eap::Enterprise {
+            password: "two".into(),
+            ..enterprise
+        };
+        write_enterprise(&dir, "Campus", &again).unwrap();
+        let names: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["Campus.8021x"]);
+        let text = std::fs::read_to_string(dir.join("Campus.8021x")).unwrap();
+        assert!(text.contains("two"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn signal_maps_to_bars() {
         assert_eq!(bars(-3000), 4);
         assert_eq!(bars(-6000), 3);
@@ -490,6 +635,14 @@ mod tests {
         assert_eq!(ssid_from_setting("wifi.zz"), None);
         assert_eq!(ssid_from_setting("volume"), None);
         assert_eq!(hidden_setting_name("ab"), "wifi-hidden.6162");
+        for name in ["wifi.6162", "wifi-8021x.6162", "wifi-hidden.6162"] {
+            assert_eq!(ssid_from_any_setting(name).as_deref(), Some("ab"));
+        }
+        assert_eq!(ssid_from_any_setting("wifi-other.6162"), None);
+        assert_eq!(
+            profile_text("a b\\c", false),
+            "[Security]\nPassphrase=a\\sb\\\\c\n"
+        );
         assert_eq!(ssid_from_setting(&hidden_setting_name("ab")), None);
     }
 
