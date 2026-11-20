@@ -217,7 +217,7 @@ export component NetworkShareModal inherits Rectangle {
                 height: 40px;
                 spacing: 12.8px;
                 alignment: start;
-                for name[i] in ["SFTP", "SMB", "NFS"]: Chip {
+                for name[i] in ["SFTP", "SMB", "NFS", "FTP", "WebDAV"]: Chip {
                     text: name;
                     on: root.protocol == i;
                     FocusRing {
@@ -261,7 +261,7 @@ export component NetworkShareModal inherits Rectangle {
                 height: 81.6px;
                 label: @tr("User");
                 text: root.user;
-                placeholder: root.protocol == 1 ? @tr("Guest") : "";
+                placeholder: root.protocol == 1 || root.protocol == 4 ? @tr("Guest") : root.protocol == 3 ? @tr("Anonymous") : "";
                 icon: Icons.user-round;
                 focused: root.focused == 3;
                 tapped => {
@@ -289,7 +289,7 @@ export component NetworkShareModal inherits Rectangle {
                 height: 81.6px;
                 label: root.protocol == 1 ? @tr("Share") : root.protocol == 2 ? @tr("Export") : @tr("Folder");
                 text: root.folder;
-                placeholder: root.protocol == 1 ? @tr("Share name") : root.protocol == 2 ? "/" : @tr("Home folder");
+                placeholder: root.protocol == 1 ? @tr("Share name") : root.protocol == 2 || root.protocol == 4 ? "/" : @tr("Home folder");
                 icon: Icons.folder;
                 focused: root.focused == 5;
                 tapped => {

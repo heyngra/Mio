@@ -20,16 +20,26 @@ pub enum Protocol {
     Sftp,
     Smb,
     Nfs,
+    Ftp,
+    Webdav,
 }
 
 impl Protocol {
-    pub const ALL: [Protocol; 3] = [Protocol::Sftp, Protocol::Smb, Protocol::Nfs];
+    pub const ALL: [Protocol; 5] = [
+        Protocol::Sftp,
+        Protocol::Smb,
+        Protocol::Nfs,
+        Protocol::Ftp,
+        Protocol::Webdav,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
             Protocol::Sftp => "SFTP",
             Protocol::Smb => "SMB",
             Protocol::Nfs => "NFS",
+            Protocol::Ftp => "FTP",
+            Protocol::Webdav => "WebDAV",
         }
     }
 
@@ -38,6 +48,8 @@ impl Protocol {
             Protocol::Sftp => sftp::DEFAULT_PORT,
             Protocol::Smb => smb::DEFAULT_PORT,
             Protocol::Nfs => nfs::DEFAULT_PORT,
+            Protocol::Ftp => crate::remote::ftp::DEFAULT_PORT,
+            Protocol::Webdav => crate::remote::dav::DEFAULT_PORT,
         }
     }
 
@@ -103,6 +115,25 @@ impl Share {
         }
     }
 
+    pub fn effective_port(&self) -> u16 {
+        match self.protocol {
+            Protocol::Webdav => crate::remote::dav::address_port(&self.host).unwrap_or(self.port),
+            _ => self.port,
+        }
+    }
+
+    pub fn server(&self) -> String {
+        match self.protocol {
+            Protocol::Webdav => crate::remote::dav::split_address(self.host.trim(), self.port)
+                .1
+                .trim_start_matches('[')
+                .trim_end_matches(']')
+                .to_string(),
+            Protocol::Ftp => crate::remote::ftp::host_of(&self.host).to_string(),
+            _ => self.host.trim().to_string(),
+        }
+    }
+
     pub fn password(&self) -> &str {
         match &self.auth {
             Auth::Password(password) => password,
@@ -111,7 +142,7 @@ impl Share {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Failure {
     WrongLogin,
     Denied,
@@ -122,6 +153,8 @@ pub enum Failure {
     NeedsPassphrase,
     WrongPassphrase,
     Unsupported,
+    Untrusted,
+    PlainLogin,
     Unknown,
 }
 
@@ -137,6 +170,8 @@ impl Failure {
             Failure::NeedsPassphrase => "Type the key passphrase",
             Failure::WrongPassphrase => "Wrong passphrase",
             Failure::Unsupported => "Server version not supported",
+            Failure::Untrusted => "Server certificate not trusted",
+            Failure::PlainLogin => "Type http:// to sign in without encryption",
             Failure::Unknown => "Cannot connect",
         }
     }
@@ -156,6 +191,7 @@ impl Failure {
                 | Failure::Denied
                 | Failure::FolderNotFound
                 | Failure::Unsupported
+                | Failure::Untrusted
         )
     }
 }
@@ -211,6 +247,7 @@ impl<R: Runner, K: Kernel> Net<R, K> {
             Protocol::Sftp => return self.sftp.connect(share, interactive),
             Protocol::Smb => smb::mount,
             Protocol::Nfs => nfs::mount,
+            Protocol::Ftp | Protocol::Webdav => return self.connect_remote(share),
         };
         let dir = self.mount_dir(&share.id);
         self.kernel.detach(&dir);
@@ -226,8 +263,29 @@ impl<R: Runner, K: Kernel> Net<R, K> {
         }
     }
 
+    fn connect_remote(&self, share: &Share) -> Outcome {
+        let dir = self.mount_dir(&share.id);
+        self.unmount(&share.id);
+        if fs::create_dir_all(&dir).is_err() {
+            return Outcome::Failed(Failure::Unknown);
+        }
+        match crate::remote::mount::spawn(share, &dir) {
+            Ok(()) => Outcome::Mounted(dir),
+            Err(failure) => {
+                self.unmount(&share.id);
+                let _ = fs::remove_dir(&dir);
+                Outcome::Failed(failure)
+            }
+        }
+    }
+
     pub fn answers(&self, share: &Share) -> bool {
-        kernel::reach_within(&share.host, share.port, kernel::PROBE_TIMEOUT).is_ok()
+        kernel::reach_within(
+            &share.server(),
+            share.effective_port(),
+            kernel::PROBE_TIMEOUT,
+        )
+        .is_ok()
     }
 
     pub fn mounted(&self, id: &str) -> bool {

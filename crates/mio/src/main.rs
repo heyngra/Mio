@@ -197,6 +197,9 @@ fn main() -> ExitCode {
     }
     #[cfg(unix)]
     keep_inherited_fds_from_children();
+    if raw.first().map(String::as_str) == Some(mio_sources::remote::mount::MODE) {
+        return mio_sources::remote::mount::serve();
+    }
     #[cfg(unix)]
     catch_stop_signals();
     if raw.first().map(String::as_str) == Some("update") {

@@ -437,7 +437,7 @@ impl ShareForm {
                 !self.user.trim().is_empty() && (self.key.is_some() || !self.password.is_empty())
             }
             Protocol::Smb => !mio_sources::net::smb::split(&self.folder).0.is_empty(),
-            Protocol::Nfs => true,
+            Protocol::Nfs | Protocol::Ftp | Protocol::Webdav => true,
         };
         self.step == Step::Form && !self.address.trim().is_empty() && self.port().is_some() && login
     }
@@ -475,9 +475,12 @@ impl ShareForm {
             Failure::WrongLogin | Failure::NeedsPassphrase | Failure::WrongPassphrase => {
                 Field::Password
             }
-            Failure::NotFound | Failure::NoAnswer => Field::Address,
+            Failure::NotFound | Failure::NoAnswer | Failure::PlainLogin => Field::Address,
             Failure::FolderNotFound | Failure::Denied => Field::Folder,
-            Failure::KeyChanged | Failure::Unsupported | Failure::Unknown => Field::Connect,
+            Failure::KeyChanged
+            | Failure::Unsupported
+            | Failure::Untrusted
+            | Failure::Unknown => Field::Connect,
         };
     }
 
@@ -651,7 +654,13 @@ mod tests {
         form.move_focus(press(Key::Right));
         assert_eq!(form.protocol, Protocol::Nfs);
         assert_eq!(form.port, "4450");
+        assert!(form.move_focus(press(Key::Right)));
+        assert_eq!(form.protocol, Protocol::Ftp);
+        assert!(form.move_focus(press(Key::Right)));
+        assert_eq!(form.protocol, Protocol::Webdav);
+        assert!(form.ready() || form.address.trim().is_empty());
         assert!(!form.move_focus(press(Key::Right)));
+        form.set_protocol(Protocol::Nfs);
         form.move_focus(press(Key::Down));
         form.move_focus(press(Key::Down));
         assert_eq!(form.focus, Field::Folder);
