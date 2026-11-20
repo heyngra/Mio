@@ -1,6 +1,7 @@
 import { SettingsGroupData } from "parts.slint";
 import { AccountData } from "accounts.slint";
 import { UpdateCard } from "updates.slint";
+import { PadShape, PadMark, PadCallout } from "pad.slint";
 
 export enum SettingsPageKind {
     generic,
@@ -50,6 +51,12 @@ export global Settings {
     callback row-switched(int, bool);
     callback row-action(int);
     callback account-action(int);
+    in property <int> pad-family: -1;
+    in property <[PadShape]> pad-shapes;
+    in property <[PadMark]> pad-marks;
+    in property <[PadCallout]> pad-callouts;
+    in property <bool> pad-listening;
+    in property <int> pad-held: -1;
     in property <string> device-name;
     in property <bool> device-connected;
     in property <string> device-battery;

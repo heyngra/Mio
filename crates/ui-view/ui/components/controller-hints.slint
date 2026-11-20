@@ -3,16 +3,18 @@ import { Icons } from "../icons.slint";
 import { Icon } from "icon.slint";
 import { PadGlyph, PadHint } from "../pad.slint";
 
-component Glyph inherits Rectangle {
+export component Glyph inherits Rectangle {
     in property <PadGlyph> glyph;
-    width: root.glyph.face ? 32px : max(32px, label.preferred-width + 16px);
-    height: 32px;
-    border-radius: root.glyph.face ? 16px : 8px;
-    background: root.glyph.tone == 1 ? #3fb950 : root.glyph.tone == 2 ? #f85149 : root.glyph.tone == 3 ? #388bfd : root.glyph.tone == 4 ? #d29922 : root.glyph.tone == 5 ? #db61a2 : Theme.surface-3;
+    in property <bool> lit;
+    in property <float> zoom: 1;
+    width: root.glyph.face ? 32px * root.zoom : max(32px * root.zoom, label.preferred-width + 16px * root.zoom);
+    height: 32px * root.zoom;
+    border-radius: root.glyph.face ? 16px * root.zoom : 8px * root.zoom;
+    background: root.lit ? Theme.accent : root.glyph.tone == 1 ? #3fb950 : root.glyph.tone == 2 ? #f85149 : root.glyph.tone == 3 ? #388bfd : root.glyph.tone == 4 ? #d29922 : root.glyph.tone == 5 ? #db61a2 : Theme.surface-3;
     label := Text {
         text: root.glyph.text;
-        color: root.glyph.tone == 0 ? Theme.text : #ffffff;
-        font-size: Theme.font-small;
+        color: root.lit ? Theme.on-accent : root.glyph.tone == 0 ? Theme.text : #ffffff;
+        font-size: Theme.font-small * root.zoom;
         font-weight: 700;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -22,8 +24,8 @@ component Glyph inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         source: root.glyph.shape == 1 ? Icons.x : root.glyph.shape == 2 ? Icons.circle : root.glyph.shape == 3 ? Icons.square : Icons.triangle;
-        tint: #ffffff;
-        size: 16px;
+        tint: root.lit ? Theme.on-accent : #ffffff;
+        size: 16px * root.zoom;
     }
 }
 

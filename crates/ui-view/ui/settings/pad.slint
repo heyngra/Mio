@@ -1,0 +1,150 @@
+import { Theme } from "../theme.slint";
+import { PadGlyph } from "../pad.slint";
+import { Glyph } from "../components/controller-hints.slint";
+
+export struct PadShape {
+    commands: string,
+    ink: int,
+    slot: int,
+}
+
+export struct PadMark {
+    x: float,
+    y: float,
+    text: string,
+    size: float,
+    slot: int,
+}
+
+export struct PadCallout {
+    glyph: PadGlyph,
+    label: string,
+    sub: string,
+    moved: bool,
+    listening: bool,
+    id: int,
+}
+
+component Callout inherits Rectangle {
+    in property <PadCallout> data;
+    in property <bool> left;
+    in property <float> s;
+    in property <bool> focused;
+    in property <bool> lit;
+    in property <bool> faded;
+    in property <float> row-y;
+    callback picked(int);
+    private property <float> zoom: max(0.7, min(1, root.s));
+    opacity: root.faded ? 0.45 : 1;
+    ring := Rectangle {
+        x: (root.left ? 6 : 634) * root.s * 1px;
+        y: (root.row-y - 25) * root.s * 1px;
+        width: 200px * root.s;
+        height: 50px * root.s;
+        border-radius: 14px * root.s;
+        background: root.focused ? Theme.accent-soft : transparent;
+        border-width: root.focused ? 2px : 0px;
+        border-color: Theme.accent;
+    }
+    chip := Glyph {
+        glyph: root.data.glyph;
+        lit: root.lit;
+        zoom: root.zoom;
+        x: root.left ? 190px * root.s - self.width : 650px * root.s;
+        y: root.row-y * root.s * 1px - self.height / 2;
+    }
+    VerticalLayout {
+        x: root.left ? 12px * root.s : chip.x + chip.width + 10px;
+        width: root.left ? chip.x - 10px - self.x : 828px * root.s - self.x;
+        y: root.row-y * root.s * 1px - self.preferred-height / 2;
+        height: self.preferred-height;
+        spacing: 1px;
+        Text {
+            text: root.data.label;
+            color: root.data.moved || root.data.listening ? Theme.accent : Theme.text;
+            font-size: Theme.font * root.zoom;
+            font-weight: 600;
+            horizontal-alignment: root.left ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+            overflow: elide;
+        }
+        if root.data.sub != "" && root.s >= 0.8: Text {
+            text: root.data.sub;
+            color: Theme.dim;
+            font-size: Theme.font-small * root.zoom;
+            font-weight: 500;
+            horizontal-alignment: root.left ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+            overflow: elide;
+        }
+    }
+    TouchArea {
+        x: ring.x;
+        y: ring.y;
+        width: ring.width;
+        height: ring.height;
+        clicked => {
+            root.picked(root.data.id);
+        }
+    }
+}
+
+export component PadDiagram inherits Rectangle {
+    in property <[PadShape]> shapes;
+    in property <[PadMark]> marks;
+    in property <[PadCallout]> callouts;
+    in property <int> key-stop: -1;
+    in property <int> held: -1;
+    in property <bool> listening;
+    callback picked(int);
+    private property <float> s: min(1.15, self.width / 840px);
+    height: 430px * root.s + 18px;
+    canvas := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 18px;
+        width: 840px * root.s;
+        height: 430px * root.s;
+        for shape in root.shapes: Path {
+            private property <bool> hot: shape.slot >= 0 && shape.slot == root.held;
+            private property <bool> ring: shape.slot >= 0 && shape.slot == root.key-stop;
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            viewbox-x: 0;
+            viewbox-y: 0;
+            viewbox-width: 840;
+            viewbox-height: 430;
+            commands: shape.commands;
+            opacity: shape.ink == 6 && root.listening && !self.ring ? 0.45 : 1;
+            fill: shape.ink == 0 ? Theme.surface : shape.ink == 2 ? (self.hot ? Theme.accent : Theme.surface-2) : shape.ink == 4 ? Theme.surface-2 : transparent;
+            stroke: shape.ink == 0 ? Theme.text.with-alpha(0.3) : shape.ink == 1 ? Theme.text.with-alpha(0.18) : shape.ink == 5 ? (self.hot ? Theme.on-accent : Theme.dim) : shape.ink == 6 ? (self.ring ? Theme.accent : Theme.text.with-alpha(0.26)) : shape.ink == 4 ? transparent : self.hot || self.ring ? Theme.accent : Theme.text.with-alpha(0.34);
+            stroke-width: (shape.ink == 3 ? 8 : shape.ink == 6 ? (self.ring ? 2 : 1.5) : shape.ink == 2 && self.ring ? 3.6 : 2.2) * root.s * 1px;
+            stroke-line-cap: round;
+        }
+        for mark in root.marks: Text {
+            width: 30px * root.s;
+            height: 30px * root.s;
+            x: mark.x * root.s * 1px - self.width / 2;
+            y: mark.y * root.s * 1px - self.height / 2;
+            text: mark.text;
+            font-size: mark.size * root.s * 1px;
+            font-weight: 700;
+            color: mark.slot == root.held ? Theme.on-accent : Theme.dim;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        for callout[i] in root.callouts: Callout {
+            width: parent.width;
+            height: parent.height;
+            data: callout;
+            left: i < 7;
+            s: root.s;
+            row-y: 34 + 60 * mod(i, 7);
+            focused: callout.id == root.key-stop;
+            lit: i == root.held;
+            faded: root.listening && !callout.listening;
+            picked(id) => {
+                root.picked(id);
+            }
+        }
+    }
+}

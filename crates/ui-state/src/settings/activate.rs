@@ -4,6 +4,7 @@ use super::items::BtPick;
 use super::items::DevicePick;
 use super::items::Item;
 use super::items::Outcome;
+use super::items::PadPick;
 use crate::bluetooth::PadScan;
 use crate::nightlight::WARMTH_STEP;
 use crate::prefs::Prefs;
@@ -79,7 +80,6 @@ impl SettingsState {
             | Item::Memory
             | Item::Graphics
             | Item::Licence(_)
-            | Item::Gamepad(_)
             | Item::NoGamepad
             | Item::StickSpace => None,
             Item::Licences => Some(Outcome::Action(Action::OpenLicences)),
@@ -168,6 +168,13 @@ impl SettingsState {
                 (self.pads_scan != PadScan::NoAdapter).then_some(Outcome::Bluetooth(BtPick::Scan))
             }
             Item::Keyboard => Some(Outcome::Action(Action::OpenKeyboard)),
+            Item::TouchGestures => {
+                prefs.touch_gestures = !prefs.touch_gestures;
+                Some(Outcome::PrefsChanged)
+            }
+            Item::Gamepad(i) => Some(Outcome::Pad(PadPick::Open(i))),
+            Item::PadButton(i) => Some(Outcome::Pad(PadPick::Button(i))),
+            Item::PadReset => Some(Outcome::Pad(PadPick::Reset)),
             Item::Account(i) => Some(Outcome::Action(Action::AccountButton(i))),
             Item::SyncPrimary => Some(Outcome::Action(Action::SwitchPrimary)),
             Item::MarkWatched => {

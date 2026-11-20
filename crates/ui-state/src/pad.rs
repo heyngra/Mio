@@ -70,6 +70,25 @@ pub fn player_action(button: PadButton) -> Option<PadAction> {
     }
 }
 
+pub fn action_names(button: PadButton) -> (&'static str, &'static str) {
+    match button {
+        PadButton::South => ("Select", "Play or pause"),
+        PadButton::East => ("Back", "Hide"),
+        PadButton::West => ("More", "Subtitles"),
+        PadButton::North => ("Search", "Episodes"),
+        PadButton::Lb => ("Previous section", "Previous episode"),
+        PadButton::Rb => ("Next section", "Next episode"),
+        PadButton::Lt => ("Page up", "Volume down"),
+        PadButton::Rt => ("Page down", "Volume up"),
+        PadButton::Start => ("Quick settings", ""),
+        PadButton::Select => ("Home", ""),
+        PadButton::Up => ("Up", "Volume up"),
+        PadButton::Down => ("Down", "Volume down"),
+        PadButton::Left => ("Left", "Back 5 s"),
+        PadButton::Right => ("Right", "Forward 5 s"),
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BarButton {
     Play,
@@ -192,6 +211,8 @@ pub struct HintScene {
     pub play_skipped: Option<String>,
     pub bar: bool,
     pub settings: bool,
+    pub mapping: bool,
+    pub listening: bool,
 }
 
 impl HintScene {
@@ -210,6 +231,8 @@ impl HintScene {
             play_skipped: None,
             bar: false,
             settings: false,
+            mapping: false,
+            listening: false,
         }
     }
 }
@@ -257,6 +280,15 @@ fn scene_hints(scene: &HintScene) -> Vec<Hint> {
             list.push(hint(&[PadButton::West], "Settings"));
         }
         return list;
+    }
+    if scene.mapping && scene.listening {
+        return Vec::new();
+    }
+    if scene.mapping {
+        return vec![
+            hint(&[PadButton::South], "Select"),
+            hint(&[PadButton::East], "Back"),
+        ];
     }
     match scene.screen {
         Screen::Player if scene.player_menu => vec![
@@ -306,7 +338,7 @@ fn browse_hints(scene: &HintScene) -> Vec<Hint> {
         list.push(hint(&[PadButton::East], "Back"));
     }
     if scene.options {
-        list.push(hint(&[PadButton::West], "Options"));
+        list.push(hint(&[PadButton::West], "More"));
     }
     list.push(hint(&[PadButton::North], "Search"));
     list.push(hint(&[PadButton::Lb, PadButton::Rb], "Switch section"));
@@ -502,13 +534,7 @@ mod tests {
         };
         assert_eq!(
             labels(&card),
-            [
-                "Play",
-                "Options",
-                "Search",
-                "Switch section",
-                "Quick settings"
-            ]
+            ["Play", "More", "Search", "Switch section", "Quick settings"]
         );
         let series = HintScene {
             select: "Open",
@@ -516,7 +542,7 @@ mod tests {
             ..card
         };
         assert_eq!(labels(&series)[0], "Open");
-        assert!(!labels(&series).iter().any(|l| l == "Options"));
+        assert!(!labels(&series).iter().any(|l| l == "More"));
     }
 
     #[test]
@@ -551,6 +577,16 @@ mod tests {
             ..modal
         };
         assert_eq!(labels(&keyboard), ["Type", "Close", "Delete", "Space"]);
+        let mapping = HintScene {
+            mapping: true,
+            ..HintScene::new(Screen::Settings)
+        };
+        assert_eq!(labels(&mapping), ["Select", "Back"]);
+        let listening = HintScene {
+            listening: true,
+            ..mapping
+        };
+        assert!(labels(&listening).is_empty());
         let menu = HintScene {
             player_menu: true,
             ..HintScene::new(Screen::Player)

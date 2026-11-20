@@ -40,7 +40,11 @@ impl App {
     }
 
     fn leave_settings_page(&mut self) {
-        if self.settings.device.is_some() {
+        if self.pad_listening() {
+            self.stop_pad_listening();
+        } else if self.settings.pad.is_some() {
+            self.close_pad_page();
+        } else if self.settings.device.is_some() {
             self.close_bt_device();
         } else {
             self.settings.in_page = false;
@@ -182,6 +186,9 @@ impl App {
         if matches!(input.key, Key::Escape | Key::Backspace | Key::Left)
             && self.settings.close_licences()
         {
+            return None;
+        }
+        if self.settings.pad_step(input.key) {
             return None;
         }
         if self.settings.nav.apply(input) {
@@ -329,6 +336,7 @@ impl App {
         let updates = self.updates_view();
         let vpn = self.vpn_view();
         let gamepads = self.gamepad_rows();
+        let pad_page = self.pad_page();
         let view = SettingsView {
             prefs: &self.prefs,
             folders,
@@ -364,6 +372,7 @@ impl App {
             vpn: &vpn,
             gamepads: &gamepads,
             pads: &pads,
+            pad_page: pad_page.as_ref(),
         };
         let page = self.settings.page(&view);
         let key_stop = if self.settings.in_page {
@@ -383,6 +392,7 @@ impl App {
                 .and_then(|d| d.battery)
                 .map_or_else(Default::default, |b| format!("{b}%").into()),
         );
+        sync_pad(&settings, page.pad.as_ref());
         settings.set_cards(page.cards);
         settings.set_note(page.note.as_str().into());
         let wifi = page
@@ -516,6 +526,68 @@ pub(super) fn to_group(group: &PageGroup, meta: &crate::meta::Meta) -> SettingsG
         switch_id: group.switch.map_or(-1, |(id, _)| id as i32),
         rows: ModelRc::new(VecModel::from(rows)),
     }
+}
+
+fn sync_pad(settings: &Settings, diagram: Option<&crate::settings::PadDiagram>) {
+    let Some(d) = diagram else {
+        if settings.get_pad_family() >= 0 {
+            settings.set_pad_family(-1);
+            settings.set_pad_callouts(ModelRc::default());
+            settings.set_pad_shapes(ModelRc::default());
+            settings.set_pad_marks(ModelRc::default());
+            settings.set_pad_listening(false);
+            settings.set_pad_held(-1);
+        }
+        return;
+    };
+    let family = match d.family {
+        mio_system::pad::Family::Xbox => 0,
+        mio_system::pad::Family::PlayStation => 1,
+        mio_system::pad::Family::Nintendo => 2,
+    };
+    if settings.get_pad_family() != family {
+        let art = crate::pad_art::art(d.family);
+        let shapes: Vec<crate::PadShape> = art
+            .shapes
+            .into_iter()
+            .map(|s| crate::PadShape {
+                commands: s.commands.into(),
+                ink: s.ink.code(),
+                slot: s.slot.map_or(-1, |i| i as i32),
+            })
+            .collect();
+        let marks: Vec<crate::PadMark> = art
+            .labels
+            .into_iter()
+            .map(|l| crate::PadMark {
+                x: l.x,
+                y: l.y,
+                text: l.text.into(),
+                size: l.size,
+                slot: l.slot as i32,
+            })
+            .collect();
+        settings.set_pad_shapes(ModelRc::new(VecModel::from(shapes)));
+        settings.set_pad_marks(ModelRc::new(VecModel::from(marks)));
+        settings.set_pad_family(family);
+    }
+    let callouts: Vec<crate::PadCallout> = d
+        .callouts
+        .iter()
+        .map(|c| crate::PadCallout {
+            glyph: super::gamepad::pad_glyph(c.glyph),
+            label: c.label.into(),
+            sub: c.sub.into(),
+            moved: c.moved,
+            listening: c.listening,
+            id: c.id as i32,
+        })
+        .collect();
+    let old = settings.get_pad_callouts();
+    if old.row_count() != callouts.len() || old.iter().zip(&callouts).any(|(a, b)| a != *b) {
+        settings.set_pad_callouts(ModelRc::new(VecModel::from(callouts)));
+    }
+    settings.set_pad_listening(d.listening);
 }
 
 fn page_kind(cat: Category) -> SettingsPageKind {

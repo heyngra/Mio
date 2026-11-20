@@ -646,7 +646,7 @@ impl HomeState {
             Some(Cell::HeroPlay | Cell::Continue { .. } | Cell::NextUp { file: Some(_), .. }) => {
                 "Play"
             }
-            Some(Cell::HeroMore) => "Options",
+            Some(Cell::HeroMore) => "More",
             Some(Cell::NextUp { file: None, .. }) => "Find",
             Some(_) => "Open",
             None => "Select",
@@ -875,7 +875,7 @@ mod tests {
         assert_eq!(state.select_label(0, 0), "Play");
         let more = state.hero.as_ref().unwrap().cells().len() - 1;
         assert_eq!(state.cell_at(0, more), Some(Cell::HeroMore));
-        assert_eq!(state.select_label(0, more), "Options");
+        assert_eq!(state.select_label(0, more), "More");
         assert!(state.has_options(1, 0));
         assert_eq!(state.select_label(1, 0), "Play");
         assert!(!state.has_options(2, 1));

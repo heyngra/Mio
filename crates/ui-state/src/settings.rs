@@ -7,7 +7,8 @@ mod page;
 pub use self::choose::{Choices, choices, choose};
 pub use self::items::{
     Adjusted, BtDevice, BtPick, BtRow, BtView, Category, DevicePick, Item, LICENCES, Outcome,
-    OutputExtra, Page, PageGroup, PageRow, SettingsView, SystemInfo, TorrentsView,
+    OutputExtra, PadCallout, PadDiagram, PadPage, PadPick, Page, PageGroup, PageRow, SettingsView,
+    SystemInfo, TorrentsView,
 };
 pub use crate::data_state::DataState;
 pub use crate::folders::FoldersState;
@@ -20,6 +21,8 @@ pub struct SettingsState {
     pub items: Vec<Item>,
     pub confirm_forget: bool,
     pub device: Option<String>,
+    pub pad: Option<usize>,
+    pad_right: bool,
     has_backlight: bool,
     night_hours: bool,
     stick_attached: bool,
@@ -128,7 +131,140 @@ mod tests {
             vpn: &NO_VPN,
             gamepads: &[],
             pads: &NO_PADS,
+            pad_page: None,
         }
+    }
+
+    #[test]
+    fn a_gamepad_opens_its_button_page_and_goes_back_to_its_row() {
+        use crate::padmap::{BUTTONS, PadMap};
+        use mio_system::pad::{Family, PadButton};
+        let prefs = Prefs::default();
+        let mut state = SettingsState::new(false, false);
+        let input = Category::ALL
+            .iter()
+            .position(|c| *c == Category::Input)
+            .unwrap();
+        state.select_category(input);
+        let pads = [GamepadRow {
+            name: "DualSense".into(),
+            family: "PlayStation controller",
+            sub: String::new(),
+        }];
+        let mut map = PadMap::default();
+        map.assign(PadButton::South, PadButton::East);
+        let mut pad = PadPage {
+            name: "DualSense".into(),
+            family: Family::PlayStation,
+            map,
+            listening: None,
+        };
+        let page = state.page(&SettingsView {
+            gamepads: &pads,
+            ..view(&prefs, &[])
+        });
+        let row = page.groups[1].rows[0].clone();
+        assert!(row.chevron);
+        let at = state
+            .items
+            .iter()
+            .position(|i| *i == Item::Gamepad(0))
+            .unwrap();
+        let mut p = Prefs::default();
+        assert_eq!(
+            state.activate(at, &mut p),
+            Some(Outcome::Pad(PadPick::Open(0)))
+        );
+        state.open_pad(Some(0));
+        let page = state.page(&SettingsView {
+            gamepads: &pads,
+            pad_page: Some(&pad),
+            ..view(&prefs, &[])
+        });
+        assert_eq!(
+            page.device.as_ref().map(|d| d.name.as_str()),
+            Some("DualSense")
+        );
+        assert_eq!(state.items.len(), BUTTONS.len() + 1);
+        let diagram = page.pad.as_ref().unwrap();
+        assert_eq!(diagram.family, Family::PlayStation);
+        let labels: Vec<_> = diagram
+            .callouts
+            .iter()
+            .map(|c| (c.label, c.moved))
+            .collect();
+        assert_eq!(labels[0], ("Page up", false));
+        assert_eq!(labels[12], ("Select", true));
+        assert_eq!(labels[13], ("Back", true));
+        assert_eq!(diagram.callouts[13].id, 13);
+        assert_eq!(page.groups.len(), 1);
+        assert!(!page.groups[0].rows[0].locked);
+        pad.listening = Some(0);
+        let page = state.page(&SettingsView {
+            gamepads: &pads,
+            pad_page: Some(&pad),
+            ..view(&prefs, &[])
+        });
+        let diagram = page.pad.unwrap();
+        assert!(diagram.listening);
+        assert_eq!(diagram.callouts[12].label, "Press a button");
+        assert!(diagram.callouts[12].listening);
+        assert_eq!(
+            state.activate(3, &mut p),
+            Some(Outcome::Pad(PadPick::Button(10)))
+        );
+        assert_eq!(
+            state.activate(BUTTONS.len(), &mut p),
+            Some(Outcome::Pad(PadPick::Reset))
+        );
+        use crate::input::Key;
+        state.nav.select(13);
+        assert!(state.pad_step(Key::Down));
+        assert_eq!(state.nav.index(), 14);
+        assert!(state.pad_step(Key::Left));
+        assert!(state.pad_step(Key::Right));
+        assert_eq!(state.nav.index(), 14);
+        assert!(state.pad_step(Key::Up));
+        assert_eq!(state.nav.index(), 13);
+        assert!(state.pad_step(Key::Left));
+        assert_eq!(state.nav.index(), 6);
+        assert!(!state.pad_step(Key::Left));
+        assert!(state.pad_step(Key::Down));
+        assert!(state.pad_step(Key::Up));
+        assert_eq!(state.nav.index(), 6);
+        state.nav.select(0);
+        assert!(state.pad_step(Key::Up));
+        assert_eq!(state.nav.index(), 0);
+        assert!(state.pad_step(Key::Right));
+        assert_eq!(state.nav.index(), 7);
+        state.focus_pad_button(crate::padmap::index(PadButton::West));
+        assert_eq!(state.nav.index(), 11);
+        state.open_pad(None);
+        state.page(&SettingsView {
+            gamepads: &pads,
+            ..view(&prefs, &[])
+        });
+        assert_eq!(state.items[state.nav.index()], Item::Gamepad(0));
+    }
+
+    #[test]
+    fn touch_gestures_switch_from_the_input_page() {
+        let prefs = Prefs::default();
+        let mut state = SettingsState::new(false, false);
+        let input = Category::ALL
+            .iter()
+            .position(|c| *c == Category::Input)
+            .unwrap();
+        state.select_category(input);
+        let page = state.page(&view(&prefs, &[]));
+        let row = &page.groups[0].rows[1];
+        assert_eq!(
+            (row.title.as_str(), row.switch),
+            ("Touch gestures", Some(true))
+        );
+        let mut p = Prefs::default();
+        assert_eq!(state.activate(1, &mut p), Some(Outcome::PrefsChanged));
+        assert!(!p.touch_gestures);
     }
 
     #[test]
@@ -522,6 +658,7 @@ mod tests {
             theme: Theme::Sakura,
             scale: Some(1.5),
             reduce_motion: true,
+            touch_gestures: false,
             mark_watched: 95,
             private_mode: true,
             episode_alerts: false,
@@ -1182,7 +1319,12 @@ mod tests {
         let page = state.page(&view(&prefs, &[]));
         assert_eq!(
             state.items,
-            [Item::Keyboard, Item::NoGamepad, Item::PadScan]
+            [
+                Item::Keyboard,
+                Item::TouchGestures,
+                Item::NoGamepad,
+                Item::PadScan
+            ]
         );
         assert_eq!(page.groups[1].title, "Gamepads");
         assert_eq!(page.groups[1].rows[0].title, "No gamepad connected");
@@ -1206,6 +1348,7 @@ mod tests {
             state.items,
             [
                 Item::Keyboard,
+                Item::TouchGestures,
                 Item::Gamepad(0),
                 Item::Gamepad(1),
                 Item::PadScan
@@ -1255,7 +1398,12 @@ mod tests {
         });
         assert_eq!(
             state.items,
-            [Item::Keyboard, Item::NoGamepad, Item::BtMissing]
+            [
+                Item::Keyboard,
+                Item::TouchGestures,
+                Item::NoGamepad,
+                Item::BtMissing
+            ]
         );
     }
 
@@ -1296,6 +1444,7 @@ mod tests {
             state.items,
             [
                 Item::Keyboard,
+                Item::TouchGestures,
                 Item::NoGamepad,
                 Item::BtRadio,
                 Item::PadPaired(0),
@@ -1304,12 +1453,9 @@ mod tests {
             ]
         );
         let titles: Vec<&str> = page.groups.iter().map(|g| g.title.as_str()).collect();
-        assert_eq!(
-            titles,
-            ["", "Gamepads", "Bluetooth input", "Available"]
-        );
+        assert_eq!(titles, ["", "Gamepads", "Bluetooth input", "Available"]);
         let group = &page.groups[2];
-        assert_eq!(group.switch, Some((2, true)));
+        assert_eq!(group.switch, Some((3, true)));
         let paired = &group.rows[0];
         assert_eq!(
             (
@@ -1322,19 +1468,19 @@ mod tests {
         assert_eq!(group.rows[1].title, "Searching for devices");
         assert_eq!(page.groups[3].rows[0].trailing_icon, "loader-circle");
         assert_eq!(
-            state.activate(2, &mut prefs),
+            state.activate(3, &mut prefs),
             Some(Outcome::Bluetooth(BtPick::Radio))
         );
         assert_eq!(
-            state.activate(3, &mut prefs),
+            state.activate(4, &mut prefs),
             Some(Outcome::Bluetooth(BtPick::Pad(0)))
         );
         assert_eq!(
-            state.activate(4, &mut prefs),
+            state.activate(5, &mut prefs),
             Some(Outcome::Bluetooth(BtPick::Scan))
         );
         assert_eq!(
-            state.activate(5, &mut prefs),
+            state.activate(6, &mut prefs),
             Some(Outcome::Bluetooth(BtPick::PadFound(0)))
         );
     }

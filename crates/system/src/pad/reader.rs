@@ -253,9 +253,6 @@ impl Repeat {
         pressed: bool,
         now: Instant,
     ) {
-        if !button.repeats() {
-            return;
-        }
         if pressed {
             self.held = Some((pad, family, button));
             self.next = Some(now + REPEAT_DELAY);
@@ -443,7 +440,7 @@ mod tests {
         let mut rep = Repeat::default();
         assert_eq!(rep.wait(t), None);
         rep.press(1, Family::Xbox, PadButton::South, true, t);
-        assert_eq!(rep.wait(t), None);
+        assert_eq!(rep.wait(t), Some(REPEAT_DELAY));
         rep.press(1, Family::Xbox, PadButton::Down, true, t);
         assert_eq!(rep.wait(t), Some(REPEAT_DELAY));
         assert_eq!(rep.due(t + Duration::from_millis(100)), None);

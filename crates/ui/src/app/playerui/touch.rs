@@ -34,6 +34,9 @@ impl App {
             return;
         }
         self.view.gesture.down(x, y);
+        if !self.prefs.touch_gestures {
+            return;
+        }
         self.view
             .hold_timer
             .start(TimerMode::SingleShot, gesture::HOLD_AFTER, || {
@@ -51,7 +54,7 @@ impl App {
     }
 
     pub(crate) fn video_move(&mut self, x: f32, y: f32, w: f32, h: f32) {
-        if self.ignore_input || !self.view.gesture.pressed() {
+        if self.ignore_input || !self.view.gesture.pressed() || !self.prefs.touch_gestures {
             return;
         }
         let ctx = self.gesture_context();
@@ -105,6 +108,10 @@ impl App {
     pub(super) fn tapped(&mut self, zone: gesture::Zone) {
         if self.view.menu.is_some() {
             self.close_menu();
+            return;
+        }
+        if !self.prefs.touch_gestures {
+            self.toggle_controls();
             return;
         }
         match self.view.taps.tap(zone, Instant::now()) {

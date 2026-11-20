@@ -7,6 +7,7 @@ use super::items::Page;
 use super::items::PageGroup;
 use super::items::PageRow;
 use super::items::SettingsView;
+use super::items::{PadCallout, PadDiagram, PadPage};
 use crate::bluetooth::PadScan;
 use crate::buttons::Button;
 use crate::ext_page;
@@ -144,7 +145,7 @@ pub(super) fn groups_of(
             vec![("", rows)]
         }
         Category::Input => vec![
-            ("", vec![Item::Keyboard]),
+            ("", vec![Item::Keyboard, Item::TouchGestures]),
             (
                 "Gamepads",
                 if gamepads == 0 {
@@ -298,7 +299,62 @@ fn device_row(row: PageRow, item: Item, device: &BtDevice, confirm: bool) -> Pag
     }
 }
 
+fn pad_callout(id: usize, index: usize, page: &PadPage) -> PadCallout {
+    let physical = crate::padmap::BUTTONS[index];
+    let logical = page.map.logical(physical);
+    let listening = page.listening == Some(crate::padmap::index(logical));
+    let (label, sub) = crate::pad::action_names(logical);
+    PadCallout {
+        id,
+        glyph: crate::pad::glyph(page.family, physical),
+        label: if listening { "Press a button" } else { label },
+        sub: if listening { "" } else { sub },
+        moved: logical != physical,
+        listening,
+    }
+}
+
 impl SettingsState {
+    pub fn pad_step(&mut self, key: crate::input::Key) -> bool {
+        use crate::input::Key;
+        if self.pad.is_none() || self.category() != Category::Input {
+            return false;
+        }
+        let rows = crate::pad_art::SLOTS.len() / 2;
+        let reset = rows * 2;
+        let at = self.nav.index();
+        let to = match key {
+            Key::Up if at == reset => Some(if self.pad_right { reset - 1 } else { rows - 1 }),
+            Key::Up if at.is_multiple_of(rows) => Some(at),
+            Key::Up => Some(at - 1),
+            Key::Down if at == reset => Some(at),
+            Key::Down if at % rows == rows - 1 => Some(reset),
+            Key::Down => Some(at + 1),
+            Key::Left | Key::Right if at == reset => Some(at),
+            Key::Right if at < rows => Some(at + rows),
+            Key::Right => Some(at),
+            Key::Left if (rows..reset).contains(&at) => Some(at - rows),
+            _ => None,
+        };
+        let Some(to) = to.filter(|t| *t < self.items.len()) else {
+            return false;
+        };
+        if to < reset {
+            self.pad_right = to >= rows;
+        } else if at < reset {
+            self.pad_right = at >= rows;
+        }
+        self.nav.select(to);
+        true
+    }
+
+    pub fn focus_pad_button(&mut self, index: usize) {
+        if let Some(at) = self.items.iter().position(|i| *i == Item::PadButton(index)) {
+            self.nav.select(at);
+            self.pad_right = at >= crate::pad_art::SLOTS.len() / 2;
+        }
+    }
+
     pub fn new(has_backlight: bool, stick_attached: bool) -> Self {
         let mut state = Self {
             nav: ListNav::default(),
@@ -307,6 +363,8 @@ impl SettingsState {
             items: Vec::new(),
             confirm_forget: false,
             device: None,
+            pad: None,
+            pad_right: false,
             has_backlight,
             night_hours: false,
             stick_attached,
@@ -341,6 +399,7 @@ impl SettingsState {
         self.confirm_forget = false;
         self.licences = false;
         self.device = None;
+        self.pad = None;
         self.lay_out();
         self.nav = ListNav::new(self.items.len());
     }
@@ -358,6 +417,16 @@ impl SettingsState {
         self.confirm_forget = false;
         self.lay_out();
         self.nav = ListNav::new(self.items.len());
+    }
+
+    pub fn open_pad(&mut self, pad: Option<usize>) {
+        let back = self.pad.map(Item::Gamepad);
+        self.pad = pad;
+        self.lay_out();
+        self.nav = ListNav::new(self.items.len());
+        if let Some(at) = back.and_then(|b| self.items.iter().position(|i| *i == b)) {
+            self.nav.select(at);
+        }
     }
 
     pub fn open_licences(&mut self) {
@@ -385,6 +454,18 @@ impl SettingsState {
         }
         if self.category() == Category::Updates {
             return self.update_groups();
+        }
+        if self.pad.is_some() && self.category() == Category::Input {
+            return vec![
+                (
+                    "Buttons",
+                    crate::pad_art::SLOTS
+                        .into_iter()
+                        .map(|b| Item::PadButton(crate::padmap::index(b)))
+                        .collect(),
+                ),
+                ("", vec![Item::PadReset]),
+            ];
         }
         if self.device.is_some() && self.category() == Category::Sound {
             return vec![
@@ -488,7 +569,16 @@ impl SettingsState {
                 .bluetooth
                 .device
                 .clone()
-                .filter(|_| self.device.is_some()),
+                .filter(|_| self.device.is_some())
+                .or_else(|| {
+                    view.pad_page
+                        .filter(|_| self.pad.is_some())
+                        .map(|p| BtDevice {
+                            name: p.name.clone(),
+                            connected: true,
+                            ..BtDevice::default()
+                        })
+                }),
             note: view.wifi_note.to_owned(),
             checking: view.checking,
             update: (self.category() == Category::Updates).then(|| Header {
@@ -511,6 +601,18 @@ impl SettingsState {
                                 UpdateButton::Main => &mut header.main,
                                 UpdateButton::Notes => &mut header.notes,
                             } = Some(id);
+                        }
+                    }
+                    Item::PadButton(i) => {
+                        if let Some(p) = view.pad_page {
+                            page.pad
+                                .get_or_insert_with(|| PadDiagram {
+                                    family: p.family,
+                                    callouts: Vec::new(),
+                                    listening: p.listening.is_some(),
+                                })
+                                .callouts
+                                .push(pad_callout(id, i, p));
                         }
                     }
                     Item::BtRadio | Item::WifiRadio => header = Some(self.row(id, item, view)),
@@ -544,7 +646,7 @@ impl SettingsState {
             ..PageRow::default()
         };
         match item {
-            Item::Theme | Item::Account(_) => row,
+            Item::Theme | Item::Account(_) | Item::PadButton(_) => row,
             Item::Scale => PageRow {
                 icon: "scaling",
                 title: "Interface size".into(),
@@ -947,6 +1049,20 @@ impl SettingsState {
                 title: view.gamepads[i].name.clone(),
                 sub: view.gamepads[i].sub.clone(),
                 value: view.gamepads[i].family.into(),
+                chevron: true,
+                ..row
+            },
+            Item::TouchGestures => PageRow {
+                icon: "smartphone",
+                accent: view.prefs.touch_gestures,
+                title: "Touch gestures".into(),
+                switch: Some(view.prefs.touch_gestures),
+                ..row
+            },
+            Item::PadReset => PageRow {
+                icon: "rotate-ccw",
+                title: "Reset to default".into(),
+                locked: view.pad_page.is_none_or(|p| p.map.is_default()),
                 ..row
             },
             Item::PadPaired(i) => {

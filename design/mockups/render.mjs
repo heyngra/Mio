@@ -127,6 +127,12 @@ const SHOTS = [
   ["130-appearance", "night-appearance", "dusk", ...L],
   ["131-settings-player", "night-settings-player", "dusk", ...L],
   ["132-settings-subtitles", "night-settings-subtitles", "dusk", ...L],
+  ["133-pad-xbox", "pad-map-xbox", "dusk", ...L],
+  ["134-pad-swapped", "pad-map-swapped", "dusk", ...L],
+  ["135-pad-listening", "pad-map-listening", "dusk", ...L],
+  ["136-pad-pressed", "pad-map-pressed", "dusk", ...L],
+  ["137-pad-nintendo", "pad-map-nintendo", "dusk", ...L],
+  ["138-pad-small", "pad-map-xbox", "dusk", ...S],
 ];
 
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".ttf": "font/ttf", ".jpg": "image/jpeg", ".png": "image/png" };

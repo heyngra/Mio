@@ -599,6 +599,10 @@ impl App {
     }
 
     pub(super) fn close_bt_device(&mut self) {
+        if self.settings.pad.is_some() {
+            self.close_pad_page();
+            return;
+        }
         let Some(address) = self.settings.device.clone() else {
             return;
         };

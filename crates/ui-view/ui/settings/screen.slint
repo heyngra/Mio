@@ -6,6 +6,7 @@ import { SettingsFrame, SettingsHeading } from "frame.slint";
 import { ExtensionsHeader } from "extensions.slint";
 import { AccountsHeader } from "accounts.slint";
 import { DeviceHeader } from "device.slint";
+import { PadDiagram } from "pad.slint";
 import { SubtitlePreview } from "subtitles.slint";
 import { UpdatesHeader } from "updates.slint";
 
@@ -97,6 +98,17 @@ export component SettingsScreen inherits Rectangle {
             battery: Settings.device-battery;
             back => {
                 Settings.device-back();
+            }
+        }
+        if Settings.pad-callouts.length > 0: PadDiagram {
+            shapes: Settings.pad-shapes;
+            marks: Settings.pad-marks;
+            callouts: Settings.pad-callouts;
+            key-stop: Settings.key-stop;
+            held: Settings.pad-held;
+            listening: Settings.pad-listening;
+            picked(id) => {
+                Settings.row-picked(id);
             }
         }
         if Settings.device-name == "" && Settings.page != 0 && Settings.page != 1 && Settings.page != 2 && Settings.kind != SettingsPageKind.network && Settings.page != 5 && Settings.page != 6 && Settings.page != 7 && Settings.page != 10: SettingsHeading {

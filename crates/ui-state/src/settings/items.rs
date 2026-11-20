@@ -105,8 +105,11 @@ pub enum Item {
     VpnImport,
     Wired,
     Keyboard,
+    TouchGestures,
     Gamepad(usize),
     NoGamepad,
+    PadButton(usize),
+    PadReset,
     Folders,
     Data,
     Eject,
@@ -170,7 +173,23 @@ pub enum Outcome {
     Network(usize),
     Output(usize),
     Bluetooth(BtPick),
+    Pad(PadPick),
     WifiRadio,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PadPick {
+    Open(usize),
+    Button(usize),
+    Reset,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PadPage {
+    pub name: String,
+    pub family: mio_system::pad::Family,
+    pub map: crate::padmap::PadMap,
+    pub listening: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -273,6 +292,7 @@ pub struct SettingsView<'a> {
     pub vpn: &'a crate::vpn::VpnView,
     pub gamepads: &'a [crate::bluetooth::GamepadRow],
     pub pads: &'a crate::bluetooth::PadsView,
+    pub pad_page: Option<&'a PadPage>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -343,8 +363,26 @@ pub struct PageGroup {
     pub rows: Vec<PageRow>,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct PadCallout {
+    pub id: usize,
+    pub glyph: crate::pad::Glyph,
+    pub label: &'static str,
+    pub sub: &'static str,
+    pub moved: bool,
+    pub listening: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PadDiagram {
+    pub family: mio_system::pad::Family,
+    pub callouts: Vec<PadCallout>,
+    pub listening: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Page {
+    pub pad: Option<PadDiagram>,
     pub device: Option<BtDevice>,
     pub cards: bool,
     pub groups: Vec<PageGroup>,

@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use mio_system::pad::{Family, PadButton, PadEvent, PadInfo};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
@@ -8,9 +10,11 @@ use crate::pad::{
     BarButton, HintScene, OskCursor, PadAction, TOAST_BUTTON, bar_buttons, bar_step, browse_action,
     glyph, hints, player_action,
 };
+use crate::padmap::{self, BUTTONS, PadMap};
 use crate::screen::Screen;
+use crate::settings::{PadPage, PadPick};
 use crate::tracks::Menu;
-use crate::{Focus, OverlayKind, Pad, PadGlyph, PadHint, Player, RailItem};
+use crate::{Focus, OverlayKind, Pad, PadGlyph, PadHint, Player, RailItem, Settings};
 
 const SECTIONS: [RailItem; 7] = [
     RailItem::Home,
@@ -26,30 +30,105 @@ const SECTIONS: [RailItem; 7] = [
 pub(super) struct Gamepads {
     connected: Vec<PadInfo>,
     active: bool,
-    shown: Option<(HintScene, Family)>,
+    shown: Option<(HintScene, Family, PadMap)>,
     family: Family,
     osk: OskCursor,
     fire: i32,
     bar: Option<BarButton>,
+    maps: HashMap<String, PadMap>,
+    last: Option<u32>,
+    listening: Option<usize>,
+    held: Vec<PadButton>,
+}
+
+pub(super) fn pad_glyph(g: crate::pad::Glyph) -> PadGlyph {
+    PadGlyph {
+        text: g.text.into(),
+        shape: g.shape as i32,
+        tone: g.tone as i32,
+        face: g.face,
+    }
 }
 
 impl App {
     pub(super) fn pad_event(&mut self, event: PadEvent) {
+        if self.pads.listening.is_some()
+            && (self.screen != Screen::Settings || self.open_pad().is_none())
+        {
+            self.pads.listening = None;
+        }
+        if let PadEvent::Button {
+            pad,
+            button,
+            pressed,
+            repeat: false,
+            ..
+        } = event
+            && self.screen == Screen::Settings
+            && self.open_pad().is_some_and(|p| p.id == pad)
+        {
+            self.pads.held.retain(|b| *b != button);
+            if pressed {
+                self.pads.held.push(button);
+            }
+            self.show_held(self.pads.held.last().copied());
+        }
         match event {
             PadEvent::Connected(info) => {
+                let key = padmap::key_of(&info);
+                let map = padmap::load(&*self.store, &key);
+                self.pads.maps.insert(key, map);
                 self.pads.connected.push(info);
                 self.pads_changed();
             }
             PadEvent::Disconnected(id) => {
+                if self.open_pad().is_some_and(|p| p.id == id) {
+                    self.close_pad_page();
+                }
+                let gone = self.pads.connected.iter().position(|p| p.id == id);
+                if let (Some(gone), Some(open)) = (gone, self.settings.pad)
+                    && gone < open
+                {
+                    self.settings.pad = Some(open - 1);
+                }
                 self.pads.connected.retain(|p| p.id != id);
                 self.pads_changed();
             }
             PadEvent::Button {
+                pad,
                 family,
                 button,
                 pressed: true,
-                ..
-            } => self.pad_press(family, button),
+                repeat,
+            } => {
+                if self.pads.listening.is_some() && self.open_pad().is_some_and(|p| p.id == pad) {
+                    if !repeat {
+                        self.pad_assigned(button);
+                    }
+                    return;
+                }
+                let logical = self.pad_map(pad).logical(button);
+                if repeat && !logical.repeats() {
+                    return;
+                }
+                self.pads.last = Some(pad);
+                if self.screen == Screen::Settings
+                    && self.open_pad().is_some_and(|p| p.id == pad)
+                    && !matches!(
+                        logical,
+                        PadButton::Up
+                            | PadButton::Down
+                            | PadButton::Left
+                            | PadButton::Right
+                            | PadButton::South
+                            | PadButton::East
+                    )
+                {
+                    self.user_active();
+                    return;
+                }
+                self.pad_press(family, logical);
+            }
             PadEvent::Button { .. } => {}
         }
     }
@@ -58,6 +137,106 @@ impl App {
         if self.screen == Screen::Settings {
             self.sync_settings();
         }
+    }
+
+    fn pad_map(&self, id: u32) -> PadMap {
+        self.pads
+            .connected
+            .iter()
+            .find(|p| p.id == id)
+            .and_then(|p| self.pads.maps.get(&padmap::key_of(p)).copied())
+            .unwrap_or_default()
+    }
+
+    fn open_pad(&self) -> Option<&PadInfo> {
+        self.pads.connected.get(self.settings.pad?)
+    }
+
+    pub(super) fn pad_page(&self) -> Option<PadPage> {
+        let index = self.settings.pad?;
+        let info = self.pads.connected.get(index)?;
+        let name = self
+            .gamepad_rows()
+            .get(index)
+            .map_or_else(|| info.name.clone(), |r| r.name.clone());
+        Some(PadPage {
+            name,
+            family: info.family,
+            map: self.pad_map(info.id),
+            listening: self.pads.listening,
+        })
+    }
+
+    pub(super) fn pad_pick(&mut self, pick: PadPick) {
+        match pick {
+            PadPick::Open(index) => {
+                self.pads.listening = None;
+                self.settings.open_pad(Some(index));
+            }
+            PadPick::Button(index) => {
+                let logical = self
+                    .open_pad()
+                    .map(|p| self.pad_map(p.id).logical(BUTTONS[index]))
+                    .map(padmap::index);
+                self.pads.listening = logical.filter(|l| self.pads.listening != Some(*l));
+            }
+            PadPick::Reset => {
+                self.pads.listening = None;
+                self.save_pad_map(PadMap::default());
+            }
+        }
+        self.sync_settings();
+        self.sync_hints();
+    }
+
+    fn pad_assigned(&mut self, physical: PadButton) {
+        let Some(index) = self.pads.listening.take() else {
+            return;
+        };
+        let Some(id) = self.open_pad().map(|p| p.id) else {
+            return;
+        };
+        let mut map = self.pad_map(id);
+        map.assign(BUTTONS[index], physical);
+        self.save_pad_map(map);
+        self.settings.focus_pad_button(padmap::index(physical));
+        self.user_active();
+        self.sync_settings();
+        self.sync_hints();
+    }
+
+    fn save_pad_map(&mut self, map: PadMap) {
+        let Some(key) = self.open_pad().map(padmap::key_of) else {
+            return;
+        };
+        padmap::save(&*self.store, &key, &map);
+        self.pads.maps.insert(key, map);
+        self.pads.shown = None;
+    }
+
+    pub(super) fn pad_listening(&self) -> bool {
+        self.pads.listening.is_some()
+    }
+
+    pub(super) fn stop_pad_listening(&mut self) {
+        self.pads.listening = None;
+        self.sync_settings();
+        self.sync_hints();
+    }
+
+    fn show_held(&self, button: Option<PadButton>) {
+        if let Some(ui) = self.ui() {
+            ui.global::<Settings>()
+                .set_pad_held(button.map_or(-1, |b| crate::pad_art::slot(b) as i32));
+        }
+    }
+
+    pub(super) fn close_pad_page(&mut self) {
+        self.pads.held.clear();
+        self.show_held(None);
+        self.pads.listening = None;
+        self.settings.open_pad(None);
+        self.sync_settings();
     }
 
     pub(super) fn gamepad_rows(&self) -> Vec<GamepadRow> {
@@ -106,7 +285,12 @@ impl App {
         }
         let scene = self.hint_scene();
         let family = self.pads.family;
-        if self.pads.shown.as_ref() == Some(&(scene.clone(), family)) {
+        let map = self
+            .pads
+            .last
+            .map(|id| self.pad_map(id))
+            .unwrap_or_default();
+        if self.pads.shown.as_ref() == Some(&(scene.clone(), family, map)) {
             return;
         }
         let Some(ui) = self.ui() else { return };
@@ -116,15 +300,7 @@ impl App {
                 glyphs: ModelRc::new(VecModel::from(
                     hint.buttons
                         .iter()
-                        .map(|&b| {
-                            let g = glyph(family, b);
-                            PadGlyph {
-                                text: g.text.into(),
-                                shape: g.shape as i32,
-                                tone: g.tone as i32,
-                                face: g.face,
-                            }
-                        })
+                        .map(|&b| pad_glyph(glyph(family, map.physical(b))))
                         .collect::<Vec<_>>(),
                 )),
                 label: hint.label.as_ref().into(),
@@ -132,7 +308,7 @@ impl App {
             .collect();
         let pad = ui.global::<Pad>();
         pad.set_hints(ModelRc::new(VecModel::from(rows)));
-        self.pads.shown = Some((scene, family));
+        self.pads.shown = Some((scene, family, map));
     }
 
     fn hint_scene(&self) -> HintScene {
@@ -150,6 +326,8 @@ impl App {
         scene.skip = self.skip_shown();
         scene.play_skipped = self.skipped_label();
         scene.bar = self.pads.bar.is_some();
+        scene.mapping = self.screen == Screen::Settings && self.open_pad().is_some();
+        scene.listening = scene.mapping && self.pads.listening.is_some();
         match self.screen {
             Screen::Home => {
                 let (row, col) = (self.home.nav.row(), self.home.nav.col());

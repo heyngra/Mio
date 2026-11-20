@@ -1248,6 +1248,10 @@ impl App {
                     self.bt_pick(pick);
                     None
                 }
+                Outcome::Pad(pick) => {
+                    self.pad_pick(pick);
+                    None
+                }
             },
             Screen::ExtensionSource => {
                 self.activate_extension_source(item);
