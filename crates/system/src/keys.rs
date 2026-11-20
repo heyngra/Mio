@@ -219,7 +219,7 @@ mod evdev {
         }
         let fd = unsafe { OwnedFd::from_raw_fd(fd) };
         let dir = std::ffi::CString::new(DIR).expect("no nul in the path");
-        if unsafe { libc::inotify_add_watch(fd.as_raw_fd(), dir.as_ptr(), libc::IN_CREATE) } < 0 {
+        if unsafe { libc::inotify_add_watch(fd.as_raw_fd(), dir.as_ptr(), libc::IN_CREATE | libc::IN_ATTRIB) } < 0 {
             return Err(std::io::Error::last_os_error());
         }
         Ok(fd)
