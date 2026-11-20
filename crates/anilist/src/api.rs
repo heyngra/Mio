@@ -176,8 +176,12 @@ fn fill_last_aired(http: &mut Http, shows: &mut [Show], now: i64) {
         .enumerate()
         .map(|(i, at)| (format!("m{i}"), json!(shows[*at].id)))
         .collect();
-    let Ok(data) = http.anilist(&query, Value::Object(variables)) else {
-        return;
+    let data = match http.anilist(&query, Value::Object(variables)) {
+        Ok(data) => data,
+        Err(e) => {
+            eprintln!("mio: no last airing for {} shows: {e:#}", delayed.len());
+            return;
+        }
     };
     for (i, at) in delayed.into_iter().enumerate() {
         let aired = &data[format!("a{i}")]["airingSchedules"][0];

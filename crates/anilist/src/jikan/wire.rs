@@ -11,6 +11,8 @@ pub(super) struct Reply<T> {
 pub(super) struct Pagination {
     #[serde(default)]
     pub has_next_page: bool,
+    #[serde(default)]
+    pub last_visible_page: u32,
 }
 
 #[derive(Deserialize)]
@@ -24,6 +26,8 @@ pub(super) struct EpisodeEntry {
     pub filler: Option<bool>,
     #[serde(default)]
     pub recap: Option<bool>,
+    #[serde(default, deserialize_with = "timestamp")]
+    pub aired: Option<i64>,
 }
 
 #[derive(Default, Deserialize)]

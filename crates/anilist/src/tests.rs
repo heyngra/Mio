@@ -25,7 +25,7 @@ fn worker(store: Arc<dyn Store>) -> (Worker, mpsc::Receiver<Event>) {
         let _ = tx.lock().unwrap().send(e);
     });
     (
-        Worker::new(store, deliver, gate, Arc::default(), http::agent()),
+        Worker::new(store, deliver, gate, Arc::default(), http::agent(), mpsc::channel().0),
         rx,
     )
 }

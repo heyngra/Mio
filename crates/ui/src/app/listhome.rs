@@ -43,12 +43,28 @@ fn active(status: ListStatus) -> bool {
     matches!(status, ListStatus::Watching | ListStatus::Rewatching)
 }
 
+const JAPAN_DAY_END: i64 = 15 * 3600;
+
+fn episode_date(aired: &str) -> Option<i64> {
+    let at = mio_ui_state::find::parse_date(aired)?;
+    Some(if aired.contains(['T', ' ']) {
+        at
+    } else {
+        at + JAPAN_DAY_END
+    })
+}
+
 fn aired_at(show: &Show, episode: u32, now: i64) -> Option<i64> {
-    if let Some((aired, at)) = show.last_aired {
-        return (aired == episode).then_some(at);
+    if let Some((aired, at)) = show.last_aired
+        && aired == episode
+    {
+        return Some(at);
     }
-    show.episode(episode)
-        .and_then(|e| mio_ui_state::find::parse_date(&e.aired))
+    let dated = show.episode(episode).and_then(|e| episode_date(&e.aired));
+    if show.last_aired.is_some() {
+        return dated.filter(|at| *at <= now);
+    }
+    dated
         .or_else(|| show.next_airing.map(|at| at - WEEK))
         .filter(|at| *at <= now)
 }
@@ -653,6 +669,19 @@ mod tests {
                 ..Default::default()
             },
         );
-        assert_eq!(aired_at(&show, 7, NOW), Some(90 * 86_400));
+        assert_eq!(aired_at(&show, 7, NOW), Some(90 * 86_400 + JAPAN_DAY_END));
+    }
+
+    #[test]
+    fn an_older_episode_falls_back_to_its_own_date() {
+        let mut show = airing(3 * 86_400, Some((7, NOW - 86_400)));
+        show.episode_info.insert(
+            6,
+            mio_anilist::EpisodeInfo {
+                aired: "1970-04-01T15:30:00".into(),
+                ..Default::default()
+            },
+        );
+        assert_eq!(aired_at(&show, 6, NOW), Some(90 * 86_400 + 15 * 3600 + 1800));
     }
 }

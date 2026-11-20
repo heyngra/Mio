@@ -1,4 +1,4 @@
-use super::wire::{Anime, Broadcast, CastEntry, Images, Named};
+use super::wire::{Anime, Broadcast, CastEntry, EpisodeEntry, Images, Named};
 use crate::matching::Candidate;
 use crate::model::{Character, Related, Show, plain_description};
 
@@ -225,10 +225,68 @@ pub(super) fn episode_at(anime: &Anime, at: i64) -> Option<u32> {
     Some(episode)
 }
 
+pub(super) fn aired_days(entries: &[EpisodeEntry]) -> Vec<(u32, i64)> {
+    entries
+        .iter()
+        .filter_map(|e| Some((e.mal_id, e.aired?.div_euclid(DAY))))
+        .collect()
+}
+
+const BREAK_SLACK_DAYS: i64 = 3;
+
+pub fn aired_episode(aired: &[(u32, i64)], at: i64, total: Option<u32>) -> Option<Option<u32>> {
+    let day = (at + JST).div_euclid(DAY);
+    if let Some((episode, _)) = aired
+        .iter()
+        .filter(|(_, d)| (d - day).abs() <= 1)
+        .min_by_key(|(n, d)| ((d - day).abs(), *n))
+    {
+        return Some(Some(*episode));
+    }
+    let (last, last_day) = aired
+        .iter()
+        .filter(|(_, d)| *d < day)
+        .max_by_key(|(n, d)| (*d, *n))?;
+    let next = aired
+        .iter()
+        .filter(|(_, d)| *d > day)
+        .min_by_key(|(n, d)| (*d, *n));
+    if let Some((next_episode, next_day)) = next {
+        let weeks = i64::from(next_episode.saturating_sub(*last).max(1));
+        if next_day - last_day > 7 * weeks + BREAK_SLACK_DAYS {
+            return Some(None);
+        }
+    }
+    let episode = last + ((day - last_day + 3) / 7).max(1) as u32;
+    Some(total.is_none_or(|t| episode <= t).then_some(episode))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::jikan::wire::Reply;
+
+    #[test]
+    fn real_air_dates_number_the_slots_across_a_break() {
+        let first = 1_695_945_600 / DAY;
+        let aired: Vec<(u32, i64)> = (1..=4)
+            .map(|n| (n, first + 7 * (n as i64 - 1)))
+            .chain((5..=6).map(|n| (n, first + 7 * n as i64)))
+            .collect();
+        let slot = |week: i64| (first + 7 * week) * DAY + 14 * 3600;
+        assert_eq!(aired_episode(&aired, slot(1), Some(12)), Some(Some(2)));
+        assert_eq!(aired_episode(&aired, slot(4), Some(12)), Some(None));
+        assert_eq!(aired_episode(&aired, slot(5), Some(12)), Some(Some(5)));
+        assert_eq!(aired_episode(&aired, slot(7), Some(12)), Some(Some(7)));
+        assert_eq!(aired_episode(&aired, slot(9), Some(12)), Some(Some(9)));
+        assert_eq!(aired_episode(&aired, slot(9), Some(8)), Some(None));
+        assert_eq!(aired_episode(&[], slot(9), None), None);
+        let late = (first + 7) * DAY - JST + 25 * 3600;
+        assert_eq!(aired_episode(&aired, late, None), Some(Some(2)));
+        let undated: Vec<(u32, i64)> = aired.iter().copied().filter(|(n, _)| *n != 3).collect();
+        assert_eq!(aired_episode(&undated, slot(2), Some(12)), Some(Some(3)));
+        assert_eq!(aired_episode(&undated, slot(4), Some(12)), Some(None));
+    }
 
     fn frieren() -> Anime {
         serde_json::from_str(

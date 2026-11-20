@@ -18,7 +18,8 @@ use crate::http::Offline;
 use crate::matching::Candidate;
 use crate::model::Show;
 use crate::pace::{Pacer, Priority};
-use convert::{candidate, characters, episode_at, extended, show, slots};
+use convert::{aired_days, candidate, characters, episode_at, extended, show, slots};
+pub use convert::aired_episode;
 use path::{browse_path, sort_page};
 use wire::{Anime, CastEntry, EpisodeEntry, Relation, Reply};
 
@@ -26,6 +27,25 @@ const JIKAN: &str = "https://api.tenrai.org/v1";
 const MAX_JSON: u64 = 8 << 20;
 const PAGE_LIMIT: u32 = 25;
 const EPISODE_PAGES: u32 = 20;
+
+#[derive(Debug)]
+struct Unavailable(String);
+
+impl std::fmt::Display for Unavailable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Unavailable {}
+
+fn unavailable(message: String) -> anyhow::Error {
+    anyhow::Error::new(Unavailable(message))
+}
+
+pub(crate) fn gives_up(error: &anyhow::Error) -> bool {
+    crate::http::is_offline(error) || error.downcast_ref::<Unavailable>().is_some()
+}
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Mark {
@@ -62,12 +82,15 @@ impl Jikan {
 
     fn silent(&self) -> anyhow::Error {
         self.gate.jikan_silent();
-        anyhow!("Jikan did not answer within {} ms", JIKAN_WAIT.as_millis())
+        unavailable(format!(
+            "Jikan did not answer within {} ms",
+            JIKAN_WAIT.as_millis()
+        ))
     }
 
     fn get<T: DeserializeOwned>(&mut self, path: &str) -> Result<Option<T>> {
         if self.gate.jikan_resting() {
-            return Err(anyhow!("Jikan did not answer lately"));
+            return Err(unavailable("Jikan did not answer lately".into()));
         }
         let url = format!("{}{path}", self.base);
         for _ in 0..3 {
@@ -106,7 +129,7 @@ impl Jikan {
                 status => return Err(anyhow!("Jikan: HTTP {status}")),
             }
         }
-        Err(anyhow!("Jikan kept rate-limiting"))
+        Err(unavailable("Jikan kept rate-limiting".into()))
     }
 
     fn list(&mut self, path: &str) -> Result<(Vec<Anime>, bool)> {
@@ -170,6 +193,29 @@ impl Jikan {
             }
         }
         Ok(titles)
+    }
+
+    pub fn aired(&mut self, mal_id: i64) -> Result<Vec<(u32, i64)>> {
+        let first: Option<Reply<Vec<EpisodeEntry>>> =
+            self.get(&format!("/anime/{mal_id}/episodes"))?;
+        let Some(first) = first else {
+            return Ok(Vec::new());
+        };
+        let mut aired = aired_days(&first.data);
+        let last = first
+            .pagination
+            .filter(|p| p.has_next_page)
+            .map_or(1, |p| p.last_visible_page);
+        if last > 1 {
+            match self
+                .get::<Reply<Vec<EpisodeEntry>>>(&format!("/anime/{mal_id}/episodes?page={last}"))
+            {
+                Ok(tail) => aired.extend(tail.iter().flat_map(|t| aired_days(&t.data))),
+                Err(e) if gives_up(&e) => return Err(e),
+                Err(e) => eprintln!("mio: Jikan air dates for {mal_id}, last page: {e:#}"),
+            }
+        }
+        Ok(aired)
     }
 
     pub fn details(&mut self, mal_ids: &[i64], now: i64) -> Result<Vec<Show>> {
@@ -449,6 +495,21 @@ mod tests {
     }
 
     #[test]
+    fn a_broken_last_page_keeps_the_first_page_of_air_dates() {
+        let _guard = quiet();
+        let (url, _listener) = serve(&[
+            ("/anime/5/episodes?page=3", 500, "{}"),
+            (
+                "/anime/5/episodes",
+                200,
+                r#"{"pagination":{"last_visible_page":3,"has_next_page":true},"data":[{"mal_id":1,"aired":"2024-01-05T00:00:00+00:00"}]}"#,
+            ),
+        ]);
+        let aired = client(url).aired(5).unwrap();
+        assert_eq!(aired.iter().map(|(n, _)| *n).collect::<Vec<_>>(), [1]);
+    }
+
+    #[test]
     fn episode_titles_follow_the_next_pages() {
         let _guard = quiet();
         let (url, _listener) = serve(&[
@@ -497,6 +558,7 @@ mod tests {
         let first = jikan.search(&["frieren".into()]).unwrap_err();
         assert!(started.elapsed() < JIKAN_WAIT * 4, "{first:#}");
         assert!(!crate::http::is_offline(&first));
+        assert!(gives_up(&first));
         let again = Instant::now();
         assert!(jikan.search(&["frieren".into()]).is_err());
         assert!(again.elapsed() < JIKAN_WAIT / 2);

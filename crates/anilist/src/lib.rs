@@ -1,3 +1,4 @@
+mod airdates;
 pub mod aniskip;
 mod api;
 mod art;
@@ -191,16 +192,26 @@ impl Service {
         let agent = http::agent();
         let (lookups, lookup_rx) = channel::<Vec<Query>>();
         let (pages, page_rx) = channel::<Option<i64>>();
+        let cancelled = Arc::new(Mutex::new(HashSet::new()));
+        let (refine, refine_rx) = channel::<airdates::Job>();
         {
-            let (store, deliver, gate, browsed, agent) = (
+            let jikan = Jikan::new(agent.clone(), gate.clone());
+            let (deliver, cancelled) = (deliver.clone(), cancelled.clone());
+            spawn("jikan-airdates", move || {
+                airdates::run(refine_rx, jikan, deliver, cancelled)
+            });
+        }
+        {
+            let (store, deliver, gate, browsed, agent, refine) = (
                 store.clone(),
                 deliver.clone(),
                 gate.clone(),
                 browsed.clone(),
                 agent.clone(),
+                refine.clone(),
             );
             spawn("anilist-page", move || {
-                let mut worker = Worker::new(store, deliver, gate.clone(), browsed, agent);
+                let mut worker = Worker::new(store, deliver, gate.clone(), browsed, agent, refine);
                 let mut owed: Vec<(Instant, i64)> = Vec::new();
                 let mut generation = gate.generation();
                 while let Ok(first) = wait_for(&page_rx, &owed) {
@@ -223,17 +234,17 @@ impl Service {
                 }
             });
         }
-        let cancelled = Arc::new(Mutex::new(HashSet::new()));
         {
-            let (store, deliver, gate, browsed, agent) = (
+            let (store, deliver, gate, browsed, agent, refine) = (
                 store.clone(),
                 deliver.clone(),
                 gate.clone(),
                 browsed.clone(),
                 agent.clone(),
+                refine.clone(),
             );
             spawn("anilist", move || {
-                let mut worker = Worker::new(store, deliver, gate.clone(), browsed, agent);
+                let mut worker = Worker::new(store, deliver, gate.clone(), browsed, agent, refine);
                 let mut owed: Vec<(Instant, Vec<Query>)> = Vec::new();
                 let mut generation = gate.generation();
                 while let Ok(received) = wait_for(&lookup_rx, &owed) {
@@ -259,16 +270,17 @@ impl Service {
         let (asks, ask_rx) = channel::<Option<Ask>>();
         let (searches, search_rx) = channel::<Option<Ask>>();
         for (name, rx) in [("anilist-ask", ask_rx), ("anilist-search", search_rx)] {
-            let (store, deliver, gate, cancelled, browsed, agent) = (
+            let (store, deliver, gate, cancelled, browsed, agent, refine) = (
                 store.clone(),
                 deliver.clone(),
                 gate.clone(),
                 cancelled.clone(),
                 browsed.clone(),
                 agent.clone(),
+                refine.clone(),
             );
             spawn(name, move || {
-                let worker = Worker::new(store, deliver, gate.clone(), browsed, agent);
+                let worker = Worker::new(store, deliver, gate.clone(), browsed, agent, refine);
                 ask_loop(rx, worker, &gate, &cancelled)
             });
         }
@@ -377,6 +389,7 @@ struct Worker {
     http: Http,
     jikan: Jikan,
     browsed: Arc<Pages>,
+    refine: Sender<airdates::Job>,
     fallback: bool,
     later: Option<Instant>,
     failed: bool,
@@ -406,6 +419,7 @@ impl Worker {
         gate: Arc<Gate>,
         browsed: Arc<Pages>,
         agent: mio_http::ureq::Agent,
+        refine: Sender<airdates::Job>,
     ) -> Self {
         let jikan = Jikan::new(agent.clone(), gate.clone());
         Self {
@@ -415,6 +429,7 @@ impl Worker {
             http: Http::new(agent),
             jikan,
             browsed,
+            refine,
             fallback: false,
             later: None,
             failed: false,
@@ -1038,21 +1053,39 @@ impl Worker {
             }
             Ask::Schedule { token, from, to } => {
                 let mut airings = Vec::new();
+                let mut by_jikan = false;
                 for page in 1..=10 {
+                    self.fallback = false;
                     let (more_airings, more) = self.either(
                         |w| api::schedule_page(&mut w.http, from, to, page, now),
                         |w| w.jikan.schedule_page(from, to, page, now),
                     )?;
+                    by_jikan |= self.fallback;
                     airings.extend(more_airings);
-                    let done = !more || page == 10;
+                    let last = !more || page == 10;
                     (self.deliver)(Event::Schedule {
                         token,
                         airings: airings.clone(),
-                        done,
+                        done: last && !by_jikan,
                         stale: false,
                     });
-                    if done {
+                    if last {
                         break;
+                    }
+                }
+                self.fallback = by_jikan;
+                if by_jikan {
+                    let job = airdates::Job {
+                        token,
+                        airings: airings.clone(),
+                    };
+                    if self.refine.send(job).is_err() {
+                        (self.deliver)(Event::Schedule {
+                            token,
+                            airings: airings.clone(),
+                            done: true,
+                            stale: false,
+                        });
                     }
                 }
                 if !self.fallback {
