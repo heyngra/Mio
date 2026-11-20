@@ -304,7 +304,7 @@ pub fn wait_ready(cancel: &Cancel, timeout: Duration) -> bool {
 
 fn connect_device(h: &Handle, d: &Proxy<'_>, address: String) {
     for attempt in 0..3 {
-        if connected(d) {
+        if attempt > 0 && connected(d) {
             return;
         }
         match d.call::<_, _, ()>("Connect", &()) {
