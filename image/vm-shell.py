@@ -225,6 +225,11 @@ def run_script(script, qmp_sock, serial, tmp):
             print("[vm] unplug:", qmp(qmp_sock, ("device_del", {"id": "stickdev"}))[0])
         elif verb == "plug":
             print("[vm] plug:", qmp(qmp_sock, ("device_add", {"driver": "usb-storage", "bus": "xhci.0", "drive": "stick", "id": "stickdev"}))[0])
+        elif verb == "disk-unplug":
+            print("[vm] disk unplug:", qmp(qmp_sock, ("device_del", {"id": f"extradev{int(rest or 0)}"}))[0])
+        elif verb == "disk-plug":
+            n = int(rest or 0)
+            print("[vm] disk plug:", qmp(qmp_sock, ("device_add", {"driver": "usb-storage", "bus": "xhci.0", "drive": f"extra{n}", "id": f"extradev{n}"}))[0])
         elif verb == "audio-plug":
             print("[vm] audio plug:", qmp(qmp_sock, ("device_add", {"driver": "usb-audio", "bus": "xhci.0", "audiodev": "snd0", "id": "usbaudio"}))[0])
         elif verb == "audio-unplug":
@@ -255,7 +260,7 @@ def main():
     ap.add_argument("--wait-for", metavar="REGEX", help="before the commands, wait until this appears on the serial console")
     ap.add_argument("--disk-mib", type=int, help="make the stick this big (MiB), so the first boot has room to create the data partition")
     ap.add_argument("--keep", metavar="FILE", help="keep the stick's changes in this qcow2 file between runs (made with --disk-mib on first use)")
-    ap.add_argument("--script", metavar="STEPS", help="after boot, run steps separated by semicolons: sleep N; keys ret down shift-a; click X Y; type TEXT; shot FILE.png; sh COMMAND; host COMMAND (on this machine, in the background); wait-host; plug; unplug; audio-plug; audio-unplug")
+    ap.add_argument("--script", metavar="STEPS", help="after boot, run steps separated by semicolons: sleep N; keys ret down shift-a; click X Y; type TEXT; shot FILE.png; sh COMMAND; host COMMAND (on this machine, in the background); wait-host; plug; unplug; disk-plug N; disk-unplug N (a --plug-disk drive); audio-plug; audio-unplug")
     ap.add_argument("--pull", action="store_true", help="unplug the USB stick before the commands (implies --copy)")
     ap.add_argument("--copy", action="store_true", help="copy the root image to RAM as on a real boot (about 5 s); without it the root runs from the stick (mio.nocopy)")
     ap.add_argument("--screenshot", metavar="PNG", help="save the screen after the commands")
@@ -333,7 +338,9 @@ def main():
     accel = pick_accel("vm")
     extra_disks = []
     for i, disk in enumerate(args.plug_disk):
-        extra_disks += ["-drive", f"if=none,id=extra{i},format=raw,file={disk},snapshot=on", "-device", f"usb-storage,bus=xhci.0,drive=extra{i},id=extradev{i}"]
+        layer = os.path.join(tmp, f"extra{i}.qcow2")
+        subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-b", os.path.abspath(disk), "-F", "raw", layer], check=True)
+        extra_disks += ["-blockdev", f"driver=qcow2,node-name=extra{i},file.driver=file,file.filename={layer}", "-device", f"usb-storage,bus=xhci.0,drive=extra{i},id=extradev{i}"]
     cmd = [
         "qemu-system-x86_64", "-machine", f"q35,accel={accel}", "-cpu", "host" if accel == "kvm" else "max",
         "-smp", str(args.cpus or cpu_budget()), "-m", args.memory,

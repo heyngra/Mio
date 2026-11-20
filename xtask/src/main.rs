@@ -188,8 +188,7 @@ fn image_test(_: &[String]) -> Result<(), String> {
          wait $data_pid || rc=$?; cat /tmp/mio-test-data.log; \
          python3 image/test-update.py {BUILD_DIR}/mio-{VERSION}-test.img || rc=$?; \
          python3 image/test-dev.py {BUILD_DIR}/mio-{VERSION}-test.img || rc=$?; exit $rc"
-    ))?;
-    publish_image()
+    ))
 }
 
 fn vm(args: &[String]) -> Result<(), String> {
