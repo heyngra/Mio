@@ -42,6 +42,7 @@ pub fn power_here(action: Power) -> Result<()> {
 pub enum Inhibit {
     KeepAwake,
     SleepDelay,
+    Update,
 }
 
 impl Inhibit {
@@ -49,6 +50,12 @@ impl Inhibit {
         match self {
             Inhibit::KeepAwake => ("idle:handle-lid-switch", "Mio", "Keep awake", "block"),
             Inhibit::SleepDelay => ("sleep", "Mio", "Saving the playback position", "delay"),
+            Inhibit::Update => (
+                "shutdown:sleep:idle:handle-power-key:handle-suspend-key:handle-hibernate-key:handle-lid-switch",
+                "Mio",
+                "Writing the update",
+                "block",
+            ),
         }
     }
 }

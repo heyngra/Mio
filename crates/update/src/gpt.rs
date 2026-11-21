@@ -129,6 +129,14 @@ impl Span {
 const MIB: u64 = 1 << 20;
 
 pub fn grow(f: &mut File, uuid: &str, need: u64) -> Result<Option<Span>> {
+    resize(f, uuid, need, false)
+}
+
+pub fn extend(f: &mut File, uuid: &str, need: u64) -> Result<Option<Span>> {
+    resize(f, uuid, need, true)
+}
+
+fn resize(f: &mut File, uuid: &str, need: u64, keep_start: bool) -> Result<Option<Span>> {
     let uuid = uuid.to_ascii_lowercase();
     let sector = sector_size(f)?;
     let t = table(f, sector, 1)?;
@@ -147,6 +155,9 @@ pub fn grow(f: &mut File, uuid: &str, need: u64) -> Result<Option<Span>> {
         return Ok(None);
     }
     let align = MIB / sector;
+    if keep_start && first <= others_end {
+        bail!("partition {uuid} is not the last one, so it cannot grow in place");
+    }
     let start = if first > others_end {
         first
     } else {
@@ -342,6 +353,7 @@ mod tests {
         let span = grow(&mut f, &b, 51 * MIB).unwrap().unwrap();
         assert_eq!(span.bytes(), 51 * MIB);
         let a = guid_string(&guid(1));
+        assert!(extend(&mut f, &a, 6 * MIB).is_err());
         let err = grow(&mut f, &a, 20 * MIB).unwrap_err().to_string();
         assert!(
             err.contains("needs 20 MiB") && err.contains("room for 2 MiB"),

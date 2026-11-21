@@ -71,9 +71,10 @@ LABELS = "lsblk -rno PARTLABEL,PARTUUID | grep root-"
 SPANS = "lsblk -rnbo PARTLABEL,START,SIZE | grep root- | sed 's/^/span /'"
 
 
-def vm_shell(image, overlay, disk_mib, cpus, commands, append="", wait="PLAYER_START prod", quiet=True):
+def vm_shell(image, overlay, disk_mib, cpus, commands, append="", wait="PLAYER_START prod", quiet=True, copy=False):
     cmd = [sys.executable, os.path.join(HERE, "vm-shell.py"), "--image", image, "--keep", overlay,
            "--disk-mib", str(disk_mib), "--net", "--no-extra", *(["-q"] if quiet else []), "--cpus", str(cpus),
+           *(["--copy"] if copy else []),
            "--timeout", "300", "--append", f"mio.mode=player mio.player=prod {append}".strip(), "--wait-for", wait,
            *commands]
     return subprocess.run(cmd, capture_output=True, text=True).stdout
@@ -179,7 +180,7 @@ def uefi_boot(overlay, tmp, cpus, timeout):
 
 
 def env_from(out):
-    return dict(re.findall(r"^(a_k|a_root|b_k|b_root|trial|tries)=(\S*)", out, re.M))
+    return dict(re.findall(r"^(a_k|a_root|b_k|b_root|trial|tries|inplace)=(\S*)", out, re.M))
 
 
 def labels_from(out):
@@ -191,7 +192,87 @@ def split_at(out, name):
     return (out[:cut.start()], out[cut.start():]) if cut else (out, "")
 
 
+def changed_bundle(bundle, tmp):
+    out = os.path.join(tmp, "changed")
+    os.makedirs(out)
+    for name in ("vmlinuz", "initrd.img"):
+        os.symlink(os.path.join(bundle, name), os.path.join(out, name))
+    root = os.path.join(out, "root.img")
+    shutil.copy(os.path.join(bundle, "root.img"), root)
+    with open(root, "ab") as f:
+        f.write(b"mio-single-slot-test" + bytes(MIB))
+    digest = hashlib.sha256()
+    with open(root, "rb") as f:
+        for chunk in iter(lambda: f.read(MIB), b""):
+            digest.update(chunk)
+    manifest = json.load(open(os.path.join(bundle, "manifest.json")))
+    manifest.pop("chunks", None)
+    manifest["root"] = {"size": os.path.getsize(root), "sha256": digest.hexdigest()}
+    json.dump(manifest, open(os.path.join(out, "manifest.json"), "w"))
+    return out
+
+
+def slot_mib(image):
+    out = subprocess.run(["sfdisk", "-d", image], capture_output=True, text=True).stdout
+    size = re.search(r'size=\s*(\d+),.*name="root-a"', out)
+    return int(size.group(1)) * 512 // MIB
+
+
+IN_PLACE = "grep -a '^inplace=' /run/mio/esp-*/EFI/debian/grubenv 2>/dev/null"
+
+
+def run_single(image, bundle, cpus):
+    tmp = tempfile.mkdtemp(prefix="mio-update-single-")
+    overlay = os.path.join(tmp, "stick.qcow2")
+    failures = []
+
+    def check(name, ok, detail=""):
+        print(f"[update] {'PASS' if ok else 'FAIL'}  {name} {detail}")
+        if not ok:
+            failures.append(name)
+
+    bundle = changed_bundle(bundle, tmp)
+    manifest = json.load(open(os.path.join(bundle, "manifest.json")))
+    server = serve(bundle, 0)
+    port = server.server_address[1]
+    disk = os.path.getsize(image) // MIB + 2 * slot_mib(image) + 100
+    first = vm_shell(image, overlay, disk, cpus, [
+        "p=$(readlink -f /dev/disk/by-partlabel/root-b); d=/dev/$(lsblk -no PKNAME $p); n=$(cat /sys/class/block/${p##*/}/partition); "
+        "sfdisk -q --delete $d $n && partx -d --nr $n $d; udevadm settle",
+        LABELS,
+        f"(mio update http://10.0.2.2:{port}/ --no-reboot > /run/u.log 2>&1 &); sleep 1; "
+        f"i=0; until {IN_PLACE} >/dev/null || ! pgrep -f 'mio update' >/dev/null || [ $i -ge 5000 ]; do sleep 0.05; i=$((i+1)); done; "
+        f"n=$(wc -l < /run/u.log); i=0; until [ $(grep -c 'UPDATE Root' /run/u.log) -gt $(head -n $n /run/u.log | grep -c 'UPDATE Root') ] || ! pgrep -f 'mio update' >/dev/null || [ $i -ge 5000 ]; do sleep 0.05; i=$((i+1)); done; "
+        f"{IN_PLACE}; tail -n 2 /run/u.log; echo o > /proc/sysrq-trigger",
+    ], copy=True)
+    server.shutdown()
+    labels = labels_from(first)
+    check("the stick has no second slot", "root-b" not in labels and "root-a" in labels, str(labels))
+    check("the write to root-a starts behind a marker", f"inplace={manifest['root']['sha256']}:{manifest['root']['size']}" in first,
+          (re.search(r"inplace=.*", first) or [""])[0])
+    second = vm_shell(image, overlay, 0, cpus, [
+        "sleep 30", ENV, "ls /run/mio/stick/mio-update 2>&1 | sed 's/^/staged: /'",
+        f"head -c {manifest['root']['size']} /dev/disk/by-partlabel/root-a | sha256sum | sed 's/^/root_a=/'",
+    ], copy=True, quiet=False)
+    env = env_from(second)
+    check("the next boot finishes the write from the staged copy", "the update is finished" in second,
+          (re.search(r"mio: (the last update|the update is finished|.*finish).*", second) or [""])[0])
+    check("root-a holds the new system", f"root_a={manifest['root']['sha256']}" in second)
+    check("the marker is cleared once the system is up", env.get("inplace", "") == "" and env.get("a_k") == manifest["kernel"], str(env))
+    check("the staged copy is removed", "root.img" not in second.split("staged:", 1)[-1][:200])
+    if failures:
+        print(first)
+        print(second)
+        print(f"[update] kept: {tmp}")
+    else:
+        shutil.rmtree(tmp, ignore_errors=True)
+    print("[update] RESULT (single):", "PASS" if not failures else "FAIL (" + ", ".join(failures) + ")")
+    return 1 if failures else 0
+
+
 def run(kind, image, bundle, cpus):
+    if kind == "single":
+        return run_single(image, bundle, cpus)
     tmp = tempfile.mkdtemp(prefix=f"mio-update-{kind}-")
     overlay = os.path.join(tmp, "stick.qcow2")
     image_mib = os.path.getsize(image) // MIB
@@ -355,10 +436,10 @@ def main():
     ap = argparse.ArgumentParser(description="Update a test stick in the VM from a local server, then boot it")
     ap.add_argument("image")
     ap.add_argument("--bundle", default=f"{WORK}/out/update")
-    ap.add_argument("--only", choices=["good", "fallback", "broken", "delta"])
+    ap.add_argument("--only", choices=["good", "fallback", "broken", "delta", "single"])
     ap.add_argument("--cpus", type=int, default=2)
     args = ap.parse_args()
-    kinds = [args.only] if args.only else ["good", "fallback", "broken", "delta"]
+    kinds = [args.only] if args.only else ["good", "fallback", "broken", "delta", "single"]
     if len(kinds) == 1:
         return run(kinds[0], args.image, args.bundle, args.cpus)
     procs = [subprocess.Popen([sys.executable, os.path.abspath(__file__), args.image, "--bundle", args.bundle,

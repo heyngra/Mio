@@ -191,6 +191,62 @@ mio_broken()
 	mio_fatal damaged "$1"
 }
 
+mio_part()
+{
+	p_name=$(readlink -f "$dev")
+	p_name=${p_name##*/}
+	p_disk=$(readlink -f "/sys/class/block/$p_name/..")
+	p_disk=${p_disk##*/}
+	for p_ev in /sys/class/block/"$p_disk"/*/uevent; do
+		if grep -qx "PARTNAME=$1" "$p_ev" 2>/dev/null; then
+			echo "/dev/$(sed -n 's/^DEVNAME=//p' "$p_ev")"
+			return 0
+		fi
+	done
+	return 1
+}
+
+mio_root_sum()
+{
+	head -c "$2" "$1" 2>/dev/null | sha256sum | cut -d' ' -f1
+}
+
+mio_resume()
+{
+	r_esp=$(mio_part ESP) || return 0
+	mkdir -p "$work/esp" "$work/data"
+	mount -t vfat -o ro "$r_esp" "$work/esp" 2>/dev/null || return 0
+	r_mark=$(sed -n 's/^inplace=//p' "$work/esp/EFI/debian/grubenv" 2>/dev/null | tr -cd 'a-f0-9:')
+	umount "$work/esp"
+	[ -n "$r_mark" ] || return 0
+	r_sha=${r_mark%%:*}
+	r_size=${r_mark##*:}
+	[ -n "$r_sha" ] && [ -n "$r_size" ] && [ "$r_size" -gt 0 ] 2>/dev/null || return 0
+	mio_message finish
+	[ "$(mio_root_sum "$dev" "$r_size")" = "$r_sha" ] && return 0
+	mio_say "the last update did not finish writing root-a, finishing it"
+	r_data=$(mio_part data) || mio_fatal damaged "mio: no data partition to finish the update from"
+	modprobe ext4 2>/dev/null
+	mount -t ext4 -o ro "$r_data" "$work/data" || mio_fatal damaged "mio: cannot open the data partition to finish the update"
+	r_src="$work/data/mio-update/root.img"
+	if [ "$(mio_root_sum "$r_src" "$r_size")" != "$r_sha" ]; then
+		umount "$work/data"
+		mio_fatal damaged "mio: the staged update is damaged, so root-a cannot be finished"
+	fi
+	r_try=1
+	while [ "$r_try" -le 3 ]; do
+		dd if="$r_src" of="$dev" bs=1M count=$(((r_size + 1048575) / 1048576)) iflag=fullblock conv=fsync 2>/dev/null
+		if [ "$(mio_root_sum "$dev" "$r_size")" = "$r_sha" ]; then
+			umount "$work/data"
+			mio_say "the update is finished"
+			return 0
+		fi
+		r_try=$((r_try + 1))
+	done
+	umount "$work/data"
+	mio_fatal damaged "mio: root-a does not read back the finished update"
+}
+
 mountroot()
 {
 	. /scripts/functions
@@ -218,6 +274,10 @@ mountroot()
 	mio_message find
 	mio_wait_stick "$dev" 8 || mio_fatal missing "mio: root partition $dev did not appear. Is the USB stick plugged in?"
 	mio_message find
+
+	work=/run/mio
+	mkdir -p "$work"
+	mio_resume
 
 	bytes=$(mio_squashfs_size "$dev") || mio_fatal damaged "mio: $dev does not start with a squashfs image"
 	mio_say "root image is $((bytes / 1048576)) MiB"

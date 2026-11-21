@@ -458,7 +458,18 @@ fn hash_prefix(dev: &mut File, hasher: &mut Sha256, from: u64, to: u64) -> Resul
     Ok(())
 }
 
-fn read_back(dev: &mut File, want: &FileInfo, progress: &mut dyn FnMut(Progress)) -> Result<()> {
+const STAGED: &str = "the staged update";
+
+fn slot_name(path: &Path) -> &'static str {
+    if path.is_file() { STAGED } else { "root-b" }
+}
+
+fn read_back(
+    dev: &mut File,
+    slot: &str,
+    want: &FileInfo,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<()> {
     drop_cache(dev);
     dev.seek(SeekFrom::Start(0))?;
     let mut hasher = Sha256::new();
@@ -467,7 +478,7 @@ fn read_back(dev: &mut File, want: &FileInfo, progress: &mut dyn FnMut(Progress)
     while left > 0 {
         let n = (left as usize).min(MIB);
         dev.read_exact(&mut buf[..n])
-            .context("cannot read root-b back")?;
+            .with_context(|| format!("cannot read {slot} back"))?;
         hasher.update(&buf[..n]);
         left -= n as u64;
         if left.is_multiple_of(64 * MIB as u64) {
@@ -479,7 +490,10 @@ fn read_back(dev: &mut File, want: &FileInfo, progress: &mut dyn FnMut(Progress)
         }
     }
     if mio_util::hex::to_hex(&hasher.finalize()) != want.sha256 {
-        bail!("root-b does not read back what was written: the stick may be failing");
+        if slot == STAGED {
+            bail!("{slot} does not match the download");
+        }
+        bail!("{slot} does not read back what was written: the stick may be failing");
     }
     Ok(())
 }
@@ -565,7 +579,7 @@ fn install_root(
     dev.seek(SeekFrom::Start(0))?;
     dev.write_all(&head).context("cannot write to root-b")?;
     dev.sync_all()?;
-    read_back(&mut dev, want, ctl.progress)?;
+    read_back(&mut dev, slot_name(root_b), want, ctl.progress)?;
     saved(want.size);
     Ok(Staged::Done)
 }
@@ -713,7 +727,7 @@ fn install_root_delta(
     dev.seek(SeekFrom::Start(0))?;
     dev.write_all(&head).context("cannot write to root-b")?;
     dev.sync_all()?;
-    read_back(&mut dev, want, ctl.progress)?;
+    read_back(&mut dev, slot_name(root_b), want, ctl.progress)?;
     (ctl.saved)(want.size);
     eprintln!(
         "mio: the update took {} MiB from the running system and downloaded {} MiB",
@@ -768,6 +782,9 @@ pub fn stage_with(
     make_room: &mut dyn FnMut(u64) -> Result<()>,
     ctl: &mut Control,
 ) -> Result<Staged> {
+    if in_place_pending(&target.esp).is_some() {
+        bail!("the last update did not finish; restart to finish it");
+    }
     let env_path = target.env_path();
     let mut env = Env::read(&env_path)?;
     let a_k = env.get("a_k").unwrap_or_default().to_owned();
@@ -803,7 +820,34 @@ pub fn verify_staged(
         bail!("the new kernel on the ESP is missing or changed");
     }
     let (mut dev, _) = open_slot(&target.root_b, &manifest.root)?;
-    read_back(&mut dev, &manifest.root, progress)
+    read_back(&mut dev, slot_name(&target.root_b), &manifest.root, progress)
+}
+
+pub const IN_PLACE: &str = "inplace";
+
+static WRITING: AtomicBool = AtomicBool::new(false);
+
+pub fn writing_in_place() -> bool {
+    WRITING.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+struct Writing;
+
+impl Writing {
+    fn start() -> Self {
+        WRITING.store(true, std::sync::atomic::Ordering::SeqCst);
+        Self
+    }
+}
+
+impl Drop for Writing {
+    fn drop(&mut self) {
+        WRITING.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+pub fn in_place_marker(want: &FileInfo) -> String {
+    format!("{}:{}", want.sha256.to_ascii_lowercase(), want.size)
 }
 
 pub fn arm_in_place(
@@ -819,8 +863,28 @@ pub fn arm_in_place(
     let want = &manifest.root;
     let mut from = File::open(staged)
         .with_context(|| format!("cannot open {}", staged.display()))?;
-    read_back(&mut from, want, progress)?;
+    from.sync_all().context("cannot save the staged update")?;
+    if let Some(dir) = staged.parent() {
+        File::open(dir)?.sync_all()?;
+    }
+    let total = 3 * want.size;
+    let mut overall = |offset: u64, p: Progress| {
+        progress(Progress {
+            step: p.step,
+            done: offset + p.done,
+            total,
+        })
+    };
+    read_back(&mut from, STAGED, want, &mut |p| overall(0, p))?;
     let (mut dev, room) = open_slot(root_a, want)?;
+    let _writing = Writing::start();
+    let env_path = esp.join("EFI/debian/grubenv");
+    let mut env = Env::read(&env_path)?;
+    drop_trial(&mut env);
+    env.set(IN_PLACE, &in_place_marker(want));
+    env.set("a_k", &manifest.kernel);
+    env.set("a_v", &manifest.version);
+    env.write(&env_path)?;
     let head_len = (MIB as u64).min(want.size).min(room) as usize;
     let mut head = vec![0u8; head_len];
     from.seek(SeekFrom::Start(0))?;
@@ -835,26 +899,59 @@ pub fn arm_in_place(
         dev.write_all(&buf[..n]).context("cannot write to root-a")?;
         at += n as u64;
         if at.is_multiple_of(64 * MIB as u64) {
-            progress(Progress {
-                step: Step::Root,
-                done: at,
-                total: want.size,
-            });
+            overall(
+                want.size,
+                Progress {
+                    step: Step::Root,
+                    done: at,
+                    total: want.size,
+                },
+            );
         }
     }
     dev.sync_all()?;
     dev.seek(SeekFrom::Start(0))?;
     dev.write_all(&head).context("cannot write to root-a")?;
     dev.sync_all()?;
-    read_back(&mut dev, want, progress)?;
+    read_back(&mut dev, "root-a", want, &mut |p| overall(2 * want.size, p))?;
+    finish_in_place(esp, staged)
+}
+
+fn finish_in_place(esp: &Path, staged: &Path) -> Result<()> {
     let env_path = esp.join("EFI/debian/grubenv");
     let mut env = Env::read(&env_path)?;
-    drop_trial(&mut env);
-    env.set("a_k", &manifest.kernel);
-    env.set("a_v", &manifest.version);
+    env.set(IN_PLACE, "");
     env.write(&env_path)?;
-    remove_unused_kernels(esp, &[&manifest.kernel]);
+    let keep = env.get("a_k").unwrap_or_default().to_owned();
+    remove_unused_kernels(esp, &[&keep]);
     let _ = fs::remove_file(staged);
+    Ok(())
+}
+
+pub(crate) fn in_place_pending(esp: &Path) -> Option<String> {
+    Env::read(&esp.join("EFI/debian/grubenv"))
+        .ok()?
+        .get(IN_PLACE)
+        .filter(|m| !m.is_empty())
+        .map(str::to_owned)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn settle_in_place(esp: &Path, root_a: &Path, staged: &Path) -> Result<()> {
+    let Some(marker) = in_place_pending(esp) else {
+        return Ok(());
+    };
+    let Some((sha256, size)) = marker.split_once(':') else {
+        return finish_in_place(esp, staged);
+    };
+    let want = FileInfo {
+        size: size.parse().context("a bad in-place marker")?,
+        sha256: sha256.to_owned(),
+    };
+    let mut dev = File::open(root_a)?;
+    if read_back(&mut dev, "root-a", &want, &mut |_| {}).is_ok() {
+        return finish_in_place(esp, staged);
+    }
     Ok(())
 }
 

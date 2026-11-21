@@ -11,9 +11,10 @@ use crate::{
 };
 
 const LOCK: &str = "/run/mio/esp.lock";
-const STAGE_DIR: &str = "/run/mio/update";
-const STAGED: &str = "/run/mio/update/root.img";
-const RAM_SPARE: u64 = 384 << 20;
+const DATA: &str = "/run/mio/stick";
+const STAGE_DIR: &str = "/run/mio/stick/mio-update";
+pub(crate) const STAGED: &str = "/run/mio/stick/mio-update/root.img";
+const DATA_SPARE: u64 = 16 << 20;
 const RAM_COPY: &str = "/run/mio/img/root.sfs";
 
 pub fn booted_slot() -> String {
@@ -52,16 +53,44 @@ pub fn updatable() -> bool {
     has_slot_b() || (by_label("root-a").is_some() && booted_into_ram())
 }
 
-fn available_ram() -> u64 {
-    fs::read_to_string("/proc/meminfo")
-        .ok()
-        .and_then(|text| {
-            text.lines().find_map(|line| {
-                let kb = line.strip_prefix("MemAvailable:")?;
-                kb.trim().trim_end_matches("kB").trim().parse::<u64>().ok()
-            })
-        })
-        .map_or(0, |kb| kb * 1024)
+fn data_free() -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(Path::new(DATA).as_os_str().as_bytes()).ok()?;
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statvfs(path.as_ptr(), &raw mut st) } != 0 {
+        return None;
+    }
+    Some(st.f_bavail as u64 * st.f_frsize as u64)
+}
+
+fn data_used() -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(Path::new(DATA).as_os_str().as_bytes()).ok()?;
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statvfs(path.as_ptr(), &raw mut st) } != 0 {
+        return None;
+    }
+    Some(st.f_blocks.saturating_sub(st.f_bfree) as u64 * st.f_frsize as u64)
+}
+
+fn data_mounted() -> bool {
+    fs::read_to_string("/proc/mounts")
+        .is_ok_and(|m| m.lines().any(|l| l.split_whitespace().nth(1) == Some(DATA)))
+}
+
+fn allocated(path: &Path) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    fs::metadata(path).map_or(0, |m| m.blocks() * 512)
+}
+
+fn no_room(short: u64) -> anyhow::Error {
+    if data_used().is_some_and(|used| used < short) {
+        return anyhow::anyhow!("this stick is too small for the update; flash Mio onto a larger stick");
+    }
+    anyhow::anyhow!(
+        "there is not enough room on the stick for the update; free {} MiB of saved data and try again",
+        short.div_ceil(1 << 20)
+    )
 }
 
 fn wipe_start(dev: &Path) -> Result<()> {
@@ -187,6 +216,9 @@ impl Stick {
         if !booted_into_ram() {
             bail!("the system runs from the stick, so it cannot replace itself; restart with the stick plugged in and try again");
         }
+        let _held = mio_system::inhibit(mio_system::Inhibit::Update)
+            .map_err(|e| eprintln!("mio: cannot hold off power actions: {e:#}"))
+            .ok();
         crate::arm_in_place(
             manifest,
             &self.target.root_b,
@@ -196,7 +228,7 @@ impl Stick {
         )
     }
 
-    fn room_in_ram(&self, need: u64) -> Result<()> {
+    fn room_on_stick(&self, need: u64) -> Result<()> {
         if !booted_into_ram() {
             bail!("the stick has no second slot and the system runs from it, so it can only be updated by reflashing");
         }
@@ -210,45 +242,73 @@ impl Stick {
                 slot >> 20
             );
         }
+        if !data_mounted() {
+            bail!("the stick has no data partition to hold the update; reflash the stick");
+        }
         let staged = Path::new(STAGED);
-        let have = fs::metadata(staged).map_or(0, |m| m.len());
-        if available_ram() + have < need + RAM_SPARE {
-            bail!(
-                "not enough memory to hold the new system ({} MiB) before it replaces the old one",
-                need >> 20
-            );
+        let have = allocated(staged);
+        let free = data_free().context("cannot read the free space on the stick")?;
+        let short = (need + DATA_SPARE).saturating_sub(free + have);
+        if short > 0 {
+            self.grow_data(short).map_err(|e| {
+                eprintln!("mio: cannot grow the data partition: {e:#}");
+                no_room(short)
+            })?;
+            let free = data_free().unwrap_or(0);
+            let short = (need + DATA_SPARE).saturating_sub(free + have);
+            if short > 0 {
+                return Err(no_room(short));
+            }
         }
-        fs::create_dir_all(STAGE_DIR)?;
-        let mounted = fs::read_to_string("/proc/mounts")
-            .is_ok_and(|m| m.lines().any(|l| l.split_whitespace().nth(1) == Some(STAGE_DIR)));
-        let size = format!("size={}k,mode=0700", (need >> 10) + 16 * 1024);
-        let options = if mounted {
-            format!("remount,{size}")
-        } else {
-            size
-        };
-        let status = Command::new("mount")
-            .args(["-t", "tmpfs", "-o", &options, "tmpfs", STAGE_DIR])
-            .status()
-            .context("cannot run mount")?;
-        if !status.success() {
-            bail!("cannot make room in memory for the new system");
+        match fs::symlink_metadata(STAGE_DIR) {
+            Ok(m) if m.is_dir() => {}
+            Ok(_) => fs::remove_file(STAGE_DIR)?,
+            Err(_) => fs::create_dir(STAGE_DIR)?,
         }
+        fs::set_permissions(STAGE_DIR, <fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700))?;
         let f = OpenOptions::new()
             .create(true)
             .truncate(false)
             .write(true)
             .open(staged)
             .with_context(|| format!("cannot create {STAGED}"))?;
-        if have < need {
-            f.set_len(need)?;
+        f.set_len(need)?;
+        Ok(())
+    }
+
+    fn grow_data(&self, more: u64) -> Result<()> {
+        let mut f = OpenOptions::new().read(true).write(true).open(&self.disk)?;
+        let uuid = gpt::names(&mut f)?
+            .into_iter()
+            .find(|(_, name)| name == "data")
+            .map(|(uuid, _)| uuid)
+            .context("the stick has no data partition")?;
+        let dev = by_uuid(&uuid)
+            .filter(|dev| disk_of(dev).as_ref() == Some(&self.disk))
+            .context("the data partition is not connected")?;
+        let size = File::open(&dev)
+            .and_then(|mut d| std::io::Seek::seek(&mut d, std::io::SeekFrom::End(0)))?;
+        if gpt::extend(&mut f, &uuid, size + more)?.is_none() {
+            return Ok(());
+        }
+        drop(f);
+        let name = dev.file_name().context("no device name")?.to_owned();
+        let nr = fs::read_to_string(Path::new("/sys/class/block").join(&name).join("partition"))?;
+        let _ = Command::new("partx")
+            .args(["-u", "--nr", nr.trim()])
+            .arg(&self.disk)
+            .status();
+        let _ = Command::new("udevadm").arg("settle").status();
+        let status = Command::new("resize2fs").arg(&dev).status()?;
+        if !status.success() {
+            bail!("resize2fs failed on {}", dev.display());
         }
         Ok(())
     }
 
     pub fn make_room(&self, need: u64) -> Result<()> {
         if self.single {
-            return self.room_in_ram(need);
+            return self.room_on_stick(need);
         }
         let uuid = self
             .target
@@ -321,6 +381,11 @@ impl Stick {
     }
 
     pub fn check_boot(&self) -> Result<Trial> {
+        if self.single
+            && let Err(e) = crate::settle_in_place(&self.target.esp, &self.root_a, Path::new(STAGED))
+        {
+            eprintln!("mio: cannot settle the last in-place update: {e:#}");
+        }
         let env = Env::read(&self.env_path())?;
         let booted = booted_slot();
         if booted == "a"

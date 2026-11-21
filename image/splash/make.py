@@ -37,6 +37,8 @@ MESSAGES = {
     "sound": "Starting sound",
     "app": "Opening Mio",
     "check": "Checking the stick",
+    "finish": "Finishing the update",
+    "room": "Making room for saved data",
 }
 font = ImageFont.truetype(f"{fonts}/Inter-SemiBold.ttf", 16 * S)
 line_h = 22 * S

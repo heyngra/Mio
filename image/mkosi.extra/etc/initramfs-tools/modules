@@ -2,6 +2,7 @@ loop
 squashfs
 overlay
 vfat
+ext4
 nls_cp437
 nls_ascii
 usb_storage

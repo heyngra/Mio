@@ -6,6 +6,9 @@ use anyhow::Result;
 use serde_json::Value;
 
 fn dispatch(op: &str, args: Value, ctx: &mut mio_helper::Ctx) -> Result<Value> {
+    if op == mio_system::privileged::POWER && mio_update::writing_in_place() {
+        anyhow::bail!("the update is being written to the stick");
+    }
     if let Some(done) = mio_sources::privileged::serve(op, args.clone()) {
         return done;
     }
