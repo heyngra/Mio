@@ -189,9 +189,20 @@ mod linux {
                             Some(stale) => stale.cleanup(),
                             None => {}
                         }
-                        match remount(&name, &mount, &salt) {
-                            Ok(stick) => on_back(stick),
-                            Err(e) => eprintln!("mio: cannot mount the stick again: {e:#}"),
+                        for attempt in 0..3 {
+                            if attempt > 0 {
+                                std::thread::sleep(std::time::Duration::from_secs(5));
+                                if !Path::new("/sys/class/block").join(&name).exists() {
+                                    break;
+                                }
+                            }
+                            match remount(&name, &mount, &salt) {
+                                Ok(stick) => {
+                                    on_back(stick);
+                                    break;
+                                }
+                                Err(e) => eprintln!("mio: cannot mount the stick again: {e:#}"),
+                            }
                         }
                     }
                 })?;
@@ -277,6 +288,9 @@ mod linux {
     }
 
     pub fn remount_here(name: &str, mount: &Path, salt: &[u8]) -> Result<Stick> {
+        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            bail!("{name} is not a partition name");
+        }
         let device = Path::new("/dev").join(name);
         for _ in 0..50 {
             if device.exists() && boot_disk().is_some() {
@@ -288,10 +302,21 @@ mod linux {
         if boot_disk().as_deref() != Some(disk.as_str()) {
             bail!("{name} is not on the boot stick");
         }
+        let uevent = fs::read_to_string(Path::new("/sys/class/block").join(name).join("uevent"))
+            .unwrap_or_default();
+        if !uevent.lines().any(|line| line == "PARTNAME=data") {
+            bail!("{name} is not the stick's data partition");
+        }
         fs::create_dir_all(mount)?;
         run_mount(&device, mount, "ro,noload,nodev,nosuid,noexec")?;
         let id = fs::read(mount.join("mio/install-salt")).ok();
-        let _ = Command::new("umount").arg(mount).output();
+        let unmounted = Command::new("umount")
+            .arg(mount)
+            .status()
+            .is_ok_and(|s| s.success());
+        if !unmounted {
+            bail!("cannot unmount the read-only check of {name}");
+        }
         if id.as_deref() != Some(salt) {
             bail!("{name} holds another stick's data");
         }
