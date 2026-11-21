@@ -129,6 +129,17 @@ pub(crate) fn trusted(source: &Source, peer: u32) -> Result<()> {
     Ok(())
 }
 
+fn newer(source: &Source) -> Result<()> {
+    let running = crate::feed::running_version();
+    if source.pin.is_none() && !crate::feed::is_newer(&source.manifest.version, &running) {
+        bail!(
+            "Mio {} is not newer than the running {running}",
+            source.manifest.version
+        );
+    }
+    Ok(())
+}
+
 fn trusted_for_arming(source: &Source) -> Result<()> {
     if source.pin.is_some() {
         bail!("a staged update comes from a release");
@@ -165,6 +176,7 @@ pub fn serve(op: &str, args: Value, ctx: &mut mio_helper::Ctx) -> Option<Result<
             if s.source.pin.is_some() {
                 bail!("a staged update comes from a release");
             }
+            newer(&s.source)?;
             trusted(&s.source, peer)?;
             remember(&s.source.manifest);
             let mut ctl = Control {
@@ -176,12 +188,14 @@ pub fn serve(op: &str, args: Value, ctx: &mut mio_helper::Ctx) -> Option<Result<
                 .and_then(mio_helper::reply)
         }),
         ARM => mio_helper::args::<Source>(args).and_then(|s| {
+            newer(&s)?;
             trusted_for_arming(&s)?;
             crate::arm_on_stick_here(&s.manifest, &mut progress)?;
             let _ = std::fs::remove_file(remembered_path());
             mio_helper::reply(())
         }),
         INSTALL => mio_helper::args::<Source>(args).and_then(|s| {
+            newer(&s)?;
             trusted(&s, peer)?;
             if s.pin.is_some() {
                 let _ = std::fs::remove_file(mio_store::devmode::PIN);
@@ -210,6 +224,25 @@ mod tests {
     fn backups_go_only_to_the_stick() {
         assert!(the_stick(Path::new(STICK)).is_ok());
         assert!(the_stick(Path::new("/")).is_err());
+    }
+
+    #[test]
+    fn a_release_must_be_newer_unless_devd_sent_it() {
+        let manifest: Manifest = serde_json::from_value(serde_json::json!({
+            "version": crate::feed::DEV_VERSION,
+            "kernel": "0123456789abcdef",
+            "root": {"size": 1, "sha256": "a"},
+            "vmlinuz": {"size": 1, "sha256": "a"},
+            "initrd": {"size": 1, "sha256": "a"},
+        }))
+        .unwrap();
+        let mut s = source("http://x/", None, &manifest);
+        assert!(newer(&s).is_err());
+        s.manifest.version = "999.0.0".into();
+        assert!(newer(&s).is_ok());
+        s.manifest.version = crate::feed::DEV_VERSION.into();
+        s.pin = Some("p".into());
+        assert!(newer(&s).is_ok());
     }
 
     #[test]
