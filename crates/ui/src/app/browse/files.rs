@@ -536,10 +536,17 @@ impl App {
             self.open_unlock(&place);
             return;
         }
+        self.end_search_on_move();
         if let Some(browser) = &mut self.browser {
             browser.enter_dir(path);
         }
         self.sync_files();
+    }
+
+    fn end_search_on_move(&mut self) {
+        if self.files.searching {
+            self.files_stop_search(false);
+        }
     }
 
     fn share_index(&self, index: usize) -> bool {
@@ -622,6 +629,7 @@ impl App {
         if self.ignore_input {
             return;
         }
+        self.end_search_on_move();
         let Some(browser) = &mut self.browser else {
             return;
         };
@@ -634,6 +642,7 @@ impl App {
         if self.ignore_input {
             return;
         }
+        self.end_search_on_move();
         let Some(browser) = &mut self.browser else {
             return;
         };
