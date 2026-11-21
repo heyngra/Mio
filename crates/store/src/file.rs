@@ -467,10 +467,17 @@ pub fn rekey(from: &Path, old: &DeviceKeys, to: &Path, new: &DeviceKeys) -> Resu
     let staging = to.with_extension("moving");
     let _ = fs::remove_dir_all(&staging);
     let moved = (|| -> Result<()> {
-        let store = fs::read(from.join(SEALED_FILE))
-            .with_context(|| format!("reading {}", from.join(SEALED_FILE).display()))?;
-        let plain = crypt::open(&old.key, &store)?;
-        crypt::write_atomic(&staging.join(SEALED_FILE), &crypt::seal(&new.key, &plain)?)?;
+        match fs::read(from.join(SEALED_FILE)) {
+            Ok(store) => {
+                let plain = crypt::open(&old.key, &store)?;
+                crypt::write_atomic(&staging.join(SEALED_FILE), &crypt::seal(&new.key, &plain)?)?;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => fs::create_dir_all(&staging)?,
+            Err(e) => {
+                return Err(e)
+                    .with_context(|| format!("reading {}", from.join(SEALED_FILE).display()));
+            }
+        }
         if let Ok(entries) = fs::read_dir(from.join(BLOB_DIR)) {
             for entry in entries.flatten() {
                 let name = entry.file_name();
@@ -1009,6 +1016,17 @@ mod tests {
         store.set_setting("x", "y").unwrap();
         store.flush().unwrap();
         assert!(FileStore::open(&dir.0, &keys(1)).is_ok_and(|s| s.setting("x").unwrap().is_some()));
+    }
+
+    #[test]
+    fn a_folder_without_a_store_still_moves() {
+        let old = TempDir::new("rekey-empty-old");
+        let new = TempDir::new("rekey-empty-new");
+        let _ = fs::remove_dir_all(&new.0);
+        fs::create_dir_all(old.0.join(BLOB_DIR)).unwrap();
+        rekey(&old.0, &keys(1), &new.0, &keys(2)).unwrap();
+        assert!(new.0.is_dir());
+        assert!(FileStore::open(&new.0, &keys(2)).is_ok_and(|s| !s.recovered));
     }
 
     #[test]
