@@ -117,7 +117,7 @@
   })
   def('setInterval', (fn, ms = 0, ...args) => {
     const id = ++timerId
-    const every = Math.max(1, Number(ms) || 0)
+    const every = Math.max(10, Number(ms) || 0)
     timers.set(id, { fn, args, every })
     H.setTimer(id, every)
     return id

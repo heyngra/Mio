@@ -1,6 +1,6 @@
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -147,6 +147,51 @@ struct Source {
     context: Context,
     runtime: Runtime,
     id: u64,
+    limits: Arc<Limits>,
+}
+
+#[derive(Default)]
+struct Limits {
+    queued: AtomicUsize,
+    timers: AtomicUsize,
+    fetches: AtomicUsize,
+    gone: AtomicBool,
+}
+
+impl Limits {
+    fn take(&self, count: &AtomicUsize, max: usize) -> bool {
+        if count.fetch_add(1, Ordering::AcqRel) >= max {
+            count.fetch_sub(1, Ordering::AcqRel);
+            return false;
+        }
+        true
+    }
+
+    fn queue(&self) -> bool {
+        self.take(&self.queued, MAX_QUEUED)
+    }
+}
+
+fn give_back(count: &AtomicUsize) {
+    let _ = count.try_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1));
+}
+
+const MAX_QUEUED: usize = 4096;
+const MAX_TIMERS: usize = 1024;
+const MAX_FETCHES: usize = 16;
+const MAX_REQUEST_BODY: usize = 1 << 20;
+const MAX_LOG: usize = 500;
+const LOG_WINDOW: Duration = Duration::from_secs(10);
+const LOG_LINES: u32 = 100;
+const IDLE_WINDOW: Duration = Duration::from_secs(60);
+const IDLE_CPU: Duration = Duration::from_secs(1);
+const IDLE_WAKES: u32 = 1200;
+const MIN_TIMER_MS: f64 = 4.0;
+
+struct Idle {
+    since: Instant,
+    cpu: Duration,
+    wakes: u32,
 }
 
 struct Recipe {
@@ -177,7 +222,8 @@ struct Sandbox {
     recipes: HashMap<String, Recipe>,
     next_ctx: u64,
     timers: BinaryHeap<Reverse<(Instant, u64, u32)>>,
-    cancelled: std::collections::HashSet<(u64, u32)>,
+    active: HashSet<String>,
+    idle: HashMap<u64, Idle>,
 }
 
 impl Sandbox {
@@ -197,9 +243,43 @@ impl Sandbox {
 
     fn drop_source(&mut self, key: &str) {
         if let Some(source) = self.sources.remove(key) {
+            source.limits.gone.store(true, Ordering::Release);
             self.by_id.remove(&source.id);
+            self.idle.remove(&source.id);
             self.timers.retain(|Reverse((_, ctx, _))| *ctx != source.id);
-            self.cancelled.retain(|(ctx, _)| *ctx != source.id);
+        }
+    }
+
+    fn limits(&self, ctx: u64) -> Option<&Limits> {
+        self.source(ctx).map(|s| &*s.limits)
+    }
+
+    fn charge(&mut self, ctx: u64, spent: Duration) {
+        let Some(key) = self.by_id.get(&ctx).cloned() else {
+            return;
+        };
+        if self.active.contains(&key) {
+            self.idle.remove(&ctx);
+            return;
+        }
+        let now = Instant::now();
+        let idle = self.idle.entry(ctx).or_insert(Idle {
+            since: now,
+            cpu: Duration::ZERO,
+            wakes: 0,
+        });
+        if now.duration_since(idle.since) > IDLE_WINDOW {
+            *idle = Idle {
+                since: now,
+                cpu: Duration::ZERO,
+                wakes: 0,
+            };
+        }
+        idle.cpu += spent;
+        idle.wakes += 1;
+        if idle.cpu > IDLE_CPU || idle.wakes > IDLE_WAKES {
+            eprintln!("extensions: {key} kept running with nothing to do and was stopped");
+            self.drop_source(&key);
         }
     }
 
@@ -221,8 +301,9 @@ impl Sandbox {
         let context = Context::full(&runtime).map_err(|e| e.to_string())?;
         self.next_ctx += 1;
         let id = self.next_ctx;
+        let limits = Arc::new(Limits::default());
         self.arm();
-        let installed = context.with(|c| install(&c, id, key, &self.tx, &self.fetch));
+        let installed = context.with(|c| install(&c, id, key, &self.tx, &self.fetch, &limits));
         self.disarm();
         installed.map_err(|e| format!("setting up the sandbox failed: {e}"))?;
         self.sources.insert(
@@ -231,6 +312,7 @@ impl Sandbox {
                 context,
                 runtime,
                 id,
+                limits,
             },
         );
         self.by_id.insert(id, key.to_string());
@@ -293,10 +375,12 @@ impl Sandbox {
         self.call(key, call, func, a, b)
     }
 
-    fn fire_timer(&self, ctx: u64, id: u32) {
+    fn fire_timer(&self, ctx: u64, id: u32) -> Duration {
         let Some(source) = self.source(ctx) else {
-            return;
+            return Duration::ZERO;
         };
+        give_back(&source.limits.timers);
+        let start = Instant::now();
         self.arm();
         source.context.with(|c| {
             let fire: rquickjs::Result<Function> = c.globals().get("__timerFire");
@@ -305,12 +389,14 @@ impl Sandbox {
             }
         });
         self.disarm();
+        start.elapsed()
     }
 
-    fn deliver(&self, ctx: u64, id: u32, result: Result<http::Response, String>) {
+    fn deliver(&self, ctx: u64, id: u32, result: Result<http::Response, String>) -> Duration {
         let Some(source) = self.source(ctx) else {
-            return;
+            return Duration::ZERO;
         };
+        let start = Instant::now();
         self.arm();
         source.context.with(|c| {
             let outcome = (|| -> rquickjs::Result<()> {
@@ -331,19 +417,27 @@ impl Sandbox {
             }
         });
         self.disarm();
+        start.elapsed()
     }
 
-    fn run_pending_jobs(&self) {
+    fn run_pending_jobs(&self) -> Vec<(u64, Duration)> {
+        let mut spent = Vec::new();
         for source in self.sources.values() {
-            let turn = Instant::now() + TURN.min(self.config.slice_limit);
+            if !source.runtime.is_job_pending() {
+                continue;
+            }
+            let start = Instant::now();
+            let turn = start + TURN.min(self.config.slice_limit);
             while Instant::now() < turn {
                 self.arm();
                 if let Ok(false) = source.runtime.execute_pending_job() {
                     break;
                 }
             }
+            spent.push((source.id, start.elapsed()));
         }
         self.disarm();
+        spent
     }
 
     fn jobs_pending(&self) -> bool {
@@ -371,7 +465,8 @@ fn event_loop(
         recipes: HashMap::new(),
         next_ctx: 0,
         timers: BinaryHeap::new(),
-        cancelled: Default::default(),
+        active: HashSet::new(),
+        idle: HashMap::new(),
     };
     let mut next_call = 0u32;
     let mut calls: HashMap<u32, Pending> = HashMap::new();
@@ -410,6 +505,9 @@ fn event_loop(
                     ok,
                     text,
                 } => {
+                    if let Some(limits) = sandbox.limits(ctx) {
+                        give_back(&limits.queued);
+                    }
                     let owner = sandbox.by_id.get(&ctx);
                     if calls.get(&call).is_some_and(|p| Some(&p.key) == owner)
                         && let Some(pending) = calls.remove(&call)
@@ -418,12 +516,12 @@ fn event_loop(
                     }
                 }
                 Msg::SetTimer { ctx, id, ms } => {
-                    if sandbox.by_id.contains_key(&ctx) {
-                        sandbox.cancelled.remove(&(ctx, id));
+                    if let Some(limits) = sandbox.limits(ctx) {
+                        give_back(&limits.queued);
                         let ms = if ms.is_finite() {
-                            ms.clamp(0.0, i32::MAX as f64)
+                            ms.clamp(MIN_TIMER_MS, i32::MAX as f64)
                         } else {
-                            0.0
+                            MIN_TIMER_MS
                         };
                         sandbox.timers.push(Reverse((
                             Instant::now() + Duration::from_secs_f64(ms / 1000.0),
@@ -433,11 +531,24 @@ fn event_loop(
                     }
                 }
                 Msg::ClearTimer { ctx, id } => {
-                    if sandbox.by_id.contains_key(&ctx) {
-                        sandbox.cancelled.insert((ctx, id));
+                    if let Some(limits) = sandbox.limits(ctx) {
+                        give_back(&limits.queued);
+                        let before = sandbox.timers.len();
+                        sandbox
+                            .timers
+                            .retain(|Reverse((_, c, t))| (*c, *t) != (ctx, id));
+                        if let Some(limits) = sandbox.limits(ctx) {
+                            for _ in sandbox.timers.len()..before {
+                                give_back(&limits.timers);
+                            }
+                        }
                     }
                 }
-                Msg::FetchDone { ctx, id, result } => sandbox.deliver(ctx, id, result),
+                Msg::FetchDone { ctx, id, result } => {
+                    let spent = sandbox.deliver(ctx, id, result);
+                    sandbox.active = calls.values().map(|c| c.key.clone()).collect();
+                    sandbox.charge(ctx, spent);
+                }
                 Msg::Job {
                     key,
                     job,
@@ -464,19 +575,20 @@ fn event_loop(
             }
         }
 
+        sandbox.active = calls.values().map(|c| c.key.clone()).collect();
         let now = Instant::now();
         while let Some(Reverse((at, ctx, id))) = sandbox.timers.peek().copied() {
             if at > now {
                 break;
             }
             sandbox.timers.pop();
-            if sandbox.cancelled.remove(&(ctx, id)) {
-                continue;
-            }
-            sandbox.fire_timer(ctx, id);
+            let spent = sandbox.fire_timer(ctx, id);
+            sandbox.charge(ctx, spent);
         }
 
-        sandbox.run_pending_jobs();
+        for (ctx, spent) in sandbox.run_pending_jobs() {
+            sandbox.charge(ctx, spent);
+        }
 
         let now = Instant::now();
         let expired: Vec<String> = calls
@@ -504,7 +616,7 @@ fn event_loop(
     }
 }
 
-type Fetch = (u64, Arc<str>, u32, http::Request);
+type Fetch = (u64, Arc<str>, u32, http::Request, Arc<Limits>);
 
 const FETCH_WORKERS: usize = 8;
 
@@ -516,12 +628,16 @@ fn fetch_pool(http: Http, guards: Arc<Guards>, done: &Sender<Msg>) -> Sender<Fet
         thread::spawn(move || {
             loop {
                 let next = rx.lock().unwrap().recv();
-                let Ok((ctx, key, id, request)) = next else {
+                let Ok((ctx, key, id, request, limits)) = next else {
                     return;
                 };
+                if limits.gone.load(Ordering::Acquire) {
+                    continue;
+                }
                 let result = http
                     .send_as(&guards, &key, request)
                     .map_err(|e| e.to_string());
+                give_back(&limits.fetches);
                 let _ = done.send(Msg::FetchDone { ctx, id, result });
             }
         });
@@ -535,16 +651,41 @@ fn install<'js>(
     key: &str,
     tx: &Sender<Msg>,
     fetch: &Sender<Fetch>,
+    limits: &Arc<Limits>,
 ) -> rquickjs::Result<()> {
     let host = Object::new(c.clone())?;
 
     let name = key.to_string();
+    let budget = std::cell::Cell::new((Instant::now(), 0u32));
     host.set(
         "log",
         Function::new(c.clone(), move |level: String, message: String| {
             if level == "debug" || level == "trace" {
                 return;
             }
+            let (since, lines) = budget.get();
+            let (since, lines) = if since.elapsed() > LOG_WINDOW {
+                (Instant::now(), 0)
+            } else {
+                (since, lines)
+            };
+            budget.set((since, lines.saturating_add(1)));
+            if lines >= LOG_LINES {
+                if lines == LOG_LINES {
+                    eprintln!("[{name}] too many log lines, dropping the rest for a while");
+                }
+                return;
+            }
+            let level: String = level
+                .chars()
+                .filter(char::is_ascii_alphabetic)
+                .take(8)
+                .collect();
+            let message: String = message
+                .chars()
+                .take(MAX_LOG)
+                .map(|ch| if ch.is_control() { ' ' } else { ch })
+                .collect();
             eprintln!("[{name}] {level}: {message}");
         })?,
     )?;
@@ -552,64 +693,91 @@ fn install<'js>(
     {
         let fetch = fetch.clone();
         let key: Arc<str> = Arc::from(key);
+        let limits = limits.clone();
         host.set(
             "fetch",
             Function::new(
                 c.clone(),
-                move |request_id: u32,
+                move |c: Ctx<'js>,
+                      request_id: u32,
                       url: String,
                       method: String,
                       headers: String,
-                      body: Option<ArrayBuffer<'_>>| {
+                      body: Option<ArrayBuffer<'js>>|
+                      -> rquickjs::Result<()> {
+                    let bytes = body
+                        .as_ref()
+                        .and_then(|b| unsafe { b.as_bytes() })
+                        .unwrap_or(&[]);
+                    if bytes.len() > MAX_REQUEST_BODY {
+                        return Err(Exception::throw_range(&c, "the request body is too large"));
+                    }
+                    if !limits.take(&limits.fetches, MAX_FETCHES) {
+                        return Err(Exception::throw_range(&c, "too many requests at once"));
+                    }
+                    let body = bytes.to_vec();
                     let headers: Vec<(String, String)> =
                         serde_json::from_str(&headers).unwrap_or_default();
-                    let body = body
-                        .and_then(|b| unsafe { b.as_bytes() }.map(<[u8]>::to_vec))
-                        .unwrap_or_default();
                     let request = http::Request {
                         method,
                         url,
                         headers,
                         body,
                     };
-                    let _ = fetch.send((id, key.clone(), request_id, request));
+                    let _ = fetch.send((id, key.clone(), request_id, request, limits.clone()));
+                    Ok(())
                 },
             )?,
         )?;
     }
     {
-        let tx = tx.clone();
+        let (tx, limits) = (tx.clone(), limits.clone());
         host.set(
             "setTimer",
-            Function::new(c.clone(), move |timer: u32, ms: f64| {
-                let _ = tx.send(Msg::SetTimer {
-                    ctx: id,
-                    id: timer,
-                    ms,
-                });
-            })?,
+            Function::new(
+                c.clone(),
+                move |c: Ctx<'js>, timer: u32, ms: f64| -> rquickjs::Result<()> {
+                    if !limits.take(&limits.timers, MAX_TIMERS) {
+                        return Err(Exception::throw_range(&c, "too many timers"));
+                    }
+                    if !limits.queue() {
+                        give_back(&limits.timers);
+                        return Err(Exception::throw_range(&c, "too many timer calls at once"));
+                    }
+                    let _ = tx.send(Msg::SetTimer {
+                        ctx: id,
+                        id: timer,
+                        ms,
+                    });
+                    Ok(())
+                },
+            )?,
         )?;
     }
     {
-        let tx = tx.clone();
+        let (tx, limits) = (tx.clone(), limits.clone());
         host.set(
             "clearTimer",
             Function::new(c.clone(), move |timer: u32| {
-                let _ = tx.send(Msg::ClearTimer { ctx: id, id: timer });
+                if limits.timers.load(Ordering::Acquire) > 0 && limits.queue() {
+                    let _ = tx.send(Msg::ClearTimer { ctx: id, id: timer });
+                }
             })?,
         )?;
     }
     {
-        let tx = tx.clone();
+        let (tx, limits) = (tx.clone(), limits.clone());
         host.set(
             "done",
             Function::new(c.clone(), move |call: u32, ok: bool, text: String| {
-                let _ = tx.send(Msg::CallDone {
-                    ctx: id,
-                    call,
-                    ok,
-                    text,
-                });
+                if limits.queue() {
+                    let _ = tx.send(Msg::CallDone {
+                        ctx: id,
+                        call,
+                        ok,
+                        text,
+                    });
+                }
             })?,
         )?;
     }

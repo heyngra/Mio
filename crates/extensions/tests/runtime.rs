@@ -455,3 +455,43 @@ fn fetch_reaches_only_allowed_hosts_and_public_names_cannot_point_home() {
     assert_eq!(policies.blocked("g"), ["localhost", "other.test"]);
     assert_eq!(server.hit_count("/hello"), 1);
 }
+
+#[cfg(target_os = "linux")]
+fn cpu_ticks() -> u64 {
+    let stat = std::fs::read_to_string("/proc/self/stat").unwrap();
+    let rest = stat.rsplit_once(')').unwrap().1;
+    let fields: Vec<&str> = rest.split_whitespace().collect();
+    fields[11].parse::<u64>().unwrap() + fields[12].parse::<u64>().unwrap()
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_source_that_spins_with_nothing_to_do_is_stopped() {
+    let spin = "(async () => { for (;;) await null })(); export default { batch: async () => [{ title: 'up' }] }";
+    let h = spawn(fast(), modules(&[("https://m.test/spin.js", spin)]));
+    load(&h, "spin", "https://m.test/spin.js").unwrap();
+    std::thread::sleep(Duration::from_secs(3));
+    let before = cpu_ticks();
+    std::thread::sleep(Duration::from_secs(1));
+    let used = cpu_ticks() - before;
+    assert!(used < 20, "{used} ticks in a second");
+}
+
+#[test]
+fn timer_and_fetch_floods_are_refused() {
+    let server = Server::start();
+    server.route("/slow", |_| {
+        std::thread::sleep(Duration::from_millis(300));
+        Reply::ok("x")
+    });
+    let flood = "export default { \
+        async single() { for (let i = 0; i < 100000; i++) setTimeout(() => {}, 1e9); return [] }, \
+        async batch() { const all = []; for (let i = 0; i < 100; i++) all.push(fetch('SLOW')); const r = await Promise.allSettled(all); return [{ title: String(r.filter(x => String(x.reason).includes('too many requests')).length) }] } }"
+        .replace("SLOW", &server.url("/slow"));
+    let h = spawn(fast(), modules(&[("https://m.test/t.js", &flood)]));
+    load(&h, "t", "https://m.test/t.js").unwrap();
+    let err = search(&h, "t", "single", "{}").unwrap_err();
+    assert!(err.contains("too many timers"), "{err}");
+    let out = search(&h, "t", "batch", "{}").unwrap();
+    assert_eq!(out, r#"[{"title":"84"}]"#);
+}
