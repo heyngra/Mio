@@ -667,9 +667,7 @@ impl App {
             .due(at)
             .into_iter()
             .filter(|j| signed.contains(&j.provider))
-            .filter(|j| {
-                held != Some(j.media) || !matches!(j.kind, Kind::Watched { .. })
-            })
+            .filter(|j| held != Some(j.media) || !matches!(j.kind, Kind::Watched { .. }))
             .filter_map(|j| self.accounts.list.get(j.provider).cloned().map(|a| (j, a)))
             .collect();
         if due.is_empty() {
