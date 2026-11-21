@@ -96,11 +96,15 @@ pub fn kill_rules(endpoints: &[SocketAddr]) -> String {
     rules
 }
 
+pub fn kill_switch_cmd(endpoints: &[SocketAddr]) -> Cmd {
+    Cmd::new("nft", &["-f", "-"]).with_stdin(kill_rules(endpoints))
+}
+
 pub fn up(conf: &Conf, endpoints: &[SocketAddr], scope: Scope, kill_switch: bool) -> Vec<Cmd> {
     let mut cmds = Vec::new();
     let all = scope == Scope::All;
     if all && kill_switch {
-        cmds.push(Cmd::new("nft", &["-f", "-"]).with_stdin(kill_rules(endpoints)));
+        cmds.push(kill_switch_cmd(endpoints));
     }
     cmds.push(Cmd::new("ip", &["link", "add", IFACE, "type", "wireguard"]));
     cmds.push(

@@ -67,6 +67,7 @@ pub fn leftover() -> bool {
 pub struct Tunnel<R> {
     runner: R,
     resolved: std::collections::HashMap<(String, u16), SocketAddr>,
+    guarded: Option<Vec<SocketAddr>>,
 }
 
 impl<R: Runner> Tunnel<R> {
@@ -74,6 +75,7 @@ impl<R: Runner> Tunnel<R> {
         Self {
             runner,
             resolved: Default::default(),
+            guarded: None,
         }
     }
 
@@ -87,7 +89,14 @@ impl<R: Runner> Tunnel<R> {
                         self.resolved.insert(key, addr);
                         Ok(addr)
                     }
-                    Err(e) => self.resolved.get(&key).copied().ok_or(e),
+                    Err(e) => {
+                        let cached = self.resolved.get(&key).copied().ok_or(e)?;
+                        eprintln!(
+                            "mio-vpn: cannot resolve {}, using {cached} from before",
+                            p.endpoint.host
+                        );
+                        Ok(cached)
+                    }
                 }
             })
             .collect()
@@ -96,6 +105,7 @@ impl<R: Runner> Tunnel<R> {
     pub fn connect(&mut self, conf: &Conf, scope: Scope, kill_switch: bool) -> Result<()> {
         let guarded = scope == Scope::All && kill_switch;
         self.tear_down(guarded);
+        self.guarded = None;
         let endpoints = self.resolve(conf)?;
         for cmd in plan::up(conf, &endpoints, scope, kill_switch) {
             if let Err(e) = self.runner.run(&cmd) {
@@ -103,10 +113,14 @@ impl<R: Runner> Tunnel<R> {
                 return Err(e);
             }
         }
+        if guarded {
+            self.guarded = Some(endpoints);
+        }
         Ok(())
     }
 
     pub fn disconnect(&mut self) {
+        self.guarded = None;
         self.tear_down(false);
     }
 
@@ -136,6 +150,10 @@ impl<R: Runner> Tunnel<R> {
 
     pub fn refresh_endpoints(&mut self, conf: &Conf) -> Result<()> {
         let endpoints = self.resolve(conf)?;
+        if self.guarded.as_ref().is_some_and(|old| *old != endpoints) {
+            self.runner.run(&plan::kill_switch_cmd(&endpoints))?;
+            self.guarded = Some(endpoints.clone());
+        }
         for cmd in plan::set_endpoints(conf, &endpoints) {
             self.runner.run(&cmd)?;
         }
@@ -190,8 +208,8 @@ pub fn spawn_system(on_event: impl Fn(Event) + Send + 'static) -> mpsc::Sender<J
         .name("vpn".into())
         .spawn(move || {
             for job in rx {
-                let event = mio_helper::call(JOB, &job)
-                    .unwrap_or_else(|e| Event::Failed(format!("{e:#}")));
+                let event =
+                    mio_helper::call(JOB, &job).unwrap_or_else(|e| Event::Failed(format!("{e:#}")));
                 on_event(event);
             }
         })
@@ -205,8 +223,12 @@ pub fn serve(op: &str, args: serde_json::Value) -> Option<Result<serde_json::Val
         return None;
     }
     Some(mio_helper::args::<Job>(args).and_then(|job| {
-        let mut tunnel = TUNNEL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let event = tunnel.get_or_insert_with(|| Tunnel::new(System)).handle(job);
+        let mut tunnel = TUNNEL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let event = tunnel
+            .get_or_insert_with(|| Tunnel::new(System))
+            .handle(job);
         mio_helper::reply(event)
     }))
 }
@@ -251,6 +273,7 @@ pub(crate) mod tests {
         pub rules: HashSet<String>,
         pub dns_down: bool,
         pub handshakes: String,
+        pub moved: bool,
     }
 
     impl Runner for Fake {
@@ -281,6 +304,9 @@ pub(crate) mod tests {
             if self.dns_down {
                 bail!("Can't find {}", endpoint.host);
             }
+            if self.moved {
+                return Ok("198.51.100.9:51820".parse()?);
+            }
             Ok("203.0.113.7:51820".parse()?)
         }
     }
@@ -291,6 +317,22 @@ pub(crate) mod tests {
              [Peer]\nPublicKey = xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=\nEndpoint = vpn.example.org:51820\nAllowedIPs = 0.0.0.0/0, ::/0\n",
         )
         .unwrap()
+    }
+
+    #[test]
+    fn a_moved_endpoint_opens_the_kill_switch_for_the_new_address() {
+        let mut tunnel = Tunnel::new(Fake::default());
+        tunnel.connect(&conf(), Scope::All, true).unwrap();
+        tunnel.runner.log.clear();
+        tunnel.refresh_endpoints(&conf()).unwrap();
+        assert!(tunnel.runner.log.iter().all(|l| !l.starts_with("nft")));
+        tunnel.runner.moved = true;
+        tunnel.refresh_endpoints(&conf()).unwrap();
+        assert!(tunnel.runner.log.iter().any(|l| l.starts_with("nft -f")));
+        assert_eq!(
+            tunnel.guarded,
+            Some(vec!["198.51.100.9:51820".parse().unwrap()])
+        );
     }
 
     #[test]
