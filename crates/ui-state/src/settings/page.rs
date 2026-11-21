@@ -386,6 +386,7 @@ impl SettingsState {
             updates: Shape::default(),
             licences: false,
             want: None,
+            switches: Vec::new(),
         };
         state.lay_out();
         state.nav = ListNav::new(state.items.len());
@@ -635,6 +636,18 @@ impl SettingsState {
                 });
             }
         }
+        self.switches = page
+            .groups
+            .iter()
+            .flat_map(|g| {
+                g.switch.into_iter().chain(
+                    g.rows
+                        .iter()
+                        .filter(|r| !r.locked)
+                        .filter_map(|r| Some((r.id, r.switch?))),
+                )
+            })
+            .collect();
         page
     }
 

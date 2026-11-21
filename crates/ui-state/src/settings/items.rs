@@ -234,6 +234,8 @@ pub struct BtView {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Adjusted {
     Nothing,
+    Toggle,
+    Kept,
     Prefs,
     Brightness(i32),
     Device(DevicePick, i32),

@@ -16,6 +16,19 @@ use crate::wifi_screen::{Adapter, NetAction};
 use crate::{Settings, SettingsGroupData, SettingsPageKind, SettingsRowData};
 
 impl App {
+    pub(super) fn prefs_changed(&mut self) {
+        let titles_changed = mio_anilist::title_language() != self.prefs.titles;
+        self.apply_prefs_to_player();
+        self.apply_look();
+        self.apply_night_light(true);
+        self.store.set_sharing(self.prefs.share_cache);
+        self.save_prefs();
+        if titles_changed {
+            self.rebuild_library();
+            self.rebuild_home();
+        }
+    }
+
     pub(super) fn settings_slider(&mut self, id: usize, fraction: f32) {
         match self.settings.item_at(id) {
             Some(crate::settings::Item::Volume) => {
@@ -216,15 +229,11 @@ impl App {
             Key::Left | Key::Right => {
                 let delta = if input.key == Key::Right { 1 } else { -1 };
                 match self.settings.adjust(index, delta, &mut self.prefs) {
-                    Adjusted::Prefs => {
-                        self.apply_prefs_to_player();
-                        self.apply_look();
-                        self.apply_night_light(true);
-                        self.store.set_sharing(self.prefs.share_cache);
-                        self.save_prefs();
-                    }
+                    Adjusted::Prefs => self.prefs_changed(),
                     Adjusted::Brightness(step) => self.step_brightness(step),
                     Adjusted::Device(pick, delta) => self.bt_device_adjust(pick, delta),
+                    Adjusted::Toggle => return self.activate(index),
+                    Adjusted::Kept => {}
                     Adjusted::Nothing => {
                         if input.key == Key::Left {
                             self.leave_settings_page();

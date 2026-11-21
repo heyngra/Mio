@@ -1211,16 +1211,7 @@ impl App {
             Screen::Settings => match self.settings.activate(item, &mut self.prefs)? {
                 Outcome::Action(action) => Some(action),
                 Outcome::PrefsChanged => {
-                    let titles_changed = mio_anilist::title_language() != self.prefs.titles;
-                    self.apply_prefs_to_player();
-                    self.apply_look();
-                    self.apply_night_light(true);
-                    self.store.set_sharing(self.prefs.share_cache);
-                    self.save_prefs();
-                    if titles_changed {
-                        self.rebuild_library();
-                        self.rebuild_home();
-                    }
+                    self.prefs_changed();
                     self.user_active();
                     None
                 }

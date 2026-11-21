@@ -42,6 +42,7 @@ pub struct SettingsState {
     updates: crate::updates::Shape,
     pub licences: bool,
     want: Option<Item>,
+    switches: Vec<(usize, bool)>,
 }
 
 #[cfg(test)]
@@ -1257,6 +1258,11 @@ mod tests {
         assert_eq!(state.adjust(i, -1, &mut prefs), Adjusted::Brightness(-10));
         let i = at(&mut state, Item::Folders, &[]);
         assert_eq!(state.adjust(i, 1, &mut prefs), Adjusted::Nothing);
+        let i = at(&mut state, Item::TouchGestures, &[]);
+        let on = Prefs::default().touch_gestures;
+        let (same, other) = if on { (1, -1) } else { (-1, 1) };
+        assert_eq!(state.adjust(i, same, &mut prefs), Adjusted::Kept);
+        assert_eq!(state.adjust(i, other, &mut prefs), Adjusted::Toggle);
         prefs.aniskip = true;
         let i = at(&mut state, Item::AniSkip, &[]);
         assert_eq!(state.adjust(i, -1, &mut prefs), Adjusted::Prefs);

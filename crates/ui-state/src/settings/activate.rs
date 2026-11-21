@@ -348,7 +348,11 @@ impl SettingsState {
             Some(Item::DevButton(i)) => Adjusted::Device(DevicePick::Button(*i), delta),
             Some(Item::DevDelay) => Adjusted::Device(DevicePick::Delay, delta),
             Some(Item::DevVolume) => Adjusted::Device(DevicePick::Volume, delta),
-            _ => Adjusted::Nothing,
+            _ => match self.switches.iter().find(|(id, _)| *id == index) {
+                Some((_, on)) if *on == (delta > 0) => Adjusted::Kept,
+                Some(_) => Adjusted::Toggle,
+                None => Adjusted::Nothing,
+            },
         }
     }
 }
