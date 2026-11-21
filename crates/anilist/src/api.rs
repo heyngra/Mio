@@ -157,7 +157,8 @@ fn fill_last_aired(http: &mut Http, shows: &mut [Show], now: i64) {
         .iter()
         .enumerate()
         .filter(|(_, s)| {
-            s.next_airing.is_some_and(|at| at > now) && s.next_episode.is_some_and(|n| n > 1)
+            (s.next_airing.is_some_and(|at| at > now) && s.next_episode.is_some_and(|n| n > 1))
+                || (s.status == "RELEASING" && s.next_episode.is_none())
         })
         .map(|(i, _)| i)
         .collect();

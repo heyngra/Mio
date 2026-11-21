@@ -189,7 +189,10 @@ impl Show {
 
     pub fn aired(&self) -> Option<u32> {
         match self.status.as_str() {
-            "RELEASING" => self.next_episode.map(|next| next.saturating_sub(1)),
+            "RELEASING" => self
+                .next_episode
+                .map(|next| next.saturating_sub(1))
+                .or(self.last_aired.map(|(episode, _)| episode)),
             "NOT_YET_RELEASED" => Some(0),
             _ => self.episodes,
         }
@@ -460,6 +463,13 @@ mod tests {
             ..Show::default()
         };
         assert_eq!(airing.aired(), Some(8));
+        let paused = Show {
+            status: "RELEASING".into(),
+            episodes: Some(24),
+            last_aired: Some((11, 1_000)),
+            ..Show::default()
+        };
+        assert_eq!(paused.aired(), Some(11));
         let waiting = Show {
             status: "NOT_YET_RELEASED".into(),
             episodes: Some(12),
