@@ -502,8 +502,17 @@ mod tests {
         assert_eq!(titles, ["", "", "", ""]);
         let rows: Vec<&PageRow> = page.groups.iter().flat_map(|g| &g.rows).collect();
         assert_eq!(rows[1].value, "Resume where I stopped");
-        assert_eq!(rows[3].value, "10 seconds");
-        assert_eq!(rows[4].value, "File default");
+        assert_eq!(rows[3].title, "Skip filler episodes");
+        assert_eq!(rows[3].switch, Some(false));
+        assert_eq!(rows[4].value, "10 seconds");
+        assert_eq!(rows[5].value, "File default");
+        let skip = state
+            .items
+            .iter()
+            .position(|i| *i == Item::SkipFiller)
+            .unwrap();
+        assert_eq!(state.activate(skip, &mut prefs), Some(Outcome::PrefsChanged));
+        assert!(prefs.skip_filler);
         let speed = state
             .items
             .iter()

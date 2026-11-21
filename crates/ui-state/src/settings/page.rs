@@ -227,6 +227,7 @@ pub(super) fn groups_of(
                     Item::DefaultSpeed,
                     Item::OpenEpisode,
                     Item::AutoplayNext,
+                    Item::SkipFiller,
                     Item::Countdown,
                 ],
             ),
@@ -714,6 +715,12 @@ impl SettingsState {
                 icon: "eye-off",
                 title: "Dim filler episodes".into(),
                 switch: Some(view.prefs.dim_filler),
+                ..row
+            },
+            Item::SkipFiller => PageRow {
+                icon: "skip-forward",
+                title: "Skip filler episodes".into(),
+                switch: Some(view.prefs.skip_filler),
                 ..row
             },
             Item::DimIdle => PageRow {

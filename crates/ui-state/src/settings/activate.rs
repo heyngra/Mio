@@ -55,6 +55,10 @@ impl SettingsState {
                 prefs.dim_filler = !prefs.dim_filler;
                 Some(Outcome::PrefsChanged)
             }
+            Item::SkipFiller => {
+                prefs.skip_filler = !prefs.skip_filler;
+                Some(Outcome::PrefsChanged)
+            }
             Item::NightLight => {
                 prefs.night.on = !prefs.night.on;
                 Some(Outcome::PrefsChanged)
@@ -316,6 +320,7 @@ impl SettingsState {
             Some(
                 item @ (Item::DimIdle
                 | Item::DimFiller
+                | Item::SkipFiller
                 | Item::AudioEvener
                 | Item::AniSkip
                 | Item::GuessChapters
@@ -328,6 +333,7 @@ impl SettingsState {
                 match item {
                     Item::DimIdle => prefs.dim_idle = on,
                     Item::DimFiller => prefs.dim_filler = on,
+                    Item::SkipFiller => prefs.skip_filler = on,
                     Item::AudioEvener => prefs.evener = on,
                     Item::AniSkip => prefs.aniskip = on,
                     Item::GuessChapters => prefs.guess_chapters = on,
