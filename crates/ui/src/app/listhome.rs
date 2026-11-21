@@ -11,11 +11,20 @@ use mio_store::WatchRecord;
 use super::App;
 use super::accountsui::Paced;
 
+pub(crate) fn keep_alt_titles(entry: &mut Entry, old: &Entry) {
+    if entry.title_english.is_empty() {
+        entry.title_english.clone_from(&old.title_english);
+    }
+    if entry.title_native.is_empty() {
+        entry.title_native.clone_from(&old.title_native);
+    }
+}
+
 pub(crate) fn list_title(e: &Entry) -> String {
     use mio_anilist::TitleLanguage;
     let order = match mio_anilist::title_language() {
         TitleLanguage::Romaji => [&e.title, &e.title_english, &e.title_native],
-        TitleLanguage::Native => [&e.title_native, &e.title, &e.title_english],
+        TitleLanguage::Native => [&e.title_native, &e.title_english, &e.title],
         TitleLanguage::English => [&e.title_english, &e.title, &e.title_native],
     };
     order
@@ -597,6 +606,7 @@ impl App {
                     entry.title.clone_from(&slot.title);
                     entry.cover.clone_from(&slot.cover);
                 }
+                keep_alt_titles(&mut entry, slot);
                 if entry.format.is_none() {
                     entry.format.clone_from(&slot.format);
                 }
@@ -627,6 +637,24 @@ mod tests {
             last_aired: last,
             ..Show::default()
         }
+    }
+
+    #[test]
+    fn a_merge_without_alternative_titles_keeps_the_old_ones() {
+        let old: Entry = serde_json::from_value(serde_json::json!({
+            "media": 1, "mal": null, "status": "watching", "progress": 3, "episodes": 12,
+            "score_raw": 0.0, "repeat": 0, "updated_at": 1,
+            "title": "Sousou no Frieren", "title_english": "Frieren", "title_native": "葬送のフリーレン"
+        }))
+        .unwrap();
+        let mut new = old.clone();
+        new.progress = 4;
+        new.title_english.clear();
+        new.title_native.clear();
+        keep_alt_titles(&mut new, &old);
+        assert_eq!(new.title_english, "Frieren");
+        assert_eq!(new.title_native, "葬送のフリーレン");
+        assert_eq!(new.progress, 4);
     }
 
     #[test]

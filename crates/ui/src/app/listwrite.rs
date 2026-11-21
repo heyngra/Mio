@@ -836,6 +836,7 @@ impl App {
                         entry.title.clone_from(&slot.title);
                         entry.cover.clone_from(&slot.cover);
                     }
+                    super::listhome::keep_alt_titles(&mut entry, slot);
                     *slot = entry;
                 }
                 None => list.entries.push(entry),
