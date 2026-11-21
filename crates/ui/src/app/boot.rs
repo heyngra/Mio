@@ -105,6 +105,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         with_app(App::user_active);
     });
     let prefs = Prefs::load(&*deps.store);
+    deps.store.set_sharing(prefs.share_cache);
     mio_core::resume::set_watched_percent(prefs.mark_watched);
     let (boost, evener) = (prefs.boost, prefs.evener);
     let torrent_prefs = crate::torrent_prefs::TorrentPrefs::load(&*deps.store);

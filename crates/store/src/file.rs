@@ -115,6 +115,7 @@ pub struct FileStore {
     shared: Arc<Shared>,
     writer: Option<JoinHandle<()>>,
     common: OnceLock<CommonCache>,
+    sharing: AtomicBool,
     pub recovered: bool,
 }
 
@@ -184,6 +185,7 @@ impl FileStore {
             shared,
             writer: Some(writer),
             common: OnceLock::new(),
+            sharing: AtomicBool::new(false),
             recovered,
         })
     }
@@ -195,6 +197,7 @@ impl FileStore {
     fn common(&self) -> Option<&CommonCache> {
         self.common
             .get()
+            .filter(|_| self.sharing.load(Ordering::Acquire))
             .filter(|_| self.shared.attached.load(Ordering::Acquire))
     }
 
@@ -723,6 +726,10 @@ impl Store for FileStore {
 
     fn trim_shared(&self, max_bytes: u64) -> u64 {
         self.common().map_or(0, |c| c.trim(max_bytes))
+    }
+
+    fn set_sharing(&self, on: bool) {
+        self.sharing.store(on, Ordering::Release);
     }
 
     fn detach(&self) {

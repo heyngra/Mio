@@ -928,6 +928,7 @@ fn another_machine_on_the_stick_borrows_a_match_only_for_the_same_query() {
     let machine = |name: &str| -> Arc<dyn Store> {
         let store = mio_store::FileStore::open_plain(&root.join(name)).unwrap();
         store.share_with(mio_store::CommonCache::new(&root.join("shared"), &[9; 32]));
+        store.set_sharing(true);
         Arc::new(store)
     };
     let (one, two) = (machine("one"), machine("two"));
@@ -963,5 +964,19 @@ fn another_machine_on_the_stick_borrows_a_match_only_for_the_same_query() {
     }
     assert_eq!(load::<Show>(&*two, &show_blob(7)).unwrap().romaji, "Show");
     assert!(load::<Found>(&*two, &found_blob("other#1")).is_none());
+    let three = machine("three");
+    let mine = Show {
+        id: 7,
+        romaji: "Mine".into(),
+        fetched_at: 1,
+        ..Show::default()
+    };
+    save(&*three, &show_blob(7), &mine);
+    let (mut third, _events) = self::worker(three.clone());
+    third.resolve(vec![query("show#1")]);
+    assert_eq!(load::<Show>(&*three, &show_blob(7)).unwrap().romaji, "Mine");
+    let four = mio_store::FileStore::open_plain(&root.join("four")).unwrap();
+    four.share_with(mio_store::CommonCache::new(&root.join("shared"), &[9; 32]));
+    assert!(four.shared(SHARED_FOUND, "show#1").is_none());
     let _ = std::fs::remove_dir_all(&root);
 }

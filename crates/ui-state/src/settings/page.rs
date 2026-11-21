@@ -137,6 +137,7 @@ pub(super) fn groups_of(
                 Item::HiddenShows,
                 Item::Data,
                 Item::ClearCache,
+                Item::ShareCache,
             ]);
             if stick_attached {
                 rows.push(Item::Eject);
@@ -1167,6 +1168,12 @@ impl SettingsState {
                 icon: "trash-2",
                 title: "Clear cache".into(),
                 value: view.system.cache.clone(),
+                ..row
+            },
+            Item::ShareCache => PageRow {
+                icon: "monitor",
+                title: "Share show info with other PCs".into(),
+                switch: Some(view.prefs.share_cache),
                 ..row
             },
             Item::Model => PageRow {

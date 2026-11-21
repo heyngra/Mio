@@ -220,6 +220,7 @@ impl App {
                         self.apply_prefs_to_player();
                         self.apply_look();
                         self.apply_night_light(true);
+                        self.store.set_sharing(self.prefs.share_cache);
                         self.save_prefs();
                     }
                     Adjusted::Brightness(step) => self.step_brightness(step),

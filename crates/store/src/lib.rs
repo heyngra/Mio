@@ -79,6 +79,7 @@ pub trait Store: Send + Sync {
         None
     }
     fn share(&self, _kind: &str, _query: &str, _bytes: &[u8]) {}
+    fn set_sharing(&self, _on: bool) {}
     fn trim_shared(&self, _max_bytes: u64) -> u64 {
         0
     }

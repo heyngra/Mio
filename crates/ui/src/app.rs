@@ -1215,6 +1215,7 @@ impl App {
                     self.apply_prefs_to_player();
                     self.apply_look();
                     self.apply_night_light(true);
+                    self.store.set_sharing(self.prefs.share_cache);
                     self.save_prefs();
                     if titles_changed {
                         self.rebuild_library();

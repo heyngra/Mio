@@ -194,6 +194,10 @@ impl Store for AliasStore {
         self.inner.trim_shared(max_bytes)
     }
 
+    fn set_sharing(&self, on: bool) {
+        self.inner.set_sharing(on)
+    }
+
     fn forget_device(&self) -> Result<()> {
         self.inner.forget_device()
     }

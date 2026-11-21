@@ -660,6 +660,7 @@ mod tests {
             scale: Some(1.5),
             reduce_motion: true,
             touch_gestures: false,
+            share_cache: true,
             mark_watched: 95,
             private_mode: true,
             episode_alerts: false,

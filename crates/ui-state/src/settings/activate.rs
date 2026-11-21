@@ -185,6 +185,10 @@ impl SettingsState {
                 prefs.private_mode = !prefs.private_mode;
                 Some(Outcome::PrefsChanged)
             }
+            Item::ShareCache => {
+                prefs.share_cache = !prefs.share_cache;
+                Some(Outcome::PrefsChanged)
+            }
             Item::MalAdult => {
                 prefs.mal_adult = !prefs.mal_adult;
                 Some(Outcome::PrefsChanged)
@@ -276,6 +280,10 @@ impl SettingsState {
             }
             Some(Item::PrivateMode) => {
                 prefs.private_mode = delta > 0;
+                Adjusted::Prefs
+            }
+            Some(Item::ShareCache) => {
+                prefs.share_cache = delta > 0;
                 Adjusted::Prefs
             }
             Some(Item::MalAdult) => {

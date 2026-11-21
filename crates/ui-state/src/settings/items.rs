@@ -124,6 +124,7 @@ pub enum Item {
     Licence(usize),
     StickSpace,
     ClearCache,
+    ShareCache,
     CheckUpdates,
     AddRepository,
     Extension(usize),
