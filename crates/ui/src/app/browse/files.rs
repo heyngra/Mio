@@ -78,6 +78,9 @@ impl App {
     pub(crate) fn sync_files(&self) {
         let Some(ui) = self.ui() else { return };
         let Some(browser) = &self.browser else { return };
+        if browser.loading && !browser.slow {
+            return;
+        }
         let b = ui.global::<Browse>();
         let here = browser.current_dir();
         let tool = browser.tool();
