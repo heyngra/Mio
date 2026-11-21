@@ -189,15 +189,25 @@ fn keep_inherited_fds_from_children() {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn name_process(name: &std::ffi::CStr) {
+    unsafe {
+        libc::prctl(libc::PR_SET_NAME, name.as_ptr());
+    }
+}
+
 fn main() -> ExitCode {
     let raw: Vec<String> = std::env::args().skip(1).collect();
     #[cfg(target_os = "linux")]
     if raw.first().map(String::as_str) == Some("--helper") {
+        name_process(c"mio-helper");
         return helper::run();
     }
     #[cfg(unix)]
     keep_inherited_fds_from_children();
     if raw.first().map(String::as_str) == Some(mio_sources::remote::mount::MODE) {
+        #[cfg(target_os = "linux")]
+        name_process(c"mio-share");
         return mio_sources::remote::mount::serve();
     }
     #[cfg(unix)]
