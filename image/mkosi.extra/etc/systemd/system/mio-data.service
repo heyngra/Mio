@@ -11,4 +11,4 @@ RemainAfterExit=yes
 ExecStart=/usr/local/bin/mio-data
 StandardOutput=journal
 StandardError=journal
-TimeoutStartSec=180
+TimeoutStartSec=infinity

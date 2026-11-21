@@ -146,6 +146,7 @@ grow_data() {
 		return 0
 	fi
 	say "DATA moving $data to sector $to to grow it from $have to $want MiB"
+	grep -qw splash /proc/cmdline && plymouth display-message --text=room 2>/dev/null
 	if ! copy_to "$to"; then
 		say "DATA could not move: the copy did not match ($(tail -n1 /run/mio/dd.log 2>/dev/null))"
 		return 0
@@ -155,7 +156,7 @@ grow_data() {
 		say "DATA could not move: $(tail -n1 /run/mio/sfdisk.log 2>/dev/null)"
 		return 0
 	fi
-	if [ -z "$(blkid -o value -s TYPE "$data" 2>/dev/null)" ]; then
+	if [ -z "$(blkid -p -o value -s TYPE "$data" 2>/dev/null)" ]; then
 		set_span "$dstart" $((dlast - dstart + 1)) || { say "DATA none (the moved partition is empty and the old one did not come back)"; exit 0; }
 		say "DATA could not move: the moved partition has no filesystem"
 	fi
