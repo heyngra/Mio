@@ -11,14 +11,13 @@ FS_TYPE_ROOT=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709
 
 mkdir -p "$MNT"
 
-uuid=$(sed -n 's/.*mio\.root=PARTUUID=\([^ ]*\).*/\1/p' /proc/cmdline | tr 'A-F' 'a-f')
-if [ -n "$uuid" ]; then
-	root=$(readlink -f "/dev/disk/by-partuuid/$uuid" 2>/dev/null)
-else
-	root=$(readlink -f /dev/disk/by-partlabel/root-a 2>/dev/null)
+root=
+if read -r name seq </run/mio/root 2>/dev/null && [ -n "$seq" ] \
+	&& grep -qx "DISKSEQ=$seq" "/sys/class/block/$name/uevent" 2>/dev/null; then
+	root="/dev/$name"
 fi
 if [ -z "$root" ] || [ ! -b "$root" ]; then
-	say "DATA none (no root-a partition, not booted from a stick)"
+	say "DATA none (the partition Mio started from is not known or not connected)"
 	exit 0
 fi
 disk="/dev/$(lsblk -no pkname "$root" | head -n1)"

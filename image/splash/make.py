@@ -86,6 +86,7 @@ plug = title_image(f"{out}/plug.png", "Plug the USB stick back in")
 FATAL = {
     "damaged": "The USB stick is damaged. Flash it again.",
     "missing": "The USB stick wasn't found. Plug it in and restart.",
+    "twin": "Another Mio stick is plugged in. Unplug it and restart.",
     "memory": "This computer doesn't have enough memory.",
     "failed": "Something went wrong while starting.",
 }

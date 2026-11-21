@@ -125,13 +125,8 @@ fn lock() -> Result<File> {
 impl Stick {
     pub fn find() -> Result<Self> {
         let booted = booted_root();
-        let anchor = match &booted {
-            Some(uuid) => by_uuid(uuid)
-                .with_context(|| format!("the Mio stick is not connected (no partition {uuid})"))?,
-            None => {
-                by_label("root-a").context("not booted from a Mio stick (no root-a partition)")?
-            }
-        };
+        let anchor = mio_util::block::boot_partition()
+            .context("the stick Mio started from is not connected; restart to update")?;
         let disk = disk_of(&anchor).context("the running system is not on a partition")?;
         let parts = gpt::names(
             &mut File::open(&disk).with_context(|| format!("cannot open {}", disk.display()))?,

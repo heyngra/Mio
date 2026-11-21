@@ -191,6 +191,22 @@ mio_broken()
 	mio_fatal damaged "$1"
 }
 
+mio_twins()
+{
+	t_n=0
+	for t_ev in /sys/class/block/*/uevent; do
+		grep -qx DEVTYPE=partition "$t_ev" 2>/dev/null || continue
+		if [ -n "$1" ]; then
+			t_dev=/dev/$(sed -n 's/^DEVNAME=//p' "$t_ev")
+			udevadm info -q property -n "$t_dev" 2>/dev/null | grep -qix "ID_PART_ENTRY_UUID=$1" || continue
+		else
+			grep -qx "PARTNAME=root-$slot" "$t_ev" 2>/dev/null || continue
+		fi
+		t_n=$((t_n + 1))
+	done
+	[ "$t_n" -gt 1 ]
+}
+
 mio_part()
 {
 	p_name=$(readlink -f "$dev")
@@ -274,9 +290,15 @@ mountroot()
 	mio_message find
 	mio_wait_stick "$dev" 8 || mio_fatal missing "mio: root partition $dev did not appear. Is the USB stick plugged in?"
 	mio_message find
+	udevadm settle --timeout=3 2>/dev/null
+	if mio_twins "${rootdev:+${rootdev##*/}}"; then
+		mio_fatal twin "mio: more than one disk has the partition $dev. Unplug the other Mio stick."
+	fi
+	dev=$(readlink -f "$dev")
 
 	work=/run/mio
 	mkdir -p "$work"
+	echo "${dev##*/} $(sed -n 's/^DISKSEQ=//p' "/sys/class/block/${dev##*/}/uevent")" >"$work/root"
 	mio_resume
 
 	bytes=$(mio_squashfs_size "$dev") || mio_fatal damaged "mio: $dev does not start with a squashfs image"
