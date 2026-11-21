@@ -271,6 +271,12 @@ pub(super) fn unique_dir_name(dev: &BlockDev, used: &HashSet<String>) -> String 
     candidate
 }
 
+pub(super) fn in_naming_order<T>(devs: &mut [(&BlockDev, T)]) {
+    devs.sort_by(|(a, _), (b, _)| {
+        (a.uuid.as_deref(), a.partuuid.as_deref()).cmp(&(b.uuid.as_deref(), b.partuuid.as_deref()))
+    });
+}
+
 pub(super) const MAPPER_DIR: &str = "/dev/mapper/";
 pub(super) const MAPPER_PREFIX: &str = "mio-bitlk-";
 
@@ -561,6 +567,30 @@ mod tests {
         assert_eq!(migrated_name(&d).as_deref(), Some("Anime"));
         d.label = None;
         assert_eq!(migrated_name(&d), None);
+    }
+
+    #[test]
+    fn cloned_drives_are_named_in_the_same_order_every_time() {
+        let mut a = dev("sdb1", Some("ntfs"), "sdb");
+        a.uuid = Some("01D9F00A5C3B1E20".into());
+        a.partuuid = Some("bbbb".into());
+        let mut b = a.clone();
+        b.name = "sdc1".into();
+        b.partuuid = Some("aaaa".into());
+        for order in [[&a, &b], [&b, &a]] {
+            let mut devs: Vec<(&BlockDev, ())> = order.iter().map(|d| (*d, ())).collect();
+            in_naming_order(&mut devs);
+            let mut used = HashSet::new();
+            let names: Vec<String> = devs
+                .iter()
+                .map(|(d, _)| {
+                    let name = unique_dir_name(d, &used);
+                    used.insert(name.to_lowercase());
+                    format!("{}={name}", d.partuuid.as_deref().unwrap_or(""))
+                })
+                .collect();
+            assert_eq!(names, ["aaaa=01D9F00A5C3B1E20", "bbbb=01D9F00A5C3B1E20-2"]);
+        }
     }
 
     #[test]

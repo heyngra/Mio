@@ -14,7 +14,7 @@ use super::dislocker::{self, Dislocker, Secret};
 use super::lsblk::{self, BlockDev};
 use super::select::{
     BootSector, MAPPER_DIR, MAPPER_PREFIX, MountSpec, backing_device, boot_sector, gone_mounts,
-    holds_windows, is_host_efi_partition, mapper_in,
+    holds_windows, in_naming_order, is_host_efi_partition, mapper_in,
     is_recovery_partition, locked_place, looped, mount_spec, open_failure,
     migrated_name, protectors, select_locked, select_mountable, unique_dir_name,
 };
@@ -403,6 +403,7 @@ pub(super) fn mount_all() -> Result<Vec<Place>> {
             .filter(|dev| read_boot_sector(&dev.path) == BootSector::Ntfs)
             .filter_map(|dev| Some((dev, mount_spec("ntfs")?))),
     );
+    in_naming_order(&mut mountable);
     places.extend(
         mountable
             .into_iter()
