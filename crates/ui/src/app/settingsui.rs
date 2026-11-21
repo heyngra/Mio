@@ -490,7 +490,7 @@ fn read_system_info(
     let space = stick.and_then(machine::space).filter(|s| s.total > 0);
     let saved = data.map(|d| machine::dir_size(d, ""));
     let other = space
-        .map(|s| s.total - s.free)
+        .map(|s| s.used)
         .zip(saved)
         .map_or(0, |(used, saved)| used.saturating_sub(saved));
     crate::settings::SystemInfo {

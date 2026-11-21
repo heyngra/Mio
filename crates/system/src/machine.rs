@@ -125,6 +125,7 @@ fn short_vendor(id: &str, name: Option<&str>) -> String {
 pub struct Space {
     pub free: u64,
     pub total: u64,
+    pub used: u64,
 }
 
 #[cfg(target_os = "linux")]
@@ -139,6 +140,7 @@ pub fn space(path: &Path) -> Option<Space> {
     Some(Space {
         free: s.f_bavail as u64 * block,
         total: s.f_blocks as u64 * block,
+        used: (s.f_blocks as u64).saturating_sub(s.f_bfree as u64) * block,
     })
 }
 
