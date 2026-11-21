@@ -298,6 +298,7 @@ pub struct SettingsView<'a> {
     pub gamepads: &'a [crate::bluetooth::GamepadRow],
     pub pads: &'a crate::bluetooth::PadsView,
     pub pad_page: Option<&'a PadPage>,
+    pub mal: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]

@@ -43,6 +43,7 @@ pub struct SettingsState {
     pub licences: bool,
     want: Option<Item>,
     switches: Vec<(usize, bool)>,
+    mal: bool,
 }
 
 #[cfg(test)]
@@ -134,6 +135,7 @@ mod tests {
             gamepads: &[],
             pads: &NO_PADS,
             pad_page: None,
+            mal: true,
         }
     }
 

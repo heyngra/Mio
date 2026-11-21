@@ -384,6 +384,7 @@ impl App {
             gamepads: &gamepads,
             pads: &pads,
             pad_page: pad_page.as_ref(),
+            mal: self.accounts.list.get(mio_accounts::Provider::Mal).is_some(),
         };
         let page = self.settings.page(&view);
         let key_stop = if self.settings.in_page {

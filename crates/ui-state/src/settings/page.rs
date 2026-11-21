@@ -387,6 +387,7 @@ impl SettingsState {
             licences: false,
             want: None,
             switches: Vec::new(),
+            mal: false,
         };
         state.lay_out();
         state.nav = ListNav::new(state.items.len());
@@ -499,6 +500,12 @@ impl SettingsState {
             ),
         )
         .into_iter()
+        .map(|(title, mut items)| {
+            if !self.mal {
+                items.retain(|item| *item != Item::MalAdult);
+            }
+            (title, items)
+        })
         .filter(|(_, items)| !items.is_empty())
         .collect()
     }
@@ -550,6 +557,7 @@ impl SettingsState {
             .then_some((view.bluetooth.paired.len(), view.bluetooth.found.len()));
         self.bt_missing = !view.bluetooth.firmware_missing.is_empty();
         self.dev = view.developer.then_some(view.dev_paired.len());
+        self.mal = view.mal;
         self.gamepads = view.gamepads.len();
         self.pads = (view.pads.paired.len(), view.pads.found.len());
         self.pads_scan = view.pads.scan;
