@@ -485,6 +485,7 @@ pub struct App {
     files: browse::files::FilesUi,
     choices: choiceui::Choices,
     developer: bool,
+    developer_pending: bool,
     updates: updateui::Updates,
     releases: releases::Releases,
     devlink: devlink::DevLink,

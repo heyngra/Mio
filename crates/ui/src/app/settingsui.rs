@@ -364,6 +364,7 @@ impl App {
                 .then_some(!self.net.off),
             pause_on_disconnect: self.sound.pause_on_disconnect(),
             developer: self.developer,
+            developer_pending: self.developer_pending,
             dev_paired: &dev_paired,
             remote_control: self.devlink.control,
             primary: &self.accounts_primary_name(),

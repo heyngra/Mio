@@ -284,6 +284,7 @@ pub struct SettingsView<'a> {
     pub wifi_radio: Option<bool>,
     pub pause_on_disconnect: bool,
     pub developer: bool,
+    pub developer_pending: bool,
     pub dev_paired: &'a [String],
     pub remote_control: bool,
     pub primary: &'a str,

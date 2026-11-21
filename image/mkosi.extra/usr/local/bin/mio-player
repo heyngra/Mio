@@ -83,6 +83,57 @@ run_until_quit() {
 	done
 }
 
+developer_units() {
+	systemctl start --no-block mio-logs.service mio-devd.service
+}
+
+ask_on_tty() {
+	tty=/dev/tty1
+	{
+		printf 'c'
+		printf 'Turn on developer mode?
+
+Pair code %s
+
+Y  Turn on    Any key  Keep off
+' "$1"
+	} >"$tty" 2>/dev/null
+	old=$(stty -g <"$tty" 2>/dev/null)
+	stty -icanon -echo <"$tty" 2>/dev/null
+	/usr/bin/mio-devd ask
+	[ -n "$old" ] && stty "$old" <"$tty" 2>/dev/null
+	printf 'c' >"$tty" 2>/dev/null
+}
+
+developer_mode() {
+	case "$(/usr/bin/mio-devd mode 2>/dev/null)" in
+	on)
+		say "DEVELOPER on"
+		developer_units
+		;;
+	pending)
+		code=$(/usr/bin/mio-devd code) || return 0
+		if [ "$splash" = 1 ]; then
+			plymouth display-message --text="dev$code" 2>/dev/null
+			key=$(/usr/bin/mio-devd ask)
+		else
+			key=$(ask_on_tty "$code")
+		fi
+		case "$key" in
+		y | Y)
+			/usr/bin/mio-devd on && developer_units
+			say "DEVELOPER turned on"
+			;;
+		*)
+			/usr/bin/mio-devd off
+			say "DEVELOPER kept off"
+			;;
+		esac
+		;;
+	esac
+}
+
+developer_mode
 message sound
 as_user /usr/bin/pipewire >"$RUN/pipewire.log" 2>&1 &
 as_user /usr/bin/wireplumber >"$RUN/wireplumber.log" 2>&1 &

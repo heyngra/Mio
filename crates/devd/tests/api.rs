@@ -8,7 +8,7 @@ use std::time::Duration;
 use mio_dev::http::Client;
 use mio_dev::pin::{Pin, fingerprint};
 use mio_dev::wire::{ToApp, ToDevd, line};
-use mio_dev::{from_hex, pair_code};
+use mio_dev::{from_hex, pair_proof};
 use mio_devd::{Config, Daemon};
 
 struct FakeApp {
@@ -42,6 +42,13 @@ impl FakeApp {
 }
 
 fn start(follow: Vec<(String, Vec<String>)>) -> (Daemon, PathBuf, tempfile::TempDir) {
+    start_trusting(follow, vec![unsafe { libc::geteuid() }])
+}
+
+fn start_trusting(
+    follow: Vec<(String, Vec<String>)>,
+    trusted: Vec<u32>,
+) -> (Daemon, PathBuf, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("devd.sock");
     let daemon = Daemon::start(Config {
@@ -91,6 +98,10 @@ fn start(follow: Vec<(String, Vec<String>)>) -> (Daemon, PathBuf, tempfile::Temp
             "touch".into(),
             dir.path().join("devd-restarted").display().to_string(),
         ],
+        trusted,
+        code_file: dir.path().join("code"),
+        pin_file: dir.path().join("pin"),
+        store: None,
     })
     .unwrap();
     std::fs::write(dir.path().join("wayland-1"), "").unwrap();
@@ -122,15 +133,13 @@ fn client(d: &Daemon, pin: std::sync::Arc<Pin>, token: Option<&str>) -> Client {
     }
 }
 
-fn pair_body(nonce: &str) -> Vec<u8> {
-    format!(r#"{{"name":"test pc","nonce":"{nonce}"}}"#).into_bytes()
+fn pair_body(nonce: &str, proof: &str) -> Vec<u8> {
+    format!(r#"{{"name":"test pc","nonce":"{nonce}","proof":"{proof}"}}"#).into_bytes()
 }
 
-#[test]
-fn pairs_after_confirming_and_then_needs_the_token() {
-    let (d, socket, _dir) = start(vec![]);
+fn new_app(socket: &PathBuf) -> (FakeApp, String) {
     let mut app = FakeApp::connect(
-        &socket,
+        socket,
         ToDevd::Hello {
             cert: None,
             key: None,
@@ -142,25 +151,28 @@ fn pairs_after_confirming_and_then_needs_the_token() {
         panic!("expected a new certificate");
     };
     let fp = fingerprint(&from_hex(&cert).unwrap());
+    (app, fp)
+}
+
+#[test]
+fn pairs_with_the_boot_code_and_then_needs_the_token() {
+    let (d, socket, dir) = start(vec![]);
+    std::fs::write(dir.path().join("code"), "123456
+").unwrap();
+    let (mut app, fp) = new_app(&socket);
 
     let nonce = "ab".repeat(16);
     let pin = Pin::any();
-    let c = client(&d, pin.clone(), None);
-    let body = pair_body(&nonce);
-    let pairing =
-        std::thread::spawn(move || c.send("POST", "/pair", &body).unwrap().json().unwrap());
-    let ToApp::AskPair { id, name, code } = app.next() else {
-        panic!("expected a pairing question");
-    };
-    assert!(name.starts_with("test pc ("));
-    assert_eq!(code, pair_code(&fp, &nonce));
-    app.send(&ToDevd::Answer { id, ok: true });
-    let reply = pairing.join().unwrap();
+    let reply = client(&d, pin.clone(), None)
+        .send("POST", "/pair", &pair_body(&nonce, &pair_proof("123456", &fp, &nonce)))
+        .unwrap()
+        .json()
+        .unwrap();
     assert_eq!(pin.seen().unwrap(), fp);
     assert_eq!(reply["fingerprint"], fp.as_str());
     let token = reply["token"].as_str().unwrap().to_owned();
     let ToApp::AddPairing { pairing } = app.next() else {
-        panic!("expected the pairing to be saved");
+        panic!("expected the pairing to be shown");
     };
     assert_eq!(pairing.name, "test pc");
 
@@ -173,7 +185,8 @@ fn pairs_after_confirming_and_then_needs_the_token() {
     let logs = client(&d, Pin::only(vec![fp.clone()]), Some(&token))
         .send("GET", "/logs", b"")
         .unwrap();
-    assert_eq!(logs.bytes().unwrap(), b"the dump\n");
+    assert_eq!(logs.bytes().unwrap(), b"the dump
+");
 
     let wrong = client(&d, Pin::only(vec![fp.clone()]), Some("nope"))
         .send("GET", "/ping", b"")
@@ -195,66 +208,62 @@ fn pairs_after_confirming_and_then_needs_the_token() {
             .status
             == 401
     });
-    let forgotten = client(&d, Pin::only(vec![fp]), Some(&token))
-        .send("GET", "/ping", b"")
-        .unwrap();
-    assert_eq!(forgotten.response.status, 401);
 }
 
 #[test]
-fn a_decline_starts_a_cooldown() {
-    let (d, socket, _dir) = start(vec![]);
-    let mut app = FakeApp::connect(
-        &socket,
-        ToDevd::Hello {
-            cert: None,
-            key: None,
-            paired: vec![],
-            control: false,
-        },
-    );
-    let ToApp::SaveCert { .. } = app.next() else {
-        panic!("expected a new certificate");
-    };
-    let c = client(&d, Pin::any(), None);
-    let body = pair_body(&"cd".repeat(16));
-    let first = std::thread::spawn(move || c.send("POST", "/pair", &body).unwrap().response.status);
-    let ToApp::AskPair { id, .. } = app.next() else {
-        panic!("expected a pairing question");
-    };
-    app.send(&ToDevd::Answer { id, ok: false });
-    assert_eq!(first.join().unwrap(), 403);
+fn a_wrong_code_starts_a_cooldown() {
+    let (d, socket, dir) = start(vec![]);
+    std::fs::write(dir.path().join("code"), "123456").unwrap();
+    let (_app, fp) = new_app(&socket);
+    let nonce = "cd".repeat(16);
+    let first = client(&d, Pin::any(), None)
+        .send("POST", "/pair", &pair_body(&nonce, &pair_proof("654321", &fp, &nonce)))
+        .unwrap();
+    assert_eq!(first.response.status, 403);
     let again = client(&d, Pin::any(), None)
-        .send("POST", "/pair", &pair_body(&"cd".repeat(16)))
+        .send("POST", "/pair", &pair_body(&nonce, &pair_proof("123456", &fp, &nonce)))
         .unwrap();
     assert_eq!(again.response.status, 429);
 }
 
 #[test]
-fn an_unanswered_request_expires_and_is_withdrawn() {
+fn pairing_needs_a_code_from_this_boot() {
     let (d, socket, _dir) = start(vec![]);
+    let (_app, fp) = new_app(&socket);
+    let nonce = "ef".repeat(16);
+    let status = client(&d, Pin::any(), None)
+        .send("POST", "/pair", &pair_body(&nonce, &pair_proof("", &fp, &nonce)))
+        .unwrap()
+        .response
+        .status;
+    assert_eq!(status, 403);
+}
+
+#[test]
+fn an_untrusted_app_cannot_hand_devd_pairings() {
+    let (d, socket, _dir) = start_trusting(vec![], vec![]);
+    let token = "secret";
     let mut app = FakeApp::connect(
         &socket,
         ToDevd::Hello {
             cert: None,
             key: None,
-            paired: vec![],
-            control: false,
+            paired: vec![mio_dev::wire::Pairing {
+                id: "1".into(),
+                name: "pc".into(),
+                hash: mio_dev::token_hash(token),
+                added: 0,
+            }],
+            control: true,
         },
     );
-    let ToApp::SaveCert { .. } = app.next() else {
-        panic!("expected a new certificate");
-    };
-    let status = client(&d, Pin::any(), None)
-        .send("POST", "/pair", &pair_body(&"ef".repeat(16)))
+    assert_eq!(app.next(), ToApp::Pairings { paired: vec![] });
+    let status = client(&d, Pin::any(), Some(token))
+        .send("GET", "/ping", b"")
         .unwrap()
         .response
         .status;
-    assert_eq!(status, 408);
-    let ToApp::AskPair { id, .. } = app.next() else {
-        panic!("expected a pairing question");
-    };
-    assert_eq!(app.next(), ToApp::Cancel { id });
+    assert_eq!(status, 401);
 }
 
 #[test]

@@ -41,16 +41,14 @@ pub enum ToApp {
         cert: String,
         key: String,
     },
-    AskPair {
-        id: u64,
-        name: String,
-        code: String,
-    },
     Cancel {
         id: u64,
     },
     AddPairing {
         pairing: Pairing,
+    },
+    Pairings {
+        paired: Vec<Pairing>,
     },
     AskControl {
         id: u64,
@@ -80,14 +78,14 @@ mod tests {
 
     #[test]
     fn messages_round_trip_as_lines() {
-        let m = ToApp::AskPair {
+        let m = ToApp::AskControl {
             id: 3,
             name: "pc".into(),
             code: "012345".into(),
         };
         let l = line(&m);
         assert!(l.ends_with('\n'));
-        assert!(l.contains(r#""t":"ask_pair""#));
+        assert!(l.contains(r#""t":"ask_control""#));
         assert_eq!(serde_json::from_str::<ToApp>(l.trim()).unwrap(), m);
         let h: ToDevd =
             serde_json::from_str(r#"{"t":"hello","cert":null,"key":null,"paired":[]}"#).unwrap();

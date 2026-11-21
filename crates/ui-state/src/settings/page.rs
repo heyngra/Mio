@@ -939,10 +939,12 @@ impl SettingsState {
                 title: "Developer mode".into(),
                 sub: if view.developer {
                     "mio.local:7878".into()
+                } else if view.developer_pending {
+                    "On after restart".into()
                 } else {
                     String::new()
                 },
-                switch: Some(view.developer),
+                switch: Some(view.developer || view.developer_pending),
                 ..row
             },
             Item::DevControl => PageRow {

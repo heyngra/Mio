@@ -123,6 +123,7 @@ mod tests {
             wifi_radio: None,
             pause_on_disconnect: true,
             developer: false,
+            developer_pending: false,
             dev_paired: &[],
             remote_control: false,
             primary: "AniList",

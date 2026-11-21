@@ -8,6 +8,8 @@ publish.workspace = true
 [dependencies]
 mio-dev.workspace = true
 mio-util.workspace = true
+mio-store.workspace = true
+mio-helper.workspace = true
 anyhow.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true

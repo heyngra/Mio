@@ -96,21 +96,36 @@ pill_h = 32 * S
 pad = 10 * S
 gap = 8 * S
 spread = 24 * S
-parts = [("Any key", "Restart"), ("D", "Details")]
-sizes = [
-    (max(key_bold.getbbox(k)[2] + 2 * pad, pill_h), key_font.getbbox(label)[2]) for k, label in parts
-]
-total = sum(p + gap + t for p, t in sizes) + spread * (len(parts) - 1)
-keys = Image.new("RGBA", (total, pill_h), (0, 0, 0, 0))
-draw = ImageDraw.Draw(keys)
-x = 0
-for (k, label), (pill, text_w) in zip(parts, sizes):
-    draw.rounded_rectangle((x, 0, x + pill - 1, pill_h - 1), 8 * S, fill=(255, 255, 255, 0x1a))
-    draw.text((x + pill / 2, pill_h / 2), k, font=key_bold, fill=TEXT + (255,), anchor="mm")
-    x += pill + gap
-    draw.text((x, pill_h / 2), label, font=key_font, fill=DIM + (255,), anchor="lm")
-    x += text_w + spread
-keys.save(f"{out}/keys.png")
+
+
+def keys_image(path, parts):
+    sizes = [
+        (max(key_bold.getbbox(k)[2] + 2 * pad, pill_h), key_font.getbbox(label)[2]) for k, label in parts
+    ]
+    total = sum(p + gap + t for p, t in sizes) + spread * (len(parts) - 1)
+    img = Image.new("RGBA", (total, pill_h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    x = 0
+    for (k, label), (pill, text_w) in zip(parts, sizes):
+        draw.rounded_rectangle((x, 0, x + pill - 1, pill_h - 1), 8 * S, fill=(255, 255, 255, 0x1a))
+        draw.text((x + pill / 2, pill_h / 2), k, font=key_bold, fill=TEXT + (255,), anchor="mm")
+        x += pill + gap
+        draw.text((x, pill_h / 2), label, font=key_font, fill=DIM + (255,), anchor="lm")
+        x += text_w + spread
+    img.save(path)
+    return img
+
+
+keys = keys_image(f"{out}/keys.png", [("Any key", "Restart"), ("D", "Details")])
+developer = title_image(f"{out}/dev.png", "Turn on developer mode?", "Pair code")
+dev_keys = keys_image(f"{out}/dev-keys.png", [("Y", "Turn on"), ("Any key", "Keep off")])
+code_h = 40 * S
+code_font = ImageFont.truetype(f"{fonts}/Inter-Bold.ttf", 32 * S)
+code_cell = max(code_font.getbbox(str(n))[2] for n in range(10)) + 2 * S
+for n in range(10):
+    img = Image.new("RGBA", (code_cell, code_h), (0, 0, 0, 0))
+    ImageDraw.Draw(img).text((code_cell / 2, code_h / 2), str(n), font=code_font, fill=ACCENT + (255,), anchor="mm")
+    img.save(f"{out}/code-{n}.png")
 
 if not preview:
     sys.exit(0)

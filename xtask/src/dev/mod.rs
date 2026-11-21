@@ -148,7 +148,8 @@ pub(crate) fn dispatch(ctx: &Ctx, words: &[&str]) -> Result<(), String> {
     let rest = rest.as_slice();
     let host = ctx.host.clone();
     match rest {
-        ["pair"] => pair(host),
+        ["pair"] => pair(host, None),
+        ["pair", code] => pair(host, Some(code.to_string())),
         ["ping"] => ping(host),
         ["logs", opts @ ..] => logs(ctx, opts),
         ["shot", opts @ ..] => shot(host, opts),
@@ -235,7 +236,7 @@ pub(crate) fn dispatch(ctx: &Ctx, words: &[&str]) -> Result<(), String> {
     }
 }
 
-fn pair(host: Option<String>) -> Result<(), String> {
+fn pair(host: Option<String>, code: Option<String>) -> Result<(), String> {
     let host = host
         .or_else(|| Some(default_host(&load())).filter(|h| !h.is_empty()))
         .unwrap_or_else(|| "mio.local".into());
@@ -246,20 +247,51 @@ fn pair(host: Option<String>) -> Result<(), String> {
         timeout: Some(Duration::from_secs(90)),
         command: String::new(),
     };
-    let (tls, fp) = client.connect().map_err(|e| io_error(&host, e))?;
-    let nonce = mio_util::random::random_hex(16)?;
-    println!(
-        "dev: confirm on the machine, the code is {}",
-        mio_dev::pair_code(&fp, &nonce)
-    );
     let name = std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
         .or_else(|_| fs::read_to_string("/etc/hostname").map(|h| h.trim().to_owned()))
         .unwrap_or_else(|_| "PC".into());
-    let body = serde_json::json!({ "name": name, "nonce": nonce }).to_string();
-    let reply = client
-        .request(tls, &fp, "POST", "/pair", body.as_bytes())
-        .map_err(|e| io_error(&host, e))?;
+    let (tls, fp) = client.connect().map_err(|e| io_error(&host, e))?;
+    let nonce = mio_util::random::random_hex(16)?;
+    let (reply, fp) = match code {
+        Some(code) => {
+            let proof = mio_dev::pair_proof(&boot_code(&code)?, &fp, &nonce);
+            let body = serde_json::json!({ "name": name, "nonce": nonce, "proof": proof });
+            let reply = client
+                .request(tls, &fp, "POST", "/pair", body.to_string().as_bytes())
+                .map_err(|e| io_error(&host, e))?;
+            (reply, fp)
+        }
+        None => {
+            println!(
+                "dev: if the machine asks to confirm, the code is {}",
+                mio_dev::pair_code(&fp, &nonce)
+            );
+            let body = serde_json::json!({ "name": name, "nonce": nonce }).to_string();
+            let reply = client
+                .request(tls, &fp, "POST", "/pair", body.as_bytes())
+                .map_err(|e| io_error(&host, e))?;
+            if reply.response.status != 400 {
+                (reply, fp)
+            } else {
+                print!("dev: the pair code on the machine's screen: ");
+                std::io::Write::flush(&mut std::io::stdout()).map_err(|e| e.to_string())?;
+                let mut line = String::new();
+                std::io::stdin()
+                    .read_line(&mut line)
+                    .map_err(|e| e.to_string())?;
+                let code = boot_code(&line)?;
+                let (tls, fp) = client.connect().map_err(|e| io_error(&host, e))?;
+                let nonce = mio_util::random::random_hex(16)?;
+                let proof = mio_dev::pair_proof(&code, &fp, &nonce);
+                let body = serde_json::json!({ "name": name, "nonce": nonce, "proof": proof });
+                let reply = client
+                    .request(tls, &fp, "POST", "/pair", body.to_string().as_bytes())
+                    .map_err(|e| io_error(&host, e))?;
+                (reply, fp)
+            }
+        }
+    };
     if reply.response.status != 200 {
         return Err(error_of(reply));
     }
@@ -271,6 +303,15 @@ fn pair(host: Option<String>) -> Result<(), String> {
     remember(&fp, Some(token.to_owned()), &host)?;
     println!("dev: paired with {host} ({})", &fp[..16]);
     Ok(())
+}
+
+fn boot_code(text: &str) -> Result<String, String> {
+    let code: String = text.chars().filter(char::is_ascii_digit).collect();
+    if code.len() == 6 {
+        Ok(code)
+    } else {
+        Err("the pair code has 6 digits".into())
+    }
 }
 
 fn ping(host: Option<String>) -> Result<(), String> {

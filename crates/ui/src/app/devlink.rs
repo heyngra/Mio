@@ -176,30 +176,17 @@ impl App {
                     .and_then(|()| self.store.set_setting(KEY, &key));
                 self.persisted("the certificate", result);
             }
-            ToApp::AskPair { id, name, code } => {
-                self.overlays.close_modal(ASK);
-                self.overlays.push_modal(
-                    Modal::new(
-                        Kind::Info,
-                        "code",
-                        "Pair with this PC?",
-                        "Cancel",
-                        Some(Action::DeclinePair),
-                    )
-                    .secondary("Pair", Some(Action::AcceptPair))
-                    .secondary_icon("link")
-                    .body(format!("{name}\nCode {code}"))
-                    .key(ASK),
-                );
-                self.devlink.ask = Some(id);
-                self.sync_overlays();
-            }
             ToApp::Cancel { id } => {
                 if self.devlink.ask == Some(id) {
                     self.devlink.ask = None;
                     self.overlays.close_modal(ASK);
                     self.sync_overlays();
                 }
+            }
+            ToApp::Pairings { paired } => {
+                self.devlink.paired = paired;
+                self.save_pairings();
+                self.refresh_settings();
             }
             ToApp::AddPairing { pairing } => {
                 self.devlink.paired.retain(|p| p.id != pairing.id);

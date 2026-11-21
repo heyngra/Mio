@@ -12,6 +12,7 @@ use crate::wifi;
 pub const POWER: &str = "system.power";
 pub const INHIBIT: &str = "system.inhibit";
 pub const DEVELOPER: &str = "system.developer";
+pub const DEVELOPER_MODE: &str = "system.developer_mode";
 pub const WIFI_SAVE: &str = "wifi.save";
 pub const WIFI_FORGET: &str = "wifi.forget";
 pub const WIFI_SAVE_EAP: &str = "wifi.save_eap";
@@ -109,8 +110,9 @@ pub fn serve(op: &str, args: Value, ctx: &mut mio_helper::Ctx) -> Option<Result<
             mio_helper::reply(())
         }),
         DEVELOPER => mio_helper::args(args)
-            .map(|on: bool| crate::developer_services_here(on))
+            .and_then(crate::developer_request_here)
             .and_then(mio_helper::reply),
+        DEVELOPER_MODE => mio_helper::reply(mio_store::devmode::mode_here()),
         WIFI_SAVE => mio_helper::args(args).and_then(|p: WifiProfile| {
             valid_profile(&p)?;
             wifi::save_profile_here(&p.ssid, &p.passphrase, p.hidden, p.only_missing)?;

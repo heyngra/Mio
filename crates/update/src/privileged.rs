@@ -106,32 +106,37 @@ fn remembered() -> Option<Manifest> {
 }
 
 fn developer_mode_on() -> bool {
-    std::process::Command::new("systemctl")
-        .args(["is-active", "--quiet", "mio-devd.service"])
-        .status()
-        .is_ok_and(|s| s.success())
+    mio_store::devmode::mode_here() == mio_store::devmode::Mode::On
 }
 
-fn fetched(source: &Source) -> Result<Manifest> {
+fn pin_allowed(pin: &str, peer: u32) -> bool {
+    developer_mode_on()
+        && (peer == 0 || mio_store::devmode::pinned_by_devd(pin, mio_util::time::unix_now().max(0) as u64))
+}
+
+fn fetched(source: &Source, peer: u32) -> Result<Manifest> {
     match &source.pin {
-        Some(pin) if developer_mode_on() => crate::fetch_manifest(&source.base, Some(pin)),
+        Some(pin) if pin_allowed(pin, peer) => crate::fetch_manifest(&source.base, Some(pin)),
         Some(_) => bail!("an update sent from a PC needs developer mode"),
         None => crate::fetch_signed_manifest(&source.base, developer_mode_on()),
     }
 }
 
-pub(crate) fn trusted(source: &Source) -> Result<()> {
-    if fetched(source)? != source.manifest {
+pub(crate) fn trusted(source: &Source, peer: u32) -> Result<()> {
+    if fetched(source, peer)? != source.manifest {
         bail!("the update is not the one the release offers");
     }
     Ok(())
 }
 
 fn trusted_for_arming(source: &Source) -> Result<()> {
+    if source.pin.is_some() {
+        bail!("a staged update comes from a release");
+    }
     if remembered().as_ref() == Some(&source.manifest) {
         return Ok(());
     }
-    trusted(source)
+    trusted(source, 0)
 }
 
 fn backup_here(mount: &Path) -> Result<(), (bool, String)> {
@@ -139,6 +144,7 @@ fn backup_here(mount: &Path) -> Result<(), (bool, String)> {
 }
 
 pub fn serve(op: &str, args: Value, ctx: &mut mio_helper::Ctx) -> Option<Result<Value>> {
+    let peer = ctx.peer;
     let ctx = std::cell::RefCell::new(ctx);
     let stop = ctx.borrow().stop();
     let mut progress = |p: Progress| {
@@ -159,7 +165,7 @@ pub fn serve(op: &str, args: Value, ctx: &mut mio_helper::Ctx) -> Option<Result<
             if s.source.pin.is_some() {
                 bail!("a staged update comes from a release");
             }
-            trusted(&s.source)?;
+            trusted(&s.source, peer)?;
             remember(&s.source.manifest);
             let mut ctl = Control {
                 progress: &mut progress,
@@ -176,7 +182,10 @@ pub fn serve(op: &str, args: Value, ctx: &mut mio_helper::Ctx) -> Option<Result<
             mio_helper::reply(())
         }),
         INSTALL => mio_helper::args::<Source>(args).and_then(|s| {
-            trusted(&s)?;
+            trusted(&s, peer)?;
+            if s.pin.is_some() {
+                let _ = std::fs::remove_file(mio_store::devmode::PIN);
+            }
             crate::install_on_stick_here(&s.base, &s.manifest, &mut progress)
                 .and_then(mio_helper::reply)
         }),

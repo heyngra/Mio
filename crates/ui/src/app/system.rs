@@ -98,7 +98,7 @@ impl NetUi {
 
 impl App {
     pub(super) fn toggle_developer_mode(&mut self) {
-        if self.developer {
+        if self.developer || self.developer_pending {
             self.set_developer_mode(false);
             return;
         }
@@ -119,24 +119,38 @@ impl App {
     }
 
     pub(super) fn set_developer_mode(&mut self, on: bool) {
-        if self.developer == on {
+        if on == (self.developer || self.developer_pending) {
             return;
         }
-        self.developer = on;
-        self.persisted(
-            "developer mode",
-            self.store.set_flag(DEVELOPER, self.developer),
-        );
-        if !self.developer {
-            self.set_control(false, false);
+        if on {
+            self.developer_pending = true;
+            self.refresh_developer_row();
+        } else {
+            self.developer_mode_is(mio_system::DeveloperMode::Off);
         }
-        developer_services(self.developer);
-        self.player
-            .set_log_level(if self.developer { "v" } else { "warn" });
-        if !self.developer {
-            self.drop_update_request();
+        developer_services(on);
+    }
+
+    pub(super) fn developer_mode_is(&mut self, mode: mio_system::DeveloperMode) {
+        let on = mode == mio_system::DeveloperMode::On;
+        self.developer_pending = mode == mio_system::DeveloperMode::Pending;
+        let wanted = on || self.developer_pending;
+        if self.store.flag(DEVELOPER, false) != wanted {
+            self.persisted("developer mode", self.store.set_flag(DEVELOPER, wanted));
         }
-        self.dev_link(self.developer);
+        if self.developer != on {
+            self.developer = on;
+            if !on {
+                self.set_control(false, false);
+                self.drop_update_request();
+            }
+            self.player.set_log_level(if on { "v" } else { "warn" });
+            self.dev_link(on);
+        }
+        self.refresh_developer_row();
+    }
+
+    fn refresh_developer_row(&mut self) {
         if self.screen == Screen::Settings {
             self.sync_settings();
         }
@@ -158,16 +172,12 @@ impl App {
         self.init_sound();
         self.init_bluetooth();
         self.load_pairings();
-        self.developer = self
-            .store
-            .setting(DEVELOPER)
-            .ok()
-            .flatten()
-            .is_some_and(|v| v == "on");
-        if self.developer {
-            developer_services(true);
-            self.player.set_log_level("v");
-            self.dev_link(true);
+        let wanted = self.store.flag(DEVELOPER, false);
+        if cfg!(target_os = "linux") {
+            std::thread::spawn(move || {
+                let mode = mio_system::developer_at_start(wanted);
+                post(move |app| app.developer_mode_is(mode));
+            });
         }
         if let Err(e) = mio_system::keys::watch(
             |key, source| {
@@ -1238,7 +1248,10 @@ fn developer_services(on: bool) {
     if !cfg!(target_os = "linux") {
         return;
     }
-    std::thread::spawn(move || mio_system::developer_services(on));
+    std::thread::spawn(move || {
+        let mode = mio_system::developer_services(on);
+        post(move |app| app.developer_mode_is(mode));
+    });
 }
 
 #[cfg(test)]

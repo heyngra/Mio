@@ -173,7 +173,7 @@ impl Ctx {
 pub type Handler = dyn Fn(&str, Value, &mut Ctx) -> Result<Value> + Send + Sync;
 
 #[cfg(target_os = "linux")]
-fn peer_uid(stream: &UnixStream) -> Option<u32> {
+pub fn peer_uid(stream: &UnixStream) -> Option<u32> {
     use std::os::fd::AsRawFd;
     let mut cred = libc::ucred {
         pid: 0,
@@ -194,7 +194,7 @@ fn peer_uid(stream: &UnixStream) -> Option<u32> {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn peer_uid(_stream: &UnixStream) -> Option<u32> {
+pub fn peer_uid(_stream: &UnixStream) -> Option<u32> {
     Some(0)
 }
 

@@ -34,8 +34,8 @@ const fn steer(usage: &'static str, what: &'static str) -> Command {
 
 pub const COMMANDS: &[Command] = &[
     read(
-        "pair",
-        "pair this PC with the machine (confirm the code on its screen)",
+        "pair [CODE]",
+        "pair this PC with the code shown at boot when developer mode turned on",
     ),
     read("ping", "check the connection and the pairing"),
     read("machines", "list the machines this PC is paired with"),

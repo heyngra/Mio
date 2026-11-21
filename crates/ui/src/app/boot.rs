@@ -204,6 +204,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         toolbar_at: None,
         notice: String::new(),
         developer: false,
+        developer_pending: false,
         updates: Default::default(),
         releases: Default::default(),
         devlink: Default::default(),

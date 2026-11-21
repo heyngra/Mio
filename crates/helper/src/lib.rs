@@ -9,7 +9,7 @@ use serde_json::Value;
 #[cfg(unix)]
 mod unix;
 #[cfg(unix)]
-pub use unix::{Ctx, Handler, Held, serve};
+pub use unix::{Ctx, Handler, Held, peer_uid, serve};
 
 pub const SOCKET: &str = "/run/mio/helper.sock";
 pub const ENV: &str = "MIO_HELPER";

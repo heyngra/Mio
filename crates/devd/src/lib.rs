@@ -17,7 +17,8 @@ use anyhow::{Context, Result};
 use mio_dev::http::{Request, respond, respond_error, respond_json, stream_head};
 use mio_dev::pin::{fingerprint, server_config};
 use mio_dev::wire::{Pairing, ToApp, ToDevd, line};
-use mio_dev::{from_hex, pair_code, to_hex, token_hash};
+use mio_dev::{from_hex, pair_code, pair_proof, to_hex, token_hash};
+use mio_store::devmode::DevStore;
 use mio_util::random::random_hex;
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use serde::Deserialize;
@@ -25,6 +26,7 @@ use serde::Deserialize;
 pub const COOLDOWN_MIN: Duration = Duration::from_secs(60);
 pub const COOLDOWN_MAX: Duration = Duration::from_secs(3600);
 
+pub mod ask;
 mod crash;
 mod events;
 mod fault;
@@ -63,6 +65,10 @@ pub struct Config {
     pub stick_dir: PathBuf,
     pub devd_bin: PathBuf,
     pub restart_devd: Vec<String>,
+    pub trusted: Vec<u32>,
+    pub code_file: PathBuf,
+    pub pin_file: PathBuf,
+    pub store: Option<PathBuf>,
 }
 
 fn strings(parts: &[&str]) -> Vec<String> {
@@ -119,6 +125,10 @@ impl Default for Config {
             stick_dir: PathBuf::from("/run/mio/stick"),
             devd_bin: PathBuf::from("/usr/bin/mio-devd"),
             restart_devd: strings(&["systemctl", "restart", "mio-devd"]),
+            trusted: vec![0],
+            code_file: PathBuf::from(mio_store::devmode::CODE),
+            pin_file: PathBuf::from(mio_store::devmode::PIN),
+            store: Some(PathBuf::from(mio_store::devmode::STICK)),
         }
     }
 }
@@ -162,9 +172,11 @@ struct State {
     command: (String, f64, f64),
 }
 
-enum Ask {
-    Pair,
-    Control,
+#[derive(Default, serde::Serialize, Deserialize)]
+struct Saved {
+    cert: String,
+    key: String,
+    paired: Vec<Pairing>,
 }
 
 #[derive(Clone)]
@@ -173,6 +185,7 @@ pub struct Daemon {
     input: Arc<Mutex<Option<uinput::Devices>>>,
     log: Arc<logindex::LogIndex>,
     config: Arc<Config>,
+    store: Arc<Option<DevStore>>,
     pub addr: SocketAddr,
 }
 
@@ -231,8 +244,10 @@ impl Daemon {
             input: Arc::default(),
             log: logindex::LogIndex::new(config.app_log.clone()),
             addr: tcp.local_addr()?,
+            store: Arc::new(config.store.as_deref().and_then(DevStore::open_in)),
             config: Arc::new(config),
         };
+        daemon.load_saved();
         daemon.clear_leftover_faults();
         let d = daemon.clone();
         std::thread::spawn(move || {
@@ -259,6 +274,61 @@ impl Daemon {
         Ok(daemon)
     }
 
+    fn load_saved(&self) {
+        let Some(store) = &*self.store else {
+            return;
+        };
+        let Ok(saved) = serde_json::from_value::<Saved>(store.load().devd) else {
+            return;
+        };
+        let mut st = self.state.lock().unwrap();
+        match load_tls(&saved.cert, &saved.key) {
+            Ok((tls, fp)) => {
+                st.tls = Some(tls);
+                st.fingerprint = fp;
+            }
+            Err(e) => eprintln!("devd: the saved certificate is unusable: {e:#}"),
+        }
+        st.paired = saved.paired;
+    }
+
+    fn save(&self, cert: Option<(String, String)>) {
+        let Some(store) = &*self.store else {
+            return;
+        };
+        let mut state = store.load();
+        let mut saved = serde_json::from_value::<Saved>(state.devd.clone()).unwrap_or_default();
+        if let Some((cert, key)) = cert {
+            saved.cert = cert;
+            saved.key = key;
+        }
+        saved.paired = self.state.lock().unwrap().paired.clone();
+        state.devd = serde_json::to_value(&saved).unwrap_or_default();
+        if let Err(e) = store.save(&state) {
+            eprintln!("devd: cannot save the pairings: {e:#}");
+        }
+    }
+
+    fn ensure_tls(&self) -> Result<()> {
+        if self.state.lock().unwrap().tls.is_some() {
+            return Ok(());
+        }
+        let (cert, key) = generate_cert()?;
+        let (tls, fp) = load_tls(&cert, &key)?;
+        {
+            let mut st = self.state.lock().unwrap();
+            st.tls = Some(tls);
+            st.fingerprint = fp;
+        }
+        self.save(Some((cert, key)));
+        Ok(())
+    }
+
+    fn send_pairings(&self) {
+        let paired = self.state.lock().unwrap().paired.clone();
+        self.send_app(&ToApp::Pairings { paired });
+    }
+
     fn send_app(&self, message: &ToApp) -> bool {
         let mut st = self.state.lock().unwrap();
         let Some((_, writer)) = &mut st.app else {
@@ -276,6 +346,8 @@ impl Daemon {
             return;
         };
         let _ = writer.set_write_timeout(Some(std::time::Duration::from_secs(2)));
+        let trusted =
+            mio_helper::peer_uid(&stream).is_some_and(|uid| self.config.trusted.contains(&uid));
         let id = {
             let mut st = self.state.lock().unwrap();
             st.next += 1;
@@ -286,7 +358,7 @@ impl Daemon {
             let Ok(text) = text else { break };
             match serde_json::from_str::<ToDevd>(&text) {
                 Ok(message) => {
-                    if let Err(e) = self.on_app(message) {
+                    if let Err(e) = self.on_app(message, trusted) {
                         eprintln!("devd: {e:#}");
                     }
                 }
@@ -306,8 +378,24 @@ impl Daemon {
         }
     }
 
-    fn on_app(&self, message: ToDevd) -> Result<()> {
+    fn on_app(&self, message: ToDevd, trusted: bool) -> Result<()> {
         match message {
+            ToDevd::Hello { control, .. } if !trusted => {
+                self.ensure_tls()?;
+                let mut st = self.state.lock().unwrap();
+                st.control = control;
+                st.expect_exit = None;
+                drop(st);
+                self.send_pairings();
+            }
+            ToDevd::Paired { paired } if !trusted => {
+                self.state
+                    .lock()
+                    .unwrap()
+                    .paired
+                    .retain(|p| paired.iter().any(|kept| kept.id == p.id));
+                self.save(None);
+            }
             ToDevd::Hello {
                 cert,
                 key,
@@ -443,6 +531,8 @@ impl Daemon {
         struct Body {
             name: String,
             nonce: String,
+            #[serde(default)]
+            proof: String,
         }
         let body = match req.body(r, 4096) {
             Ok(b) => b,
@@ -450,31 +540,51 @@ impl Daemon {
         };
         let w = r.get_mut();
         let Ok(body) = serde_json::from_slice::<Body>(&body) else {
-            return respond_error(w, 400, "expected {name, nonce}");
+            return respond_error(w, 400, "expected {name, nonce, proof}");
         };
         if !(32..=128).contains(&body.nonce.len()) || from_hex(&body.nonce).is_none() {
             return respond_error(w, 400, "the nonce must be 32 to 128 hex digits");
         }
-        let name = clean_name(&body.name);
-        if let Err((code, message)) =
-            self.confirm(&body.nonce, format!("{name} ({peer})"), Ask::Pair)
-        {
-            return respond_error(w, code, &message);
-        }
+        let Some(code) = mio_store::devmode::read_root_file(&self.config.code_file)
+            .map(|c| String::from_utf8_lossy(&c).trim().to_owned())
+            .filter(|c| !c.is_empty())
+        else {
+            return respond_error(
+                w,
+                403,
+                "no pair code this boot: turn developer mode off and on, restart and use the code on the screen",
+            );
+        };
+        let fp = {
+            let mut st = self.state.lock().unwrap();
+            if let Some(wait) = st.cooldown.wait(Instant::now()) {
+                return respond_error(
+                    w,
+                    429,
+                    &format!("wrong code recently, try again in {} s", wait.as_secs() + 1),
+                );
+            }
+            let expected = pair_proof(&code, &st.fingerprint, &body.nonce);
+            if !same(expected.as_bytes(), body.proof.as_bytes()) {
+                st.cooldown.failed(Instant::now());
+                drop(st);
+                eprintln!("devd: a pairing from {peer} had the wrong code");
+                return respond_error(w, 403, "wrong pair code");
+            }
+            st.cooldown.reset();
+            st.fingerprint.clone()
+        };
         let (Ok(token), Ok(pid)) = (random_hex(32), random_hex(4)) else {
             return respond_error(w, 503, "no randomness");
         };
         let pairing = Pairing {
             id: pid.clone(),
-            name,
+            name: clean_name(&body.name),
             hash: token_hash(&token),
             added: now_secs(),
         };
-        let fp = {
-            let mut st = self.state.lock().unwrap();
-            st.paired.push(pairing.clone());
-            st.fingerprint.clone()
-        };
+        self.state.lock().unwrap().paired.push(pairing.clone());
+        self.save(None);
         self.send_app(&ToApp::AddPairing { pairing });
         respond_json(
             w,
@@ -483,7 +593,7 @@ impl Daemon {
         )
     }
 
-    fn confirm(&self, nonce: &str, label: String, ask: Ask) -> Result<(), (u16, String)> {
+    fn confirm(&self, nonce: &str, label: String) -> Result<(), (u16, String)> {
         let (id, code, rx) = {
             let mut st = self.state.lock().unwrap();
             if st.app.is_none() {
@@ -503,17 +613,10 @@ impl Daemon {
             st.pending = Some((st.next, tx));
             (st.next, pair_code(&st.fingerprint, nonce), rx)
         };
-        self.send_app(&match ask {
-            Ask::Pair => ToApp::AskPair {
-                id,
-                name: label,
-                code,
-            },
-            Ask::Control => ToApp::AskControl {
-                id,
-                name: label,
-                code,
-            },
+        self.send_app(&ToApp::AskControl {
+            id,
+            name: label,
+            code,
         });
         let answer = rx.recv_timeout(self.config.ask_for);
         let mut st = self.state.lock().unwrap();
@@ -558,7 +661,7 @@ impl Daemon {
                 return respond_error(w, 400, "the nonce must be 32 to 128 hex digits");
             }
             if let Err((code, message)) =
-                self.confirm(&body.nonce, pairing.name.clone(), Ask::Control)
+                self.confirm(&body.nonce, pairing.name.clone())
             {
                 return respond_error(w, code, &message);
             }
@@ -713,6 +816,10 @@ impl Daemon {
     }
 }
 
+fn same(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
 fn peer_closed(sock: &TcpStream) -> bool {
     if sock.set_nonblocking(true).is_err() {
         return true;
@@ -849,6 +956,16 @@ impl Daemon {
             return respond_error(w, 400, "the code must be 6 digits");
         }
         body["from"] = pairing.name.clone().into();
+        let pin = body["manifest_sha256"].as_str().unwrap_or("");
+        if pin.len() != 64 || !pin.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return respond_error(w, 400, "no manifest_sha256: update cargo x on the PC");
+        }
+        let until = now_secs() + mio_store::devmode::PIN_FOR_SECS;
+        if let Err(e) =
+            mio_store::devmode::write_root_file(&self.config.pin_file, format!("{until} {pin}").as_bytes())
+        {
+            return respond_error(w, 503, &format!("cannot allow the update: {e:#}"));
+        }
         match self.ask_app_with("update", body) {
             Ok(v) if v.get("error").is_none() => respond_json(w, 200, &v),
             Ok(v) => respond_json(w, 409, &v),

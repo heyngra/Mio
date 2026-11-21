@@ -1,5 +1,6 @@
 mod common;
 pub mod crypt;
+pub mod devmode;
 mod file;
 mod json;
 pub mod keys;
