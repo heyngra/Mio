@@ -21,6 +21,7 @@ pub(in crate::app) struct FilesUi {
     pub(in crate::app) places_cache: Option<Vec<Place>>,
     pub(in crate::app) places_gen: crate::app::latest::Latest,
     pub(in crate::app) places_scanning: bool,
+    pub(in crate::app) places_since: std::time::Instant,
     pub(in crate::app) places_again: bool,
     pub(in crate::app) searching: bool,
     pub(in crate::app) search_osk: bool,
@@ -28,7 +29,21 @@ pub(in crate::app) struct FilesUi {
     pub(in crate::app) prober: Option<mio_player::Prober>,
 }
 
+const PLACES_STUCK: std::time::Duration = std::time::Duration::from_secs(60);
+
 impl FilesUi {
+    pub(in crate::app) fn places_busy(&self) -> bool {
+        self.places_scanning && self.places_since.elapsed() < PLACES_STUCK
+    }
+
+    pub(in crate::app) fn places_begin(&mut self) {
+        if self.places_scanning {
+            eprintln!("mio: the last drive scan did not finish within a minute, starting another");
+        }
+        self.places_scanning = true;
+        self.places_since = std::time::Instant::now();
+    }
+
     pub(in crate::app) fn new(prober: Option<mio_player::Prober>) -> Self {
         Self {
             info: Default::default(),
@@ -39,6 +54,7 @@ impl FilesUi {
             places_cache: None,
             places_gen: Default::default(),
             places_scanning: false,
+            places_since: std::time::Instant::now(),
             places_again: false,
             searching: false,
             search_osk: false,
@@ -682,10 +698,10 @@ impl App {
     }
 
     pub(crate) fn request_places(&mut self) {
-        if self.files.places_scanning {
+        if self.files.places_busy() {
             return;
         }
-        self.files.places_scanning = true;
+        self.files.places_begin();
         self.files
             .places_gen
             .spawn("places", drives::places, Self::places_ready);

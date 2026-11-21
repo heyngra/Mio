@@ -646,13 +646,13 @@ impl App {
         if let Some(b) = &mut self.browser {
             b.mounting = true;
         }
-        if self.files.places_scanning {
+        if self.files.places_busy() {
             self.files.places_again = true;
             self.show_screen();
             return;
         }
         let data_dir = self.store.data_dir().filter(|_| self.data.on_stick());
-        self.files.places_scanning = true;
+        self.files.places_begin();
         let generation = self.files.places_gen.bump();
         let keys = self.saved_bitlocker_keys();
         std::thread::spawn(move || {
