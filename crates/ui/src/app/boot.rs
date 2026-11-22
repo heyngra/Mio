@@ -63,6 +63,13 @@ impl ScaleState {
         self.cap.store(cap.to_bits(), Ordering::Release);
     }
 
+    pub(super) fn cap(&self) -> f32 {
+        if self.from_env {
+            return 0.0;
+        }
+        f32::from_bits(self.cap.load(Ordering::Acquire))
+    }
+
     pub(super) fn env_forced(&self) -> bool {
         self.from_env
     }

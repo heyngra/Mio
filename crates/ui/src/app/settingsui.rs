@@ -358,6 +358,7 @@ impl App {
             screen: &screen_info,
             panel: &panel_info,
             scale: self.scale.effective(),
+            scale_cap: self.scale.cap(),
             networks: &self.net.list.networks,
             link: self.net.link,
             wifi_note: &wifi_note,

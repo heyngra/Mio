@@ -426,16 +426,25 @@ impl Prefs {
         self.theme = cycle(&Theme::ALL, at, delta);
     }
 
-    pub fn step_scale(&mut self, delta: i32) {
-        let at = SCALES
+    pub fn step_scale(&mut self, delta: i32, cap: f32) {
+        let offered: Vec<Option<f32>> = SCALES
+            .iter()
+            .copied()
+            .filter(|s| cap < 1.0 || s.is_none_or(|v| v <= cap + 0.01))
+            .collect();
+        let at = offered
             .iter()
             .position(|s| match (s, self.scale) {
                 (None, None) => true,
                 (Some(a), Some(b)) => (a - b).abs() < 0.01,
                 _ => false,
             })
+            .or_else(|| {
+                self.scale
+                    .and_then(|b| offered.iter().rposition(|s| s.is_some_and(|a| a < b)))
+            })
             .unwrap_or(0);
-        self.scale = cycle(&SCALES, at, delta);
+        self.scale = cycle(&offered, at, delta);
     }
 
     pub fn step_volume(&mut self, delta: i32) {
@@ -443,5 +452,27 @@ impl Prefs {
         if delta > 0 {
             self.muted = false;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scale_steps_skip_sizes_above_the_screen_cap() {
+        let mut prefs = Prefs::default();
+        prefs.scale = None;
+        let mut seen = Vec::new();
+        for _ in 0..4 {
+            prefs.step_scale(1, 1.25);
+            seen.push(prefs.scale);
+        }
+        assert_eq!(seen, [Some(1.0), Some(1.25), None, Some(1.0)]);
+        prefs.scale = Some(2.0);
+        prefs.step_scale(-1, 1.25);
+        assert_eq!(prefs.scale, Some(1.0));
+        prefs.step_scale(1, 0.0);
+        assert_eq!(prefs.scale, Some(1.25));
     }
 }

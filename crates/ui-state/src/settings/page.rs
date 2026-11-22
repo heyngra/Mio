@@ -387,6 +387,7 @@ impl SettingsState {
             licences: false,
             want: None,
             switches: Vec::new(),
+            scale_cap: 0.0,
             mal: false,
         };
         state.lay_out();
@@ -644,6 +645,7 @@ impl SettingsState {
                 });
             }
         }
+        self.scale_cap = view.scale_cap;
         self.switches = page
             .groups
             .iter()

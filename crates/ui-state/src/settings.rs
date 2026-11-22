@@ -43,6 +43,7 @@ pub struct SettingsState {
     pub licences: bool,
     want: Option<Item>,
     switches: Vec<(usize, bool)>,
+    scale_cap: f32,
     mal: bool,
 }
 
@@ -110,6 +111,7 @@ mod tests {
             screen: "1920 × 1080, 60 Hz",
             panel: "1920 × 1080",
             scale: 1.25,
+            scale_cap: 0.0,
             networks,
             link: mio_system::wifi::Link::default(),
             wifi_note: "",

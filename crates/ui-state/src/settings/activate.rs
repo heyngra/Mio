@@ -24,7 +24,7 @@ impl SettingsState {
                 Some(Outcome::PrefsChanged)
             }
             Item::Scale => {
-                prefs.step_scale(1);
+                prefs.step_scale(1, self.scale_cap);
                 Some(Outcome::PrefsChanged)
             }
             Item::Timezone => Some(Outcome::Action(Action::OpenTimezone)),
@@ -238,7 +238,7 @@ impl SettingsState {
                 Adjusted::Prefs
             }
             Some(Item::Scale) => {
-                prefs.step_scale(delta);
+                prefs.step_scale(delta, self.scale_cap);
                 Adjusted::Prefs
             }
             Some(Item::ReduceMotion) => {
