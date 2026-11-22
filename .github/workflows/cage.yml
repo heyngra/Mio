@@ -59,7 +59,7 @@ jobs:
           install -D -m 755 target/release/mio "$WORK/target/release/mio"
 
       - name: Test clips
-        run: bash image/make-test-clips.sh "$WORK/app-root/usr/share/mio"
+        run: bash image/make-test-clips.sh "$WORK/clips"
 
       - name: App self-test under the cage fork (headless)
         run: bash image/test-cage.sh
