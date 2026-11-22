@@ -227,14 +227,19 @@ impl App {
         std::thread::spawn(move || {
             let result = backup_before_update(mount).and_then(|()| {
                 let mut last = 0;
-                mio_update::install_on_stick(&request.url, Some(&request.pin), &request.manifest, &mut |p| {
-                    let pct = overall(p);
-                    if pct != last {
-                        last = pct;
-                        status.set(RemoteState::Installing(pct));
-                        post(move |app| app.update_progress(pct));
-                    }
-                })
+                mio_update::install_on_stick(
+                    &request.url,
+                    Some(&request.pin),
+                    &request.manifest,
+                    &mut |p| {
+                        let pct = overall(p);
+                        if pct != last {
+                            last = pct;
+                            status.set(RemoteState::Installing(pct));
+                            post(move |app| app.update_progress(pct));
+                        }
+                    },
+                )
             });
             post(move |app| app.update_finished(result.map_err(|e| format!("{e:#}"))));
         });
@@ -285,8 +290,10 @@ impl App {
                 "Hide",
                 Some(Action::HideUpdateProgress),
             )
-            .body(format!("{pct}%
-Keep the stick plugged in"))
+            .body(format!(
+                "{pct}%
+Keep the stick plugged in"
+            ))
             .key(PROGRESS),
         );
         self.overlays.modal_focus = focus;

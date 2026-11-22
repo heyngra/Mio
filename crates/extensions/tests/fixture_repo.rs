@@ -249,7 +249,10 @@ fn a_repository_loads_and_a_query_gives_a_ranked_answer() {
         ]),
     );
     let saved = store.setting("ext.settings.fixture-nyaa").unwrap().unwrap();
-    assert!(saved.contains("s3cret") && !saved.contains("trusted"), "{saved}");
+    assert!(
+        saved.contains("s3cret") && !saved.contains("trusted"),
+        "{saved}"
+    );
 
     let again = Extensions::start(store.clone(), options());
     let restored = wait(|done| again.restore(done, |_| {}));

@@ -69,7 +69,9 @@ pub fn split(mut reader: impl Read, limit: u64, each: &mut dyn FnMut(u64, Chunk)
             }
             let start = buf.len();
             buf.resize(start + want, 0);
-            let n = reader.read(&mut buf[start..]).context("cannot read the image")?;
+            let n = reader
+                .read(&mut buf[start..])
+                .context("cannot read the image")?;
             buf.truncate(start + n);
             left -= n as u64;
             if n == 0 {
@@ -185,6 +187,9 @@ mod tests {
         let all = index(&data[..], u64::MAX).unwrap();
         let half = index(&data[..], 1 << 19).unwrap();
         assert!(half.len() < all.len());
-        assert!(half.values().all(|(at, len)| at + u64::from(*len) <= 1 << 19));
+        assert!(
+            half.values()
+                .all(|(at, len)| at + u64::from(*len) <= 1 << 19)
+        );
     }
 }

@@ -140,7 +140,11 @@ impl EapForm {
     }
 
     fn fits(&mut self) {
-        if !grid(&self.enterprise).iter().flatten().any(|f| *f == self.focus) {
+        if !grid(&self.enterprise)
+            .iter()
+            .flatten()
+            .any(|f| *f == self.focus)
+        {
             self.focus = Field::Identity;
         }
     }
@@ -375,10 +379,16 @@ mod tests {
         form.set_method(Method::Tls);
         form.enterprise.identity = "alice".into();
         let pem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n-----BEGIN PRIVATE KEY-----\nMIIE\n-----END PRIVATE KEY-----\n";
-        form.picked(Slot::Cert, eap::blob_from("me.pem", pem.as_bytes(), Slot::Cert));
+        form.picked(
+            Slot::Cert,
+            eap::blob_from("me.pem", pem.as_bytes(), Slot::Cert),
+        );
         assert!(form.enterprise.key.is_some());
         assert!(form.ready());
-        form.picked(Slot::Cert, eap::blob_from("me.p12", b"\x30\x01", Slot::Cert));
+        form.picked(
+            Slot::Cert,
+            eap::blob_from("me.p12", b"\x30\x01", Slot::Cert),
+        );
         assert!(form.enterprise.key.is_none());
         assert!(form.ready());
         form.picked(Slot::Ca, eap::blob_from("notes.txt", b"hi", Slot::Ca));

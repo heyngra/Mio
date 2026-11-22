@@ -115,7 +115,9 @@ fn code_reaches_the_local_network_only_on_the_repository_host() {
     );
     server.text(
         "/p/main.js",
-        &format!("import a from '{base}/p/a.js'; import b from '{other}/p/b.js'; export default [a, b]"),
+        &format!(
+            "import a from '{base}/p/a.js'; import b from '{other}/p/b.js'; export default [a, b]"
+        ),
     );
     server.text("/p/a.js", "export default 1");
     server.text("/p/b.js", "export default 2");

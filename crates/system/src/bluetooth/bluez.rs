@@ -32,18 +32,24 @@ enum Answer {
 }
 
 fn answer() -> std::sync::MutexGuard<'static, Answer> {
-    ANSWER.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    ANSWER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 pub(super) fn answer_passkey(passkey: Option<u32>) {
     let mut answer = answer();
     if *answer == Answer::Waiting {
-        *answer = passkey.filter(|p| *p <= 999_999).map_or(Answer::Refused, Answer::Given);
+        *answer = passkey
+            .filter(|p| *p <= 999_999)
+            .map_or(Answer::Refused, Answer::Given);
     }
 }
 
 fn pairing_with(address: Option<String>) {
-    *PAIRING.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = address;
+    *PAIRING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = address;
 }
 
 fn pairing(device: &OwnedObjectPath) -> bool {

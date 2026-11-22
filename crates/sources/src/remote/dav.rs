@@ -254,9 +254,7 @@ pub fn split_address(host: &str, port: u16) -> (Option<&'static str>, String) {
 }
 
 pub fn address_path(host: &str) -> &str {
-    let rest = host
-        .split_once("://")
-        .map_or("", |(_, rest)| rest);
+    let rest = host.split_once("://").map_or("", |(_, rest)| rest);
     rest.find('/').map_or("", |at| &rest[at..])
 }
 
@@ -297,7 +295,9 @@ fn io_error(error: ureq::Error) -> io::Error {
 impl Dav {
     pub fn connect(share: &Share) -> Result<Dav, Failure> {
         let (scheme, host) = split_address(share.host.trim(), share.port);
-        let mut folder = address_path(share.host.trim()).trim_end_matches('/').to_string();
+        let mut folder = address_path(share.host.trim())
+            .trim_end_matches('/')
+            .to_string();
         let extra = share.folder.trim().trim_matches('/');
         if !extra.is_empty() {
             folder.push('/');
@@ -320,7 +320,11 @@ impl Dav {
             Some(_) => &["https"],
             None => &["https", "http"],
         };
-        let typed_http = share.host.trim().to_ascii_lowercase().starts_with("http://");
+        let typed_http = share
+            .host
+            .trim()
+            .to_ascii_lowercase()
+            .starts_with("http://");
         for (at, scheme) in schemes.iter().enumerate() {
             let plain_login = *scheme == "http" && !typed_http && auth.is_some();
             let dav = Dav {
@@ -472,17 +476,29 @@ mod tests {
             split_address("https://cloud.example.org/remote.php/dav", 443),
             (Some("https"), "cloud.example.org".into())
         );
-        assert_eq!(split_address("nas.local", 5005), (Some("http"), "nas.local".into()));
+        assert_eq!(
+            split_address("nas.local", 5005),
+            (Some("http"), "nas.local".into())
+        );
         assert_eq!(split_address("nas.local", 9000), (None, "nas.local".into()));
         assert_eq!(split_address("[fe80::1]", 9000), (None, "[fe80::1]".into()));
-        assert_eq!(split_address("[fe80::1]:5006", 9000), (Some("https"), "[fe80::1]".into()));
-        assert_eq!(split_address("http://nas.local:8443/dav", 443), (Some("http"), "nas.local".into()));
+        assert_eq!(
+            split_address("[fe80::1]:5006", 9000),
+            (Some("https"), "[fe80::1]".into())
+        );
+        assert_eq!(
+            split_address("http://nas.local:8443/dav", 443),
+            (Some("http"), "nas.local".into())
+        );
         assert_eq!(address_port("http://nas.local:8443/dav"), Some(8443));
         assert_eq!(address_port("[fe80::1]:5006"), Some(5006));
         assert_eq!(address_port("[fe80::1]"), None);
         assert_eq!(address_port("fe80::1"), None);
         assert_eq!(address_port("nas.local"), None);
-        assert_eq!(address_path("https://c.org/remote.php/dav"), "/remote.php/dav");
+        assert_eq!(
+            address_path("https://c.org/remote.php/dav"),
+            "/remote.php/dav"
+        );
         assert_eq!(address_path("nas.local"), "");
     }
 
@@ -497,7 +513,8 @@ mod tests {
                 let mut buf = [0u8; 8192];
                 let n = stream.read(&mut buf).unwrap_or(0);
                 if n == 0 || buf[0] == 0x16 {
-                    let _ = stream.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n");
+                    let _ =
+                        stream.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n");
                     continue;
                 }
                 let text = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
@@ -526,7 +543,10 @@ mod tests {
     #[test]
     fn a_login_goes_over_plain_http_only_when_typed_with_http() {
         let (port, seen) = plain_server();
-        assert_eq!(Dav::connect(&share("127.0.0.1", port)).err(), Some(Failure::PlainLogin));
+        assert_eq!(
+            Dav::connect(&share("127.0.0.1", port)).err(),
+            Some(Failure::PlainLogin)
+        );
         assert!(seen.try_iter().all(|auth| !auth));
         assert_eq!(
             Dav::connect(&share("http://127.0.0.1", port)).err(),

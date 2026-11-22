@@ -287,30 +287,31 @@ impl App {
         self.releases.stop = stop.clone();
         let dev = self.developer;
         std::thread::spawn(move || {
-            let result = mio_update::fetch_signed_manifest(&release.base, dev).and_then(|manifest| {
-                if manifest.version != release.version {
-                    anyhow::bail!("the release files are for Mio {}", manifest.version);
-                }
-                let m = manifest.clone();
-                post(move |app| app.download_manifest(m));
-                let mut shown = 0;
-                mio_update::stage_on_stick(
-                    &release.base,
-                    &manifest,
-                    from,
-                    &mut mio_update::Control {
-                        progress: &mut |p| {
-                            let done = bundle_done(&manifest, p);
-                            if done != shown {
-                                shown = done;
-                                post(move |app| app.download_progress(done));
-                            }
+            let result =
+                mio_update::fetch_signed_manifest(&release.base, dev).and_then(|manifest| {
+                    if manifest.version != release.version {
+                        anyhow::bail!("the release files are for Mio {}", manifest.version);
+                    }
+                    let m = manifest.clone();
+                    post(move |app| app.download_manifest(m));
+                    let mut shown = 0;
+                    mio_update::stage_on_stick(
+                        &release.base,
+                        &manifest,
+                        from,
+                        &mut mio_update::Control {
+                            progress: &mut |p| {
+                                let done = bundle_done(&manifest, p);
+                                if done != shown {
+                                    shown = done;
+                                    post(move |app| app.download_progress(done));
+                                }
+                            },
+                            saved: &mut |at| post(move |app| app.download_saved(at)),
+                            stop: &stop,
                         },
-                        saved: &mut |at| post(move |app| app.download_saved(at)),
-                        stop: &stop,
-                    },
-                )
-            });
+                    )
+                });
             let result = result.map_err(|e| reason(&e));
             post(move |app| app.download_finished(result));
         });

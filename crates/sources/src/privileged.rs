@@ -43,7 +43,8 @@ fn share_name(target: &Path) -> Result<&str> {
             !n.is_empty()
                 && n.len() <= 128
                 && !n.starts_with('.')
-                && n.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+                && n.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
         });
     match name {
         Some(n) => Ok(n),
@@ -96,18 +97,20 @@ pub fn serve(op: &str, args: Value) -> Option<Result<Value>> {
                 .map_err(|e| e.raw_os_error().unwrap_or(libc_eio()));
             mio_helper::reply(result)
         }),
-        NET_DETACH | NET_ABORT => args().and_then(mio_helper::args::<PathBuf>).and_then(|target| {
-            share_name(&target)?;
-            if !a_share_mount(&target) {
-                return mio_helper::reply(());
-            }
-            if op == NET_DETACH {
-                Linux.detach_here(&target);
-            } else {
-                Linux.abort_here(&target);
-            }
-            mio_helper::reply(())
-        }),
+        NET_DETACH | NET_ABORT => args()
+            .and_then(mio_helper::args::<PathBuf>)
+            .and_then(|target| {
+                share_name(&target)?;
+                if !a_share_mount(&target) {
+                    return mio_helper::reply(());
+                }
+                if op == NET_DETACH {
+                    Linux.detach_here(&target);
+                } else {
+                    Linux.abort_here(&target);
+                }
+                mio_helper::reply(())
+            }),
         _ => return None,
     })
 }

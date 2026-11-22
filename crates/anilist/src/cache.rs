@@ -34,7 +34,10 @@ pub(crate) fn borrow_found(store: &dyn Store, key: &str) -> Option<Found> {
         .into_iter()
         .chain(bundle.found.parts.iter().map(|(_, id)| *id))
         .collect();
-    if wanted.iter().any(|id| !bundle.shows.iter().any(|s| s.id == *id)) {
+    if wanted
+        .iter()
+        .any(|id| !bundle.shows.iter().any(|s| s.id == *id))
+    {
         return None;
     }
     let at = now();

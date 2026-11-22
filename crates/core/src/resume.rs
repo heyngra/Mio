@@ -47,7 +47,11 @@ pub fn watched_mark(duration: f64, percent: u8, ending: Option<f64>) -> f64 {
 
 pub fn earned_at(runs: &[(f64, f64)], duration: f64, percent: u8, ending: Option<f64>) -> bool {
     duration > 0.0
-        && played_to(runs, watched_mark(duration, percent, ending), played_needed(duration))
+        && played_to(
+            runs,
+            watched_mark(duration, percent, ending),
+            played_needed(duration),
+        )
 }
 
 pub fn earned(runs: &[(f64, f64)], duration: f64, ending: Option<f64>) -> bool {
@@ -66,7 +70,12 @@ pub fn saved_position_at(position: f64, duration: f64, percent: u8, earned: bool
 }
 
 pub fn saved_position(position: f64, duration: f64, earned: bool) -> f64 {
-    saved_position_at(position, duration, WATCHED_AT.load(Ordering::Relaxed), earned)
+    saved_position_at(
+        position,
+        duration,
+        WATCHED_AT.load(Ordering::Relaxed),
+        earned,
+    )
 }
 
 pub fn watched_from(duration: f64) -> f64 {
@@ -174,8 +183,14 @@ mod tests {
 
     #[test]
     fn an_ending_before_half_or_after_the_mark_does_not_move_it() {
-        assert_eq!(watched_mark(1440.0, 80, Some(600.0)), watched_from_at(1440.0, 80));
-        assert_eq!(watched_mark(1440.0, 80, Some(1300.0)), watched_from_at(1440.0, 80));
+        assert_eq!(
+            watched_mark(1440.0, 80, Some(600.0)),
+            watched_from_at(1440.0, 80)
+        );
+        assert_eq!(
+            watched_mark(1440.0, 80, Some(1300.0)),
+            watched_from_at(1440.0, 80)
+        );
         assert_eq!(watched_mark(1440.0, 90, Some(1200.0)), 1200.0);
     }
 

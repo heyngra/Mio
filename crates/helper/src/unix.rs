@@ -259,7 +259,12 @@ impl Drop for Call {
     }
 }
 
-pub fn serve(path: &Path, allowed: Vec<u32>, group: Option<u32>, handler: Arc<Handler>) -> Result<()> {
+pub fn serve(
+    path: &Path,
+    allowed: Vec<u32>,
+    group: Option<u32>,
+    handler: Arc<Handler>,
+) -> Result<()> {
     let _ = std::fs::remove_file(path);
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;

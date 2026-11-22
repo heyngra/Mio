@@ -47,10 +47,17 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mio-boot-part-{}", std::process::id()));
         let sys = dir.join("sys");
         fs::create_dir_all(sys.join("sdb2")).unwrap();
-        fs::write(sys.join("sdb2/uevent"), "DEVNAME=sdb2\nDISKSEQ=9\nPARTNAME=root-a\n").unwrap();
+        fs::write(
+            sys.join("sdb2/uevent"),
+            "DEVNAME=sdb2\nDISKSEQ=9\nPARTNAME=root-a\n",
+        )
+        .unwrap();
         let record = dir.join("root");
         fs::write(&record, "sdb2 9\n").unwrap();
-        assert_eq!(boot_partition_in(&record, &sys).as_deref(), Some(Path::new("/dev/sdb2")));
+        assert_eq!(
+            boot_partition_in(&record, &sys).as_deref(),
+            Some(Path::new("/dev/sdb2"))
+        );
         fs::write(&record, "sdb2 4\n").unwrap();
         assert_eq!(boot_partition_in(&record, &sys), None);
         fs::write(&record, "../sdb2 9\n").unwrap();

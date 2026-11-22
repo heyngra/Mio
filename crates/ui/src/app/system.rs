@@ -10,9 +10,7 @@ use crate::onboarding::{self, Step};
 use crate::overlays::{Kind, Modal, Toast};
 use crate::screen::{Action, Screen};
 use crate::settings::DataState;
-use crate::wifi_screen::{
-    Adapter, HiddenJoin, HiddenNext, HiddenStep, PASSWORD_RULE, WifiState,
-};
+use crate::wifi_screen::{Adapter, HiddenJoin, HiddenNext, HiddenStep, PASSWORD_RULE, WifiState};
 
 pub(super) const WIFI_REFRESH: Duration = Duration::from_secs(5);
 const FIRST_RESULTS: Duration = Duration::from_millis(2500);

@@ -660,9 +660,7 @@ impl Daemon {
             if !(32..=128).contains(&body.nonce.len()) || from_hex(&body.nonce).is_none() {
                 return respond_error(w, 400, "the nonce must be 32 to 128 hex digits");
             }
-            if let Err((code, message)) =
-                self.confirm(&body.nonce, pairing.name.clone())
-            {
+            if let Err((code, message)) = self.confirm(&body.nonce, pairing.name.clone()) {
                 return respond_error(w, code, &message);
             }
         }
@@ -961,9 +959,10 @@ impl Daemon {
             return respond_error(w, 400, "no manifest_sha256: update cargo x on the PC");
         }
         let until = now_secs() + mio_store::devmode::PIN_FOR_SECS;
-        if let Err(e) =
-            mio_store::devmode::write_root_file(&self.config.pin_file, format!("{until} {pin}").as_bytes())
-        {
+        if let Err(e) = mio_store::devmode::write_root_file(
+            &self.config.pin_file,
+            format!("{until} {pin}").as_bytes(),
+        ) {
             return respond_error(w, 503, &format!("cannot allow the update: {e:#}"));
         }
         match self.ask_app_with("update", body) {

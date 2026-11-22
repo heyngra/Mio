@@ -185,8 +185,11 @@ impl App {
             .map_or_else(|| address.clone(), |d| d.name.clone());
         let mut body = format!("Type {} on {name}, then Enter", spaced(code));
         if let Some(n) = typed.filter(|n| *n > 0) {
-            body.push_str(&format!("
-{n} of {} typed", code.len()));
+            body.push_str(&format!(
+                "
+{n} of {} typed",
+                code.len()
+            ));
         }
         self.overlays.replace_modal(
             Modal::new(

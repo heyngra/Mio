@@ -516,7 +516,10 @@ mod tests {
             .iter()
             .position(|i| *i == Item::SkipFiller)
             .unwrap();
-        assert_eq!(state.activate(skip, &mut prefs), Some(Outcome::PrefsChanged));
+        assert_eq!(
+            state.activate(skip, &mut prefs),
+            Some(Outcome::PrefsChanged)
+        );
         assert!(prefs.skip_filler);
         let speed = state
             .items

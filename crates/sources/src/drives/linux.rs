@@ -14,9 +14,9 @@ use super::dislocker::{self, Dislocker, Secret};
 use super::lsblk::{self, BlockDev};
 use super::select::{
     BootSector, MAPPER_DIR, MAPPER_PREFIX, MountSpec, backing_device, boot_sector, gone_mounts,
-    holds_windows, in_naming_order, is_host_efi_partition, mapper_in,
-    is_recovery_partition, locked_place, looped, mount_spec, open_failure,
-    migrated_name, protectors, select_locked, select_mountable, unique_dir_name,
+    holds_windows, in_naming_order, is_host_efi_partition, is_recovery_partition, locked_place,
+    looped, mapper_in, migrated_name, mount_spec, open_failure, protectors, select_locked,
+    select_mountable, unique_dir_name,
 };
 use super::{MOUNT_ROOT, Place, UnlockError};
 use crate::sftp::System;

@@ -58,7 +58,13 @@ impl Kernel for Linux {
 
 impl Linux {
     #[cfg(target_os = "linux")]
-    pub fn mount_here(&self, source: &str, target: &Path, fstype: &str, data: &str) -> io::Result<()> {
+    pub fn mount_here(
+        &self,
+        source: &str,
+        target: &Path,
+        fstype: &str,
+        data: &str,
+    ) -> io::Result<()> {
         use std::os::unix::ffi::OsStrExt;
         mount_at(source, target.as_os_str().as_bytes(), fstype, data)
     }

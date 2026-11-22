@@ -710,6 +710,9 @@ mod tests {
                 ..Default::default()
             },
         );
-        assert_eq!(aired_at(&show, 6, NOW), Some(90 * 86_400 + 15 * 3600 + 1800));
+        assert_eq!(
+            aired_at(&show, 6, NOW),
+            Some(90 * 86_400 + 15 * 3600 + 1800)
+        );
     }
 }

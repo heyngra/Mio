@@ -468,7 +468,10 @@ mod tests {
         assert_eq!(entry_host("*.co.uk"), None);
         assert_eq!(entry_host("*.com.au"), None);
         assert_eq!(entry_host("*.lan").as_deref(), Some("*.lan"));
-        assert_eq!(entry_host("*.example.co.uk").as_deref(), Some("*.example.co.uk"));
+        assert_eq!(
+            entry_host("*.example.co.uk").as_deref(),
+            Some("*.example.co.uk")
+        );
         assert!(!is_local_name("*.example.org"));
         assert!(!is_local_name("*.example"));
         assert!(is_local_name("*.lan"));

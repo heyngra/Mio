@@ -345,16 +345,22 @@ fn fetches_the_manifest_of_a_served_bundle() {
 }
 
 fn release_json(base: &str, b: &Bundle, tag: &str) -> Vec<u8> {
-    let assets: Vec<_> = ["manifest.json", "manifest.sig", "vmlinuz", "initrd.img", "root.img"]
-        .iter()
-        .map(|name| {
-            serde_json::json!({
-                "name": name,
-                "size": b.files.get(*name).map_or(0, Vec::len),
-                "browser_download_url": format!("{base}dl/{name}"),
-            })
+    let assets: Vec<_> = [
+        "manifest.json",
+        "manifest.sig",
+        "vmlinuz",
+        "initrd.img",
+        "root.img",
+    ]
+    .iter()
+    .map(|name| {
+        serde_json::json!({
+            "name": name,
+            "size": b.files.get(*name).map_or(0, Vec::len),
+            "browser_download_url": format!("{base}dl/{name}"),
         })
-        .collect();
+    })
+    .collect();
     serde_json::json!({
         "tag_name": tag,
         "body": "- Speed menu\n- SFTP shares",
@@ -1265,7 +1271,11 @@ fn an_update_copies_what_the_running_system_has_and_downloads_the_rest() {
     assert_eq!(&written[..new.len()], &new[..]);
     let kernel = b.files["vmlinuz"].len() + b.files["initrd.img"].len();
     let fetched = served - kernel;
-    assert!(fetched < new.len() / 4, "fetched {fetched} of {}", new.len());
+    assert!(
+        fetched < new.len() / 4,
+        "fetched {fetched} of {}",
+        new.len()
+    );
     assert_eq!(env_of(&t).get("trial"), Some("b"));
 }
 
@@ -1294,7 +1304,10 @@ fn a_delta_that_cannot_be_used_falls_back_to_the_whole_download() {
     let mut manifest: serde_json::Value =
         serde_json::from_slice(&b.files["manifest.json"]).unwrap();
     manifest["chunks"] = serde_json::json!({"size": list.len(), "sha256": sha(&list)});
-    b.files.insert("manifest.json".into(), serde_json::to_vec(&manifest).unwrap());
+    b.files.insert(
+        "manifest.json".into(),
+        serde_json::to_vec(&manifest).unwrap(),
+    );
     b.files.insert(mio_update::CHUNKS.into(), list);
     fs::write(&t.root_b, vec![0xAAu8; 8 << 20]).unwrap();
     let (result, _) = run_counted(&b, &t);
@@ -1342,5 +1355,9 @@ fn a_delta_keeps_its_ranges_through_a_redirect_to_another_host() {
     assert_eq!(&fs::read(&t.root_b).unwrap()[..new.len()], &new[..]);
     let kernel = b.files["vmlinuz"].len() + b.files["initrd.img"].len();
     let fetched = served.load(Ordering::Relaxed) - kernel;
-    assert!(fetched < new.len() / 4, "fetched {fetched} of {}", new.len());
+    assert!(
+        fetched < new.len() / 4,
+        "fetched {fetched} of {}",
+        new.len()
+    );
 }

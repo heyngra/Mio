@@ -305,7 +305,11 @@ impl Conn {
 
     fn finish(&mut self) -> io::Result<()> {
         let reply = self.reply()?;
-        if reply.ok() { Ok(()) } else { Err(reply.fail()) }
+        if reply.ok() {
+            Ok(())
+        } else {
+            Err(reply.fail())
+        }
     }
 
     fn fetch(&mut self, command: &str) -> io::Result<String> {
@@ -412,9 +416,7 @@ impl Ftp {
         } else {
             format!("/{folder}")
         };
-        let cwd = conn
-            .cmd(&format!("CWD {base}"))
-            .map_err(|e| classify(&e))?;
+        let cwd = conn.cmd(&format!("CWD {base}")).map_err(|e| classify(&e))?;
         if !cwd.ok() {
             return Err(Failure::FolderNotFound);
         }
@@ -609,10 +611,7 @@ mod tests {
         assert!(items[0].meta.dir);
         assert_eq!(items[1].name, "Frieren 01.mkv");
         assert_eq!(items[1].meta.size, 1234);
-        assert_eq!(
-            items[1].meta.modified,
-            civil(2024, 3, 1, 12, 30, 5)
-        );
+        assert_eq!(items[1].meta.modified, civil(2024, 3, 1, 12, 30, 5));
     }
 
     #[test]

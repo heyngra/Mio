@@ -345,9 +345,7 @@ impl App {
         std::thread::spawn(move || {
             let result = wifi::save_enterprise(&network.ssid, &enterprise, false)
                 .map_err(|e| format!("{e:#}"))
-                .and_then(|()| {
-                    super::system::connect_enterprise(&client, &network)
-                });
+                .and_then(|()| super::system::connect_enterprise(&client, &network));
             if result.is_err() {
                 let restored = previous
                     .is_some_and(|old| wifi::save_enterprise(&network.ssid, &old, false).is_ok());
@@ -367,8 +365,8 @@ impl App {
         remember: bool,
         result: Result<(), String>,
     ) {
-        let current = attempt == self.eap.attempt
-            && self.eap.form.as_ref().is_some_and(|form| form.busy);
+        let current =
+            attempt == self.eap.attempt && self.eap.form.as_ref().is_some_and(|form| form.busy);
         match result {
             Ok(()) => {
                 let key = wifi::enterprise_setting_name(&network.ssid);
@@ -405,11 +403,17 @@ pub(super) fn wire(ui: &crate::AppWindow) {
         with_app(move |a| a.eap_tapped(i.max(0) as usize));
     });
     g.on_eap_method_picked(|i| {
-        let method = Method::ALL.get(i.max(0) as usize).copied().unwrap_or_default();
+        let method = Method::ALL
+            .get(i.max(0) as usize)
+            .copied()
+            .unwrap_or_default();
         with_app(move |a| a.eap_method(method));
     });
     g.on_eap_inner_picked(|i| {
-        let inner = Inner::ALL.get(i.max(0) as usize).copied().unwrap_or_default();
+        let inner = Inner::ALL
+            .get(i.max(0) as usize)
+            .copied()
+            .unwrap_or_default();
         with_app(move |a| a.eap_inner(inner));
     });
     g.on_eap_ca_chip(|| {

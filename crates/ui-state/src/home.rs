@@ -1166,11 +1166,17 @@ mod tests {
         assert_eq!(state.continue_cells().len(), 20);
         let row = usize::from(state.hero.is_some());
         state.nav.select(row, 6);
-        let keys: Vec<Option<i64>> = shows.iter().map(|s| Some(if *s < 4 { 0 } else { *s })).collect();
+        let keys: Vec<Option<i64>> = shows
+            .iter()
+            .map(|s| Some(if *s < 4 { 0 } else { *s }))
+            .collect();
         state.dedupe_continue(&keys);
         let cells = state.continue_cells();
         assert_eq!(cells.len(), CONTINUE_LIMIT);
         assert_eq!(state.nav.col(), 3);
-        assert!(matches!(cells[state.nav.col()], Cell::NextUp { show: 6, .. }));
+        assert!(matches!(
+            cells[state.nav.col()],
+            Cell::NextUp { show: 6, .. }
+        ));
     }
 }

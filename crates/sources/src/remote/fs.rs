@@ -7,8 +7,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use fuser::{
     Config, Errno, FileAttr, FileHandle, FileType, Filesystem, FopenFlags, Generation, INodeNo,
-    LockOwner, MountOption, OpenFlags, ReplyAttr, ReplyData, ReplyDirectory, ReplyEntry,
-    ReplyOpen, Request, Session,
+    LockOwner, MountOption, OpenFlags, ReplyAttr, ReplyData, ReplyDirectory, ReplyEntry, ReplyOpen,
+    Request, Session,
 };
 
 use super::{Item, Meta, Remote};
@@ -426,7 +426,9 @@ mod tests {
 
         fn open(&self, _: &str, offset: u64) -> io::Result<Box<dyn Read + Send>> {
             self.opens.fetch_add(1, Ordering::SeqCst);
-            Ok(Box::new(io::Cursor::new(self.data[offset as usize..].to_vec())))
+            Ok(Box::new(io::Cursor::new(
+                self.data[offset as usize..].to_vec(),
+            )))
         }
     }
 
@@ -459,6 +461,10 @@ mod tests {
         assert_eq!(remote.opens.load(Ordering::SeqCst), 2);
         let tail = serve_read(&remote, &mut h, data.len() as u64 - 10, 4096).unwrap();
         assert_eq!(tail.len(), 10);
-        assert!(serve_read(&remote, &mut h, data.len() as u64, 10).unwrap().is_empty());
+        assert!(
+            serve_read(&remote, &mut h, data.len() as u64, 10)
+                .unwrap()
+                .is_empty()
+        );
     }
 }

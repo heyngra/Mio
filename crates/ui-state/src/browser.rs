@@ -318,7 +318,10 @@ impl BrowserState {
     pub fn picking(&self) -> bool {
         matches!(
             self.mode,
-            BrowseMode::PickTorrent | BrowseMode::PickKey | BrowseMode::PickVpn | BrowseMode::PickCert
+            BrowseMode::PickTorrent
+                | BrowseMode::PickKey
+                | BrowseMode::PickVpn
+                | BrowseMode::PickCert
         )
     }
 

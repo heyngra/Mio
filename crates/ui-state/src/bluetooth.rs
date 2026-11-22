@@ -109,7 +109,10 @@ impl Pairing {
 }
 
 pub fn paired_pads(snap: &Snapshot) -> Vec<&Device> {
-    snap.devices.iter().filter(|d| d.input() && d.paired).collect()
+    snap.devices
+        .iter()
+        .filter(|d| d.input() && d.paired)
+        .collect()
 }
 
 fn input_icon(d: &Device) -> &'static str {
@@ -263,12 +266,25 @@ mod tests {
         let mut mouse = device("AA:00:00:00:00:04", "MX", false);
         mouse.audio = false;
         mouse.mouse = true;
-        let s = snap(vec![device(PAD, "Pad", true), keys, mouse, device(BUDS, "Buds", false)]);
+        let s = snap(vec![
+            device(PAD, "Pad", true),
+            keys,
+            mouse,
+            device(BUDS, "Buds", false),
+        ]);
         let view = pads_view(&s, &Pairing::default(), true, true);
-        let found: Vec<(&str, &str)> = view.found.iter().map(|r| (r.name.as_str(), r.icon)).collect();
+        let found: Vec<(&str, &str)> = view
+            .found
+            .iter()
+            .map(|r| (r.name.as_str(), r.icon))
+            .collect();
         assert_eq!(
             found,
-            [("Pad", "gamepad-2"), ("K380", "keyboard"), ("MX", "mouse-pointer-click")]
+            [
+                ("Pad", "gamepad-2"),
+                ("K380", "keyboard"),
+                ("MX", "mouse-pointer-click")
+            ]
         );
     }
 

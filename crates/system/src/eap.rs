@@ -90,7 +90,8 @@ impl Enterprise {
 
     pub fn server_unchecked_ok(&self) -> bool {
         self.checks_server()
-            || (self.skip_server_check && !(self.method == Method::Ttls && self.inner == Inner::Pap))
+            || (self.skip_server_check
+                && !(self.method == Method::Ttls && self.inner == Inner::Pap))
     }
 }
 
@@ -407,8 +408,10 @@ pub fn ready(e: &Enterprise) -> bool {
 mod tests {
     use super::*;
 
-    const CA: &str = "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIU\nAbCd+/==\n-----END CERTIFICATE-----\n";
-    const KEY: &str = "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG\n-----END PRIVATE KEY-----\n";
+    const CA: &str =
+        "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIU\nAbCd+/==\n-----END CERTIFICATE-----\n";
+    const KEY: &str =
+        "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG\n-----END PRIVATE KEY-----\n";
 
     fn peap() -> Enterprise {
         Enterprise {
@@ -447,14 +450,25 @@ mod tests {
     fn a_password_method_needs_a_ca_or_an_explicit_skip_and_pap_always_a_ca() {
         let mut e = peap();
         e.ca = None;
-        assert_eq!(profile(&e, Path::new("/x")).err(), Some(Problem::NoServerCheck));
+        assert_eq!(
+            profile(&e, Path::new("/x")).err(),
+            Some(Problem::NoServerCheck)
+        );
         assert!(!ready(&e));
         e.skip_server_check = true;
-        assert!(!profile(&e, Path::new("/x")).unwrap().text.contains("CACert"));
+        assert!(
+            !profile(&e, Path::new("/x"))
+                .unwrap()
+                .text
+                .contains("CACert")
+        );
         assert!(ready(&e));
         e.method = Method::Ttls;
         e.inner = Inner::Pap;
-        assert_eq!(profile(&e, Path::new("/x")).err(), Some(Problem::NoServerCheck));
+        assert_eq!(
+            profile(&e, Path::new("/x")).err(),
+            Some(Problem::NoServerCheck)
+        );
         assert!(!ready(&e));
     }
 
@@ -501,7 +515,10 @@ mod tests {
             ..Enterprise::default()
         };
         let p = profile(&e, Path::new("/var/lib/iwd/mio-certs/aa.p12")).unwrap();
-        assert!(p.text.contains("EAP-TLS-ClientCert=/var/lib/iwd/mio-certs/aa.p12\n"));
+        assert!(
+            p.text
+                .contains("EAP-TLS-ClientCert=/var/lib/iwd/mio-certs/aa.p12\n")
+        );
         assert!(p.text.contains("EAP-TLS-ClientKeyPassphrase=p12pass\n"));
         assert_eq!(p.container.unwrap().1, b"\x30\x82\x01");
     }
@@ -520,17 +537,27 @@ mod tests {
         assert_eq!(profile(&e, Path::new("/x")).err(), Some(Problem::BadFile));
         let mut e = peap();
         e.identity = " ".into();
-        assert_eq!(profile(&e, Path::new("/x")).err(), Some(Problem::MissingIdentity));
+        assert_eq!(
+            profile(&e, Path::new("/x")).err(),
+            Some(Problem::MissingIdentity)
+        );
     }
 
     #[test]
     fn der_files_are_wrapped_by_their_slot() {
         let (ca, _) = blob_from("ca.der", &[0x30, 0x03, 1, 2, 3], Slot::Ca).unwrap();
-        assert!(ca.pem.starts_with("-----BEGIN CERTIFICATE-----\nMAMBAgM=\n"));
+        assert!(
+            ca.pem
+                .starts_with("-----BEGIN CERTIFICATE-----\nMAMBAgM=\n")
+        );
         let (key, _) = blob_from("k.der", &[0x30, 0x03, 0x02, 0x01, 0x00], Slot::Key).unwrap();
         assert!(key.pem.starts_with("-----BEGIN PRIVATE KEY-----"));
         let (locked, _) = blob_from("k.der", &[0x30, 0x02, 0x30, 0x00], Slot::Key).unwrap();
-        assert!(locked.pem.starts_with("-----BEGIN ENCRYPTED PRIVATE KEY-----"));
+        assert!(
+            locked
+                .pem
+                .starts_with("-----BEGIN ENCRYPTED PRIVATE KEY-----")
+        );
         assert!(blob_from("notes.txt", b"0 notes", Slot::Ca).is_none());
         assert!(blob_from("cut.der", &[0x30, 0x05, 1, 2], Slot::Ca).is_none());
         assert!(blob_from("notes.txt", b"hello", Slot::Ca).is_none());

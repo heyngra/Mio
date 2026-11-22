@@ -11,9 +11,7 @@ use std::sync::atomic::Ordering;
 
 use mio_player::PlayerConfig;
 use mio_store::machine_id::{legacy_machine_id, machine_id, read_hardware_ids};
-use mio_store::{
-    CommonCache, FileStore, MemoryStore, Store, derive, load_or_create_salt, rekey,
-};
+use mio_store::{CommonCache, FileStore, MemoryStore, Store, derive, load_or_create_salt, rekey};
 use mio_system::stick::Stick;
 use mio_ui::{DataState, Deps};
 

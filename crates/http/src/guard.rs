@@ -86,12 +86,7 @@ fn public_v4(ip: Ipv4Addr) -> bool {
 
 fn embedded_v4(ip: Ipv6Addr) -> Option<Ipv4Addr> {
     let s = ip.segments();
-    let tail = Ipv4Addr::new(
-        (s[6] >> 8) as u8,
-        s[6] as u8,
-        (s[7] >> 8) as u8,
-        s[7] as u8,
-    );
+    let tail = Ipv4Addr::new((s[6] >> 8) as u8, s[6] as u8, (s[7] >> 8) as u8, s[7] as u8);
     let nat64 = s[..6] == [0x0064, 0xff9b, 0, 0, 0, 0];
     let translated = s[..6] == [0, 0, 0, 0, 0xffff, 0];
     (nat64 || translated).then_some(tail)

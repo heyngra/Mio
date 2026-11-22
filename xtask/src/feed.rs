@@ -17,7 +17,12 @@ pub(crate) struct Release {
 pub(crate) fn signing_key() -> PathBuf {
     std::env::var_os("MIO_SIGNING_KEY")
         .map(PathBuf::from)
-        .unwrap_or_else(|| crate::root().join(".local").join("keys").join("release.der"))
+        .unwrap_or_else(|| {
+            crate::root()
+                .join(".local")
+                .join("keys")
+                .join("release.der")
+        })
 }
 
 fn sign(manifest: &[u8]) -> Result<Option<Vec<u8>>, String> {

@@ -58,19 +58,22 @@ pub(crate) fn follow<A: Serialize, R: DeserializeOwned>(
     progress: &mut dyn FnMut(Progress),
     saved: &mut dyn FnMut(u64),
 ) -> Result<R> {
-    mio_helper::stream(op, args, stop, &mut |event| match serde_json::from_value(event) {
-        Ok(Note::Progress(p)) => progress(p),
-        Ok(Note::Saved(at)) => saved(at),
-        Err(_) => {}
-    })
+    mio_helper::stream(
+        op,
+        args,
+        stop,
+        &mut |event| match serde_json::from_value(event) {
+            Ok(Note::Progress(p)) => progress(p),
+            Ok(Note::Saved(at)) => saved(at),
+            Err(_) => {}
+        },
+    )
 }
 
 pub(crate) fn backup_remote(mount: &Path) -> Result<()> {
     match mio_helper::call::<_, Result<(), (bool, String)>>(BACKUP, &mount)? {
         Ok(()) => Ok(()),
-        Err((true, why)) => {
-            Err(std::io::Error::new(std::io::ErrorKind::StorageFull, why).into())
-        }
+        Err((true, why)) => Err(std::io::Error::new(std::io::ErrorKind::StorageFull, why).into()),
         Err((false, why)) => bail!("{why}"),
     }
 }
@@ -111,7 +114,8 @@ fn developer_mode_on() -> bool {
 
 fn pin_allowed(pin: &str, peer: u32) -> bool {
     developer_mode_on()
-        && (peer == 0 || mio_store::devmode::pinned_by_devd(pin, mio_util::time::unix_now().max(0) as u64))
+        && (peer == 0
+            || mio_store::devmode::pinned_by_devd(pin, mio_util::time::unix_now().max(0) as u64))
 }
 
 fn fetched(source: &Source, peer: u32) -> Result<Manifest> {

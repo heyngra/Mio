@@ -85,7 +85,9 @@ fn allocated(path: &Path) -> u64 {
 
 fn no_room(short: u64) -> anyhow::Error {
     if data_used().is_some_and(|used| used < short) {
-        return anyhow::anyhow!("this stick is too small for the update; flash Mio onto a larger stick");
+        return anyhow::anyhow!(
+            "this stick is too small for the update; flash Mio onto a larger stick"
+        );
     }
     anyhow::anyhow!(
         "there is not enough room on the stick for the update; free {} MiB of saved data and try again",
@@ -209,7 +211,9 @@ impl Stick {
         progress: &mut dyn FnMut(crate::Progress),
     ) -> Result<()> {
         if !booted_into_ram() {
-            bail!("the system runs from the stick, so it cannot replace itself; restart with the stick plugged in and try again");
+            bail!(
+                "the system runs from the stick, so it cannot replace itself; restart with the stick plugged in and try again"
+            );
         }
         let _held = mio_system::inhibit(mio_system::Inhibit::Update)
             .map_err(|e| eprintln!("mio: cannot hold off power actions: {e:#}"))
@@ -225,7 +229,9 @@ impl Stick {
 
     fn room_on_stick(&self, need: u64) -> Result<()> {
         if !booted_into_ram() {
-            bail!("the stick has no second slot and the system runs from it, so it can only be updated by reflashing");
+            bail!(
+                "the stick has no second slot and the system runs from it, so it can only be updated by reflashing"
+            );
         }
         let slot = File::open(&self.root_a)
             .and_then(|mut f| std::io::Seek::seek(&mut f, std::io::SeekFrom::End(0)))
@@ -260,7 +266,10 @@ impl Stick {
             Ok(_) => fs::remove_file(STAGE_DIR)?,
             Err(_) => fs::create_dir(STAGE_DIR)?,
         }
-        fs::set_permissions(STAGE_DIR, <fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700))?;
+        fs::set_permissions(
+            STAGE_DIR,
+            <fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
+        )?;
         let f = OpenOptions::new()
             .create(true)
             .truncate(false)
@@ -377,7 +386,8 @@ impl Stick {
 
     pub fn check_boot(&self) -> Result<Trial> {
         if self.single
-            && let Err(e) = crate::settle_in_place(&self.target.esp, &self.root_a, Path::new(STAGED))
+            && let Err(e) =
+                crate::settle_in_place(&self.target.esp, &self.root_a, Path::new(STAGED))
         {
             eprintln!("mio: cannot settle the last in-place update: {e:#}");
         }

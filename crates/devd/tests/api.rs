@@ -157,14 +157,22 @@ fn new_app(socket: &PathBuf) -> (FakeApp, String) {
 #[test]
 fn pairs_with_the_boot_code_and_then_needs_the_token() {
     let (d, socket, dir) = start(vec![]);
-    std::fs::write(dir.path().join("code"), "123456
-").unwrap();
+    std::fs::write(
+        dir.path().join("code"),
+        "123456
+",
+    )
+    .unwrap();
     let (mut app, fp) = new_app(&socket);
 
     let nonce = "ab".repeat(16);
     let pin = Pin::any();
     let reply = client(&d, pin.clone(), None)
-        .send("POST", "/pair", &pair_body(&nonce, &pair_proof("123456", &fp, &nonce)))
+        .send(
+            "POST",
+            "/pair",
+            &pair_body(&nonce, &pair_proof("123456", &fp, &nonce)),
+        )
         .unwrap()
         .json()
         .unwrap();
@@ -185,8 +193,11 @@ fn pairs_with_the_boot_code_and_then_needs_the_token() {
     let logs = client(&d, Pin::only(vec![fp.clone()]), Some(&token))
         .send("GET", "/logs", b"")
         .unwrap();
-    assert_eq!(logs.bytes().unwrap(), b"the dump
-");
+    assert_eq!(
+        logs.bytes().unwrap(),
+        b"the dump
+"
+    );
 
     let wrong = client(&d, Pin::only(vec![fp.clone()]), Some("nope"))
         .send("GET", "/ping", b"")
@@ -217,11 +228,19 @@ fn a_wrong_code_starts_a_cooldown() {
     let (_app, fp) = new_app(&socket);
     let nonce = "cd".repeat(16);
     let first = client(&d, Pin::any(), None)
-        .send("POST", "/pair", &pair_body(&nonce, &pair_proof("654321", &fp, &nonce)))
+        .send(
+            "POST",
+            "/pair",
+            &pair_body(&nonce, &pair_proof("654321", &fp, &nonce)),
+        )
         .unwrap();
     assert_eq!(first.response.status, 403);
     let again = client(&d, Pin::any(), None)
-        .send("POST", "/pair", &pair_body(&nonce, &pair_proof("123456", &fp, &nonce)))
+        .send(
+            "POST",
+            "/pair",
+            &pair_body(&nonce, &pair_proof("123456", &fp, &nonce)),
+        )
         .unwrap();
     assert_eq!(again.response.status, 429);
 }
@@ -232,7 +251,11 @@ fn pairing_needs_a_code_from_this_boot() {
     let (_app, fp) = new_app(&socket);
     let nonce = "ef".repeat(16);
     let status = client(&d, Pin::any(), None)
-        .send("POST", "/pair", &pair_body(&nonce, &pair_proof("", &fp, &nonce)))
+        .send(
+            "POST",
+            "/pair",
+            &pair_body(&nonce, &pair_proof("", &fp, &nonce)),
+        )
         .unwrap()
         .response
         .status;

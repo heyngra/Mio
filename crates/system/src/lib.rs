@@ -36,7 +36,11 @@ const DEVELOPER_UNITS: [&str; 2] = ["mio-logs.service", "mio-devd.service"];
 
 pub fn developer_services(on: bool) -> DeveloperMode {
     if !cfg!(target_os = "linux") {
-        return if on { DeveloperMode::On } else { DeveloperMode::Off };
+        return if on {
+            DeveloperMode::On
+        } else {
+            DeveloperMode::Off
+        };
     }
     if mio_helper::remote() {
         return mio_helper::call(privileged::DEVELOPER, &on).unwrap_or_else(|e| {
@@ -49,7 +53,11 @@ pub fn developer_services(on: bool) -> DeveloperMode {
 
 pub fn developer_at_start(wanted: bool) -> DeveloperMode {
     if !cfg!(target_os = "linux") {
-        return if wanted { DeveloperMode::On } else { DeveloperMode::Off };
+        return if wanted {
+            DeveloperMode::On
+        } else {
+            DeveloperMode::Off
+        };
     }
     if mio_helper::remote() {
         return mio_helper::call(privileged::DEVELOPER_MODE, &()).unwrap_or_else(|e| {
@@ -72,7 +80,11 @@ fn developer_units(on: bool) {
 }
 
 pub fn developer_services_here(on: bool) -> DeveloperMode {
-    let mode = if on { DeveloperMode::On } else { DeveloperMode::Off };
+    let mode = if on {
+        DeveloperMode::On
+    } else {
+        DeveloperMode::Off
+    };
     if let Err(e) = mio_store::devmode::set_mode_here(mode) {
         eprintln!("mio: cannot save developer mode: {e:#}");
     }

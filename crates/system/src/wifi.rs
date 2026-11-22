@@ -226,7 +226,12 @@ pub fn save_enterprise_here(
     write_enterprise(dir, ssid, enterprise)
 }
 
-pub fn save_profile(ssid: &str, passphrase: &str, hidden: bool, only_missing: bool) -> anyhow::Result<()> {
+pub fn save_profile(
+    ssid: &str,
+    passphrase: &str,
+    hidden: bool,
+    only_missing: bool,
+) -> anyhow::Result<()> {
     if mio_helper::remote() {
         let profile = crate::privileged::WifiProfile {
             ssid: ssid.to_owned(),

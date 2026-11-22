@@ -172,7 +172,10 @@ mod tests {
     #[test]
     fn bluetooth_keys_name_two_addresses() {
         let saved = vec![
-            ("bt.AA:BB:CC:DD:EE:FF/11:22:33:44:55:66".to_owned(), "x".to_owned()),
+            (
+                "bt.AA:BB:CC:DD:EE:FF/11:22:33:44:55:66".to_owned(),
+                "x".to_owned(),
+            ),
             ("bt.AA:BB:CC:DD:EE:FF/../../etc".to_owned(), "x".to_owned()),
             ("bt.../11:22:33:44:55:66".to_owned(), "x".to_owned()),
         ];
@@ -187,7 +190,8 @@ mod tests {
             ssid: "home".into(),
             passphrase: "password
 [IPv4]
-DNS=1.2.3.4".into(),
+DNS=1.2.3.4"
+                .into(),
             hidden: false,
             only_missing: false,
         };

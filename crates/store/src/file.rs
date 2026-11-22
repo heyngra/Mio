@@ -453,7 +453,11 @@ fn keep_newest_bad(dir: &Path, name: &str) {
         .flatten()
         .filter_map(|entry| {
             let file = entry.file_name().to_str()?.to_owned();
-            let secs = file.strip_prefix(&prefix)?.strip_suffix(".bad")?.parse().ok()?;
+            let secs = file
+                .strip_prefix(&prefix)?
+                .strip_suffix(".bad")?
+                .parse()
+                .ok()?;
             Some((secs, entry.path()))
         })
         .collect();

@@ -114,8 +114,8 @@ impl DevStore {
     }
 
     pub fn load(&self) -> State {
-        let dir_ok = std::fs::symlink_metadata(&self.dir)
-            .is_ok_and(|m| m.is_dir() && owned_by_us(&m));
+        let dir_ok =
+            std::fs::symlink_metadata(&self.dir).is_ok_and(|m| m.is_dir() && owned_by_us(&m));
         if !dir_ok {
             return State::default();
         }

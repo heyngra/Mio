@@ -6,9 +6,9 @@ use mio_util::hash::fnv64;
 use serde::{Deserialize, Serialize};
 
 use crate::api::Filter;
-use crate::model::Show;
 use crate::cache::SHARED_PAGE;
 use crate::load;
+use crate::model::Show;
 
 const SEARCH_TTL: i64 = 80 * 60;
 const CATALOG_TTL: i64 = 3 * 3600;

@@ -267,7 +267,9 @@ fn attempt(writer: &Writer, job: &Job, today: &str) -> Result<Outcome, Error> {
                 ..Change::default()
             };
             writer.send(target, &change)?;
-            Ok(Outcome::Sent(Some(Box::new(applied(remote, &change, job, None)))))
+            Ok(Outcome::Sent(Some(Box::new(applied(
+                remote, &change, job, None,
+            )))))
         }
         Kind::Favourite { on } => {
             writer.set_favourite(job.media, *on)?;
@@ -337,7 +339,11 @@ mod tests {
         let Outcome::Sent(Some(before)) = ({
             let mock = Mock::start(vec![
                 ("POST /", 200, leak(entry_reply("CURRENT", 0))),
-                ("POST /", 200, r#"{"data":{"SaveMediaListEntry":{"id":77}}}"#),
+                (
+                    "POST /",
+                    200,
+                    r#"{"data":{"SaveMediaListEntry":{"id":77}}}"#,
+                ),
             ]);
             let account = sample(Provider::Anilist, "a");
             let writer = Writer::for_test(&account, &mock.base());
@@ -364,7 +370,11 @@ mod tests {
         let mock = Mock::start(vec![
             ("POST /", 200, leak(entry_reply("CURRENT", 7))),
             ("POST /", 200, leak(entry_reply("CURRENT", 6))),
-            ("POST /", 200, r#"{"data":{"SaveMediaListEntry":{"id":77}}}"#),
+            (
+                "POST /",
+                200,
+                r#"{"data":{"SaveMediaListEntry":{"id":77}}}"#,
+            ),
         ]);
         let account = sample(Provider::Anilist, "a");
         let writer = Writer::for_test(&account, &mock.base());

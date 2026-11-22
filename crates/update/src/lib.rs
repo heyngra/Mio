@@ -2,9 +2,9 @@ pub mod chunks;
 pub mod feed;
 pub mod gpt;
 pub mod grubenv;
-pub mod remote;
 #[cfg(target_os = "linux")]
 pub mod privileged;
+pub mod remote;
 #[cfg(target_os = "linux")]
 mod stick;
 
@@ -609,10 +609,7 @@ fn fetch_range(agent: &ureq::Agent, url: &str, from: u64, len: u64) -> Result<im
     if response.status().as_u16() != 206 {
         bail!("{url} cannot be downloaded in parts");
     }
-    Ok(answered(response)?
-        .into_with_config()
-        .limit(len)
-        .reader())
+    Ok(answered(response)?.into_with_config().limit(len).reader())
 }
 
 struct Slot {
@@ -650,7 +647,8 @@ fn install_root_delta(
     if wanted.iter().map(|c| u64::from(c.len)).sum::<u64>() != want.size {
         bail!("the chunk list does not add up to the new system");
     }
-    let mut old = File::open(source).with_context(|| format!("cannot open {}", source.display()))?;
+    let mut old =
+        File::open(source).with_context(|| format!("cannot open {}", source.display()))?;
     let old_size = device_size(&mut old)?;
     let have = chunks::index(&mut old, old_size)?;
     let (mut dev, room) = open_slot(root_b, want)?;
@@ -673,7 +671,8 @@ fn install_root_delta(
         if let Some(&(from, len)) = have.get(&chunk.sha256) {
             let data = &mut buf[..len as usize];
             old.seek(SeekFrom::Start(from))?;
-            old.read_exact(data).context("cannot read the running system")?;
+            old.read_exact(data)
+                .context("cannot read the running system")?;
             if Sha256::digest(&*data).as_slice() != chunk.sha256 {
                 bail!("the running system changed while it was read");
             }
@@ -810,7 +809,12 @@ pub fn verify_staged(
         bail!("the new kernel on the ESP is missing or changed");
     }
     let (mut dev, _) = open_slot(&target.root_b, &manifest.root)?;
-    read_back(&mut dev, slot_name(&target.root_b), &manifest.root, progress)
+    read_back(
+        &mut dev,
+        slot_name(&target.root_b),
+        &manifest.root,
+        progress,
+    )
 }
 
 pub const IN_PLACE: &str = "inplace";
@@ -851,8 +855,8 @@ pub fn arm_in_place(
         bail!("the new kernel on the ESP is missing or changed");
     }
     let want = &manifest.root;
-    let mut from = File::open(staged)
-        .with_context(|| format!("cannot open {}", staged.display()))?;
+    let mut from =
+        File::open(staged).with_context(|| format!("cannot open {}", staged.display()))?;
     from.sync_all().context("cannot save the staged update")?;
     if let Some(dir) = staged.parent() {
         File::open(dir)?.sync_all()?;

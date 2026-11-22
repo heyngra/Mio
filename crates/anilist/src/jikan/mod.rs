@@ -18,8 +18,8 @@ use crate::http::Offline;
 use crate::matching::Candidate;
 use crate::model::Show;
 use crate::pace::{Pacer, Priority};
-use convert::{aired_days, candidate, characters, episode_at, extended, show, slots};
 pub use convert::aired_episode;
+use convert::{aired_days, candidate, characters, episode_at, extended, show, slots};
 use path::{browse_path, sort_page};
 use wire::{Anime, CastEntry, EpisodeEntry, Relation, Reply};
 

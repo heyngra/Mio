@@ -23,10 +23,16 @@ pub fn pair_code(fingerprint: &str, nonce: &str) -> String {
 }
 
 pub fn pair_proof(code: &str, fingerprint: &str, nonce: &str) -> String {
-    sha256_hex(format!("mio-pair-proof
+    sha256_hex(
+        format!(
+            "mio-pair-proof
 {}
 {fingerprint}
-{nonce}", code.trim()).as_bytes())
+{nonce}",
+            code.trim()
+        )
+        .as_bytes(),
+    )
 }
 
 pub fn log_level(line: &str) -> Option<&'static str> {

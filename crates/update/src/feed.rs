@@ -157,7 +157,9 @@ pub fn reason(error: &anyhow::Error) -> String {
                 true
             }
             Some(ureq::Error::Io(e)) => io_refused(e),
-            _ => cause.downcast_ref::<std::io::Error>().is_some_and(io_refused),
+            _ => cause
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(io_refused),
         }
     });
     if refused {

@@ -75,7 +75,12 @@ pub(crate) fn run(
                 .contains(&job.token)
         };
         let mut wanted: Vec<i64> = Vec::new();
-        for mal in job.airings.iter().filter(|a| needs_dates(a)).filter_map(|a| a.show.id_mal) {
+        for mal in job
+            .airings
+            .iter()
+            .filter(|a| needs_dates(a))
+            .filter_map(|a| a.show.id_mal)
+        {
             if !wanted.contains(&mal) {
                 wanted.push(mal);
             }

@@ -477,10 +477,9 @@ impl ShareForm {
             }
             Failure::NotFound | Failure::NoAnswer | Failure::PlainLogin => Field::Address,
             Failure::FolderNotFound | Failure::Denied => Field::Folder,
-            Failure::KeyChanged
-            | Failure::Unsupported
-            | Failure::Untrusted
-            | Failure::Unknown => Field::Connect,
+            Failure::KeyChanged | Failure::Unsupported | Failure::Untrusted | Failure::Unknown => {
+                Field::Connect
+            }
         };
     }
 
