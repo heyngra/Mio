@@ -221,6 +221,7 @@ impl App {
         self.torrents.cancel_pending();
         self.end_playback(self.view.back_to);
         self.show_screen();
+        self.restart_for_stick();
     }
 
     pub(super) fn parked(&self) -> bool {
@@ -236,6 +237,7 @@ impl App {
                     .is_some_and(|b| b.mode != BrowseMode::Play);
         if self.parked() && !keeps {
             self.end_playback(self.screen);
+            self.restart_for_stick();
         }
     }
 

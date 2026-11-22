@@ -503,6 +503,7 @@ pub struct App {
     onboarding: Option<onboarding::Step>,
     setup: onboardingui::Setup,
     ejecting: bool,
+    stick_back_waiting: bool,
     deleted: Option<mio_store::torrent_history::Removed>,
     home_history: bool,
     overlays: crate::overlays::Overlays,
