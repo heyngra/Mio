@@ -21,11 +21,9 @@ fn boot_step(step: &str) -> std::process::ExitCode {
                 println!("{code}");
                 Ok(())
             }),
-        "ask" => {
-            match mio_devd::ask::ask(std::time::Duration::from_secs(60)) {
-                Some(mio_devd::ask::Answer::Yes) => println!("y"),
-                Some(mio_devd::ask::Answer::No) => println!("n"),
-                None => {}
+        "key" => {
+            if let Some(name) = mio_devd::ask::ask(std::time::Duration::from_secs(60)) {
+                println!("{name}");
             }
             return ExitCode::SUCCESS;
         }

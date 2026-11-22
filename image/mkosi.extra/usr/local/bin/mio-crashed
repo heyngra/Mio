@@ -27,7 +27,7 @@ details() {
 	} >"$tty" 2>/dev/null
 	old=$(stty -g <"$tty" 2>/dev/null)
 	stty -icanon -echo min 1 <"$tty" 2>/dev/null
-	run timeout 60 dd bs=1 count=1 if="$tty" of=/dev/null
+	run /usr/bin/mio-devd key >/dev/null
 	[ -n "$old" ] && stty "$old" <"$tty" 2>/dev/null
 	old=
 	printf '\033c' >"$tty" 2>/dev/null
@@ -42,7 +42,7 @@ plymouth --ping 2>/dev/null || plymouthd --mode=boot --pid-file=/run/plymouth/pi
 plymouth display-message --text=failed 2>/dev/null
 plymouth show-splash 2>/dev/null
 keyfile=$(mktemp)
-run sh -c 'exec timeout 60 plymouth watch-keystroke >"$1" 2>/dev/null' sh "$keyfile"
+run sh -c 'exec /usr/bin/mio-devd key >"$1" 2>/dev/null' sh "$keyfile"
 key=$(cat "$keyfile" 2>/dev/null)
 rm -f "$keyfile"
 case "$key" in

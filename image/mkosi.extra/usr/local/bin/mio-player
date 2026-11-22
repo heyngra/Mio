@@ -100,7 +100,7 @@ Y  Turn on    Any key  Keep off
 	} >"$tty" 2>/dev/null
 	old=$(stty -g <"$tty" 2>/dev/null)
 	stty -icanon -echo <"$tty" 2>/dev/null
-	/usr/bin/mio-devd ask
+	/usr/bin/mio-devd key
 	[ -n "$old" ] && stty "$old" <"$tty" 2>/dev/null
 	printf 'c' >"$tty" 2>/dev/null
 }
@@ -115,7 +115,7 @@ developer_mode() {
 		code=$(/usr/bin/mio-devd code) || return 0
 		if [ "$splash" = 1 ]; then
 			plymouth display-message --text="dev$code" 2>/dev/null
-			key=$(/usr/bin/mio-devd ask)
+			key=$(/usr/bin/mio-devd key)
 		else
 			key=$(ask_on_tty "$code")
 		fi

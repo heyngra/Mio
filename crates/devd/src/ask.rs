@@ -10,12 +10,7 @@ const EVENT: usize = 2 * std::mem::size_of::<libc::c_long>() + 8;
 const EV_KEY: u16 = 1;
 const KEY_Y: u16 = 21;
 const KEY_LAST_KEYBOARD: u16 = 0xff;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Answer {
-    Yes,
-    No,
-}
+const LETTERS: [(u16, &str); 3] = [(16, "qwertyuiop"), (30, "asdfghjkl"), (44, "zxcvbnm")];
 
 fn has_key(file: &File, code: u16) -> bool {
     let mut bits = [0u8; 96];
@@ -54,15 +49,18 @@ fn keyboards(open: &mut HashMap<PathBuf, File>) {
     }
 }
 
-pub fn answer(code: u16) -> Option<Answer> {
-    match code {
-        KEY_Y => Some(Answer::Yes),
-        1..=KEY_LAST_KEYBOARD => Some(Answer::No),
-        _ => None,
+pub fn name(code: u16) -> Option<String> {
+    if !(1..=KEY_LAST_KEYBOARD).contains(&code) {
+        return None;
     }
+    let letter = LETTERS.iter().find_map(|(first, row)| {
+        let at = usize::from(code.checked_sub(*first)?);
+        row.chars().nth(at)
+    });
+    Some(letter.map_or_else(|| "other".to_owned(), String::from))
 }
 
-pub fn ask(wait: Duration) -> Option<Answer> {
+pub fn ask(wait: Duration) -> Option<String> {
     let end = Instant::now() + wait;
     let mut open = HashMap::new();
     let mut rescan = Instant::now();
@@ -110,9 +108,9 @@ pub fn ask(wait: Duration) -> Option<Answer> {
                         ]);
                         if kind == EV_KEY
                             && value == 1
-                            && let Some(answer) = answer(code)
+                            && let Some(name) = name(code)
                         {
-                            return Some(answer);
+                            return Some(name);
                         }
                     }
                 }
@@ -131,11 +129,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn y_turns_on_and_other_keyboard_keys_keep_off() {
-        assert_eq!(answer(KEY_Y), Some(Answer::Yes));
-        assert_eq!(answer(1), Some(Answer::No));
-        assert_eq!(answer(28), Some(Answer::No));
-        assert_eq!(answer(0x110), None);
-        assert_eq!(answer(0), None);
+    fn keyboard_keys_are_named_by_letter() {
+        assert_eq!(name(KEY_Y).as_deref(), Some("y"));
+        assert_eq!(name(32).as_deref(), Some("d"));
+        assert_eq!(name(16).as_deref(), Some("q"));
+        assert_eq!(name(50).as_deref(), Some("m"));
+        assert_eq!(name(1).as_deref(), Some("other"));
+        assert_eq!(name(28).as_deref(), Some("other"));
+        assert_eq!(name(26).as_deref(), Some("other"));
+        assert_eq!(name(0x110), None);
+        assert_eq!(name(0), None);
     }
 }
