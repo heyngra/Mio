@@ -187,6 +187,7 @@ pub(crate) fn episodes_due(show: &Show, now: i64) -> bool {
     show.episodes_at == 0
         || now - show.episodes_at > ttl(show)
         || (!show.kitsu_checked && !episodes::lacking(&show.episode_info).is_empty())
+        || (!show.stills_checked && episodes::tvdb_out_of_order(&show.episode_info))
         || aired_since(show, show.episodes_at, EPISODES_GRACE, now)
 }
 
@@ -303,6 +304,7 @@ pub(crate) fn carry_over(show: &mut Show, old: Show) {
     }
     show.episodes_at = old.episodes_at;
     show.kitsu_checked = old.kitsu_checked;
+    show.stills_checked = old.stills_checked;
     show.jikan_checked = old.jikan_checked;
     show.jikan_tried = old.jikan_tried;
     show.fillers_at = old.fillers_at;

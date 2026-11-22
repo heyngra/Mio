@@ -771,6 +771,7 @@ impl Worker {
                 fill_from_kitsu(&mut show.episode_info, found.kitsu, count);
                 show.episodes_at = now;
                 show.kitsu_checked = true;
+                show.stills_checked = true;
                 show.jikan_checked = false;
             }
             Err(e) if is_offline(&e) => return Err(Stop::Offline),

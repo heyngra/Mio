@@ -80,6 +80,7 @@ pub struct Show {
     pub fetched_at: i64,
     pub episodes_at: i64,
     pub kitsu_checked: bool,
+    pub stills_checked: bool,
     pub jikan_checked: bool,
     pub jikan_tried: i64,
     pub fillers_at: i64,
@@ -317,6 +318,7 @@ impl Show {
             self.mappings = other.mappings.clone();
             self.episodes_at = other.episodes_at;
             self.kitsu_checked = other.kitsu_checked;
+            self.stills_checked = other.stills_checked;
             self.jikan_checked = other.jikan_checked;
         } else {
             let titled = other

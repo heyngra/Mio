@@ -1008,3 +1008,30 @@ fn a_filler_recheck_starts_at_the_page_of_the_newest_episode() {
     show.episode_info = episodes(101);
     assert_eq!(titles_from_page(&show), 2);
 }
+
+#[test]
+fn a_cached_show_with_tvdb_episodes_out_of_order_fetches_its_stills_again_once() {
+    let now = now();
+    let still = |absolute: u32, image: &str| EpisodeInfo {
+        absolute_number: Some(absolute),
+        image: image.into(),
+        synopsis: format!("Episode at {absolute}"),
+        ..EpisodeInfo::default()
+    };
+    let mut show = Show {
+        id: 173533,
+        status: "FINISHED".into(),
+        fetched_at: now,
+        episodes_at: now,
+        kitsu_checked: true,
+        episode_info: BTreeMap::from([
+            (11, still(79, "tvdb/79.jpg")),
+            (12, still(70, "tvdb/70.jpg")),
+            (13, still(71, "tvdb/71.jpg")),
+        ]),
+        ..Show::default()
+    };
+    assert!(episodes_due(&show, now));
+    show.stills_checked = true;
+    assert!(!episodes_due(&show, now));
+}
