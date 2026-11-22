@@ -384,36 +384,26 @@ async fn every_active_reader_keeps_its_window() -> Result<()> {
         );
         sleep(Duration::from_millis(50)).await;
     }
+    let last = piece_of(fixture.len - 1);
     let settle_end = tokio::time::Instant::now() + Duration::from_secs(20);
-    let mut seen = stream.store.used_bytes();
-    let mut still = 0;
-    while still < 5 {
+    let mut held = 0;
+    while held < 5 {
+        let offsets = stream.playhead.reader_offsets();
+        assert_eq!(offsets.len(), 2);
+        assert!(
+            offsets[0] < 12 * MIB && offsets[1] > 12 * MIB,
+            "unexpected reader positions {offsets:?}"
+        );
+        let missing = offsets.iter().find(|offset| {
+            let piece = piece_of(**offset);
+            !stream.store.has_piece(piece) || (piece < last && !stream.store.has_piece(piece + 1))
+        });
+        held = if missing.is_none() { held + 1 } else { 0 };
         ensure!(
             tokio::time::Instant::now() < settle_end,
-            "the windows never settled"
+            "the window of the reader at {missing:?} never held its current piece and the one after it"
         );
         sleep(Duration::from_millis(100)).await;
-        let now = stream.store.used_bytes();
-        still = if now == seen && now > 0 { still + 1 } else { 0 };
-        seen = now;
-    }
-
-    let offsets = stream.playhead.reader_offsets();
-    assert_eq!(offsets.len(), 2);
-    assert!(
-        offsets[0] < 12 * MIB && offsets[1] > 12 * MIB,
-        "unexpected reader positions {offsets:?}"
-    );
-    for offset in offsets {
-        let piece = piece_of(offset);
-        assert!(
-            stream.store.has_piece(piece),
-            "the window of the reader at {offset} lost its current piece"
-        );
-        assert!(
-            stream.store.has_piece(piece + 1),
-            "the window of the reader at {offset} lost the piece after it"
-        );
     }
     assert!(
         stream.store.used_bytes() <= BUDGET + 8 * u64::from(PIECE_LEN),
