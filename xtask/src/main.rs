@@ -4,15 +4,11 @@ use std::process::{Command, ExitCode};
 
 mod assets;
 mod dev;
-mod elevate;
 mod feed;
 mod flash;
-mod gpt;
 mod push;
 mod setup;
-mod shrink;
 mod slint_fork;
-mod usb;
 
 const VERSION: &str = "0.0.0-spike";
 const BUILD_DIR: &str = "/var/tmp/mio-build/out";
@@ -150,8 +146,8 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     };
-    if args.iter().any(|a| a == elevate::RELAUNCHED) {
-        elevate::wait_for_enter();
+    if args.iter().any(|a| a == mio_flash::elevate::RELAUNCHED) {
+        mio_flash::elevate::wait_for_enter();
     }
     code
 }

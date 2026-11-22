@@ -1,13 +1,16 @@
 use std::env;
 use std::fs::File;
-use std::io::{self, BufRead, IsTerminal, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufRead, IsTerminal, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 
-use crate::elevate;
-use crate::gpt::{self, Plan, SECTOR, Table};
-use crate::shrink;
-use crate::usb::{self, Stick};
+use mio_flash::gpt::{self, Plan, Table};
+use mio_flash::usb::{self, Stick};
+use mio_flash::{elevate, random_guid, shrink, verify, write_partitions, write_table};
+
 use crate::{VERSION, root};
+
+type Image = mio_flash::Image<File>;
 
 const USAGE: &str = "usage: cargo x flash [--disk ID] [--image FILE] [--yes]\n  \
     --disk ID       the USB stick, as listed (a number on Windows, sdb on Linux, disk4 on macOS) (default: pick from the list)\n  \
@@ -18,7 +21,6 @@ const USAGE: &str = "usage: cargo x flash [--disk ID] [--image FILE] [--yes]\n  
     --target-file FILE  write into a plain file instead of a stick (for testing)";
 const NO_STICK: &str =
     "no removable USB stick found (USB hard disks and internal drives are never offered)";
-const CHUNK_SECTORS: u64 = 2048;
 
 struct Options {
     image: PathBuf,
@@ -69,44 +71,23 @@ fn value<'a>(args: &mut impl Iterator<Item = &'a String>, flag: &str) -> Result<
         .ok_or_else(|| format!("{flag} needs a value"))
 }
 
-struct Image {
-    file: File,
-    table: Table,
-    sectors: u64,
-}
-
-impl Image {
-    fn open(path: &Path) -> Result<Self, String> {
-        let mut file = File::open(path).map_err(|e| {
-            format!(
-                "cannot open the image {}: {e}. Build it first with `cargo x image`",
-                path.display()
-            )
-        })?;
-        let len = file
-            .metadata()
-            .map_err(|e| format!("cannot read {}: {e}", path.display()))?
-            .len();
-        if len == 0 || len % SECTOR != 0 {
-            return Err(format!(
-                "{} is not a disk image ({len} bytes)",
-                path.display()
-            ));
-        }
-        let sectors = len / SECTOR;
-        let table = gpt::read_primary(&mut file)
-            .map_err(|e| format!("{} has no usable partition table: {e}", path.display()))?;
-        Ok(Self {
-            file,
-            table,
-            sectors,
-        })
-    }
+fn open_image(path: &Path) -> Result<Image, String> {
+    let file = File::open(path).map_err(|e| {
+        format!(
+            "cannot open the image {}: {e}. Build it first with `cargo x image`",
+            path.display()
+        )
+    })?;
+    let len = file
+        .metadata()
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?
+        .len();
+    Image::new(file, len).map_err(|e| format!("{} {e}", path.display()))
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {
     let opts = Options::parse(args)?;
-    let image = Image::open(&opts.image)?;
+    let image = open_image(&opts.image)?;
     if opts.relaunched || opts.file.is_some() || elevate::is_elevated() {
         return write_stick(&opts, image);
     }
@@ -176,12 +157,22 @@ fn write_stick(opts: &Options, mut image: Image) -> Result<(), String> {
     confirm(&stick, opts.yes)?;
 
     stick.lock_volumes()?;
-    write_partitions(&mut image.file, &mut stick.file, &plan)?;
+    image
+        .source
+        .seek(SeekFrom::Start(0))
+        .map_err(|e| format!("cannot read {}: {e}", opts.image.display()))?;
+    write_partitions(
+        &mut io::BufReader::new(&mut image.source),
+        &mut stick.file,
+        &plan,
+        &mut announce,
+        &AtomicBool::new(false),
+    )?;
     write_table(&mut stick.file, &writes)?;
     stick.finish()?;
 
     println!("verifying");
-    verify(&mut image.file, &mut stick.file, &plan, &writes)?;
+    verify(&mut image.source, &mut stick.file, &plan, &writes)?;
     let kept = plan.table.used().count() - plan.placed.len();
     println!(
         "done: {} is bootable; {kept} other partition(s) kept as they were",
@@ -353,229 +344,22 @@ fn confirm(stick: &Stick, yes: bool) -> Result<(), String> {
     }
 }
 
-fn random_guid() -> Result<[u8; 16], String> {
-    let bytes = mio_util::random::random_bytes(16)
-        .map_err(|e| format!("cannot get random bytes for the disk GUID: {e}"))?;
-    Ok(bytes.try_into().expect("sixteen bytes"))
-}
-
-fn write_partitions<I: Read + Seek, D: Write + Seek>(
-    image: &mut I,
-    disk: &mut D,
-    plan: &Plan,
-) -> Result<(), String> {
-    for p in &plan.placed {
-        let result = match p.from {
-            Some(from) => {
-                println!("writing {} ({})", p.name, gpt::size(p.sectors));
-                transfer(image, from, disk, p.to, p.sectors)
-            }
-            None => {
-                println!("reserving {} ({})", p.name, gpt::size(p.sectors));
-                clear(disk, p.to, p.sectors.min(gpt::CLEAR_SECTORS))
-            }
-        };
-        result.map_err(|e| {
-            format!("writing {} failed ({e}); the stick is not bootable until the flash completes, so run the command again", p.name)
-        })?;
+fn announce(progress: mio_flash::Progress) {
+    if progress.sectors_done != 0 {
+        return;
     }
-    Ok(())
-}
-
-fn write_table<D: Write + Seek>(disk: &mut D, writes: &[(u64, Vec<u8>)]) -> Result<(), String> {
-    for (lba, bytes) in writes {
-        gpt::write_sectors(disk, *lba, bytes)
-            .map_err(|e| format!("writing the partition table failed: {e}"))?;
-    }
-    Ok(())
-}
-
-fn verify<I: Read + Seek, D: Read + Seek>(
-    image: &mut I,
-    disk: &mut D,
-    plan: &Plan,
-    writes: &[(u64, Vec<u8>)],
-) -> Result<(), String> {
-    for p in &plan.placed {
-        let same = match p.from {
-            Some(from) => matches_image(image, from, disk, p.to, p.sectors),
-            None => is_clear(disk, p.to, p.sectors.min(gpt::CLEAR_SECTORS)),
-        }
-        .map_err(|e| format!("reading the stick back failed: {e}"))?;
-        if !same {
-            return Err(format!(
-                "{} on the stick does not match the image; run the command again",
-                p.name
-            ));
-        }
-    }
-    for (lba, bytes) in writes {
-        let got = gpt::read_sectors(disk, *lba, bytes.len() as u64 / SECTOR)?;
-        if got != *bytes {
-            return Err(format!(
-                "the partition table on the stick does not match at sector {lba}; run the command again"
-            ));
-        }
-    }
-    Ok(())
-}
-
-fn clear<D: Write + Seek>(dst: &mut D, to: u64, sectors: u64) -> io::Result<()> {
-    dst.seek(SeekFrom::Start(to * SECTOR))?;
-    dst.write_all(&vec![0u8; (sectors * SECTOR) as usize])
-}
-
-fn is_clear<D: Read + Seek>(disk: &mut D, to: u64, sectors: u64) -> io::Result<bool> {
-    disk.seek(SeekFrom::Start(to * SECTOR))?;
-    let mut buf = vec![0u8; (sectors * SECTOR) as usize];
-    disk.read_exact(&mut buf)?;
-    Ok(buf.iter().all(|&b| b == 0))
-}
-
-fn transfer<I: Read + Seek, D: Write + Seek>(
-    src: &mut I,
-    from: u64,
-    dst: &mut D,
-    to: u64,
-    sectors: u64,
-) -> io::Result<()> {
-    src.seek(SeekFrom::Start(from * SECTOR))?;
-    dst.seek(SeekFrom::Start(to * SECTOR))?;
-    let mut buf = vec![0u8; (CHUNK_SECTORS * SECTOR) as usize];
-    let mut left = sectors;
-    while left > 0 {
-        let n = left.min(CHUNK_SECTORS);
-        let chunk = &mut buf[..(n * SECTOR) as usize];
-        src.read_exact(chunk)?;
-        dst.write_all(chunk)?;
-        left -= n;
-    }
-    Ok(())
-}
-
-fn matches_image<I: Read + Seek, D: Read + Seek>(
-    image: &mut I,
-    from: u64,
-    disk: &mut D,
-    to: u64,
-    sectors: u64,
-) -> io::Result<bool> {
-    image.seek(SeekFrom::Start(from * SECTOR))?;
-    disk.seek(SeekFrom::Start(to * SECTOR))?;
-    let mut a = vec![0u8; (CHUNK_SECTORS * SECTOR) as usize];
-    let mut b = vec![0u8; a.len()];
-    let mut left = sectors;
-    while left > 0 {
-        let n = left.min(CHUNK_SECTORS) as usize * SECTOR as usize;
-        image.read_exact(&mut a[..n])?;
-        disk.read_exact(&mut b[..n])?;
-        if a[..n] != b[..n] {
-            return Ok(false);
-        }
-        left -= n as u64 / SECTOR;
-    }
-    Ok(true)
+    let p = progress.placed;
+    let verb = if p.from.is_some() {
+        "writing"
+    } else {
+        "reserving"
+    };
+    println!("{verb} {} ({})", p.name, gpt::size(p.sectors));
 }
 
 #[cfg(test)]
 mod tests {
-    use std::io::Cursor;
-
     use super::*;
-    use crate::gpt::{encode, read_existing, test_entry, test_table, write_sectors};
-
-    const STICK_SECTORS: u64 = 16_384;
-    const DATA_FILL: u8 = 0xD0;
-
-    fn disk(total: u64, parts: &[(&str, u64, u64, u8)]) -> (Cursor<Vec<u8>>, Table) {
-        let table = test_table(
-            &parts
-                .iter()
-                .map(|&(name, first, sectors, _)| test_entry(name, first, first + sectors - 1))
-                .collect::<Vec<_>>(),
-        );
-        let mut bytes = vec![0u8; (total * SECTOR) as usize];
-        for &(_, first, sectors, fill) in parts {
-            bytes[(first * SECTOR) as usize..((first + sectors) * SECTOR) as usize].fill(fill);
-        }
-        let mut cursor = Cursor::new(bytes);
-        for (lba, sectors) in encode(&table, total) {
-            write_sectors(&mut cursor, lba, &sectors).unwrap();
-        }
-        (cursor, table)
-    }
-
-    fn image() -> (Cursor<Vec<u8>>, Table) {
-        disk(
-            8192,
-            &[("ESP", 2048, 1024, 0xE5), ("root-a", 4096, 512, 0xA7)],
-        )
-    }
-
-    fn sectors(bytes: &[u8], first: u64, count: u64) -> &[u8] {
-        &bytes[(first * SECTOR) as usize..((first + count) * SECTOR) as usize]
-    }
-
-    #[test]
-    fn image_goes_in_and_the_data_partition_is_untouched() {
-        let (mut image, image_table) = image();
-        let (mut stick, existing) = disk(
-            STICK_SECTORS,
-            &[
-                ("ESP", 2048, 2048, 0x11),
-                ("root-a", 4096, 1024, 0x22),
-                ("data", 8192, 4096, DATA_FILL),
-            ],
-        );
-        let before = stick.get_ref().clone();
-        let found = read_existing(&mut stick, STICK_SECTORS).unwrap();
-        assert_eq!(found.as_ref(), Some(&existing));
-
-        let planned = gpt::plan(found.as_ref(), &image_table, STICK_SECTORS, [9; 16]).unwrap();
-        let writes = encode(&planned.table, STICK_SECTORS);
-        write_partitions(&mut image, &mut stick, &planned).unwrap();
-        write_table(&mut stick, &writes).unwrap();
-        verify(&mut image, &mut stick, &planned, &writes).unwrap();
-
-        let after = stick.get_ref();
-        assert_eq!(
-            sectors(after, 8192, 4096),
-            sectors(&before, 8192, 4096),
-            "data partition changed"
-        );
-        assert!(sectors(after, 8192, 4096).iter().all(|&b| b == DATA_FILL));
-        assert_eq!(
-            sectors(after, 2048, 1024),
-            sectors(image.get_ref(), 2048, 1024),
-            "ESP differs from the image"
-        );
-        assert_eq!(
-            sectors(after, 4096, 512),
-            sectors(image.get_ref(), 4096, 512),
-            "root-a differs from the image"
-        );
-
-        let table_now = read_existing(&mut stick, STICK_SECTORS).unwrap().unwrap();
-        assert!(table_now.entries.contains(&test_entry("data", 8192, 12287)));
-        assert_eq!(table_now, planned.table);
-    }
-
-    #[test]
-    fn blank_stick_gets_a_bootable_image_layout() {
-        let (mut image, image_table) = image();
-        let mut stick = Cursor::new(vec![0u8; (STICK_SECTORS * SECTOR) as usize]);
-        assert!(read_existing(&mut stick, STICK_SECTORS).unwrap().is_none());
-
-        let planned = gpt::plan(None, &image_table, STICK_SECTORS, [3; 16]).unwrap();
-        let writes = encode(&planned.table, STICK_SECTORS);
-        write_partitions(&mut image, &mut stick, &planned).unwrap();
-        write_table(&mut stick, &writes).unwrap();
-        verify(&mut image, &mut stick, &planned, &writes).unwrap();
-
-        let table_now = read_existing(&mut stick, STICK_SECTORS).unwrap().unwrap();
-        let names: Vec<String> = table_now.used().map(|e| e.name()).collect();
-        assert_eq!(names, ["ESP", "root-a", "root-b"]);
-    }
 
     #[test]
     fn options_refuse_disk_and_file_together() {

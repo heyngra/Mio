@@ -21,6 +21,7 @@ members = [
     "crates/devd",
     "crates/vpn",
     "crates/helper",
+    "crates/flash",
     "xtask",
     "tools/preview",
 ]
@@ -45,6 +46,7 @@ default-members = [
     "crates/devd",
     "crates/vpn",
     "crates/helper",
+    "crates/flash",
     "xtask",
 ]
 
@@ -89,6 +91,7 @@ mio-extensions = { path = "crates/extensions" }
 mio-update = { path = "crates/update" }
 mio-dev = { path = "crates/dev" }
 mio-util = { path = "crates/util" }
+mio-flash = { path = "crates/flash" }
 mio-vpn = { path = "crates/vpn" }
 mio-helper = { path = "crates/helper" }
 
