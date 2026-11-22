@@ -6,8 +6,18 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use mio_update::{Env, Progress, Target, install};
+use mio_update::{Env, Manifest, Progress, Target, fetch_manifest, install_with};
 use sha2::{Digest, Sha256};
+
+fn install(
+    base: &str,
+    target: &Target,
+    progress: &mut dyn FnMut(Progress),
+) -> anyhow::Result<Manifest> {
+    let manifest = fetch_manifest(base, None)?;
+    install_with(base, &manifest, target, &mut |_| Ok(()), progress)?;
+    Ok(manifest)
+}
 
 const A_K: &str = "aaaaaaaaaaaaaaaa";
 const NEW_K: &str = "0123456789abcdef";

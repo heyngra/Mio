@@ -764,16 +764,6 @@ fn stage_root(
     install_root(agent, base, &manifest.root, &target.root_b, from, ctl)
 }
 
-pub fn install(
-    base: &str,
-    target: &Target,
-    progress: &mut dyn FnMut(Progress),
-) -> Result<Manifest> {
-    let manifest = fetch_manifest(base, None)?;
-    install_with(base, &manifest, target, &mut |_| Ok(()), progress)?;
-    Ok(manifest)
-}
-
 pub fn stage_with(
     base: &str,
     manifest: &Manifest,
