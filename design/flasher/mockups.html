@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mio Flasher mockups</title>
+<style>
+:root, [data-theme="dark"] {
+  --bg: #0e0f14; --surface: #171920; --surface-2: #1f222b; --surface-3: #2a2e39; --line: #ffffff14;
+  --text: #eceef4; --dim: #a3a8b8; --faint: #868b9d;
+  --accent: #5ec4cf; --on-accent: #06282c; --accent-soft: #5ec4cf24;
+  --paper: #f1eee8; --on-paper: #121318;
+  --ok: #5fd39a; --warn: #f3b950; --danger: #ff6b6b; --shadow: #00000080;
+  --chrome: #202020; --chrome-text: #c8c8c8;
+}
+[data-theme="light"] {
+  --bg: #f3f4f8; --surface: #ffffff; --surface-2: #eceef4; --surface-3: #e1e4ec; --line: #0f172a14;
+  --text: #151821; --dim: #565d70; --faint: #8b91a3;
+  --accent: #3f5ff0; --on-accent: #ffffff; --accent-soft: #3f5ff01c;
+  --paper: #151821; --on-paper: #ffffff;
+  --ok: #138a55; --warn: #b7791f; --danger: #d63c4a; --shadow: #1018282e;
+  --chrome: #f0f0f0; --chrome-text: #333333;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: "M PLUS 2", Inter, "Segoe UI", system-ui, sans-serif; background: #08090c; color: #dfe2ea; padding: 24px 16px 64px; }
+body.light-page { background: #d9dce4; color: #222; }
+header.page { max-width: 1600px; margin: 0 auto 24px; display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; }
+header.page h1 { font-size: 22px; font-weight: 700; }
+.switch { display: flex; gap: 4px; background: #ffffff10; padding: 4px; border-radius: 12px; }
+.switch button { font: inherit; font-size: 14px; border: 0; padding: 8px 14px; border-radius: 9px; background: transparent; color: inherit; cursor: pointer; }
+.switch button.on { background: #ffffff20; font-weight: 600; }
+body.light-page .switch { background: #0000000d; } body.light-page .switch button.on { background: #ffffff; }
+.gallery { max-width: 1600px; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(760px, 100%), 1fr)); gap: 40px 32px; justify-items: center; }
+figure { display: flex; flex-direction: column; gap: 10px; max-width: 100%; }
+figcaption { font-size: 14px; opacity: .75; }
+figcaption b { font-weight: 600; margin-right: 6px; }
+.scaler { width: 760px; max-width: 100%; overflow-x: auto; }
+
+.win { width: 760px; height: 592px; border-radius: 10px; overflow: hidden; background: var(--bg); color: var(--text); box-shadow: 0 20px 50px #0008; position: relative; display: flex; flex-direction: column; font-size: 16px; line-height: 1.35; }
+.chrome { height: 32px; flex: none; background: var(--chrome); color: var(--chrome-text); font: 12px "Segoe UI", system-ui, sans-serif; display: flex; align-items: center; padding-left: 12px; }
+.chrome .sp { flex: 1; }
+.chrome i { width: 46px; height: 32px; display: grid; place-items: center; font-style: normal; font-size: 14px; }
+.body { flex: 1; padding: 20px 24px 24px; display: flex; flex-direction: column; gap: 16px; min-height: 0; }
+svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+svg.s16 { width: 16px; height: 16px; } svg.s20 { width: 20px; height: 20px; } svg.s56 { width: 56px; height: 56px; stroke-width: 1.75; }
+
+.top { height: 44px; display: flex; align-items: center; gap: 12px; flex: none; }
+.top h1 { font-size: 22px; font-weight: 700; flex: 1; }
+.ibtn { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: var(--surface-2); color: var(--text); flex: none; }
+.dots { display: flex; gap: 6px; }
+.dots i { width: 8px; height: 8px; border-radius: 4px; background: var(--surface-3); }
+.dots i.on { width: 24px; background: var(--accent); }
+
+.splash { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 56px; }
+.logo { width: 120px; height: 120px; border-radius: 36px; background: var(--surface-2); color: var(--text); display: grid; place-items: center; font-size: 46px; font-weight: 700; font-family: "M PLUS 2", "Yu Gothic UI", "Noto Sans CJK JP", sans-serif; }
+
+.cols { flex: 1; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 12px; min-height: 0; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 8px; min-height: 0; position: relative; }
+.ph { height: 40px; display: flex; align-items: center; justify-content: space-between; padding: 0 4px 0 6px; font-size: 16px; font-weight: 600; flex: none; }
+.tabs { display: flex; gap: 2px; background: var(--surface-2); border-radius: 12px; padding: 3px; flex: none; }
+.tabs span { flex: 1; height: 38px; border-radius: 9px; display: grid; place-items: center; font-size: 15px; font-weight: 600; color: var(--dim); }
+.tabs span.on { background: var(--surface-3); color: var(--text); }
+.row { min-height: 64px; border-radius: 12px; display: flex; align-items: center; gap: 12px; padding: 0 12px; flex: none; }
+.row.sel { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.row.off { opacity: .45; }
+.row .ic { width: 40px; height: 40px; border-radius: 11px; background: var(--surface-2); color: var(--dim); display: grid; place-items: center; flex: none; }
+.row .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.row .t { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 8px; }
+.row .st { font-size: 13px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; color: var(--dim); font-size: 15px; text-align: center; }
+.empty svg { color: var(--faint); width: 36px; height: 36px; }
+
+.tag { height: 24px; padding: 0 9px; border-radius: 7px; display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; flex: none; white-space: nowrap; }
+.tag.ok { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
+.tag.warn { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+.tag.danger { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); }
+.tag.plain { background: var(--surface-3); color: var(--dim); }
+
+.btn { height: 52px; padding: 0 24px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; gap: 10px; font: inherit; font-size: 16px; font-weight: 600; background: var(--surface-2); color: var(--text); border: 1px solid var(--line); white-space: nowrap; }
+.btn.sm { height: 44px; padding: 0 16px; border-radius: 10px; font-size: 15px; }
+.btn.primary { background: var(--paper); color: var(--on-paper); border-color: transparent; }
+.btn.danger { background: var(--danger); color: #fff; border-color: transparent; }
+.btn.off { opacity: .4; }
+.btn.wide { min-width: 160px; }
+.btn.big { height: 60px; min-width: 220px; font-size: 18px; border-radius: 14px; }
+.cd { width: 28px; height: 28px; border-radius: 14px; display: grid; place-items: center; font-size: 14px; font-weight: 700; background: color-mix(in srgb, currentColor 18%, transparent); }
+
+.foot { display: flex; align-items: center; gap: 12px; flex: none; }
+.foot .sp { flex: 1; }
+.tog { display: flex; align-items: center; gap: 12px; font-size: 15px; font-weight: 600; }
+.toggle { width: 52px; height: 32px; border-radius: 16px; background: var(--surface-3); position: relative; flex: none; }
+.toggle::after { content: ""; position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 12px; background: var(--dim); }
+.toggle.on { background: var(--danger); }
+.toggle.on::after { left: 24px; background: #fff; }
+
+.big-preview { flex: 1; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.blabel { font-size: 14px; font-weight: 600; color: var(--dim); display: flex; justify-content: space-between; }
+.bar { height: 100px; display: flex; gap: 4px; flex: none; }
+.seg { flex-basis: 0; min-width: 84px; border-radius: 10px; padding: 10px; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; background: var(--surface-3); color: var(--text); }
+.seg:first-child { border-top-left-radius: 14px; border-bottom-left-radius: 14px; }
+.seg:last-child { border-top-right-radius: 14px; border-bottom-right-radius: 14px; }
+.seg .n { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seg .z { font-size: 13px; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seg .a { font-size: 12px; font-weight: 700; white-space: nowrap; }
+.seg.replaced { background: var(--accent); color: var(--on-accent); }
+.seg.new { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.seg.new .a { color: var(--accent); }
+.seg.kept .a { color: var(--dim); }
+.seg.shrunk { box-shadow: inset 0 0 0 1.5px var(--warn); }
+.seg.shrunk .a { color: var(--warn); }
+.seg.free { background: transparent; box-shadow: inset 0 0 0 1px var(--line); color: var(--faint); }
+.seg.lost { background: color-mix(in srgb, var(--danger) 20%, var(--surface)); color: var(--danger); }
+.arrow { display: flex; justify-content: center; color: var(--faint); height: 20px; }
+.big-preview .tog { margin-top: auto; padding-top: 4px; }
+
+.sum { flex: 1; display: flex; flex-direction: column; gap: 16px; align-items: stretch; justify-content: center; }
+.pair { display: grid; grid-template-columns: 1fr 44px 1fr; align-items: center; gap: 8px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 16px; display: flex; align-items: center; gap: 14px; height: 88px; min-width: 0; }
+.card .ic { width: 48px; height: 48px; border-radius: 13px; background: var(--surface-2); color: var(--dim); display: grid; place-items: center; flex: none; }
+.card .tx { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.card .t { font-size: 17px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .st { font-size: 14px; color: var(--dim); display: flex; gap: 8px; align-items: center; white-space: nowrap; }
+.pair > svg { justify-self: center; color: var(--faint); }
+.mini { height: 14px; display: flex; gap: 3px; }
+.mini i { border-radius: 4px; min-width: 16px; flex-basis: 0; }
+.mini .replaced { background: var(--accent); } .mini .new { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.mini .kept { background: var(--surface-3); } .mini .shrunk { background: var(--surface-3); box-shadow: inset 0 0 0 1.5px var(--warn); }
+.mini .free { box-shadow: inset 0 0 0 1px var(--line); }
+.note { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 15px; font-weight: 600; color: var(--dim); }
+.note.danger { color: var(--danger); }
+.go { display: flex; justify-content: center; margin-top: 8px; }
+
+.run { flex: 1; display: flex; flex-direction: column; gap: 18px; justify-content: center; }
+.pbar { height: 10px; border-radius: 5px; background: var(--surface-3); overflow: hidden; }
+.pbar > div { height: 100%; border-radius: 5px; background: var(--accent); }
+.stats { display: flex; gap: 20px; color: var(--dim); font-size: 15px; }
+.stats b { color: var(--text); font-weight: 700; }
+.steps { display: flex; flex-direction: column; gap: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 8px 16px; }
+.step { height: 44px; display: flex; align-items: center; gap: 12px; font-size: 15px; color: var(--faint); }
+.step .dot { width: 24px; height: 24px; border-radius: 12px; display: grid; place-items: center; box-shadow: inset 0 0 0 1.5px var(--line); flex: none; }
+.step.done { color: var(--dim); } .step.done .dot { background: var(--ok); color: var(--bg); box-shadow: none; }
+.step.now { color: var(--text); font-weight: 600; } .step.now .dot { box-shadow: inset 0 0 0 2px var(--accent); }
+.step.now .dot::after { content: ""; width: 8px; height: 8px; border-radius: 4px; background: var(--accent); }
+.step .v { margin-left: auto; font-size: 14px; color: var(--dim); font-weight: 400; }
+
+.result { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; }
+.result .bigic { width: 96px; height: 96px; border-radius: 48px; display: grid; place-items: center; margin-bottom: 8px; }
+.result .bigic { position: relative; }
+.ring { position: absolute; inset: -12px; width: 120px; height: 120px; transform: rotate(-90deg); stroke-width: 4; }
+.ring .track { stroke: color-mix(in srgb, currentColor 18%, transparent); }
+.ring .arc { stroke: currentColor; }
+.result .bigic.ok { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
+.result .bigic.danger { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); }
+.result h2 { font-size: 28px; font-weight: 700; }
+.result p { color: var(--dim); font-size: 15px; }
+.result .btns { display: flex; gap: 10px; margin-top: 18px; }
+</style>
+</head>
+<body>
+<header class="page">
+  <h1>Mio Flasher mockups</h1>
+  <div class="switch" id="themes">
+    <button data-t="dark" class="on">Dark</button>
+    <button data-t="light">Light</button>
+  </div>
+</header>
+<main class="gallery" id="gallery"></main>
+<script>
+const I = {
+  usb: '<circle cx="10" cy="7" r="1"/><circle cx="4" cy="20" r="1"/><path d="M4.7 19.3 19 5"/><path d="m21 3-3 1 2 2Z"/><path d="M9.26 7.68 5 12l2 5"/><path d="m10 14 5 2 3.5-3.5"/><path d="m18 12 1-1 1 1-1 1Z"/>',
+  pkg: '<path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><path d="m3.3 7 8.7 5 8.7-5"/>',
+  wrench: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
+  file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>',
+  alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+  back: '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+  right: '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
+  down: '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>',
+  wifioff: '<path d="M12 20h.01"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/><path d="M5 12.859a10 10 0 0 1 5.17-2.69"/><path d="M19 12.859a10 10 0 0 0-2.007-1.523"/><path d="M2 8.82a15 15 0 0 1 4.177-2.643"/><path d="M22 8.82a15 15 0 0 0-11.288-3.764"/><path d="m2 2 20 20"/>',
+  retry: '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
+  folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  zap: '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
+  github: '<path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+};
+const ic = (n, c = '') => `<svg viewBox="0 0 24 24" class="${c}">${I[n]}</svg>`;
+const GiB = 1024, fmt = m => m >= 1024 ? (m / 1024).toFixed(1) + ' GB' : Math.round(m) + ' MB';
+
+const chrome = `<div class="chrome"><span>Mio Flasher</span><span class="sp"></span><i>&#x2013;</i><i>&#x2715;</i></div>`;
+const win = inner => `<div class="win">${chrome}<div class="body">${inner}</div></div>`;
+const topBar = (title, step) => `<div class="top"><div class="ibtn">${ic('back', 's20')}</div><h1>${title}</h1><div class="dots">${[1, 2, 3].map(i => `<i class="${i === step ? 'on' : ''}"></i>`).join('')}</div></div>`;
+const next = (o = {}) => `<div class="foot">${o.left ?? ''}<span class="sp"></span><button class="btn primary wide ${o.off ? 'off' : ''}">Next${ic('right', 's20')}</button></div>`;
+
+const splash = win(`<div class="splash"><div class="logo">澪</div><button class="btn primary big">Start</button></div>`);
+
+const tabs = on => `<div class="tabs">${['Releases', 'File'].map(t => `<span class="${t === on ? 'on' : ''}">${t}</span>`).join('')}</div>`;
+const row = (icon, t, st, right = '', cls = '') => `<div class="row ${cls}"><div class="ic">${ic(icon, 's20')}</div><div class="tx"><div class="t">${t}</div><div class="st">${st}</div></div>${right}</div>`;
+
+const RELEASES = tabs('Releases')
+  + row('pkg', 'Mio 0.4.0', '412 MB, 20 Nov', '<span class="tag ok">Latest</span>', 'sel')
+  + row('pkg', 'Mio 0.4.0-rc.2', '411 MB, 14 Nov', '<span class="tag plain">Pre-release</span>')
+  + row('pkg', 'Mio 0.3.2', '398 MB, 2 Nov');
+const FILE = tabs('File')
+  + row('file', 'mio-0.4.0-dev.img', '1.2 GB', '<span class="tag warn">Not verified</span>', 'sel')
+  + `<div class="empty" style="flex:none;margin-top:8px"><button class="btn sm">${ic('folder', 's20')}Choose file</button></div>`;
+const OFFLINE = tabs('Releases') + `<div class="empty">${ic('wifioff')}<span>You're offline</span><button class="btn sm">${ic('retry', 's20')}Retry</button></div>`;
+
+const STICK_ROWS = sel => [
+  ['sandisk', 'SanDisk Ultra', '32 GB, Mio 0.3.2', '<span class="tag ok">Fits</span>'],
+  ['kingston', 'Kingston DataTraveler', '64 GB, Files', '<span class="tag ok">Fits</span>'],
+  ['verbatim', 'Verbatim Store n Go', '2 GB', '<span class="tag warn">Single slot</span>'],
+  ['old', 'Generic Flash Disk', '1 GB', '<span class="tag danger">Too small</span>'],
+].map(([k, t, st, tag]) => row('usb', t, st, tag, k === sel ? 'sel' : k === 'old' ? 'off' : '')).join('');
+const STICKS = sel => `<div class="ph">USB stick</div>${STICK_ROWS(sel)}`;
+const NO_STICK = `<div class="ph">USB stick</div><div class="empty">${ic('usb')}<span>No USB stick</span></div>`;
+
+const source = (img, stick, o = {}) => win(topBar('Image and stick', 1)
+  + `<div class="cols"><div class="panel">${img}</div><div class="panel">${stick}</div></div>` + next(o));
+
+const seg = s => `<div class="seg ${s.k}" style="flex-grow:${s.m}"><div><div class="n">${s.n}</div><div class="z">${s.z ?? fmt(s.m)}</div></div><div class="a">${s.a ?? ''}</div></div>`;
+const bar = segs => `<div class="bar">${segs.map(seg).join('')}</div>`;
+const ACT = { replaced: 'Replaced', new: 'New', kept: 'Kept', shrunk: 'Shrunk', lost: 'Erased', free: '' };
+const S32 = 29.8 * GiB, S64 = 58.6 * GiB;
+const mio32 = (k, after) => [['ESP', 256], ['root-a', 600], ['data', 256], ['root-b', 600], ['Free', S32 - 1712]]
+  .map(([n, m], i) => ({ n, m, k: k[i], a: after || k[i] === 'lost' ? ACT[k[i]] : '' }));
+const BEFORE_MIO = mio32(['kept', 'kept', 'kept', 'kept', 'free']);
+const AFTER_KEEP = mio32(['replaced', 'replaced', 'kept', 'kept', 'free'], true);
+const BEFORE_LOST = mio32(['lost', 'lost', 'lost', 'lost', 'free']);
+const AFTER_ERASE = mio32(['new', 'new', 'new', 'new', 'free'], true);
+const BEFORE_FILES = [{ n: 'Files', m: S64, k: 'kept', z: 'exFAT, 58.6 GB' }];
+const AFTER_FILES = [
+  { n: 'Files', m: S64 - 1832, k: 'shrunk', z: 'exFAT, 56.8 GB', a: 'Shrunk' },
+  ...[['ESP', 256], ['root-a', 660], ['data', 256], ['root-b', 660]].map(([n, m]) => ({ n, m, k: 'new', a: 'New' })),
+];
+const preview = (before, after, size, erase, noErase) => win(topBar('Preview', 2) + `<div class="big-preview">
+  <div class="blabel"><span>Before</span><span>${fmt(size)}</span></div>${bar(before)}
+  <div class="arrow">${ic('down', 's20')}</div>
+  <div class="blabel"><span>After</span></div>${bar(after)}
+  ${noErase ? '' : `<div class="tog"><div class="toggle ${erase ? 'on' : ''}"></div>Erase everything</div>`}</div>` + next());
+
+const mini = segs => `<div class="mini">${segs.map(s => `<i class="${s.k}" style="flex-grow:${s.m}"></i>`).join('')}</div>`;
+const flashPage = (o = {}) => win(topBar('Flash', 3) + `<div class="sum">
+  <div class="pair">
+    <div class="card"><div class="ic">${ic('pkg')}</div><div class="tx"><div class="t">Mio 0.4.0</div><div class="st">412 MB <span class="tag ok">${ic('shield', 's16')}Verified</span></div></div></div>
+    ${ic('right')}
+    <div class="card"><div class="ic">${ic('usb')}</div><div class="tx"><div class="t">SanDisk Ultra</div><div class="st">32 GB</div></div></div>
+  </div>
+  ${o.erase ? `<div class="note danger">${ic('alert', 's20')}Everything on SanDisk Ultra will be erased</div>` : `<div class="note">${ic('check', 's20')}Saved data is kept</div>`}
+  <div class="go"><button class="btn big ${o.erase ? 'danger' : 'primary'} ${o.n ? 'off' : ''}">${ic('zap', 's20')}${o.erase ? 'Erase and flash' : 'Flash'}${o.n ? `<span class="cd">${o.n}</span>` : ''}</button></div>
+</div>`);
+
+const step = (cls, t, v = '') => `<div class="step ${cls}"><div class="dot">${cls === 'done' ? ic('check', 's16') : ''}</div>${t}<span class="v">${v}</span></div>`;
+const running = (pct, steps, stats) => win(`<div class="top"><h1>Flashing SanDisk Ultra</h1></div><div class="run">
+  <div class="pbar"><div style="width:${pct}%"></div></div><div class="stats">${stats}</div><div class="steps">${steps}</div></div>
+  <div class="foot"><span class="sp"></span><button class="btn">Cancel</button></div>`);
+const ring = pct => `<svg class="ring" viewBox="0 0 120 120"><circle cx="60" cy="60" r="56" class="track"/><circle cx="60" cy="60" r="56" class="arc" pathLength="100" stroke-dasharray="${pct} 100"/></svg>`;
+const result = (kind, icon, title, sub, btns, pct) => win(`<div class="result"><div class="bigic ${kind}">${pct != null ? ring(pct) : ''}${ic(icon, 's56')}</div><h2>${title}</h2>${sub ? `<p>${sub}</p>` : ''}<div class="btns">${btns}</div></div>`);
+
+const FRAMES = [
+  ['Start', '', splash],
+  ['Releases', 'Latest stable picked by default', source(RELEASES, STICKS('sandisk'))],
+  ['File', 'Local .img or .img.xz', source(FILE, STICKS('kingston'))],
+  ['Offline, no stick', '', source(OFFLINE, NO_STICK, { off: true })],
+  ['Preview', 'Mio on the stick, saved data kept', preview(BEFORE_MIO, AFTER_KEEP, S32)],
+  ['Preview, erase', '', preview(BEFORE_LOST, AFTER_ERASE, S32, true)],
+  ['Preview, shrink', 'Last partition shrinks, Mio goes after it', preview(BEFORE_FILES, AFTER_FILES, S64)],
+  ['Flash, locked', 'Button unlocks after 5 s', flashPage({ n: 5 })],
+  ['Flash, erase', 'After the countdown', flashPage({ erase: true })],
+  ['Flashing', '', running(46,
+    step('now', 'Download and write', '190 / 412 MB') + step('', 'Verify download') + step('', 'Write partition table') + step('', 'Read back') + step('', 'Eject'),
+    '<span><b>46%</b></span><span><b>18.2 MB/s</b></span><span><b>0:12</b> left</span>')],
+  ['Read back', '', running(88,
+    step('done', 'Download and write', '412 MB') + step('done', 'Verify download') + step('done', 'Write partition table') + step('now', 'Read back', '1.1 / 1.4 GB') + step('', 'Eject'),
+    '<span><b>88%</b></span><span><b>142 MB/s</b></span><span><b>0:02</b> left</span>')],
+  ['Done', 'Stick ejected', result('ok', 'check', 'Done', 'SanDisk Ultra is safe to remove', '<button class="btn">Flash another</button><button class="btn primary">Close</button>')],
+  ['Checksum mismatch', 'Table not written, ESP cleared, data untouched', result('danger', 'alert', 'Checksum mismatch', '', `<button class="btn">Close</button><button class="btn primary">${ic('retry', 's20')}Retry</button>`)],
+  ['Stick removed', 'Ring shows how far the write got', result('danger', 'usb', 'Stick removed', '', `<button class="btn">Close</button><button class="btn primary">${ic('retry', 's20')}Retry</button>`, 46)],
+];
+
+document.getElementById('gallery').innerHTML = FRAMES.map(([t, d, h], i) =>
+  `<figure><div class="scaler">${h}</div><figcaption><b>${i + 1}. ${t}</b>${d}</figcaption></figure>`).join('');
+
+const setTheme = t => {
+  document.querySelectorAll('.win').forEach(w => w.dataset.theme = t);
+  document.body.classList.toggle('light-page', t === 'light');
+  document.querySelectorAll('#themes button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+  try { localStorage.setItem('flasher-theme', t); } catch {}
+};
+document.querySelectorAll('#themes button').forEach(b => b.onclick = () => setTheme(b.dataset.t));
+let start = new URLSearchParams(location.search).get('theme');
+try { start ??= localStorage.getItem('flasher-theme'); } catch {}
+setTheme(start === 'light' ? 'light' : 'dark');
+</script>
+</body>
+</html>
