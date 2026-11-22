@@ -230,6 +230,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         onboarding: None,
         setup: onboardingui::Setup::default(),
         ejecting: false,
+        stick_back_waiting: false,
         deleted: None,
         home_history: false,
         overlays: crate::overlays::Overlays::default(),

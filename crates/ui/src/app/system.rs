@@ -201,9 +201,19 @@ impl App {
         if let Err(e) = Stick::watch_drives(|| post(App::drives_changed)) {
             eprintln!("mio: cannot watch for drives: {e:#}");
         }
-        if let Some(stick) = &self.stick
-            && let Err(e) = stick.watch_return(|back| post(move |app| app.stick_returned(back)))
-        {
+        let back = |back| post(move |app| app.stick_returned(back));
+        let watched = match &self.stick {
+            Some(stick) => stick.watch_return(back),
+            None if matches!(self.data, DataState::Removed | DataState::NoRoom) => {
+                mio_system::stick::watch_return_at(
+                    mio_system::stick::STICK_MOUNT.into(),
+                    Vec::new(),
+                    back,
+                )
+            }
+            None => Ok(()),
+        };
+        if let Err(e) = watched {
             eprintln!("mio: cannot watch for the stick coming back: {e:#}");
         }
         if mio_system::stick::running_from_stick() {
@@ -813,14 +823,17 @@ impl App {
     }
 
     pub(super) fn stick_returned(&mut self, back: Stick) {
+        let Some(old) = &self.stick else {
+            if matches!(self.data, DataState::Removed | DataState::NoRoom) {
+                self.stick_back_waiting = true;
+                self.restart_for_stick();
+            }
+            return;
+        };
         if !matches!(self.data, DataState::Removed | DataState::Ejected) {
             return;
         }
-        if self
-            .stick
-            .as_ref()
-            .is_none_or(|old| old.id.is_none() || old.id != back.id)
-        {
+        if old.id.is_none() || old.id != back.id {
             eprintln!("mio: a different stick was plugged in, so it is not used");
             std::thread::spawn(move || {
                 let _ = back.eject();
@@ -840,6 +853,15 @@ impl App {
         self.rebuild_settings();
         self.show_screen();
         self.announce_stick_back();
+    }
+
+    pub(super) fn restart_for_stick(&mut self) {
+        if !self.stick_back_waiting || self.live.playing.is_some() {
+            return;
+        }
+        eprintln!("mio: the stick is back, so Mio starts again to use it");
+        mio_sources::drives::close_all();
+        std::process::exit(129);
     }
 
     pub(super) fn store_detached(&mut self) {

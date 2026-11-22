@@ -85,9 +85,9 @@ pub fn remount(name: &str, mount: &Path, salt: &[u8]) -> Result<Stick> {
 }
 
 #[cfg(target_os = "linux")]
-pub use linux::remount_here;
+pub use linux::{remount_here, watch_return_at};
 #[cfg(not(target_os = "linux"))]
-pub use other::remount_here;
+pub use other::{remount_here, watch_return_at};
 
 pub fn short_of_ram(boot_mode: &str, cmdline: &str) -> bool {
     boot_mode.trim() == "usb" && !cmdline.split_whitespace().any(|arg| arg == "mio.nocopy")
@@ -167,46 +167,10 @@ mod linux {
         }
 
         pub fn watch_return(&self, on_back: impl Fn(Stick) + Send + 'static) -> Result<()> {
-            let socket = open_uevents()?;
-            let mount = self.mount.clone();
             let Some(salt) = self.id.clone() else {
                 bail!("the stick has no install salt");
             };
-            std::thread::Builder::new()
-                .name("mio-stick-return".into())
-                .spawn(move || {
-                    let mut buf = vec![0u8; 8192];
-                    while let Ok(event) = socket.recv_event(&mut buf) {
-                        let name = match event {
-                            Some(n) => data_partition_added(&buf[..n]),
-                            None => listed_data_partition(),
-                        };
-                        let Some(name) = name else {
-                            continue;
-                        };
-                        match Stick::find(&mount) {
-                            Some(current) if current.is_present() => continue,
-                            Some(stale) => stale.cleanup(),
-                            None => {}
-                        }
-                        for attempt in 0..3 {
-                            if attempt > 0 {
-                                std::thread::sleep(std::time::Duration::from_secs(5));
-                                if !Path::new("/sys/class/block").join(&name).exists() {
-                                    break;
-                                }
-                            }
-                            match remount(&name, &mount, &salt) {
-                                Ok(stick) => {
-                                    on_back(stick);
-                                    break;
-                                }
-                                Err(e) => eprintln!("mio: cannot mount the stick again: {e:#}"),
-                            }
-                        }
-                    }
-                })?;
-            Ok(())
+            watch_return_at(self.mount.clone(), salt, on_back)
         }
 
         pub fn is_present(&self) -> bool {
@@ -269,6 +233,54 @@ mod linux {
                 .arg(&self.mount)
                 .output();
         }
+    }
+
+    pub fn watch_return_at(
+        mount: PathBuf,
+        salt: Vec<u8>,
+        on_back: impl Fn(Stick) + Send + 'static,
+    ) -> Result<()> {
+        let socket = open_uevents()?;
+        std::thread::Builder::new()
+            .name("mio-stick-return".into())
+            .spawn(move || {
+                let take_back = |name: String| {
+                    match Stick::find(&mount) {
+                        Some(current) if current.is_present() => return,
+                        Some(stale) => stale.cleanup(),
+                        None => {}
+                    }
+                    for attempt in 0..3 {
+                        if attempt > 0 {
+                            std::thread::sleep(std::time::Duration::from_secs(5));
+                            if !Path::new("/sys/class/block").join(&name).exists() {
+                                break;
+                            }
+                        }
+                        match remount(&name, &mount, &salt) {
+                            Ok(stick) => {
+                                on_back(stick);
+                                break;
+                            }
+                            Err(e) => eprintln!("mio: cannot mount the stick again: {e:#}"),
+                        }
+                    }
+                };
+                if let Some(name) = listed_data_partition() {
+                    take_back(name);
+                }
+                let mut buf = vec![0u8; 8192];
+                while let Ok(event) = socket.recv_event(&mut buf) {
+                    let name = match event {
+                        Some(n) => data_partition_added(&buf[..n]),
+                        None => listed_data_partition(),
+                    };
+                    if let Some(name) = name {
+                        take_back(name);
+                    }
+                }
+            })?;
+        Ok(())
     }
 
     fn listed_data_partition() -> Option<String> {
@@ -409,6 +421,14 @@ mod other {
     }
 
     pub fn remount_here(_name: &str, _mount: &Path, _salt: &[u8]) -> Result<Stick> {
+        bail!("the data stick only exists on the Mio image")
+    }
+
+    pub fn watch_return_at(
+        _mount: PathBuf,
+        _salt: Vec<u8>,
+        _on_back: impl Fn(Stick) + Send + 'static,
+    ) -> Result<()> {
         bail!("the data stick only exists on the Mio image")
     }
 }

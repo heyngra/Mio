@@ -54,6 +54,10 @@ fn open_stick_store(mount: &Path) -> Opened {
         )
     };
     let Some(mut stick) = Stick::find(mount) else {
+        if Stick::boot().is_none() {
+            eprintln!("mio: the stick is gone, so nothing is saved");
+            return ram(DataState::Removed);
+        }
         eprintln!("mio: no data partition on the stick, so nothing is saved");
         return ram(DataState::NoRoom);
     };
