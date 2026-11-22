@@ -84,6 +84,7 @@ export component Osk inherits Rectangle {
     private property <[string]> keys: root.symbols ? root.syms : root.extra-on ? (root.shift ? root.polish-up : root.polish-low) : root.shift ? root.letters-up : root.letters-low;
     private property <[string]> digits: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
     height: Theme.osk-h;
+    private property <float> fit: min(1, (root.width - 40px) / 1176px);
     shift-timer := Timer {
         interval: 350ms;
         running: root.shift-armed;
@@ -202,10 +203,10 @@ export component Osk inherits Rectangle {
         }
         HorizontalLayout {
             height: Theme.osk-key;
-            spacing: 8px;
+            spacing: 8px * root.fit;
             alignment: center;
             for d[i] in root.digits: Key {
-                width: 94px;
+                width: 94px * root.fit;
                 mod: true;
                 label: d;
                 cursor: root.at(0, i);
@@ -216,10 +217,10 @@ export component Osk inherits Rectangle {
         }
         HorizontalLayout {
             height: Theme.osk-key;
-            spacing: 8px;
+            spacing: 8px * root.fit;
             alignment: center;
             for i in 10: Key {
-                width: 94px;
+                width: 94px * root.fit;
                 label: root.keys[i];
                 cursor: root.at(1, i);
                 pressed => {
@@ -227,7 +228,7 @@ export component Osk inherits Rectangle {
                 }
             }
             Key {
-                width: 120px;
+                width: 120px * root.fit;
                 mod: true;
                 icon: Icons.delete;
                 cursor: root.at(1, 10);
@@ -238,10 +239,10 @@ export component Osk inherits Rectangle {
         }
         HorizontalLayout {
             height: Theme.osk-key;
-            spacing: 8px;
+            spacing: 8px * root.fit;
             alignment: center;
             Key {
-                width: 80px;
+                width: 80px * root.fit;
                 mod: true;
                 icon: Icons.arrow-big-up;
                 on: root.shift;
@@ -251,7 +252,7 @@ export component Osk inherits Rectangle {
                 }
             }
             for i in 9: Key {
-                width: 94px;
+                width: 94px * root.fit;
                 label: root.keys[10 + i];
                 cursor: root.at(2, i + 1);
                 pressed => {
@@ -259,7 +260,7 @@ export component Osk inherits Rectangle {
                 }
             }
             Key {
-                width: 170px;
+                width: 170px * root.fit;
                 go: true;
                 label: root.go-label;
                 cursor: root.at(2, 10);
@@ -270,10 +271,10 @@ export component Osk inherits Rectangle {
         }
         HorizontalLayout {
             height: Theme.osk-key;
-            spacing: 8px;
+            spacing: 8px * root.fit;
             alignment: center;
             Key {
-                width: 120px;
+                width: 120px * root.fit;
                 mod: true;
                 label: root.symbols ? "abc" : "?123";
                 cursor: root.at(3, 0);
@@ -282,7 +283,7 @@ export component Osk inherits Rectangle {
                 }
             }
             for i in 7: Key {
-                width: 94px;
+                width: 94px * root.fit;
                 label: root.keys[20 + i];
                 cursor: root.at(3, i + 1);
                 pressed => {
@@ -290,7 +291,7 @@ export component Osk inherits Rectangle {
                 }
             }
             Key {
-                width: 94px;
+                width: 94px * root.fit;
                 label: "-";
                 cursor: root.at(3, 8);
                 pressed => {
@@ -298,7 +299,7 @@ export component Osk inherits Rectangle {
                 }
             }
             Key {
-                width: 94px;
+                width: 94px * root.fit;
                 label: ";";
                 cursor: root.at(3, 9);
                 pressed => {
@@ -306,7 +307,7 @@ export component Osk inherits Rectangle {
                 }
             }
             Key {
-                width: 94px;
+                width: 94px * root.fit;
                 mod: true;
                 icon: Icons.globe;
                 on: root.extra-on;
@@ -318,10 +319,10 @@ export component Osk inherits Rectangle {
         }
         HorizontalLayout {
             height: Theme.osk-key;
-            spacing: 8px;
+            spacing: 8px * root.fit;
             alignment: center;
             Key {
-                width: 640px;
+                width: 640px * root.fit;
                 label: "";
                 cursor: root.at(4, 0);
                 pressed => {
