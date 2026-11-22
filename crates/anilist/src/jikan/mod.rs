@@ -27,6 +27,7 @@ const JIKAN: &str = "https://api.tenrai.org/v1";
 const MAX_JSON: u64 = 8 << 20;
 const PAGE_LIMIT: u32 = 25;
 const EPISODE_PAGES: u32 = 20;
+pub(crate) const EPISODES_PER_PAGE: u32 = 100;
 
 #[derive(Debug)]
 struct Unavailable(String);
@@ -169,9 +170,10 @@ impl Jikan {
         Ok(out)
     }
 
-    pub fn episode_titles(&mut self, mal_id: i64) -> Result<BTreeMap<u32, Mark>> {
+    pub fn episode_titles(&mut self, mal_id: i64, first_page: u32) -> Result<BTreeMap<u32, Mark>> {
         let mut titles = BTreeMap::new();
-        for page in 1..=EPISODE_PAGES {
+        let first_page = first_page.max(1);
+        for page in first_page..first_page + EPISODE_PAGES {
             let reply: Option<Reply<Vec<EpisodeEntry>>> =
                 self.get(&format!("/anime/{mal_id}/episodes?page={page}"))?;
             let Some(reply) = reply else {
@@ -478,7 +480,7 @@ mod tests {
             200,
             include_str!("../../testdata/jikan-episodes.json"),
         )]);
-        let titles = client(url).episode_titles(36999).unwrap();
+        let titles = client(url).episode_titles(36999, 1).unwrap();
         assert_eq!(
             titles
                 .into_iter()
@@ -529,7 +531,7 @@ mod tests {
                 r#"{"data":[{"mal_id":201,"title":"Never asked"}]}"#,
             ),
         ]);
-        let titles = client(url).episode_titles(21).unwrap();
+        let titles = client(url).episode_titles(21, 1).unwrap();
         assert_eq!(titles.keys().copied().collect::<Vec<_>>(), [1, 101]);
         assert_eq!(titles[&101].title.as_deref(), Some("Reverse Mountain"));
         assert!(titles[&101].filler && !titles[&1].filler);
@@ -541,11 +543,11 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let mut jikan = client(format!("http://{}/v4", listener.local_addr().unwrap()));
         let started = Instant::now();
-        assert!(jikan.episode_titles(36999).is_err());
+        assert!(jikan.episode_titles(36999, 1).is_err());
         assert!(started.elapsed() < JIKAN_WAIT * 4);
         assert!(jikan.gate.jikan_resting());
         let again = Instant::now();
-        assert!(jikan.episode_titles(36999).is_err());
+        assert!(jikan.episode_titles(36999, 1).is_err());
         assert!(again.elapsed() < JIKAN_WAIT / 2);
     }
 

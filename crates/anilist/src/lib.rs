@@ -694,7 +694,9 @@ impl Worker {
         }
         for show in merged {
             if let Some(mal) = show.mal_id().filter(|_| titles_owed(&show, now)) {
-                let answer = self.jikan.episode_titles(mal);
+                let answer = self
+                    .jikan
+                    .episode_titles(mal, cache::titles_from_page(&show));
                 self.take_titles(show, answer, now);
             }
         }

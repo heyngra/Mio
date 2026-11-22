@@ -980,3 +980,24 @@ fn another_machine_on_the_stick_borrows_a_match_only_for_the_same_query() {
     assert!(four.shared(SHARED_FOUND, "show#1").is_none());
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_filler_recheck_starts_at_the_page_of_the_newest_episode() {
+    let episodes = |last: u32| {
+        (1..=last)
+            .map(|n| (n, EpisodeInfo::default()))
+            .collect::<BTreeMap<_, _>>()
+    };
+    let mut show = Show {
+        episode_info: episodes(1150),
+        ..Show::default()
+    };
+    assert_eq!(titles_from_page(&show), 1);
+    show.fillers_at = 100;
+    show.jikan_checked = true;
+    assert_eq!(titles_from_page(&show), 12);
+    show.episode_info = episodes(100);
+    assert_eq!(titles_from_page(&show), 1);
+    show.episode_info = episodes(101);
+    assert_eq!(titles_from_page(&show), 2);
+}

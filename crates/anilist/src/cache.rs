@@ -187,6 +187,15 @@ pub(crate) fn episodes_due(show: &Show, now: i64) -> bool {
         || aired_since(show, show.episodes_at, EPISODES_GRACE, now)
 }
 
+pub(crate) fn titles_from_page(show: &Show) -> u32 {
+    if show.fillers_at == 0 || !show.jikan_checked {
+        return 1;
+    }
+    show.episode_info.keys().max().map_or(1, |last| {
+        last.saturating_sub(1) / crate::jikan::EPISODES_PER_PAGE + 1
+    })
+}
+
 pub(crate) fn titles_owed(show: &Show, now: i64) -> bool {
     let named = |n| show.episode(n).is_some_and(|e| !e.title.is_empty());
     let missing = match show.known_episodes() {
