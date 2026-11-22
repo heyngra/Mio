@@ -97,15 +97,43 @@ pub fn episodes(http: &mut Http, id: i64, count: Option<u32>) -> Result<Episodes
         return Ok(Default::default());
     };
     let mut found = parse_anizip(&bytes)?;
+    let mismatched = tvdb_out_of_order(&found.list);
+    let range = if mismatched {
+        Some((1, count.or_else(|| found.list.keys().max().copied())))
+    } else {
+        kitsu_range(&found.list, count)
+    };
     if let Some(kitsu) = found.mappings.get("kitsu_id").and_then(Value::as_i64)
-        && let Some((first, last)) = kitsu_range(&found.list, count)
+        && let Some((first, last)) = range
     {
         match kitsu_episodes(http, kitsu, first, last) {
             Ok(episodes) => found.kitsu = episodes,
             Err(e) => eprintln!("mio: no Kitsu episodes for Kitsu {kitsu}: {e:#}"),
         }
     }
+    if mismatched {
+        eprintln!(
+            "mio: ani.zip maps AniList {id} to TVDB episodes out of order, using Kitsu stills"
+        );
+        take_kitsu_images(&mut found.list, &found.kitsu);
+    }
     Ok(found)
+}
+
+pub(crate) fn tvdb_out_of_order(list: &BTreeMap<u32, EpisodeInfo>) -> bool {
+    let numbers: Vec<u32> = list.values().filter_map(|e| e.absolute_number).collect();
+    let pairs = numbers.len().saturating_sub(1);
+    let backwards = numbers.windows(2).filter(|pair| pair[1] <= pair[0]).count();
+    backwards > 0 && backwards * 20 >= pairs
+}
+
+fn take_kitsu_images(list: &mut BTreeMap<u32, EpisodeInfo>, kitsu: &BTreeMap<u32, EpisodeInfo>) {
+    for (number, info) in list.iter_mut() {
+        info.image = kitsu
+            .get(number)
+            .map(|k| k.image.clone())
+            .unwrap_or_default();
+    }
 }
 
 fn kitsu_range(
@@ -298,6 +326,53 @@ fn parse_anizip(bytes: &[u8]) -> Result<Episodes> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn tvdb(absolute: Option<u32>, image: &str) -> EpisodeInfo {
+        EpisodeInfo {
+            absolute_number: absolute,
+            image: image.into(),
+            ..EpisodeInfo::default()
+        }
+    }
+
+    #[test]
+    fn tvdb_numbers_that_run_backwards_mean_the_mapping_is_off() {
+        let off_and_monster = BTreeMap::from([
+            (10, tvdb(None, "")),
+            (11, tvdb(Some(79), "tvdb/79.jpg")),
+            (12, tvdb(Some(70), "tvdb/70.jpg")),
+            (13, tvdb(Some(71), "tvdb/71.jpg")),
+        ]);
+        assert!(tvdb_out_of_order(&off_and_monster));
+        let in_order = BTreeMap::from([
+            (1, tvdb(Some(13), "a")),
+            (2, tvdb(None, "")),
+            (3, tvdb(Some(15), "c")),
+        ]);
+        assert!(!tvdb_out_of_order(&in_order));
+        assert!(!tvdb_out_of_order(&BTreeMap::new()));
+        let mut long: BTreeMap<u32, EpisodeInfo> =
+            (1..=100).map(|n| (n, tvdb(Some(n + 50), "x"))).collect();
+        long.insert(60, tvdb(Some(108), "x"));
+        assert!(!tvdb_out_of_order(&long));
+    }
+
+    #[test]
+    fn an_out_of_order_mapping_takes_kitsu_stills_and_drops_the_rest() {
+        let mut list = BTreeMap::from([
+            (11, tvdb(Some(79), "tvdb/79.jpg")),
+            (12, tvdb(Some(70), "tvdb/70.jpg")),
+            (13, tvdb(Some(71), "tvdb/71.jpg")),
+        ]);
+        let kitsu = BTreeMap::from([
+            (11, tvdb(None, "kitsu/11.jpg")),
+            (12, tvdb(None, "kitsu/12.jpg")),
+        ]);
+        take_kitsu_images(&mut list, &kitsu);
+        assert_eq!(list[&11].image, "kitsu/11.jpg");
+        assert_eq!(list[&12].image, "kitsu/12.jpg");
+        assert_eq!(list[&13].image, "");
+    }
 
     #[test]
     fn kitsu_pages_give_numbered_stills_and_descriptions_and_say_whether_more_follow() {
