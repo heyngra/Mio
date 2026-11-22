@@ -96,7 +96,7 @@ pub fn ask(wait: Duration) -> Option<String> {
             match file.read(&mut buf) {
                 Ok(0) => gone.push(path.clone()),
                 Ok(n) => {
-                    for event in buf[..n].chunks_exact(EVENT) {
+                    for event in buf[..n].as_chunks::<EVENT>().0 {
                         let at = EVENT - 8;
                         let kind = u16::from_ne_bytes([event[at], event[at + 1]]);
                         let code = u16::from_ne_bytes([event[at + 2], event[at + 3]]);

@@ -461,7 +461,7 @@ fn keep_newest_bad(dir: &Path, name: &str) {
             Some((secs, entry.path()))
         })
         .collect();
-    bad.sort_by(|a, b| b.0.cmp(&a.0));
+    bad.sort_by_key(|a| std::cmp::Reverse(a.0));
     for (_, path) in bad.into_iter().skip(KEEP_BAD) {
         let _ = fs::remove_file(path);
     }

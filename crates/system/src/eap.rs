@@ -213,9 +213,7 @@ pub fn blob_from(name: &str, bytes: &[u8], slot: Slot) -> Option<(Blob, Option<B
     let text = String::from_utf8_lossy(bytes);
     let blocks = pem_blocks(&text);
     if blocks.is_empty() {
-        let Some(body) = der_body(bytes) else {
-            return None;
-        };
+        let body = der_body(bytes)?;
         let label = match slot {
             Slot::Key if body.first() == Some(&0x30) => "ENCRYPTED PRIVATE KEY",
             Slot::Key => "PRIVATE KEY",

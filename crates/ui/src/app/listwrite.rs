@@ -569,9 +569,7 @@ impl App {
         cached: Option<Entry>,
         change: &Change,
     ) -> Option<(ListStatus, u32)> {
-        let Some(list) = self.accounts.lists.get_mut(&provider) else {
-            return None;
-        };
+        let list = self.accounts.lists.get_mut(&provider)?;
         let mut entry =
             cached.unwrap_or_else(|| blank(played.show, played.mal, &played.title, played.total));
         change.apply(&mut entry);

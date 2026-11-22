@@ -461,8 +461,10 @@ mod tests {
 
     #[test]
     fn scale_steps_skip_sizes_above_the_screen_cap() {
-        let mut prefs = Prefs::default();
-        prefs.scale = None;
+        let mut prefs = Prefs {
+            scale: None,
+            ..Default::default()
+        };
         let mut seen = Vec::new();
         for _ in 0..4 {
             prefs.step_scale(1, 1.25);
