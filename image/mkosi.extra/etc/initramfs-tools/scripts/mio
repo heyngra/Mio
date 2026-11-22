@@ -96,11 +96,24 @@ mio_copy()
 
 mio_trailer()
 {
+	t_want=$2
 	t_line=$(dd if="$1" bs=1M skip=$(($2 / 1048576)) count=1 iflag=fullblock 2>/dev/null | head -c 200 | head -n 1 | tr -cd 'a-z0-9 -')
 	set -- $t_line
-	[ "$1" = mio-root-sha256 ] && [ -n "$2" ] && [ -n "$3" ] || return 1
+	[ "$1" = mio-root-sha256 ] || return 1
 	t_sha=$2
 	t_size=$3
+	case "$t_sha" in
+	*[!0-9a-f]* | "") t_sha=bad ;;
+	esac
+	[ "${#t_sha}" -eq 64 ] || t_sha=bad
+	case "$t_size" in
+	*[!0-9]* | "") t_size=0 ;;
+	esac
+	if [ "${#t_size}" -gt 15 ] || [ "$t_size" -le 0 ] || [ "$t_size" -gt "$t_want" ]; then
+		t_size=$t_want
+		t_sha=bad
+	fi
+	return 0
 }
 
 mio_sum()
