@@ -1,0 +1,388 @@
+use std::fmt;
+use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use crate::gpt::{self, Placed, Plan, SECTOR, Table};
+
+const CHUNK_SECTORS: u64 = 2048;
+
+pub struct Image<R> {
+    pub source: R,
+    pub table: Table,
+    pub sectors: u64,
+}
+
+#[derive(Debug)]
+pub enum ImageError {
+    Size(u64),
+    Table(String),
+}
+
+impl fmt::Display for ImageError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Size(len) => write!(f, "is not a disk image ({len} bytes)"),
+            Self::Table(e) => write!(f, "has no usable partition table: {e}"),
+        }
+    }
+}
+
+impl<R: Read + Seek> Image<R> {
+    pub fn new(mut source: R, len: u64) -> Result<Self, ImageError> {
+        if len == 0 || !len.is_multiple_of(SECTOR) {
+            return Err(ImageError::Size(len));
+        }
+        let table = gpt::read_primary(&mut source).map_err(ImageError::Table)?;
+        Ok(Self {
+            source,
+            table,
+            sectors: len / SECTOR,
+        })
+    }
+}
+
+pub struct Progress<'a> {
+    pub placed: &'a Placed,
+    pub sectors_done: u64,
+    pub written: u64,
+    pub total: u64,
+}
+
+pub fn random_guid() -> Result<[u8; 16], String> {
+    let bytes = mio_util::random::random_bytes(16)
+        .map_err(|e| format!("cannot get random bytes for the disk GUID: {e}"))?;
+    Ok(bytes.try_into().expect("sixteen bytes"))
+}
+
+pub fn write_partitions<I: Read, D: Write + Seek>(
+    image: &mut I,
+    disk: &mut D,
+    plan: &Plan,
+    progress: &mut dyn FnMut(Progress),
+    cancel: &AtomicBool,
+) -> Result<(), String> {
+    let mut order: Vec<&Placed> = plan.placed.iter().collect();
+    order.sort_by_key(|p| p.from.unwrap_or(u64::MAX));
+    let total = order.iter().map(|p| written_sectors(p)).sum();
+    let mut stream = Stream {
+        inner: image,
+        at: 0,
+    };
+    let mut written = 0;
+    for p in order {
+        let mut report = |sectors_done| {
+            progress(Progress {
+                placed: p,
+                sectors_done,
+                written: written + sectors_done,
+                total,
+            })
+        };
+        report(0);
+        let result = match p.from {
+            Some(from) => transfer(
+                &mut stream,
+                from,
+                disk,
+                p.to,
+                p.sectors,
+                &mut report,
+                cancel,
+            ),
+            None => clear(disk, p.to, written_sectors(p)),
+        };
+        result.map_err(|e| {
+            if e.kind() == io::ErrorKind::Interrupted {
+                "cancelled; the stick is not bootable until a flash completes".to_string()
+            } else {
+                format!("writing {} failed ({e}); the stick is not bootable until the flash completes, so run the command again", p.name)
+            }
+        })?;
+        if p.from.is_none() {
+            report(written_sectors(p));
+        }
+        written += written_sectors(p);
+    }
+    Ok(())
+}
+
+fn written_sectors(p: &Placed) -> u64 {
+    match p.from {
+        Some(_) => p.sectors,
+        None => p.sectors.min(gpt::CLEAR_SECTORS),
+    }
+}
+
+pub fn write_table<D: Write + Seek>(disk: &mut D, writes: &[(u64, Vec<u8>)]) -> Result<(), String> {
+    for (lba, bytes) in writes {
+        gpt::write_sectors(disk, *lba, bytes)
+            .map_err(|e| format!("writing the partition table failed: {e}"))?;
+    }
+    Ok(())
+}
+
+pub fn verify<I: Read + Seek, D: Read + Seek>(
+    image: &mut I,
+    disk: &mut D,
+    plan: &Plan,
+    writes: &[(u64, Vec<u8>)],
+) -> Result<(), String> {
+    for p in &plan.placed {
+        let same = match p.from {
+            Some(from) => matches_image(image, from, disk, p.to, p.sectors),
+            None => is_clear(disk, p.to, written_sectors(p)),
+        }
+        .map_err(|e| format!("reading the stick back failed: {e}"))?;
+        if !same {
+            return Err(format!(
+                "{} on the stick does not match the image; run the command again",
+                p.name
+            ));
+        }
+    }
+    for (lba, bytes) in writes {
+        let got = gpt::read_sectors(disk, *lba, bytes.len() as u64 / SECTOR)?;
+        if got != *bytes {
+            return Err(format!(
+                "the partition table on the stick does not match at sector {lba}; run the command again"
+            ));
+        }
+    }
+    Ok(())
+}
+
+struct Stream<'a, I> {
+    inner: &'a mut I,
+    at: u64,
+}
+
+impl<I: Read> Stream<'_, I> {
+    fn skip_to(&mut self, offset: u64) -> io::Result<()> {
+        if offset < self.at {
+            return Err(io::Error::other("the image partitions overlap"));
+        }
+        let gap = offset - self.at;
+        let skipped = io::copy(&mut self.inner.by_ref().take(gap), &mut io::sink())?;
+        self.at += skipped;
+        if skipped < gap {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        Ok(())
+    }
+
+    fn read_exact(&mut self, buf: &mut [u8]) -> io::Result<()> {
+        self.inner.read_exact(buf)?;
+        self.at += buf.len() as u64;
+        Ok(())
+    }
+}
+
+fn clear<D: Write + Seek>(dst: &mut D, to: u64, sectors: u64) -> io::Result<()> {
+    dst.seek(SeekFrom::Start(to * SECTOR))?;
+    dst.write_all(&vec![0u8; (sectors * SECTOR) as usize])
+}
+
+fn is_clear<D: Read + Seek>(disk: &mut D, to: u64, sectors: u64) -> io::Result<bool> {
+    disk.seek(SeekFrom::Start(to * SECTOR))?;
+    let mut buf = vec![0u8; (sectors * SECTOR) as usize];
+    disk.read_exact(&mut buf)?;
+    Ok(buf.iter().all(|&b| b == 0))
+}
+
+fn transfer<I: Read, D: Write + Seek>(
+    src: &mut Stream<I>,
+    from: u64,
+    dst: &mut D,
+    to: u64,
+    sectors: u64,
+    report: &mut impl FnMut(u64),
+    cancel: &AtomicBool,
+) -> io::Result<()> {
+    src.skip_to(from * SECTOR)?;
+    dst.seek(SeekFrom::Start(to * SECTOR))?;
+    let mut buf = vec![0u8; (CHUNK_SECTORS * SECTOR) as usize];
+    let mut done = 0;
+    while done < sectors {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        let n = (sectors - done).min(CHUNK_SECTORS);
+        let chunk = &mut buf[..(n * SECTOR) as usize];
+        src.read_exact(chunk)?;
+        dst.write_all(chunk)?;
+        done += n;
+        report(done);
+    }
+    Ok(())
+}
+
+fn matches_image<I: Read + Seek, D: Read + Seek>(
+    image: &mut I,
+    from: u64,
+    disk: &mut D,
+    to: u64,
+    sectors: u64,
+) -> io::Result<bool> {
+    image.seek(SeekFrom::Start(from * SECTOR))?;
+    disk.seek(SeekFrom::Start(to * SECTOR))?;
+    let mut a = vec![0u8; (CHUNK_SECTORS * SECTOR) as usize];
+    let mut b = vec![0u8; a.len()];
+    let mut left = sectors;
+    while left > 0 {
+        let n = left.min(CHUNK_SECTORS) as usize * SECTOR as usize;
+        image.read_exact(&mut a[..n])?;
+        disk.read_exact(&mut b[..n])?;
+        if a[..n] != b[..n] {
+            return Ok(false);
+        }
+        left -= n as u64 / SECTOR;
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use super::*;
+    use crate::gpt::{encode, read_existing, test_entry, test_table, write_sectors};
+
+    const STICK_SECTORS: u64 = 16_384;
+    const DATA_FILL: u8 = 0xD0;
+
+    fn disk(total: u64, parts: &[(&str, u64, u64, u8)]) -> (Cursor<Vec<u8>>, Table) {
+        let table = test_table(
+            &parts
+                .iter()
+                .map(|&(name, first, sectors, _)| test_entry(name, first, first + sectors - 1))
+                .collect::<Vec<_>>(),
+        );
+        let mut bytes = vec![0u8; (total * SECTOR) as usize];
+        for &(_, first, sectors, fill) in parts {
+            bytes[(first * SECTOR) as usize..((first + sectors) * SECTOR) as usize].fill(fill);
+        }
+        let mut cursor = Cursor::new(bytes);
+        for (lba, sectors) in encode(&table, total) {
+            write_sectors(&mut cursor, lba, &sectors).unwrap();
+        }
+        (cursor, table)
+    }
+
+    fn image() -> (Cursor<Vec<u8>>, Table) {
+        disk(
+            8192,
+            &[("ESP", 2048, 1024, 0xE5), ("root-a", 4096, 512, 0xA7)],
+        )
+    }
+
+    fn sectors(bytes: &[u8], first: u64, count: u64) -> &[u8] {
+        &bytes[(first * SECTOR) as usize..((first + count) * SECTOR) as usize]
+    }
+
+    fn flash(image: &mut Cursor<Vec<u8>>, stick: &mut Cursor<Vec<u8>>, plan: &Plan) -> Vec<u64> {
+        let writes = encode(&plan.table, STICK_SECTORS);
+        let mut seen = Vec::new();
+        let stream = image.get_ref().clone();
+        write_partitions(
+            &mut stream.as_slice(),
+            stick,
+            plan,
+            &mut |p| seen.push(p.written),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        write_table(stick, &writes).unwrap();
+        verify(image, stick, plan, &writes).unwrap();
+        seen
+    }
+
+    #[test]
+    fn image_goes_in_and_the_data_partition_is_untouched() {
+        let (mut image, image_table) = image();
+        let (mut stick, existing) = disk(
+            STICK_SECTORS,
+            &[
+                ("ESP", 2048, 2048, 0x11),
+                ("root-a", 4096, 1024, 0x22),
+                ("data", 8192, 4096, DATA_FILL),
+            ],
+        );
+        let before = stick.get_ref().clone();
+        let found = read_existing(&mut stick, STICK_SECTORS).unwrap();
+        assert_eq!(found.as_ref(), Some(&existing));
+
+        let planned = gpt::plan(found.as_ref(), &image_table, STICK_SECTORS, [9; 16]).unwrap();
+        flash(&mut image, &mut stick, &planned);
+
+        let after = stick.get_ref();
+        assert_eq!(
+            sectors(after, 8192, 4096),
+            sectors(&before, 8192, 4096),
+            "data partition changed"
+        );
+        assert!(sectors(after, 8192, 4096).iter().all(|&b| b == DATA_FILL));
+        assert_eq!(
+            sectors(after, 2048, 1024),
+            sectors(image.get_ref(), 2048, 1024),
+            "ESP differs from the image"
+        );
+        assert_eq!(
+            sectors(after, 4096, 512),
+            sectors(image.get_ref(), 4096, 512),
+            "root-a differs from the image"
+        );
+
+        let table_now = read_existing(&mut stick, STICK_SECTORS).unwrap().unwrap();
+        assert!(table_now.entries.contains(&test_entry("data", 8192, 12287)));
+        assert_eq!(table_now, planned.table);
+    }
+
+    #[test]
+    fn blank_stick_gets_a_bootable_image_layout() {
+        let (mut image, image_table) = image();
+        let mut stick = Cursor::new(vec![0u8; (STICK_SECTORS * SECTOR) as usize]);
+        assert!(read_existing(&mut stick, STICK_SECTORS).unwrap().is_none());
+
+        let planned = gpt::plan(None, &image_table, STICK_SECTORS, [3; 16]).unwrap();
+        let seen = flash(&mut image, &mut stick, &planned);
+        let total: u64 = planned.placed.iter().map(written_sectors).sum();
+        assert_eq!(seen.last(), Some(&total));
+        assert!(seen.windows(2).all(|w| w[0] <= w[1]));
+
+        let table_now = read_existing(&mut stick, STICK_SECTORS).unwrap().unwrap();
+        let names: Vec<String> = table_now.used().map(|e| e.name()).collect();
+        assert_eq!(names, ["ESP", "root-a", "root-b"]);
+    }
+
+    #[test]
+    fn cancel_stops_before_writing() {
+        let (image, image_table) = image();
+        let mut stick = Cursor::new(vec![0u8; (STICK_SECTORS * SECTOR) as usize]);
+        let planned = gpt::plan(None, &image_table, STICK_SECTORS, [3; 16]).unwrap();
+        let err = write_partitions(
+            &mut image.get_ref().as_slice(),
+            &mut stick,
+            &planned,
+            &mut |_| {},
+            &AtomicBool::new(true),
+        )
+        .unwrap_err();
+        assert!(err.starts_with("cancelled"));
+        assert!(stick.get_ref().iter().all(|&b| b == 0));
+    }
+
+    #[test]
+    fn image_checks_its_size_and_table() {
+        let (image, _) = image();
+        let len = image.get_ref().len() as u64;
+        assert!(Image::new(image, len).is_ok());
+        assert!(matches!(
+            Image::new(Cursor::new(vec![0u8; 100]), 100),
+            Err(ImageError::Size(100))
+        ));
+        assert!(matches!(
+            Image::new(Cursor::new(vec![0u8; 4096]), 4096),
+            Err(ImageError::Table(_))
+        ));
+    }
+}

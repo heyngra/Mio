@@ -3749,6 +3749,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mio-flash"
+version = "0.0.0"
+dependencies = [
+ "mio-util",
+ "sha2",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "mio-helper"
 version = "0.0.0"
 dependencies = [
@@ -7916,13 +7925,13 @@ name = "xtask"
 version = "0.0.0"
 dependencies = [
  "mio-dev",
+ "mio-flash",
  "mio-util",
  "rcgen",
  "ring",
  "serde",
  "serde_json",
  "sha2",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
