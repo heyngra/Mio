@@ -52,6 +52,10 @@ apt-get "${APT[@]}" update -qq
 SRC_VERSION="$(apt-cache "${APT[@]}" showsrc ffmpeg | sed -n 's/^Version: //p' | sort -V | tail -n1)"
 [ -n "$SRC_VERSION" ] || { echo "ffmpeg: no source package found" >&2; exit 1; }
 KEY="$( (echo "$SRC_VERSION"; cat "$HERE/build.sh") | sha256sum | cut -d' ' -f1)"
+if [ "$FORCE" = --key ]; then
+    echo "$KEY"
+    exit 0
+fi
 
 if [ "$FORCE" != --force ] && [ "$(cat "$OUT/.key" 2>/dev/null)" = "$KEY" ] && ls "$OUT"/*.deb >/dev/null 2>&1; then
     echo "reusing ffmpeg $SRC_VERSION$SUFFIX"

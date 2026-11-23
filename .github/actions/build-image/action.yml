@@ -32,7 +32,8 @@ runs:
         VERSION: ${{ inputs.version }}
       run: |
         echo "MIO_TARGET_DIR=$GITHUB_WORKSPACE/target" >> "$GITHUB_ENV"
-        echo "inputs=$(bash image/build.sh --inputs-hash)" >> "$GITHUB_OUTPUT"
+        inputs=$(bash image/build.sh --inputs-hash)
+        echo "inputs=$inputs" >> "$GITHUB_OUTPUT"
         echo "clips=$(sha256sum image/make-test-clips.sh | cut -c1-16)" >> "$GITHUB_OUTPUT"
         echo "image=$WORK/out/mio-$VERSION.img" >> "$GITHUB_OUTPUT"
         echo "test-image=$WORK/out/mio-$VERSION-test.img" >> "$GITHUB_OUTPUT"

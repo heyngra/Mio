@@ -22,8 +22,16 @@ for arg in "$@"; do
     esac
 done
 
+ffmpeg_key() {
+    if [ -f "$WORK/ffmpeg-debs/.key" ]; then
+        cat "$WORK/ffmpeg-debs/.key"
+    else
+        WORK="$WORK/ffmpeg-build" bash "$HERE/ffmpeg/build.sh" "$WORK/ffmpeg-debs" --key
+    fi
+}
+
 inputs_hash() {
-    (cd "$REPO" && cat "$WORK/ffmpeg-debs/.key" 2>/dev/null; cat image/mkosi.conf image/mkosi.postinst.chroot cage-fork/build.sh cage-fork/patches/*.patch dislocker/build.sh dislocker/patches/*.patch \
+    (cd "$REPO" && ffmpeg_key && cat image/mkosi.conf image/mkosi.postinst.chroot cage-fork/build.sh cage-fork/patches/*.patch dislocker/build.sh dislocker/patches/*.patch \
         $(find image/mkosi.extra/etc/initramfs-tools image/mkosi.extra/etc/plymouth image/mkosi.extra/usr/share/plymouth -type f | sort)) | sha256sum | cut -d' ' -f1
 }
 
