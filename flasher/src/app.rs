@@ -109,7 +109,15 @@ pub fn main() {
 }
 
 pub fn build() -> AppWindow {
-    let ui = AppWindow::new().expect("the window opens");
+    let ui = AppWindow::new().unwrap_or_else(|e| {
+        eprintln!("Mio Flasher cannot open its window: {e}");
+        if cfg!(target_os = "linux") {
+            eprintln!(
+                "Start it without sudo from your desktop session; it asks for the password itself."
+            );
+        }
+        std::process::exit(1);
+    });
     let app: Shared = Rc::new(RefCell::new(App {
         guid: mio_flash::random_guid().unwrap_or([0x4d; 16]),
         ..App::default()

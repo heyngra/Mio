@@ -80,8 +80,27 @@ pub const THEME: &str = "MIO_FLASHER_THEME";
 
 #[cfg(all(unix, not(target_os = "macos")))]
 fn color_scheme() -> Option<&'static str> {
+    color_scheme_of(None, std::path::Path::new(""))
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn color_scheme_of(user: Option<&User>, runtime: &std::path::Path) -> Option<&'static str> {
     use std::process::Command;
-    let gdbus = Command::new("gdbus")
+    let command = |program: &str| match user {
+        Some(user) => {
+            let mut cmd = Command::new("runuser");
+            cmd.args(["-u", &user.name, "--", "env"])
+                .arg(format!(
+                    "DBUS_SESSION_BUS_ADDRESS=unix:path={}",
+                    runtime.join("bus").display()
+                ))
+                .arg(format!("XDG_RUNTIME_DIR={}", runtime.display()))
+                .arg(program);
+            cmd
+        }
+        None => Command::new(program),
+    };
+    let gdbus = command("gdbus")
         .args([
             "call",
             "--session",
@@ -96,7 +115,7 @@ fn color_scheme() -> Option<&'static str> {
         ])
         .output();
     let busctl = || {
-        Command::new("busctl")
+        command("busctl")
             .args([
                 "--user",
                 "call",
@@ -130,7 +149,117 @@ fn scheme_from(reply: &str) -> Option<&'static str> {
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
+pub struct User {
+    pub name: String,
+    pub home: std::path::PathBuf,
+    uid: libc::uid_t,
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn invoking_user() -> Option<User> {
+    if unsafe { libc::geteuid() } != 0 {
+        return None;
+    }
+    let uid = ["PKEXEC_UID", "SUDO_UID"]
+        .iter()
+        .find_map(|k| std::env::var(k).ok()?.parse::<libc::uid_t>().ok())
+        .filter(|&uid| uid != 0)?;
+    let pw = unsafe { libc::getpwuid(uid) };
+    if pw.is_null() {
+        return None;
+    }
+    let text = |p: *const libc::c_char| {
+        unsafe { std::ffi::CStr::from_ptr(p) }
+            .to_string_lossy()
+            .into_owned()
+    };
+    Some(User {
+        name: text(unsafe { (*pw).pw_name }),
+        home: text(unsafe { (*pw).pw_dir }).into(),
+        uid,
+    })
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn unset(key: &str) -> bool {
+    std::env::var_os(key).is_none_or(|v| v.is_empty())
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn set(key: &str, value: impl AsRef<std::ffi::OsStr>) {
+    unsafe { std::env::set_var(key, value) };
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn restore_session(user: &User) {
+    use std::path::{Path, PathBuf};
+
+    let theirs = PathBuf::from(format!("/run/user/{}", user.uid));
+    let rootish = std::env::var_os("XDG_RUNTIME_DIR")
+        .is_none_or(|d| d.is_empty() || Path::new(&d) == Path::new("/run/user/0"));
+    if rootish && theirs.is_dir() {
+        set("XDG_RUNTIME_DIR", &theirs);
+    }
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or(theirs);
+    if unset("WAYLAND_DISPLAY")
+        && let Some(name) = wayland_socket(&runtime)
+    {
+        set("WAYLAND_DISPLAY", name);
+    }
+    if !unset("DISPLAY")
+        && std::env::var_os("XAUTHORITY").is_none_or(|p| !Path::new(&p).is_file())
+        && let Some(cookie) = xauthority(&runtime, &user.home)
+    {
+        set("XAUTHORITY", cookie);
+    }
+    if unset("MIO_FLASHER_HOME") {
+        set("MIO_FLASHER_HOME", &user.home);
+    }
+    if unset(THEME)
+        && let Some(scheme) = color_scheme_of(Some(user), &runtime)
+    {
+        set(THEME, scheme);
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn wayland_socket(runtime: &std::path::Path) -> Option<std::ffi::OsString> {
+    use std::os::unix::fs::FileTypeExt;
+    let mut names: Vec<std::ffi::OsString> = std::fs::read_dir(runtime)
+        .ok()?
+        .flatten()
+        .filter(|e| std::fs::metadata(e.path()).is_ok_and(|m| m.file_type().is_socket()))
+        .map(|e| e.file_name())
+        .filter(|n| n.to_string_lossy().starts_with("wayland-"))
+        .collect();
+    names.sort();
+    names.into_iter().next()
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn xauthority(runtime: &std::path::Path, home: &std::path::Path) -> Option<std::path::PathBuf> {
+    let mut found: Vec<std::path::PathBuf> = std::fs::read_dir(runtime)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            name.starts_with(".mutter-Xwaylandauth.") || name.starts_with("xauth_")
+        })
+        .map(|e| e.path())
+        .collect();
+    found.sort();
+    found.push(home.join(".Xauthority"));
+    found.into_iter().find(|p| p.is_file())
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
 pub fn pick_display() {
+    if let Some(user) = invoking_user() {
+        restore_session(&user);
+    }
     let Some(name) = std::env::var_os("WAYLAND_DISPLAY").filter(|v| !v.is_empty()) else {
         return;
     };

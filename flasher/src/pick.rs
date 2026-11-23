@@ -125,25 +125,11 @@ pub fn choose() -> Option<PathBuf> {
 
 #[cfg(all(unix, not(target_os = "macos")))]
 fn as_user(program: &str) -> std::process::Command {
-    let user = std::env::var("PKEXEC_UID")
-        .ok()
-        .and_then(|uid| uid.parse::<libc::uid_t>().ok())
-        .filter(|_| unsafe { libc::geteuid() } == 0)
-        .and_then(|uid| {
-            let pw = unsafe { libc::getpwuid(uid) };
-            if pw.is_null() {
-                return None;
-            }
-            let name = unsafe { std::ffi::CStr::from_ptr((*pw).pw_name) };
-            Some(name.to_string_lossy().into_owned())
-        });
-    match user {
-        Some(name) => {
+    match crate::elevate::invoking_user() {
+        Some(user) => {
             let mut cmd = std::process::Command::new("runuser");
-            cmd.args(["-u", &name, "--", program]);
-            if let Some(home) = home() {
-                cmd.env("HOME", home);
-            }
+            cmd.args(["-u", &user.name, "--", program])
+                .env("HOME", &user.home);
             cmd
         }
         None => std::process::Command::new(program),
