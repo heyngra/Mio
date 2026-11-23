@@ -95,7 +95,7 @@ pub struct Placed {
     pub sectors: u64,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Plan {
     pub table: Table,
     pub placed: Vec<Placed>,
@@ -477,6 +477,28 @@ pub fn size(sectors: u64) -> String {
         format!("{:.1} GiB", bytes / (1024.0 * MIB))
     } else {
         format!("{:.0} MiB", bytes / MIB)
+    }
+}
+
+#[cfg(any(test, feature = "testing"))]
+pub fn data_table(parts: &[(&str, u64, u64)]) -> Table {
+    let mut entries: Vec<Entry> = parts
+        .iter()
+        .enumerate()
+        .map(|(i, &(name, first, last))| {
+            let mut e = Entry::new(
+                "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7",
+                [i as u8 + 1; 16],
+                name,
+            );
+            e.place(first, last);
+            e
+        })
+        .collect();
+    entries.resize(ENTRY_COUNT, Entry::empty());
+    Table {
+        disk_guid: [0x42; 16],
+        entries,
     }
 }
 
