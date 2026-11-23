@@ -1,0 +1,1092 @@
+import "fonts/MPLUS2.ttf";
+import { Theme } from "theme.slint";
+import { Icon } from "icons.slint";
+
+export { Theme }
+
+export struct Row {
+    title: string,
+    sub: string,
+    tag: string,
+    tag-kind: int,
+    enabled: bool,
+}
+
+export struct Seg {
+    name: string,
+    detail: string,
+    action: string,
+    kind: int,
+    weight: float,
+}
+
+export struct Step {
+    title: string,
+    value: string,
+    state: int,
+}
+
+component Tag inherits Rectangle {
+    in property <string> text;
+    in property <int> kind;
+    in property <string> icon;
+    property <color> fg: kind == 1 ? Theme.ok : kind == 2 ? Theme.warn : kind == 3 ? Theme.danger : Theme.dim;
+    height: 24px;
+    border-radius: 7px;
+    background: kind == 1 ? Theme.ok.with-alpha(0.16) : kind == 2 ? Theme.warn.with-alpha(0.18) : kind == 3 ? Theme.danger.with-alpha(0.16) : Theme.surface-3;
+    HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+        spacing: 5px;
+        alignment: center;
+        if root.icon != "": Icon {
+            y: (parent.height - self.height) / 2;
+            name: root.icon;
+            size: 16px;
+            color: root.fg;
+        }
+        Text {
+            text: root.text;
+            color: root.fg;
+            font-size: 13px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component Button inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <string> trailing;
+    in property <int> kind;
+    in property <int> size: 1;
+    in property <bool> enabled: true;
+    in property <int> countdown;
+    callback clicked;
+    property <color> fg: kind == 1 ? Theme.on-paper : kind == 2 ? #ffffff : Theme.text;
+    height: size == 0 ? 44px : size == 2 ? 60px : 52px;
+    min-width: size == 2 ? 220px : 0px;
+    border-radius: size == 0 ? 10px : size == 2 ? 14px : 12px;
+    background: kind == 1 ? Theme.paper : kind == 2 ? Theme.danger : Theme.surface-2;
+    border-width: kind == 0 ? 1px : 0px;
+    border-color: Theme.line;
+    opacity: root.enabled ? (touch.pressed ? 0.85 : 1) : 0.4;
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            root.clicked();
+        }
+    }
+    HorizontalLayout {
+        padding-left: size == 0 ? 16px : 24px;
+        padding-right: size == 0 ? 16px : 24px;
+        spacing: 10px;
+        alignment: center;
+        if root.icon != "": Icon {
+            y: (parent.height - self.height) / 2;
+            name: root.icon;
+            size: 20px;
+            color: root.fg;
+        }
+        Text {
+            text: root.text;
+            color: root.fg;
+            font-size: size == 0 ? 15px : size == 2 ? 18px : 16px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        if root.trailing != "": Icon {
+            y: (parent.height - self.height) / 2;
+            name: root.trailing;
+            size: 20px;
+            color: root.fg;
+        }
+        if root.countdown > 0: Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 28px;
+            height: 28px;
+            border-radius: 14px;
+            background: root.fg.with-alpha(0.18);
+            Text {
+                text: root.countdown;
+                color: root.fg;
+                font-size: 14px;
+                font-weight: 700;
+            }
+        }
+    }
+}
+
+component IconButton inherits Rectangle {
+    in property <string> icon;
+    callback clicked;
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    background: touch.pressed ? Theme.surface-3 : Theme.surface-2;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+    Icon {
+        name: root.icon;
+        size: 20px;
+        color: Theme.text;
+    }
+}
+
+component Dots inherits HorizontalLayout {
+    in property <int> step;
+    spacing: 6px;
+    alignment: end;
+    for i in 3: Rectangle {
+        y: (parent.height - self.height) / 2;
+        width: i + 1 == root.step ? 24px : 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: i + 1 == root.step ? Theme.accent : Theme.surface-3;
+    }
+}
+
+component TopBar inherits HorizontalLayout {
+    in property <string> title;
+    in property <int> step;
+    in property <bool> back: true;
+    callback go-back;
+    height: 44px;
+    spacing: 12px;
+    if root.back: IconButton {
+        icon: "back";
+        clicked => {
+            root.go-back();
+        }
+    }
+    Text {
+        text: root.title;
+        color: Theme.text;
+        font-size: 22px;
+        font-weight: 700;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+        overflow: elide;
+    }
+    if root.step > 0: Dots {
+        step: root.step;
+    }
+}
+
+component ListRow inherits Rectangle {
+    in property <string> icon;
+    in property <Row> entry;
+    in property <bool> selected;
+    callback clicked;
+    min-height: 64px;
+    border-radius: 12px;
+    background: root.selected ? Theme.accent-soft : touch.has-hover && root.entry.enabled ? Theme.surface-2.with-alpha(0.5) : transparent;
+    border-width: root.selected ? 1.5px : 0px;
+    border-color: Theme.accent;
+    opacity: root.entry.enabled ? 1 : 0.45;
+    touch := TouchArea {
+        enabled: root.entry.enabled;
+        mouse-cursor: root.entry.enabled ? pointer : default;
+        clicked => {
+            root.clicked();
+        }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 40px;
+            height: 40px;
+            border-radius: 11px;
+            background: Theme.surface-2;
+            Icon {
+                name: root.icon;
+                size: 20px;
+                color: Theme.dim;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 1px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.entry.title;
+                color: Theme.text;
+                font-size: 15px;
+                font-weight: 600;
+                overflow: elide;
+            }
+            if root.entry.sub != "": Text {
+                text: root.entry.sub;
+                color: Theme.dim;
+                font-size: 13px;
+                overflow: elide;
+            }
+        }
+        if root.entry.tag != "": Tag {
+            y: (parent.height - self.height) / 2;
+            text: root.entry.tag;
+            kind: root.entry.tag-kind;
+        }
+    }
+}
+
+component Empty inherits VerticalLayout {
+    in property <string> icon;
+    in property <string> text;
+    in property <string> action;
+    in property <string> action-icon;
+    callback act;
+    alignment: center;
+    spacing: 14px;
+    HorizontalLayout {
+        alignment: center;
+        Icon {
+            name: root.icon;
+            size: 36px;
+            color: Theme.faint;
+        }
+    }
+    if root.text != "": Text {
+        text: root.text;
+        color: Theme.dim;
+        font-size: 15px;
+        horizontal-alignment: center;
+    }
+    if root.action != "": HorizontalLayout {
+        alignment: center;
+        Button {
+            text: root.action;
+            icon: root.action-icon;
+            size: 0;
+            clicked => {
+                root.act();
+            }
+        }
+    }
+}
+
+component Panel inherits Rectangle {
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.line;
+    border-radius: 16px;
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+        @children
+    }
+}
+
+component Tabs inherits Rectangle {
+    in property <int> current;
+    callback picked(int);
+    height: 44px;
+    border-radius: 12px;
+    background: Theme.surface-2;
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 2px;
+        for name[i] in ["Releases", "File"]: Rectangle {
+            border-radius: 9px;
+            background: i == root.current ? Theme.surface-3 : transparent;
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.picked(i);
+                }
+            }
+            Text {
+                text: name;
+                color: i == root.current ? Theme.text : Theme.dim;
+                font-size: 15px;
+                font-weight: 600;
+            }
+        }
+    }
+}
+
+component Toggle inherits HorizontalLayout {
+    in property <bool> on;
+    in property <string> text;
+    callback toggled;
+    spacing: 12px;
+    alignment: LayoutAlignment.start;
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        width: 52px;
+        height: 32px;
+        border-radius: 16px;
+        background: root.on ? Theme.danger : Theme.surface-3;
+        Rectangle {
+            x: root.on ? 24px : 4px;
+            y: 4px;
+            width: 24px;
+            height: 24px;
+            border-radius: 12px;
+            background: root.on ? #ffffff : Theme.dim;
+            animate x { duration: 120ms; }
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.toggled();
+            }
+        }
+    }
+    Text {
+        text: root.text;
+        color: Theme.text;
+        font-size: 15px;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+}
+
+component Bar inherits HorizontalLayout {
+    in property <[Seg]> segs;
+    height: 100px;
+    spacing: 4px;
+    for s[i] in root.segs: Rectangle {
+        horizontal-stretch: s.weight;
+        min-width: 84px;
+        border-top-left-radius: i == 0 ? 14px : 10px;
+        border-bottom-left-radius: i == 0 ? 14px : 10px;
+        border-top-right-radius: i == root.segs.length - 1 ? 14px : 10px;
+        border-bottom-right-radius: i == root.segs.length - 1 ? 14px : 10px;
+        background: s.kind == 1 ? Theme.accent : s.kind == 2 ? Theme.accent-soft : s.kind == 4 ? transparent : s.kind == 5 ? Theme.danger.mix(Theme.surface, 0.2) : Theme.surface-3;
+        border-width: s.kind == 2 || s.kind == 3 ? 1.5px : s.kind == 4 ? 1px : 0px;
+        border-color: s.kind == 3 ? Theme.warn : s.kind == 4 ? Theme.line : Theme.accent;
+        property <color> fg: s.kind == 1 ? Theme.on-accent : s.kind == 4 ? Theme.faint : s.kind == 5 ? Theme.danger : Theme.text;
+        clip: true;
+        VerticalLayout {
+            padding: 10px;
+            Text {
+                text: s.name;
+                color: fg;
+                font-size: 14px;
+                font-weight: 700;
+                overflow: elide;
+            }
+            Text {
+                text: s.detail;
+                color: fg;
+                opacity: 0.85;
+                font-size: 13px;
+                overflow: elide;
+            }
+            Rectangle {
+                vertical-stretch: 1;
+            }
+            Text {
+                text: s.action;
+                color: s.kind == 2 ? Theme.accent : s.kind == 0 ? Theme.dim : s.kind == 3 ? Theme.warn : fg;
+                font-size: 12px;
+                font-weight: 700;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+component Card inherits Rectangle {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> sub;
+    in property <string> tag;
+    in property <int> tag-kind;
+    in property <string> tag-icon;
+    height: 88px;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.line;
+    border-radius: 16px;
+    HorizontalLayout {
+        padding: 16px;
+        spacing: 14px;
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 48px;
+            height: 48px;
+            border-radius: 13px;
+            background: Theme.surface-2;
+            Icon {
+                name: root.icon;
+                size: 24px;
+                color: Theme.dim;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.title;
+                color: Theme.text;
+                font-size: 17px;
+                font-weight: 700;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: LayoutAlignment.start;
+                Text {
+                    text: root.sub;
+                    color: Theme.dim;
+                    font-size: 14px;
+                    vertical-alignment: center;
+                }
+                if root.tag != "": Tag {
+                    text: root.tag;
+                    kind: root.tag-kind;
+                    icon: root.tag-icon;
+                }
+            }
+        }
+    }
+}
+
+component Pbar inherits Rectangle {
+    in property <float> value;
+    height: 10px;
+    border-radius: 5px;
+    background: Theme.surface-3;
+    clip: true;
+    Rectangle {
+        x: 0;
+        width: parent.width * clamp(root.value, 0, 1);
+        height: 100%;
+        border-radius: 5px;
+        background: Theme.accent;
+    }
+}
+
+component StepRow inherits HorizontalLayout {
+    in property <Step> step;
+    height: 44px;
+    spacing: 12px;
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        width: 24px;
+        height: 24px;
+        border-radius: 12px;
+        background: root.step.state == 2 ? Theme.ok : transparent;
+        border-width: root.step.state == 2 ? 0px : root.step.state == 1 ? 2px : 1.5px;
+        border-color: root.step.state == 1 ? Theme.accent : Theme.line;
+        if root.step.state == 2: Icon {
+            name: "check";
+            size: 16px;
+            color: Theme.bg;
+        }
+        if root.step.state == 1: Rectangle {
+            width: 8px;
+            height: 8px;
+            border-radius: 4px;
+            background: Theme.accent;
+        }
+    }
+    Text {
+        text: root.step.title;
+        color: root.step.state == 1 ? Theme.text : root.step.state == 2 ? Theme.dim : Theme.faint;
+        font-size: 15px;
+        font-weight: root.step.state == 1 ? 600 : 400;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+    }
+    Text {
+        text: root.step.value;
+        color: Theme.dim;
+        font-size: 14px;
+        vertical-alignment: center;
+    }
+}
+
+component Foot inherits HorizontalLayout {
+    spacing: 12px;
+    @children
+}
+
+export component AppWindow inherits Window {
+    in property <int> page;
+    in property <int> tab;
+    in property <int> releases-state;
+    in property <[Row]> releases;
+    in property <int> release-selected: -1;
+    in property <[Row]> files;
+    in property <int> file-selected: -1;
+    in property <[Row]> sticks;
+    in property <int> stick-selected: -1;
+    in property <bool> can-next;
+
+    in property <[Seg]> before;
+    in property <[Seg]> after;
+    in property <string> stick-size;
+    in property <bool> erase;
+    in property <bool> erase-shown: true;
+    in property <bool> preview-ready;
+    in property <string> preview-error;
+
+    in property <string> image-title;
+    in property <string> image-sub;
+    in property <int> image-trust;
+    in property <string> stick-title;
+    in property <string> stick-sub;
+    in property <int> note-kind;
+    in property <string> note;
+    in property <int> countdown;
+
+    in property <string> run-title;
+    in property <float> progress;
+    in property <[string]> stats;
+    in property <[Step]> steps;
+    in property <bool> can-cancel: true;
+
+    in property <int> result-kind;
+    in property <string> result-icon;
+    in property <string> result-title;
+    in property <string> result-sub;
+    in property <string> result-ring;
+    in property <string> result-left;
+    in property <string> result-right;
+    in property <string> result-right-icon;
+
+    callback start();
+    callback go-back();
+    callback go-next();
+    callback pick-tab(int);
+    callback pick-release(int);
+    callback pick-file(int);
+    callback choose-file();
+    callback retry-releases();
+    callback pick-stick(int);
+    callback toggle-erase();
+    callback flash();
+    callback cancel();
+    callback result-left-clicked();
+    callback result-right-clicked();
+
+    title: "Mio Flasher";
+    width: 760px;
+    height: 560px;
+    background: Theme.bg;
+    default-font-family: "M PLUS 2";
+    default-font-size: 16px;
+
+    if root.page == 0: VerticalLayout {
+        alignment: center;
+        spacing: 56px;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 120px;
+                height: 120px;
+                border-radius: 36px;
+                background: Theme.surface-2;
+                Text {
+                    text: "澪";
+                    color: Theme.text;
+                    font-size: 46px;
+                    font-weight: 700;
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: center;
+            Button {
+                text: "Start";
+                kind: 1;
+                size: 2;
+                clicked => {
+                    root.start();
+                }
+            }
+        }
+    }
+
+    if root.page == 1: VerticalLayout {
+        padding-top: 20px;
+        padding-left: 24px;
+        padding-right: 24px;
+        padding-bottom: 24px;
+        spacing: 16px;
+        TopBar {
+            title: "Image and stick";
+            step: 1;
+            go-back => {
+                root.go-back();
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            vertical-stretch: 1;
+            Panel {
+                horizontal-stretch: 1.15;
+                preferred-width: 0px;
+                Tabs {
+                    current: root.tab;
+                    picked(i) => {
+                        root.pick-tab(i);
+                    }
+                }
+                if root.tab == 0 && root.releases-state == 1: Flickable {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        alignment: LayoutAlignment.start;
+                        for r[i] in root.releases: ListRow {
+                            icon: "pkg";
+                            entry: r;
+                            selected: i == root.release-selected;
+                            clicked => {
+                                root.pick-release(i);
+                            }
+                        }
+                    }
+                }
+                if root.tab == 0 && root.releases-state == 0: Empty {
+                    vertical-stretch: 1;
+                    icon: "pkg";
+                    text: "Loading releases";
+                }
+                if root.tab == 0 && root.releases-state == 2: Empty {
+                    vertical-stretch: 1;
+                    icon: "wifioff";
+                    text: "You're offline";
+                    action: "Retry";
+                    action-icon: "retry";
+                    act => {
+                        root.retry-releases();
+                    }
+                }
+                if root.tab == 0 && root.releases-state == 3: Empty {
+                    vertical-stretch: 1;
+                    icon: "pkg";
+                    text: "No releases";
+                    action: "Retry";
+                    action-icon: "retry";
+                    act => {
+                        root.retry-releases();
+                    }
+                }
+                if root.tab == 1: Flickable {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        alignment: LayoutAlignment.start;
+                        spacing: 0px;
+                        for r[i] in root.files: ListRow {
+                            icon: "file";
+                            entry: r;
+                            selected: i == root.file-selected;
+                            clicked => {
+                                root.pick-file(i);
+                            }
+                        }
+                        HorizontalLayout {
+                            alignment: center;
+                            padding-top: 8px;
+                            Button {
+                                text: "Choose file";
+                                icon: "folder";
+                                size: 0;
+                                clicked => {
+                                    root.choose-file();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Panel {
+                horizontal-stretch: 1;
+                preferred-width: 0px;
+                HorizontalLayout {
+                    height: 40px;
+                    padding-left: 6px;
+                    Text {
+                        text: "USB stick";
+                        color: Theme.text;
+                        font-size: 16px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                }
+                if root.sticks.length > 0: Flickable {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        alignment: LayoutAlignment.start;
+                        for r[i] in root.sticks: ListRow {
+                            icon: "usb";
+                            entry: r;
+                            selected: i == root.stick-selected;
+                            clicked => {
+                                root.pick-stick(i);
+                            }
+                        }
+                    }
+                }
+                if root.sticks.length == 0: Empty {
+                    vertical-stretch: 1;
+                    icon: "usb";
+                    text: "No USB stick";
+                }
+            }
+        }
+        Foot {
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+            Button {
+                text: "Next";
+                trailing: "right";
+                kind: 1;
+                min-width: 160px;
+                horizontal-stretch: 0;
+                enabled: root.can-next;
+                clicked => {
+                    root.go-next();
+                }
+            }
+        }
+    }
+
+    if root.page == 2: VerticalLayout {
+        padding-top: 20px;
+        padding-left: 24px;
+        padding-right: 24px;
+        padding-bottom: 24px;
+        spacing: 16px;
+        TopBar {
+            title: "Preview";
+            step: 2;
+            go-back => {
+                root.go-back();
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.line;
+            border-radius: 16px;
+            if !root.preview-ready: Empty {
+                icon: "pkg";
+                text: "Reading the image";
+            }
+            if root.preview-ready: VerticalLayout {
+                padding: 20px;
+                padding-bottom: 16px;
+                spacing: 9px;
+                HorizontalLayout {
+                    Text {
+                        text: "Before";
+                        color: Theme.dim;
+                        font-size: 14px;
+                        font-weight: 600;
+                        horizontal-stretch: 1;
+                    }
+                    Text {
+                        text: root.stick-size;
+                        color: Theme.dim;
+                        font-size: 14px;
+                        font-weight: 600;
+                    }
+                }
+                Bar {
+                    segs: root.before;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    height: 20px;
+                    Icon {
+                        name: "down";
+                        size: 20px;
+                        color: Theme.faint;
+                    }
+                }
+                Text {
+                    text: "After";
+                    color: Theme.dim;
+                    font-size: 14px;
+                    font-weight: 600;
+                }
+                if root.preview-error == "": Bar {
+                    segs: root.after;
+                }
+                if root.preview-error != "": Rectangle {
+                    height: 100px;
+                    border-radius: 14px;
+                    background: Theme.danger.with-alpha(0.12);
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 8px;
+                        Icon {
+                            y: (parent.height - self.height) / 2;
+                            name: "alert";
+                            size: 20px;
+                            color: Theme.danger;
+                        }
+                        Text {
+                            text: root.preview-error;
+                            color: Theme.danger;
+                            font-size: 15px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                Rectangle {
+                    vertical-stretch: 1;
+                }
+                if root.erase-shown: Toggle {
+                    on: root.erase;
+                    text: "Erase everything";
+                    toggled => {
+                        root.toggle-erase();
+                    }
+                }
+            }
+        }
+        Foot {
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+            Button {
+                text: "Next";
+                trailing: "right";
+                kind: 1;
+                min-width: 160px;
+                horizontal-stretch: 0;
+                enabled: root.preview-ready && root.preview-error == "";
+                clicked => {
+                    root.go-next();
+                }
+            }
+        }
+    }
+
+    if root.page == 3: VerticalLayout {
+        padding-top: 20px;
+        padding-left: 24px;
+        padding-right: 24px;
+        padding-bottom: 24px;
+        spacing: 16px;
+        TopBar {
+            title: "Flash";
+            step: 3;
+            go-back => {
+                root.go-back();
+            }
+        }
+        VerticalLayout {
+            vertical-stretch: 1;
+            alignment: center;
+            spacing: 16px;
+            HorizontalLayout {
+                spacing: 8px;
+                Card {
+                    horizontal-stretch: 1;
+                    icon: "pkg";
+                    title: root.image-title;
+                    sub: root.image-sub;
+                    tag: root.image-trust == 1 ? "Verified" : root.image-trust == 2 ? "Not verified" : "";
+                    tag-kind: root.image-trust == 1 ? 1 : 2;
+                    tag-icon: root.image-trust == 1 ? "shield" : "";
+                }
+                Rectangle {
+                    width: 44px;
+                    Icon {
+                        name: "right";
+                        size: 24px;
+                        color: Theme.faint;
+                    }
+                }
+                Card {
+                    horizontal-stretch: 1;
+                    icon: "usb";
+                    title: root.stick-title;
+                    sub: root.stick-sub;
+                }
+            }
+            if root.note != "": HorizontalLayout {
+                alignment: center;
+                spacing: 8px;
+                Icon {
+                    y: (parent.height - self.height) / 2;
+                    name: root.note-kind == 2 || root.note-kind == 3 ? "alert" : "check";
+                    size: 20px;
+                    color: root.note-kind == 2 ? Theme.danger : root.note-kind == 3 ? Theme.warn : Theme.dim;
+                }
+                Text {
+                    text: root.note;
+                    color: root.note-kind == 2 ? Theme.danger : root.note-kind == 3 ? Theme.warn : Theme.dim;
+                    font-size: 15px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+            }
+            HorizontalLayout {
+                alignment: center;
+                padding-top: 8px;
+                Button {
+                    text: root.erase ? "Erase and flash" : "Flash";
+                    icon: "zap";
+                    kind: root.erase ? 2 : 1;
+                    size: 2;
+                    enabled: root.countdown == 0;
+                    countdown: root.countdown;
+                    clicked => {
+                        root.flash();
+                    }
+                }
+            }
+        }
+    }
+
+    if root.page == 4: VerticalLayout {
+        padding-top: 20px;
+        padding-left: 24px;
+        padding-right: 24px;
+        padding-bottom: 24px;
+        spacing: 16px;
+        TopBar {
+            title: root.run-title;
+            back: false;
+        }
+        VerticalLayout {
+            vertical-stretch: 1;
+            alignment: center;
+            spacing: 18px;
+            Pbar {
+                value: root.progress;
+            }
+            HorizontalLayout {
+                spacing: 20px;
+                alignment: LayoutAlignment.start;
+                for s in root.stats: Text {
+                    text: s;
+                    color: Theme.text;
+                    font-size: 15px;
+                    font-weight: 700;
+                }
+            }
+            Rectangle {
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.line;
+                border-radius: 16px;
+                VerticalLayout {
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 2px;
+                    for s in root.steps: StepRow {
+                        step: s;
+                    }
+                }
+            }
+        }
+        Foot {
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+            Button {
+                text: "Cancel";
+                horizontal-stretch: 0;
+                enabled: root.can-cancel;
+                clicked => {
+                    root.cancel();
+                }
+            }
+        }
+    }
+
+    if root.page == 5: VerticalLayout {
+        alignment: center;
+        spacing: 10px;
+        padding: 24px;
+        HorizontalLayout {
+            alignment: center;
+            padding-bottom: 8px;
+            Rectangle {
+                width: 120px;
+                height: 120px;
+                property <color> fg: root.result-kind == 0 ? Theme.ok : Theme.danger;
+                Rectangle {
+                    x: 12px;
+                    y: 12px;
+                    width: 96px;
+                    height: 96px;
+                    border-radius: 48px;
+                    background: fg.with-alpha(0.16);
+                    Icon {
+                        name: root.result-icon;
+                        size: 56px;
+                        weight: 1.75;
+                        color: fg;
+                    }
+                }
+                if root.result-ring != "": Path {
+                    width: 120px;
+                    height: 120px;
+                    viewbox-width: 120;
+                    viewbox-height: 120;
+                    fill: transparent;
+                    stroke: fg.with-alpha(0.18);
+                    stroke-width: 4px;
+                    commands: "M 60 4 A 56 56 0 1 1 59.99 4";
+                }
+                if root.result-ring != "": Path {
+                    width: 120px;
+                    height: 120px;
+                    viewbox-width: 120;
+                    viewbox-height: 120;
+                    fill: transparent;
+                    stroke: fg;
+                    stroke-width: 4px;
+                    commands: root.result-ring;
+                }
+            }
+        }
+        Text {
+            text: root.result-title;
+            color: Theme.text;
+            font-size: 28px;
+            font-weight: 700;
+            horizontal-alignment: center;
+        }
+        if root.result-sub != "": Text {
+            text: root.result-sub;
+            color: Theme.dim;
+            font-size: 15px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 10px;
+            padding-top: 18px;
+            if root.result-left != "": Button {
+                text: root.result-left;
+                clicked => {
+                    root.result-left-clicked();
+                }
+            }
+            if root.result-right != "": Button {
+                text: root.result-right;
+                icon: root.result-right-icon;
+                kind: 1;
+                clicked => {
+                    root.result-right-clicked();
+                }
+            }
+        }
+    }
+}
