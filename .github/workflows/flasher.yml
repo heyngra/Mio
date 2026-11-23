@@ -1,0 +1,135 @@
+name: Flasher
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag to upload the binaries to
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  MAX_BYTES: "14680064"
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            name: mio-flasher-windows-x86_64.exe
+          - os: ubuntu-22.04
+            name: mio-flasher-linux-x86_64
+          - os: macos-14
+            name: mio-flasher-macos-universal.zip
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+        working-directory: flasher
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: flasher
+          shared-key: flasher-${{ runner.os }}
+          save-if: ${{ github.ref == 'refs/heads/master' || inputs.tag != '' }}
+
+      - run: cargo fmt --check
+
+      - run: cargo clippy --locked --all-targets -- -D warnings
+
+      - run: cargo test --locked
+
+      - name: Build
+        env:
+          NAME: ${{ matrix.name }}
+        run: |
+          mkdir -p out
+          size_ok() {
+            bytes=$(wc -c < "$1" | tr -d ' ')
+            echo "$1: $bytes bytes (budget $MAX_BYTES)"
+            if [ "$bytes" -gt "$MAX_BYTES" ]; then
+              echo "::error::$1 is $bytes bytes, over the $MAX_BYTES byte budget"
+              exit 1
+            fi
+          }
+          case "$RUNNER_OS" in
+            Windows)
+              cargo build --release --locked
+              size_ok target/release/mio-flasher.exe
+              cp target/release/mio-flasher.exe "out/$NAME"
+              ;;
+            Linux)
+              cargo build --release --locked
+              size_ok target/release/mio-flasher
+              glibc=$(objdump -T target/release/mio-flasher | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -Vu | tail -1)
+              echo "highest glibc symbol: $glibc"
+              if [ "$(printf '%s\n2.35\n' "$glibc" | sort -V | tail -1)" != "2.35" ]; then
+                echo "::error::the binary needs glibc $glibc, newer than 2.35"
+                exit 1
+              fi
+              if ldd target/release/mio-flasher | grep -Ev 'linux-vdso|ld-linux|libc\.so|libm\.so|libgcc_s\.so'; then
+                echo "::error::the binary links a library beyond libc, libm and libgcc_s"
+                exit 1
+              fi
+              cp target/release/mio-flasher "out/$NAME"
+              ;;
+            macOS)
+              for target in aarch64-apple-darwin x86_64-apple-darwin; do
+                cargo build --release --locked --target "$target"
+                size_ok "target/$target/release/mio-flasher"
+              done
+              app="out/Mio Flasher.app"
+              mkdir -p "$app/Contents/MacOS"
+              lipo -create -output "$app/Contents/MacOS/mio-flasher" \
+                target/aarch64-apple-darwin/release/mio-flasher \
+                target/x86_64-apple-darwin/release/mio-flasher
+              version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+              cat > "$app/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>Mio Flasher</string>
+            <key>CFBundleIdentifier</key><string>app.mio.flasher</string>
+            <key>CFBundleExecutable</key><string>mio-flasher</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>$version</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          PLIST
+              (cd out && ditto -c -k --keepParent "Mio Flasher.app" "$NAME")
+              ;;
+          esac
+          ls -l out
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}
+          path: flasher/out/${{ matrix.name }}
+          if-no-files-found: error
+
+      - name: Upload to the draft release
+        if: ${{ inputs.tag != '' && !env.ACT }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          NAME: ${{ matrix.name }}
+        run: gh release upload "$TAG" "out/$NAME" --clobber --repo "$GITHUB_REPOSITORY"
