@@ -37,6 +37,23 @@ fn detect<D: Read + Seek>(disk: &mut D, first: u64) -> Result<Option<Fs>, String
     }
 }
 
+pub fn probe<D: Read + Seek>(disk: &mut D, first: u64) -> Option<&'static str> {
+    let head = gpt::read_sectors(disk, first, 3).ok()?;
+    if &head[3..11] == b"NTFS    " {
+        Some("NTFS")
+    } else if &head[3..11] == b"EXFAT   " {
+        Some("exFAT")
+    } else if &head[82..90] == b"FAT32   " {
+        Some("FAT32")
+    } else if &head[54..59] == b"FAT16" || &head[54..59] == b"FAT12" {
+        Some("FAT")
+    } else if head[1080..1082] == [0x53, 0xEF] {
+        Some("ext4")
+    } else {
+        None
+    }
+}
+
 pub fn find<D: Read + Seek>(table: &Table, disk: &mut D) -> Result<Target, String> {
     let (index, entry) = table
         .entries
