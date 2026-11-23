@@ -90,6 +90,7 @@ DATE="$(dpkg-parsechangelog -S Date)"
 mv debian/changelog.new debian/changelog
 
 export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq
 apt-get build-dep -y -qq --arch-only -P pkg.ffmpeg.noextra --no-install-recommends ./ >"$WORK/deps.log" 2>&1 || { tail -n 30 "$WORK/deps.log"; exit 1; }
 
 export DEB_BUILD_OPTIONS="nocheck nodoc noddebs parallel=$(nproc)"
