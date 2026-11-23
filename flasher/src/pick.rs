@@ -33,7 +33,10 @@ pub fn found() -> Vec<PathBuf> {
     {
         dirs.push(dir);
     }
-    let mut seen = HashSet::new();
+    let mut seen: HashSet<PathBuf> = crate::sticks::test_files()
+        .iter()
+        .map(|p| fs::canonicalize(p).unwrap_or_else(|_| p.clone()))
+        .collect();
     let mut files: Vec<(SystemTime, PathBuf)> = dirs
         .iter()
         .filter_map(|d| fs::read_dir(d).ok())

@@ -75,7 +75,7 @@ pub fn display_name(part: &Part) -> String {
     }
 }
 
-fn test_files() -> Vec<PathBuf> {
+pub fn test_files() -> Vec<PathBuf> {
     std::env::var_os("MIO_FLASHER_TARGET_FILE")
         .map(|v| std::env::split_paths(&v).collect())
         .unwrap_or_default()
@@ -100,8 +100,14 @@ pub fn scan() -> Result<Vec<StickInfo>, String> {
         })
         .collect();
     for path in test_files() {
-        let Ok(mut stick) = usb::open_file(&path) else {
-            continue;
+        let mut stick = match prepare_file(&path).and_then(|path| usb::open_file(&path)) {
+            Ok(stick) => stick,
+            Err(e) => {
+                if !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                    eprintln!("MIO_FLASHER_TARGET_FILE: {e}");
+                }
+                continue;
+            }
         };
         let (layout, shrink) = describe(&mut stick.file, stick.sectors);
         found.push(StickInfo {
@@ -116,6 +122,29 @@ pub fn scan() -> Result<Vec<StickInfo>, String> {
         });
     }
     Ok(found)
+}
+
+static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+const TEST_FILE_BYTES: u64 = 8 << 30;
+
+fn prepare_file(path: &std::path::Path) -> Result<PathBuf, String> {
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)
+        .map_err(|e| format!("cannot open or create {}: {e}", path.display()))?;
+    let len = file
+        .metadata()
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?
+        .len();
+    if len == 0 {
+        file.set_len(TEST_FILE_BYTES)
+            .map_err(|e| format!("cannot grow {}: {e}", path.display()))?;
+    }
+    std::fs::canonicalize(path).map_err(|e| format!("cannot resolve {}: {e}", path.display()))
 }
 
 pub fn open(id: &str) -> Result<Stick, String> {
