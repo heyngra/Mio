@@ -52,14 +52,13 @@ fn relaunch(exe: &std::path::Path) -> Elevation {
     ];
     let mut cmd = std::process::Command::new("pkexec");
     cmd.arg("env");
-    let x11 = std::env::var_os("DISPLAY").is_some();
     for key in PASS {
-        if x11 && key == "WAYLAND_DISPLAY" {
-            continue;
-        }
         if let Ok(value) = std::env::var(key) {
             cmd.arg(format!("{key}={value}"));
         }
+    }
+    if let Some(scheme) = color_scheme() {
+        cmd.arg(format!("{THEME}={scheme}"));
     }
     if let Ok(home) = std::env::var("HOME") {
         cmd.arg(format!("MIO_FLASHER_HOME={home}"));
@@ -76,6 +75,84 @@ fn relaunch(exe: &std::path::Path) -> Elevation {
         Err(_) => Elevation::Denied,
     }
 }
+
+pub const THEME: &str = "MIO_FLASHER_THEME";
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn color_scheme() -> Option<&'static str> {
+    use std::process::Command;
+    let gdbus = Command::new("gdbus")
+        .args([
+            "call",
+            "--session",
+            "--dest",
+            "org.freedesktop.portal.Desktop",
+            "--object-path",
+            "/org/freedesktop/portal/desktop",
+            "--method",
+            "org.freedesktop.portal.Settings.Read",
+            "org.freedesktop.appearance",
+            "color-scheme",
+        ])
+        .output();
+    let busctl = || {
+        Command::new("busctl")
+            .args([
+                "--user",
+                "call",
+                "org.freedesktop.portal.Desktop",
+                "/org/freedesktop/portal/desktop",
+                "org.freedesktop.portal.Settings",
+                "Read",
+                "ss",
+                "org.freedesktop.appearance",
+                "color-scheme",
+            ])
+            .output()
+    };
+    [gdbus.ok(), busctl().ok()]
+        .into_iter()
+        .flatten()
+        .filter(|out| out.status.success())
+        .find_map(|out| scheme_from(&String::from_utf8_lossy(&out.stdout)))
+}
+
+#[cfg(any(test, all(unix, not(target_os = "macos"))))]
+fn scheme_from(reply: &str) -> Option<&'static str> {
+    let value = reply
+        .split(|c: char| !c.is_ascii_digit())
+        .rfind(|t| !t.is_empty())?;
+    match value {
+        "1" => Some("dark"),
+        "2" => Some("light"),
+        _ => None,
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn pick_display() {
+    let Some(name) = std::env::var_os("WAYLAND_DISPLAY").filter(|v| !v.is_empty()) else {
+        return;
+    };
+    if std::env::var_os("DISPLAY").is_none_or(|v| v.is_empty()) {
+        return;
+    }
+    let name = std::path::PathBuf::from(name);
+    let socket = if name.is_absolute() {
+        name
+    } else {
+        std::env::var_os("XDG_RUNTIME_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_default()
+            .join(name)
+    };
+    if std::os::unix::net::UnixStream::connect(&socket).is_err() {
+        unsafe { std::env::remove_var("WAYLAND_DISPLAY") };
+    }
+}
+
+#[cfg(not(all(unix, not(target_os = "macos"))))]
+pub fn pick_display() {}
 
 #[cfg(target_os = "macos")]
 fn relaunch(exe: &std::path::Path) -> Elevation {
@@ -107,4 +184,18 @@ fn relaunch(exe: &std::path::Path) -> Elevation {
 #[cfg(not(any(windows, unix)))]
 pub fn ensure() -> Elevation {
     Elevation::Ready
+}
+
+#[cfg(test)]
+mod tests {
+    use super::scheme_from;
+
+    #[test]
+    fn portal_replies_name_the_scheme() {
+        assert_eq!(scheme_from("(<<uint32 1>>,)\n"), Some("dark"));
+        assert_eq!(scheme_from("(<<uint32 2>>,)"), Some("light"));
+        assert_eq!(scheme_from("v v u 1\n"), Some("dark"));
+        assert_eq!(scheme_from("v v u 0"), None);
+        assert_eq!(scheme_from(""), None);
+    }
 }

@@ -80,6 +80,7 @@ fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
 }
 
 pub fn main() {
+    elevate::pick_display();
     #[cfg(feature = "shots")]
     if let Some(dir) = std::env::args().skip_while(|a| a != "--shots").nth(1) {
         crate::shots::run(PathBuf::from(dir));
@@ -96,6 +97,11 @@ pub fn main() {
         std::process::exit(code);
     }
     let ui = build();
+    match std::env::var(elevate::THEME).as_deref() {
+        Ok("dark") => ui.global::<crate::Theme>().set_forced(1),
+        Ok("light") => ui.global::<crate::Theme>().set_forced(2),
+        _ => {}
+    }
     if matches!(elevation, Elevation::Denied) {
         show_denied(&ui);
     }

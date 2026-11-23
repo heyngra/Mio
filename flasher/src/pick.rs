@@ -114,13 +114,40 @@ pub fn choose() -> Option<PathBuf> {
         ),
     ];
     for (program, args) in tries {
-        let Ok(out) = std::process::Command::new(program).args(&args).output() else {
+        let Ok(out) = as_user(program).args(&args).output() else {
             continue;
         };
         let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
         return (out.status.success() && !path.is_empty()).then(|| PathBuf::from(path));
     }
     None
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn as_user(program: &str) -> std::process::Command {
+    let user = std::env::var("PKEXEC_UID")
+        .ok()
+        .and_then(|uid| uid.parse::<libc::uid_t>().ok())
+        .filter(|_| unsafe { libc::geteuid() } == 0)
+        .and_then(|uid| {
+            let pw = unsafe { libc::getpwuid(uid) };
+            if pw.is_null() {
+                return None;
+            }
+            let name = unsafe { std::ffi::CStr::from_ptr((*pw).pw_name) };
+            Some(name.to_string_lossy().into_owned())
+        });
+    match user {
+        Some(name) => {
+            let mut cmd = std::process::Command::new("runuser");
+            cmd.args(["-u", &name, "--", program]);
+            if let Some(home) = home() {
+                cmd.env("HOME", home);
+            }
+            cmd
+        }
+        None => std::process::Command::new(program),
+    }
 }
 
 #[cfg(not(any(windows, unix)))]
