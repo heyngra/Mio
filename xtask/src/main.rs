@@ -6,6 +6,7 @@ mod assets;
 mod dev;
 mod feed;
 mod flash;
+mod flasher;
 mod push;
 mod setup;
 mod slint_fork;
@@ -50,6 +51,11 @@ const TASKS: &[Task] = &[
         name: "flash",
         help: "Write dist/mio-<version>.img to a USB stick, keeping its other partitions (such as the saved data). Asks for administrator rights (UAC). Args: [--disk N] [--image FILE] [--yes]",
         run: flash::run,
+    },
+    Task {
+        name: "flasher",
+        help: "Build Mio Flasher into dist/: on Windows the .exe plus the Linux binary in WSL (Ubuntu-22.04 when present, for glibc 2.35), on Linux and macOS the native binary. Args: [--distro NAME] [--no-linux]",
+        run: flasher::run_task,
     },
     Task {
         name: "vm",
