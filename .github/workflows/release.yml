@@ -32,6 +32,7 @@ jobs:
       packages: read
     outputs:
       manifest: ${{ steps.files.outputs.manifest }}
+      sums: ${{ steps.files.outputs.sums }}
     container:
       image: ${{ needs.builder.outputs.image }}
       credentials:
@@ -74,6 +75,7 @@ jobs:
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
           echo "manifest=$(sha256sum manifest.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "sums=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           ls -lh
 
       - if: ${{ !env.ACT }}
@@ -116,11 +118,12 @@ jobs:
             exit 1
           fi
 
-      - name: Sign the manifest
+      - name: Sign the manifest and SHA256SUMS
         env:
           GH_TOKEN: ${{ github.token }}
           KEY: ${{ secrets.MIO_SIGNING_KEY }}
           MANIFEST: ${{ needs.release.outputs.manifest }}
+          SUMS: ${{ needs.release.outputs.sums }}
         run: |
           if [ -z "$KEY" ]; then
             echo "::error::the release environment has no MIO_SIGNING_KEY"
@@ -137,23 +140,39 @@ jobs:
           fi
           if [ -n "${ACT:-}" ]; then
             echo '{"version":"act"}' > manifest.json
+            echo "0000  mio-act.img.xz" > SHA256SUMS
           else
-            gh release download "$GITHUB_REF_NAME" --pattern manifest.json --dir .
+            gh release download "$GITHUB_REF_NAME" --pattern manifest.json --pattern SHA256SUMS --dir .
           fi
           if [ -z "${ACT:-}" ] && [ "$(sha256sum manifest.json | cut -d' ' -f1)" != "$MANIFEST" ]; then
             echo "::error::the draft manifest is not the one the release job built"
             exit 1
           fi
-          openssl pkeyutl -sign -keyform DER -inkey "$key" -rawin -in manifest.json -out manifest.sig
+          if [ -z "${ACT:-}" ] && [ "$(sha256sum SHA256SUMS | cut -d' ' -f1)" != "$SUMS" ]; then
+            echo "::error::the draft SHA256SUMS is not the one the release job built"
+            exit 1
+          fi
           openssl pkey -inform DER -in "$key" -pubout -out "$RUNNER_TEMP/release.pub"
-          openssl pkeyutl -verify -pubin -inkey "$RUNNER_TEMP/release.pub" -rawin -in manifest.json -sigfile manifest.sig
+          for file in manifest.json SHA256SUMS; do
+            sig="${file%.json}.sig"
+            openssl pkeyutl -sign -keyform DER -inkey "$key" -rawin -in "$file" -out "$sig"
+            openssl pkeyutl -verify -pubin -inkey "$RUNNER_TEMP/release.pub" -rawin -in "$file" -sigfile "$sig"
+          done
           if [ -z "${ACT:-}" ]; then
-            gh release upload "$GITHUB_REF_NAME" manifest.sig
+            gh release upload "$GITHUB_REF_NAME" manifest.sig SHA256SUMS.sig
           fi
 
+  flasher:
+    needs: release
+    uses: ./.github/workflows/flasher.yml
+    with:
+      tag: ${{ github.ref_name }}
+    permissions:
+      contents: write
+
   publish:
-    needs: [release, sign]
-    if: ${{ always() && needs.release.result == 'success' && (needs.sign.result == 'success' || needs.sign.result == 'skipped') }}
+    needs: [release, sign, flasher]
+    if: ${{ always() && needs.release.result == 'success' && needs.flasher.result == 'success' && (needs.sign.result == 'success' || needs.sign.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
