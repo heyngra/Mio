@@ -30,6 +30,13 @@ impl Stick {
         platform::shrink(self, target, new_last)
     }
 
+    pub fn eject(&mut self) -> Result<(), String> {
+        if self.id.is_none() {
+            return Ok(());
+        }
+        platform::eject(self)
+    }
+
     pub fn finish(&self) -> Result<(), String> {
         self.file
             .sync_all()
@@ -82,7 +89,7 @@ mod platform {
     use windows_sys::Win32::System::IO::DeviceIoControl;
     use windows_sys::Win32::System::Ioctl::{
         DISK_GEOMETRY, FSCTL_DISMOUNT_VOLUME, FSCTL_LOCK_VOLUME, IOCTL_DISK_GET_DRIVE_GEOMETRY,
-        IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, IOCTL_DISK_UPDATE_PROPERTIES,
+        IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, IOCTL_DISK_UPDATE_PROPERTIES, IOCTL_STORAGE_EJECT_MEDIA,
         IOCTL_STORAGE_GET_DEVICE_NUMBER, IOCTL_STORAGE_QUERY_PROPERTY, PropertyStandardQuery,
         STORAGE_DEVICE_DESCRIPTOR, STORAGE_DEVICE_NUMBER, STORAGE_PROPERTY_QUERY,
         StorageDeviceProperty,
@@ -201,6 +208,14 @@ mod platform {
                 String::from_utf8_lossy(&out.stderr).trim()
             ))
         }
+    }
+
+    pub fn eject(stick: &mut Stick) -> Result<(), String> {
+        stick.locks.clear();
+        lock_volumes(stick)?;
+        control(&stick.file, IOCTL_STORAGE_EJECT_MEDIA, &[], &mut [])
+            .map(|_| ())
+            .map_err(|e| format!("Windows did not eject the stick: {e}"))
     }
 
     pub fn refresh(stick: &Stick) -> Result<(), String> {
@@ -417,6 +432,10 @@ mod platform {
     }
 
     pub fn refresh(_stick: &Stick) -> Result<(), String> {
+        Ok(())
+    }
+
+    pub fn eject(_stick: &mut Stick) -> Result<(), String> {
         Ok(())
     }
 

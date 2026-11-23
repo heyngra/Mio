@@ -70,9 +70,9 @@ fn device_path(id: &str) -> String {
 }
 
 #[cfg(target_os = "linux")]
-pub use linux::{candidates, lock_volumes, refresh, shrink};
+pub use linux::{candidates, eject, lock_volumes, refresh, shrink};
 #[cfg(target_os = "macos")]
-pub use macos::{candidates, lock_volumes, refresh, shrink};
+pub use macos::{candidates, eject, lock_volumes, refresh, shrink};
 
 #[cfg(target_os = "linux")]
 mod linux {
@@ -173,6 +173,18 @@ mod linux {
         Ok(false)
     }
 
+    pub fn eject(stick: &mut Stick) -> Result<(), String> {
+        let Some(id) = stick.id.clone() else {
+            return Ok(());
+        };
+        lock_volumes(stick)?;
+        let path = device_path(&id);
+        run("udisksctl", &["power-off", "-b", &path])
+            .or_else(|_| run("eject", &[&path]))
+            .map(|_| ())
+            .map_err(|e| format!("the stick was not ejected: {e}"))
+    }
+
     pub fn refresh(stick: &Stick) -> Result<(), String> {
         let Some(id) = stick.id.as_deref() else {
             return Ok(());
@@ -238,6 +250,15 @@ mod macos {
 
     pub fn refresh(_stick: &Stick) -> Result<(), String> {
         Ok(())
+    }
+
+    pub fn eject(stick: &mut Stick) -> Result<(), String> {
+        let Some(id) = stick.id.clone() else {
+            return Ok(());
+        };
+        run("diskutil", &["eject", &format!("/dev/{id}")])
+            .map(|_| ())
+            .map_err(|e| format!("the stick was not ejected: {e}"))
     }
 
     pub fn shrink(_stick: &mut Stick, _target: &Target, _new_last: u64) -> Result<bool, String> {
