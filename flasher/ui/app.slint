@@ -574,517 +574,527 @@ export component AppWindow inherits Window {
     callback result-right-clicked();
 
     title: "Mio Flasher";
-    width: 760px;
-    height: 560px;
+    min-width: 760px;
+    max-width: 760px;
+    preferred-width: 760px;
+    min-height: 560px;
+    max-height: 560px;
+    preferred-height: 560px;
     background: Theme.bg;
     default-font-family: "M PLUS 2";
     default-font-size: 16px;
 
-    if root.page == 0: VerticalLayout {
-        alignment: center;
-        spacing: 56px;
-        HorizontalLayout {
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        width: 760px;
+        height: 560px;
+        if root.page == 0: VerticalLayout {
             alignment: center;
-            Rectangle {
-                width: 120px;
-                height: 120px;
-                border-radius: 36px;
-                background: Theme.surface-2;
-                Text {
-                    text: "澪";
-                    color: Theme.text;
-                    font-size: 46px;
-                    font-weight: 700;
+            spacing: 56px;
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 120px;
+                    height: 120px;
+                    border-radius: 36px;
+                    background: Theme.surface-2;
+                    Text {
+                        text: "澪";
+                        color: Theme.text;
+                        font-size: 46px;
+                        font-weight: 700;
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: center;
+                Button {
+                    text: "Start";
+                    kind: 1;
+                    size: 2;
+                    clicked => {
+                        root.start();
+                    }
                 }
             }
         }
-        HorizontalLayout {
-            alignment: center;
-            Button {
-                text: "Start";
-                kind: 1;
-                size: 2;
-                clicked => {
-                    root.start();
-                }
-            }
-        }
-    }
 
-    if root.page == 1: VerticalLayout {
-        padding-top: 20px;
-        padding-left: 24px;
-        padding-right: 24px;
-        padding-bottom: 24px;
-        spacing: 16px;
-        TopBar {
-            title: "Image and stick";
-            step: 1;
-            go-back => {
-                root.go-back();
+        if root.page == 1: VerticalLayout {
+            padding-top: 20px;
+            padding-left: 24px;
+            padding-right: 24px;
+            padding-bottom: 24px;
+            spacing: 16px;
+            TopBar {
+                title: "Image and stick";
+                step: 1;
+                go-back => {
+                    root.go-back();
+                }
             }
-        }
-        HorizontalLayout {
-            spacing: 12px;
-            vertical-stretch: 1;
-            Panel {
-                horizontal-stretch: 1.15;
-                preferred-width: 0px;
-                Tabs {
-                    current: root.tab;
-                    picked(i) => {
-                        root.pick-tab(i);
-                    }
-                }
-                if root.tab == 0 && root.releases-state == 1: Flickable {
-                    vertical-stretch: 1;
-                    VerticalLayout {
-                        alignment: LayoutAlignment.start;
-                        for r[i] in root.releases: ListRow {
-                            icon: "pkg";
-                            entry: r;
-                            selected: i == root.release-selected;
-                            clicked => {
-                                root.pick-release(i);
-                            }
+            HorizontalLayout {
+                spacing: 12px;
+                vertical-stretch: 1;
+                Panel {
+                    horizontal-stretch: 1.15;
+                    preferred-width: 0px;
+                    Tabs {
+                        current: root.tab;
+                        picked(i) => {
+                            root.pick-tab(i);
                         }
                     }
-                }
-                if root.tab == 0 && root.releases-state == 0: Empty {
-                    vertical-stretch: 1;
-                    icon: "pkg";
-                    text: "Loading releases";
-                }
-                if root.tab == 0 && root.releases-state == 2: Empty {
-                    vertical-stretch: 1;
-                    icon: "wifioff";
-                    text: "You're offline";
-                    action: "Retry";
-                    action-icon: "retry";
-                    act => {
-                        root.retry-releases();
-                    }
-                }
-                if root.tab == 0 && root.releases-state == 3: Empty {
-                    vertical-stretch: 1;
-                    icon: "pkg";
-                    text: "No releases";
-                    action: "Retry";
-                    action-icon: "retry";
-                    act => {
-                        root.retry-releases();
-                    }
-                }
-                if root.tab == 1: Flickable {
-                    vertical-stretch: 1;
-                    VerticalLayout {
-                        alignment: LayoutAlignment.start;
-                        spacing: 0px;
-                        for r[i] in root.files: ListRow {
-                            icon: "file";
-                            entry: r;
-                            selected: i == root.file-selected;
-                            clicked => {
-                                root.pick-file(i);
-                            }
-                        }
-                        HorizontalLayout {
-                            alignment: center;
-                            padding-top: 8px;
-                            Button {
-                                text: "Choose file";
-                                icon: "folder";
-                                size: 0;
+                    if root.tab == 0 && root.releases-state == 1: Flickable {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            alignment: LayoutAlignment.start;
+                            for r[i] in root.releases: ListRow {
+                                icon: "pkg";
+                                entry: r;
+                                selected: i == root.release-selected;
                                 clicked => {
-                                    root.choose-file();
+                                    root.pick-release(i);
+                                }
+                            }
+                        }
+                    }
+                    if root.tab == 0 && root.releases-state == 0: Empty {
+                        vertical-stretch: 1;
+                        icon: "pkg";
+                        text: "Loading releases";
+                    }
+                    if root.tab == 0 && root.releases-state == 2: Empty {
+                        vertical-stretch: 1;
+                        icon: "wifioff";
+                        text: "You're offline";
+                        action: "Retry";
+                        action-icon: "retry";
+                        act => {
+                            root.retry-releases();
+                        }
+                    }
+                    if root.tab == 0 && root.releases-state == 3: Empty {
+                        vertical-stretch: 1;
+                        icon: "pkg";
+                        text: "No releases";
+                        action: "Retry";
+                        action-icon: "retry";
+                        act => {
+                            root.retry-releases();
+                        }
+                    }
+                    if root.tab == 1: Flickable {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            alignment: LayoutAlignment.start;
+                            spacing: 0px;
+                            for r[i] in root.files: ListRow {
+                                icon: "file";
+                                entry: r;
+                                selected: i == root.file-selected;
+                                clicked => {
+                                    root.pick-file(i);
+                                }
+                            }
+                            HorizontalLayout {
+                                alignment: center;
+                                padding-top: 8px;
+                                Button {
+                                    text: "Choose file";
+                                    icon: "folder";
+                                    size: 0;
+                                    clicked => {
+                                        root.choose-file();
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
-            Panel {
-                horizontal-stretch: 1;
-                preferred-width: 0px;
-                HorizontalLayout {
-                    height: 40px;
-                    padding-left: 6px;
-                    Text {
-                        text: "USB stick";
-                        color: Theme.text;
-                        font-size: 16px;
-                        font-weight: 600;
-                        vertical-alignment: center;
-                    }
-                }
-                if root.sticks.length > 0: Flickable {
-                    vertical-stretch: 1;
-                    VerticalLayout {
-                        alignment: LayoutAlignment.start;
-                        for r[i] in root.sticks: ListRow {
-                            icon: "usb";
-                            entry: r;
-                            selected: i == root.stick-selected;
-                            clicked => {
-                                root.pick-stick(i);
-                            }
-                        }
-                    }
-                }
-                if root.sticks.length == 0: Empty {
-                    vertical-stretch: 1;
-                    icon: "usb";
-                    text: "No USB stick";
-                }
-            }
-        }
-        Foot {
-            Rectangle {
-                horizontal-stretch: 1;
-            }
-            Button {
-                text: "Next";
-                trailing: "right";
-                kind: 1;
-                min-width: 160px;
-                horizontal-stretch: 0;
-                enabled: root.can-next;
-                clicked => {
-                    root.go-next();
-                }
-            }
-        }
-    }
-
-    if root.page == 2: VerticalLayout {
-        padding-top: 20px;
-        padding-left: 24px;
-        padding-right: 24px;
-        padding-bottom: 24px;
-        spacing: 16px;
-        TopBar {
-            title: "Preview";
-            step: 2;
-            go-back => {
-                root.go-back();
-            }
-        }
-        Rectangle {
-            vertical-stretch: 1;
-            background: Theme.surface;
-            border-width: 1px;
-            border-color: Theme.line;
-            border-radius: 16px;
-            if !root.preview-ready: Empty {
-                icon: "pkg";
-                text: "Reading the image";
-            }
-            if root.preview-ready: VerticalLayout {
-                padding: 20px;
-                padding-bottom: 16px;
-                spacing: 9px;
-                HorizontalLayout {
-                    Text {
-                        text: "Before";
-                        color: Theme.dim;
-                        font-size: 14px;
-                        font-weight: 600;
-                        horizontal-stretch: 1;
-                    }
-                    Text {
-                        text: root.stick-size;
-                        color: Theme.dim;
-                        font-size: 14px;
-                        font-weight: 600;
-                    }
-                }
-                Bar {
-                    segs: root.before;
-                }
-                HorizontalLayout {
-                    alignment: center;
-                    height: 20px;
-                    Icon {
-                        name: "down";
-                        size: 20px;
-                        color: Theme.faint;
-                    }
-                }
-                Text {
-                    text: "After";
-                    color: Theme.dim;
-                    font-size: 14px;
-                    font-weight: 600;
-                }
-                if root.preview-error == "": Bar {
-                    segs: root.after;
-                }
-                if root.preview-error != "": Rectangle {
-                    height: 100px;
-                    border-radius: 14px;
-                    background: Theme.danger.with-alpha(0.12);
+                Panel {
+                    horizontal-stretch: 1;
+                    preferred-width: 0px;
                     HorizontalLayout {
-                        alignment: center;
-                        spacing: 8px;
-                        Icon {
-                            y: (parent.height - self.height) / 2;
-                            name: "alert";
-                            size: 20px;
-                            color: Theme.danger;
-                        }
+                        height: 40px;
+                        padding-left: 6px;
                         Text {
-                            text: root.preview-error;
-                            color: Theme.danger;
-                            font-size: 15px;
+                            text: "USB stick";
+                            color: Theme.text;
+                            font-size: 16px;
                             font-weight: 600;
                             vertical-alignment: center;
                         }
                     }
-                }
-                Rectangle {
-                    vertical-stretch: 1;
-                }
-                if root.erase-shown: Toggle {
-                    on: root.erase;
-                    text: "Erase everything";
-                    toggled => {
-                        root.toggle-erase();
+                    if root.sticks.length > 0: Flickable {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            alignment: LayoutAlignment.start;
+                            for r[i] in root.sticks: ListRow {
+                                icon: "usb";
+                                entry: r;
+                                selected: i == root.stick-selected;
+                                clicked => {
+                                    root.pick-stick(i);
+                                }
+                            }
+                        }
+                    }
+                    if root.sticks.length == 0: Empty {
+                        vertical-stretch: 1;
+                        icon: "usb";
+                        text: "No USB stick";
                     }
                 }
             }
-        }
-        Foot {
-            Rectangle {
-                horizontal-stretch: 1;
-            }
-            Button {
-                text: "Next";
-                trailing: "right";
-                kind: 1;
-                min-width: 160px;
-                horizontal-stretch: 0;
-                enabled: root.preview-ready && root.preview-error == "";
-                clicked => {
-                    root.go-next();
-                }
-            }
-        }
-    }
-
-    if root.page == 3: VerticalLayout {
-        padding-top: 20px;
-        padding-left: 24px;
-        padding-right: 24px;
-        padding-bottom: 24px;
-        spacing: 16px;
-        TopBar {
-            title: "Flash";
-            step: 3;
-            go-back => {
-                root.go-back();
-            }
-        }
-        VerticalLayout {
-            vertical-stretch: 1;
-            alignment: center;
-            spacing: 16px;
-            HorizontalLayout {
-                spacing: 8px;
-                Card {
-                    horizontal-stretch: 1;
-                    icon: "pkg";
-                    title: root.image-title;
-                    sub: root.image-sub;
-                    tag: root.image-trust == 1 ? "Verified" : root.image-trust == 2 ? "Not verified" : "";
-                    tag-kind: root.image-trust == 1 ? 1 : 2;
-                    tag-icon: root.image-trust == 1 ? "shield" : "";
-                }
+            Foot {
                 Rectangle {
-                    width: 44px;
-                    Icon {
-                        name: "right";
-                        size: 24px;
-                        color: Theme.faint;
-                    }
-                }
-                Card {
                     horizontal-stretch: 1;
-                    icon: "usb";
-                    title: root.stick-title;
-                    sub: root.stick-sub;
                 }
-            }
-            if root.note != "": HorizontalLayout {
-                alignment: center;
-                spacing: 8px;
-                Icon {
-                    y: (parent.height - self.height) / 2;
-                    name: root.note-kind == 2 || root.note-kind == 3 ? "alert" : "check";
-                    size: 20px;
-                    color: root.note-kind == 2 ? Theme.danger : root.note-kind == 3 ? Theme.warn : Theme.dim;
-                }
-                Text {
-                    text: root.note;
-                    color: root.note-kind == 2 ? Theme.danger : root.note-kind == 3 ? Theme.warn : Theme.dim;
-                    font-size: 15px;
-                    font-weight: 600;
-                    vertical-alignment: center;
-                }
-            }
-            HorizontalLayout {
-                alignment: center;
-                padding-top: 8px;
                 Button {
-                    text: root.erase ? "Erase and flash" : "Flash";
-                    icon: "zap";
-                    kind: root.erase ? 2 : 1;
-                    size: 2;
-                    enabled: root.countdown == 0;
-                    countdown: root.countdown;
+                    text: "Next";
+                    trailing: "right";
+                    kind: 1;
+                    min-width: 160px;
+                    horizontal-stretch: 0;
+                    enabled: root.can-next;
                     clicked => {
-                        root.flash();
+                        root.go-next();
                     }
                 }
             }
         }
-    }
 
-    if root.page == 4: VerticalLayout {
-        padding-top: 20px;
-        padding-left: 24px;
-        padding-right: 24px;
-        padding-bottom: 24px;
-        spacing: 16px;
-        TopBar {
-            title: root.run-title;
-            back: false;
-        }
-        VerticalLayout {
-            vertical-stretch: 1;
-            alignment: center;
-            spacing: 18px;
-            Pbar {
-                value: root.progress;
-            }
-            HorizontalLayout {
-                spacing: 20px;
-                alignment: LayoutAlignment.start;
-                for s in root.stats: Text {
-                    text: s;
-                    color: Theme.text;
-                    font-size: 15px;
-                    font-weight: 700;
+        if root.page == 2: VerticalLayout {
+            padding-top: 20px;
+            padding-left: 24px;
+            padding-right: 24px;
+            padding-bottom: 24px;
+            spacing: 16px;
+            TopBar {
+                title: "Preview";
+                step: 2;
+                go-back => {
+                    root.go-back();
                 }
             }
             Rectangle {
+                vertical-stretch: 1;
                 background: Theme.surface;
                 border-width: 1px;
                 border-color: Theme.line;
                 border-radius: 16px;
-                VerticalLayout {
-                    padding-top: 8px;
-                    padding-bottom: 8px;
-                    padding-left: 16px;
-                    padding-right: 16px;
-                    spacing: 2px;
-                    for s in root.steps: StepRow {
-                        step: s;
+                if !root.preview-ready: Empty {
+                    icon: "pkg";
+                    text: "Reading the image";
+                }
+                if root.preview-ready: VerticalLayout {
+                    padding: 20px;
+                    padding-bottom: 16px;
+                    spacing: 9px;
+                    HorizontalLayout {
+                        Text {
+                            text: "Before";
+                            color: Theme.dim;
+                            font-size: 14px;
+                            font-weight: 600;
+                            horizontal-stretch: 1;
+                        }
+                        Text {
+                            text: root.stick-size;
+                            color: Theme.dim;
+                            font-size: 14px;
+                            font-weight: 600;
+                        }
+                    }
+                    Bar {
+                        segs: root.before;
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        height: 20px;
+                        Icon {
+                            name: "down";
+                            size: 20px;
+                            color: Theme.faint;
+                        }
+                    }
+                    Text {
+                        text: "After";
+                        color: Theme.dim;
+                        font-size: 14px;
+                        font-weight: 600;
+                    }
+                    if root.preview-error == "": Bar {
+                        segs: root.after;
+                    }
+                    if root.preview-error != "": Rectangle {
+                        height: 100px;
+                        border-radius: 14px;
+                        background: Theme.danger.with-alpha(0.12);
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: 8px;
+                            Icon {
+                                y: (parent.height - self.height) / 2;
+                                name: "alert";
+                                size: 20px;
+                                color: Theme.danger;
+                            }
+                            Text {
+                                text: root.preview-error;
+                                color: Theme.danger;
+                                font-size: 15px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    Rectangle {
+                        vertical-stretch: 1;
+                    }
+                    if root.erase-shown: Toggle {
+                        on: root.erase;
+                        text: "Erase everything";
+                        toggled => {
+                            root.toggle-erase();
+                        }
                     }
                 }
             }
-        }
-        Foot {
-            Rectangle {
-                horizontal-stretch: 1;
-            }
-            Button {
-                text: "Cancel";
-                horizontal-stretch: 0;
-                enabled: root.can-cancel;
-                clicked => {
-                    root.cancel();
-                }
-            }
-        }
-    }
-
-    if root.page == 5: VerticalLayout {
-        alignment: center;
-        spacing: 10px;
-        padding: 24px;
-        HorizontalLayout {
-            alignment: center;
-            padding-bottom: 8px;
-            Rectangle {
-                width: 120px;
-                height: 120px;
-                property <color> fg: root.result-kind == 0 ? Theme.ok : Theme.danger;
+            Foot {
                 Rectangle {
-                    x: 12px;
-                    y: 12px;
-                    width: 96px;
-                    height: 96px;
-                    border-radius: 48px;
-                    background: fg.with-alpha(0.16);
-                    Icon {
-                        name: root.result-icon;
-                        size: 56px;
-                        weight: 1.75;
-                        color: fg;
+                    horizontal-stretch: 1;
+                }
+                Button {
+                    text: "Next";
+                    trailing: "right";
+                    kind: 1;
+                    min-width: 160px;
+                    horizontal-stretch: 0;
+                    enabled: root.preview-ready && root.preview-error == "";
+                    clicked => {
+                        root.go-next();
                     }
-                }
-                if root.result-ring != "": Path {
-                    width: 120px;
-                    height: 120px;
-                    viewbox-width: 120;
-                    viewbox-height: 120;
-                    fill: transparent;
-                    stroke: fg.with-alpha(0.18);
-                    stroke-width: 4px;
-                    commands: "M 60 4 A 56 56 0 1 1 59.99 4";
-                }
-                if root.result-ring != "": Path {
-                    width: 120px;
-                    height: 120px;
-                    viewbox-width: 120;
-                    viewbox-height: 120;
-                    fill: transparent;
-                    stroke: fg;
-                    stroke-width: 4px;
-                    commands: root.result-ring;
                 }
             }
         }
-        Text {
-            text: root.result-title;
-            color: Theme.text;
-            font-size: 28px;
-            font-weight: 700;
-            horizontal-alignment: center;
+
+        if root.page == 3: VerticalLayout {
+            padding-top: 20px;
+            padding-left: 24px;
+            padding-right: 24px;
+            padding-bottom: 24px;
+            spacing: 16px;
+            TopBar {
+                title: "Flash";
+                step: 3;
+                go-back => {
+                    root.go-back();
+                }
+            }
+            VerticalLayout {
+                vertical-stretch: 1;
+                alignment: center;
+                spacing: 16px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Card {
+                        horizontal-stretch: 1;
+                        icon: "pkg";
+                        title: root.image-title;
+                        sub: root.image-sub;
+                        tag: root.image-trust == 1 ? "Verified" : root.image-trust == 2 ? "Not verified" : "";
+                        tag-kind: root.image-trust == 1 ? 1 : 2;
+                        tag-icon: root.image-trust == 1 ? "shield" : "";
+                    }
+                    Rectangle {
+                        width: 44px;
+                        Icon {
+                            name: "right";
+                            size: 24px;
+                            color: Theme.faint;
+                        }
+                    }
+                    Card {
+                        horizontal-stretch: 1;
+                        icon: "usb";
+                        title: root.stick-title;
+                        sub: root.stick-sub;
+                    }
+                }
+                if root.note != "": HorizontalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    Icon {
+                        y: (parent.height - self.height) / 2;
+                        name: root.note-kind == 2 || root.note-kind == 3 ? "alert" : "check";
+                        size: 20px;
+                        color: root.note-kind == 2 ? Theme.danger : root.note-kind == 3 ? Theme.warn : Theme.dim;
+                    }
+                    Text {
+                        text: root.note;
+                        color: root.note-kind == 2 ? Theme.danger : root.note-kind == 3 ? Theme.warn : Theme.dim;
+                        font-size: 15px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    padding-top: 8px;
+                    Button {
+                        text: root.erase ? "Erase and flash" : "Flash";
+                        icon: "zap";
+                        kind: root.erase ? 2 : 1;
+                        size: 2;
+                        enabled: root.countdown == 0;
+                        countdown: root.countdown;
+                        clicked => {
+                            root.flash();
+                        }
+                    }
+                }
+            }
         }
-        if root.result-sub != "": Text {
-            text: root.result-sub;
-            color: Theme.dim;
-            font-size: 15px;
-            horizontal-alignment: center;
-            wrap: word-wrap;
+
+        if root.page == 4: VerticalLayout {
+            padding-top: 20px;
+            padding-left: 24px;
+            padding-right: 24px;
+            padding-bottom: 24px;
+            spacing: 16px;
+            TopBar {
+                title: root.run-title;
+                back: false;
+            }
+            VerticalLayout {
+                vertical-stretch: 1;
+                alignment: center;
+                spacing: 18px;
+                Pbar {
+                    value: root.progress;
+                }
+                HorizontalLayout {
+                    spacing: 20px;
+                    alignment: LayoutAlignment.start;
+                    for s in root.stats: Text {
+                        text: s;
+                        color: Theme.text;
+                        font-size: 15px;
+                        font-weight: 700;
+                    }
+                }
+                Rectangle {
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.line;
+                    border-radius: 16px;
+                    VerticalLayout {
+                        padding-top: 8px;
+                        padding-bottom: 8px;
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        spacing: 2px;
+                        for s in root.steps: StepRow {
+                            step: s;
+                        }
+                    }
+                }
+            }
+            Foot {
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+                Button {
+                    text: "Cancel";
+                    horizontal-stretch: 0;
+                    enabled: root.can-cancel;
+                    clicked => {
+                        root.cancel();
+                    }
+                }
+            }
         }
-        HorizontalLayout {
+
+        if root.page == 5: VerticalLayout {
             alignment: center;
             spacing: 10px;
-            padding-top: 18px;
-            if root.result-left != "": Button {
-                text: root.result-left;
-                clicked => {
-                    root.result-left-clicked();
+            padding: 24px;
+            HorizontalLayout {
+                alignment: center;
+                padding-bottom: 8px;
+                Rectangle {
+                    width: 120px;
+                    height: 120px;
+                    property <color> fg: root.result-kind == 0 ? Theme.ok : Theme.danger;
+                    Rectangle {
+                        x: 12px;
+                        y: 12px;
+                        width: 96px;
+                        height: 96px;
+                        border-radius: 48px;
+                        background: fg.with-alpha(0.16);
+                        Icon {
+                            name: root.result-icon;
+                            size: 56px;
+                            weight: 1.75;
+                            color: fg;
+                        }
+                    }
+                    if root.result-ring != "": Path {
+                        width: 120px;
+                        height: 120px;
+                        viewbox-width: 120;
+                        viewbox-height: 120;
+                        fill: transparent;
+                        stroke: fg.with-alpha(0.18);
+                        stroke-width: 4px;
+                        commands: "M 60 4 A 56 56 0 1 1 59.99 4";
+                    }
+                    if root.result-ring != "": Path {
+                        width: 120px;
+                        height: 120px;
+                        viewbox-width: 120;
+                        viewbox-height: 120;
+                        fill: transparent;
+                        stroke: fg;
+                        stroke-width: 4px;
+                        commands: root.result-ring;
+                    }
                 }
             }
-            if root.result-right != "": Button {
-                text: root.result-right;
-                icon: root.result-right-icon;
-                kind: 1;
-                clicked => {
-                    root.result-right-clicked();
+            Text {
+                text: root.result-title;
+                color: Theme.text;
+                font-size: 28px;
+                font-weight: 700;
+                horizontal-alignment: center;
+            }
+            if root.result-sub != "": Text {
+                text: root.result-sub;
+                color: Theme.dim;
+                font-size: 15px;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 10px;
+                padding-top: 18px;
+                if root.result-left != "": Button {
+                    text: root.result-left;
+                    clicked => {
+                        root.result-left-clicked();
+                    }
+                }
+                if root.result-right != "": Button {
+                    text: root.result-right;
+                    icon: root.result-right-icon;
+                    kind: 1;
+                    clicked => {
+                        root.result-right-clicked();
+                    }
                 }
             }
         }
