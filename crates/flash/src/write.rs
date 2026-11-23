@@ -2,6 +2,8 @@ use std::fmt;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use sha2::{Digest as _, Sha256};
+
 use crate::gpt::{self, Placed, Plan, SECTOR, Table};
 
 const CHUNK_SECTORS: u64 = 2048;
@@ -54,22 +56,66 @@ pub fn random_guid() -> Result<[u8; 16], String> {
     Ok(bytes.try_into().expect("sixteen bytes"))
 }
 
+#[derive(Debug)]
+pub enum WriteError {
+    Cancelled,
+    Image(io::Error),
+    Disk(String, io::Error),
+}
+
+impl fmt::Display for WriteError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Cancelled => {
+                write!(
+                    f,
+                    "cancelled; the stick is not bootable until a flash completes"
+                )
+            }
+            Self::Image(e) => write!(
+                f,
+                "reading the image failed ({e}); the stick is not bootable until the flash completes, so run the command again"
+            ),
+            Self::Disk(name, e) => write!(
+                f,
+                "writing {name} failed ({e}); the stick is not bootable until the flash completes, so run the command again"
+            ),
+        }
+    }
+}
+
+impl From<WriteError> for String {
+    fn from(e: WriteError) -> Self {
+        e.to_string()
+    }
+}
+
+pub type Digest = [u8; 32];
+
+enum Fault {
+    Cancelled,
+    Image(io::Error),
+    Disk(io::Error),
+}
+
 pub fn write_partitions<I: Read, D: Write + Seek>(
     image: &mut I,
     disk: &mut D,
     plan: &Plan,
     progress: &mut dyn FnMut(Progress),
     cancel: &AtomicBool,
-) -> Result<(), String> {
-    let mut order: Vec<&Placed> = plan.placed.iter().collect();
-    order.sort_by_key(|p| p.from.unwrap_or(u64::MAX));
-    let total = order.iter().map(|p| written_sectors(p)).sum();
+) -> Result<Vec<Digest>, WriteError> {
+    let mut order: Vec<usize> = (0..plan.placed.len()).collect();
+    order.sort_by_key(|&i| plan.placed[i].from.unwrap_or(u64::MAX));
+    let total = plan.placed.iter().map(written_sectors).sum();
     let mut stream = Stream {
         inner: image,
         at: 0,
     };
+    let mut digests = vec![[0u8; 32]; plan.placed.len()];
     let mut written = 0;
-    for p in order {
+    for i in order {
+        let p = &plan.placed[i];
         let mut report = |sectors_done| {
             progress(Progress {
                 placed: p,
@@ -89,21 +135,67 @@ pub fn write_partitions<I: Read, D: Write + Seek>(
                 &mut report,
                 cancel,
             ),
-            None => clear(disk, p.to, written_sectors(p)),
+            None => clear(disk, p.to, written_sectors(p)).map_err(Fault::Disk),
         };
-        result.map_err(|e| {
-            if e.kind() == io::ErrorKind::Interrupted {
-                "cancelled; the stick is not bootable until a flash completes".to_string()
-            } else {
-                format!("writing {} failed ({e}); the stick is not bootable until the flash completes, so run the command again", p.name)
-            }
+        digests[i] = result.map_err(|fault| match fault {
+            Fault::Cancelled => WriteError::Cancelled,
+            Fault::Image(e) => WriteError::Image(e),
+            Fault::Disk(e) => WriteError::Disk(p.name.clone(), e),
         })?;
         if p.from.is_none() {
             report(written_sectors(p));
         }
         written += written_sectors(p);
     }
-    Ok(())
+    Ok(digests)
+}
+
+pub fn read_back<D: Read + Seek>(
+    disk: &mut D,
+    plan: &Plan,
+    digests: &[Digest],
+    writes: &[(u64, Vec<u8>)],
+    progress: &mut dyn FnMut(u64, u64),
+    cancel: &AtomicBool,
+) -> Result<(), String> {
+    let total: u64 = plan.placed.iter().map(written_sectors).sum();
+    let mut done = 0;
+    let mut buf = vec![0u8; (CHUNK_SECTORS * SECTOR) as usize];
+    for (p, want) in plan.placed.iter().zip(digests) {
+        let mut hash = Sha256::new();
+        disk.seek(SeekFrom::Start(p.to * SECTOR))
+            .map_err(|e| format!("reading the stick back failed: {e}"))?;
+        let mut left = written_sectors(p);
+        while left > 0 {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(WriteError::Cancelled.to_string());
+            }
+            let n = left.min(CHUNK_SECTORS);
+            let chunk = &mut buf[..(n * SECTOR) as usize];
+            disk.read_exact(chunk)
+                .map_err(|e| format!("reading the stick back failed: {e}"))?;
+            hash.update(&*chunk);
+            left -= n;
+            done += n;
+            progress(done, total);
+        }
+        if hash.finalize()[..] != want[..] {
+            return Err(format!(
+                "{} on the stick does not match the image; run the command again",
+                p.name
+            ));
+        }
+    }
+    check_table(disk, writes)
+}
+
+pub fn disarm<D: Write + Seek>(disk: &mut D, plan: &Plan) -> Result<(), String> {
+    for p in plan.placed.iter().filter(|p| p.from.is_some()) {
+        clear(disk, p.to, written_sectors(p).min(gpt::CLEAR_SECTORS))
+            .map_err(|e| format!("cannot clear {} after the failed write: {e}", p.name))?;
+    }
+    disk.flush()
+        .map_err(|e| format!("cannot flush the stick: {e}"))
 }
 
 fn written_sectors(p: &Placed) -> u64 {
@@ -140,6 +232,10 @@ pub fn verify<I: Read + Seek, D: Read + Seek>(
             ));
         }
     }
+    check_table(disk, writes)
+}
+
+fn check_table<D: Read + Seek>(disk: &mut D, writes: &[(u64, Vec<u8>)]) -> Result<(), String> {
     for (lba, bytes) in writes {
         let got = gpt::read_sectors(disk, *lba, bytes.len() as u64 / SECTOR)?;
         if got != *bytes {
@@ -177,9 +273,11 @@ impl<I: Read> Stream<'_, I> {
     }
 }
 
-fn clear<D: Write + Seek>(dst: &mut D, to: u64, sectors: u64) -> io::Result<()> {
+fn clear<D: Write + Seek>(dst: &mut D, to: u64, sectors: u64) -> io::Result<Digest> {
+    let zeros = vec![0u8; (sectors * SECTOR) as usize];
     dst.seek(SeekFrom::Start(to * SECTOR))?;
-    dst.write_all(&vec![0u8; (sectors * SECTOR) as usize])
+    dst.write_all(&zeros)?;
+    Ok(Sha256::digest(&zeros).into())
 }
 
 fn is_clear<D: Read + Seek>(disk: &mut D, to: u64, sectors: u64) -> io::Result<bool> {
@@ -197,23 +295,26 @@ fn transfer<I: Read, D: Write + Seek>(
     sectors: u64,
     report: &mut impl FnMut(u64),
     cancel: &AtomicBool,
-) -> io::Result<()> {
-    src.skip_to(from * SECTOR)?;
-    dst.seek(SeekFrom::Start(to * SECTOR))?;
+) -> Result<Digest, Fault> {
+    src.skip_to(from * SECTOR).map_err(Fault::Image)?;
+    dst.seek(SeekFrom::Start(to * SECTOR))
+        .map_err(Fault::Disk)?;
     let mut buf = vec![0u8; (CHUNK_SECTORS * SECTOR) as usize];
+    let mut hash = Sha256::new();
     let mut done = 0;
     while done < sectors {
         if cancel.load(Ordering::Relaxed) {
-            return Err(io::ErrorKind::Interrupted.into());
+            return Err(Fault::Cancelled);
         }
         let n = (sectors - done).min(CHUNK_SECTORS);
         let chunk = &mut buf[..(n * SECTOR) as usize];
-        src.read_exact(chunk)?;
-        dst.write_all(chunk)?;
+        src.read_exact(chunk).map_err(Fault::Image)?;
+        dst.write_all(chunk).map_err(Fault::Disk)?;
+        hash.update(&*chunk);
         done += n;
         report(done);
     }
-    Ok(())
+    Ok(hash.finalize().into())
 }
 
 fn matches_image<I: Read + Seek, D: Read + Seek>(
@@ -283,7 +384,7 @@ mod tests {
         let writes = encode(&plan.table, STICK_SECTORS);
         let mut seen = Vec::new();
         let stream = image.get_ref().clone();
-        write_partitions(
+        let digests = write_partitions(
             &mut stream.as_slice(),
             stick,
             plan,
@@ -293,7 +394,49 @@ mod tests {
         .unwrap();
         write_table(stick, &writes).unwrap();
         verify(image, stick, plan, &writes).unwrap();
+        let mut last = 0;
+        read_back(
+            stick,
+            plan,
+            &digests,
+            &writes,
+            &mut |done, _| last = done,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert_eq!(seen.last(), Some(&last));
         seen
+    }
+
+    #[test]
+    fn read_back_finds_a_changed_sector_and_disarm_clears_the_esp() {
+        let (image, image_table) = image();
+        let mut stick = Cursor::new(vec![0u8; (STICK_SECTORS * SECTOR) as usize]);
+        let planned = gpt::plan(None, &image_table, STICK_SECTORS, [3; 16]).unwrap();
+        let writes = encode(&planned.table, STICK_SECTORS);
+        let digests = write_partitions(
+            &mut image.get_ref().as_slice(),
+            &mut stick,
+            &planned,
+            &mut |_| {},
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        write_table(&mut stick, &writes).unwrap();
+        let esp = planned.placed.iter().find(|p| p.name == "ESP").unwrap().to;
+        stick.get_mut()[(esp * SECTOR + 700) as usize] ^= 1;
+        let err = read_back(
+            &mut stick,
+            &planned,
+            &digests,
+            &writes,
+            &mut |_, _| {},
+            &AtomicBool::new(false),
+        )
+        .unwrap_err();
+        assert!(err.starts_with("ESP "));
+        disarm(&mut stick, &planned).unwrap();
+        assert!(sectors(stick.get_ref(), esp, 1024).iter().all(|&b| b == 0));
     }
 
     #[test]
@@ -367,7 +510,7 @@ mod tests {
             &AtomicBool::new(true),
         )
         .unwrap_err();
-        assert!(err.starts_with("cancelled"));
+        assert!(matches!(err, WriteError::Cancelled));
         assert!(stick.get_ref().iter().all(|&b| b == 0));
     }
 
