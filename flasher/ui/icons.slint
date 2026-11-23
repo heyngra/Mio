@@ -1,0 +1,34 @@
+export component Icon {
+    in property <string> name;
+    in property <length> size: 24px;
+    in property <color> color: black;
+    in property <float> weight: 2;
+    width: root.size;
+    height: root.size;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        fill: transparent;
+        stroke: root.color;
+        stroke-width: root.size * root.weight / 24;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        commands: root.name == "usb" ? "M 9 7 a 1 1 0 1 0 2 0 a 1 1 0 1 0 -2 0 M 3 20 a 1 1 0 1 0 2 0 a 1 1 0 1 0 -2 0 M 4.7 19.3 L 19 5 M 21 3 L 18 4 L 20 6 Z M 9.26 7.68 L 5 12 L 7 17 M 10 14 L 15 16 L 18.5 12.5 M 18 12 L 19 11 L 20 12 L 19 13 Z"
+            : root.name == "pkg" ? "M 11 21.73 a 2 2 0 0 0 2 0 l 7 -4 A 2 2 0 0 0 21 16 V 8 a 2 2 0 0 0 -1 -1.73 l -7 -4 a 2 2 0 0 0 -2 0 l -7 4 A 2 2 0 0 0 3 8 v 8 a 2 2 0 0 0 1 1.73 z M 12 22 V 12 M 3.3 7 L 12 12 L 20.7 7"
+            : root.name == "file" ? "M 15 2 H 6 a 2 2 0 0 0 -2 2 v 16 a 2 2 0 0 0 2 2 h 12 a 2 2 0 0 0 2 -2 V 7 Z M 14 2 v 4 a 2 2 0 0 0 2 2 h 4"
+            : root.name == "check" ? "M 20 6 L 9 17 L 4 12"
+            : root.name == "shield" ? "M 20 13 c 0 5 -3.5 7.5 -7.66 8.95 a 1 1 0 0 1 -0.67 -0.01 C 7.5 20.5 4 18 4 13 V 6 a 1 1 0 0 1 1 -1 c 2 0 4.5 -1.2 6.24 -2.72 a 1.17 1.17 0 0 1 1.52 0 C 14.51 3.81 17 5 19 5 a 1 1 0 0 1 1 1 z M 9 12 L 11 14 L 15 10"
+            : root.name == "alert" ? "M 21.73 18 l -8 -14 a 2 2 0 0 0 -3.48 0 l -8 14 A 2 2 0 0 0 4 21 h 16 a 2 2 0 0 0 1.73 -3 M 12 9 v 4 M 12 17 h 0.01"
+            : root.name == "back" ? "M 12 19 L 5 12 L 12 5 M 19 12 H 5"
+            : root.name == "right" ? "M 5 12 h 14 M 12 5 L 19 12 L 12 19"
+            : root.name == "down" ? "M 12 5 v 14 M 19 12 L 12 19 L 5 12"
+            : root.name == "wifioff" ? "M 12 20 h 0.01 M 8.5 16.429 a 5 5 0 0 1 7 0 M 5 12.859 a 10 10 0 0 1 5.17 -2.69 M 19 12.859 a 10 10 0 0 0 -2.007 -1.523 M 2 8.82 a 15 15 0 0 1 4.177 -2.643 M 22 8.82 a 15 15 0 0 0 -11.288 -3.764 M 2 2 L 22 22"
+            : root.name == "retry" ? "M 21 12 a 9 9 0 1 1 -9 -9 c 2.52 0 4.93 1 6.74 2.74 L 21 8 M 21 3 v 5 h -5"
+            : root.name == "folder" ? "M 20 20 a 2 2 0 0 0 2 -2 V 8 a 2 2 0 0 0 -2 -2 h -7.9 a 2 2 0 0 1 -1.69 -0.9 L 9.6 3.9 A 2 2 0 0 0 7.93 3 H 4 a 2 2 0 0 0 -2 2 v 13 a 2 2 0 0 0 2 2 Z"
+            : root.name == "zap" ? "M 4 14 a 1 1 0 0 1 -0.78 -1.63 l 9.9 -10.2 a 0.5 0.5 0 0 1 0.86 0.46 l -1.92 6.02 A 1 1 0 0 0 13 10 h 7 a 1 1 0 0 1 0.78 1.63 l -9.9 10.2 a 0.5 0.5 0 0 1 -0.86 -0.46 l 1.92 -6.02 A 1 1 0 0 0 11 14 z"
+            : root.name == "x" ? "M 18 6 L 6 18 M 6 6 L 18 18"
+            : "M 12 12 h 0.01";
+    }
+}
