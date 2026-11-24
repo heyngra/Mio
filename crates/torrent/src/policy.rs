@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 #[derive(Debug, Clone, Copy)]
 pub struct WindowConfig {
     pub budget_bytes: u64,
@@ -19,6 +21,17 @@ impl WindowConfig {
     pub fn ahead_pieces(&self, streams: usize) -> u32 {
         self.lookahead_bytes(streams).div_ceil(self.piece_len) as u32
     }
+}
+
+pub fn requested_pieces(windows: &[(u64, u64)], piece_len: u64) -> Vec<Range<u32>> {
+    windows
+        .iter()
+        .map(|&(start, len)| {
+            let first = (start / piece_len) as u32;
+            let end = start.saturating_add(len).div_ceil(piece_len) as u32;
+            first..end.max(first + 1)
+        })
+        .collect()
 }
 
 pub fn eviction_order(stored: &[u32], heads: &[u32], keep_behind: u32, ahead: u32) -> Vec<u32> {
@@ -63,6 +76,12 @@ mod tests {
         assert_eq!(&order[2..4], &[50, 30]);
         assert_eq!(&order[4..6], &[8, 9]);
         assert_eq!(&order[6..], &[12, 11, 10]);
+    }
+
+    #[test]
+    fn requested_pieces_cover_every_piece_a_window_touches() {
+        let ranges = requested_pieces(&[(10, 25), (100, 0), (40, 1)], 10);
+        assert_eq!(ranges, vec![1..4, 10..11, 4..5]);
     }
 
     #[test]

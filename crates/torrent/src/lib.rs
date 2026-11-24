@@ -531,11 +531,18 @@ impl Engine {
             if opened.torrent.is_paused() == wanted {
                 return;
             }
-            let _ = if wanted {
-                core.pause(&opened).await
-            } else {
-                core.resume(&opened).await
-            };
+            if !wanted {
+                let _ = core.resume(&opened).await;
+                return;
+            }
+            let counted = opened.torrent.stats().live.map(|l| l.snapshot);
+            if core.pause(&opened).await.is_ok()
+                && let Some(counted) = counted
+            {
+                let mut inner = shared.inner.lock().unwrap();
+                inner.base_down += counted.fetched_bytes;
+                inner.base_up += counted.uploaded_bytes;
+            }
         });
     }
 
@@ -818,7 +825,7 @@ async fn read_whole(
     max_bytes: u64,
 ) -> Result<Vec<u8>> {
     use tokio::io::AsyncReadExt;
-    let (torrent, size) = {
+    let (torrent, size, _pin) = {
         let inner = shared.inner.lock().unwrap();
         let current = inner
             .current
@@ -831,13 +838,18 @@ async fn read_whole(
             .get(file)
             .ok_or_else(|| anyhow!("no such file in the torrent"))?
             .size;
-        (current.opened.torrent.clone(), size)
+        if size > max_bytes {
+            return Err(anyhow!(
+                "the file is {size} bytes, more than the {max_bytes} allowed"
+            ));
+        }
+        let pin = current
+            .stream
+            .as_ref()
+            .zip(current.opened.file_offset(file))
+            .map(|(stream, offset)| stream.playhead.pin(offset, size.max(1)));
+        (current.opened.torrent.clone(), size, pin)
     };
-    if size > max_bytes {
-        return Err(anyhow!(
-            "the file is {size} bytes, more than the {max_bytes} allowed"
-        ));
-    }
     let lookahead: librqbit::Lookahead = Arc::new(std::sync::atomic::AtomicU64::new(size.max(1)));
     let mut stream = torrent.stream_with_lookahead(file, lookahead).await?;
     let mut bytes = Vec::with_capacity(size as usize);
@@ -923,7 +935,9 @@ async fn start_prebuffer(
     let warm = core.warm(&opened, file, share, same).await?;
     let mut inner = shared.inner.lock().unwrap();
     if same && let Some(stream) = inner.current.as_ref().and_then(|c| c.stream.as_ref()) {
-        stream.playhead.set_protected(vec![warm.file_abs_offset]);
+        stream
+            .playhead
+            .set_protected(vec![(warm.file_abs_offset, warm.reach)]);
     }
     inner.next = Some(Next { link, opened, warm });
     shared.split_limits(&inner);

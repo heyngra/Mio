@@ -12,11 +12,18 @@ pub struct Playhead {
     next_reader: AtomicU64,
     readers: Mutex<HashMap<u64, u64>>,
     player: AtomicU64,
-    protected: Mutex<Vec<u64>>,
+    protected: Mutex<Vec<(u64, u64)>>,
+    next_pin: AtomicU64,
+    pins: Mutex<HashMap<u64, (u64, u64)>>,
     changed: Notify,
 }
 
 pub struct ReaderGuard {
+    playhead: Arc<Playhead>,
+    id: u64,
+}
+
+pub struct PinGuard {
     playhead: Arc<Playhead>,
     id: u64,
 }
@@ -30,21 +37,35 @@ impl Playhead {
             readers: Mutex::new(HashMap::new()),
             player: AtomicU64::new(NO_PLAYER_POSITION),
             protected: Mutex::new(Vec::new()),
+            next_pin: AtomicU64::new(0),
+            pins: Mutex::new(HashMap::new()),
             changed: Notify::new(),
         })
     }
 
-    pub fn set_protected(&self, offsets: Vec<u64>) {
-        *self.protected.lock().unwrap() = offsets;
+    pub fn set_protected(&self, windows: Vec<(u64, u64)>) {
+        *self.protected.lock().unwrap() = windows;
         self.changed.notify_one();
+    }
+
+    pub fn pin(self: &Arc<Self>, abs_offset: u64, len: u64) -> PinGuard {
+        let id = self.next_pin.fetch_add(1, Ordering::Relaxed);
+        self.pins.lock().unwrap().insert(id, (abs_offset, len));
+        self.changed.notify_one();
+        PinGuard {
+            playhead: self.clone(),
+            id,
+        }
     }
 
     pub async fn changed(&self) {
         self.changed.notified().await;
     }
 
-    pub fn protected(&self) -> Vec<u64> {
-        self.protected.lock().unwrap().clone()
+    pub fn protected(&self) -> Vec<(u64, u64)> {
+        let mut windows = self.protected.lock().unwrap().clone();
+        windows.extend(self.pins.lock().unwrap().values().copied());
+        windows
     }
 
     pub fn open_reader(self: &Arc<Self>, file_offset: u64) -> ReaderGuard {
@@ -107,6 +128,17 @@ impl Playhead {
             .map(|offset| self.file_abs_offset + offset)
             .collect()
     }
+
+    pub fn request_heads(&self) -> Vec<u64> {
+        let readers = self.reader_offsets();
+        if readers.is_empty() {
+            return self.heads();
+        }
+        readers
+            .into_iter()
+            .map(|offset| self.file_abs_offset + offset)
+            .collect()
+    }
 }
 
 impl ReaderGuard {
@@ -114,6 +146,13 @@ impl ReaderGuard {
         if let Some(slot) = self.playhead.readers.lock().unwrap().get_mut(&self.id) {
             *slot = file_offset.min(self.playhead.file_len);
         }
+    }
+}
+
+impl Drop for PinGuard {
+    fn drop(&mut self) {
+        self.playhead.pins.lock().unwrap().remove(&self.id);
+        self.playhead.changed.notify_one();
     }
 }
 
@@ -151,6 +190,25 @@ mod tests {
         assert_eq!(playhead.heads(), vec![100, 900]);
         playhead.clear_playback();
         assert_eq!(playhead.heads(), vec![900]);
+    }
+
+    #[test]
+    fn requests_come_from_readers_not_from_the_player() {
+        let playhead = Playhead::new(1000, 5000);
+        playhead.set_playback_offset(100);
+        assert_eq!(playhead.request_heads(), vec![1100]);
+        let _reader = playhead.open_reader(900);
+        assert_eq!(playhead.request_heads(), vec![1900]);
+    }
+
+    #[test]
+    fn pins_are_protected_until_dropped() {
+        let playhead = Playhead::new(0, 1000);
+        playhead.set_protected(vec![(5000, 40)]);
+        let pin = playhead.pin(7000, 300);
+        assert_eq!(playhead.protected(), vec![(5000, 40), (7000, 300)]);
+        drop(pin);
+        assert_eq!(playhead.protected(), vec![(5000, 40)]);
     }
 
     #[test]

@@ -19,7 +19,7 @@ use tokio::task::JoinHandle;
 
 use crate::http::{self, Source};
 use crate::playhead::Playhead;
-use crate::policy::{WindowConfig, eviction_order};
+use crate::policy::{WindowConfig, eviction_order, requested_pieces};
 use crate::ram::{RamStorageFactory, RamStore};
 
 const RESERVE: u64 = 512 << 20;
@@ -244,6 +244,12 @@ pub struct Opened {
     registry: Arc<Registry>,
 }
 
+impl Opened {
+    pub fn file_offset(&self, file: usize) -> Option<u64> {
+        self.offsets.get(file).copied()
+    }
+}
+
 impl Drop for Opened {
     fn drop(&mut self) {
         self.registry.remove(self.id);
@@ -272,6 +278,7 @@ pub struct Warm {
     pub file_len: u64,
     pub file_abs_offset: u64,
     pub target: u64,
+    pub reach: u64,
     pub store: Arc<RamStore>,
     pub same_torrent: bool,
     _stream: FileStream,
@@ -602,7 +609,8 @@ impl Core {
             keep_behind_bytes: 0,
             piece_len,
         };
-        let lookahead: Lookahead = Arc::new(AtomicU64::new(window.lookahead_bytes(1)));
+        let reach = window.lookahead_bytes(1);
+        let lookahead: Lookahead = Arc::new(AtomicU64::new(reach));
         let stream = opened
             .torrent
             .clone()
@@ -625,6 +633,7 @@ impl Core {
             file_len,
             file_abs_offset,
             target,
+            reach,
             store: opened.store.clone(),
             same_torrent,
             _stream: stream,
@@ -679,7 +688,8 @@ async fn manage(m: Manage) {
             piece_len,
         };
         let streams = playhead.reader_count().max(1);
-        lookahead.store(window.lookahead_bytes(streams), Ordering::Relaxed);
+        let reach = window.lookahead_bytes(streams);
+        lookahead.store(reach, Ordering::Relaxed);
         if store.used_bytes() <= limits.store_bytes.load(Ordering::Relaxed) {
             continue;
         }
@@ -689,10 +699,11 @@ async fn manage(m: Manage) {
             live,
             stats: stats.clone(),
         };
+        let protected = playhead.protected();
         let mut heads: Vec<u32> = playhead
             .heads()
-            .iter()
-            .chain(playhead.protected().iter())
+            .into_iter()
+            .chain(protected.iter().map(|&(offset, _)| offset))
             .map(|offset| (offset / piece_len) as u32)
             .collect();
         heads.sort_unstable();
@@ -701,12 +712,20 @@ async fn manage(m: Manage) {
             .warm_ahead_bytes
             .load(Ordering::Relaxed)
             .div_ceil(piece_len) as u32;
-        let order = eviction_order(
+        let windows: Vec<(u64, u64)> = playhead
+            .request_heads()
+            .into_iter()
+            .map(|head| (head, reach))
+            .chain(protected)
+            .collect();
+        let requested = requested_pieces(&windows, piece_len);
+        let mut order = eviction_order(
             &store.stored_pieces(),
             &heads,
             window.keep_behind_pieces(),
             window.ahead_pieces(streams).max(warm_ahead),
         );
+        order.retain(|piece| !requested.iter().any(|r| r.contains(piece)));
         for piece in order {
             if store.used_bytes() <= limits.store_bytes.load(Ordering::Relaxed) {
                 break;
