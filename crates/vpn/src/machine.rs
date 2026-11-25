@@ -126,7 +126,7 @@ impl Machine {
     }
 
     pub fn split_route(&self, profiles: &Profiles) -> Route {
-        if profiles.scope == Scope::All {
+        if profiles.scope == Scope::All && self.route(profiles) != Route::Blocked {
             return Route::Direct;
         }
         self.route(profiles)
@@ -277,8 +277,9 @@ AllowedIPs = 0.0.0.0/0
         profiles.scope = Scope::All;
         assert_eq!(m.route(&profiles), Route::Tunnel);
         assert_eq!(m.split_route(&profiles), Route::Direct);
-        profiles.scope = Scope::Torrents;
         m.on_event(Event::Failed("Reconnecting".into()), 2);
+        assert_eq!(m.split_route(&profiles), Route::Blocked);
+        profiles.scope = Scope::Torrents;
         assert_eq!(m.split_route(&profiles), Route::Blocked);
     }
 }

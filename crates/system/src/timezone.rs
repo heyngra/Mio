@@ -128,11 +128,19 @@ pub fn offset_text() -> String {
 
 #[cfg(target_os = "linux")]
 pub fn offset_minutes() -> i64 {
-    offset_minutes_at(unsafe { libc::time(std::ptr::null_mut()) })
+    offset_minutes_at(mio_util::time::unix_now())
 }
 
 #[cfg(target_os = "linux")]
+static SELECTED: std::sync::RwLock<Option<jiff::tz::TimeZone>> = std::sync::RwLock::new(None);
+
+#[cfg(target_os = "linux")]
 pub fn offset_minutes_at(t: i64) -> i64 {
+    let selected = SELECTED.read().unwrap_or_else(|err| err.into_inner());
+    if let Some(zone) = selected.as_ref() {
+        return jiff::Timestamp::from_second(t)
+            .map_or(0, |stamp| i64::from(zone.to_offset(stamp).seconds()) / 60);
+    }
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     if unsafe { libc::localtime_r(&t, &mut tm) }.is_null() {
         return 0;
@@ -185,6 +193,15 @@ pub fn zones() -> Vec<Zone> {
 }
 
 pub fn current() -> String {
+    #[cfg(target_os = "linux")]
+    if let Some(name) = SELECTED
+        .read()
+        .unwrap_or_else(|err| err.into_inner())
+        .as_ref()
+        .and_then(jiff::tz::TimeZone::iana_name)
+    {
+        return name.to_owned();
+    }
     if let Ok(tz) = std::env::var("TZ")
         && !tz.is_empty()
     {
@@ -206,14 +223,8 @@ pub fn current() -> String {
 
 pub fn apply(name: &str) {
     #[cfg(target_os = "linux")]
-    {
-        unsafe extern "C" {
-            fn tzset();
-        }
-        unsafe {
-            std::env::set_var("TZ", name);
-            tzset();
-        }
+    if let Ok(zone) = jiff::tz::TimeZone::get(name) {
+        *SELECTED.write().unwrap_or_else(|err| err.into_inner()) = Some(zone);
     }
     #[cfg(not(target_os = "linux"))]
     let _ = name;

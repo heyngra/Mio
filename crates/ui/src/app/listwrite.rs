@@ -684,7 +684,8 @@ impl App {
                 let refresh = |account: &mio_accounts::Account| {
                     let renewed = client.refresh(account).ok()?;
                     let saved = renewed.clone();
-                    super::post(move |app| app.account_refreshed(saved));
+                    let original = account.clone();
+                    super::post(move |app| app.account_refreshed(&original, saved));
                     Some(renewed)
                 };
                 for (job, account) in due {
@@ -702,12 +703,16 @@ impl App {
                         account = renewed;
                         outcome = run(&Writer::new(&account, &gate), &job, &day);
                     }
-                    fresh.insert(job.provider, account);
+                    fresh.insert(job.provider, account.clone());
                     let stop = matches!(
                         outcome,
                         Outcome::Retry | Outcome::Wait(_) | Outcome::Rejected
                     );
-                    super::post(move |app| app.queue_settled(job, outcome));
+                    super::post(move |app| {
+                        if app.account_session_is_current(&account) {
+                            app.queue_settled(job, outcome);
+                        }
+                    });
                     if stop {
                         break;
                     }

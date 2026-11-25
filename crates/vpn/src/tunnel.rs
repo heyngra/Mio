@@ -104,9 +104,23 @@ impl<R: Runner> Tunnel<R> {
 
     pub fn connect(&mut self, conf: &Conf, scope: Scope, kill_switch: bool) -> Result<()> {
         let guarded = scope == Scope::All && kill_switch;
+        if guarded && self.guarded.is_none() {
+            self.runner
+                .run(&plan::kill_switch_cmd(&[]))
+                .context("could not install the VPN kill switch")?;
+            self.guarded = Some(Vec::new());
+        }
         self.tear_down(guarded);
-        self.guarded = None;
-        let endpoints = self.resolve(conf)?;
+        if !guarded {
+            self.guarded = None;
+        }
+        let endpoints = self.resolve(conf).with_context(|| {
+            if guarded {
+                "VPN endpoint unavailable while the kill switch is active; check DNS or use an IP endpoint"
+            } else {
+                "VPN endpoint unavailable"
+            }
+        })?;
         for cmd in plan::up(conf, &endpoints, scope, kill_switch) {
             if let Err(e) = self.runner.run(&cmd) {
                 self.tear_down(guarded);
@@ -183,14 +197,17 @@ pub enum Event {
     Handshake(Option<u64>),
 }
 
-pub fn spawn<R: Runner>(runner: R, on_event: impl Fn(Event) + Send + 'static) -> mpsc::Sender<Job> {
-    let (tx, rx) = mpsc::channel::<Job>();
+pub fn spawn<R: Runner>(
+    runner: R,
+    on_event: impl Fn(u64, Event) + Send + 'static,
+) -> mpsc::Sender<(u64, Job)> {
+    let (tx, rx) = mpsc::channel::<(u64, Job)>();
     std::thread::Builder::new()
         .name("vpn".into())
         .spawn(move || {
             let mut tunnel = Tunnel::new(runner);
-            for job in rx {
-                on_event(tunnel.handle(job));
+            for (generation, job) in rx {
+                on_event(generation, tunnel.handle(job));
             }
         })
         .expect("vpn thread");
@@ -199,18 +216,18 @@ pub fn spawn<R: Runner>(runner: R, on_event: impl Fn(Event) + Send + 'static) ->
 
 pub const JOB: &str = "vpn.job";
 
-pub fn spawn_system(on_event: impl Fn(Event) + Send + 'static) -> mpsc::Sender<Job> {
+pub fn spawn_system(on_event: impl Fn(u64, Event) + Send + 'static) -> mpsc::Sender<(u64, Job)> {
     if !mio_helper::remote() {
         return spawn(System, on_event);
     }
-    let (tx, rx) = mpsc::channel::<Job>();
+    let (tx, rx) = mpsc::channel::<(u64, Job)>();
     std::thread::Builder::new()
         .name("vpn".into())
         .spawn(move || {
-            for job in rx {
+            for (generation, job) in rx {
                 let event =
                     mio_helper::call(JOB, &job).unwrap_or_else(|e| Event::Failed(format!("{e:#}")));
-                on_event(event);
+                on_event(generation, event);
             }
         })
         .expect("vpn thread");
@@ -414,10 +431,8 @@ pub(crate) mod tests {
             scope: Scope::All,
             kill_switch: true,
         });
-        assert_eq!(
-            event,
-            Event::Failed("Can't find vpn.example.org".to_owned())
-        );
+        assert!(matches!(event, Event::Failed(e) if e.contains("kill switch is active")));
+        assert!(tunnel.runner.log[0].starts_with("nft -f -"));
         assert!(!tunnel.runner.log.iter().any(|l| l.contains("add")));
     }
 
