@@ -6,6 +6,7 @@ import { Pad } from "pad.slint";
 
 component Key inherits Rectangle {
     in property <string> label;
+    in property <string> accessible-name: root.label;
     in property <image> icon;
     in property <bool> mod: false;
     in property <bool> go: false;
@@ -34,7 +35,7 @@ component Key inherits Rectangle {
         height: parent.height;
         text: root.label;
         color: root.go ? Theme.on-accent : root.on ? Theme.accent : root.mod ? Theme.dim : Theme.text;
-        font-size: root.mod ? Theme.font : Theme.font-xl;
+        font-size: root.mod || Theme.compact-osk ? Theme.font : Theme.font-xl;
         font-weight: root.mod ? 600 : 500;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -45,9 +46,11 @@ component Key inherits Rectangle {
         y: (parent.height - self.height) / 2;
         source: root.icon;
         tint: root.on ? Theme.accent : root.mod ? Theme.dim : Theme.text;
-        size: 24px;
+        size: min(24px, Theme.osk-key - 4px);
     }
     area := TouchArea {
+        accessible-role: button;
+        accessible-label: root.accessible-name;
         clicked => {
             root.pressed();
         }
@@ -84,7 +87,7 @@ export component Osk inherits Rectangle {
     private property <[string]> keys: root.symbols ? root.syms : root.extra-on ? (root.shift ? root.polish-up : root.polish-low) : root.shift ? root.letters-up : root.letters-low;
     private property <[string]> digits: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
     height: Theme.osk-h;
-    private property <float> fit: min(1, (root.width - 40px) / 1176px);
+    private property <float> fit: min(1, (root.width - 40px) / 1248px);
     shift-timer := Timer {
         interval: 350ms;
         running: root.shift-armed;
@@ -113,7 +116,11 @@ export component Osk inherits Rectangle {
         }
     }
     function hit(row: int, col: int) {
-        if (row == 0) {
+        if (row == 5) {
+            if (col < root.suggestions.length) {
+                root.suggest(col);
+            }
+        } else if (row == 0) {
             root.typed(root.digits[col]);
         } else if (row == 1) {
             if (col < 10) {
@@ -124,7 +131,7 @@ export component Osk inherits Rectangle {
         } else if (row == 2) {
             if (col == 0) {
                 root.shift-key();
-            } else if (col < 10) {
+            } else if (col <= 10) {
                 root.letter(root.keys[9 + col]);
             } else {
                 root.typed("\n");
@@ -132,12 +139,8 @@ export component Osk inherits Rectangle {
         } else if (row == 3) {
             if (col == 0) {
                 root.symbols = !root.symbols;
-            } else if (col < 8) {
+            } else if (col <= 10) {
                 root.letter(root.keys[19 + col]);
-            } else if (col == 8) {
-                root.typed("-");
-            } else if (col == 9) {
-                root.typed(";");
             } else {
                 root.extra = !root.extra && root.has-extra;
             }
@@ -174,17 +177,20 @@ export component Osk inherits Rectangle {
         x: 0px;
         y: 0px;
         width: parent.width;
-        padding-top: 14px;
-        padding-bottom: 18px;
+        padding-top: Theme.osk-top;
+        padding-bottom: Theme.osk-bottom;
         padding-left: 20px;
         padding-right: 20px;
-        spacing: 8px;
+        spacing: Theme.osk-gap;
         HorizontalLayout {
-            height: 40px;
+            height: Theme.osk-toolbar;
             spacing: 10px;
             for suggestion[i] in root.suggestions: Chip {
                 text: suggestion;
+                height: Theme.osk-toolbar;
+                width: min(self.natural-width, (root.width - 180px) / max(1, root.suggestions.length));
                 on: i == 0;
+                focused: root.at(5, i);
                 clicked => {
                     root.suggest(i);
                 }
@@ -194,6 +200,7 @@ export component Osk inherits Rectangle {
             }
             Chip {
                 text: @tr("Hide");
+                height: Theme.osk-toolbar;
                 icon: Icons.keyboard;
                 icon-size: 20px;
                 clicked => {
@@ -231,6 +238,7 @@ export component Osk inherits Rectangle {
                 width: 120px * root.fit;
                 mod: true;
                 icon: Icons.delete;
+                accessible-name: @tr("Backspace");
                 cursor: root.at(1, 10);
                 pressed => {
                     root.hit(1, 10);
@@ -245,14 +253,15 @@ export component Osk inherits Rectangle {
                 width: 80px * root.fit;
                 mod: true;
                 icon: Icons.arrow-big-up;
+                accessible-name: @tr("Shift");
                 on: root.shift;
                 cursor: root.at(2, 0);
                 pressed => {
                     root.hit(2, 0);
                 }
             }
-            for i in 9: Key {
-                width: 94px * root.fit;
+            for i in 10: Key {
+                width: 90px * root.fit;
                 label: root.keys[10 + i];
                 cursor: root.at(2, i + 1);
                 pressed => {
@@ -263,9 +272,9 @@ export component Osk inherits Rectangle {
                 width: 170px * root.fit;
                 go: true;
                 label: root.go-label;
-                cursor: root.at(2, 10);
+                cursor: root.at(2, 11);
                 pressed => {
-                    root.hit(2, 10);
+                    root.hit(2, 11);
                 }
             }
         }
@@ -282,8 +291,8 @@ export component Osk inherits Rectangle {
                     root.hit(3, 0);
                 }
             }
-            for i in 7: Key {
-                width: 94px * root.fit;
+            for i in 10: Key {
+                width: 86px * root.fit;
                 label: root.keys[20 + i];
                 cursor: root.at(3, i + 1);
                 pressed => {
@@ -292,28 +301,13 @@ export component Osk inherits Rectangle {
             }
             Key {
                 width: 94px * root.fit;
-                label: "-";
-                cursor: root.at(3, 8);
-                pressed => {
-                    root.hit(3, 8);
-                }
-            }
-            Key {
-                width: 94px * root.fit;
-                label: ";";
-                cursor: root.at(3, 9);
-                pressed => {
-                    root.hit(3, 9);
-                }
-            }
-            Key {
-                width: 94px * root.fit;
                 mod: true;
                 icon: Icons.globe;
+                accessible-name: @tr("Accented letters");
                 on: root.extra-on;
-                cursor: root.at(3, 10);
+                cursor: root.at(3, 11);
                 pressed => {
-                    root.hit(3, 10);
+                    root.hit(3, 11);
                 }
             }
         }
@@ -324,6 +318,7 @@ export component Osk inherits Rectangle {
             Key {
                 width: 640px * root.fit;
                 label: "";
+                accessible-name: @tr("Space");
                 cursor: root.at(4, 0);
                 pressed => {
                     root.hit(4, 0);

@@ -5,16 +5,22 @@ use crate::input::{Input, Key};
 use crate::screen::{Action, Screen};
 use crate::{Browse, DriveData, FileData, FilesData};
 use mio_core::library::is_torrent_source;
+use mio_player::{MediaInfo, ProbeRequest};
 use mio_sources::drives::{self, Place};
 use mio_sources::local::{DirEntry, EntryKind};
 use mio_util::fmt::human_size;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub(in crate::app) struct FilesUi {
-    pub(in crate::app) info: std::collections::HashMap<PathBuf, mio_player::MediaInfo>,
-    pub(in crate::app) probed_dir: std::cell::RefCell<Option<PathBuf>>,
+    info: HashMap<PathBuf, FileDetail>,
+    info_order: VecDeque<PathBuf>,
+    pending: RefCell<Vec<ProbeRequest>>,
+    next_probe: Cell<u64>,
+    pub(in crate::app) detail_start: usize,
     pub(in crate::app) slow_timer: slint::Timer,
     pub(in crate::app) details_timer: slint::Timer,
     pub(in crate::app) stick_usage: Option<(u64, Option<f32>)>,
@@ -30,6 +36,16 @@ pub(in crate::app) struct FilesUi {
 }
 
 const PLACES_STUCK: std::time::Duration = std::time::Duration::from_secs(60);
+const KEPT_DETAILS: usize = 512;
+const DETAIL_WINDOW: usize = 64;
+const DETAIL_TTL: Duration = Duration::from_secs(300);
+
+struct FileDetail {
+    size: u64,
+    modified: i64,
+    seen: Instant,
+    info: MediaInfo,
+}
 
 impl FilesUi {
     pub(in crate::app) fn places_busy(&self) -> bool {
@@ -47,7 +63,10 @@ impl FilesUi {
     pub(in crate::app) fn new(prober: Option<mio_player::Prober>) -> Self {
         Self {
             info: Default::default(),
-            probed_dir: Default::default(),
+            info_order: Default::default(),
+            pending: Default::default(),
+            next_probe: Default::default(),
+            detail_start: 0,
             slow_timer: Default::default(),
             details_timer: slint::Timer::default(),
             stick_usage: None,
@@ -61,6 +80,80 @@ impl FilesUi {
             plug_timer: slint::Timer::default(),
             prober,
         }
+    }
+
+    pub(in crate::app) fn detail(
+        &self,
+        path: &Path,
+        size: u64,
+        modified: i64,
+    ) -> Option<&MediaInfo> {
+        self.info.get(path).and_then(|detail| {
+            (detail.size == size
+                && detail.modified == modified
+                && detail.seen.elapsed() < DETAIL_TTL)
+                .then_some(&detail.info)
+        })
+    }
+
+    pub(in crate::app) fn queue_details<'a>(
+        &self,
+        entries: impl Iterator<Item = (&'a Path, u64, i64)>,
+    ) {
+        let Some(prober) = &self.prober else { return };
+        let mut pending = self.pending.borrow_mut();
+        let wanted: Vec<_> = entries
+            .filter(|(path, size, modified)| self.detail(path, *size, *modified).is_none())
+            .map(|(path, size, modified)| {
+                if let Some(request) = pending
+                    .iter()
+                    .find(|r| r.path == path && r.size == size && r.modified == modified)
+                {
+                    return request.clone();
+                }
+                let tag = self.next_probe.get().wrapping_add(1);
+                self.next_probe.set(tag);
+                ProbeRequest {
+                    path: path.to_path_buf(),
+                    size,
+                    modified,
+                    tag,
+                }
+            })
+            .collect();
+        if wanted != *pending {
+            prober.want(wanted.clone());
+            *pending = wanted;
+        }
+    }
+
+    pub(in crate::app) fn clear_pending_details(&self) {
+        self.queue_details(std::iter::empty());
+    }
+
+    fn keep_detail(&mut self, request: &ProbeRequest, info: MediaInfo) -> bool {
+        let pending = self.pending.get_mut();
+        let Some(index) = pending.iter().position(|r| r == request) else {
+            return false;
+        };
+        pending.remove(index);
+        self.info_order.retain(|path| path != &request.path);
+        self.info_order.push_back(request.path.clone());
+        self.info.insert(
+            request.path.clone(),
+            FileDetail {
+                size: request.size,
+                modified: request.modified,
+                seen: Instant::now(),
+                info,
+            },
+        );
+        if self.info_order.len() > KEPT_DETAILS
+            && let Some(path) = self.info_order.pop_front()
+        {
+            self.info.remove(&path);
+        }
+        true
     }
 }
 
@@ -156,7 +249,15 @@ impl App {
             .enumerate()
             .map(|(i, entry)| self.file_row(browser, i, entry))
             .collect();
-        if browser.more() {
+        if let Some(error) = &browser.error {
+            rows.push(FileData {
+                title: "Retry folder".into(),
+                meta: error.as_str().into(),
+                kind: 4,
+                accent: true,
+                ..FileData::default()
+            });
+        } else if browser.more() {
             rows.push(FileData {
                 title: "Show more".into(),
                 meta: format!("{} of {} shown", browser.entries.len(), browser.matched()).into(),
@@ -279,7 +380,6 @@ impl App {
             browser.focus_tool(tool);
         }
         self.save_prefs_soon();
-        self.files.probed_dir.replace(None);
         self.sync_files();
     }
 
@@ -357,7 +457,10 @@ impl App {
             EntryKind::Dir => (0, folder_meta(entry), true),
             EntryKind::Video => (
                 1,
-                video_meta(entry, self.files.info.get(&entry.path)),
+                video_meta(
+                    entry,
+                    self.files.detail(&entry.path, entry.size, entry.modified),
+                ),
                 !watched,
             ),
             EntryKind::Other if is_torrent_source(&entry.path) => (3, human_size(entry.size), true),
@@ -379,26 +482,34 @@ impl App {
     }
 
     pub(super) fn ask_file_details(&self, browser: &BrowserState) {
-        let Some(prober) = &self.files.prober else {
-            return;
-        };
-        let dir = browser.current_dir().map(Path::to_path_buf);
-        if *self.files.probed_dir.borrow() == dir {
-            return;
-        }
-        self.files.probed_dir.replace(dir);
-        prober.want(
+        let start = self
+            .files
+            .detail_start
+            .min(browser.entries.len().saturating_sub(1));
+        self.files.queue_details(
             browser
                 .entries
                 .iter()
-                .filter(|e| e.kind == EntryKind::Video && !self.files.info.contains_key(&e.path))
-                .map(|e| e.path.clone())
-                .collect(),
+                .skip(start.saturating_sub(8))
+                .take(DETAIL_WINDOW)
+                .filter(|e| e.kind == EntryKind::Video)
+                .map(|e| (e.path.as_path(), e.size, e.modified)),
         );
     }
 
-    pub(crate) fn file_details_ready(&mut self, path: PathBuf, info: mio_player::MediaInfo) {
-        self.files.info.insert(path.clone(), info);
+    pub(crate) fn files_detail_start(&mut self, start: usize) {
+        if self.screen == Screen::Browser
+            && let Some(browser) = &self.browser
+        {
+            self.files.detail_start = start;
+            self.ask_file_details(browser);
+        }
+    }
+
+    pub(crate) fn file_details_ready(&mut self, request: ProbeRequest, info: MediaInfo) {
+        if !self.files.keep_detail(&request, info) {
+            return;
+        }
         if self.screen == Screen::Series && !self.files.details_timer.running() {
             self.files.details_timer.start(
                 slint::TimerMode::SingleShot,
@@ -417,7 +528,7 @@ impl App {
         }
         let Some(ui) = self.ui() else { return };
         let Some(browser) = &self.browser else { return };
-        let Some(i) = browser.entries.iter().position(|e| e.path == path) else {
+        let Some(i) = browser.entries.iter().position(|e| e.path == request.path) else {
             return;
         };
         let row = self.file_row(browser, i, &browser.entries[i]);

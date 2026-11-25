@@ -10,8 +10,11 @@ export component ShowsScreen inherits Rectangle {
     in property <[CardData]> cards;
     in property <int> selected: -1;
     in property <bool> back-focused;
+    in property <bool> next-focused;
+    in property <string> next-label;
     in property <string> note;
     callback back();
+    callback next();
     callback picked(int);
     callback seen(int);
 
@@ -26,6 +29,7 @@ export component ShowsScreen inherits Rectangle {
         x: root.side;
         y: 28px;
         height: 44px;
+        spacing: 12px;
         alignment: start;
         Button {
             text: @tr("Back");
@@ -34,6 +38,14 @@ export component ShowsScreen inherits Rectangle {
             focused: root.back-focused;
             clicked => {
                 root.back();
+            }
+        }
+        if root.next-label != "": Button {
+            text: root.next-label;
+            small: true;
+            focused: root.next-focused;
+            clicked => {
+                root.next();
             }
         }
     }

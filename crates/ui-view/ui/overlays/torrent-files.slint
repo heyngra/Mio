@@ -28,7 +28,7 @@ component FileRow inherits Rectangle {
     Text {
         x: 72.8px;
         y: 0px;
-        width: 362.8px;
+        width: max(0px, parent.width - 213px);
         height: parent.height;
         text: root.file.name;
         color: Theme.text;
@@ -38,7 +38,7 @@ component FileRow inherits Rectangle {
         vertical-alignment: center;
     }
     Text {
-        x: 451.6px;
+        x: parent.width - 124.4px;
         y: 0px;
         width: 70px;
         height: parent.height;
@@ -50,13 +50,15 @@ component FileRow inherits Rectangle {
         vertical-alignment: center;
     }
     if root.file.watched: Icon {
-        x: 537.6px;
+        x: parent.width - 38.4px;
         y: (parent.height - self.height) / 2;
         source: Icons.check;
         tint: Theme.ok;
         size: 20px;
     }
     TouchArea {
+        accessible-role: button;
+        accessible-label: root.file.name;
         clicked => {
             root.clicked();
         }
@@ -75,6 +77,9 @@ export component TorrentFilesModal inherits Rectangle {
     callback play();
 
     function reveal() {
+        if (root.selected < 0 || list.height < 1px) {
+            return;
+        }
         let top = root.selected * 64px;
         if (top < -list.content-y) {
             list.content-y = -top;
@@ -104,8 +109,8 @@ export component TorrentFilesModal inherits Rectangle {
     DialogCard {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
-        width: 640px;
-        height: 660.9px;
+        width: min(640px, parent.width - 32px);
+        height: min(660.9px, parent.height - 32px);
         TouchArea { }
         Text {
             x: 32px;
@@ -123,6 +128,7 @@ export component TorrentFilesModal inherits Rectangle {
             y: 71.2px;
             width: parent.width - 64px;
             height: 18.9px;
+            spacing: 12px;
             Text {
                 text: root.name;
                 color: Theme.dim;
@@ -144,9 +150,10 @@ export component TorrentFilesModal inherits Rectangle {
             x: 32px;
             y: 110.1px;
             width: parent.width - 64px;
-            height: 444px;
+            height: max(0px, parent.height - 216.9px);
             content-width: self.width;
             content-height: max(self.height, root.files.length * 64px - 4px);
+            changed height => { root.reveal(); }
             for file[i] in root.files: FileRow {
                 y: i * 64px;
                 width: parent.width;
@@ -159,7 +166,7 @@ export component TorrentFilesModal inherits Rectangle {
         }
         HorizontalLayout {
             x: 32px;
-            y: 576.1px;
+            y: parent.height - 84.8px;
             width: parent.width - 64px;
             height: 52px;
             spacing: 12px;

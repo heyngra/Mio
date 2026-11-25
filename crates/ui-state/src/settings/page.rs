@@ -370,6 +370,7 @@ impl SettingsState {
             has_backlight,
             night_hours: false,
             stick_attached,
+            forget_available: true,
             networks: 0,
             wifi_radio: None,
             vpn: 0,
@@ -502,6 +503,9 @@ impl SettingsState {
         )
         .into_iter()
         .map(|(title, mut items)| {
+            if !self.forget_available {
+                items.retain(|item| *item != Item::Forget);
+            }
             if !self.mal {
                 items.retain(|item| *item != Item::MalAdult);
             }
@@ -545,6 +549,12 @@ impl SettingsState {
     }
 
     pub fn page(&mut self, view: &SettingsView) -> Page {
+        self.forget_available = matches!(
+            view.data,
+            crate::data_state::DataState::Desktop
+                | crate::data_state::DataState::Stick
+                | crate::data_state::DataState::Full
+        );
         self.night_hours = view.prefs.night.schedule == Schedule::Hours;
         self.networks = view.networks.len();
         self.wifi_radio = view.wifi_radio;

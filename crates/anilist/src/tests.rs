@@ -348,7 +348,7 @@ fn offline_schedules_come_from_the_cache() {
     assert!(matches!(events.try_recv().unwrap(), Event::Offline));
     assert!(matches!(
         events.try_recv().unwrap(),
-        Event::Failed { token: 10 }
+        Event::Failed { token: 10, .. }
     ));
 }
 
@@ -593,7 +593,7 @@ fn cached_shelves_that_cannot_be_refreshed_still_report_the_failure() {
     assert!(matches!(events.try_recv().unwrap(), Event::Offline));
     assert!(matches!(
         events.try_recv().unwrap(),
-        Event::Failed { token: 4 }
+        Event::Failed { token: 4, .. }
     ));
     assert!(!worker.failed);
 }
@@ -774,6 +774,51 @@ fn a_page_still_in_memory_is_answered_without_waiting_in_the_queue() {
         rx.try_recv().unwrap(),
         Event::Browsed { token: 5, .. }
     ));
+}
+
+#[test]
+fn paced_browsing_marks_an_expired_page_stale() {
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
+    let (mut worker, events) = worker(store.clone());
+    let filter = Filter::default();
+    worker
+        .browsed
+        .put(&*store, &filter, 1, &[], false, now() - 600, false);
+    worker.gate.anilist_refused(None);
+    worker.ask(Ask::Browse {
+        token: 7,
+        filter,
+        page: 1,
+    });
+    assert!(matches!(
+        events.try_recv().unwrap(),
+        Event::Browsed {
+            token: 7,
+            stale: true,
+            ..
+        }
+    ));
+    assert!(events.try_recv().is_err());
+}
+
+#[test]
+fn clearing_a_metadata_session_retires_old_writes() {
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
+    let service = Service::start(store.clone(), |_| {});
+    let old = service.cache.clone();
+    old.set_blob("al-b-old-page", b"old").unwrap();
+    store.set_blob("unrelated", b"keep").unwrap();
+
+    service.retire_cache();
+    clear_cache(store.as_ref()).unwrap();
+    old.set_blob("al-b-old-worker", b"late").unwrap();
+
+    assert!(store.blob("al-b-old-page").unwrap().is_none());
+    assert!(store.blob("al-b-old-worker").unwrap().is_none());
+    assert_eq!(
+        store.blob("unrelated").unwrap().as_deref(),
+        Some(b"keep".as_slice())
+    );
 }
 
 #[test]

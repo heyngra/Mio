@@ -63,6 +63,9 @@ component EapField inherits Rectangle {
             background: Theme.accent;
         }
         TouchArea {
+            accessible-role: text-input;
+            accessible-label: root.label;
+            accessible-value: root.secret ? "" : root.text;
             clicked => {
                 root.tapped();
             }
@@ -100,9 +103,10 @@ export component WifiEnterpriseModal inherits Rectangle {
     callback cancel();
     callback connect();
 
-    private property <length> pad: 32.8px;
+    private property <bool> compact: root.height < 580px;
+    private property <length> pad: root.compact ? 16px : 32.8px;
     private property <length> row-step: 97.6px;
-    private property <length> rows-y: 87.2px;
+    private property <length> rows-y: root.compact ? 60px : 87.2px;
     private property <length> chip-step: 64px;
     private property <bool> ttls: root.method == 1;
     private property <bool> tls: root.method == 2;
@@ -115,8 +119,9 @@ export component WifiEnterpriseModal inherits Rectangle {
     private property <length> body-end: root.error != "" ? root.error-y + 44px : root.keep-y + 40px;
     private property <length> buttons-y: root.rows-y + root.body-end + 28px;
     private property <length> card-h: root.buttons-y + 52px + root.pad;
-    private property <length> shown-h: root.osk ? min(root.card-h, root.height - Theme.osk-h - 32px) : root.card-h;
-    private property <length> body-h: root.shown-h - (root.card-h - root.buttons-y + 28px) - root.rows-y;
+    private property <length> shown-h: min(root.card-h, root.height - (root.osk ? Theme.osk-h : 0px) - (root.compact ? 16px : 32px));
+    private property <bool> has-footer: !root.osk || root.shown-h >= 240px;
+    private property <length> body-h: max(0px, root.shown-h - root.rows-y - (root.has-footer ? 52px + root.pad + (root.compact ? 12px : 28px) : 8px));
     private property <length> focus-top: root.focused == 0 ? 0px : root.focused == 1 ? root.chip-step : root.focused <= 3 ? root.login-y : root.focused <= 5 ? root.extra-y : root.focused <= 9 && !(root.tls && root.focused == 9) ? root.files-y : root.keep-y;
     private property <length> focus-h: root.focused >= 2 && root.focused <= 5 ? 81.6px : 44px;
     private property <image> no-icon;
@@ -154,8 +159,8 @@ export component WifiEnterpriseModal inherits Rectangle {
     }
     DialogCard {
         x: (parent.width - self.width) / 2;
-        y: root.osk ? min((root.height - root.shown-h) / 2, root.height - Theme.osk-h - 16px - root.shown-h) : (root.height - root.card-h) / 2;
-        width: 720px;
+        y: (root.height - (root.osk ? Theme.osk-h : 0px) - root.shown-h) / 2;
+        width: min(720px, parent.width - 32px);
         height: root.shown-h;
         TouchArea { }
         Text {
@@ -396,7 +401,7 @@ export component WifiEnterpriseModal inherits Rectangle {
                 }
             }
         }
-        HorizontalLayout {
+        if root.has-footer: HorizontalLayout {
             x: root.pad;
             y: root.shown-h - 52px - root.pad;
             width: parent.width - 2 * root.pad;

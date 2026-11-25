@@ -12,6 +12,7 @@ import { LibraryStep } from "library.slint";
 import { PlayerStep } from "player.slint";
 
 export component OnboardingScreen inherits Rectangle {
+    in property <bool> keyboard-open;
     if Onboarding.kind == 5: WelcomeStep {
         width: parent.width;
         height: parent.height;
@@ -132,6 +133,7 @@ export component OnboardingScreen inherits Rectangle {
     if Onboarding.kind == 3: WifiPasswordStep {
         width: parent.width;
         height: parent.height;
+        keyboard-open: root.keyboard-open;
         labels: Onboarding.labels;
         step: Onboarding.step-index;
         step-picked(i) => {

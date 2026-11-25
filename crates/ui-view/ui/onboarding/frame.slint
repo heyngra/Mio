@@ -110,20 +110,33 @@ export component OnboardingFrame inherits Rectangle {
     in property <int> step;
     in property <length> panel-height;
     in property <bool> raised: false;
+    in property <bool> keyboard-open: root.raised;
     callback step-picked(int);
     callback blank-clicked();
     in property <[string]> labels: ["Keyboard", "Wi-Fi", "Time and titles", "Theme", "Accounts", "Sources", "Library", "Player"];
-    private property <bool> compact: root.raised && 20px + 60px + root.panel-height > root.height - Theme.osk-h;
+    private property <length> available-height: max(0px, root.height - (root.keyboard-open ? Theme.osk-h : 0px));
+    private property <bool> compact: 20px + 60px + root.panel-height > root.available-height;
+    private property <length> panel-width: min(760px, root.width - 32px);
+    private property <length> frame-height: root.panel-height + (root.compact ? 0px : 60px);
+    private property <length> panel-pad: root.available-height < 360px ? 16px : 36.8px;
     background: Theme.bg;
     TouchArea {
         clicked => {
             root.blank-clicked();
         }
     }
-    VerticalLayout {
-        x: (parent.width - 760px) / 2;
-        y: root.compact ? 16px : root.raised ? 20px : (parent.height - (root.panel-height + 60px)) / 2;
-        width: 760px;
+    Flickable {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: root.available-height;
+        content-height: max(self.height, 24px + root.frame-height);
+        interactive: self.content-height > self.height;
+        VerticalLayout {
+        x: (parent.width - root.panel-width) / 2;
+        y: root.raised ? 12px : max(12px, (root.available-height - root.frame-height) / 2);
+        width: root.panel-width;
+        height: root.frame-height;
         spacing: 20px;
         if !root.compact: VerticalLayout {
             height: 40px;
@@ -169,12 +182,13 @@ export component OnboardingFrame inherits Rectangle {
             drop-shadow-blur: 80px;
             drop-shadow-offset-y: 30px;
             VerticalLayout {
-                x: 36.8px;
-                y: 36.8px;
-                width: parent.width - 73.6px;
-                height: parent.height - 73.6px;
+                x: root.panel-pad;
+                y: root.panel-pad;
+                width: parent.width - 2 * root.panel-pad;
+                height: parent.height - 2 * root.panel-pad;
                 @children
             }
+        }
         }
     }
 }

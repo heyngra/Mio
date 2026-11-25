@@ -52,6 +52,49 @@ fn contains_lower(hay: &str, needle: &str) -> bool {
 }
 
 impl App {
+    pub(super) fn search_suggestions(&self) -> Vec<String> {
+        let query = self.search.query.trim().to_lowercase();
+        if query.is_empty() {
+            return Vec::new();
+        }
+        let local = self
+            .search_matches()
+            .take_while(|_| self.search.scope != 2)
+            .map(|i| self.library_view.entries[i].title.clone());
+        let remote = self
+            .search
+            .anilist
+            .shows
+            .iter()
+            .take_while(|_| self.search.scope != 1)
+            .map(|show| show.title().to_string());
+        let mut suggestions = Vec::new();
+        for title in local.chain(remote) {
+            let folded = title.to_lowercase();
+            if folded != query
+                && folded.contains(&query)
+                && !suggestions
+                    .iter()
+                    .any(|s: &String| s.to_lowercase() == folded)
+            {
+                suggestions.push(title);
+                if suggestions.len() == 3 {
+                    break;
+                }
+            }
+        }
+        suggestions
+    }
+
+    pub(crate) fn search_suggestion_picked(&mut self, index: usize) {
+        if self.ignore_input || self.screen != Screen::Search || !self.search.osk {
+            return;
+        }
+        if let Some(title) = self.search_suggestions().into_iter().nth(index) {
+            self.set_search_query(title);
+        }
+    }
+
     pub(super) fn search_entries(&self) -> Vec<usize> {
         self.search_matches().collect()
     }
@@ -135,7 +178,7 @@ impl App {
             kinds.push(ShelfKind::Local);
         }
         if self.search.scope != 1
-            && !self.search.anilist.shows.is_empty()
+            && (!self.search.anilist.shows.is_empty() || self.search.anilist.more)
             && self.anilist_filter().is_some()
         {
             kinds.push(ShelfKind::AniList);
@@ -148,6 +191,10 @@ impl App {
             ShelfKind::Local => self.search_matches().count(),
             ShelfKind::AniList => self.search.anilist.shows.len(),
         }
+    }
+
+    fn search_targets(&self, kind: ShelfKind) -> usize {
+        self.shelf_len(kind) + usize::from(kind == ShelfKind::AniList && self.search.anilist.more)
     }
 
     pub(super) fn search_anilist_later(&mut self) {
@@ -164,6 +211,7 @@ impl App {
         self.search.anilist.shows.clear();
         self.search.anilist.more = false;
         self.search.anilist.failed = false;
+        self.search.anilist.stale = false;
         self.search.anilist.token = 0;
         if self.search.anilist.filter.is_none() {
             return;
@@ -210,11 +258,19 @@ impl App {
         self.search.anilist.token
     }
 
-    pub(crate) fn search_browsed(&mut self, page: u32, shows: Vec<Arc<Show>>, more: bool) {
+    pub(crate) fn search_browsed(
+        &mut self,
+        page: u32,
+        shows: Vec<Arc<Show>>,
+        more: bool,
+        stale: bool,
+    ) {
+        let selected_shelf = self.search_kinds().get(self.search.shelf).copied();
         let a = &mut self.search.anilist;
         a.token = 0;
         a.loading = false;
         a.failed = false;
+        a.stale = stale || page > 1 && a.stale;
         a.more = more;
         a.page = page;
         if page <= 1 {
@@ -225,6 +281,14 @@ impl App {
             self.meta.data.keep(show);
         }
         self.filter_anilist_results();
+        let kinds = self.search_kinds();
+        if let Some(index) = selected_shelf.and_then(|kind| kinds.iter().position(|k| *k == kind)) {
+            self.search.shelf = index;
+            self.search.nav.resize(self.search_targets(kinds[index]));
+        } else {
+            self.search.shelf = 0;
+            self.search.nav = ListNav::new(kinds.first().map_or(0, |k| self.search_targets(*k)));
+        }
         let a = &self.search.anilist;
         if a.more && a.shows.len() < 14 && page < 6 && self.search.facets.list.is_some() {
             self.search_anilist_page(page + 1);
@@ -242,16 +306,18 @@ impl App {
             .anilist
             .raw
             .iter()
-            .filter(|s| match want {
-                None => true,
-                Some(ListFacet::NotOnList) => self.list_entry(s.id).is_none(),
-                Some(ListFacet::Status(st)) => {
-                    self.list_entry(s.id).is_some_and(|e| e.status == st)
-                }
-            })
+            .filter(|s| self.matches_list_facet(s.id, want))
             .cloned()
             .collect();
         self.search.anilist.shows = shows;
+    }
+
+    pub(in crate::app) fn matches_list_facet(&self, id: i64, want: Option<ListFacet>) -> bool {
+        match want {
+            None => true,
+            Some(ListFacet::NotOnList) => self.list_entry(id).is_none(),
+            Some(ListFacet::Status(st)) => self.list_entry(id).is_some_and(|e| e.status == st),
+        }
     }
 
     pub(crate) fn search_result_count(&self) -> Option<usize> {
@@ -320,6 +386,18 @@ impl App {
         let entries = self.search_entries();
         let kinds = self.search_kinds_for(self.search.scope != 2 && !entries.is_empty());
         b.set_search_text(self.search.query.clone().into());
+        crate::models::sync(
+            b.get_search_suggestions(),
+            if self.search.osk {
+                self.search_suggestions()
+                    .into_iter()
+                    .map(Into::into)
+                    .collect()
+            } else {
+                Vec::new()
+            },
+            |model| b.set_search_suggestions(model),
+        );
         b.set_search_caret(self.search.typing);
         let scope = |label: &str, glyph: &str, i: usize, disabled: bool| FilterItem {
             label: label.into(),
@@ -396,6 +474,8 @@ impl App {
             "Searching AniList..."
         } else if self.search.anilist.failed && self.search.anilist.shows.is_empty() {
             "Couldn't reach AniList"
+        } else if self.search.anilist.stale && !self.search.anilist.shows.is_empty() {
+            "Showing saved AniList results."
         } else if self.search.anilist.shows.is_empty() && !browsing && !self.search.anilist.loading
         {
             "Nothing on AniList matches that."
@@ -458,7 +538,7 @@ impl App {
         let len = self
             .search_kinds()
             .first()
-            .map_or(0, |k| self.shelf_len(*k));
+            .map_or(0, |k| self.search_targets(*k));
         self.search.nav = ListNav::new(len);
         self.search.shelf = 0;
     }
@@ -526,7 +606,14 @@ impl App {
         let facets = &mut self.search.facets;
         match chip {
             0 => facets.genre = Some(value.to_string()),
-            1 => facets.year = value.parse().ok(),
+            1 => {
+                facets.year = value.parse().ok();
+                if let (Some(wanted), Some((_, have))) = (facets.year, facets.season)
+                    && wanted != have
+                {
+                    facets.season = None;
+                }
+            }
             2 => {
                 facets.season = value.split_once(' ').and_then(|(name, year)| {
                     Some((
@@ -537,6 +624,11 @@ impl App {
                         year.parse().ok()?,
                     ))
                 });
+                if let (Some(have), Some((_, wanted))) = (facets.year, facets.season)
+                    && wanted != have
+                {
+                    facets.year = None;
+                }
             }
             3 => facets.format = FORMATS.iter().copied().find(|f| *f == value),
             _ => {}
@@ -580,7 +672,7 @@ impl App {
             return;
         };
         self.search.shelf = shelf;
-        self.search.nav = ListNav::new(self.shelf_len(kind));
+        self.search.nav = ListNav::new(self.search_targets(kind));
         self.search.nav.select(index);
         match kind {
             ShelfKind::Local => {
@@ -593,13 +685,16 @@ impl App {
             ShelfKind::AniList => {
                 if let Some(id) = self.search.anilist.shows.get(index).map(|s| s.id) {
                     self.open_show(id);
+                } else if index == self.search.anilist.shows.len() {
+                    self.search_more(shelf);
                 }
             }
         }
     }
 
     pub(crate) fn search_more(&mut self, shelf: usize) {
-        if self.search_kinds().get(shelf) != Some(&ShelfKind::AniList) {
+        if !self.search.anilist.more || self.search_kinds().get(shelf) != Some(&ShelfKind::AniList)
+        {
             return;
         }
         let query = self.search.query.trim().to_string();
@@ -618,7 +713,18 @@ impl App {
         };
         self.search.typing = false;
         self.search.osk = false;
-        self.open_shows(&title, subtitle, filter);
+        let already_checked = if self.search.anilist.shows.is_empty() {
+            self.search.anilist.page
+        } else {
+            0
+        };
+        self.open_shows_filtered(
+            &title,
+            subtitle,
+            filter,
+            self.search.facets.list,
+            already_checked,
+        );
     }
 
     pub(crate) fn input_search_screen(&mut self, input: Input) -> Option<Action> {
@@ -694,7 +800,7 @@ impl App {
                 if next != shelf {
                     let at = self.search.nav.index();
                     self.search.shelf = next;
-                    self.search.nav = ListNav::new(self.shelf_len(kinds[next]));
+                    self.search.nav = ListNav::new(self.search_targets(kinds[next]));
                     self.search.nav.select(at);
                 }
             }
@@ -705,9 +811,6 @@ impl App {
             Key::Right => {
                 let at = self.search.nav.index();
                 self.search.nav.select(at + 1);
-                if kinds[shelf] == ShelfKind::AniList && at + 4 >= self.search.anilist.shows.len() {
-                    self.search_more(shelf);
-                }
             }
             _ => return None,
         }
@@ -738,7 +841,7 @@ impl App {
                 self.search.bar = None;
                 let kinds = self.search_kinds();
                 self.search.shelf = 0;
-                self.search.nav = ListNav::new(self.shelf_len(kinds[0]));
+                self.search.nav = ListNav::new(self.search_targets(kinds[0]));
             }
             Key::Enter | Key::Space if stop < 4 => self.search_scope_picked(stop),
             Key::Enter | Key::Space => self.search_chip_picked(stop - 4),

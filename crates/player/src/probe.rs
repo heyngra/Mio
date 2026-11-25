@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -20,9 +21,23 @@ pub struct MediaInfo {
 
 #[derive(Default)]
 struct Shared {
-    queue: Mutex<VecDeque<PathBuf>>,
+    queue: Mutex<Queue>,
     changed: Condvar,
     quit: AtomicBool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProbeRequest {
+    pub path: PathBuf,
+    pub size: u64,
+    pub modified: i64,
+    pub tag: u64,
+}
+
+#[derive(Default)]
+struct Queue {
+    pending: VecDeque<ProbeRequest>,
+    current: Option<ProbeRequest>,
 }
 
 pub struct Prober {
@@ -31,7 +46,7 @@ pub struct Prober {
 }
 
 impl Prober {
-    pub fn new(ready: impl Fn(PathBuf, MediaInfo) + Send + 'static) -> Result<Self> {
+    pub fn new(ready: impl Fn(ProbeRequest, MediaInfo) + Send + 'static) -> Result<Self> {
         let shared = Arc::new(Shared::default());
         let worker = shared.clone();
         let thread = std::thread::Builder::new()
@@ -43,8 +58,12 @@ impl Prober {
         })
     }
 
-    pub fn want(&self, paths: Vec<PathBuf>) {
-        *self.shared.queue.lock().unwrap() = paths.into();
+    pub fn want(&self, requests: Vec<ProbeRequest>) {
+        let mut queue = self.shared.queue.lock().unwrap();
+        queue.pending = requests
+            .into_iter()
+            .filter(|request| queue.current.as_ref() != Some(request))
+            .collect();
         self.shared.changed.notify_one();
     }
 }
@@ -80,15 +99,18 @@ fn open() -> Result<Mpv> {
     Ok(mpv)
 }
 
-fn next(shared: &Shared) -> Option<PathBuf> {
-    shared.queue.lock().unwrap().pop_front()
+fn next(shared: &Shared) -> Option<ProbeRequest> {
+    let mut queue = shared.queue.lock().unwrap();
+    let request = queue.pending.pop_front();
+    queue.current.clone_from(&request);
+    request
 }
 
-fn run(shared: &Shared, ready: &dyn Fn(PathBuf, MediaInfo)) {
+fn run(shared: &Shared, ready: &dyn Fn(ProbeRequest, MediaInfo)) {
     loop {
         {
             let mut queue = shared.queue.lock().unwrap();
-            while queue.is_empty() && !shared.quit.load(Ordering::SeqCst) {
+            while queue.pending.is_empty() && !shared.quit.load(Ordering::SeqCst) {
                 queue = shared.changed.wait(queue).unwrap();
             }
         }
@@ -99,23 +121,25 @@ fn run(shared: &Shared, ready: &dyn Fn(PathBuf, MediaInfo)) {
             Ok(mpv) => mpv,
             Err(e) => {
                 eprintln!("mio: cannot read file details: {e:#}");
-                shared.queue.lock().unwrap().clear();
+                while let Some(request) = next(shared) {
+                    ready(request, MediaInfo::default());
+                }
                 continue;
             }
         };
-        while let Some(path) = next(shared) {
+        while let Some(request) = next(shared) {
             if shared.quit.load(Ordering::SeqCst) {
                 return;
             }
-            let info = probe(&mpv, &path).unwrap_or_default();
-            ready(path, info);
+            let info = probe(&mpv, &request.path).unwrap_or_default();
+            ready(request, info);
         }
     }
 }
 
 fn probe(mpv: &Mpv, path: &Path) -> Option<MediaInfo> {
-    let source = path.to_string_lossy();
-    mpv.command(&["loadfile", &source]).ok()?;
+    mpv.command_os(&[OsStr::new("loadfile"), path.as_os_str()])
+        .ok()?;
     if !wait_for(mpv, |e| matches!(e, Event::FileLoaded)) {
         let _ = mpv.command(&["stop"]);
         return None;

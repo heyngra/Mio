@@ -15,7 +15,8 @@ export component Chip inherits Rectangle {
     private property <length> dot-w: root.dot > 0 ? 18px : 0px;
     private property <length> icon-w: root.dot-w + (root.icon.width > 0 ? root.icon-size + 8px : 0px);
     height: 40px;
-    width: root.icon-w + label.preferred-width + 33.6px;
+    out property <length> natural-width: root.icon-w + label.preferred-width + 33.6px;
+    width: root.natural-width;
     border-radius: 10px;
     background: on ? Theme.accent-soft : Theme.surface-2;
     border-width: 1px;
@@ -43,8 +44,9 @@ export component Chip inherits Rectangle {
     label := Text {
         x: root.icon-right ? 16px : 16px + root.icon-w;
         y: (parent.height - self.height) / 2;
-        width: self.preferred-width;
+        width: min(self.preferred-width, max(0px, parent.width - root.icon-w - 33.6px));
         text: root.text;
+        overflow: elide;
         color: root.on ? Theme.accent : Theme.dim;
         font-size: Theme.font-small;
         font-weight: 600;
@@ -53,6 +55,8 @@ export component Chip inherits Rectangle {
     TouchArea {
         y: -4px;
         height: parent.height + 8px;
+        accessible-role: button;
+        accessible-label: root.text;
         clicked => {
             root.clicked();
         }

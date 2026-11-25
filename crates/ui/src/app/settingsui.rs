@@ -168,11 +168,55 @@ impl App {
     }
 
     pub(super) fn clear_cache(&mut self) {
+        if self.meta.cache_clearing {
+            return;
+        }
+        let previous = self.meta.data.take_service();
+        let epoch = self.meta.cache_epoch.wrapping_add(1);
+        self.meta = super::metaui::MetaUi::new(crate::meta::Meta::default());
+        self.meta.cache_epoch = epoch;
+        self.meta.cache_clearing = true;
+        self.search_timer.stop();
+        self.search.anilist = Default::default();
+        self.schedule.clear_metadata();
+        self.clear_show_metadata();
+        self.resplit();
+        self.rebuild_home();
+        self.show_screen();
         let store = self.store.clone();
         std::thread::spawn(move || {
-            mio_anilist::clear_cache(store.as_ref());
-            super::post(|app| {
+            if let Some(previous) = previous {
+                previous.retire_cache();
+            }
+            let cleared = mio_anilist::clear_cache(store.as_ref());
+            let service = super::metaui::MetaUi::start_service(store, epoch);
+            super::post(move |app| {
+                if app.meta.cache_epoch != epoch {
+                    return;
+                }
+                app.meta.cache_clearing = false;
+                app.meta.data = crate::meta::Meta::new(service);
+                app.meta.data.set_overrides(crate::rematch::overrides(
+                    app.store
+                        .settings_with_prefix(crate::rematch::PREFIX)
+                        .unwrap_or_default(),
+                ));
+                app.meta.data.lookup(&app.scanned);
+                app.resplit();
+                app.keep_meta_fresh();
+                app.meta.lists_token = 0;
+                app.search.anilist = Default::default();
+                app.schedule.clear_metadata();
                 app.system_info.0 = None;
+                if let Err(error) = cleared {
+                    eprintln!("mio: cannot clear the metadata cache: {error:#}");
+                    app.push_toast(crate::overlays::Toast::new(
+                        crate::overlays::Kind::Warn,
+                        "database",
+                        "Couldn't clear all saved metadata",
+                    ));
+                }
+                app.rebuild_home();
                 app.show_screen();
             });
         });

@@ -26,6 +26,7 @@ pub struct SettingsState {
     has_backlight: bool,
     night_hours: bool,
     stick_attached: bool,
+    forget_available: bool,
     networks: usize,
     wifi_radio: Option<bool>,
     vpn: usize,

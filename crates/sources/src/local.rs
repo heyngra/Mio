@@ -23,6 +23,7 @@ pub struct DirEntry {
     pub size: u64,
     pub files: usize,
     pub folders: usize,
+    pub counts_known: bool,
     pub modified: i64,
     pub hidden: bool,
     pub unreadable: bool,
@@ -30,6 +31,8 @@ pub struct DirEntry {
 
 const CACHED_FOLDERS: usize = 16;
 const CACHE_TTL: Duration = Duration::from_secs(30);
+const COUNT_FOLDERS: usize = 24;
+const COUNT_ENTRIES: usize = 256;
 
 type Cached = (PathBuf, SystemTime, Instant, Vec<DirEntry>);
 
@@ -41,11 +44,15 @@ fn is_hidden(name: &str) -> bool {
     name.starts_with('.') || SYSTEM_ENTRIES.iter().any(|s| name.eq_ignore_ascii_case(s))
 }
 
-fn count_children(dir: &Path) -> Option<(usize, usize)> {
-    let read = fs::read_dir(dir).ok()?;
+fn count_children(dir: &Path) -> std::io::Result<Option<(usize, usize)>> {
+    let read = fs::read_dir(dir)?;
     let mut files = 0;
     let mut folders = 0;
-    for entry in read.flatten() {
+    for (index, entry) in read.enumerate() {
+        if index == COUNT_ENTRIES {
+            return Ok(None);
+        }
+        let entry = entry?;
         if is_hidden(&entry.file_name().to_string_lossy()) {
             continue;
         }
@@ -55,13 +62,18 @@ fn count_children(dir: &Path) -> Option<(usize, usize)> {
             Err(_) => {}
         }
     }
-    Some((files, folders))
+    Ok(Some((files, folders)))
 }
 
 pub fn list_dir(dir: &Path) -> Result<Vec<DirEntry>> {
     let read =
         fs::read_dir(dir).with_context(|| format!("cannot read folder {}", dir.display()))?;
     let mut entries = Vec::new();
+    let mut remaining = if dir.starts_with(crate::net::NET_ROOT) {
+        0
+    } else {
+        COUNT_FOLDERS
+    };
     for entry in read.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         let hidden = is_hidden(&name);
@@ -76,11 +88,14 @@ pub fn list_dir(dir: &Path) -> Result<Vec<DirEntry>> {
         } else {
             (EntryKind::Other, meta.len())
         };
-        let counted = if kind == EntryKind::Dir {
+        let counted = if kind == EntryKind::Dir && remaining > 0 {
+            remaining -= 1;
             count_children(&path)
         } else {
-            Some((0, 0))
+            Ok(None)
         };
+        let unreadable = counted.is_err();
+        let counted = counted.ok().flatten();
         let (files, folders) = counted.unwrap_or_default();
         entries.push(DirEntry {
             name,
@@ -89,9 +104,10 @@ pub fn list_dir(dir: &Path) -> Result<Vec<DirEntry>> {
             size,
             files,
             folders,
+            counts_known: counted.is_some(),
             modified: modified_secs(&meta),
             hidden,
-            unreadable: counted.is_none(),
+            unreadable,
         });
     }
     entries.sort_by(|a, b| {
@@ -140,10 +156,19 @@ pub fn scan_videos(root: &Path, max_depth: usize) -> Vec<FileEntry> {
 }
 
 pub fn scan_files(root: &Path, max_depth: usize, keep: impl Fn(&Path) -> bool) -> Vec<FileEntry> {
+    scan_files_checked(root, max_depth, keep).unwrap_or_default()
+}
+
+pub fn scan_files_checked(
+    root: &Path,
+    max_depth: usize,
+    keep: impl Fn(&Path) -> bool,
+) -> std::io::Result<Vec<FileEntry>> {
+    let mut first = Some(fs::read_dir(root)?);
     let mut found = Vec::new();
     let mut stack = vec![(root.to_path_buf(), 0usize)];
     while let Some((dir, depth)) = stack.pop() {
-        let Ok(read) = fs::read_dir(&dir) else {
+        let Ok(read) = first.take().map_or_else(|| fs::read_dir(&dir), Ok) else {
             continue;
         };
         for entry in read.flatten() {
@@ -177,7 +202,7 @@ pub fn scan_files(root: &Path, max_depth: usize, keep: impl Fn(&Path) -> bool) -
         }
     }
     found.sort_by(|a, b| a.path.cmp(&b.path));
-    found
+    Ok(found)
 }
 
 fn chunks(s: &str) -> impl Iterator<Item = (bool, &str)> {

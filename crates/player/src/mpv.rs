@@ -277,10 +277,36 @@ impl Player {
             .iter()
             .map(|a| CString::new(*a))
             .collect::<Result<_, _>>()?;
+        self.command_c(&owned, args.first().copied().unwrap_or(""))
+    }
+
+    pub fn command_os(&self, args: &[&std::ffi::OsStr]) -> Result<()> {
+        let bytes = |arg: &std::ffi::OsStr| -> Result<CString> {
+            #[cfg(unix)]
+            {
+                use std::os::unix::ffi::OsStrExt;
+                Ok(CString::new(arg.as_bytes())?)
+            }
+            #[cfg(not(unix))]
+            Ok(CString::new(
+                arg.to_str().context("invalid UTF-8 in mpv argument")?,
+            )?)
+        };
+        let owned = args
+            .iter()
+            .map(|arg| bytes(arg))
+            .collect::<Result<Vec<_>>>()?;
+        self.command_c(
+            &owned,
+            args.first().and_then(|arg| arg.to_str()).unwrap_or(""),
+        )
+    }
+
+    fn command_c(&self, owned: &[CString], name: &str) -> Result<()> {
         let mut ptrs: Vec<*const c_char> = owned.iter().map(|c| c.as_ptr()).collect();
         ptrs.push(ptr::null());
         let rc = unsafe { (self.api.mpv_command)(self.handle, ptrs.as_mut_ptr()) };
-        self.check(rc, &format!("command {args:?}"))
+        self.check(rc, &format!("command {name}"))
     }
 
     pub fn observe(&self, name: &str, id: u64, kind: ObserveKind) -> Result<()> {

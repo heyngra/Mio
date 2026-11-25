@@ -8,6 +8,7 @@ use crate::calendar;
 use crate::grid::rows_step;
 use crate::icons::icon;
 use crate::input::{Input, Key};
+use crate::overlays::{Kind, Toast};
 use crate::screen::{Action, Screen};
 use crate::settings::{Category, Item};
 use crate::{OutputData, Overlay, OverlayKind, TileData, ToastData};
@@ -251,11 +252,13 @@ impl App {
             title: "Keep awake".into(),
             sub: if self.energy.keep_awake.is_some() {
                 "On"
+            } else if self.energy.keep_awake_asked {
+                "Turning on..."
             } else {
                 "Off"
             }
             .into(),
-            on: self.energy.keep_awake.is_some(),
+            on: self.energy.keep_awake.is_some() || self.energy.keep_awake_asked,
         });
         tiles.push(TileData {
             id: NIGHT_LIGHT,
@@ -564,15 +567,29 @@ impl App {
     }
 
     fn toggle_keep_awake(&mut self) {
-        if self.energy.keep_awake.take().is_none() && !self.energy.keep_awake_asked {
+        self.energy.keep_awake_request = self.energy.keep_awake_request.wrapping_add(1);
+        let request = self.energy.keep_awake_request;
+        if self.energy.keep_awake_asked {
+            self.energy.keep_awake_asked = false;
+        } else if self.energy.keep_awake.take().is_none() {
             self.energy.keep_awake_asked = true;
-            std::thread::spawn(|| {
-                let held = mio_system::inhibit(mio_system::Inhibit::KeepAwake)
-                    .map_err(|e| eprintln!("mio: cannot keep the machine awake: {e:#}"))
-                    .ok();
+            std::thread::spawn(move || {
+                let held = mio_system::inhibit(mio_system::Inhibit::KeepAwake);
                 post(move |app| {
+                    if app.energy.keep_awake_request != request {
+                        return;
+                    }
                     app.energy.keep_awake_asked = false;
-                    app.energy.keep_awake = held;
+                    match held {
+                        Ok(held) => app.energy.keep_awake = Some(held),
+                        Err(error) => {
+                            eprintln!("mio: cannot keep the machine awake: {error:#}");
+                            app.push_toast(
+                                Toast::new(Kind::Warn, "coffee", "Couldn't keep the device awake")
+                                    .key("keep-awake"),
+                            );
+                        }
+                    }
                     app.sync_sheet();
                 });
             });

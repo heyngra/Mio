@@ -47,6 +47,10 @@ impl Meta {
         }
     }
 
+    pub fn take_service(&mut self) -> Option<Service> {
+        self.service.take()
+    }
+
     pub fn lookup(&mut self, library: &Library) {
         self.seasons.clear();
         let mut wanted = Vec::new();
@@ -959,7 +963,10 @@ mod tests {
         let mut meta = Meta::default();
         meta.lookup_extra(&torrent.series[0]);
         assert_eq!(meta.asked.len(), 1);
-        meta.apply(Event::Failed { token: 1 });
+        meta.apply(Event::Failed {
+            token: 1,
+            offline: false,
+        });
         meta.retry(&library());
         assert!(meta.asked.contains("other#1"));
         meta.apply(Event::Matched(vec![(

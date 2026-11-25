@@ -174,6 +174,14 @@ impl App {
                 }
                 if browser.shows_loading() {
                     note = "Loading".to_string();
+                } else if let Some(error) = &browser.error {
+                    rows.push(
+                        Row::new(1, "Retry folder")
+                            .subtitle(error.clone())
+                            .icon("refresh-cw"),
+                    );
+                } else if browser.more() {
+                    rows.push(Row::new(rows.len(), "Show more").icon("chevron-down"));
                 } else if !browser.loading && browser.entries.is_empty() {
                     note = "No subtitles here".to_string();
                 }

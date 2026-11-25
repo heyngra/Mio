@@ -56,6 +56,16 @@ fn failed_lately<T: PartialEq>(failed: &Option<(T, Instant)>, what: &T) -> bool 
 }
 
 impl ScheduleState {
+    pub(super) fn clear_metadata(&mut self) {
+        self.take_asks();
+        self.airings = None;
+        self.stale = false;
+        self.week_failed = None;
+        self.shows = None;
+        self.season_page = 0;
+        self.season_failed = None;
+    }
+
     pub(super) fn season_token(&self) -> u64 {
         self.season_token
     }
@@ -172,8 +182,15 @@ impl App {
         self.redraw_schedule();
     }
 
-    pub(super) fn schedule_season_loaded(&mut self, page: u32, shows: Vec<Arc<Show>>, more: bool) {
+    pub(super) fn schedule_season_loaded(
+        &mut self,
+        page: u32,
+        shows: Vec<Arc<Show>>,
+        more: bool,
+        stale: bool,
+    ) {
         self.schedule.season_token = 0;
+        self.schedule.stale = stale;
         let now = mio_util::time::unix_now();
         let season = current_season(self.schedule.season, now, calendar::local_offset());
         for show in &shows {

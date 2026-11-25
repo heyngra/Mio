@@ -3,7 +3,7 @@ use std::sync::Arc;
 use mio_anilist::{Ask, Filter, Show};
 use slint::ComponentHandle;
 
-use super::App;
+use super::{App, ListFacet};
 use crate::Browse;
 use crate::grid::grid_step;
 use crate::input::{Input, Key};
@@ -15,17 +15,47 @@ pub(super) struct ShowsState {
     pub title: String,
     pub subtitle: String,
     filter: Filter,
+    list_facet: Option<ListFacet>,
     pub list: Vec<Arc<Show>>,
     page: u32,
     more: bool,
     pub token: u64,
-    failed: bool,
+    failed: Option<bool>,
+    stale: bool,
+    remote: bool,
     selected: Option<usize>,
+    button_focused: bool,
     pub back: Screen,
 }
 
 impl App {
+    pub(super) fn clear_show_metadata(&mut self) {
+        if let Some(state) = &mut self.shows {
+            state.token = 0;
+            state.list.clear();
+            state.failed = None;
+            state.stale = false;
+            state.selected = None;
+            state.more = state.remote;
+            state.button_focused = state.remote;
+            if state.remote {
+                state.page = 0;
+            }
+        }
+    }
+
     pub(super) fn open_shows(&mut self, title: &str, subtitle: &str, filter: Filter) {
+        self.open_shows_filtered(title, subtitle, filter, None, 0);
+    }
+
+    pub(super) fn open_shows_filtered(
+        &mut self,
+        title: &str,
+        subtitle: &str,
+        filter: Filter,
+        list_facet: Option<ListFacet>,
+        already_checked: u32,
+    ) {
         let back = if self.screen == Screen::Shows {
             self.shows.as_ref().map_or(Screen::Home, |s| s.back)
         } else {
@@ -35,15 +65,19 @@ impl App {
             title: title.to_string(),
             subtitle: subtitle.to_string(),
             filter,
+            list_facet,
             list: Vec::new(),
-            page: 0,
+            page: already_checked,
             more: true,
             token: 0,
-            failed: false,
+            failed: None,
+            stale: false,
+            remote: true,
             selected: Some(0),
+            button_focused: false,
             back,
         });
-        self.shows_ask(1);
+        self.shows_ask(already_checked.saturating_add(1));
         self.screen = Screen::Shows;
         self.show_screen();
     }
@@ -58,12 +92,16 @@ impl App {
             title: title.to_string(),
             subtitle: crate::fmt::count(list.len(), "show"),
             filter: Filter::default(),
+            list_facet: None,
             list,
             page: 1,
             more: false,
             token: 0,
-            failed: false,
+            failed: None,
+            stale: false,
+            remote: false,
             selected: Some(0),
+            button_focused: false,
             back,
         });
         self.screen = Screen::Shows;
@@ -74,7 +112,7 @@ impl App {
         let token = self.meta.data.token();
         let Some(state) = &mut self.shows else { return };
         state.token = token;
-        state.failed = false;
+        state.failed = None;
         let filter = state.filter.clone();
         self.meta.data.ask(Ask::Browse {
             token,
@@ -87,10 +125,21 @@ impl App {
         self.shows.as_ref().map_or(0, |s| s.token)
     }
 
-    pub(super) fn shows_browsed(&mut self, page: u32, shows: Vec<Arc<Show>>, more: bool) {
-        for show in &shows {
-            self.meta.data.keep(show.clone());
-        }
+    pub(super) fn shows_browsed(
+        &mut self,
+        page: u32,
+        shows: Vec<Arc<Show>>,
+        more: bool,
+        stale: bool,
+    ) {
+        let list_facet = self.shows.as_ref().and_then(|state| state.list_facet);
+        let shows: Vec<_> = shows
+            .into_iter()
+            .filter_map(|show| {
+                self.meta.data.keep(show.clone());
+                self.matches_list_facet(show.id, list_facet).then_some(show)
+            })
+            .collect();
         let Some(state) = &mut self.shows else { return };
         state.token = 0;
         if page == 1 {
@@ -103,15 +152,29 @@ impl App {
         }
         state.page = page;
         state.more = more;
+        state.stale = stale || page > 1 && state.stale;
+        if !state.list.is_empty() && state.button_focused {
+            state.button_focused = false;
+            state.selected = Some(0);
+        } else if state.list.is_empty() && state.selected.is_some() {
+            state.selected = None;
+            state.button_focused = more;
+        } else if !more {
+            state.button_focused = false;
+        }
         if self.screen == Screen::Shows {
             self.sync_shows();
         }
     }
 
-    pub(super) fn shows_failed(&mut self) {
+    pub(super) fn shows_failed(&mut self, offline: bool) {
         let Some(state) = &mut self.shows else { return };
         state.token = 0;
-        state.failed = true;
+        state.failed = Some(offline);
+        if state.list.is_empty() {
+            state.selected = None;
+            state.button_focused = true;
+        }
         if self.screen == Screen::Shows {
             self.sync_shows();
         }
@@ -123,9 +186,27 @@ impl App {
         }
         let cols = self.page_cols(POSTER_STEP);
         let Some(state) = &self.shows else { return };
-        if state.more && !state.failed && state.token == 0 && seen + cols * 2 >= state.list.len() {
+        if state.more
+            && state.failed.is_none()
+            && state.token == 0
+            && !state.list.is_empty()
+            && seen + cols * 2 >= state.list.len()
+        {
             let page = state.page + 1;
             self.shows_ask(page);
+        }
+    }
+
+    pub(super) fn shows_next(&mut self) {
+        if self.ignore_input || self.screen != Screen::Shows {
+            return;
+        }
+        if let Some(state) = &self.shows
+            && state.token == 0
+            && (state.more || state.failed.is_some())
+        {
+            self.shows_ask(state.page + 1);
+            self.sync_shows();
         }
     }
 
@@ -165,12 +246,18 @@ impl App {
             .iter()
             .map(|s| self.show_card(s, self.show_line(s)))
             .collect();
-        let note = if state.failed {
-            "You're offline"
+        let note = if state.failed == Some(true) {
+            "You're offline. Reconnect and retry."
+        } else if state.failed.is_some() {
+            "Couldn't load results from AniList."
         } else if state.token != 0 {
             "Loading..."
+        } else if state.list.is_empty() && state.more {
+            "No matches on this page."
         } else if state.list.is_empty() {
             "Nothing on AniList fits that."
+        } else if state.stale {
+            "Showing saved AniList results."
         } else {
             ""
         };
@@ -181,7 +268,20 @@ impl App {
                 .selected
                 .map_or(-1, |i| i.min(cards.len().saturating_sub(1)) as i32),
         );
-        b.set_shows_back_focused(state.selected.is_none());
+        b.set_shows_back_focused(state.selected.is_none() && !state.button_focused);
+        b.set_shows_next_focused(state.button_focused);
+        b.set_shows_next_label(
+            (if state.token != 0 {
+                ""
+            } else if state.failed.is_some() {
+                "Retry"
+            } else if state.more {
+                "Load more"
+            } else {
+                ""
+            })
+            .into(),
+        );
         b.set_shows_note(note.into());
         crate::models::sync(b.get_shows_cards(), cards, |m| b.set_shows_cards(m));
     }
@@ -193,15 +293,36 @@ impl App {
         let cols = self.page_cols(POSTER_STEP);
         let state = self.shows.as_mut()?;
         let len = state.list.len();
+        let button = state.token == 0 && (state.more || state.failed.is_some());
+        if state.button_focused {
+            match input.key {
+                Key::Left | Key::Up => state.button_focused = false,
+                Key::Down if len > 0 => {
+                    state.button_focused = false;
+                    state.selected = Some(0);
+                }
+                Key::Enter | Key::Space => {
+                    self.shows_next();
+                    return None;
+                }
+                _ => return None,
+            }
+            self.sync_shows();
+            return None;
+        }
         match (state.selected, input.key) {
             (None, Key::Enter | Key::Space) => return Some(Action::Back),
+            (None, Key::Right) if button => state.button_focused = true,
             (None, Key::Down) if len > 0 => state.selected = Some(0),
             (None, _) => return None,
             (Some(i), Key::Enter | Key::Space) => {
                 self.shows_picked(i);
                 return None;
             }
-            (Some(i), Key::Up) if i < cols => state.selected = None,
+            (Some(i), Key::Up) if i < cols => {
+                state.selected = None;
+                state.button_focused = button;
+            }
             (Some(i), key) => {
                 let next = grid_step(i.min(len.saturating_sub(1)), len, cols, key)?;
                 state.selected = Some(next);

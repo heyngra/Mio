@@ -1,12 +1,9 @@
 #[cfg(any(target_os = "linux", test))]
-pub fn refresh_hz(current_mhz: impl IntoIterator<Item = i32>) -> Option<f64> {
-    current_mhz
-        .into_iter()
-        .filter(|m| *m > 0)
-        .map(|m| m as f64 / 1000.0)
-        .reduce(f64::max)
+fn refresh_hz(current_mhz: i32) -> Option<f64> {
+    (current_mhz > 0).then_some(f64::from(current_mhz) / 1000.0)
 }
 
+#[cfg(any(target_os = "linux", test))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Panel {
     pub width_px: i32,
@@ -16,14 +13,11 @@ pub struct Panel {
 }
 
 #[cfg(target_os = "linux")]
-pub fn watch_wayland(
-    on_rate: impl Fn(f64) + Send + 'static,
-    on_panel: impl Fn(Panel) + Send + 'static,
-) {
+pub fn watch_wayland(on_outputs: impl Fn(Vec<OutputMode>) + Send + 'static) {
     let spawned = std::thread::Builder::new()
         .name("mio-outputs".into())
         .spawn(move || {
-            if let Err(e) = linux::run(on_rate, on_panel) {
+            if let Err(e) = linux::run(on_outputs) {
                 eprintln!("mio: cannot read the display refresh rate: {e}");
             }
         });
@@ -32,96 +26,153 @@ pub fn watch_wayland(
     }
 }
 
-#[cfg(not(target_os = "linux"))]
-pub fn watch_wayland(
-    _on_rate: impl Fn(f64) + Send + 'static,
-    _on_panel: impl Fn(Panel) + Send + 'static,
-) {
+#[cfg(any(target_os = "linux", test))]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct OutputMode {
+    pub id: u32,
+    pub panel: Panel,
+    mhz: i32,
+}
+
+#[cfg(any(target_os = "linux", test))]
+impl OutputMode {
+    pub fn hz(self) -> Option<f64> {
+        refresh_hz(self.mhz)
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+pub fn choose_output(modes: &[OutputMode], preferred: Option<u32>) -> Option<OutputMode> {
+    modes.iter().copied().max_by_key(|mode| {
+        (
+            preferred == Some(mode.id),
+            i64::from(mode.panel.width_px) * i64::from(mode.panel.height_px),
+            mode.mhz,
+            std::cmp::Reverse(mode.id),
+        )
+    })
 }
 
 #[cfg(target_os = "linux")]
 mod linux {
     use std::collections::HashMap;
 
-    use wayland_client::backend::ObjectId;
     use wayland_client::globals::{GlobalListContents, registry_queue_init};
     use wayland_client::protocol::{wl_output, wl_registry};
     use wayland_client::{Connection, Dispatch, Proxy, QueueHandle};
 
-    use super::{Panel, refresh_hz};
+    use super::{OutputMode, Panel};
 
     const OUTPUT_VERSION: u32 = 3;
 
-    struct Outputs<F: Fn(f64), P: Fn(Panel)> {
-        current_mhz: HashMap<ObjectId, i32>,
-        sizes: HashMap<ObjectId, Panel>,
-        reported: Option<f64>,
-        reported_panel: Option<Panel>,
-        on_rate: F,
-        on_panel: P,
+    struct Output {
+        proxy: wl_output::WlOutput,
+        pending_panel: Panel,
+        pending_mhz: i32,
+        current: Option<(Panel, i32)>,
     }
 
-    impl<F: Fn(f64), P: Fn(Panel)> Outputs<F, P> {
+    struct Outputs<F: Fn(Vec<OutputMode>)> {
+        outputs: HashMap<u32, Output>,
+        reported: Vec<OutputMode>,
+        on_outputs: F,
+    }
+
+    impl<F: Fn(Vec<OutputMode>) + 'static> Outputs<F> {
+        fn bind(
+            &mut self,
+            registry: &wl_registry::WlRegistry,
+            name: u32,
+            version: u32,
+            qh: &QueueHandle<Self>,
+        ) {
+            self.outputs.entry(name).or_insert_with(|| Output {
+                proxy: registry.bind(name, version.min(OUTPUT_VERSION), qh, name),
+                pending_panel: Panel {
+                    width_px: 0,
+                    height_px: 0,
+                    width_mm: 0,
+                    height_mm: 0,
+                },
+                pending_mhz: 0,
+                current: None,
+            });
+        }
+
         fn report(&mut self) {
-            let hz = refresh_hz(self.current_mhz.values().copied());
-            if hz.is_some() && hz != self.reported {
-                self.reported = hz;
-                if let Some(hz) = hz {
-                    (self.on_rate)(hz);
-                }
-            }
-            let panel = self
-                .sizes
-                .values()
-                .filter(|p| p.width_px > 0)
-                .max_by_key(|p| p.width_px * p.height_px)
-                .copied();
-            if panel.is_some() && panel != self.reported_panel {
-                self.reported_panel = panel;
-                if let Some(panel) = panel {
-                    (self.on_panel)(panel);
-                }
+            let mut modes: Vec<_> = self
+                .outputs
+                .iter()
+                .filter_map(|(&id, output)| {
+                    output
+                        .current
+                        .map(|(panel, mhz)| OutputMode { id, panel, mhz })
+                })
+                .collect();
+            modes.sort_unstable_by_key(|mode| mode.id);
+            if modes != self.reported {
+                self.reported = modes.clone();
+                (self.on_outputs)(modes);
             }
         }
     }
 
-    impl<F: Fn(f64), P: Fn(Panel)> Dispatch<wl_registry::WlRegistry, GlobalListContents>
-        for Outputs<F, P>
+    impl<F: Fn(Vec<OutputMode>) + 'static> Dispatch<wl_registry::WlRegistry, GlobalListContents>
+        for Outputs<F>
     {
         fn event(
-            _: &mut Self,
-            _: &wl_registry::WlRegistry,
-            _: wl_registry::Event,
+            state: &mut Self,
+            registry: &wl_registry::WlRegistry,
+            event: wl_registry::Event,
             _: &GlobalListContents,
             _: &Connection,
-            _: &QueueHandle<Self>,
+            qh: &QueueHandle<Self>,
         ) {
+            match event {
+                wl_registry::Event::Global {
+                    name,
+                    interface,
+                    version,
+                } if interface == "wl_output" => {
+                    state.bind(registry, name, version, qh);
+                }
+                wl_registry::Event::GlobalRemove { name } => {
+                    if let Some(removed) = state.outputs.remove(&name) {
+                        if removed.proxy.version() >= 3 {
+                            removed.proxy.release();
+                        }
+                        state.report();
+                    }
+                }
+                _ => {}
+            }
         }
     }
 
-    impl<F: Fn(f64), P: Fn(Panel)> Dispatch<wl_output::WlOutput, ()> for Outputs<F, P> {
+    impl<F: Fn(Vec<OutputMode>) + 'static> Dispatch<wl_output::WlOutput, u32> for Outputs<F> {
         fn event(
             state: &mut Self,
             output: &wl_output::WlOutput,
             event: wl_output::Event,
-            _: &(),
+            name: &u32,
             _: &Connection,
             _: &QueueHandle<Self>,
         ) {
+            let Some(data) = state.outputs.get_mut(name) else {
+                return;
+            };
+            if data.proxy.id() != output.id() {
+                return;
+            }
+            let done = matches!(event, wl_output::Event::Done) || output.version() < 2;
             match event {
                 wl_output::Event::Geometry {
                     physical_width,
                     physical_height,
                     ..
                 } => {
-                    let panel = state.sizes.entry(output.id()).or_insert(Panel {
-                        width_px: 0,
-                        height_px: 0,
-                        width_mm: 0,
-                        height_mm: 0,
-                    });
-                    panel.width_mm = physical_width;
-                    panel.height_mm = physical_height;
+                    data.pending_panel.width_mm = physical_width;
+                    data.pending_panel.height_mm = physical_height;
                 }
                 wl_output::Event::Mode {
                     flags,
@@ -133,38 +184,29 @@ mod linux {
                         .into_result()
                         .is_ok_and(|f| f.contains(wl_output::Mode::Current));
                     if current {
-                        state.current_mhz.insert(output.id(), refresh);
-                        let panel = state.sizes.entry(output.id()).or_insert(Panel {
-                            width_px: 0,
-                            height_px: 0,
-                            width_mm: 0,
-                            height_mm: 0,
-                        });
-                        panel.width_px = width;
-                        panel.height_px = height;
+                        data.pending_mhz = refresh;
+                        data.pending_panel.width_px = width;
+                        data.pending_panel.height_px = height;
                     }
                 }
-                wl_output::Event::Done => state.report(),
                 _ => {}
+            }
+            if done && data.pending_panel.width_px > 0 && data.pending_panel.height_px > 0 {
+                data.current = Some((data.pending_panel, data.pending_mhz));
+                state.report();
             }
         }
     }
 
-    pub fn run<F: Fn(f64) + Send + 'static, P: Fn(Panel) + Send + 'static>(
-        on_rate: F,
-        on_panel: P,
-    ) -> Result<(), String> {
+    pub fn run<F: Fn(Vec<OutputMode>) + Send + 'static>(on_outputs: F) -> Result<(), String> {
         let conn = Connection::connect_to_env().map_err(|e| e.to_string())?;
         let (globals, mut queue) =
-            registry_queue_init::<Outputs<F, P>>(&conn).map_err(|e| e.to_string())?;
+            registry_queue_init::<Outputs<F>>(&conn).map_err(|e| e.to_string())?;
         let qh = queue.handle();
         let mut state = Outputs {
-            current_mhz: HashMap::new(),
-            sizes: HashMap::new(),
-            reported: None,
-            reported_panel: None,
-            on_rate,
-            on_panel,
+            outputs: HashMap::new(),
+            reported: Vec::new(),
+            on_outputs,
         };
         let wanted: Vec<(u32, u32)> = globals.contents().with_list(|list| {
             list.iter()
@@ -172,20 +214,11 @@ mod linux {
                 .map(|g| (g.name, g.version))
                 .collect()
         });
-        let outputs: Vec<wl_output::WlOutput> = wanted
-            .into_iter()
-            .map(|(name, version)| {
-                globals.registry().bind::<wl_output::WlOutput, _, _>(
-                    name,
-                    version.min(OUTPUT_VERSION),
-                    &qh,
-                    (),
-                )
-            })
-            .collect();
+        for (name, version) in wanted {
+            state.bind(globals.registry(), name, version, &qh);
+        }
         queue.roundtrip(&mut state).map_err(|e| e.to_string())?;
         while queue.blocking_dispatch(&mut state).is_ok() {}
-        drop(outputs);
         Ok(())
     }
 }
@@ -196,16 +229,40 @@ mod tests {
 
     #[test]
     fn converts_millihertz() {
-        assert_eq!(refresh_hz([60020]), Some(60.02));
-        assert_eq!(refresh_hz([143981]), Some(143.981));
+        assert_eq!(refresh_hz(60020), Some(60.02));
+        assert_eq!(refresh_hz(143981), Some(143.981));
     }
 
     #[test]
-    fn ignores_unknown_rates_and_picks_the_fastest_output() {
-        assert_eq!(refresh_hz([0]), None);
-        assert_eq!(refresh_hz([]), None);
-        assert_eq!(refresh_hz([-1, 59940]), Some(59.94));
-        assert_eq!(refresh_hz([60000, 144000]), Some(144.0));
+    fn ignores_unknown_rates() {
+        assert_eq!(refresh_hz(0), None);
+        assert_eq!(refresh_hz(-1), None);
+    }
+
+    #[test]
+    fn size_and_refresh_come_from_the_same_output() {
+        let panel = |size| Panel {
+            width_px: size,
+            height_px: size,
+            width_mm: 0,
+            height_mm: 0,
+        };
+        let modes = [
+            OutputMode {
+                id: 1,
+                panel: panel(1000),
+                mhz: 144_000,
+            },
+            OutputMode {
+                id: 2,
+                panel: panel(2000),
+                mhz: 60_000,
+            },
+        ];
+        let active = choose_output(&modes, Some(1)).unwrap();
+        assert_eq!((active.panel.width_px, active.hz()), (1000, Some(144.0)));
+        let fallback = choose_output(&modes, None).unwrap();
+        assert_eq!((fallback.panel.width_px, fallback.hz()), (2000, Some(60.0)));
     }
 }
 
@@ -221,12 +278,11 @@ mod compositor_tests {
             return;
         }
         let (tx, rx) = mpsc::channel();
-        super::watch_wayland(
-            move |hz| {
+        super::watch_wayland(move |outputs| {
+            if let Some(hz) = super::choose_output(&outputs, None).and_then(|mode| mode.hz()) {
                 let _ = tx.send(hz);
-            },
-            |_| {},
-        );
+            }
+        });
         let hz = rx
             .recv_timeout(Duration::from_secs(5))
             .expect("the compositor reported no refresh rate");

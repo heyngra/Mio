@@ -63,6 +63,9 @@ component ShareField inherits Rectangle {
             background: Theme.accent;
         }
         TouchArea {
+            accessible-role: text-input;
+            accessible-label: root.label;
+            accessible-value: root.secret ? "" : root.text;
             clicked => {
                 root.tapped();
             }
@@ -97,9 +100,10 @@ export component NetworkShareModal inherits Rectangle {
     callback connect();
     callback trusted();
 
-    private property <length> pad: 32.8px;
+    private property <bool> compact: root.height < 580px;
+    private property <length> pad: root.compact ? 16px : 32.8px;
     private property <length> row-step: 97.6px;
-    private property <length> rows-y: 87.2px;
+    private property <length> rows-y: root.compact ? 60px : 87.2px;
     private property <length> proto-step: 64px;
     private property <bool> login: root.protocol != 2;
     private property <bool> keyed: root.protocol == 0;
@@ -110,8 +114,9 @@ export component NetworkShareModal inherits Rectangle {
     private property <length> buttons-y: root.trust ? 198.8px : root.error != "" ? root.error-y + 24px + 28px : root.chips-y + 40px + 28px;
     private property <length> card-h: root.buttons-y + 52px + root.pad;
     private property <bool> above: root.osk && !root.trust;
-    private property <length> shown-h: root.above ? min(root.card-h, root.height - Theme.osk-h - 32px) : root.card-h;
-    private property <length> body-h: root.shown-h - (root.card-h - root.buttons-y + 28px) - root.rows-y;
+    private property <length> shown-h: min(root.card-h, root.height - (root.above ? Theme.osk-h : 0px) - (root.compact ? 16px : 32px));
+    private property <bool> has-footer: !root.above || root.shown-h >= 240px;
+    private property <length> body-h: max(0px, root.shown-h - root.rows-y - (root.has-footer ? 52px + root.pad + (root.compact ? 12px : 28px) : 8px));
     private property <length> focus-top: root.focused == 0 ? 0px : root.focused <= 2 ? root.proto-step : root.focused <= 4 ? root.user-y : root.focused == 5 ? root.folder-y : root.chips-y - root.rows-y;
     private property <length> focus-h: root.focused == 0 ? 40px : root.focused <= 5 ? 81.6px : 44px;
     private property <image> no-icon;
@@ -149,8 +154,8 @@ export component NetworkShareModal inherits Rectangle {
     }
     DialogCard {
         x: (parent.width - self.width) / 2;
-        y: root.above ? min((root.height - root.shown-h) / 2, root.height - Theme.osk-h - 16px - root.shown-h) : (root.height - root.card-h) / 2;
-        width: 720px;
+        y: (root.height - (root.above ? Theme.osk-h : 0px) - root.shown-h) / 2;
+        width: min(720px, parent.width - 32px);
         height: root.shown-h;
         TouchArea { }
         Text {
@@ -355,7 +360,7 @@ export component NetworkShareModal inherits Rectangle {
                 }
             }
         }
-        HorizontalLayout {
+        if root.has-footer: HorizontalLayout {
             x: root.pad;
             y: root.shown-h - 52px - root.pad;
             width: parent.width - 2 * root.pad;
