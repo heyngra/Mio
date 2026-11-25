@@ -63,4 +63,8 @@ jobs:
           until [ -f /tmp/libmpv.done ]; do sleep 1; done
           cat /tmp/libmpv.log
           exit "$(cat /tmp/libmpv.done)"
-      - run: cargo nextest run $TESTS --no-fail-fast
+      - name: Generate a playback fixture
+        run: |
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg
+          ffmpeg -v error -f lavfi -i testsrc2=size=320x180:rate=15 -t 36 -c:v libx264 -preset ultrafast "$RUNNER_TEMP/mio-test.mp4"
+      - run: MIO_TEST_VIDEO="$RUNNER_TEMP/mio-test.mp4" cargo nextest run $TESTS --no-fail-fast

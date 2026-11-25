@@ -48,8 +48,13 @@ fn main() {
     if let Some(out) = out {
         let weak = ui.as_weak();
         Timer::single_shot(Duration::from_millis(600), move || {
-            if let Some(ui) = weak.upgrade() {
-                capture(&ui, &out);
+            let result = weak
+                .upgrade()
+                .ok_or_else(|| "the preview window closed before capture".to_owned())
+                .and_then(|ui| capture(&ui, &out));
+            if let Err(e) = result {
+                eprintln!("preview: cannot write {}: {e}", out.display());
+                std::process::exit(1);
             }
             let _ = slint::quit_event_loop();
         });
@@ -64,11 +69,12 @@ fn main() {
 fn parse_spec(spec: &str) -> Option<(u32, u32, f32)> {
     let (size, scale) = spec.split_once('@')?;
     let (width, height) = size.split_once('x')?;
-    Some((
+    let (width, height, scale) = (
         width.parse().ok()?,
         height.parse().ok()?,
-        scale.parse().ok()?,
-    ))
+        scale.parse::<f32>().ok()?,
+    );
+    (width > 0 && height > 0 && scale.is_finite() && scale > 0.0).then_some((width, height, scale))
 }
 
 fn fit(ui: &ComponentInstance, width: u32, height: u32, scale: f32) {
@@ -79,17 +85,12 @@ fn fit(ui: &ComponentInstance, width: u32, height: u32, scale: f32) {
     window.set_size(PhysicalSize::new(width, height));
 }
 
-fn capture(ui: &ComponentInstance, out: &Path) {
-    match ui.window().take_snapshot() {
-        Ok(buffer) => {
-            let (w, h) = (buffer.width(), buffer.height());
-            match mio_ui::write_png(out, w, h, buffer.as_bytes()) {
-                Ok(()) => println!("preview: {} ({w}x{h})", out.display()),
-                Err(e) => eprintln!("preview: cannot write {}: {e}", out.display()),
-            }
-        }
-        Err(e) => eprintln!("preview: {e}"),
-    }
+fn capture(ui: &ComponentInstance, out: &Path) -> Result<(), String> {
+    let buffer = ui.window().take_snapshot().map_err(|e| e.to_string())?;
+    let (w, h) = (buffer.width(), buffer.height());
+    mio_ui::write_png(out, w, h, buffer.as_bytes()).map_err(|e| e.to_string())?;
+    println!("preview: {} ({w}x{h})", out.display());
+    Ok(())
 }
 
 fn spin_on<F: std::future::Future>(f: F) -> F::Output {

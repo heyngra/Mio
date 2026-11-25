@@ -190,6 +190,7 @@ def type_keys(text):
 
 def run_script(script, qmp_sock, serial, tmp):
     hosts = []
+    rc = 0
     for step in (s.strip() for s in script.split(";")):
         if not step:
             continue
@@ -199,7 +200,10 @@ def run_script(script, qmp_sock, serial, tmp):
             hosts.append(subprocess.Popen(rest, shell=True, cwd=REPO))
         elif verb == "wait-host":
             for h in hosts:
-                h.wait()
+                status = h.wait()
+                if status:
+                    print(f"[vm] host command failed ({status}): {h.args}")
+                    rc = rc or 1
             hosts.clear()
         elif verb == "sleep":
             time.sleep(float(rest))
@@ -245,6 +249,7 @@ def run_script(script, qmp_sock, serial, tmp):
             print(out or "")
         else:
             raise SystemExit(f"unknown script step: {step}")
+    return rc
 
 
 def main():
@@ -415,7 +420,7 @@ def main():
             time.sleep(2)
 
         if args.script:
-            run_script(args.script, qmp_sock, serial, tmp)
+            rc |= run_script(args.script, qmp_sock, serial, tmp)
 
         for command in args.commands:
             print(f"$ {command}")

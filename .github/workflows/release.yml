@@ -40,7 +40,9 @@ jobs:
         password: ${{ secrets.GITHUB_TOKEN }}
       options: --privileged
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - id: version
         run: |
@@ -79,7 +81,7 @@ jobs:
           ls -lh
 
       - if: ${{ !env.ACT }}
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
         with:
           files: |
             release/*.img.xz
@@ -101,10 +103,13 @@ jobs:
     timeout-minutes: 15
     environment: release
     permissions:
-      actions: read
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: crates/update/keys/ci-release.hex
+          sparse-checkout-cone-mode: false
 
       - name: Require an approval rule on the release environment
         if: ${{ !env.ACT }}

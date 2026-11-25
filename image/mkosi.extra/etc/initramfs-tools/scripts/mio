@@ -139,8 +139,8 @@ mio_sum()
 mio_verify()
 {
 	if ! mio_trailer "$dev" "$want"; then
-		mio_say "no checksum trailer after the root image, not verifying it"
-		return 0
+		mio_say "no checksum trailer after the root image"
+		return 1
 	fi
 	mio_message check
 	v_sum=$(mio_sum "$1" "$t_size" "$2" 100)
@@ -365,7 +365,7 @@ mountroot()
 		else
 			mio_say "WARNING: could not use the RAM copy ($copied of $want bytes): running from the stick, do not remove it"
 			mio_diagnose "$dev" "$bytes" "$want"
-			[ "$mio_checked" = 1 ] && mio_fatal damaged "mio: the root image on the stick is damaged"
+			[ "$mio_checked" != 0 ] && mio_fatal damaged "mio: the root image on the stick is damaged"
 			mode=usb
 			why=copy
 			rm -f "$src"
@@ -374,9 +374,9 @@ mountroot()
 	fi
 	if [ "$mode" = usb ]; then
 		mio_message stick
-		if [ "$nocopy" = 0 ] && [ -z "$mio_checked" ]; then
+		if [ -z "$mio_checked" ]; then
 			want=$((((bytes + 1048575) / 1048576) * 1048576))
-			mio_verify "$dev" 0 stick || mio_fatal damaged "mio: the root image on the stick is damaged"
+			mio_verify "$dev" 0 stick || mio_broken "mio: the root image on the stick is damaged"
 		fi
 		mount -t squashfs -o ro "$dev" "$work/ro" || mio_broken "mio: cannot mount the root image from $dev"
 	fi

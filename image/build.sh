@@ -151,6 +151,11 @@ fi
 grep -q '^root:x:' "$ROOT/etc/passwd" && grep -q '^root:!\*:' "$ROOT/etc/shadow"     || { echo "could not lock the root password" >&2; exit 1; }
 grep -q '^mio:' "$ROOT/etc/passwd" || { echo "the image has no mio user" >&2; exit 1; }
 chmod 644 "$ROOT"/etc/systemd/system/mio-*.service "$ROOT"/etc/udev/rules.d/70-mio-*.rules
+while IFS= read -r -d '' file; do
+    installed="$ROOT/${file#"$HERE/mkosi.extra/"}"
+    chown root:root "$installed"
+    chmod go-w "$installed"
+done < <(find "$HERE/mkosi.extra" -mindepth 1 \( -type f -o -type d \) -print0)
 
 KERNEL="$(ls "$ROOT"/boot/vmlinuz-* | sort -V | tail -n1)"
 INITRD="$ROOT/boot/initrd.img-${KERNEL##*/vmlinuz-}"

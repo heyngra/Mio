@@ -21,6 +21,7 @@ fn new_player(wakes: Arc<AtomicUsize>) -> Option<Player> {
     match Player::new_headless(config(), wake) {
         Ok(p) => Some(p),
         Err(e) if e.to_string().contains("could not load libmpv") => {
+            assert!(std::env::var_os("MIO_TEST_VIDEO").is_none(), "{e}");
             eprintln!("skipping: {e}");
             None
         }
@@ -29,6 +30,10 @@ fn new_player(wakes: Arc<AtomicUsize>) -> Option<Player> {
 }
 
 fn clip() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("MIO_TEST_VIDEO").map(PathBuf::from) {
+        assert!(path.is_file(), "missing test video: {}", path.display());
+        return Some(path);
+    }
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.local/media/bbb_1080_h264.mp4");
     if path.exists() {
         Some(path)

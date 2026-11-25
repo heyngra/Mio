@@ -3,9 +3,9 @@ expect up screen=Home !modal
 tap Settings
 until screen=Settings
 tap "Input & gamepad"
-until "text:Bluetooth controllers" "text:Pair a controller" "text:No Bluetooth adapter" text:GAMEPADS
-tap "Pair a controller"
-expect screen=Settings !modal "text:No Bluetooth adapter" "!text:Searching for controllers"
+until "text:Bluetooth input" "text:Pair a device" "text:No Bluetooth adapter" text:GAMEPADS
+tap "Pair a device"
+expect screen=Settings !modal "text:No Bluetooth adapter" "!text:Searching for devices"
 idle --secs 5
 key esc
 key esc

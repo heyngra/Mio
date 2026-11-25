@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import json
 import os
 import re
 import shutil
@@ -76,6 +77,8 @@ def run_trial(image, kind, secure, cpus, timeout):
     tmp = tempfile.mkdtemp(prefix="mio-trial-")
     serial_log = os.path.join(tmp, "serial.log")
     disk = make_trial_copy(image, tmp, good=(kind == "good"))
+    partitions = json.loads(subprocess.check_output(["sfdisk", "--json", disk]))["partitiontable"]["partitions"]
+    trial_root = next(part["uuid"].lower() for part in partitions if part.get("name") == "root-b")
     vars_copy = os.path.join(tmp, "vars.fd")
     if secure:
         code, machine = f"{OVMF_DIR}/OVMF_CODE_4M.secboot.fd", "q35,smm=on"
@@ -83,7 +86,7 @@ def run_trial(image, kind, secure, cpus, timeout):
     else:
         code, machine = f"{OVMF_DIR}/OVMF_CODE_4M.fd", "q35"
         shutil.copy(f"{OVMF_DIR}/OVMF_VARS_4M.fd", vars_copy)
-    accel = pick_accel("test")
+    accel = "tcg" if secure else pick_accel("test")
     cmd = [
         "qemu-system-x86_64", "-machine", f"{machine},accel={accel}",
         "-cpu", "host" if accel == "kvm" else "max", "-smp", str(cpus), "-m", "3G",
@@ -93,6 +96,8 @@ def run_trial(image, kind, secure, cpus, timeout):
         "-drive", f"if=none,id=stick,format=raw,file={disk}",
         "-device", "usb-storage,bus=xhci.0,drive=stick,id=stickdev,bootindex=0",
         "-nic", "none", "-display", "none", "-serial", f"file:{serial_log}",
+        "-device", "virtio-gpu-pci,xres=1920,yres=1080",
+        "-audiodev", "none,id=snd0", "-device", "intel-hda", "-device", "hda-duplex,audiodev=snd0",
     ]
     if secure:
         cmd[1:1] = ["-global", "driver=cfi.pflash01,property=secure,value=on"]
@@ -107,7 +112,7 @@ def run_trial(image, kind, secure, cpus, timeout):
                     text = f.read()
             except FileNotFoundError:
                 continue
-            if re.search(r"Kernel command line: .*\n" if secure else r"MIO: SECUREBOOT .*\n", text):
+            if re.search(r"MIO: PLAYER_VERDICT .*\n" if secure else r"MIO: SECUREBOOT .*\n", text):
                 break
     finally:
         if qemu.poll() is None:
@@ -128,8 +133,9 @@ def run_trial(image, kind, secure, cpus, timeout):
         cmdline = (re.search(r"Kernel command line: (.*)", text) or [None, ""])[1].strip()
         check("firmware booted shim and GRUB with Secure Boot on", "UEFI Secure Boot is enabled" in text)
         check("GRUB booted slot b's kernel", f"/k/{env.get('b_k')}/vmlinuz" in cmdline and "mio.slot=b" in cmdline.split(), cmdline)
-        check("GRUB counted the try down (save_env)", env.get("tries") == "2", f"tries={env.get('tries')}")
-        print("[trial] info  stops at the kernel: SMM under nested KVM in WSL crashes the guest kernel")
+        check("the tested slot was kept", env.get("trial") == "" and env.get("a_root", "").lower() == trial_root)
+        check("booted to userspace with Secure Boot enabled", "MIO: BOOT_OK" in text and "enabled" in sb.lower(), sb)
+        check("Mio player self-test passed", bool(re.search(r"MIO: PLAYER_VERDICT .*selftest PASS", text)))
     else:
         check("booted to userspace", "MIO: BOOT_OK" in text)
         check("secure boot off", "enabled" not in sb.lower(), sb)
