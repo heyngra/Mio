@@ -402,6 +402,41 @@ fn device_size(f: &mut File) -> Result<u64> {
     Ok(size)
 }
 
+fn delta_source_size(source: &mut File) -> Result<u64> {
+    let size = device_size(source)?;
+    let mut header = [0u8; 96];
+    if size < header.len() as u64 {
+        return Ok(size);
+    }
+    source.read_exact(&mut header)?;
+    if &header[..4] != b"hsqs" {
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::fs::FileTypeExt;
+            if source.metadata()?.file_type().is_block_device() {
+                bail!("the running slot does not contain a squashfs image");
+            }
+        }
+        return Ok(size);
+    }
+    let used = u64::from_le_bytes(header[40..48].try_into().unwrap());
+    let aligned = used
+        .div_ceil(MIB as u64)
+        .checked_mul(MIB as u64)
+        .filter(|&aligned| used >= header.len() as u64 && aligned <= size)
+        .context("invalid squashfs extent in the running slot")?;
+    source.seek(SeekFrom::Start(aligned))?;
+    let mut marker = [0u8; 128];
+    let trailer = source.read(&mut marker)?;
+    let marker = &marker[..trailer];
+    if marker.starts_with(b"mio-root-sha256 ")
+        && let Some(end) = marker.iter().position(|&byte| byte == b'\n')
+    {
+        return Ok(aligned + end as u64 + 1);
+    }
+    Ok(aligned)
+}
+
 #[cfg(target_os = "linux")]
 fn drop_cache(f: &File) {
     use std::os::fd::AsRawFd;
@@ -649,7 +684,8 @@ fn install_root_delta(
     }
     let mut old =
         File::open(source).with_context(|| format!("cannot open {}", source.display()))?;
-    let old_size = device_size(&mut old)?;
+    let old_size = delta_source_size(&mut old)?;
+    old.seek(SeekFrom::Start(0))?;
     let have = chunks::index(&mut old, old_size)?;
     let (mut dev, room) = open_slot(root_b, want)?;
     dev.write_all(&vec![0u8; MIB.min(room as usize)])?;
@@ -855,9 +891,13 @@ pub fn arm_in_place(
         bail!("the new kernel on the ESP is missing or changed");
     }
     let want = &manifest.root;
-    let mut from =
-        File::open(staged).with_context(|| format!("cannot open {}", staged.display()))?;
+    let mut from = OpenOptions::new()
+        .read(true)
+        .write(cfg!(windows))
+        .open(staged)
+        .with_context(|| format!("cannot open {}", staged.display()))?;
     from.sync_all().context("cannot save the staged update")?;
+    #[cfg(unix)]
     if let Some(dir) = staged.parent() {
         File::open(dir)?.sync_all()?;
     }
@@ -1478,7 +1518,7 @@ pub fn forget_failed_trial() -> Result<()> {
 pub const BACKUP: &str = "mio-before-update";
 
 fn unchanged(src: &fs::Metadata, dst: &Path) -> bool {
-    fs::metadata(dst).is_ok_and(|d| {
+    fs::symlink_metadata(dst).is_ok_and(|d| {
         d.is_file()
             && d.len() == src.len()
             && d.modified().ok().is_some()
@@ -1494,75 +1534,57 @@ fn remove_any(path: &Path) -> std::io::Result<()> {
     }
 }
 
-const NOT_BACKED_UP: &[&str] = &["dev-snapshots"];
+const NOT_BACKED_UP: &[&str] = &["dev-snapshots", "credentials", ".complete"];
+static BACKUPS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+const BACKUP_DONE: &str = "mio-before-update.done";
+const BACKUP_STAGE: &str = "mio-before-update.tmp";
+#[cfg(not(target_os = "linux"))]
+const BACKUP_PREVIOUS: &str = "mio-before-update.previous";
 
+#[cfg(all(test, target_os = "linux"))]
 fn copy_no_follow(from: &Path, to: &Path) -> Result<()> {
-    let mut options = OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW);
-    }
-    let mut source = options.open(from)?;
-    if !source.metadata()?.is_file() {
-        bail!("{} is not a plain file", from.display());
-    }
-    let mut out = File::create(to)?;
+    let mut source = mio_helper::tree::open_file(from)?;
+    let mut out = OpenOptions::new().write(true).create_new(true).open(to)?;
     std::io::copy(&mut source, &mut out)?;
     Ok(())
 }
 
-fn sync_tree(from: &Path, to: &Path, skip: &[&str]) -> Result<()> {
-    if fs::symlink_metadata(to).is_ok_and(|m| !m.is_dir()) {
-        fs::remove_file(to)?;
-    }
-    fs::create_dir_all(to)?;
-    let mut seen = std::collections::HashSet::new();
-    for entry in fs::read_dir(from)? {
+fn sync_tree(
+    from: &mio_helper::tree::Dir,
+    to: &Path,
+    previous: Option<&mio_helper::tree::Dir>,
+    skip: &[&str],
+) -> Result<()> {
+    for entry in fs::read_dir(from.path())? {
         let entry = entry?;
         let name = entry.file_name();
         if skip.iter().any(|s| name == *s) {
             continue;
         }
         let dst = to.join(&name);
+        let old = previous.map(|dir| dir.path().join(&name));
         let kind = entry.file_type()?;
         if kind.is_dir() {
-            seen.insert(name);
-            if fs::symlink_metadata(entry.path()).is_ok_and(|m| m.is_dir()) {
-                sync_tree(&entry.path(), &dst, &[])?;
-            }
+            let source = mio_helper::tree::Dir::open(&entry.path())?;
+            let old = old.and_then(|path| mio_helper::tree::Dir::open(&path).ok());
+            fs::create_dir(&dst)?;
+            sync_tree(&source, &dst, old.as_ref(), &[])?;
         } else if kind.is_file() {
-            seen.insert(name.clone());
-            let meta = entry.metadata()?;
-            if unchanged(&meta, &dst) {
+            let mut source = mio_helper::tree::open_file(&entry.path())?;
+            let meta = source.metadata()?;
+            if old.is_some_and(|p| unchanged(&meta, &p) && fs::hard_link(p, &dst).is_ok()) {
                 continue;
             }
-            let mut part_name = std::ffi::OsString::from(".");
-            part_name.push(&name);
-            part_name.push(".part");
-            let part = to.join(part_name);
-            copy_no_follow(&entry.path(), &part)
-                .with_context(|| format!("cannot copy {}", entry.path().display()))?;
-            let f = OpenOptions::new().write(true).open(&part)?;
+            let mut f = OpenOptions::new().write(true).create_new(true).open(&dst)?;
+            std::io::copy(&mut source, &mut f)
+                .with_context(|| format!("cannot back up {}", name.to_string_lossy()))?;
             if let Ok(t) = meta.modified() {
                 f.set_modified(t)?;
             }
             f.sync_all()?;
-            drop(f);
-            if fs::symlink_metadata(&dst).is_ok_and(|m| m.is_dir()) {
-                fs::remove_dir_all(&dst)?;
-            }
-            fs::rename(&part, &dst)?;
         }
     }
-    for entry in fs::read_dir(to)? {
-        let entry = entry?;
-        if !seen.contains(&entry.file_name()) {
-            remove_any(&entry.path())?;
-        }
-    }
-    sync_dir(to);
+    mio_helper::tree::sync_dir(to)?;
     Ok(())
 }
 
@@ -1578,10 +1600,16 @@ pub fn drop_backup(mount: &Path) {
 }
 
 fn drop_backup_here(mount: &Path) {
-    let _ = fs::remove_dir_all(mount.join(BACKUP));
-    let _ = fs::remove_dir_all(mount.join(format!("{BACKUP}.tmp")));
-    let _ = fs::remove_file(mount.join(format!("{BACKUP}.done")));
-    sync_dir(mount);
+    let _lock = BACKUPS.lock().unwrap();
+    let Ok(mount) = mio_helper::tree::Dir::open(mount) else {
+        return;
+    };
+    for name in [BACKUP, BACKUP_STAGE, BACKUP_DONE] {
+        let _ = remove_any(&mount.path().join(name));
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = remove_any(&mount.path().join(BACKUP_PREVIOUS));
+    let _ = mount.sync();
 }
 
 pub fn is_out_of_space(error: &anyhow::Error) -> bool {
@@ -1601,26 +1629,191 @@ pub fn backup_data(mount: &Path) -> Result<()> {
 }
 
 fn backup_data_here(mount: &Path) -> Result<()> {
-    let from = mount.join("mio");
-    if !from.is_dir() {
-        return Ok(());
+    backup_data_with(mount, |from, stage, previous| {
+        sync_tree(from, stage, previous, NOT_BACKED_UP)
+    })
+}
+
+fn backup_data_with(
+    mount: &Path,
+    write_backup: impl FnOnce(
+        &mio_helper::tree::Dir,
+        &Path,
+        Option<&mio_helper::tree::Dir>,
+    ) -> Result<()>,
+) -> Result<()> {
+    let _lock = BACKUPS.lock().unwrap();
+    let mount = mio_helper::tree::Dir::open(mount)?;
+    let from = match mio_helper::tree::Dir::open(&mount.path().join("mio")) {
+        Ok(dir) => dir,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
+    let to = mount.path().join(BACKUP);
+    let stage = mount.path().join(BACKUP_STAGE);
+    let done = mount.path().join(BACKUP_DONE);
+    #[cfg(not(target_os = "linux"))]
+    let old = mount.path().join(BACKUP_PREVIOUS);
+    #[cfg(not(target_os = "linux"))]
+    if old.exists() && !to.exists() {
+        fs::rename(&old, &to)?;
     }
-    let to = mount.join(BACKUP);
-    let done = mount.join(format!("{BACKUP}.done"));
-    let _ = fs::remove_dir_all(mount.join(format!("{BACKUP}.tmp")));
-    let _ = fs::remove_file(&done);
-    sync_dir(mount);
-    sync_tree(&from, &to, NOT_BACKED_UP).context("cannot back up the saved data")?;
-    File::create(&done)?.sync_all()?;
-    sync_dir(mount);
-    Ok(())
+    match remove_any(&stage) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    let previous = match mio_helper::tree::Dir::open(&to) {
+        Ok(dir) => Some(dir),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e.into()),
+    };
+    let reusable = previous
+        .as_ref()
+        .filter(|p| p.path().join(".complete").is_file() || done.is_file());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        fs::DirBuilder::new().mode(0o700).create(&stage)?;
+    }
+    #[cfg(not(unix))]
+    fs::create_dir(&stage)?;
+    let mut switched = false;
+    let result = (|| -> Result<()> {
+        write_backup(&from, &stage, reusable).context("cannot back up the saved data")?;
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(stage.join(".complete"))?
+            .sync_all()?;
+        mio_helper::tree::sync_dir(&stage)?;
+        if previous.is_none() {
+            fs::rename(&stage, &to)?;
+        } else {
+            #[cfg(target_os = "linux")]
+            mio_helper::tree::exchange(&stage, &to)?;
+            #[cfg(not(target_os = "linux"))]
+            {
+                if old.exists() {
+                    remove_any(&old)?;
+                }
+                fs::rename(&to, &old)?;
+                if let Err(e) = fs::rename(&stage, &to) {
+                    fs::rename(&old, &to)
+                        .context("cannot put back the previous saved-data backup")?;
+                    return Err(e.into());
+                }
+                let _ = remove_any(&old);
+            }
+        }
+        switched = true;
+        mount.sync()?;
+        if !done.exists() {
+            let _ = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&done)
+                .and_then(|f| f.sync_all());
+        }
+        Ok(())
+    })();
+    if result.is_ok() || !switched {
+        let _ = remove_any(&stage);
+        let _ = mount.sync();
+    }
+    result
+}
+
+#[cfg(target_os = "linux")]
+fn backup_shortfall(mount: &Path) -> Result<u64> {
+    fn bytes(
+        from: &mio_helper::tree::Dir,
+        old: Option<&mio_helper::tree::Dir>,
+        skip: &[&str],
+    ) -> Result<u64> {
+        let mut total = 4096u64;
+        for entry in fs::read_dir(from.path())? {
+            let entry = entry?;
+            let name = entry.file_name();
+            if skip.iter().any(|s| name == *s) {
+                continue;
+            }
+            let previous = old.map(|dir| dir.path().join(&name));
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                let child = mio_helper::tree::Dir::open(&entry.path())?;
+                let previous = previous.and_then(|p| mio_helper::tree::Dir::open(&p).ok());
+                total = total.saturating_add(bytes(&child, previous.as_ref(), &[])?);
+            } else if kind.is_file() {
+                let meta = mio_helper::tree::open_file(&entry.path())?.metadata()?;
+                let file_bytes = if previous.is_some_and(|p| unchanged(&meta, &p)) {
+                    4096
+                } else {
+                    meta.len().saturating_add(4096)
+                };
+                total = total.saturating_add(file_bytes);
+            }
+        }
+        Ok(total)
+    }
+    let mount = mio_helper::tree::Dir::open(mount)?;
+    let data = mio_helper::tree::Dir::open(&mount.path().join("mio"))?;
+    let previous = mio_helper::tree::Dir::open(&mount.path().join(BACKUP))
+        .ok()
+        .filter(|dir| {
+            dir.path().join(".complete").is_file() || mount.path().join(BACKUP_DONE).is_file()
+        });
+    let need = bytes(&data, previous.as_ref(), NOT_BACKED_UP)?.saturating_add(8 << 20);
+    let available = stick::data_free().context("cannot read the free space on the stick")?;
+    Ok(need.saturating_sub(available).max(8 << 20))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[cfg(unix)]
+    #[test]
+    fn delta_scan_ignores_slack_after_squashfs_trailer() {
+        let mut slot = tempfile::tempfile().unwrap();
+        let mut header = [0u8; 96];
+        header[..4].copy_from_slice(b"hsqs");
+        header[40..48].copy_from_slice(&1234u64.to_le_bytes());
+        slot.write_all(&header).unwrap();
+        slot.set_len(40 * MIB as u64).unwrap();
+        slot.seek(SeekFrom::Start(MIB as u64)).unwrap();
+        let trailer = b"mio-root-sha256 digest 1234\n";
+        slot.write_all(trailer).unwrap();
+        assert_eq!(
+            delta_source_size(&mut slot).unwrap(),
+            (MIB + trailer.len()) as u64
+        );
+    }
+
+    #[test]
+    fn disk_full_mid_copy_keeps_the_completed_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let live = dir.path().join("mio");
+        fs::create_dir(&live).unwrap();
+        fs::write(live.join("history"), b"first generation").unwrap();
+        backup_data_here(dir.path()).unwrap();
+        let previous = dir.path().join(BACKUP);
+        fs::write(live.join("history"), b"new generation").unwrap();
+        let err = backup_data_with(dir.path(), |_, stage, _| {
+            fs::write(stage.join("history"), b"partial")?;
+            Err(std::io::Error::from(std::io::ErrorKind::StorageFull).into())
+        })
+        .unwrap_err();
+        assert!(is_out_of_space(&err));
+        assert_eq!(
+            fs::read(previous.join("history")).unwrap(),
+            b"first generation"
+        );
+        assert!(previous.join(".complete").is_file());
+        assert!(dir.path().join(BACKUP_DONE).is_file());
+        assert!(!dir.path().join(BACKUP_STAGE).exists());
+    }
+
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_backup_copy_does_not_follow_a_swapped_in_link() {
         let dir = std::env::temp_dir().join(format!("mio-nofollow-{}", std::process::id()));
@@ -1633,6 +1826,26 @@ mod tests {
         copy_no_follow(&dir.join("plain"), &dir.join("out")).unwrap();
         assert_eq!(fs::read(dir.join("out")).unwrap(), b"saved");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_pinned_backup_directory_stays_on_the_original_tree() {
+        let dir = tempfile::tempdir().unwrap();
+        let live = dir.path().join("mio");
+        let renamed = dir.path().join("old");
+        let outside = dir.path().join("outside");
+        let stage = dir.path().join("stage");
+        for path in [&live, &outside, &stage] {
+            fs::create_dir(path).unwrap();
+        }
+        fs::write(live.join("saved"), b"profile").unwrap();
+        fs::write(outside.join("saved"), b"elsewhere").unwrap();
+        let pinned = mio_helper::tree::Dir::open(&live).unwrap();
+        fs::rename(&live, &renamed).unwrap();
+        std::os::unix::fs::symlink(&outside, &live).unwrap();
+        sync_tree(&pinned, &stage, None, NOT_BACKED_UP).unwrap();
+        assert_eq!(fs::read(stage.join("saved")).unwrap(), b"profile");
     }
 
     #[test]

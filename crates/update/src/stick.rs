@@ -1,5 +1,5 @@
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::io::{Seek, Write};
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -53,7 +53,7 @@ pub fn updatable() -> bool {
     has_slot_b() || (by_label("root-a").is_some() && booted_into_ram())
 }
 
-fn data_free() -> Option<u64> {
+pub(crate) fn data_free() -> Option<u64> {
     use std::os::unix::ffi::OsStrExt;
     let path = std::ffi::CString::new(Path::new(DATA).as_os_str().as_bytes()).ok()?;
     let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
@@ -280,7 +280,8 @@ impl Stick {
         Ok(())
     }
 
-    fn grow_data(&self, more: u64) -> Result<()> {
+    pub(crate) fn grow_data(&self, more: u64) -> Result<()> {
+        use std::os::unix::fs::MetadataExt;
         let mut f = OpenOptions::new().read(true).write(true).open(&self.disk)?;
         let uuid = gpt::names(&mut f)?
             .into_iter()
@@ -290,11 +291,17 @@ impl Stick {
         let dev = by_uuid(&uuid)
             .filter(|dev| disk_of(dev).as_ref() == Some(&self.disk))
             .context("the data partition is not connected")?;
+        if fs::metadata(DATA)?.dev() != fs::metadata(&dev)?.rdev() {
+            bail!("the active Mio data mount is not the boot stick's data partition");
+        }
         let size = File::open(&dev)
             .and_then(|mut d| std::io::Seek::seek(&mut d, std::io::SeekFrom::End(0)))?;
-        if gpt::extend(&mut f, &uuid, size + more)?.is_none() {
+        let target = size
+            .checked_add(more)
+            .context("the required data partition is too large")?;
+        let Some(span) = gpt::extend(&mut f, &uuid, target)? else {
             return Ok(());
-        }
+        };
         drop(f);
         let name = dev.file_name().context("no device name")?.to_owned();
         let nr = fs::read_to_string(Path::new("/sys/class/block").join(&name).join("partition"))?;
@@ -303,6 +310,10 @@ impl Stick {
             .arg(&self.disk)
             .status();
         let _ = Command::new("udevadm").arg("settle").status();
+        let observed = File::open(&dev)?.seek(std::io::SeekFrom::End(0))?;
+        if observed < span.bytes() {
+            bail!("the data partition was enlarged, but the system did not pick up its new size");
+        }
         let status = Command::new("resize2fs").arg(&dev).status()?;
         if !status.success() {
             bail!("resize2fs failed on {}", dev.display());

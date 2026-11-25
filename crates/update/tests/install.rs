@@ -580,12 +580,16 @@ fn the_backup_leaves_the_developer_snapshots_out() {
     let data = dir.path().join("mio");
     fs::create_dir_all(data.join("dev-snapshots/one")).unwrap();
     fs::write(data.join("dev-snapshots/one/store"), b"big").unwrap();
+    fs::create_dir_all(data.join("credentials")).unwrap();
+    fs::write(data.join("credentials/x"), b"private").unwrap();
     fs::write(data.join("install-salt"), b"salt").unwrap();
     let backup = dir.path().join(mio_update::BACKUP);
     fs::create_dir_all(backup.join("dev-snapshots")).unwrap();
     mio_update::backup_data(dir.path()).unwrap();
     assert!(backup.join("install-salt").exists());
     assert!(!backup.join("dev-snapshots").exists());
+    assert!(!backup.join("credentials").exists());
+    assert_eq!(fs::read(data.join("credentials/x")).unwrap(), b"private");
 }
 
 #[test]

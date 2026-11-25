@@ -4,7 +4,7 @@ use mio_dev::wire::{Pairing, ToApp, ToDevd};
 use mio_system::Cancel;
 use slint::{ComponentHandle, Timer, TimerMode};
 
-use super::{App, with_app};
+use super::{App, post, with_app};
 use crate::overlays::{Kind, Modal};
 use crate::screen::Action;
 
@@ -246,7 +246,18 @@ Code {code}"
                     "profile" => self.dev_profile(),
                     "flush" => {
                         self.save_before_power();
-                        serde_json::json!({ "ok": self.store.last_error().is_none() })
+                        let store = self.store.clone();
+                        std::thread::spawn(move || {
+                            let saved = store.flush().is_ok();
+                            post(move |app| {
+                                let ok = saved && std::sync::Arc::ptr_eq(&app.store, &store);
+                                app.dev_send(&ToDevd::Reply {
+                                    id,
+                                    data: serde_json::json!({ "ok": ok }),
+                                });
+                            });
+                        });
+                        return;
                     }
                     _ => self.dev_query(&what),
                 };

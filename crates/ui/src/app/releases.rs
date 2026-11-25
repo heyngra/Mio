@@ -483,6 +483,10 @@ impl App {
     }
 
     fn install_staged(&mut self, power: Power) {
+        self.install_staged_with_backup(power, true);
+    }
+
+    pub(super) fn install_staged_with_backup(&mut self, power: Power, backup_required: bool) {
         let Some((base, manifest)) = self
             .releases
             .up
@@ -497,10 +501,16 @@ impl App {
             return;
         }
         self.record_previous();
-        let mount = self.update_backup_mount();
+        let mount = self.update_backup_mount().filter(|_| backup_required);
+        let store = self.store.clone();
         self.begin_install();
         std::thread::spawn(move || {
-            let result = super::updateui::backup_before_update(mount).and_then(|()| {
+            let backup = super::updateui::backup_before_update(&*store, mount);
+            if backup.as_ref().is_err_and(mio_update::is_out_of_space) {
+                post(move |app| app.update_backup_space(Some(power)));
+                return;
+            }
+            let result = backup.and_then(|()| {
                 let mut last = 0;
                 mio_update::arm_on_stick(&base, &manifest, &mut |p| {
                     let pct = (p.done * 100 / p.total.max(1)) as u8;

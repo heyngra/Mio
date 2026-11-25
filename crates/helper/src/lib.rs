@@ -6,10 +6,12 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
+pub mod tree;
+
 #[cfg(unix)]
 mod unix;
 #[cfg(unix)]
-pub use unix::{Ctx, Handler, Held, peer_uid, serve};
+pub use unix::{Ctx, Handler, Held, peer_uid, read_frame, serve};
 
 pub const SOCKET: &str = "/run/mio/helper.sock";
 pub const ENV: &str = "MIO_HELPER";

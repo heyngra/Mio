@@ -49,9 +49,17 @@ fn start_trusting(
     follow: Vec<(String, Vec<String>)>,
     trusted: Vec<u32>,
 ) -> (Daemon, PathBuf, tempfile::TempDir) {
+    start_configured(follow, trusted, |_| {})
+}
+
+fn start_configured(
+    follow: Vec<(String, Vec<String>)>,
+    trusted: Vec<u32>,
+    configure: impl FnOnce(&mut Config),
+) -> (Daemon, PathBuf, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("devd.sock");
-    let daemon = Daemon::start(Config {
+    let mut config = Config {
         addr: "127.0.0.1:0".parse().unwrap(),
         socket: socket.clone(),
         dump: vec!["echo".into(), "the dump".into()],
@@ -102,8 +110,9 @@ fn start_trusting(
         code_file: dir.path().join("code"),
         pin_file: dir.path().join("pin"),
         store: None,
-    })
-    .unwrap();
+    };
+    configure(&mut config);
+    let daemon = Daemon::start(config).unwrap();
     std::fs::write(dir.path().join("wayland-1"), "").unwrap();
     std::fs::write(dir.path().join("wayland-1.lock"), "").unwrap();
     (daemon, socket, dir)
@@ -572,8 +581,9 @@ fn saves_and_restores_profile_snapshots() {
     let (d, socket, dir) = start(vec![]);
     let (app, fp, token, hello) = paired_app_with(&socket, true);
     drop(app);
-    let profile = dir.path().join("machines").join("abc");
-    let snaps = dir.path().join("dev-snapshots");
+    let root = dir.path().join("stick").join("mio");
+    let profile = root.join("machines").join("abc");
+    let snaps = root.join("dev-snapshots");
     std::fs::create_dir_all(profile.join("blobs")).unwrap();
     std::fs::write(profile.join("db"), b"fresh").unwrap();
     std::fs::write(profile.join("blobs").join("x"), b"1").unwrap();
@@ -586,7 +596,13 @@ fn saves_and_restores_profile_snapshots() {
     std::thread::sleep(Duration::from_millis(300));
     let post = |body: &str| send(&d, &fp, token, "POST", "/snapshot", body.as_bytes());
 
-    assert_eq!(post(r#"{"action":"save","name":"fresh"}"#).0, 200);
+    let mut concurrent = std::thread::scope(|scope| {
+        let first = scope.spawn(|| post(r#"{"action":"save","name":"fresh"}"#).0);
+        let second = scope.spawn(|| post(r#"{"action":"save","name":"fresh"}"#).0);
+        [first.join().unwrap(), second.join().unwrap()]
+    });
+    concurrent.sort();
+    assert_eq!(concurrent, [200, 409]);
     assert_eq!(
         std::fs::read(snaps.join("fresh").join("db")).unwrap(),
         b"fresh"
@@ -619,6 +635,109 @@ fn saves_and_restores_profile_snapshots() {
 
     assert_eq!(post(r#"{"action":"delete","name":"fresh"}"#).0, 200);
     assert_eq!(post(r#"{"action":"restore","name":"fresh"}"#).0, 404);
+}
+
+#[test]
+fn defers_snapshot_when_the_profile_cannot_flush() {
+    let (d, socket, dir) = start(vec![]);
+    let (mut app, fp, token, _) = paired_app_with(&socket, true);
+    let root = dir.path().join("stick/mio");
+    let profile = root.join("machines/abc");
+    let snaps = root.join("dev-snapshots");
+    std::fs::create_dir_all(&profile).unwrap();
+    let operation = std::thread::spawn(move || {
+        send(
+            &d,
+            &fp,
+            token,
+            "POST",
+            "/snapshot",
+            br#"{"action":"save","name":"test"}"#,
+        )
+    });
+    let ToApp::Query { id, what, .. } = app.next() else {
+        panic!("expected profile query")
+    };
+    assert_eq!(what, "profile");
+    app.send(&ToDevd::Reply {
+        id,
+        data: serde_json::json!({ "dir": profile, "snapshots": snaps, "data": "Stick" }),
+    });
+    let ToApp::Query { id, what, .. } = app.next() else {
+        panic!("expected flush query")
+    };
+    assert_eq!(what, "flush");
+    app.send(&ToDevd::Reply {
+        id,
+        data: serde_json::json!({ "ok": false }),
+    });
+    assert_eq!(operation.join().unwrap().0, 409);
+    assert!(!snaps.join("test").exists());
+    assert!(!dir.path().join("restarted").exists());
+}
+
+#[test]
+fn a_failed_restart_preserves_both_the_previous_snapshot_and_live_profile() {
+    let (d, socket, dir) = start_configured(vec![], vec![unsafe { libc::geteuid() }], |config| {
+        config.start_app = vec!["false".into()];
+    });
+    let (mut app, fp, token, _) = paired_app_with(&socket, true);
+    let root = dir.path().join("stick/mio");
+    let profile = root.join("machines/abc");
+    let snaps = root.join("dev-snapshots");
+    std::fs::create_dir_all(&profile).unwrap();
+    std::fs::create_dir_all(snaps.join("saved")).unwrap();
+    std::fs::write(profile.join("db"), b"live").unwrap();
+    std::fs::write(snaps.join("saved/db"), b"previous").unwrap();
+    for body in [
+        br#"{"action":"save","name":"saved","replace":true}"#.as_slice(),
+        br#"{"action":"restore","name":"saved"}"#,
+    ] {
+        let daemon = d.clone();
+        let pin = fp.clone();
+        let operation =
+            std::thread::spawn(move || send(&daemon, &pin, token, "POST", "/snapshot", body));
+        let ToApp::Query { id, what, .. } = app.next() else {
+            panic!("expected profile query")
+        };
+        assert_eq!(what, "profile");
+        app.send(&ToDevd::Reply {
+            id,
+            data: serde_json::json!({ "dir": profile, "snapshots": snaps, "data": "Stick" }),
+        });
+        let ToApp::Query { id, what, .. } = app.next() else {
+            panic!("expected flush query")
+        };
+        assert_eq!(what, "flush");
+        app.send(&ToDevd::Reply {
+            id,
+            data: serde_json::json!({ "ok": true }),
+        });
+        assert_eq!(operation.join().unwrap().0, 500);
+        assert_eq!(std::fs::read(profile.join("db")).unwrap(), b"live");
+        assert_eq!(std::fs::read(snaps.join("saved/db")).unwrap(), b"previous");
+    }
+}
+
+#[test]
+fn app_replacement_closes_the_old_connection_and_abandons_its_pending_query() {
+    let (d, socket, _dir) = start(vec![]);
+    let (mut old, _, _, hello) = paired_app_with(&socket, true);
+    let daemon = d.clone();
+    let pending = std::thread::spawn(move || daemon.ask_app("state"));
+    assert!(matches!(old.next(), ToApp::Query { .. }));
+    let mut current = FakeApp::connect(&socket, hello);
+    assert_eq!(old.reader.read_line(&mut String::new()).unwrap(), 0);
+    assert!(pending.join().unwrap().is_err());
+    let pending = std::thread::spawn(move || d.ask_app("state"));
+    let ToApp::Query { id, .. } = current.next() else {
+        panic!("expected current query")
+    };
+    current.send(&ToDevd::Reply {
+        id,
+        data: serde_json::json!({ "active": true }),
+    });
+    assert_eq!(pending.join().unwrap().unwrap()["active"], true);
 }
 
 fn answer_state(mut app: FakeApp, states: Vec<serde_json::Value>) -> std::thread::JoinHandle<()> {
