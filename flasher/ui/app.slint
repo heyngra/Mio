@@ -525,6 +525,8 @@ export component AppWindow inherits Window {
     in property <[Row]> sticks;
     in property <int> stick-selected: -1;
     in property <bool> can-next;
+    in property <bool> source-pending;
+    in property <string> source-error;
 
     in property <[Seg]> before;
     in property <[Seg]> after;
@@ -542,6 +544,7 @@ export component AppWindow inherits Window {
     in property <int> note-kind;
     in property <string> note;
     in property <int> countdown;
+    in property <bool> unsigned-release;
 
     in property <string> run-title;
     in property <float> progress;
@@ -566,6 +569,7 @@ export component AppWindow inherits Window {
     callback pick-file(int);
     callback choose-file();
     callback retry-releases();
+    callback retry-image();
     callback pick-stick(int);
     callback toggle-erase();
     callback flash();
@@ -709,6 +713,22 @@ export component AppWindow inherits Window {
                                     }
                                 }
                             }
+                        }
+                    }
+                    if root.source-pending || root.source-error != "": HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.source-pending ? "Reading image information…" : root.source-error;
+                            wrap: word-wrap;
+                            color: root.source-pending ? Theme.dim : Theme.danger;
+                            vertical-alignment: center;
+                        }
+                        if !root.source-pending: Button {
+                            text: "Retry";
+                            icon: "retry";
+                            size: 0;
+                            clicked => { root.retry-image(); }
                         }
                     }
                 }
@@ -944,7 +964,7 @@ export component AppWindow inherits Window {
                     alignment: center;
                     padding-top: 8px;
                     Button {
-                        text: root.erase ? "Erase and flash" : "Flash";
+                        text: root.unsigned-release ? (root.erase ? "Erase and flash unsigned release" : "Flash unsigned release") : (root.erase ? "Erase and flash" : "Flash");
                         icon: "zap";
                         kind: root.erase ? 2 : 1;
                         size: 2;

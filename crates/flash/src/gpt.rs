@@ -14,6 +14,9 @@ const DATA_MIN: u64 = 16 * ALIGN;
 const DATA_MAX: u64 = 256 * ALIGN;
 pub const CLEAR_SECTORS: u64 = ALIGN;
 const LINUX_FS: &str = "0FC63DAF-8483-4772-8E79-3D69D8477DE4";
+const EFI_SYSTEM: &str = "C12A7328-F81F-11D2-BA4B-00A0C93EC93B";
+const LINUX_ROOT: &str = "4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709";
+const ESP: &str = "ESP";
 const ROOT: &str = "root-a";
 const SPARE: &str = "root-b";
 const DATA: &str = "data";
@@ -63,6 +66,10 @@ impl Entry {
 
     pub fn type_guid(&self) -> [u8; 16] {
         self.0[..16].try_into().expect("sixteen bytes")
+    }
+
+    pub fn unique_guid(&self) -> [u8; 16] {
+        self.0[16..32].try_into().expect("sixteen bytes")
     }
 
     pub fn attributes(&self) -> u64 {
@@ -136,8 +143,13 @@ pub fn data_sectors(total: u64) -> u64 {
 }
 
 pub fn read_sectors<D: Read + Seek>(disk: &mut D, lba: u64, count: u64) -> Result<Vec<u8>, String> {
-    let mut buf = vec![0u8; (count * SECTOR) as usize];
-    disk.seek(SeekFrom::Start(lba * SECTOR))
+    let offset = lba.checked_mul(SECTOR).ok_or("invalid sector offset")?;
+    let len = count
+        .checked_mul(SECTOR)
+        .and_then(|n| usize::try_from(n).ok())
+        .ok_or("invalid sector count")?;
+    let mut buf = vec![0u8; len];
+    disk.seek(SeekFrom::Start(offset))
         .and_then(|_| disk.read_exact(&mut buf))
         .map_err(|e| format!("cannot read sector {lba}: {e}"))?;
     Ok(buf)
@@ -152,12 +164,75 @@ pub fn read_primary<D: Read + Seek>(disk: &mut D) -> Result<Table, String> {
     read_table_at(disk, 1)
 }
 
+pub fn read_image<D: Read + Seek>(disk: &mut D) -> Result<(Table, u64), String> {
+    let sector = read_sectors(disk, 1, 1)?;
+    let header = parse_header(&sector, 1)?;
+    let total = header.alt_lba.checked_add(1).ok_or("invalid image size")?;
+    let first = u64_at(&sector, 40);
+    let entry_end = header.entries_lba.checked_add(ENTRY_SECTORS);
+    if header.entries_lba < 2
+        || entry_end.is_none_or(|end| end > first)
+        || first < FIRST_USABLE
+        || first > header.last_usable
+        || header.last_usable > last_usable(total)
+        || total > u64::MAX / SECTOR
+    {
+        return Err("the image GPT has invalid partition bounds".into());
+    }
+    let table = read_table_at(disk, 1)?;
+    validate_image(&table, first, header.last_usable)?;
+    Ok((table, total))
+}
+
+fn system_type(name: &str) -> Option<&'static str> {
+    match name {
+        ESP => Some(EFI_SYSTEM),
+        ROOT | SPARE => Some(LINUX_ROOT),
+        _ => None,
+    }
+}
+
+fn validate_image(image: &Table, first: u64, last: u64) -> Result<Vec<&Entry>, String> {
+    let parts: Vec<_> = image.used().collect();
+    let find = |name| parts.iter().copied().find(|p| p.name() == name);
+    let (Some(esp), Some(root)) = (find(ESP), find(ROOT)) else {
+        return Err("the image must contain an ESP and a root-a partition".into());
+    };
+    if parts.len() != 2
+        || esp.type_guid() != guid_bytes(EFI_SYSTEM)
+        || root.type_guid() != guid_bytes(LINUX_ROOT)
+    {
+        return Err("the image must contain only Mio's EFI system and root partitions".into());
+    }
+    if image.disk_guid == [0; 16]
+        || esp.0[16..32] == root.0[16..32]
+        || parts.iter().any(|p| {
+            p.0[16..32] == [0; 16] || p.first() < first || p.last() < p.first() || p.last() > last
+        })
+        || (esp.first() <= root.last() && root.first() <= esp.last())
+    {
+        return Err("the image partitions have invalid or overlapping ranges or GUIDs".into());
+    }
+    Ok(parts)
+}
+
 pub fn read_existing<D: Read + Seek>(disk: &mut D, total: u64) -> Result<Option<Table>, String> {
     if total == 0 {
         return Err("the stick has no sectors".into());
     }
     let head = read_sectors(disk, 0, total.min(ALIGN))?;
-    let found = read_table_at(disk, 1).or_else(|_| read_table_at(disk, total.saturating_sub(1)));
+    let mut read = |lba| {
+        let table = read_table_at(disk, lba)?;
+        validate_stick(&table, last_usable(total))?;
+        Ok::<_, String>(table)
+    };
+    let found = match (read(1), read(total - 1)) {
+        (Ok(primary), Ok(backup)) if primary != backup => {
+            return Err("the primary and backup GPT tables disagree".into());
+        }
+        (Ok(table), _) | (_, Ok(table)) => Ok(table),
+        (_, Err(error)) => Err(error),
+    };
     match found {
         Ok(table) => Ok(Some(table)),
         Err(_) if is_blank(&head) => Ok(None),
@@ -215,6 +290,21 @@ fn parse_header(sector: &[u8], lba: u64) -> Result<Header, String> {
     Ok(header)
 }
 
+fn validate_stick(table: &Table, last: u64) -> Result<(), String> {
+    let mut partitions: Vec<_> = table.used().collect();
+    partitions.sort_by_key(|e| e.first());
+    if partitions
+        .iter()
+        .any(|e| e.first() < FIRST_USABLE || e.last() > last || e.first() > e.last())
+        || partitions
+            .windows(2)
+            .any(|pair| pair[0].last() >= pair[1].first())
+    {
+        return Err("the stick's partitions overlap or lie outside the usable area".into());
+    }
+    Ok(())
+}
+
 pub fn plan(
     existing: Option<&Table>,
     image: &Table,
@@ -224,28 +314,29 @@ pub fn plan(
     let last_usable = total
         .checked_sub(BACKUP_SECTORS + 1)
         .ok_or("the stick is too small for a partition table")?;
-    let parts: Vec<&Entry> = image.used().collect();
-    if parts.is_empty() {
-        return Err("the image has no partitions".into());
-    }
-    if let Some(bad) = parts.iter().find(|p| p.last() < p.first()) {
-        return Err(format!("image partition {} is empty", bad.name()));
-    }
-    let image_names: Vec<String> = parts.iter().map(|p| p.name()).collect();
+    let parts = validate_image(image, FIRST_USABLE, u64::MAX / SECTOR - 1)?;
 
     let (disk_guid, mut entries) = match existing {
         Some(table) => {
+            validate_stick(table, last_usable)?;
+            let esp = table.used().filter(|e| e.name() == ESP).count();
+            let root = table.used().filter(|e| e.name() == ROOT).count();
+            let spare = table.used().filter(|e| e.name() == SPARE).count();
+            if (esp > 0 || root > 0 || spare > 0) && (esp != 1 || root != 1 || spare > 1) {
+                return Err("the stick does not have an unambiguous Mio system layout".into());
+            }
             let kept = table
                 .entries
                 .iter()
                 .map(|e| {
-                    if e.is_used() && (image_names.contains(&e.name()) || e.name() == SPARE) {
-                        Entry::empty()
-                    } else {
-                        e.clone()
+                    let name = e.name();
+                    match system_type(&name).filter(|_| e.is_used()) {
+                        Some(kind) if e.type_guid() == guid_bytes(kind) => Ok(Entry::empty()),
+                        Some(_) => Err(format!("partition {name} has a different type and cannot be replaced in keep mode")),
+                        None => Ok(e.clone()),
                     }
                 })
-                .collect();
+                .collect::<Result<_, _>>()?;
             (table.disk_guid, kept)
         }
         None => (new_guid, vec![Entry::empty(); ENTRY_COUNT]),
@@ -257,19 +348,6 @@ pub fn plan(
         .map(|e| (e.first(), e.last(), e.name()))
         .collect();
     spans.sort();
-    for (i, (first, last, name)) in spans.iter().enumerate() {
-        if *first < FIRST_USABLE || last < first || *last > last_usable {
-            return Err(format!(
-                "partition {name} on the stick lies outside the usable area; its table looks damaged"
-            ));
-        }
-        if i > 0 && spans[i - 1].1 >= *first {
-            return Err(format!(
-                "partitions {} and {name} overlap on the stick; its table looks damaged",
-                spans[i - 1].2
-            ));
-        }
-    }
     let kept_list = if spans.is_empty() {
         "none".to_string()
     } else {
@@ -487,7 +565,7 @@ pub fn data_table(parts: &[(&str, u64, u64)]) -> Table {
         .enumerate()
         .map(|(i, &(name, first, last))| {
             let mut e = Entry::new(
-                "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7",
+                system_type(name).unwrap_or("EBD0A0A2-B9E5-4433-87C0-68B6B72699C7"),
                 [i as u8 + 1; 16],
                 name,
             );
@@ -505,7 +583,7 @@ pub fn data_table(parts: &[(&str, u64, u64)]) -> Table {
 #[cfg(test)]
 pub fn test_entry(name: &str, first: u64, last: u64) -> Entry {
     let mut e = Entry::empty();
-    e.0[..16].copy_from_slice(&[0xA2; 16]);
+    e.0[..16].copy_from_slice(&system_type(name).map_or([0xA2; 16], guid_bytes));
     e.0[16..24].copy_from_slice(&first.to_le_bytes());
     e.place(first, last);
     for (i, unit) in name.encode_utf16().enumerate() {
@@ -756,7 +834,7 @@ mod tests {
         let hex: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
         assert_eq!(
             hex,
-            "697737c450ec008a09036c12af7769c9a7de82323b6ff3860a641198a727695e"
+            "1edbf62ade8f51d04fb6eb3f3550038fb0904c7c73851d29c2b073234c0350c4"
         );
     }
 }

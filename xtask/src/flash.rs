@@ -6,7 +6,9 @@ use std::sync::atomic::AtomicBool;
 
 use mio_flash::gpt::{self, Plan, Table};
 use mio_flash::usb::{self, Stick};
-use mio_flash::{elevate, random_guid, shrink, verify, write_partitions, write_table};
+use mio_flash::{
+    TrackedWrite, disarm, elevate, random_guid, shrink, verify, write_partitions, write_table,
+};
 
 use crate::{VERSION, root};
 
@@ -129,7 +131,7 @@ fn write_stick(opts: &Options, mut image: Image) -> Result<(), String> {
         (None, None) => choose_stick()?,
     };
 
-    let mut existing = if opts.wipe {
+    let existing = if opts.wipe {
         println!("--wipe: every partition on the stick is erased");
         None
     } else {
@@ -137,11 +139,14 @@ fn write_stick(opts: &Options, mut image: Image) -> Result<(), String> {
     };
     let guid = random_guid()?;
     let mut plan = gpt::plan(existing.as_ref(), &image.table, stick.sectors, guid);
-    if let Some(table) = existing.clone() {
+    let mut resize = None;
+    if let Some(table) = &existing {
         let short = plan.as_ref().map_or(true, |p| !p.notes.is_empty());
-        if short && let Some(shrunk) = offer_shrink(opts, &image, &mut stick, &table)? {
-            existing = Some(shrunk);
-            plan = gpt::plan(existing.as_ref(), &image.table, stick.sectors, guid);
+        if short
+            && let Some((target, last, shrunk)) = offer_shrink(opts, &image, &mut stick, table)?
+        {
+            plan = gpt::plan(Some(&shrunk), &image.table, stick.sectors, guid);
+            resize = Some((target, last, shrunk));
         }
     }
     let plan = plan?;
@@ -156,23 +161,78 @@ fn write_stick(opts: &Options, mut image: Image) -> Result<(), String> {
     );
     confirm(&stick, opts.yes)?;
 
+    if !opts.wipe && gpt::read_existing(&mut stick.file, stick.sectors)? != existing {
+        return Err("the stick's partition layout changed before writing".into());
+    }
+    let mut on_disk = existing;
+    if let Some((target, last, shrunk)) = resize {
+        image
+            .source
+            .seek(SeekFrom::Start(0))
+            .map_err(|e| e.to_string())?;
+        let mut readable = io::BufReader::new(&mut image.source);
+        if io::copy(&mut readable, &mut io::sink())
+            .map_err(|e| format!("cannot read the image before resizing: {e}"))?
+            != image.sectors * gpt::SECTOR
+        {
+            return Err("the image size changed before resizing".into());
+        }
+        let verified = gpt::read_image(&mut image.source)?;
+        if verified != (image.table.clone(), image.sectors) {
+            return Err("the image partition table changed before resizing".into());
+        }
+        if stick.shrink(&target, last)?.table_resized() {
+            let id = stick.id.clone().ok_or("only a real stick can be shrunk")?;
+            let reopened = usb::open(&id)?;
+            reopened.check_identity(&stick.identity, stick.sectors)?;
+            stick = reopened;
+            on_disk = Some(shrunk);
+        } else {
+            println!(
+                "Filesystem resized. Its partition keeps its original size until the new table is written."
+            );
+        }
+    }
     stick.lock_volumes()?;
+    if !opts.wipe && gpt::read_existing(&mut stick.file, stick.sectors)? != on_disk {
+        return Err("the stick's partition layout changed before writing".into());
+    }
     image
         .source
         .seek(SeekFrom::Start(0))
         .map_err(|e| format!("cannot read {}: {e}", opts.image.display()))?;
-    write_partitions(
+    let mut output = TrackedWrite::new(&mut stick.file);
+    let written = write_partitions(
         &mut io::BufReader::new(&mut image.source),
-        &mut stick.file,
+        &mut output,
         &plan,
         &mut announce,
         &AtomicBool::new(false),
-    )?;
-    write_table(&mut stick.file, &writes)?;
-    stick.finish()?;
-
-    println!("verifying");
-    verify(&mut image.source, &mut stick.file, &plan, &writes)?;
+    );
+    let damaged = output.attempted();
+    let result = written.map_err(String::from).and_then(|_| {
+        write_table(&mut stick.file, &writes)?;
+        stick.sync()?;
+        println!("verifying");
+        verify(&mut image.source, &mut stick.file, &plan, &writes)
+    });
+    if let Err(error) = result {
+        if damaged {
+            let disabled = disarm(&mut stick.file, &plan);
+            let synced = stick.sync();
+            if let Err(cleanup) = disabled.and(synced) {
+                return Err(format!(
+                    "{error}. Could not safely disable the partial image: {cleanup}"
+                ));
+            }
+        }
+        return Err(error);
+    }
+    if let Err(error) = stick.refresh_partitions() {
+        eprintln!(
+            "The image was verified. The system could not reread the partition table: {error}"
+        );
+    }
     let kept = plan.table.used().count() - plan.placed.len();
     println!(
         "done: {} is bootable; {kept} other partition(s) kept as they were",
@@ -187,7 +247,7 @@ fn offer_shrink(
     image: &Image,
     stick: &mut Stick,
     table: &Table,
-) -> Result<Option<Table>, String> {
+) -> Result<Option<(shrink::Target, u64, Table)>, String> {
     let target = match shrink::find(table, &mut stick.file) {
         Ok(target) => target,
         Err(why) => {
@@ -231,14 +291,8 @@ fn offer_shrink(
             return Ok(None);
         }
     }
-    let updated = stick.shrink(&target, new_last)?;
-    if updated {
-        let id = stick.id.clone().ok_or("only a real stick can be shrunk")?;
-        *stick = usb::open(&id)?;
-        gpt::read_existing(&mut stick.file, stick.sectors)
-    } else {
-        Ok(Some(gpt::with_last(table, target.index, new_last)))
-    }
+    let shrunk = gpt::with_last(table, target.index, new_last);
+    Ok(Some((target, new_last, shrunk)))
 }
 
 fn choose_stick() -> Result<Stick, String> {
@@ -259,10 +313,12 @@ fn choose_stick() -> Result<Stick, String> {
         return Err("pass --disk ID to choose one of the sticks above".into());
     }
     let answer = ask("disk: ")?;
-    if !sticks.iter().any(|s| s.id == answer) {
+    let Some(selected) = sticks.iter().find(|s| s.id == answer) else {
         return Err(format!("'{answer}' is not one of the sticks above"));
-    }
-    usb::open(&answer)
+    };
+    let stick = usb::open(&answer)?;
+    stick.check_identity(&selected.identity, selected.sectors)?;
+    Ok(stick)
 }
 
 fn ask(prompt: &str) -> Result<String, String> {

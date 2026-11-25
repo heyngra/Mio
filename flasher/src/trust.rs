@@ -12,15 +12,28 @@ const KEYS: [&str; 2] = [
 pub enum Trust {
     Verified([u8; 32]),
     Listed([u8; 32]),
+    Legacy(Option<[u8; 32]>),
     Unknown,
     Bad,
+    Unavailable(String),
 }
 
 impl Trust {
     pub fn expected(&self) -> Option<[u8; 32]> {
         match self {
             Self::Verified(h) | Self::Listed(h) => Some(*h),
-            Self::Unknown | Self::Bad => None,
+            Self::Legacy(h) => *h,
+            Self::Unknown | Self::Bad | Self::Unavailable(_) => None,
+        }
+    }
+
+    pub fn error(&self) -> Option<&str> {
+        match self {
+            Self::Bad => {
+                Some("The image signature is missing, invalid, or does not cover this image.")
+            }
+            Self::Unavailable(error) => Some(error),
+            _ => None,
         }
     }
 

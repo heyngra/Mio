@@ -19,12 +19,12 @@ use crate::{AppWindow, Row, Seg, Step, elevate, github, job, layout, pick, sourc
 
 const STICK_POLL: Duration = Duration::from_secs(2);
 const CONFIRM_SECONDS: i32 = 5;
-const WRITE_SHARE: f32 = 0.85;
 
 #[derive(Default)]
 struct Run {
     steps: Vec<(Stage, &'static str)>,
     stage: Option<Stage>,
+    prepare: f32,
     write: f32,
     read: f32,
     last: Option<(Instant, f32, u64)>,
@@ -47,6 +47,7 @@ struct App {
     table: Option<Table>,
     inspecting: u64,
     stick: Option<String>,
+    require_stick_pick: bool,
     erase: bool,
     guid: [u8; 16],
     preview: Option<Preview>,
@@ -232,6 +233,12 @@ fn wire(ui: &AppWindow, app: &Shared) {
     });
 
     let a = app.clone();
+    ui.on_retry_image(move || {
+        let Some(ui) = ui_handle() else { return };
+        retry_image(&ui, &mut a.borrow_mut());
+    });
+
+    let a = app.clone();
     ui.on_pick_stick(move |i| {
         let Some(ui) = ui_handle() else { return };
         let mut app = a.borrow_mut();
@@ -273,7 +280,6 @@ fn wire(ui: &AppWindow, app: &Shared) {
     });
 
     let a = app.clone();
-    let c = countdown.clone();
     ui.on_result_right_clicked(move || {
         let Some(ui) = ui_handle() else { return };
         if ui.get_result_kind() == 0 {
@@ -290,13 +296,10 @@ fn wire(ui: &AppWindow, app: &Shared) {
             }
             return;
         }
-        let app = a.borrow();
-        if app.image.is_some() && app.stick.is_some() {
-            show_flash(&ui, &app);
-            start_countdown(&c);
-        } else {
-            ui.set_page(1);
-        }
+        let mut app = a.borrow_mut();
+        ui.set_page(1);
+        retry_image(&ui, &mut app);
+        scan(&mut app);
     });
 }
 
@@ -323,6 +326,7 @@ fn fetch_releases(ui: &AppWindow, app: &mut App) {
     ui.set_releases_state(0);
     app.releases.clear();
     app.release_images.clear();
+    reselect(ui, app);
     std::thread::spawn(|| {
         let result = github::list();
         later(move |ui, app| match result {
@@ -349,8 +353,16 @@ fn fetch_releases(ui: &AppWindow, app: &mut App) {
 }
 
 fn add_file(ui: &AppWindow, app: &mut App, path: PathBuf) {
-    let Ok(image) = Image::from_file(&path) else {
-        return;
+    let image = match Image::from_file(&path) {
+        Ok(image) => image,
+        Err(e) => {
+            app.table = None;
+            app.inspecting += 1;
+            ui.set_source_pending(false);
+            ui.set_source_error(format!("Cannot open {}: {e}", path.display()).into());
+            refresh_sources(ui, app);
+            return;
+        }
     };
     app.files
         .retain(|f| !matches!(&f.origin, source::Origin::File(p) if *p == path));
@@ -358,7 +370,21 @@ fn add_file(ui: &AppWindow, app: &mut App, path: PathBuf) {
     app.tab = 1;
     ui.set_tab(1);
     ui.set_file_selected(0);
+    app.image = None;
     reselect(ui, app);
+}
+
+fn retry_image(ui: &AppWindow, app: &mut App) {
+    if let Some(Image {
+        origin: source::Origin::File(path),
+        ..
+    }) = &app.image
+    {
+        add_file(ui, app, path.clone());
+    } else {
+        app.image = None;
+        reselect(ui, app);
+    }
 }
 
 fn selected_image(ui: &AppWindow, app: &App) -> Option<Image> {
@@ -389,7 +415,7 @@ fn selected_image(ui: &AppWindow, app: &App) -> Option<Image> {
 fn same_origin(a: &Image, b: &Image) -> bool {
     match (&a.origin, &b.origin) {
         (source::Origin::File(x), source::Origin::File(y)) => x == y,
-        (source::Origin::Release(x), source::Origin::Release(y)) => x.name == y.name,
+        (source::Origin::Release(x), source::Origin::Release(y)) => x.api_url == y.api_url,
         _ => false,
     }
 }
@@ -405,6 +431,8 @@ fn reselect(ui: &AppWindow, app: &mut App) {
         app.image = chosen.clone();
         app.table = None;
         app.inspecting += 1;
+        ui.set_source_error("".into());
+        ui.set_source_pending(chosen.is_some());
         if let Some(image) = chosen {
             let generation = app.inspecting;
             let release = (app.tab == 0)
@@ -426,7 +454,11 @@ fn reselect(ui: &AppWindow, app: &mut App) {
                     {
                         *slot = Some(image.clone());
                     }
-                    app.table = table.ok();
+                    ui.set_source_pending(false);
+                    match table {
+                        Ok(table) => app.table = Some(table),
+                        Err(error) => ui.set_source_error(error.into()),
+                    }
                     app.image = Some(image);
                     refresh_sources(ui, app);
                     if ui.get_page() == 2 {
@@ -443,6 +475,8 @@ fn trust_tag(trust: &Trust) -> (&'static str, i32) {
     match trust {
         Trust::Verified(_) => ("Verified", 1),
         Trust::Bad => ("Bad signature", 3),
+        Trust::Unavailable(_) => ("Verification failed", 3),
+        Trust::Legacy(_) => ("Unsigned legacy release", 2),
         Trust::Listed(_) | Trust::Unknown => ("Not verified", 2),
     }
 }
@@ -454,14 +488,9 @@ fn refresh_sources(ui: &AppWindow, app: &App) {
         .iter()
         .enumerate()
         .map(|(i, r)| {
-            let bad = app
-                .release_images
-                .get(i)
-                .cloned()
-                .flatten()
-                .is_some_and(|img| img.trust == Trust::Bad);
-            let (tag, kind) = if bad {
-                ("Bad signature", 3)
+            let trust = app.release_images.get(i).and_then(Option::as_ref);
+            let (tag, kind) = if let Some(img) = trust {
+                trust_tag(&img.trust)
             } else if Some(i) == latest {
                 ("Latest", 1)
             } else if r.prerelease {
@@ -480,7 +509,7 @@ fn refresh_sources(ui: &AppWindow, app: &App) {
                     .into(),
                 tag: tag.into(),
                 tag_kind: kind,
-                enabled: !bad,
+                enabled: true,
             }
         })
         .collect();
@@ -495,7 +524,7 @@ fn refresh_sources(ui: &AppWindow, app: &App) {
                 sub: text::binary(f.bytes).into(),
                 tag: tag.into(),
                 tag_kind: kind,
-                enabled: f.trust != Trust::Bad,
+                enabled: true,
             }
         })
         .collect();
@@ -532,7 +561,11 @@ fn refresh_sources(ui: &AppWindow, app: &App) {
     let stick_ok = selected.is_some_and(|i| sticks[i].enabled);
     ui.set_sticks(model(sticks));
     ui.set_stick_selected(selected.map_or(-1, |i| i as i32));
-    let image_ok = app.image.as_ref().is_some_and(|i| i.trust != Trust::Bad) && app.table.is_some();
+    let image_ok = app
+        .image
+        .as_ref()
+        .is_some_and(|i| i.trust.error().is_none())
+        && app.table.is_some();
     ui.set_can_next(image_ok && stick_ok);
 }
 
@@ -545,9 +578,26 @@ fn scan(app: &mut App) {
         let found = sticks::scan().unwrap_or_default();
         later(move |ui, app| {
             app.scanning = false;
+            if ui.get_page() != 1 {
+                return;
+            }
+            let had_selection = app.stick.is_some();
+            if let Some(old) = current_stick(app)
+                && !found.iter().any(|new| {
+                    old.id == new.id && old.identity == new.identity && old.sectors == new.sectors
+                })
+            {
+                app.stick = None;
+            }
             app.sticks = found;
-            if app.stick.is_none() && app.sticks.len() == 1 {
+            if !had_selection
+                && app.stick.is_none()
+                && app.sticks.len() == 1
+                && !app.require_stick_pick
+            {
                 app.stick = Some(app.sticks[0].id.clone());
+            } else if had_selection && app.stick.is_none() {
+                app.require_stick_pick = true;
             }
             refresh_sources(ui, app);
         });
@@ -604,6 +654,7 @@ fn show_flash(ui: &AppWindow, app: &App) {
     ui.set_image_title(image.title.clone().into());
     ui.set_image_sub(text::binary(image.bytes).into());
     ui.set_image_trust(if image.trust.verified() { 1 } else { 2 });
+    ui.set_unsigned_release(matches!(image.trust, Trust::Legacy(_)));
     ui.set_stick_title(stick.model.clone().into());
     ui.set_stick_sub(text::marketed(stick.bytes()).into());
     ui.set_erase(choice.erase);
@@ -637,12 +688,16 @@ fn start_job(ui: &AppWindow, app: &mut App) {
         return;
     };
     let erase = preview.erase();
+    if ui.get_page() != 3 || ui.get_countdown() != 0 {
+        return;
+    }
+    let accept_unsigned = ui.get_unsigned_release();
     let mut steps = vec![(
-        Stage::Write,
+        Stage::Prepare,
         if matches!(image.origin, source::Origin::Release(_)) {
-            "Download and write"
+            "Download image"
         } else {
-            "Write"
+            "Read image"
         },
     )];
     if image.trust.expected().is_some() {
@@ -655,14 +710,21 @@ fn start_job(ui: &AppWindow, app: &mut App) {
             },
         ));
     }
+    if preview
+        .choice
+        .as_ref()
+        .is_ok_and(|choice| choice.shrink.is_some())
+    {
+        steps.push((Stage::Resize, "Resize partition"));
+    }
     steps.extend([
+        (Stage::Write, "Write image"),
         (Stage::Table, "Write partition table"),
         (Stage::ReadBack, "Read back"),
         (Stage::Eject, "Eject"),
     ]);
     app.run = Run {
         steps,
-        raw_total: image.bytes,
         ..Run::default()
     };
     app.cancel = Arc::new(AtomicBool::new(false));
@@ -678,6 +740,7 @@ fn start_job(ui: &AppWindow, app: &mut App) {
         stick,
         erase,
         guid: app.guid,
+        accept_unsigned,
     };
     std::thread::spawn(move || {
         job::run(job, &cancel, &mut |event| {
@@ -691,6 +754,15 @@ fn on_event(ui: &AppWindow, app: &mut App, event: Event, model_name: &str) {
     match event {
         Event::Stage(stage) => {
             let run = &mut app.run;
+            if stage == Stage::Write {
+                ui.set_can_cancel(true);
+                run.prepare = 1.0;
+                run.raw_done = 0;
+                run.raw_total = 0;
+            }
+            if stage == Stage::Resize {
+                ui.set_can_cancel(false);
+            }
             if matches!(stage, Stage::Table | Stage::ReadBack | Stage::Eject) {
                 run.write = 1.0;
                 ui.set_can_cancel(false);
@@ -715,9 +787,19 @@ fn on_event(ui: &AppWindow, app: &mut App, event: Event, model_name: &str) {
                 done as f32 / total as f32
             };
             let moved = match stage {
-                Stage::Write => {
-                    run.write = fraction;
+                Stage::Prepare | Stage::Write => {
+                    if stage == Stage::Prepare {
+                        run.prepare = fraction;
+                    }
+                    if stage == Stage::Write {
+                        run.write = fraction;
+                    }
                     run.raw_done = bytes;
+                    run.raw_total = if stage == Stage::Write {
+                        total * SECTOR
+                    } else {
+                        total
+                    };
                     bytes
                 }
                 _ => {
@@ -774,6 +856,7 @@ fn on_event(ui: &AppWindow, app: &mut App, event: Event, model_name: &str) {
                 Failure::Mismatch => ("alert", "Checksum mismatch".into(), String::new(), None),
                 Failure::Removed => ("usb", "Stick removed".into(), String::new(), Some(progress)),
                 Failure::Download(e) => ("wifioff", "Download failed".into(), e, None),
+                Failure::LocalImage(e) => ("file", "Could not read image".into(), e, None),
                 Failure::Other(e) => ("alert", "Flash failed".into(), e, None),
             };
             ui.set_page(5);
@@ -791,7 +874,7 @@ fn on_event(ui: &AppWindow, app: &mut App, event: Event, model_name: &str) {
 }
 
 fn overall(run: &Run) -> f32 {
-    WRITE_SHARE * run.write + (1.0 - WRITE_SHARE) * run.read
+    0.30 * run.prepare + 0.55 * run.write + 0.15 * run.read
 }
 
 pub fn arc(progress: f32) -> String {
@@ -819,7 +902,7 @@ fn render_run(ui: &AppWindow, app: &App) {
                 _ => 0,
             };
             let value = match (stage, state) {
-                (Stage::Write, 1) => format!(
+                (Stage::Prepare | Stage::Write, 1) if run.raw_total > 0 => format!(
                     "{} / {}",
                     text::binary(run.raw_done),
                     text::binary(run.raw_total)
@@ -855,4 +938,20 @@ fn render_run(ui: &AppWindow, app: &App) {
         stats.push(format!("{} left", text::duration(left)).into());
     }
     ui.set_stats(model(stats));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn identical_filenames_do_not_reuse_different_release_assets() {
+        let body = r#"[{"tag_name":"v1", "assets":[
+            {"name":"mio.img.xz","size":30,"url":"https://api/1","browser_download_url":"https://dl/1"}
+        ]}]"#;
+        let first = Image::from_release(&github::parse(body)[0]);
+        let second = Image::from_release(&github::parse(&body.replace("api/1", "api/2"))[0]);
+        assert!(same_origin(&first, &first));
+        assert!(!same_origin(&first, &second));
+    }
 }

@@ -5,12 +5,13 @@ use serde_json::Value;
 
 const REPO: &str = "heyngra/Mio";
 const AGENT: &str = concat!("mio-flasher/", env!("CARGO_PKG_VERSION"));
+const SIGNING_START: &str = "2026-11-23";
 
 #[derive(Clone, Debug)]
 pub struct Asset {
     pub name: String,
     pub size: u64,
-    api_url: String,
+    pub api_url: String,
     download_url: String,
 }
 
@@ -19,6 +20,7 @@ pub struct Release {
     pub version: String,
     pub prerelease: bool,
     pub date: String,
+    pub legacy_unsigned: bool,
     pub image: Asset,
     pub sums: Option<Asset>,
     pub sig: Option<Asset>,
@@ -44,6 +46,7 @@ fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_recv_response(Some(Duration::from_secs(30)))
+        .timeout_per_read(Some(Duration::from_secs(30)))
         .build()
         .into()
 }
@@ -104,10 +107,23 @@ pub fn parse(body: &str) -> Vec<Release> {
             let find = |name: &str| assets.iter().find(|a| a.name == name).cloned();
             let image = assets.iter().find(|a| a.name.ends_with(".img.xz"))?.clone();
             let tag = r["tag_name"].as_str()?;
+            let published = r["published_at"].as_str().unwrap_or("");
             Some(Release {
                 version: tag.trim_start_matches('v').to_string(),
                 prerelease: r["prerelease"].as_bool().unwrap_or(false),
-                date: crate::text::date(r["published_at"].as_str().unwrap_or("")),
+                date: crate::text::date(published),
+                legacy_unsigned: published.split_once('T').is_some_and(|(day, time)| {
+                    time.ends_with('Z')
+                        && day.len() == 10
+                        && day < SIGNING_START
+                        && day.bytes().enumerate().all(|(i, b)| {
+                            if i == 4 || i == 7 {
+                                b == b'-'
+                            } else {
+                                b.is_ascii_digit()
+                            }
+                        })
+                }),
                 image,
                 sums: find(crate::trust::SUMS),
                 sig: find(crate::trust::SUMS_SIG),
@@ -133,10 +149,14 @@ pub fn open(asset: &Asset) -> io::Result<Box<dyn Read + Send>> {
     Ok(Box::new(resp.into_body().into_reader()))
 }
 
-pub fn small(asset: &Asset) -> Option<Vec<u8>> {
+pub fn small(asset: &Asset) -> io::Result<Vec<u8>> {
     let mut out = Vec::new();
-    open(asset).ok()?.take(1 << 20).read_to_end(&mut out).ok()?;
-    Some(out)
+    const MAX: u64 = 1 << 20;
+    open(asset)?.take(MAX + 1).read_to_end(&mut out)?;
+    if out.len() as u64 != asset.size || out.len() as u64 > MAX {
+        return Err(io::Error::other("unexpected release metadata size"));
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -163,6 +183,9 @@ mod tests {
         assert_eq!(releases[1].date, "20 Nov");
         assert!(releases[1].sig.is_some());
         assert!(releases[0].sums.is_none());
+        assert!(releases[0].legacy_unsigned);
+        let current = BODY.replace("2026-11-14T10:00:00Z", "2026-11-23T00:00:00Z");
+        assert!(!parse(&current)[0].legacy_unsigned);
         assert!(parse("{\"message\":\"Not Found\"}").is_empty());
     }
 }

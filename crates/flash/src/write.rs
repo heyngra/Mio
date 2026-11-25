@@ -34,7 +34,12 @@ impl<R: Read + Seek> Image<R> {
         if len == 0 || !len.is_multiple_of(SECTOR) {
             return Err(ImageError::Size(len));
         }
-        let table = gpt::read_primary(&mut source).map_err(ImageError::Table)?;
+        let (table, sectors) = gpt::read_image(&mut source).map_err(ImageError::Table)?;
+        if sectors != len / SECTOR {
+            return Err(ImageError::Table(
+                "the GPT size differs from the image file size".into(),
+            ));
+        }
         Ok(Self {
             source,
             table,
@@ -66,20 +71,9 @@ pub enum WriteError {
 impl fmt::Display for WriteError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Cancelled => {
-                write!(
-                    f,
-                    "cancelled; the stick is not bootable until a flash completes"
-                )
-            }
-            Self::Image(e) => write!(
-                f,
-                "reading the image failed ({e}); the stick is not bootable until the flash completes, so run the command again"
-            ),
-            Self::Disk(name, e) => write!(
-                f,
-                "writing {name} failed ({e}); the stick is not bootable until the flash completes, so run the command again"
-            ),
+            Self::Cancelled => write!(f, "cancelled"),
+            Self::Image(e) => write!(f, "reading the image failed: {e}"),
+            Self::Disk(name, e) => write!(f, "writing {name} failed: {e}"),
         }
     }
 }
@@ -91,6 +85,41 @@ impl From<WriteError> for String {
 }
 
 pub type Digest = [u8; 32];
+
+pub struct TrackedWrite<'a, D> {
+    disk: &'a mut D,
+    attempted: bool,
+}
+
+impl<'a, D> TrackedWrite<'a, D> {
+    pub fn new(disk: &'a mut D) -> Self {
+        Self {
+            disk,
+            attempted: false,
+        }
+    }
+
+    pub fn attempted(&self) -> bool {
+        self.attempted
+    }
+}
+
+impl<D: Write> Write for TrackedWrite<'_, D> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.attempted = true;
+        self.disk.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.disk.flush()
+    }
+}
+
+impl<D: Seek> Seek for TrackedWrite<'_, D> {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        self.disk.seek(to)
+    }
+}
 
 enum Fault {
     Cancelled,
@@ -135,16 +164,13 @@ pub fn write_partitions<I: Read, D: Write + Seek>(
                 &mut report,
                 cancel,
             ),
-            None => clear(disk, p.to, written_sectors(p)).map_err(Fault::Disk),
+            None => clear(disk, p.to, written_sectors(p), &mut report, cancel),
         };
         digests[i] = result.map_err(|fault| match fault {
             Fault::Cancelled => WriteError::Cancelled,
             Fault::Image(e) => WriteError::Image(e),
             Fault::Disk(e) => WriteError::Disk(p.name.clone(), e),
         })?;
-        if p.from.is_none() {
-            report(written_sectors(p));
-        }
         written += written_sectors(p);
     }
     Ok(digests)
@@ -158,6 +184,9 @@ pub fn read_back<D: Read + Seek>(
     progress: &mut dyn FnMut(u64, u64),
     cancel: &AtomicBool,
 ) -> Result<(), String> {
+    if digests.len() != plan.placed.len() {
+        return Err("the read-back digests do not cover the flash plan".into());
+    }
     let total: u64 = plan.placed.iter().map(written_sectors).sum();
     let mut done = 0;
     let mut buf = vec![0u8; (CHUNK_SECTORS * SECTOR) as usize];
@@ -190,18 +219,31 @@ pub fn read_back<D: Read + Seek>(
 }
 
 pub fn disarm<D: Write + Seek>(disk: &mut D, plan: &Plan) -> Result<(), String> {
+    let mut errors = Vec::new();
     for p in plan.placed.iter().filter(|p| p.from.is_some()) {
-        clear(disk, p.to, written_sectors(p).min(gpt::CLEAR_SECTORS))
-            .map_err(|e| format!("cannot clear {} after the failed write: {e}", p.name))?;
+        let n = p.sectors.min(gpt::CLEAR_SECTORS) * SECTOR;
+        if let Err(e) = gpt::write_sectors(disk, p.to, &vec![0; n as usize]) {
+            errors.push(format!(
+                "cannot clear {} after the failed write: {e}",
+                p.name
+            ));
+        }
     }
-    disk.flush()
-        .map_err(|e| format!("cannot flush the stick: {e}"))
+    if let Err(e) = disk.flush() {
+        errors.push(format!("cannot flush the stick: {e}"));
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.join(". "))
+    }
 }
 
 fn written_sectors(p: &Placed) -> u64 {
-    match p.from {
-        Some(_) => p.sectors,
-        None => p.sectors.min(gpt::CLEAR_SECTORS),
+    if p.from.is_some() || p.name == "data" {
+        p.sectors
+    } else {
+        p.sectors.min(gpt::CLEAR_SECTORS)
     }
 }
 
@@ -253,15 +295,18 @@ struct Stream<'a, I> {
 }
 
 impl<I: Read> Stream<'_, I> {
-    fn skip_to(&mut self, offset: u64) -> io::Result<()> {
+    fn skip_to(&mut self, offset: u64, buf: &mut [u8], cancel: &AtomicBool) -> Result<(), Fault> {
         if offset < self.at {
-            return Err(io::Error::other("the image partitions overlap"));
+            return Err(Fault::Image(io::Error::other(
+                "the image partitions overlap",
+            )));
         }
-        let gap = offset - self.at;
-        let skipped = io::copy(&mut self.inner.by_ref().take(gap), &mut io::sink())?;
-        self.at += skipped;
-        if skipped < gap {
-            return Err(io::ErrorKind::UnexpectedEof.into());
+        while self.at < offset {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(Fault::Cancelled);
+            }
+            let n = (offset - self.at).min(buf.len() as u64) as usize;
+            self.read_exact(&mut buf[..n]).map_err(Fault::Image)?;
         }
         Ok(())
     }
@@ -273,18 +318,46 @@ impl<I: Read> Stream<'_, I> {
     }
 }
 
-fn clear<D: Write + Seek>(dst: &mut D, to: u64, sectors: u64) -> io::Result<Digest> {
-    let zeros = vec![0u8; (sectors * SECTOR) as usize];
-    dst.seek(SeekFrom::Start(to * SECTOR))?;
-    dst.write_all(&zeros)?;
-    Ok(Sha256::digest(&zeros).into())
+fn clear<D: Write + Seek>(
+    dst: &mut D,
+    to: u64,
+    sectors: u64,
+    report: &mut impl FnMut(u64),
+    cancel: &AtomicBool,
+) -> Result<Digest, Fault> {
+    let zeros = vec![0u8; (CHUNK_SECTORS * SECTOR) as usize];
+    let mut hash = Sha256::new();
+    dst.seek(SeekFrom::Start(to * SECTOR))
+        .map_err(Fault::Disk)?;
+    let mut done = 0;
+    while done < sectors {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Fault::Cancelled);
+        }
+        let n = (sectors - done).min(CHUNK_SECTORS);
+        let chunk = &zeros[..(n * SECTOR) as usize];
+        dst.write_all(chunk).map_err(Fault::Disk)?;
+        hash.update(chunk);
+        done += n;
+        report(done);
+    }
+    Ok(hash.finalize().into())
 }
 
 fn is_clear<D: Read + Seek>(disk: &mut D, to: u64, sectors: u64) -> io::Result<bool> {
     disk.seek(SeekFrom::Start(to * SECTOR))?;
-    let mut buf = vec![0u8; (sectors * SECTOR) as usize];
-    disk.read_exact(&mut buf)?;
-    Ok(buf.iter().all(|&b| b == 0))
+    let mut buf = vec![0u8; (CHUNK_SECTORS * SECTOR) as usize];
+    let mut left = sectors;
+    while left > 0 {
+        let n = left.min(CHUNK_SECTORS);
+        let chunk = &mut buf[..(n * SECTOR) as usize];
+        disk.read_exact(chunk)?;
+        if chunk.iter().any(|&b| b != 0) {
+            return Ok(false);
+        }
+        left -= n;
+    }
+    Ok(true)
 }
 
 fn transfer<I: Read, D: Write + Seek>(
@@ -296,10 +369,10 @@ fn transfer<I: Read, D: Write + Seek>(
     report: &mut impl FnMut(u64),
     cancel: &AtomicBool,
 ) -> Result<Digest, Fault> {
-    src.skip_to(from * SECTOR).map_err(Fault::Image)?;
+    let mut buf = vec![0u8; (CHUNK_SECTORS * SECTOR) as usize];
+    src.skip_to(from * SECTOR, &mut buf, cancel)?;
     dst.seek(SeekFrom::Start(to * SECTOR))
         .map_err(Fault::Disk)?;
-    let mut buf = vec![0u8; (CHUNK_SECTORS * SECTOR) as usize];
     let mut hash = Sha256::new();
     let mut done = 0;
     while done < sectors {
@@ -309,6 +382,9 @@ fn transfer<I: Read, D: Write + Seek>(
         let n = (sectors - done).min(CHUNK_SECTORS);
         let chunk = &mut buf[..(n * SECTOR) as usize];
         src.read_exact(chunk).map_err(Fault::Image)?;
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Fault::Cancelled);
+        }
         dst.write_all(chunk).map_err(Fault::Disk)?;
         hash.update(&*chunk);
         done += n;

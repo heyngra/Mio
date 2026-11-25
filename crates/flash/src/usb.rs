@@ -8,6 +8,7 @@ pub struct Candidate {
     pub id: String,
     pub model: String,
     pub sectors: u64,
+    pub identity: String,
 }
 
 pub struct Stick {
@@ -15,34 +16,59 @@ pub struct Stick {
     pub sectors: u64,
     pub id: Option<String>,
     pub label: String,
+    pub identity: String,
     #[allow(dead_code)]
     locks: Vec<File>,
+    #[cfg(target_os = "linux")]
+    exclusive: bool,
 }
 
 pub use platform::{candidates, open};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Resize {
+    FilesystemOnly,
+    FilesystemAndTable,
+}
+
+impl Resize {
+    pub fn table_resized(self) -> bool {
+        self == Self::FilesystemAndTable
+    }
+}
 
 impl Stick {
     pub fn lock_volumes(&mut self) -> Result<(), String> {
         platform::lock_volumes(self)
     }
 
-    pub fn shrink(&mut self, target: &Target, new_last: u64) -> Result<bool, String> {
+    pub fn shrink(&mut self, target: &Target, new_last: u64) -> Result<Resize, String> {
         platform::shrink(self, target, new_last)
     }
 
-    pub fn eject(&mut self) -> Result<(), String> {
+    pub fn check_identity(&self, identity: &str, sectors: u64) -> Result<(), String> {
+        if self.identity != identity || self.sectors != sectors {
+            return Err("The selected stick changed. Select it again before flashing.".into());
+        }
+        Ok(())
+    }
+
+    pub fn eject(self) -> Result<(), String> {
         if self.id.is_none() {
             return Ok(());
         }
         platform::eject(self)
     }
 
-    pub fn finish(&self) -> Result<(), String> {
+    pub fn sync(&self) -> Result<(), String> {
         self.file
             .sync_all()
-            .map_err(|e| format!("cannot flush the stick: {e}"))?;
+            .map_err(|e| format!("cannot flush the stick: {e}"))
+    }
+
+    pub fn refresh_partitions(&self) -> Result<(), String> {
         if self.id.is_some() {
-            platform::refresh(self)?;
+            return platform::refresh(self);
         }
         Ok(())
     }
@@ -59,13 +85,41 @@ pub fn open_file(path: &Path) -> Result<Stick, String> {
         .map_err(|e| format!("cannot read {}: {e}", path.display()))?
         .len()
         / SECTOR;
+    let identity =
+        file_identity(&file).map_err(|e| format!("cannot identify {}: {e}", path.display()))?;
     Ok(Stick {
         file,
         sectors,
         id: None,
         label: path.display().to_string(),
+        identity,
         locks: Vec::new(),
+        #[cfg(target_os = "linux")]
+        exclusive: false,
     })
+}
+
+#[cfg(unix)]
+fn file_identity(file: &File) -> std::io::Result<String> {
+    use std::os::unix::fs::MetadataExt;
+    let metadata = file.metadata()?;
+    Ok(format!("{}:{}", metadata.dev(), metadata.ino()))
+}
+
+#[cfg(windows)]
+fn file_identity(file: &File) -> std::io::Result<String> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+    };
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(format!(
+        "{}:{}:{}",
+        info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow
+    ))
 }
 
 #[cfg(windows)]
@@ -90,12 +144,13 @@ mod platform {
     use windows_sys::Win32::System::Ioctl::{
         DISK_GEOMETRY, FSCTL_DISMOUNT_VOLUME, FSCTL_LOCK_VOLUME, IOCTL_DISK_GET_DRIVE_GEOMETRY,
         IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, IOCTL_DISK_UPDATE_PROPERTIES, IOCTL_STORAGE_EJECT_MEDIA,
-        IOCTL_STORAGE_GET_DEVICE_NUMBER, IOCTL_STORAGE_QUERY_PROPERTY, PropertyStandardQuery,
-        STORAGE_DEVICE_DESCRIPTOR, STORAGE_DEVICE_NUMBER, STORAGE_PROPERTY_QUERY,
+        IOCTL_STORAGE_GET_DEVICE_NUMBER, IOCTL_STORAGE_GET_DEVICE_NUMBER_EX,
+        IOCTL_STORAGE_QUERY_PROPERTY, PropertyStandardQuery, STORAGE_DEVICE_DESCRIPTOR,
+        STORAGE_DEVICE_NUMBER, STORAGE_DEVICE_NUMBER_EX, STORAGE_PROPERTY_QUERY,
         StorageDeviceProperty,
     };
 
-    use super::{Candidate, Stick, Target};
+    use super::{Candidate, Resize, Stick, Target};
     use crate::gpt::{SECTOR, size};
 
     const MAX_DISKS: u32 = 32;
@@ -104,9 +159,9 @@ mod platform {
     const NEEDS_ADMIN: &str = "disks can only be listed or written from an elevated terminal: open it with 'Run as administrator'";
 
     pub fn candidates() -> Result<Vec<Candidate>, String> {
-        let system = system_disk();
+        let system = system_disk().ok_or("cannot identify the Windows system disk")?;
         let mut sticks = Vec::new();
-        for number in (0..MAX_DISKS).filter(|&number| Some(number) != system) {
+        for number in (0..MAX_DISKS).filter(|&number| number != system) {
             let Some(probe) = probe(number)? else {
                 continue;
             };
@@ -115,6 +170,7 @@ mod platform {
                     id: number.to_string(),
                     model: probe.model,
                     sectors: probe.bytes / SECTOR,
+                    identity: probe.identity,
                 });
             }
         }
@@ -126,7 +182,8 @@ mod platform {
             .parse()
             .map_err(|_| format!("'{id}' is not a disk number"))?;
         let probe = probe(number)?.ok_or_else(|| format!("there is no disk {number}"))?;
-        if !probe.stick || system_disk() == Some(number) {
+        if !probe.stick || system_disk().ok_or("cannot identify the Windows system disk")? == number
+        {
             return Err(format!(
                 "disk {number} ({}) is not a removable USB stick, so it is not written to",
                 probe.model
@@ -144,6 +201,11 @@ mod platform {
                     format!("cannot open {path}: {e}")
                 }
             })?;
+        let identity =
+            identity(&file, number).map_err(|e| format!("Cannot identify disk {number}: {e}"))?;
+        if probe.identity != identity {
+            return Err(format!("Disk {number} changed while opening it."));
+        }
         let geometry: DISK_GEOMETRY = query(&file, IOCTL_DISK_GET_DRIVE_GEOMETRY, &[])
             .map_err(|e| format!("cannot read the sector size of disk {number}: {e}"))?;
         if u64::from(geometry.BytesPerSector) != SECTOR {
@@ -155,12 +217,16 @@ mod platform {
         let sectors = length(&file)
             .map_err(|e| format!("cannot read the size of disk {number}: {e}"))?
             / SECTOR;
+        if sectors != probe.bytes / SECTOR {
+            return Err("The disk geometry changed while opening it.".into());
+        }
         let label = format!("disk {number}: {} ({})", probe.model, size(sectors));
         Ok(Stick {
             file,
             sectors,
             id: Some(number.to_string()),
             label,
+            identity,
             locks: Vec::new(),
         })
     }
@@ -169,6 +235,8 @@ mod platform {
         let Some(number) = stick.id.as_deref().and_then(|id| id.parse::<u32>().ok()) else {
             return Ok(());
         };
+        let current = probe(number)?.ok_or("Cannot identify the selected stick")?;
+        stick.check_identity(&current.identity, current.bytes / SECTOR)?;
         for volume in volume_paths()? {
             let Ok(handle) = open_device(&volume, 0) else {
                 continue;
@@ -184,23 +252,32 @@ mod platform {
         Ok(())
     }
 
-    pub fn shrink(stick: &mut Stick, target: &Target, new_last: u64) -> Result<bool, String> {
+    pub fn shrink(stick: &mut Stick, target: &Target, new_last: u64) -> Result<Resize, String> {
         let number = stick
             .id
             .as_deref()
             .and_then(|id| id.parse::<u32>().ok())
             .ok_or("only a real stick can be shrunk")?;
+        let current = probe(number)?.ok_or("Cannot identify the selected stick")?;
+        stick.check_identity(&current.identity, current.bytes / SECTOR)?;
         let offset = target.first * SECTOR;
+        let old_size = (target.last - target.first + 1) * SECTOR;
         let bytes = (new_last - target.first + 1) * SECTOR;
+        let guid = mio_util::gpt::guid_string(&target.guid);
         let script = format!(
-            "$ErrorActionPreference = 'Stop';              $p = Get-Partition -DiskNumber {number} | Where-Object {{ $_.Offset -eq {offset} }};              if (-not $p) {{ throw 'the partition was not found' }};              $min = (Get-PartitionSupportedSize -InputObject $p).SizeMin;              if ($min -gt {bytes}) {{ throw ('the files on it need at least ' + [math]::Ceiling($min / 1MB) + ' MiB') }};              Resize-Partition -InputObject $p -Size {bytes}"
+            "$ErrorActionPreference = 'Stop'; \
+            $p = Get-Partition -DiskNumber {number} | Where-Object {{ $_.Offset -eq {offset} -and $_.Size -eq {old_size} -and $_.Guid -and ([Guid]$_.Guid -eq [Guid]'{guid}') }}; \
+            if (-not $p) {{ throw 'the approved partition was not found' }}; \
+            $min = (Get-PartitionSupportedSize -InputObject $p).SizeMin; \
+            if ($min -gt {bytes}) {{ throw ('the files on it need at least ' + [math]::Ceiling($min / 1MB) + ' MiB') }}; \
+            Resize-Partition -InputObject $p -Size {bytes}"
         );
         let out = std::process::Command::new("powershell")
             .args(["-NoProfile", "-NonInteractive", "-Command", &script])
             .output()
             .map_err(|e| format!("cannot run PowerShell: {e}"))?;
         if out.status.success() {
-            Ok(true)
+            Ok(Resize::FilesystemAndTable)
         } else {
             Err(format!(
                 "Windows could not shrink {}: {}",
@@ -210,9 +287,9 @@ mod platform {
         }
     }
 
-    pub fn eject(stick: &mut Stick) -> Result<(), String> {
+    pub fn eject(mut stick: Stick) -> Result<(), String> {
         stick.locks.clear();
-        lock_volumes(stick)?;
+        lock_volumes(&mut stick)?;
         control(&stick.file, IOCTL_STORAGE_EJECT_MEDIA, &[], &mut [])
             .map(|_| ())
             .map_err(|e| format!("Windows did not eject the stick: {e}"))
@@ -228,6 +305,7 @@ mod platform {
         stick: bool,
         model: String,
         bytes: u64,
+        identity: String,
     }
 
     fn probe(number: u32) -> Result<Option<Probe>, String> {
@@ -241,10 +319,14 @@ mod platform {
         let Ok((usb, removable, model)) = storage_descriptor(&file) else {
             return Ok(None);
         };
+        let Ok(identity) = identity(&file, number) else {
+            return Ok(None);
+        };
         Ok(Some(Probe {
             stick: usb && removable,
             model,
             bytes: length(&file).unwrap_or(0),
+            identity,
         }))
     }
 
@@ -397,6 +479,22 @@ mod platform {
         Ok(number.DeviceNumber)
     }
 
+    fn identity(file: &File, number: u32) -> io::Result<String> {
+        let info: STORAGE_DEVICE_NUMBER_EX = query(file, IOCTL_STORAGE_GET_DEVICE_NUMBER_EX, &[])?;
+        let guid = info.DeviceGuid;
+        if info.DeviceNumber != number
+            || (guid.data1 == 0 && guid.data2 == 0 && guid.data3 == 0 && guid.data4 == [0; 8])
+        {
+            return Err(io::Error::other(
+                "the driver did not return a device identity",
+            ));
+        }
+        Ok(format!(
+            "{:08x}{:04x}{:04x}{:02x?}",
+            guid.data1, guid.data2, guid.data3, guid.data4
+        ))
+    }
+
     fn length(file: &File) -> io::Result<u64> {
         let mut out = [0u8; 256];
         let returned = control(file, IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, &[], &mut out)? as usize;
@@ -415,7 +513,7 @@ mod platform;
 
 #[cfg(not(any(windows, unix)))]
 mod platform {
-    use super::{Candidate, Stick, Target};
+    use super::{Candidate, Resize, Stick, Target};
 
     const UNSUPPORTED: &str = "choosing a USB stick is not supported on this system; use --target-file FILE to write a file";
 
@@ -435,11 +533,18 @@ mod platform {
         Ok(())
     }
 
-    pub fn eject(_stick: &mut Stick) -> Result<(), String> {
+    pub fn eject(_stick: Stick) -> Result<(), String> {
         Ok(())
     }
 
-    pub fn shrink(_stick: &mut Stick, _target: &Target, _new_last: u64) -> Result<bool, String> {
+    pub fn shrink(_stick: &mut Stick, _target: &Target, _new_last: u64) -> Result<Resize, String> {
         Err(UNSUPPORTED.into())
     }
+}
+
+#[cfg(not(any(windows, unix)))]
+fn file_identity(_file: &File) -> std::io::Result<String> {
+    Err(std::io::Error::other(
+        "file identity is unavailable on this system",
+    ))
 }

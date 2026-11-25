@@ -45,14 +45,16 @@ impl Image {
     }
 
     pub fn from_release(release: &Release) -> Self {
-        let sums = release.sums.as_ref().and_then(github::small);
-        let sig = release.sig.as_ref().and_then(github::small);
         Self {
             origin: Origin::Release(release.image.clone()),
             title: format!("Mio {}", release.version),
             bytes: release.image.size,
             xz: true,
-            trust: trust::check(sums.as_deref(), sig.as_deref(), &release.image.name),
+            trust: release_trust(release, github::small).unwrap_or_else(|e| {
+                Trust::Unavailable(format!(
+                    "Could not download release signature information: {e}"
+                ))
+            }),
         }
     }
 
@@ -64,6 +66,9 @@ impl Image {
     }
 
     pub fn read_table(&self) -> Result<Table, String> {
+        if let Some(error) = self.trust.error() {
+            return Err(error.into());
+        }
         let raw = self
             .open_raw()
             .map_err(|e| format!("cannot open {}: {e}", self.title))?;
@@ -71,8 +76,32 @@ impl Image {
         decoded(raw, self.xz)
             .read_exact(&mut head)
             .map_err(|e| format!("cannot read {}: {e}", self.title))?;
-        gpt::read_primary(&mut Cursor::new(head))
+        gpt::read_image(&mut Cursor::new(head))
+            .and_then(|(table, sectors)| {
+                if !self.xz && sectors * SECTOR != self.bytes {
+                    return Err("the GPT size differs from the image file size".into());
+                }
+                Ok(table)
+            })
             .map_err(|e| format!("{} has no usable partition table: {e}", self.title))
+    }
+}
+
+fn release_trust(
+    release: &Release,
+    fetch: impl Fn(&Asset) -> io::Result<Vec<u8>>,
+) -> io::Result<Trust> {
+    let sums = release.sums.as_ref().map(&fetch).transpose()?;
+    match &release.sig {
+        Some(sig) => {
+            let sig = fetch(sig)?;
+            let trust = trust::check(sums.as_deref(), Some(&sig), &release.image.name);
+            Ok(if trust.verified() { trust } else { Trust::Bad })
+        }
+        None if release.legacy_unsigned => Ok(Trust::Legacy(
+            trust::check(sums.as_deref(), None, &release.image.name).expected(),
+        )),
+        None => Ok(Trust::Bad),
     }
 }
 
@@ -92,4 +121,37 @@ pub fn decoded<'a, R: Read + 'a>(raw: R, xz: bool) -> Box<dyn Read + 'a> {
 pub fn is_image_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     lower.ends_with(".img") || lower.ends_with(".img.xz")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn release() -> Release {
+        github::parse(r#"[{"tag_name":"v1", "published_at":"2026-11-22T12:00:00Z", "assets":[
+          {"name":"mio.img.xz","size":30,"url":"https://api/1","browser_download_url":"https://dl/1"},
+          {"name":"SHA256SUMS","size":20,"url":"https://api/2","browser_download_url":"https://dl/2"},
+          {"name":"SHA256SUMS.sig","size":64,"url":"https://api/3","browser_download_url":"https://dl/3"}
+        ]}]"#).remove(0)
+    }
+
+    #[test]
+    fn signature_errors_never_become_legacy_unsigned() {
+        let mut release = release();
+        let fetch = |_: &Asset| Ok(vec![0; 64]);
+        assert_eq!(release_trust(&release, fetch).unwrap(), Trust::Bad);
+        let failed = |asset: &Asset| {
+            if asset.name == trust::SUMS_SIG {
+                Err(io::Error::other("offline"))
+            } else {
+                fetch(asset)
+            }
+        };
+        assert!(release_trust(&release, failed).is_err());
+        release.sig = None;
+        release.sums = None;
+        assert_eq!(release_trust(&release, fetch).unwrap(), Trust::Legacy(None));
+        release.legacy_unsigned = false;
+        assert_eq!(release_trust(&release, fetch).unwrap(), Trust::Bad);
+    }
 }

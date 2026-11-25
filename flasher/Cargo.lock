@@ -2467,6 +2467,7 @@ dependencies = [
 name = "mio-flash"
 version = "0.0.0"
 dependencies = [
+ "libc",
  "mio-util",
  "sha2",
  "windows-sys 0.61.2",
@@ -2488,6 +2489,7 @@ dependencies = [
  "sha2",
  "slint",
  "slint-build",
+ "tempfile",
  "ureq",
  "windows-sys 0.61.2",
 ]
