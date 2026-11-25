@@ -742,10 +742,7 @@ impl Player {
     fn load_with(&self, source: &std::ffi::OsStr, start: f64, cache: Option<u64>) -> Result<()> {
         #[cfg(not(unix))]
         if source.to_str().is_none() {
-            anyhow::bail!(
-                "path is not valid UTF-8: {}",
-                Path::new(source).display()
-            );
+            anyhow::bail!("path is not valid UTF-8: {}", Path::new(source).display());
         }
         self.send(Command::Load {
             path: source.to_owned(),
