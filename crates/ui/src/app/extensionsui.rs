@@ -182,6 +182,7 @@ impl App {
             && report.updated == 0
             && report.removed == 0
             && report.failed.is_empty()
+            && report.source_failures.is_empty()
         {
             self.push_toast(Toast::new(
                 Kind::Ok,
@@ -189,13 +190,26 @@ impl App {
                 "Extensions are up to date",
             ));
         }
-        for link in &report.failed {
-            let name = self.repository_name(link);
-            self.push_toast(Toast::new(
-                Kind::Warn,
-                "triangle-alert",
-                format!("Could not reach {name}"),
-            ));
+        for failure in &report.failed {
+            let name = self.repository_name(&failure.link);
+            self.push_toast(
+                Toast::new(
+                    Kind::Warn,
+                    "triangle-alert",
+                    format!("Could not check {name}"),
+                )
+                .body(&failure.message),
+            );
+        }
+        for failure in &report.source_failures {
+            self.push_toast(
+                Toast::new(
+                    Kind::Warn,
+                    "triangle-alert",
+                    format!("Could not load {}", failure.name),
+                )
+                .body(&failure.message),
+            );
         }
         self.show_screen();
     }

@@ -124,7 +124,8 @@ fn checking_finds_nothing_when_the_versions_match() {
             added: 0,
             updated: 0,
             removed: 0,
-            failed: vec![]
+            failed: vec![],
+            source_failures: vec![]
         }
     );
     assert_eq!(source(&ext.sources(), "fixture-nyaa").version, "1.0.0");
@@ -145,7 +146,8 @@ fn checking_reloads_the_source_whose_version_changed() {
             added: 0,
             updated: 1,
             removed: 0,
-            failed: vec![]
+            failed: vec![],
+            source_failures: vec![]
         }
     );
     let sources = ext.sources();
@@ -170,7 +172,8 @@ fn checking_adds_the_sources_a_repository_gained() {
             added: 1,
             updated: 0,
             removed: 0,
-            failed: vec![]
+            failed: vec![],
+            source_failures: vec![]
         }
     );
     let sources = ext.sources();
@@ -189,15 +192,11 @@ fn a_repository_that_cannot_be_reached_is_reported_and_keeps_its_sources() {
 
     *index.lock().unwrap() = None;
     let report = wait(|done| ext.check_updates(done));
-    assert_eq!(
-        report,
-        UpdateReport {
-            added: 0,
-            updated: 0,
-            removed: 0,
-            failed: vec![link.clone()]
-        }
-    );
+    assert_eq!((report.added, report.updated, report.removed), (0, 0, 0));
+    assert!(report.source_failures.is_empty());
+    assert_eq!(report.failed.len(), 1);
+    assert_eq!(report.failed[0].link, link);
+    assert!(report.failed[0].message.contains("could not fetch"));
     assert_eq!(ext.repositories(), [link]);
     let sources = ext.sources();
     assert_eq!(sources.len(), 4);
@@ -251,7 +250,8 @@ fn checking_takes_out_the_sources_a_repository_dropped() {
             added: 0,
             updated: 0,
             removed: 1,
-            failed: vec![]
+            failed: vec![],
+            source_failures: vec![]
         }
     );
     let sources = ext.sources();
@@ -300,9 +300,123 @@ fn restore_shows_the_stored_sources_before_asking_the_repository() {
             added: 0,
             updated: 0,
             removed: 1,
-            failed: vec![]
+            failed: vec![],
+            source_failures: vec![]
         }
     );
     assert!(again.sources().iter().all(|s| s.id != "fixture-hayase"));
     assert!(counter.hit_count("/repo/index.json") > hits);
+}
+
+fn sample_source(id: &str, version: &str, main: &str) -> Value {
+    json!({
+        "id": id,
+        "name": id,
+        "version": version,
+        "main": main,
+        "settings": [{"type":"text", "key":"title", "default": version}]
+    })
+}
+
+#[test]
+fn an_unavailable_linked_index_keeps_its_sources_settings_and_host_approval() {
+    let server = Server::start();
+    let link = server.url("/index.json");
+    server.text(
+        "/index.json",
+        r#"[{"main":"/first.json"},{"main":"/second.json"}]"#,
+    );
+    server.text(
+        "/first.json",
+        &sample_source("first", "1", "/good.js").to_string(),
+    );
+    server.text(
+        "/second.json",
+        &sample_source("second", "1", "/good.js").to_string(),
+    );
+    server.text("/good.js", "export default { validate(){ return true } }");
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
+    let ext = Extensions::start(store.clone(), options());
+    wait(|done| ext.add_repository(&link, done)).unwrap();
+    ext.set_enabled("second", false);
+    ext.set_settings("second", [("title".into(), json!("my title"))].into());
+    ext.allow_host("second", "fixture.test");
+
+    server.route("/second.json", |_| Reply::status(503));
+    let report = wait(|done| ext.check_updates(done));
+    assert_eq!(report.failed.len(), 1);
+    assert_eq!(report.failed[0].link, link);
+    assert_eq!(report.removed, 0);
+    let sources = ext.sources();
+    let old = source(&sources, "second");
+    assert!(!old.enabled);
+    assert_eq!(old.values["title"], "my title");
+    assert!(old.hosts_confirmed);
+
+    let restored = Extensions::start(store, options());
+    let _ = wait(|done| restored.restore(done, |_| {}));
+    assert_eq!(source(&restored.sources(), "second").version, "1");
+}
+
+#[test]
+fn a_failed_replacement_keeps_the_installed_bundle_and_settings_across_restart() {
+    let server = Server::start();
+    let link = server.url("/index.json");
+    server.text(
+        "/index.json",
+        &sample_source("working", "1", "/good.js").to_string(),
+    );
+    server.text("/good.js", "export default { validate(){ return true } }");
+    server.text("/bad.js", "throw new Error('replacement failed');");
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
+    let ext = Extensions::start(store.clone(), options());
+    wait(|done| ext.add_repository(&link, done)).unwrap();
+
+    for path in ["/missing.js", "/bad.js"] {
+        server.text(
+            "/index.json",
+            &sample_source("working", "2", path).to_string(),
+        );
+        let report = wait(|done| ext.check_updates(done));
+        assert_eq!(report.updated, 0);
+        assert_eq!(report.source_failures.len(), 1);
+        assert_eq!(report.source_failures[0].source, "working");
+        let sources = ext.sources();
+        let installed = source(&sources, "working");
+        assert_eq!(installed.version, "1");
+        assert_eq!(installed.status, Status::Ready);
+        assert_eq!(installed.values["title"], "1");
+        assert!(wait(|done| ext.validate("working", done)).unwrap());
+    }
+
+    server.route("/good.js", |_| Reply::status(404));
+    let restored = Extensions::start(store, options());
+    let _ = wait(|done| restored.restore(done, |_| {}));
+    let sources = restored.sources();
+    assert_eq!(source(&sources, "working").version, "1");
+    assert!(wait(|done| restored.validate("working", done)).unwrap());
+}
+
+#[test]
+fn source_downloads_use_a_bounded_number_of_workers() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let server = Server::start();
+    let active = Arc::new(AtomicUsize::new(0));
+    let maximum = Arc::new(AtomicUsize::new(0));
+    let peak = maximum.clone();
+    server.route("/source.js", move |_| {
+        peak.fetch_max(active.fetch_add(1, Ordering::AcqRel) + 1, Ordering::Relaxed);
+        std::thread::sleep(Duration::from_millis(50));
+        active.fetch_sub(1, Ordering::AcqRel);
+        Reply::ok("export default { validate(){ return true } }")
+    });
+    let configs: Vec<_> = (0..9)
+        .map(|i| sample_source(&format!("source-{i}"), "1", "/source.js"))
+        .collect();
+    server.text("/index.json", &json!(configs).to_string());
+    let ext = Extensions::start(Arc::new(MemoryStore::new()), options());
+    let result = wait(|done| ext.add_repository(&server.url("/index.json"), done)).unwrap();
+    assert!(result.iter().all(|s| s.status == Status::Ready));
+    assert_eq!(server.hit_count("/source.js"), 9);
+    assert!(maximum.load(Ordering::Relaxed) <= 4);
 }

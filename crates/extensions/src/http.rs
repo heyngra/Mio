@@ -87,6 +87,14 @@ impl Guards {
         }
     }
 
+    pub(crate) fn forget(&self, id: &str) {
+        self.policies.forget(id);
+        self.agents
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
+    }
+
     fn agent(&self, id: &str) -> Result<ureq::Agent> {
         let via = tunnel::via();
         if via == Via::Blocked {

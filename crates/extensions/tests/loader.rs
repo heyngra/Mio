@@ -205,3 +205,50 @@ fn a_repository_that_cannot_be_reached_and_was_never_cached_is_an_error() {
     let err = offline.sources("gh:u/r/nothing").unwrap_err().to_string();
     assert!(err.contains("could not fetch"), "{err}");
 }
+
+#[test]
+fn aggregate_manifest_limits_fail_before_installation() {
+    let server = Server::start();
+    let loader = loader(&store(), &server.url(""));
+    let pointers: Vec<_> = (0..24)
+        .map(|i| {
+            let child = format!("/linked-{i}.json");
+            server.text(
+                &child,
+                &serde_json::json!({"id": format!("l{i}"), "name": "L", "version": "1"})
+                    .to_string(),
+            );
+            serde_json::json!({"main": child})
+        })
+        .collect();
+    server.text(
+        "/index.json",
+        &serde_json::json!(pointers[..23]).to_string(),
+    );
+    let link = server.url("/index.json");
+    assert_eq!(loader.sources_fresh(&link).unwrap().len(), 23);
+    server.text("/index.json", &serde_json::json!(pointers).to_string());
+    assert!(
+        loader
+            .sources_fresh(&link)
+            .unwrap_err()
+            .to_string()
+            .contains("linked indexes")
+    );
+    assert_eq!(loader.sources_cached(&link).unwrap().len(), 23);
+
+    let sources: Vec<_> = (0..65)
+        .map(|i| serde_json::json!({"id": format!("s{i}"), "name":"S", "version":"1"}))
+        .collect();
+    server.text("/index.json", &serde_json::json!(sources[..64]).to_string());
+    assert_eq!(loader.sources_fresh(&link).unwrap().len(), 64);
+    server.text("/index.json", &serde_json::json!(sources).to_string());
+    assert!(
+        loader
+            .sources_fresh(&link)
+            .unwrap_err()
+            .to_string()
+            .contains("64 sources")
+    );
+    assert_eq!(loader.sources_cached(&link).unwrap().len(), 64);
+}

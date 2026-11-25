@@ -48,10 +48,23 @@ impl Default for Config {
 }
 
 pub enum Job {
-    Load { entry: String, settings: String },
-    Search { method: String, query: String },
+    Load {
+        entry: String,
+        settings: String,
+    },
+    LoadBundle {
+        entry: String,
+        settings: String,
+        modules: Modules,
+    },
+    Search {
+        method: String,
+        query: String,
+    },
     Validate,
-    SetSettings { settings: String },
+    SetSettings {
+        settings: String,
+    },
 }
 
 enum Msg {
@@ -197,6 +210,7 @@ struct Idle {
 struct Recipe {
     entry: String,
     settings: String,
+    modules: Modules,
 }
 
 fn describe(ctx: &Ctx<'_>, error: Error) -> String {
@@ -283,17 +297,12 @@ impl Sandbox {
         }
     }
 
-    fn create(&mut self, key: &str) -> Result<(), String> {
+    fn create(&mut self, key: &str, modules: Modules) -> Result<(), String> {
         self.drop_source(key);
         let runtime = Runtime::new().map_err(|e| e.to_string())?;
         runtime.set_memory_limit(self.config.memory_limit);
         runtime.set_max_stack_size(512 * 1024);
-        runtime.set_loader(
-            Resolve,
-            Load {
-                modules: self.modules.clone(),
-            },
-        );
+        runtime.set_loader(Resolve, Load { modules });
         let (epoch, deadline) = (self.epoch, self.slice_deadline.clone());
         runtime.set_interrupt_handler(Some(Box::new(move || {
             epoch.elapsed().as_nanos() as u64 > deadline.load(Ordering::Relaxed)
@@ -342,15 +351,23 @@ impl Sandbox {
 
     fn start_job(&mut self, key: &str, job: Job, call: u32) -> Result<(), String> {
         match &job {
-            Job::Load { entry, settings } => {
+            Job::Load { entry, settings }
+            | Job::LoadBundle {
+                entry, settings, ..
+            } => {
+                let modules = match &job {
+                    Job::LoadBundle { modules, .. } => modules.clone(),
+                    _ => self.modules.clone(),
+                };
                 self.recipes.insert(
                     key.to_string(),
                     Recipe {
                         entry: entry.clone(),
                         settings: settings.clone(),
+                        modules: modules.clone(),
                     },
                 );
-                self.create(key)?;
+                self.create(key, modules)?;
             }
             Job::SetSettings { settings } => {
                 if let Some(recipe) = self.recipes.get_mut(key) {
@@ -362,12 +379,19 @@ impl Sandbox {
         if !self.sources.contains_key(key)
             && let Some(recipe) = self.recipes.get(key)
         {
-            let (entry, settings) = (recipe.entry.clone(), recipe.settings.clone());
-            self.create(key)?;
+            let (entry, settings, modules) = (
+                recipe.entry.clone(),
+                recipe.settings.clone(),
+                recipe.modules.clone(),
+            );
+            self.create(key, modules)?;
             self.call(key, 0, "__init", entry, settings)?;
         }
         let (func, a, b) = match job {
-            Job::Load { entry, settings } => ("__init", entry, settings),
+            Job::Load { entry, settings }
+            | Job::LoadBundle {
+                entry, settings, ..
+            } => ("__init", entry, settings),
             Job::Search { method, query } => ("__call", method, query),
             Job::Validate => ("__call", "validate".to_string(), String::new()),
             Job::SetSettings { settings } => ("__setSettings", settings, String::new()),
@@ -498,6 +522,18 @@ fn event_loop(
                 Msg::Forget { key } => {
                     sandbox.drop_source(&key);
                     sandbox.recipes.remove(&key);
+                    let removed: Vec<_> = calls
+                        .iter()
+                        .filter(|(_, pending)| pending.key == key)
+                        .map(|(id, _)| *id)
+                        .collect();
+                    for id in removed {
+                        if let Some(pending) = calls.remove(&id) {
+                            (pending.done)(Err(
+                                "the extension changed while the request was running".into(),
+                            ));
+                        }
+                    }
                 }
                 Msg::CallDone {
                     ctx,
