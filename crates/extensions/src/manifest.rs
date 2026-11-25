@@ -229,16 +229,25 @@ pub fn parse_index(bytes: &str) -> anyhow::Result<Index> {
         _ => anyhow::bail!("index.json is neither an array nor an object"),
     };
     let (mut sources, mut repositories) = (Vec::new(), Vec::new());
-    for entry in &entries {
-        let Some(m) = entry.as_object() else { continue };
+    for (at, entry) in entries.iter().enumerate() {
+        let Some(m) = entry.as_object() else {
+            anyhow::bail!("index.json entry {} is not an object", at + 1);
+        };
         if m.contains_key("id") {
             if let Some(source) = parse_source(m) {
                 sources.push(source);
+            } else {
+                anyhow::bail!(
+                    "index.json entry {} is missing an ID, name or version",
+                    at + 1
+                );
             }
         } else {
             let pointers = strings(m.get("main"));
             if !pointers.is_empty() {
                 repositories.push(pointers);
+            } else if m.contains_key("main") {
+                anyhow::bail!("index.json entry {} has no valid linked index", at + 1);
             }
         }
     }

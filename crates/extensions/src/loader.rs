@@ -20,6 +20,10 @@ use crate::runtime::{ANITOMY_MODULE, resolve_specifier};
 const MAX_MODULES: usize = 64;
 const MAX_BUNDLE_BYTES: usize = 16 << 20;
 const MAX_DEPTH: usize = 3;
+const MAX_INDEXES: usize = 24;
+const MAX_INDEX_BYTES: usize = 16 << 20;
+pub(crate) const MAX_SOURCES: usize = 64;
+const MAX_ALTERNATIVES: usize = 8;
 
 fn has_scheme(spec: &str) -> bool {
     spec.starts_with("gh:")
@@ -284,12 +288,27 @@ enum Mode {
     Cached,
 }
 
+#[derive(Default)]
+struct Collection {
+    sources: Vec<SourceConfig>,
+    active: Vec<String>,
+    complete: Vec<String>,
+    fetched: HashMap<String, String>,
+    indexes: usize,
+    bytes: usize,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Bundle {
     pub version: String,
     pub entry: String,
     pub modules: HashMap<String, String>,
     pub alias: HashMap<String, String>,
+}
+
+pub(crate) struct StagedBundle {
+    pub bundle: Bundle,
+    pub downloaded: bool,
 }
 
 pub struct Loader {
@@ -320,26 +339,89 @@ impl Loader {
     }
 
     fn sources_with(&self, spec: &str, cached: Mode) -> Result<Vec<SourceConfig>> {
-        let mut out = Vec::new();
-        let mut seen = HashSet::new();
-        self.collect(&normalize_spec(spec), 0, cached, &mut out, &mut seen)?;
+        let mut collected = Collection::default();
+        self.collect(&normalize_spec(spec), cached, &mut collected)?;
+        for spec in &collected.complete {
+            if let Some(body) = collected.fetched.remove(spec) {
+                self.save_blob(&Self::index_name(spec), &body);
+            }
+        }
         let mut ids = HashSet::new();
-        out.retain(|s| ids.insert(s.id.clone()));
-        Ok(out)
+        collected.sources.retain(|s| ids.insert(s.id.clone()));
+        Ok(collected.sources)
     }
 
-    fn index(&self, spec: &str, cached: Mode) -> Result<Index> {
-        let name = format!("ext-index-{:016x}", fnv64(spec));
+    fn index_name(spec: &str) -> String {
+        format!("ext-index-{:016x}", fnv64(spec))
+    }
+
+    fn installed_name(spec: &str) -> String {
+        format!("ext-installed-{:016x}", fnv64(spec))
+    }
+
+    pub(crate) fn installed(&self, spec: &str) -> Option<Vec<SourceConfig>> {
+        self.blob_json(&Self::installed_name(spec))
+    }
+
+    pub(crate) fn save_installed(
+        &self,
+        spec: &str,
+        configs: &[SourceConfig],
+    ) -> Result<Vec<String>> {
+        let previous = self.installed(spec);
+        if previous.as_deref() == Some(configs) {
+            return Ok(Vec::new());
+        }
+        let bytes = serde_json::to_vec(configs)?;
+        self.store.set_blob(&Self::installed_name(spec), &bytes)?;
+        let kept: HashSet<_> = configs.iter().map(Self::versioned_bundle_name).collect();
+        Ok(previous
+            .unwrap_or_default()
+            .iter()
+            .map(Self::versioned_bundle_name)
+            .filter(|name| !kept.contains(name))
+            .collect())
+    }
+
+    pub(crate) fn prune_bundles(&self, obsolete: &[String]) -> Result<()> {
+        if !obsolete.is_empty() {
+            self.store.flush()?;
+            for name in obsolete {
+                self.store.trim_blobs(name, 0)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn index(&self, spec: &str, cached: Mode, collected: &mut Collection) -> Result<Index> {
+        if collected.indexes >= MAX_INDEXES {
+            bail!("the repository exceeds the limit of {MAX_INDEXES} linked indexes");
+        }
+        collected.indexes += 1;
+        let name = Self::index_name(spec);
+        let parse = |body: &str, bytes: &mut usize| -> Result<Index> {
+            *bytes += body.len();
+            if *bytes > MAX_INDEX_BYTES {
+                bail!(
+                    "the repository indexes are larger than {} MiB",
+                    MAX_INDEX_BYTES >> 20
+                );
+            }
+            parse_index(body)
+        };
         if cached == Mode::Cached {
             let body: String = self
                 .blob_json(&name)
                 .ok_or_else(|| anyhow!("nothing is stored for it"))?;
-            return parse_index(&body);
+            return parse(&body, &mut collected.bytes);
+        }
+        if let Some(body) = collected.fetched.get(spec) {
+            return parse_index(body);
         }
         match fetch_first(&self.http, &index_candidates(spec, &self.hosts)) {
             Ok((_, body)) => {
-                let index = parse_index(&body)?;
-                self.save_blob(&name, &body);
+                let index = parse(&body, &mut collected.bytes)?;
+                collected.fetched.insert(spec.to_owned(), body);
                 Ok(index)
             }
             Err(e) => {
@@ -349,62 +431,80 @@ impl Loader {
                     None
                 };
                 match stored {
-                    Some(body) => parse_index(&body),
+                    Some(body) => parse(&body, &mut collected.bytes),
                     None => Err(e),
                 }
             }
         }
     }
 
-    fn collect(
-        &self,
-        spec: &str,
-        depth: usize,
-        cached: Mode,
-        out: &mut Vec<SourceConfig>,
-        seen: &mut HashSet<String>,
-    ) -> Result<()> {
-        if depth > MAX_DEPTH || !seen.insert(spec.to_string()) {
+    fn collect(&self, spec: &str, cached: Mode, collected: &mut Collection) -> Result<()> {
+        if collected.complete.iter().any(|s| s == spec) {
             return Ok(());
         }
+        if collected.active.len() > MAX_DEPTH {
+            bail!("the repository links to indexes more than {MAX_DEPTH} levels deep");
+        }
+        if collected.active.iter().any(|s| s == spec) {
+            bail!("linked indexes point back to {spec}");
+        }
+        collected.active.push(spec.to_owned());
+        let checkpoint = (collected.sources.len(), collected.complete.len());
+        let result = self.collect_index(spec, cached, collected);
+        collected.active.pop();
+        if result.is_ok() {
+            collected.complete.push(spec.to_owned());
+        } else {
+            collected.sources.truncate(checkpoint.0);
+            collected.complete.truncate(checkpoint.1);
+        }
+        result
+    }
+
+    fn collect_index(&self, spec: &str, cached: Mode, collected: &mut Collection) -> Result<()> {
         let (sources, pointers) = match self
-            .index(spec, cached)
+            .index(spec, cached, collected)
             .map_err(|e| anyhow!("{spec}: {e}"))?
         {
             Index::Sources(s) => (s, vec![]),
             Index::Repositories(p) => (vec![], p),
             Index::Mixed(s, p) => (s, p),
         };
+        if sources.len() + collected.sources.len() > MAX_SOURCES {
+            bail!("the repository exceeds the limit of {MAX_SOURCES} sources");
+        }
+        if pointers.len() > MAX_INDEXES {
+            bail!("the repository exceeds the limit of {MAX_INDEXES} linked indexes");
+        }
         for mut source in sources {
+            if source.main.len() > MAX_ALTERNATIVES || source.update.len() > MAX_ALTERNATIVES {
+                bail!(
+                    "{} has more than {MAX_ALTERNATIVES} alternative locations",
+                    source.name
+                );
+            }
             source.update = source.update.iter().map(|u| join_spec(spec, u)).collect();
             if source.update.is_empty() {
                 source.update = vec![spec.to_string()];
             }
             let base = source.update[0].clone();
             source.main = source.main.iter().map(|m| join_spec(&base, m)).collect();
-            out.push(source);
+            collected.sources.push(source);
         }
-        let mut first_error = None;
         for fallbacks in pointers {
-            let mut error = None;
-            for pointer in &fallbacks {
-                match self.collect(&join_spec(spec, pointer), depth + 1, cached, out, seen) {
-                    Ok(()) => {
-                        error = None;
-                        break;
-                    }
-                    Err(e) => error = Some(e),
+            if fallbacks.len() > MAX_ALTERNATIVES {
+                bail!("a linked index has more than {MAX_ALTERNATIVES} alternative locations");
+            }
+            let mut result = Err(anyhow!("missing linked index"));
+            for pointer in fallbacks {
+                result = self.collect(&join_spec(spec, &pointer), cached, collected);
+                if result.is_ok() {
+                    break;
                 }
             }
-            if let Some(e) = error {
-                eprintln!("extensions: {e}");
-                first_error.get_or_insert(e);
-            }
+            result?;
         }
-        match first_error {
-            Some(e) if out.is_empty() => Err(e),
-            _ => Ok(()),
-        }
+        Ok(())
     }
 
     fn bundle_name(config: &SourceConfig) -> String {
@@ -414,6 +514,11 @@ impl Loader {
             config.id
         );
         format!("ext-code-{:016x}", fnv64(&key))
+    }
+
+    fn versioned_bundle_name(config: &SourceConfig) -> String {
+        let key = format!("{}\n{}", Self::bundle_name(config), config.version);
+        format!("ext-code-version-{:016x}", fnv64(&key))
     }
 
     pub fn bundle(&self, config: &SourceConfig) -> Result<Bundle> {
@@ -442,9 +547,38 @@ impl Loader {
         }
     }
 
+    pub(crate) fn stage_bundle(&self, config: &SourceConfig) -> Result<StagedBundle> {
+        let name = Self::bundle_name(config);
+        for name in [Self::versioned_bundle_name(config), name] {
+            let cached: Option<Bundle> = self.blob_json(&name);
+            if let Some(bundle) = cached.filter(|bundle| bundle.version == config.version) {
+                return Ok(StagedBundle {
+                    bundle,
+                    downloaded: false,
+                });
+            }
+        }
+        self.fetch_bundle(config).map(|bundle| StagedBundle {
+            bundle,
+            downloaded: true,
+        })
+    }
+
+    pub(crate) fn keep_bundle(&self, config: &SourceConfig, bundle: &Bundle) -> Result<()> {
+        let bytes = serde_json::to_vec(bundle)?;
+        self.store
+            .set_blob(&Self::versioned_bundle_name(config), &bytes)
+    }
+
     fn fetch_bundle(&self, config: &SourceConfig) -> Result<Bundle> {
         if config.main.is_empty() {
             bail!("the manifest names no code");
+        }
+        if config.main.len() > MAX_ALTERNATIVES || config.update.len() > MAX_ALTERNATIVES {
+            bail!(
+                "{} has more than {MAX_ALTERNATIVES} alternative locations",
+                config.name
+            );
         }
         let local: Vec<String> = config
             .update
@@ -472,6 +606,7 @@ impl Loader {
         let mut modules = HashMap::new();
         let mut alias = HashMap::new();
         let mut total = code.len();
+        let mut queried = HashSet::new();
         modules.insert(entry_url.clone(), code.clone());
         let mut queue = vec![(entry_url.clone(), code)];
         while let Some((base, code)) = queue.pop() {
@@ -482,15 +617,12 @@ impl Loader {
                 if resolved == ANITOMY_MODULE
                     || modules.contains_key(&resolved)
                     || alias.contains_key(&resolved)
+                    || !queried.insert(resolved.clone())
                 {
                     continue;
                 }
-                if modules.len() >= MAX_MODULES {
-                    eprintln!(
-                        "extensions: {} imports more than {MAX_MODULES} modules; the rest is not fetched",
-                        config.id
-                    );
-                    break;
+                if queried.len() >= MAX_MODULES {
+                    bail!("{} imports more than {MAX_MODULES} modules", config.id);
                 }
                 match fetch_first_with(&module_candidates(&resolved, &self.hosts), get) {
                     Ok((url, body)) => {
