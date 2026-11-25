@@ -17,9 +17,10 @@ impl Fs {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Target {
     pub index: usize,
+    pub guid: [u8; 16],
     pub name: String,
     pub first: u64,
     pub last: u64,
@@ -78,6 +79,7 @@ pub fn find<D: Read + Seek>(table: &Table, disk: &mut D) -> Result<Target, Strin
     })?;
     Ok(Target {
         index,
+        guid: entry.unique_guid(),
         name,
         first: entry.first(),
         last: entry.last(),
@@ -116,6 +118,7 @@ mod tests {
     fn a_partition_shrinks_to_leave_the_needed_room_at_the_end() {
         let total = 100 * 1024 * MIB;
         let target = Target {
+            guid: [1; 16],
             index: 0,
             name: "Data".into(),
             first: MIB,
@@ -131,6 +134,7 @@ mod tests {
     #[test]
     fn refuses_to_shrink_below_64_mib() {
         let target = Target {
+            guid: [1; 16],
             index: 0,
             name: "Data".into(),
             first: MIB,

@@ -12,7 +12,7 @@ const GENERIC_NAMES: [&str; 3] = [
     "Linux filesystem",
 ];
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Part {
     pub name: String,
     pub first: u64,
@@ -20,7 +20,7 @@ pub struct Part {
     pub fs: Option<&'static str>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Layout {
     Blank,
     Gpt(Table, Vec<Part>),
@@ -32,6 +32,7 @@ pub struct StickInfo {
     pub id: String,
     pub model: String,
     pub sectors: u64,
+    pub identity: String,
     pub layout: Layout,
     pub shrink: Option<Target>,
 }
@@ -85,18 +86,18 @@ pub fn scan() -> Result<Vec<StickInfo>, String> {
     let mut found: Vec<StickInfo> = usb::candidates()
         .unwrap_or_default()
         .into_iter()
-        .map(|c| {
-            let mut info = StickInfo {
+        .filter_map(|c| {
+            let mut stick = usb::open(&c.id).ok()?;
+            stick.check_identity(&c.identity, c.sectors).ok()?;
+            let (layout, shrink) = describe(&mut stick.file, stick.sectors);
+            Some(StickInfo {
                 id: c.id.clone(),
                 model: c.model,
                 sectors: c.sectors,
-                layout: Layout::Other(Vec::new()),
-                shrink: None,
-            };
-            if let Ok(mut stick) = usb::open(&c.id) {
-                (info.layout, info.shrink) = describe(&mut stick.file, stick.sectors);
-            }
-            info
+                identity: stick.identity,
+                layout,
+                shrink,
+            })
         })
         .collect();
     for path in test_files() {
@@ -117,6 +118,7 @@ pub fn scan() -> Result<Vec<StickInfo>, String> {
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default(),
             sectors: stick.sectors,
+            identity: stick.identity,
             layout,
             shrink,
         });

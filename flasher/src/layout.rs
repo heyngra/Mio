@@ -86,12 +86,12 @@ pub fn plan(
     let (table, can_keep) = match &stick.layout {
         Layout::Gpt(table, _) => (Some(table), true),
         Layout::Blank => (None, true),
-        Layout::Other(parts) => (None, parts.is_empty()),
+        Layout::Other(_) => (None, false),
     };
     let lossy = match &stick.layout {
         Layout::Gpt(..) => true,
         Layout::Blank => false,
-        Layout::Other(parts) => !parts.is_empty(),
+        Layout::Other(_) => true,
     };
     if let (Some(table), true, false) = (table, can_keep, erase_wanted)
         && let Some(choice) = keep(image, stick, table, guid)
@@ -348,6 +348,7 @@ mod tests {
             id: "t".into(),
             model: "Test".into(),
             sectors,
+            identity: "test".into(),
             layout,
             shrink,
         }
