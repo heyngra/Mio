@@ -142,12 +142,14 @@ fn resize(f: &mut File, uuid: &str, need: u64, keep_start: bool) -> Result<Optio
     let t = table(f, sector, 1)?;
     let mut mine = None;
     let mut others_end = 0;
+    let mut others_start = Vec::new();
     for e in t.entries.chunks(t.parsed.entry_size).filter(|e| is_used(e)) {
         let (first, last) = (u64_at(e, 32), u64_at(e, 40));
         if guid_string(&e[16..32]) == uuid {
             mine = Some((first, last));
         } else {
             others_end = others_end.max(last);
+            others_start.push(first);
         }
     }
     let (first, last) = mine.with_context(|| format!("partition {uuid} is not in the GPT"))?;
@@ -155,19 +157,24 @@ fn resize(f: &mut File, uuid: &str, need: u64, keep_start: bool) -> Result<Optio
         return Ok(None);
     }
     let align = MIB / sector;
-    if keep_start && first <= others_end {
-        bail!("partition {uuid} is not the last one, so it cannot grow in place");
-    }
-    let start = if first > others_end {
+    let start = if keep_start || first > others_end {
         first
     } else {
         (others_end + 1).div_ceil(align) * align
     };
-    let last_usable = t.parsed.last_usable;
+    let last_usable = if keep_start {
+        others_start
+            .into_iter()
+            .filter(|&start| start > last)
+            .min()
+            .map_or(t.parsed.last_usable, |start| start - 1)
+    } else {
+        t.parsed.last_usable
+    };
     let free = (last_usable + 1).saturating_sub(start) * sector;
-    let pick = [need + need / 4, need]
+    let pick = [need.saturating_add(need / 4), need]
         .into_iter()
-        .map(|bytes| bytes.div_ceil(MIB) * MIB)
+        .filter_map(|bytes| bytes.div_ceil(MIB).checked_mul(MIB))
         .find(|&bytes| bytes <= free)
         .with_context(|| {
             format!(
@@ -343,6 +350,30 @@ mod tests {
             assert_eq!(got[3], (20480, 28671));
         }
         assert_eq!(names(&mut f).unwrap()[1].1, "root-a");
+    }
+
+    #[test]
+    fn extends_data_into_an_adjacent_gap_without_moving_either_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut f = disk(dir.path());
+        edit_both(&mut f, &mut |entries, size| {
+            let b = &mut entries[size * 3..size * 4];
+            b[32..40].copy_from_slice(&26624u64.to_le_bytes());
+            b[40..48].copy_from_slice(&34815u64.to_le_bytes());
+            Ok(())
+        })
+        .unwrap();
+        let data = guid_string(&guid(2));
+        let before = spans(&mut f, 1);
+        assert!(extend(&mut f, &data, 5 * MIB).is_err());
+        let span = extend(&mut f, &data, 4 * MIB).unwrap().unwrap();
+        assert_eq!((span.first, span.last), (18432, 26623));
+        for lba in [1, DISK_SECTORS - 1] {
+            let after = spans(&mut f, lba);
+            assert_eq!(after[1], before[1]);
+            assert_eq!(after[3], before[3]);
+            check_crcs(&mut f, lba);
+        }
     }
 
     #[test]

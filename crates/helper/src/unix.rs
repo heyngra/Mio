@@ -1,9 +1,9 @@
-use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
+use std::io::{self, BufRead, BufReader, ErrorKind, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
 use serde::de::DeserializeOwned;
@@ -198,22 +198,56 @@ pub fn peer_uid(_stream: &UnixStream) -> Option<u32> {
     Some(0)
 }
 
+pub fn read_frame(
+    reader: &mut BufReader<UnixStream>,
+    limit: usize,
+    within: Duration,
+    allow_idle: bool,
+) -> io::Result<Option<Vec<u8>>> {
+    let mut deadline = (!allow_idle).then(|| Instant::now() + within);
+    let mut frame = Vec::new();
+    loop {
+        let timeout = match deadline {
+            Some(end) => {
+                let left = end.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    return Err(ErrorKind::TimedOut.into());
+                }
+                Some(left)
+            }
+            None => None,
+        };
+        reader.get_ref().set_read_timeout(timeout)?;
+        let data = reader.fill_buf()?;
+        if data.is_empty() {
+            return if frame.is_empty() {
+                Ok(None)
+            } else {
+                Err(ErrorKind::UnexpectedEof.into())
+            };
+        }
+        deadline.get_or_insert_with(|| Instant::now() + within);
+        let newline = data.iter().position(|&b| b == b'\n');
+        let count = newline.map_or(data.len(), |at| at + 1);
+        if count > limit.saturating_sub(frame.len()) {
+            return Err(io::Error::new(
+                ErrorKind::InvalidData,
+                "line exceeds size limit",
+            ));
+        }
+        frame.extend_from_slice(&data[..count]);
+        reader.consume(count);
+        if newline.is_some() {
+            return Ok(Some(frame));
+        }
+    }
+}
+
 fn handle(stream: UnixStream, peer: u32, handler: &Handler) -> Result<()> {
     let mut lines = Lines::new(stream.try_clone()?);
-    stream.set_read_timeout(Some(FIRST_LINE_WITHIN))?;
-    let line = {
-        let reader = &mut lines.reader;
-        let mut first = Vec::new();
-        reader
-            .by_ref()
-            .take(REQUEST_LIMIT)
-            .read_until(b'\n', &mut first)?;
-        if !first.ends_with(b"\n") {
-            bail!("a request without an end or over {REQUEST_LIMIT} bytes");
-        }
-        first
-    };
-    stream.set_read_timeout(None)?;
+    stream.set_write_timeout(Some(FIRST_LINE_WITHIN))?;
+    let line = read_frame(&mut lines.reader, REQUEST_LIMIT, FIRST_LINE_WITHIN, false)?
+        .context("missing request")?;
     let request: Request = serde_json::from_slice(&line).context("a bad request")?;
     let stop = Arc::new(AtomicBool::new(false));
     let closed = Arc::new((Mutex::new(false), Condvar::new()));
@@ -222,8 +256,12 @@ fn handle(stream: UnixStream, peer: u32, handler: &Handler) -> Result<()> {
         std::thread::Builder::new()
             .name("helper-peer".into())
             .spawn(move || {
-                let mut rest = Vec::new();
-                let _ = lines.reader.read_until(b'\n', &mut rest);
+                let _ = read_frame(
+                    &mut lines.reader,
+                    b"\"stop\"\n".len(),
+                    FIRST_LINE_WITHIN,
+                    true,
+                );
                 stop.store(true, Ordering::Relaxed);
                 let (lock, wake) = &*closed;
                 *lock.lock().unwrap_or_else(PoisonError::into_inner) = true;
@@ -247,7 +285,7 @@ fn handle(stream: UnixStream, peer: u32, handler: &Handler) -> Result<()> {
     Ok(())
 }
 
-const REQUEST_LIMIT: u64 = 1 << 20;
+const REQUEST_LIMIT: usize = 1 << 20;
 const FIRST_LINE_WITHIN: std::time::Duration = std::time::Duration::from_secs(10);
 const MAX_CALLS: usize = 64;
 
@@ -316,6 +354,7 @@ fn set_access(path: &Path, group: Option<u32>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Read;
 
     fn start(handler: Arc<Handler>) -> (tempfile::TempDir, std::path::PathBuf) {
         let dir = tempfile::tempdir().unwrap();
@@ -352,13 +391,35 @@ mod tests {
     fn an_oversized_request_gets_no_answer() {
         let (_dir, path) = start(Arc::new(|_: &str, _: Value, _: &mut Ctx| crate::reply(1)));
         let mut s = UnixStream::connect(&path).unwrap();
-        let big = vec![b'x'; (REQUEST_LIMIT + 10) as usize];
+        let big = vec![b'x'; REQUEST_LIMIT + 10];
         let _ = s.write_all(&big);
         let mut answer = String::new();
         let _ = s.read_to_string(&mut answer);
         assert!(answer.is_empty());
         let one: i64 = stream(&path, "x", &(), None, &mut |_| {}).unwrap();
         assert_eq!(one, 1);
+    }
+
+    #[test]
+    fn partial_frames_expire_and_buffered_frames_stay_separate() {
+        let (mut client, server) = UnixStream::pair().unwrap();
+        let mut reader = BufReader::new(server);
+        let within = Duration::from_millis(50);
+        client.write_all(b"abc\ndef\n").unwrap();
+        assert_eq!(
+            read_frame(&mut reader, 4, within, true).unwrap(),
+            Some(b"abc\n".to_vec())
+        );
+        assert_eq!(
+            read_frame(&mut reader, 4, within, true).unwrap(),
+            Some(b"def\n".to_vec())
+        );
+        client.write_all(b"x").unwrap();
+        let error = read_frame(&mut reader, 4, within, true).unwrap_err();
+        assert!(matches!(
+            error.kind(),
+            ErrorKind::WouldBlock | ErrorKind::TimedOut
+        ));
     }
 
     #[test]

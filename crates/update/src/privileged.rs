@@ -155,7 +155,21 @@ fn trusted_for_arming(source: &Source) -> Result<()> {
 }
 
 fn backup_here(mount: &Path) -> Result<(), (bool, String)> {
-    crate::backup_data_here(mount).map_err(|e| (crate::is_out_of_space(&e), format!("{e:#}")))
+    let initial = crate::backup_data_here(mount);
+    if let Err(e) = &initial
+        && crate::is_out_of_space(e)
+    {
+        let grown =
+            crate::backup_shortfall(mount).and_then(|more| crate::Stick::find()?.grow_data(more));
+        match grown {
+            Ok(()) => {
+                return crate::backup_data_here(mount)
+                    .map_err(|e| (crate::is_out_of_space(&e), format!("{e:#}")));
+            }
+            Err(why) => eprintln!("mio: cannot use unused USB space for the backup: {why:#}"),
+        }
+    }
+    initial.map_err(|e| (crate::is_out_of_space(&e), format!("{e:#}")))
 }
 
 pub fn serve(op: &str, args: Value, ctx: &mut mio_helper::Ctx) -> Option<Result<Value>> {
@@ -213,6 +227,9 @@ pub fn serve(op: &str, args: Value, ctx: &mut mio_helper::Ctx) -> Option<Result<
         }),
         DROP_BACKUP => mio_helper::args::<PathBuf>(args).and_then(|mount| {
             the_stick(&mount)?;
+            if peer != 0 {
+                bail!("removing recovery data requires system administrator access");
+            }
             crate::drop_backup_here(&mount);
             mio_helper::reply(())
         }),

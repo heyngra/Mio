@@ -57,13 +57,17 @@ pub(crate) fn run(cmd: &[String]) -> io::Result<()> {
     let Some((program, args)) = cmd.split_first() else {
         return Ok(());
     };
-    Command::new(program)
+    let status = Command::new(program)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status()
-        .map(|_| ())
+        .status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(io::Error::other(format!("{program} exited with {status}")))
+    }
 }
 
 impl Daemon {
@@ -94,8 +98,12 @@ impl Daemon {
             },
             ("POST", "/exec") => self.exec(&body, w),
             ("POST", "/restart") => {
+                let _operation = self.app_operations.lock().unwrap();
                 self.expect_exit();
-                run(&self.config.restart)?;
+                if let Err(e) = run(&self.config.restart) {
+                    self.state.lock().unwrap().expect_exit = None;
+                    return respond_error(w, 500, &e.to_string());
+                }
                 respond_json(w, 200, &json!({ "restarting": true }))
             }
             ("POST", "/power") => {
@@ -395,6 +403,7 @@ impl Daemon {
     }
 
     fn swap_app(&self, req: &Request, r: &mut BufReader<Tls>) -> io::Result<()> {
+        let _operation = self.app_operations.lock().unwrap();
         let len = req.length();
         if len == 0 || len > MAX_UPLOAD {
             return respond_error(r.get_mut(), 413, "the binary must be 1 byte to 512 MiB");
@@ -439,6 +448,7 @@ impl Daemon {
     }
 
     fn revert_app(&self, w: &mut Tls) -> io::Result<()> {
+        let _operation = self.app_operations.lock().unwrap();
         let original = self.config.dev_dir.join("app.original");
         if !original.exists() {
             return respond_json(w, 200, &json!({ "reverted": false }));

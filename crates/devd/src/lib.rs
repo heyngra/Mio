@@ -182,6 +182,8 @@ struct Saved {
 #[derive(Clone)]
 pub struct Daemon {
     state: Arc<Mutex<State>>,
+    app_messages: Arc<Mutex<()>>,
+    app_operations: Arc<Mutex<()>>,
     input: Arc<Mutex<Option<uinput::Devices>>>,
     log: Arc<logindex::LogIndex>,
     config: Arc<Config>,
@@ -190,6 +192,10 @@ pub struct Daemon {
 }
 
 const MAX_CONNECTIONS: usize = 64;
+const MAX_APP_CONNECTIONS: usize = 8;
+const MAX_APP_HELLO: usize = 256 << 10;
+const MAX_APP_FRAME: usize = 16 << 20;
+const APP_FRAME_TIME: Duration = Duration::from_secs(5);
 
 struct Slot(Arc<std::sync::atomic::AtomicUsize>);
 
@@ -241,6 +247,8 @@ impl Daemon {
             .with_context(|| format!("cannot listen on {}", config.addr))?;
         let daemon = Self {
             state: Arc::default(),
+            app_messages: Arc::default(),
+            app_operations: Arc::default(),
             input: Arc::default(),
             log: logindex::LogIndex::new(config.app_log.clone()),
             addr: tcp.local_addr()?,
@@ -251,9 +259,27 @@ impl Daemon {
         daemon.clear_leftover_faults();
         let d = daemon.clone();
         std::thread::spawn(move || {
+            use std::sync::atomic::{AtomicUsize, Ordering};
+            let live = Arc::new(AtomicUsize::new(0));
             for stream in unix.incoming().flatten() {
+                if session.is_some_and(|(uid, _)| {
+                    !mio_helper::peer_uid(&stream)
+                        .is_some_and(|peer| peer == uid || d.config.trusted.contains(&peer))
+                }) {
+                    continue;
+                }
+                if live.fetch_add(1, Ordering::AcqRel) >= MAX_APP_CONNECTIONS {
+                    live.fetch_sub(1, Ordering::AcqRel);
+                    continue;
+                }
                 let d = d.clone();
-                std::thread::spawn(move || d.serve_app(stream));
+                let slot = Slot(live.clone());
+                let _ = std::thread::Builder::new()
+                    .name("devd-app".into())
+                    .spawn(move || {
+                        let _slot = slot;
+                        d.serve_app(stream);
+                    });
             }
         });
         let d = daemon.clone();
@@ -348,15 +374,40 @@ impl Daemon {
         let _ = writer.set_write_timeout(Some(std::time::Duration::from_secs(2)));
         let trusted =
             mio_helper::peer_uid(&stream).is_some_and(|uid| self.config.trusted.contains(&uid));
+        let mut reader = BufReader::new(stream);
+        let Ok(Some(first)) =
+            mio_helper::read_frame(&mut reader, MAX_APP_HELLO, APP_FRAME_TIME, false)
+        else {
+            return;
+        };
+        let Ok(hello @ ToDevd::Hello { .. }) = serde_json::from_slice(&first) else {
+            return;
+        };
         let id = {
+            let _messages = self.app_messages.lock().unwrap();
             let mut st = self.state.lock().unwrap();
             st.next += 1;
-            st.app = Some((st.next, writer));
-            st.next
+            let id = st.next;
+            if let Some((_, previous)) = st.app.replace((id, writer)) {
+                let _ = previous.shutdown(std::net::Shutdown::Both);
+            }
+            st.pending = None;
+            st.queries.clear();
+            drop(st);
+            if let Err(e) = self.on_app(hello, trusted) {
+                eprintln!("devd: {e:#}");
+            }
+            id
         };
-        for text in BufReader::new(stream).lines() {
-            let Ok(text) = text else { break };
-            match serde_json::from_str::<ToDevd>(&text) {
+        while let Ok(Some(frame)) =
+            mio_helper::read_frame(&mut reader, MAX_APP_FRAME, APP_FRAME_TIME, true)
+        {
+            let _messages = self.app_messages.lock().unwrap();
+            if self.app_generation() != id {
+                break;
+            }
+            match serde_json::from_slice::<ToDevd>(&frame) {
+                Ok(ToDevd::Hello { .. }) => break,
                 Ok(message) => {
                     if let Err(e) = self.on_app(message, trusted) {
                         eprintln!("devd: {e:#}");
@@ -365,11 +416,14 @@ impl Daemon {
                 Err(e) => eprintln!("devd: bad message from the app: {e}"),
             }
         }
+        let _messages = self.app_messages.lock().unwrap();
         let current = {
             let mut st = self.state.lock().unwrap();
             let current = st.app.as_ref().is_some_and(|(i, _)| *i == id);
             if current {
                 st.app = None;
+                st.pending = None;
+                st.queries.clear();
             }
             current
         };
@@ -838,22 +892,45 @@ impl Daemon {
         what: &str,
         arg: serde_json::Value,
     ) -> Result<serde_json::Value, &'static str> {
+        self.ask_generation(None, what, arg)
+    }
+
+    fn ask_generation(
+        &self,
+        generation: Option<u64>,
+        what: &str,
+        arg: serde_json::Value,
+    ) -> Result<serde_json::Value, &'static str> {
         let (id, rx) = {
             let mut st = self.state.lock().unwrap();
-            if st.app.is_none() {
+            if !st
+                .app
+                .as_ref()
+                .is_some_and(|(id, _)| generation.is_none_or(|want| want == *id))
+            {
                 return Err("the app is not running");
             }
             st.next += 1;
             let (tx, rx) = mpsc::channel();
             let id = st.next;
+            let (_, writer) = st.app.as_mut().unwrap();
+            if writer
+                .write_all(
+                    line(&ToApp::Query {
+                        id,
+                        what: what.to_owned(),
+                        arg,
+                    })
+                    .as_bytes(),
+                )
+                .is_err()
+            {
+                let _ = writer.shutdown(std::net::Shutdown::Both);
+                return Err("the app is not answering");
+            }
             st.queries.insert(id, tx);
             (id, rx)
         };
-        self.send_app(&ToApp::Query {
-            id,
-            what: what.to_owned(),
-            arg,
-        });
         let answer = rx.recv_timeout(self.config.query_for);
         self.state.lock().unwrap().queries.remove(&id);
         answer.map_err(|_| "the app is not answering")

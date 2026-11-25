@@ -14,6 +14,7 @@ use crate::updates::Boot;
 
 const ASK: &str = "update";
 const PROGRESS: &str = "update-progress";
+const BACKUP_SPACE: &str = "update-backup-space";
 const REJECTED: &str = "update-rejected";
 const ASK_FOR: Duration = Duration::from_secs(60);
 const GOOD_AFTER: Duration = Duration::from_secs(30);
@@ -22,6 +23,8 @@ const GOOD_AFTER: Duration = Duration::from_secs(30);
 pub(super) struct Updates {
     status: Status,
     request: Option<Request>,
+    without_backup: bool,
+    staged_without_backup: Option<Power>,
     timer: Timer,
     trial_timer: Timer,
     percent: Option<u8>,
@@ -43,18 +46,17 @@ fn mib(bytes: u64) -> u64 {
     bytes.div_ceil(1 << 20)
 }
 
-pub(super) fn backup_before_update(mount: Option<PathBuf>) -> anyhow::Result<()> {
+pub(super) fn backup_before_update(
+    store: &dyn mio_store::Store,
+    mount: Option<PathBuf>,
+) -> anyhow::Result<()> {
+    store
+        .flush()
+        .map_err(|error| anyhow::anyhow!("cannot save the current profile: {error:#}"))?;
     let Some(m) = mount else {
         return Ok(());
     };
-    match mio_update::backup_data(&m) {
-        Err(e) if mio_update::is_out_of_space(&e) => {
-            eprintln!("mio: no room for a backup of the saved data, updating without one: {e:#}");
-            mio_update::drop_backup(&m);
-            Ok(())
-        }
-        other => other,
-    }
+    mio_update::backup_data(&m)
 }
 
 pub(super) fn read_slots() -> Slots {
@@ -159,7 +161,10 @@ impl App {
 
     pub(super) fn drop_update_request(&mut self) {
         if self.updates.request.take().is_some() {
+            self.updates.timer.stop();
+            self.updates.without_backup = false;
             self.overlays.close_modal(ASK);
+            self.overlays.close_modal(BACKUP_SPACE);
             self.update_status(RemoteState::Declined);
             self.sync_overlays();
         }
@@ -210,22 +215,45 @@ impl App {
 
     pub(super) fn decline_update(&mut self) {
         self.updates.timer.stop();
-        if self.updates.request.take().is_some() {
+        let pending = self.updates.request.take();
+        let staged = self.updates.staged_without_backup.take();
+        self.updates.without_backup = false;
+        self.overlays.close_modal(BACKUP_SPACE);
+        if pending.is_some() || staged.is_some() {
             self.update_status(RemoteState::Declined);
         }
     }
 
     pub(super) fn install_update(&mut self) {
         self.updates.timer.stop();
+        self.overlays.close_modal(BACKUP_SPACE);
+        if let Some(power) = self.updates.staged_without_backup.take() {
+            self.update_status(RemoteState::Idle);
+            self.install_staged_with_backup(power, false);
+            return;
+        }
         let Some(request) = self.updates.request.take() else {
             return;
         };
-        let mount = self.update_backup_mount();
-        self.before_install();
+        let skip_backup = std::mem::take(&mut self.updates.without_backup);
+        let mount = self.update_backup_mount().filter(|_| !skip_backup);
+        if !skip_backup {
+            self.before_install();
+        }
         self.begin_install();
         let status = self.updates.status.clone();
+        let store = self.store.clone();
         std::thread::spawn(move || {
-            let result = backup_before_update(mount).and_then(|()| {
+            let backup = backup_before_update(&*store, mount);
+            if backup.as_ref().is_err_and(mio_update::is_out_of_space) {
+                post(move |app| {
+                    app.updates.request = Some(request);
+                    app.updates.without_backup = true;
+                    app.update_backup_space(None);
+                });
+                return;
+            }
+            let result = backup.and_then(|()| {
                 let mut last = 0;
                 mio_update::install_on_stick(
                     &request.url,
@@ -243,6 +271,27 @@ impl App {
             });
             post(move |app| app.update_finished(result.map_err(|e| format!("{e:#}"))));
         });
+    }
+
+    pub(super) fn update_backup_space(&mut self, staged: Option<Power>) {
+        self.updates.writing = false;
+        self.updates.percent = None;
+        self.updates.staged_without_backup = staged;
+        self.update_status(RemoteState::Waiting);
+        self.overlays.close_modal(PROGRESS);
+        self.overlays.push_modal(
+            Modal::new(
+                Kind::Warn,
+                "download",
+                "Not enough space for a new backup",
+                "Cancel",
+                Some(Action::DeclineUpdate),
+            )
+            .secondary("Continue without a new backup", Some(Action::InstallUpdate))
+            .body("Any existing backup will be kept. Changes since it was made may be lost if recovery is needed.")
+            .key(BACKUP_SPACE),
+        );
+        self.sync_overlays();
     }
 
     pub(super) fn updates_busy(&self) -> bool {
