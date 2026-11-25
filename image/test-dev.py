@@ -14,13 +14,18 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 WORK = os.environ.get("WORK", "/var/tmp/mio-build")
+TARGET = os.environ.get("MIO_TARGET_DIR", f"{WORK}/target")
 PORT = int(os.environ.get("MIO_DEV_PORT", "17878"))
-CLIENT = f"{WORK}/target/debug/xtask"
+CLIENT = f"{TARGET}/debug/xtask"
 FLOWS = ("screens", "overlays", "settings", "player", "onboarding", "gamepad", "bluetooth-pads")
 
 
+def cargo_env():
+    return dict(os.environ, CARGO_TARGET_DIR=TARGET, PATH=os.path.expanduser("~/.cargo/bin") + ":" + os.environ["PATH"])
+
+
 def build_client():
-    env = dict(os.environ, CARGO_TARGET_DIR=f"{WORK}/target", PATH=os.path.expanduser("~/.cargo/bin") + ":" + os.environ["PATH"])
+    env = cargo_env()
     subprocess.run([sys.executable, f"{HERE}/cargo-build.py", "-q", "--manifest-path", f"{REPO}/Cargo.toml", "-p", "xtask"], env=env, check=True)
 
 
@@ -80,7 +85,7 @@ def main():
     build_client()
     out = tempfile.mkdtemp(prefix="mio-test-dev-")
     script = f"host {shlex.join([sys.executable, __file__, '--client', out])}; wait-host"
-    env = dict(os.environ, MIO_DEV_PAIRINGS=os.path.join(out, "pairings.json"))
+    env = dict(cargo_env(), MIO_DEV_PAIRINGS=os.path.join(out, "pairings.json"))
     vm = subprocess.run([CLIENT, "vm", "--image", args.image, "--dev", *(["--app"] if args.app else []), "-q", "--timeout", "600", "--script", script, "true"], env=env, cwd=REPO, capture_output=True, text=True)
     try:
         with open(os.path.join(out, "results.json")) as f:
