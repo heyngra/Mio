@@ -3,9 +3,40 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct MediaKey(pub String);
 
+#[cfg(unix)]
+fn plain_path(path: &Path) -> Option<&str> {
+    path.to_str()
+        .filter(|name| !name.contains('\\') && !name.starts_with("mio-path:"))
+}
+
 impl MediaKey {
     pub fn from_path(path: &Path) -> Self {
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            if let Some(name) = plain_path(path) {
+                return Self(name.to_owned());
+            }
+            Self(format!(
+                "mio-path:{}",
+                mio_util::hex::to_hex(path.as_os_str().as_bytes())
+            ))
+        }
+        #[cfg(not(unix))]
         Self(path.to_string_lossy().replace('\\', "/"))
+    }
+
+    pub fn to_path(&self) -> PathBuf {
+        #[cfg(unix)]
+        if let Some(bytes) = self
+            .0
+            .strip_prefix("mio-path:")
+            .and_then(mio_util::hex::from_hex)
+        {
+            use std::os::unix::ffi::OsStringExt;
+            return PathBuf::from(std::ffi::OsString::from_vec(bytes));
+        }
+        PathBuf::from(&self.0)
     }
 
     pub fn al(anilist_id: i64, episode: u32) -> Self {
@@ -40,6 +71,11 @@ impl FileEntry {
     }
 
     pub fn is_key(&self, key: &MediaKey) -> bool {
+        #[cfg(unix)]
+        {
+            plain_path(&self.path).map_or_else(|| self.key() == *key, |name| name == key.0)
+        }
+        #[cfg(not(unix))]
         self.path
             .to_string_lossy()
             .chars()
@@ -78,7 +114,7 @@ mod tests {
     #[test]
     fn is_key_matches_the_allocated_key() {
         let entry = FileEntry {
-            path: PathBuf::from("D:\\anime\\a.mkv"),
+            path: PathBuf::from("D:/anime/a.mkv"),
             size: 1,
             modified: 0,
         };
@@ -88,11 +124,32 @@ mod tests {
         assert!(!entry.is_key(&MediaKey("D:/anime/a.mkv2".into())));
     }
 
+    #[cfg(not(unix))]
     #[test]
     fn path_keys_use_forward_slashes() {
         assert_eq!(
             MediaKey::from_path(Path::new("D:\\anime\\a.mkv")).0,
             "D:/anime/a.mkv"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn native_path_keys_round_trip_without_collapsing() {
+        use std::os::unix::ffi::OsStrExt;
+        let keys = [
+            b"/a/\xff.mkv".as_slice(),
+            b"/a/\xfe.mkv",
+            b"/a\\b.mkv",
+            b"/a/b.mkv",
+        ]
+        .map(|bytes| {
+            let path = Path::new(std::ffi::OsStr::from_bytes(bytes));
+            let key = MediaKey::from_path(path);
+            assert_eq!(key.to_path(), path);
+            key
+        });
+        assert_ne!(keys[0], keys[1]);
+        assert_ne!(keys[2], keys[3]);
     }
 }

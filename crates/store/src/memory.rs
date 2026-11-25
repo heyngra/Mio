@@ -109,7 +109,12 @@ impl Store for MemoryStore {
     }
 
     fn folders(&self) -> Result<Vec<PathBuf>> {
-        Ok(self.data().folders.iter().map(PathBuf::from).collect())
+        Ok(self
+            .data()
+            .folders
+            .iter()
+            .map(|path| MediaKey(path.clone()).to_path())
+            .collect())
     }
 
     fn add_folder(&self, path: PathBuf) -> Result<()> {
@@ -157,5 +162,26 @@ impl Store for MemoryStore {
         check_blob_name(name)?;
         self.data().blobs.insert(name.to_string(), bytes.to_vec());
         Ok(())
+    }
+
+    fn trim_blobs(&self, prefix: &str, max_bytes: u64) -> Result<u64> {
+        let mut data = self.data();
+        let mut matching: Vec<_> = data
+            .blobs
+            .iter()
+            .filter(|(name, _)| name.starts_with(prefix))
+            .map(|(name, value)| (name.clone(), value.len() as u64))
+            .collect();
+        let total: u64 = matching.iter().map(|(_, len)| *len).sum();
+        let mut removed = 0;
+        matching.sort_unstable_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        for (name, len) in matching {
+            if total - removed <= max_bytes && max_bytes != 0 {
+                break;
+            }
+            data.blobs.remove(&name);
+            removed += len;
+        }
+        Ok(removed)
     }
 }

@@ -514,15 +514,6 @@ impl App {
         })
     }
 
-    pub(super) fn accounts_forgotten(&mut self) {
-        self.accounts.list = mio_accounts::Accounts::default();
-        self.accounts.lists.clear();
-        self.accounts.queue = mio_accounts::Queue::default();
-        self.accounts.favourites.clear();
-        self.accounts.refetched.clear();
-        self.accounts.queue_timer.stop();
-    }
-
     pub(super) fn open_library_planning(&mut self) {
         self.navigate(RailItem::Library);
         self.library_view.show_only(ListStatus::Planning);

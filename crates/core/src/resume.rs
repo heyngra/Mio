@@ -2,9 +2,6 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 const UNWATCHED_BELOW: f64 = 10.0;
 const WATCHED_PERCENT: u8 = 90;
-const WATCHED_REMAINING: f64 = 60.0;
-const SHORT_DURATION: f64 = 120.0;
-const SHORT_WATCHED_FRACTION: f64 = 0.95;
 const REWIND: f64 = 3.0;
 const SAVE_MIN_POSITION: f64 = 5.0;
 const PLAYED_BEFORE_MARK: f64 = 15.0;
@@ -46,12 +43,8 @@ pub fn watched_mark(duration: f64, percent: u8, ending: Option<f64>) -> f64 {
 }
 
 pub fn earned_at(runs: &[(f64, f64)], duration: f64, percent: u8, ending: Option<f64>) -> bool {
-    duration > 0.0
-        && played_to(
-            runs,
-            watched_mark(duration, percent, ending),
-            played_needed(duration),
-        )
+    let mark = watched_mark(duration, percent, ending);
+    duration > 0.0 && played_to(runs, mark, played_needed(duration).min(mark))
 }
 
 pub fn earned(runs: &[(f64, f64)], duration: f64, ending: Option<f64>) -> bool {
@@ -83,11 +76,7 @@ pub fn watched_from(duration: f64) -> f64 {
 }
 
 pub fn watched_from_at(duration: f64, percent: u8) -> f64 {
-    if duration < SHORT_DURATION {
-        duration * SHORT_WATCHED_FRACTION
-    } else {
-        (duration * f64::from(percent) / 100.0).min((duration - WATCHED_REMAINING).next_up())
-    }
+    duration * f64::from(percent.clamp(1, 100)) / 100.0
 }
 
 pub fn classify(progress: Option<Progress>) -> ResumeState {
@@ -98,15 +87,13 @@ pub fn classify_at(progress: Option<Progress>, percent: u8) -> ResumeState {
     let Some(Progress { position, duration }) = progress else {
         return ResumeState::Unwatched;
     };
-    if !position.is_finite()
-        || !duration.is_finite()
-        || duration <= 0.0
-        || position < UNWATCHED_BELOW
-    {
+    if !position.is_finite() || !duration.is_finite() || duration <= 0.0 {
         return ResumeState::Unwatched;
     }
     if position >= watched_from_at(duration, percent) {
         ResumeState::Watched
+    } else if position < UNWATCHED_BELOW {
+        ResumeState::Unwatched
     } else {
         ResumeState::InProgress { position }
     }
@@ -262,47 +249,24 @@ mod tests {
     }
 
     #[test]
-    fn watched_by_remaining_time() {
-        assert_eq!(
-            classify(p(3000.0, 3600.0)),
-            ResumeState::InProgress { position: 3000.0 }
-        );
-        assert_eq!(
-            classify(p(240.0, 300.0)),
-            ResumeState::InProgress { position: 240.0 }
-        );
-        assert_eq!(classify(p(240.1, 300.0)), ResumeState::Watched);
-        assert_eq!(classify(p(7140.0, 7200.0)), ResumeState::Watched);
-    }
-
-    #[test]
-    fn short_media_needs_95_percent() {
-        assert_eq!(
-            classify(p(100.0, 119.0)),
-            ResumeState::InProgress { position: 100.0 }
-        );
-        assert_eq!(
-            classify(p(113.0, 119.0)),
-            ResumeState::InProgress { position: 113.0 }
-        );
-        assert_eq!(classify(p(114.0, 119.0)), ResumeState::Watched);
-        assert_eq!(
-            classify(p(60.0, 90.0)),
-            ResumeState::InProgress { position: 60.0 }
-        );
-        assert_eq!(classify(p(86.0, 90.0)), ResumeState::Watched);
-        assert_eq!(
-            classify(p(85.0, 90.0)),
-            ResumeState::InProgress { position: 85.0 }
-        );
+    fn the_percentage_applies_to_short_clips_and_the_last_minute() {
+        for duration in [4.0, 9.0, 119.0, 120.0, 600.0] {
+            let mark = duration * 95.0 / 100.0;
+            assert!(!earned_at(&[(0.0, mark - 0.01)], duration, 95, None));
+            assert!(earned_at(&[(0.0, mark)], duration, 95, None));
+            assert_ne!(
+                classify_at(p(mark - 0.01, duration), 95),
+                ResumeState::Watched
+            );
+            assert_eq!(classify_at(p(mark, duration), 95), ResumeState::Watched);
+        }
     }
 
     #[test]
     fn duration_exactly_120_uses_regular_rules() {
-        assert_eq!(classify(p(108.0, 120.0)), ResumeState::Watched);
-        assert_eq!(classify(p(60.1, 120.0)), ResumeState::Watched);
+        assert_eq!(classify_at(p(108.0, 120.0), 90), ResumeState::Watched);
         assert_eq!(
-            classify(p(60.0, 120.0)),
+            classify_at(p(60.0, 120.0), 90),
             ResumeState::InProgress { position: 60.0 }
         );
     }
