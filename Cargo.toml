@@ -75,7 +75,7 @@ socket2 = { version = "0.6", features = ["all"] }
 getrandom = "0.4"
 tempfile = "3"
 windows-sys = "0.61"
-slint = { version = "1.18", default-features = false, features = ["std", "compat-1-2", "renderer-femtovg", "backend-winit", "backend-winit-wayland", "raw-window-handle-06", "unstable-winit-030"] }
+slint = { version = "1.18", default-features = false, features = ["std", "compat-1-2", "renderer-femtovg", "backend-winit", "backend-winit-wayland", "raw-window-handle-06", "unstable-winit-030", "accessibility"] }
 mio-core = { path = "crates/core" }
 mio-store = { path = "crates/store" }
 mio-player = { path = "crates/player" }
