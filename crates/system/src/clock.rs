@@ -9,12 +9,10 @@ pub fn millis_to_next_minute() -> u64 {
 #[cfg(target_os = "linux")]
 mod imp {
     pub fn local_hm() -> (u8, u8) {
-        let now = unsafe { libc::time(std::ptr::null_mut()) };
-        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-        if unsafe { libc::localtime_r(&now, &mut tm) }.is_null() {
-            return super::utc_hm();
-        }
-        (tm.tm_hour as u8, tm.tm_min as u8)
+        let now = mio_util::time::unix_now();
+        let minutes =
+            (now.div_euclid(60) + crate::timezone::offset_minutes_at(now)).rem_euclid(1440);
+        ((minutes / 60) as u8, (minutes % 60) as u8)
     }
 }
 

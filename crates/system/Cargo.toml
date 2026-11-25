@@ -19,6 +19,7 @@ serde_json.workspace = true
 tempfile.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+jiff = "0.2"
 libc.workspace = true
 pipewire = "0.10"
 zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }

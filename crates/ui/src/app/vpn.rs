@@ -20,7 +20,8 @@ const MAX_CONF: u64 = 64 << 10;
 pub(super) struct VpnUi {
     pub(super) profiles: Profiles,
     pub(super) machine: Machine,
-    jobs: Option<Sender<Job>>,
+    jobs: Option<Sender<(u64, Job)>>,
+    generation: u64,
     timer: Timer,
     every: Option<Duration>,
 }
@@ -50,9 +51,11 @@ impl App {
 
     fn vpn_send(&mut self, job: Job) {
         let jobs = self.vpn.jobs.get_or_insert_with(|| {
-            mio_vpn::spawn_system(|event| post(move |app| app.vpn_event(event)))
+            mio_vpn::spawn_system(|generation, event| {
+                post(move |app| app.vpn_event(generation, event))
+            })
         });
-        let _ = jobs.send(job);
+        let _ = jobs.send((self.vpn.generation, job));
     }
 
     fn vpn_connect(&mut self) {
@@ -65,12 +68,14 @@ impl App {
             kill_switch: self.vpn.profiles.kill_switch,
         };
         self.vpn.machine.start(now());
+        self.vpn.generation = self.vpn.generation.wrapping_add(1);
         self.vpn_send(job);
         self.vpn_changed();
     }
 
     fn vpn_disconnect(&mut self) {
         self.vpn.machine.stop();
+        self.vpn.generation = self.vpn.generation.wrapping_add(1);
         self.vpn_send(Job::Disconnect);
         self.vpn_changed();
     }
@@ -85,7 +90,10 @@ impl App {
         }
     }
 
-    fn vpn_event(&mut self, event: Event) {
+    fn vpn_event(&mut self, generation: u64, event: Event) {
+        if generation != self.vpn.generation {
+            return;
+        }
         let dropped = self.vpn.machine.on_event(event, now());
         let blocked = self.vpn_blocked();
         self.vpn_changed();

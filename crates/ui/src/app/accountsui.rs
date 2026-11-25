@@ -170,11 +170,12 @@ fn work(provider: Provider, generation: u64, stop: Cancel) {
 fn check(jobs: Vec<(Account, Option<List>)>, full: bool) {
     let client = SignIn::new();
     for (mut account, previous) in jobs {
+        let original = account.clone();
         if account.wants_refresh(now()) {
             match client.refresh(&account) {
                 Ok(fresh) => account = fresh,
                 Err(Error::Rejected) => {
-                    send(Checked::Rejected(account.provider));
+                    send(original, Checked::Rejected(account.provider));
                     continue;
                 }
                 Err(_) => {}
@@ -183,7 +184,7 @@ fn check(jobs: Vec<(Account, Option<List>)>, full: bool) {
         match fetch_profile(&account) {
             Ok(profile) => account.profile = profile,
             Err(Error::Rejected) => {
-                send(Checked::Rejected(account.provider));
+                send(original, Checked::Rejected(account.provider));
                 continue;
             }
             Err(_) => {}
@@ -210,7 +211,7 @@ fn check(jobs: Vec<(Account, Option<List>)>, full: bool) {
                 Some(list)
             }
             Err(Error::Rejected) => {
-                send(Checked::Rejected(account.provider));
+                send(original, Checked::Rejected(account.provider));
                 continue;
             }
             Err(e) => {
@@ -221,7 +222,7 @@ fn check(jobs: Vec<(Account, Option<List>)>, full: bool) {
                 None
             }
         };
-        send(Checked::Fresh(Box::new(account), list));
+        send(original, Checked::Fresh(Box::new(account), list));
     }
     if full {
         let _ = slint::invoke_from_event_loop(|| {
@@ -230,9 +231,9 @@ fn check(jobs: Vec<(Account, Option<List>)>, full: bool) {
     }
 }
 
-fn send(checked: Checked) {
+fn send(original: Account, checked: Checked) {
     let _ = slint::invoke_from_event_loop(move || {
-        with_app(move |app| app.account_checked(checked));
+        with_app(move |app| app.account_checked(&original, checked));
     });
 }
 
@@ -374,11 +375,21 @@ impl App {
         }
     }
 
-    pub(super) fn account_refreshed(&mut self, account: Account) {
-        self.account_checked(Checked::Fresh(Box::new(account), None));
+    pub(super) fn account_session_is_current(&self, original: &Account) -> bool {
+        !self.accounts.list.is_signed_out(original.provider)
+            && self.accounts.list.get(original.provider).is_some_and(|a| {
+                a.user_id == original.user_id && a.access_token == original.access_token
+            })
     }
 
-    fn account_checked(&mut self, checked: Checked) {
+    pub(super) fn account_refreshed(&mut self, original: &Account, account: Account) {
+        self.account_checked(original, Checked::Fresh(Box::new(account), None));
+    }
+
+    fn account_checked(&mut self, original: &Account, checked: Checked) {
+        if !self.account_session_is_current(original) {
+            return;
+        }
         match checked {
             Checked::Fresh(account, list) => {
                 if self
