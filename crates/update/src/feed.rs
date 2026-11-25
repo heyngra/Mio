@@ -1,5 +1,3 @@
-use std::cmp::Ordering;
-
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
@@ -119,34 +117,10 @@ impl Feed for GitHub {
     }
 }
 
-fn parts(version: &str) -> Option<([u64; 3], Option<&str>)> {
-    let version = version.trim().trim_start_matches(['v', 'V']);
-    let (core, pre) = match version.split_once('-') {
-        Some((core, pre)) => (core, Some(pre)),
-        None => (version, None),
-    };
-    let core = core.split_once('+').map_or(core, |(c, _)| c);
-    let mut nums = core.split('.').map(|n| n.parse::<u64>().ok());
-    let out = [nums.next()??, nums.next()??, nums.next()??];
-    nums.next().is_none().then_some((out, pre))
-}
-
 pub fn is_newer(candidate: &str, running: &str) -> bool {
-    let Some((new, new_pre)) = parts(candidate) else {
-        return false;
-    };
-    let Some((now, now_pre)) = parts(running) else {
-        return true;
-    };
-    match new.cmp(&now) {
-        Ordering::Greater => true,
-        Ordering::Less => false,
-        Ordering::Equal => match (new_pre, now_pre) {
-            (None, Some(_)) => true,
-            (Some(a), Some(b)) => a > b,
-            _ => false,
-        },
-    }
+    let parse = |v: &str| semver::Version::parse(v.trim().trim_start_matches(['v', 'V']));
+    parse(candidate)
+        .is_ok_and(|new| parse(running).map_or(true, |now| new.cmp_precedence(&now).is_gt()))
 }
 
 pub fn reason(error: &anyhow::Error) -> String {
@@ -228,6 +202,9 @@ mod tests {
         assert!(is_newer("0.5.0", "0.5.0-rc1"));
         assert!(!is_newer("0.5.0-rc1", "0.5.0"));
         assert!(is_newer("0.5.0-rc2", "0.5.0-rc1"));
+        assert!(is_newer("0.5.0-rc.10", "0.5.0-rc.9"));
+        assert!(!is_newer("0.5.0-rc.9", "0.5.0-rc.10"));
+        assert!(!is_newer("0.5.0+two", "0.5.0+one"));
     }
 
     #[test]
