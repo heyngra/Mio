@@ -573,7 +573,7 @@ pub(super) fn read_torrent_file(path: &std::path::Path) -> Option<(Vec<u8>, Stri
     std::fs::metadata(path)
         .ok()
         .filter(|m| m.len() <= MAX_TORRENT_FILE)?;
-    let link = Link::File(std::fs::read(path).ok()?);
+    let link = Link::File(mio_torrent::library::read_torrent_file(path)?);
     let hash = link.info_hash()?;
     let Link::File(bytes) = link else {
         return None;

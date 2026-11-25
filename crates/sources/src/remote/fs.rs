@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::io::{self, Read};
 use std::path::Path;
@@ -21,11 +21,13 @@ const THREADS: usize = 4;
 struct Node {
     path: String,
     meta: Meta,
+    lookups: u64,
 }
 
 #[derive(Default)]
 struct Tree {
-    nodes: Vec<Node>,
+    nodes: HashMap<u64, Node>,
+    next_inode: u64,
     by_path: HashMap<String, u64>,
     listed: HashMap<u64, (Instant, Vec<u64>)>,
 }
@@ -33,32 +35,58 @@ struct Tree {
 impl Tree {
     fn new() -> Tree {
         let mut tree = Tree::default();
-        tree.nodes.push(Node {
-            path: String::new(),
-            meta: Meta::DIR,
-        });
+        tree.nodes.insert(
+            1,
+            Node {
+                path: String::new(),
+                meta: Meta::DIR,
+                lookups: 1,
+            },
+        );
         tree.by_path.insert(String::new(), 1);
+        tree.next_inode = 2;
         tree
     }
 
     fn node(&self, ino: u64) -> Option<&Node> {
-        self.nodes.get(usize::try_from(ino).ok()?.checked_sub(1)?)
+        self.nodes.get(&ino)
     }
 
     fn put(&mut self, path: String, meta: Meta) -> u64 {
         if let Some(&ino) = self.by_path.get(&path) {
-            if let Some(node) = self.nodes.get_mut(ino as usize - 1) {
+            if let Some(node) = self.nodes.get_mut(&ino) {
                 node.meta = meta;
             }
             return ino;
         }
-        self.nodes.push(Node {
-            path: path.clone(),
-            meta,
-        });
-        let ino = self.nodes.len() as u64;
+        let ino = self.next_inode;
+        self.next_inode += 1;
+        self.nodes.insert(
+            ino,
+            Node {
+                path: path.clone(),
+                meta,
+                lookups: 0,
+            },
+        );
         self.by_path.insert(path, ino);
         ino
+    }
+
+    fn prune(&mut self) {
+        self.listed.retain(|_, (at, _)| at.elapsed() < TTL);
+        let children: HashSet<_> = self
+            .listed
+            .values()
+            .flat_map(|(_, kids)| kids.iter().copied())
+            .collect();
+        self.nodes.retain(|ino, node| {
+            let keep = node.lookups > 0 || self.listed.contains_key(ino) || children.contains(ino);
+            if !keep {
+                self.by_path.remove(&node.path);
+            }
+            keep
+        });
     }
 }
 
@@ -243,23 +271,36 @@ impl RemoteFs {
                 tree.put(child, item.meta)
             })
             .collect();
-        tree.listed.retain(|_, (at, _)| at.elapsed() < TTL);
         tree.listed.insert(ino, (Instant::now(), kids.clone()));
+        tree.prune();
         Ok(kids)
     }
 
     fn lookup_child(&self, parent: u64, name: &str) -> io::Result<(u64, Meta)> {
         let kids = self.children(parent)?;
-        let tree = self.tree.lock().map_err(|_| io::ErrorKind::Other)?;
-        kids.iter()
-            .filter_map(|ino| Some((*ino, tree.node(*ino)?)))
-            .find(|(_, node)| node.path.rsplit('/').next() == Some(name))
-            .map(|(ino, node)| (ino, node.meta))
-            .ok_or_else(|| io::ErrorKind::NotFound.into())
+        let mut tree = self.tree.lock().map_err(|_| io::ErrorKind::Other)?;
+        for ino in kids {
+            if let Some(node) = tree.nodes.get_mut(&ino)
+                && node.path.rsplit('/').next() == Some(name)
+            {
+                node.lookups = node.lookups.saturating_add(1);
+                return Ok((ino, node.meta));
+            }
+        }
+        Err(io::ErrorKind::NotFound.into())
     }
 }
 
 impl Filesystem for RemoteFs {
+    fn forget(&self, _: &Request, ino: INodeNo, count: u64) {
+        if ino.0 != 1
+            && let Ok(mut tree) = self.tree.lock()
+            && let Some(node) = tree.nodes.get_mut(&ino.0)
+        {
+            node.lookups = node.lookups.saturating_sub(count);
+        }
+    }
+
     fn lookup(&self, _: &Request, parent: INodeNo, name: &OsStr, reply: ReplyEntry) {
         let Some(name) = name.to_str() else {
             return reply.error(Errno::ENOENT);
@@ -439,6 +480,21 @@ mod tests {
             stream: None,
             window: Window::new(),
         }
+    }
+
+    #[test]
+    fn pruning_keeps_live_inodes_and_current_directory_entries() {
+        let mut tree = Tree::new();
+        let live = tree.put("live.mkv".into(), Meta::DIR);
+        tree.nodes.get_mut(&live).unwrap().lookups = 1;
+        let stale = tree.put("stale.mkv".into(), Meta::DIR);
+        let listed = tree.put("listed.mkv".into(), Meta::DIR);
+        tree.listed.insert(1, (Instant::now(), vec![listed]));
+        tree.prune();
+        assert!(tree.node(live).is_some());
+        assert!(tree.node(listed).is_some());
+        assert!(tree.node(stale).is_none());
+        assert_ne!(tree.put("stale.mkv".into(), Meta::DIR), stale);
     }
 
     #[test]

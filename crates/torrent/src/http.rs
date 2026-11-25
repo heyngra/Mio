@@ -1,6 +1,6 @@
 use std::io::SeekFrom;
-use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use librqbit::{Lookahead, ManagedTorrent};
@@ -9,9 +9,13 @@ use crate::playhead::Playhead;
 use crate::ram::RamStore;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::task::JoinHandle;
+use tokio::task::{JoinHandle, JoinSet};
+use tokio::time::timeout;
 
 pub const RAM_PATH: &str = "ram";
+const HEADER_TIMEOUT: Duration = Duration::from_secs(5);
+const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
+const MAX_CONNECTIONS: usize = 16;
 
 pub struct Source {
     pub torrent: Arc<ManagedTorrent>,
@@ -45,21 +49,33 @@ pub fn content_type(name: &str) -> &'static str {
     }
 }
 
-pub async fn serve(source: Arc<Source>) -> Result<(SocketAddr, JoinHandle<()>)> {
+pub async fn serve(source: Arc<Source>) -> Result<(String, JoinHandle<()>)> {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
     let addr = listener.local_addr()?;
+    let token: Arc<str> = mio_util::random::random_hex(16)
+        .map_err(anyhow::Error::msg)?
+        .into();
+    let url = format!("http://{addr}/{token}/");
     let task = tokio::spawn(async move {
+        let mut connections = JoinSet::new();
         loop {
-            let Ok((sock, _)) = listener.accept().await else {
-                return;
-            };
-            let source = source.clone();
-            tokio::spawn(async move {
-                let _ = handle(sock, source).await;
-            });
+            tokio::select! {
+                accepted = listener.accept(), if connections.len() < MAX_CONNECTIONS => {
+                    let Ok((sock, _)) = accepted else { return };
+                    let source = source.clone();
+                    let token = token.clone();
+                    connections.spawn(async move { let _ = handle(sock, source, &token).await; });
+                }
+                _ = connections.join_next(), if !connections.is_empty() => {}
+            }
         }
     });
-    Ok((addr, task))
+    Ok((url, task))
+}
+
+async fn write(sock: &mut TcpStream, bytes: &[u8]) -> Result<()> {
+    timeout(WRITE_TIMEOUT, sock.write_all(bytes)).await??;
+    Ok(())
 }
 
 async fn read_head(sock: &mut TcpStream) -> Result<String> {
@@ -106,14 +122,28 @@ fn parse_range(header: Option<&str>, len: u64) -> Result<Option<(u64, u64)>, ()>
     }
 }
 
-async fn handle(mut sock: TcpStream, src: Arc<Source>) -> Result<()> {
-    let head = read_head(&mut sock).await?;
+async fn handle(mut sock: TcpStream, src: Arc<Source>, token: &str) -> Result<()> {
+    let head = timeout(HEADER_TIMEOUT, read_head(&mut sock)).await??;
     let mut lines = head.split("\r\n");
     let request_line = lines.next().context("empty request")?;
     let mut parts = request_line.split(' ');
     let method = parts.next().unwrap_or("");
     let path = parts.next().unwrap_or("/");
-    let ram_only = path.trim_start_matches('/').split('?').next() == Some(RAM_PATH);
+    let resource = path.strip_prefix('/').and_then(|path| path.split_once('/'));
+    let ram_only = match resource {
+        Some((secret, "")) if secret == token => false,
+        Some((secret, RAM_PATH)) if secret == token => true,
+        _ => {
+            return write(
+                &mut sock,
+                b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            )
+            .await;
+        }
+    };
+    if !matches!(method, "GET" | "HEAD") {
+        return write(&mut sock, b"HTTP/1.1 405 Method Not Allowed\r\nAllow: GET, HEAD\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+    }
     let range_header = lines
         .filter_map(|l| l.split_once(':'))
         .find(|(k, _)| k.eq_ignore_ascii_case("range"))
@@ -130,7 +160,7 @@ async fn handle(mut sock: TcpStream, src: Arc<Source>) -> Result<()> {
                 "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
                 src.file_len
             );
-            sock.write_all(msg.as_bytes()).await?;
+            write(&mut sock, msg.as_bytes()).await?;
             return Ok(());
         }
     };
@@ -150,7 +180,7 @@ async fn handle(mut sock: TcpStream, src: Arc<Source>) -> Result<()> {
         ));
     }
     response.push_str("\r\n");
-    sock.write_all(response.as_bytes()).await?;
+    write(&mut sock, response.as_bytes()).await?;
     if method == "HEAD" || body_len == 0 {
         return Ok(());
     }
@@ -166,12 +196,12 @@ async fn handle(mut sock: TcpStream, src: Arc<Source>) -> Result<()> {
     let mut remaining = body_len;
     let mut chunk = vec![0u8; 64 * 1024];
     while remaining > 0 {
-        let want = chunk.len().min(remaining as usize);
-        let n = stream.read(&mut chunk[..want]).await?;
+        let want = remaining.min(chunk.len() as u64) as usize;
+        let n = timeout(WRITE_TIMEOUT, stream.read(&mut chunk[..want])).await??;
         if n == 0 {
             break;
         }
-        sock.write_all(&chunk[..n]).await?;
+        write(&mut sock, &chunk[..n]).await?;
         pos += n as u64;
         remaining -= n as u64;
         reader.set(pos);
@@ -196,16 +226,14 @@ async fn handle_ram(
         Ok(Some((s, e))) => ("206 Partial Content", s, e),
         Ok(None) => ("200 OK", 0, src.file_len.saturating_sub(1)),
         Err(()) => {
-            sock.write_all(refuse("416 Range Not Satisfiable").as_bytes())
-                .await?;
+            write(sock, refuse("416 Range Not Satisfiable").as_bytes()).await?;
             return Ok(());
         }
     };
     let wanted = end - start + 1;
     let held = src.store.cached_run(src.file_abs_offset + start, wanted);
     if held == 0 || (held < wanted && !open_ended && status.starts_with("206")) {
-        sock.write_all(refuse("416 Range Not Satisfiable").as_bytes())
-            .await?;
+        write(sock, refuse("416 Range Not Satisfiable").as_bytes()).await?;
         return Ok(());
     }
     end = start + held - 1;
@@ -222,21 +250,21 @@ async fn handle_ram(
         ));
     }
     response.push_str("\r\n");
-    sock.write_all(response.as_bytes()).await?;
+    write(sock, response.as_bytes()).await?;
     if method == "HEAD" {
         return Ok(());
     }
     let mut chunk = vec![0u8; 64 * 1024];
     let mut pos = start;
     while pos <= end {
-        let n = chunk.len().min((end - pos + 1) as usize);
+        let n = (end - pos + 1).min(chunk.len() as u64) as usize;
         if !src
             .store
             .copy_cached(src.file_abs_offset + pos, &mut chunk[..n])
         {
             break;
         }
-        sock.write_all(&chunk[..n]).await?;
+        write(sock, &chunk[..n]).await?;
         pos += n as u64;
     }
     Ok(())

@@ -117,13 +117,20 @@ fn torrent_file(url: &str) -> Result<Vec<u8>> {
 }
 
 async fn fetched(link: &Link) -> Result<Link> {
-    let Link::Url { url, .. } = link else {
+    let Link::Url { url, hash } = link else {
         return Ok(link.clone());
     };
     let url = url.clone();
-    tokio::task::spawn_blocking(move || torrent_file(&url))
-        .await?
-        .map(Link::File)
+    let file = Link::File(tokio::task::spawn_blocking(move || torrent_file(&url)).await??);
+    let actual = file
+        .info_hash()
+        .context("downloaded torrent metadata is invalid")?;
+    if hash.as_ref().is_some_and(|expected| *expected != actual) {
+        return Err(anyhow!(
+            "downloaded torrent does not match its advertised info hash"
+        ));
+    }
+    Ok(file)
 }
 
 fn magnet_hash(magnet: &str) -> Option<String> {
