@@ -557,7 +557,6 @@ impl App {
             self.pads.fire = self.pads.fire.wrapping_add(1);
             pad.set_osk_press(press.code());
             pad.set_osk_fire(self.pads.fire);
-            return;
         }
     }
 }
