@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Developer mode end to end: boot IMAGE with vm-shell --dev and drive the app with the
-Linux build of `cargo x dev`: pair, remote control on, the smoke flow (tap Settings, a
+"""Boot a disposable, pre-paired developer VM and drive it with the Linux
+build of `cargo x dev`: verify the pairing, the smoke flow (tap Settings, a
 full-screen screenshot, back, restart, idle), the screen, overlay, settings, player and
 onboarding flows, a crash that devd records, and a fault."""
 import argparse
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -35,7 +36,10 @@ def client(out):
             results[name] = {"rc": None, "out": "", "err": "timed out"}
         return results[name]
 
-    dev("pair", "pair")
+    if dev("ping", "ping")["rc"] != 0:
+        with open(os.path.join(out, "results.json"), "w") as f:
+            json.dump(results, f, indent=2)
+        return
     dev("control", "control", "on")
     dev("flow", "run", f"{HERE}/flows/smoke.flow", "--var", f"OUT={out}")
     for name in FLOWS:
@@ -75,8 +79,9 @@ def main():
         ap.error("IMAGE is needed")
     build_client()
     out = tempfile.mkdtemp(prefix="mio-test-dev-")
-    script = f"host python3 {HERE}/test-dev.py --client {out}; sleep 6; keys left ret; sleep 6; keys left ret; wait-host"
-    vm = subprocess.run([sys.executable, f"{HERE}/vm-shell.py", "--image", args.image, "--dev", *(["--app"] if args.app else []), "-q", "--timeout", "600", "--script", script, "true"], capture_output=True, text=True)
+    script = f"host {shlex.join([sys.executable, __file__, '--client', out])}; wait-host"
+    env = dict(os.environ, MIO_DEV_PAIRINGS=os.path.join(out, "pairings.json"))
+    vm = subprocess.run([CLIENT, "vm", "--image", args.image, "--dev", *(["--app"] if args.app else []), "-q", "--timeout", "600", "--script", script, "true"], env=env, cwd=REPO, capture_output=True, text=True)
     try:
         with open(os.path.join(out, "results.json")) as f:
             r = json.load(f)
@@ -85,10 +90,10 @@ def main():
         print("DEV FAIL: the client did not finish")
         return 1
 
-    ok = lambda name: r[name]["rc"] == 0
+    ok = lambda name: r.get(name, {}).get("rc") == 0
     checks = [
-        ("pairs after the code is confirmed", ok("pair")),
-        ("remote control is switched on remotely", ok("control")),
+        ("connects with the seeded pairing", ok("ping")),
+        ("remote control is enabled", ok("control")),
         ("the smoke flow passes", ok("flow")),
         *((f"the {name} flow passes", ok(name)) for name in FLOWS),
         ("the screenshot fills the 1920x1080 screen", png_size(os.path.join(out, "shot.png")) == (1920, 1080)),
@@ -97,7 +102,7 @@ def main():
         ("the crash is kept with its reason", ok("crashes") and "SIGABRT" in r["crashes"]["out"]),
         ("a fault goes on, is listed and is undone", ok("fault") and "dns-off" in r["faults"]["out"] and ok("clear")),
     ]
-    rc = 0
+    rc = int(vm.returncode != 0)
     for name, passed in checks:
         print(f"DEV {'PASS' if passed else 'FAIL'}: {name}")
         rc = rc or (0 if passed else 1)

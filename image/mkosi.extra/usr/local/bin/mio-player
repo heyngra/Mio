@@ -52,7 +52,7 @@ run_app() {
 	end_splash
 	layout=$(cat "$RUN/xkb-layout" 2>/dev/null)
 	[ -n "$layout" ] && export XKB_DEFAULT_LAYOUT="$layout"
-	MIO_BOOT_COVER=$cover as_user /usr/bin/cage -d -s -- /usr/bin/mio "$@"
+	MIO_BOOT_COVER=$cover as_user dbus-run-session -- /usr/bin/cage -d -s -- /usr/bin/mio "$@"
 }
 
 run_until_quit() {

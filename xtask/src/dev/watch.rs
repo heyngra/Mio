@@ -82,13 +82,14 @@ pub fn events(ctx: &Ctx, opts: &[&str]) -> Result<(), String> {
                 timeout = Some(
                     it.next()
                         .and_then(|s| s.parse::<f64>().ok())
-                        .ok_or("--timeout needs seconds")?,
+                        .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok())
+                        .ok_or("--timeout requires a finite nonnegative duration")?,
                 )
             }
             other => return Err(format!("unknown events option {other}")),
         }
     }
-    let s = Session::open(ctx.host.clone(), timeout.map(Duration::from_secs_f64))?;
+    let s = Session::open(ctx.host.clone(), timeout)?;
     let path = if logs { "/events" } else { "/events?logs=off" };
     let reply = s.get(path)?;
     let started = Instant::now();
@@ -127,12 +128,12 @@ pub fn events(ctx: &Ctx, opts: &[&str]) -> Result<(), String> {
                 return Ok(());
             }
         }
-        if timeout.is_some_and(|t| started.elapsed().as_secs_f64() >= t) {
+        if timeout.is_some_and(|t| started.elapsed() >= t) {
             break;
         }
     }
     match (&until, timeout) {
-        (Some(kind), Some(t)) => Err(format!("no {kind} event within {t} s")),
+        (Some(kind), Some(t)) => Err(format!("no {kind} event within {} s", t.as_secs_f64())),
         _ => Ok(()),
     }
 }

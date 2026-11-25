@@ -1,5 +1,6 @@
 #!/bin/sh
 say() { echo "MIO: $*"; }
+fail_data() { : >/run/mio/data-failed; say "DATA none ($*)"; exit 0; }
 
 MNT=/run/mio/stick
 MIB=2048
@@ -10,6 +11,7 @@ FS_TYPE_LINUX=0FC63DAF-8483-4772-8E79-3D69D8477DE4
 FS_TYPE_ROOT=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709
 
 mkdir -p "$MNT"
+rm -f /run/mio/data-failed
 
 root=
 if read -r name seq </run/mio/root 2>/dev/null && [ -n "$seq" ] \
@@ -173,6 +175,7 @@ grow_fs() {
 }
 
 data=$(onstick data)
+created=0
 if [ -z "$data" ] || [ ! -b "$data" ]; then
 	data_mib=$(wanted_mib $(( $(blockdev --getsz "$disk") / MIB )) 0 0)
 	if ! append data $((data_mib * MIB)) "$FS_TYPE_LINUX"; then
@@ -184,15 +187,39 @@ if [ -z "$data" ] || [ ! -b "$data" ]; then
 		say "DATA none (the new partition did not appear)"
 		exit 0
 	fi
+	created=1
 fi
 
-if [ -z "$(blkid -p -o value -s TYPE "$data" 2>/dev/null)" ]; then
+if [ "$created" = 0 ]; then
+	fs=
+	probe=0
+	fs=$(blkid -p -o value -s TYPE "$data" 2>/dev/null) || probe=$?
+	case "$probe:$fs" in
+	0:ext4)
+		check=0
+		e2fsck -p "$data" >/run/mio/fsck.log 2>&1 || check=$?
+		if [ "$check" -gt 1 ]; then
+			fail_data "filesystem check failed: $(tail -n1 /run/mio/fsck.log)"
+		fi
+		;;
+	2:)
+		size=$(blockdev --getsize64 "$data") || size=0
+		if [ "$size" -gt 0 ] && cmp -s -n "$size" "$data" /dev/zero; then
+			created=1
+		else
+			fail_data "the existing partition has no readable filesystem"
+		fi
+		;;
+	*)
+		fail_data "cannot identify an ext4 filesystem on $data"
+		;;
+	esac
+fi
+
+if [ "$created" = 1 ]; then
 	if ! mkfs.ext4 -q -F -L mio-data -m 0 -E lazy_itable_init=1,lazy_journal_init=1 "$data" >/run/mio/mkfs.log 2>&1; then
-		say "DATA none (mkfs failed: $(tail -n1 /run/mio/mkfs.log))"
-		exit 0
+		fail_data "mkfs failed: $(tail -n1 /run/mio/mkfs.log)"
 	fi
-else
-	e2fsck -p "$data" >/run/mio/fsck.log 2>&1 || say "DATA fsck says: $(tail -n1 /run/mio/fsck.log)"
 fi
 
 if [ -z "$(onstick root-b)" ]; then
@@ -219,6 +246,6 @@ if mount -o rw,noatime,nodev,nosuid,noexec,errors=remount-ro,commit=5 "$data" "$
 	hand_to_session
 	say "DATA mounted $data at $MNT ($(df -h --output=avail "$MNT" | tail -n1 | tr -d ' ') free)"
 else
-	say "DATA none (could not mount $data)"
+	fail_data "could not mount $data"
 fi
 exit 0

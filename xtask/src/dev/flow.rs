@@ -202,7 +202,8 @@ pub fn until(ctx: &Ctx, args: &[&str], default_timeout: Option<f64>) -> Result<(
     let need_tree = conds.iter().any(|c| matches!(c, Cond::Text(..)));
     let s = session(ctx.host.clone(), 10)?;
     let started = Instant::now();
-    let wait = Duration::from_secs_f64(timeout.unwrap_or(0.0));
+    let wait = Duration::try_from_secs_f64(timeout.unwrap_or(0.0))
+        .map_err(|_| "--timeout requires a finite nonnegative duration")?;
     loop {
         let state = json_of(&s, "/state").ok();
         let labels = if need_tree && state.is_some() {
@@ -331,13 +332,16 @@ pub fn run(ctx: &Ctx, args: &[&str]) -> Result<(), String> {
         .collect();
     let started = Instant::now();
     for (n, (line_no, line)) in steps.iter().enumerate() {
-        let words = split(&substitute(line, &vars)?)?;
-        println!("dev: [{}/{}] {}", n + 1, steps.len(), words.join(" "));
+        let words = split(&substitute(line, &vars)?)
+            .map_err(|_| format!("{file}:{line_no}: invalid arguments after substitution"))?;
+        let command = line.split_whitespace().next().unwrap_or_default();
+        println!("dev: [{}/{}] {command}", n + 1, steps.len());
         let result = match words.first().map(String::as_str) {
             Some("sleep") => words
                 .get(1)
                 .and_then(|s| s.parse::<f64>().ok())
-                .map(|s| std::thread::sleep(Duration::from_secs_f64(s.min(600.0))))
+                .and_then(|s| Duration::try_from_secs_f64(s).ok())
+                .map(|duration| std::thread::sleep(duration.min(Duration::from_secs(600))))
                 .ok_or_else(|| "sleep needs seconds".to_owned()),
             _ => {
                 let words: Vec<&str> = words.iter().map(String::as_str).collect();
@@ -346,7 +350,7 @@ pub fn run(ctx: &Ctx, args: &[&str]) -> Result<(), String> {
         };
         if let Err(e) = result {
             report_failure(ctx, &name);
-            return Err(format!("{file}:{line_no}: {line}: {e}"));
+            return Err(format!("{file}:{line_no}: {command}: {e}"));
         }
     }
     println!(
