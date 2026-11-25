@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, RwLock, RwLockReadGuard};
 
 use anyhow::Result;
 use mio_core::media::MediaKey;
@@ -12,6 +12,31 @@ use crate::{Store, WatchRecord};
 struct Aliases {
     forward: HashMap<String, String>,
     back: HashMap<String, String>,
+}
+
+impl Aliases {
+    fn from_pairs(pairs: impl IntoIterator<Item = (MediaKey, MediaKey)>) -> Self {
+        let mut next = Self::default();
+        for (file, episode) in pairs {
+            next.back
+                .entry(episode.0.clone())
+                .or_insert_with(|| file.0.clone());
+            next.forward.insert(file.0, episode.0);
+        }
+        next
+    }
+
+    fn episode_key(&self, key: &MediaKey) -> MediaKey {
+        self.forward
+            .get(&key.0)
+            .map_or_else(|| key.clone(), |k| MediaKey(k.clone()))
+    }
+
+    fn file_key(&self, key: &MediaKey) -> MediaKey {
+        self.back
+            .get(&key.0)
+            .map_or_else(|| key.clone(), |k| MediaKey(k.clone()))
+    }
 }
 
 pub struct AliasStore {
@@ -32,13 +57,7 @@ impl AliasStore {
     }
 
     pub fn set_aliases(&self, pairs: impl IntoIterator<Item = (MediaKey, MediaKey)>) -> bool {
-        let mut next = Aliases::default();
-        for (file, episode) in pairs {
-            next.back
-                .entry(episode.0.clone())
-                .or_insert_with(|| file.0.clone());
-            next.forward.insert(file.0, episode.0);
-        }
+        let next = Aliases::from_pairs(pairs);
         let mut current = self.aliases.write().unwrap_or_else(|p| p.into_inner());
         let changed = current.forward != next.forward;
         *current = next;
@@ -50,26 +69,18 @@ impl AliasStore {
         pairs: impl IntoIterator<Item = (MediaKey, MediaKey)>,
     ) -> Result<Option<usize>> {
         let pairs: Vec<(MediaKey, MediaKey)> = pairs.into_iter().collect();
-        if !self.set_aliases(pairs.iter().cloned()) {
+        let next = Aliases::from_pairs(pairs.iter().cloned());
+        let mut current = self.aliases.write().unwrap_or_else(|p| p.into_inner());
+        if current.forward == next.forward {
             return Ok(None);
         }
-        migrate(&*self.inner, &pairs).map(Some)
+        let moved = migrate(&*self.inner, &pairs)?;
+        *current = next;
+        Ok(Some(moved))
     }
 
-    fn episode_key(&self, key: &MediaKey) -> MediaKey {
-        let aliases = self.aliases.read().unwrap_or_else(|p| p.into_inner());
-        aliases
-            .forward
-            .get(&key.0)
-            .map_or_else(|| key.clone(), |k| MediaKey(k.clone()))
-    }
-
-    fn file_key(&self, key: &MediaKey) -> MediaKey {
-        let aliases = self.aliases.read().unwrap_or_else(|p| p.into_inner());
-        aliases
-            .back
-            .get(&key.0)
-            .map_or_else(|| key.clone(), |k| MediaKey(k.clone()))
+    fn mapping(&self) -> RwLockReadGuard<'_, Aliases> {
+        self.aliases.read().unwrap_or_else(|p| p.into_inner())
     }
 }
 
@@ -83,7 +94,8 @@ impl Store for AliasStore {
     }
 
     fn watch(&self, key: &MediaKey) -> Result<Option<WatchRecord>> {
-        let episode = self.inner.watch(&self.episode_key(key))?;
+        let mapping = self.mapping();
+        let episode = self.inner.watch(&mapping.episode_key(key))?;
         let own = self.inner.watch(key)?;
         let record = match (episode, own) {
             (Some(e), Some(o)) => Some(if o.updated_at > e.updated_at { o } else { e }),
@@ -96,19 +108,21 @@ impl Store for AliasStore {
     }
 
     fn save_watch(&self, record: &WatchRecord) -> Result<()> {
+        let mapping = self.mapping();
         let mut record = record.clone();
-        record.key = self.episode_key(&record.key);
+        record.key = mapping.episode_key(&record.key);
         self.inner.save_watch(&record)
     }
 
     fn history(&self, limit: usize) -> Result<Vec<WatchRecord>> {
+        let mapping = self.mapping();
         let mut seen = std::collections::HashSet::new();
         let mut out = Vec::new();
         for mut record in self
             .inner
             .history(limit.saturating_mul(2).saturating_add(8))?
         {
-            record.key = self.file_key(&record.key);
+            record.key = mapping.file_key(&record.key);
             if seen.insert(record.key.0.clone()) {
                 out.push(record);
             }
@@ -118,7 +132,8 @@ impl Store for AliasStore {
     }
 
     fn forget_watch(&self, key: &MediaKey) -> Result<()> {
-        self.inner.forget_watch(&self.episode_key(key))?;
+        let mapping = self.mapping();
+        self.inner.forget_watch(&mapping.episode_key(key))?;
         self.inner.forget_watch(key)
     }
 
@@ -156,6 +171,10 @@ impl Store for AliasStore {
 
     fn flush(&self) -> Result<()> {
         self.inner.flush()
+    }
+
+    fn flush_and_detach(&self) -> Result<()> {
+        self.inner.flush_and_detach()
     }
 
     fn last_error(&self) -> Option<String> {
@@ -265,22 +284,41 @@ fn moved_path(path: &str, old: &str, new: &str) -> Option<String> {
 }
 
 pub fn move_folder(store: &dyn Store, old: &Path, new: &Path) -> Result<usize> {
-    let (old, new) = (MediaKey::from_path(old).0, MediaKey::from_path(new).0);
+    if old == new {
+        return Ok(0);
+    }
     let moves: Vec<(MediaKey, MediaKey)> = store
         .history(usize::MAX)?
         .into_iter()
-        .filter_map(|r| Some((MediaKey(moved_path(&r.key.0, &old, &new)?), r.key)))
-        .map(|(to, from)| (from, to))
+        .filter_map(|r| {
+            let path = r.key.to_path();
+            let rest = path.strip_prefix(old).ok()?;
+            let to = if rest.as_os_str().is_empty() {
+                new.to_path_buf()
+            } else {
+                new.join(rest)
+            };
+            Some((r.key, MediaKey::from_path(&to)))
+        })
         .collect();
     let mut moved = migrate(store, &moves)?;
     for folder in store.folders()? {
-        let Some(to) = moved_path(&MediaKey::from_path(&folder).0, &old, &new) else {
+        let Ok(rest) = folder.strip_prefix(old) else {
             continue;
         };
-        store.add_folder(PathBuf::from(to))?;
+        let to = if rest.as_os_str().is_empty() {
+            new.to_path_buf()
+        } else {
+            new.join(rest)
+        };
+        if to == folder {
+            continue;
+        }
+        store.add_folder(to)?;
         store.remove_folder(&folder)?;
         moved += 1;
     }
+    let (old, new) = (MediaKey::from_path(old).0, MediaKey::from_path(new).0);
     for (name, value) in store.settings_with_prefix("")? {
         let renamed = name.find(&old).and_then(|at| {
             Some(format!(

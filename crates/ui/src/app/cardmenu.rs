@@ -102,13 +102,7 @@ impl App {
         } else {
             card.on_art
         };
-        self.open_card_menu(
-            PathBuf::from(&record.key.0),
-            card.title,
-            meta,
-            Some(record),
-            series,
-        );
+        self.open_card_menu(record.key.to_path(), card.title, meta, Some(record), series);
     }
 
     pub(super) fn hero_more(&mut self) {

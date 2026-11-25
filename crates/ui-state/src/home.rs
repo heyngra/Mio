@@ -611,7 +611,7 @@ impl HomeState {
                 .and_then(|h| h.series)
                 .map(Action::OpenSeries),
             Cell::Continue { record, series } => Some(Action::Play {
-                path: PathBuf::from(&record.key.0),
+                path: record.key.to_path(),
                 series,
             }),
             Cell::Series(i) => Some(Action::OpenSeries(i)),

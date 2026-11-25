@@ -865,7 +865,7 @@ impl App {
     }
 
     pub(super) fn store_detached(&mut self) {
-        if self.ejecting {
+        if self.ejecting || !self.data.on_stick() || !self.store.is_persistent() {
             return;
         }
         match self.data {
@@ -892,7 +892,7 @@ impl App {
         let Some(stick) = self.stick.clone() else {
             return;
         };
-        if !self.data.on_stick() {
+        if self.ejecting || !self.data.on_stick() {
             return;
         }
         self.ejecting = true;
@@ -900,9 +900,19 @@ impl App {
         self.show_screen();
         let store = self.store.clone();
         std::thread::spawn(move || {
-            let _ = store.flush();
-            store.detach();
-            let result = stick.eject().map_err(|e| format!("{e:#}"));
+            let result = store.flush_and_detach().and_then(|()| {
+                if let Err(e) = stick.eject() {
+                    if stick.is_present()
+                        && mio_system::stick::Stick::find(&stick.mount)
+                            .is_some_and(|mounted| mounted.partition == stick.partition)
+                    {
+                        store.reattach();
+                    }
+                    return Err(e);
+                }
+                Ok(())
+            });
+            let result = result.map_err(|e| format!("{e:#}"));
             post(move |app| app.ejected(result));
         });
     }
@@ -920,7 +930,7 @@ impl App {
                 self.sync_status();
             }
             Err(why) => {
-                self.store.reattach();
+                self.store_detached();
                 self.notice = format!("Could not eject the stick: {why}");
             }
         }
@@ -937,28 +947,38 @@ impl App {
     }
 
     pub(super) fn forget_device(&mut self) {
-        let mut ssids = std::collections::BTreeSet::new();
-        for prefix in ["wifi.", "wifi-8021x.", "wifi-hidden."] {
-            for (name, _) in self.store.settings_with_prefix(prefix).unwrap_or_default() {
-                ssids.extend(wifi::ssid_from_any_setting(&name));
-            }
+        if self.ejecting {
+            return;
         }
-        for ssid in &ssids {
-            wifi::forget_profile(ssid);
-        }
-        match self.store.forget_device() {
-            Ok(()) => {
-                self.accounts_forgotten();
-                self.prefs = crate::settings::Prefs::default();
-                self.apply_prefs_to_player();
-                self.rebuild_home();
-                self.begin_onboarding(Step::Welcome);
+        self.ejecting = true;
+        self.notice = "Forgetting this device...".into();
+        self.show_screen();
+        let store = self.store.clone();
+        std::thread::spawn(move || {
+            let mut ssids = std::collections::BTreeSet::new();
+            for prefix in ["wifi.", "wifi-8021x.", "wifi-hidden."] {
+                for (name, _) in store.settings_with_prefix(prefix).unwrap_or_default() {
+                    ssids.extend(wifi::ssid_from_any_setting(&name));
+                }
             }
-            Err(e) => {
-                self.notice = format!("Could not forget this device: {e:#}");
-                self.show_screen();
+            match store.forget_device() {
+                Ok(()) => {
+                    for ssid in &ssids {
+                        wifi::forget_profile(ssid);
+                    }
+                    mio_sources::drives::close_all();
+                    std::process::exit(129);
+                }
+                Err(e) => {
+                    let notice = format!("Could not forget this device: {e:#}");
+                    post(move |app| {
+                        app.ejecting = false;
+                        app.notice = notice;
+                        app.show_screen();
+                    });
+                }
             }
-        }
+        });
     }
 
     pub(super) fn step_brightness(&mut self, delta: i32) {

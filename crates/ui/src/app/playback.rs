@@ -7,10 +7,7 @@ const RESUME_MODAL: &str = "resume";
 
 impl App {
     pub(super) fn start(&mut self, path: PathBuf, series: Option<usize>) {
-        if let Some(prober) = &self.files.prober {
-            prober.want(Vec::new());
-        }
-        self.files.probed_dir.replace(None);
+        self.files.clear_pending_details();
         let key = MediaKey(path.to_string_lossy().into_owned());
         if key.parse_torrent().is_some() || key.parse_al().is_some() {
             self.torrent_resume_key(&key);
@@ -350,7 +347,7 @@ impl App {
         }
         let position = mio_core::resume::saved_position(position, duration, playing.earned);
         let progress = Progress { position, duration };
-        if !worth_saving(progress) {
+        if !playing.earned && !worth_saving(progress) {
             return;
         }
         let record = WatchRecord {

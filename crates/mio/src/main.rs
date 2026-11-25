@@ -54,6 +54,9 @@ fn open_stick_store(mount: &Path) -> Opened {
         )
     };
     let Some(mut stick) = Stick::find(mount) else {
+        if Path::new("/run/mio/data-failed").exists() {
+            return ram(DataState::Failed);
+        }
         if Stick::boot().is_none() {
             eprintln!("mio: the stick is gone, so nothing is saved");
             return ram(DataState::Removed);
@@ -77,22 +80,31 @@ fn open_stick_store(mount: &Path) -> Opened {
         let keys = derive(machine.as_ref(), &salt);
         let machines = root.join("machines");
         let dir = machines.join(&keys.dir_name);
-        if let Some(legacy) = legacy_machine_id(&ids) {
+        let credentials = root.join("credentials").join(&keys.dir_name);
+        let legacy_profile = legacy_machine_id(&ids).and_then(|legacy| {
             let old = derive(Some(&legacy), &salt);
             let old_dir = machines.join(&old.dir_name);
-            if !dir.exists() && old_dir.is_dir() {
-                match rekey(&old_dir, &old, &dir, &keys) {
-                    Ok(()) => eprintln!("mio: moved this machine's data to its new folder"),
-                    Err(e) => {
-                        eprintln!(
-                            "mio: cannot move this machine's data, so it stays as it was: {e:#}"
-                        );
-                        return FileStore::open(&old_dir, &old);
-                    }
+            (old_dir != dir && old_dir.is_dir()).then_some((old_dir, old))
+        });
+        if let Some((old_dir, old)) = &legacy_profile
+            && !dir.exists()
+            && !credentials.exists()
+        {
+            match rekey(old_dir, old, &dir, &keys) {
+                Ok(()) => eprintln!("mio: moved this machine's data to its new folder"),
+                Err(e) => {
+                    eprintln!("mio: cannot move this machine's data, so it stays as it was: {e:#}");
+                    return FileStore::open(old_dir, old);
                 }
             }
         }
-        FileStore::open(&dir, &keys)
+        let store = FileStore::open_profile(&dir, &keys, credentials)?;
+        if let Some((old_dir, old)) = legacy_profile
+            && let Err(e) = FileStore::retire_legacy_credentials(&old_dir, &old)
+        {
+            eprintln!("mio: cannot retire the old profile's credentials: {e:#}");
+        }
+        Ok(store)
     })();
     match opened {
         Ok(store) => {

@@ -16,6 +16,7 @@ use crate::{CommonCache, MemoryStore, Store, WatchRecord, check_blob_name};
 const SEALED_FILE: &str = "store.bin";
 const PLAIN_FILE: &str = "store.json";
 const BLOB_DIR: &str = "cache";
+const ACCOUNT_SETTING: &str = "accounts";
 const MARK_USED_AFTER: Duration = Duration::from_secs(86_400);
 const WRITE_DELAY: Duration = Duration::from_millis(250);
 
@@ -98,6 +99,7 @@ struct Queue {
 struct Shared {
     dir: PathBuf,
     lock: Lock,
+    credentials: Option<Credentials>,
     mem: MemoryStore,
     attached: AtomicBool,
     full: AtomicBool,
@@ -119,6 +121,11 @@ pub struct FileStore {
     pub recovered: bool,
 }
 
+struct Credentials {
+    path: PathBuf,
+    saved: Mutex<Option<Option<String>>>,
+}
+
 impl FileStore {
     pub fn open(dir: &Path, keys: &DeviceKeys) -> Result<Self> {
         Self::open_with(dir, Lock::Sealed(keys.key), WRITE_DELAY)
@@ -128,7 +135,40 @@ impl FileStore {
         Self::open_with(dir, Lock::Plain, WRITE_DELAY)
     }
 
+    pub fn open_profile(dir: &Path, keys: &DeviceKeys, credentials: PathBuf) -> Result<Self> {
+        Self::open_store(dir, Lock::Sealed(keys.key), WRITE_DELAY, Some(credentials))
+    }
+
+    pub fn retire_legacy_credentials(dir: &Path, keys: &DeviceKeys) -> Result<()> {
+        let path = dir.join(SEALED_FILE);
+        let sealed = match fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e.into()),
+        };
+        let mut snapshot: serde_json::Value =
+            serde_json::from_slice(&crypt::open(&keys.key, &sealed)?)?;
+        if let Some(settings) = snapshot
+            .get_mut("settings")
+            .and_then(serde_json::Value::as_object_mut)
+            && settings.remove(ACCOUNT_SETTING).is_some()
+        {
+            let sealed = crypt::seal(&keys.key, &serde_json::to_vec(&snapshot)?)?;
+            crypt::write_atomic(&path, &sealed)?;
+        }
+        Ok(())
+    }
+
     fn open_with(dir: &Path, lock: Lock, delay: Duration) -> Result<Self> {
+        Self::open_store(dir, lock, delay, None)
+    }
+
+    fn open_store(
+        dir: &Path,
+        lock: Lock,
+        delay: Duration,
+        credentials: Option<PathBuf>,
+    ) -> Result<Self> {
         fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
         remove_temp_files(dir);
         remove_temp_files(&dir.join(BLOB_DIR));
@@ -161,9 +201,36 @@ impl FileStore {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(e).with_context(|| format!("reading {}", file.display())),
         }
+        let mut strip_legacy = false;
+        let credentials = if let Some(path) = credentials {
+            let legacy = mem.setting(ACCOUNT_SETTING)?;
+            strip_legacy = legacy.is_some();
+            let saved = match fs::read(&path) {
+                Ok(bytes) => Some(serde_json::from_slice::<Option<String>>(
+                    &lock.open(bytes)?,
+                )?),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound && legacy.is_some() => {
+                    write_credentials(lock, &path, legacy.as_deref())?;
+                    Some(legacy)
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(e) => return Err(e).context("reading profile credentials"),
+            };
+            match saved.as_ref().and_then(Option::as_ref) {
+                Some(value) => mem.set_setting(ACCOUNT_SETTING, value)?,
+                None => mem.remove_setting(ACCOUNT_SETTING)?,
+            }
+            Some(Credentials {
+                path,
+                saved: Mutex::new(saved),
+            })
+        } else {
+            None
+        };
         let shared = Arc::new(Shared {
             dir: dir.to_path_buf(),
             lock,
+            credentials,
             mem,
             attached: AtomicBool::new(true),
             full: AtomicBool::new(false),
@@ -176,6 +243,9 @@ impl FileStore {
             writes: AtomicU64::new(0),
             last_error: Mutex::new(None),
         });
+        if strip_legacy {
+            shared.write_snapshot()?;
+        }
         let worker = shared.clone();
         let writer = std::thread::Builder::new()
             .name("store-writer".into())
@@ -270,10 +340,10 @@ impl Shared {
     }
 
     fn request(&self) {
+        let mut queue = self.queue();
         if !self.attached.load(Ordering::Acquire) {
             return;
         }
-        let mut queue = self.queue();
         queue.requested += 1;
         queue.snapshot_dirty = true;
         drop(queue);
@@ -282,6 +352,9 @@ impl Shared {
 
     fn request_blob(&self, name: &str, bytes: &[u8]) {
         let mut queue = self.queue();
+        if !self.attached.load(Ordering::Acquire) {
+            return;
+        }
         queue.requested += 1;
         queue.blobs.insert(name.to_owned(), bytes.to_vec());
         drop(queue);
@@ -299,6 +372,12 @@ impl Shared {
 
     fn flush(&self) -> Result<()> {
         let mut queue = self.queue();
+        if queue.requested == queue.written
+            && self.attached.load(Ordering::Acquire)
+            && (queue.snapshot_dirty || !queue.blobs.is_empty())
+        {
+            queue.requested += 1;
+        }
         let target = queue.requested;
         if queue.written < target {
             queue.urgent += 1;
@@ -339,14 +418,28 @@ impl Shared {
                     .unwrap_or_else(|p| p.into_inner())
                     .0;
             }
+            drop(queue);
+            let _writing = self.writing.lock().unwrap_or_else(|p| p.into_inner());
+            let mut queue = self.queue();
+            if queue.requested == queue.written {
+                continue;
+            }
             let target = queue.requested;
             let dirty = std::mem::take(&mut queue.snapshot_dirty);
             let blobs = std::mem::take(&mut queue.blobs);
             queue.inflight = (!blobs.is_empty()).then(|| Arc::new(blobs));
             drop(queue);
-            self.write_round(dirty);
+            let saved = self.write_round(dirty);
             let mut queue = self.queue();
-            queue.inflight = None;
+            let inflight = queue.inflight.take();
+            if !saved {
+                queue.snapshot_dirty |= dirty;
+                if let Some(blobs) = inflight {
+                    for (name, bytes) in Arc::unwrap_or_clone(blobs) {
+                        queue.blobs.entry(name).or_insert(bytes);
+                    }
+                }
+            }
             queue.written = queue.written.max(target);
             self.done.notify_all();
         }
@@ -370,26 +463,44 @@ impl Shared {
         first.map_or(Ok(()), Err)
     }
 
+    fn write_account_setting(&self) -> Result<()> {
+        if let Some(credentials) = &self.credentials {
+            let accounts = self.mem.setting(ACCOUNT_SETTING)?;
+            let mut saved = credentials.saved.lock().unwrap_or_else(|p| p.into_inner());
+            if saved.as_ref() != Some(&accounts) {
+                write_credentials(self.lock, &credentials.path, accounts.as_deref())?;
+                *saved = Some(accounts);
+            }
+        }
+        Ok(())
+    }
+
     fn write_snapshot(&self) -> Result<()> {
-        let _writing = self.writing.lock().unwrap_or_else(|p| p.into_inner());
-        let result = snapshot_json(&self.mem)
+        let snapshot = snapshot_json(&self.mem.data(), self.credentials.is_some());
+        let result = snapshot
             .and_then(|plain| self.lock.seal(&plain))
             .and_then(|sealed| crypt::write_atomic(&self.file(), &sealed));
         self.writes.fetch_add(1, Ordering::AcqRel);
         result
     }
 
-    fn write_round(&self, dirty: bool) {
+    fn write_round(&self, dirty: bool) -> bool {
         if !self.attached.load(Ordering::Acquire) {
-            return;
+            return false;
         }
+        let credential_error = if dirty {
+            self.write_account_setting().err()
+        } else {
+            None
+        };
         let blob_error = self.write_blobs().err();
-        let snapshot_error = if dirty {
+        let snapshot_error = if dirty && blob_error.is_none() && credential_error.is_none() {
             self.write_snapshot().err()
         } else {
             None
         };
-        match snapshot_error.as_ref().or(blob_error.as_ref()) {
+        let store_error = snapshot_error.as_ref().or(credential_error.as_ref());
+        match store_error.or(blob_error.as_ref()) {
             None => {
                 self.set_last_error(None);
                 if self.full.swap(false, Ordering::AcqRel) {
@@ -406,7 +517,7 @@ impl Shared {
             Some(e) => {
                 eprintln!("mio: cannot save to the stick: {e:#}");
                 self.set_last_error(Some(format!("{e:#}")));
-                if snapshot_error.is_some() {
+                if store_error.is_some() {
                     if matches!(self.lock, Lock::Plain) {
                         self.notify();
                     } else {
@@ -415,6 +526,7 @@ impl Shared {
                 }
             }
         }
+        store_error.is_none() && blob_error.is_none()
     }
 
     fn notify(&self) {
@@ -518,8 +630,12 @@ pub fn out_of_space(error: &anyhow::Error) -> bool {
     })
 }
 
-fn snapshot_json(mem: &MemoryStore) -> Result<Vec<u8>> {
-    let data = mem.data();
+fn write_credentials(lock: Lock, path: &Path, value: Option<&str>) -> Result<()> {
+    let sealed = lock.seal(&serde_json::to_vec(&value)?)?;
+    crypt::write_atomic(path, &sealed)
+}
+
+fn snapshot_json(data: &crate::memory::Data, separate_accounts: bool) -> Result<Vec<u8>> {
     let mut watch: Vec<WatchRef> = data
         .watch
         .values()
@@ -538,6 +654,7 @@ fn snapshot_json(mem: &MemoryStore) -> Result<Vec<u8>> {
         settings: data
             .settings
             .iter()
+            .filter(|(key, _)| !separate_accounts || key.as_str() != ACCOUNT_SETTING)
             .map(|(k, v)| (k.as_str(), v.as_str()))
             .collect(),
     };
@@ -581,6 +698,22 @@ impl Store for FileStore {
             common.flush();
         }
         self.shared.flush()
+    }
+
+    fn flush_and_detach(&self) -> Result<()> {
+        let shared = &self.shared;
+        loop {
+            self.flush()?;
+            let queue = shared.queue();
+            if queue.written == queue.requested {
+                let was_attached = shared.attached.swap(false, Ordering::AcqRel);
+                drop(queue);
+                if was_attached {
+                    shared.notify();
+                }
+                return Ok(());
+            }
+        }
     }
 
     fn last_error(&self) -> Option<String> {
@@ -672,7 +805,21 @@ impl Store for FileStore {
         if !self.shared.attached.load(Ordering::Acquire) {
             return Ok(0);
         }
-        let _ = self.shared.flush();
+        let _writing = if max_bytes == 0 {
+            let writing = self
+                .shared
+                .writing
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            self.shared
+                .queue()
+                .blobs
+                .retain(|name, _| !name.starts_with(prefix));
+            Some(writing)
+        } else {
+            self.shared.flush()?;
+            None
+        };
         let dir = self.shared.dir.join(BLOB_DIR);
         let entries = match fs::read_dir(&dir) {
             Ok(entries) => entries,
@@ -709,8 +856,10 @@ impl Store for FileStore {
             if total - freed <= goal {
                 break;
             }
-            if fs::remove_file(&path).is_ok() {
-                freed += len;
+            match fs::remove_file(&path) {
+                Ok(()) => freed += len,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e).with_context(|| format!("removing {}", path.display())),
             }
         }
         Ok(freed)
@@ -760,26 +909,43 @@ impl Store for FileStore {
             bail!("this store has nothing to forget");
         }
         let _writing = shared.writing.lock().unwrap_or_else(|p| p.into_inner());
+        if !shared.attached.load(Ordering::Acquire) {
+            bail!("plug in the stick before forgetting this device");
+        }
+        if let Some(credentials) = &shared.credentials {
+            let mut saved = credentials.saved.lock().unwrap_or_else(|p| p.into_inner());
+            if saved.as_ref() != Some(&None) {
+                write_credentials(shared.lock, &credentials.path, None)?;
+                *saved = Some(None);
+            }
+        }
+        match fs::remove_dir_all(&shared.dir) {
+            Ok(()) =>
+            {
+                #[cfg(unix)]
+                if let Some(parent) = shared.dir.parent() {
+                    fs::File::open(parent)?.sync_all()?;
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(e).with_context(|| format!("deleting {}", shared.dir.display()));
+            }
+        }
         {
             let mut data = shared.mem.data();
             *data = Default::default();
         }
         {
             let mut queue = shared.queue();
+            shared.attached.store(false, Ordering::Release);
             queue.written = queue.requested;
             queue.snapshot_dirty = false;
             queue.blobs.clear();
         }
         shared.done.notify_all();
-        if shared.attached.load(Ordering::Acquire) {
-            match fs::remove_dir_all(&shared.dir) {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => {
-                    return Err(e).with_context(|| format!("deleting {}", shared.dir.display()));
-                }
-            }
-        }
+        shared.set_last_error(None);
+        shared.full.store(false, Ordering::Release);
         Ok(())
     }
 }
@@ -1117,7 +1283,69 @@ mod tests {
         assert_eq!(store.setting("a").unwrap(), None);
         store.set_setting("b", "2").unwrap();
         store.flush().unwrap();
-        assert!(machine.join(SEALED_FILE).exists());
+        assert!(!machine.join(SEALED_FILE).exists());
+    }
+
+    #[test]
+    fn forgetting_a_detached_device_leaves_the_profile_intact() {
+        let dir = TempDir::new("forget-detached");
+        let store = slow(&dir, 1);
+        store.set_setting("a", "1").unwrap();
+        store.flush().unwrap();
+        store.detach();
+        assert!(store.forget_device().is_err());
+        assert_eq!(store.setting("a").unwrap().as_deref(), Some("1"));
+        assert!(dir.0.join(SEALED_FILE).is_file());
+    }
+
+    #[test]
+    fn a_failed_blob_defers_the_snapshot_until_the_next_flush() {
+        let dir = TempDir::new("retry-blob");
+        let store = slow(&dir, 1);
+        let blocked = dir.0.join(BLOB_DIR).join("episode");
+        fs::create_dir_all(&blocked).unwrap();
+        store.set_blob("episode", b"metadata").unwrap();
+        store.set_setting("resume", "episode").unwrap();
+        assert!(store.flush().is_err());
+        assert!(!dir.0.join(SEALED_FILE).exists());
+        assert_eq!(store.blob("episode").unwrap().unwrap(), b"metadata");
+        fs::remove_dir(&blocked).unwrap();
+        store.flush().unwrap();
+        let reopened = FileStore::open(&dir.0, &keys(1)).unwrap();
+        assert_eq!(
+            reopened.setting("resume").unwrap().as_deref(),
+            Some("episode")
+        );
+        assert_eq!(reopened.blob("episode").unwrap().unwrap(), b"metadata");
+    }
+
+    #[test]
+    fn a_legacy_snapshot_cannot_restore_signed_out_accounts() {
+        let dir = TempDir::new("legacy-account-restore");
+        let profile = dir.0.join("machines/profile");
+        let credentials = dir.0.join("credentials/profile");
+        let keys = keys(2);
+        let store = FileStore::open(&profile, &keys).unwrap();
+        store.set_setting(ACCOUNT_SETTING, "old session").unwrap();
+        store.flush().unwrap();
+        drop(store);
+        let backup = fs::read(profile.join(SEALED_FILE)).unwrap();
+
+        let store = FileStore::open_profile(&profile, &keys, credentials.clone()).unwrap();
+        assert_eq!(
+            store.setting(ACCOUNT_SETTING).unwrap().as_deref(),
+            Some("old session")
+        );
+        let main_store = FileStore::open(&profile, &keys).unwrap();
+        assert_eq!(main_store.setting(ACCOUNT_SETTING).unwrap(), None);
+        drop(main_store);
+        store.remove_setting(ACCOUNT_SETTING).unwrap();
+        store.flush().unwrap();
+        drop(store);
+
+        fs::write(profile.join(SEALED_FILE), backup).unwrap();
+        let restored = FileStore::open_profile(&profile, &keys, credentials).unwrap();
+        assert_eq!(restored.setting(ACCOUNT_SETTING).unwrap(), None);
     }
 
     #[test]

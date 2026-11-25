@@ -11,7 +11,6 @@ use mio_core::resume::{Progress, ResumeState, classify};
 use mio_sources::drives::Place;
 use mio_store::WatchRecord;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
 
 pub(super) fn record_card(record: &WatchRecord, library: &Library) -> (Cell, Card) {
     let series = find_series(library, record);
@@ -103,7 +102,7 @@ pub(super) fn stream_label(record: &WatchRecord) -> Option<String> {
 
 pub(super) fn record_title(record: &WatchRecord) -> String {
     if record.title.is_empty() {
-        fmt::display_title(Path::new(&record.key.0))
+        fmt::display_title(&record.key.to_path())
     } else {
         record.title.clone()
     }
@@ -217,7 +216,7 @@ pub(super) fn hero_for(record: &WatchRecord, library: &Library) -> Hero {
         desc: String::new(),
         play,
         series,
-        path: PathBuf::from(&record.key.0),
+        path: record.key.to_path(),
         record: Some(record.clone()),
         show: streamed,
         episode: 0,

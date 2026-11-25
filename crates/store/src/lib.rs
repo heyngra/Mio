@@ -61,6 +61,11 @@ pub trait Store: Send + Sync {
     fn flush(&self) -> Result<()> {
         Ok(())
     }
+    fn flush_and_detach(&self) -> Result<()> {
+        self.flush()?;
+        self.detach();
+        Ok(())
+    }
     fn last_error(&self) -> Option<String> {
         None
     }
@@ -101,7 +106,7 @@ fn check_blob_name(name: &str) -> Result<()> {
 }
 
 fn folder_string(path: &Path) -> String {
-    path.to_string_lossy().replace('\\', "/")
+    mio_core::media::MediaKey::from_path(path).0
 }
 
 #[cfg(test)]
@@ -179,6 +184,7 @@ pub(crate) mod tests {
             .into();
         assert_eq!(store.folders().unwrap(), expected);
 
+        #[cfg(windows)]
         store.add_folder(PathBuf::from("D:\\Anime\\Shows")).unwrap();
         store.add_folder(PathBuf::from("D:/Anime/Shows")).unwrap();
         assert_eq!(store.folders().unwrap().len(), 4);
@@ -186,7 +192,7 @@ pub(crate) mod tests {
 
         store.remove_folder(Path::new("/media/a")).unwrap();
         store.remove_folder(Path::new("/not/there")).unwrap();
-        store.remove_folder(Path::new("D:\\Anime\\Shows")).unwrap();
+        store.remove_folder(Path::new("D:/Anime/Shows")).unwrap();
         let expected: Vec<PathBuf> = ["/media/b", "/media/c"].map(PathBuf::from).into();
         assert_eq!(store.folders().unwrap(), expected);
 
