@@ -4,7 +4,6 @@ tree --targets --find settings
 tap Settings
 until screen=Settings
 shot -o ${OUT}/shot.png
-idle --secs 5
 key esc
 until screen=Home
 restart
