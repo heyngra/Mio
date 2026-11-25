@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+use std::io::Read;
 use std::path::Path;
 
 use librqbit_core::magnet::Magnet;
@@ -26,7 +28,10 @@ pub enum Source {
 }
 
 fn component(part: &str) -> String {
-    part.replace(['/', '\\'], "_")
+    match part {
+        "" | "." | ".." => "_".into(),
+        part => part.replace(['/', '\\', ':', '\0'], "_"),
+    }
 }
 
 pub fn listing(bytes: &[u8]) -> Option<Listing> {
@@ -39,7 +44,7 @@ pub fn listing(bytes: &[u8]) -> Option<Listing> {
         .is_some()
         .then(|| info.name().map(|n| component(&n)))
         .flatten();
-    let files = info
+    let mut files: Vec<FileMeta> = info
         .iter_file_details()
         .enumerate()
         .filter(|(_, d)| !d.attrs().padding)
@@ -60,27 +65,56 @@ pub fn listing(bytes: &[u8]) -> Option<Listing> {
             }
         })
         .collect();
+    let mut reserved: HashSet<String> = files.iter().map(|file| file.path.clone()).collect();
+    let mut seen = HashSet::new();
+    for file in &mut files {
+        if !seen.insert(file.path.clone()) {
+            let (parent, name) = file.path.rsplit_once('/').unwrap_or(("", &file.path));
+            for attempt in 0.. {
+                let group = format!("File {}-{}", file.index + 1, attempt + 1);
+                let candidate = if parent.is_empty() {
+                    format!("{group}/{name}")
+                } else {
+                    format!("{parent}/{group}/{name}")
+                };
+                if reserved.insert(candidate.clone()) {
+                    file.path = candidate;
+                    break;
+                }
+            }
+        }
+    }
     Some(Listing { info_hash, files })
 }
 
 pub fn magnets(text: &str) -> Vec<(String, String)> {
     let mut found: Vec<(String, String)> = Vec::new();
+    let mut hashes = HashSet::new();
+    let mut names = HashSet::new();
     for line in text.lines() {
         let Some(Link::Magnet(magnet)) = Link::parse(line) else {
             continue;
         };
-        let name = Magnet::parse(&magnet)
+        let Some(hash) = Link::Magnet(magnet.clone()).info_hash() else {
+            continue;
+        };
+        if !hashes.insert(hash.clone()) {
+            continue;
+        }
+        let base = Magnet::parse(&magnet)
             .ok()
             .and_then(|m| m.name)
             .map(|n| component(n.trim()))
             .filter(|n| !n.is_empty())
-            .or_else(|| Link::Magnet(magnet.clone()).info_hash());
-        let Some(name) = name else {
-            continue;
-        };
-        if found.iter().all(|(n, _)| *n != name) {
-            found.push((name, magnet));
+            .unwrap_or(hash);
+        let mut name = base.clone();
+        for suffix in 2.. {
+            if names.insert(name.clone()) {
+                break;
+            }
+            name = format!("{base} ({suffix})");
         }
+        found.push((name, magnet));
     }
     found
 }
@@ -96,8 +130,22 @@ fn read_capped(path: &Path) -> Option<Vec<u8>> {
     } else {
         MAX_TORRENT
     };
-    std::fs::metadata(path).ok().filter(|m| m.len() <= cap)?;
-    std::fs::read(path).ok()
+    read_file(path, cap)
+}
+
+fn read_file(path: &Path, limit: u64) -> Option<Vec<u8>> {
+    let file = std::fs::File::open(path).ok()?;
+    let metadata = file.metadata().ok()?;
+    if !metadata.is_file() || metadata.len() > limit {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(limit + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 <= limit).then_some(bytes)
+}
+
+pub fn read_torrent_file(path: &Path) -> Option<Vec<u8>> {
+    read_file(path, crate::TORRENT_FILE_LIMIT)
 }
 
 pub fn entries(source: &FileEntry, bytes: &[u8]) -> Vec<FileEntry> {
@@ -253,6 +301,18 @@ mod tests {
         assert_eq!(names, ["[G] Show - 05 (1080p)", "a".repeat(40).as_str()]);
         let listed = entries(&source("D:/a/list.magnet"), text.as_bytes());
         assert_eq!(listed[0].key().0, "D:/a/list.magnet/[G] Show - 05 (1080p)");
+    }
+
+    #[test]
+    fn equal_magnet_titles_still_resolve_to_distinct_hashes() {
+        let text = format!(
+            "magnet:?xt=urn:btih:{}&dn=Episode\nmagnet:?xt=urn:btih:{}&dn=Episode",
+            "a".repeat(40),
+            "b".repeat(40)
+        );
+        let found = magnets(&text);
+        assert_eq!(found.len(), 2);
+        assert_ne!(found[0].0, found[1].0);
     }
 
     #[test]

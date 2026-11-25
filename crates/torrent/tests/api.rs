@@ -14,13 +14,23 @@ fn wait<T>(rx: &mpsc::Receiver<T>) -> T {
 }
 
 fn read_range(url: &str, start: u64, len: u64) {
-    let addr = url.trim_start_matches("http://").trim_end_matches('/');
+    let (addr, path) = url.trim_start_matches("http://").split_once('/').unwrap();
+    let mut unauthenticated = TcpStream::connect(addr).unwrap();
+    unauthenticated
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    unauthenticated
+        .write_all(b"HEAD / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let mut rejected = String::new();
+    unauthenticated.read_to_string(&mut rejected).unwrap();
+    assert!(rejected.starts_with("HTTP/1.1 404"));
     let mut sock = TcpStream::connect(addr).unwrap();
     sock.set_read_timeout(Some(Duration::from_secs(60)))
         .unwrap();
     write!(
         sock,
-        "GET / HTTP/1.1\r\nHost: x\r\nRange: bytes={start}-{}\r\nConnection: close\r\n\r\n",
+        "GET /{path} HTTP/1.1\r\nHost: x\r\nRange: bytes={start}-{}\r\nConnection: close\r\n\r\n",
         start + len - 1
     )
     .unwrap();

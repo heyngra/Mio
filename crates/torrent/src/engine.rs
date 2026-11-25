@@ -571,11 +571,11 @@ impl Core {
             playhead: playhead.clone(),
             lookahead: lookahead.clone(),
         });
-        let (addr, server) = http::serve(source).await?;
+        let (url, server) = http::serve(source).await?;
 
         Ok(Stream {
-            url: format!("http://{addr}/"),
-            ram_url: format!("http://{addr}/{}", http::RAM_PATH),
+            ram_url: format!("{url}{}", http::RAM_PATH),
+            url,
             file_index,
             file_name,
             file_len,

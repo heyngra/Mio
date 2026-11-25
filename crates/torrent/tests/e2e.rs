@@ -42,21 +42,18 @@ impl Fixture {
 }
 
 fn http_addr(stream: &Stream) -> String {
-    stream
-        .url
-        .trim_start_matches("http://")
-        .trim_end_matches('/')
-        .to_owned()
+    stream.url.trim_start_matches("http://").to_owned()
 }
 
 async fn open_range(addr: &str, start: u64, end: Option<u64>) -> Result<TcpStream> {
+    let (addr, path) = addr.split_once('/').context("missing stream path")?;
     let mut sock = TcpStream::connect(addr).await?;
     let range = match end {
         Some(end) => format!("bytes={start}-{end}"),
         None => format!("bytes={start}-"),
     };
     sock.write_all(
-        format!("GET / HTTP/1.1\r\nHost: x\r\nRange: {range}\r\nConnection: close\r\n\r\n")
+        format!("GET /{path} HTTP/1.1\r\nHost: x\r\nRange: {range}\r\nConnection: close\r\n\r\n")
             .as_bytes(),
     )
     .await?;

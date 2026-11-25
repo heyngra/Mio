@@ -423,11 +423,15 @@ impl Remote for Dav {
                 "the server sent another part of the file",
             )),
             200 if offset == 0 => Ok(Box::new(reader)),
-            200 => {
+            200 if offset <= 1024 * 1024 => {
                 let mut reader = reader;
                 io::copy(&mut (&mut reader).take(offset), &mut io::sink())?;
                 Ok(Box::new(reader))
             }
+            200 => Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "the server does not support byte-range seeks",
+            )),
             416 => Ok(Box::new(io::empty())),
             404 | 410 => Err(io::ErrorKind::NotFound.into()),
             401 | 403 => Err(io::ErrorKind::PermissionDenied.into()),
@@ -503,25 +507,55 @@ mod tests {
     }
 
     fn plain_server() -> (u16, std::sync::mpsc::Receiver<bool>) {
-        use std::io::{Read, Write};
+        use std::io::{BufRead, BufReader, Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let Ok(mut stream) = stream else { continue };
-                let mut buf = [0u8; 8192];
-                let n = stream.read(&mut buf).unwrap_or(0);
-                if n == 0 || buf[0] == 0x16 {
-                    let _ =
-                        stream.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n");
-                    continue;
+                let mut request = BufReader::new(&mut stream);
+                match request.fill_buf().ok().and_then(|buf| buf.first().copied()) {
+                    None => continue,
+                    Some(0x16) => {
+                        let mut header = [0u8; 5];
+                        request.read_exact(&mut header).unwrap();
+                        let len = u16::from_be_bytes([header[3], header[4]]);
+                        io::copy(&mut request.take(u64::from(len)), &mut io::sink()).unwrap();
+                        let _ = stream
+                            .write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n");
+                        continue;
+                    }
+                    _ => {}
                 }
-                let text = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
-                let _ = tx.send(text.contains("\r\nauthorization:"));
+                let mut headers = String::new();
+                loop {
+                    let old_len = headers.len();
+                    if request.read_line(&mut headers).unwrap_or(0) == 0
+                        || &headers[old_len..] == "\r\n"
+                    {
+                        break;
+                    }
+                }
+                let headers = headers.to_ascii_lowercase();
+                if let Some(len) = headers.lines().find_map(|line| {
+                    line.strip_prefix("content-length:")?
+                        .trim()
+                        .parse::<u64>()
+                        .ok()
+                }) {
+                    io::copy(&mut request.take(len), &mut io::sink()).unwrap();
+                }
+                let auth = headers.contains("\r\nauthorization:");
+                if tx.send(auth).is_err() {
+                    break;
+                }
                 let _ = stream.write_all(
                     b"HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"x\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
                 );
+                if auth {
+                    break;
+                }
             }
         });
         (port, rx)

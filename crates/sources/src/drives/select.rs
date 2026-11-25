@@ -6,7 +6,18 @@ use super::{IMG_MOUNT, MOUNT_ROOT, Place, UnlockError};
 use mio_util::fmt::human_size;
 use mio_util::mountinfo::Mount;
 
-pub(super) fn is_app_partition(dev: &BlockDev) -> bool {
+fn boot_disk() -> Option<String> {
+    let partition = mio_util::block::boot_partition()?;
+    mio_util::block::parent_disk(partition.file_name()?.to_str()?)
+}
+
+fn is_app_partition(dev: &BlockDev, boot_disk: Option<&str>) -> bool {
+    if dev.mountpoints.iter().any(|m| m == IMG_MOUNT) {
+        return true;
+    }
+    if boot_disk != Some(dev.disk.as_str()) {
+        return false;
+    }
     let root_slot = dev
         .partlabel
         .as_deref()
@@ -15,7 +26,6 @@ pub(super) fn is_app_partition(dev: &BlockDev) -> bool {
         .partlabel
         .as_deref()
         .is_some_and(|l| l.eq_ignore_ascii_case("data"));
-    let img = dev.mountpoints.iter().any(|m| m == IMG_MOUNT);
     let esp = dev
         .label
         .as_deref()
@@ -24,7 +34,7 @@ pub(super) fn is_app_partition(dev: &BlockDev) -> bool {
             .partlabel
             .as_deref()
             .is_some_and(|l| l.eq_ignore_ascii_case("ESP"));
-    root_slot || data || img || esp
+    root_slot || data || esp
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -59,8 +69,8 @@ pub(super) fn mount_spec(fstype: &str) -> Option<MountSpec> {
         "ext3" => ("ext3", vec![with("noload")]),
         "ext4" => ("ext4", vec![with("noload")]),
         "xfs" => ("xfs", vec![with("norecovery,nouuid")]),
-        "btrfs" => ("btrfs", vec![with("rescue=nologreplay"), with("")]),
-        "f2fs" => ("f2fs", vec![with("norecovery"), with("")]),
+        "btrfs" => ("btrfs", vec![with("rescue=nologreplay")]),
+        "f2fs" => ("f2fs", vec![with("norecovery")]),
         "hfsplus" => ("hfsplus", vec![with("")]),
         "iso9660" => ("iso9660", vec![with("")]),
         "udf" => ("udf", vec![with("")]),
@@ -120,8 +130,12 @@ pub(super) fn is_host_efi_partition(dev: &BlockDev) -> bool {
 }
 
 pub(super) fn select_mountable(devs: &[BlockDev]) -> Vec<(&BlockDev, MountSpec)> {
+    mountable(devs, boot_disk().as_deref())
+}
+
+fn mountable<'a>(devs: &'a [BlockDev], boot_disk: Option<&str>) -> Vec<(&'a BlockDev, MountSpec)> {
     devs.iter()
-        .filter(|d| !is_app_partition(d))
+        .filter(|d| !is_app_partition(d, boot_disk))
         .filter(|d| !is_virtual_dev(d) && !d.has_children && d.mountpoints.is_empty())
         .filter(|d| !is_host_efi_partition(d) && !is_recovery_partition(d))
         .filter_map(|d| {
@@ -190,8 +204,9 @@ pub(super) fn open_failure(
 }
 
 pub(super) fn select_locked(devs: &[BlockDev]) -> Vec<&BlockDev> {
+    let boot = boot_disk();
     devs.iter()
-        .filter(|d| !is_app_partition(d) && !is_virtual_dev(d) && !d.has_children)
+        .filter(|d| !is_app_partition(d, boot.as_deref()) && !is_virtual_dev(d) && !d.has_children)
         .filter(|d| {
             d.fstype
                 .as_deref()
@@ -335,7 +350,7 @@ mod tests {
     #[test]
     fn selects_only_safe_host_filesystems() {
         let devs = lsblk::parse(lsblk::SAMPLE).unwrap();
-        let picked: Vec<_> = select_mountable(&devs)
+        let picked: Vec<_> = mountable(&devs, Some("sdb"))
             .into_iter()
             .map(|(d, s)| (d.name.as_str(), s.fs_type))
             .collect();
@@ -352,7 +367,9 @@ mod tests {
         esp.partlabel = Some("ESP".into());
         let mut data = dev("sdx3", Some("ext4"), "sdx");
         data.partlabel = Some("data".into());
-        assert!(select_mountable(&[esp, data]).is_empty());
+        let devs = [esp, data];
+        assert!(mountable(&devs, Some("sdx")).is_empty());
+        assert_eq!(mountable(&devs, Some("sdy")).len(), 2);
 
         let mut root = dev("sdy2", Some("ext4"), "sdy");
         root.partlabel = Some("Root-B".into());
@@ -360,7 +377,7 @@ mod tests {
         data.partlabel = Some("data".into());
         let other = dev("sdz1", Some("ext4"), "sdz");
         let devs = [root, data, other];
-        let picked: Vec<_> = select_mountable(&devs)
+        let picked: Vec<_> = mountable(&devs, Some("sdy"))
             .into_iter()
             .map(|(d, _)| d.name.as_str())
             .collect();
@@ -520,7 +537,11 @@ mod tests {
         assert!(mount_spec("xfs").unwrap().option_sets[0].contains("norecovery"));
         let btrfs = mount_spec("BTRFS").unwrap();
         assert!(btrfs.option_sets[0].contains("rescue=nologreplay"));
-        assert_eq!(btrfs.option_sets[1], BASE_OPTIONS);
+        assert_eq!(btrfs.option_sets.len(), 1);
+        assert_eq!(
+            mount_spec("f2fs").unwrap().option_sets,
+            [format!("{BASE_OPTIONS},norecovery")]
+        );
     }
 
     #[test]

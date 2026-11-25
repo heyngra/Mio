@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 mio-core.workspace = true
 mio-http.workspace = true
+mio-util.workspace = true
 librqbit.workspace = true
 librqbit-core.workspace = true
 tokio.workspace = true
