@@ -188,8 +188,9 @@ pub fn idle(ctx: &Ctx, opts: &[&str]) -> Result<(), String> {
     while let Some(o) = it.next() {
         let mut num = |name: &str| -> Result<f64, String> {
             it.next()
-                .and_then(|s| s.parse().ok())
-                .ok_or(format!("{name} needs a number"))
+                .and_then(|s| s.parse::<f64>().ok())
+                .filter(|n| n.is_finite() && *n >= 0.0)
+                .ok_or(format!("{name} needs a finite nonnegative number"))
         };
         match *o {
             "--secs" => secs = num("--secs")?.clamp(1.0, 600.0),

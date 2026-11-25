@@ -92,8 +92,11 @@ def main():
         offset = start * table["sectorsize"]
         shutil.copyfile(stick, damaged)
         subprocess.run(["qemu-io", "-f", "qcow2", "-c", f"write -q -z {offset} 4096", damaged], check=True)
-        fifth = vm(image, ["--keep", damaged], ["test -e /run/mio/data-failed && echo DATA_DAMAGE_PRESERVED"])
-    check("a damaged existing filesystem stays unmounted without formatting", "DATA none (the existing partition has no readable filesystem)" in fifth and "\nDATA_DAMAGE_PRESERVED\n" in fifth)
+        fifth = vm(image, ["--keep", damaged], [
+            "test -e /run/mio/data-failed && test ! -e /run/mio/mkfs.log "
+            "&& ! grep -q ' /run/mio/stick ' /proc/mounts && echo DATA_DAMAGE_PRESERVED",
+        ])
+    check("a damaged existing filesystem stays unmounted without formatting", "\nDATA_DAMAGE_PRESERVED\n" in fifth)
 
     if failures:
         print("[data] logs kept in", tmp)

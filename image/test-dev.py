@@ -46,9 +46,18 @@ def client(out):
             json.dump(results, f, indent=2)
         return
     dev("control", "control", "on")
-    dev("flow", "run", f"{HERE}/flows/smoke.flow", "--var", f"OUT={out}")
+    previous = dev("flow", "run", f"{HERE}/flows/smoke.flow", "--var", f"OUT={out}")
     for name in FLOWS:
-        dev(name, "run", f"{HERE}/flows/{name}.flow")
+        if previous["rc"] != 0:
+            dev(f"recover_{name}", "restart")
+        previous = dev(name, "run", f"{HERE}/flows/{name}.flow")
+    if previous["rc"] != 0:
+        dev("recover_idle", "restart")
+    if dev("idle_settings", "tap", "Settings")["rc"] == 0:
+        for _ in range(3):
+            if dev("idle", "idle", "--secs", "5")["rc"] == 0:
+                break
+        dev("idle_home", "key", "esc")
     dev("crash", "exec", "pkill -ABRT -x mio")
     dev("crash_seen", "events", "--no-logs", "--until", "crash", "--timeout", "30", timeout=60)
     dev("back", "until", "up", "screen=Home", "--timeout", "60", timeout=90)
@@ -101,6 +110,7 @@ def main():
         ("remote control is enabled", ok("control")),
         ("the smoke flow passes", ok("flow")),
         *((f"the {name} flow passes", ok(name)) for name in FLOWS),
+        ("Settings is idle after the flows", ok("idle")),
         ("the screenshot fills the 1920x1080 screen", png_size(os.path.join(out, "shot.png")) == (1920, 1080)),
         ("a crash shows up as an event", ok("crash_seen") and "CRASH" in r["crash_seen"]["out"]),
         ("the app comes back after the crash", ok("back")),
