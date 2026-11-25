@@ -17,7 +17,9 @@ export component SignInDialog inherits Scrim {
     in property <string> waiting: "Waiting";
     callback cancelled();
     callback retry();
-    property <length> cell: 225px / max(root.size, 1);
+    private property <bool> compact: root.height < 480px || root.width < 620px;
+    private property <length> qr-width: root.compact ? 152px : 225px;
+    property <length> cell: root.qr-width / max(root.size, 1);
     property <bool> trouble: root.phase >= 3;
     DialogCard {
         x: (parent.width - self.width) / 2;
@@ -25,7 +27,7 @@ export component SignInDialog inherits Scrim {
         width: min(600px, parent.width - 2 * Theme.pad);
         height: box.preferred-height;
         box := VerticalLayout {
-            padding: 32.8px;
+            padding: root.compact ? 16px : 32.8px;
             spacing: 0px;
             HorizontalLayout {
                 height: 48px;
@@ -52,7 +54,7 @@ export component SignInDialog inherits Scrim {
                 }
             }
             Rectangle {
-                height: 24px;
+                height: root.compact ? 12px : 24px;
             }
             if root.trouble: VerticalLayout {
                 height: 113px;
@@ -79,19 +81,19 @@ export component SignInDialog inherits Scrim {
                 }
             }
             if !root.trouble: HorizontalLayout {
-                height: 258.6px;
-                spacing: 24px;
+                height: root.compact ? 176px : 258.6px;
+                spacing: root.compact ? 14px : 24px;
                 alignment: start;
                 Rectangle {
-                    width: 253px;
+                    width: root.qr-width + 28px;
                     height: parent.height;
                     border-radius: 16px;
                     background: #ffffff;
                     Rectangle {
-                        x: 14px;
-                        y: 14px;
-                        width: 225px;
-                        height: 225px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: root.qr-width;
+                        height: root.qr-width;
                         for on[index] in root.qr: Rectangle {
                             x: Math.mod(index, root.size) * root.cell;
                             y: Math.floor(index / root.size) * root.cell;
@@ -170,7 +172,7 @@ export component SignInDialog inherits Scrim {
                 }
             }
             Rectangle {
-                height: 28px;
+                height: root.compact ? 12px : 28px;
             }
             HorizontalLayout {
                 height: 52px;

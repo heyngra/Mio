@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use mio_core::library::is_subtitle_file;
 use mio_core::media::MediaKey;
@@ -21,6 +22,7 @@ pub enum Location {
 
 const PLACE_COLUMNS: usize = 3;
 pub const PAGE: usize = 200;
+static NEXT_LISTING: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tool {
@@ -89,7 +91,8 @@ pub struct BrowserState {
     pub extra: usize,
     pub loading: bool,
     pub slow: bool,
-    want: Option<PathBuf>,
+    want: Option<(u64, PathBuf)>,
+    request: u64,
     left: Option<PathBuf>,
     on_tool: bool,
     tool_at: usize,
@@ -116,6 +119,7 @@ impl BrowserState {
             loading: false,
             slow: false,
             want: None,
+            request: 0,
             left: None,
             on_tool: false,
             tool_at: 0,
@@ -156,7 +160,9 @@ impl BrowserState {
     pub fn row_count(&self) -> usize {
         match &self.location {
             Location::Places => self.places.len() + self.extra,
-            Location::Dir(_) => self.entries.len() + usize::from(self.more()),
+            Location::Dir(_) => {
+                self.entries.len() + usize::from(self.more() || self.error.is_some())
+            }
         }
     }
 
@@ -251,7 +257,8 @@ impl BrowserState {
         self.error = None;
         self.loading = true;
         self.slow = false;
-        self.want = Some(dir.clone());
+        self.request = NEXT_LISTING.fetch_add(1, Ordering::Relaxed);
+        self.want = Some((self.request, dir.clone()));
         self.location = Location::Dir(dir);
         self.nav = ListNav::new(self.row_count());
     }
@@ -260,12 +267,21 @@ impl BrowserState {
         self.loading && self.slow
     }
 
-    pub fn take_want(&mut self) -> Option<PathBuf> {
+    pub fn take_want(&mut self) -> Option<(u64, PathBuf)> {
         self.want.take()
     }
 
-    pub fn listed(&mut self, dir: &Path, result: Result<Vec<DirEntry>, String>) -> bool {
-        if !self.loading || self.current_dir() != Some(dir) {
+    pub fn waiting_for_listing(&self, request: u64, dir: &Path) -> bool {
+        self.loading && self.request == request && self.current_dir() == Some(dir)
+    }
+
+    pub fn listed(
+        &mut self,
+        request: u64,
+        dir: &Path,
+        result: Result<Vec<DirEntry>, String>,
+    ) -> bool {
+        if !self.waiting_for_listing(request, dir) {
             return false;
         }
         self.loading = false;
@@ -286,9 +302,9 @@ impl BrowserState {
     }
 
     pub fn list_now(&mut self) {
-        if let Some(dir) = self.take_want() {
+        if let Some((request, dir)) = self.take_want() {
             let result = local::list_dir(&dir).map_err(|e| e.to_string());
-            self.listed(&dir, result);
+            self.listed(request, &dir, result);
         }
     }
 
@@ -516,6 +532,10 @@ impl BrowserState {
                 self.nav.select(index);
                 None
             }
+            Location::Dir(dir) if index == 0 && self.error.is_some() => {
+                self.enter_dir(dir.clone());
+                None
+            }
             Location::Dir(_) => {
                 let entry = self.entries.get(index)?.clone();
                 match entry.kind {
@@ -639,6 +659,9 @@ fn short_languages(codes: &[String]) -> String {
 pub fn folder_meta(entry: &DirEntry) -> String {
     if entry.unreadable {
         return "Can't open".to_string();
+    }
+    if !entry.counts_known {
+        return "Folder".to_string();
     }
     match (entry.files, entry.folders) {
         (0, 0) => "Empty".to_string(),
@@ -942,14 +965,20 @@ mod tests {
     fn a_late_listing_for_a_folder_already_left_is_dropped() {
         let mut state = BrowserState::new(BrowseMode::Play, vec![place("disk", "/mnt/disk")]);
         state.enter_dir(PathBuf::from("/mnt/disk/a"));
-        assert_eq!(state.take_want(), Some(PathBuf::from("/mnt/disk/a")));
+        let (first, a) = state.take_want().unwrap();
+        assert_eq!(a, Path::new("/mnt/disk/a"));
         assert_eq!(state.take_want(), None);
         state.enter_dir(PathBuf::from("/mnt/disk/b"));
-        assert!(!state.listed(Path::new("/mnt/disk/a"), Ok(Vec::new())));
+        let (second, b) = state.take_want().unwrap();
+        assert!(!state.listed(first, &a, Ok(Vec::new())));
         assert!(state.loading);
-        assert!(state.listed(Path::new("/mnt/disk/b"), Err("gone".into())));
+        assert!(state.listed(second, &b, Err("gone".into())));
         assert_eq!(state.error.as_deref(), Some("gone"));
-        assert!(!state.listed(Path::new("/mnt/disk/b"), Ok(Vec::new())));
+        assert!(!state.listed(second, &b, Ok(Vec::new())));
+        state.enter_dir(a.clone());
+        let (third, _) = state.take_want().unwrap();
+        assert!(!state.listed(first, &a, Ok(Vec::new())));
+        assert!(state.listed(third, &a, Ok(Vec::new())));
         state.enter_dir(PathBuf::from("/mnt/disk/c"));
         state.leave(Path::new("/mnt/disk"));
         assert!(!state.loading);
@@ -1075,6 +1104,7 @@ mod tests {
             size: 1_503_238_554,
             files: 0,
             folders: 0,
+            counts_known: false,
             modified: 0,
             hidden: false,
             unreadable: false,

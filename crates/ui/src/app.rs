@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -6,12 +7,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use mio_core::chapters::skip_target;
-use mio_core::library::{Library, build_library, is_torrent_source, is_video_file};
-use mio_core::media::MediaKey;
+use mio_core::library::{Library, build_library};
+use mio_core::media::{FileEntry, MediaKey};
 use mio_core::resume::{Progress, resume_position, worth_saving};
 use mio_player::{Player, PlayerConfig, State};
 use mio_sources::drives::{self, Place};
-use mio_sources::local;
 use mio_store::{Store, WatchRecord};
 use mio_system::stick::Stick;
 
@@ -71,6 +71,7 @@ mod playback;
 mod playerui;
 mod preview;
 mod releases;
+mod scan;
 mod schedule;
 mod settingsui;
 mod sharesui;
@@ -253,6 +254,7 @@ struct AniSearch {
     more: bool,
     loading: bool,
     failed: bool,
+    stale: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -456,8 +458,11 @@ pub struct App {
     library: Library,
     scanned: Library,
     scanning: bool,
-    scanned_roots: Vec<PathBuf>,
-    scan: latest::Latest,
+    scan_roots: HashMap<PathBuf, Arc<Vec<FileEntry>>>,
+    scan_pending: HashSet<PathBuf>,
+    scan_notice: Timer,
+    scan: scan::Pool,
+    scan_projection: latest::Latest,
     screen: Screen,
     home: HomeState,
     library_view: LibraryState,
@@ -592,51 +597,114 @@ impl App {
     }
 
     fn start_scan(&mut self) {
-        let roots = self.store.folders().unwrap_or_default();
-        if roots.is_empty() {
-            self.library = Library::default();
-            self.scanned = Library::default();
-            self.scanning = false;
-            self.scan.bump();
-            self.rebuild_home();
+        let mut roots = self.store.folders().unwrap_or_default();
+        roots.sort_unstable();
+        roots.dedup();
+        self.scan_pending = roots.iter().cloned().collect();
+        self.scan_roots
+            .retain(|root, _| self.scan_pending.contains(root));
+        self.scanning = !roots.is_empty();
+        self.scan_notice.stop();
+        if self.scanning {
+            self.scan_notice
+                .start(TimerMode::SingleShot, Duration::from_secs(12), || {
+                    with_app(|app| {
+                        if app.scan_pending.is_empty() {
+                            return;
+                        }
+                        app.scanning = false;
+                        let count = app.scan_pending.len();
+                        app.push_toast(
+                            crate::overlays::Toast::new(
+                                crate::overlays::Kind::Info,
+                                "folder",
+                                if count == 1 {
+                                    "Still waiting for one library folder".to_string()
+                                } else {
+                                    format!("Still waiting for {count} library folders")
+                                },
+                            )
+                            .key("library-scan")
+                            .lasting(Duration::from_secs(6)),
+                        );
+                        app.show_screen();
+                    });
+                });
+        }
+        self.scan.start(roots);
+        self.publish_scan();
+    }
+
+    fn finish_scan_root(
+        &mut self,
+        epoch: u64,
+        root: PathBuf,
+        result: std::io::Result<Vec<FileEntry>>,
+    ) {
+        if !self.scan.accepts(epoch) || !self.scan_pending.remove(&root) {
             return;
         }
-        self.scanning = true;
-        self.scan.spawn(
-            "scan",
+        match result {
+            Ok(files) => {
+                self.scan_roots.insert(root, Arc::new(files));
+            }
+            Err(error) => {
+                self.scan_roots.remove(&root);
+                eprintln!("mio: cannot scan {}: {error}", root.display());
+                let name = root
+                    .file_name()
+                    .unwrap_or(root.as_os_str())
+                    .to_string_lossy();
+                self.push_toast(
+                    crate::overlays::Toast::new(
+                        crate::overlays::Kind::Warn,
+                        "folder",
+                        format!("Couldn't scan {name}"),
+                    )
+                    .body(error.to_string()),
+                );
+            }
+        }
+        if self.scan_pending.is_empty() {
+            self.scanning = false;
+            self.scan_notice.stop();
+        }
+        self.publish_scan();
+    }
+
+    fn publish_scan(&mut self) {
+        let roots = self.scan_roots.clone();
+        self.scan_projection.spawn(
+            "scan-projection",
             move || {
-                let reached = roots.iter().filter(|r| r.is_dir()).cloned().collect();
-                let (sources, videos): (Vec<_>, Vec<_>) = roots
-                    .iter()
-                    .flat_map(|root| {
-                        local::scan_files(root, SCAN_DEPTH, |p| {
-                            is_video_file(p) || is_torrent_source(p)
-                        })
-                    })
-                    .partition(|f| is_torrent_source(&f.path));
-                let streamed = sources.iter().flat_map(mio_torrent::library::scan_entries);
-                (build_library(videos.into_iter().chain(streamed)), reached)
+                let mut entries: Vec<_> = roots
+                    .values()
+                    .flat_map(|files| files.iter().cloned())
+                    .collect();
+                entries.sort_unstable_by(|a, b| {
+                    a.path
+                        .cmp(&b.path)
+                        .then_with(|| b.modified.cmp(&a.modified))
+                });
+                entries.dedup_by(|a, b| a.path == b.path);
+                build_library(entries)
             },
             App::finish_scan,
         );
     }
 
-    fn finish_scan(&mut self, (library, reached): (Library, Vec<PathBuf>)) {
+    fn finish_scan(&mut self, library: Library) {
         self.scanned = library;
-        self.scanned_roots = reached;
-        self.scanning = false;
-        self.series = None;
-        if self.screen == Screen::Series {
-            self.screen = self.view.series_back;
-        }
         self.meta.data.set_overrides(crate::rematch::overrides(
             self.store
                 .settings_with_prefix(crate::rematch::PREFIX)
                 .unwrap_or_default(),
         ));
         self.meta.data.lookup(&self.scanned);
-        self.library = self.meta.data.split(&self.scanned);
-        self.rebuild_library();
+        self.resplit();
+        if self.screen == Screen::Series {
+            self.series_rows_changed();
+        }
         self.rebuild_home();
         self.show_screen();
         self.refresh_keys();
@@ -750,14 +818,13 @@ impl App {
                 .iter()
                 .any(|place| !place.locked && root.starts_with(&place.path))
         };
-        let appeared = self
-            .store
-            .folders()
-            .unwrap_or_default()
-            .iter()
-            .any(|root| !self.scanned_roots.contains(root) && reachable(root));
+        let appeared = self.store.folders().unwrap_or_default().iter().any(|root| {
+            !self.scan_roots.contains_key(root)
+                && !self.scan_pending.contains(root)
+                && reachable(root)
+        });
         let before = self.files.places_cache.as_deref().unwrap_or_default();
-        let gone = self.scanned_roots.iter().any(|root| {
+        let gone = self.scan_roots.keys().any(|root| {
             !reachable(root) && before.iter().any(|place| root.starts_with(&place.path))
         });
         if appeared || gone {

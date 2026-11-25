@@ -74,6 +74,9 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
     ui.on_osk_typed(|text| {
         with_app(move |a| a.osk_typed(text.as_str()));
     });
+    ui.on_osk_suggest(|index| {
+        with_app(move |a| a.search_suggestion_picked(index as usize));
+    });
     ui.on_osk_close(|| {
         with_app(App::close_osk);
     });
@@ -238,6 +241,9 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
     b.on_shows_back(|| {
         with_app(App::shows_back);
     });
+    b.on_shows_next(|| {
+        with_app(App::shows_next);
+    });
     b.on_shows_picked(|i| {
         with_app(move |a| a.shows_picked(i as usize));
     });
@@ -288,6 +294,9 @@ pub(super) fn wire_callbacks(ui: &AppWindow) {
     });
     b.on_files_refresh(|| {
         with_app(App::files_refresh);
+    });
+    b.on_files_detail_started(|i| {
+        with_app(move |a| a.files_detail_start(i as usize));
     });
     b.on_files_search(|| {
         with_app(App::files_search);

@@ -113,6 +113,7 @@ export component AppWindow inherits Window {
     callback toolbar-clicked(int);
     callback search-clicked();
     callback osk-typed(string);
+    callback osk-suggest(int);
     callback osk-close();
 
     init => {
@@ -258,6 +259,7 @@ export component AppWindow inherits Window {
                 if root.view == ScreenView.search: SearchScreen {
                     width: parent.width;
                     height: parent.height;
+                    compact-status: root.width < 1020px && !root.osk-visible;
                     text: Browse.search-text;
                     caret: Browse.search-caret;
                     scope: Browse.search-scope;
@@ -334,6 +336,9 @@ export component AppWindow inherits Window {
                     }
                     refresh => {
                         Browse.files-refresh();
+                    }
+                    detail-started(i) => {
+                        Browse.files-detail-started(i);
                     }
                 }
                 if root.view == ScreenView.settings: SettingsScreen {
@@ -421,9 +426,14 @@ export component AppWindow inherits Window {
                     cards: Browse.shows-cards;
                     selected: Browse.shows-selected;
                     back-focused: Browse.shows-back-focused;
+                    next-focused: Browse.shows-next-focused;
+                    next-label: Browse.shows-next-label;
                     note: Browse.shows-note;
                     back => {
                         Browse.shows-back();
+                    }
+                    next => {
+                        Browse.shows-next();
                     }
                     picked(i) => {
                         Browse.shows-picked(i);
@@ -487,6 +497,7 @@ export component AppWindow inherits Window {
                 if root.view == ScreenView.onboarding: OnboardingScreen {
                     width: parent.width;
                     height: parent.height;
+                    keyboard-open: root.osk-visible;
                 }
                 if root.view == ScreenView.list: VerticalLayout {
                     width: parent.width;
@@ -572,12 +583,16 @@ export component AppWindow inherits Window {
                 }
                 }
                 if root.osk-visible: Osk {
-                    go-label: root.view == ScreenView.onboarding ? (Onboarding.kind == 0 ? "Done" : "Join") : @tr("Search");
+                    go-label: root.view == ScreenView.onboarding ? (Onboarding.kind == 3 ? Onboarding.join : Onboarding.kind == 7 ? @tr("Add") : @tr("Done")) : @tr("Search");
+                    suggestions: root.view == ScreenView.search ? Browse.search-suggestions : [];
                     layout: root.osk-layout;
                     y: parent.height - self.height;
                     width: parent.width;
                     typed(text) => {
                         root.osk-typed(text);
+                    }
+                    suggest(index) => {
+                        root.osk-suggest(index);
                     }
                     close => {
                         root.osk-close();
@@ -587,6 +602,7 @@ export component AppWindow inherits Window {
             Status {
                 x: parent.width - self.pill-width - 20px;
                 y: 16px;
+                visible: root.view != ScreenView.search || root.width >= 1020px || !root.osk-visible;
                 data: root.status;
                 init => {
                     root.status-width = self.pill-width;

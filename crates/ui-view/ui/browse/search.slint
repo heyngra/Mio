@@ -18,6 +18,7 @@ export component SearchScreen inherits Rectangle {
     in property <int> selected-shelf: -1;
     in property <int> bar-focus: -1;
     in property <string> note;
+    in property <bool> compact-status;
     callback field-clicked();
     callback clear();
     callback filters-toggled();
@@ -26,14 +27,17 @@ export component SearchScreen inherits Rectangle {
     callback result(int, int);
     callback more(int);
 
-    private property <length> side: 40px;
-    private property <length> top: 157.6px;
+    private property <bool> compact: root.width < 920px;
+    private property <length> side: root.compact ? 20px : 40px;
+    private property <length> status-space: root.compact ? 0px : 450px;
+    private property <length> header-offset: root.compact-status ? 36px : 0px;
+    private property <length> top: root.header-offset + (root.compact && root.filters ? 204px : 157.6px);
     private property <bool> empty: root.text != "" && root.shelves.length == 0 && root.note == "";
 
     Rectangle {
         x: root.side;
-        y: 28px;
-        width: parent.width - 2 * root.side - 450px - 16px - 64px;
+        y: 28px + root.header-offset;
+        width: parent.width - 2 * root.side - root.status-space - 16px - 64px;
         height: 64px;
         border-radius: 12px;
         background: root.caret ? Theme.surface : Theme.surface-2;
@@ -46,23 +50,30 @@ export component SearchScreen inherits Rectangle {
             tint: root.caret ? Theme.text : Theme.faint;
             size: 24px;
         }
-        label := Text {
+        Rectangle {
             x: 56px;
             y: 0px;
-            width: self.preferred-width;
+            width: parent.width - self.x - (root.text == "" ? 18px : 59px);
             height: parent.height;
-            text: root.text == "" ? @tr("Search anime") : root.text;
-            color: root.text == "" ? Theme.faint : Theme.text;
-            font-size: Theme.font-xl;
-            font-weight: 400;
-            vertical-alignment: center;
-        }
-        if root.caret: Rectangle {
-            x: 55px + (root.text == "" ? 0px : 3px + label.preferred-width);
-            y: 20px;
-            width: 2px;
-            height: 24px;
-            background: Theme.accent;
+            clip: true;
+            label := Text {
+                x: root.caret && root.text != "" ? min(0px, parent.width - 5px - self.preferred-width) : 0px;
+                width: root.caret ? self.preferred-width : parent.width;
+                height: parent.height;
+                text: root.text == "" ? @tr("Search anime") : root.text;
+                color: root.text == "" ? Theme.faint : Theme.text;
+                font-size: Theme.font-xl;
+                font-weight: 400;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            if root.caret: Rectangle {
+                x: root.text == "" ? 0px : label.x + label.width + 3px;
+                y: 20px;
+                width: 2px;
+                height: 24px;
+                background: Theme.accent;
+            }
         }
         if root.text != "": Rectangle {
             x: parent.width - self.width - 22px;
@@ -78,6 +89,9 @@ export component SearchScreen inherits Rectangle {
             }
         }
         TouchArea {
+            accessible-role: text-input;
+            accessible-label: @tr("Search anime");
+            accessible-value: root.text;
             clicked => {
                 root.field-clicked();
             }
@@ -95,8 +109,8 @@ export component SearchScreen inherits Rectangle {
         }
     }
     Rectangle {
-        x: root.side + parent.width - 2 * root.side - 450px - 64px;
-        y: 28px;
+        x: parent.width - root.side - root.status-space - 64px;
+        y: 28px + root.header-offset;
         width: 64px;
         height: 64px;
         border-radius: 12px;
@@ -118,38 +132,33 @@ export component SearchScreen inherits Rectangle {
             }
         }
     }
-    HorizontalLayout {
+    scope-seg := FilterSeg {
         x: root.side;
-        y: 108px;
-        width: parent.width - 2 * root.side;
-        height: 49.6px;
-        spacing: 12px;
-        alignment: start;
-        scope-seg := FilterSeg {
-            items: root.scope;
-            current: root.scope-index;
-            focused: root.bar-focus >= 0 && root.bar-focus < 4 ? root.bar-focus : -1;
-            picked(i) => {
-                root.scope-picked(i);
-            }
+        y: 108px + root.header-offset;
+        items: root.scope;
+        current: root.scope-index;
+        focused: root.bar-focus >= 0 && root.bar-focus < 4 ? root.bar-focus : -1;
+        picked(i) => {
+            root.scope-picked(i);
         }
-        if root.filters: VerticalLayout {
-            alignment: center;
-            HorizontalLayout {
-                height: 40px;
-                spacing: 12px;
-                alignment: start;
-                for chip[i] in root.chips: Chip {
-                    text: chip.label;
-                    icon: chip.icon;
-                    icon-size: 16px;
-                    icon-right: chip.on && chip.icon.width > 0;
-                    on: chip.on;
-                    focused: root.bar-focus == 4 + i;
-                    clicked => {
-                        root.chip-picked(i);
-                    }
-                }
+    }
+    if root.filters: HorizontalLayout {
+        x: root.compact ? root.side : scope-seg.x + scope-seg.width + 12px;
+        y: root.header-offset + (root.compact ? 160px : 112.8px);
+        width: parent.width - self.x - root.side;
+        height: 40px;
+        spacing: root.compact ? 6px : 12px;
+        alignment: start;
+        for chip[i] in root.chips: Chip {
+            text: chip.label;
+            width: root.compact ? min(self.natural-width, (parent.width - 24px) / max(1, root.chips.length)) : self.natural-width;
+            icon: chip.icon;
+            icon-size: 16px;
+            icon-right: chip.on && chip.icon.width > 0;
+            on: chip.on;
+            focused: root.bar-focus == 4 + i;
+            clicked => {
+                root.chip-picked(i);
             }
         }
     }

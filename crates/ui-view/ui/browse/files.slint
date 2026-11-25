@@ -35,6 +35,7 @@ export component FilesScreen inherits Rectangle {
     callback crumb(int);
     callback add-folder();
     callback refresh();
+    callback detail-started(int);
 
     private property <length> side: 40px;
     private property <length> card-gap: 16px;
@@ -358,11 +359,18 @@ export component FilesScreen inherits Rectangle {
                 background: Theme.line;
             }
             area := TouchArea {
+                accessible-role: button;
+                accessible-label: row.title;
+                accessible-description: row.meta;
                 clicked => {
                     root.row-clicked(i);
                 }
             }
         }
+    }
+    private property <int> detail-start: max(0, floor(-list.content-y / 64px));
+    changed detail-start => {
+        root.detail-started(root.detail-start);
     }
     if !root.places && root.loading && root.rows.length == 0: HorizontalLayout {
         x: root.side + 0.8px;

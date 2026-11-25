@@ -54,7 +54,7 @@ export component Modal inherits Rectangle {
                 height: max(24px, min(body.preferred-height, root.body-fits));
                 Flickable {
                     content-height: max(self.height, body.preferred-height);
-                    viewport-y <=> root.body-y;
+                    content-y <=> root.body-y;
                     init => {
                         root.body-room = self.content-height - self.height;
                     }

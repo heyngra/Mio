@@ -24,6 +24,7 @@ export global Browse {
     in property <bool> series-synopsis-open;
     in-out property <bool> series-synopsis-long;
     in property <string> search-text;
+    in property <[string]> search-suggestions;
     in property <bool> search-caret;
     in property <[FilterItem]> search-scope;
     in property <int> search-scope-index;
@@ -70,6 +71,7 @@ export global Browse {
     callback files-crumb(int);
     callback files-add-folder();
     callback files-refresh();
+    callback files-detail-started(int);
     callback files-search();
     callback files-sort();
     callback files-hidden();
@@ -91,8 +93,11 @@ export global Browse {
     in property <[CardData]> shows-cards;
     in property <int> shows-selected: -1;
     in property <bool> shows-back-focused;
+    in property <bool> shows-next-focused;
+    in property <string> shows-next-label;
     in property <string> shows-note;
     callback shows-back();
+    callback shows-next();
     callback shows-picked(int);
     callback shows-seen(int);
     callback schedule-season-picked(int);

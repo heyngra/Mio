@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use mio_system::pad::{Family, PadButton, PadEvent, PadInfo};
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use super::App;
 use crate::bluetooth::{GamepadRow, gamepad_rows};
@@ -542,13 +542,22 @@ impl App {
     fn pad_osk(&mut self, button: PadButton) {
         let Some(ui) = self.ui() else { return };
         let pad = ui.global::<Pad>();
-        if let Some(press) = self.pads.osk.press(button) {
+        let suggestions = if self.screen == Screen::Search && !ui.get_sheet_keyboard() {
+            ui.global::<crate::Browse>()
+                .get_search_suggestions()
+                .row_count()
+        } else {
+            0
+        };
+        self.pads.osk.set_suggestions(suggestions);
+        let press = self.pads.osk.press(button);
+        pad.set_osk_row(self.pads.osk.row as i32);
+        pad.set_osk_col(self.pads.osk.col as i32);
+        if let Some(press) = press {
             self.pads.fire = self.pads.fire.wrapping_add(1);
             pad.set_osk_press(press.code());
             pad.set_osk_fire(self.pads.fire);
             return;
         }
-        pad.set_osk_row(self.pads.osk.row as i32);
-        pad.set_osk_col(self.pads.osk.col as i32);
     }
 }

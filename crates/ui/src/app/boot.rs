@@ -13,6 +13,7 @@ use super::findui;
 use super::metaui;
 use super::onboardingui;
 use super::post;
+use super::scan;
 use super::schedule;
 use super::shell;
 use super::sound;
@@ -22,6 +23,7 @@ use super::upnext;
 use super::wire::wire_callbacks;
 use super::with_app;
 use crate::AppWindow;
+#[cfg(target_os = "linux")]
 use crate::display;
 use crate::home::HomeState;
 use crate::library::LibraryState;
@@ -59,6 +61,7 @@ impl ScaleState {
         }
     }
 
+    #[cfg(target_os = "linux")]
     pub(super) fn set_cap(&self, cap: f32) {
         self.cap.store(cap.to_bits(), Ordering::Release);
     }
@@ -79,6 +82,7 @@ impl ScaleState {
             .store(pick.map_or(0, f32::to_bits), Ordering::Release);
     }
 
+    #[cfg(target_os = "linux")]
     pub(super) fn set_auto(&self, auto: f32) {
         self.auto.store(auto.to_bits(), Ordering::Release);
     }
@@ -155,9 +159,7 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     }
     install_video(&ui, &player, &counters, &display_hz, &scale, &deps.store);
 
-    let meta = crate::meta::Meta::new(mio_anilist::Service::start(deps.store.clone(), |event| {
-        post(move |app| app.meta_event(event))
-    }));
+    let meta = crate::meta::Meta::new(metaui::MetaUi::start_service(deps.store.clone(), 0));
     let ext = extensionsui::ExtState::start(deps.store.clone());
     let aliases = Arc::new(mio_store::AliasStore::new(deps.store));
     let thumbs = mio_player::Thumbnailer::new(|frame| {
@@ -165,8 +167,8 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
     })
     .map_err(|e| eprintln!("mio: no seek previews: {e:#}"))
     .ok();
-    let prober = mio_player::Prober::new(|path, info| {
-        post(move |a| a.file_details_ready(path, info));
+    let prober = mio_player::Prober::new(|request, info| {
+        post(move |a| a.file_details_ready(request, info));
     })
     .map_err(|e| eprintln!("mio: no file details: {e:#}"))
     .ok();
@@ -197,8 +199,11 @@ pub fn run(deps: Deps, on_ready: impl FnOnce(Remote)) -> Result<()> {
         library: Library::default(),
         scanned: Library::default(),
         scanning: false,
-        scanned_roots: Vec::new(),
-        scan: Default::default(),
+        scan_roots: Default::default(),
+        scan_pending: Default::default(),
+        scan_notice: Timer::default(),
+        scan: scan::Pool::new(),
+        scan_projection: Default::default(),
         screen: Screen::Home,
         home: HomeState::default(),
         library_view: LibraryState::default(),
@@ -305,7 +310,7 @@ pub(super) fn install_video(
     player: &Player,
     counters: &Arc<Counters>,
     display_hz: &Arc<AtomicU64>,
-    scale: &Arc<ScaleState>,
+    _scale: &Arc<ScaleState>,
     store: &Arc<dyn Store>,
 ) {
     let (player, counters, display_hz) = (player.clone(), counters.clone(), display_hz.clone());
@@ -316,8 +321,15 @@ pub(super) fn install_video(
             std::process::exit(2)
         }
     };
-    let scale = scale.clone();
     let weak = ui.as_weak();
+    let forced_hz = std::env::var("MIO_DISPLAY_HZ")
+        .ok()
+        .and_then(|value| value.parse::<f64>().ok())
+        .filter(|hz| hz.is_finite() && *hz > 0.0);
+    #[cfg(target_os = "linux")]
+    let (outputs, scale) = (Arc::new(std::sync::Mutex::new(Vec::new())), _scale.clone());
+    #[cfg(target_os = "linux")]
+    let (mut shown_output, mut watching) = (None, false);
     let mut video: Option<Video> = None;
     let mut cover = ui.get_boot_cover();
     let result = ui.window().set_rendering_notifier(move |state, api| {
@@ -328,7 +340,15 @@ pub(super) fn install_video(
                     let native = weak
                         .upgrade()
                         .map_or(NativeDisplay::None, |ui| native_display(&ui));
-                    watch_refresh_rate(&player, &display_hz, &native, weak.clone(), scale.clone());
+                    if let Some(hz) = forced_hz {
+                        player.set_display_fps(hz);
+                        display_hz.store(hz.to_bits(), Ordering::Release);
+                    }
+                    #[cfg(target_os = "linux")]
+                    if !watching && matches!(native, NativeDisplay::Wayland(_)) {
+                        watching = true;
+                        watch_outputs(outputs.clone(), weak.clone());
+                    }
                     native
                 };
                 match Video::setup(api, &player, display) {
@@ -341,6 +361,27 @@ pub(super) fn install_video(
             }
             S::BeforeRendering => {
                 if let (Some(video), Some(ui)) = (video.as_mut(), weak.upgrade()) {
+                    #[cfg(target_os = "linux")]
+                    if watching {
+                        let modes = outputs.lock().unwrap_or_else(|e| e.into_inner());
+                        let mode = if modes.len() <= 1 {
+                            modes.first().copied()
+                        } else {
+                            display::choose_output(&modes, current_output(&ui))
+                        };
+                        drop(modes);
+                        if mode != shown_output {
+                            shown_output = mode;
+                            apply_output(
+                                mode,
+                                forced_hz,
+                                player.clone(),
+                                display_hz.clone(),
+                                scale.clone(),
+                                ui.as_weak(),
+                            );
+                        }
+                    }
                     video.before_rendering(&ui, &player, &counters);
                 }
             }
@@ -396,44 +437,60 @@ pub(super) fn native_display(ui: &AppWindow) -> NativeDisplay {
     display
 }
 
-pub(super) fn watch_refresh_rate(
-    player: &Player,
-    display_hz: &Arc<AtomicU64>,
-    display: &NativeDisplay,
+#[cfg(target_os = "linux")]
+fn watch_outputs(
+    outputs: Arc<std::sync::Mutex<Vec<display::OutputMode>>>,
     ui: slint::Weak<AppWindow>,
-    scale: Arc<ScaleState>,
 ) {
-    let forced = std::env::var("MIO_DISPLAY_HZ")
-        .ok()
-        .and_then(|v| v.parse::<f64>().ok());
-    match (forced, display) {
-        (Some(hz), _) => {
-            player.set_display_fps(hz);
-            display_hz.store(hz.to_bits(), Ordering::Release);
+    display::watch_wayland(move |modes| {
+        *outputs.lock().unwrap_or_else(|e| e.into_inner()) = modes;
+        let ui = ui.clone();
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = ui.upgrade() {
+                ui.window().request_redraw();
+            }
+        });
+    });
+}
+
+#[cfg(target_os = "linux")]
+fn current_output(ui: &AppWindow) -> Option<u32> {
+    use slint::winit_030::WinitWindowAccessor;
+    use slint::winit_030::winit::platform::wayland::MonitorHandleExtWayland;
+
+    ui.window()
+        .with_winit_window(|window| window.current_monitor().map(|monitor| monitor.native_id()))
+        .flatten()
+}
+
+#[cfg(target_os = "linux")]
+fn apply_output(
+    mode: Option<display::OutputMode>,
+    forced_hz: Option<f64>,
+    player: Player,
+    display_hz: Arc<AtomicU64>,
+    scale: Arc<ScaleState>,
+    ui: slint::Weak<AppWindow>,
+) {
+    slint::Timer::single_shot(Duration::ZERO, move || {
+        if forced_hz.is_none() {
+            let hz = mode.and_then(display::OutputMode::hz);
+            if let Some(hz) = hz {
+                player.set_display_fps(hz);
+            }
+            display_hz.store(hz.unwrap_or(f64::NAN).to_bits(), Ordering::Release);
         }
-        (None, NativeDisplay::Wayland(_)) => {
-            let (player, shared) = (player.clone(), display_hz.clone());
-            display::watch_wayland(
-                move |hz| {
-                    player.set_display_fps(hz);
-                    shared.store(hz.to_bits(), Ordering::Release);
-                },
-                move |panel| {
-                    scale.set_cap(theme::max_scale(panel.height_px));
-                    scale.set_auto(theme::auto_scale(
-                        panel.width_px,
-                        panel.height_px,
-                        panel.width_mm,
-                        panel.height_mm,
-                    ));
-                    let scale = scale.effective();
-                    let ui = ui.clone();
-                    let _ = slint::invoke_from_event_loop(move || set_scale(&ui, scale));
-                },
-            );
+        if let Some(panel) = mode.map(|mode| mode.panel) {
+            scale.set_cap(theme::max_scale(panel.height_px));
+            scale.set_auto(theme::auto_scale(
+                panel.width_px,
+                panel.height_px,
+                panel.width_mm,
+                panel.height_mm,
+            ));
+            set_scale(&ui, scale.effective());
         }
-        _ => {}
-    }
+    });
 }
 
 pub(super) fn set_scale(ui: &slint::Weak<AppWindow>, scale: f32) {

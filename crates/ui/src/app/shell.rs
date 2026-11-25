@@ -61,6 +61,7 @@ pub enum BatteryStep {
 pub(super) struct Energy {
     pub(super) keep_awake: Option<mio_system::Inhibitor>,
     pub(super) keep_awake_asked: bool,
+    pub(super) keep_awake_request: u64,
     pub(super) dim_timer: slint::Timer,
     pub(super) dimmed_from: Option<u8>,
     pub(super) last_active: Option<Instant>,
@@ -76,6 +77,7 @@ impl Energy {
         Self {
             keep_awake: None,
             keep_awake_asked: false,
+            keep_awake_request: 0,
             dim_timer: slint::Timer::default(),
             dimmed_from: None,
             last_active: None,

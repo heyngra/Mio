@@ -119,6 +119,9 @@ component ListRow inherits Rectangle {
             }
         }
         area := TouchArea {
+            accessible-role: button;
+            accessible-label: root.data.title;
+            accessible-description: root.data.subtitle;
             clicked => {
                 root.clicked();
             }

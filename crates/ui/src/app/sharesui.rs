@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{SendError, Sender, channel};
 
@@ -20,6 +20,7 @@ pub(super) struct SharesUi {
     form_gen: Latest,
     retries: HashMap<String, Timer>,
     workers: HashMap<String, Sender<ShareJob>>,
+    health_checks: HashSet<String>,
 }
 
 type ShareJob = Box<dyn FnOnce() + Send>;
@@ -209,12 +210,31 @@ impl App {
             .map(|e| e.share.clone())
     }
 
-    pub(super) fn check_share_health(&self, share: Share) {
+    pub(super) fn check_share_health(&mut self, share: Share) {
+        if self.shares.health_checks.len() >= 2
+            || !self.shares.health_checks.insert(share.id.clone())
+        {
+            return;
+        }
         std::thread::spawn(move || {
             let net = Net::system();
             let answers = net.answers(&share);
-            let mounted = answers && net.mounted(&share.id);
-            post(move |app| app.share_health(share.id, answers, mounted));
+            let dir = net.mount_dir(&share.id);
+            let mounted = answers
+                && mio_util::mountinfo::read()
+                    .iter()
+                    .any(|mount| Path::new(&mount.point) == dir);
+            post(move |app| {
+                app.shares.health_checks.remove(&share.id);
+                if app
+                    .shares
+                    .list
+                    .get(&share.id)
+                    .is_some_and(|entry| entry.share == share)
+                {
+                    app.share_health(share.id, answers, mounted);
+                }
+            });
         });
     }
 

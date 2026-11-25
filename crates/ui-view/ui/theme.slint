@@ -100,8 +100,13 @@ export global Theme {
     out property <length> button-h: 52px;
     out property <length> row-h: 64px;
     in-out property <length> window-h: 1080px;
-    out property <length> osk-key: window-h < 900px ? 48px : 60px;
-    out property <length> osk-h: 72px + 5 * (osk-key + 8px);
+    out property <bool> compact-osk: window-h < 580px;
+    out property <length> osk-key: compact-osk ? 26px : window-h < 900px ? 48px : 60px;
+    out property <length> osk-gap: compact-osk ? 4px : 8px;
+    out property <length> osk-toolbar: compact-osk ? 26px : 40px;
+    out property <length> osk-top: compact-osk ? 6px : 14px;
+    out property <length> osk-bottom: compact-osk ? 8px : 18px;
+    out property <length> osk-h: osk-top + osk-bottom + osk-toolbar + 5 * (osk-key + osk-gap);
 
     public pure function above-osk(area: length, card: length, focus-bottom: length) -> length {
         let centered = (area - card) / 2;

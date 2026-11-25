@@ -4,7 +4,7 @@ use mio_anilist::{ArtKind, Event};
 use mio_core::media::MediaKey;
 use slint::TimerMode;
 
-use super::{App, with_app};
+use super::{App, post, with_app};
 use crate::screen::Screen;
 
 const BATCH: Duration = Duration::from_millis(120);
@@ -12,6 +12,8 @@ const RETRY: Duration = Duration::from_secs(90);
 const REFRESH: Duration = Duration::from_secs(3600);
 
 pub(super) struct MetaUi {
+    pub(super) cache_epoch: u64,
+    pub(super) cache_clearing: bool,
     pub(super) data: crate::meta::Meta,
     pub(super) timer: slint::Timer,
     pub(super) retry_timer: slint::Timer,
@@ -26,8 +28,28 @@ pub(super) struct MetaUi {
 }
 
 impl MetaUi {
+    pub(super) fn start_service(
+        store: std::sync::Arc<dyn mio_store::Store>,
+        epoch: u64,
+    ) -> mio_anilist::Service {
+        let deliver = move |event| {
+            post(move |app| {
+                if app.meta.cache_epoch == epoch {
+                    app.meta_event(event);
+                }
+            })
+        };
+        if epoch == 0 {
+            mio_anilist::Service::start(store, deliver)
+        } else {
+            mio_anilist::Service::start_fresh(store, deliver)
+        }
+    }
+
     pub(super) fn new(data: crate::meta::Meta) -> Self {
         Self {
+            cache_epoch: 0,
+            cache_clearing: false,
             data,
             timer: slint::Timer::default(),
             retry_timer: slint::Timer::default(),
@@ -55,13 +77,15 @@ impl App {
                 more,
                 stale,
             } => {
-                self.meta.offline = stale;
+                if !stale {
+                    self.meta.offline = false;
+                }
                 if token == self.search_token() {
-                    self.search_browsed(page, shows, more);
+                    self.search_browsed(page, shows, more, stale);
                 } else if token == self.shows_token() {
-                    self.shows_browsed(page, shows, more);
+                    self.shows_browsed(page, shows, more, stale);
                 } else if token == self.schedule.season_token() {
-                    self.schedule_season_loaded(page, shows, more);
+                    self.schedule_season_loaded(page, shows, more, stale);
                 } else if token == self.fix_token() {
                     self.fix_browsed(shows);
                 }
@@ -87,11 +111,11 @@ impl App {
                 }
                 return;
             }
-            Event::Failed { token } => {
+            Event::Failed { token, offline } => {
                 if token == self.search_token() {
                     self.search_failed();
                 } else if token == self.shows_token() {
-                    self.shows_failed();
+                    self.shows_failed(offline);
                 } else if token == self.meta.lists_token {
                     self.home_lists_failed();
                 } else if token == self.fix_token() {

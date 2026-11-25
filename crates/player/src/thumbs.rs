@@ -1,3 +1,4 @@
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -22,7 +23,7 @@ const REOPEN_MAX: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
 struct Want {
-    file: Option<String>,
+    file: Option<OsString>,
     generation: u64,
     time: Option<f64>,
     paused: bool,
@@ -65,12 +66,16 @@ impl Thumbnailer {
     }
 
     pub fn open(&self, file: Option<&Path>) {
-        self.open_source(file.map(|p| p.to_string_lossy().into_owned()).as_deref());
+        self.open_os(file.map(Path::as_os_str));
     }
 
     pub fn open_source(&self, source: Option<&str>) {
+        self.open_os(source.map(OsStr::new));
+    }
+
+    fn open_os(&self, source: Option<&OsStr>) {
         let mut want = self.shared.want.lock().unwrap();
-        want.file = source.map(str::to_owned);
+        want.file = source.map(OsStr::to_owned);
         want.generation += 1;
         want.time = None;
         self.shared.changed.notify_one();
@@ -132,7 +137,7 @@ fn run(shared: &Shared, dir: &Path, ready: &dyn Fn(Frame)) -> Result<()> {
     mpv.initialize()?;
     let mut generation = 0;
     let mut loaded = false;
-    let mut current: Option<String> = None;
+    let mut current: Option<OsString> = None;
     let mut tried = Instant::now();
     let mut reopen_after = REOPEN_AFTER;
     loop {
@@ -195,10 +200,10 @@ fn run(shared: &Shared, dir: &Path, ready: &dyn Fn(Frame)) -> Result<()> {
     }
 }
 
-fn load(mpv: &Mpv, source: Option<&str>, dir: &Path) -> bool {
+fn load(mpv: &Mpv, source: Option<&OsStr>, dir: &Path) -> bool {
     match source {
         Some(path) => {
-            if mpv.command(&["loadfile", path]).is_err()
+            if mpv.command_os(&[OsStr::new("loadfile"), path]).is_err()
                 || !wait_for(mpv, |e| matches!(e, Event::FileLoaded))
             {
                 return false;

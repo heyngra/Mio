@@ -10,6 +10,7 @@ export component WelcomeStep inherits Rectangle {
     callback start-clicked();
     callback layout-clicked();
     private property <bool> shown: false;
+    private property <bool> compact: root.height < 440px;
     background: Theme.bg;
     clip: true;
     init => {
@@ -27,27 +28,27 @@ export component WelcomeStep inherits Rectangle {
             HorizontalLayout {
                 alignment: center;
                 MioLogo {
-                    size: 120px;
+                    size: root.compact ? 88px : 120px;
                 }
             }
             Rectangle {
-                height: 36px;
+                height: root.compact ? 20px : 36px;
             }
             Text {
                 text: @tr("Welcome to Mio");
                 color: Theme.text;
-                font-size: 44px;
+                font-size: root.compact ? 36px : 44px;
                 font-weight: 700;
                 horizontal-alignment: center;
             }
             Rectangle {
-                height: 40px;
+                height: root.compact ? 22px : 40px;
             }
             HorizontalLayout {
                 alignment: center;
                 Rectangle {
                     width: label.preferred-width + icon-box.width + 10px + 88px;
-                    height: 60px;
+                    height: root.compact ? 52px : 60px;
                     border-radius: 12px;
                     background: start-area.pressed ? Theme.paper.darker(0.12) : Theme.paper;
                     HorizontalLayout {

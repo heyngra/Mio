@@ -178,11 +178,37 @@ impl App {
         };
         let sources = self.series_sources(series);
         let ranges = range_items(state.pages(), state.range, state.rows.len());
-        self.ask_series_details(series);
+        if state.tab == 3 {
+            let start = state.other.index().saturating_sub(8);
+            self.files.queue_details(
+                series
+                    .episodes
+                    .iter()
+                    .skip(start)
+                    .take(64)
+                    .map(|episode| &episode.file)
+                    .filter(|file| torrent_source(&file.path).is_none())
+                    .map(|file| (file.path.as_path(), file.size, file.modified)),
+            );
+        } else {
+            self.files.queue_details(
+                state.rows[first..last]
+                    .iter()
+                    .filter_map(|row| match *row {
+                        Row::Local(at) => Some(&series.episodes[at].file),
+                        _ => None,
+                    })
+                    .filter(|file| torrent_source(&file.path).is_none())
+                    .map(|file| (file.path.as_path(), file.size, file.modified)),
+            );
+        }
         let episodes: Vec<EpisodeData> = (first..last)
             .map(|i| {
                 let probed = match state.rows[i] {
-                    Row::Local(at) => self.files.info.get(&series.episodes[at].file.path),
+                    Row::Local(at) => {
+                        let file = &series.episodes[at].file;
+                        self.files.detail(&file.path, file.size, file.modified)
+                    }
                     _ => None,
                 };
                 let (quality, audio) = probed.map_or_else(Default::default, |info| {
@@ -441,7 +467,8 @@ impl App {
             size: episode.file.size,
             files: 0,
             folders: 0,
-            modified: 0,
+            counts_known: false,
+            modified: episode.file.modified,
             hidden: false,
             unreadable: false,
         };
@@ -449,7 +476,7 @@ impl App {
         let watched = tag_kind == "ok";
         FileData {
             title: name.into(),
-            meta: video_meta(&entry, self.files.info.get(path)).into(),
+            meta: video_meta(&entry, self.files.detail(path, entry.size, entry.modified)).into(),
             kind: 1,
             accent: !watched,
             tag: tag.into(),
@@ -460,25 +487,6 @@ impl App {
                 Default::default()
             },
         }
-    }
-
-    pub(super) fn ask_series_details(&self, series: &Series) {
-        let Some(prober) = &self.files.prober else {
-            return;
-        };
-        let key = series.episodes.first().map(|e| e.file.path.clone());
-        if *self.files.probed_dir.borrow() == key {
-            return;
-        }
-        self.files.probed_dir.replace(key);
-        prober.want(
-            series
-                .episodes
-                .iter()
-                .map(|e| e.file.path.clone())
-                .filter(|p| torrent_source(p).is_none() && !self.files.info.contains_key(p))
-                .collect(),
-        );
     }
 
     pub(crate) fn series_related_picked(&mut self, index: usize) {

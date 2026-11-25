@@ -153,22 +153,33 @@ impl OskPress {
     }
 }
 
-const OSK_ROWS: [usize; 5] = [10, 11, 11, 11, 1];
+const OSK_ROWS: [usize; 5] = [10, 11, 12, 12, 1];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct OskCursor {
     pub row: usize,
     pub col: usize,
     wanted: usize,
+    suggestions: usize,
 }
 
 impl OskCursor {
+    pub fn set_suggestions(&mut self, count: usize) {
+        self.suggestions = count;
+        if self.row == OSK_ROWS.len() {
+            self.go_row(if count == 0 { 0 } else { OSK_ROWS.len() });
+        }
+    }
+
     pub fn press(&mut self, button: PadButton) -> Option<OskPress> {
         match button {
+            PadButton::Up if self.row == 0 && self.suggestions > 0 => self.go_row(OSK_ROWS.len()),
+            PadButton::Up if self.row == OSK_ROWS.len() => {}
             PadButton::Up if self.row > 0 => self.go_row(self.row - 1),
+            PadButton::Down if self.row == OSK_ROWS.len() => self.go_row(0),
             PadButton::Down if self.row + 1 < OSK_ROWS.len() => self.go_row(self.row + 1),
             PadButton::Left => self.go_col(self.col.saturating_sub(1)),
-            PadButton::Right => self.go_col((self.col + 1).min(OSK_ROWS[self.row] - 1)),
+            PadButton::Right => self.go_col((self.col + 1).min(self.row_len(self.row) - 1)),
             PadButton::South => return Some(OskPress::Key),
             PadButton::East => return Some(OskPress::Close),
             PadButton::West => return Some(OskPress::Backspace),
@@ -181,7 +192,15 @@ impl OskCursor {
 
     fn go_row(&mut self, row: usize) {
         self.row = row;
-        self.col = self.wanted.min(OSK_ROWS[row] - 1);
+        self.col = self.wanted.min(self.row_len(row) - 1);
+    }
+
+    fn row_len(&self, row: usize) -> usize {
+        OSK_ROWS
+            .get(row)
+            .copied()
+            .unwrap_or(self.suggestions)
+            .max(1)
     }
 
     fn go_col(&mut self, col: usize) {
@@ -499,12 +518,15 @@ mod tests {
         c.press(PadButton::Down);
         c.press(PadButton::Right);
         assert_eq!((c.row, c.col), (1, 10));
+        c.press(PadButton::Down);
+        c.press(PadButton::Right);
+        assert_eq!((c.row, c.col), (2, 11));
         for _ in 0..5 {
             c.press(PadButton::Down);
         }
         assert_eq!((c.row, c.col), (4, 0));
         c.press(PadButton::Up);
-        assert_eq!((c.row, c.col), (3, 10));
+        assert_eq!((c.row, c.col), (3, 11));
     }
 
     #[test]
@@ -515,6 +537,19 @@ mod tests {
         assert_eq!(c.press(PadButton::North), Some(OskPress::Space));
         assert_eq!(c.press(PadButton::East), Some(OskPress::Close));
         assert_eq!(c.press(PadButton::Down), None);
+    }
+
+    #[test]
+    fn osk_suggestion_row_is_reachable_and_keeps_focus_in_range() {
+        let mut cursor = OskCursor::default();
+        cursor.set_suggestions(2);
+        cursor.press(PadButton::Up);
+        cursor.press(PadButton::Right);
+        assert_eq!((cursor.row, cursor.col), (OSK_ROWS.len(), 1));
+        cursor.set_suggestions(1);
+        assert_eq!((cursor.row, cursor.col), (OSK_ROWS.len(), 0));
+        cursor.set_suggestions(0);
+        assert_eq!((cursor.row, cursor.col), (0, 1));
     }
 
     fn labels(scene: &HintScene) -> Vec<String> {

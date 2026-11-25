@@ -10,12 +10,12 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use mio_core::chapters::Chapter;
 use mpv::{Event, ObserveKind, Value};
 
 pub use mpv::{GlResolver, NativeDisplay};
-pub use probe::{MediaInfo, Prober};
+pub use probe::{MediaInfo, ProbeRequest, Prober};
 pub use thumbs::{Frame, Thumbnailer};
 
 use mpv::Player as Mpv;
@@ -150,13 +150,13 @@ struct Info {
 
 enum Command {
     Load {
-        path: String,
+        path: std::ffi::OsString,
         start: f64,
         cache: Option<u64>,
     },
     Stop,
     AddSub(SubSource),
-    AddSubFile(String),
+    AddSubFile(std::ffi::OsString),
     Pause(bool),
     SeekRelative(f64),
     SeekAbsolute(f64),
@@ -439,10 +439,16 @@ impl Core {
                 *self.info.lock().unwrap() = Info::default();
                 let result = if start > 0.5 {
                     let options = format!("start={start}");
-                    self.mpv
-                        .command(&["loadfile", &path, "replace", "-1", &options])
+                    self.mpv.command_os(&[
+                        "loadfile".as_ref(),
+                        &path,
+                        "replace".as_ref(),
+                        "-1".as_ref(),
+                        options.as_ref(),
+                    ])
                 } else {
-                    self.mpv.command(&["loadfile", &path, "replace"])
+                    self.mpv
+                        .command_os(&["loadfile".as_ref(), &path, "replace".as_ref()])
                 };
                 if let Err(e) = &result {
                     Arc::make_mut(&mut self.state.lock().unwrap()).error = Some(e.to_string());
@@ -456,7 +462,10 @@ impl Core {
                 self.notify();
                 self.mpv.command(&["stop"])
             }
-            Command::AddSubFile(path) => self.mpv.command(&["sub-add", &path, "select"]),
+            Command::AddSubFile(path) => {
+                self.mpv
+                    .command_os(&["sub-add".as_ref(), &path, "select".as_ref()])
+            }
             Command::AddSub(sub) => {
                 if self.state.lock().unwrap().loaded {
                     self.add_sub(&sub);
@@ -731,11 +740,15 @@ impl Player {
     }
 
     fn load_with(&self, source: &std::ffi::OsStr, start: f64, cache: Option<u64>) -> Result<()> {
-        let path = source
-            .to_str()
-            .ok_or_else(|| anyhow!("path is not valid UTF-8: {}", Path::new(source).display()))?;
+        #[cfg(not(unix))]
+        if source.to_str().is_none() {
+            anyhow::bail!(
+                "path is not valid UTF-8: {}",
+                Path::new(source).display()
+            );
+        }
         self.send(Command::Load {
-            path: path.to_owned(),
+            path: source.to_owned(),
             start,
             cache,
         });
@@ -751,7 +764,7 @@ impl Player {
     }
 
     pub fn add_subtitle_file(&self, path: &Path) {
-        self.send(Command::AddSubFile(path.to_string_lossy().into_owned()));
+        self.send(Command::AddSubFile(path.as_os_str().to_owned()));
     }
 
     pub fn set_pause(&self, paused: bool) {

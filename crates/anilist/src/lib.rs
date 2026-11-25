@@ -14,6 +14,7 @@ mod model;
 pub mod pace;
 mod pages;
 mod scheduler;
+mod session_cache;
 pub mod specials;
 #[cfg(test)]
 mod tests;
@@ -47,6 +48,7 @@ use jikan::Jikan;
 use pace::Priority;
 use pages::Pages;
 use scheduler::*;
+use session_cache::SessionCache;
 
 const WEEK_TTL: i64 = 6 * 3600;
 
@@ -91,11 +93,14 @@ const CACHE_LIMITS: [(&str, u64); 6] = [
     ("al-r", 2 << 20),
 ];
 
-pub fn clear_cache(store: &dyn Store) -> u64 {
-    CACHE_LIMITS
-        .iter()
-        .filter_map(|(prefix, _)| store.trim_blobs(prefix, 0).ok())
-        .sum()
+pub fn clear_cache(store: &dyn Store) -> anyhow::Result<()> {
+    let mut result = store.flush();
+    for (prefix, _) in CACHE_LIMITS {
+        if let Err(error) = store.trim_blobs(prefix, 0) {
+            result = Err(error);
+        }
+    }
+    result
 }
 
 #[derive(Debug)]
@@ -133,6 +138,7 @@ pub enum Event {
     },
     Failed {
         token: u64,
+        offline: bool,
     },
     Missing(Vec<i64>),
     Recommended {
@@ -167,6 +173,7 @@ type Deliver = Arc<dyn Fn(Event) + Send + Sync>;
 type Pick = (i64, Vec<(u32, i64)>);
 
 pub struct Service {
+    cache: Arc<SessionCache>,
     lookups: Sender<Vec<Query>>,
     asks: Sender<Option<Ask>>,
     searches: Sender<Option<Ask>>,
@@ -186,6 +193,27 @@ impl Drop for Service {
 
 impl Service {
     pub fn start(store: Arc<dyn Store>, deliver: impl Fn(Event) + Send + Sync + 'static) -> Self {
+        Self::with_cache(store, true, deliver)
+    }
+
+    pub fn start_fresh(
+        store: Arc<dyn Store>,
+        deliver: impl Fn(Event) + Send + Sync + 'static,
+    ) -> Self {
+        Self::with_cache(store, false, deliver)
+    }
+
+    pub fn retire_cache(self) {
+        self.cache.retire();
+    }
+
+    fn with_cache(
+        store: Arc<dyn Store>,
+        read_shared: bool,
+        deliver: impl Fn(Event) + Send + Sync + 'static,
+    ) -> Self {
+        let cache = Arc::new(SessionCache::new(store, read_shared));
+        let store: Arc<dyn Store> = cache.clone();
         let deliver: Deliver = Arc::new(deliver);
         let gate = Arc::new(Gate::default());
         let browsed = Arc::new(Pages::default());
@@ -300,11 +328,14 @@ impl Service {
                 art_worker(&*store, &deliver, &gate, &art, &saved, agent)
             });
         }
-        spawn("anilist-trim", move || {
-            std::thread::sleep(TRIM_DELAY);
-            trim_cache(&*store)
-        });
+        if read_shared {
+            spawn("anilist-trim", move || {
+                std::thread::sleep(TRIM_DELAY);
+                trim_cache(&*store)
+            });
+        }
         Self {
+            cache,
             lookups,
             asks,
             searches,
@@ -837,7 +868,7 @@ impl Worker {
                 page: *page,
                 shows: hit.shows.clone(),
                 more: hit.more,
-                stale: false,
+                stale: !hit.fresh(now),
             });
             return;
         }
@@ -865,6 +896,7 @@ impl Worker {
             self.gate.ok();
         }
         if let Err(stop) = result {
+            let offline = matches!(stop, Stop::Gated | Stop::Offline);
             self.stopped(stop, "AniList");
             match (token, cached_week, cached_page) {
                 (Some(token), Some(week), _) => (self.deliver)(Event::Schedule {
@@ -882,7 +914,7 @@ impl Worker {
                 }),
                 (Some(token), None, None) => {
                     self.failed = !have_shelves;
-                    (self.deliver)(Event::Failed { token });
+                    (self.deliver)(Event::Failed { token, offline });
                 }
                 (None, ..) => {}
             }
