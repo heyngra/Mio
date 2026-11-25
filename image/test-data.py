@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-import os
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -82,15 +82,17 @@ def main():
     check("the app saved to it again", ok and nums[3] > nums[0], str(nums))
     check("the moved data is intact", filled is not None and f"\nFILL={filled.group(1)}" in fourth)
 
-    damaged = os.path.join(tmp, "damaged.qcow2")
-    raw = os.path.join(tmp, "inspect.img")
-    subprocess.run(["qemu-img", "convert", "-O", "raw", stick, raw], check=True)
-    table = json.loads(subprocess.check_output(["sfdisk", "--json", raw]))["partitiontable"]
-    start = next(p["start"] for p in table["partitions"] if p.get("name") == "data")
-    offset = start * table["sectorsize"]
-    shutil.copyfile(stick, damaged)
-    subprocess.run(["qemu-io", "-f", "qcow2", "-c", f"write -q -z {offset} 4096", damaged], check=True)
-    fifth = vm(image, ["--keep", damaged], ["test -e /run/mio/data-failed && echo DATA_DAMAGE_PRESERVED"])
+    fifth = "No saved test image"
+    if os.path.isfile(stick):
+        damaged = os.path.join(tmp, "damaged.qcow2")
+        raw = os.path.join(tmp, "inspect.img")
+        subprocess.run(["qemu-img", "convert", "-O", "raw", stick, raw], check=True)
+        table = json.loads(subprocess.check_output(["sfdisk", "--json", raw]))["partitiontable"]
+        start = next(p["start"] for p in table["partitions"] if p.get("name") == "data")
+        offset = start * table["sectorsize"]
+        shutil.copyfile(stick, damaged)
+        subprocess.run(["qemu-io", "-f", "qcow2", "-c", f"write -q -z {offset} 4096", damaged], check=True)
+        fifth = vm(image, ["--keep", damaged], ["test -e /run/mio/data-failed && echo DATA_DAMAGE_PRESERVED"])
     check("a damaged existing filesystem stays unmounted without formatting", "DATA none (the existing partition has no readable filesystem)" in fifth and "\nDATA_DAMAGE_PRESERVED\n" in fifth)
 
     if failures:

@@ -195,7 +195,9 @@ fn image_test(_: &[String]) -> Result<(), String> {
 
 fn vm(args: &[String]) -> Result<(), String> {
     setup::ensure_build_host()?;
-    host_app()?;
+    if args.iter().any(|a| a == "--app") {
+        host_app()?;
+    }
     load_kvm()?;
     let seed = if args.iter().any(|a| a == "--dev") {
         format!("MIO_DEV_SEED={}", dev::vm_seed()?)
@@ -326,9 +328,17 @@ fn app_env() -> String {
     if cfg!(windows) {
         String::new()
     } else {
+        let bin = std::env::var_os("MIO_APP_BIN")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                std::env::var_os("CARGO_TARGET_DIR")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| root().join("target"))
+                    .join("release/mio")
+            });
         format!(
             "MIO_APP_BIN={}",
-            root().join("target/release/mio").display()
+            sh_quote(&[bin.to_string_lossy().into_owned()])
         )
     }
 }
