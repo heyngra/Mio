@@ -53,10 +53,10 @@ fn open_stick_store(mount: &Path) -> Opened {
             false,
         )
     };
+    if Path::new("/run/mio/data-failed").exists() {
+        return ram(DataState::Failed);
+    }
     let Some(mut stick) = Stick::find(mount) else {
-        if Path::new("/run/mio/data-failed").exists() {
-            return ram(DataState::Failed);
-        }
         if Stick::boot().is_none() {
             eprintln!("mio: the stick is gone, so nothing is saved");
             return ram(DataState::Removed);

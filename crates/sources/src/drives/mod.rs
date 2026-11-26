@@ -97,9 +97,17 @@ pub fn places_here() -> Vec<Place> {
     out.extend(windows::drives());
     #[cfg(target_os = "linux")]
     {
-        let mounts = mio_util::mountinfo::read();
-        out.extend(places_from_mounts(&mounts));
+        let mut mounts = mio_util::mountinfo::read();
         let devs = lsblk::read().ok();
+        if let Some(devs) = &devs {
+            let data_uuid = select::stick_data_uuid();
+            mounts.retain(|mount| {
+                !devs.iter().any(|dev| {
+                    dev.path == mount.source && select::is_stick_data(dev, data_uuid.as_deref())
+                })
+            });
+        }
+        out.extend(places_from_mounts(&mounts));
         if let Some(devs) = &devs {
             linux::describe(&mut out, &mounts, devs);
             out.extend(linux::locked(devs));

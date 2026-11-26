@@ -11,7 +11,7 @@ FS_TYPE_LINUX=0FC63DAF-8483-4772-8E79-3D69D8477DE4
 FS_TYPE_ROOT=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709
 
 mkdir -p "$MNT"
-rm -f /run/mio/data-failed
+rm -f /run/mio/data-failed /run/mio/data-uuid
 
 root=
 if read -r name seq </run/mio/root 2>/dev/null && [ -n "$seq" ] \
@@ -216,10 +216,16 @@ if [ "$created" = 0 ]; then
 	esac
 fi
 
-if [ "$created" = 1 ]; then
-	if ! mkfs.ext4 -q -F -L mio-data -m 0 -E lazy_itable_init=1,lazy_journal_init=1 "$data" >/run/mio/mkfs.log 2>&1; then
-		fail_data "mkfs failed: $(tail -n1 /run/mio/mkfs.log)"
-	fi
+format_data() (
+	seed=$(mktemp -d /run/mio/seed.XXXXXX) || exit 1
+	trap 'rm -rf "$seed"' EXIT
+	mkdir -m 700 "$seed/mio" &&
+		dd if=/dev/urandom of="$seed/mio/install-salt" bs=32 count=1 iflag=fullblock status=none &&
+		mkfs.ext4 -q -F -L mio-data -m 0 -E lazy_itable_init=1,lazy_journal_init=1 -d "$seed" "$data"
+)
+
+if [ "$created" = 1 ] && ! format_data >/run/mio/mkfs.log 2>&1; then
+	fail_data "mkfs failed: $(tail -n1 /run/mio/mkfs.log)"
 fi
 
 if [ -z "$(onstick root-b)" ]; then
@@ -232,18 +238,22 @@ fi
 
 grow_data
 
-hand_to_session() {
+hand_to_session() (
 	id mio >/dev/null 2>&1 || return 0
-	mkdir -p "$MNT/mio"
-	chmod 700 "$MNT/mio"
-	n=$(find "$MNT/mio" ! -user mio -print -exec chown -h mio:mio {} + | wc -l)
-	[ "$n" -gt 0 ] && say "DATA handed $n saved files to the session"
-	return 0
-}
+	[ ! -L "$MNT/mio" ] && mkdir -p "$MNT/mio" && cd -P "$MNT/mio" || return 1
+	[ "$(pwd -P)" = "$MNT/mio" ] && chmod 700 . || return 1
+	find . ! -user mio -exec chown -h mio:mio {} +
+)
 
 if mount -o rw,noatime,nodev,nosuid,noexec,errors=remount-ro,commit=5 "$data" "$MNT"; then
+	if uuid=$(blkid -p -o value -s UUID "$data") && [ -n "$uuid" ]; then
+		printf '%s\n' "$uuid" >/run/mio/data-uuid
+	fi
 	grow_fs
-	hand_to_session
+	if ! hand_to_session; then
+		umount "$MNT"
+		fail_data "cannot prepare the saved profile directory"
+	fi
 	say "DATA mounted $data at $MNT ($(df -h --output=avail "$MNT" | tail -n1 | tr -d ' ') free)"
 else
 	fail_data "could not mount $data"
