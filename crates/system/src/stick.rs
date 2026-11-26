@@ -103,6 +103,11 @@ pub fn running_from_stick() -> bool {
     short_of_ram(&mode, &cmdline)
 }
 
+#[cfg(any(target_os = "linux", test))]
+fn filesystem_ready(code: Option<i32>) -> bool {
+    matches!(code, Some(0 | 1))
+}
+
 pub fn drive_plugged(message: &[u8]) -> bool {
     let (mut action, mut block, mut media) = (None, false, false);
     let mut name = "";
@@ -332,7 +337,14 @@ mod linux {
         if id.as_deref() != Some(salt) {
             bail!("{name} holds another stick's data");
         }
-        let _ = Command::new("e2fsck").arg("-p").arg(&device).output();
+        let check = Command::new("e2fsck")
+            .arg("-p")
+            .arg(&device)
+            .status()
+            .context("running e2fsck on the data partition")?;
+        if !filesystem_ready(check.code()) {
+            bail!("filesystem check on {name} failed ({check})");
+        }
         run_mount(
             &device,
             mount,
@@ -436,6 +448,15 @@ mod other {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_clean_or_corrected_filesystems_can_be_remounted() {
+        assert!(filesystem_ready(Some(0)));
+        assert!(filesystem_ready(Some(1)));
+        for code in [None, Some(2), Some(3), Some(4), Some(8)] {
+            assert!(!filesystem_ready(code));
+        }
+    }
 
     #[test]
     fn recognises_a_data_partition_being_plugged_in() {

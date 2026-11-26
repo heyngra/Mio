@@ -11,8 +11,21 @@ fn boot_disk() -> Option<String> {
     mio_util::block::parent_disk(partition.file_name()?.to_str()?)
 }
 
-fn is_app_partition(dev: &BlockDev, boot_disk: Option<&str>) -> bool {
-    if dev.mountpoints.iter().any(|m| m == IMG_MOUNT) {
+pub(super) fn stick_data_uuid() -> Option<String> {
+    let record = std::fs::read_to_string("/run/mio/data-uuid").ok()?;
+    let uuid = record.trim();
+    (!uuid.is_empty()).then(|| uuid.to_owned())
+}
+
+pub(super) fn is_stick_data(dev: &BlockDev, data_uuid: Option<&str>) -> bool {
+    dev.uuid
+        .as_deref()
+        .zip(data_uuid)
+        .is_some_and(|(actual, expected)| actual.eq_ignore_ascii_case(expected))
+}
+
+fn is_app_partition(dev: &BlockDev, boot_disk: Option<&str>, data_uuid: Option<&str>) -> bool {
+    if is_stick_data(dev, data_uuid) || dev.mountpoints.iter().any(|m| m == IMG_MOUNT) {
         return true;
     }
     if boot_disk != Some(dev.disk.as_str()) {
@@ -130,12 +143,16 @@ pub(super) fn is_host_efi_partition(dev: &BlockDev) -> bool {
 }
 
 pub(super) fn select_mountable(devs: &[BlockDev]) -> Vec<(&BlockDev, MountSpec)> {
-    mountable(devs, boot_disk().as_deref())
+    mountable(devs, boot_disk().as_deref(), stick_data_uuid().as_deref())
 }
 
-fn mountable<'a>(devs: &'a [BlockDev], boot_disk: Option<&str>) -> Vec<(&'a BlockDev, MountSpec)> {
+fn mountable<'a>(
+    devs: &'a [BlockDev],
+    boot_disk: Option<&str>,
+    data_uuid: Option<&str>,
+) -> Vec<(&'a BlockDev, MountSpec)> {
     devs.iter()
-        .filter(|d| !is_app_partition(d, boot_disk))
+        .filter(|d| !is_app_partition(d, boot_disk, data_uuid))
         .filter(|d| !is_virtual_dev(d) && !d.has_children && d.mountpoints.is_empty())
         .filter(|d| !is_host_efi_partition(d) && !is_recovery_partition(d))
         .filter_map(|d| {
@@ -205,8 +222,10 @@ pub(super) fn open_failure(
 
 pub(super) fn select_locked(devs: &[BlockDev]) -> Vec<&BlockDev> {
     let boot = boot_disk();
+    let data_uuid = stick_data_uuid();
     devs.iter()
-        .filter(|d| !is_app_partition(d, boot.as_deref()) && !is_virtual_dev(d) && !d.has_children)
+        .filter(|d| !is_app_partition(d, boot.as_deref(), data_uuid.as_deref()))
+        .filter(|d| !is_virtual_dev(d) && !d.has_children)
         .filter(|d| {
             d.fstype
                 .as_deref()
@@ -350,7 +369,7 @@ mod tests {
     #[test]
     fn selects_only_safe_host_filesystems() {
         let devs = lsblk::parse(lsblk::SAMPLE).unwrap();
-        let picked: Vec<_> = mountable(&devs, Some("sdb"))
+        let picked: Vec<_> = mountable(&devs, Some("sdb"), None)
             .into_iter()
             .map(|(d, s)| (d.name.as_str(), s.fs_type))
             .collect();
@@ -368,8 +387,8 @@ mod tests {
         let mut data = dev("sdx3", Some("ext4"), "sdx");
         data.partlabel = Some("data".into());
         let devs = [esp, data];
-        assert!(mountable(&devs, Some("sdx")).is_empty());
-        assert_eq!(mountable(&devs, Some("sdy")).len(), 2);
+        assert!(mountable(&devs, Some("sdx"), None).is_empty());
+        assert_eq!(mountable(&devs, Some("sdy"), None).len(), 2);
 
         let mut root = dev("sdy2", Some("ext4"), "sdy");
         root.partlabel = Some("Root-B".into());
@@ -377,11 +396,29 @@ mod tests {
         data.partlabel = Some("data".into());
         let other = dev("sdz1", Some("ext4"), "sdz");
         let devs = [root, data, other];
-        let picked: Vec<_> = mountable(&devs, Some("sdy"))
+        let picked: Vec<_> = mountable(&devs, Some("sdy"), None)
             .into_iter()
             .map(|(d, _)| d.name.as_str())
             .collect();
         assert_eq!(picked, ["sdz1"]);
+    }
+
+    #[test]
+    fn reinserted_data_is_reserved_without_the_boot_disk_sequence() {
+        let mut own = dev("sdc3", Some("ext4"), "sdc");
+        own.partlabel = Some("data".into());
+        own.uuid = Some("c2d1f87b-ec3a-48da-8e08-fdeeca052ee1".into());
+        let mut other = own.clone();
+        other.name = "sdd3".into();
+        other.disk = "sdd".into();
+        other.uuid = Some("87c2a513-b52c-493e-afbb-4c3b9c9b8829".into());
+        let uuid = own.uuid.clone();
+        let devs = [own, other];
+        let picked: Vec<_> = mountable(&devs, None, uuid.as_deref())
+            .into_iter()
+            .map(|(d, _)| d.name.as_str())
+            .collect();
+        assert_eq!(picked, ["sdd3"]);
     }
 
     #[test]
