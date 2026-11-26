@@ -182,18 +182,14 @@ impl FileStore {
             {
                 Ok(snapshot) => restore(&mem, snapshot),
                 Err(e) => {
-                    let bad = format!(
-                        "{}.{}.bad",
-                        lock.file_name(),
-                        SystemTime::now()
-                            .duration_since(SystemTime::UNIX_EPOCH)
-                            .map_or(0, |d| d.as_secs())
-                    );
+                    let now = SystemTime::now()
+                        .duration_since(SystemTime::UNIX_EPOCH)
+                        .map_or(0, |d| d.as_secs());
+                    let bad = quarantine(&file, dir, lock.file_name(), now)?;
                     eprintln!(
                         "mio: {}: {e:#}; starting empty and keeping the old file as {bad}",
                         file.display()
                     );
-                    let _ = fs::rename(&file, dir.join(bad));
                     keep_newest_bad(dir, lock.file_name());
                     recovered = true;
                 }
@@ -555,6 +551,39 @@ fn remove_temp_files(dir: &Path) {
     }
 }
 
+fn set_aside(file: &Path, bad: &Path) -> Result<()> {
+    fs::File::create_new(bad).with_context(|| format!("reserving {}", bad.display()))?;
+    if let Err(e) = fs::rename(file, bad) {
+        let _ = fs::remove_file(bad);
+        return Err(e)
+            .with_context(|| format!("preserving {} as {}", file.display(), bad.display()));
+    }
+    Ok(())
+}
+
+fn quarantine(file: &Path, dir: &Path, name: &str, mut stamp: u64) -> Result<String> {
+    for _ in 0..100 {
+        let bad = format!("{name}.{stamp}.bad");
+        match set_aside(file, &dir.join(&bad)) {
+            Ok(()) => return Ok(bad),
+            Err(e)
+                if e.root_cause()
+                    .downcast_ref::<std::io::Error>()
+                    .is_some_and(|io| io.kind() == std::io::ErrorKind::AlreadyExists) =>
+            {
+                let Some(next) = stamp.checked_add(1) else {
+                    return Err(e);
+                };
+                stamp = next;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    let bad = format!("{name}.{stamp}.bad");
+    set_aside(file, &dir.join(&bad))?;
+    Ok(bad)
+}
+
 const KEEP_BAD: usize = 3;
 
 fn keep_newest_bad(dir: &Path, name: &str) {
@@ -594,29 +623,49 @@ pub fn rekey(from: &Path, old: &DeviceKeys, to: &Path, new: &DeviceKeys) -> Resu
                     .with_context(|| format!("reading {}", from.join(SEALED_FILE).display()));
             }
         }
-        if let Ok(entries) = fs::read_dir(from.join(BLOB_DIR)) {
-            for entry in entries.flatten() {
-                let name = entry.file_name();
-                if name.to_string_lossy().ends_with(".tmp") {
-                    continue;
+        let cache = from.join(BLOB_DIR);
+        match fs::read_dir(&cache) {
+            Ok(entries) => {
+                for entry in entries {
+                    let entry = entry?;
+                    let name = entry.file_name();
+                    if name.to_string_lossy().ends_with(".tmp") {
+                        continue;
+                    }
+                    let path = entry.path();
+                    let bytes =
+                        fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
+                    let plain = crypt::open(&old.key, &bytes)
+                        .with_context(|| format!("decrypting {}", path.display()))?;
+                    crypt::write_atomic(
+                        &staging.join(BLOB_DIR).join(&name),
+                        &crypt::seal(&new.key, &plain)?,
+                    )?;
                 }
-                let Ok(plain) = fs::read(entry.path())
-                    .map_err(anyhow::Error::from)
-                    .and_then(|bytes| crypt::open(&old.key, &bytes))
-                else {
-                    continue;
-                };
-                crypt::write_atomic(
-                    &staging.join(BLOB_DIR).join(&name),
-                    &crypt::seal(&new.key, &plain)?,
-                )?;
             }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e).with_context(|| format!("listing {}", cache.display())),
         }
+        #[cfg(unix)]
+        fs::File::open(&staging)?.sync_all()?;
         fs::rename(&staging, to).with_context(|| format!("renaming to {}", to.display()))
     })();
     if let Err(e) = moved {
         let _ = fs::remove_dir_all(&staging);
         return Err(e);
+    }
+    #[cfg(unix)]
+    {
+        let parent = to
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        if let Err(e) = fs::File::open(parent).and_then(|f| f.sync_all()) {
+            eprintln!(
+                "mio: keeping the old profile blobs because the new directory could not be synced: {e}"
+            );
+            return Ok(());
+        }
     }
     let _ = fs::remove_dir_all(from.join(BLOB_DIR));
     Ok(())
@@ -1175,6 +1224,43 @@ mod tests {
         assert!(!store.recovered);
         assert_eq!(store.setting("a").unwrap().as_deref(), Some("b"));
         assert_eq!(store.blob("art").unwrap().as_deref(), Some(&b"poster"[..]));
+    }
+
+    #[test]
+    fn failed_rekey_keeps_the_old_profile_and_its_blobs() {
+        let dir = TempDir::new("rekey-failed");
+        let old = dir.0.join("old");
+        let new = dir.0.join("new");
+        {
+            let store = FileStore::open(&old, &keys(1)).unwrap();
+            store.set_blob("vpn", b"profile").unwrap();
+        }
+        let corrupt = old.join(BLOB_DIR).join("unreadable");
+        fs::write(&corrupt, b"damaged").unwrap();
+        assert!(rekey(&old, &keys(1), &new, &keys(2)).is_err());
+        assert!(!new.exists());
+        assert!(!new.with_extension("moving").exists());
+        assert_eq!(fs::read(corrupt).unwrap(), b"damaged");
+        let store = FileStore::open(&old, &keys(1)).unwrap();
+        assert_eq!(store.blob("vpn").unwrap().as_deref(), Some(&b"profile"[..]));
+    }
+
+    #[test]
+    fn a_backup_collision_preserves_both_files() {
+        let dir = TempDir::new("backup-collision");
+        let file = dir.0.join(SEALED_FILE);
+        let bad = dir.0.join("store.bin.42.bad");
+        fs::write(&file, b"current").unwrap();
+        fs::write(&bad, b"previous").unwrap();
+        assert!(set_aside(&file, &bad).is_err());
+        assert_eq!(fs::read(&file).unwrap(), b"current");
+        assert_eq!(fs::read(&bad).unwrap(), b"previous");
+
+        let moved = quarantine(&file, &dir.0, SEALED_FILE, 42).unwrap();
+        assert_eq!(moved, "store.bin.43.bad");
+        assert!(!file.exists());
+        assert_eq!(fs::read(&bad).unwrap(), b"previous");
+        assert_eq!(fs::read(dir.0.join(moved)).unwrap(), b"current");
     }
 
     #[test]
