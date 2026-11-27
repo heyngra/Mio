@@ -462,11 +462,16 @@ pub enum Staged {
 
 const SAVE_EVERY: u64 = 32 * MIB as u64;
 
+fn open_slot_file(path: &Path, write: bool) -> std::io::Result<File> {
+    #[cfg(target_os = "linux")]
+    if path == Path::new(stick::STAGED) {
+        return stick::open_private_file(path, write, false);
+    }
+    OpenOptions::new().read(true).write(write).open(path)
+}
+
 fn open_slot(root_b: &Path, want: &FileInfo) -> Result<(File, u64)> {
-    let mut dev = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(root_b)
+    let mut dev = open_slot_file(root_b, true)
         .with_context(|| format!("cannot open {}", root_b.display()))?;
     let room = device_size(&mut dev)?;
     if want.size > room {
@@ -891,10 +896,7 @@ pub fn arm_in_place(
         bail!("the new kernel on the ESP is missing or changed");
     }
     let want = &manifest.root;
-    let mut from = OpenOptions::new()
-        .read(true)
-        .write(cfg!(windows))
-        .open(staged)
+    let mut from = open_slot_file(staged, cfg!(windows))
         .with_context(|| format!("cannot open {}", staged.display()))?;
     from.sync_all().context("cannot save the staged update")?;
     #[cfg(unix)]
@@ -958,6 +960,10 @@ fn finish_in_place(esp: &Path, staged: &Path) -> Result<()> {
     env.write(&env_path)?;
     let keep = env.get("a_k").unwrap_or_default().to_owned();
     remove_unused_kernels(esp, &[&keep]);
+    #[cfg(target_os = "linux")]
+    if staged == Path::new(stick::STAGED) && stick::staged_image().ok().flatten().is_none() {
+        return Ok(());
+    }
     let _ = fs::remove_file(staged);
     Ok(())
 }
@@ -1093,18 +1099,18 @@ pub fn stage_on_stick(
             ctl.saved,
         );
     }
-    stage_on_stick_here(base, manifest, from, ctl)
+    stage_on_stick_here(&Stick::open()?, base, manifest, from, ctl)
 }
 
 #[cfg(target_os = "linux")]
 fn stage_on_stick_here(
+    stick: &Stick,
     base: &str,
     manifest: &Manifest,
     from: u64,
     ctl: &mut Control,
 ) -> Result<Staged> {
-    let stick = Stick::open()?;
-    let from = if stick.single() && !stick.target.root_b.exists() {
+    let from = if from != 0 && stick.single() && stick::staged_image()?.is_none() {
         0
     } else {
         from
@@ -1129,12 +1135,15 @@ pub fn arm_on_stick(
         let source = privileged::source(base, None, manifest);
         return privileged::follow(privileged::ARM, &source, None, progress, &mut |_| {});
     }
-    arm_on_stick_here(manifest, progress)
+    arm_on_stick_here(&Stick::open()?, manifest, progress)
 }
 
 #[cfg(target_os = "linux")]
-fn arm_on_stick_here(manifest: &Manifest, progress: &mut dyn FnMut(Progress)) -> Result<()> {
-    let stick = Stick::open()?;
+fn arm_on_stick_here(
+    stick: &Stick,
+    manifest: &Manifest,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<()> {
     if stick.single() {
         return stick.arm_in_place(manifest, progress);
     }
@@ -1262,7 +1271,7 @@ pub fn previous_of(env: &Env, booted: &str) -> Option<Previous> {
 
 fn is_squashfs(dev: &Path) -> bool {
     let mut magic = [0u8; 4];
-    File::open(dev)
+    open_slot_file(dev, false)
         .and_then(|mut f| f.read_exact(&mut magic))
         .is_ok()
         && &magic == b"hsqs"

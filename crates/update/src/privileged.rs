@@ -1,12 +1,13 @@
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{Control, Manifest, Progress};
+use crate::{Control, Manifest, Progress, Staged, Stick};
 
 pub const CHECK_BOOT: &str = "update.check_boot";
 pub const MARK_GOOD: &str = "update.mark_good";
@@ -94,18 +95,20 @@ fn remembered_path() -> PathBuf {
     }
 }
 
-fn remember(manifest: &Manifest) {
-    let path = remembered_path();
-    let written = serde_json::to_vec(manifest)
-        .map_err(std::io::Error::other)
-        .and_then(|body| std::fs::write(&path, body));
-    if let Err(e) = written {
-        eprintln!("mio-helper: cannot remember the staged update: {e}");
-    }
+fn remember(path: &Path, manifest: &Manifest) -> Result<()> {
+    let temp = path.with_extension("json.tmp");
+    let mut file = crate::stick::open_private_file(&temp, true, true)?;
+    file.set_len(0)?;
+    serde_json::to_writer(&mut file, manifest)?;
+    file.sync_all()?;
+    fs::rename(&temp, path)?;
+    File::open(path.parent().context("missing manifest directory")?)?.sync_all()?;
+    Ok(())
 }
 
 fn remembered() -> Option<Manifest> {
-    serde_json::from_slice(&std::fs::read(remembered_path()).ok()?).ok()
+    let file = crate::stick::open_private_file(&remembered_path(), false, false).ok()?;
+    serde_json::from_reader(file).ok()
 }
 
 fn developer_mode_on() -> bool {
@@ -196,20 +199,35 @@ pub fn serve(op: &str, args: Value, ctx: &mut mio_helper::Ctx) -> Option<Result<
             }
             newer(&s.source)?;
             trusted(&s.source, peer)?;
-            remember(&s.source.manifest);
+            let stick = Stick::open()?;
             let mut ctl = Control {
                 progress: &mut progress,
                 saved: &mut saved,
                 stop: &stop,
             };
-            crate::stage_on_stick_here(&s.source.base, &s.source.manifest, s.from, &mut ctl)
-                .and_then(mio_helper::reply)
+            let staged = crate::stage_on_stick_here(
+                &stick,
+                &s.source.base,
+                &s.source.manifest,
+                s.from,
+                &mut ctl,
+            )?;
+            if staged == Staged::Done
+                && let Err(e) = remember(&remembered_path(), &s.source.manifest)
+            {
+                eprintln!("mio-helper: cannot remember the staged update: {e}");
+            }
+            mio_helper::reply(staged)
         }),
         ARM => mio_helper::args::<Source>(args).and_then(|s| {
             newer(&s)?;
+            let stick = Stick::open()?;
             trusted_for_arming(&s)?;
-            crate::arm_on_stick_here(&s.manifest, &mut progress)?;
-            let _ = std::fs::remove_file(remembered_path());
+            crate::arm_on_stick_here(&stick, &s.manifest, &mut progress)?;
+            let path = remembered_path();
+            if crate::stick::open_private_file(&path, false, false).is_ok() {
+                let _ = fs::remove_file(path);
+            }
             mio_helper::reply(())
         }),
         INSTALL => mio_helper::args::<Source>(args).and_then(|s| {
@@ -241,6 +259,17 @@ pub fn serve(op: &str, args: Value, ctx: &mut mio_helper::Ctx) -> Option<Result<
 mod tests {
     use super::*;
 
+    fn test_manifest() -> Manifest {
+        serde_json::from_value(serde_json::json!({
+            "version": crate::feed::DEV_VERSION,
+            "kernel": "0123456789abcdef",
+            "root": {"size": 1, "sha256": "a"},
+            "vmlinuz": {"size": 1, "sha256": "a"},
+            "initrd": {"size": 1, "sha256": "a"},
+        }))
+        .unwrap()
+    }
+
     #[test]
     fn backups_go_only_to_the_stick() {
         assert!(the_stick(Path::new(STICK)).is_ok());
@@ -249,15 +278,7 @@ mod tests {
 
     #[test]
     fn a_release_must_be_newer_unless_devd_sent_it() {
-        let manifest: Manifest = serde_json::from_value(serde_json::json!({
-            "version": crate::feed::DEV_VERSION,
-            "kernel": "0123456789abcdef",
-            "root": {"size": 1, "sha256": "a"},
-            "vmlinuz": {"size": 1, "sha256": "a"},
-            "initrd": {"size": 1, "sha256": "a"},
-        }))
-        .unwrap();
-        let mut s = source("http://x/", None, &manifest);
+        let mut s = source("http://x/", None, &test_manifest());
         assert!(newer(&s).is_err());
         s.manifest.version = "999.0.0".into();
         assert!(newer(&s).is_ok());
@@ -269,5 +290,29 @@ mod tests {
     #[test]
     fn a_request_without_a_source_is_refused() {
         assert!(mio_helper::args::<Source>(Value::Null).is_err());
+    }
+
+    #[test]
+    fn a_failed_cache_write_preserves_the_last_completed_manifest() {
+        // SAFETY: libc::geteuid has no preconditions and is always safe to call.
+        if unsafe { libc::geteuid() } != 0 {
+            return;
+        }
+        let dir = tempfile::tempdir_in("/run").unwrap();
+        let path = dir.path().join(REMEMBERED);
+        let first = test_manifest();
+        remember(&path, &first).unwrap();
+        let mut next = first.clone();
+        next.version = "999.0.0".into();
+
+        let temp = path.with_extension("json.tmp");
+        fs::create_dir(&temp).unwrap();
+        assert!(remember(&path, &next).is_err());
+        let read = || serde_json::from_reader::<_, Manifest>(File::open(&path).unwrap()).unwrap();
+        assert_eq!(read(), first);
+
+        fs::remove_dir(&temp).unwrap();
+        remember(&path, &next).unwrap();
+        assert_eq!(read(), next);
     }
 }
