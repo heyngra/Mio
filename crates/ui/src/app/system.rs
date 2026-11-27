@@ -96,6 +96,9 @@ impl NetUi {
 
 impl App {
     pub(super) fn toggle_developer_mode(&mut self) {
+        if self.developer_busy {
+            return;
+        }
         if self.developer || self.developer_pending {
             self.set_developer_mode(false);
             return;
@@ -117,16 +120,47 @@ impl App {
     }
 
     pub(super) fn set_developer_mode(&mut self, on: bool) {
-        if on == (self.developer || self.developer_pending) {
+        if self.developer_busy || on == (self.developer || self.developer_pending) {
             return;
         }
-        if on {
-            self.developer_pending = true;
-            self.refresh_developer_row();
-        } else {
-            self.developer_mode_is(mio_system::DeveloperMode::Off);
+        if !cfg!(target_os = "linux") {
+            if on {
+                self.developer_pending = true;
+                self.refresh_developer_row();
+            } else {
+                self.developer_mode_is(mio_system::DeveloperMode::Off);
+            }
+            return;
         }
-        developer_services(on);
+        self.developer_busy = true;
+        std::thread::spawn(move || {
+            let result = mio_system::try_developer_services(on);
+            post(move |app| app.developer_mode_finished(result, true));
+        });
+    }
+
+    fn developer_mode_finished(
+        &mut self,
+        result: anyhow::Result<mio_system::DeveloperMode>,
+        notify: bool,
+    ) {
+        self.developer_busy = false;
+        match result {
+            Ok(mode) => self.developer_mode_is(mode),
+            Err(error) => {
+                eprintln!("mio: developer mode: {error:#}");
+                if notify {
+                    self.push_toast(
+                        Toast::new(
+                            Kind::Warn,
+                            "triangle-alert",
+                            "Developer mode operation failed",
+                        )
+                        .body(format!("{error:#}")),
+                    );
+                }
+            }
+        }
     }
 
     pub(super) fn developer_mode_is(&mut self, mode: mio_system::DeveloperMode) {
@@ -172,9 +206,10 @@ impl App {
         self.load_pairings();
         let wanted = self.store.flag(DEVELOPER, false);
         if cfg!(target_os = "linux") {
+            self.developer_busy = true;
             std::thread::spawn(move || {
-                let mode = mio_system::developer_at_start(wanted);
-                post(move |app| app.developer_mode_is(mode));
+                let result = mio_system::try_developer_at_start(wanted);
+                post(move |app| app.developer_mode_finished(result, false));
             });
         }
         if let Err(e) = mio_system::keys::watch(
@@ -1283,16 +1318,6 @@ pub(super) fn connect_enterprise(client: &Wifi, network: &Network) -> Result<(),
 }
 
 const DEVELOPER: &str = "developer_mode";
-
-fn developer_services(on: bool) {
-    if !cfg!(target_os = "linux") {
-        return;
-    }
-    std::thread::spawn(move || {
-        let mode = mio_system::developer_services(on);
-        post(move |app| app.developer_mode_is(mode));
-    });
-}
 
 #[cfg(test)]
 mod tests {

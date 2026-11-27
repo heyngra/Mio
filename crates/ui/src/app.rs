@@ -491,6 +491,7 @@ pub struct App {
     choices: choiceui::Choices,
     developer: bool,
     developer_pending: bool,
+    developer_busy: bool,
     updates: updateui::Updates,
     releases: releases::Releases,
     devlink: devlink::DevLink,
