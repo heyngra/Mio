@@ -4,7 +4,7 @@ use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 
 use crate::crypt::{self, SALT_LEN, Salt};
-use crate::machine_id::{machine_id, read_hardware_ids_here};
+use crate::machine_id::{HardwareIds, machine_id, read_hardware_ids_here};
 
 pub const STICK: &str = "/run/mio/stick";
 pub const DIR: &str = "mio-dev";
@@ -103,8 +103,12 @@ impl DevStore {
     }
 
     pub fn open_in(stick: &Path) -> Option<Self> {
+        Self::open_for(stick, &read_hardware_ids_here())
+    }
+
+    fn open_for(stick: &Path, ids: &HardwareIds) -> Option<Self> {
         let salt = salt(stick)?;
-        let keys = crypt::derive(machine_id(&read_hardware_ids_here()).as_ref(), &salt);
+        let keys = crypt::derive(Some(&machine_id(ids)?), &salt);
         let dir = stick.join(DIR);
         Some(Self {
             file: dir.join(&keys.dir_name),
@@ -163,7 +167,7 @@ pub fn mode_here() -> Mode {
 
 pub fn set_mode_here(mode: Mode) -> Result<Mode> {
     let Some(store) = DevStore::open_here() else {
-        bail!("developer mode needs the stick's data partition");
+        bail!("developer mode needs the stick's data partition and a stable hardware ID");
     };
     let mut state = store.load();
     state.mode = mode;
@@ -207,15 +211,19 @@ mod tests {
     #[test]
     fn a_saved_state_reads_back() {
         let stick = stick();
-        let store = DevStore::open_in(stick.path()).unwrap();
+        let ids = HardwareIds {
+            board_serial: Some("board-01".into()),
+            ..HardwareIds::default()
+        };
+        let store = DevStore::open_for(stick.path(), &ids).unwrap();
         assert_eq!(store.load().mode, Mode::Off);
         let state = State {
             mode: Mode::Pending,
             devd: serde_json::json!({ "paired": [] }),
         };
-        if store.save(&state).is_ok() {
-            assert_eq!(store.load(), state);
-        }
+        store.save(&state).unwrap();
+        assert_eq!(store.load(), state);
+        assert!(DevStore::open_for(stick.path(), &HardwareIds::default()).is_none());
     }
 
     #[test]
