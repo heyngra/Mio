@@ -1,6 +1,7 @@
 use std::fs::{self, File, OpenOptions};
-use std::io::{Seek, Write};
+use std::io::{self, Seek, Write};
 use std::os::fd::AsRawFd;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -78,9 +79,69 @@ fn data_mounted() -> bool {
         .is_ok_and(|m| m.lines().any(|l| l.split_whitespace().nth(1) == Some(DATA)))
 }
 
-fn allocated(path: &Path) -> u64 {
-    use std::os::unix::fs::MetadataExt;
-    fs::metadata(path).map_or(0, |m| m.blocks() * 512)
+fn trusted_directory(path: &Path) -> io::Result<()> {
+    let parents: Vec<_> = path.ancestors().collect();
+    for dir in parents.into_iter().rev() {
+        let m = fs::symlink_metadata(dir)?;
+        if !m.is_dir() || m.uid() != 0 || m.mode() & 0o022 != 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("unsafe update directory {}", dir.display()),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn check_private_file(path: &Path, m: &fs::Metadata) -> io::Result<()> {
+    if !m.is_file() || m.uid() != 0 || m.mode() & 0o022 != 0 || m.nlink() != 1 {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("unsafe update file {}", path.display()),
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn open_private_file(path: &Path, write: bool, create: bool) -> io::Result<File> {
+    let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    trusted_directory(parent)?;
+    let new = match fs::symlink_metadata(path) {
+        Ok(m) => {
+            check_private_file(path, &m)?;
+            false
+        }
+        Err(e) if create && e.kind() == io::ErrorKind::NotFound => true,
+        Err(e) => return Err(e),
+    };
+    let file = OpenOptions::new()
+        .read(true)
+        .write(write)
+        .create_new(new)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    check_private_file(path, &file.metadata()?)?;
+    Ok(file)
+}
+
+fn create_stage_dir() -> io::Result<()> {
+    trusted_directory(Path::new(DATA))?;
+    match fs::DirBuilder::new().mode(0o700).create(STAGE_DIR) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            trusted_directory(Path::new(STAGE_DIR))
+        }
+        Err(e) => Err(e),
+    }
+}
+
+pub(crate) fn staged_image() -> io::Result<Option<File>> {
+    match open_private_file(Path::new(STAGED), false, false) {
+        Ok(f) => Ok(Some(f)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 fn no_room(short: u64) -> anyhow::Error {
@@ -246,8 +307,11 @@ impl Stick {
         if !data_mounted() {
             bail!("the stick has no data partition to hold the update; reflash the stick");
         }
-        let staged = Path::new(STAGED);
-        let have = allocated(staged);
+        create_stage_dir()?;
+        let have = match staged_image()? {
+            Some(f) => f.metadata()?.blocks() * 512,
+            None => 0,
+        };
         let free = data_free().context("cannot read the free space on the stick")?;
         let short = (need + DATA_SPARE).saturating_sub(free + have);
         if short > 0 {
@@ -261,27 +325,13 @@ impl Stick {
                 return Err(no_room(short));
             }
         }
-        match fs::symlink_metadata(STAGE_DIR) {
-            Ok(m) if m.is_dir() => {}
-            Ok(_) => fs::remove_file(STAGE_DIR)?,
-            Err(_) => fs::create_dir(STAGE_DIR)?,
-        }
-        fs::set_permissions(
-            STAGE_DIR,
-            <fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
-        )?;
-        let f = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(staged)
+        let f = open_private_file(Path::new(STAGED), true, true)
             .with_context(|| format!("cannot create {STAGED}"))?;
         f.set_len(need)?;
         Ok(())
     }
 
     pub(crate) fn grow_data(&self, more: u64) -> Result<()> {
-        use std::os::unix::fs::MetadataExt;
         let mut f = OpenOptions::new().read(true).write(true).open(&self.disk)?;
         let uuid = gpt::names(&mut f)?
             .into_iter()
@@ -435,7 +485,9 @@ impl Stick {
         }
         drop_trial(&mut env);
         env.write(&path)?;
-        wipe_start(&self.target.root_b)?;
+        if !self.single {
+            wipe_start(&self.target.root_b)?;
+        }
         let keep = env.get("a_k").unwrap_or_default().to_owned();
         remove_unused_kernels(&self.target.esp, &[&keep]);
         Ok(())
@@ -451,5 +503,38 @@ impl Drop for Stick {
         {
             let _ = fs::remove_dir(&self.target.esp);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn stage_reopens_only_from_a_trusted_directory() {
+        // SAFETY: libc::geteuid has no preconditions and is always safe to call.
+        if unsafe { libc::geteuid() } != 0 {
+            return;
+        }
+        let dir = tempfile::tempdir_in("/run").unwrap();
+        let stage = dir.path().join("mio-update");
+        fs::DirBuilder::new().mode(0o700).create(&stage).unwrap();
+        let image = stage.join("root.img");
+        let mut file = open_private_file(&image, true, true).unwrap();
+        file.write_all(b"staged").unwrap();
+        assert_eq!(
+            open_private_file(&image, false, false)
+                .unwrap()
+                .metadata()
+                .unwrap()
+                .len(),
+            6
+        );
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o770)).unwrap();
+        assert_eq!(
+            open_private_file(&image, false, false).unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
     }
 }

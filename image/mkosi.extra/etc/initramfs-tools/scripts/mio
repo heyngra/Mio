@@ -258,7 +258,8 @@ mio_resume()
 	modprobe ext4 2>/dev/null
 	mount -t ext4 -o ro "$r_data" "$work/data" || mio_fatal damaged "mio: cannot open the data partition to finish the update"
 	r_src="$work/data/mio-update/root.img"
-	if [ "$(mio_root_sum "$r_src" "$r_size")" != "$r_sha" ]; then
+	if [ -L "$work/data/mio-update" ] || [ -L "$r_src" ] || [ ! -f "$r_src" ] ||
+		[ "$(wc -c <"$r_src" | tr -d '[:space:]')" != "$r_size" ] || [ "$(mio_root_sum "$r_src" "$r_size")" != "$r_sha" ]; then
 		umount "$work/data"
 		mio_fatal damaged "mio: the staged update is damaged, so root-a cannot be finished"
 	fi
