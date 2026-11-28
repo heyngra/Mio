@@ -33,15 +33,23 @@ def main():
             failures.append(name)
 
     first = vm(
-        image, ["--disk-mib", "3072", "--keep", stick],
+        image, ["--disk-mib", "3072", "--keep", stick, "--copy"],
         [
+            "timeout 45 sh -c 'until findmnt -rn -o OPTIONS /run/mio/stick | grep -qw rw; do sleep 0.25; done' "
+            "&& ! lsblk -rn -o PARTLABEL,MOUNTPOINTS | grep -Eq '^data +/run/mio/mnt/' && echo DATA_RETURNED",
             "grep -c /run/mio/stick /proc/mounts", f"ls {MACHINES}/*/store.bin",
-            "blockdev --getsize64 /dev/disk/by-partlabel/data", "lsblk -no PARTLABEL /dev/sda",
+            "blockdev --getsize64 /dev/disk/by-partlabel/data",
+            "lsblk -no PARTLABEL \"/dev/$(lsblk -no pkname /dev/disk/by-partlabel/data | head -n1)\"",
             "blockdev --getsize64 /dev/disk/by-partlabel/root-a", "blockdev --getsize64 /dev/disk/by-partlabel/root-b",
             "echo ROOTB_MOUNTS=$(grep -c root-b /proc/mounts)",
         ],
-        script="sleep 9; keys esc; sleep 1.5; keys esc; sleep 3",
+        script=(
+            "sleep 9; keys esc; sleep 1.5; keys esc; sleep 3; unplug; "
+            "sh timeout 30 sh -c 'while mountpoint -q /run/mio/stick\ndo sleep 0.25\ndone' && echo DATA_UNMOUNTED; plug"
+        ),
     )
+    check("first-boot data unmounts on unplug", re.search(r"^DATA_UNMOUNTED$", first, re.M) is not None)
+    check("first-boot data returns writable after unplug", re.search(r"^DATA_RETURNED$", first, re.M) is not None)
     data_mib = 3072 // 50
     check("first boot creates the data partition", f"DATA creating data ({data_mib} MiB)" in first)
     check("the data partition is 2% of the stick", re.search(rf"\n{data_mib * 1024 * 1024}\n", first) is not None)

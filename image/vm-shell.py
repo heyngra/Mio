@@ -20,7 +20,7 @@ import sys
 import tempfile
 import time
 
-from qemu_common import cpu_budget, pick_accel, qmp
+from qemu_common import Qmp, cpu_budget, pick_accel, qmp
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXTRA = os.path.join(REPO, "image", "mkosi.extra")
@@ -226,11 +226,11 @@ def run_script(script, qmp_sock, serial, tmp):
                 time.sleep(0.08)
             time.sleep(0.4)
         elif verb == "unplug":
-            print("[vm] unplug:", qmp(qmp_sock, ("device_del", {"id": "stickdev"}))[0])
+            Qmp.unplug(qmp_sock, "stickdev")
         elif verb == "plug":
             print("[vm] plug:", qmp(qmp_sock, ("device_add", {"driver": "usb-storage", "bus": "xhci.0", "drive": "stick", "id": "stickdev"}))[0])
         elif verb == "disk-unplug":
-            print("[vm] disk unplug:", qmp(qmp_sock, ("device_del", {"id": f"extradev{int(rest or 0)}"}))[0])
+            Qmp.unplug(qmp_sock, f"extradev{int(rest or 0)}")
         elif verb == "disk-plug":
             n = int(rest or 0)
             print("[vm] disk plug:", qmp(qmp_sock, ("device_add", {"driver": "usb-storage", "bus": "xhci.0", "drive": f"extra{n}", "id": f"extradev{n}"}))[0])
