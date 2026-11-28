@@ -42,21 +42,16 @@ if ! grep -q 'mio.player=test\|mio.player=prod' /proc/cmdline && [ -x /usr/bin/c
 	say "CAGE_EXIT $rc info_lines=$(grep -c '\[INFO\]' /run/cage-check.log)"
 fi
 
-count=12 pause=2
-if grep -q 'mio.test=poweroff' /proc/cmdline; then
-	count=3 pause=0.5
-fi
+grep -q 'mio.test=poweroff' /proc/cmdline || exit 0
 i=1
-while [ "$i" -le "$count" ]; do
+while [ "$i" -le 3 ]; do
 	if [ -b /dev/disk/by-partlabel/root-a ]; then stick=yes; else stick=no; fi
 	files=$(find /usr/bin -type f 2>/dev/null | wc -l)
 	say "ALIVE $i stick=$stick usr_bin_files=$files"
 	i=$((i + 1))
-	[ "$i" -gt "$count" ] || sleep "$pause"
+	[ "$i" -gt 3 ] || sleep 0.5
 done
 
-if grep -q 'mio.test=poweroff' /proc/cmdline; then
-	say "TEST_DONE"
-	say "TEST_DONE" >/dev/console 2>/dev/null
-	systemctl poweroff
-fi
+say "TEST_DONE"
+say "TEST_DONE" >/dev/console 2>/dev/null
+systemctl poweroff
