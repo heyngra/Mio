@@ -42,13 +42,30 @@ class Qmp:
         self.f.readline()
         self.run("qmp_capabilities")
 
-    def run(self, cmd, **args):
+    def run(self, cmd, *, deleted=None, **args):
         self.f.write(json.dumps({"execute": cmd, "arguments": args}) + "\n")
         self.f.flush()
-        while True:
+        reply = None
+        while reply is None or deleted is not None:
             line = json.loads(self.f.readline())
-            if "return" in line or "error" in line:
+            if "error" in line:
                 return line
+            if "return" in line:
+                reply = line
+            elif line.get("event") == "DEVICE_DELETED" and line.get("data", {}).get("device") == deleted:
+                deleted = None
+        return reply
+
+    @classmethod
+    def unplug(cls, path, device):
+        monitor = cls(path)
+        try:
+            monitor.sock.settimeout(15)
+            reply = monitor.run("device_del", id=device, deleted=device)
+            if "error" in reply:
+                raise RuntimeError(f"cannot unplug {device}: {reply['error']}")
+        finally:
+            monitor.close()
 
     def close(self):
         self.sock.close()

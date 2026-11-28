@@ -305,9 +305,9 @@ pub fn note(choice: &Choice, stick: &StickInfo, model: &str) -> Option<Note> {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Cursor;
+    use std::io::{self, Read, Seek, SeekFrom};
 
-    use mio_flash::gpt::{encode, write_sectors};
+    use mio_flash::gpt::encode;
 
     use super::*;
     use crate::sticks::describe;
@@ -332,16 +332,57 @@ mod tests {
             .collect()
     }
 
+    struct TestDisk {
+        len: u64,
+        offset: u64,
+        contents: Vec<(u64, Vec<u8>)>,
+    }
+
+    impl Read for TestDisk {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let len = self.len.saturating_sub(self.offset).min(buf.len() as u64) as usize;
+            buf[..len].fill(0);
+            let end = self.offset + len as u64;
+            for &(offset, ref bytes) in &self.contents {
+                let start = self.offset.max(offset);
+                let stop = end.min(offset + bytes.len() as u64);
+                if start < stop {
+                    let dest = (start - self.offset) as usize..(stop - self.offset) as usize;
+                    let source = (start - offset) as usize..(stop - offset) as usize;
+                    buf[dest].copy_from_slice(&bytes[source]);
+                }
+            }
+            self.offset = end;
+            Ok(len)
+        }
+    }
+
+    impl Seek for TestDisk {
+        fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+            self.offset = match pos {
+                SeekFrom::Start(offset) => Some(offset),
+                SeekFrom::Current(delta) => self.offset.checked_add_signed(delta),
+                SeekFrom::End(delta) => self.len.checked_add_signed(delta),
+            }
+            .ok_or(io::ErrorKind::InvalidInput)?;
+            Ok(self.offset)
+        }
+    }
+
     fn stick(sectors: u64, parts: &[(&str, u64, u64)], fill: &[(u64, &[u8], usize)]) -> StickInfo {
-        let mut disk = Cursor::new(vec![0u8; (sectors * SECTOR) as usize]);
+        let mut disk = TestDisk {
+            len: sectors * SECTOR,
+            offset: 0,
+            contents: Vec::new(),
+        };
         if !parts.is_empty() {
             for (lba, bytes) in encode(&build(&span(parts)), sectors) {
-                write_sectors(&mut disk, lba, &bytes).unwrap();
+                disk.contents.push((lba * SECTOR, bytes));
             }
         }
         for &(lba, bytes, at) in fill {
-            let start = (lba * SECTOR) as usize + at;
-            disk.get_mut()[start..start + bytes.len()].copy_from_slice(bytes);
+            disk.contents
+                .push((lba * SECTOR + at as u64, bytes.to_vec()));
         }
         let (layout, shrink) = describe(&mut disk, sectors);
         StickInfo {

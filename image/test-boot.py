@@ -235,12 +235,10 @@ def main():
     ]
     print(f"[test] {accel} accel; log: {serial_log}")
     qemu = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    results = {}
     try:
         q = Qmp(qmp_sock, 30)
         started = time.time()
         pulled_at = None
-        alive_after_pull = 0
         text = ""
         while time.time() - started < args.timeout:
             time.sleep(0.25)
@@ -251,25 +249,21 @@ def main():
                     text = f.read()
             except FileNotFoundError:
                 continue
-            for m in re.finditer(r"MIO: (\S+) ?(.*)", text):
-                results.setdefault(m.group(1), m.group(2).strip())
-            if not args.no_pull and pulled_at is None and "BOOT_OK" in results:
+            if not args.no_pull and pulled_at is None and "MIO: BOOT_OK " in text:
                 print("[test] hot-unplugging the USB stick")
                 r = q.run("device_del", id="stickdev")
                 if "error" in r:
                     print("[test] device_del failed:", r["error"])
                 pulled_at = len(text)
-            if pulled_at is not None:
-                alive_after_pull = len(re.findall(r"MIO: ALIVE \d+ ", text[pulled_at:]))
-            if "TEST_DONE" in results:
+            if "MIO: TEST_DONE" in text:
                 break
             if args.corrupt and re.search(r"mio: CHECK: (checksum MISMATCH|no checksum trailer|the root image on the stick is intact)", text):
                 break
-        if not results:
+        if "MIO: " not in text and qemu.poll() is None:
             shot = serial_log + ".ppm"
             q.run("screendump", filename=shot)
             print(f"[test] no output on serial; screen saved to {shot}")
-        if "TEST_DONE" in results:
+        if "MIO: TEST_DONE" in text:
             try:
                 qemu.wait(timeout=10)
             except subprocess.TimeoutExpired:
@@ -284,6 +278,9 @@ def main():
             qemu.kill()
         qemu.wait()
 
+    results = {}
+    for m in re.finditer(r"MIO: (\S+) ?(.*)", text):
+        results.setdefault(m.group(1), m.group(2).strip())
     failures = []
     if args.corrupt:
         want = "checksum MISMATCH" if args.corrupt == "end" else "no checksum trailer"
@@ -314,14 +311,14 @@ def main():
     check("root is an overlay", results.get("ROOT_FS", "").startswith("overlay"), results.get("ROOT_FS", ""))
     check("audio: PipeWire socket up", results.get("AUDIO_SOCKET") == "ok", results.get("AUDIO_SOCKET", ""))
     check("audio: PipeWire sees a sound card (sink)", int(results.get("AUDIO_SINKS", "0") or 0) >= 1, results.get("AUDIO_SINKS", ""))
-    if "PLAYER_START" in results:
-        check("player: wayland display handed to mpv", "wayland" in results.get("PLAYER_DISPLAY", ""), results.get("PLAYER_DISPLAY", ""))
-        check("player: selftest finished and passed", results.get("PLAYER_VERDICT", "") == "selftest PASS", results.get("PLAYER_VERDICT", ""))
-        print(f"[test] info  QEMU/TCG cannot judge speed: no GPU, software GL in an emulated CPU. Idle CPU and draw rate are checked on the laptop and natively under cage in WSL, not here.")
-        print(f"[test] info  {results.get('PLAYER_HWDEC', '')}")
+    check("player: wayland display handed to mpv", "wayland" in results.get("PLAYER_DISPLAY", ""), results.get("PLAYER_DISPLAY", ""))
+    check("player: selftest finished and passed", results.get("PLAYER_VERDICT", "") == "selftest PASS", results.get("PLAYER_VERDICT", ""))
+    print(f"[test] info  QEMU/TCG cannot judge speed: no GPU, software GL in an emulated CPU. Idle CPU and draw rate are checked on the laptop and natively under cage in WSL, not here.")
+    print(f"[test] info  {results.get('PLAYER_HWDEC', '')}")
     sb_on = "enabled" in results.get("SECUREBOOT", "").lower()
     check("secure boot off, as the test VM is set up", not sb_on, results.get("SECUREBOOT", ""))
     if not args.no_pull:
+        alive_after_pull = len(re.findall(r"MIO: ALIVE \d+ ", text[pulled_at:])) if pulled_at is not None else 0
         check("kept running after the stick was pulled", alive_after_pull >= 3, f"({alive_after_pull} ALIVE lines after unplug)")
         check("stick really gone from the guest", re.search(r"ALIVE \d+ stick=no", text) is not None)
         check("no I/O errors after unplug", not re.search(r"I/O error|Buffer I/O|squashfs.*error", text, re.I))

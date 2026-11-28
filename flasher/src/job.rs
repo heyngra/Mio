@@ -543,19 +543,19 @@ mod tests {
                 Stage::Eject
             ]
         );
-        let stick = fs::read(&stick_path).unwrap();
-        let mut disk = io::Cursor::new(stick.clone());
-        let table = gpt::read_existing(&mut disk, stick.len() as u64 / SECTOR)
+        let table = gpt::read_existing(&mut target.file, target.sectors)
             .unwrap()
             .unwrap();
         let names: Vec<String> = table.used().map(|e| e.name()).collect();
         assert_eq!(names, ["ESP", "root-a", "data", "root-b"]);
         let esp = table.used().find(|e| e.name() == "ESP").unwrap();
-        let at = (esp.first() * SECTOR) as usize;
         let from = (MIB * SECTOR) as usize;
-        assert_eq!(&stick[at..at + 4096], &raw[from..from + 4096]);
         assert_eq!(
-            gpt::read_sectors(&mut disk, data_last, 1).unwrap(),
+            gpt::read_sectors(&mut target.file, esp.first(), 8).unwrap(),
+            &raw[from..from + 4096]
+        );
+        assert_eq!(
+            gpt::read_sectors(&mut target.file, data_last, 1).unwrap(),
             [0; SECTOR as usize]
         );
     }
@@ -569,11 +569,16 @@ mod tests {
             matches!(events.last(), Some(Event::Failed(Failure::Mismatch))),
             "{events:?}"
         );
-        let stick = fs::read(&stick_path).unwrap();
-        assert!(stick[..(34 * SECTOR) as usize].iter().all(|&b| b == 0));
-        let esp = (MIB * SECTOR) as usize;
+        let mut target = usb::open_file(&stick_path).unwrap();
         assert!(
-            stick[esp..esp + (MIB * SECTOR) as usize]
+            gpt::read_sectors(&mut target.file, 0, 34)
+                .unwrap()
+                .iter()
+                .all(|&b| b == 0)
+        );
+        assert!(
+            gpt::read_sectors(&mut target.file, MIB, MIB)
+                .unwrap()
                 .iter()
                 .all(|&b| b == 0)
         );
