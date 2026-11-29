@@ -23,7 +23,7 @@ pub struct Stick {
     exclusive: bool,
 }
 
-pub use platform::{candidates, open};
+pub use platform::{candidates, open, open_ro};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Resize {
@@ -178,6 +178,14 @@ mod platform {
     }
 
     pub fn open(id: &str) -> Result<Stick, String> {
+        open_with(id, true)
+    }
+
+    pub fn open_ro(id: &str) -> Result<Stick, String> {
+        open_with(id, false)
+    }
+
+    fn open_with(id: &str, write: bool) -> Result<Stick, String> {
         let number: u32 = id
             .parse()
             .map_err(|_| format!("'{id}' is not a disk number"))?;
@@ -192,7 +200,7 @@ mod platform {
         let path = physical_path(number);
         let file = OpenOptions::new()
             .read(true)
-            .write(true)
+            .write(write)
             .open(&path)
             .map_err(|e| {
                 if e.raw_os_error() == Some(ERROR_ACCESS_DENIED) {
@@ -253,6 +261,12 @@ mod platform {
     }
 
     pub fn shrink(stick: &mut Stick, target: &Target, new_last: u64) -> Result<Resize, String> {
+        if target.fs != crate::shrink::Fs::Ntfs {
+            return Err(format!(
+                "Windows can only shrink NTFS partitions, not {}",
+                target.name
+            ));
+        }
         let number = stick
             .id
             .as_deref()

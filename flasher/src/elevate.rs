@@ -39,7 +39,7 @@ pub fn ensure() -> Elevation {
 
 #[cfg(all(unix, not(target_os = "macos")))]
 fn relaunch(exe: &std::path::Path) -> Elevation {
-    const PASS: [&str; 9] = [
+    const PASS: [&str; 8] = [
         "DISPLAY",
         "WAYLAND_DISPLAY",
         "XDG_RUNTIME_DIR",
@@ -47,7 +47,6 @@ fn relaunch(exe: &std::path::Path) -> Elevation {
         "XDG_SESSION_TYPE",
         "XDG_CURRENT_DESKTOP",
         "DBUS_SESSION_BUS_ADDRESS",
-        "GH_TOKEN",
         "LANG",
     ];
     let mut cmd = std::process::Command::new("pkexec");
@@ -129,11 +128,12 @@ fn color_scheme_of(user: Option<&User>, runtime: &std::path::Path) -> Option<&'s
             ])
             .output()
     };
-    [gdbus.ok(), busctl().ok()]
-        .into_iter()
-        .flatten()
-        .filter(|out| out.status.success())
-        .find_map(|out| scheme_from(&String::from_utf8_lossy(&out.stdout)))
+    let from = |out: std::io::Result<std::process::Output>| {
+        out.ok()
+            .filter(|out| out.status.success())
+            .and_then(|out| scheme_from(&String::from_utf8_lossy(&out.stdout)))
+    };
+    from(gdbus).or_else(|| from(busctl()))
 }
 
 #[cfg(any(test, all(unix, not(target_os = "macos"))))]
@@ -289,9 +289,6 @@ fn relaunch(exe: &std::path::Path) -> Elevation {
     let mut line = format!("{MARK}=1");
     if let Ok(home) = std::env::var("HOME") {
         line.push_str(&format!(" MIO_FLASHER_HOME={}", quote(&home)));
-    }
-    if let Ok(token) = std::env::var("GH_TOKEN") {
-        line.push_str(&format!(" GH_TOKEN={}", quote(&token)));
     }
     line.push_str(&format!(
         " {} > /dev/null 2>&1",

@@ -517,8 +517,10 @@ mod tests {
         let stick_path = dir.path.join("stick.bin");
         let planned = gpt::plan(None, &job.table, job.stick.sectors, job.guid).unwrap();
         let data = planned.placed.iter().find(|p| p.name == "data").unwrap();
+        let data_middle = data.to + data.sectors / 2;
         let data_last = data.to + data.sectors - 1;
         let mut target = usb::open_file(&stick_path).unwrap();
+        write_sectors(&mut target.file, data_middle, &[255; SECTOR as usize]).unwrap();
         write_sectors(&mut target.file, data_last, &[255; SECTOR as usize]).unwrap();
         let events = drive(job);
         assert!(
@@ -547,7 +549,7 @@ mod tests {
             .unwrap()
             .unwrap();
         let names: Vec<String> = table.used().map(|e| e.name()).collect();
-        assert_eq!(names, ["ESP", "root-a", "data", "root-b"]);
+        assert_eq!(names, ["ESP", "root-a", "root-b", "data"]);
         let esp = table.used().find(|e| e.name() == "ESP").unwrap();
         let from = (MIB * SECTOR) as usize;
         assert_eq!(
@@ -557,6 +559,10 @@ mod tests {
         assert_eq!(
             gpt::read_sectors(&mut target.file, data_last, 1).unwrap(),
             [0; SECTOR as usize]
+        );
+        assert_eq!(
+            gpt::read_sectors(&mut target.file, data_middle, 1).unwrap(),
+            [255; SECTOR as usize]
         );
     }
 

@@ -15,6 +15,7 @@ test = false
 
 [features]
 shots = ["dep:png"]
+testing = ["mio-flash/testing"]
 
 [dependencies]
 lzma-rust2 = { version = "0.25", default-features = false, features = ["std", "xz", "optimization"] }

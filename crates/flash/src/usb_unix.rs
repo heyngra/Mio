@@ -25,6 +25,16 @@ fn run(program: &str, args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+fn open_ro_file(path: &str) -> Result<File, String> {
+    OpenOptions::new().read(true).open(path).map_err(|e| {
+        if e.kind() == io::ErrorKind::PermissionDenied {
+            NEEDS_ROOT.to_string()
+        } else {
+            format!("cannot open {path}: {e}")
+        }
+    })
+}
+
 fn open_rw(path: &str) -> Result<File, String> {
     OpenOptions::new()
         .read(true)
@@ -47,8 +57,12 @@ fn find(id: &str) -> Result<Candidate, String> {
 }
 
 pub fn open(id: &str) -> Result<Stick, String> {
+    open_ro(id)
+}
+
+pub fn open_ro(id: &str) -> Result<Stick, String> {
     let candidate = find(id)?;
-    let file = open_rw(&device_path(id))?;
+    let file = open_ro_file(&device_path(id))?;
     #[cfg(target_os = "linux")]
     linux::check_opened(id, &file, &candidate.identity, candidate.sectors)?;
     #[cfg(target_os = "macos")]
@@ -337,7 +351,17 @@ mod linux {
                 run("ntfsresize", &["--force", "--size", &size, &part]).map_err(fail)?;
             }
             Fs::Ext => {
-                run("e2fsck", &["-f", "-p", &part]).map_err(fail)?;
+                let out = Command::new("e2fsck")
+                    .args(["-f", "-p", &part])
+                    .output()
+                    .map_err(|e| fail(format!("cannot run e2fsck: {e}")))?;
+                // e2fsck exits 0 (no errors) or 1 (filesystem errors corrected).
+                if !matches!(out.status.code(), Some(0 | 1)) {
+                    return Err(fail(format!(
+                        "e2fsck -f -p {part} failed: {}",
+                        String::from_utf8_lossy(&out.stderr).trim()
+                    )));
+                }
                 run("resize2fs", &[&part, &format!("{sectors}s")]).map_err(fail)?;
             }
         }
@@ -403,22 +427,66 @@ mod macos {
         Err(format!("Cannot identify {id} in the I/O registry."))
     }
 
+    fn field_from(info: &str, key: &str) -> String {
+        info.lines()
+            .find_map(|l| l.trim().strip_prefix(key)?.strip_prefix(':'))
+            .map(|v| v.trim().to_string())
+            .unwrap_or_default()
+    }
+
+    fn whole_disk_name(slice: &str) -> &str {
+        let name = slice.trim().strip_prefix("/dev/").unwrap_or(slice.trim());
+        match name.strip_prefix("disk") {
+            Some(rest) => match rest.find('s') {
+                Some(idx) => &name[..4 + idx],
+                None => name,
+            },
+            None => name,
+        }
+    }
+
+    fn system_disks() -> std::collections::HashSet<String> {
+        let mut out = std::collections::HashSet::new();
+        for mount in ["/", "/System/Volumes/Data"] {
+            let Ok(info) = run("diskutil", &["info", mount]) else {
+                continue;
+            };
+            let whole = field_from(&info, "Part of Whole");
+            if !whole.is_empty() {
+                if let Ok(container) = run("diskutil", &["info", &whole]) {
+                    let store = field_from(&container, "APFS Physical Store");
+                    if !store.is_empty() {
+                        out.insert(whole_disk_name(&store).to_string());
+                    }
+                }
+                out.insert(whole);
+            }
+            let store = field_from(&info, "APFS Physical Store");
+            if !store.is_empty() {
+                out.insert(whole_disk_name(&store).to_string());
+            }
+        }
+        out
+    }
+
     pub fn candidates() -> Result<Vec<Candidate>, String> {
         let list = run("diskutil", &["list", "external", "physical"])?;
+        let excluded = system_disks();
         let mut sticks = Vec::new();
         for id in list
             .lines()
             .filter_map(|l| l.strip_prefix("/dev/"))
             .filter_map(|l| l.split_whitespace().next())
         {
+            if excluded.contains(id) {
+                continue;
+            }
             let info = run("diskutil", &["info", id])?;
-            let field = |key: &str| {
-                info.lines()
-                    .find_map(|l| l.trim().strip_prefix(key)?.strip_prefix(':'))
-                    .map(|v| v.trim().to_string())
-                    .unwrap_or_default()
-            };
-            if field("Protocol") != "USB" || field("Device Block Size") != "512 Bytes" {
+            let field = |key: &str| field_from(&info, key);
+            if field("Protocol") != "USB"
+                || field("Removable Media") != "Removable"
+                || field("Device Block Size") != "512 Bytes"
+            {
                 continue;
             }
             let bytes: u64 = field("Disk Size")
@@ -451,7 +519,13 @@ mod macos {
         stick.check_identity(&current.identity, current.sectors)?;
         run("diskutil", &["unmountDisk", &format!("/dev/{id}")])
             .map(|_| ())
-            .map_err(|e| format!("cannot unmount the stick, close what uses it: {e}"))
+            .map_err(|e| format!("cannot unmount the stick, close what uses it: {e}"))?;
+        let file = open_rw(&device_path(&id))?;
+        if registry_identity(&id)? != stick.identity {
+            return Err("The selected USB stick changed while locking it.".into());
+        }
+        stick.file = file;
+        Ok(())
     }
 
     pub fn refresh(_stick: &Stick) -> Result<(), String> {

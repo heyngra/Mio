@@ -54,6 +54,7 @@ def main():
     check("first boot creates the data partition", f"DATA creating data ({data_mib} MiB)" in first)
     check("the data partition is 2% of the stick", re.search(rf"\n{data_mib * 1024 * 1024}\n", first) is not None)
     check("first boot reserves the second root slot", "DATA creating root-b" in first)
+    check("data is created after root-b", 0 <= first.find("DATA creating root-b") < first.find("DATA creating data"))
     sizes = re.findall(r"\n(\d{8,})\n", first)
     check("root-b is as big as root-a", len(sizes) >= 3 and sizes[-1] == sizes[-2], str(sizes))
     check("root-b is reserved, not mounted", "\nROOTB_MOUNTS=0" in first)
@@ -73,7 +74,7 @@ def main():
         script="sleep 6",
     )
     after_pull = re.search(r"\n0\n(\d+)\n", third)
-    check("a full data partition moves past root-b to grow", f"to grow it from {data_mib} to {data_mib * 2} MiB" in third)
+    check("a full data partition grows in place", f"in place from {data_mib} to {data_mib * 2} MiB" in third)
     check("the filesystem grows with it", f"DATA grown to {data_mib * 2} MiB" in third)
     check("a pulled stick is unmounted", "\n0\n" in third)
     check("the app keeps running without the stick", after_pull is not None, after_pull.group(1) if after_pull else "")
@@ -88,7 +89,7 @@ def main():
     check("a pulled stick is unmounted before it comes back", ok and nums[1] == 0, str(nums))
     check("a stick plugged in again is mounted once", ok and nums[2] == 1, str(nums))
     check("the app saved to it again", ok and nums[3] > nums[0], str(nums))
-    check("the moved data is intact", filled is not None and f"\nFILL={filled.group(1)}" in fourth)
+    check("the grown data is intact", filled is not None and f"\nFILL={filled.group(1)}" in fourth)
 
     fifth = "No saved test image"
     if os.path.isfile(stick):

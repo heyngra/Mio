@@ -10,6 +10,24 @@ DATA_FULL_PCT=75
 FS_TYPE_LINUX=0FC63DAF-8483-4772-8E79-3D69D8477DE4
 FS_TYPE_ROOT=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709
 
+# Keep the initial size (full=0) in sync with crates/flash/src/gpt.rs.
+wanted_mib() {
+	total=$1 have=$2 full=$3
+	cap=$((total / 10))
+	[ "$cap" -gt "$DATA_MAX_MIB" ] && cap=$DATA_MAX_MIB
+	want=$((total / 50))
+	[ "$full" = 1 ] && [ $((have * 2)) -gt "$want" ] && want=$((have * 2))
+	[ "$want" -gt "$cap" ] && want=$cap
+	[ "$want" -lt "$DATA_MIN_MIB" ] && want=$DATA_MIN_MIB
+	echo "$want"
+}
+
+# The flasher writes this at the offset mkfs.ext4 uses for the primary superblock.
+data_is_marked() {
+	marker=MIO-DATA-UNFORMATTED-v1
+	printf '%s' "$marker" | cmp -s -n "${#marker}" -i 1024:0 "$1" -
+}
+
 mkdir -p "$MNT"
 rm -f /run/mio/data-failed /run/mio/data-uuid
 
@@ -24,6 +42,8 @@ if [ -z "$root" ] || [ ! -b "$root" ]; then
 fi
 disk="/dev/$(lsblk -no pkname "$root" | head -n1)"
 [ -b "$disk" ] || { say "DATA none (cannot find the disk of $root)"; exit 0; }
+disk_bytes=$(blockdev --getsize64 "$disk") || fail_data "cannot read the size of $disk"
+disk_mib=$((disk_bytes / 1048576))
 
 onstick() {
 	lsblk -rnpo NAME,PARTLABEL "$disk" 2>/dev/null | awk -v want="$1" '$2 == want { print $1; exit }'
@@ -39,18 +59,6 @@ header() {
 	sfdisk -d "$disk" 2>/dev/null | sed -n "s/^$1: *//p"
 }
 
-wanted_mib() {
-	total=$1 have=$2 full=$3
-	cap=$((total / 10))
-	[ "$cap" -gt "$DATA_MAX_MIB" ] && cap=$DATA_MAX_MIB
-	want=$((total / 50))
-	[ "$want" -lt "$DATA_MIN_MIB" ] && want=$DATA_MIN_MIB
-	[ "$full" = 1 ] && [ $((have * 2)) -gt "$want" ] && want=$((have * 2))
-	[ "$want" -gt "$cap" ] && want=$cap
-	[ "$want" -lt "$DATA_MIN_MIB" ] && want=$DATA_MIN_MIB
-	echo "$want"
-}
-
 append() {
 	name=$1 type=$3
 	lss=$(header sector-size)
@@ -62,8 +70,12 @@ append() {
 		[ "$end" -gt "$last_end" ] && last_end=$end
 	done
 	start=$(( (last_end + lmib - 1) / lmib * lmib ))
-	usable_end=$(( $(blockdev --getsize64 "$disk") / lss - 2 - 16384 / lss ))
-	if [ $((start + sectors - 1)) -gt "$usable_end" ]; then
+	end=$((start + sectors))
+	if [ -n "${4:-}" ]; then
+		end=$(( (end + lmib - 1) / lmib * lmib + $4 * 512 / lss ))
+	fi
+	usable_end=$(( disk_bytes / lss - 2 - 16384 / lss ))
+	if [ $((end - 1)) -gt "$usable_end" ]; then
 		return 1
 	fi
 	say "DATA creating $name ($((sectors / lmib)) MiB) on $disk from sector $start"
@@ -76,6 +88,14 @@ append() {
 		i=$((i + 1))
 	done
 	[ -n "$(onstick "$name")" ]
+}
+
+reserve_root() {
+	if append root-b "$(blockdev --getsz "$root")" "$FS_TYPE_ROOT" "${1:-}"; then
+		dd if=/dev/zero of="$(onstick root-b)" bs=1M count=1 status=none
+	else
+		say "DATA no room for a second root slot, updates will replace the system in place"
+	fi
 }
 
 fs_full() {
@@ -122,7 +142,7 @@ grow_data() {
 	have=$(((dlast - dstart + 1) / mib))
 	full=0
 	fs_full "$data" && full=1
-	want=$(wanted_mib $(((last_lba + 1) / mib)) "$have" "$full")
+	want=$(wanted_mib "$disk_mib" "$have" "$full")
 	[ "$want" -gt "$have" ] || return 0
 	need=$((want * mib))
 	next=$((last_lba + 1))
@@ -176,9 +196,14 @@ grow_fs() {
 
 data=$(onstick data)
 created=0
+root_attempted=0
 if [ -z "$data" ] || [ ! -b "$data" ]; then
-	data_mib=$(wanted_mib $(( $(blockdev --getsz "$disk") / MIB )) 0 0)
-	if ! append data $((data_mib * MIB)) "$FS_TYPE_LINUX"; then
+	data_mib=$(wanted_mib "$disk_mib" 0 0)
+	data_sectors=$((data_mib * MIB))
+	root_attempted=1
+	# Reserve the second slot only if data still fits after it.
+	[ -n "$(onstick root-b)" ] || reserve_root "$data_sectors"
+	if ! append data "$data_sectors" "$FS_TYPE_LINUX"; then
 		say "DATA none (no room for $data_mib MiB of saved data on $disk, or sfdisk failed: $(tail -n1 /run/mio/sfdisk.log 2>/dev/null))"
 		exit 0
 	fi
@@ -187,6 +212,10 @@ if [ -z "$data" ] || [ ! -b "$data" ]; then
 		say "DATA none (the new partition did not appear)"
 		exit 0
 	fi
+	created=1
+fi
+
+if [ "$created" = 0 ] && data_is_marked "$data"; then
 	created=1
 fi
 
@@ -228,12 +257,8 @@ if [ "$created" = 1 ] && ! format_data >/run/mio/mkfs.log 2>&1; then
 	fail_data "mkfs failed: $(tail -n1 /run/mio/mkfs.log)"
 fi
 
-if [ -z "$(onstick root-b)" ]; then
-	if append root-b "$(blockdev --getsz "$root")" "$FS_TYPE_ROOT"; then
-		dd if=/dev/zero of="$(onstick root-b)" bs=1M count=1 status=none
-	else
-		say "DATA no room for a second root slot, updates will replace the system in place"
-	fi
+if [ "$root_attempted" = 0 ] && [ -z "$(onstick root-b)" ]; then
+	reserve_root
 fi
 
 grow_data
