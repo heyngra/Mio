@@ -10,8 +10,6 @@ const ENTRY_SECTORS: u64 = (ENTRY_SIZE * ENTRY_COUNT) as u64 / SECTOR;
 const FIRST_USABLE: u64 = 2 + ENTRY_SECTORS;
 const BACKUP_SECTORS: u64 = ENTRY_SECTORS + 1;
 const ALIGN: u64 = 2048;
-const DATA_MIN: u64 = 16 * ALIGN;
-const DATA_MAX: u64 = 256 * ALIGN;
 pub const CLEAR_SECTORS: u64 = ALIGN;
 const LINUX_FS: &str = "0FC63DAF-8483-4772-8E79-3D69D8477DE4";
 const EFI_SYSTEM: &str = "C12A7328-F81F-11D2-BA4B-00A0C93EC93B";
@@ -116,7 +114,7 @@ pub fn needs(image: &Table, total: u64) -> (u64, u64) {
         .used()
         .find(|p| p.name() == ROOT)
         .map_or(0, |p| align_up(p.sectors()));
-    let base = images + data_sectors(total) + ALIGN;
+    let base = images + data_sectors(total) + ALIGN + BACKUP_SECTORS + 1;
     (base + spare, base)
 }
 
@@ -139,7 +137,9 @@ pub fn is_plain_data(entry: &Entry) -> bool {
 }
 
 pub fn data_sectors(total: u64) -> u64 {
-    (total / 100).clamp(DATA_MIN, DATA_MAX) / ALIGN * ALIGN
+    // Keep in sync with wanted_mib in mio-data. Round disk capacity down to MiB first.
+    let total_mib = total / ALIGN;
+    (total_mib / 50).min(total_mib / 10).clamp(16, 4096) * ALIGN
 }
 
 pub fn read_sectors<D: Read + Seek>(disk: &mut D, lba: u64, count: u64) -> Result<Vec<u8>, String> {
@@ -364,7 +364,7 @@ pub fn plan(
         last_usable,
     );
     let mut placed = Vec::new();
-    for part in parts {
+    for &part in &parts {
         let sectors = part.sectors();
         let Some(to) = take_space(&mut free, sectors) else {
             let largest = free.iter().map(|(s, e)| e - s + 1).max().unwrap_or(0);
@@ -395,17 +395,32 @@ pub fn plan(
         });
     }
 
+    let needs_data = !spans.iter().any(|(_, _, n)| n == DATA);
+    let data_size = data_sectors(total);
+    let root = parts
+        .into_iter()
+        .find(|p| p.name() == ROOT)
+        .ok_or("the image must contain a root-a partition")?;
+    let mut after_spare = free.clone();
+    let mut spare_to = take_space(&mut after_spare, root.sectors());
+    let mut data_to = None;
+    // Put the spare first when both fit so data can grow into the free space.
+    if needs_data {
+        data_to = take_space(&mut after_spare, data_size);
+        if data_to.is_none() {
+            data_to = take_space(&mut free, data_size);
+            spare_to = take_space(&mut free, root.sectors());
+        }
+    }
+
     let mut notes = Vec::new();
     let mut unique = 0u8;
     let mut reserve = |entries: &mut Vec<Entry>,
-                       free: &mut Vec<(u64, u64)>,
                        placed: &mut Vec<Placed>,
                        mut entry: Entry,
+                       to: u64,
                        sectors: u64|
-     -> Result<bool, String> {
-        let Some(to) = take_space(free, sectors) else {
-            return Ok(false);
-        };
+     -> Result<(), String> {
         let slot = entries
             .iter()
             .position(|e| !e.is_used())
@@ -422,31 +437,27 @@ pub fn plan(
             sectors,
         });
         entries[slot] = entry;
-        Ok(true)
+        Ok(())
     };
-    if !spans.iter().any(|(_, _, n)| n == DATA) {
-        let data = Entry::new(LINUX_FS, [0; 16], DATA);
-        if !reserve(
-            &mut entries,
-            &mut free,
-            &mut placed,
-            data,
-            data_sectors(total),
-        )? {
-            notes.push(format!(
-                "no room for the {} data partition: the first boot looks for room again, and without it nothing is saved",
-                size(data_sectors(total))
-            ));
-        }
-    }
-    if let Some(root) = image.used().find(|p| p.name() == ROOT) {
+    if let Some(to) = spare_to {
         let mut spare = root.clone();
         spare.set_name(SPARE);
-        if !reserve(&mut entries, &mut free, &mut placed, spare, root.sectors())? {
+        reserve(&mut entries, &mut placed, spare, to, root.sectors())?;
+    } else {
+        notes.push(format!(
+            "no room for a second {} root slot ({} is needed): updates will replace the system in place, with no fallback",
+            size(root.sectors()),
+            size(root.sectors())
+        ));
+    }
+    if needs_data {
+        if let Some(to) = data_to {
+            let data = Entry::new(LINUX_FS, [0; 16], DATA);
+            reserve(&mut entries, &mut placed, data, to, data_size)?;
+        } else {
             notes.push(format!(
-                "no room for a second {} root slot ({} is needed): updates will replace the system in place, with no fallback",
-                size(root.sectors()),
-                size(root.sectors())
+                "no room for the {} data partition: the first boot looks for room again, and without it nothing is saved",
+                size(data_size)
             ));
         }
     }
@@ -682,11 +693,43 @@ mod tests {
     }
 
     #[test]
-    fn data_is_one_percent_of_the_stick_within_limits() {
-        const GIB: u64 = 2048 * 1024;
-        assert_eq!(data_sectors(4 * GIB), 4 * GIB / 100 / ALIGN * ALIGN);
-        assert_eq!(data_sectors(GIB), DATA_MIN);
-        assert_eq!(data_sectors(256 * GIB), DATA_MAX);
+    fn data_layout_matches_first_boot_policy() {
+        let image = image_with_root(1000);
+        #[cfg(unix)]
+        let shell_policy = include_str!("../../../image/mkosi.extra/usr/local/bin/mio-data")
+            .split_once("\nmkdir -p ")
+            .unwrap()
+            .0;
+        for (total_mib, expected_mib) in [
+            (4 * 1024, 81),
+            (8 * 1024, 163),
+            (16 * 1024, 327),
+            (32 * 1024, 655),
+            (64 * 1024, 1310),
+            (256 * 1024, 4096),
+        ] {
+            let total = total_mib * ALIGN;
+            let planned = plan(None, &image, total, [7; 16]).unwrap();
+            let spare = planned.table.used().find(|e| e.name() == SPARE).unwrap();
+            let data = planned.table.used().find(|e| e.name() == DATA).unwrap();
+            assert_eq!(data.first(), spare.last() + 1);
+            assert_eq!(
+                data.sectors(),
+                expected_mib * ALIGN,
+                "{total_mib} MiB stick"
+            );
+            #[cfg(unix)]
+            {
+                let output = std::process::Command::new("sh")
+                    .args(["-c", &format!("{shell_policy}\nwanted_mib {total_mib} 0 0")])
+                    .output()
+                    .unwrap();
+                assert!(output.status.success());
+                assert_eq!(output.stdout, format!("{expected_mib}\n").as_bytes());
+            }
+        }
+        assert_eq!(data_sectors(1024 * ALIGN), 20 * ALIGN);
+        assert_eq!(data_sectors(100 * ALIGN), 16 * ALIGN);
     }
 
     #[test]
@@ -695,10 +738,10 @@ mod tests {
         let planned = plan(None, &image, 256 * 2048 * 1024, [7; 16]).unwrap();
         let end = planned.table.used().map(|e| e.last()).max().unwrap();
         let used = (end + 1) / 2048;
-        assert_eq!(used, 1 + 256 + 2000 + 256);
+        assert_eq!(used, 1 + 256 + 2000 + 4096);
         assert!(planned.notes.is_empty());
         let names: Vec<String> = planned.table.used().map(|e| e.name()).collect();
-        assert_eq!(names, ["ESP", "root-a", "data", "root-b"]);
+        assert_eq!(names, ["ESP", "root-a", "root-b", "data"]);
         let mut uniques: Vec<[u8; 16]> = planned
             .table
             .used()
@@ -710,23 +753,13 @@ mod tests {
     }
 
     #[test]
-    fn a_four_gib_stick_with_a_one_gib_image_gets_two_slots() {
-        let image = image_with_root(1000);
-        let planned = plan(None, &image, 4 * 2048 * 1024, [7; 16]).unwrap();
-        let names: Vec<String> = planned.table.used().map(|e| e.name()).collect();
-        assert_eq!(names, ["ESP", "root-a", "data", "root-b"]);
-        let data = planned.table.used().find(|e| e.name() == "data").unwrap();
-        assert_eq!(data.sectors(), data_sectors(4 * 2048 * 1024));
-    }
-
-    #[test]
     fn a_stick_without_room_for_the_second_slot_keeps_a_single_slot() {
         let image = image_with_root(1000);
         let planned = plan(None, &image, 1100 * 2048, [7; 16]).unwrap_err();
         assert!(planned.contains("no room"));
-        let planned = plan(None, &image, 1500 * 2048, [7; 16]).unwrap();
+        let planned = plan(None, &image, 2280 * ALIGN, [7; 16]).unwrap();
         let names: Vec<String> = planned.table.used().map(|e| e.name()).collect();
-        assert!(!names.contains(&"root-b".to_string()), "{names:?}");
+        assert_eq!(names, ["ESP", "root-a", "data"]);
         assert!(planned.notes.iter().any(|n| n.contains("second")));
     }
 
@@ -834,7 +867,7 @@ mod tests {
         let hex: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
         assert_eq!(
             hex,
-            "1edbf62ade8f51d04fb6eb3f3550038fb0904c7c73851d29c2b073234c0350c4"
+            "282e5e1d0ea65a35563f974f1e3ef45f61eccc15bbc349db61503b32a33c9282"
         );
     }
 }

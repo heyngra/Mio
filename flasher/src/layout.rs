@@ -406,9 +406,17 @@ mod tests {
         assert!(!p.erase_shown);
         assert!(!p.erase());
         assert_eq!(kinds(&p.before), [("Free".into(), Kind::Free)]);
-        let names: Vec<_> = kinds(&p.after);
-        assert_eq!(names[0], ("ESP".into(), Kind::New));
-        assert_eq!(names.last().unwrap().1, Kind::Free);
+        assert_eq!(
+            kinds(&p.after),
+            [
+                ("ESP".into(), Kind::New),
+                ("root-a".into(), Kind::New),
+                ("root-b".into(), Kind::New),
+                ("data".into(), Kind::New),
+                ("Free".into(), Kind::Free),
+            ]
+        );
+        assert_eq!(p.after[3].sectors, 163 * MIB);
     }
 
     #[test]

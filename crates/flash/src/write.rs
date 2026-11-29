@@ -7,6 +7,9 @@ use sha2::{Digest as _, Sha256};
 use crate::gpt::{self, Placed, Plan, SECTOR, Table};
 
 const CHUNK_SECTORS: u64 = 2048;
+// mio-data recognizes this marker, which mkfs.ext4 replaces with its superblock.
+const DATA_MARKER: &[u8] = b"MIO-DATA-UNFORMATTED-v1";
+const DATA_MARKER_OFFSET: usize = 1024;
 
 pub struct Image<R> {
     pub source: R,
@@ -164,7 +167,7 @@ pub fn write_partitions<I: Read, D: Write + Seek>(
                 &mut report,
                 cancel,
             ),
-            None => clear(disk, p.to, written_sectors(p), &mut report, cancel),
+            None => prepare(disk, p, &mut report, cancel),
         };
         digests[i] = result.map_err(|fault| match fault {
             Fault::Cancelled => WriteError::Cancelled,
@@ -192,21 +195,22 @@ pub fn read_back<D: Read + Seek>(
     let mut buf = vec![0u8; (CHUNK_SECTORS * SECTOR) as usize];
     for (p, want) in plan.placed.iter().zip(digests) {
         let mut hash = Sha256::new();
-        disk.seek(SeekFrom::Start(p.to * SECTOR))
-            .map_err(|e| format!("reading the stick back failed: {e}"))?;
-        let mut left = written_sectors(p);
-        while left > 0 {
-            if cancel.load(Ordering::Relaxed) {
-                return Err(WriteError::Cancelled.to_string());
-            }
-            let n = left.min(CHUNK_SECTORS);
-            let chunk = &mut buf[..(n * SECTOR) as usize];
-            disk.read_exact(chunk)
+        for (start, mut left) in written_regions(p) {
+            disk.seek(SeekFrom::Start(start * SECTOR))
                 .map_err(|e| format!("reading the stick back failed: {e}"))?;
-            hash.update(&*chunk);
-            left -= n;
-            done += n;
-            progress(done, total);
+            while left > 0 {
+                if cancel.load(Ordering::Relaxed) {
+                    return Err(WriteError::Cancelled.to_string());
+                }
+                let n = left.min(CHUNK_SECTORS);
+                let chunk = &mut buf[..(n * SECTOR) as usize];
+                disk.read_exact(chunk)
+                    .map_err(|e| format!("reading the stick back failed: {e}"))?;
+                hash.update(&*chunk);
+                left -= n;
+                done += n;
+                progress(done, total);
+            }
         }
         if hash.finalize()[..] != want[..] {
             return Err(format!(
@@ -240,11 +244,23 @@ pub fn disarm<D: Write + Seek>(disk: &mut D, plan: &Plan) -> Result<(), String> 
 }
 
 fn written_sectors(p: &Placed) -> u64 {
-    if p.from.is_some() || p.name == "data" {
+    written_regions(p).map(|(_, sectors)| sectors).sum()
+}
+
+fn written_regions(p: &Placed) -> impl Iterator<Item = (u64, u64)> {
+    let head = if p.from.is_some() {
         p.sectors
     } else {
         p.sectors.min(gpt::CLEAR_SECTORS)
-    }
+    };
+    let tail = if p.from.is_none() && p.name == "data" {
+        (p.sectors - head).min(gpt::CLEAR_SECTORS)
+    } else {
+        0
+    };
+    [(p.to, head), (p.to + p.sectors - tail, tail)]
+        .into_iter()
+        .filter(|&(_, sectors)| sectors > 0)
 }
 
 pub fn write_table<D: Write + Seek>(disk: &mut D, writes: &[(u64, Vec<u8>)]) -> Result<(), String> {
@@ -262,11 +278,17 @@ pub fn verify<I: Read + Seek, D: Read + Seek>(
     writes: &[(u64, Vec<u8>)],
 ) -> Result<(), String> {
     for p in &plan.placed {
-        let same = match p.from {
-            Some(from) => matches_image(image, from, disk, p.to, p.sectors),
-            None => is_clear(disk, p.to, written_sectors(p)),
-        }
-        .map_err(|e| format!("reading the stick back failed: {e}"))?;
+        let same = if let Some(from) = p.from {
+            matches_image(image, from, disk, p.to, p.sectors)
+                .map_err(|e| format!("reading the stick back failed: {e}"))?
+        } else {
+            let mut same = true;
+            for (start, sectors) in written_regions(p) {
+                same &=
+                    gpt::read_sectors(disk, start, sectors)? == prepared_bytes(p, start, sectors);
+            }
+            same
+        };
         if !same {
             return Err(format!(
                 "{} on the stick does not match the image; run the command again",
@@ -318,46 +340,37 @@ impl<I: Read> Stream<'_, I> {
     }
 }
 
-fn clear<D: Write + Seek>(
+fn prepared_bytes(p: &Placed, start: u64, sectors: u64) -> Vec<u8> {
+    let mut bytes = vec![0; (sectors * SECTOR) as usize];
+    if p.name == "data"
+        && start == p.to
+        && let Some(marker) =
+            bytes.get_mut(DATA_MARKER_OFFSET..DATA_MARKER_OFFSET + DATA_MARKER.len())
+    {
+        marker.copy_from_slice(DATA_MARKER);
+    }
+    bytes
+}
+
+fn prepare<D: Write + Seek>(
     dst: &mut D,
-    to: u64,
-    sectors: u64,
+    p: &Placed,
     report: &mut impl FnMut(u64),
     cancel: &AtomicBool,
 ) -> Result<Digest, Fault> {
-    let zeros = vec![0u8; (CHUNK_SECTORS * SECTOR) as usize];
     let mut hash = Sha256::new();
-    dst.seek(SeekFrom::Start(to * SECTOR))
-        .map_err(Fault::Disk)?;
     let mut done = 0;
-    while done < sectors {
+    for (start, sectors) in written_regions(p) {
         if cancel.load(Ordering::Relaxed) {
             return Err(Fault::Cancelled);
         }
-        let n = (sectors - done).min(CHUNK_SECTORS);
-        let chunk = &zeros[..(n * SECTOR) as usize];
-        dst.write_all(chunk).map_err(Fault::Disk)?;
-        hash.update(chunk);
-        done += n;
+        let bytes = prepared_bytes(p, start, sectors);
+        gpt::write_sectors(dst, start, &bytes).map_err(Fault::Disk)?;
+        hash.update(&bytes);
+        done += sectors;
         report(done);
     }
     Ok(hash.finalize().into())
-}
-
-fn is_clear<D: Read + Seek>(disk: &mut D, to: u64, sectors: u64) -> io::Result<bool> {
-    disk.seek(SeekFrom::Start(to * SECTOR))?;
-    let mut buf = vec![0u8; (CHUNK_SECTORS * SECTOR) as usize];
-    let mut left = sectors;
-    while left > 0 {
-        let n = left.min(CHUNK_SECTORS);
-        let chunk = &mut buf[..(n * SECTOR) as usize];
-        disk.read_exact(chunk)?;
-        if chunk.iter().any(|&b| b != 0) {
-            return Ok(false);
-        }
-        left -= n;
-    }
-    Ok(true)
 }
 
 fn transfer<I: Read, D: Write + Seek>(

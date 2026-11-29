@@ -5,6 +5,7 @@ use mio_flash::gpt::{self, SECTOR, Table};
 use mio_flash::shrink::{self, Target};
 use mio_flash::usb::{self, Stick};
 
+#[cfg(any(test, feature = "testing"))]
 const FILE_PREFIX: &str = "file:";
 const GENERIC_NAMES: [&str; 3] = [
     "Basic data partition",
@@ -76,18 +77,25 @@ pub fn display_name(part: &Part) -> String {
     }
 }
 
+#[cfg(any(test, feature = "testing"))]
 pub fn test_files() -> Vec<PathBuf> {
     std::env::var_os("MIO_FLASHER_TARGET_FILE")
         .map(|v| std::env::split_paths(&v).collect())
         .unwrap_or_default()
 }
 
+#[cfg(not(any(test, feature = "testing")))]
+pub fn test_files() -> Vec<PathBuf> {
+    Vec::new()
+}
+
 pub fn scan() -> Result<Vec<StickInfo>, String> {
+    #[allow(unused_mut)]
     let mut found: Vec<StickInfo> = usb::candidates()
         .unwrap_or_default()
         .into_iter()
         .filter_map(|c| {
-            let mut stick = usb::open(&c.id).ok()?;
+            let mut stick = usb::open_ro(&c.id).ok()?;
             stick.check_identity(&c.identity, c.sectors).ok()?;
             let (layout, shrink) = describe(&mut stick.file, stick.sectors);
             Some(StickInfo {
@@ -100,6 +108,7 @@ pub fn scan() -> Result<Vec<StickInfo>, String> {
             })
         })
         .collect();
+    #[cfg(any(test, feature = "testing"))]
     for path in test_files() {
         let mut stick = match prepare_file(&path).and_then(|path| usb::open_file(&path)) {
             Ok(stick) => stick,
@@ -126,10 +135,13 @@ pub fn scan() -> Result<Vec<StickInfo>, String> {
     Ok(found)
 }
 
+#[cfg(any(test, feature = "testing"))]
 static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+#[cfg(any(test, feature = "testing"))]
 const TEST_FILE_BYTES: u64 = 8 << 30;
 
+#[cfg(any(test, feature = "testing"))]
 fn prepare_file(path: &std::path::Path) -> Result<PathBuf, String> {
     let file = std::fs::OpenOptions::new()
         .read(true)
@@ -150,17 +162,19 @@ fn prepare_file(path: &std::path::Path) -> Result<PathBuf, String> {
 }
 
 pub fn open(id: &str) -> Result<Stick, String> {
-    match id.strip_prefix(FILE_PREFIX) {
-        Some(path) => usb::open_file(std::path::Path::new(path)),
-        None => usb::open(id),
+    #[cfg(any(test, feature = "testing"))]
+    if let Some(path) = id.strip_prefix(FILE_PREFIX) {
+        return usb::open_file(std::path::Path::new(path));
     }
+    usb::open(id)
 }
 
 pub fn present(id: &str) -> bool {
-    match id.strip_prefix(FILE_PREFIX) {
-        Some(path) => std::path::Path::new(path).exists(),
-        None => usb::candidates().is_ok_and(|c| c.iter().any(|c| c.id == id)),
+    #[cfg(any(test, feature = "testing"))]
+    if let Some(path) = id.strip_prefix(FILE_PREFIX) {
+        return std::path::Path::new(path).exists();
     }
+    usb::candidates().is_ok_and(|c| c.iter().any(|c| c.id == id))
 }
 
 pub fn describe<D: Read + Seek>(file: &mut D, sectors: u64) -> (Layout, Option<Target>) {

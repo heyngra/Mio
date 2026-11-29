@@ -272,8 +272,12 @@ fn wire(ui: &AppWindow, app: &Shared) {
     ui.on_result_left_clicked(move || {
         let Some(ui) = ui_handle() else { return };
         if ui.get_result_kind() == 0 {
+            let mut app = a.borrow_mut();
+            if let Ok(guid) = mio_flash::random_guid() {
+                app.guid = guid;
+            }
             ui.set_page(1);
-            enter_sources(&ui, &mut a.borrow_mut());
+            enter_sources(&ui, &mut app);
         } else {
             let _ = slint::quit_event_loop();
         }

@@ -323,8 +323,8 @@ def run(kind, image, bundle, cpus):
     if big_size:
         cut = re.search(r"^rc=", out, re.M)
         before, after = spans_from(out[:cut.start()] if cut else ""), spans_from(out[cut.start():] if cut else "")
-        check("root-b grows in place for a bigger system", before.get("root-b") and after.get("root-b")
-              and after["root-b"][0] == before["root-b"][0] and after["root-b"][1] >= big_size > before["root-b"][1],
+        check("root-b grows for a bigger system", before.get("root-b") and after.get("root-b")
+              and after["root-b"][0] >= before["root-b"][0] and after["root-b"][1] >= big_size > before["root-b"][1],
               f"{before} -> {after}, needs {big_size}")
     if kind == "fallback":
         out = vm_shell(image, overlay, 0, cpus, [], append=f"mio.slot=b mio.root=PARTUUID={env.get('b_root')} mio.trial_wait=20",
