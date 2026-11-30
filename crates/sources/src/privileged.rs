@@ -59,9 +59,29 @@ fn a_share_mount(target: &Path) -> bool {
     })
 }
 
+fn cifs_has_option(data: &str, prefix: &str) -> bool {
+    let bytes = data.as_bytes();
+    let mut start = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b',' {
+            if i + 1 < bytes.len() && bytes[i + 1] == b',' {
+                i += 2;
+                continue;
+            }
+            if data[start..i].starts_with(prefix) {
+                return true;
+            }
+            start = i + 1;
+        }
+        i += 1;
+    }
+    data[start..].starts_with(prefix)
+}
+
 fn share_data(fstype: &str, data: &str) -> String {
     match (fstype, mio_util::session::owner()) {
-        ("cifs", Some((uid, gid))) if !data.split(',').any(|o| o.starts_with("uid=")) => {
+        ("cifs", Some((uid, gid))) if !cifs_has_option(data, "uid=") => {
             let sep = if data.is_empty() { "" } else { "," };
             format!("{data}{sep}uid={uid},gid={gid},forceuid,forcegid")
         }

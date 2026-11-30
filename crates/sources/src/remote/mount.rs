@@ -10,8 +10,6 @@ use crate::net::{Failure, Share};
 
 pub const MODE: &str = "share-fs";
 const START_TIMEOUT: Duration = Duration::from_secs(120);
-#[cfg(target_os = "linux")]
-const PARENT_CHECK: Duration = Duration::from_secs(2);
 
 #[derive(Serialize, Deserialize)]
 struct Ask {
@@ -128,15 +126,10 @@ extern "C" fn stop_arrived(_: libc::c_int) {
 #[cfg(target_os = "linux")]
 fn stop_when_orphaned() {
     let parent = unsafe { libc::getppid() };
-    std::thread::spawn(move || {
-        loop {
-            std::thread::sleep(PARENT_CHECK);
-            if unsafe { libc::getppid() } != parent {
-                stop_arrived(libc::SIGTERM);
-                return;
-            }
-        }
-    });
+    unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) };
+    if unsafe { libc::getppid() } != parent {
+        stop_arrived(libc::SIGTERM);
+    }
 }
 
 #[cfg(target_os = "linux")]

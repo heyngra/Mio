@@ -1,7 +1,9 @@
 (() => {
   const H = globalThis.__host
   const g = globalThis
+  delete g.__host
   const def = (name, value) => Object.defineProperty(g, name, { value, writable: true, configurable: true, enumerable: false })
+  const lock = (name, value) => Object.defineProperty(g, name, { value, writable: false, configurable: false, enumerable: false })
 
   def('self', g)
   def('window', g)
@@ -127,7 +129,7 @@
   def('clearInterval', clear)
   def('setImmediate', (fn, ...args) => g.setTimeout(fn, 0, ...args))
   def('clearImmediate', clear)
-  def('__timerFire', id => {
+  lock('__timerFire', id => {
     const t = timers.get(id)
     if (!t) return
     if (t.every === null) timers.delete(id); else H.setTimer(id, t.every)
@@ -365,9 +367,15 @@
     }
     pending.set(id, entry)
     const headers = [...req.headers.entries()]
-    H.fetch(id, url, req.method, JSON.stringify(headers), req._peek())
+    try {
+      H.fetch(id, url, req.method, JSON.stringify(headers), req._peek())
+    } catch (e) {
+      pending.delete(id)
+      if (signal && entry.onabort) signal.removeEventListener('abort', entry.onabort)
+      reject(e)
+    }
   }))
-  def('__fetchDone', (id, ok, meta, buffer) => {
+  lock('__fetchDone', (id, ok, meta, buffer) => {
     const entry = pending.get(id)
     if (!entry) return
     pending.delete(id)
@@ -445,7 +453,7 @@
     const parsed = JSON.parse(H.anitomy(JSON.stringify(many ? input.map(String) : [String(input)])))
     return many ? parsed : parsed[0]
   }
-  def('__anitomyscript', anitomy)
+  lock('__anitomyscript', anitomy)
 
   let source = null
   let loading = null
@@ -461,12 +469,12 @@
     source = candidate
     return ''
   }
-  def('__init', (entry, settingsJson) => {
+  lock('__init', (entry, settingsJson) => {
     loading = load(entry, settingsJson)
     return loading
   })
-  def('__setSettings', settingsJson => { if (source) source.settings = JSON.parse(settingsJson) })
-  def('__call', async (method, queryJson) => {
+  lock('__setSettings', settingsJson => { if (source) source.settings = JSON.parse(settingsJson) })
+  lock('__call', async (method, queryJson) => {
     if (!source && loading) await loading.catch(() => {})
     if (!source) throw new Error('the source is not loaded')
     if (method === 'validate') {
@@ -478,7 +486,7 @@
     const result = await source[method](JSON.parse(queryJson))
     return JSON.stringify(result === undefined ? [] : result)
   })
-  def('__run', (callId, fn, a, b) => {
+  lock('__run', (callId, fn, a, b) => {
     const finish = (ok, text) => H.done(callId, ok, text)
     const message = e => (e && e.message ? String(e.message) : String(e))
     let promise

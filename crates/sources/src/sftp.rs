@@ -165,12 +165,13 @@ pub fn sshfs_args(share: &Share, files: &Files) -> Vec<String> {
     vec![
         "-p".into(),
         share.port.to_string(),
-        remote(share),
-        files.mount.display().to_string(),
         "-o".into(),
         options.join(","),
         "-o".into(),
         format!("ssh_command=ssh -E {}", files.log.display()),
+        "--".into(),
+        remote(share),
+        files.mount.display().to_string(),
     ]
 }
 
@@ -183,14 +184,35 @@ pub struct Output {
 
 pub trait Runner {
     fn run(&self, program: &str, args: &[String], stdin: Option<&str>) -> io::Result<Output>;
+
+    fn run_with_env(
+        &self,
+        program: &str,
+        args: &[String],
+        stdin: Option<&str>,
+        _env: &[(&str, &str)],
+    ) -> io::Result<Output> {
+        self.run(program, args, stdin)
+    }
 }
 
 pub struct System;
 
 impl Runner for System {
     fn run(&self, program: &str, args: &[String], stdin: Option<&str>) -> io::Result<Output> {
+        self.run_with_env(program, args, stdin, &[])
+    }
+
+    fn run_with_env(
+        &self,
+        program: &str,
+        args: &[String],
+        stdin: Option<&str>,
+        env: &[(&str, &str)],
+    ) -> io::Result<Output> {
         let mut child = Command::new(program)
             .args(args)
+            .envs(env.iter().copied())
             .stdin(if stdin.is_some() {
                 Stdio::piped()
             } else {
@@ -274,6 +296,7 @@ impl<R: Runner> Sftp<R> {
                 kind,
                 "-p",
                 &port.to_string(),
+                "--",
                 host,
             ]);
             let output = self
@@ -346,14 +369,22 @@ impl<R: Runner> Sftp<R> {
         if passphrase.is_empty() {
             return Err(Failure::NeedsPassphrase);
         }
-        let changed = self
-            .runner
-            .run(
-                "ssh-keygen",
-                &args(["-p", "-P", passphrase, "-N", "", "-f", &file]),
-                None,
-            )
-            .map_err(|_| Failure::Unknown)?;
+        let askpass = path.with_extension("askpass");
+        write_askpass(&askpass).map_err(|_| Failure::Unknown)?;
+        let askpass_str = askpass.display().to_string();
+        let changed = self.runner.run_with_env(
+            "ssh-keygen",
+            &args(["-p", "-N", "", "-f", &file]),
+            None,
+            &[
+                ("SSH_ASKPASS", &askpass_str),
+                ("SSH_ASKPASS_REQUIRE", "force"),
+                ("DISPLAY", ":0"),
+                ("MIO_SSH_PASSPHRASE", passphrase),
+            ],
+        );
+        let _ = fs::remove_file(&askpass);
+        let changed = changed.map_err(|_| Failure::Unknown)?;
         if !changed.ok {
             return Err(Failure::WrongPassphrase);
         }
@@ -384,7 +415,18 @@ impl<R: Runner> Sftp<R> {
         let _ = fs::remove_dir(&files.mount);
         let _ = fs::remove_file(&files.key);
         let _ = fs::remove_file(&files.known);
+        let _ = fs::remove_file(&files.log);
     }
+}
+
+fn write_askpass(path: &Path) -> io::Result<()> {
+    let _ = fs::remove_file(path);
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o700);
+    let mut file = options.open(path)?;
+    file.write_all(b"#!/bin/sh\nprintf '%s\\n' \"$MIO_SSH_PASSPHRASE\"\n")
 }
 
 fn args<const N: usize>(items: [&str; N]) -> Vec<String> {
@@ -599,16 +641,8 @@ mod tests {
         let files = Files::new(&s.id, Path::new("/run/mio/net"), Path::new("/run/mio/sftp"));
         let args = sshfs_args(&s, &files);
         let mount = files.mount.display().to_string();
-        assert_eq!(
-            &args[..4],
-            [
-                "-p",
-                "2222",
-                "heyn@nas.local:/home/heyn/anime",
-                mount.as_str()
-            ]
-        );
-        let options = &args[5];
+        assert_eq!(&args[..2], ["-p", "2222"]);
+        let options = &args[3];
         for want in [
             "ro",
             "reconnect",
@@ -622,15 +656,19 @@ mod tests {
             assert!(options.split(',').any(|o| o == want), "{want} in {options}");
         }
         assert_eq!(
-            args[7],
+            args[5],
             format!("ssh_command=ssh -E {}", files.log.display())
+        );
+        assert_eq!(
+            &args[6..],
+            ["--", "heyn@nas.local:/home/heyn/anime", mount.as_str()]
         );
 
         let keyed = share(Auth::Key {
             name: "id_ed25519".into(),
             pem: "KEY".into(),
         });
-        let options = sshfs_args(&keyed, &files)[5].clone();
+        let options = sshfs_args(&keyed, &files)[3].clone();
         assert!(options.contains(&format!("IdentityFile={}", files.key.display())));
         assert!(options.contains("BatchMode=yes"));
         assert!(!options.contains("password_stdin"));

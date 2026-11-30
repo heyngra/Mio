@@ -32,7 +32,7 @@ pub struct Response {
 const TIMEOUTS: Timeouts = Timeouts::new(5, 8, 15);
 
 static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
-static TUNNEL: OnceLock<ureq::Agent> = OnceLock::new();
+static TUNNEL: Mutex<Option<(&'static str, ureq::Agent)>> = Mutex::new(None);
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Reach {
@@ -139,16 +139,26 @@ impl Http {
         Self { agent, timeout }
     }
 
-    fn agent(&self) -> Result<&ureq::Agent> {
+    fn agent(&self) -> Result<ureq::Agent> {
         match tunnel::via() {
-            Via::Direct => Ok(&self.agent),
-            Via::Tunnel(iface) => Ok(TUNNEL.get_or_init(|| tunnel::agent(TIMEOUTS, iface))),
+            Via::Direct => Ok(self.agent.clone()),
+            Via::Tunnel(iface) => {
+                let mut slot = TUNNEL.lock().unwrap_or_else(PoisonError::into_inner);
+                if let Some((prev, agent)) = slot.as_ref()
+                    && *prev == iface
+                {
+                    return Ok(agent.clone());
+                }
+                let agent = tunnel::agent(TIMEOUTS, iface);
+                *slot = Some((iface, agent.clone()));
+                Ok(agent)
+            }
             Via::Blocked => Err(unreachable(anyhow!("VPN not connected"))),
         }
     }
 
     pub fn send(&self, request: Request) -> Result<Response> {
-        let agent = self.agent()?.clone();
+        let agent = self.agent()?;
         self.run(&agent, request, |_| {})
     }
 

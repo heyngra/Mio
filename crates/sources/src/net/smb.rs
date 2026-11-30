@@ -33,7 +33,7 @@ pub fn options(share: &Share, ip: IpAddr) -> String {
     let (name, prefix) = split(&share.folder);
     let mut options = vec![
         format!("ip={ip}"),
-        format!("unc=\\\\{}\\{name}", share.host),
+        format!("unc=\\\\{}\\{}", escape(&share.host), escape(&name)),
         format!("port={}", share.port),
     ];
     if !prefix.is_empty() {
