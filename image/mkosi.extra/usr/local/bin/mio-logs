@@ -21,7 +21,15 @@ if [ "$1" = "-" ]; then
 	exit 0
 fi
 
-esp=$(readlink -f /dev/disk/by-partlabel/ESP 2>/dev/null)
+root=
+if read -r name seq </run/mio/root 2>/dev/null && [ -n "$seq" ] \
+	&& grep -qx "DISKSEQ=$seq" "/sys/class/block/$name/uevent" 2>/dev/null; then
+	root="/dev/$name"
+fi
+[ -b "$root" ] || exit 0
+disk="/dev/$(lsblk -no pkname "$root" 2>/dev/null | head -n1)"
+[ -b "$disk" ] || exit 0
+esp=$(lsblk -rnpo NAME,PARTLABEL "$disk" 2>/dev/null | awk '$2 == "ESP" { print $1; exit }')
 [ -b "$esp" ] || exit 0
 mnt=/run/mio/esp
 mkdir -p "$mnt"

@@ -105,6 +105,7 @@ i-slint-core = { path = "vendor/i-slint-core" }
 [profile.release]
 lto = "thin"
 codegen-units = 1
+panic = "abort"
 
 [profile.dev]
 debug = "line-tables-only"
