@@ -162,9 +162,13 @@ mio_meminfo_kb()
 
 mio_squashfs_size()
 {
+	magic=$(dd if="$1" bs=1 count=4 2>/dev/null)
+	[ "$magic" = hsqs ] || return 1
 	set -- $(dd if="$1" bs=1 skip=40 count=8 2>/dev/null | od -An -v -tu1)
 	[ $# -eq 8 ] || return 1
-	echo $(($1 + ($2 << 8) + ($3 << 16) + ($4 << 24) + ($5 << 32) + ($6 << 40)))
+	size=$(($1 + ($2 << 8) + ($3 << 16) + ($4 << 24) + ($5 << 32) + ($6 << 40)))
+	[ "$size" -gt 0 ] || return 1
+	echo "$size"
 }
 
 mio_diagnose()
@@ -299,16 +303,17 @@ mountroot()
 		modprobe "$m" 2>/dev/null
 	done
 
-	dev="${rootdev:-/dev/disk/by-partlabel/root-$slot}"
+	want_dev="${rootdev:-/dev/disk/by-partlabel/root-$slot}"
+	dev="$want_dev"
 	mio_say "waiting for $dev"
 	mio_message find
-	mio_wait_stick "$dev" 8 || mio_fatal missing "mio: root partition $dev did not appear. Is the USB stick plugged in?"
+	mio_wait_stick "$want_dev" 8 || mio_fatal missing "mio: root partition $want_dev did not appear. Is the USB stick plugged in?"
 	mio_message find
 	udevadm settle --timeout=3 2>/dev/null
 	if mio_twins "${rootdev:+${rootdev##*/}}"; then
-		mio_fatal twin "mio: more than one disk has the partition $dev. Unplug the other Mio stick."
+		mio_fatal twin "mio: more than one disk has the partition $want_dev. Unplug the other Mio stick."
 	fi
-	dev=$(readlink -f "$dev")
+	dev=$(readlink -f "$want_dev")
 
 	work=/run/mio
 	mkdir -p "$work"
@@ -354,7 +359,10 @@ mountroot()
 			magic=
 			if [ ! -b "$dev" ]; then
 				mio_say "the stick is gone, waiting for it"
-				mio_wait_stick "$dev" 0 || mio_fatal missing "mio: the USB stick was removed during the copy"
+				mio_wait_stick "$want_dev" 0 || mio_fatal missing "mio: the USB stick was removed during the copy"
+				udevadm settle --timeout=3 2>/dev/null
+				dev=$(readlink -f "$want_dev")
+				echo "${dev##*/} $(sed -n 's/^DISKSEQ=//p' "/sys/class/block/${dev##*/}/uevent")" >"$work/root"
 				mio_message copy
 				continue
 			fi

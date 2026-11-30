@@ -17,6 +17,7 @@ DISABLE=(
 )
 
 EXTRA_CONFIG="--disable-static --disable-encoders --enable-encoder=png,mjpeg,libwebp,libwebp_anim \
+--disable-muxers --enable-muxer=image2,null \
 --disable-indevs --enable-indev=lavfi --disable-outdevs \
 --disable-libxcb --disable-ffnvcodec --disable-cuda-llvm"
 

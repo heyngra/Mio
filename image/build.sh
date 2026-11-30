@@ -62,6 +62,9 @@ build_app() {
     if [ -z "$bin" ]; then
         local target="${MIO_TARGET_DIR:-$WORK/target}"
         PATH="$HOME/.cargo/bin:$PATH" CARGO_TARGET_DIR="$target" \
+            CARGO_PROFILE_RELEASE_STRIP=symbols \
+            CARGO_PROFILE_RELEASE_PACKAGE_MIO_UI_VIEW_OPT_LEVEL=s \
+            CARGO_PROFILE_RELEASE_PACKAGE_MIO_UI_VIEW_CODEGEN_UNITS=1 \
             python3 "$HERE/cargo-build.py" --release --locked --manifest-path "$REPO/Cargo.toml" -p mio-os -p mio-devd -p mio-update
         bin="$target/release/mio"
     fi
@@ -163,7 +166,9 @@ INITRD="$ROOT/boot/initrd.img-${KERNEL##*/vmlinuz-}"
 rm -f "$WORK/root.sfs"
 mksquashfs "$ROOT" "$WORK/root.sfs" -comp zstd -Xcompression-level "$SFS_LEVEL" -b 1M -noappend -no-progress \
     -wildcards -e 'boot/*' 'var/cache/*' 'var/lib/apt/lists/*' 'usr/lib/modules/*/vmlinuz' 'var/lib/dpkg' \
-    'usr/bin/dpkg*' 'usr/bin/perl*' 'usr/lib/x86_64-linux-gnu/perl-base' >/dev/null
+    'usr/bin/dpkg*' 'usr/bin/perl*' 'usr/lib/x86_64-linux-gnu/perl-base' \
+    'usr/bin/busybox' 'usr/bin/zstd*' 'usr/bin/unzstd' 'usr/share/initramfs-tools' 'etc/initramfs-tools' \
+    'usr/sbin/mkinitramfs' 'usr/sbin/update-initramfs' 'usr/lib/klibc' >/dev/null
 SFS_BYTES=$(stat -c %s "$WORK/root.sfs")
 SFS_USED=$(od -An -v -tu8 -j 40 -N 8 "$WORK/root.sfs" | tr -d ' ')
 SFS_COPY_MIB=$(( (SFS_USED + MIB - 1) / MIB ))

@@ -11,3 +11,6 @@ RestartSec=1
 KillMode=process
 StandardOutput=journal
 StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

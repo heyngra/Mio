@@ -2,6 +2,7 @@
 set -eu
 
 CAGE_TAG="${CAGE_TAG:-v0.2.0}"
+CAGE_COMMIT="e128a9f2511644529fa47701a7147d65d9920488"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DESTDIR="${1:-$HERE/out}"
 WORK="${WORK:-${TMPDIR:-/tmp}/mio-cage-build}"
@@ -10,6 +11,10 @@ rm -rf "$WORK"
 mkdir -p "$WORK"
 git clone --quiet --depth 1 --branch "$CAGE_TAG" https://github.com/cage-kiosk/cage "$WORK/cage"
 cd "$WORK/cage"
+[ "$(git rev-parse HEAD)" = "$CAGE_COMMIT" ] || {
+    echo "cage tag $CAGE_TAG did not resolve to $CAGE_COMMIT" >&2
+    exit 1
+}
 
 for p in "$HERE"/patches/*.patch; do
     echo "applying $(basename "$p")"
