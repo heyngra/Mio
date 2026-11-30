@@ -315,7 +315,17 @@ impl Conn {
     fn fetch(&mut self, command: &str) -> io::Result<String> {
         let data = self.transfer(command)?;
         let mut raw = Vec::new();
-        data.take(LISTING_LIMIT).read_to_end(&mut raw)?;
+        let read = data.take(LISTING_LIMIT + 1).read_to_end(&mut raw);
+        if let Err(e) = read {
+            // Control channel still has an unread 226/426 reply; do not reuse this connection.
+            return Err(io::Error::new(io::ErrorKind::InvalidData, e));
+        }
+        if raw.len() as u64 > LISTING_LIMIT {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "directory listing too large",
+            ));
+        }
         self.finish()?;
         Ok(String::from_utf8_lossy(&raw).into_owned())
     }

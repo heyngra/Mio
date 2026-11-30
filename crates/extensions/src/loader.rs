@@ -239,10 +239,6 @@ pub fn module_candidates(spec: &str, hosts: &Hosts) -> Vec<String> {
     candidates(spec, true, hosts)
 }
 
-fn fetch_first(http: &Http, urls: &[String]) -> Result<(String, String)> {
-    fetch_first_with(urls, |url| http.get_text(url))
-}
-
 fn fetch_first_with(
     urls: &[String],
     get: impl Fn(&str) -> Result<Option<String>>,
@@ -294,6 +290,7 @@ struct Collection {
     active: Vec<String>,
     complete: Vec<String>,
     fetched: HashMap<String, String>,
+    local: Vec<String>,
     indexes: usize,
     bytes: usize,
 }
@@ -339,8 +336,17 @@ impl Loader {
     }
 
     fn sources_with(&self, spec: &str, cached: Mode) -> Result<Vec<SourceConfig>> {
-        let mut collected = Collection::default();
-        self.collect(&normalize_spec(spec), cached, &mut collected)?;
+        let normalized = normalize_spec(spec);
+        let local = index_candidates(&normalized, &self.hosts)
+            .into_iter()
+            .filter_map(|url| url.parse::<ureq::http::Uri>().ok())
+            .filter_map(|uri| guard::host_of(&uri))
+            .collect();
+        let mut collected = Collection {
+            local,
+            ..Collection::default()
+        };
+        self.collect(&normalized, cached, &mut collected)?;
         for spec in &collected.complete {
             if let Some(body) = collected.fetched.remove(spec) {
                 self.save_blob(&Self::index_name(spec), &body);
@@ -418,7 +424,9 @@ impl Loader {
         if let Some(body) = collected.fetched.get(spec) {
             return parse_index(body);
         }
-        match fetch_first(&self.http, &index_candidates(spec, &self.hosts)) {
+        match fetch_first_with(&index_candidates(spec, &self.hosts), |url| {
+            self.http.get_public_text(url, &collected.local)
+        }) {
             Ok((_, body)) => {
                 let index = parse(&body, &mut collected.bytes)?;
                 collected.fetched.insert(spec.to_owned(), body);

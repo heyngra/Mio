@@ -1135,8 +1135,19 @@ impl Extensions {
                     self.shared.options.runtime.query_timeout,
                     Box::new(move |result| {
                         if let Ok(text) = &result {
+                            const MAX_CACHE: usize = 64;
                             let cache = &mut this.shared.state.lock().unwrap().cache;
                             cache.retain(|_, (at, _)| at.elapsed() <= CACHE_TTL);
+                            while cache.len() >= MAX_CACHE {
+                                let Some(oldest) = cache
+                                    .iter()
+                                    .min_by_key(|(_, (at, _))| *at)
+                                    .map(|(k, _)| k.clone())
+                                else {
+                                    break;
+                                };
+                                cache.remove(&oldest);
+                            }
                             cache.insert(key, (Instant::now(), text.clone()));
                         }
                         finish(source, method_name, result);
