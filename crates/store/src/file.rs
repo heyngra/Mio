@@ -347,8 +347,15 @@ impl Shared {
     }
 
     fn request_blob(&self, name: &str, bytes: &[u8]) {
+        const MAX_QUEUED_BLOB_BYTES: usize = 32 << 20;
         let mut queue = self.queue();
-        if !self.attached.load(Ordering::Acquire) {
+        if !self.attached.load(Ordering::Acquire) || self.full.load(Ordering::Acquire) {
+            return;
+        }
+        let queued: usize = queue.blobs.values().map(Vec::len).sum();
+        if queued.saturating_add(bytes.len()) > MAX_QUEUED_BLOB_BYTES
+            && !queue.blobs.contains_key(name)
+        {
             return;
         }
         queue.requested += 1;
@@ -430,7 +437,10 @@ impl Shared {
             let inflight = queue.inflight.take();
             if !saved {
                 queue.snapshot_dirty |= dirty;
-                if let Some(blobs) = inflight {
+                if self.attached.load(Ordering::Acquire)
+                    && !self.full.load(Ordering::Acquire)
+                    && let Some(blobs) = inflight
+                {
                     for (name, bytes) in Arc::unwrap_or_clone(blobs) {
                         queue.blobs.entry(name).or_insert(bytes);
                     }
@@ -532,10 +542,11 @@ impl Shared {
     }
 
     fn detach(&self) {
-        if self.attached.swap(false, Ordering::AcqRel)
-            && let Some(hook) = self.hook().as_ref()
-        {
-            hook();
+        if self.attached.swap(false, Ordering::AcqRel) {
+            self.queue().blobs.clear();
+            if let Some(hook) = self.hook().as_ref() {
+                hook();
+            }
         }
     }
 }
@@ -916,7 +927,8 @@ impl Store for FileStore {
 
     fn set_blob(&self, name: &str, bytes: &[u8]) -> Result<()> {
         check_blob_name(name)?;
-        if !self.shared.attached.load(Ordering::Acquire) {
+        if !self.shared.attached.load(Ordering::Acquire) || self.shared.full.load(Ordering::Acquire)
+        {
             return Ok(());
         }
         self.shared.request_blob(name, bytes);

@@ -71,7 +71,11 @@ fn parse(bytes: &[u8]) -> Result<Vec<SkipTime>> {
 }
 
 pub fn skip_times(mal: i64, episode: u32, length: f64) -> Result<Vec<SkipTime>> {
-    let mut http = Http::new(mio_http::agent(Timeouts::new(3, 3, 8)));
+    static AGENT: std::sync::OnceLock<mio_http::ureq::Agent> = std::sync::OnceLock::new();
+    let agent = AGENT
+        .get_or_init(|| mio_http::agent(Timeouts::new(3, 3, 8)))
+        .clone();
+    let mut http = Http::new(agent);
     match http.get(&url(mal, episode, length), MAX_ANSWER)? {
         Some(bytes) => parse(&bytes),
         None => Ok(Vec::new()),

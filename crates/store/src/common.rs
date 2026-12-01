@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Sender, channel};
+use std::sync::mpsc::{Sender, SyncSender, channel, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
@@ -92,7 +92,7 @@ enum Job {
 #[derive(Clone)]
 pub struct CommonCache {
     inner: Arc<Inner>,
-    jobs: Arc<Mutex<Option<Sender<Job>>>>,
+    jobs: Arc<Mutex<Option<SyncSender<Job>>>>,
 }
 
 impl CommonCache {
@@ -112,12 +112,13 @@ impl CommonCache {
         }
     }
 
-    fn sender(&self) -> Option<Sender<Job>> {
+    fn sender(&self) -> Option<SyncSender<Job>> {
+        const QUEUE_CAP: usize = 128;
         let mut jobs = self.jobs.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(tx) = jobs.as_ref() {
             return Some(tx.clone());
         }
-        let (tx, rx) = channel::<Job>();
+        let (tx, rx) = sync_channel::<Job>(QUEUE_CAP);
         let inner = self.inner.clone();
         std::thread::Builder::new()
             .name("store-common".into())
@@ -150,7 +151,7 @@ impl CommonCache {
 
     pub fn put(&self, kind: &str, query: &str, bytes: &[u8]) {
         if let Some(tx) = self.sender() {
-            let _ = tx.send(Job::Put(kind.into(), query.into(), bytes.to_vec()));
+            let _ = tx.try_send(Job::Put(kind.into(), query.into(), bytes.to_vec()));
         }
     }
 
@@ -169,6 +170,9 @@ impl CommonCache {
         let mut files = Vec::new();
         let mut total = 0;
         for entry in entries.flatten() {
+            if entry.file_name().to_string_lossy().ends_with(".tmp") {
+                continue;
+            }
             let Ok(meta) = entry.metadata() else { continue };
             if meta.is_file() {
                 total += meta.len();

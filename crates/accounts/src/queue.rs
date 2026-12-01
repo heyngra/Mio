@@ -96,6 +96,7 @@ impl Queue {
     }
 
     pub fn push(&mut self, job: Job) {
+        const MAX_JOBS: usize = 512;
         let same = |j: &Job| j.provider == job.provider && j.media == job.media;
         match &job.kind {
             Kind::Watched { episode, .. } => {
@@ -116,7 +117,13 @@ impl Queue {
                     ))
             }),
             Kind::Favourite { .. } => self.jobs.retain(|j| !(same(j) && j.kind == job.kind)),
-            Kind::Edit { .. } | Kind::Revert { .. } => {}
+            Kind::Edit { .. } => self
+                .jobs
+                .retain(|j| !(same(j) && matches!(j.kind, Kind::Edit { .. }))),
+            Kind::Revert { .. } => {}
+        }
+        if self.jobs.len() >= MAX_JOBS {
+            self.jobs.remove(0);
         }
         self.jobs.push(job);
     }

@@ -112,6 +112,15 @@ static DECODE: Permits = Permits {
     freed: Condvar::new(),
 };
 
+struct DecodePermit;
+
+impl Drop for DecodePermit {
+    fn drop(&mut self) {
+        *DECODE.free.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+        DECODE.freed.notify_one();
+    }
+}
+
 fn decode_limited(bytes: &[u8], kind: ArtKind) -> anyhow::Result<(Picture, Vec<u8>)> {
     let mut free = DECODE.free.lock().unwrap_or_else(|e| e.into_inner());
     while *free == 0 {
@@ -119,10 +128,8 @@ fn decode_limited(bytes: &[u8], kind: ArtKind) -> anyhow::Result<(Picture, Vec<u
     }
     *free -= 1;
     drop(free);
-    let decoded = art::decode(bytes, kind);
-    *DECODE.free.lock().unwrap_or_else(|e| e.into_inner()) += 1;
-    DECODE.freed.notify_one();
-    decoded
+    let _permit = DecodePermit;
+    art::decode(bytes, kind)
 }
 
 pub(crate) fn art_worker(
