@@ -638,6 +638,7 @@ impl Daemon {
             added: now_secs(),
         };
         self.state.lock().unwrap().paired.push(pairing.clone());
+        let _ = fs::remove_file(&self.config.code_file);
         self.save(None);
         self.send_app(&ToApp::AddPairing { pairing });
         respond_json(

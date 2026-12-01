@@ -112,8 +112,17 @@ pub fn watch_sleep(
     let spawned = std::thread::Builder::new()
         .name("mio-sleep".into())
         .spawn(move || {
-            if let Err(e) = sleeps(&on_sleep, &on_resume) {
-                eprintln!("mio: cannot watch for sleep: {e}");
+            let mut backoff = std::time::Duration::from_secs(1);
+            loop {
+                let started = std::time::Instant::now();
+                if let Err(e) = sleeps(&on_sleep, &on_resume) {
+                    eprintln!("mio: cannot watch for sleep: {e}");
+                }
+                if started.elapsed() > std::time::Duration::from_secs(30) {
+                    backoff = std::time::Duration::from_secs(1);
+                }
+                std::thread::sleep(backoff);
+                backoff = (backoff * 2).min(std::time::Duration::from_secs(30));
             }
         });
     if let Err(e) = spawned {

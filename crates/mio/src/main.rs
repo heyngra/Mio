@@ -158,6 +158,14 @@ fn catch_stop_signals() {
     if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
         return;
     }
+    // Only the write end is non-blocking (used inside the signal handler);
+    // the read end must stay blocking so flush_on_stop() waits for a signal.
+    unsafe {
+        let flags = libc::fcntl(fds[1], libc::F_GETFL);
+        if flags >= 0 {
+            libc::fcntl(fds[1], libc::F_SETFL, flags | libc::O_NONBLOCK);
+        }
+    }
     STOP_PIPE[0].store(fds[0], Ordering::Relaxed);
     STOP_PIPE[1].store(fds[1], Ordering::Relaxed);
     let handler: extern "C" fn(libc::c_int) = stop_arrived;
@@ -224,11 +232,11 @@ fn main() -> ExitCode {
         name_process(c"mio-share");
         return mio_sources::remote::mount::serve();
     }
-    #[cfg(unix)]
-    catch_stop_signals();
     if raw.first().map(String::as_str) == Some("update") {
         return update::run(&raw[1..]);
     }
+    #[cfg(unix)]
+    catch_stop_signals();
     let args = args::parse(raw);
     let (store, data, stick, unbound) = open_store(&args);
     #[cfg(unix)]

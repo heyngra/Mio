@@ -186,12 +186,22 @@ mod evdev {
         })
     }
 
+    const MEDIA_CODES: [u16; 11] = [113, 114, 115, 163, 164, 165, 200, 201, 207, 224, 225];
+
     pub(super) fn open(path: &Path) -> Option<Device> {
-        let file = File::open(path).ok()?;
+        use std::os::unix::fs::OpenOptionsExt;
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(path)
+            .ok()?;
         let name = string(&file, 0x06);
         let [bus, vendor, ..] = id(&file);
         let source = source_of(&name, &string(&file, 0x08), bus);
         let pad = pad(&file, &name, vendor, &source);
+        if pad.is_none() && !MEDIA_CODES.iter().any(|&c| has_bit(&file, EV_KEY, c)) {
+            return None;
+        }
         Some(Device {
             file,
             path: path.to_string_lossy().into_owned(),

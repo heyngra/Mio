@@ -156,10 +156,15 @@ impl Daemon {
             gone
         };
         let mut errors = Vec::new();
-        for f in &gone {
+        let mut failed = Vec::new();
+        for f in gone {
             if let Err(e) = self.shell(&f.undo) {
                 errors.push(format!("{}: {e}", f.kind));
+                failed.push(f);
             }
+        }
+        if !failed.is_empty() {
+            self.state.lock().unwrap().faults.extend(failed);
         }
         self.save_faults();
         errors
@@ -202,7 +207,7 @@ impl Daemon {
     fn add_fault(&self, body: &Value, w: &mut Tls) -> io::Result<()> {
         let kind = body["kind"].as_str().unwrap_or("");
         let arg = body["arg"].as_u64();
-        let secs = body["for"].as_u64().unwrap_or(60).min(MAX_FOR);
+        let secs = body["for"].as_u64().unwrap_or(60).clamp(1, MAX_FOR);
         let stick = self.config.stick_dir.to_string_lossy().into_owned();
         let (apply, undo) = match script(kind, arg, self.addr.port(), &stick) {
             Ok(s) => s,

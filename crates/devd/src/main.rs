@@ -45,8 +45,6 @@ fn boot_step(step: &str) -> std::process::ExitCode {
 
 #[cfg(unix)]
 fn main() -> std::process::ExitCode {
-    use std::time::Duration;
-
     if let Some(step) = std::env::args().nth(1) {
         return boot_step(&step);
     }
@@ -58,9 +56,65 @@ fn main() -> std::process::ExitCode {
         }
     };
     eprintln!("devd: listening on {}", daemon.addr);
+    announce();
+    wait_network_changes();
+    std::process::ExitCode::SUCCESS
+}
+
+#[cfg(target_os = "linux")]
+fn wait_network_changes() {
+    let fd = unsafe {
+        libc::socket(
+            libc::AF_NETLINK,
+            libc::SOCK_RAW | libc::SOCK_CLOEXEC,
+            libc::NETLINK_ROUTE,
+        )
+    };
+    if fd < 0 {
+        loop {
+            std::thread::park();
+        }
+    }
+    let mut addr: libc::sockaddr_nl = unsafe { std::mem::zeroed() };
+    addr.nl_family = libc::AF_NETLINK as libc::sa_family_t;
+    addr.nl_groups =
+        (libc::RTMGRP_LINK | libc::RTMGRP_IPV4_IFADDR | libc::RTMGRP_IPV6_IFADDR) as u32;
+    let bound = unsafe {
+        libc::bind(
+            fd,
+            (&raw const addr).cast(),
+            std::mem::size_of::<libc::sockaddr_nl>() as libc::socklen_t,
+        )
+    };
+    if bound < 0 {
+        unsafe { libc::close(fd) };
+        loop {
+            std::thread::park();
+        }
+    }
+    let mut buf = [0u8; 4096];
     loop {
+        let n = unsafe { libc::recv(fd, buf.as_mut_ptr().cast(), buf.len(), 0) };
+        if n < 0 {
+            let err = std::io::Error::last_os_error();
+            if err.kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            if err.raw_os_error() == Some(libc::ENOBUFS) {
+                announce();
+                continue;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            continue;
+        }
         announce();
-        std::thread::sleep(Duration::from_secs(15));
+    }
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn wait_network_changes() {
+    loop {
+        std::thread::park();
     }
 }
 

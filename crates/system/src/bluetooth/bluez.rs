@@ -369,33 +369,62 @@ fn register_agent(conn: &Connection, cancel: &Cancel) {
     }
 }
 
-fn watch(conn: Connection, on_event: Arc<OnEvent>, latest: Arc<Mutex<Snapshot>>) {
-    let (dirty_tx, dirty_rx): (Sender<()>, Receiver<()>) = channel();
-    {
-        let conn = conn.clone();
-        let on_event = on_event.clone();
-        std::thread::Builder::new()
-            .name("mio-bt-state".into())
-            .spawn(move || publish(conn, dirty_rx, on_event, latest))
-            .ok();
-    }
-    let _ = dirty_tx.send(());
-    let Ok(rule) = MatchRule::builder()
-        .msg_type(MessageType::Signal)
-        .sender(SERVICE)
-        .map(|b| b.build())
-    else {
-        return;
-    };
-    let Ok(iter) = MessageIterator::for_match_rule(rule, &conn, Some(64)) else {
-        return;
-    };
-    for msg in iter {
-        if msg.is_err() {
+fn watch(
+    mut conn: Connection,
+    on_event: Arc<OnEvent>,
+    latest: Arc<Mutex<Snapshot>>,
+    cancel: Cancel,
+) {
+    let mut backoff = Duration::from_secs(1);
+    loop {
+        if cancel.is_cancelled() {
             return;
         }
-        if dirty_tx.send(()).is_err() {
+        let (dirty_tx, dirty_rx): (Sender<()>, Receiver<()>) = channel();
+        let publisher = {
+            let conn = conn.clone();
+            let on_event = on_event.clone();
+            let latest = latest.clone();
+            std::thread::Builder::new()
+                .name("mio-bt-state".into())
+                .spawn(move || publish(conn, dirty_rx, on_event, latest))
+                .ok()
+        };
+        let _ = dirty_tx.send(());
+        let rule = MatchRule::builder()
+            .msg_type(MessageType::Signal)
+            .sender(SERVICE)
+            .ok()
+            .map(|b| b.build());
+        if let Some(rule) = rule
+            && let Ok(iter) = MessageIterator::for_match_rule(rule, &conn, Some(64))
+        {
+            backoff = Duration::from_secs(1);
+            for msg in iter {
+                if cancel.is_cancelled() || msg.is_err() || dirty_tx.send(()).is_err() {
+                    break;
+                }
+            }
+        }
+        drop(dirty_tx);
+        if let Some(handle) = publisher {
+            let _ = handle.join();
+        }
+        if cancel.is_cancelled() {
             return;
+        }
+        if !cancel.sleep(backoff) {
+            return;
+        }
+        backoff = (backoff * 2).min(Duration::from_secs(30));
+        if let Ok(fresh) = Connection::system() {
+            let agent = Agent {
+                on_event: on_event.clone(),
+                latest: latest.clone(),
+            };
+            let _ = fresh.object_server().at(AGENT_PATH, agent);
+            register_agent(&fresh, &cancel);
+            conn = fresh;
         }
     }
 }
@@ -448,7 +477,7 @@ impl Handle {
                 .name("mio-bt".into())
                 .spawn(move || {
                     register_agent(&conn, &cancel);
-                    watch(conn, on_event, latest)
+                    watch(conn, on_event, latest, cancel)
                 })
                 .ok()?;
         }
@@ -482,6 +511,7 @@ impl Handle {
 
     pub fn cancel(&self) {
         self.cancel.cancel();
+        let _ = self.conn.clone().close();
     }
 
     pub fn power(&self, on: bool) {
