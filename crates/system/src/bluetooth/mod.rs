@@ -55,15 +55,9 @@ fn write_keys(root: &std::path::Path, saved: Vec<(String, String)>) -> bool {
         if dir.join("info").exists() {
             continue;
         }
-        if std::fs::create_dir_all(&dir).is_ok() && std::fs::write(dir.join("info"), info).is_ok() {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions(
-                    dir.join("info"),
-                    std::fs::Permissions::from_mode(0o600),
-                );
-            }
+        if std::fs::create_dir_all(&dir).is_ok()
+            && crate::wifi::write_private(&dir.join("info"), info.as_bytes()).is_ok()
+        {
             wrote = true;
         }
     }

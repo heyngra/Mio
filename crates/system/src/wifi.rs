@@ -97,13 +97,7 @@ pub fn write_profile(
     let kind = if passphrase.is_empty() { "open" } else { "psk" };
     let text = profile_text(passphrase, hidden);
     let path = dir.join(profile_file_name(ssid, kind));
-    std::fs::write(&path, text)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
-    }
-    Ok(())
+    write_private(&path, text.as_bytes())
 }
 
 pub fn remove_profile(dir: &Path, ssid: &str) {
@@ -171,7 +165,7 @@ pub fn write_enterprise(
     Ok(())
 }
 
-fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let mut temp_name = std::ffi::OsString::from(".");
     temp_name.push(path.file_name().unwrap_or_default());

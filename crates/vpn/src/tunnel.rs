@@ -30,7 +30,14 @@ impl Runner for System {
             .spawn()
             .with_context(|| format!("{} is missing", cmd.program))?;
         if let (Some(text), Some(mut stdin)) = (&cmd.stdin, child.stdin.take()) {
-            stdin.write_all(text.as_bytes())?;
+            if let Err(e) = stdin.write_all(text.as_bytes())
+                && e.kind() != std::io::ErrorKind::BrokenPipe
+            {
+                drop(stdin);
+                let _ = child.wait_with_output();
+                return Err(e.into());
+            }
+            drop(stdin);
         }
         let out = child.wait_with_output()?;
         if !out.status.success() {
@@ -104,23 +111,24 @@ impl<R: Runner> Tunnel<R> {
 
     pub fn connect(&mut self, conf: &Conf, scope: Scope, kill_switch: bool) -> Result<()> {
         let guarded = scope == Scope::All && kill_switch;
-        if guarded && self.guarded.is_none() {
-            self.runner
-                .run(&plan::kill_switch_cmd(&[]))
-                .context("could not install the VPN kill switch")?;
-            self.guarded = Some(Vec::new());
-        }
-        self.tear_down(guarded);
-        if !guarded {
-            self.guarded = None;
-        }
+        let was_guarded = self.guarded.is_some();
         let endpoints = self.resolve(conf).with_context(|| {
-            if guarded {
+            if guarded && was_guarded {
                 "VPN endpoint unavailable while the kill switch is active; check DNS or use an IP endpoint"
             } else {
                 "VPN endpoint unavailable"
             }
         })?;
+        if guarded && !was_guarded {
+            self.runner
+                .run(&plan::kill_switch_cmd(&endpoints))
+                .context("could not install the VPN kill switch")?;
+            self.guarded = Some(endpoints.clone());
+        }
+        self.tear_down(guarded);
+        if !guarded {
+            self.guarded = None;
+        }
         for cmd in plan::up(conf, &endpoints, scope, kill_switch) {
             if let Err(e) = self.runner.run(&cmd) {
                 self.tear_down(guarded);
@@ -431,9 +439,9 @@ pub(crate) mod tests {
             scope: Scope::All,
             kill_switch: true,
         });
-        assert!(matches!(event, Event::Failed(e) if e.contains("kill switch is active")));
-        assert!(tunnel.runner.log[0].starts_with("nft -f -"));
-        assert!(!tunnel.runner.log.iter().any(|l| l.contains("add")));
+        assert!(matches!(event, Event::Failed(e) if e.contains("VPN endpoint unavailable")));
+        assert!(tunnel.runner.log.is_empty());
+        assert!(tunnel.guarded.is_none());
     }
 
     #[test]

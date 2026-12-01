@@ -93,34 +93,62 @@ fn current(hub: &Hub, generation: u64) -> bool {
 }
 
 fn listen(service: &'static str, generation: u64) {
-    let opened = Connection::system().ok().and_then(|conn| {
-        let rule = MatchRule::builder()
-            .msg_type(MessageType::Signal)
-            .sender(service)
-            .ok()?
-            .build();
-        let iter = MessageIterator::for_match_rule(rule, &conn, Some(64)).ok()?;
-        Some((conn, iter))
-    });
-    let iter = opened.and_then(|(conn, iter)| {
-        let mut hubs = hubs().lock().unwrap_or_else(|e| e.into_inner());
-        let hub = hubs.entry(service).or_default();
-        current(hub, generation).then(|| {
-            hub.conn = Some(conn);
-            iter
-        })
-    });
-    if let Some(iter) = iter {
-        for msg in iter {
-            let mut hubs = hubs().lock().unwrap_or_else(|e| e.into_inner());
-            let hub = hubs.entry(service).or_default();
-            if !current(hub, generation) || msg.is_err() {
+    let mut backoff = std::time::Duration::from_secs(1);
+    loop {
+        {
+            let hubs = hubs().lock().unwrap_or_else(|e| e.into_inner());
+            let still_active = hubs
+                .get(service)
+                .is_some_and(|hub| current(hub, generation) && !hub.subscribers.is_empty());
+            if !still_active {
                 break;
             }
-            for (_, s) in &hub.subscribers {
-                let _ = s.send(());
+        }
+        let opened = Connection::system().ok().and_then(|conn| {
+            let rule = MatchRule::builder()
+                .msg_type(MessageType::Signal)
+                .sender(service)
+                .ok()?
+                .build();
+            let iter = MessageIterator::for_match_rule(rule, &conn, Some(64)).ok()?;
+            Some((conn, iter))
+        });
+        let iter = opened.and_then(|(conn, iter)| {
+            let mut hubs = hubs().lock().unwrap_or_else(|e| e.into_inner());
+            let hub = hubs.entry(service).or_default();
+            current(hub, generation).then(|| {
+                hub.conn = Some(conn);
+                iter
+            })
+        });
+        if let Some(iter) = iter {
+            backoff = std::time::Duration::from_secs(1);
+            for msg in iter {
+                let mut hubs = hubs().lock().unwrap_or_else(|e| e.into_inner());
+                let hub = hubs.entry(service).or_default();
+                if !current(hub, generation) || msg.is_err() {
+                    break;
+                }
+                for (_, s) in &hub.subscribers {
+                    let _ = s.send(());
+                }
             }
         }
+        let should_retry = {
+            let mut hubs = hubs().lock().unwrap_or_else(|e| e.into_inner());
+            let hub = hubs.entry(service).or_default();
+            if hub.generation != generation {
+                false
+            } else {
+                hub.conn = None;
+                current(hub, generation) && !hub.subscribers.is_empty()
+            }
+        };
+        if !should_retry {
+            break;
+        }
+        std::thread::sleep(backoff);
+        backoff = (backoff * 2).min(std::time::Duration::from_secs(30));
     }
     let mut hubs = hubs().lock().unwrap_or_else(|e| e.into_inner());
     let hub = hubs.entry(service).or_default();
