@@ -417,7 +417,6 @@ impl Core {
             let factory = RamStorageFactory::new();
             let options = AddTorrentOptions {
                 storage_factory: Some(factory.boxed_factory()),
-                only_files_regex: Some(r"(?i)\.(mkv|mp4|m4v|webm|avi)$".into()),
                 ..Default::default()
             };
             let add = add();

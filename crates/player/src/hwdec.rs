@@ -89,6 +89,7 @@ fn vaapi_decodes(render: &std::fs::File, profile: i32) -> Option<bool> {
         }
         let (mut major, mut minor) = (0, 0);
         if initialize(display, &mut major, &mut minor) != 0 {
+            terminate(display);
             return None;
         }
         let max = usize::try_from(max_entry_points(display))

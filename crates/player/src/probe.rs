@@ -131,22 +131,22 @@ fn run(shared: &Shared, ready: &dyn Fn(ProbeRequest, MediaInfo)) {
             if shared.quit.load(Ordering::SeqCst) {
                 return;
             }
-            let info = probe(&mpv, &request.path).unwrap_or_default();
+            let info = probe(&mpv, &request.path, &shared.quit).unwrap_or_default();
             ready(request, info);
         }
     }
 }
 
-fn probe(mpv: &Mpv, path: &Path) -> Option<MediaInfo> {
+fn probe(mpv: &Mpv, path: &Path, quit: &AtomicBool) -> Option<MediaInfo> {
     mpv.command_os(&[OsStr::new("loadfile"), path.as_os_str()])
         .ok()?;
-    if !wait_for(mpv, |e| matches!(e, Event::FileLoaded)) {
+    if !wait_for(mpv, quit, |e| matches!(e, Event::FileLoaded)) {
         let _ = mpv.command(&["stop"]);
         return None;
     }
     let info = read(mpv);
     let _ = mpv.command(&["stop"]);
-    wait_for(mpv, |e| matches!(e, Event::EndFile { .. }));
+    wait_for(mpv, quit, |e| matches!(e, Event::EndFile { .. }));
     Some(info)
 }
 

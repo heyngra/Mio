@@ -311,6 +311,7 @@ impl Core {
             }
             Event::FileLoaded => {
                 state.loaded = true;
+                state.ended = false;
                 let waiting: Vec<SubSource> = self.pending_subs.lock().unwrap().drain(..).collect();
                 for sub in &waiting {
                     self.add_sub(sub);
@@ -329,7 +330,8 @@ impl Core {
             }
             Event::EndFile { eof, error } => match error {
                 Some(e) => state.error = Some(e),
-                None => state.ended |= eof,
+                None if state.loaded => state.ended |= eof,
+                None => {}
             },
             Event::Shutdown => return false,
             Event::Property { name, value } => match (name.as_str(), value) {

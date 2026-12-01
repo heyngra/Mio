@@ -197,7 +197,26 @@ async fn handle(mut sock: TcpStream, src: Arc<Source>, token: &str) -> Result<()
     let mut chunk = vec![0u8; 64 * 1024];
     while remaining > 0 {
         let want = remaining.min(chunk.len() as u64) as usize;
-        let n = timeout(WRITE_TIMEOUT, stream.read(&mut chunk[..want])).await??;
+        let read_fut = timeout(WRITE_TIMEOUT, stream.read(&mut chunk[..want]));
+        let n = tokio::select! {
+            res = read_fut => res??,
+            _ = async {
+                let mut probe = [0u8; 1];
+                loop {
+                    if sock.readable().await.is_err() {
+                        break;
+                    }
+                    match sock.try_read(&mut probe) {
+                        Ok(0) => break,
+                        Ok(_) => continue,
+                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
+                        Err(_) => break,
+                    }
+                }
+            } => {
+                return Ok(());
+            }
+        };
         if n == 0 {
             break;
         }

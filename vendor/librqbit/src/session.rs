@@ -182,7 +182,7 @@ fn compute_only_files_regex<ByteBuf: AsRef<[u8]>>(
     let mut only_files = Vec::new();
     for (idx, fd) in torrent.iter_file_details().enumerate() {
         let full_path = fd.filename.to_pathbuf();
-        if filename_re.is_match(full_path.to_str().unwrap()) {
+        if filename_re.is_match(&full_path.to_string_lossy()) {
             only_files.push(idx);
         }
     }
