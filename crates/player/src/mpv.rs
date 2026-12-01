@@ -1,8 +1,7 @@
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::PathBuf;
 use std::ptr;
-use std::sync::atomic::{AtomicPtr, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 
 use anyhow::{Context, Result, bail};
 use libloading::Library;
@@ -154,9 +153,10 @@ pub enum NativeDisplay {
 pub struct Player {
     api: Api,
     handle: Handle,
-    render: AtomicPtr<c_void>,
-    #[allow(clippy::vec_box)]
+    render: RwLock<*mut c_void>,
+    #[allow(clippy::vec_box, dead_code)]
     notifiers: Mutex<Vec<Box<Notify>>>,
+    render_notifier: Mutex<Option<Box<Notify>>>,
     resolver: Mutex<Option<Box<GlResolver>>>,
     _lib: Library,
 }
@@ -217,8 +217,9 @@ impl Player {
         Ok(Self {
             api,
             handle,
-            render: AtomicPtr::new(ptr::null_mut()),
+            render: RwLock::new(ptr::null_mut()),
             notifiers: Mutex::new(Vec::new()),
+            render_notifier: Mutex::new(None),
             resolver: Mutex::new(None),
             _lib: lib,
         })
@@ -418,6 +419,17 @@ impl Player {
             f(unsafe { CStr::from_ptr(name) }) as *mut c_void
         }
 
+        let mut guard = self.render.write().unwrap();
+        if !guard.is_null() {
+            let old = *guard;
+            *guard = ptr::null_mut();
+            unsafe {
+                (self.api.mpv_render_context_set_update_callback)(old, None, ptr::null_mut());
+                (self.api.mpv_render_context_free)(old);
+            }
+            *self.render_notifier.lock().unwrap() = None;
+        }
+
         let resolver = Box::new(get_proc_address);
         let resolver_ctx = &*resolver as *const GlResolver as *mut c_void;
         *self.resolver.lock().unwrap() = Some(resolver);
@@ -461,17 +473,18 @@ impl Player {
             (self.api.mpv_render_context_create)(&mut ctx, self.handle, params.as_mut_ptr())
         };
         self.check(rc, "mpv_render_context_create")?;
-        self.render.store(ctx, Ordering::Release);
 
         let boxed: Box<Notify> = Box::new(Box::new(on_update));
         let data = &*boxed as *const Notify as *mut c_void;
-        self.notifiers.lock().unwrap().push(boxed);
+        *self.render_notifier.lock().unwrap() = Some(boxed);
         unsafe { (self.api.mpv_render_context_set_update_callback)(ctx, Some(trampoline), data) };
+        *guard = ctx;
         Ok(())
     }
 
     pub fn render(&self, fbo: i32, width: i32, height: i32) {
-        let ctx = self.render.load(Ordering::Acquire);
+        let guard = self.render.read().unwrap();
+        let ctx = *guard;
         if ctx.is_null() {
             return;
         }
@@ -507,12 +520,15 @@ impl Player {
     }
 
     pub fn destroy_render_context(&self) {
-        let ctx = self.render.swap(ptr::null_mut(), Ordering::AcqRel);
+        let mut guard = self.render.write().unwrap();
+        let ctx = *guard;
         if !ctx.is_null() {
+            *guard = ptr::null_mut();
             unsafe {
                 (self.api.mpv_render_context_set_update_callback)(ctx, None, ptr::null_mut());
                 (self.api.mpv_render_context_free)(ctx);
             }
+            *self.render_notifier.lock().unwrap() = None;
         }
     }
 }

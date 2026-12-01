@@ -159,13 +159,13 @@ fn run(shared: &Shared, dir: &Path, ready: &dyn Fn(Frame)) -> Result<()> {
         };
         if let Some(file) = file {
             current = file;
-            loaded = load(&mpv, current.as_deref(), dir);
+            loaded = load(&mpv, current.as_deref(), dir, &shared.quit);
             tried = Instant::now();
             reopen_after = REOPEN_AFTER;
             clear(dir);
         } else if !loaded && time.is_some() && current.is_some() && tried.elapsed() >= reopen_after
         {
-            loaded = load(&mpv, current.as_deref(), dir);
+            loaded = load(&mpv, current.as_deref(), dir, &shared.quit);
             tried = Instant::now();
             reopen_after = (reopen_after * 2).min(REOPEN_MAX);
             clear(dir);
@@ -177,12 +177,12 @@ fn run(shared: &Shared, dir: &Path, ready: &dyn Fn(Frame)) -> Result<()> {
         if mpv
             .command(&["seek", &format!("{time:.3}"), "absolute+keyframes"])
             .is_err()
-            || !wait_for(&mpv, |e| matches!(e, Event::PlaybackRestart))
+            || !wait_for(&mpv, &shared.quit, |e| matches!(e, Event::PlaybackRestart))
         {
             continue;
         }
         let deadline = Instant::now() + Duration::from_millis(500);
-        while Instant::now() < deadline {
+        while Instant::now() < deadline && !shared.quit.load(Ordering::Acquire) {
             if let Some(file) = newest(dir)
                 && let Some((width, height, rgb)) =
                     std::fs::read(&file).ok().and_then(|b| decode(&b))
@@ -200,17 +200,20 @@ fn run(shared: &Shared, dir: &Path, ready: &dyn Fn(Frame)) -> Result<()> {
     }
 }
 
-fn load(mpv: &Mpv, source: Option<&OsStr>, dir: &Path) -> bool {
+fn load(mpv: &Mpv, source: Option<&OsStr>, dir: &Path, quit: &AtomicBool) -> bool {
     match source {
         Some(path) => {
             if mpv.command_os(&[OsStr::new("loadfile"), path]).is_err()
-                || !wait_for(mpv, |e| matches!(e, Event::FileLoaded))
+                || !wait_for(mpv, quit, |e| matches!(e, Event::FileLoaded))
             {
                 return false;
             }
-            if wait_for(mpv, |e| matches!(e, Event::PlaybackRestart)) {
+            if wait_for(mpv, quit, |e| matches!(e, Event::PlaybackRestart)) {
                 let deadline = Instant::now() + Duration::from_millis(500);
-                while newest(dir).is_none() && Instant::now() < deadline {
+                while newest(dir).is_none()
+                    && Instant::now() < deadline
+                    && !quit.load(Ordering::Acquire)
+                {
                     std::thread::sleep(Duration::from_millis(10));
                 }
             }
@@ -223,10 +226,13 @@ fn load(mpv: &Mpv, source: Option<&OsStr>, dir: &Path) -> bool {
     }
 }
 
-pub(crate) fn wait_for(mpv: &Mpv, done: impl Fn(&Event) -> bool) -> bool {
+pub(crate) fn wait_for(mpv: &Mpv, quit: &AtomicBool, done: impl Fn(&Event) -> bool) -> bool {
     let deadline = Instant::now() + FRAME_TIMEOUT;
     let mut hit = None;
     while hit.is_none() {
+        if quit.load(Ordering::Acquire) {
+            return false;
+        }
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
             return false;
