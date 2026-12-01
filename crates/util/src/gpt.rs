@@ -73,6 +73,9 @@ pub struct Header {
 
 impl Header {
     pub fn parse(sector: &[u8]) -> Result<Self, String> {
+        if sector.len() < HEADER_SIZE {
+            return Err("the GPT header is too short".into());
+        }
         if &sector[..8] != SIGNATURE {
             return Err("there is no GPT header".into());
         }

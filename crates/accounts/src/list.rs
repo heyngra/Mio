@@ -346,9 +346,10 @@ fn pull_anilist(
     user: u64,
     gate: &dyn Gate,
 ) -> Result<Vec<Entry>, Error> {
+    const MAX_PAGES: u32 = 100;
     let mut entries: Vec<Entry> = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    for chunk in 1.. {
+    for chunk in 1..=MAX_PAGES {
         let query = format!(
             "query($user:Int,$chunk:Int,$per:Int){{MediaListCollection(userId:$user,type:ANIME,chunk:$chunk,perChunk:$per){{hasNextChunk lists{{entries{{{ENTRY_FIELDS}}}}}}}}}"
         );
@@ -376,10 +377,10 @@ fn pull_anilist(
             }
         }
         if collection.has_next_chunk != Some(true) {
-            break;
+            return Ok(entries);
         }
     }
-    Ok(entries)
+    Err(Error::Unexpected("list exceeded page limit".into()))
 }
 
 pub(crate) fn anilist_entry(raw: AlEntry) -> Option<Entry> {
@@ -478,11 +479,17 @@ pub(crate) struct MalStatus {
 }
 
 fn pull_mal(http: &Http, base: &str, token: &str) -> Result<Vec<Entry>, Error> {
+    const MAX_PAGES: u32 = 100;
     let mut next = Some(format!(
         "{base}/users/@me/animelist?fields={MAL_FIELDS}&limit=1000&nsfw=true"
     ));
     let mut entries = Vec::new();
+    let mut pages = 0u32;
     while let Some(url) = next.take() {
+        pages += 1;
+        if pages > MAX_PAGES {
+            return Err(Error::Unexpected("list exceeded page limit".into()));
+        }
         let page: MalPage = http.get(&url, Some(token))?.ok()?.json()?;
         entries.extend(page.data.into_iter().filter_map(mal_entry));
         next = page

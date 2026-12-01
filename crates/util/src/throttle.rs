@@ -21,6 +21,15 @@ impl Throttle {
         }
         if self.said.len() >= REMEMBERED {
             self.said.retain(|_, at| now.duration_since(*at) < EVERY);
+            if self.said.len() >= REMEMBERED
+                && let Some(oldest) = self
+                    .said
+                    .iter()
+                    .min_by_key(|(_, at)| **at)
+                    .map(|(k, _)| k.clone())
+            {
+                self.said.remove(&oldest);
+            }
         }
         self.said.insert(line.to_owned(), now);
         true

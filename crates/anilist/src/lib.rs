@@ -84,13 +84,14 @@ const DETAILS_CHUNK: usize = 50;
 const EPISODE_THREADS: usize = 4;
 const TRIM_EVERY: u32 = 256;
 const TRIM_DELAY: Duration = Duration::from_secs(90);
-const CACHE_LIMITS: [(&str, u64); 6] = [
+const CACHE_LIMITS: [(&str, u64); 7] = [
     ("al-a", 48 << 20),
     ("al-s", 16 << 20),
     ("al-w", 4 << 20),
     ("al-q", 2 << 20),
     ("al-b", 4 << 20),
     ("al-r", 2 << 20),
+    ("al-h", 4 << 20),
 ];
 
 pub fn clear_cache(store: &dyn Store) -> anyhow::Result<()> {
