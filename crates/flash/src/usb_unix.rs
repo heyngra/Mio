@@ -35,6 +35,7 @@ fn open_ro_file(path: &str) -> Result<File, String> {
     })
 }
 
+#[cfg(target_os = "macos")]
 fn open_rw(path: &str) -> Result<File, String> {
     OpenOptions::new()
         .read(true)
